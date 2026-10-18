@@ -1,7 +1,8 @@
 import { emptyDiagram, newId } from "./diagram";
 import { plainText } from "./richtext";
 import { emptySequence, walkSteps } from "./sequence";
-import { DOC_VERSION, type Block, type BlockKind, type CodeBlock, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
+import { renameProject, starterProject } from "./project";
+import { DOC_VERSION, type Block, type BlockKind, type CodeBlock, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
 
 /* ------------------------------------------------------------------ *
  * Building documents
@@ -21,6 +22,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   cover: "Cover",
   contents: "Contents",
   timeline: "Timeline",
+  project: "Project plan",
 };
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
@@ -165,6 +167,11 @@ export function timeline(columns: string[] = MONTHS): TimelineBlock {
   };
 }
 
+/** A project plan. A new one starts from a small worked plan, as a diagram starts blank. */
+export function projectBlock(project: Project = starterProject(), caption = ""): ProjectBlock {
+  return { kind: "project", id: newId("pj"), caption, project };
+}
+
 export function newBlock(kind: BlockKind): Block {
   switch (kind) {
     case "heading":
@@ -191,6 +198,8 @@ export function newBlock(kind: BlockKind): Block {
       return contents();
     case "timeline":
       return timeline();
+    case "project":
+      return projectBlock();
     default:
       return paragraph();
   }
@@ -257,6 +266,7 @@ export function copyBlocks(blocks: Block[]): Block[] {
     }
     if (block.kind === "diagram") renameDiagram(block.diagram);
     if (block.kind === "sequence") renameSequence(block.sequence);
+    if (block.kind === "project") renameProject(block.project);
   }
   return copies;
 }
@@ -353,7 +363,8 @@ export function textBlocks(page: DocPage): Block[] {
       block.kind !== "divider" &&
       block.kind !== "diagram" &&
       block.kind !== "image" &&
-      block.kind !== "sequence",
+      block.kind !== "sequence" &&
+      block.kind !== "project",
   );
 }
 
@@ -403,6 +414,8 @@ export function blockSummary(block: Block): string {
       return block.title;
     case "timeline":
       return block.rows.map((row) => row.label).filter(Boolean).slice(0, 6).join(", ");
+    case "project":
+      return block.caption || block.project.name;
     default:
       return "";
   }

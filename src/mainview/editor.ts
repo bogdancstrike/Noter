@@ -8,6 +8,7 @@ import {
 } from "../shared/document";
 import { fitCanvas } from "../shared/diagram";
 import { autoLayout, LAYOUTS, type LayoutKind } from "../shared/layout";
+import { renderGantt } from "../shared/gantt";
 import { renderDiagram } from "../shared/render";
 import { colourClass, sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { iconSvg } from "../shared/icons";
@@ -22,6 +23,7 @@ import {
   type DiagramBlock,
   type ImageBlock,
   type ListBlock,
+  type ProjectBlock,
   type TableBlock,
   type TableStyle,
 } from "../shared/types";
@@ -630,6 +632,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   cover: "lucide:book-open",
   contents: "lucide:list-ordered",
   timeline: "lucide:calendar-range",
+  project: "lucide:calendar-clock",
 };
 
 function insertMenu(anchor: HTMLElement, afterId: string | null): void {
@@ -1430,6 +1433,12 @@ function diagramBlockView(block: DiagramBlock): HTMLElement {
   );
 }
 
+/* ----------------------------- project ------------------------------- */
+
+function projectBlockView(block: ProjectBlock): HTMLElement {
+  return h("figure.plan", {}, h("div.plan__chart", { html: renderGantt(block.project).svg }));
+}
+
 /* ------------------------------ cover -------------------------------- */
 
 /** A small labelled text input that writes straight into the document. */
@@ -1847,6 +1856,8 @@ function blockView(block: Block): HTMLElement {
       return blockShell(block, contentsBlockView(block));
     case "timeline":
       return blockShell(block, timelineBlockView(block));
+    case "project":
+      return blockShell(block, projectBlockView(block));
   }
 }
 

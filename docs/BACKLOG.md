@@ -13,7 +13,7 @@ Design: [`projects/DESIGN.md`](projects/DESIGN.md) · Guide: [`projects/GUIDE.md
 | 0 | Git, baseline commit, design and backlog | done |
 | 1 | Model (`types.ts`) and engine (`project.ts`): calendar, outline, scheduling, critical path, CSV; tests | done |
 | 2 | MS Project XML (`xml.ts`, `mspdi.ts`): read and write, round-trip tests | done |
-| 3 | Gantt renderer (`gantt.ts`) and the `project` block wired through document, markup, normaliser, copy, Word; tests | |
+| 3 | Gantt renderer (`gantt.ts`) and the `project` block wired through document, markup, normaliser, copy, Word; tests | done |
 | 4 | Block on the page: preview, bar, insert menu | |
 | 5 | Files: `tools/mpp` (MPXJ), open/import/save/save-as/export (XML, Excel, CSV, PDF, SVG) over RPC | |
 | 6 | Planner mode: grid, interactive chart, details, resources, calendar | |

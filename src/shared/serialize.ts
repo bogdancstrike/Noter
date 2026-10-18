@@ -17,6 +17,7 @@ import {
 import { defaultPrint, emptyDoc, imageSource, newPage, paragraph } from "./document";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
+import { assignUids, defaultCalendar, defaultView, isIsoDate, schedule, tidyLevels, todayIso } from "./project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import {
   blankSequence,
@@ -30,6 +31,13 @@ import {
 } from "./sequence";
 import {
   ACTOR_KINDS,
+  CONSTRAINT_TYPES,
+  GANTT_COLUMNS,
+  GANTT_SCALES,
+  LINK_TYPES,
+  RESOURCE_TYPES,
+  type Project,
+  type ProjectTask,
   ARROWS,
   CABLES,
   DEVICE_STATUSES,
@@ -331,6 +339,13 @@ function pageCss(print: PrintSetup): string {
     background: #54c6f9; padding: 5px 12px; color: #fff; border-radius: 20px; overflow: hidden;
   }
 
+  /* Project plans ------------------------------------------------ */
+  /* Each run of rows is its own chart and is kept whole on a page. */
+  .noter-figure.noter-plan { break-inside: auto; }
+  .noter-plan__facts { font-size: 0.7em; color: var(--dim); margin-bottom: 0.5em; }
+  .noter-plan__run { break-inside: avoid; margin-bottom: 6mm; }
+  .noter-plan__run svg { display: block; width: 100%; height: auto; }
+
   /* Pictures ----------------------------------------------------- */
   /* The width is a share of the text column, so it means the same on
      paper as on screen. A picture is kept whole across a break. */
@@ -381,6 +396,16 @@ function headMarkup(doc: NoterDoc, stamp: string): string {
   );
 }
 
+/**
+ * The head goes inside the first sheet rather than before it, so it
+ * prints on that sheet whatever its orientation instead of on a page of
+ * its own ahead of a landscape one.
+ */
+function withHead(markup: string, head: string): string {
+  if (!head) return markup;
+  return markup.replace(/(<section class="noter-sheet[^>]*>)/, (open) => `${open}${head}`);
+}
+
 export function toHtml(doc: NoterDoc, savedAt = new Date()): string {
   const stamp = savedAt.toISOString().slice(0, 16).replace("T", " ");
   return `<!doctype html>
@@ -394,8 +419,7 @@ export function toHtml(doc: NoterDoc, savedAt = new Date()): string {
 </head>
 <body>
 <article class="noter-doc">
-${headMarkup(doc, stamp)}
-${documentMarkup(doc)}
+${withHead(documentMarkup(doc), headMarkup(doc, stamp))}
 </article>
 <script type="application/json" id="${DOC_SCRIPT_ID}">
 ${embed(doc)}
@@ -923,6 +947,128 @@ export function normalizeSequence(raw: unknown): SequenceDiagram {
   };
 }
 
+/**
+ * A plan from disk. Dates that do not parse fall back to the plan's
+ * start, links to tasks that are gone are dropped, assignments to
+ * resources that are gone likewise, and the plan is rescheduled so the
+ * stored dates agree with the rules even if the file was edited by hand.
+ */
+export function normalizeProject(raw: unknown): Project {
+  const input = (raw ?? {}) as Record<string, unknown>;
+  const date = (value: unknown, fallback: string) => (isIsoDate(value) ? value : fallback);
+  const start = date(input.start, todayIso());
+
+  const calIn = (input.calendar ?? {}) as Record<string, unknown>;
+  const fallbackCal = defaultCalendar();
+  const workDays = Array.isArray(calIn.workDays) && calIn.workDays.length === 7
+    ? calIn.workDays.map((day) => day === true)
+    : fallbackCal.workDays;
+  const calendar = {
+    name: str(calIn.name, fallbackCal.name) || fallbackCal.name,
+    workDays,
+    holidays: (Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate).sort(),
+    hoursPerDay: Math.max(1, Math.min(24, num(calIn.hoursPerDay, 8))),
+  };
+
+  const resourcesIn = Array.isArray(input.resources) ? input.resources : [];
+  const resources = resourcesIn.map((entry) => {
+    const res = (entry ?? {}) as Record<string, unknown>;
+    return {
+      id: str(res.id) || newId("rs"),
+      uid: Math.max(0, Math.round(num(res.uid, 0))),
+      name: str(res.name),
+      type: oneOf(res.type, RESOURCE_TYPES, "work"),
+      initials: str(res.initials),
+      group: str(res.group),
+      maxUnits: Math.max(0, num(res.maxUnits, 1)),
+    };
+  });
+  const resourceIds = new Set(resources.map((res) => res.id));
+
+  const tasksIn = Array.isArray(input.tasks) ? input.tasks : [];
+  const tasks: ProjectTask[] = tasksIn.map((entry) => {
+    const task = (entry ?? {}) as Record<string, unknown>;
+    const taskStart = date(task.start, start);
+    const constraintIn = (task.constraint ?? {}) as Record<string, unknown>;
+    const baselineIn = task.baseline as Record<string, unknown> | null | undefined;
+    const duration = Math.max(0, Math.round(num(task.duration, 1)));
+    return {
+      id: str(task.id) || newId("tk"),
+      uid: Math.max(0, Math.round(num(task.uid, 0))),
+      name: str(task.name),
+      level: Math.max(1, Math.round(num(task.level, 1))),
+      mode: oneOf(task.mode, ["auto", "manual"] as const, "auto"),
+      start: taskStart,
+      finish: date(task.finish, taskStart),
+      duration,
+      milestone: bool(task.milestone, duration === 0),
+      percent: Math.max(0, Math.min(100, Math.round(num(task.percent, 0)))),
+      constraint: {
+        type: oneOf(constraintIn.type, CONSTRAINT_TYPES, "asap"),
+        date: isIsoDate(constraintIn.date) ? constraintIn.date : null,
+      },
+      links: (Array.isArray(task.links) ? task.links : []).map((link) => {
+        const entryLink = (link ?? {}) as Record<string, unknown>;
+        return {
+          taskId: str(entryLink.taskId),
+          type: oneOf(entryLink.type, LINK_TYPES, "FS"),
+          lag: Math.round(num(entryLink.lag, 0)),
+        };
+      }),
+      assignments: (Array.isArray(task.assignments) ? task.assignments : [])
+        .map((assignment) => {
+          const entryAssignment = (assignment ?? {}) as Record<string, unknown>;
+          return { resourceId: str(entryAssignment.resourceId), units: Math.max(0, num(entryAssignment.units, 1)) };
+        })
+        .filter((assignment) => resourceIds.has(assignment.resourceId)),
+      notes: str(task.notes),
+      color: /^#[0-9a-f]{6}$/i.test(str(task.color)) ? str(task.color) : "",
+      baseline:
+        baselineIn && isIsoDate(baselineIn.start) && isIsoDate(baselineIn.finish)
+          ? { start: baselineIn.start as string, finish: baselineIn.finish as string }
+          : null,
+    };
+  });
+  const taskIds = new Set(tasks.map((task) => task.id));
+  for (const task of tasks) {
+    task.links = task.links.filter((link) => taskIds.has(link.taskId) && link.taskId !== task.id);
+  }
+  tidyLevels(tasks);
+
+  const viewIn = (input.view ?? {}) as Record<string, unknown>;
+  const fallbackView = defaultView();
+  const columns = (Array.isArray(viewIn.columns) ? viewIn.columns : []).filter((column): column is (typeof GANTT_COLUMNS)[number] =>
+    (GANTT_COLUMNS as unknown[]).includes(column),
+  );
+  const project: Project = {
+    name: str(input.name, "Project") || "Project",
+    start,
+    statusDate: isIsoDate(input.statusDate) ? input.statusDate : null,
+    calendar,
+    tasks,
+    resources,
+    view: {
+      scale: oneOf(viewIn.scale, GANTT_SCALES, fallbackView.scale),
+      columns: columns.length ? [...new Set(columns)] : fallbackView.columns,
+      critical: bool(viewIn.critical, false),
+      links: bool(viewIn.links, true),
+      baseline: bool(viewIn.baseline, false),
+      collapsed: (Array.isArray(viewIn.collapsed) ? viewIn.collapsed : [])
+        .map((id) => str(id))
+        .filter((id) => taskIds.has(id)),
+    },
+    properties: (Array.isArray(input.properties) ? input.properties : [])
+      .map((entry) => {
+        const prop = (entry ?? {}) as Record<string, unknown>;
+        return { label: str(prop.label), value: str(prop.value) };
+      })
+      .filter((prop) => prop.label),
+  };
+  assignUids(project);
+  schedule(project);
+  return project;
+}
+
 function normalizeBlock(raw: unknown): Block | null {
   if (!raw || typeof raw !== "object") return null;
   const block = raw as Record<string, unknown>;
@@ -1072,6 +1218,13 @@ function normalizeBlock(raw: unknown): Block | null {
         }),
       };
     }
+    case "project":
+      return {
+        kind: "project",
+        id,
+        caption: str(block.caption),
+        project: normalizeProject(block.project),
+      };
     default:
       return null;
   }

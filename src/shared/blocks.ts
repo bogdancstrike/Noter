@@ -1,3 +1,5 @@
+import { ganttPages, renderGantt } from "./gantt";
+import { projectStats } from "./project";
 import { renderDiagram } from "./render";
 import { escapeHtml, sanitizeHtml } from "./richtext";
 import { renderSequence } from "./sequence";
@@ -10,6 +12,8 @@ import type {
   ListBlock,
   ListItem,
   NoterDoc,
+  Orientation,
+  ProjectBlock,
   TableBlock,
   TimelineBlock,
 } from "./types";
@@ -198,6 +202,38 @@ function timelineMarkup(block: TimelineBlock): string {
 }
 
 /* ------------------------------------------------------------------ *
+ * Project plans
+ *
+ * The same chart the planner draws, a page-sized run of rows at a time:
+ * a plan of sixty tasks scaled onto one sheet would be unreadable. Each
+ * run repeats the dates across the top and is kept whole.
+ * ------------------------------------------------------------------ */
+
+/** Rows per printed run, which the sheet's shape decides. */
+const PLAN_ROWS: Record<Orientation, number> = { landscape: 26, portrait: 40 };
+
+function projectMarkup(block: ProjectBlock, orientation: Orientation): string {
+  const project = block.project;
+  const stats = projectStats(project);
+  const runs = ganttPages(project, PLAN_ROWS[orientation], { first: PLAN_ROWS[orientation] - 7 });
+  const charts = runs
+    .map(([from, to]) => `<div class="noter-plan__run">${renderGantt(project, { rows: [from, to] }).svg}</div>`)
+    .join("");
+  const facts =
+    `<p class="noter-plan__facts">${escapeHtml(project.name)} · ${stats.tasks} tasks · ` +
+    `${escapeHtml(stats.start)} → ${escapeHtml(stats.finish)} · ${stats.workdays} working days` +
+    (stats.percent ? ` · ${stats.percent}% complete` : "") +
+    `</p>`;
+  return (
+    `<figure class="noter-figure noter-plan" id="${block.id}">` +
+    facts +
+    charts +
+    (block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "") +
+    `</figure>`
+  );
+}
+
+/* ------------------------------------------------------------------ *
  * Pictures
  *
  * The source is a data URI, so the picture is already in the file; the
@@ -227,7 +263,7 @@ function imageMarkup(block: ImageBlock): string {
  * Blocks
  * ------------------------------------------------------------------ */
 
-export function blockMarkup(block: Block): string {
+export function blockMarkup(block: Block, orientation: Orientation = "portrait"): string {
   switch (block.kind) {
     case "heading": {
       const tag = `h${Math.min(4, block.level + 1)}`;
@@ -257,6 +293,8 @@ export function blockMarkup(block: Block): string {
       return contentsMarkupBlock(block);
     case "timeline":
       return timelineMarkup(block);
+    case "project":
+      return projectMarkup(block, orientation);
     case "diagram":
       return (
         `<figure class="noter-figure" id="${block.id}">` +
@@ -299,7 +337,7 @@ export function pageMarkup(page: DocPage): string {
   return (
     `<section class="${classes}" id="${page.id}">` +
     title +
-    `<div class="noter-sheet__body">${page.blocks.map(blockMarkup).join("\n")}</div>` +
+    `<div class="noter-sheet__body">${page.blocks.map((block) => blockMarkup(block, page.orientation)).join("\n")}</div>` +
     `</section>`
   );
 }

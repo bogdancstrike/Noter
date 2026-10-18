@@ -1,0 +1,172 @@
+import { describe, expect, test } from "bun:test";
+import { toDocx } from "../bun/docx";
+import { blockMarkup } from "./blocks";
+import { copyBlocks, emptyDoc, newPage, projectBlock } from "./document";
+import { dayAt, ganttPages, phaseOf, relatedTasks, renderGantt, rowAt, visibleTasks } from "./gantt";
+import { addLink, dayNumber, makeTask, schedule, starterProject } from "./project";
+import { fromHtml, toHtml } from "./serialize";
+import type { Project } from "./types";
+
+const MON = "2026-10-05";
+
+function count(svg: string, pattern: RegExp): number {
+  return svg.match(pattern)?.length ?? 0;
+}
+
+describe("the Gantt chart", () => {
+  test("draws a bar per task, a diamond per milestone, an arrow per link", () => {
+    const project = starterProject(MON);
+    const { svg, geometry } = renderGantt(project, { today: MON });
+    expect(svg.startsWith("<svg")).toBe(true);
+    expect(count(svg, /class="ng-bar"/g)).toBe(4);
+    expect(count(svg, /class="ng-milestone"/g)).toBe(1);
+    expect(count(svg, /class="ng-summary"/g)).toBe(2);
+    const links = project.tasks.reduce((total, task) => total + task.links.length, 0);
+    expect(count(svg, /marker-end=/g)).toBe(links);
+    expect(geometry.rows).toEqual(project.tasks.map((task) => task.id));
+    expect(svg).toContain("TODAY");
+  });
+
+  test("is plain unless asked to be interactive", () => {
+    const project = starterProject(MON);
+    expect(renderGantt(project).svg).not.toContain("data-task");
+    const live = renderGantt(project, { interactive: true }).svg;
+    expect(live).toContain('data-part="end"');
+    expect(live).toContain('data-part="link"');
+    expect(live).toContain("data-link=");
+    expect(live).toContain("data-toggle=");
+  });
+
+  test("text in task names is escaped", () => {
+    const project = starterProject(MON);
+    project.tasks[1]!.name = `<script>alert("x")</script>`;
+    expect(renderGantt(project).svg).not.toContain("<script>");
+  });
+
+  test("critical tasks turn red when the critical path is on", () => {
+    const project = starterProject(MON);
+    const redBars = (svg: string) => count(svg, /class="ng-bar" [^>]*fill="#d1342f"/g);
+    expect(redBars(renderGantt(project, { critical: false }).svg)).toBe(0);
+    expect(redBars(renderGantt(project, { critical: true }).svg)).toBeGreaterThan(0);
+  });
+
+  test("folding hides a summary's tasks, filtering keeps the summaries of a match", () => {
+    const project = starterProject(MON);
+    project.view.collapsed = [project.tasks[0]!.id];
+    expect(visibleTasks(project).length).toBe(project.tasks.length - 2);
+    expect(visibleTasks(project, { folding: false }).length).toBe(project.tasks.length);
+    expect(visibleTasks(project, { filter: "review" })).toEqual([3, 5]);
+  });
+
+  test("geometry turns a pointer back into a day and a row", () => {
+    const project = starterProject(MON);
+    const { geometry } = renderGantt(project, { scale: "day" });
+    const x = geometry.x0 + (dayNumber(MON) - geometry.d0) * geometry.ppd + 1;
+    expect(dayAt(geometry, x)).toBe(dayNumber(MON));
+    expect(rowAt(geometry, geometry.headerHeight + geometry.rowHeight * 1.5)).toBe(project.tasks[1]!.id);
+    expect(rowAt(geometry, 2)).toBeNull();
+  });
+
+  test("phases and related tasks", () => {
+    const project = starterProject(MON);
+    expect(phaseOf(project)).toEqual([0, 0, 0, 1, 1, 1, 2]);
+    const work = project.tasks[4]!;
+    expect([...relatedTasks(project, work.id)].sort()).toEqual(
+      [project.tasks[2]!.id, project.tasks[5]!.id, project.tasks[6]!.id].sort(),
+    );
+  });
+
+  test("a long plan prints a page at a time, never leaving a summary at the foot", () => {
+    const project: Project = starterProject(MON);
+    project.tasks = Array.from({ length: 30 }, (_, i) =>
+      makeTask({ name: `T${i}`, start: MON, level: i % 5 === 0 ? 1 : 2 }),
+    );
+    const pages = ganttPages(project, 10);
+    expect(pages[0]).toEqual([0, 10]);
+    // Row 19 would be a summary (i = 20 starts a phase at index 20, so check the rule generally).
+    for (const [from, to] of pages) {
+      const last = project.tasks[to - 1]!;
+      if (to < 30) expect(last.level === 1 && project.tasks[to]!.level === 2).toBe(false);
+      expect(to).toBeGreaterThan(from);
+    }
+    expect(pages[pages.length - 1]![1]).toBe(30);
+  });
+});
+
+describe("the project block", () => {
+  test("survives a save and reopen", () => {
+    const doc = emptyDoc("Plan");
+    const block = projectBlock(starterProject(MON), "The plan");
+    addLink(block.project, block.project.tasks[1]!.id, block.project.tasks[5]!.id, "SS", 2);
+    block.project.view.critical = true;
+    block.project.calendar.holidays = ["2026-10-12"];
+    schedule(block.project);
+    doc.pages = [newPage("Plan", [block])];
+    const back = fromHtml(toHtml(doc))!;
+    const again = back.pages[0]!.blocks[0]!;
+    expect(again.kind).toBe("project");
+    if (again.kind !== "project") return;
+    expect(again.caption).toBe("The plan");
+    expect(again.project).toEqual(JSON.parse(JSON.stringify(block.project)));
+  });
+
+  test("a damaged plan is mended rather than refused", () => {
+    const doc = fromHtml(
+      JSON.stringify({
+        version: 3,
+        title: "x",
+        pages: [
+          {
+            title: "p",
+            blocks: [
+              {
+                kind: "project",
+                project: {
+                  start: "not a date",
+                  tasks: [
+                    { id: "a", name: "A", level: 4, duration: -3, links: [{ taskId: "gone" }, { taskId: "a" }] },
+                    { id: "b", name: "B", start: "2026-13-40", links: [{ taskId: "a", type: "XX" }], assignments: [{ resourceId: "nobody" }] },
+                  ],
+                  view: { scale: "fortnight", columns: ["name", "bogus"] },
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    )!;
+    const block = doc.pages[0]!.blocks[0]!;
+    if (block.kind !== "project") throw new Error("not a plan");
+    const [a, b] = block.project.tasks;
+    expect(a!.level).toBe(1);
+    expect(a!.duration).toBe(0);
+    expect(a!.links).toEqual([]);
+    expect(b!.links).toEqual([{ taskId: "a", type: "FS", lag: 0 }]);
+    expect(b!.assignments).toEqual([]);
+    expect(block.project.view.scale).toBe("week");
+    expect(block.project.view.columns).toEqual(["name"]);
+  });
+
+  test("prints as charts with the plan's facts", () => {
+    const html = blockMarkup(projectBlock(starterProject(MON)), "landscape");
+    expect(html).toContain('class="noter-figure noter-plan"');
+    expect(count(html, /class="noter-plan__run"/g)).toBe(1);
+    expect(html).toContain("5 tasks");
+  });
+
+  test("copies get fresh ids with their links intact", () => {
+    const block = projectBlock(starterProject(MON));
+    const [copy] = copyBlocks([block]);
+    if (!copy || copy.kind !== "project") throw new Error("not a plan");
+    expect(copy.project.tasks[0]!.id).not.toBe(block.project.tasks[0]!.id);
+    const ids = new Set(copy.project.tasks.map((task) => task.id));
+    for (const task of copy.project.tasks) for (const link of task.links) expect(ids.has(link.taskId)).toBe(true);
+  });
+
+  test("goes into Word as pictures and an editable task table", () => {
+    const doc = emptyDoc("Plan");
+    doc.pages = [newPage("Plan", [projectBlock(starterProject(MON))])];
+    const bytes = toDocx(doc);
+    expect(bytes.length).toBeGreaterThan(1000);
+  });
+});

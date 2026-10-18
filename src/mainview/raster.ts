@@ -1,3 +1,4 @@
+import { ganttPages, projectRasterId, renderGantt } from "../shared/gantt";
 import { renderDiagram } from "../shared/render";
 import { renderSequence } from "../shared/sequence";
 import type { NoterDoc } from "../shared/types";
@@ -76,6 +77,12 @@ export async function docxRasters(doc: NoterDoc): Promise<Record<string, string>
         const svg = block.kind === "diagram" ? renderDiagram(block.diagram) : renderSequence(block.sequence);
         const { width, height } = svgSize(svg);
         queue(block.id, toPng(svgSource(svg), width, height, SCALE));
+      } else if (block.kind === "project") {
+        ganttPages(block.project, 26).forEach(([from, to], run) => {
+          const svg = renderGantt(block.project, { rows: [from, to] }).svg;
+          const { width, height } = svgSize(svg);
+          queue(projectRasterId(block.id, run), toPng(svgSource(svg), width, height, SCALE));
+        });
       } else if (block.kind === "image" && block.src.startsWith("data:") && !NATIVE.test(block.src)) {
         queue(block.id, toPng(block.src, 0, 0, /^data:image\/svg/i.test(block.src) ? SCALE : 1));
       }

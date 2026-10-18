@@ -1,3 +1,6 @@
+import { tableRow } from "../shared/document";
+import { ganttPages, projectRasterId, renderGantt } from "../shared/gantt";
+import { formatDate, formatPredecessors, formatResources, outline } from "../shared/project";
 import { renderDiagram } from "../shared/render";
 import { sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { renderSequence } from "../shared/sequence";
@@ -11,6 +14,7 @@ import type {
   NoterDoc,
   PageSize,
   PrintSetup,
+  ProjectBlock,
   TableBlock,
   TimelineBar,
   TimelineBlock,
@@ -1036,7 +1040,48 @@ class DocxWriter {
       case "image":
         this.pendingBookmarks.push(block.id);
         return this.image(block, section);
+      case "project":
+        this.pendingBookmarks.push(block.id);
+        return this.project(block, section);
     }
+  }
+
+  /**
+   * A plan: the chart as pictures, a page-sized run of rows each, the
+   * same runs the PDF prints, then the task list as a real table that
+   * can be edited and sorted in Word.
+   */
+  private project(block: ProjectBlock, section: Section): string {
+    const plan = block.project;
+    const charts = ganttPages(plan, 26)
+      .map(([from, to], index) => this.figure(projectRasterId(block.id, index), renderGantt(plan, { rows: [from, to] }).svg, "", section))
+      .join("");
+    const out = outline(plan.tasks);
+    const indent = (level: number) => "\u00a0\u00a0\u00a0".repeat(Math.max(0, level - 1));
+    const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const tasks: TableBlock = {
+      kind: "table",
+      id: `${block.id}-tasks`,
+      header: true,
+      style: "records",
+      rows: [
+        tableRow(["ID", "WBS", "Task", "Duration", "Start", "Finish", "Predecessors", "Resources", "%"]),
+        ...plan.tasks.map((task, i) =>
+          tableRow([
+            String(i + 1),
+            out.wbs[i]!,
+            `${indent(task.level)}${out.summary[i] ? `<b>${escape(task.name)}</b>` : escape(task.name)}`,
+            `${task.milestone ? 0 : task.duration}d`,
+            formatDate(task.start),
+            formatDate(task.finish),
+            formatPredecessors(plan, task),
+            escape(formatResources(plan, task)),
+            `${task.percent}%`,
+          ]),
+        ),
+      ],
+    };
+    return charts + this.table(tasks, section) + (block.caption ? this.p(textRun(block.caption, { italic: true, color: DIM }), {}) : "");
   }
 
   /* ------------------------------ sections ---------------------------- */
@@ -1342,4 +1387,3 @@ function part(root: string, body: string): string {
 export function toDocx(doc: NoterDoc, options: DocxOptions = {}): Uint8Array {
   return new DocxWriter(doc, options).build();
 }
-

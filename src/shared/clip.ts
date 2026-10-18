@@ -416,7 +416,7 @@ export function clipHtml(clip: Clip): string {
     case "items":
       return `<ul>${clip.items.map((item) => `<li>${item.html}</li>`).join("")}</ul>`;
     case "blocks":
-      return clip.blocks.map(blockMarkup).join("\n");
+      return clip.blocks.map((block) => blockMarkup(block)).join("\n");
     case "page":
       return pageMarkup(clip.page);
   }

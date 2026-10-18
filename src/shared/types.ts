@@ -722,7 +722,8 @@ export type BlockKind =
   | "sequence"
   | "cover"
   | "contents"
-  | "timeline";
+  | "timeline"
+  | "project";
 
 export interface HeadingBlock {
   kind: "heading";
@@ -1241,7 +1242,8 @@ export type Block =
   | SequenceBlock
   | CoverBlock
   | ContentsBlock
-  | TimelineBlock;
+  | TimelineBlock
+  | ProjectBlock;
 
 /**
  * What a page is for when the note is printed.
