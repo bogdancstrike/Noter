@@ -1067,6 +1067,167 @@ export interface TimelineBlock {
   labelWidth: number;
 }
 
+/* ------------------------------------------------------------------ *
+ * Project plans
+ *
+ * A schedule the way Microsoft Project keeps one: an outline of tasks
+ * with durations, links, constraints and resources, laid on a working
+ * calendar. Dates are ISO `YYYY-MM-DD` strings and durations are whole
+ * working days; `shared/project.ts` owns the arithmetic and the
+ * scheduler, `shared/gantt.ts` draws it, `shared/mspdi.ts` reads and
+ * writes MS Project XML. See docs/projects/DESIGN.md.
+ * ------------------------------------------------------------------ */
+
+/** How a link ties two tasks: finish-to-start and the other three. */
+export type LinkType = "FS" | "SS" | "FF" | "SF";
+
+export const LINK_TYPES: LinkType[] = ["FS", "SS", "FF", "SF"];
+
+export const LINK_TYPE_LABEL: Record<LinkType, string> = {
+  FS: "Finish to start",
+  SS: "Start to start",
+  FF: "Finish to finish",
+  SF: "Start to finish",
+};
+
+/** MS Project's constraints, under its own names. */
+export type ConstraintType = "asap" | "alap" | "mso" | "mfo" | "snet" | "snlt" | "fnet" | "fnlt";
+
+export const CONSTRAINT_TYPES: ConstraintType[] = ["asap", "alap", "mso", "mfo", "snet", "snlt", "fnet", "fnlt"];
+
+export const CONSTRAINT_LABEL: Record<ConstraintType, string> = {
+  asap: "As soon as possible",
+  alap: "As late as possible",
+  mso: "Must start on",
+  mfo: "Must finish on",
+  snet: "Start no earlier than",
+  snlt: "Start no later than",
+  fnet: "Finish no earlier than",
+  fnlt: "Finish no later than",
+};
+
+/** A predecessor: this task waits on `taskId`. */
+export interface ProjectLink {
+  taskId: string;
+  type: LinkType;
+  /** Working days; negative is a lead. */
+  lag: number;
+}
+
+export interface ProjectAssignment {
+  resourceId: string;
+  /** 1 is one full-time person. */
+  units: number;
+}
+
+/**
+ * `auto` tasks are placed by the scheduler; `manual` ones keep the
+ * dates they were given, as manually scheduled tasks do in Project.
+ */
+export type TaskMode = "auto" | "manual";
+
+export interface ProjectTask {
+  id: string;
+  /** MS Project's UID, kept so a file written back matches the one read. */
+  uid: number;
+  name: string;
+  /** Outline depth, 1 at the top. A task deeper than the one before it is its child. */
+  level: number;
+  mode: TaskMode;
+  start: string;
+  finish: string;
+  /** Working days. 0 is a milestone. */
+  duration: number;
+  milestone: boolean;
+  /** 0 to 100. */
+  percent: number;
+  constraint: { type: ConstraintType; date: string | null };
+  links: ProjectLink[];
+  assignments: ProjectAssignment[];
+  notes: string;
+  /** Bar colour; empty takes the colour of the top-level phase. */
+  color: string;
+  baseline: { start: string; finish: string } | null;
+}
+
+export type ResourceType = "work" | "material" | "cost";
+
+export const RESOURCE_TYPES: ResourceType[] = ["work", "material", "cost"];
+
+export interface ProjectResource {
+  id: string;
+  uid: number;
+  name: string;
+  type: ResourceType;
+  initials: string;
+  group: string;
+  /** 1 is one full-time person. */
+  maxUnits: number;
+}
+
+export interface ProjectCalendar {
+  name: string;
+  /** Sunday first, the way MS Project numbers days. */
+  workDays: boolean[];
+  /** Non-working dates on top of the week, ISO. */
+  holidays: string[];
+  hoursPerDay: number;
+}
+
+export type GanttScale = "day" | "week" | "month";
+
+export const GANTT_SCALES: GanttScale[] = ["day", "week", "month"];
+
+/** Columns the table at the left of the chart can show. */
+export type GanttColumn = "wbs" | "name" | "duration" | "start" | "finish" | "predecessors" | "resources" | "percent";
+
+export const GANTT_COLUMNS: GanttColumn[] = ["wbs", "name", "duration", "start", "finish", "predecessors", "resources", "percent"];
+
+export const GANTT_COLUMN_LABEL: Record<GanttColumn, string> = {
+  wbs: "WBS",
+  name: "Task",
+  duration: "Duration",
+  start: "Start",
+  finish: "Finish",
+  predecessors: "Predecessors",
+  resources: "Resources",
+  percent: "% done",
+};
+
+/** How the chart is drawn, on the page and on paper. */
+export interface ProjectView {
+  scale: GanttScale;
+  /** Table columns printed at the left of the chart. */
+  columns: GanttColumn[];
+  critical: boolean;
+  links: boolean;
+  baseline: boolean;
+  /** Summary tasks folded shut, by id. */
+  collapsed: string[];
+}
+
+export interface Project {
+  name: string;
+  /** ISO date the schedule starts from. */
+  start: string;
+  /** The "today" line; null draws the real today. */
+  statusDate: string | null;
+  calendar: ProjectCalendar;
+  /** In outline order; nesting is each task's `level`. */
+  tasks: ProjectTask[];
+  resources: ProjectResource[];
+  view: ProjectView;
+  /** Free-form facts from the source file: author, company … */
+  properties: { label: string; value: string }[];
+}
+
+export interface ProjectBlock {
+  kind: "project";
+  id: string;
+  caption: string;
+  project: Project;
+}
+
 export type Block =
   | HeadingBlock
   | ParagraphBlock

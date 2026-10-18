@@ -1,0 +1,352 @@
+import { describe, expect, test } from "bun:test";
+import {
+  addLink,
+  addWorkdays,
+  chainTasks,
+  dayNumber,
+  defaultCalendar,
+  emptyProject,
+  finishOf,
+  formatPredecessors,
+  formatResources,
+  indentTasks,
+  insertTask,
+  isoDate,
+  linkProblem,
+  makeTask,
+  moveTask,
+  moveTaskStart,
+  moveTaskTo,
+  outdentTasks,
+  outline,
+  parseCsv,
+  parseDate,
+  parseDuration,
+  parsePredecessors,
+  parseResources,
+  projectFromCsv,
+  projectStats,
+  projectToCsv,
+  removeTasks,
+  renameProject,
+  schedule,
+  setDuration,
+  starterProject,
+  weekday,
+  workCalendar,
+  workdaysBetween,
+} from "./project";
+import type { Project, ProjectTask } from "./types";
+
+/** Monday 5 October 2026. */
+const MON = "2026-10-05";
+
+function plan(...tasks: Partial<ProjectTask>[]): Project {
+  const project = emptyProject("Test", MON);
+  project.tasks = tasks.map((fields) => makeTask({ start: MON, ...fields }));
+  return project;
+}
+
+function named(project: Project, name: string): ProjectTask {
+  return project.tasks.find((task) => task.name === name)!;
+}
+
+describe("calendar arithmetic", () => {
+  const cal = workCalendar(defaultCalendar());
+
+  test("the epoch's weekday is right", () => {
+    expect(weekday(dayNumber("2026-10-04"))).toBe(0); // a Sunday
+    expect(weekday(dayNumber(MON))).toBe(1);
+  });
+
+  test("dates survive the trip through day numbers", () => {
+    expect(isoDate(dayNumber("2024-02-29"))).toBe("2024-02-29");
+  });
+
+  test("adding working days skips the weekend", () => {
+    // Friday + 1 working day is the Monday after.
+    expect(isoDate(addWorkdays(cal, dayNumber("2026-10-09"), 1))).toBe("2026-10-12");
+    expect(isoDate(addWorkdays(cal, dayNumber("2026-10-12"), -1))).toBe("2026-10-09");
+  });
+
+  test("a five-day task from Monday finishes on Friday", () => {
+    expect(isoDate(finishOf(cal, dayNumber(MON), 5))).toBe("2026-10-09");
+    expect(isoDate(finishOf(cal, dayNumber(MON), 6))).toBe("2026-10-12");
+  });
+
+  test("holidays are not worked", () => {
+    const withHoliday = workCalendar({ ...defaultCalendar(), holidays: ["2026-10-07"] });
+    expect(isoDate(finishOf(withHoliday, dayNumber(MON), 3))).toBe("2026-10-08");
+    expect(workdaysBetween(withHoliday, dayNumber(MON), dayNumber("2026-10-09"))).toBe(4);
+  });
+
+  test("a calendar with no working days does not hang", () => {
+    const none = workCalendar({ ...defaultCalendar(), workDays: [false, false, false, false, false, false, false] });
+    expect(isoDate(finishOf(none, dayNumber(MON), 3))).toBe("2026-10-07");
+  });
+});
+
+describe("reading what people type", () => {
+  test("durations", () => {
+    expect(parseDuration("5")).toBe(5);
+    expect(parseDuration("5d")).toBe(5);
+    expect(parseDuration("2 weeks")).toBe(10);
+    expect(parseDuration("12h")).toBe(2);
+    expect(parseDuration("0")).toBe(0);
+    expect(parseDuration("3 zile")).toBe(3);
+    expect(parseDuration("soon")).toBeNull();
+  });
+
+  test("dates", () => {
+    expect(parseDate("2026-10-05")).toBe("2026-10-05");
+    expect(parseDate("5.10.2026")).toBe("2026-10-05");
+    expect(parseDate("05/10/26")).toBe("2026-10-05");
+    expect(parseDate("31.02.2026")).toBeNull();
+  });
+
+  test("predecessors round-trip through text", () => {
+    const project = plan({ name: "A" }, { name: "B" }, { name: "C" });
+    const parsed = parsePredecessors(project, "1, 2SS+2d");
+    expect("links" in parsed).toBe(true);
+    const c = named(project, "C");
+    c.links = (parsed as { links: ProjectTask["links"] }).links;
+    expect(formatPredecessors(project, c)).toBe("1, 2SS+2d");
+    expect("error" in parsePredecessors(project, "9")).toBe(true);
+    expect("error" in parsePredecessors(project, "after A")).toBe(true);
+  });
+
+  test("resources typed by name are created once and keep their units", () => {
+    const project = plan({ name: "A" });
+    const task = project.tasks[0]!;
+    parseResources(project, task, "Ana, Dan[50%], ana");
+    expect(project.resources.map((res) => res.name)).toEqual(["Ana", "Dan"]);
+    expect(formatResources(project, task)).toBe("Ana, Dan[50%]");
+  });
+});
+
+describe("the outline", () => {
+  test("WBS numbers and summaries follow the levels", () => {
+    const project = plan({ name: "P", level: 1 }, { name: "a", level: 2 }, { name: "b", level: 2 }, { name: "Q", level: 1 });
+    const out = outline(project.tasks);
+    expect(out.wbs).toEqual(["1", "1.1", "1.2", "2"]);
+    expect(out.summary).toEqual([true, false, false, false]);
+    expect(out.parent).toEqual([-1, 0, 0, -1]);
+  });
+
+  test("indent puts a task under the one above, children and all", () => {
+    const project = plan({ name: "A" }, { name: "B" }, { name: "b1", level: 2 });
+    expect(indentTasks(project, [named(project, "A").id])).toBe(false); // nothing above it
+    indentTasks(project, [named(project, "B").id]);
+    expect(project.tasks.map((task) => task.level)).toEqual([1, 2, 3]);
+    outdentTasks(project, [named(project, "B").id]);
+    expect(project.tasks.map((task) => task.level)).toEqual([1, 1, 2]);
+  });
+
+  test("moving a summary swaps whole subtrees", () => {
+    const project = plan({ name: "A" }, { name: "a1", level: 2 }, { name: "B" }, { name: "b1", level: 2 });
+    expect(moveTask(project, named(project, "B").id, -1)).toBe(true);
+    expect(project.tasks.map((task) => task.name)).toEqual(["B", "b1", "A", "a1"]);
+    expect(moveTask(project, named(project, "B").id, -1)).toBe(false);
+  });
+
+  test("a dropped row lands where it was let go, not inside itself", () => {
+    const project = plan({ name: "A" }, { name: "a1", level: 2 }, { name: "B" });
+    expect(moveTaskTo(project, named(project, "A").id, 1)).toBe(false);
+    moveTaskTo(project, named(project, "B").id, 0);
+    expect(project.tasks.map((task) => task.name)).toEqual(["B", "A", "a1"]);
+  });
+
+  test("a task inserted after a summary goes after its children", () => {
+    const project = plan({ name: "A" }, { name: "a1", level: 2 }, { name: "B" });
+    const fresh = insertTask(project, named(project, "A").id, { name: "new" });
+    expect(project.tasks.map((task) => task.name)).toEqual(["A", "a1", "new", "B"]);
+    expect(fresh.level).toBe(1);
+  });
+
+  test("removing a summary takes its subtree and the links to it", () => {
+    const project = plan({ name: "A" }, { name: "a1", level: 2 }, { name: "B" });
+    addLink(project, named(project, "a1").id, named(project, "B").id);
+    removeTasks(project, [named(project, "A").id]);
+    expect(project.tasks.map((task) => task.name)).toEqual(["B"]);
+    expect(project.tasks[0]!.links).toEqual([]);
+  });
+});
+
+describe("links", () => {
+  test("loops, self-links and links into one's own summary are refused", () => {
+    const project = plan({ name: "A" }, { name: "B" }, { name: "S" }, { name: "s1", level: 2 });
+    const [a, b, s, s1] = project.tasks.map((task) => task.id) as [string, string, string, string];
+    expect(addLink(project, a, b)).toBeNull();
+    expect(linkProblem(project, b, a)).toContain("loop");
+    expect(linkProblem(project, a, a)).not.toBeNull();
+    expect(linkProblem(project, s, s1)).toContain("summary");
+    expect(linkProblem(project, a, b)).toContain("already");
+  });
+
+  test("chaining links each task to the next", () => {
+    const project = plan({ name: "A" }, { name: "B" }, { name: "C" });
+    expect(chainTasks(project, project.tasks.map((task) => task.id))).toBe(2);
+  });
+});
+
+describe("scheduling", () => {
+  test("finish-to-start puts the successor on the next working day", () => {
+    const project = plan({ name: "A", duration: 5 }, { name: "B", duration: 2 });
+    addLink(project, named(project, "A").id, named(project, "B").id);
+    schedule(project);
+    expect(named(project, "A").finish).toBe("2026-10-09");
+    expect(named(project, "B").start).toBe("2026-10-12");
+    expect(named(project, "B").finish).toBe("2026-10-13");
+  });
+
+  test("lag and lead are working days", () => {
+    const project = plan({ name: "A", duration: 1 }, { name: "B", duration: 1 }, { name: "C", duration: 1 });
+    addLink(project, named(project, "A").id, named(project, "B").id, "FS", 2);
+    addLink(project, named(project, "B").id, named(project, "C").id, "SS", -1);
+    schedule(project);
+    expect(named(project, "B").start).toBe("2026-10-08"); // Mon + 1 + 2
+    expect(named(project, "C").start).toBe("2026-10-07");
+  });
+
+  test("start-to-start, finish-to-finish and start-to-finish", () => {
+    const project = plan(
+      { name: "A", duration: 5 },
+      { name: "SS", duration: 2 },
+      { name: "FF", duration: 2 },
+      { name: "SF", duration: 2 },
+    );
+    const a = named(project, "A").id;
+    addLink(project, a, named(project, "SS").id, "SS", 1);
+    addLink(project, a, named(project, "FF").id, "FF", 0);
+    addLink(project, a, named(project, "SF").id, "SF", 3);
+    schedule(project);
+    expect(named(project, "SS").start).toBe("2026-10-06");
+    expect(named(project, "FF").finish).toBe("2026-10-09");
+    // SF: it finishes the working day before A's start + 3.
+    expect(named(project, "SF").finish).toBe("2026-10-07");
+  });
+
+  test("a milestone after a task sits on the task's last day", () => {
+    const project = plan({ name: "A", duration: 3 }, { name: "M", duration: 0 }, { name: "B", duration: 1 });
+    addLink(project, named(project, "A").id, named(project, "M").id);
+    addLink(project, named(project, "M").id, named(project, "B").id);
+    schedule(project);
+    expect(named(project, "M").start).toBe("2026-10-07");
+    expect(named(project, "M").milestone).toBe(true);
+    expect(named(project, "B").start).toBe("2026-10-08");
+  });
+
+  test("constraints hold a task back or pin it", () => {
+    const project = plan(
+      { name: "snet", duration: 1, constraint: { type: "snet", date: "2026-10-10" } },
+      { name: "mso", duration: 1, constraint: { type: "mso", date: "2026-10-14" } },
+      { name: "fnet", duration: 2, constraint: { type: "fnet", date: "2026-10-16" } },
+    );
+    schedule(project);
+    expect(named(project, "snet").start).toBe("2026-10-12"); // a Saturday rolls on to Monday
+    expect(named(project, "mso").start).toBe("2026-10-14");
+    expect(named(project, "fnet").finish).toBe("2026-10-16");
+  });
+
+  test("manual tasks keep their dates but still drive their successors", () => {
+    const project = plan(
+      { name: "M", mode: "manual", start: "2026-10-20", finish: "2026-10-22", duration: 3 },
+      { name: "B", duration: 1 },
+    );
+    addLink(project, named(project, "M").id, named(project, "B").id);
+    schedule(project);
+    expect(named(project, "M").start).toBe("2026-10-20");
+    expect(named(project, "B").start).toBe("2026-10-23");
+  });
+
+  test("summaries roll up their children, and links into a summary hold them all", () => {
+    const project = plan(
+      { name: "First", duration: 2 },
+      { name: "Phase", level: 1 },
+      { name: "p1", level: 2, duration: 3 },
+      { name: "p2", level: 2, duration: 1, percent: 100 },
+    );
+    addLink(project, named(project, "First").id, named(project, "Phase").id);
+    schedule(project);
+    const phase = named(project, "Phase");
+    expect(named(project, "p1").start).toBe("2026-10-07");
+    expect(named(project, "p2").start).toBe("2026-10-07");
+    expect(phase.start).toBe("2026-10-07");
+    expect(phase.finish).toBe("2026-10-09");
+    expect(phase.duration).toBe(3);
+    expect(phase.percent).toBe(25);
+  });
+
+  test("the critical path is the chain with no slack", () => {
+    const project = plan({ name: "A", duration: 5 }, { name: "B", duration: 1 }, { name: "End", duration: 0 });
+    const [a, b, end] = project.tasks.map((task) => task.id) as [string, string, string];
+    addLink(project, a, end);
+    addLink(project, b, end);
+    const { info } = schedule(project);
+    expect(info[0]!.critical).toBe(true);
+    expect(info[1]!.critical).toBe(false);
+    expect(info[1]!.slack).toBe(4);
+    expect(info[2]!.critical).toBe(true);
+  });
+
+  test("dragging an auto task sets a start-no-earlier-than constraint", () => {
+    const project = plan({ name: "A", duration: 2 });
+    moveTaskStart(project, project.tasks[0]!.id, "2026-10-14");
+    schedule(project);
+    expect(project.tasks[0]!.constraint).toEqual({ type: "snet", date: "2026-10-14" });
+    expect(project.tasks[0]!.start).toBe("2026-10-14");
+  });
+
+  test("a zero duration makes a milestone", () => {
+    const project = plan({ name: "A", duration: 2 });
+    setDuration(project, project.tasks[0]!.id, 0);
+    schedule(project);
+    expect(project.tasks[0]!.milestone).toBe(true);
+    expect(project.tasks[0]!.finish).toBe(project.tasks[0]!.start);
+  });
+
+  test("the starter plan schedules and has a critical path", () => {
+    const project = starterProject(MON);
+    const stats = projectStats(project);
+    expect(stats.tasks).toBe(5);
+    expect(stats.milestones).toBe(1);
+    expect(stats.critical).toBeGreaterThan(0);
+    expect(named(project, "Done").start).toBe(named(project, "Do the work").finish);
+  });
+});
+
+describe("CSV", () => {
+  test("a plan written to CSV reads back with its outline and links", () => {
+    const project = starterProject(MON);
+    const back = projectFromCsv(projectToCsv(project), "Back");
+    expect(back.tasks.map((task) => task.name)).toEqual(project.tasks.map((task) => task.name));
+    expect(back.tasks.map((task) => task.level)).toEqual(project.tasks.map((task) => task.level));
+    expect(back.tasks.map((task) => task.finish)).toEqual(project.tasks.map((task) => task.finish));
+    expect(formatPredecessors(back, named(back, "Done"))).toBe(formatPredecessors(project, named(project, "Done")));
+    expect(back.resources.map((res) => res.name).sort()).toEqual(["Ana", "Dan"]);
+  });
+
+  test("quotes, commas and semicolon-separated sheets", () => {
+    expect(parseCsv('a,"b, c","say ""hi"""\r\n1,2,3\r\n')).toEqual([
+      ["a", "b, c", 'say "hi"'],
+      ["1", "2", "3"],
+    ]);
+    expect(parseCsv("Name;Duration\nWrite;3\n")).toEqual([["Name", "Duration"], ["Write", "3"]]);
+  });
+
+  test("a hand-made sheet with only names and durations", () => {
+    const project = projectFromCsv("Task,Duration\nOne,2\nTwo,3d\n");
+    expect(project.tasks.map((task) => task.duration)).toEqual([2, 3]);
+  });
+});
+
+describe("copying", () => {
+  test("renaming keeps links and assignments pointing inside the copy", () => {
+    const project = starterProject(MON);
+    const before = formatPredecessors(project, named(project, "Done"));
+    const res = formatResources(project, named(project, "Review"));
+    renameProject(project);
+    expect(formatPredecessors(project, named(project, "Done"))).toBe(before);
+    expect(formatResources(project, named(project, "Review"))).toBe(res);
+  });
+});
