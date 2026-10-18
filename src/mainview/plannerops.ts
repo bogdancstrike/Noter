@@ -255,6 +255,66 @@ export function foldAll(shut: boolean): void {
   }, "doc", "planner");
 }
 
+/**
+ * Folds the picked summaries (or, for picked tasks that are not, the
+ * summaries they are in), so only their own rows show.
+ */
+export function foldSelected(): void {
+  const project = plan();
+  if (!project) return;
+  const { summary, parent } = outline(project.tasks);
+  const ids = new Set<string>();
+  for (const id of state.plan.selection) {
+    const at = project.tasks.findIndex((task) => task.id === id);
+    if (at < 0) continue;
+    const target = summary[at] ? at : parent[at]!;
+    if (target >= 0) ids.add(project.tasks[target]!.id);
+  }
+  if (!ids.size) return toast("Pick a summary task (or a task inside one) to fold.", "info");
+  edit(() => {
+    project.view.collapsed = [...new Set([...project.view.collapsed, ...ids])];
+  }, "doc", "planner");
+  // A picked task now out of sight hands the pick to its summary.
+  state.plan.selection = [...ids];
+  paint("planner");
+}
+
+/** Unfolds the picked summaries and everything inside them, all levels down. */
+export function unfoldSelected(): void {
+  const project = plan();
+  if (!project) return;
+  const { end } = outline(project.tasks);
+  const open = new Set<string>();
+  for (const id of state.plan.selection) {
+    const at = project.tasks.findIndex((task) => task.id === id);
+    for (let i = at; i >= 0 && i < end[at]!; i += 1) open.add(project.tasks[i]!.id);
+  }
+  if (!open.size) return toast("Pick the summary tasks to unfold.", "info");
+  edit(() => {
+    project.view.collapsed = project.view.collapsed.filter((id) => !open.has(id));
+  }, "doc", "planner");
+}
+
+/** Every summary folded, or none. */
+export function foldEverything(shut: boolean): void {
+  edit(() => {
+    const project = plan();
+    if (!project) return;
+    const { summary } = outline(project.tasks);
+    project.view.collapsed = shut ? project.tasks.filter((_, i) => summary[i]).map((task) => task.id) : [];
+  }, "doc", "planner");
+}
+
+/** Project's Show Outline Level: tasks down to `level` show, deeper ones fold away. */
+export function showLevel(level: number): void {
+  edit(() => {
+    const project = plan();
+    if (!project) return;
+    const { summary } = outline(project.tasks);
+    project.view.collapsed = project.tasks.filter((task, i) => summary[i] && task.level >= level).map((task) => task.id);
+  }, "doc", "planner");
+}
+
 /* ------------------------------------------------------------------ *
  * Editing a cell, or a field in the details
  * ------------------------------------------------------------------ */

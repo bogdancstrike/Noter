@@ -4115,3 +4115,51 @@ body.pl-dragging * {
 .pl-dropline--blocked {
   background: #d1342f;
 }
+
+/* The planner's save button wears a dot while there are unsaved changes. */
+.pl-save {
+  position: relative;
+}
+
+.pl-dirty {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  margin-right: 2px;
+}
+
+#planner-bar .btn:disabled {
+  opacity: 0.35;
+}
+
+/* Buttons in the planner's bars keep to one line. */
+#planner-bar .btn,
+#planner-bar .segment,
+.pl-tools .btn,
+.pl-tools .segment {
+  white-space: nowrap;
+}
+
+.pl-zoom .segment {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.pl-tools .pl-filter {
+  width: 200px;
+}
+
+/* A narrower window: the view tabs keep their icons (and a tooltip),
+   the one in use keeps its name too; the task form takes a third of the
+   height at most, so the chart keeps its rows. */
+@media (max-width: 1400px) {
+  .pl-tabs .segment:not(.segment--on) span {
+    display: none;
+  }
+}
+
+.pl-details {
+  max-height: min(300px, 34vh);
+}

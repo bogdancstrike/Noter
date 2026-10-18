@@ -83,9 +83,16 @@ Click a summary's caret in the chart to fold it right there.
 ## The planner
 
 The bar across the top holds the plan's name (click to rename), the
-views, the time scale, **Critical path**, **Links**, **Baseline**,
-**Today**, **Export** and **Done** (or `Esc`). Everything you do is on
-the note's undo stack: `Ctrl Z` and `Ctrl Shift Z` work as anywhere else.
+views, **Undo** and **Redo**, **Discard changes**, **Save** (with an
+orange dot while there are unsaved changes), **Export** and **Done** (or
+`Esc`). Everything you do is on the note's undo stack: the buttons,
+`Ctrl Z` and `Ctrl Shift Z` all step through it, and undoing back to what
+was saved clears the unsaved dot.
+
+**Discard changes** (also *File → Discard changes*) asks first, then puts
+the plan back as it was last saved — or as it was opened, for a plan not
+saved yet. That is one more step on the undo stack, so Undo brings the
+changes back if it was a mistake.
 
 ### Gantt chart
 
@@ -96,9 +103,16 @@ widen the sheet.
 Above the chart:
 
 - **The toolbar**: + Task, + Milestone, Delete, Outdent, Indent, move
-  up and down, Link, Unlink, Phases only, Set or Clear baseline, and the
-  **filter** box (tasks by name or WBS number; their summaries stay for
-  context).
+  up and down, Recurring, Split, Link, Unlink, **Outline**, Set or Clear
+  baseline; then the view — Day / Week / Month, **Critical path**,
+  **Links**, **Baseline**, **Today** — and the **filter** box (tasks by
+  name or WBS number; their summaries stay for context).
+- **Outline** folds and unfolds: *Fold selected* (the picked summaries,
+  or the summaries the picked tasks are in), *Unfold selected* (all levels
+  under them), *Fold all*, *Unfold all*, and *Show level 1, 1–2, 1–3 …*
+  as Project's Show Outline Level. The same entries are on the right-click
+  menu; the keys are Project's: `Alt Shift −` folds, `Alt Shift =`
+  unfolds, `Alt Shift *` shows everything.
 - **The Timeline**: the whole plan in one strip — phases as coloured
   blocks (in lanes where they overlap), milestones as diamonds, today as
   a line, and a frame round the stretch the chart is showing. Click it

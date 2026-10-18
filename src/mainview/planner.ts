@@ -66,6 +66,10 @@ import {
   dropBaseline,
   dropRow,
   foldAll,
+  foldEverything,
+  foldSelected,
+  showLevel,
+  unfoldSelected,
   indent,
   link,
   linkSelected,
@@ -95,7 +99,7 @@ import {
   unlinkSelected,
   type TaskField,
 } from "./plannerops";
-import { file, paint, planner, state, type PlannerTab } from "./state";
+import { canRedo, canUndo, file, paint, planner, redo, state, undo, type PlannerTab } from "./state";
 
 /**
  * The planner: a project block opened over the whole window, the way the
@@ -272,8 +276,10 @@ function paintBar(project: Project): void {
     menu(exportButton, entries);
   });
 
+  // The Gantt chart keeps its view controls on its own toolbar row; the
+  // other views, which have room up here, keep theirs in the bar.
   const scale =
-    state.plan.tab === "gantt" || state.plan.tab === "usage"
+    state.plan.tab === "usage"
       ? h(
           "div.segmented",
           {},
@@ -301,16 +307,33 @@ function paintBar(project: Project): void {
       "div.studio__right",
       {},
       scale,
-      state.plan.tab === "gantt" || state.plan.tab === "network" || state.plan.tab === "calendar"
+      state.plan.tab === "network" || state.plan.tab === "calendar"
         ? toggle("Critical path", view.critical, "Tasks that decide the finish date, in red", () => toggleView("critical"))
         : null,
-      state.plan.tab === "gantt" ? toggle("Links", view.links, "Arrows between linked tasks", () => toggleView("links")) : null,
-      state.plan.tab === "gantt" && project.tasks.some((task) => task.baseline)
-        ? toggle("Baseline", view.baseline, "Grey bars where the baseline had each task", () => toggleView("baseline"))
-        : null,
-      state.plan.tab === "gantt"
-        ? h("button.btn.btn--tiny", { text: "Today", title: "Scroll to today (status date)", onClick: () => scrollToDay(statusDay(project)) })
-        : null,
+      scale || state.plan.tab === "network" || state.plan.tab === "calendar" ? h("span.dgm__sep", {}) : null,
+      h("button.btn.btn--tiny", {
+        html: iconSvg("lucide:undo-2", 13),
+        title: `Undo (${MOD} Z)`,
+        disabled: !canUndo(),
+        onClick: () => undo(),
+      }),
+      h("button.btn.btn--tiny", {
+        html: iconSvg("lucide:redo-2", 13),
+        title: `Redo (${MOD} Shift Z)`,
+        disabled: !canRedo(),
+        onClick: () => redo(),
+      }),
+      h("button.btn.btn--tiny", {
+        html: `${iconSvg("lucide:rotate-ccw", 12)}<span>Discard changes</span>`,
+        title: "Go back to the plan as it was last saved (or opened)",
+        disabled: !state.dirty,
+        onClick: () => discardDialog(),
+      }),
+      h("button.btn.btn--tiny.pl-save", {
+        html: `${state.dirty ? `<span class="pl-dirty" title="Unsaved changes"></span>` : ""}${iconSvg("lucide:hard-drive-download", 12)}<span>Save</span>`,
+        title: `Save (${MOD} S)${state.dirty ? " \u2014 there are unsaved changes" : " \u2014 all saved"}`,
+        onClick: () => void file.save(),
+      }),
       exportButton,
       h("button.btn.btn--primary", { text: "Done", title: "Back to the page (Esc)", onClick: () => planner.close() }),
     ),
@@ -419,6 +442,62 @@ function syncScroll(cbody: HTMLElement): void {
   hideTip();
 }
 
+/** The outline's fold and unfold commands, shared by the toolbar and the row menu. */
+function outlineEntries(project: Project): MenuEntry[] {
+  const { summary } = outline(project.tasks);
+  const depth = Math.max(1, ...project.tasks.filter((_, i) => summary[i]).map((task) => task.level + 1));
+  const picked = state.plan.selection.length > 0;
+  return [
+    { label: "Fold selected", shortcut: "Alt Shift \u2212", disabled: !picked, run: () => foldSelected() },
+    { label: "Unfold selected (all levels)", shortcut: "Alt Shift =", disabled: !picked, run: () => unfoldSelected() },
+    { separator: true },
+    { label: "Fold all", run: () => foldEverything(true) },
+    { label: "Unfold all", shortcut: "Alt Shift *", run: () => foldEverything(false) },
+    { separator: true },
+    ...Array.from({ length: Math.min(depth, 6) }, (_, n) => ({
+      label: n === 0 ? "Show level 1 (phases only)" : `Show levels 1\u2013${n + 1}`,
+      run: () => showLevel(n + 1),
+    })),
+  ];
+}
+
+function outlineButton(project: Project): HTMLElement {
+  const folded = project.view.collapsed.length;
+  const button = h("button.btn.btn--tiny", {
+    html: `${iconSvg("lucide:list-tree", 12)}<span>Outline${folded ? ` \u00b7 ${folded} folded` : ""}</span>`,
+    title: "Fold or unfold the picked tasks, all of them, or show the outline to a level",
+  });
+  button.addEventListener("click", () => menu(button, outlineEntries(project)));
+  return button;
+}
+
+/** The Gantt chart's view controls, on its toolbar row: zoom, what is drawn, today. */
+function viewControls(project: Project): HTMLElement[] {
+  const view = project.view;
+  const toggle = (label: string, on: boolean, hint: string, run: () => void) =>
+    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", onClick: run });
+  return [
+    h(
+      "div.segmented.pl-zoom",
+      {},
+      ...GANTT_SCALES.map((entry) =>
+        h("button.segment", {
+          text: entry[0]!.toUpperCase() + entry.slice(1),
+          class: view.scale === entry ? "segment--on" : "",
+          title: `Zoom to ${entry}s (${MOD} + and ${MOD} \u2212)`,
+          onClick: () => setScale(entry),
+        }),
+      ),
+    ),
+    toggle("Critical path", view.critical, "Tasks that decide the finish date, in red", () => toggleView("critical")),
+    toggle("Links", view.links, "Arrows between linked tasks", () => toggleView("links")),
+    ...(project.tasks.some((task) => task.baseline)
+      ? [toggle("Baseline", view.baseline, "Grey bars where the baseline had each task", () => toggleView("baseline"))]
+      : []),
+    h("button.btn.btn--tiny", { text: "Today", title: "Scroll to today (status date)", onClick: () => scrollToDay(statusDay(project)) }),
+  ];
+}
+
 function tools(project: Project): HTMLElement {
   const picked = state.plan.selection.length;
   const button = (icon: string, label: string, hint: string, run: () => void, disabled = false) =>
@@ -461,18 +540,13 @@ function tools(project: Project): HTMLElement {
     button("lucide:link", "Link", `Link the picked tasks in order (${MOD} F2)`, () => linkSelected(), picked < 2),
     button("lucide:unlink", "Unlink", `Remove their links (${MOD} Shift F2)`, () => unlinkSelected(), !picked),
     h("span.dgm__sep", {}),
-    summary.some(Boolean)
-      ? button(
-          project.view.collapsed.length ? "lucide:maximize-2" : "lucide:list-tree",
-          project.view.collapsed.length ? "Expand all" : "Phases only",
-          "Fold every phase to its summary, or open them all",
-          () => foldAll(!project.view.collapsed.length),
-        )
-      : null,
+    summary.some(Boolean) ? outlineButton(project) : null,
     project.tasks.some((task) => task.baseline)
       ? button("lucide:flag", "Clear baseline", "Forget the saved baseline", () => dropBaseline())
       : button("lucide:flag", "Set baseline", "Save today's dates to compare later changes against", () => saveBaseline()),
     h("span.pl-tools__fill", {}),
+    ...viewControls(project),
+    h("span.dgm__sep", {}),
     filter,
     h("button.btn.btn--tiny", {
       text: state.plan.details ? "Hide details" : "Details",
@@ -868,9 +942,11 @@ function rowMenu(event: MouseEvent, project: Project, taskId: string): void {
     { label: "Outdent", shortcut: "Alt Shift \u2190", disabled: task.level <= 1, run: () => outdent() },
     { label: "Move up", shortcut: "Alt Shift \u2191", run: () => move(-1) },
     { label: "Move down", shortcut: "Alt Shift \u2193", run: () => move(1) },
+    { separator: true },
     ...(isSummary
       ? ([{ label: shut ? "Show its tasks" : "Fold its tasks", shortcut: shut ? "Alt \u2192" : "Alt \u2190", run: () => toggleCollapse(taskId) }] as MenuEntry[])
       : []),
+    ...outlineEntries(project),
     { separator: true },
     { label: "Link the picked tasks", shortcut: `${MOD} F2`, disabled: picked < 2, run: () => linkSelected() },
     { label: "Unlink", shortcut: `${MOD} Shift F2`, run: () => unlinkSelected() },
@@ -2010,6 +2086,19 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
   }
 
   if (event.altKey && event.shiftKey) {
+    // Project's outline keys: minus folds, plus unfolds, star shows all.
+    if (key === "-" || key === "_" || event.code === "Minus" || event.code === "NumpadSubtract") {
+      foldSelected();
+      return true;
+    }
+    if (key === "=" || key === "+" || event.code === "Equal" || event.code === "NumpadAdd") {
+      unfoldSelected();
+      return true;
+    }
+    if (key === "*" || event.code === "NumpadMultiply" || (event.code === "Digit8")) {
+      foldEverything(false);
+      return true;
+    }
     if (key === "ArrowRight") indent();
     else if (key === "ArrowLeft") outdent();
     else if (key === "ArrowUp") move(-1);
@@ -2296,4 +2385,27 @@ function usageView(project: Project): HTMLElement {
       ? h("div.pl-tablewrap", {}, h("table.pl-table.pl-usage", {}, h("thead", {}, head), h("tbody", {}, ...rows)))
       : h("p.pl-empty", { text: "No resources yet. Add them on the Resources tab, or type names into a task's Resource Names." }),
   );
+}
+
+/** Asks before throwing changes away; the browser's confirm() does not show here. */
+export function discardDialog(): void {
+  modal("Discard changes?", (close) => [
+    h(
+      "div.modal__body",
+      {},
+      h("p", { text: "Everything changed since the plan was last saved (or opened) goes. Undo brings it back if you change your mind." }),
+    ),
+    h(
+      "div.modal__foot",
+      {},
+      h("button.btn.btn--quiet", { text: "Keep my changes", onClick: close }),
+      h("button.btn.btn--danger", {
+        text: "Discard changes",
+        onClick: () => {
+          close();
+          file.revert();
+        },
+      }),
+    ),
+  ]);
 }

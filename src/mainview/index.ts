@@ -74,7 +74,7 @@ import {
   windowChrome,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
-import { mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
+import { discardDialog, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../shared/pictures";
 import { svgToPng } from "./raster";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
@@ -108,6 +108,7 @@ function fileEntries(): MenuEntry[] {
     ...(recent.length ? [{ separator: true }, ...recent] : []),
     { separator: true },
     { label: "Save", shortcut: `${modKey} S`, run: () => void file.save() },
+    { label: "Discard changes (revert to saved)", disabled: !state.dirty, run: () => discardDialog() },
     { label: "Save as", shortcut: `${modKey} ⇧ S`, run: () => void saveAsDialog() },
     {
       label: "Save every open note",

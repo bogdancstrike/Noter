@@ -163,6 +163,8 @@ export interface Session {
   /** What a save writes: the note, or its plan as MS Project XML. */
   format: SaveFormat;
   dirty: boolean;
+  /** The note as last saved or opened, as JSON: what Discard changes goes back to. */
+  original: string;
   pageId: string;
   blockId: string | null;
   dia: DiagramUI;
@@ -195,6 +197,7 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
     path,
     format,
     dirty: false,
+    original: JSON.stringify(doc),
     pageId: doc.pages[0]!.id,
     blockId: null,
     dia: {
@@ -408,7 +411,9 @@ function restore(doc: NoterDoc): void {
     const ids = new Set(diagram.elements.map((element) => element.id));
     for (const id of [...state.dia.selection]) if (!ids.has(id)) state.dia.selection.delete(id);
   }
-  state.dirty = true;
+  if (state.plan.blockId && !findBlock(state.doc, state.plan.blockId)) state.plan.blockId = null;
+  // Back where it was saved is not a change.
+  state.dirty = JSON.stringify(state.doc) !== activeNote().original;
   paint();
 }
 
@@ -1255,6 +1260,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter")
     if (already) {
       already.doc = doc;
       already.format = format;
+      already.original = JSON.stringify(doc);
       already.dirty = false;
       already.past.length = 0;
       already.future.length = 0;
@@ -1267,6 +1273,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter")
   const current = activeNote();
   if (untouched(current)) {
     current.doc = doc;
+    current.original = JSON.stringify(doc);
     current.path = path;
     current.format = format;
     current.dirty = false;
@@ -1507,6 +1514,7 @@ export const file = {
     }
     state.path = result.path;
     state.dirty = false;
+    activeNote().original = JSON.stringify(state.doc);
     void refreshRecent();
     void refreshTitle();
     paint("chrome");
@@ -1524,10 +1532,28 @@ export const file = {
     activeNote().format = format;
     state.path = result.path;
     state.dirty = false;
+    activeNote().original = JSON.stringify(state.doc);
     void refreshRecent();
     void refreshTitle();
     paint("chrome");
     toast(result.message, "ok");
+    return true;
+  },
+
+  /**
+   * Throws away everything since the note was last saved (or opened):
+   * the note goes back to that, and the step is on the undo stack, so
+   * Undo brings the changes back if that was a mistake.
+   */
+  revert(): boolean {
+    const note = activeNote();
+    if (!note.dirty) {
+      toast("Nothing to discard: no changes since the last save.", "info");
+      return false;
+    }
+    begin();
+    restore(JSON.parse(note.original) as NoterDoc);
+    toast("Changes discarded. Undo brings them back.", "ok");
     return true;
   },
 
