@@ -33,7 +33,11 @@ Any of these works:
 - **Drag the file onto the window.**
 - **Insert → Project plan from a file…** puts the plan into the note
   you are in, at the caret, instead of opening a new note.
-- **Insert → Project plan** starts a fresh one from a small worked plan.
+- **File → New project plan** (`Ctrl Shift N`, also first in the
+  **Project** menu) starts an empty plan in a tab of its own, straight
+  in the planner, with one task to type over; **New project plan from an
+  example** starts from a small worked plan instead.
+- **Insert → Project plan** puts a plan into the note you are in.
 
 An Excel task list (`.xlsx`) opens the same way: Noter's own export,
 Project's *Export to Excel*, or any sheet with at least a task-name

@@ -52,7 +52,7 @@ import {
 import { isBlank } from "../shared/richtext";
 import { docFromHtml } from "../shared/import";
 import { looksLikeMspdi, projectFromMspdi } from "../shared/mspdi";
-import { projectFromCsv } from "../shared/project";
+import { blankProject, projectFromCsv, starterProject } from "../shared/project";
 import { fromHtml, normalizeDoc } from "../shared/serialize";
 import { toast } from "./dom";
 import { docxRasters } from "./raster";
@@ -1432,6 +1432,20 @@ export const file = {
   async new(): Promise<void> {
     adopt(emptyDoc(), null);
     toast("New note");
+  },
+
+  /**
+   * A new plan in a tab of its own, opened straight in the planner:
+   * empty (one task to type over), or the small worked example.
+   */
+  async newProject(example = false): Promise<void> {
+    const doc = projectDoc(example ? starterProject() : blankProject());
+    adopt(doc, null);
+    const block = doc.pages[0]!.blocks[0]!;
+    planner.open(block.id);
+    state.plan.selection = [block.kind === "project" ? block.project.tasks[0]?.id ?? "" : ""].filter(Boolean);
+    paint("planner");
+    toast(example ? "A new plan from the example. Save it to keep it." : "A new plan. Rename it in the bar, and press Insert to add tasks.", "ok");
   },
 
   async open(path?: string): Promise<void> {

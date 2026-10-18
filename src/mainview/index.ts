@@ -99,6 +99,8 @@ function fileEntries(): MenuEntry[] {
   }));
   return [
     { label: "New note", shortcut: `${modKey} N`, run: () => void file.new() },
+    { label: "New project plan", shortcut: `${modKey} ⇧ N`, run: () => void file.newProject() },
+    { label: "New project plan from an example", run: () => void file.newProject(true) },
     { label: "Open note", shortcut: `${modKey} O`, run: () => void file.open() },
     { label: "Open a project file (.mpp, .xml, .xlsx, .csv …)", run: () => void file.openProject() },
     { label: "Import an HTML document", run: () => void file.import() },
@@ -303,6 +305,9 @@ function projectEntries(): MenuEntry[] {
     page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
   );
   return [
+    { label: "New project plan", shortcut: `${modKey} ⇧ N`, run: () => void file.newProject() },
+    { label: "New project plan from an example", run: () => void file.newProject(true) },
+    { separator: true },
     { label: "Open a Microsoft Project file (.mpp, .xml) …", shortcut: `${modKey} O`, run: () => void file.openProject() },
     { label: "Open an Excel or CSV task list …", run: () => void file.openProject() },
     { separator: true },
@@ -1616,6 +1621,11 @@ document.addEventListener("keydown", (event) => {
     if (key === "n" && !event.shiftKey) {
       event.preventDefault();
       void file.new();
+      return;
+    }
+    if (key === "n" && event.shiftKey) {
+      event.preventDefault();
+      void file.newProject();
       return;
     }
     if (key === "o") {

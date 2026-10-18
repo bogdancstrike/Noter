@@ -247,6 +247,20 @@ export function emptyProject(name = "New project", start = todayIso()): Project 
 }
 
 /**
+ * A plan to start real work in: a name, today as its start, and one
+ * task to type over. The planner's Insert adds the rest.
+ */
+export function blankProject(name = "New project", start = todayIso()): Project {
+  const project = emptyProject(name, start);
+  const cal = workCalendar(project.calendar);
+  project.start = isoDate(nextWorkday(cal, dayNumber(start)));
+  project.tasks = [makeTask({ name: "Task 1", start: project.start, duration: 1 })];
+  assignUids(project);
+  schedule(project);
+  return project;
+}
+
+/**
  * A small plan to start from, so a new block shows what it is for: two
  * phases, links of three kinds, a milestone and two people.
  */

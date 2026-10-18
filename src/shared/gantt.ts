@@ -172,7 +172,10 @@ function darker(hex: string, amount = 0.28): string {
  * The span of days the chart covers: the plan with a little room either
  * side, starting on a Monday (or the 1st, by the month).
  */
-function range(project: Project, info: TaskInfo[], scale: GanttScale, today: number): { d0: number; d1: number } {
+/** The least a chart on screen spans, so a new plan does not sit in a sliver of the chart. */
+const MIN_SPAN: Record<GanttScale, number> = { day: 42, week: 112, month: 365 };
+
+function range(project: Project, info: TaskInfo[], scale: GanttScale, today: number, fill = false): { d0: number; d1: number } {
   const days = info.flatMap((entry) => [entry.start, entry.finish, entry.rollStart, entry.rollFinish]);
   for (const task of project.tasks) {
     if (task.baseline && isIsoDate(task.baseline.start)) days.push(dayNumber(task.baseline.start), dayNumber(task.baseline.finish));
@@ -180,6 +183,7 @@ function range(project: Project, info: TaskInfo[], scale: GanttScale, today: num
   }
   let lo = days.length ? Math.min(...days) : dayNumber(project.start);
   let hi = days.length ? Math.max(...days) : lo + 30;
+  if (fill) hi = Math.max(hi, lo + MIN_SPAN[scale]);
   if (Math.abs(today - lo) < 120 || Math.abs(today - hi) < 120) {
     lo = Math.min(lo, today);
     hi = Math.max(hi, today);
@@ -226,7 +230,8 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
   const cal = workCalendar(project.calendar);
   const todayIsoText = options.today !== undefined ? options.today : project.statusDate;
   const today = dayNumber(todayIsoText && isIsoDate(todayIsoText) ? todayIsoText : todayIso());
-  const { d0, d1 } = range(project, info, scale, today);
+  // On screen a short plan still fills the chart; in print it is as wide as it is.
+  const { d0, d1 } = range(project, info, scale, today, interactive);
   const ppd = DAY_WIDTH[scale];
   const chartW = Math.ceil((d1 - d0) * ppd);
   const x0 = tableW;

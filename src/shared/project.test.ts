@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   addLink,
+  blankProject,
   addWorkdays,
   chainTasks,
   clockText,
@@ -660,5 +661,14 @@ describe("recurring tasks", () => {
   test("a rule that never lands is refused", () => {
     const project = plan({ name: "x" });
     expect(insertRecurring(project, null, "Never", rule({ weekdays: [0, 6] }))).toBe("That rule never falls on a working day.");
+  });
+});
+
+describe("a new plan", () => {
+  test("starts today (or the next working day) with one task to type over", () => {
+    const project = blankProject("Mine", "2026-10-17");
+    expect(project.name).toBe("Mine");
+    expect(project.start).toBe("2026-10-19");
+    expect(project.tasks.map((task) => [task.name, task.start, task.duration])).toEqual([["Task 1", "2026-10-19", 1]]);
   });
 });
