@@ -1752,7 +1752,16 @@ export function parseCsv(text: string): string[][] {
  * predecessors name rows of the file.
  */
 export function projectFromCsv(text: string, name = "Imported plan"): Project {
-  const rows = parseCsv(text.replace(/^﻿/, ""));
+  return projectFromRows(parseCsv(text.replace(/^\uFEFF/, "")), name);
+}
+
+/**
+ * A plan from rows of cells, a header first: what a CSV file or a
+ * spreadsheet's task sheet holds. `outline` is each row's grouping depth
+ * in the spreadsheet (0 at the top), used when there is no level or WBS
+ * column to say how tasks nest.
+ */
+export function projectFromRows(rows: string[][], name = "Imported plan", outline?: number[]): Project {
   const project = emptyProject(name);
   if (rows.length < 2) return project;
   const head = rows[0]!.map((cell) => cell.trim().toLowerCase());
@@ -1762,7 +1771,7 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
     wbs: col("wbs", "outline number"),
     level: col("outline level", "level", "nivel"),
     name: col("name", "task name", "task", "nume", "activitate"),
-    duration: col("duration", "durata", "durată"),
+    duration: col("duration", "duration (days)", "durata", "durată"),
     start: col("start", "start date", "inceput", "început"),
     finish: col("finish", "end", "finish date", "end date", "sfarsit", "sfârșit"),
     preds: col("predecessors", "predecesori", "depends on"),
@@ -1782,7 +1791,12 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
     const finishWhen = parseDateTime(get(c.finish));
     const start = startWhen?.date ?? project.start;
     const finish = finishWhen?.date ?? null;
-    const level = c.level >= 0 ? parseInt(get(c.level), 10) || 1 : c.wbs >= 0 ? get(c.wbs).split(".").length : 1;
+    const level =
+      c.level >= 0
+        ? parseInt(get(c.level), 10) || 1
+        : c.wbs >= 0 && get(c.wbs)
+          ? get(c.wbs).split(".").length
+          : (outline?.[i + 1] ?? 0) + 1;
     const duration = parseDuration(get(c.duration));
     const task = makeTask({
       name: get(nameCol),

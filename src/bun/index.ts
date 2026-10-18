@@ -218,7 +218,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
             (
               await Utils.openFileDialog({
                 startingFolder: homeDirectory(),
-                allowedFileTypes: [...PROJECT_EXTENSIONS, ".xml", ".csv"].map((ext) => ext.slice(1)).join(","),
+                allowedFileTypes: [...PROJECT_EXTENSIONS, ".xml", ".csv", ".xlsx", ".xlsm"].map((ext) => ext.slice(1)).join(","),
                 canChooseFiles: true,
                 canChooseDirectory: false,
                 allowsMultipleSelection: false,

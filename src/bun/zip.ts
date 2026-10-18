@@ -1,4 +1,4 @@
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 /**
  * Just enough of a zip writer for a .docx.
@@ -97,4 +97,45 @@ export function zip(entries: ZipEntry[]): Uint8Array {
     at += part.length;
   }
   return out;
+}
+
+/**
+ * Reads a zip: every entry's name and bytes. Enough for an .xlsx from
+ * Excel, LibreOffice or Google Sheets: stored and deflated entries, the
+ * sizes taken from the central directory so data descriptors are fine.
+ * No zip64, no encryption.
+ */
+export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries = new Map<string, Uint8Array>();
+  // The end-of-central-directory record is in the last 64 KiB.
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65_557); i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) throw new Error("This is not a zip file.");
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  for (let n = 0; n < count; n += 1) {
+    if (view.getUint32(at, true) !== 0x02014b50) throw new Error("The zip's directory is damaged.");
+    const method = view.getUint16(at + 10, true);
+    const packed = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+    const localName = view.getUint16(local + 26, true);
+    const localExtra = view.getUint16(local + 28, true);
+    const start = local + 30 + localName + localExtra;
+    const body = bytes.subarray(start, start + packed);
+    if (method === 0) entries.set(name, body);
+    else if (method === 8) entries.set(name, new Uint8Array(inflateRawSync(body)));
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  return entries;
 }

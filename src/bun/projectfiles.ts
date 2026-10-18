@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { projectDoc } from "../shared/document";
 import { looksLikeMspdi, projectFromMspdi, toMspdi } from "../shared/mspdi";
-import { projectFromCsv, projectToCsv } from "../shared/project";
+import { projectFromCsv, projectFromRows, projectToCsv } from "../shared/project";
+import { readWorkbook } from "../shared/xlsxread";
 import type { NoterDoc, Project, ProjectBlock } from "../shared/types";
 import { toXlsx } from "./xlsx";
+import { unzip } from "./zip";
 
 /**
  * Project files in and out.
@@ -38,6 +40,9 @@ export const PROJECT_EXTENSIONS = [
   ".cdpz",
 ];
 
+/** Read here rather than by MPXJ: a task list in a spreadsheet. */
+export const SHEET_EXTENSIONS = [".xlsx", ".xlsm"];
+
 export function isBinaryProject(name: string): boolean {
   return PROJECT_EXTENSIONS.includes(extname(name).toLowerCase());
 }
@@ -48,7 +53,7 @@ export function isBinaryProject(name: string): boolean {
  */
 export function isProjectFile(path: string): boolean {
   const ext = extname(path).toLowerCase();
-  if (isBinaryProject(path) || ext === ".csv") return true;
+  if (isBinaryProject(path) || ext === ".csv" || SHEET_EXTENSIONS.includes(ext)) return true;
   if (ext !== ".xml") return false;
   try {
     return looksLikeMspdi(readFileSync(path, "utf8").slice(0, 20000));
@@ -131,6 +136,7 @@ function stem(name: string): string {
 export async function readProject(path: string): Promise<Project> {
   const ext = extname(path).toLowerCase();
   if (ext === ".csv") return projectFromCsv(readFileSync(path, "utf8"), stem(path));
+  if (SHEET_EXTENSIONS.includes(ext)) return projectFromWorkbook(new Uint8Array(readFileSync(path)), stem(path));
   if (ext === ".xml") {
     const text = readFileSync(path, "utf8");
     if (!looksLikeMspdi(text)) throw new Error(`${basename(path)} is XML, but not an MS Project file.`);
@@ -152,6 +158,25 @@ export async function readProjectBytes(base64: string, name: string): Promise<Pr
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/**
+ * A plan from an Excel workbook's task sheet: Noter's own export, Project's
+ * "export to Excel", or a hand-made list with at least a name column.
+ */
+export function projectFromWorkbook(bytes: Uint8Array, name: string): Project {
+  let entries: Map<string, Uint8Array>;
+  try {
+    entries = unzip(bytes);
+  } catch {
+    throw new Error(`${name} is not an Excel workbook (.xlsx).`);
+  }
+  const decoder = new TextDecoder();
+  const parts = new Map<string, string>();
+  for (const [part, data] of entries) if (part.endsWith(".xml") || part.endsWith(".rels")) parts.set(part, decoder.decode(data));
+  const sheet = readWorkbook(parts);
+  if (sheet.rows.length < 2) throw new Error(`The sheet ${sheet.name} in ${name} has no tasks under its header.`);
+  return projectFromRows(sheet.rows, name, sheet.levels);
 }
 
 export async function openProject(path: string): Promise<NoterDoc> {

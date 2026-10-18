@@ -197,7 +197,7 @@ export function withExtension(path: string): string {
 
 export function looksLikeNote(name: string): boolean {
   const lower = name.toLowerCase();
-  return /\.(noter\.html|html|noter\.json|json|xml|csv)$/.test(lower) || PROJECT_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  return /\.(noter\.html|html|noter\.json|json|xml|csv|xlsx|xlsm)$/.test(lower) || PROJECT_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
 /* ------------------------------------------------------------------ *

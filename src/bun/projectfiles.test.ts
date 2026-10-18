@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyDoc, newPage, projectBlock, projectDoc } from "../shared/document";
 import { toMspdi } from "../shared/mspdi";
-import { projectToCsv, starterProject } from "../shared/project";
+import { formatPredecessors, projectToCsv, schedule, starterProject } from "../shared/project";
 import { inflateRawSync } from "node:zlib";
-import { convertWithMpxj, isProjectFile, mppProjectDir, readProject, readProjectBytes, writeProject } from "./projectfiles";
+import { convertWithMpxj, isProjectFile, mppProjectDir, projectFromWorkbook, readProject, readProjectBytes, writeProject } from "./projectfiles";
+import { zip } from "./zip";
 import { toXlsx } from "./xlsx";
 
 const MON = "2026-10-05";
@@ -118,4 +119,62 @@ describe("project files", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("Excel task lists", () => {
+  test("Noter's own workbook reads back as the plan it came from", () => {
+    const project = starterProject(MON);
+    project.tasks[1]!.percent = 50;
+    project.tasks[1]!.duration = 2.5;
+    project.tasks[4]!.deadline = "2026-11-02";
+    schedule(project);
+    const back = projectFromWorkbook(toXlsx(project), "Back");
+    expect(back.tasks.map((t) => [t.name, t.level, t.start, t.finish, t.duration])).toEqual(
+      project.tasks.map((t) => [t.name, t.level, t.start, t.finish, t.duration]),
+    );
+    expect(back.tasks.map((t) => formatPredecessors(back, t))).toEqual(project.tasks.map((t) => formatPredecessors(project, t)));
+    expect(back.tasks[1]!.percent).toBe(50);
+    expect(back.tasks[4]!.deadline).toBe("2026-11-02");
+    expect(back.resources.map((r) => r.name).sort()).toEqual(["Ana", "Dan"]);
+  });
+
+  test("a hand-made sheet: shared strings, real date cells, nesting by row grouping", () => {
+    const rel = (id: string, target: string, type = "worksheet") =>
+      `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
+    const bytes = zip([
+      { name: "[Content_Types].xml", data: `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>` },
+      { name: "xl/workbook.xml", data: `<workbook xmlns:r="r"><sheets><sheet name="Plan" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+      { name: "xl/_rels/workbook.xml.rels", data: `<Relationships>${rel("rId1", "worksheets/sheet1.xml")}</Relationships>` },
+      { name: "xl/sharedStrings.xml", data: `<sst><si><t>Activitate</t></si><si><t>Durata</t></si><si><t>Start</t></si><si><t>Faza 1</t></si><si><r><t>Analiz</t></r><r><t>ă</t></r></si></sst>` },
+      { name: "xl/styles.xml", data: `<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>` },
+      {
+        name: "xl/worksheets/sheet1.xml",
+        data:
+          `<worksheet><sheetData>` +
+          `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>` +
+          `<row r="2"><c r="A2" t="s"><v>3</v></c></row>` +
+          `<row r="3" outlineLevel="1"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>3</v></c><c r="C3" s="1"><v>46301</v></c></row>` +
+          `</sheetData></worksheet>`,
+      },
+    ]);
+    const project = projectFromWorkbook(bytes, "Plan");
+    expect(project.tasks.map((t) => [t.name, t.level])).toEqual([["Faza 1", 1], ["Analiză", 2]]);
+    expect(project.tasks[1]!.duration).toBe(3);
+    expect(project.tasks[1]!.start).toBe("2026-10-06");
+  });
+
+  test("not a workbook is said so", () => {
+    expect(() => projectFromWorkbook(new TextEncoder().encode("hello"), "x")).toThrow("not an Excel workbook");
+  });
+
+  test("an .xlsx opens as a plan", async () => {
+    const dir = scratch();
+    try {
+      writeFileSync(join(dir, "plan.xlsx"), toXlsx(starterProject(MON)));
+      expect(isProjectFile(join(dir, "plan.xlsx"))).toBe(true);
+      expect((await readProject(join(dir, "plan.xlsx"))).tasks.length).toBe(7);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

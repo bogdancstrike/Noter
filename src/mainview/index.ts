@@ -98,7 +98,7 @@ function fileEntries(): MenuEntry[] {
   return [
     { label: "New note", shortcut: `${modKey} N`, run: () => void file.new() },
     { label: "Open note", shortcut: `${modKey} O`, run: () => void file.open() },
-    { label: "Open a project file (.mpp, .xml, .csv …)", run: () => void file.openProject() },
+    { label: "Open a project file (.mpp, .xml, .xlsx, .csv …)", run: () => void file.openProject() },
     { label: "Import an HTML document", run: () => void file.import() },
     { label: "Open sample", run: () => void file.sample() },
     { separator: true },
@@ -1606,7 +1606,7 @@ document.addEventListener("keydown", (event) => {
  * ------------------------------------------------------------------ */
 
 /** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
-const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
+const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz|xlsx|xlsm)$/i;
 
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
