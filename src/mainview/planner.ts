@@ -11,6 +11,7 @@ import {
 } from "../shared/gantt";
 import { iconSvg } from "../shared/icons";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "../shared/planviews";
+import type { PlanView } from "../shared/pictures";
 import { hoursLabel, overallocatedTasks, resourceUsage } from "../shared/usage";
 import {
   calendarOf,
@@ -121,6 +122,18 @@ let exportHandler: (format: ExportFormat, blockId: string) => void = () => {};
 
 export function setPlannerExport(handler: (format: ExportFormat, blockId: string) => void): void {
   exportHandler = handler;
+}
+
+/** Set by the shell: a picture of one of a plan's views, or the dialog to choose one. */
+let pictureHandler: (blockId: string, view?: PlanView, format?: "png" | "svg") => void = () => {};
+
+export function setPlanPictureExport(handler: (blockId: string, view?: PlanView, format?: "png" | "svg") => void): void {
+  pictureHandler = handler;
+}
+
+/** A picture of a plan: straight to the view and format given, or a dialog to choose them. */
+export function exportPlanPicture(blockId: string, view?: PlanView, format?: "png" | "svg"): void {
+  pictureHandler(blockId, view, format);
 }
 
 export function mountPlanner(root: HTMLElement, barHost: HTMLElement, bodyHost: HTMLElement): void {
@@ -240,7 +253,14 @@ function paintBar(project: Project): void {
       { label: "MS Project XML (.xml)", run: () => exportHandler("mspdi", blockId) },
       { label: "Excel workbook (.xlsx)", run: () => exportHandler("xlsx", blockId) },
       { label: "CSV task list (.csv)", run: () => exportHandler("csv", blockId) },
-      { label: "Chart as SVG", run: () => exportHandler("svg", blockId) },
+      { separator: true },
+      { label: "Gantt chart as PNG", run: () => pictureHandler(blockId, "gantt", "png") },
+      { label: "Gantt chart as SVG", run: () => pictureHandler(blockId, "gantt", "svg") },
+      { label: "Timeline as PNG", run: () => pictureHandler(blockId, "timeline", "png") },
+      { label: "Network diagram as PNG", run: () => pictureHandler(blockId, "network", "png") },
+      { label: "Calendar month as PNG", run: () => pictureHandler(blockId, "calendar", "png") },
+      { label: "Resource usage as PNG", run: () => pictureHandler(blockId, "usage", "png") },
+      { label: "Picture of any view\u2026", run: () => pictureHandler(blockId) },
       { separator: true },
       { label: "PDF of the note", run: () => exportHandler("pdf", blockId) },
       { label: "Word document of the note", run: () => exportHandler("docx", blockId) },

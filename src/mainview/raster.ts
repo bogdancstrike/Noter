@@ -91,3 +91,12 @@ export async function docxRasters(doc: NoterDoc): Promise<Record<string, string>
   await Promise.all(jobs);
   return out;
 }
+
+/**
+ * A drawing as a PNG data URI, at `scale` times its size for a sharp
+ * picture, kept under the pixel budget for a very large plan.
+ */
+export async function svgToPng(svg: string, scale = 2): Promise<string | null> {
+  const { width, height } = svgSize(svg);
+  return toPng(svgSource(svg), width, height, scale);
+}

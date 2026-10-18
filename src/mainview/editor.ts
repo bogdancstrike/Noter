@@ -32,6 +32,7 @@ import {
   type TableStyle,
 } from "../shared/types";
 import { sequenceBlockView } from "./sequenceview";
+import { exportPlanPicture } from "./planner";
 import { timelineBlockView } from "./timelineview";
 import {
   clearColours,
@@ -1528,6 +1529,11 @@ function projectBlockView(block: ProjectBlock): HTMLElement {
           })
         : null,
       columnsButton,
+      h("button.btn.btn--tiny", {
+        text: "Picture",
+        title: "Export the Gantt chart, timeline, network, calendar or usage as PNG or SVG",
+        onClick: () => exportPlanPicture(block.id),
+      }),
       summaries.length
         ? h("button.btn.btn--tiny", {
             text: view.collapsed.length ? "Expand all" : "Phases only",

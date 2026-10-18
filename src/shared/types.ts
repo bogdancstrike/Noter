@@ -1501,6 +1501,14 @@ export type AppRPC = {
         };
         response: SaveResult;
       };
+      /**
+       * A picture the view made of a plan: SVG as text, PNG as a data URI
+       * (only the view can draw one). Written where the person chooses.
+       */
+      exportImage: {
+        params: { data: string; format: "svg" | "png"; directory?: string; filename?: string };
+        response: SaveResult;
+      };
       /** Native three-way prompt before work would be discarded. */
       confirmDiscard: {
         params: { action: string; detail?: string };

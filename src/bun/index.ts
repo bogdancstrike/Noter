@@ -1,4 +1,5 @@
 import { BrowserView, BrowserWindow, Utils } from "electrobun/bun";
+import { writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   fileInfo,
@@ -346,6 +347,35 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         try {
           const written = await writeExport(doc, join(folder, `${stem}${suffix}`), format, diagramId, rasters);
           return { cancelled: false, path: null, message: `Exported ${basename(written)}` };
+        } catch (error) {
+          return failed(error instanceof Error ? error.message : String(error));
+        }
+      },
+
+      exportImage: async ({
+        data,
+        format,
+        directory,
+        filename,
+      }: {
+        data: string;
+        format: "svg" | "png";
+        directory?: string;
+        filename?: string;
+      }): Promise<SaveResult> => {
+        const folder = directory ?? (await pickFolder());
+        if (!folder) return { cancelled: true, path: null, message: "" };
+        const stem = ((filename ?? "").trim() || "plan").replace(/\.(svg|png)$/i, "");
+        const target = join(folder, `${stem}.${format}`);
+        try {
+          if (format === "svg") {
+            writeFileSync(target, data.startsWith("<?xml") ? data : `<?xml version="1.0" encoding="UTF-8"?>\n${data}`, "utf8");
+          } else {
+            const base64 = /^data:image\/png;base64,(.*)$/s.exec(data)?.[1];
+            if (!base64) return failed("The picture could not be drawn.");
+            writeFileSync(target, new Uint8Array(Buffer.from(base64, "base64")));
+          }
+          return { cancelled: false, path: null, message: `Exported ${basename(target)}` };
         } catch (error) {
           return failed(error instanceof Error ? error.message : String(error));
         }

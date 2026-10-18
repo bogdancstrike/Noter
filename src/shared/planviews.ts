@@ -259,3 +259,102 @@ export function monthTitle(month: string): string {
   const [y, m] = month.split("-").map(Number) as [number, number];
   return `${MONTH_LONG[m - 1]} ${y}`;
 }
+
+/* ------------------------------------------------------------------ *
+ * Timeline
+ * ------------------------------------------------------------------ */
+
+export interface TimelineOptions {
+  width?: number;
+  today?: string | null;
+}
+
+/**
+ * Project's Timeline view as a picture: the whole plan across one line,
+ * its phases as blocks (in lanes where they overlap), its milestones as
+ * labelled diamonds, the months marked off, and today.
+ */
+export function renderTimeline(project: Project, options: TimelineOptions = {}): { svg: string; width: number; height: number } {
+  const { info, start, finish } = schedule(project, false);
+  const phases = phaseOf(project);
+  const width = options.width ?? 1200;
+  const pad = 24;
+  const inner = width - pad * 2;
+  const total = Math.max(1, finish - start + 1);
+  const x = (day: number) => pad + ((day - start) / total) * inner;
+  // Room above the bars for milestone labels, only when there are milestones.
+  const hasMilestones = project.tasks.some((task, i) => !info[i]!.summary && (task.milestone || task.duration === 0));
+  const lanesTop = hasMilestones ? 64 : 16;
+  const laneH = 24;
+
+  const laneEnds: number[] = [];
+  const bars: string[] = [];
+  project.tasks.forEach((task, i) => {
+    if (task.level !== 1) return;
+    const entry = info[i]!;
+    if (!entry.summary && (task.milestone || task.duration === 0)) return;
+    let lane = laneEnds.findIndex((end) => end < entry.start);
+    if (lane < 0) lane = laneEnds.length;
+    laneEnds[lane] = entry.finish;
+    const left = x(entry.start);
+    const w = Math.max(3, x(entry.finish + 1) - left);
+    const y = lanesTop + lane * laneH;
+    const colour = task.color || phaseColour(phases[i]!);
+    bars.push(
+      `<rect x="${left.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${laneH - 4}" rx="3" fill="${colour}"/>` +
+        `<text x="${(left + 6).toFixed(1)}" y="${y + 14}" font-size="11" fill="#ffffff">${escapeHtml(fit(task.name, w - 10, 11))}</text>`,
+    );
+  });
+  const lanesH = Math.max(1, laneEnds.length) * laneH;
+  const axisY = lanesTop + lanesH + 10;
+
+  // Milestones above the bars, staggered so their labels do not collide.
+  const marks: string[] = [];
+  let lastLabelEnd = -Infinity;
+  let row = 0;
+  project.tasks.forEach((task, i) => {
+    if (info[i]!.summary || !(task.milestone || task.duration === 0)) return;
+    const cx = x(info[i]!.start + 1);
+    const label = `${task.name} · ${formatDate(isoDate(info[i]!.start))}`;
+    row = cx < lastLabelEnd + 8 ? (row + 1) % 2 : 0;
+    const ly = 22 + row * 16;
+    lastLabelEnd = cx + label.length * 6;
+    marks.push(
+      `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${ly + 4}" y2="${axisY}" stroke="#cbd5e1" stroke-dasharray="2 2"/>` +
+        `<path d="M${cx.toFixed(1)} ${ly - 6}l6 6l-6 6l-6 -6z" fill="${INK}"/>` +
+        `<text x="${(cx + 9).toFixed(1)}" y="${ly + 4}" font-size="10.5" fill="${INK}">${escapeHtml(label)}</text>`,
+    );
+  });
+
+  const ticks: string[] = [];
+  for (let day = start; day <= finish + 1; day += 1) {
+    const date = new Date(day * 86_400_000);
+    if (date.getUTCDate() !== 1 && day !== start) continue;
+    const tx = x(day);
+    ticks.push(
+      `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${axisY}" y2="${axisY + 6}" stroke="${DIM}"/>` +
+        `<text x="${(tx + 3).toFixed(1)}" y="${axisY + 18}" font-size="10" fill="${DIM}">${MONTH_LONG[date.getUTCMonth()]!.slice(0, 3)} ${date.getUTCFullYear()}</text>`,
+    );
+  }
+  const todayDay = dayNumber(options.today && isIsoDate(options.today) ? options.today : project.statusDate && isIsoDate(project.statusDate) ? project.statusDate : todayIso());
+  const today =
+    todayDay >= start && todayDay <= finish
+      ? `<line x1="${x(todayDay + 0.5).toFixed(1)}" x2="${x(todayDay + 0.5).toFixed(1)}" y1="${lanesTop - 6}" y2="${axisY}" stroke="#0b6e8a" stroke-width="2"/>` +
+        `<text x="${(x(todayDay + 0.5) + 4).toFixed(1)}" y="${axisY - 4}" font-size="9.5" font-weight="700" fill="#0b6e8a">Today</text>`
+      : "";
+  const height = axisY + 30;
+  const ends =
+    `<text x="${pad}" y="${height - 2}" font-size="10.5" font-weight="600" fill="${INK}">Start ${escapeHtml(formatDate(isoDate(start), true))}</text>` +
+    `<text x="${width - pad}" y="${height - 2}" text-anchor="end" font-size="10.5" font-weight="600" fill="${INK}">Finish ${escapeHtml(formatDate(isoDate(finish), true))}</text>`;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" class="noter-timeline-svg" viewBox="0 0 ${width} ${height + 6}" width="${width}" height="${height + 6}" font-family="${FONT}" font-size="11">` +
+    `<rect width="${width}" height="${height + 6}" fill="#ffffff"/>` +
+    `<line x1="${pad}" x2="${width - pad}" y1="${axisY}" y2="${axisY}" stroke="${DIM}"/>` +
+    ticks.join("") +
+    bars.join("") +
+    marks.join("") +
+    today +
+    ends +
+    `</svg>`;
+  return { svg, width, height: height + 6 };
+}

@@ -74,7 +74,9 @@ import {
   windowChrome,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
-import { mountPlanner, paintPlanner, plannerKey, setPlannerExport } from "./planner";
+import { mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
+import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../shared/pictures";
+import { svgToPng } from "./raster";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
 
 const titlebar = document.getElementById("titlebar")!;
@@ -124,7 +126,7 @@ function fileEntries(): MenuEntry[] {
           { label: "Export MS Project XML", run: () => void exportPlan("mspdi") },
           { label: "Export Excel workbook", run: () => void exportPlan("xlsx") },
           { label: "Export CSV task list", run: () => void exportPlan("csv") },
-          { label: "Export SVG of a plan", run: () => void exportPlan("svg") },
+          { label: "Export a picture of a plan (PNG, SVG)\u2026", run: () => void exportPlan("picture") },
           { separator: true },
         ] as MenuEntry[])
       : []),
@@ -984,8 +986,71 @@ async function exportAs(format: ExportFormat, diagramId?: string): Promise<void>
   );
 }
 
+/**
+ * A picture of a plan's view, PNG or SVG. The Gantt chart is the whole
+ * plan as it is shown — its zoom, columns, folding, critical path — and
+ * the planner's filter when that plan is open in it.
+ */
+async function exportPicture(blockId: string, view: PlanView, format: "png" | "svg"): Promise<void> {
+  const site = findBlock(state.doc, blockId);
+  if (!site || site.block.kind !== "project") return;
+  const project = site.block.project;
+  const open = state.plan.blockId === blockId;
+  const svg = planPicture(project, view, { filter: open ? state.plan.filter : "", month: open ? state.plan.month : null });
+  await nameDialog(
+    `Export ${PLAN_VIEW_LABEL[view].toLowerCase()} as ${format.toUpperCase()}`,
+    `${safeName(project.name)} - ${PLAN_VIEW_LABEL[view]}.${format}`,
+    async (dir, name) => {
+      const data = format === "svg" ? svg : await svgToPng(svg, 2);
+      if (!data) {
+        toast("The picture could not be drawn.", "error");
+        return;
+      }
+      const result = await rpc.exportImage({ data, format, directory: dir, filename: name });
+      toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
+    },
+  );
+}
+
+/** Which view, which format: then the file name. */
+function pictureDialog(blockId: string): void {
+  let view: PlanView = "gantt";
+  let format: "png" | "svg" = "png";
+  modal("Export a picture of the plan", (close) => [
+    h(
+      "div.modal__body",
+      {},
+      field("View", select(PLAN_VIEWS.map((entry) => ({ value: entry, label: PLAN_VIEW_LABEL[entry] })), view, (value) => (view = value as PlanView))),
+      field(
+        "Format",
+        select(
+          [
+            { value: "png", label: "PNG — a picture for slides, mail and chat" },
+            { value: "svg", label: "SVG — a drawing that stays sharp at any size" },
+          ],
+          format,
+          (value) => (format = value === "svg" ? "svg" : "png"),
+        ),
+      ),
+      h("p.hint", { text: "The Gantt chart comes out as it is shown: its zoom, columns, folding and critical path." }),
+    ),
+    h(
+      "div.modal__foot",
+      {},
+      h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+      h("button.btn.btn--primary", {
+        text: "Next",
+        onClick: () => {
+          close();
+          void exportPicture(blockId, view, format);
+        },
+      }),
+    ),
+  ]);
+}
+
 /** The plan formats: which plan, when the note holds more than one. */
-async function exportPlan(format: "mspdi" | "xlsx" | "csv" | "svg"): Promise<void> {
+async function exportPlan(format: "mspdi" | "xlsx" | "csv" | "svg" | "picture"): Promise<void> {
   const found = state.doc.pages.flatMap((page) =>
     page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
   );
@@ -994,8 +1059,9 @@ async function exportPlan(format: "mspdi" | "xlsx" | "csv" | "svg"): Promise<voi
     return;
   }
   const preferred = found.find((entry) => entry.block.id === state.plan.blockId) ?? (found.length === 1 ? found[0] : null);
+  const run = (blockId: string) => (format === "picture" ? pictureDialog(blockId) : void exportAs(format, blockId));
   if (preferred) {
-    await exportAs(format, preferred.block.id);
+    run(preferred.block.id);
     return;
   }
   modal("Export which plan?", (close) => [
@@ -1007,7 +1073,7 @@ async function exportPlan(format: "mspdi" | "xlsx" | "csv" | "svg"): Promise<voi
           text: `${entry.page.title} — ${blockSummary(entry.block)}`,
           onClick: () => {
             close();
-            void exportAs(format, entry.block.id);
+            run(entry.block.id);
           },
         }),
       ),
@@ -1640,6 +1706,10 @@ mountPlanner(
   document.getElementById("planner-bar")!,
   document.getElementById("planner-body")!,
 );
+setPlanPictureExport((blockId, view, format) => {
+  if (view && format) void exportPicture(blockId, view, format);
+  else pictureDialog(blockId);
+});
 setPlannerExport((format, blockId) => {
   if (format === "pdf" || format === "docx") void exportAs(format);
   else void exportAs(format, blockId);

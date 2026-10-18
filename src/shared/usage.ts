@@ -190,3 +190,68 @@ export function hoursLabel(hours: number): string {
 }
 
 export { isoDate };
+
+/**
+ * Resource Usage as a picture: the same table the planner shows, each
+ * resource with its tasks, the hours in each period, over-booked periods
+ * in red. For PNG and SVG exports.
+ */
+export function renderUsage(project: Project, scale: GanttScale = "week"): { svg: string; width: number; height: number } {
+  const usage = resourceUsage(project, scale);
+  const nameW = 300;
+  const workW = 64;
+  const cellW = scale === "day" ? 46 : 58;
+  const rowH = 22;
+  const headH = 30;
+  const rows: { label: string; total: number; hours: number[]; over?: boolean[]; resource: boolean }[] = [];
+  for (const row of usage.rows) {
+    rows.push({ label: `${row.resource.name} (${Math.round(row.resource.maxUnits * 100)}%)`, total: row.total, hours: row.hours, over: row.over, resource: true });
+    for (const assignment of row.assignments) {
+      rows.push({
+        label: `${assignment.index + 1}  ${assignment.task.name}${assignment.units !== 1 ? ` [${Math.round(assignment.units * 100)}%]` : ""}`,
+        total: assignment.total,
+        hours: assignment.hours,
+        resource: false,
+      });
+    }
+  }
+  const width = nameW + workW + usage.periods.length * cellW + 1;
+  const height = headH + Math.max(1, rows.length) * rowH + 1;
+  const esc = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const fitText = (value: string, w: number) => {
+    const max = Math.max(1, Math.floor(w / 6.2));
+    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  };
+  const parts: string[] = [`<rect width="${width}" height="${height}" fill="#ffffff"/>`, `<rect width="${width}" height="${headH}" fill="#f1f5f9"/>`];
+  parts.push(`<text x="8" y="20" font-size="10.5" font-weight="600" fill="#64748b">Resource / task</text>`);
+  parts.push(`<text x="${nameW + workW - 6}" y="20" text-anchor="end" font-size="10.5" font-weight="600" fill="#64748b">Work</text>`);
+  usage.periods.forEach((period, i) => {
+    const x = nameW + workW + i * cellW;
+    parts.push(`<text x="${x + cellW - 6}" y="20" text-anchor="end" font-size="10" font-weight="600" fill="#64748b">${esc(period.label)}</text>`);
+    parts.push(`<line x1="${x}" x2="${x}" y1="0" y2="${height}" stroke="#e2e8f0"/>`);
+  });
+  rows.forEach((row, r) => {
+    const y = headH + r * rowH;
+    if (row.resource) parts.push(`<rect y="${y}" width="${width}" height="${rowH}" fill="#f8fafc"/>`);
+    row.hours.forEach((hours, i) => {
+      if (row.over?.[i]) parts.push(`<rect x="${nameW + workW + i * cellW}" y="${y}" width="${cellW}" height="${rowH}" fill="#fde2e1"/>`);
+      const text = hoursLabel(hours);
+      if (text) {
+        parts.push(
+          `<text x="${nameW + workW + (i + 1) * cellW - 6}" y="${y + 15}" text-anchor="end" font-size="10.5" fill="${row.over?.[i] ? "#b91c1c" : row.resource ? "#1f2937" : "#64748b"}"${row.resource ? ` font-weight="600"` : ""}>${text}</text>`,
+        );
+      }
+    });
+    parts.push(
+      `<text x="${row.resource ? 8 : 22}" y="${y + 15}" font-size="11" fill="${row.resource ? "#1f2937" : "#475569"}"${row.resource ? ` font-weight="600"` : ""}>${esc(fitText(row.label, nameW - (row.resource ? 14 : 28)))}</text>`,
+      `<text x="${nameW + workW - 6}" y="${y + 15}" text-anchor="end" font-size="10.5" fill="#1f2937"${row.resource ? ` font-weight="600"` : ""}>${hoursLabel(row.total) || "0h"}</text>`,
+      `<line x1="0" x2="${width}" y1="${y + rowH}" y2="${y + rowH}" stroke="#edf1f5"/>`,
+    );
+  });
+  parts.push(`<line x1="${nameW}" x2="${nameW}" y1="0" y2="${height}" stroke="#e2e8f0"/>`);
+  parts.push(`<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="#cbd5e1"/>`);
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" class="noter-usage-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" ` +
+    `font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif">${parts.join("")}</svg>`;
+  return { svg, width, height };
+}
