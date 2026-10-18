@@ -11,6 +11,7 @@ import {
 } from "../shared/gantt";
 import { iconSvg } from "../shared/icons";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "../shared/planviews";
+import { hoursLabel, overallocatedTasks, resourceUsage } from "../shared/usage";
 import {
   calendarOf,
   clockText,
@@ -166,6 +167,7 @@ export function paintPlanner(): void {
   else if (tab === "network") body.appendChild(networkView(project));
   else if (tab === "calendar") body.appendChild(calendarView(project));
   else if (tab === "resources") body.appendChild(resourcesView(project));
+  else if (tab === "usage") body.appendChild(usageView(project));
   else body.appendChild(projectView(project));
 
   const restored = body.querySelector<HTMLElement>(".pl-cbody");
@@ -192,6 +194,7 @@ const TABS: { id: PlannerTab; label: string; icon: string }[] = [
   { id: "network", label: "Network", icon: "lucide:workflow" },
   { id: "calendar", label: "Calendar", icon: "lucide:calendar-days" },
   { id: "resources", label: "Resources", icon: "lucide:users" },
+  { id: "usage", label: "Usage", icon: "lucide:chart-bar" },
   { id: "project", label: "Project & calendar", icon: "lucide:settings" },
 ];
 
@@ -246,7 +249,7 @@ function paintBar(project: Project): void {
   });
 
   const scale =
-    state.plan.tab === "gantt"
+    state.plan.tab === "gantt" || state.plan.tab === "usage"
       ? h(
           "div.segmented",
           {},
@@ -532,6 +535,7 @@ function editValue(project: Project, task: ProjectTask, field: TaskField): strin
 
 function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElement {
   const holder = h("div.pl-sheet", { style: { width: `${SHEET_WIDTH}px` } });
+  const overbooked = overallocatedTasks(project);
   const visible = rows.map((i) => project.tasks[i]!.id);
   for (const i of rows) {
     const task = project.tasks[i]!;
@@ -573,10 +577,15 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
         if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", title: "Milestone" }));
       } else if (column.field === "mode") {
         // A missed deadline outranks the mode: it is what needs looking at.
+        const busy = overbooked.get(task.id);
         cell.innerHTML = entry.late
           ? iconSvg("lucide:triangle-alert", 12)
+          : busy ? iconSvg("lucide:circle-alert", 12)
           : task.recurrence ? iconSvg("lucide:repeat", 12) : task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
-        cell.title = !entry.late && task.recurrence
+        if (busy && !entry.late) cell.classList.add("pl-cell--busy");
+        cell.title = !entry.late && busy
+          ? `Over-allocated: ${busy.join(", ")} ${busy.length === 1 ? "has" : "have"} more work than time while this runs. See the Usage tab.`
+          : !entry.late && task.recurrence
           ? `Recurring: ${recurrenceText(task.recurrence)}`
           : entry.late
           ? entry.summary ? "A task in here finishes after its deadline" : `Finishes after its deadline (${formatDate(task.deadline ?? "", true)})`
@@ -1456,34 +1465,22 @@ function calendarView(project: Project): HTMLElement {
  * Resource sheet
  * ------------------------------------------------------------------ */
 
-/** Peak units each resource is booked for on any one day, and the day it peaks. */
+/** Peak load each resource has on any one day (as units), the day, its hours and tasks: from the usage calculation. */
 function allocation(project: Project): Map<string, { peak: number; day: number; work: number; tasks: number }> {
-  const { info } = schedule(project, false);
-  const cal = workCalendar(project.calendar);
-  const load = new Map<string, Map<number, number>>();
   const result = new Map<string, { peak: number; day: number; work: number; tasks: number }>();
-  project.tasks.forEach((task, i) => {
-    if (info[i]!.summary) return;
-    for (const assignment of task.assignments) {
-      const stats = result.get(assignment.resourceId) ?? { peak: 0, day: 0, work: 0, tasks: 0 };
-      stats.tasks += 1;
-      stats.work += workdaysBetween(cal, info[i]!.start, info[i]!.finish) * assignment.units;
-      result.set(assignment.resourceId, stats);
-      const days = load.get(assignment.resourceId) ?? new Map<number, number>();
-      for (let day = info[i]!.start; day <= info[i]!.finish; day += 1) {
-        if (cal.isWork(day)) days.set(day, (days.get(day) ?? 0) + assignment.units);
+  const hpd = project.calendar.hoursPerDay;
+  const usage = resourceUsage(project, "day");
+  for (const row of usage.rows) {
+    if (!row.assignments.length) continue;
+    let peak = 0;
+    let day = 0;
+    row.hours.forEach((hours, i) => {
+      if (hours / hpd > peak) {
+        peak = hours / hpd;
+        day = usage.periods[i]!.from;
       }
-      load.set(assignment.resourceId, days);
-    }
-  });
-  for (const [id, days] of load) {
-    const stats = result.get(id)!;
-    for (const [day, units] of days) {
-      if (units > stats.peak) {
-        stats.peak = units;
-        stats.day = day;
-      }
-    }
+    });
+    result.set(row.resource.id, { peak, day, work: row.total, tasks: row.assignments.length });
   }
   return result;
 }
@@ -1508,7 +1505,7 @@ function resourcesView(project: Project): HTMLElement {
       h("td", {}, input(res.group, (value) => patchResource(res.id, { group: value.trim() }))),
       h("td", {}, input(String(Math.round(res.maxUnits * 100)), (value) => patchResource(res.id, { maxUnits: Math.max(0, Number(value) || 0) / 100 }), { type: "number", min: "0", step: "10" })),
       h("td.pl-num", { text: String(stats?.tasks ?? 0) }),
-      h("td.pl-num", { text: `${Math.round((stats?.work ?? 0) * 10) / 10}d` }),
+      h("td.pl-num", { text: hoursLabel(stats?.work ?? 0) || "0h" }),
       h("td", {
         text: over ? `Over-allocated: ${Math.round(stats!.peak * 100)}% on ${formatDate(isoDate(stats!.day), true)}` : stats ? `Peak ${Math.round(stats.peak * 100)}%` : "Not assigned",
         class: over ? "pl-warn" : "pl-muted",
@@ -1531,7 +1528,7 @@ function resourcesView(project: Project): HTMLElement {
       h(
         "table.pl-table",
         {},
-        h("thead", {}, h("tr", {}, ...["", "Resource Name", "Type", "Initials", "Group", "Max Units %", "Tasks", "Work", "Load", ""].map((label) => h("th", { text: label })))),
+        h("thead", {}, h("tr", {}, ...["", "Resource Name", "Type", "Initials", "Group", "Max Units %", "Tasks", "Work", "Peak load", ""].map((label) => h("th", { text: label })))),
         h("tbody", {}, ...rows),
       ),
       project.resources.length ? null : h("p.pl-empty", { text: "No resources yet." }),
@@ -1684,6 +1681,7 @@ function projectView(project: Project): HTMLElement {
         stat("Tasks", `${stats.tasks} (${stats.milestones} milestone${stats.milestones === 1 ? "" : "s"})`),
         stat("Critical tasks", String(stats.critical)),
         stat("Missed deadlines", String(stats.late), stats.late > 0),
+        stat("Over-allocated resources", String(resourceUsage(project, "week").rows.filter((row) => row.overDays.size).length), resourceUsage(project, "week").rows.some((row) => row.overDays.size)),
         stat("Complete", `${stats.percent}%`),
         stat("Resources", String(project.resources.length)),
       ),
@@ -2010,4 +2008,84 @@ function recurrenceDialog(project: Project, summary: ProjectTask | null): void {
       ),
     ];
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * Resource usage
+ * ------------------------------------------------------------------ */
+
+/**
+ * Project's Resource Usage: each resource, its tasks under it, and the
+ * hours of work in each day, week or month — red where it has more work
+ * than time.
+ */
+function usageView(project: Project): HTMLElement {
+  const usage = resourceUsage(project, project.view.scale);
+  const hpd = project.calendar.hoursPerDay;
+  const head = h(
+    "tr",
+    {},
+    h("th.pl-usage__name", { text: "Resource / task" }),
+    h("th.pl-num", { text: "Work" }),
+    ...usage.periods.map((period) => h("th.pl-usage__cell", { text: period.label, title: `${formatDate(isoDate(period.from), true)} \u2013 ${formatDate(isoDate(period.to), true)}` })),
+  );
+  const rows: HTMLElement[] = [];
+  for (const row of usage.rows) {
+    const over = row.overDays.size > 0;
+    rows.push(
+      h(
+        "tr.pl-usage__resource",
+        { class: over ? "pl-usage--over" : "" },
+        h(
+          "td.pl-usage__name",
+          {},
+          over ? h("span.pl-warn", { html: iconSvg("lucide:circle-alert", 12), title: `Over-allocated on ${row.overDays.size} day${row.overDays.size === 1 ? "" : "s"}` }) : null,
+          ` ${row.resource.name}`,
+          h("span.pl-muted", { text: ` \u00b7 ${Math.round(row.resource.maxUnits * 100)}%` }),
+        ),
+        h("td.pl-num", { text: hoursLabel(row.total) || "0h" }),
+        ...row.hours.map((hours, i) =>
+          h("td.pl-usage__cell", {
+            text: hoursLabel(hours),
+            class: row.over[i] ? "pl-usage__cell--over" : "",
+            title: row.over[i] ? "More work than time in here" : "",
+          }),
+        ),
+      ),
+    );
+    for (const assignment of row.assignments) {
+      const name = h("td.pl-usage__name.pl-usage__task", {
+        text: `${assignment.index + 1}  ${assignment.task.name || "(unnamed)"}${assignment.units !== 1 ? ` [${Math.round(assignment.units * 100)}%]` : ""}`,
+        title: "Show this task in the Gantt chart",
+      });
+      name.addEventListener("click", () => revealTask(assignment.task.id));
+      rows.push(
+        h(
+          "tr",
+          {},
+          name,
+          h("td.pl-num", { text: hoursLabel(assignment.total) }),
+          ...assignment.hours.map((hours) => h("td.pl-usage__cell.pl-usage__cell--task", { text: hoursLabel(hours) })),
+        ),
+      );
+    }
+  }
+  const unassigned = project.tasks.filter((task, i) => !outline(project.tasks).summary[i] && !task.assignments.length && !task.milestone).length;
+  return h(
+    "div.pl.pl--sheet",
+    {},
+    h(
+      "div.pl-tools",
+      {},
+      h("span.pl-muted", {
+        text:
+          `Hours of work per ${project.view.scale}; a working day is ${hpd}h. ` +
+          (unassigned ? `${unassigned} task${unassigned === 1 ? " has" : "s have"} nobody on ${unassigned === 1 ? "it" : "them"}. ` : "") +
+          "Click a task to see it in the Gantt chart.",
+      }),
+    ),
+    usage.rows.length
+      ? h("div.pl-tablewrap", {}, h("table.pl-table.pl-usage", {}, h("thead", {}, head), h("tbody", {}, ...rows)))
+      : h("p.pl-empty", { text: "No resources yet. Add them on the Resources tab, or type names into a task's Resource Names." }),
+  );
 }

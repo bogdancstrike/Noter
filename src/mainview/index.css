@@ -3835,6 +3835,57 @@ input.color.rack__tint {
   color: var(--muted);
 }
 
+.pl-cell--busy {
+  color: #c2410c;
+}
+
+.pl-usage th,
+.pl-usage td {
+  white-space: nowrap;
+}
+
+.pl-usage__name {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  min-width: 260px;
+  z-index: 1;
+}
+
+.pl-usage__resource td {
+  font-weight: 600;
+  background: var(--panel);
+}
+
+.pl-usage__resource .pl-usage__name {
+  background: var(--panel);
+}
+
+.pl-usage__task {
+  padding-left: 22px !important;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.pl-usage__task:hover {
+  color: var(--text);
+}
+
+.pl-usage__cell {
+  text-align: right;
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-usage__cell--task {
+  color: var(--text-dim);
+}
+
+.pl-usage__cell--over {
+  background: rgba(209, 52, 47, 0.25) !important;
+  color: #ffb4b0;
+}
+
 .pl-days {
   display: flex;
   flex-wrap: wrap;

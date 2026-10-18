@@ -117,7 +117,7 @@ export interface DiagramUI {
 }
 
 /** The planner's views: Project's Gantt chart and its other sheets. */
-export type PlannerTab = "gantt" | "network" | "calendar" | "resources" | "project";
+export type PlannerTab = "gantt" | "network" | "calendar" | "resources" | "usage" | "project";
 
 /** Everything the planner needs that is not part of the plan itself. */
 export interface PlannerUI {

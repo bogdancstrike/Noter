@@ -54,7 +54,7 @@ The items that were under *Later*, one commit each.
 | 10 | Deadlines: marker on the chart, missed-deadline warnings, in XML/Excel/CSV | done |
 | 11 | Split tasks: gaps inside a task, drawn as segments | done |
 | 12 | Recurring tasks: a summary with generated occurrences, editable rule | done |
-| 13 | Resource usage view (work per resource per period) and over-allocation warnings on tasks | |
+| 13 | Resource usage view (work per resource per period) and over-allocation warnings on tasks | done |
 | 14 | Import task lists from Excel (`.xlsx`) | |
 | 15 | Docs for all of the above | |
 
