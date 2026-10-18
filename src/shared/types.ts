@@ -1509,6 +1509,8 @@ export type AppRPC = {
         params: { data: string; format: "svg" | "png"; directory?: string; filename?: string };
         response: SaveResult;
       };
+      /** Files the desktop asked Noter to open before the window was ready. */
+      takeOpenRequests: { params: Record<string, never>; response: { paths: string[] } };
       /** Whether this machine can read .mpp files, and what is missing if not. */
       projectTools: {
         params: Record<string, never>;
@@ -1543,6 +1545,8 @@ export type AppRPC = {
     messages: {
       /** Bun asking the view to run one of its own commands, e.g. "save". */
       command: { name: string };
+      /** Files opened from the desktop while Noter runs: each opens in a tab. */
+      openPaths: { paths: string[] };
     };
   }>;
 };

@@ -9,6 +9,7 @@ import {
   listDirectory,
   markSeen,
   readDoc,
+  dialogFilter,
   readImage,
   rememberRecent,
   samplePath,
@@ -25,6 +26,7 @@ import {
   writeProject,
 } from "./projectfiles";
 import { projectDoc } from "../shared/document";
+import { takeOpenRequests, watchOpenRequests } from "./openqueue";
 import type {
   AppRPC,
   DirectoryListing,
@@ -62,14 +64,21 @@ function titleFor(path: string | null, dirty = false): string {
   return `${APP_NAME}  ${basename(path)}${dirty ? " *" : ""}`;
 }
 
+/** What the Open panel shows: notes, and every kind of plan Noter reads. */
+const OPENABLE = [".noter.html", ".html", ".htm", ".noter.json", ".json", ...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv"];
+
+/** What the "open a project file" panel shows. */
+const PLAN_FILES = [...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv"];
+
 /**
- * The Open panel. No extension filter: native filters cannot express
- * `.noter.html`, and hide plain `.html` on some platforms.
+ * The Open panel: notes and plans, with "All files" one click away. On
+ * macOS and Windows the panel is left unfiltered, since their filters
+ * cannot say `.noter.html` and hide plain `.html`.
  */
 async function pickNotes(multiple: boolean): Promise<string[]> {
   const picked = await Utils.openFileDialog({
     startingFolder: homeDirectory(),
-    allowedFileTypes: "*",
+    allowedFileTypes: process.platform === "linux" ? dialogFilter(OPENABLE) : "*",
     canChooseFiles: true,
     canChooseDirectory: false,
     allowsMultipleSelection: multiple,
@@ -220,7 +229,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
             (
               await Utils.openFileDialog({
                 startingFolder: homeDirectory(),
-                allowedFileTypes: [...PROJECT_EXTENSIONS, ".xml", ".csv", ".xlsx", ".xlsm"].map((ext) => ext.slice(1)).join(","),
+                allowedFileTypes: dialogFilter(PLAN_FILES),
                 canChooseFiles: true,
                 canChooseDirectory: false,
                 allowsMultipleSelection: false,
@@ -382,6 +391,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         }
       },
 
+      takeOpenRequests: (): { paths: string[] } => ({ paths: takeOpenRequests(true) }),
+
       projectTools: () => {
         const folder = mppProjectDir();
         return {
@@ -425,9 +436,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
           (
             await Utils.openFileDialog({
               startingFolder: homeDirectory(),
-              allowedFileTypes: imageExtensions()
-                .map((extension) => extension.slice(1))
-                .join(","),
+              allowedFileTypes: dialogFilter(imageExtensions()),
               canChooseFiles: true,
               canChooseDirectory: false,
               allowsMultipleSelection: false,
@@ -503,6 +512,16 @@ win = new BrowserWindow({
   // The window bar is drawn by the app itself, in the view.
   titleBarStyle: "hidden",
   rpc,
+});
+
+// A file double-clicked while Noter is open comes in through the queue.
+watchOpenRequests((paths) => {
+  rpc.send.openPaths({ paths });
+  try {
+    win.activate();
+  } catch {
+    /* bringing the window forward is a nicety */
+  }
 });
 
 console.log(`${APP_NAME} ready. Notes live wherever you save them.`);

@@ -6,6 +6,7 @@ import { emptyDoc, newPage, projectBlock, projectDoc } from "../shared/document"
 import { projectFromMspdi, toMspdi } from "../shared/mspdi";
 import { formatPredecessors, projectToCsv, schedule, starterProject } from "../shared/project";
 import { inflateRawSync } from "node:zlib";
+import { dialogFilter } from "./files";
 import { convertWithMpxj, isProjectFile, mppProjectDir, projectFromWorkbook, readProject, readProjectBytes, writeProject } from "./projectfiles";
 import { zip } from "./zip";
 import { toXlsx } from "./xlsx";
@@ -252,5 +253,16 @@ describe("the reader's own files", () => {
     const scripts = [...new Bun.Glob("*.py").scanSync(dir)].map((name) => name.replace(/\.py$/, ""));
     // A script named like one (inspect.py did this) hides the real module from MPXJ's Python side.
     expect(scripts.filter((name) => stdlib.has(name))).toEqual([]);
+  });
+});
+
+describe("the Open panel's filter", () => {
+  test("Linux gets GTK glob patterns, in both cases", () => {
+    expect(dialogFilter([".mpp", ".xml"], "linux")).toBe("*.mpp,*.MPP,*.xml,*.XML");
+    expect(dialogFilter([".noter.html"], "linux")).toBe("*.noter.html,*.NOTER.HTML");
+  });
+
+  test("elsewhere, bare extensions", () => {
+    expect(dialogFilter([".mpp", ".MPP", ".xml"], "darwin")).toBe("mpp,xml");
   });
 });

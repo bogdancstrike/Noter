@@ -1,0 +1,31 @@
+#!/bin/sh
+# Opens files in Noter: what the desktop runs when you double-click an
+# .mpp, an .mpx or a .noter.html note (scripts/install-desktop.sh sets that up).
+#
+# The files are queued in ~/Noter/open.queue. A Noter that is already
+# running picks them up and opens each in a new tab; otherwise Noter is
+# started, and opens them as soon as its window is ready.
+
+here="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
+repo="$(dirname "$here")"
+queue="$HOME/Noter/open.queue"
+mkdir -p "$HOME/Noter"
+
+for file in "$@"; do
+  [ -f "$file" ] && realpath "$file" >> "$queue"
+done
+
+# Already running (or told not to start it): the queue is enough.
+[ -n "$NOTER_NO_LAUNCH" ] && exit 0
+if pgrep -u "$(id -u)" -f "Noter[^ ]*/bin/launcher|electrobun dev" >/dev/null 2>&1; then
+  exit 0
+fi
+
+# The newest build, started from the repository so it finds tools/mpp.
+launcher="$(ls -t "$repo"/build/*/Noter*/bin/launcher 2>/dev/null | head -n 1)"
+if [ -z "$launcher" ]; then
+  echo "Noter is not built yet: run 'bun run build' in $repo" >&2
+  exit 1
+fi
+cd "$repo" || exit 1
+nohup "$launcher" >/dev/null 2>&1 &

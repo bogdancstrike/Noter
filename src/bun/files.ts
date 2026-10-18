@@ -267,3 +267,23 @@ export function rememberRecent(path: string): void {
   recent = [path, ...recent.filter((entry) => entry !== path)].slice(0, RECENT_LIMIT);
   writePrefs();
 }
+
+/* ------------------------------------------------------------------ *
+ * Native panels
+ * ------------------------------------------------------------------ */
+
+/**
+ * A native Open panel's filter for some extensions (".mpp", ".noter.html").
+ *
+ * Electrobun hands the string to each platform as it is. On Linux it is
+ * a comma-separated list of GTK glob patterns ("*.mpp,*.xml"), added
+ * unchanged and case-sensitive, so each comes in lower and upper case;
+ * the panel also offers "All files" beside it. Elsewhere it is bare
+ * extensions ("mpp,xml"), the form the picture picker always used.
+ */
+export function dialogFilter(extensions: string[], platform: string = process.platform): string {
+  const bare = [...new Set(extensions.map((ext) => ext.replace(/^\./, "").toLowerCase()))];
+  if (platform !== "linux") return bare.join(",");
+  return bare.flatMap((ext) => [`*.${ext}`, `*.${ext.toUpperCase()}`]).join(",");
+}
+

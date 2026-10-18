@@ -1806,6 +1806,10 @@ paint();
 // look at; after that it starts on a blank page.
 void (async () => {
   const info = await rpc.fileInfo({});
-  if (info.firstRun) await file.sample();
+  // A file opened from the desktop wins over the welcome note.
+  const { paths } = await rpc.takeOpenRequests({});
+  if (paths.length) {
+    for (const path of paths) await file.open(path);
+  } else if (info.firstRun) await file.sample();
   else paint();
 })();

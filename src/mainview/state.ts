@@ -75,6 +75,11 @@ const rpcConfig = Electroview.defineRPC<AppRPC>({
       command: ({ name }: { name: string }) => {
         if (name === "save") void file.save();
       },
+      openPaths: ({ paths }: { paths: string[] }) => {
+        void (async () => {
+          for (const path of paths) await file.open(path);
+        })();
+      },
     },
   },
 });
