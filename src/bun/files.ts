@@ -1,0 +1,266 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, extname, join, resolve } from "node:path";
+import {
+  FILE_EXT,
+  type DirectoryEntry,
+  type DirectoryListing,
+  type ExportFormat,
+  type NoterDoc,
+} from "../shared/types";
+import { docFromHtml } from "../shared/import";
+import { fromHtml, toHtml, toJson, toSvg } from "../shared/serialize";
+import { toDocx } from "./docx";
+import { writePdf } from "./pdf";
+
+export const ROOT_DIR = join(homedir(), "Noter");
+export const PREFS_PATH = join(ROOT_DIR, "preferences.json");
+
+const RECENT_LIMIT = 8;
+
+const prefs = readPrefs();
+let recent: string[] = prefs.recent;
+/** Whether this install has been used before. Decides the welcome note. */
+let seen = prefs.seen;
+
+/* ------------------------------------------------------------------ *
+ * Bundled sample
+ * ------------------------------------------------------------------ */
+
+const SAMPLE_NAME = "sample.noter.html";
+
+/**
+ * Beside the source in development, next to the bundled app once built.
+ * First path that exists wins.
+ */
+export function samplePath(): string | null {
+  const candidates = [
+    join(process.cwd(), "examples", SAMPLE_NAME),
+    resolve("..", "Resources", "app", "examples", SAMPLE_NAME),
+    resolve("..", "Resources", "app", "views", "examples", SAMPLE_NAME),
+    join(process.cwd(), "build", "examples", SAMPLE_NAME),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
+/* ------------------------------------------------------------------ *
+ * What the app knows about the file system
+ *
+ * Which files are open is the view's business — it can hold several at
+ * once — so nothing here is "the current file". This side keeps the
+ * recent list, the welcome flag, and the reading and writing itself.
+ * ------------------------------------------------------------------ */
+
+export function fileInfo(): { recent: string[]; firstRun: boolean } {
+  return { recent: recent.filter(existsSync), firstRun: !seen };
+}
+
+/** Remembers that the welcome note has been shown once. */
+export function markSeen(): void {
+  seen = true;
+  writePrefs();
+}
+
+export function homeDirectory(): string {
+  return existsSync(ROOT_DIR) ? ROOT_DIR : homedir();
+}
+
+export function pathExists(path: string): boolean {
+  return existsSync(path);
+}
+
+/* ------------------------------------------------------------------ *
+ * Reading and writing
+ * ------------------------------------------------------------------ */
+
+/**
+ * Reads a note. The bundled sample is read with `remember: false` so it
+ * never lands in the recent list.
+ */
+export function readDoc(path: string, remember = true): NoterDoc {
+  const source = readFileSync(path, "utf8");
+  const doc = fromHtml(source);
+  if (!doc) {
+    throw new Error(`${basename(path)} does not carry a Noter document.`);
+  }
+  if (remember) rememberRecent(resolve(path));
+  return doc;
+}
+
+/**
+ * Reads an HTML file that Noter did not write.
+ *
+ * A note the app saved carries its document in a script tag and comes
+ * back exactly as it went in; anything else has to be read from the
+ * markup itself. The file stays where it is — the import arrives as an
+ * untitled note, so saving it never writes over the source.
+ */
+export function importDoc(path: string): NoterDoc {
+  const source = readFileSync(path, "utf8");
+  const embedded = fromHtml(source);
+  if (embedded) return embedded;
+  const doc = docFromHtml(source, { title: basename(path).replace(/\.[^.]+$/, "") });
+  if (!doc.pages.length) throw new Error(`${basename(path)} has nothing in it to read.`);
+  return doc;
+}
+
+/** Writes the note and returns the path it actually landed on. */
+export function writeDoc(doc: NoterDoc, path: string): string {
+  const full = withExtension(resolve(path));
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, toHtml(doc), "utf8");
+  rememberRecent(full);
+  return full;
+}
+
+/**
+ * Side exports. These never become the current file.
+ *
+ * PDF is the odd one out: it is rendered by WeasyPrint out of process,
+ * so it is the reason this is asynchronous at all. Word is the other
+ * one that is not text, and takes the pictures the view drew for it.
+ */
+export async function writeExport(
+  doc: NoterDoc,
+  path: string,
+  format: ExportFormat,
+  diagramId?: string,
+  rasters?: Record<string, string>,
+): Promise<string> {
+  const full = resolve(path);
+  mkdirSync(dirname(full), { recursive: true });
+  if (format === "pdf") return writePdf(doc, full);
+  if (format === "docx") {
+    writeFileSync(full, toDocx(doc, { rasters }));
+    return full;
+  }
+  const body =
+    format === "svg" ? toSvg(doc, diagramId) : format === "json" ? toJson(doc) : toHtml(doc);
+  writeFileSync(full, body, "utf8");
+  return full;
+}
+
+/* ------------------------------------------------------------------ *
+ * Pictures
+ *
+ * A note is one file, so a picture goes into it whole. Reading one is
+ * the only way bytes from outside enter a document, which is why the
+ * size cap lives here rather than in the view.
+ * ------------------------------------------------------------------ */
+
+const IMAGE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".svg": "image/svg+xml",
+};
+
+/** How big a picture may be before it stops being worth embedding. */
+export const IMAGE_LIMIT = 12 * 1024 * 1024;
+
+export function imageExtensions(): string[] {
+  return Object.keys(IMAGE_TYPES);
+}
+
+/** Reads a picture as a data URI, or throws with a reason to show. */
+export function readImage(path: string): { src: string; name: string } {
+  const type = IMAGE_TYPES[extname(path).toLowerCase()];
+  if (!type) throw new Error(`${basename(path)} is not a picture Noter can read.`);
+  const stats = statSync(path);
+  if (stats.size > IMAGE_LIMIT) {
+    throw new Error(
+      `${basename(path)} is ${(stats.size / 1024 / 1024).toFixed(1)} MB. ` +
+        `A note carries its pictures, so ${IMAGE_LIMIT / 1024 / 1024} MB is the limit.`,
+    );
+  }
+  const bytes = readFileSync(path);
+  return { src: `data:${type};base64,${bytes.toString("base64")}`, name: basename(path) };
+}
+
+/**
+ * Keeps the double-barrelled extension intact. `plan` becomes
+ * `plan.noter.html`, `plan.html` becomes `plan.noter.html`, and a name
+ * that already ends correctly is left alone.
+ */
+export function withExtension(path: string): string {
+  if (path.toLowerCase().endsWith(FILE_EXT)) return path;
+  const extension = extname(path);
+  const stem = extension ? path.slice(0, -extension.length) : path;
+  return `${stem.replace(/\.noter$/i, "")}${FILE_EXT}`;
+}
+
+export function looksLikeNote(name: string): boolean {
+  return /\.(noter\.html|html|noter\.json|json)$/i.test(name);
+}
+
+/* ------------------------------------------------------------------ *
+ * Browsing
+ *
+ * The app lists folders itself rather than leaning on the native
+ * dialog's extension filter, which cannot express `.noter.html`.
+ * ------------------------------------------------------------------ */
+
+export function listDirectory(path?: string): DirectoryListing {
+  const target = resolve(path && path.trim() ? path : homeDirectory());
+  const parentPath = dirname(target);
+  const parent = parentPath === target ? null : parentPath;
+
+  let names: string[];
+  try {
+    names = readdirSync(target);
+  } catch {
+    return { path: target, parent, entries: [] };
+  }
+
+  const folders: DirectoryEntry[] = [];
+  const notes: DirectoryEntry[] = [];
+  for (const name of names) {
+    if (name.startsWith(".")) continue;
+    const full = join(target, name);
+    let stats;
+    try {
+      stats = statSync(full);
+    } catch {
+      continue; // a broken link, or something we may not look at
+    }
+    if (stats.isDirectory()) folders.push({ name, path: full, isDirectory: true });
+    else if (looksLikeNote(name)) notes.push({ name, path: full, isDirectory: false });
+  }
+
+  const byName = (a: DirectoryEntry, b: DirectoryEntry) => a.name.localeCompare(b.name);
+  return { path: target, parent, entries: [...folders.sort(byName), ...notes.sort(byName)] };
+}
+
+/* ------------------------------------------------------------------ *
+ * Recent files
+ * ------------------------------------------------------------------ */
+
+function readPrefs(): { recent: string[]; seen: boolean } {
+  try {
+    const parsed = JSON.parse(readFileSync(PREFS_PATH, "utf8"));
+    return {
+      recent: Array.isArray(parsed?.recent) ? parsed.recent.slice(0, RECENT_LIMIT) : [],
+      seen: parsed?.seen === true,
+    };
+  } catch {
+    return { recent: [], seen: false };
+  }
+}
+
+function writePrefs(): void {
+  try {
+    mkdirSync(ROOT_DIR, { recursive: true });
+    writeFileSync(PREFS_PATH, JSON.stringify({ recent, seen }, null, 2), "utf8");
+  } catch {
+    /* preferences are a convenience, never fatal */
+  }
+}
+
+function rememberRecent(path: string): void {
+  recent = [path, ...recent.filter((entry) => entry !== path)].slice(0, RECENT_LIMIT);
+  writePrefs();
+}

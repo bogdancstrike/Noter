@@ -1,0 +1,26 @@
+{
+  "name": "noter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Desktop notes with diagrams: nodes, links, zones and icons, saved as standalone HTML with the document JSON embedded.",
+  "scripts": {
+    "dev": "electrobun dev",
+    "build": "electrobun build",
+    "icons": "bun scripts/build-icons.ts",
+    "sample": "bun scripts/build-sample.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "electrobun": "^1.18.1"
+  },
+  "devDependencies": {
+    "@iconify-json/logos": "^1.2.13",
+    "@iconify-json/mdi": "^1.2.3",
+    "@iconify-json/simple-icons": "^1.2.94",
+    "@types/bun": "^1.3.14",
+    "lucide-static": "^0.544.0",
+    "typescript": "^5.6.3"
+  }
+}

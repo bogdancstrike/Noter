@@ -1,0 +1,384 @@
+import { BrowserView, BrowserWindow, Utils } from "electrobun/bun";
+import { basename, join, resolve } from "node:path";
+import {
+  fileInfo,
+  homeDirectory,
+  importDoc,
+  imageExtensions,
+  listDirectory,
+  markSeen,
+  readDoc,
+  readImage,
+  samplePath,
+  withExtension,
+  writeDoc,
+  writeExport,
+} from "./files";
+import type {
+  AppRPC,
+  DirectoryListing,
+  DiscardChoice,
+  ExportFormat,
+  FileInfo,
+  NoterDoc,
+  OpenManyResult,
+  OpenResult,
+  PickImageResult,
+  SaveResult,
+  WindowAction,
+} from "../shared/types";
+
+const APP_NAME = "Noter";
+
+function reveal(path: string): boolean {
+  const command =
+    process.platform === "darwin"
+      ? ["open", path]
+      : process.platform === "win32"
+        ? ["explorer", path.replace(/\//g, "\\")]
+        : ["xdg-open", path];
+  try {
+    Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function titleFor(path: string | null, dirty = false): string {
+  if (!path) return APP_NAME;
+  return `${APP_NAME}  ${basename(path)}${dirty ? " *" : ""}`;
+}
+
+/**
+ * The Open panel. No extension filter: native filters cannot express
+ * `.noter.html`, and hide plain `.html` on some platforms.
+ */
+async function pickNotes(multiple: boolean): Promise<string[]> {
+  const picked = await Utils.openFileDialog({
+    startingFolder: homeDirectory(),
+    allowedFileTypes: "*",
+    canChooseFiles: true,
+    canChooseDirectory: false,
+    allowsMultipleSelection: multiple,
+  });
+  return picked.filter(Boolean);
+}
+
+async function pickFolder(): Promise<string | null> {
+  const picked = await Utils.openFileDialog({
+    startingFolder: homeDirectory(),
+    canChooseFiles: false,
+    canChooseDirectory: true,
+    allowsMultipleSelection: false,
+  });
+  return picked.filter(Boolean)[0] ?? null;
+}
+
+function failed(message: string): SaveResult {
+  return { cancelled: true, path: null, message };
+}
+
+let maximized = false;
+let dragOrigin = { x: 0, y: 0 };
+
+/**
+ * Declared here and assigned below: the RPC handlers need the window and
+ * the window needs the handlers, so one of the two is a forward reference.
+ */
+let win: BrowserWindow;
+
+const rpc = BrowserView.defineRPC<AppRPC>({
+  maxRequestTime: 60_000,
+  handlers: {
+    requests: {
+      fileInfo: (): FileInfo => fileInfo(),
+
+      /* ------------------------------ open ------------------------------ */
+
+      openFile: async ({ path }: { path?: string }): Promise<OpenResult> => {
+        const chosen = path ?? (await pickNotes(false))[0];
+        if (!chosen) return { cancelled: true, path: null, doc: null, message: "" };
+        try {
+          const doc = readDoc(chosen);
+          const full = resolve(chosen);
+          win.setTitle(titleFor(full));
+          return { cancelled: false, path: full, doc, message: `Opened ${basename(full)}` };
+        } catch (error) {
+          return {
+            cancelled: true,
+            path: null,
+            doc: null,
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+
+      /**
+       * The Open command proper. The panel takes as many files as are
+       * selected, and every one of them that reads opens in its own
+       * tab; the ones that do not are named in the message rather than
+       * stopping the rest.
+       */
+      openFiles: async ({ paths }: { paths?: string[] }): Promise<OpenManyResult> => {
+        const chosen = paths?.length ? paths : await pickNotes(true);
+        if (!chosen.length) return { cancelled: true, opened: [], message: "" };
+
+        const opened: { path: string | null; doc: NoterDoc }[] = [];
+        const failures: string[] = [];
+        for (const candidate of chosen) {
+          try {
+            opened.push({ path: resolve(candidate), doc: readDoc(candidate) });
+          } catch {
+            failures.push(basename(candidate));
+          }
+        }
+        if (opened.length) win.setTitle(titleFor(opened[opened.length - 1]!.path));
+
+        const message = opened.length
+          ? `Opened ${opened.length === 1 ? basename(opened[0]!.path!) : `${opened.length} notes`}` +
+            (failures.length ? ` \u00b7 could not read ${failures.join(", ")}` : "")
+          : `Could not read ${failures.join(", ")}`;
+        return { cancelled: false, opened, message };
+      },
+
+      importFile: async ({ path }: { path?: string }): Promise<OpenResult> => {
+        const chosen = path ?? (await pickNotes(false))[0];
+        if (!chosen) return { cancelled: true, path: null, doc: null, message: "" };
+        try {
+          const doc = importDoc(chosen);
+          // An import is a new note: it keeps no path, so the first save
+          // asks where to put it and the source file is left alone.
+          win.setTitle(titleFor(null));
+          return {
+            cancelled: false,
+            path: null,
+            doc,
+            message: `Imported ${basename(chosen)}. Save it to keep it.`,
+          };
+        } catch (error) {
+          return {
+            cancelled: true,
+            path: null,
+            doc: null,
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+
+      openSample: (): OpenResult => {
+        const path = samplePath();
+        if (!path) {
+          return { cancelled: true, path: null, doc: null, message: "No sample is bundled." };
+        }
+        try {
+          // The sample opens as an untitled note so nobody writes over it.
+          const doc = readDoc(path, false);
+          markSeen();
+          win.setTitle(titleFor(null));
+          return {
+            cancelled: false,
+            path: null,
+            doc,
+            message: "Sample note loaded. Save it to keep your changes.",
+          };
+        } catch (error) {
+          return {
+            cancelled: true,
+            path: null,
+            doc: null,
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+
+      /* ------------------------------ save ------------------------------ */
+
+      saveFile: ({ doc, path }: { doc: NoterDoc; path: string | null }): SaveResult => {
+        // Never invent a file name: an unsaved note goes through Save as.
+        if (!path) return { cancelled: true, path: null, message: "", needsSaveAs: true };
+        try {
+          const written = writeDoc(doc, path);
+          win.setTitle(titleFor(written));
+          return { cancelled: false, path: written, message: `Saved ${basename(written)}` };
+        } catch (error) {
+          return failed(error instanceof Error ? error.message : String(error));
+        }
+      },
+
+      saveFileAs: async ({
+        doc,
+        directory,
+        filename,
+      }: {
+        doc: NoterDoc;
+        directory?: string;
+        filename?: string;
+      }): Promise<SaveResult> => {
+        const folder = directory ?? (await pickFolder());
+        if (!folder) return { cancelled: true, path: null, message: "" };
+        const name = (filename ?? "").trim() || `${doc.title || "note"}`;
+        try {
+          const written = writeDoc(doc, withExtension(join(folder, name)));
+          win.setTitle(titleFor(written));
+          return { cancelled: false, path: written, message: `Saved ${basename(written)}` };
+        } catch (error) {
+          return failed(error instanceof Error ? error.message : String(error));
+        }
+      },
+
+      exportFile: async ({
+        doc,
+        format,
+        directory,
+        filename,
+        diagramId,
+        rasters,
+      }: {
+        doc: NoterDoc;
+        format: ExportFormat;
+        directory?: string;
+        filename?: string;
+        diagramId?: string;
+        rasters?: Record<string, string>;
+      }): Promise<SaveResult> => {
+        const folder = directory ?? (await pickFolder());
+        if (!folder) return { cancelled: true, path: null, message: "" };
+        const stem = ((filename ?? "").trim() || doc.title || "note").replace(
+          /\.(noter\.)?(html|svg|json|pdf|docx)$/i,
+          "",
+        );
+        const suffix =
+          format === "html"
+            ? ".noter.html"
+            : format === "svg"
+              ? ".svg"
+              : format === "pdf"
+                ? ".pdf"
+                : format === "docx"
+                  ? ".docx"
+                  : ".noter.json";
+        try {
+          const written = await writeExport(doc, join(folder, `${stem}${suffix}`), format, diagramId, rasters);
+          return { cancelled: false, path: null, message: `Exported ${basename(written)}` };
+        } catch (error) {
+          return failed(error instanceof Error ? error.message : String(error));
+        }
+      },
+
+      /* ---------------------------- prompting ---------------------------- */
+
+      confirmDiscard: async ({
+        action,
+        detail,
+      }: {
+        action: string;
+        detail?: string;
+      }): Promise<{ choice: DiscardChoice }> => {
+        const { response } = await Utils.showMessageBox({
+          type: "question",
+          title: "Unsaved changes",
+          message: `Save this note before ${action}?`,
+          // The view says which note this is: it can have several open.
+          detail: detail || "This note has never been saved.",
+          buttons: ["Save", "Discard", "Cancel"],
+          defaultId: 0,
+          cancelId: 2,
+        });
+        return { choice: response === 0 ? "save" : response === 1 ? "discard" : "cancel" };
+      },
+
+      /**
+       * A picture, read into the note rather than linked. The panel is
+       * filtered here — unlike notes, pictures do have extensions a
+       * native filter can express.
+       */
+      pickImage: async ({ path }: { path?: string }): Promise<PickImageResult> => {
+        const chosen =
+          path ??
+          (
+            await Utils.openFileDialog({
+              startingFolder: homeDirectory(),
+              allowedFileTypes: imageExtensions()
+                .map((extension) => extension.slice(1))
+                .join(","),
+              canChooseFiles: true,
+              canChooseDirectory: false,
+              allowsMultipleSelection: false,
+            })
+          ).filter(Boolean)[0];
+        if (!chosen) return { cancelled: true, src: "", name: "", message: "" };
+        try {
+          const { src, name } = readImage(chosen);
+          return { cancelled: false, src, name, message: `Added ${name}` };
+        } catch (error) {
+          return {
+            cancelled: true,
+            src: "",
+            name: "",
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+
+      pickFolder: async (): Promise<{ path: string | null }> => ({ path: await pickFolder() }),
+
+      listDirectory: ({ path }: { path?: string }): DirectoryListing => listDirectory(path),
+
+      homeDirectory: (): { path: string } => ({ path: homeDirectory() }),
+
+      reveal: ({ path }: { path: string }): { ok: boolean } => ({ ok: reveal(path) }),
+
+      setTitle: ({ title }: { title: string }): { ok: boolean } => {
+        win.setTitle(title || APP_NAME);
+        return { ok: true };
+      },
+
+      /* -------------------------- window chrome -------------------------- */
+
+      windowControl: ({ action }: { action: WindowAction }): { maximized: boolean } => {
+        if (action === "minimize") {
+          win.minimize();
+        } else if (action === "toggleMaximize") {
+          maximized = !maximized;
+          if (maximized) win.maximize();
+          else win.unmaximize();
+        } else {
+          win.close();
+          // The window is the app: closing it should end the process too.
+          setTimeout(() => process.exit(0), 60);
+        }
+        return { maximized };
+      },
+
+      windowDragStart: (): { x: number; y: number; maximized: boolean } => {
+        const frame = win.getFrame();
+        dragOrigin = { x: frame.x, y: frame.y };
+        return { x: frame.x, y: frame.y, maximized };
+      },
+
+      windowDragMove: ({ x, y }: { x: number; y: number }): { ok: boolean } => {
+        win.setPosition(dragOrigin.x + x, dragOrigin.y + y);
+        return { ok: true };
+      },
+    },
+    messages: {
+      logToBun: ({ msg }: { msg: string }) => {
+        console.log(`[view] ${msg}`);
+      },
+    },
+  },
+});
+
+win = new BrowserWindow({
+  title: APP_NAME,
+  url: "views://mainview/index.html",
+  frame: { width: 1440, height: 920, x: 60, y: 50 },
+  // The window bar is drawn by the app itself, in the view.
+  titleBarStyle: "hidden",
+  rpc,
+});
+
+console.log(`${APP_NAME} ready. Notes live wherever you save them.`);
+
+export { win };

@@ -1,0 +1,102 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { toHtml } from "../shared/serialize";
+import type { NoterDoc } from "../shared/types";
+
+/**
+ * PDF export.
+ *
+ * A saved note already is the printed document — `pageCss()` in
+ * `serialize.ts` writes a print stylesheet, and `samples/sad.pdf` was
+ * measured against WeasyPrint. So exporting a PDF is that same HTML
+ * handed to that same engine, rather than a second rendering path that
+ * could disagree with it.
+ *
+ * WeasyPrint lives in its own uv project under `tools/pdf`, which
+ * `uv sync` sets up. Three ways in, first one that answers:
+ *
+ *   1. the project's own `.venv/bin/weasyprint` — no resolution to do
+ *   2. `uv run --project tools/pdf weasyprint`, which syncs if it must
+ *   3. a `weasyprint` already on PATH
+ */
+
+const BIN = process.platform === "win32" ? "Scripts/weasyprint.exe" : "bin/weasyprint";
+
+/**
+ * Beside the source in development, inside the bundle once built —
+ * the same search `samplePath()` does for the welcome note.
+ */
+export function pdfProjectDir(): string | null {
+  const candidates = [
+    join(process.cwd(), "tools", "pdf"),
+    resolve("..", "Resources", "app", "tools", "pdf"),
+    join(process.cwd(), "build", "tools", "pdf"),
+  ];
+  return candidates.find((candidate) => existsSync(join(candidate, "pyproject.toml"))) ?? null;
+}
+
+interface Recipe {
+  command: string[];
+  /** What to say when this one is the reason nothing worked. */
+  hint: string;
+}
+
+function recipes(source: string, target: string): Recipe[] {
+  const project = pdfProjectDir();
+  const found: Recipe[] = [];
+  if (project) {
+    const venv = join(project, ".venv", BIN);
+    if (existsSync(venv)) found.push({ command: [venv, source, target], hint: "" });
+    found.push({
+      command: ["uv", "run", "--project", project, "--quiet", "weasyprint", source, target],
+      hint: `uv could not run WeasyPrint. Try \`uv sync\` in ${project}.`,
+    });
+  }
+  found.push({
+    command: ["weasyprint", source, target],
+    hint: project
+      ? `No WeasyPrint anywhere. Run \`uv sync\` in ${project}.`
+      : "No WeasyPrint, and tools/pdf is not next to the app.",
+  });
+  return found;
+}
+
+async function run(command: string[]): Promise<{ ok: boolean; message: string }> {
+  try {
+    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    // WeasyPrint warns about things it worked around; only the code decides.
+    return { ok: code === 0, message: stderr.trim().split("\n").slice(-3).join(" ") };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Renders the note and returns where the PDF landed.
+ *
+ * The HTML goes to a scratch file rather than down a pipe: WeasyPrint
+ * resolves whatever a document refers to against the file it was given,
+ * and a note that came in through the importer can still carry a link.
+ */
+export async function writePdf(doc: NoterDoc, path: string): Promise<string> {
+  const target = resolve(path);
+  mkdirSync(dirname(target), { recursive: true });
+
+  const scratch = join(tmpdir(), `noter-${Date.now().toString(36)}.html`);
+  writeFileSync(scratch, toHtml(doc), "utf8");
+
+  try {
+    const attempts = recipes(scratch, target);
+    let last = "";
+    for (const attempt of attempts) {
+      const result = await run(attempt.command);
+      if (result.ok) return target;
+      last = result.message || attempt.hint;
+    }
+    throw new Error(`Could not write the PDF. ${last || attempts[attempts.length - 1]!.hint}`);
+  } finally {
+    rmSync(scratch, { force: true });
+  }
+}

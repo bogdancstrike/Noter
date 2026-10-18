@@ -1,0 +1,466 @@
+import {
+  clipBlocks,
+  clipColumns,
+  clipItems,
+  clipLabel,
+  clipOfColumns,
+  clipOfRows,
+  clipRows,
+  insertColumns,
+  insertItems,
+  insertRows,
+  moveColumns,
+  moveRows,
+  removeColumns,
+  removeRows,
+  type Clip,
+} from "../shared/clip";
+import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
+import type { Block, DocPage, TableBlock } from "../shared/types";
+import { toast } from "./dom";
+import { blockRange, currentPage, dropEmptyTable, edit, paint, state, tablePick } from "./state";
+
+/**
+ * Drag and drop, for everything in the document that has a handle.
+ *
+ * Four things can be picked up — a block by its gutter handle, rows or
+ * columns of a table by their grips, and a page by its row in the
+ * sidebar — and each can be put down in more places than the one it
+ * came from, turning into whatever the place holds. Rows dropped in a
+ * table go in as rows, in a list as items, between two blocks as a
+ * table of their own, and on a page in the sidebar at the end of that
+ * page. A page dropped between blocks pours its blocks in there. The
+ * conversions are the clipboard's (`shared/clip.ts`), so a drop and a
+ * cut-and-paste always agree.
+ *
+ * A drop moves; with Ctrl or Alt held it copies. Either way it is one
+ * step on the undo stack.
+ *
+ * This is the browser's own drag and drop rather than pointer events,
+ * because a drag has to cross from the sheet to the sidebar and back.
+ * The payload stays in this module — the data transfer only carries a
+ * type of our own, so a drop on some text field never pastes anything
+ * — and a file dragged in from outside, which carries no payload, is
+ * left to the window's own handler that opens it.
+ */
+
+export const DRAG_MIME = "application/x-noter-drag";
+
+export type DragPayload =
+  /** A block by its handle; `blockIds` when it is one of a picked run. */
+  | { type: "block"; blockId: string; blockIds?: string[] }
+  | { type: "rows"; blockId: string; from: number; to: number }
+  | { type: "columns"; blockId: string; from: number; to: number }
+  | { type: "page"; pageId: string };
+
+type DropTarget =
+  | { kind: "blocks"; at: number }
+  | { kind: "table"; blockId: string; at: number }
+  | { kind: "list"; blockId: string; at: number }
+  | { kind: "pages"; at: number }
+  | { kind: "page"; pageId: string };
+
+let payload: DragPayload | null = null;
+let target: DropTarget | null = null;
+let line: HTMLElement | null = null;
+let docHost: HTMLElement;
+let sideHost: HTMLElement;
+
+/** Starts a drag from a handle. `image` is what follows the pointer. */
+export function startDrag(event: DragEvent, what: DragPayload, image?: Element | null): void {
+  if (!event.dataTransfer) return;
+  payload = what;
+  event.dataTransfer.effectAllowed = "copyMove";
+  event.dataTransfer.setData(DRAG_MIME, what.type);
+  if (image instanceof HTMLElement) event.dataTransfer.setDragImage(image, 12, 12);
+  document.body.classList.add("dragging", `dragging--${what.type}`);
+}
+
+export function dragging(): DragPayload | null {
+  return payload;
+}
+
+function finish(): void {
+  payload = null;
+  target = null;
+  line?.remove();
+  line = null;
+  sideHost?.querySelectorAll(".page--drop").forEach((row) => row.classList.remove("page--drop"));
+  document.body.classList.remove("dragging", "dragging--block", "dragging--rows", "dragging--columns", "dragging--page");
+}
+
+export function mountDnd(sheet: HTMLElement, sidebar: HTMLElement): void {
+  docHost = sheet;
+  sideHost = sidebar;
+  for (const host of [sheet, sidebar]) {
+    host.addEventListener("dragover", (event) => over(event, host), true);
+    host.addEventListener("drop", (event) => drop(event), true);
+    host.addEventListener("dragleave", (event) => {
+      if (!payload) return;
+      const into = event.relatedTarget as Node | null;
+      if (into && host.contains(into)) return;
+      target = null;
+      showLine(null);
+      host.querySelectorAll(".page--drop").forEach((row) => row.classList.remove("page--drop"));
+    });
+  }
+  document.addEventListener("dragend", finish);
+}
+
+/* ------------------------------------------------------------------ *
+ * Where it would land
+ * ------------------------------------------------------------------ */
+
+function over(event: DragEvent, host: HTMLElement): void {
+  if (!payload) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = event.ctrlKey || event.altKey ? "copy" : "move";
+  sideHost.querySelectorAll(".page--drop").forEach((row) => row.classList.remove("page--drop"));
+  target = host === docHost ? sheetTarget(event) : sideTarget(event);
+  if (host === docHost) autoScroll(event);
+}
+
+/** Where a pointer falls in a run of boxes stacked one way: the gap it is nearest. */
+function gapIndex(rects: DOMRect[], at: number, vertical: boolean): number {
+  for (let i = 0; i < rects.length; i += 1) {
+    const r = rects[i]!;
+    if (at < (vertical ? r.top + r.height / 2 : r.left + r.width / 2)) return i;
+  }
+  return rects.length;
+}
+
+/** The line a drop would land on: across at `y`, or down at `x`. */
+function showLine(box: { x: number; y: number; w: number; h: number } | null): void {
+  if (!box) {
+    line?.remove();
+    line = null;
+    return;
+  }
+  if (!line) {
+    line = document.createElement("div");
+    line.className = "dnd-line";
+    document.body.appendChild(line);
+  }
+  Object.assign(line.style, {
+    left: `${box.x}px`,
+    top: `${box.y}px`,
+    width: `${box.w}px`,
+    height: `${box.h}px`,
+  });
+}
+
+function across(rects: DOMRect[], index: number, frame: DOMRect): void {
+  const y = index < rects.length ? rects[index]!.top : rects[rects.length - 1]!.bottom;
+  showLine({ x: frame.left, y: y - 1.5, w: frame.width, h: 3 });
+}
+
+function sheetTarget(event: DragEvent): DropTarget | null {
+  const under = event.target as Element | null;
+  const blockEl = under?.closest?.<HTMLElement>("[data-block]");
+
+  // Rows and columns go into a table or a list when they are over one.
+  if (payload && (payload.type === "rows" || payload.type === "columns") && blockEl) {
+    const blockId = blockEl.dataset.block!;
+    const tableEl = under!.closest<HTMLElement>(".tbl");
+    if (tableEl) {
+      const frame = tableEl.getBoundingClientRect();
+      if (payload.type === "rows") {
+        const rows = [...tableEl.querySelectorAll<HTMLElement>("tr[data-row]")].map((row) =>
+          row.getBoundingClientRect(),
+        );
+        if (rows.length) {
+          const at = gapIndex(rows, event.clientY, true);
+          across(rows, at, frame);
+          return { kind: "table", blockId, at };
+        }
+      } else {
+        const columns = [...tableEl.querySelectorAll<HTMLElement>("[data-colgrip]")].map((grip) =>
+          grip.getBoundingClientRect(),
+        );
+        if (columns.length) {
+          const at = gapIndex(columns, event.clientX, false);
+          const x = at < columns.length ? columns[at]!.left : columns[columns.length - 1]!.right;
+          showLine({ x: x - 1.5, y: frame.top, w: 3, h: frame.height });
+          return { kind: "table", blockId, at };
+        }
+      }
+    }
+    const listEl = under!.closest<HTMLElement>(".list");
+    if (listEl) {
+      const items = [...listEl.querySelectorAll<HTMLElement>(".list__item")].map((item) =>
+        item.getBoundingClientRect(),
+      );
+      if (items.length) {
+        const at = gapIndex(items, event.clientY, true);
+        across(items, at, listEl.getBoundingClientRect());
+        return { kind: "list", blockId, at };
+      }
+    }
+  }
+
+  // Otherwise it goes between two blocks.
+  const shells = [...docHost.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")];
+  if (!shells.length) return null;
+  const rects = shells.map((shell) => shell.getBoundingClientRect());
+  const at = gapIndex(rects, event.clientY, true);
+  const frame = docHost.querySelector(".sheet__blocks")!.getBoundingClientRect();
+  across(rects, at, frame);
+  return { kind: "blocks", at };
+}
+
+function sideTarget(event: DragEvent): DropTarget | null {
+  const under = event.target as Element | null;
+  const rows = [...sideHost.querySelectorAll<HTMLElement>(".page[data-page]")];
+  if (!rows.length || !payload) return null;
+  if (payload.type === "page") {
+    const rects = rows.map((row) => row.getBoundingClientRect());
+    const at = gapIndex(rects, event.clientY, true);
+    across(rects, at, rows[0]!.parentElement!.getBoundingClientRect());
+    return { kind: "pages", at };
+  }
+  showLine(null);
+  const row = under?.closest?.<HTMLElement>(".page[data-page]");
+  if (!row) return null;
+  row.classList.add("page--drop");
+  return { kind: "page", pageId: row.dataset.page! };
+}
+
+function autoScroll(event: DragEvent): void {
+  const frame = docHost.getBoundingClientRect();
+  const edge = 56;
+  if (event.clientY < frame.top + edge) docHost.scrollTop -= 16;
+  else if (event.clientY > frame.bottom - edge) docHost.scrollTop += 16;
+}
+
+/* ------------------------------------------------------------------ *
+ * Putting it down
+ * ------------------------------------------------------------------ */
+
+function drop(event: DragEvent): void {
+  if (!payload) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const what = payload;
+  const where = target;
+  const copy = event.ctrlKey || event.altKey;
+  finish();
+  if (!where) return;
+  try {
+    land(what, where, copy);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+}
+
+function pageOf(blockId: string): DocPage | undefined {
+  return findBlock(state.doc, blockId)?.page;
+}
+
+/** Puts blocks into the page in front before `before`, or at the end when it is gone. */
+function insertBefore(page: DocPage, before: Block | undefined, blocks: Block[]): void {
+  const at = before ? page.blocks.indexOf(before) : -1;
+  page.blocks.splice(at === -1 ? page.blocks.length : at, 0, ...blocks);
+}
+
+function keepOne(page: DocPage): void {
+  if (!page.blocks.length) page.blocks.push(paragraph());
+}
+
+function land(what: DragPayload, where: DropTarget, copy: boolean): void {
+  const page = currentPage();
+
+  if (what.type === "page") {
+    landPage(what.pageId, where, copy);
+    return;
+  }
+
+  if (what.type === "block") {
+    const sites = (what.blockIds ?? [what.blockId])
+      .map((id) => findBlock(state.doc, id))
+      .filter((site): site is NonNullable<typeof site> => !!site);
+    if (!sites.length) return;
+    const moved = sites.map((site) => site.block);
+    const label =
+      moved.length === 1 ? `the ${BLOCK_LABEL[moved[0]!.kind].toLowerCase()}` : `${moved.length} blocks`;
+    const takeAway = () => {
+      for (const site of sites) {
+        const at = site.page.blocks.indexOf(site.block);
+        if (at !== -1) site.page.blocks.splice(at, 1);
+      }
+      for (const site of sites) keepOne(site.page);
+    };
+    if (where.kind === "blocks") {
+      // Dropping a run back inside or right next to itself moves nothing.
+      const indices = moved.map((block) => page.blocks.indexOf(block));
+      const first = Math.min(...indices);
+      const last = Math.max(...indices);
+      const inPlace = indices.every((at) => at !== -1) && last - first + 1 === moved.length;
+      if (!copy && inPlace && where.at >= first && where.at <= last + 1) return;
+      // The block to land before must be one that stays put.
+      let at = where.at;
+      while (!copy && page.blocks[at] && moved.includes(page.blocks[at]!)) at += 1;
+      const before = page.blocks[at];
+      const landing = copy ? copyBlocks(moved) : moved;
+      edit(() => {
+        if (!copy) takeAway();
+        insertBefore(page, before, landing);
+      }, "doc", "sidebar");
+      if (landing.length > 1) blockRange.set(landing[0]!.id, landing[landing.length - 1]!.id, false);
+      else blockRange.clear(false);
+      state.blockId = landing[landing.length - 1]!.id;
+      paint("doc", "chrome");
+      return;
+    }
+    if (where.kind === "page") {
+      const into = state.doc.pages.find((entry) => entry.id === where.pageId);
+      if (!into) return;
+      const landing = copy ? copyBlocks(moved) : moved;
+      edit(() => {
+        if (!copy) takeAway();
+        into.blocks.push(...landing);
+      }, "doc", "sidebar");
+      blockRange.clear(false);
+      paint("doc");
+      toast(`${copy ? "Copied" : "Moved"} ${label} to ${into.title || "the page"}`, "ok");
+    }
+    return;
+  }
+
+  landRows(what, where, copy);
+}
+
+/** Rows or columns of a table, wherever they were dropped. */
+function landRows(
+  what: Extract<DragPayload, { type: "rows" | "columns" }>,
+  where: DropTarget,
+  copy: boolean,
+): void {
+  const site = findBlock(state.doc, what.blockId);
+  if (!site || site.block.kind !== "table") return;
+  const source = site.block;
+  const a = Math.min(what.from, what.to);
+  const b = Math.max(what.from, what.to);
+  const rows = what.type === "rows";
+  const clip: Clip = rows ? clipOfRows(source, a, b) : clipOfColumns(source, a, b);
+  const takeAway = () => {
+    if (copy) return;
+    if (rows) removeRows(source, a, b);
+    else removeColumns(source, a, b);
+    dropEmptyTable(source);
+  };
+
+  if (where.kind === "table") {
+    const into = findBlock(state.doc, where.blockId)?.block;
+    if (!into || into.kind !== "table") return;
+    // Within one table a move is a reorder; everywhere else it is an insert.
+    if (into === source && !copy) {
+      // Dropped back on itself: nothing moves, so nothing to undo.
+      if (where.at >= a && where.at <= b + 1) return;
+      let landed = a;
+      edit(() => {
+        landed = rows ? moveRows(source, a, b, where.at) : moveColumns(source, a, b, where.at);
+      }, "doc");
+      tablePick.set({ blockId: source.id, axis: rows ? "row" : "column", from: landed, to: landed + (b - a) });
+      return;
+    }
+    // A copy within one table leaves nothing to take away, and taking
+    // rows out of another table does not move this one's.
+    const at = where.at;
+    edit(() => {
+      if (rows) insertRows(into, at, clipRows(clip));
+      else insertColumns(into, at, clipColumns(clip));
+      takeAway();
+    }, "doc", "sidebar");
+    state.blockId = into.id;
+    tablePick.set({ blockId: into.id, axis: rows ? "row" : "column", from: at, to: at + (b - a) });
+    return;
+  }
+
+  if (where.kind === "list") {
+    const into = findBlock(state.doc, where.blockId)?.block;
+    if (!into || into.kind !== "list") return;
+    const items = clipItems(clip);
+    if (!items.length) {
+      toast(`There is nothing in ${clipLabel(clip)} a list can hold`, "error");
+      return;
+    }
+    edit(() => {
+      insertItems(into, where.at, items);
+      takeAway();
+    }, "doc", "sidebar");
+    state.blockId = into.id;
+    paint("chrome");
+    return;
+  }
+
+  if (where.kind === "blocks") {
+    const page = currentPage();
+    const before = page.blocks[where.at];
+    const [made] = clipBlocks(clip) as [TableBlock];
+    edit(() => {
+      takeAway();
+      insertBefore(page, before, [made]);
+    }, "doc", "sidebar");
+    state.blockId = made.id;
+    paint("chrome");
+    toast(`${clipLabel(clip)[0]!.toUpperCase()}${clipLabel(clip).slice(1)} made a new table`, "ok");
+    return;
+  }
+
+  if (where.kind === "page") {
+    const into = state.doc.pages.find((entry) => entry.id === where.pageId);
+    if (!into) return;
+    const [made] = clipBlocks(clip) as [TableBlock];
+    edit(() => {
+      takeAway();
+      into.blocks.push(made);
+    }, "doc", "sidebar");
+    toast(`${copy ? "Copied" : "Moved"} ${clipLabel(clip)} to ${into.title || "the page"}`, "ok");
+  }
+}
+
+/** A page: reordered among the pages, or poured into the one in front. */
+function landPage(pageId: string, where: DropTarget, copy: boolean): void {
+  const source = state.doc.pages.find((entry) => entry.id === pageId);
+  if (!source) return;
+
+  if (where.kind === "pages") {
+    const pages = state.doc.pages;
+    const before = pages[where.at];
+    if (!copy && (before === source || pages[where.at - 1] === source)) return;
+    edit((doc) => {
+      let moving = source;
+      if (copy) {
+        moving = JSON.parse(JSON.stringify(source)) as DocPage;
+        moving.id = `${source.id}c${Math.random().toString(36).slice(2, 6)}`;
+        moving.blocks = copyBlocks(moving.blocks);
+      } else {
+        doc.pages.splice(doc.pages.indexOf(source), 1);
+      }
+      const at = before && before !== source ? doc.pages.indexOf(before) : -1;
+      doc.pages.splice(at === -1 ? doc.pages.length : at, 0, moving);
+    }, "sidebar", "doc");
+    return;
+  }
+
+  if (where.kind === "blocks") {
+    const page = currentPage();
+    if (page === source) {
+      toast("A page cannot be dropped into itself", "error");
+      return;
+    }
+    const before = page.blocks[where.at];
+    const blocks = copy ? copyBlocks(source.blocks) : source.blocks;
+    edit((doc) => {
+      insertBefore(page, before, blocks);
+      if (!copy) doc.pages.splice(doc.pages.indexOf(source), 1);
+    }, "doc", "sidebar");
+    toast(
+      copy
+        ? `Copied the blocks of ${source.title || "the page"} in here`
+        : `Merged ${source.title || "the page"} in here`,
+      "ok",
+    );
+  }
+}

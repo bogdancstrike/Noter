@@ -1,0 +1,1916 @@
+import {
+  BLOCK_LABEL,
+  blockSummary,
+  contentsEntry,
+  coverField,
+  findBlock,
+  gatherContents,
+} from "../shared/document";
+import { fitCanvas } from "../shared/diagram";
+import { autoLayout, LAYOUTS, type LayoutKind } from "../shared/layout";
+import { renderDiagram } from "../shared/render";
+import { colourClass, sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
+import { iconSvg } from "../shared/icons";
+import {
+  TABLE_STYLES,
+  TABLE_STYLE_LABEL,
+  type Block,
+  type BlockKind,
+  type CodeBlock,
+  type ContentsBlock,
+  type CoverBlock,
+  type DiagramBlock,
+  type ImageBlock,
+  type ListBlock,
+  type TableBlock,
+  type TableStyle,
+} from "../shared/types";
+import { sequenceBlockView } from "./sequenceview";
+import { timelineBlockView } from "./timelineview";
+import {
+  clearColours,
+  installRichTextCss,
+  removeTag,
+  setHighlight,
+  setTag,
+  setTextColour,
+} from "./format";
+import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import {
+  begin,
+  blockRange,
+  blocks as blockOps,
+  clipboard,
+  commit,
+  currentPage,
+  edit,
+  paint,
+  pages,
+  pasteIntoList,
+  pasteIntoTable,
+  rpc,
+  state,
+  studio,
+  tableOps,
+  tablePick,
+  typed,
+} from "./state";
+import { startDrag } from "./dnd";
+import { clipLabel, spreadGrid } from "../shared/clip";
+
+const modKey = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl";
+
+/**
+ * The document surface.
+ *
+ * A page is a stack of blocks, and most of them are `contenteditable`:
+ * the DOM is the editor while someone is typing, and the model is
+ * written back on every keystroke. Structural changes — adding,
+ * removing, converting, moving — rebuild the sheet and put the caret
+ * back where the person was.
+ */
+
+let host: HTMLElement;
+
+/** Where to leave the caret after the next rebuild. */
+let pendingFocus: { blockId: string; itemId?: string; at?: "start" | "end" } | null = null;
+
+/** One undo step per spell of typing, not one per keystroke. */
+let typingIn: string | null = null;
+
+export function mountEditor(element: HTMLElement): void {
+  host = element;
+  installRichTextCss();
+  host.addEventListener("mousedown", (event) => {
+    const block = (event.target as HTMLElement).closest?.("[data-block]") as HTMLElement | null;
+    const id = block?.dataset.block;
+    // A right-click on picked blocks is about the pick, not the words:
+    // it must not put the caret in one of them and leave the pick behind.
+    if (event.button === 2 && id && blockRange.has(id) && blockRange.ids().length > 1) {
+      event.preventDefault();
+      return;
+    }
+    if (event.button === 0 && id && event.shiftKey && pickFrom(id)) {
+      event.preventDefault();
+      extendRange(id);
+      return;
+    }
+    if (event.button === 0) {
+      if (blockRange.clear(false)) markPicked();
+      sweep = id && sweepable(event.target as Element) ? { from: id, ranging: false } : null;
+    }
+    if (id && state.blockId !== id) {
+      state.blockId = id;
+      paint("chrome");
+    }
+  });
+  window.addEventListener("mousemove", onSweep);
+  window.addEventListener("mouseup", () => {
+    if (!sweep) return;
+    const was = sweep;
+    sweep = null;
+    host.classList.remove("sheet--sweeping");
+    // Repainted now, so the picked blocks are the sheet's own again.
+    if (was.ranging) paint("doc", "chrome");
+  });
+  host.addEventListener("contextmenu", onContextMenu);
+  document.addEventListener("selectionchange", () => {
+    if (!document.hasFocus()) return;
+    positionToolbar();
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Picking across blocks
+ *
+ * A drag that starts in one block and moves into another stops being a
+ * text selection — a browser keeps that inside one editable — and picks
+ * whole blocks instead, from the one it started in to the one under the
+ * pointer. Shift-click does the same from the block in hand.
+ * ------------------------------------------------------------------ */
+
+let sweep: { from: string; ranging: boolean } | null = null;
+
+/** Where a sweep may start: not on a control that has a drag of its own. */
+function sweepable(target: Element): boolean {
+  return !target.closest(
+    "input, select, button, .blk__gutter, .gantt, .tbl__grip, .tbl__gripcell, .tbl__corner, .dgm__canvas, .pic",
+  );
+}
+
+/** The block a shift-click extends from, when it is another block. */
+function pickFrom(id: string): string | null {
+  const from = blockRange.anchor() ?? state.blockId;
+  return from && from !== id && currentPage().blocks.some((block) => block.id === from) ? from : null;
+}
+
+function extendRange(id: string): void {
+  const from = pickFrom(id) ?? id;
+  leaveFields();
+  blockRange.set(from, id);
+}
+
+/** Takes the focus and any words picked out of the sheet's fields. */
+function leaveFields(): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && host.contains(active)) active.blur();
+  window.getSelection()?.removeAllRanges();
+}
+
+/** The top-level block under a point, or the nearest one above or below it. */
+function blockAtY(x: number, y: number): string | null {
+  const under = document.elementFromPoint(x, y)?.closest<HTMLElement>(".sheet__blocks > .blk");
+  if (under?.dataset.block) return under.dataset.block;
+  const shells = [...host.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")];
+  if (!shells.length) return null;
+  const first = shells[0]!.getBoundingClientRect();
+  const last = shells[shells.length - 1]!.getBoundingClientRect();
+  if (y < first.top) return shells[0]!.dataset.block ?? null;
+  if (y > last.bottom) return shells[shells.length - 1]!.dataset.block ?? null;
+  for (const shell of shells) {
+    const box = shell.getBoundingClientRect();
+    if (y >= box.top - 2 && y <= box.bottom + 2) return shell.dataset.block ?? null;
+  }
+  return null;
+}
+
+function onSweep(event: MouseEvent): void {
+  if (!sweep || !(event.buttons & 1)) return;
+  const over = blockAtY(event.clientX, event.clientY);
+  if (!over) return;
+  if (!sweep.ranging) {
+    if (over === sweep.from) return;
+    sweep.ranging = true;
+    leaveFields();
+    host.classList.add("sheet--sweeping");
+  }
+  event.preventDefault();
+  window.getSelection()?.removeAllRanges();
+  if (blockRange.ids().at(-1) !== over || blockRange.anchor() !== sweep.from) {
+    blockRange.set(sweep.from, over, false);
+    markPicked();
+  }
+  autoScrollSheet(event.clientY);
+}
+
+function autoScrollSheet(y: number): void {
+  const frame = host.getBoundingClientRect();
+  const edge = 48;
+  if (y < frame.top + edge) host.scrollTop -= 14;
+  else if (y > frame.bottom - edge) host.scrollTop += 14;
+}
+
+/** Marks the picked blocks in the sheet as it stands, without a rebuild. */
+function markPicked(): void {
+  for (const shell of host.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")) {
+    shell.classList.toggle("blk--picked", blockRange.has(shell.dataset.block ?? ""));
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Right-click
+ * ------------------------------------------------------------------ */
+
+function onContextMenu(event: MouseEvent): void {
+  const target = event.target as HTMLElement;
+  const shell = target.closest<HTMLElement>(".sheet__blocks > .blk");
+  const site = shell?.dataset.block ? findBlock(state.doc, shell.dataset.block) : null;
+  if (!site) {
+    // Anywhere else on the sheet: what can go on it.
+    if (!target.closest(".sheet")) return;
+    event.preventDefault();
+    const clip = clipboard.held();
+    const last = currentPage().blocks.at(-1)?.id ?? null;
+    menuAt(event.clientX, event.clientY, [
+      ...INSERTABLE.map((kind) => ({
+        label: `Add ${BLOCK_LABEL[kind].toLowerCase()}`,
+        icon: BLOCK_ICON[kind],
+        run: () => {
+          const id = blockOps.insert(kind, last);
+          if (kind === "diagram") studio.open(id);
+          else focusBlock(id);
+        },
+      })),
+      { separator: true },
+      ...(clip ? [{ label: `Paste ${clipLabel(clip)}`, run: () => blockOps.paste(last, true) }] : []),
+      { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
+      { label: "New page", run: () => pages.add() },
+    ]);
+    return;
+  }
+  event.preventDefault();
+  const block = site.block;
+  if (state.blockId !== block.id && !blockRange.has(block.id)) {
+    state.blockId = block.id;
+    paint("chrome");
+  }
+  if (blockRange.has(block.id) && blockRange.ids().length > 1) {
+    leaveFields();
+    menuAt(event.clientX, event.clientY, rangeMenuEntries());
+    return;
+  }
+  const field = target.closest<HTMLElement>(".rt[contenteditable], input.blk__input, textarea");
+  if (field && !(field instanceof HTMLInputElement && field.type === "color")) {
+    menuAt(event.clientX, event.clientY, textMenuEntries(block, field));
+    return;
+  }
+  menuAt(event.clientX, event.clientY, blockMenuEntries(block));
+}
+
+export function focusBlock(blockId: string, at: "start" | "end" = "end", itemId?: string): void {
+  pendingFocus = { blockId, itemId, at };
+  applyFocus();
+}
+
+/* ------------------------------------------------------------------ *
+ * Editable plumbing
+ * ------------------------------------------------------------------ */
+
+interface EditableOptions {
+  html: string;
+  placeholder?: string;
+  className?: string;
+  tag?: string;
+  multiline?: boolean;
+  onWrite: (html: string) => void;
+  onKey?: (event: KeyboardEvent, el: HTMLElement) => void;
+  /**
+   * A paste, before the ordinary text paste gets it. Returns true when
+   * it took the paste — our own rows going back in as rows, say.
+   */
+  onPaste?: (event: ClipboardEvent, el: HTMLElement) => boolean;
+  dataset?: Record<string, string>;
+}
+
+function editable(options: EditableOptions): HTMLElement {
+  const el = h(options.tag ?? "div", {
+    class: `rt ${options.className ?? ""}`.trim(),
+    contenteditable: "true",
+    spellcheck: "false",
+    dataset: options.dataset,
+  });
+  el.innerHTML = options.html || "";
+  if (options.placeholder) el.dataset.placeholder = options.placeholder;
+
+  el.addEventListener("beforeinput", () => {
+    // The first edit after arriving in a field is the undo point.
+    const key = `${state.blockId}:${options.dataset?.item ?? options.dataset?.cell ?? ""}`;
+    if (typingIn !== key) {
+      typingIn = key;
+      begin();
+    }
+  });
+  el.addEventListener("input", () => {
+    options.onWrite(el.innerHTML);
+    typed();
+    if (options.placeholder) el.classList.toggle("rt--empty", el.textContent?.trim() === "");
+  });
+  el.addEventListener("blur", () => {
+    // What is stored is the tidy version; the DOM keeps the caret.
+    const clean = sanitizeHtml(el.innerHTML);
+    options.onWrite(clean);
+    typingIn = null;
+  });
+  el.addEventListener("focus", () => {
+    typingIn = null;
+  });
+  el.addEventListener("paste", (event) => {
+    const clipboard = (event as ClipboardEvent).clipboardData;
+    if (!clipboard) return;
+    event.preventDefault();
+    if (options.onPaste?.(event as ClipboardEvent, el)) return;
+    const html = clipboard.getData("text/html");
+    const text = clipboard.getData("text/plain");
+    const fragment = html ? sanitizeHtml(html) : escapeText(text);
+    document.execCommand("insertHTML", false, options.multiline ? fragment : fragment.replace(/<br>/g, " "));
+  });
+  el.addEventListener("keydown", (event) => {
+    if (handleFormatKeys(event)) return;
+    options.onKey?.(event, el);
+  });
+  el.classList.toggle("rt--empty", (options.html ?? "").replace(/<[^>]*>/g, "").trim() === "");
+  return el;
+}
+
+function escapeText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\r?\n/g, "<br>");
+}
+
+function handleFormatKeys(event: KeyboardEvent): boolean {
+  if (!(event.metaKey || event.ctrlKey)) return false;
+  const key = event.key.toLowerCase();
+  const command = key === "b" ? "bold" : key === "i" ? "italic" : key === "u" ? "underline" : null;
+  if (!command) return false;
+  event.preventDefault();
+  document.execCommand(command);
+  return true;
+}
+
+/** True when the caret sits at the very start of its editable. */
+function atStart(el: HTMLElement): boolean {
+  const selection = window.getSelection();
+  if (!selection || !selection.isCollapsed || !selection.anchorNode) return false;
+  const range = selection.getRangeAt(0).cloneRange();
+  range.selectNodeContents(el);
+  range.setEnd(selection.anchorNode, selection.anchorOffset);
+  return range.toString().length === 0;
+}
+
+function isEmpty(el: HTMLElement): boolean {
+  return (el.textContent ?? "").trim() === "";
+}
+
+function applyFocus(): void {
+  if (!pendingFocus) return;
+  const { blockId, itemId, at } = pendingFocus;
+  pendingFocus = null;
+  const selector = itemId ? `[data-item="${itemId}"]` : `[data-block="${blockId}"] .rt`;
+  const target = host.querySelector<HTMLElement>(selector);
+  if (!target) return;
+  target.focus();
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  range.collapse(at !== "end");
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+/* ------------------------------------------------------------------ *
+ * The floating format toolbar
+ * ------------------------------------------------------------------ */
+
+let toolbar: HTMLElement | null = null;
+
+function positionToolbar(): void {
+  const selection = window.getSelection();
+  const inEditor =
+    selection?.anchorNode &&
+    (selection.anchorNode.parentElement?.closest(".rt") ?? null) !== null &&
+    host.contains(selection.anchorNode.parentElement);
+  if (!selection || selection.isCollapsed || !inEditor) {
+    toolbar?.remove();
+    toolbar = null;
+    return;
+  }
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  if (!rect.width && !rect.height) return;
+  if (!toolbar) {
+    toolbar = buildToolbar();
+    document.body.appendChild(toolbar);
+  }
+  toolbar.style.left = `${Math.max(8, rect.left + rect.width / 2 - toolbar.offsetWidth / 2)}px`;
+  toolbar.style.top = `${Math.max(8, rect.top - toolbar.offsetHeight - 8)}px`;
+}
+
+function buildToolbar(): HTMLElement {
+  const command = (name: string, label: string, title: string) =>
+    h("button.fmt__btn", {
+      html: label,
+      title,
+      onMouseDown: (event: MouseEvent) => {
+        event.preventDefault();
+        document.execCommand(name);
+        typed();
+      },
+    });
+
+  // The colour, highlight and tag buttons each open a tray of swatches
+  // under the bar. Only one tray is open at a time, and clicking the
+  // same button again shuts it.
+  const tray = h("div.fmt__tray", {});
+  let open: "text" | "highlight" | "tag" | null = null;
+  const toggle = (which: "text" | "highlight" | "tag") => {
+    open = open === which ? null : which;
+    clear(tray);
+    tray.classList.toggle("fmt__tray--on", open !== null);
+    if (open) tray.append(...swatchesFor(open));
+    requestAnimationFrame(positionToolbar);
+  };
+
+  const trayButton = (which: "text" | "highlight" | "tag", label: string, title: string) =>
+    h("button.fmt__btn", {
+      html: label,
+      title,
+      onMouseDown: (event: MouseEvent) => {
+        event.preventDefault();
+        toggle(which);
+      },
+    });
+
+  return h(
+    "div.fmt",
+    {},
+    h(
+      "div.fmt__row",
+      {},
+      command("bold", "<b>B</b>", "Bold"),
+      command("italic", "<i>I</i>", "Italic"),
+      command("underline", "<u>U</u>", "Underline"),
+      command("strikeThrough", "<s>S</s>", "Strike through"),
+      h("button.fmt__btn", {
+        html: "<code>&lt;&gt;</code>",
+        title: "Code",
+        onMouseDown: (event: MouseEvent) => {
+          event.preventDefault();
+          wrapSelection("code");
+        },
+      }),
+      h("button.fmt__btn", {
+        html: iconSvg("lucide:link", 13),
+        title: "Link",
+        onMouseDown: (event: MouseEvent) => {
+          event.preventDefault();
+          askForLink();
+        },
+      }),
+      h("span.fmt__sep", {}),
+      trayButton("text", `<span class="fmt__a">A</span>`, "Text colour"),
+      trayButton("highlight", iconSvg("lucide:highlighter", 13), "Highlight"),
+      trayButton("tag", `<span class="fmt__tag">tag</span>`, "Make a tag"),
+      h("span.fmt__sep", {}),
+      h("button.fmt__btn", {
+        html: iconSvg("lucide:x", 13),
+        title: "Clear formatting",
+        onMouseDown: (event: MouseEvent) => {
+          event.preventDefault();
+          reformat(() => {
+            clearColours();
+            document.execCommand("removeFormat");
+          });
+        },
+      }),
+    ),
+    tray,
+  );
+}
+
+/** The swatches in one of the toolbar's trays. */
+function swatchesFor(which: "text" | "highlight" | "tag"): HTMLElement[] {
+  const swatch = (label: string, title: string, className: string, run: () => void) =>
+    h("button.fmt__swatch", {
+      class: className,
+      html: label,
+      title,
+      onMouseDown: (event: MouseEvent) => {
+        event.preventDefault();
+        reformat(run);
+      },
+    });
+
+  if (which === "text") {
+    return [
+      swatch("A", "The text's own colour", "fmt__swatch--plain", () => setTextColour(null)),
+      ...TEXT_COLOURS.map((colour) =>
+        swatch(`<span class="${colourClass.text(colour.id)}">A</span>`, colour.label, "", () =>
+          setTextColour(colour.id),
+        ),
+      ),
+    ];
+  }
+  if (which === "highlight") {
+    return [
+      swatch("\u00d7", "No highlight", "fmt__swatch--plain", () => setHighlight(null)),
+      swatch("<mark>ab</mark>", "Yellow", "", () => setHighlight("yellow")),
+      ...TEXT_COLOURS.map((colour) =>
+        swatch(`<mark class="${colourClass.highlight(colour.id)}">ab</mark>`, colour.label, "", () =>
+          setHighlight(colour.id),
+        ),
+      ),
+    ];
+  }
+  return [
+    ...TEXT_COLOURS.map((colour) =>
+      swatch(
+        `<span class="tag ${colourClass.tag(colour.id)}">${colour.label.toLowerCase()}</span>`,
+        `${colour.label} tag`,
+        "fmt__swatch--tag",
+        () => setTag(colour.id),
+      ),
+    ),
+    swatch("\u00d7", "Take the tag off", "fmt__swatch--plain", () => removeTag()),
+  ];
+}
+
+/**
+ * Runs a formatting change on the selection as one undo step, then
+ * tells the model: the change was made to the DOM by hand, so no input
+ * event came with it.
+ */
+function reformat(run: () => void): void {
+  const selection = window.getSelection();
+  const anchor = selection?.anchorNode;
+  const start = anchor instanceof Element ? anchor : anchor?.parentElement;
+  const host = start?.closest<HTMLElement>(".rt[contenteditable]");
+  if (!host || !host.isConnected) return;
+  begin();
+  run();
+  typingIn = null;
+  host.dispatchEvent(new Event("input"));
+}
+
+function wrapSelection(tag: string): void {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return;
+  const text = selection.toString();
+  document.execCommand("insertHTML", false, `<${tag}>${escapeText(text)}</${tag}>`);
+  typed();
+}
+
+function askForLink(): void {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0).cloneRange();
+  modal("Add a link", (close) => {
+    const input = h("input", { placeholder: "https://" }) as HTMLInputElement;
+    const apply = () => {
+      const href = input.value.trim();
+      close();
+      const restored = window.getSelection();
+      restored?.removeAllRanges();
+      restored?.addRange(range);
+      if (href) document.execCommand("createLink", false, href);
+      else document.execCommand("unlink");
+      typed();
+    };
+    input.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key === "Enter") apply();
+    });
+    setTimeout(() => input.focus(), 20);
+    return [
+      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Address" }), input)),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--quiet", { text: "Remove link", onClick: () => {
+          close();
+          document.execCommand("unlink");
+        } }),
+        h("button.btn.btn--primary", { text: "Apply", onClick: apply }),
+      ),
+    ];
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Blocks
+ * ------------------------------------------------------------------ */
+
+const INSERTABLE: BlockKind[] = [
+  "paragraph",
+  "heading",
+  "list",
+  "table",
+  "quote",
+  "code",
+  "divider",
+  "diagram",
+  "image",
+  "sequence",
+  "contents",
+  "timeline",
+  "cover",
+];
+
+const BLOCK_ICON: Record<BlockKind, string> = {
+  paragraph: "lucide:text-cursor-input",
+  heading: "lucide:list",
+  list: "lucide:list-checks",
+  table: "lucide:table",
+  quote: "lucide:message-square",
+  code: "lucide:file-code",
+  divider: "lucide:menu",
+  diagram: "lucide:workflow",
+  image: "lucide:image",
+  sequence: "lucide:git-compare",
+  cover: "lucide:book-open",
+  contents: "lucide:list-ordered",
+  timeline: "lucide:calendar-range",
+};
+
+function insertMenu(anchor: HTMLElement, afterId: string | null): void {
+  menu(
+    anchor,
+    INSERTABLE.map((kind) => ({
+      label: BLOCK_LABEL[kind],
+      icon: BLOCK_ICON[kind],
+      run: () => {
+        const id = blockOps.insert(kind, afterId);
+        if (kind === "diagram") studio.open(id);
+        else focusBlock(id);
+      },
+    })),
+  );
+}
+
+function blockMenu(anchor: HTMLElement, block: Block): void {
+  menu(anchor, blockMenuEntries(block));
+}
+
+/** What a block offers, from its handle or a right-click on it. */
+function blockMenuEntries(block: Block): MenuEntry[] {
+  if (blockRange.has(block.id) && blockRange.ids().length > 1) return rangeMenuEntries();
+  const convertible: BlockKind[] = ["paragraph", "heading", "list", "quote", "code"];
+  return [
+    ...(block.kind === "heading"
+      ? ([1, 2, 3] as const).map((level) => ({
+          label: `Heading ${level}`,
+          className: block.level === level ? "on" : "",
+          run: () =>
+            edit(() => {
+              if (block.kind === "heading") block.level = level;
+            }, "doc"),
+        }))
+      : []),
+    ...(block.kind === "list"
+      ? (["bullet", "ordered", "todo", "plain"] as const).map((style) => ({
+          label: `${style[0]!.toUpperCase()}${style.slice(1)} list`,
+          className: block.style === style ? "on" : "",
+          run: () =>
+            edit(() => {
+              if (block.kind === "list") block.style = style;
+            }, "doc"),
+        }))
+      : []),
+    { separator: true },
+    ...(convertible.includes(block.kind)
+      ? convertible
+          .filter((kind) => kind !== block.kind)
+          .map((kind) => ({
+            label: `Turn into ${BLOCK_LABEL[kind].toLowerCase()}`,
+            run: () => blockOps.convert(block.id, kind),
+          }))
+      : []),
+    ...(block.kind === "diagram" ? [{ label: "Open in the studio", run: () => studio.open(block.id) }] : []),
+    { separator: true },
+    { label: "Move up", run: () => blockOps.move(block.id, -1) },
+    { label: "Move down", run: () => blockOps.move(block.id, 1) },
+    { label: "Duplicate", shortcut: `${modKey}+D`, run: () => blockOps.duplicate(block.id) },
+    { separator: true },
+    { label: "Copy", run: () => blockOps.copy(block.id) },
+    { label: "Cut", run: () => blockOps.cut(block.id) },
+    ...pasteEntries(block),
+    { separator: true },
+    { label: "Insert a block below\u2026", run: () => insertMenuAt(block.id) },
+    { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
+    { separator: true },
+    { label: "Delete", className: "danger", run: () => blockOps.remove(block.id) },
+  ];
+}
+
+/** What a run of picked blocks offers. */
+function rangeMenuEntries(): MenuEntry[] {
+  const count = blockRange.ids().length;
+  const clip = clipboard.held();
+  return [
+    { label: `Copy ${count} blocks`, shortcut: `${modKey}+C`, run: () => blockRange.copy() },
+    { label: `Cut ${count} blocks`, shortcut: `${modKey}+X`, run: () => blockRange.cut() },
+    {
+      label: clip ? `Paste ${clipLabel(clip)} over them` : "Paste over them",
+      shortcut: `${modKey}+V`,
+      disabled: !clip,
+      run: () => blockRange.paste(),
+    },
+    { label: "Duplicate them", shortcut: `${modKey}+D`, run: () => blockRange.duplicate() },
+    { separator: true },
+    { label: "Move up", run: () => blockRange.move(-1) },
+    { label: "Move down", run: () => blockRange.move(1) },
+    { separator: true },
+    { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
+    { label: "Clear the selection", shortcut: "Esc", run: () => blockRange.clear() },
+    { separator: true },
+    { label: `Delete ${count} blocks`, className: "danger", run: () => blockRange.remove() },
+  ];
+}
+
+/**
+ * What a right-click inside a text field offers: the words first, then
+ * the block the field belongs to.
+ */
+function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
+  const picked = !!window.getSelection()?.toString();
+  const rich = field.classList.contains("rt");
+  const clip = clipboard.held();
+  const entries: MenuEntry[] = [
+    { label: "Cut", shortcut: `${modKey}+X`, disabled: !picked, run: () => document.execCommand("cut") },
+    { label: "Copy", shortcut: `${modKey}+C`, disabled: !picked, run: () => document.execCommand("copy") },
+    { label: "Paste", shortcut: `${modKey}+V`, run: () => void pasteText(field) },
+    { label: "Select all", run: () => selectAllIn(field) },
+  ];
+  if (rich) {
+    entries.push(
+      { separator: true },
+      { label: "Bold", shortcut: `${modKey}+B`, disabled: !picked, run: () => runFormat("bold") },
+      { label: "Italic", shortcut: `${modKey}+I`, disabled: !picked, run: () => runFormat("italic") },
+      { label: "Underline", shortcut: `${modKey}+U`, disabled: !picked, run: () => runFormat("underline") },
+      { label: "Link\u2026", disabled: !picked, run: () => askForLink() },
+      { label: "Clear formatting", disabled: !picked, run: () => runFormat("removeFormat") },
+    );
+  }
+  entries.push(
+    { separator: true },
+    ...(clip ? [{ label: `Paste ${clipLabel(clip)} below`, run: () => blockOps.paste(block.id, true) }] : []),
+    { label: "Copy the block", run: () => blockOps.copy(block.id) },
+    { label: "Duplicate the block", run: () => blockOps.duplicate(block.id) },
+    { label: "Block options\u2026", run: () => blockMenuAtHandle(block.id) },
+    { separator: true },
+    { label: "Delete the block", className: "danger", run: () => blockOps.remove(block.id) },
+  );
+  return entries;
+}
+
+function runFormat(command: string): void {
+  document.execCommand(command);
+  typed();
+}
+
+function selectAllIn(field: HTMLElement): void {
+  field.focus();
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    field.select();
+    return;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(field);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+/**
+ * Paste from a menu, where there is no paste event to read. The engine
+ * may refuse a scripted paste; the async clipboard is then the way in,
+ * and failing that the person is told the keys that always work.
+ */
+async function pasteText(field: HTMLElement): Promise<void> {
+  field.focus();
+  if (document.execCommand("paste")) return;
+  try {
+    const text = await navigator.clipboard.readText();
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+      field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, "end");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      document.execCommand("insertHTML", false, escapeText(text));
+    }
+  } catch {
+    toast(`Press ${modKey}+V to paste here`, "info");
+  }
+}
+
+/** The block's own menu, hung off its handle as a click would open it. */
+function blockMenuAtHandle(blockId: string): void {
+  const handle = host.querySelector<HTMLElement>(`[data-block="${blockId}"] .blk__handle`);
+  const site = findBlock(state.doc, blockId);
+  if (!handle || !site) return;
+  const box = handle.getBoundingClientRect();
+  menuAt(box.left, box.bottom + 4, blockMenuEntries(site.block));
+}
+
+function insertMenuAt(afterId: string): void {
+  const add = host.querySelector<HTMLElement>(`[data-block="${afterId}"] .blk__add`);
+  if (add) insertMenu(add, afterId);
+}
+
+/**
+ * What pasting by a block offers. Rows, columns and items can go into a
+ * table or a list as well as below it, so those get both.
+ */
+function pasteEntries(block: Block): MenuEntry[] {
+  const clip = clipboard.held();
+  if (!clip) return [{ label: "Paste below", disabled: true, run: () => {} }];
+  const what = clipLabel(clip);
+  const merges = clip.kind !== "blocks" && clip.kind !== "page";
+  if (merges && block.kind === "table") {
+    return [
+      { label: `Paste ${what} into the table`, run: () => blockOps.paste(block.id) },
+      { label: `Paste ${what} below as a new table`, run: () => blockOps.paste(block.id, true) },
+    ];
+  }
+  if (merges && block.kind === "list") {
+    return [
+      { label: `Paste ${what} into the list`, run: () => blockOps.paste(block.id) },
+      { label: `Paste ${what} below`, run: () => blockOps.paste(block.id, true) },
+    ];
+  }
+  return [{ label: `Paste ${what} below`, run: () => blockOps.paste(block.id) }];
+}
+
+function blockShell(block: Block, body: HTMLElement): HTMLElement {
+  const handle = h("button.blk__handle", {
+    title: "Block options — drag to move, Ctrl-drag to copy",
+    html: iconSvg("lucide:grip-vertical", 13),
+    draggable: "true",
+  });
+  handle.addEventListener("click", (event) => {
+    // Shift-clicking a handle picks every block from the one in hand.
+    if (event.shiftKey) {
+      extendRange(block.id);
+      return;
+    }
+    blockMenu(handle, block);
+  });
+  handle.addEventListener("dragstart", (event) => {
+    // A picked run travels together when one of it is picked up.
+    const run = blockRange.has(block.id) ? blockRange.ids() : [];
+    startDrag(
+      event as DragEvent,
+      { type: "block", blockId: block.id, ...(run.length > 1 ? { blockIds: run } : {}) },
+      handle.closest(".blk"),
+    );
+  });
+  const add = h("button.blk__add", { title: "Insert below", text: "+" });
+  add.addEventListener("click", () => insertMenu(add, block.id));
+
+  return h(
+    "div.blk",
+    {
+      class:
+        `blk--${block.kind}${state.blockId === block.id ? " blk--on" : ""}` +
+        (blockRange.has(block.id) ? " blk--picked" : ""),
+      dataset: { block: block.id },
+    },
+    h("div.blk__gutter", {}, handle, add),
+    h("div.blk__body", {}, body),
+  );
+}
+
+/* ---------------------------- text blocks ---------------------------- */
+
+function textBlock(block: Block): HTMLElement {
+  if (block.kind !== "heading" && block.kind !== "paragraph" && block.kind !== "quote") {
+    return h("div");
+  }
+  const tag = block.kind === "heading" ? `h${block.level}` : block.kind === "quote" ? "blockquote" : "p";
+  const el = editable({
+    tag,
+    className: block.kind === "heading" ? `head head--${block.level}` : `para`,
+    html: block.html,
+    placeholder:
+      block.kind === "heading"
+        ? "Heading"
+        : block.kind === "quote"
+          ? "Quote"
+          : "Write, or press / for a block",
+    multiline: true,
+    onWrite: (html) => {
+      block.html = html;
+    },
+    onPaste: (event, node) => {
+      // Our own blocks, rows or items pasted into an empty paragraph
+      // take its place, as themselves rather than as their words.
+      if (block.kind !== "paragraph" || !isEmpty(node)) return false;
+      const clip = clipboard.recognise(event.clipboardData);
+      if (!clip) return false;
+      settleField();
+      blockOps.paste(block.id);
+      return true;
+    },
+    onKey: (event, node) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        const id = blockOps.insert("paragraph", block.id);
+        focusBlock(id);
+        return;
+      }
+      if (event.key === "Backspace" && isEmpty(node) && atStart(node)) {
+        event.preventDefault();
+        const page = currentPage();
+        const at = page.blocks.findIndex((entry) => entry.id === block.id);
+        const previous = page.blocks[at - 1];
+        blockOps.remove(block.id);
+        if (previous) focusBlock(previous.id, "end");
+        return;
+      }
+      if (event.key === "/" && isEmpty(node)) {
+        event.preventDefault();
+        insertMenu(node, block.id);
+      }
+    },
+  });
+  if (block.kind === "quote" && block.cite) {
+    return h("div", {}, el, h("cite.quote__cite", { text: block.cite }));
+  }
+  return el;
+}
+
+/* ------------------------------- lists ------------------------------- */
+
+function listBlock(block: ListBlock): HTMLElement {
+  const tag = block.style === "ordered" ? "ol" : "ul";
+  const listEl = h(`${tag}.list.list--${block.style}`, {});
+
+  block.items.forEach((item, index) => {
+    const line = editable({
+      tag: "div",
+      className: "list__text",
+      html: item.html,
+      placeholder: "List item",
+      dataset: { item: item.id },
+      onWrite: (html) => {
+        item.html = html;
+      },
+      onPaste: (event) => {
+        // Our own rows, columns or items go in as items after this one.
+        const clip = clipboard.recognise(event.clipboardData);
+        if (!clip) return false;
+        if (clip.kind === "blocks" && !clip.blocks.some((entry) => entry.kind === "table" || entry.kind === "list")) {
+          return false;
+        }
+        settleField();
+        const last = pasteIntoList(block.id, index + 1, clip);
+        if (last) focusBlock(block.id, "end", last);
+        return last !== null;
+      },
+      onKey: (event, node) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          if (isEmpty(node)) {
+            // An empty item ends the list and starts a paragraph.
+            edit(() => {
+              block.items.splice(index, 1);
+            }, "doc");
+            const id = blockOps.insert("paragraph", block.id);
+            focusBlock(id);
+            return;
+          }
+          const fresh = { id: `li${Math.random().toString(36).slice(2, 8)}`, html: "", indent: item.indent, done: false };
+          edit(() => {
+            block.items.splice(index + 1, 0, fresh);
+          }, "doc");
+          focusBlock(block.id, "start", fresh.id);
+          return;
+        }
+        if (event.key === "Tab") {
+          event.preventDefault();
+          edit(() => {
+            item.indent = Math.max(0, Math.min(3, item.indent + (event.shiftKey ? -1 : 1)));
+          }, "doc");
+          focusBlock(block.id, "end", item.id);
+          return;
+        }
+        if (event.key === "Backspace" && isEmpty(node) && atStart(node)) {
+          event.preventDefault();
+          if (block.items.length === 1) {
+            blockOps.convert(block.id, "paragraph");
+            focusBlock(block.id);
+            return;
+          }
+          const previous = block.items[index - 1];
+          edit(() => {
+            block.items.splice(index, 1);
+          }, "doc");
+          if (previous) focusBlock(block.id, "end", previous.id);
+        }
+      },
+    });
+
+    const tick =
+      block.style === "todo"
+        ? h("button.list__tick", {
+            class: item.done ? "list__tick--on" : "",
+            title: "Done",
+            html: item.done ? iconSvg("lucide:check", 12) : "",
+            onClick: () =>
+              edit(() => {
+                item.done = !item.done;
+              }, "doc"),
+          })
+        : null;
+
+    listEl.appendChild(
+      h(
+        "li.list__item",
+        {
+          class: item.done ? "list__item--done" : "",
+          style: { marginLeft: `${item.indent * 22}px` },
+        },
+        tick,
+        line,
+      ),
+    );
+  });
+
+  return listEl;
+}
+
+/* ------------------------------- tables ------------------------------ */
+
+/**
+ * A table, with a grip at the head of every column and the start of
+ * every row. Clicking a grip picks that row or column — Shift extends
+ * the pick — and a pick is what copy, cut, paste, delete and drag then
+ * act on. Dragging a grip carries the pick with it: within the table
+ * that reorders, and anywhere else it moves the rows (see `dnd.ts`).
+ */
+function tableBlock(block: TableBlock): HTMLElement {
+  const columns = block.rows[0]?.cells.length ?? 0;
+  const tableEl = h("table.tbl", {});
+  const pick = tablePick.current();
+  const mine = pick && pick.blockId === block.id ? pick : null;
+
+  const grip = (axis: "row" | "column", index: number) => {
+    const picked = tablePick.has(block.id, axis, index);
+    const button = h("button.tbl__grip", {
+      class: `tbl__grip--${axis}${picked ? " tbl__grip--on" : ""}`,
+      title:
+        axis === "row"
+          ? "Pick the row — Shift extends, drag to move, Ctrl-drag to copy"
+          : "Pick the column — Shift extends, drag to move, Ctrl-drag to copy",
+      draggable: "true",
+      dataset: axis === "column" ? { colgrip: String(index) } : {},
+    });
+    button.addEventListener("mousedown", () => {
+      // Out of the cell, so the keys that follow are about the pick.
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.isContentEditable) active.blur();
+    });
+    button.addEventListener("click", (event) => {
+      const current = tablePick.current();
+      const extend =
+        event.shiftKey && current && current.blockId === block.id && current.axis === axis;
+      state.blockId = block.id;
+      tablePick.set({
+        blockId: block.id,
+        axis,
+        from: extend ? current!.from : index,
+        to: index,
+      });
+      paint("chrome");
+      host.querySelector<HTMLElement>(
+        `[data-block="${block.id}"] .tbl__grip--${axis}[data-index="${index}"]`,
+      )?.focus();
+    });
+    button.addEventListener("dragstart", (event) => {
+      // Dragging a grip outside the pick picks it first. The sheet must
+      // not be rebuilt mid-drag, so the marks are put on by hand.
+      if (!tablePick.has(block.id, axis, index)) {
+        tablePick.set({ blockId: block.id, axis, from: index, to: index }, false);
+        markPick(tableEl, axis, index, index);
+      }
+      const span = tablePick.span()!;
+      startDrag(
+        event as DragEvent,
+        { type: axis === "row" ? "rows" : "columns", blockId: block.id, from: span[0], to: span[1] },
+        axis === "row" ? button.closest("tr") : button,
+      );
+    });
+    button.dataset.index = String(index);
+    return button;
+  };
+
+  // The row of column grips, over a corner the row grips line up under.
+  tableEl.appendChild(
+    h(
+      "tr.tbl__grips",
+      {},
+      h("td.tbl__corner", {}),
+      ...Array.from({ length: columns }, (_, index) => h("td.tbl__gripcell", {}, grip("column", index))),
+    ),
+  );
+
+  block.rows.forEach((row, rowIndex) => {
+    const tr = h("tr", {
+      class: tablePick.has(block.id, "row", rowIndex) ? "tbl__row--picked" : "",
+      dataset: { row: String(rowIndex) },
+    });
+    tr.appendChild(h("td.tbl__gripcell.tbl__gripcell--row", {}, grip("row", rowIndex)));
+    row.cells.forEach((cell, columnIndex) => {
+      const header = block.header && rowIndex === 0;
+      const cellEl = editable({
+        tag: "div",
+        className: "tbl__text",
+        html: cell.html,
+        placeholder: header ? "Column" : "",
+        dataset: { cell: cell.id },
+        onWrite: (html) => {
+          cell.html = html;
+        },
+        onPaste: (event) => pasteInCell(block, rowIndex, columnIndex, event),
+        onKey: (event) => {
+          if (event.key === "Tab") {
+            event.preventDefault();
+            const flat = block.rows.flatMap((entry) => entry.cells);
+            const at = flat.findIndex((entry) => entry.id === cell.id);
+            const next = flat[at + (event.shiftKey ? -1 : 1)];
+            if (next) focusBlock(block.id, "end", next.id);
+            return;
+          }
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            const below = block.rows[rowIndex + 1];
+            if (below) {
+              focusBlock(block.id, "end", below.cells[columnIndex]!.id);
+            } else {
+              addRow(block);
+            }
+          }
+        },
+      });
+      // Typing in a cell is not about the pick any more.
+      cellEl.addEventListener("focus", () => unpick());
+      tr.appendChild(
+        h(header ? "th" : "td", {
+          class: tablePick.has(block.id, "column", columnIndex) ? "tbl__cell--picked" : "",
+        }, cellEl),
+      );
+    });
+    tableEl.appendChild(tr);
+  });
+
+  const span = mine ? [Math.min(mine.from, mine.to), Math.max(mine.from, mine.to)] : null;
+  const picked = mine && span
+    ? h(
+        "div.tbl__picked",
+        {},
+        h("span.tbl__picked-label", {
+          text:
+            span[0] === span[1]
+              ? `${mine.axis === "row" ? "Row" : "Column"} ${span[0]! + 1}`
+              : `${mine.axis === "row" ? "Rows" : "Columns"} ${span[0]! + 1}\u2013${span[1]! + 1}`,
+        }),
+        h("button.btn.btn--tiny", { text: "Copy", title: `Copy (${modKey} C)`, onClick: () => tableOps.copy() }),
+        h("button.btn.btn--tiny", { text: "Cut", title: `Cut (${modKey} X)`, onClick: () => tableOps.cut() }),
+        h("button.btn.btn--tiny", {
+          text: clipboard.has() ? `Paste ${clipboard.label()}` : "Paste",
+          title: `Paste after the pick (${modKey} V)`,
+          disabled: !clipboard.has(),
+          onClick: () => tableOps.paste(),
+        }),
+        h("button.btn.btn--tiny", { text: "Duplicate", title: `Duplicate (${modKey} D)`, onClick: () => tableOps.duplicate() }),
+        h("button.btn.btn--tiny", { text: "Delete", title: "Delete (Del)", onClick: () => tableOps.remove() }),
+        h("button.btn.btn--tiny", { text: "\u00d7", title: "Drop the pick (Esc)", onClick: () => tablePick.set(null) }),
+      )
+    : null;
+
+  const bar = h(
+    "div.tbl__bar",
+    {},
+    h("button.btn.btn--tiny", { text: "+ Row", onClick: () => addRow(block) }),
+    h("button.btn.btn--tiny", { text: "+ Column", onClick: () => addColumn(block) }),
+    h("button.btn.btn--tiny", {
+      text: "\u2212 Row",
+      onClick: () =>
+        edit(() => {
+          if (block.rows.length > 1) block.rows.pop();
+        }, "doc"),
+    }),
+    h("button.btn.btn--tiny", {
+      text: "\u2212 Column",
+      onClick: () =>
+        edit(() => {
+          if (columns > 1) for (const row of block.rows) row.cells.pop();
+        }, "doc"),
+    }),
+    h("button.btn.btn--tiny", {
+      class: block.header ? "btn--on" : "",
+      text: "Header row",
+      onClick: () =>
+        edit(() => {
+          block.header = !block.header;
+        }, "doc"),
+    }),
+    select(
+      TABLE_STYLES.map((style) => ({ value: style, label: TABLE_STYLE_LABEL[style] })),
+      block.style,
+      (value) =>
+        edit(() => {
+          block.style = value as TableStyle;
+        }, "doc"),
+    ),
+  );
+
+  return h(
+    "div.tbl__wrap",
+    { class: mine ? "tbl__wrap--picking" : "" },
+    h("div.tbl__scroll", {}, tableEl),
+    picked ?? bar,
+  );
+}
+
+/** Marks picked rows or columns in a table without rebuilding it. */
+function markPick(tableEl: HTMLElement, axis: "row" | "column", from: number, to: number): void {
+  tableEl.querySelectorAll(".tbl__row--picked, .tbl__cell--picked, .tbl__grip--on").forEach((el) => {
+    el.classList.remove("tbl__row--picked", "tbl__cell--picked", "tbl__grip--on");
+  });
+  for (let index = from; index <= to; index += 1) {
+    if (axis === "row") {
+      tableEl.querySelector(`tr[data-row="${index}"]`)?.classList.add("tbl__row--picked");
+    } else {
+      tableEl.querySelectorAll("tr[data-row]").forEach((tr) => {
+        tr.children[index + 1]?.classList.add("tbl__cell--picked");
+      });
+    }
+    tableEl.querySelector(`.tbl__grip--${axis}[data-index="${index}"]`)?.classList.add("tbl__grip--on");
+  }
+}
+
+/**
+ * Lets go of the field the caret is in before a change that rebuilds
+ * the sheet. Leaving a field writes what it shows back to the model,
+ * and doing that after the change — as the rebuild would, by taking
+ * the field away — would put the old words back over the new ones.
+ */
+function settleField(): void {
+  const active = document.activeElement as HTMLElement | null;
+  if (active?.isContentEditable) active.blur();
+}
+
+/** Drops the pick without rebuilding the sheet, so a caret just placed stays put. */
+function unpick(): void {
+  if (!tablePick.current()) return;
+  tablePick.set(null, false);
+  host.querySelectorAll(".tbl__row--picked, .tbl__cell--picked, .tbl__grip--on").forEach((el) => {
+    el.classList.remove("tbl__row--picked", "tbl__cell--picked", "tbl__grip--on");
+  });
+  host.querySelectorAll(".tbl__wrap--picking").forEach((el) => el.classList.remove("tbl__wrap--picking"));
+}
+
+/**
+ * A paste into a table cell. Our own rows, columns, items or tables go
+ * back in as rows below this one (columns to its right); tab-separated
+ * text from a spreadsheet fills the cells from this one on, growing the
+ * table as it needs to. Anything else is an ordinary text paste.
+ */
+function pasteInCell(block: TableBlock, row: number, column: number, event: ClipboardEvent): boolean {
+  const clip = clipboard.recognise(event.clipboardData);
+  const text = event.clipboardData?.getData("text/plain") ?? "";
+  if (clip || text.includes("\t")) settleField();
+  if (clip) {
+    const structured =
+      clip.kind !== "blocks" || clip.blocks.some((entry) => entry.kind === "table" || entry.kind === "list");
+    if (structured) {
+      return pasteIntoTable(block.id, clip.kind === "columns" ? { column: column + 1 } : { row: row + 1 }, clip);
+    }
+    return false;
+  }
+  if (!text.includes("\t")) return false;
+  edit(() => {
+    spreadGrid(block, row, column, text);
+  }, "doc");
+  toast("Pasted the cells", "ok");
+  return true;
+}
+
+function addRow(block: TableBlock): void {
+  const columns = block.rows[0]?.cells.length ?? 1;
+  const row = {
+    id: `tr${Math.random().toString(36).slice(2, 8)}`,
+    cells: Array.from({ length: columns }, () => ({
+      id: `td${Math.random().toString(36).slice(2, 8)}`,
+      html: "",
+    })),
+  };
+  edit(() => {
+    block.rows.push(row);
+  }, "doc");
+  focusBlock(block.id, "end", row.cells[0]!.id);
+}
+
+function addColumn(block: TableBlock): void {
+  edit(() => {
+    for (const row of block.rows) {
+      row.cells.push({ id: `td${Math.random().toString(36).slice(2, 8)}`, html: "" });
+    }
+  }, "doc");
+}
+
+/* -------------------------------- code ------------------------------- */
+
+function codeBlock(block: CodeBlock): HTMLElement {
+  const area = h("textarea.code__area", { spellcheck: "false" }) as HTMLTextAreaElement;
+  area.value = block.text;
+  const grow = () => {
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight + 2}px`;
+  };
+  area.addEventListener("focus", () => begin());
+  area.addEventListener("input", () => {
+    block.text = area.value;
+    grow();
+    typed();
+  });
+  area.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const at = area.selectionStart;
+      area.setRangeText("  ", at, area.selectionEnd, "end");
+      block.text = area.value;
+      typed();
+    }
+    event.stopPropagation();
+  });
+  setTimeout(grow, 0);
+
+  const language = h("input.code__lang", {
+    value: block.language,
+    placeholder: "language",
+  }) as HTMLInputElement;
+  language.addEventListener("change", () =>
+    edit(() => {
+      block.language = language.value.trim();
+    }, "doc"),
+  );
+
+  return h("div.code", {}, h("div.code__head", {}, language), area);
+}
+
+/* ------------------------------ diagrams ----------------------------- */
+
+function diagramBlockView(block: DiagramBlock): HTMLElement {
+  const preview = h("div.dgm__canvas", { html: renderDiagram(block.diagram) });
+  preview.addEventListener("dblclick", () => studio.open(block.id));
+
+  const layoutButton = (kind: LayoutKind, label: string, hint: string) =>
+    h("button.btn.btn--tiny", {
+      text: label,
+      title: hint,
+      onClick: () =>
+        edit(() => {
+          if (!autoLayout(block.diagram, kind)) {
+            toast("Add a couple of nodes first", "error");
+            return;
+          }
+          if (block.diagram.canvas.autoFit) fitCanvas(block.diagram);
+        }, "doc"),
+    });
+
+  const caption = h("input.dgm__caption", {
+    value: block.caption,
+    placeholder: "Caption (optional)",
+  }) as HTMLInputElement;
+  caption.addEventListener("change", () =>
+    edit(() => {
+      block.caption = caption.value;
+    }, "doc"),
+  );
+
+  const empty = block.diagram.elements.length === 0;
+
+  return h(
+    "figure.dgm",
+    {},
+    preview,
+    empty
+      ? h("p.dgm__empty", { text: "Empty diagram. Open it to draw nodes, links and zones." })
+      : null,
+    h(
+      "div.dgm__bar",
+      {},
+      h("button.btn.btn--primary.btn--tiny", {
+        html: `${iconSvg("lucide:workflow", 12)}<span>Edit diagram</span>`,
+        onClick: () => studio.open(block.id),
+      }),
+      h("span.dgm__sep", {}),
+      ...LAYOUTS.slice(0, 5).map((entry) => layoutButton(entry.id, entry.label, entry.hint)),
+      h("button.btn.btn--tiny", {
+        text: "Fit",
+        title: "Shrink the canvas to the drawing",
+        onClick: () =>
+          edit(() => {
+            fitCanvas(block.diagram);
+          }, "doc"),
+      }),
+      h("button.btn.btn--tiny", {
+        class: block.diagram.canvas.autoFit ? "btn--on" : "",
+        text: "Auto height",
+        title: "Keep the canvas sized to the drawing",
+        onClick: () =>
+          edit(() => {
+            block.diagram.canvas.autoFit = !block.diagram.canvas.autoFit;
+            if (block.diagram.canvas.autoFit) fitCanvas(block.diagram);
+          }, "doc"),
+      }),
+      caption,
+    ),
+  );
+}
+
+/* ------------------------------ cover -------------------------------- */
+
+/** A small labelled text input that writes straight into the document. */
+function input(
+  value: string,
+  placeholder: string,
+  onCommit: (value: string) => void,
+  className = "",
+): HTMLInputElement {
+  // The base class carries the look; anything else only adds to it.
+  const el = h(`input.blk__input${className ? `.${className}` : ""}`, {
+    value,
+    placeholder,
+  }) as HTMLInputElement;
+  el.addEventListener("change", () => edit(() => onCommit(el.value), "doc"));
+  return el;
+}
+
+function coverBlockView(block: CoverBlock): HTMLElement {
+  const title = editable({
+    tag: "h1",
+    className: "cover__title",
+    html: block.title,
+    placeholder: "Document title",
+    multiline: true,
+    onWrite: (html) => {
+      block.title = html;
+    },
+  });
+
+  const fields = h(
+    "div.cover__fields",
+    {},
+    ...block.fields.map((entry, index) =>
+      h(
+        "div.cover__field",
+        {},
+        input(entry.label, "Label", (value) => {
+          entry.label = value;
+        }, "cover__label"),
+        input(entry.value, "Value", (value) => {
+          entry.value = value;
+        }, "cover__value"),
+        h("button.btn.btn--tiny", {
+          text: "\u00d7",
+          title: "Remove",
+          onClick: () =>
+            edit(() => {
+              block.fields.splice(index, 1);
+            }, "doc"),
+        }),
+      ),
+    ),
+  );
+
+  const stripe = h("input", { type: "color", value: block.stripe || "#222222" }) as HTMLInputElement;
+  stripe.addEventListener("change", () =>
+    edit(() => {
+      block.stripe = stripe.value;
+    }, "doc"),
+  );
+
+  return h(
+    "div.cover",
+    {},
+    h("div.cover__stripe", { style: { background: block.stripe || "transparent" } }),
+    title,
+    input(block.subtitle, "Subtitle", (value) => {
+      block.subtitle = value;
+    }, "cover__subtitle"),
+    fields,
+    h(
+      "div.blk__bar",
+      {},
+      h("button.btn.btn--tiny", {
+        text: "+ Field",
+        onClick: () =>
+          edit(() => {
+            block.fields.push(coverField("", ""));
+          }, "doc"),
+      }),
+      h("span.blk__hint", { text: "Stripe" }),
+      stripe,
+      h("button.btn.btn--tiny", {
+        text: "No stripe",
+        class: block.stripe ? "" : "btn--on",
+        onClick: () =>
+          edit(() => {
+            block.stripe = block.stripe ? "" : "#222222";
+          }, "doc"),
+      }),
+    ),
+  );
+}
+
+/* ----------------------------- contents ------------------------------ */
+
+function contentsBlockView(block: ContentsBlock): HTMLElement {
+  const rows = h(
+    "div.toc",
+    {},
+    ...block.entries.map((entry, index) =>
+      h(
+        "div.toc__row",
+        { style: { marginLeft: `${entry.level * 22}px` } },
+        input(entry.number, "1", (value) => {
+          entry.number = value;
+        }, "toc__num"),
+        input(entry.text, "Title", (value) => {
+          entry.text = value;
+        }, "toc__text"),
+        input(entry.page, "auto", (value) => {
+          entry.page = value;
+        }, "toc__page"),
+        h("button.btn.btn--tiny", {
+          text: "\u2192",
+          title: "Indent",
+          onClick: () =>
+            edit(() => {
+              entry.level = Math.min(3, entry.level + 1);
+            }, "doc"),
+        }),
+        h("button.btn.btn--tiny", {
+          text: "\u2190",
+          title: "Outdent",
+          onClick: () =>
+            edit(() => {
+              entry.level = Math.max(0, entry.level - 1);
+            }, "doc"),
+        }),
+        h("button.btn.btn--tiny", {
+          text: "\u00d7",
+          title: "Remove",
+          onClick: () =>
+            edit(() => {
+              block.entries.splice(index, 1);
+            }, "doc"),
+        }),
+      ),
+    ),
+  );
+
+  return h(
+    "div.toc__wrap",
+    {},
+    input(block.title, "Contents", (value) => {
+      block.title = value;
+    }, "toc__heading"),
+    block.entries.length
+      ? rows
+      : h("p.blk__empty", { text: "No entries yet. Gather them from the note's own pages." }),
+    h(
+      "div.blk__bar",
+      {},
+      h("button.btn.btn--tiny.btn--primary", {
+        text: "Gather from the note",
+        title: "Rebuild from the pages and headings",
+        onClick: () =>
+          edit(() => {
+            block.entries = gatherContents(state.doc, block.depth);
+          }, "doc"),
+      }),
+      h("button.btn.btn--tiny", {
+        text: "+ Entry",
+        onClick: () =>
+          edit(() => {
+            block.entries.push(contentsEntry(""));
+          }, "doc"),
+      }),
+      select(
+        [
+          { value: "1", label: "Pages only" },
+          { value: "2", label: "With headings" },
+          { value: "3", label: "Two levels deep" },
+        ],
+        String(block.depth),
+        (value) =>
+          edit(() => {
+            block.depth = Number(value);
+          }, "doc"),
+      ),
+      h("span.blk__hint", {
+        text: "A blank page number is worked out by the printer.",
+      }),
+    ),
+  );
+}
+
+/* ----------------------------- timeline ------------------------------ */
+
+/* ---------------------------- pictures ---------------------------- */
+
+/**
+ * A picture block.
+ *
+ * The bytes live in the document, so there are three ways to get them
+ * in and all of them end at the same place: the file panel, a file
+ * dropped on the block, and a picture pasted from the clipboard.
+ */
+const PICTURE_LIMIT = 12 * 1024 * 1024;
+
+function readPicture(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error(`${file.name || "That file"} is not a picture.`));
+      return;
+    }
+    if (file.size > PICTURE_LIMIT) {
+      reject(
+        new Error(
+          `${file.name || "That picture"} is ${(file.size / 1024 / 1024).toFixed(1)} MB. ` +
+            `A note carries its pictures, so ${PICTURE_LIMIT / 1024 / 1024} MB is the limit.`,
+        ),
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("That picture could not be read."));
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.readAsDataURL(file);
+  });
+}
+
+function setPicture(block: ImageBlock, src: string, alt = ""): void {
+  edit(() => {
+    block.src = src;
+    if (alt && !block.alt) block.alt = alt;
+  }, "doc", "sidebar");
+}
+
+async function choosePicture(block: ImageBlock): Promise<void> {
+  const result = await rpc.pickImage({});
+  if (result.cancelled) {
+    if (result.message) toast(result.message, "error");
+    return;
+  }
+  setPicture(block, result.src, result.name.replace(/\.[^.]+$/, ""));
+}
+
+async function takeFiles(block: ImageBlock, files: FileList | null): Promise<boolean> {
+  const file = files && files.length ? files[0]! : null;
+  if (!file) return false;
+  try {
+    setPicture(block, await readPicture(file), file.name.replace(/\.[^.]+$/, ""));
+    return true;
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+    return false;
+  }
+}
+
+function imageBlockView(block: ImageBlock): HTMLElement {
+  // `tabindex` so the block can take a paste: a plain div never sees one.
+  const figure = h("figure.pic", { class: block.src ? "" : "pic--empty", tabindex: "0" });
+
+  // Dropping and pasting a picture both land on the block itself, so
+  // the target is the thing you were already pointing at.
+  figure.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    figure.classList.add("pic--over");
+  });
+  figure.addEventListener("dragleave", () => figure.classList.remove("pic--over"));
+  figure.addEventListener("drop", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    figure.classList.remove("pic--over");
+    void takeFiles(block, event.dataTransfer?.files ?? null);
+  });
+  figure.addEventListener("paste", (event) => {
+    const files = (event as ClipboardEvent).clipboardData?.files;
+    if (files?.length) {
+      event.preventDefault();
+      void takeFiles(block, files);
+    }
+  });
+
+  if (block.src) {
+    const picture = h("img.pic__img", {
+      src: block.src,
+      alt: block.alt,
+      style: `width:${block.width}%;border-radius:${block.radius}px`,
+    });
+    figure.appendChild(
+      h("div.pic__frame", { class: `pic__frame--${block.align}${block.border ? " pic__frame--framed" : ""}` }, picture),
+    );
+  } else {
+    figure.appendChild(
+      h(
+        "div.pic__drop",
+        {},
+        h("span.pic__mark", { html: iconSvg("lucide:image", 22) }),
+        h("p", { text: "Drop a picture here, paste one, or choose a file." }),
+        h("button.btn.btn--primary.btn--tiny", {
+          text: "Choose a picture",
+          onClick: () => void choosePicture(block),
+        }),
+      ),
+    );
+  }
+
+  const caption = h("input.dgm__caption", {
+    value: block.caption,
+    placeholder: "Caption (optional)",
+  }) as HTMLInputElement;
+  caption.addEventListener("change", () =>
+    edit(() => {
+      block.caption = caption.value;
+    }, "doc"),
+  );
+
+  const width = h("input.pic__range", {
+    type: "range",
+    min: "10",
+    max: "100",
+    step: "5",
+    value: String(block.width),
+  }) as HTMLInputElement;
+  width.addEventListener("input", () => {
+    block.width = Number(width.value);
+    state.dirty = true;
+    const shown = figure.querySelector(".pic__img") as HTMLElement | null;
+    if (shown) shown.style.width = `${block.width}%`;
+  });
+  width.addEventListener("change", () => commit("doc"));
+
+  const alt = h("input.pic__alt", {
+    value: block.alt,
+    placeholder: "Describe the picture",
+  }) as HTMLInputElement;
+  alt.addEventListener("change", () =>
+    edit(() => {
+      block.alt = alt.value;
+    }, "doc"),
+  );
+
+  return h(
+    "div.pic__block",
+    {},
+    figure,
+    h(
+      "div.dgm__bar",
+      {},
+      h("button.btn.btn--tiny", {
+        text: block.src ? "Replace" : "Choose",
+        onClick: () => void choosePicture(block),
+      }),
+      block.src
+        ? h("button.btn.btn--tiny", {
+            text: "Clear",
+            onClick: () =>
+              edit(() => {
+                block.src = "";
+              }, "doc"),
+          })
+        : null,
+      h("span.dgm__sep", {}),
+      h("span.blk__hint", { text: "Width" }),
+      width,
+      select(
+        [
+          { value: "left", label: "Left" },
+          { value: "center", label: "Centre" },
+          { value: "right", label: "Right" },
+        ],
+        block.align,
+        (value) =>
+          edit(() => {
+            block.align = value as ImageBlock["align"];
+          }, "doc"),
+      ),
+      h("button.btn.btn--tiny", {
+        text: block.border ? "Framed" : "No frame",
+        title: "A hairline round the picture",
+        class: block.border ? "btn--on" : "",
+        onClick: () =>
+          edit(() => {
+            block.border = !block.border;
+          }, "doc"),
+      }),
+      h("span.dgm__sep", {}),
+      h("span.blk__hint", { text: "Alt" }),
+      alt,
+    ),
+    caption,
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * The sheet
+ * ------------------------------------------------------------------ */
+
+function blockView(block: Block): HTMLElement {
+  switch (block.kind) {
+    case "heading":
+    case "paragraph":
+    case "quote":
+      return blockShell(block, textBlock(block));
+    case "list":
+      return blockShell(block, listBlock(block));
+    case "table":
+      return blockShell(block, tableBlock(block));
+    case "code":
+      return blockShell(block, codeBlock(block));
+    case "divider":
+      return blockShell(block, h("hr.rule"));
+    case "diagram":
+      return blockShell(block, diagramBlockView(block));
+    case "image":
+      return blockShell(block, imageBlockView(block));
+    case "sequence":
+      return blockShell(block, sequenceBlockView(block));
+    case "cover":
+      return blockShell(block, coverBlockView(block));
+    case "contents":
+      return blockShell(block, contentsBlockView(block));
+    case "timeline":
+      return blockShell(block, timelineBlockView(block));
+  }
+}
+
+export function paintDoc(): void {
+  const page = currentPage();
+  const index = state.doc.pages.findIndex((entry) => entry.id === page.id);
+  clear(host);
+
+  const title = editable({
+    tag: "h1",
+    className: "sheet__title",
+    html: page.title,
+    placeholder: "Page title",
+    onWrite: (html) => {
+      page.title = html.replace(/<[^>]*>/g, "").trim();
+      paint("sidebar");
+    },
+    onKey: (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const firstBlock = page.blocks[0];
+        if (firstBlock) focusBlock(firstBlock.id, "start");
+      }
+    },
+  });
+
+  const words = page.blocks.reduce(
+    (total, block) => total + blockSummary(block).split(/\s+/).filter(Boolean).length,
+    0,
+  );
+
+  const sheet = h(
+    "article.sheet",
+    {},
+    h(
+      "header.sheet__head",
+      {},
+      title,
+      h("div.sheet__meta", {
+        text: `Page ${index + 1} of ${state.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`,
+      }),
+    ),
+    h("div.sheet__blocks", {}, ...page.blocks.map(blockView)),
+    h(
+      "div.sheet__append",
+      {},
+      h("button.btn.btn--quiet", {
+        text: "+ Add a block",
+        onClick: (event: MouseEvent) => insertMenu(event.currentTarget as HTMLElement, null),
+      }),
+      h("button.btn.btn--quiet", {
+        text: "+ New page",
+        onClick: () => pages.add(),
+      }),
+    ),
+  );
+
+  host.appendChild(sheet);
+  applyFocus();
+}
+
+/** Used by the shell when a block edit happened somewhere else. */
+export function refreshBlock(blockId: string): void {
+  const site = findBlock(state.doc, blockId);
+  if (!site) return;
+  commit("doc");
+}

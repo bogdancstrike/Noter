@@ -1,0 +1,1292 @@
+import type { RPCSchema } from "electrobun/bun";
+
+/* ------------------------------------------------------------------ *
+ * A note is a document: pages of blocks.
+ *
+ * Most blocks hold text — headings, paragraphs, lists, tables. One of
+ * them holds a diagram. Everything is plain JSON so the whole document
+ * can ride along inside the HTML file it saves to.
+ * ------------------------------------------------------------------ */
+
+export const DOC_VERSION = 3;
+
+/** Saved documents are HTML files; the double extension marks ours. */
+export const FILE_EXT = ".noter.html";
+
+/**
+ * Inline text, as a small subset of HTML: b, i, u, s, code, a, br.
+ * Anything else is stripped on the way in — see `shared/richtext.ts`.
+ */
+export type RichText = string;
+
+/* ------------------------------------------------------------------ *
+ * Diagrams
+ * ------------------------------------------------------------------ */
+
+/**
+ * Box outlines a node can be drawn with. `bare` is icon/text only.
+ *
+ * The last eight are BPMN's own: the three events, the three gateways,
+ * a subprocess and a text annotation. Everything else BPMN asks for is
+ * already here — a task is `round`, a data object is `note`, a data
+ * store is `cylinder`, and a pool or a lane is a zone with a title bar.
+ */
+export type NodeShape =
+  | "rect"
+  | "round"
+  | "stadium"
+  | "ellipse"
+  | "circle"
+  | "diamond"
+  | "hexagon"
+  | "parallelogram"
+  | "cylinder"
+  | "document"
+  | "note"
+  | "cloud"
+  | "event-start"
+  | "event-intermediate"
+  | "event-end"
+  | "gateway-x"
+  | "gateway-plus"
+  | "gateway-o"
+  | "subprocess"
+  | "annotation"
+  | "bare";
+
+export const NODE_SHAPES: NodeShape[] = [
+  "rect",
+  "round",
+  "stadium",
+  "ellipse",
+  "circle",
+  "diamond",
+  "hexagon",
+  "parallelogram",
+  "cylinder",
+  "document",
+  "note",
+  "cloud",
+  "event-start",
+  "event-intermediate",
+  "event-end",
+  "gateway-x",
+  "gateway-plus",
+  "gateway-o",
+  "subprocess",
+  "annotation",
+  "bare",
+];
+
+export const SHAPE_LABEL: Record<NodeShape, string> = {
+  rect: "Rectangle",
+  round: "Rounded",
+  stadium: "Stadium (start/end)",
+  ellipse: "Ellipse",
+  circle: "Circle",
+  diamond: "Decision",
+  hexagon: "Preparation",
+  parallelogram: "Data",
+  cylinder: "Database",
+  document: "Document",
+  note: "Note",
+  cloud: "Cloud",
+  "event-start": "Start event",
+  "event-intermediate": "Intermediate event",
+  "event-end": "End event",
+  "gateway-x": "Exclusive gateway",
+  "gateway-plus": "Parallel gateway",
+  "gateway-o": "Inclusive gateway",
+  subprocess: "Subprocess",
+  annotation: "Annotation",
+  bare: "No outline",
+};
+
+/** Where an icon sits inside a node. */
+export type IconPlacement = "top" | "left" | "background" | "only";
+
+/**
+ * Which side of a node a link attaches to. `auto` picks the nearest.
+ * An endpoint carrying an `anchor` overrides this and lands exactly
+ * where the anchor says.
+ */
+export type Port = "auto" | "top" | "right" | "bottom" | "left";
+
+export const PORTS: Port[] = ["auto", "top", "right", "bottom", "left"];
+
+/**
+ * How a link's line gets from one end to the other. `zigzag` is the
+ * lightning jog a WAN or leased circuit is drawn with.
+ */
+export type Router = "straight" | "orthogonal" | "curve" | "zigzag";
+
+export const ROUTERS: Router[] = ["straight", "orthogonal", "curve", "zigzag"];
+
+export const ROUTER_LABEL: Record<Router, string> = {
+  straight: "Straight",
+  orthogonal: "Right-angled",
+  curve: "Curved",
+  zigzag: "WAN zigzag",
+};
+
+/**
+ * What a link wears at its ends. The last five are the crow's foot
+ * cardinalities an entity relationship diagram is read by: a bar is
+ * one, a foot is many, and a circle in front of either makes it
+ * optional.
+ */
+export type Arrow =
+  | "none"
+  | "arrow"
+  | "open"
+  | "dot"
+  | "diamond"
+  | "circle"
+  | "cross"
+  | "bar"
+  | "one-one"
+  | "zero-one"
+  | "many"
+  | "one-many"
+  | "zero-many";
+
+export const ARROWS: Arrow[] = [
+  "none",
+  "arrow",
+  "open",
+  "dot",
+  "circle",
+  "diamond",
+  "cross",
+  "bar",
+  "one-one",
+  "zero-one",
+  "many",
+  "one-many",
+  "zero-many",
+];
+
+export const ARROW_LABEL: Record<Arrow, string> = {
+  none: "None",
+  arrow: "Arrow",
+  open: "Open arrow",
+  dot: "Dot",
+  circle: "Circle",
+  diamond: "Diamond",
+  cross: "Cross",
+  bar: "Bar",
+  "one-one": "One and only one",
+  "zero-one": "Zero or one",
+  many: "Many",
+  "one-many": "One or many",
+  "zero-many": "Zero or many",
+};
+
+/**
+ * How a link's line is drawn. Network diagrams lean on this: a solid
+ * line is ethernet, a dashed one a logical or wireless hop, dotted a
+ * serial run, and so on. The patterns are in `DASH_ARRAY`.
+ */
+export type LinkDash = "solid" | "dashed" | "dotted" | "dashdot" | "long";
+
+export const LINK_DASHES: LinkDash[] = ["solid", "dashed", "dotted", "dashdot", "long"];
+
+export const DASH_LABEL: Record<LinkDash, string> = {
+  solid: "Solid",
+  dashed: "Dashed",
+  dotted: "Dotted",
+  dashdot: "Dash-dot",
+  long: "Long dash",
+};
+
+export type Align = "left" | "center" | "right";
+
+interface BoxBase {
+  id: string;
+  /** Top-left corner in diagram coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Group this element belongs to, if any. Groups move as one. */
+  group: string | null;
+}
+
+/**
+ * A box in a diagram. It can carry a heading, body text, an icon, or any
+ * combination: "node", "node with text" and "icon node" are the same
+ * element wearing different clothes.
+ */
+export interface NodeElement extends BoxBase {
+  kind: "node";
+  shape: NodeShape;
+  label: string;
+  text: string;
+  /** Icon id from the bundled sets, e.g. `lucide:server` or `aws:lambda`. */
+  icon: string | null;
+  iconPlacement: IconPlacement;
+  iconSize: number;
+  /** Icon colour. `null` follows the node's own line colour. */
+  iconColor: string | null;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  dashed: boolean;
+  radius: number;
+  textColor: string;
+  fontSize: number;
+  align: Align;
+  opacity: number;
+  shadow: boolean;
+  /**
+   * A network device's state, the way a management console shows it.
+   * An icon that has its own drawing for the state wears that; any
+   * other picture is recoloured to the state's colour. `default` is the
+   * icon as drawn.
+   */
+  status: DeviceStatus;
+}
+
+/** Device states, in Topology Bench's order. */
+export type DeviceStatus =
+  | "default"
+  | "normal"
+  | "minor"
+  | "major"
+  | "critical"
+  | "warning"
+  | "unknown"
+  | "admindown"
+  | "unmanaged"
+  | "unreachable";
+
+export const DEVICE_STATUSES: DeviceStatus[] = [
+  "default",
+  "normal",
+  "minor",
+  "major",
+  "critical",
+  "warning",
+  "unknown",
+  "admindown",
+  "unmanaged",
+  "unreachable",
+];
+
+export const DEVICE_STATUS_LABEL: Record<DeviceStatus, string> = {
+  default: "Default",
+  normal: "Normal",
+  minor: "Minor",
+  major: "Major",
+  critical: "Critical",
+  warning: "Warning",
+  unknown: "Unknown",
+  admindown: "Admin down",
+  unmanaged: "Unmanaged",
+  unreachable: "Unreachable",
+};
+
+/** The colour a state recolours an icon with when it has no drawing of its own. */
+export const DEVICE_STATUS_COLOR: Record<Exclude<DeviceStatus, "default">, string> = {
+  normal: "#4CAF32",
+  minor: "#EFAE2C",
+  major: "#EC7A2A",
+  critical: "#D5333A",
+  warning: "#28C3BF",
+  unknown: "#3F7FD0",
+  admindown: "#A5653B",
+  unmanaged: "#C4AD55",
+  unreachable: "#A4AAB0",
+};
+
+/** A caption inside a diagram. Prose lives in text blocks, not here. */
+export interface DiagramTextElement extends BoxBase {
+  kind: "text";
+  text: string;
+  fontSize: number;
+  color: string;
+  align: Align;
+  bold: boolean;
+  italic: boolean;
+  lineHeight: number;
+}
+
+/**
+ * How a zone wears its label: tucked in a corner, or on a solid band
+ * across the top — the way a datacentre or a site is boxed off in a
+ * network drawing.
+ */
+export type ZoneStyle = "corner" | "titlebar";
+
+export const ZONE_STYLES: ZoneStyle[] = ["corner", "titlebar"];
+
+export type ZoneShape = "rect" | "ellipse";
+
+export const ZONE_SHAPES: ZoneShape[] = ["rect", "ellipse"];
+
+/** A semi-transparent region drawn behind everything, with a label. */
+export interface ZoneElement extends BoxBase {
+  kind: "zone";
+  label: string;
+  style: ZoneStyle;
+  fill: string;
+  stroke: string;
+  dashed: boolean;
+  radius: number;
+  /** 0..1, applied to the fill only so the label stays readable. */
+  opacity: number;
+  labelColor: string;
+  fontSize: number;
+  /** A rectangle, or an ellipse drawn inside the same box. */
+  shape: ZoneShape;
+  /**
+   * A firewall zone's security level, 0 to 100, printed as a pill
+   * beside the label. Blank prints nothing.
+   */
+  security: string;
+}
+
+/** A spot on a box, as a fraction of it. 0,0 is the top-left corner. */
+export interface Anchor {
+  x: number;
+  y: number;
+}
+
+export interface Endpoint {
+  /**
+   * Attached node or entity, or null for an endpoint pinned to the
+   * diagram.
+   */
+  nodeId: string | null;
+  port: Port;
+  /**
+   * Exactly where on the box the line lands, as a fraction of it. Set
+   * by dropping the end on a precise spot; it outranks `port`, and is
+   * null when the side is enough.
+   */
+  anchor: Anchor | null;
+  /** Field of an entity the line lands on, for an ERD. */
+  field: string | null;
+  /** Diagram coordinates. Only meaningful when `nodeId` is null. */
+  x: number;
+  y: number;
+}
+
+/** A point a link is dragged through, in diagram coordinates. */
+export interface Waypoint {
+  x: number;
+  y: number;
+}
+
+export interface LinkElement {
+  kind: "link";
+  id: string;
+  group: string | null;
+  from: Endpoint;
+  to: Endpoint;
+  /**
+   * Midpoints the line is pulled through, in order. Every router
+   * honours them: a straight line becomes a polyline, a right-angled
+   * one turns at each of them, and a curve is drawn through them.
+   */
+  points: Waypoint[];
+  router: Router;
+  arrowStart: Arrow;
+  arrowEnd: Arrow;
+  label: string;
+  stroke: string;
+  strokeWidth: number;
+  dash: LinkDash;
+  fontSize: number;
+  /**
+   * The Packet Tracer cable this link is, or null for a plain line.
+   * The look comes from the cable's preset when it is chosen; the id
+   * itself is what names the ports and draws the fibre and clock marks.
+   */
+  cable: Cable | null;
+  /** Port names at each end, e.g. GigabitEthernet0/1. Blank draws none. */
+  fromPort: string;
+  toPort: string;
+  /** Link lights at both ends. `none` draws no lights at all. */
+  status: LinkStatus;
+  /** A routing cost or other weight, drawn as a pill at the middle. */
+  weight: string;
+  /** Which end of a serial link supplies the clock. */
+  dce: "from" | "to";
+  /** Draw the marks the cable implies: the fibre SM/MM tag, the DCE clock. */
+  autoMarks: boolean;
+  /** Markers placed along the line by hand. */
+  marks: LinkMark[];
+}
+
+/**
+ * Cables, in Packet Tracer's order. Serial is one cable here: which end
+ * is DCE is the link's `dce`.
+ */
+export type Cable =
+  | "console"
+  | "straight"
+  | "cross"
+  | "fiber_sm"
+  | "fiber_mm"
+  | "phone"
+  | "coax"
+  | "serial"
+  | "octal"
+  | "ioe"
+  | "usb";
+
+export const CABLES: Cable[] = [
+  "console",
+  "straight",
+  "cross",
+  "fiber_sm",
+  "fiber_mm",
+  "phone",
+  "coax",
+  "serial",
+  "octal",
+  "ioe",
+  "usb",
+];
+
+export const CABLE_LABEL: Record<Cable, string> = {
+  console: "Console",
+  straight: "Copper straight-through",
+  cross: "Copper cross-over",
+  fiber_sm: "Fibre single-mode",
+  fiber_mm: "Fibre multi-mode",
+  phone: "Phone",
+  coax: "Coaxial",
+  serial: "Serial",
+  octal: "Octal",
+  ioe: "IoE custom cable",
+  usb: "USB",
+};
+
+export type LinkStatus = "none" | "up" | "down" | "blocking";
+
+export const LINK_STATUSES: LinkStatus[] = ["none", "up", "down", "blocking"];
+
+export const LINK_STATUS_LABEL: Record<LinkStatus, string> = {
+  none: "No lights",
+  up: "Up",
+  down: "Down",
+  blocking: "Blocking",
+};
+
+/** What a marker on a link is. */
+export type LinkMarkKind = "clock" | "tag" | "glyph" | "arrow" | "icon";
+
+export const LINK_MARK_KINDS: LinkMarkKind[] = ["tag", "glyph", "arrow", "clock", "icon"];
+
+export const LINK_MARK_LABEL: Record<LinkMarkKind, string> = {
+  tag: "Tag",
+  glyph: "Symbol",
+  arrow: "Arrow",
+  clock: "Clock",
+  icon: "Icon",
+};
+
+/**
+ * Something drawn on a link: a text tag (10G, LACP, PoE), a symbol (a
+ * lock, a VPN tunnel), a direction arrow, a clock, or any icon.
+ */
+export interface LinkMark {
+  id: string;
+  kind: LinkMarkKind;
+  /** Where along the free part of the line, 0 at the start, 1 at the end. */
+  t: number;
+  /** Beside the line to its left (-1), on it (0), or to its right (1). */
+  side: -1 | 0 | 1;
+  /** Scale, 0.5 to 2.5. */
+  size: number;
+  /** Null takes the kind's own colour (an arrow takes the line's). */
+  color: string | null;
+  /** A tag's words. */
+  text: string;
+  /** A symbol's name, from `LINK_GLYPHS` in render.ts. */
+  glyph: string;
+  /** An icon id, for an icon mark. */
+  icon: string | null;
+  /** An arrow pointing back towards the start. */
+  reverse: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ * Entities
+ *
+ * The box an entity relationship diagram is drawn from: a name, and a
+ * list of fields under it. Links between them carry crow's foot ends,
+ * and either end can land on one field rather than the whole box.
+ * ------------------------------------------------------------------ */
+
+/** What a field is to its table. `pfk` is both at once. */
+export type FieldKey = "none" | "pk" | "fk" | "pfk";
+
+export const FIELD_KEYS: FieldKey[] = ["none", "pk", "fk", "pfk"];
+
+export const FIELD_KEY_LABEL: Record<FieldKey, string> = {
+  none: "Plain",
+  pk: "Primary key",
+  fk: "Foreign key",
+  pfk: "Primary and foreign key",
+};
+
+export interface EntityField {
+  id: string;
+  name: string;
+  /** Free text: whatever the schema calls it. Blank prints nothing. */
+  type: string;
+  key: FieldKey;
+  /** Drawn as a NOT NULL marker beside the type. */
+  required: boolean;
+}
+
+export interface EntityElement extends BoxBase {
+  kind: "entity";
+  name: string;
+  /** A line under the name: the physical table, or a short note. */
+  note: string;
+  fields: EntityField[];
+  fill: string;
+  headerFill: string;
+  headerText: string;
+  stroke: string;
+  textColor: string;
+  fontSize: number;
+  radius: number;
+  shadow: boolean;
+}
+
+/** One line of a legend: a sample of the line, and what it means. */
+export interface LegendEntry {
+  id: string;
+  label: string;
+  stroke: string;
+  strokeWidth: number;
+  dash: LinkDash;
+  router: Router;
+}
+
+/**
+ * The key to a drawing. In a network diagram the line styles carry as
+ * much meaning as the boxes, so the legend is an element in its own
+ * right rather than something drawn by hand out of captions.
+ */
+export interface LegendElement extends BoxBase {
+  kind: "legend";
+  title: string;
+  entries: LegendEntry[];
+  fill: string;
+  stroke: string;
+  textColor: string;
+  fontSize: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * Racks
+ *
+ * An equipment cabinet seen from the front: a column of rack units,
+ * numbered from the bottom as the industry does, with devices mounted
+ * in it, each a whole number of units tall, and what each one is
+ * written beside it. The drawing is computed from that list (see
+ * `shared/rack.ts`), so a device is moved by changing its unit rather
+ * than by dragging a box about.
+ * ------------------------------------------------------------------ */
+
+export type RackDeviceKind =
+  | "server"
+  | "storage"
+  | "switch"
+  | "patch"
+  | "router"
+  | "firewall"
+  | "ups"
+  | "pdu"
+  | "monitor"
+  | "keyboard"
+  | "shelf"
+  | "cables"
+  | "blank";
+
+export const RACK_DEVICE_KINDS: RackDeviceKind[] = [
+  "server",
+  "storage",
+  "switch",
+  "patch",
+  "router",
+  "firewall",
+  "ups",
+  "pdu",
+  "monitor",
+  "keyboard",
+  "shelf",
+  "cables",
+  "blank",
+];
+
+export const RACK_DEVICE_LABEL: Record<RackDeviceKind, string> = {
+  server: "Server",
+  storage: "Storage array",
+  switch: "Switch",
+  patch: "Patch panel",
+  router: "Router",
+  firewall: "Firewall",
+  ups: "UPS",
+  pdu: "Power strip (PDU)",
+  monitor: "Display",
+  keyboard: "Keyboard drawer",
+  shelf: "Shelf",
+  cables: "Cable manager",
+  blank: "Blanking panel",
+};
+
+export interface RackItem {
+  id: string;
+  label: string;
+  kind: RackDeviceKind;
+  /** The lowest unit it fills, counting from 1 at the bottom. */
+  unit: number;
+  /** How many units tall it is. */
+  size: number;
+  /** A tint for its face, or null for the kind's own look. */
+  color: string | null;
+}
+
+export type RackLabelSide = "right" | "left" | "none";
+
+export const RACK_LABEL_SIDES: RackLabelSide[] = ["right", "left", "none"];
+
+export interface RackElement extends BoxBase {
+  kind: "rack";
+  /** Printed above the cabinet; blank prints nothing. */
+  title: string;
+  /** How many units tall the cabinet is inside. */
+  units: number;
+  /** Unit numbers down the rails. */
+  numbering: boolean;
+  /** Which side the devices' names are written on. */
+  labelSide: RackLabelSide;
+  /** How much of the element's width the names take. */
+  labelWidth: number;
+  /** A thin line from each name to its device. */
+  leaders: boolean;
+  items: RackItem[];
+  /** The cabinet's own colour. */
+  frame: string;
+  textColor: string;
+  fontSize: number;
+}
+
+export type DiagramElement =
+  | NodeElement
+  | DiagramTextElement
+  | ZoneElement
+  | LinkElement
+  | LegendElement
+  | EntityElement
+  | RackElement;
+
+export interface DiagramCanvas {
+  width: number;
+  height: number;
+  background: string;
+  /** Grid pitch in diagram units. Also the snap step. */
+  grid: number;
+  showGrid: boolean;
+  snap: boolean;
+  /** Keep the canvas just big enough for what is on it. */
+  autoFit: boolean;
+}
+
+export interface Diagram {
+  canvas: DiagramCanvas;
+  elements: DiagramElement[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Blocks
+ * ------------------------------------------------------------------ */
+
+export type BlockKind =
+  | "heading"
+  | "paragraph"
+  | "list"
+  | "table"
+  | "quote"
+  | "code"
+  | "divider"
+  | "diagram"
+  | "image"
+  | "sequence"
+  | "cover"
+  | "contents"
+  | "timeline";
+
+export interface HeadingBlock {
+  kind: "heading";
+  id: string;
+  level: 1 | 2 | 3;
+  html: RichText;
+}
+
+export interface ParagraphBlock {
+  kind: "paragraph";
+  id: string;
+  html: RichText;
+}
+
+/** `plain` is a list with no markers: indented lines that still nest. */
+export type ListStyle = "bullet" | "ordered" | "todo" | "plain";
+
+export const LIST_STYLES: ListStyle[] = ["bullet", "ordered", "todo", "plain"];
+
+export interface ListItem {
+  id: string;
+  html: RichText;
+  /** Nesting depth, 0 to 3. */
+  indent: number;
+  done: boolean;
+}
+
+export interface ListBlock {
+  kind: "list";
+  id: string;
+  style: ListStyle;
+  items: ListItem[];
+}
+
+export interface TableCell {
+  id: string;
+  html: RichText;
+}
+
+export interface TableRow {
+  id: string;
+  cells: TableCell[];
+}
+
+/**
+ * How a table is dressed. A document that prints is mostly definition
+ * lists and record tables, so those get their own looks rather than a
+ * grid of boxes.
+ */
+export type TableStyle = "grid" | "records" | "flat" | "rows";
+
+export const TABLE_STYLES: TableStyle[] = ["grid", "records", "flat", "rows"];
+
+export const TABLE_STYLE_LABEL: Record<TableStyle, string> = {
+  grid: "Grid",
+  records: "Records",
+  flat: "Definitions",
+  rows: "Rows",
+};
+
+export interface TableBlock {
+  kind: "table";
+  id: string;
+  /** Treat the first row as a header. */
+  header: boolean;
+  style: TableStyle;
+  rows: TableRow[];
+}
+
+export interface QuoteBlock {
+  kind: "quote";
+  id: string;
+  html: RichText;
+  cite: string;
+}
+
+export interface CodeBlock {
+  kind: "code";
+  id: string;
+  text: string;
+  language: string;
+}
+
+export interface DividerBlock {
+  kind: "divider";
+  id: string;
+}
+
+export interface DiagramBlock {
+  kind: "diagram";
+  id: string;
+  caption: string;
+  diagram: Diagram;
+}
+
+/**
+ * A picture.
+ *
+ * `src` is a `data:` URI: the note is one file, so a picture dropped
+ * into it has to travel inside it rather than point at somewhere on
+ * the machine it was written on. `normalizeBlock` drops any other
+ * scheme but `http(s)` and `file`, which are only ever there because
+ * an imported document brought them.
+ */
+export interface ImageBlock {
+  kind: "image";
+  id: string;
+  src: string;
+  alt: string;
+  caption: string;
+  /** Width as a percentage of the text column, 10 to 100. */
+  width: number;
+  align: Align;
+  /** Rounded corners, in pixels. */
+  radius: number;
+  /** A hairline round the picture, for a screenshot on white. */
+  border: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ * Sequence diagrams
+ *
+ * A different kind of drawing from the ones on a canvas: nothing here
+ * has a position. Lifelines run left to right in the order they are
+ * listed, time runs down, and every measurement is worked out from the
+ * content by `shared/sequence.ts`. Editing one is editing a list, not
+ * dragging boxes, so it lives in a block of its own rather than in the
+ * diagram studio.
+ * ------------------------------------------------------------------ */
+
+/** How a lifeline's head is drawn. The last four are UML's stereotypes. */
+export type ActorKind = "participant" | "actor" | "boundary" | "control" | "entity" | "database";
+
+export const ACTOR_KINDS: ActorKind[] = [
+  "participant",
+  "actor",
+  "boundary",
+  "control",
+  "entity",
+  "database",
+];
+
+export const ACTOR_KIND_LABEL: Record<ActorKind, string> = {
+  participant: "Participant",
+  actor: "Actor",
+  boundary: "Boundary",
+  control: "Control",
+  entity: "Entity",
+  database: "Database",
+};
+
+export interface SequenceActor {
+  id: string;
+  name: string;
+  kind: ActorKind;
+  /** What the head is filled with. The lifeline follows it. */
+  color: string;
+}
+
+/**
+ * What a message means, and so how its line is drawn: a filled head
+ * for a call, an open one for a signal, a dashed line for the answer,
+ * and the two that start and end a lifeline.
+ */
+export type MessageKind = "sync" | "async" | "reply" | "create" | "destroy";
+
+export const MESSAGE_KINDS: MessageKind[] = ["sync", "async", "reply", "create", "destroy"];
+
+export const MESSAGE_KIND_LABEL: Record<MessageKind, string> = {
+  sync: "Call",
+  async: "Signal",
+  reply: "Reply",
+  create: "Create",
+  destroy: "Destroy",
+};
+
+export interface SequenceMessage {
+  kind: "message";
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+  arrow: MessageKind;
+  /** Open an activation bar on the receiver where this arrives. */
+  activate: boolean;
+  /** Close the sender's activation bar where this leaves. */
+  deactivate: boolean;
+}
+
+/** Where a note sits relative to the lifelines it names. */
+export type NoteSide = "left" | "right" | "over";
+
+export const NOTE_SIDES: NoteSide[] = ["left", "right", "over"];
+
+export interface SequenceNote {
+  kind: "note";
+  id: string;
+  text: string;
+  /** Lifelines it belongs to. `over` spans from the first to the last. */
+  over: string[];
+  side: NoteSide;
+}
+
+/** A labelled rule across the whole diagram: a phase, or a time jump. */
+export interface SequenceDivider {
+  kind: "divider";
+  id: string;
+  label: string;
+}
+
+/** The combined fragments UML boxes a run of messages in. */
+export type FragmentKind = "alt" | "opt" | "loop" | "par" | "break" | "critical";
+
+export const FRAGMENT_KINDS: FragmentKind[] = ["alt", "opt", "loop", "par", "break", "critical"];
+
+export const FRAGMENT_LABEL: Record<FragmentKind, string> = {
+  alt: "Alternative",
+  opt: "Optional",
+  loop: "Loop",
+  par: "Parallel",
+  break: "Break",
+  critical: "Critical",
+};
+
+/**
+ * One branch of a fragment: the `else` of an alt, one lane of a par.
+ * A fragment that does not branch has exactly one of these.
+ */
+export interface SequenceSection {
+  id: string;
+  /** The guard, printed in brackets: "found", "x > 0", "for each row". */
+  label: string;
+  steps: SequenceStep[];
+}
+
+export interface SequenceFragment {
+  kind: "fragment";
+  id: string;
+  frame: FragmentKind;
+  label: string;
+  sections: SequenceSection[];
+}
+
+export type SequenceStep =
+  | SequenceMessage
+  | SequenceNote
+  | SequenceDivider
+  | SequenceFragment;
+
+export interface SequenceDiagram {
+  actors: SequenceActor[];
+  steps: SequenceStep[];
+  /** Distance between lifelines, in diagram units. */
+  spacing: number;
+  /** Draw the activation bars at all. */
+  activations: boolean;
+  /** Number every message down the left margin. */
+  numbered: boolean;
+  background: string;
+}
+
+export interface SequenceBlock {
+  kind: "sequence";
+  id: string;
+  caption: string;
+  sequence: SequenceDiagram;
+}
+
+/** A label and a value, as the cover prints them side by side. */
+export interface CoverField {
+  id: string;
+  label: string;
+  value: string;
+}
+
+/**
+ * The front page. It prints full bleed, with no running head and no
+ * page number, and never counts towards the numbering.
+ */
+export interface CoverBlock {
+  kind: "cover";
+  id: string;
+  title: RichText;
+  subtitle: string;
+  fields: CoverField[];
+  /** The band of colour across the top. Empty for no band. */
+  stripe: string;
+}
+
+export interface ContentsEntry {
+  id: string;
+  /** Section number as printed, e.g. "8.1.2". Blank for none. */
+  number: string;
+  text: string;
+  /** 0 is a top-level entry; deeper entries are indented. */
+  level: number;
+  /**
+   * The page it is on. Blank asks the printer to work it out, which
+   * needs `target` to point at something.
+   */
+  page: string;
+  /** Id of the page or heading block this entry points at. */
+  target: string;
+}
+
+/** A table of contents, either written out or gathered from the note. */
+export interface ContentsBlock {
+  kind: "contents";
+  id: string;
+  title: string;
+  /** Rebuild the entries from the note's own pages and headings. */
+  auto: boolean;
+  /** How deep the gathering goes: 1 pages only, 2 with headings, and so on. */
+  depth: number;
+  entries: ContentsEntry[];
+}
+
+export interface TimelineBar {
+  id: string;
+  label: string;
+  /** Inclusive column indices, 0-based. */
+  from: number;
+  to: number;
+  color: string;
+}
+
+export interface TimelineRow {
+  id: string;
+  label: string;
+  bars: TimelineBar[];
+}
+
+/** A Gantt chart: named columns across the top, a bar per row. */
+export interface TimelineBlock {
+  kind: "timeline";
+  id: string;
+  columns: string[];
+  /** Column to shade as "you are here", or null. */
+  marker: number | null;
+  rows: TimelineRow[];
+  /** Width of the row-label column, in pixels. */
+  labelWidth: number;
+}
+
+export type Block =
+  | HeadingBlock
+  | ParagraphBlock
+  | ListBlock
+  | TableBlock
+  | QuoteBlock
+  | CodeBlock
+  | DividerBlock
+  | DiagramBlock
+  | ImageBlock
+  | SequenceBlock
+  | CoverBlock
+  | ContentsBlock
+  | TimelineBlock;
+
+/**
+ * What a page is for when the note is printed.
+ *
+ *   content  an ordinary page: running head, page number, and it counts
+ *   front    front matter — version history, contents: head but no
+ *            number, and the numbering starts again after it
+ *   cover    the front page: no head, no number, no margins
+ */
+export type PageRole = "content" | "front" | "cover";
+
+export const PAGE_ROLES: PageRole[] = ["content", "front", "cover"];
+
+export const PAGE_ROLE_LABEL: Record<PageRole, string> = {
+  content: "Body",
+  front: "Front matter",
+  cover: "Cover",
+};
+
+export type Orientation = "portrait" | "landscape";
+
+export interface DocPage {
+  id: string;
+  title: string;
+  /** Print the title as the page's own heading. */
+  showTitle: boolean;
+  role: PageRole;
+  orientation: Orientation;
+  blocks: Block[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Print setup
+ *
+ * A note is written to be printed, so the page itself — its size, its
+ * margins, what runs along the top of every sheet — is part of the
+ * document rather than something the printer dialog decides later.
+ * ------------------------------------------------------------------ */
+
+export type PageSize = "A4" | "A5" | "Letter" | "Legal";
+
+export const PAGE_SIZES: PageSize[] = ["A4", "A5", "Letter", "Legal"];
+
+/** Millimetres, the unit page margins are actually quoted in. */
+export interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface PrintSetup {
+  size: PageSize;
+  margin: Margins;
+  /** Runs along the top of every page but the cover. Blank for none. */
+  headerLeft: string;
+  headerRight: string;
+  /** Page numbers along the bottom. */
+  pageNumbers: boolean;
+  /** Body font stack, as a CSS font-family value. */
+  fontFamily: string;
+  /** Body size in points. Everything else is sized against it. */
+  fontSize: number;
+  /** Headings, links and other accents. */
+  accent: string;
+  ink: string;
+}
+
+export interface NoterDoc {
+  version: number;
+  title: string;
+  print: PrintSetup;
+  pages: DocPage[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Files
+ * ------------------------------------------------------------------ */
+
+export interface FileInfo {
+  recent: string[];
+  /** True until the welcome note has been shown once. */
+  firstRun: boolean;
+}
+
+export interface OpenResult {
+  cancelled: boolean;
+  path: string | null;
+  doc: NoterDoc | null;
+  message: string;
+}
+
+/** What one Open command brought back: the app opens a tab per note. */
+export interface OpenManyResult {
+  cancelled: boolean;
+  opened: { path: string | null; doc: NoterDoc }[];
+  message: string;
+}
+
+export interface SaveResult {
+  cancelled: boolean;
+  path: string | null;
+  message: string;
+  /** The file has never been written, so the view must run Save as. */
+  needsSaveAs?: boolean;
+}
+
+/**
+ * `pdf` goes through WeasyPrint; see `src/bun/pdf.ts`. `docx` is
+ * written by `src/bun/docx.ts`.
+ */
+export type ExportFormat = "html" | "svg" | "json" | "pdf" | "docx";
+
+/**
+ * A picture chosen from disk, already turned into a data URI: the
+ * note has to carry the bytes, not a path to somebody's machine.
+ */
+export interface PickImageResult {
+  cancelled: boolean;
+  /** `data:image/...;base64,...`, or empty when nothing was read. */
+  src: string;
+  name: string;
+  message: string;
+}
+
+export type DiscardChoice = "save" | "discard" | "cancel";
+
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+}
+
+export interface DirectoryListing {
+  path: string;
+  parent: string | null;
+  entries: DirectoryEntry[];
+}
+
+export type WindowAction = "minimize" | "toggleMaximize" | "close";
+
+/* ------------------------------------------------------------------ *
+ * RPC
+ * ------------------------------------------------------------------ */
+
+export type AppRPC = {
+  bun: RPCSchema<{
+    requests: {
+      fileInfo: { params: Record<string, never>; response: FileInfo };
+      openFile: { params: { path?: string }; response: OpenResult };
+      /** The Open dialog, which takes several files at once. */
+      openFiles: { params: { paths?: string[] }; response: OpenManyResult };
+      openSample: { params: Record<string, never>; response: OpenResult };
+      /** Reads a plain HTML file as a note, rather than one Noter wrote. */
+      importFile: { params: { path?: string }; response: OpenResult };
+      /**
+       * The view owns the open documents, so it says which file this
+       * one belongs to; a note with no path comes back needing Save as.
+       */
+      saveFile: { params: { doc: NoterDoc; path: string | null }; response: SaveResult };
+      saveFileAs: {
+        params: { doc: NoterDoc; directory?: string; filename?: string };
+        response: SaveResult;
+      };
+      exportFile: {
+        params: {
+          doc: NoterDoc;
+          format: ExportFormat;
+          directory?: string;
+          filename?: string;
+          /** Which diagram to write, for the SVG export. */
+          diagramId?: string;
+          /** PNG data URIs by block id, drawn by the view for the Word export. */
+          rasters?: Record<string, string>;
+        };
+        response: SaveResult;
+      };
+      /** Native three-way prompt before work would be discarded. */
+      confirmDiscard: {
+        params: { action: string; detail?: string };
+        response: { choice: DiscardChoice };
+      };
+      /** The picture picker, for an image block. */
+      pickImage: { params: { path?: string }; response: PickImageResult };
+      pickFolder: { params: Record<string, never>; response: { path: string | null } };
+      listDirectory: { params: { path?: string }; response: DirectoryListing };
+      homeDirectory: { params: Record<string, never>; response: { path: string } };
+      reveal: { params: { path: string }; response: { ok: boolean } };
+      setTitle: { params: { title: string }; response: { ok: boolean } };
+
+      windowControl: { params: { action: WindowAction }; response: { maximized: boolean } };
+      windowDragStart: {
+        params: Record<string, never>;
+        response: { x: number; y: number; maximized: boolean };
+      };
+      windowDragMove: { params: { x: number; y: number }; response: { ok: boolean } };
+    };
+    messages: {
+      logToBun: { msg: string };
+    };
+  }>;
+  webview: RPCSchema<{
+    requests: Record<string, never>;
+    messages: {
+      /** Bun asking the view to run one of its own commands, e.g. "save". */
+      command: { name: string };
+    };
+  }>;
+};

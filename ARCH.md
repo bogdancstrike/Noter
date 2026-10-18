@@ -1,0 +1,385 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+bun install
+bun run dev          # electrobun dev — builds and launches the app
+bun run build        # electrobun build — packages into build/
+bun test             # all tests (src/shared/*.test.ts)
+bun test -t "a nested list nests"    # one test by name
+bun run typecheck    # tsc --noEmit
+bun run icons        # regenerate src/shared/icons.ts
+bun run sample       # regenerate examples/sample.noter.html
+bun scripts/convert-sad.ts   # samples/sad.html -> samples/sad.noter.html
+
+cd tools/pdf && uv sync       # the PDF exporter, once
+```
+
+`bun run typecheck` reports ~7 pre-existing errors from `node_modules/electrobun`
+(it ships `.ts` sources, so `skipLibCheck` does not cover them). Only `^src/`
+lines matter: `bun run typecheck 2>&1 | grep '^src/'`.
+
+## Architecture
+
+Electrobun app: a **Bun process** and a **webview**, with a typed RPC channel
+between them.
+
+- `src/bun/` — owns the window, native dialogs, and the file system, and
+  nothing else. `files.ts` keeps prefs and the recent list under `~/Noter/`,
+  and reads a picture off disk as a data URI; `pdf.ts` shells out to
+  WeasyPrint.
+- `src/mainview/` — owns the open document and all editing. No framework;
+  `dom.ts` provides an `h()` element factory, menus, modals and toasts.
+- `src/shared/` — the document model and everything that draws it; imported by
+  both sides, so it must stay DOM-free.
+
+The document lives in the view and only crosses to Bun when something needs
+writing, so typing and dragging never wait on a round trip. The RPC contract is
+`AppRPC` in `src/shared/types.ts` — add a request there first, then implement it
+in `src/bun/index.ts` and call it through `rpc` from `src/mainview/state.ts`.
+
+### Document model
+
+`NoterDoc` → `print` + `pages` → `blocks`. Most blocks are text (heading,
+paragraph, list, table, quote, code, divider); `diagram` holds a `Diagram` of
+`node | entity | text | zone | link | legend` elements; `sequence` holds a
+`SequenceDiagram`; `image` holds a picture as a data URI; and `cover`,
+`contents` and `timeline` are the structural ones a printed document needs. Every page
+carries a `role` (`content | front | cover`) and an `orientation`, which decide
+which named `@page` it lands on.
+
+An `entity` is the ERD box: a name and a list of fields. Its height is a
+function of its field list rather than something to drag — `entityMetrics`,
+`entityHeight` and `fitEntity` in `diagram.ts` are the only places that decide
+those numbers, and the renderer, the hit testing and the drop targeting all read
+them.
+
+A `link` runs from one `Endpoint` to another through `points`, its midpoints.
+An endpoint names a node or an entity, and then says where on it: `anchor` is
+an exact spot as a fraction of the box and outranks `port`, and `field` ties the
+end to one row of an entity. All three are normalised in `serialize.ts`; an
+anchor or a field with no box to belong to is dropped on the way in.
+
+BPMN is drawn with the ordinary diagram vocabulary rather than a model of its
+own: `NodeShape` carries the three events, the three gateways, a subprocess and
+an annotation, and everything else the notation asks for was already there — a
+task is `round`, a data object is `note`, a data store is `cylinder`, a pool is
+a zone with a title bar, and the three line kinds are `LINK_PRESETS` entries
+(`sequence-flow`, `message-flow`, `association`). Events and gateways are the
+only shapes whose label is drawn *outside* the box; `labelsOutside` in
+`render.ts` decides that, and which side.
+
+A **sequence diagram** is the exception to all of the above, because nothing in
+it has a position: lifelines run left to right in the order they are listed and
+time runs down, so every coordinate is computed. `shared/sequence.ts` owns the
+model, the layout and the SVG. Steps nest — a `fragment` holds sections and a
+section holds steps — so `walkSteps` and `ownerOf` exist rather than a second
+recursion at every call site. Editing one is editing two lists, which is why it
+is a block with a panel (`mainview/sequenceview.ts`) and not a mode of the
+studio.
+
+`DOC_VERSION` is 3, and `normalizeDoc` migrates in place: a version 1 file (one
+canvas, no pages) becomes a single page with one diagram block, and a version 2
+file gains a page setup and page roles. Fields added since — a link's midpoints,
+an endpoint's anchor, the image and sequence blocks, the BPMN shapes — need no
+version of their own: the normaliser fills them in, and an older file simply
+has none.
+
+### Racks
+
+A `rack` is a diagram element for an equipment cabinet seen from the
+front: `units` rack units numbered from 1 at the bottom, and `items`, each
+a device `kind` with a start `unit` and a `size` in units. Like an entity,
+nothing inside it has a position of its own — `shared/rack.ts` works every
+coordinate out from those numbers and the element's box (`rackMetrics` is
+the one place that does), so the renderer, the canvas's hit testing and
+its device drag all agree. The element's height sets the unit pitch;
+`setRackUnits` and `keepRackPitch` change the units or the title without
+squashing it. Racks draw in their own layer, above zones and below links,
+and are not linkable. Every shaded surface gets its own
+`userSpaceOnUse` gradient: WeasyPrint paints a shared bounding-box
+gradient only on the first shape that uses it. On the canvas a device of
+a picked rack is dragged to another slot (or rack, or swapped with one its
+height) and named by double-click; `mainview/rackpanels.ts` is the
+inspector's editor. `normalizeDiagram` drops a device that overlaps
+another and clips one that is off the cabinet.
+
+### Networks
+
+A network drawing is the ordinary vocabulary with a few fields that a plain
+drawing leaves at rest, borrowed from Topology Bench and Packet Tracer. A
+node has a `status`: an icon with a drawing of that state wears it, any
+other picture is drawn from a recoloured copy of itself (`iconLook` in
+`render.ts`, which also carries `iconColor` onto raster and colour icons),
+and a line icon simply takes the state's colour.
+
+The copy is real: `shared/recolour.ts` decodes the PNG (its own inflate, no
+zlib and no DOM, because the view, the Bun process and the PDF export all
+render), moves every coloured pixel onto the new hue with Topology Bench's
+rule — greys, whites and blacks stay, shading is kept relative to the
+drawing's average — and writes a new PNG; for a vector icon it rewrites the
+fill colours by the same rule. Copies are cached per icon and colour. It
+replaced an SVG filter, which WeasyPrint does not draw, so no status ever
+reached a PDF. Only PNG is read, which is why the build turns the WebP
+pictures into PNG.
+
+A link has a `cable` (null for a plain line), a port name at each end, a
+`status` that draws its lights, a `weight` pill, a DCE end for serial and a
+list of `marks`. The cables are `LINK_PRESETS` entries (`cable-*`), so the
+look is the preset's and stays editable; the cable id is what names ports and
+draws the fibre SM/MM tag and the serial clock. Everything along a link is
+placed by walking the drawn line (`furniturePath` and `pathWalker` in
+`diagram.ts`), so it follows elbows and curves.
+
+A cable between two nodes, with no midpoints and no pinned end, is shaped
+the way Topology Bench shapes it (`cableGeometry` in `diagram.ts`): from the
+middle of one device's picture to the other's, cut back just outside each
+picture — and outside the words under it when it leaves downwards, which
+Topology Bench hides behind a halo instead — with parallel cables 16 apart,
+a quadratic bow for a curve (console) and a single Z for a zigzag (serial).
+Such a geometry is `plain`, drawn exactly as its points say; a serial's
+`guide` is the straight run its furniture follows; `centreAt` puts the
+weight and the label half way between the two devices. Where a node's icon
+and words sit is `iconSlot`, which the renderer draws from too, so a cable
+always meets the picture. Anything else about the link — a dragged
+midpoint, an end pinned to a side — hands it back to ordinary routing. `shared/network.ts` holds the
+Packet Tracer rules: device names, port names, the automatic cable, and
+`wiredLink`, which the studio uses when a cable is armed on the palette's
+rail. A zone has a `shape` (rectangle or ellipse) and a `security` level.
+
+### The file format
+
+`serialize.ts` owns both directions of `something.noter.html`: semantic block
+markup from `blocks.ts`, the diagram SVG from `render.ts`, and the whole
+document as JSON in `<script type="application/json" id="noter-document">`
+(with `<` escaped so document text cannot close the tag). Reading a file takes
+only that script tag.
+
+**Every field read from disk passes through the `normalize*` functions in
+`serialize.ts`.** A new field added to `types.ts` that is not normalized is
+silently dropped on reopen — treat the normalizer as part of any model change,
+and add a round-trip test alongside the existing ones.
+
+### Printing
+
+The saved file's stylesheet is a print stylesheet, built by `pageCss()` in
+`serialize.ts` from the document's own `PrintSetup`: `@page` size and margins,
+running heads in the margin boxes, and named pages (`cover`, `front`,
+`landscape`) that each page's role selects. `front` resets the page counter, so
+the body is numbered from one.
+
+Fidelity is measurable, not a matter of taste: `samples/sad.pdf` is the
+reference rendering of `samples/sad.html`, and `scripts/convert-sad.ts` turns
+that source into a note. Render both with WeasyPrint and compare — page-for-page
+text with `pdftotext -layout`, and word positions with `pdftotext -bbox`, which
+catches a margin that is a few points out. They currently agree on all 32 pages.
+A CSS change here is the kind of thing that quietly moves a page break, so
+re-run that comparison after touching `pageCss`.
+
+Exporting a PDF from the app is that same file handed to that same engine:
+`src/bun/pdf.ts` writes the note out and runs WeasyPrint over it, so what the
+app exports is exactly what the fidelity comparison measures. WeasyPrint lives
+in its own uv project under `tools/pdf` (`uv sync` sets it up); the exporter
+prefers that project's `.venv/bin/weasyprint`, falls back to `uv run`, and
+finally to a `weasyprint` on `PATH`.
+
+### Several notes at once
+
+`src/mainview/state.ts` holds a list of `Session`s — one per open note, each
+with its own document, path, dirty flag, caret, studio state and undo stack —
+and `state` is a getter/setter view onto whichever is in front. Every pane still
+reads `state.doc`, so nothing else in the app knows there is more than one.
+`tabs` selects, steps and closes them; the bar hides itself when only one is
+open.
+
+The Bun process owns no "current file" as a result: the view says which path a
+save is for (`saveFile`), and `openFiles` hands back one document per file the
+Open panel selected.
+
+### One renderer
+
+`shared/render.ts` turns a diagram into SVG, and both the editor canvas and the
+saved file call it. Its `interactive` option only adds element ids and invisible
+hit targets; the drawing itself is identical. Changes to how something *looks*
+belong there, not in `mainview/canvas.ts`, which handles pointer work,
+selection, snapping and live drag feedback.
+
+### Rich text
+
+`shared/richtext.ts` is a string-based sanitizer (no DOM — the Bun process runs
+it too). Text blocks are `contenteditable`, which emits whatever the engine
+feels like, so everything on the way into the document goes through
+`sanitizeHtml`. The kept tag list lives at the top of that file, along with the
+only classes that survive — `badge*`, `code.full`, and `para`/`indent`, which
+give a table cell (inline text only) the lines it was written with — and the
+colour vocabulary: `TEXT_COLOURS` gives rise to `c-*` (text colour on a span),
+`hl-*` (a highlight on a `mark`) and `tag tag-*` (a tag). Colour is a class and
+never a style, so a paste cannot bring styling in; `richTextCss()` is the one
+stylesheet for all three, which the editor installs scoped to `.rt` and
+`pageCss()` puts in the saved file, so screen and paper agree.
+`execCommand` cannot write classes, so `mainview/format.ts` wraps the selection
+by hand: it splits any element that already colours the selection around it,
+strips the old colour from what is inside, and wraps it in the new one.
+
+### Clipboard and drag and drop
+
+`shared/clip.ts` is the model half, DOM-free and tested in `clip.test.ts`. A
+`Clip` is blocks, full table rows, full table columns, list items, or a page;
+it keeps that shape while held and is converted only where it lands
+(`clipRows`, `clipColumns`, `clipItems`, `clipBlocks`), so the keyboard, the
+menus and drag and drop can never disagree about what rows become in a list.
+The same file holds the table surgery (`insertRows` widens, `insertColumns`
+lengthens, `moveRows`/`moveColumns`, `spreadGrid` for spreadsheet paste) and
+the plain-text and HTML forms other applications see.
+
+`mainview/state.ts` holds the one window-wide clip (`clipboard`), the table
+row/column pick (`tablePick`, `tableOps`) and the paste routing (`blocks.paste`,
+`pasteIntoTable`, `pasteIntoList`). Holding a clip also writes it to the system
+clipboard with a marker comment in the HTML; a paste event into a text field
+asks `clipboard.recognise()` whether it is our own copy, which is how rows
+pasted into a cell come back as rows while words copied from elsewhere since
+paste as words.
+
+`mainview/dnd.ts` is HTML5 drag and drop, because a drag has to cross between
+the sheet and the sidebar. The payload stays in the module and the data
+transfer carries only `application/x-noter-drag`, so a stray drop on a text
+field pastes nothing and a file dragged in from outside still reaches the
+window's open-on-drop handler. Drops reuse the clip conversions.
+
+A browser will not carry a text selection from one editable into the
+next, so a selection across blocks is a run of whole blocks instead:
+`blockRange` in `state.ts`, picked by a drag that leaves the block it
+started in (`onSweep` in `editor.ts`), a shift-click, or select-all out of
+a field. Copy, cut, paste over, duplicate, delete and a handle drag act on
+the run as one. Right-click anywhere on the sheet or a sidebar page opens
+a menu at the pointer (`menuAt` in `dom.ts`); the block, text, range and
+page menus share their entries with the handle and page buttons.
+
+The timeline block's editor is `mainview/timelineview.ts`: pointer drags
+(not HTML5 drag and drop — nothing leaves the block) to slide, stretch,
+draw and copy bars and to reorder rows, one undo step per drop.
+
+One trap: leaving a `contenteditable` writes its DOM back to the model. A
+change that rebuilds the sheet while a field has focus would have that field's
+blur write its stale words over the change, so structured pastes blur the field
+first (`settleField` in `editor.ts`).
+
+### Importing
+
+`shared/import.ts` holds a small forgiving HTML parser and `docFromHtml`:
+sections become pages, and a `cover`, `toc` or `gantt` — by class name, Noter's
+own or the plain one — becomes the block it looks like. It is DOM-free for the
+same reason the sanitizer is: the Bun process imports files.
+
+### State, painting and undo
+
+`src/mainview/state.ts` is the single store (`state`) plus the history stack.
+Panes register a painter with `setPainter(pane, fn)` and are repainted by name:
+`paint("doc", "canvas")`, or `paint()` for all of them. A painter throwing is
+caught so one broken pane cannot take the window down.
+
+Undo is whole-document JSON snapshots (limit 120). Pick the right entry point:
+
+| | |
+| --- | --- |
+| `edit(mutate, ...panes)` | one self-contained change: snapshot, mutate, repaint |
+| `begin()` / `commit(...panes)` | snapshot up front when the mutation is spread out |
+| `live(mutate)` | mid-drag: no new snapshot, canvas only |
+| `typed()` | the DOM already shows it (a keystroke in `contenteditable`); marks dirty, repaints the chrome only |
+
+### The diagram studio
+
+A mode over the document, not a separate window (`#studio` in `index.html`).
+`studio.open(blockId)` edits that diagram block **in place**, on the same undo
+stack as the words around it; closing re-fits an auto-fitting canvas.
+`mainview/diagramops.ts` holds the operations, `palette.ts` and `inspector.ts`
+the side panels (`networkpanels.ts` is the inspector's device, cable, marker
+and zone panels), `templates.ts` the starter diagrams. The palette's icons
+can be dragged onto the canvas (`application/x-noter-icon`, handled in
+`canvas.ts`), and an icon with a `role` drops a device rather than a box.
+
+## Generated files
+
+- `src/shared/icons.ts` — 1538 icons inlined (ids are `set:name`, e.g.
+  `lucide:router`, `iso:switch-core`, `cisco:l3-switch`, `classic:router`,
+  `secadc:waf`), so a saved note needs
+  no network. Do not hand-edit: change the catalogues in
+  `scripts/build-icons.ts` and run `bun run icons`. It reports names it could
+  not find and drops duplicate ids. The `iso` set is drawn in that script from
+  an isometric box primitive plus a couple of glyph helpers — add a device there
+  rather than pasting SVG.
+
+  The `cisco` set is the vendor's own artwork, converted at build time by
+  `scripts/cisco-icons.ts` from `samples/Visio-Cisco-Stencils-Metric-V1.zip`.
+  A stencil is a zip of XML; every master in it is a tree of boxes whose
+  geometry is fractions of its own box, with only `RelMoveTo`, `RelLineTo` and
+  `RelCubBezTo` in the whole library and nothing rotated or flipped, so the
+  conversion is a straight walk of the tree. To ship another device, add its
+  Visio name to `CISCO_SET` in `build-icons.ts` and re-run `bun run icons`; a
+  name it cannot find is reported rather than silently skipped.
+
+  The `ciscopng` set is the same vendor's PowerPoint icon library,
+  `samples/iconlibrary-production-oct2016.pptx`, converted by
+  `scripts/pptx-icons.ts`. It covers a great deal the Visio stencils never drew
+  — the Nexus and NCS lines, the collaboration estate, the storage boxes — and
+  has no vector copy anywhere, so it ships as PNG: one icon per slide, the
+  healthy state at the largest size, trimmed, box-averaged down to 128px and
+  re-encoded as a data URI. PNG is decoded and written by that script rather
+  than by a library, so `bun run icons` stays dependency-free; every picture in
+  the deck is 8-bit RGBA and not interlaced, and the decoder throws if that
+  ever stops being true. The catalogue is `PPTX_SET` in `build-icons.ts`, and
+  anything in the deck it does not name is reported. The 294 CMYK JPEGs in
+  `samples/3015_jpeg` are used by nothing: the same drawings arrive cut out
+  from Topology Bench, below.
+
+  `topology-bench.zip`, at the root, is Topology Bench — a whole Cisco
+  network editor in one HTML file — and `scripts/topology-icons.ts` takes its
+  artwork out of the JSON script tag it carries. It brings three things. The
+  `classic` set is Cisco's 3015 library, the blue topology icons. Its 2016
+  set is the PowerPoint library again but with each drawn status (minor,
+  major, critical …); those are attached to the matching `ciscopng` icons as
+  `states` rather than shipped twice, so `ciscopng` ids never change, and the
+  2016 devices the deck catalogue does not name join `ciscopng` as new icons.
+  `PROD_ALIAS` maps the names that differ. Topology Bench carries its
+  pictures as WebP; `webpToPng` turns the classic set and those new 2016
+  icons into PNG, which is all `recolour.ts` reads. That one step uses
+  Pillow from the PDF exporter's own uv project (`tools/pdf`, which
+  WeasyPrint already depends on), so `bun run icons` itself stays free of npm
+  dependencies; without that project the pictures stay WebP, still show,
+  and cannot be recoloured. The drawn states stay WebP: they are never
+  recoloured. The `secadc` set — firewalls, load balancers,
+  security services — is vector and is inlined as markup, states included.
+  Every network icon also carries a `role` (router, switch, l3switch, hub,
+  firewall, host, modem, optical, cloud, other): Topology Bench's for its
+  own, guessed from the name for `cisco`, `ciscopng`, `iso` and `net` gear.
+  The role is what `shared/network.ts` picks a cable and names a port by.
+  The cable rail's pictures ship as `CABLE_ART`.
+- `examples/sample.noter.html` — the first-run note, written by
+  `scripts/build-sample.ts` (`bun run sample`) using the ordinary document
+  builders. It is an ordinary saved file.
+
+## Adding to the shell
+
+`src/mainview/index.html` is a static shell of fixed element ids. A new pane
+needs its id there, a `mount*` call and a `setPainter` registration at the
+bottom of `src/mainview/index.ts`, and — for anything that is not TypeScript —
+an entry in `build.copy` in `electrobun.config.ts`, or it will not ship.
+
+A new diagram element kind touches `types.ts` (the shape, and
+`DiagramElement`), `diagram.ts` (a factory, `isBox`, `isLabelled`, `layered`),
+`render.ts` (its drawing, and the front layer in `sceneBody`), `serialize.ts`
+(`normalizeDiagram`), `canvas.ts` (in-place editing) and `inspector.ts` (its
+panels). `layout.ts` places it too if links should arrange it.
+
+A new block kind touches six places: `types.ts` (the kind and its shape),
+`document.ts` (a factory, `BLOCK_LABEL`, `newBlock`, `blockSummary`, and
+`copyBlocks` if anything inside it carries an id of its own, and `blockLine`
+in `clip.ts` if it has a better one-line reading than its summary),
+`blocks.ts` (its printed markup), `serialize.ts` (`normalizeBlock`, and any CSS
+it needs), `editor.ts` (`blockView`, `BLOCK_ICON`, `INSERTABLE`), and
+`index.css`. The type checker finds all but the last two. A block whose editor
+is long enough to crowd `editor.ts` gets its own file beside it —
+`sequenceview.ts` is one — but `blockView` still calls it like any other.

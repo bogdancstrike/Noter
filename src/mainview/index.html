@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Noter</title>
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="index.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="titlebar"></header>
+      <nav id="tabs"></nav>
+      <div id="body">
+        <aside id="sidebar"></aside>
+        <main id="doc"></main>
+      </div>
+      <footer id="statusbar"></footer>
+    </div>
+
+    <section id="studio" hidden>
+      <header id="studio-bar"></header>
+      <div id="studio-body">
+        <aside id="palette"></aside>
+        <main id="canvas"></main>
+        <aside id="inspector"></aside>
+      </div>
+    </section>
+
+    <div id="toasts"></div>
+    <div id="modal-root"></div>
+    <script type="module" src="index.js"></script>
+  </body>
+</html>

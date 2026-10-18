@@ -1,0 +1,1505 @@
+import { Electroview } from "electrobun/view";
+import type {
+  AppRPC,
+  Block,
+  BlockKind,
+  Diagram,
+  DocPage,
+  ExportFormat,
+  NodeShape,
+  NoterDoc,
+  Orientation,
+  PageRole,
+  PrintSetup,
+  TableBlock,
+  WindowAction,
+} from "../shared/types";
+import {
+  BLOCK_LABEL,
+  copyBlocks,
+  emptyDoc,
+  findBlock,
+  findDiagram,
+  newBlock,
+  newPage,
+  paragraph,
+} from "../shared/document";
+import { fitCanvas, newId } from "../shared/diagram";
+import {
+  clipBlocks,
+  clipColumns,
+  clipHtml,
+  clipItems,
+  clipLabel,
+  clipOfBlocks,
+  clipOfColumns,
+  clipOfPage,
+  clipOfRows,
+  clipRows,
+  clipText,
+  insertColumns,
+  insertItems,
+  insertRows,
+  isEmptyTable,
+  removeColumns,
+  removeRows,
+  tableWidth,
+  type Clip,
+} from "../shared/clip";
+import { isBlank } from "../shared/richtext";
+import { docFromHtml } from "../shared/import";
+import { fromHtml, normalizeDoc } from "../shared/serialize";
+import { toast } from "./dom";
+import { docxRasters } from "./raster";
+
+/**
+ * The open document lives here, in the view.
+ *
+ * The Bun process owns files and windows; the editor owns the document
+ * and hands a copy over when something needs writing. That keeps every
+ * keystroke and drag local, with no round trip in the way.
+ */
+
+const rpcConfig = Electroview.defineRPC<AppRPC>({
+  // Requests that open a native dialog stay outstanding for as long as
+  // the person stands in front of it. A deadline would only lose the reply.
+  maxRequestTime: Infinity,
+  handlers: {
+    requests: {},
+    messages: {
+      command: ({ name }: { name: string }) => {
+        if (name === "save") void file.save();
+      },
+    },
+  },
+});
+
+const electroview = new Electroview({ rpc: rpcConfig });
+
+export const rpc = electroview.rpc!.request;
+
+export function log(msg: string): void {
+  electroview.rpc?.send.logToBun({ msg });
+}
+
+/* ------------------------------------------------------------------ *
+ * State
+ * ------------------------------------------------------------------ */
+
+export type Tool = "select" | "node" | "entity" | "rack" | "text" | "zone" | "link" | "pan";
+
+/** Everything the diagram studio needs that is not part of the document. */
+export interface DiagramUI {
+  /** Which diagram block is open in the studio, or null when it is shut. */
+  blockId: string | null;
+  selection: Set<string>;
+  tool: Tool;
+  shape: NodeShape;
+  icon: string | null;
+  iconSet: string;
+  /** Which group inside the set is on show, or "all". */
+  iconGroup: string;
+  iconQuery: string;
+  /**
+   * The cable armed on the rail, or null for a plain line. A cable id,
+   * `auto` for Packet Tracer's automatic choice, or `serial_dce` /
+   * `serial_dte` for a serial link clocked from the first or the second
+   * end.
+   */
+  cable: string | null;
+  zoom: number;
+  editing: string | null;
+}
+
+/**
+ * What the app knows about one open note, on top of the note itself.
+ *
+ * Everything here is per-note rather than per-window: the file it came
+ * from, whether it needs saving, where the caret is, what the studio is
+ * doing, and its own undo stack. Switching tabs is then a matter of
+ * pointing `state` at a different one of these, and nothing else in the
+ * app has to know that more than one is open.
+ */
+export interface Session {
+  id: string;
+  doc: NoterDoc;
+  path: string | null;
+  dirty: boolean;
+  pageId: string;
+  blockId: string | null;
+  dia: DiagramUI;
+  past: NoterDoc[];
+  future: NoterDoc[];
+}
+
+export interface UIState {
+  doc: NoterDoc;
+  path: string | null;
+  dirty: boolean;
+  recent: string[];
+  /** The page being edited. */
+  pageId: string;
+  /** The block the caret is in, or that is selected. */
+  blockId: string | null;
+  dia: DiagramUI;
+  maximized: boolean;
+}
+
+let sessionCount = 0;
+
+function newSession(doc: NoterDoc, path: string | null): Session {
+  sessionCount += 1;
+  return {
+    id: `s${sessionCount}${Math.random().toString(36).slice(2, 6)}`,
+    doc,
+    path,
+    dirty: false,
+    pageId: doc.pages[0]!.id,
+    blockId: null,
+    dia: {
+      blockId: null,
+      selection: new Set(),
+      tool: "select",
+      shape: "round",
+      icon: null,
+      iconSet: "cisco",
+      iconGroup: "all",
+      iconQuery: "",
+      cable: null,
+      zoom: 1,
+      editing: null,
+    },
+    past: [],
+    future: [],
+  };
+}
+
+const sessions: Session[] = [newSession(emptyDoc(), null)];
+let activeSessionId = sessions[0]!.id;
+
+/** The note being edited. Every pane reads the document through this. */
+export function activeNote(): Session {
+  return sessions.find((session) => session.id === activeSessionId) ?? sessions[0]!;
+}
+
+/** Things that belong to the window rather than to any one note. */
+let recentFiles: string[] = [];
+let windowMaximized = false;
+
+/**
+ * A view onto whichever note is in front. It is the same shape the
+ * single-document version had, so the rest of the app is unchanged by
+ * there being several.
+ */
+export const state: UIState = {
+  get doc(): NoterDoc {
+    return activeNote().doc;
+  },
+  set doc(value: NoterDoc) {
+    activeNote().doc = value;
+  },
+  get path(): string | null {
+    return activeNote().path;
+  },
+  set path(value: string | null) {
+    activeNote().path = value;
+  },
+  get dirty(): boolean {
+    return activeNote().dirty;
+  },
+  set dirty(value: boolean) {
+    activeNote().dirty = value;
+  },
+  get recent(): string[] {
+    return recentFiles;
+  },
+  set recent(value: string[]) {
+    recentFiles = value;
+  },
+  get pageId(): string {
+    return activeNote().pageId;
+  },
+  set pageId(value: string) {
+    activeNote().pageId = value;
+  },
+  get blockId(): string | null {
+    return activeNote().blockId;
+  },
+  set blockId(value: string | null) {
+    activeNote().blockId = value;
+  },
+  get dia(): DiagramUI {
+    return activeNote().dia;
+  },
+  set dia(value: DiagramUI) {
+    activeNote().dia = value;
+  },
+  get maximized(): boolean {
+    return windowMaximized;
+  },
+  set maximized(value: boolean) {
+    windowMaximized = value;
+  },
+};
+
+export function currentPage(): DocPage {
+  return state.doc.pages.find((page) => page.id === state.pageId) ?? state.doc.pages[0]!;
+}
+
+export function activeDiagram(): Diagram | null {
+  return findDiagram(state.doc, state.dia.blockId);
+}
+
+export function studioOpen(): boolean {
+  return state.dia.blockId !== null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Painting
+ * ------------------------------------------------------------------ */
+
+export type Pane = "chrome" | "sidebar" | "doc" | "canvas" | "palette" | "inspector";
+
+const ALL: Pane[] = ["chrome", "sidebar", "doc", "canvas", "palette", "inspector"];
+
+const painters = new Map<Pane, () => void>();
+
+export function setPainter(pane: Pane, painter: () => void): void {
+  painters.set(pane, painter);
+}
+
+export function paint(...panes: Pane[]): void {
+  for (const pane of panes.length ? panes : ALL) {
+    try {
+      painters.get(pane)?.();
+    } catch (error) {
+      // One pane failing should not take the rest of the window with it.
+      console.error(`painting ${pane} failed`, error);
+      log(`painting ${pane} failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * History
+ *
+ * Whole-document snapshots, diagrams included. Notes are small, and an
+ * undo that always restores exactly what was on screen is worth more
+ * than a clever diff.
+ * ------------------------------------------------------------------ */
+
+const LIMIT = 120;
+
+function clone(doc: NoterDoc): NoterDoc {
+  return JSON.parse(JSON.stringify(doc)) as NoterDoc;
+}
+
+/** Records the state to come back to. Call once before a change. */
+export function begin(): void {
+  const note = activeNote();
+  note.past.push(clone(note.doc));
+  if (note.past.length > LIMIT) note.past.shift();
+  note.future.length = 0;
+}
+
+/** A change already applied to `state.doc`: mark dirty and repaint. */
+export function commit(...panes: Pane[]): void {
+  state.dirty = true;
+  paint(...panes);
+}
+
+/** One self-contained edit: snapshot, mutate, repaint. */
+export function edit(mutate: (doc: NoterDoc) => void, ...panes: Pane[]): void {
+  begin();
+  mutate(state.doc);
+  commit(...panes);
+}
+
+/** A change in the middle of a drag: no new snapshot, canvas only. */
+export function live(mutate: (doc: NoterDoc) => void): void {
+  mutate(state.doc);
+  state.dirty = true;
+  paint("canvas");
+}
+
+/**
+ * A change the person is typing: the DOM already shows it, so nothing
+ * repaints. One snapshot is taken when a field is first touched.
+ */
+export function typed(): void {
+  state.dirty = true;
+  paint("chrome");
+}
+
+export function canUndo(): boolean {
+  return activeNote().past.length > 0;
+}
+
+export function canRedo(): boolean {
+  return activeNote().future.length > 0;
+}
+
+function restore(doc: NoterDoc): void {
+  state.doc = doc;
+  if (!state.doc.pages.some((page) => page.id === state.pageId)) {
+    state.pageId = state.doc.pages[0]!.id;
+  }
+  if (state.dia.blockId && !findBlock(state.doc, state.dia.blockId)) state.dia.blockId = null;
+  const diagram = activeDiagram();
+  if (diagram) {
+    const ids = new Set(diagram.elements.map((element) => element.id));
+    for (const id of [...state.dia.selection]) if (!ids.has(id)) state.dia.selection.delete(id);
+  }
+  state.dirty = true;
+  paint();
+}
+
+export function undo(): void {
+  const note = activeNote();
+  const previous = note.past.pop();
+  if (!previous) return;
+  note.future.push(clone(note.doc));
+  restore(previous);
+}
+
+export function redo(): void {
+  const note = activeNote();
+  const next = note.future.pop();
+  if (!next) return;
+  note.past.push(clone(note.doc));
+  restore(next);
+}
+
+/* ------------------------------------------------------------------ *
+ * The note itself
+ * ------------------------------------------------------------------ */
+
+export function renameDoc(title: string): void {
+  const next = title.trim() || "Untitled note";
+  if (state.doc.title === next) return;
+  edit((doc) => {
+    doc.title = next;
+  }, "chrome", "doc", "sidebar");
+}
+
+/* ------------------------------------------------------------------ *
+ * Pages
+ * ------------------------------------------------------------------ */
+
+export const pages = {
+  /**
+   * What the page is for when it prints, and which way round the sheet
+   * goes. A cover carries no running head and no number; front matter
+   * is headed but unnumbered, and the body starts again at one after
+   * it.
+   */
+  setRole(id: string, role: PageRole): void {
+    edit((doc) => {
+      const page = doc.pages.find((entry) => entry.id === id);
+      if (!page) return;
+      page.role = role;
+      if (role === "cover") page.showTitle = false;
+    }, "doc", "sidebar");
+  },
+
+  setOrientation(id: string, orientation: Orientation): void {
+    edit((doc) => {
+      const page = doc.pages.find((entry) => entry.id === id);
+      if (page) page.orientation = orientation;
+    }, "doc", "sidebar");
+  },
+
+  toggleTitle(id: string): void {
+    edit((doc) => {
+      const page = doc.pages.find((entry) => entry.id === id);
+      if (page) page.showTitle = !page.showTitle;
+    }, "doc", "sidebar");
+  },
+
+  add(title = `Page ${state.doc.pages.length + 1}`): void {
+    const page = newPage(title);
+    edit((doc) => {
+      doc.pages.push(page);
+    });
+    state.pageId = page.id;
+    state.blockId = page.blocks[0]?.id ?? null;
+    paint();
+  },
+
+  duplicate(id: string): void {
+    const source = state.doc.pages.find((page) => page.id === id);
+    if (!source) return;
+    const copy = JSON.parse(JSON.stringify(source)) as DocPage;
+    copy.id = `${source.id}c${Math.random().toString(36).slice(2, 6)}`;
+    copy.title = `${source.title} copy`;
+    copy.blocks = copyBlocks(copy.blocks);
+    edit((doc) => {
+      doc.pages.splice(doc.pages.findIndex((page) => page.id === id) + 1, 0, copy);
+    });
+    state.pageId = copy.id;
+    paint();
+  },
+
+  remove(id: string): void {
+    if (state.doc.pages.length === 1) {
+      toast("A note keeps at least one page", "error");
+      return;
+    }
+    const at = state.doc.pages.findIndex((page) => page.id === id);
+    edit((doc) => {
+      doc.pages = doc.pages.filter((page) => page.id !== id);
+    });
+    if (state.pageId === id) {
+      state.pageId = state.doc.pages[Math.max(0, at - 1)]!.id;
+      state.blockId = null;
+    }
+    paint();
+  },
+
+  rename(id: string, title: string): void {
+    const page = state.doc.pages.find((entry) => entry.id === id);
+    if (!page || page.title === title) return;
+    edit(() => {
+      page.title = title;
+    }, "sidebar", "chrome");
+  },
+
+  move(id: string, delta: number): void {
+    const at = state.doc.pages.findIndex((page) => page.id === id);
+    const to = at + delta;
+    if (at === -1 || to < 0 || to >= state.doc.pages.length) return;
+    edit((doc) => {
+      const [page] = doc.pages.splice(at, 1);
+      doc.pages.splice(to, 0, page!);
+    }, "sidebar");
+  },
+
+  /** Puts a whole page on the clipboard. */
+  copy(id: string): void {
+    const page = state.doc.pages.find((entry) => entry.id === id);
+    if (!page) return;
+    clipboard.hold(clipOfPage(page));
+    toast("Copied the page", "ok");
+  },
+
+  /**
+   * Pastes the clipboard as a page after this one. A copied page comes
+   * back whole; anything else — blocks, rows, items — makes a new page
+   * holding it.
+   */
+  paste(afterId: string): void {
+    const clip = clipboard.held();
+    if (!clip) {
+      toast("Nothing to paste", "error");
+      return;
+    }
+    const page =
+      clip.kind === "page"
+        ? { ...newPage(clip.page.title, clipBlocks(clip), clip.page.role), showTitle: clip.page.showTitle, orientation: clip.page.orientation }
+        : newPage(`Page ${state.doc.pages.length + 1}`, clipBlocks(clip));
+    if (!page.blocks.length) page.blocks.push(paragraph());
+    edit((doc) => {
+      const at = doc.pages.findIndex((entry) => entry.id === afterId);
+      doc.pages.splice(at === -1 ? doc.pages.length : at + 1, 0, page);
+    });
+    state.pageId = page.id;
+    state.blockId = page.blocks[0]?.id ?? null;
+    paint();
+    toast(`Pasted ${clipLabel(clip)} as a page`, "ok");
+  },
+
+  select(id: string): void {
+    if (state.pageId === id) return;
+    state.pageId = id;
+    state.blockId = null;
+    paint("sidebar", "doc", "chrome");
+  },
+};
+
+/* ------------------------------------------------------------------ *
+ * Blocks
+ * ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ *
+ * The clipboard
+ *
+ * What is waiting to be pasted: blocks, full rows or columns of a
+ * table, list items, or a whole page (see `shared/clip.ts`, which also
+ * decides what each turns into where it lands).
+ *
+ * The clipboard belongs to the window rather than to any one note, so
+ * something copied out of one open file can be dropped into another —
+ * which is the whole point of having one. What is held is a detached
+ * copy taken at the moment of copying, so editing or closing the note
+ * it came from leaves it alone; every paste re-ids that copy afresh,
+ * and so may be repeated as often as one likes.
+ *
+ * It is also written to the system clipboard, as plain text and HTML,
+ * so a table's rows paste into a spreadsheet cell by cell and a block
+ * into a mail as formatted text. The HTML carries a marker naming the
+ * copy, which is how a paste into a text field later knows it is
+ * looking at our own rows rather than at words from somewhere else,
+ * and can put them back as rows.
+ * ------------------------------------------------------------------ */
+
+let held: Clip | null = null;
+let heldMark = "";
+let heldText = "";
+
+const CLIP_MIME = "application/x-noter-clip";
+
+function writeSystemClipboard(clip: Clip): void {
+  const text = clipText(clip);
+  const html = `<!--noter-clip:${heldMark}-->${clipHtml(clip)}`;
+  heldText = text;
+  let written = false;
+  const onCopy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData("text/html", html);
+    try {
+      event.clipboardData.setData(CLIP_MIME, heldMark);
+    } catch {
+      // Not every engine takes a type of our own; the HTML marker does.
+    }
+    written = true;
+  };
+  document.addEventListener("copy", onCopy, true);
+  try {
+    document.execCommand("copy");
+  } catch {
+    // Handled below.
+  } finally {
+    document.removeEventListener("copy", onCopy, true);
+  }
+  // An engine that fires no copy event with nothing selected still has
+  // the async API; the plain text is then what recognises the copy.
+  if (!written) void navigator.clipboard?.writeText(text).catch(() => {});
+}
+
+export const clipboard = {
+  /** Takes something onto the clipboard, and onto the system's. */
+  hold(clip: Clip): void {
+    held = clip;
+    heldMark = newId("clip");
+    writeSystemClipboard(clip);
+    paint("chrome");
+  },
+
+  held(): Clip | null {
+    return held;
+  },
+
+  has(): boolean {
+    return held !== null;
+  },
+
+  label(): string {
+    return held ? clipLabel(held) : "";
+  },
+
+  /**
+   * The held clip, when a paste event is carrying our own copy of it
+   * rather than something copied elsewhere since.
+   */
+  recognise(data: DataTransfer | null): Clip | null {
+    if (!held || !data) return null;
+    const mark = data.getData(CLIP_MIME);
+    if (mark) return mark === heldMark ? held : null;
+    const html = data.getData("text/html");
+    const found = /<!--noter-clip:([^>]*?)-->/.exec(html);
+    if (found) return found[1] === heldMark ? held : null;
+    if (html) return null;
+    const text = data.getData("text/plain");
+    return text && text === heldText ? held : null;
+  },
+};
+
+/* ------------------------------------------------------------------ *
+ * Rows and columns picked in a table
+ *
+ * A table's row and column grips select whole rows or columns, which
+ * is what copy, cut, delete and drag then act on. There is at most one
+ * pick, and it belongs to the page in front.
+ * ------------------------------------------------------------------ */
+
+export interface TablePick {
+  blockId: string;
+  axis: "row" | "column";
+  from: number;
+  to: number;
+}
+
+let picked: TablePick | null = null;
+
+export const tablePick = {
+  /** The pick, if the table and the rows or columns it names are still there. */
+  current(): TablePick | null {
+    if (!picked) return null;
+    const block = currentPage().blocks.find((entry) => entry.id === picked!.blockId);
+    if (!block || block.kind !== "table") return (picked = null);
+    const size = picked.axis === "row" ? block.rows.length : tableWidth(block);
+    if (Math.max(picked.from, picked.to) >= size) return (picked = null);
+    return picked;
+  },
+
+  /**
+   * Picks rows or columns, or nothing. `repaint` false leaves the sheet
+   * alone — a drag that has just started must keep the element it
+   * started from — and the caller marks the rows itself.
+   */
+  set(next: TablePick | null, repaint = true): void {
+    picked = next;
+    if (repaint) paint("doc");
+  },
+
+  /** The picked run, lowest index first. */
+  span(): [number, number] | null {
+    const pick = tablePick.current();
+    if (!pick) return null;
+    return [Math.min(pick.from, pick.to), Math.max(pick.from, pick.to)];
+  },
+
+  /** Whether a row or column of a table is in the pick. */
+  has(blockId: string, axis: "row" | "column", index: number): boolean {
+    const pick = tablePick.current();
+    if (!pick || pick.blockId !== blockId || pick.axis !== axis) return false;
+    return index >= Math.min(pick.from, pick.to) && index <= Math.max(pick.from, pick.to);
+  },
+};
+
+function pickedTable(): { block: TableBlock; pick: TablePick; a: number; b: number } | null {
+  const pick = tablePick.current();
+  if (!pick) return null;
+  const block = currentPage().blocks.find((entry) => entry.id === pick.blockId);
+  if (!block || block.kind !== "table") return null;
+  return { block, pick, a: Math.min(pick.from, pick.to), b: Math.max(pick.from, pick.to) };
+}
+
+/** Takes a table off its page when nothing is left in it. */
+export function dropEmptyTable(block: TableBlock): void {
+  if (!isEmptyTable(block)) return;
+  for (const page of state.doc.pages) {
+    const at = page.blocks.indexOf(block);
+    if (at === -1) continue;
+    page.blocks.splice(at, 1);
+    if (!page.blocks.length) page.blocks.push(paragraph());
+    if (state.blockId === block.id) state.blockId = page.blocks[Math.max(0, at - 1)]?.id ?? null;
+  }
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+export const tableOps = {
+  /** Puts the picked rows or columns on the clipboard. */
+  copy(announce = true): boolean {
+    const site = pickedTable();
+    if (!site) return false;
+    const { block, pick, a, b } = site;
+    clipboard.hold(pick.axis === "row" ? clipOfRows(block, a, b) : clipOfColumns(block, a, b));
+    if (announce) toast(`Copied ${clipboard.label()}`, "ok");
+    return true;
+  },
+
+  cut(): boolean {
+    if (!tableOps.copy(false)) return false;
+    const what = clipboard.label();
+    tableOps.remove();
+    toast(`Cut ${what}`, "ok");
+    return true;
+  },
+
+  /** Deletes the picked rows or columns; an emptied table goes with them. */
+  remove(): boolean {
+    const site = pickedTable();
+    if (!site) return false;
+    const { block, pick, a, b } = site;
+    edit(() => {
+      if (pick.axis === "row") removeRows(block, a, b);
+      else removeColumns(block, a, b);
+      dropEmptyTable(block);
+    }, "doc", "sidebar");
+    picked = null;
+    paint("doc");
+    return true;
+  },
+
+  /** Copies of the picked rows or columns, straight after them. */
+  duplicate(): boolean {
+    const site = pickedTable();
+    if (!site) return false;
+    const { block, pick, a, b } = site;
+    const clip = pick.axis === "row" ? clipOfRows(block, a, b) : clipOfColumns(block, a, b);
+    return pasteIntoTable(block.id, pick.axis === "row" ? { row: b + 1 } : { column: b + 1 }, clip);
+  },
+
+  /** Pastes after the pick: rows under picked rows, columns right of picked columns. */
+  paste(): boolean {
+    const site = pickedTable();
+    if (!site || !held) return false;
+    const { block, pick, b } = site;
+    const place = pick.axis === "row" ? { row: b + 1 } : { column: b + 1 };
+    return pasteIntoTable(block.id, place, held);
+  },
+};
+
+/**
+ * Pastes into a table: a column clip as columns at `column`, anything
+ * else as rows at `row` — a list's items one to a row, a block of text
+ * one row per block, another table its own rows. Either place left out
+ * means the far end. What landed is left picked, so it can be seen,
+ * and moved on with at once.
+ */
+export function pasteIntoTable(
+  blockId: string,
+  place: { row?: number; column?: number },
+  clip: Clip | null = held,
+): boolean {
+  const site = findBlock(state.doc, blockId);
+  if (!clip || !site || site.block.kind !== "table") return false;
+  const block = site.block;
+  let next: TablePick;
+  if (clip.kind === "columns") {
+    const columns = clipColumns(clip);
+    const at = Math.min(place.column ?? tableWidth(block), tableWidth(block));
+    edit(() => insertColumns(block, at, columns), "doc", "sidebar");
+    next = { blockId, axis: "column", from: at, to: at + columns.length - 1 };
+  } else {
+    const rows = clipRows(clip);
+    if (!rows.length) {
+      toast(`There is nothing in ${clipLabel(clip)} a table can hold`, "error");
+      return false;
+    }
+    const at = Math.min(place.row ?? block.rows.length, block.rows.length);
+    edit(() => insertRows(block, at, rows), "doc", "sidebar");
+    next = { blockId, axis: "row", from: at, to: at + rows.length - 1 };
+  }
+  state.blockId = blockId;
+  picked = next;
+  paint("doc", "chrome");
+  toast(`Pasted ${clipLabel(clip)} into the table`, "ok");
+  return true;
+}
+
+/** Pastes into a list as items at `at`, or at the end. */
+export function pasteIntoList(blockId: string, at?: number, clip: Clip | null = held): string | null {
+  const site = findBlock(state.doc, blockId);
+  if (!clip || !site || site.block.kind !== "list") return null;
+  const block = site.block;
+  const items = clipItems(clip);
+  if (!items.length) {
+    toast(`There is nothing in ${clipLabel(clip)} a list can hold`, "error");
+    return null;
+  }
+  edit(() => insertItems(block, at ?? block.items.length, items), "doc", "sidebar");
+  state.blockId = blockId;
+  toast(`Pasted ${clipLabel(clip)} into the list`, "ok");
+  return items[items.length - 1]!.id;
+}
+
+/* ------------------------------------------------------------------ *
+ * A run of whole blocks
+ *
+ * Every text block is its own editable, and a browser will not carry a
+ * selection out of one editable into the next. So a selection that
+ * crosses blocks is kept here instead: a drag that leaves the block it
+ * started in, a shift-click, or select-all out of a field picks a run
+ * of whole blocks on the page in front, which copy, cut, delete,
+ * duplicate and drag then act on as one.
+ * ------------------------------------------------------------------ */
+
+let run: { anchor: string; head: string } | null = null;
+
+export const blockRange = {
+  /** The picked blocks, in page order; empty when there is no run. */
+  ids(): string[] {
+    if (!run) return [];
+    const page = currentPage();
+    const a = page.blocks.findIndex((block) => block.id === run!.anchor);
+    const b = page.blocks.findIndex((block) => block.id === run!.head);
+    if (a === -1 || b === -1) {
+      run = null;
+      return [];
+    }
+    return page.blocks.slice(Math.min(a, b), Math.max(a, b) + 1).map((block) => block.id);
+  },
+
+  /** True when whole blocks are picked. */
+  active(): boolean {
+    return blockRange.ids().length > 0;
+  },
+
+  has(id: string): boolean {
+    return blockRange.ids().includes(id);
+  },
+
+  anchor(): string | null {
+    return run?.anchor ?? null;
+  },
+
+  /** Picks from `anchor` to `head`; `repaint` false leaves the sheet as it is. */
+  set(anchor: string, head: string, repaint = true): void {
+    run = { anchor, head };
+    state.blockId = head;
+    if (repaint) paint("doc", "chrome");
+  },
+
+  /** Every block on the page in front. */
+  all(): void {
+    const page = currentPage();
+    if (!page.blocks.length) return;
+    blockRange.set(page.blocks[0]!.id, page.blocks[page.blocks.length - 1]!.id);
+  },
+
+  clear(repaint = true): boolean {
+    if (!run) return false;
+    run = null;
+    if (repaint) paint("doc");
+    return true;
+  },
+
+  blocks(): Block[] {
+    const ids = new Set(blockRange.ids());
+    return currentPage().blocks.filter((block) => ids.has(block.id));
+  },
+
+  copy(announce = true): boolean {
+    const picked = blockRange.blocks();
+    if (picked.length < 1) return false;
+    clipboard.hold(clipOfBlocks(picked));
+    if (announce) toast(`Copied ${clipboard.label()}`, "ok");
+    return true;
+  },
+
+  cut(): boolean {
+    if (!blockRange.copy(false)) return false;
+    const what = clipboard.label();
+    blockRange.remove();
+    toast(`Cut ${what}`, "ok");
+    return true;
+  },
+
+  remove(): boolean {
+    const ids = new Set(blockRange.ids());
+    if (ids.size < 1) return false;
+    const page = currentPage();
+    const first = page.blocks.findIndex((block) => ids.has(block.id));
+    edit(() => {
+      page.blocks = page.blocks.filter((block) => !ids.has(block.id));
+      if (!page.blocks.length) page.blocks.push(paragraph());
+    }, "doc", "sidebar");
+    run = null;
+    state.blockId = page.blocks[Math.max(0, first - 1)]?.id ?? null;
+    paint("doc", "chrome");
+    return true;
+  },
+
+  duplicate(): boolean {
+    const picked = blockRange.blocks();
+    if (picked.length < 1) return false;
+    const page = currentPage();
+    const last = page.blocks.indexOf(picked[picked.length - 1]!);
+    const copies = copyBlocks(picked);
+    edit(() => {
+      page.blocks.splice(last + 1, 0, ...copies);
+    }, "doc", "sidebar");
+    blockRange.set(copies[0]!.id, copies[copies.length - 1]!.id);
+    return true;
+  },
+
+  /** Moves the run one place up or down, as one. */
+  move(delta: number): boolean {
+    const picked = blockRange.blocks();
+    if (picked.length < 1) return false;
+    const page = currentPage();
+    const first = page.blocks.indexOf(picked[0]!);
+    const to = first + delta;
+    if (to < 0 || to + picked.length > page.blocks.length) return false;
+    edit(() => {
+      page.blocks.splice(first, picked.length);
+      page.blocks.splice(to, 0, ...picked);
+    }, "doc");
+    return true;
+  },
+
+  /** Pastes over the run: the picked blocks go, and the clip takes their place. */
+  paste(): boolean {
+    const ids = blockRange.ids();
+    if (ids.length < 1 || !held) return false;
+    const page = currentPage();
+    const first = page.blocks.findIndex((block) => block.id === ids[0]);
+    const copies = clipBlocks(held);
+    if (!copies.length) return false;
+    const gone = new Set(ids);
+    edit(() => {
+      page.blocks = page.blocks.filter((block) => !gone.has(block.id));
+      page.blocks.splice(first, 0, ...copies);
+    }, "doc", "sidebar");
+    run = null;
+    state.blockId = copies[copies.length - 1]!.id;
+    paint("doc", "chrome");
+    toast(`Pasted ${clipLabel(held)}`, "ok");
+    return true;
+  },
+};
+
+/** A paragraph with nothing typed in it: a paste lands in its place. */
+function blankParagraph(block: Block | undefined): boolean {
+  return !!block && block.kind === "paragraph" && isBlank(block.html);
+}
+
+export const blocks = {
+  insert(kind: BlockKind, afterId?: string | null): string {
+    const page = currentPage();
+    const block = newBlock(kind);
+    const at = afterId ? page.blocks.findIndex((entry) => entry.id === afterId) : -1;
+    edit(() => {
+      if (at === -1) page.blocks.push(block);
+      else page.blocks.splice(at + 1, 0, block);
+    }, "doc", "sidebar");
+    state.blockId = block.id;
+    return block.id;
+  },
+
+  remove(id: string): void {
+    const page = currentPage();
+    const at = page.blocks.findIndex((block) => block.id === id);
+    if (at === -1) return;
+    edit(() => {
+      page.blocks.splice(at, 1);
+      if (!page.blocks.length) page.blocks.push(paragraph());
+    }, "doc", "sidebar");
+    state.blockId = page.blocks[Math.max(0, at - 1)]?.id ?? null;
+  },
+
+  move(id: string, delta: number): void {
+    const page = currentPage();
+    const at = page.blocks.findIndex((block) => block.id === id);
+    const to = at + delta;
+    if (at === -1 || to < 0 || to >= page.blocks.length) return;
+    edit(() => {
+      const [block] = page.blocks.splice(at, 1);
+      page.blocks.splice(to, 0, block!);
+    }, "doc");
+  },
+
+  duplicate(id: string): void {
+    const page = currentPage();
+    const at = page.blocks.findIndex((block) => block.id === id);
+    if (at === -1) return;
+    const [copy] = copyBlocks([page.blocks[at]!]);
+    edit(() => {
+      page.blocks.splice(at + 1, 0, copy!);
+    }, "doc");
+    state.blockId = copy!.id;
+  },
+
+  /** True when there is something to paste, in any open note. */
+  clipboardHasContent(): boolean {
+    return clipboard.has();
+  },
+
+  /** What the clipboard is holding, for a menu label. */
+  clipboardLabel(): string {
+    return clipboard.label();
+  },
+
+  /**
+   * Takes a copy of a block. It stays on the clipboard until the next
+   * thing is copied, whichever note that happens in.
+   */
+  copy(id?: string | null, announce = true): boolean {
+    const site = findBlock(state.doc, id ?? state.blockId);
+    if (!site) {
+      toast("Pick a block to copy", "error");
+      return false;
+    }
+    clipboard.hold(clipOfBlocks([site.block]));
+    if (announce) toast(`Copied the ${BLOCK_LABEL[site.block.kind].toLowerCase()}`, "ok");
+    return true;
+  },
+
+  cut(id?: string | null): void {
+    const target = id ?? state.blockId;
+    const site = findBlock(state.doc, target);
+    if (!site || !blocks.copy(target, false)) return;
+    blocks.remove(target!);
+    toast(`Cut the ${BLOCK_LABEL[site.block.kind].toLowerCase()}`, "ok");
+  },
+
+  /**
+   * Drops the clipboard into the note that is in front, by the block
+   * that was passed — or the one the caret is in, which is what a paste
+   * with no target means.
+   *
+   * Where it lands depends on what it is and what it lands by. Rows,
+   * columns and items pasted on a table go into that table, and on a
+   * list into that list; pasted on a blank paragraph, anything takes
+   * the paragraph's place; otherwise it goes in below as blocks of its
+   * own — rows as a new table, items as a new list. `below` skips the
+   * merging and always does the last. The copies are what the caret
+   * lands on, so a second paste follows the first.
+   */
+  paste(afterId?: string | null, below = false): void {
+    const clip = held;
+    if (!clip) {
+      toast("Nothing to paste", "error");
+      return;
+    }
+    const page = currentPage();
+    const anchor = afterId === undefined ? state.blockId : afterId;
+    const at = anchor ? page.blocks.findIndex((block) => block.id === anchor) : -1;
+    const target = at === -1 ? undefined : page.blocks[at];
+
+    if (!below && target && clip.kind !== "blocks" && clip.kind !== "page") {
+      if (target.kind === "table") {
+        pasteIntoTable(target.id, {}, clip);
+        return;
+      }
+      if (target.kind === "list") {
+        pasteIntoList(target.id, undefined, clip);
+        return;
+      }
+    }
+
+    const copies = clipBlocks(clip);
+    if (!copies.length) return;
+    const replace = !below && blankParagraph(target);
+    edit(() => {
+      if (at === -1) page.blocks.push(...copies);
+      else page.blocks.splice(replace ? at : at + 1, replace ? 1 : 0, ...copies);
+    }, "doc", "sidebar");
+    state.blockId = copies[copies.length - 1]!.id;
+    paint("chrome");
+    toast(`Pasted ${clipLabel(clip)}`, "ok");
+  },
+
+  /** Turns one kind of text block into another, keeping the words. */
+  convert(id: string, kind: BlockKind): void {
+    const site = findBlock(state.doc, id);
+    if (!site || site.block.kind === kind) return;
+    const text = textOf(site.block);
+    const replacement = newBlock(kind);
+    replacement.id = site.block.id;
+    if (replacement.kind === "heading" || replacement.kind === "paragraph" || replacement.kind === "quote") {
+      replacement.html = text;
+    } else if (replacement.kind === "list") {
+      replacement.items = [{ id: `li${Math.random().toString(36).slice(2, 8)}`, html: text, indent: 0, done: false }];
+    } else if (replacement.kind === "code") {
+      replacement.text = text.replace(/<[^>]+>/g, "");
+    }
+    edit(() => {
+      site.page.blocks[site.index] = replacement;
+    }, "doc", "sidebar");
+  },
+};
+
+function textOf(block: Block): string {
+  switch (block.kind) {
+    case "heading":
+    case "paragraph":
+    case "quote":
+      return block.html;
+    case "list":
+      return block.items[0]?.html ?? "";
+    case "code":
+      return block.text;
+    default:
+      return "";
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * The diagram studio
+ * ------------------------------------------------------------------ */
+
+export const studio = {
+  open(blockId: string): void {
+    const diagram = findDiagram(state.doc, blockId);
+    if (!diagram) return;
+    state.dia.blockId = blockId;
+    state.dia.selection.clear();
+    state.dia.editing = null;
+    state.dia.zoom = 1;
+    paint();
+  },
+
+  close(): void {
+    const diagram = activeDiagram();
+    if (diagram && diagram.canvas.autoFit) {
+      edit(() => fitCanvas(diagram), "doc");
+    }
+    state.dia.blockId = null;
+    state.dia.selection.clear();
+    state.dia.editing = null;
+    paint();
+  },
+};
+
+/** The page setup a note prints with. */
+export function setPrint(patch: Partial<PrintSetup>): void {
+  edit((doc) => {
+    doc.print = { ...doc.print, ...patch };
+  }, "chrome", "doc");
+}
+
+/** Keeps an auto-fitting canvas snug after a diagram edit. */
+export function refit(): void {
+  const diagram = activeDiagram();
+  if (diagram && diagram.canvas.autoFit) fitCanvas(diagram);
+}
+
+/* ------------------------------------------------------------------ *
+ * Files
+ * ------------------------------------------------------------------ */
+
+/**
+ * Puts a note in front, in its own tab.
+ *
+ * A blank untouched note is not worth keeping around, so opening
+ * something while one is in front reuses it rather than leaving an
+ * empty tab behind; a file that is already open is brought forward
+ * instead of being opened twice.
+ */
+function adopt(doc: NoterDoc, path: string | null): Session {
+  if (path) {
+    const already = sessions.find((session) => session.path === path);
+    if (already) {
+      already.doc = doc;
+      already.dirty = false;
+      already.past.length = 0;
+      already.future.length = 0;
+      activeSessionId = already.id;
+      settleOpened();
+      return already;
+    }
+  }
+
+  const current = activeNote();
+  if (untouched(current)) {
+    current.doc = doc;
+    current.path = path;
+    current.dirty = false;
+    current.pageId = doc.pages[0]!.id;
+    current.blockId = null;
+    current.dia.blockId = null;
+    current.dia.selection.clear();
+    current.dia.editing = null;
+    current.past.length = 0;
+    current.future.length = 0;
+    settleOpened();
+    return current;
+  }
+
+  const session = newSession(doc, path);
+  sessions.splice(sessions.indexOf(current) + 1, 0, session);
+  activeSessionId = session.id;
+  settleOpened();
+  return session;
+}
+
+/** A note nobody has typed into, saved, or opened from anywhere. */
+function untouched(session: Session): boolean {
+  if (session.dirty || session.path) return false;
+  if (session.doc.pages.length !== 1) return false;
+  const blocks = session.doc.pages[0]!.blocks;
+  if (blocks.length !== 1) return false;
+  const only = blocks[0]!;
+  return only.kind === "paragraph" && !only.html.trim();
+}
+
+function settleOpened(): void {
+  void refreshRecent();
+  void refreshTitle();
+  paint();
+  onLoaded();
+}
+
+async function refreshTitle(): Promise<void> {
+  const note = activeNote();
+  const name = note.path ? note.path.split(/[\\/]/).pop()! : note.doc.title || "Untitled note";
+  await rpc.setTitle({ title: `Noter  ${name}${note.dirty ? " *" : ""}` });
+}
+
+/* ------------------------------------------------------------------ *
+ * Tabs
+ * ------------------------------------------------------------------ */
+
+export const tabs = {
+  list(): Session[] {
+    return sessions;
+  },
+
+  activeId(): string {
+    return activeSessionId;
+  },
+
+  select(id: string): void {
+    if (id === activeSessionId || !sessions.some((session) => session.id === id)) return;
+    activeSessionId = id;
+    void refreshTitle();
+    paint();
+  },
+
+  /** Ctrl-Tab and friends: the next or previous note, wrapping round. */
+  step(delta: number): void {
+    if (sessions.length < 2) return;
+    const at = sessions.findIndex((session) => session.id === activeSessionId);
+    const next = sessions[(at + delta + sessions.length) % sessions.length]!;
+    tabs.select(next.id);
+  },
+
+  at(index: number): void {
+    const session = sessions[index];
+    if (session) tabs.select(session.id);
+  },
+
+  /**
+   * Shuts one note. Unsaved work is offered up first, with the note it
+   * belongs to in front, so the prompt is about something visible.
+   */
+  async close(id: string): Promise<boolean> {
+    const at = sessions.findIndex((session) => session.id === id);
+    if (at === -1) return false;
+    const session = sessions[at]!;
+    if (session.dirty) {
+      tabs.select(id);
+      if (!(await guard("closing this note"))) return false;
+    }
+    sessions.splice(at, 1);
+    if (!sessions.length) sessions.push(newSession(emptyDoc(), null));
+    if (activeSessionId === id) {
+      activeSessionId = sessions[Math.min(at, sessions.length - 1)]!.id;
+    }
+    void refreshTitle();
+    paint();
+    return true;
+  },
+};
+
+/** Run after a document opens, so the shell can settle the view. */
+let onLoaded: () => void = () => {};
+
+export function setLoadedHook(hook: () => void): void {
+  onLoaded = hook;
+}
+
+async function refreshRecent(): Promise<void> {
+  const info = await rpc.fileInfo({});
+  state.recent = info.recent;
+  paint("chrome");
+}
+
+/**
+ * Offers to save before something would throw work away.
+ * Returns false when the person backed out.
+ */
+async function guard(action: string): Promise<boolean> {
+  if (!state.dirty) return true;
+  const { choice } = await rpc.confirmDiscard({
+    action,
+    detail: state.path ?? `"${state.doc.title || "Untitled note"}" has never been saved.`,
+  });
+  if (choice === "cancel") return false;
+  if (choice === "discard") return true;
+  return file.save();
+}
+
+/**
+ * The same question for every open note, one at a time, with each in
+ * front while it is asked. Backing out of any of them calls the whole
+ * thing off.
+ */
+async function guardEvery(action: string): Promise<boolean> {
+  for (const session of [...sessions]) {
+    if (!session.dirty) continue;
+    tabs.select(session.id);
+    if (!(await guard(action))) return false;
+  }
+  return true;
+}
+
+/**
+ * The copy that goes to disk. Typing leaves whatever the engine put in
+ * the DOM behind in the model until the field is left, so the document
+ * takes the same trip through the normaliser on the way out as it does
+ * on the way in: tidy markup, no surprises in the file.
+ */
+function forSaving(): NoterDoc {
+  return normalizeDoc(JSON.parse(JSON.stringify(state.doc))) ?? state.doc;
+}
+
+export const file = {
+  async new(): Promise<void> {
+    adopt(emptyDoc(), null);
+    toast("New note");
+  },
+
+  async open(path?: string): Promise<void> {
+    // Several files at once when the dialog is doing the choosing; a
+    // named path — the recent list, a drop — opens just that one.
+    if (path) {
+      const result = await rpc.openFile({ path });
+      if (result.doc) {
+        adopt(result.doc, result.path);
+        toast(result.message, "ok");
+      } else if (result.message) {
+        toast(result.message, "error");
+      }
+      return;
+    }
+    const result = await rpc.openFiles({});
+    for (const opened of result.opened) adopt(opened.doc, opened.path);
+    if (result.message) toast(result.message, result.opened.length ? "ok" : "error");
+  },
+
+  /** Reads a plain HTML file — one Noter did not write — as a note. */
+  async import(path?: string): Promise<void> {
+    const result = await rpc.importFile(path ? { path } : {});
+    if (result.doc) {
+      adopt(result.doc, result.path);
+      toast(result.message, "ok");
+    } else if (result.message) {
+      toast(result.message, "error");
+    }
+  },
+
+  async sample(): Promise<void> {
+    const result = await rpc.openSample({});
+    if (result.doc) {
+      adopt(result.doc, result.path);
+      toast(result.message, "ok");
+    } else if (result.message) {
+      toast(result.message, "error");
+    }
+  },
+
+  /** Returns true when the note ended up on disk. */
+  async save(): Promise<boolean> {
+    const result = await rpc.saveFile({ doc: forSaving(), path: state.path });
+    if (result.needsSaveAs) return saveAsPrompt();
+    if (result.cancelled) {
+      if (result.message) toast(result.message, "error");
+      return false;
+    }
+    state.path = result.path;
+    state.dirty = false;
+    void refreshRecent();
+    void refreshTitle();
+    paint("chrome");
+    toast(result.message, "ok");
+    return true;
+  },
+
+  async saveAs(directory?: string, filename?: string): Promise<boolean> {
+    const result = await rpc.saveFileAs({ doc: forSaving(), directory, filename });
+    if (result.cancelled) {
+      if (result.message) toast(result.message, "error");
+      return false;
+    }
+    state.path = result.path;
+    state.dirty = false;
+    void refreshRecent();
+    void refreshTitle();
+    paint("chrome");
+    toast(result.message, "ok");
+    return true;
+  },
+
+  /** Writes every open note that has somewhere to go. */
+  async saveAll(): Promise<void> {
+    let written = 0;
+    for (const session of [...sessions]) {
+      if (!session.dirty) continue;
+      tabs.select(session.id);
+      if (await file.save()) written += 1;
+    }
+    toast(written ? `Saved ${written} note${written === 1 ? "" : "s"}` : "Nothing to save", "ok");
+  },
+
+  async export(
+    format: ExportFormat,
+    directory?: string,
+    filename?: string,
+    diagramId?: string,
+  ): Promise<void> {
+    // WeasyPrint takes a moment over a long note, so say what is happening.
+    if (format === "pdf") toast("Rendering the PDF\u2026", "info");
+    const doc = forSaving();
+    // Word wants a PNG beside every SVG, and only the view can draw one.
+    const rasters = format === "docx" ? await docxRasters(doc) : undefined;
+    const result = await rpc.exportFile({ doc, format, directory, filename, diagramId, rasters });
+    toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
+  },
+
+  async close(): Promise<void> {
+    await tabs.close(activeSessionId);
+  },
+
+  /**
+   * Drops a file that was dragged onto the window into the editor. A
+   * note Noter wrote comes back exactly; any other HTML is read as best
+   * it can be, which is what the import does.
+   */
+  async openText(source: string, name: string): Promise<void> {
+    const own = fromHtml(source);
+    const doc = own ?? (/\.x?html?$/i.test(name) ? docFromHtml(source, { title: name.replace(/\.[^.]+$/, "") }) : null);
+    if (!doc) {
+      toast(`${name} does not carry a Noter document`, "error");
+      return;
+    }
+    adopt(doc, null);
+    toast(
+      own ? `Opened ${name}. Save to give it a home.` : `Imported ${name}. Save to keep it.`,
+      "ok",
+    );
+  },
+};
+
+/**
+ * Save as needs a folder and a name. The folder comes from the native
+ * picker; the name is asked for by the view, which the shell installs
+ * here so file commands can reach it from anywhere.
+ */
+let saveAsPrompt: () => Promise<boolean> = async () => file.saveAs();
+
+export function setSaveAsPrompt(prompt: () => Promise<boolean>): void {
+  saveAsPrompt = prompt;
+}
+
+/* ------------------------------------------------------------------ *
+ * Window chrome
+ * ------------------------------------------------------------------ */
+
+export const windowChrome = {
+  async control(action: WindowAction): Promise<void> {
+    if (action === "close" && !(await guardEvery("quitting"))) return;
+    const result = await rpc.windowControl({ action });
+    state.maximized = result.maximized;
+  },
+
+  async dragStart(): Promise<void> {
+    const result = await rpc.windowDragStart({});
+    state.maximized = result.maximized;
+  },
+
+  async dragMove(x: number, y: number): Promise<void> {
+    await rpc.windowDragMove({ x, y });
+  },
+};
+
+export function fileName(): string {
+  const name = state.path ? state.path.split(/[\\/]/).pop()! : "Untitled note";
+  return `${name}${state.dirty ? " *" : ""}`;
+}
+
+/** The short name a tab wears: the file, or the note's own title. */
+export function noteLabel(session: Session): string {
+  if (session.path) return session.path.split(/[\\/]/).pop()!.replace(/\.noter\.html$/i, "");
+  return session.doc.title || "Untitled note";
+}
+
+void refreshRecent();

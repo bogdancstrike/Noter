@@ -1,0 +1,18 @@
+# The PDF exporter.
+#
+# WeasyPrint is the renderer the print stylesheet in `serialize.ts` is
+# written against, and the one `samples/sad.pdf` was measured with, so
+# exporting from the app uses exactly the engine the CSS is tuned for.
+#
+# It lives in its own uv project rather than in the app so the Python
+# side is pinned and installed on its own: `uv sync` here is all it
+# takes, and `src/bun/pdf.ts` runs the resulting `weasyprint`.
+[project]
+name = "noter-pdf"
+version = "0.1.0"
+description = "Renders a saved Noter note to PDF with WeasyPrint."
+requires-python = ">=3.10"
+dependencies = ["weasyprint>=62"]
+
+[tool.uv]
+package = false
