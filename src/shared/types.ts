@@ -1156,6 +1156,12 @@ export interface ProjectTask {
   duration: number;
   /** A calendar of the plan's by name, or "" for the plan's own. */
   calendar: string;
+  /**
+   * Pauses inside the task: after `at` days of its work, it stops for
+   * `gap` working days (both in the plan's days, so hours are fractions).
+   * The duration is the work alone; the finish moves out by the gaps.
+   */
+  splits: { at: number; gap: number }[];
   milestone: boolean;
   /** 0 to 100. */
   percent: number;

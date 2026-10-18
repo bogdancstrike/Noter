@@ -28,6 +28,7 @@ import {
   projectStats,
   schedule,
   todayIso,
+  workAt,
   workCalendar,
   workdaysBetween,
   type TaskInfo,
@@ -67,6 +68,8 @@ import {
   removeResource,
   removeSelected,
   saveBaseline,
+  setSplit,
+  split,
   select as pick,
   selectLink,
   selectRange,
@@ -129,6 +132,7 @@ export function paintPlanner(): void {
   const open = state.plan.blockId !== null;
   shell.hidden = !open;
   document.body.classList.toggle("planner-open", open);
+  document.body.classList.toggle("planner-splitting", open && state.plan.splitting);
   const project = plan();
   if (!open || !project) {
     clear(bar);
@@ -410,6 +414,16 @@ function tools(project: Project): HTMLElement {
     button("lucide:arrow-up", "", "Move up (Alt Shift ↑)", () => move(-1), !picked),
     button("lucide:arrow-down", "", "Move down (Alt Shift ↓)", () => move(1), !picked),
     h("span.dgm__sep", {}),
+    h("button.btn.btn--tiny", {
+      html: `${iconSvg("lucide:scissors", 12)}<span>Split</span>`,
+      title: "Split a task: click its bar where the pause should start",
+      class: state.plan.splitting ? "btn--on" : "",
+      onClick: () => {
+        state.plan.splitting = !state.plan.splitting;
+        paint("planner");
+        if (state.plan.splitting) toast("Click a bar where the pause should go. Esc cancels.", "info");
+      },
+    }),
     button("lucide:link", "Link", `Link the picked tasks in order (${MOD} F2)`, () => linkSelected(), picked < 2),
     button("lucide:unlink", "Unlink", `Remove their links (${MOD} Shift F2)`, () => unlinkSelected(), !picked),
     h("span.dgm__sep", {}),
@@ -733,8 +747,23 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
     }
     event.preventDefault();
     const task = project.tasks.find((entry) => entry.id === taskId)!;
+    if (state.plan.splitting && part === "bar") {
+      state.plan.splitting = false;
+      const position = geo.d0 + (start.x - geo.x0) / geo.ppd;
+      // Snapped to the hour when looking at days, to whole days otherwise.
+      const hpd = project.calendar.hoursPerDay;
+      const exact = workAt(project, taskId, position);
+      const step = project.view.scale === "day" ? 1 / hpd : 1;
+      const at = Math.min(task.duration - step, Math.max(step, Math.round(exact / step) * step));
+      // A day's pause at the week and month zooms, half a day when looking at days.
+      split(taskId, at, project.view.scale === "day" ? 0.5 : 1);
+      return;
+    }
     const pieces = [...svg.querySelectorAll<SVGElement>(`[data-task="${taskId}"]`)];
-    const barRect = svg.querySelector<SVGRectElement>(`.ng-bar[data-task="${taskId}"]`);
+    const barRects = [...svg.querySelectorAll<SVGRectElement>(`.ng-bar[data-task="${taskId}"]`)];
+    // Stretching works on the last piece of a split task, which is where its end is.
+    const barRect = barRects[barRects.length - 1] ?? null;
+    const firstRect = barRects[0] ?? null;
     const startDay = dayNumber(task.start);
     const finishDay = dayNumber(task.finish);
     let live = false;
@@ -752,12 +781,13 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
         for (const piece of pieces) piece.setAttribute("transform", `translate(${days * geo.ppd} 0)`);
         tip(moveEvent, `${task.name || "Task"}\nStart ${formatDate(isoDate(startDay + days), true)}`);
       } else if (part === "end" && barRect) {
-        const width = Math.max(geo.ppd, (finishDay - startDay + 1 + days) * geo.ppd);
-        barRect.setAttribute("width", String(width));
+        const x = parseFloat(barRect.getAttribute("x")!);
+        const right = geo.x0 + (finishDay + 1 + days - geo.d0) * geo.ppd;
+        barRect.setAttribute("width", String(Math.max(geo.ppd / 4, right - x)));
         tip(moveEvent, `${task.name || "Task"}\nFinish ${formatDate(isoDate(Math.max(startDay, finishDay + days)), true)}`);
-      } else if (part === "progress" && barRect) {
-        const x0 = parseFloat(barRect.getAttribute("x")!);
-        const w = parseFloat(barRect.getAttribute("width")!);
+      } else if (part === "progress" && barRect && firstRect) {
+        const x0 = parseFloat(firstRect.getAttribute("x")!);
+        const w = parseFloat(barRect.getAttribute("x")!) + parseFloat(barRect.getAttribute("width")!) - x0;
         percent = Math.max(0, Math.min(100, Math.round(((now.x - x0) / w) * 100)));
         tip(moveEvent, `${percent}% complete`);
       } else if (part === "link") {
@@ -1254,6 +1284,43 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
   notes.value = task.notes;
   notes.addEventListener("change", () => setField(task.id, "notes", notes.value));
 
+  // Pauses inside the task, each editable: after how much work, for how long.
+  const hpd = project.calendar.hoursPerDay;
+  const splitRows = [...task.splits].sort((a, b) => a.at - b.at).map((entrySplit, index) => {
+    const after = h("input.pl-lag", { value: durationLabel(entrySplit.at, hpd), title: "After this much of its work" }) as HTMLInputElement;
+    const pause = h("input.pl-lag", { value: durationLabel(entrySplit.gap, hpd), title: "Paused for" }) as HTMLInputElement;
+    const read = (input: HTMLInputElement) => {
+      const value = parseDuration(input.value, hpd);
+      if (value === null) toast(`"${input.value}" is not a duration.`, "error");
+      return value;
+    };
+    after.addEventListener("change", () => {
+      const value = read(after);
+      if (value !== null) setSplit(task.id, index, { at: value });
+    });
+    pause.addEventListener("change", () => {
+      const value = read(pause);
+      if (value !== null) setSplit(task.id, index, value === 0 ? null : { gap: value });
+    });
+    return h(
+      "div.pl-linkrow",
+      {},
+      h("span.pl-unit", { text: "after" }),
+      after,
+      h("span.pl-unit", { text: "pause" }),
+      pause,
+      h("button.btn.btn--tiny.btn--quiet", { text: "\u00d7", title: "Join the task up again here", onClick: () => setSplit(task.id, index, null) }),
+    );
+  });
+  const canSplit = !summary && !task.milestone && task.duration > 0;
+  const addSplit = canSplit
+    ? h("button.btn.btn--tiny", {
+        html: `${iconSvg("lucide:scissors", 12)}<span>Split in the middle</span>`,
+        title: "Or arm Split in the toolbar and click the bar where the pause goes",
+        onClick: () => split(task.id, Math.max(1 / hpd, Math.round((task.duration / 2) * hpd) / hpd), 1),
+      })
+    : null;
+
   const slack = Number.isFinite(entry.slack) ? entry.slack : 0;
   const facts = [
     `ID ${index + 1}`,
@@ -1276,6 +1343,9 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       h("div.pair", {}, field("Start", start), field("Finish", finish)),
       h("div.pair", {}, field("% complete", percent), h("div.field", {}, h("label", { text: " " }), milestone)),
       field("Bar colour", colours),
+      canSplit || splitRows.length ? h("div.pl-details__title", {}, h("span", { text: "Splits" })) : null,
+      ...splitRows,
+      addSplit,
     ),
     h(
       "div.pl-details__col",
@@ -1761,7 +1831,10 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
       startEdit(current, "name");
       return true;
     case "Escape":
-      if (state.plan.link) selectLink(null);
+      if (state.plan.splitting) {
+        state.plan.splitting = false;
+        paint("planner");
+      } else if (state.plan.link) selectLink(null);
       else if (state.plan.selection.length) pick(null);
       else planner.close();
       return true;

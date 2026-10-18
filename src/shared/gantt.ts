@@ -377,24 +377,38 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
       const w = Math.max(3, xf - xs);
       const fill = critical ? CRIT : colour;
       const manual = task.mode === "manual";
-      bars.push(
-        `<rect class="ng-bar"${hook} x="${xs.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" ` +
-          (manual
-            ? `fill="${fill}" fill-opacity="0.55" stroke="${darker(fill)}" stroke-width="1"`
-            : `fill="${fill}"`) +
-          `/>`,
-      );
-      if (task.percent > 0) {
+      const paint = manual ? `fill="${fill}" fill-opacity="0.55" stroke="${darker(fill)}" stroke-width="1"` : `fill="${fill}"`;
+      // A split task works in stretches, joined by a dotted line over its pauses.
+      const pieces = entry.segments.map((piece) => ({
+        x: x0 + (piece.from - d0) * ppd,
+        w: Math.max(2, (piece.to - piece.from) * ppd),
+      }));
+      const split = pieces.length > 1;
+      if (split) {
         bars.push(
-          `<rect x="${xs.toFixed(1)}" y="${(y + barH * 0.35).toFixed(1)}" width="${((w * Math.min(100, task.percent)) / 100).toFixed(1)}" height="${(barH * 0.3).toFixed(1)}" fill="${darker(fill, 0.45)}"/>`,
+          `<line x1="${xs.toFixed(1)}" x2="${xf.toFixed(1)}" y1="${(y + barH / 2).toFixed(1)}" y2="${(y + barH / 2).toFixed(1)}" stroke="${darker(fill)}" stroke-width="1.2" stroke-dasharray="2 2"/>`,
         );
       }
-      if (critical) {
-        bars.push(`<rect x="${xs.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="none" stroke="${darker(CRIT)}" stroke-width="1"/>`);
-      }
+      const worked = pieces.reduce((total, piece) => total + piece.w, 0);
+      let progress = (worked * Math.min(100, task.percent)) / 100;
+      pieces.forEach((piece, n) => {
+        bars.push(
+          `<rect class="ng-bar"${hook}${split ? ` data-piece="${n}"` : ""} x="${piece.x.toFixed(1)}" y="${y.toFixed(1)}" width="${(split ? piece.w : w).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" ${paint}/>`,
+        );
+        const fillWidth = Math.min(piece.w, progress);
+        if (fillWidth > 0) {
+          bars.push(`<rect x="${piece.x.toFixed(1)}" y="${(y + barH * 0.35).toFixed(1)}" width="${fillWidth.toFixed(1)}" height="${(barH * 0.3).toFixed(1)}" fill="${darker(fill, 0.45)}"/>`);
+          progress -= fillWidth;
+        }
+        if (critical) {
+          bars.push(`<rect x="${piece.x.toFixed(1)}" y="${y.toFixed(1)}" width="${(split ? piece.w : w).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="none" stroke="${darker(CRIT)}" stroke-width="1"/>`);
+        }
+        if (interactive) {
+          bars.push(`<rect class="ng-hit" x="${piece.x.toFixed(1)}" y="${y.toFixed(1)}" width="${(split ? piece.w : w).toFixed(1)}" height="${barH.toFixed(1)}" fill="transparent" data-task="${task.id}" data-part="bar"/>`);
+        }
+      });
       if (interactive) {
         bars.push(
-          `<rect class="ng-hit" x="${xs.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${barH.toFixed(1)}" fill="transparent" data-task="${task.id}" data-part="bar"/>` +
             `<rect class="ng-handle ng-handle--end" x="${(xf - 4).toFixed(1)}" y="${y.toFixed(1)}" width="7" height="${barH.toFixed(1)}" fill="transparent" data-task="${task.id}" data-part="end"/>` +
             `<rect class="ng-handle ng-handle--progress" x="${(xs + (w * task.percent) / 100 - 3).toFixed(1)}" y="${(y + barH - 3).toFixed(1)}" width="6" height="6" fill="transparent" data-task="${task.id}" data-part="progress"/>`,
         );

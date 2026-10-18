@@ -22,6 +22,7 @@ import {
   setBaseline,
   setDuration,
   setFinish,
+  splitTask,
   subtreeIds,
 } from "../shared/project";
 import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask } from "../shared/types";
@@ -313,6 +314,30 @@ export function patchTask(taskId: string, patch: (task: ProjectTask, project: Pr
 /* ------------------------------------------------------------------ *
  * Pointer edits on the chart
  * ------------------------------------------------------------------ */
+
+/** A pause in a task, after `at` days of its work, `gap` days long. */
+export function split(taskId: string, at: number, gap: number): void {
+  change((project) => splitTask(project, taskId, at, gap) ?? undefined);
+}
+
+/** Changes or removes one of a task's pauses; a gap of 0 removes it. */
+export function setSplit(taskId: string, index: number, patch: { at?: number; gap?: number } | null): void {
+  change((project) => {
+    const task = project.tasks.find((entry) => entry.id === taskId);
+    if (!task) return "That task is gone.";
+    const sorted = [...task.splits].sort((a, b) => a.at - b.at);
+    const found = sorted[index];
+    if (!found) return "That split is gone.";
+    if (!patch || patch.gap === 0) {
+      task.splits = sorted.filter((_, i) => i !== index);
+      return undefined;
+    }
+    if (patch.at !== undefined && (patch.at <= 0 || patch.at >= task.duration)) return "A split has to fall inside the task's work.";
+    Object.assign(found, patch);
+    task.splits = sorted;
+    return undefined;
+  });
+}
 
 export function dragStart(taskId: string, iso: string): void {
   change((project) => {

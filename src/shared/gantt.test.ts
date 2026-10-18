@@ -200,3 +200,25 @@ describe("deadlines on the chart", () => {
     expect(renderGantt(project).svg).toMatch(/class="ng-deadline"[^>]*fill="#d1342f"/);
   });
 });
+
+describe("split tasks on the chart", () => {
+  test("a split task is drawn in pieces joined by a dotted line", () => {
+    const project = starterProject(MON);
+    project.tasks[4]!.splits = [{ at: 3, gap: 2 }];
+    schedule(project);
+    const svg = renderGantt(project, { interactive: true }).svg;
+    const id = project.tasks[4]!.id;
+    expect(count(svg, new RegExp(`class="ng-bar" data-task="${id}" data-piece`, "g"))).toBe(2);
+    expect(svg).toContain('stroke-dasharray="2 2"');
+  });
+
+  test("splits survive a save and reopen", () => {
+    const doc = emptyDoc("Plan");
+    const block = projectBlock(starterProject(MON));
+    block.project.tasks[4]!.splits = [{ at: 3, gap: 2 }];
+    schedule(block.project);
+    doc.pages = [newPage("Plan", [block])];
+    const back = fromHtml(toHtml(doc))!.pages[0]!.blocks[0]!;
+    expect(back.kind === "project" && back.project.tasks[4]!.splits).toEqual([{ at: 3, gap: 2 }]);
+  });
+});

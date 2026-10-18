@@ -1014,6 +1014,13 @@ export function normalizeProject(raw: unknown): Project {
       finishOffset: fraction(task.finishOffset, 1),
       duration,
       calendar: calendarNames.has(str(task.calendar)) ? str(task.calendar) : "",
+      splits: (Array.isArray(task.splits) ? task.splits : [])
+        .map((entry) => {
+          const split = (entry ?? {}) as Record<string, unknown>;
+          return { at: Math.max(0, num(split.at, 0)), gap: Math.max(0, num(split.gap, 0)) };
+        })
+        .filter((split) => split.at > 0 && split.gap > 0)
+        .sort((a, b) => a.at - b.at),
       milestone: bool(task.milestone, duration === 0),
       percent: Math.max(0, Math.min(100, Math.round(num(task.percent, 0)))),
       constraint: {

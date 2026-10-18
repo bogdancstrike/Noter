@@ -37,7 +37,9 @@ import {
   renameProject,
   schedule,
   setDuration,
+  splitTask,
   starterProject,
+  workAt,
   weekday,
   workCalendar,
   workdaysBetween,
@@ -517,5 +519,58 @@ describe("deadlines", () => {
     const project = plan({ name: "A", duration: 2, deadline: "2026-10-30" });
     schedule(project);
     expect(projectFromCsv(projectToCsv(project)).tasks[0]!.deadline).toBe("2026-10-30");
+  });
+});
+
+describe("split tasks", () => {
+  test("a pause moves the finish out by its length, and what follows with it", () => {
+    for (const scheduler of ["time", "days"] as const) {
+      const project = plan({ name: "A", duration: 5 }, { name: "B", duration: 1 });
+      project.scheduler = scheduler;
+      addLink(project, named(project, "A").id, named(project, "B").id);
+      expect(splitTask(project, named(project, "A").id, 2, 1)).toBeNull();
+      const { info } = schedule(project);
+      expect(named(project, "A").duration).toBe(5);
+      expect(named(project, "A").finish).toBe("2026-10-12");
+      expect(named(project, "B").start).toBe("2026-10-13");
+      expect(info[0]!.segments.length).toBe(2);
+      // Mon–Tue worked, Wed paused, Thu–Mon worked.
+      expect(isoDate(Math.floor(info[0]!.segments[0]!.to - 1e-9))).toBe("2026-10-06");
+      expect(isoDate(Math.floor(info[0]!.segments[1]!.from))).toBe("2026-10-08");
+    }
+  });
+
+  test("hours: a four-hour pause after half a day", () => {
+    const project = plan({ name: "A", duration: 1 });
+    splitTask(project, named(project, "A").id, 0.5, 0.5);
+    schedule(project);
+    expect(named(project, "A").finish).toBe("2026-10-06");
+    expect(clockText(offsetToMinutes(named(project, "A").finishOffset, 8, true))).toBe("12:00");
+  });
+
+  test("clicking a bar finds the work done there, pauses not counted", () => {
+    const project = plan({ name: "A", duration: 5 });
+    splitTask(project, named(project, "A").id, 2, 1);
+    schedule(project);
+    const id = named(project, "A").id;
+    expect(workAt(project, id, dayNumber("2026-10-06") + 0.5)).toBe(1.5);
+    expect(workAt(project, id, dayNumber("2026-10-07") + 0.5)).toBe(2);
+    expect(workAt(project, id, dayNumber("2026-10-08") + 0.5)).toBe(2.5);
+  });
+
+  test("splits that make no sense are refused or dropped", () => {
+    const project = plan({ name: "A", duration: 2 }, { name: "M", duration: 0 });
+    expect(splitTask(project, named(project, "A").id, 2, 1)).not.toBeNull();
+    expect(splitTask(project, named(project, "M").id, 1, 1)).not.toBeNull();
+    named(project, "A").splits = [{ at: 5, gap: 1 }];
+    schedule(project);
+    expect(named(project, "A").finish).toBe("2026-10-06");
+  });
+
+  test("a second split in the same place makes the pause longer", () => {
+    const project = plan({ name: "A", duration: 4 });
+    splitTask(project, named(project, "A").id, 2, 1);
+    splitTask(project, named(project, "A").id, 2, 1);
+    expect(named(project, "A").splits).toEqual([{ at: 2, gap: 2 }]);
   });
 });

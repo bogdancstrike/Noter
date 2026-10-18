@@ -193,6 +193,7 @@ export function makeTask(fields: Partial<ProjectTask> = {}): ProjectTask {
     finishOffset: fields.finishOffset ?? 1,
     duration,
     calendar: fields.calendar ?? "",
+    splits: fields.splits ?? [],
     milestone: fields.milestone ?? duration === 0,
     percent: Math.max(0, Math.min(100, Math.round(fields.percent ?? 0))),
     constraint: fields.constraint ?? { type: "asap", date: null },
@@ -558,6 +559,8 @@ export interface TaskInfo {
   endAt: number;
   /** Finishes after its deadline (or, for a summary, one of its tasks does). */
   late: boolean;
+  /** For a split task, the stretches it works, as drawing positions; otherwise one stretch. */
+  segments: { from: number; to: number }[];
 }
 
 export interface ScheduleResult {
@@ -820,6 +823,39 @@ function workLength(project: Project, task: ProjectTask, clock: Clock): number {
   return tidy(hours / clock.hoursPerDay);
 }
 
+/** A task's splits that mean something: inside its work, positive, in order. */
+export function cleanSplits(task: ProjectTask): { at: number; gap: number }[] {
+  const work = task.milestone ? 0 : task.duration;
+  return (task.splits ?? [])
+    .filter((split) => split.at > 1e-9 && split.at < work - 1e-9 && split.gap > 1e-9)
+    .sort((a, b) => a.at - b.at);
+}
+
+/** The total pause in a task, in its own calendar's working days. */
+function gapLength(project: Project, task: ProjectTask, clock: Clock): number {
+  const days = cleanSplits(task).reduce((total, split) => total + split.gap, 0);
+  return tidy((days * project.calendar.hoursPerDay) / clock.hoursPerDay);
+}
+
+/**
+ * The stretches a task works, in its clock's working time, from where it
+ * starts: one for an ordinary task, one more for every split.
+ */
+function workPieces(project: Project, task: ProjectTask, clock: Clock, startWork: number, length: number): [number, number][] {
+  const scale = project.calendar.hoursPerDay / clock.hoursPerDay;
+  const pieces: [number, number][] = [];
+  let at = startWork;
+  let done = 0;
+  for (const split of cleanSplits(task)) {
+    const until = split.at * scale;
+    pieces.push([at, at + (until - done)]);
+    at += until - done + split.gap * scale;
+    done = until;
+  }
+  pieces.push([at, at + Math.max(0, length - done)]);
+  return pieces;
+}
+
 /** Writes a scheduled start and end back into a task's dates and offsets. */
 function place(task: ProjectTask, start: number, end: number, clock: Clock): void {
   const s = clock.offsetAt(start, false);
@@ -850,6 +886,7 @@ export function schedule(project: Project, apply = true): ScheduleResult {
   const clockOf = clocks(project, startDayOfProject);
   const clock = tasks.map((task) => clockOf(task));
   const length = tasks.map((task, i) => workLength(project, task, clock[i]!));
+  const gaps = tasks.map((task, i) => gapLength(project, task, clock[i]!));
   const isMilestone = (i: number) => !out.summary[i] && (tasks[i]!.milestone || tasks[i]!.duration === 0);
 
   /** Start and end moments as the scheduler places them. */
@@ -892,7 +929,8 @@ export function schedule(project: Project, apply = true): ScheduleResult {
   for (const i of sorted) {
     const task = tasks[i]!;
     const c = clock[i]!;
-    const len = length[i]!;
+    // Start to finish: the work and any pauses in it.
+    const len = length[i]! + gaps[i]!;
     if (task.mode === "manual") {
       const own = ownMoments(i);
       sM[i] = own.s;
@@ -1009,6 +1047,13 @@ export function schedule(project: Project, apply = true): ScheduleResult {
       startAt: s.day + (milestoneHere ? s.offset : Math.min(s.offset, 0.999)),
       endAt: milestoneHere ? s.day + s.offset : finishDay + (f.day < s.day ? 1 : f.offset),
       late: !out.summary[i] && !!tasks[i]!.deadline && isIsoDate(tasks[i]!.deadline) && finishDay > dayNumber(tasks[i]!.deadline!),
+      segments: !out.summary[i] && !milestoneHere && cleanSplits(tasks[i]!).length
+        ? workPieces(project, tasks[i]!, c, c.toWork(sM[i]!), length[i]!).map(([a, b]) => {
+            const from = c.offsetAt(c.startAt(a), false);
+            const to = c.offsetAt(c.endAt(b), true);
+            return { from: from.day + Math.min(from.offset, 0.999), to: to.day + to.offset };
+          })
+        : [{ from: s.day + (milestoneHere ? s.offset : Math.min(s.offset, 0.999)), to: milestoneHere ? s.day + s.offset : finishDay + (f.day < s.day ? 1 : f.offset) }],
     };
   });
   for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 1e-6;
@@ -1074,6 +1119,24 @@ export function schedule(project: Project, apply = true): ScheduleResult {
   };
 }
 
+/** The stretches a split task works, in whole days, for the classic engine. */
+function classicPieces(task: ProjectTask, cal: WorkCalendar, start: number, finish: number, summary: boolean): { from: number; to: number }[] {
+  const splits = summary ? [] : cleanSplits(task);
+  if (!splits.length) return [{ from: start, to: finish + 1 }];
+  const pieces: { from: number; to: number }[] = [];
+  let at = start;
+  let done = 0;
+  for (const split of splits) {
+    const until = Math.ceil(split.at - 1e-9);
+    const end = addWorkdays(cal, at, until - done - 1);
+    pieces.push({ from: at, to: end + 1 });
+    at = addWorkdays(cal, end, 1 + Math.ceil(split.gap - 1e-9));
+    done = until;
+  }
+  pieces.push({ from: at, to: finish + 1 });
+  return pieces;
+}
+
 /**
  * The classic scheduler: whole working days on the plan's own calendar.
  *
@@ -1129,7 +1192,8 @@ export function scheduleByDays(project: Project, apply = true): ScheduleResult {
 
   for (const i of sorted) {
     const task = tasks[i]!;
-    const duration = task.milestone ? 0 : Math.max(0, Math.ceil(task.duration - 1e-9));
+    const pauses = cleanSplits(task).reduce((total, split) => total + Math.ceil(split.gap - 1e-9), 0);
+    const duration = task.milestone ? 0 : Math.max(0, Math.ceil(task.duration - 1e-9)) + pauses;
     if (task.mode === "manual") {
       start[i] = isIsoDate(task.start) ? dayNumber(task.start) : projectStart;
       finish[i] = isIsoDate(task.finish) && task.finish >= task.start ? dayNumber(task.finish) : finishOf(cal, start[i]!, duration);
@@ -1230,6 +1294,7 @@ export function scheduleByDays(project: Project, apply = true): ScheduleResult {
     startAt: start[i]!,
     endAt: finish[i]! + 1,
     late: !out.summary[i] && !!tasks[i]!.deadline && isIsoDate(tasks[i]!.deadline) && finish[i]! > dayNumber(tasks[i]!.deadline!),
+    segments: classicPieces(tasks[i]!, cal, start[i]!, finish[i]!, out.summary[i]!),
   }));
   for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 0;
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -1302,7 +1367,7 @@ export function moveTaskStart(project: Project, id: string, iso: string, minutes
       task.finish = task.start;
       task.finishOffset = offset;
     } else {
-      const end = clock.offsetAt(clock.endAt(clock.toWork(start) + (task.duration * project.calendar.hoursPerDay) / clock.hoursPerDay), true);
+      const end = clock.offsetAt(clock.endAt(clock.toWork(start) + ((task.duration + cleanSplits(task).reduce((t, x) => t + x.gap, 0)) * project.calendar.hoursPerDay) / clock.hoursPerDay), true);
       task.finish = isoDate(Math.max(day, end.day));
       task.finishOffset = end.offset;
     }
@@ -1328,7 +1393,8 @@ export function setDuration(project: Project, id: string, days: number): void {
       task.finishOffset = task.startOffset;
     } else {
       const start = taskStartMoment(task, clock);
-      const end = clock.offsetAt(clock.endAt(clock.toWork(start) + (task.duration * project.calendar.hoursPerDay) / clock.hoursPerDay), true);
+      const span = task.duration + cleanSplits(task).reduce((total, split) => total + split.gap, 0);
+      const end = clock.offsetAt(clock.endAt(clock.toWork(start) + (span * project.calendar.hoursPerDay) / clock.hoursPerDay), true);
       task.finish = isoDate(Math.max(dayNumber(task.start), end.day));
       task.finishOffset = end.offset;
     }
@@ -1345,7 +1411,8 @@ export function setFinish(project: Project, id: string, iso: string, minutes: nu
   const offset = minutes === null || day !== dayNumber(iso) ? 1 : minutesToOffset(minutes, calendar.hoursPerDay);
   const clock = new Clock(calendar, dayNumber(task.start));
   const work = clock.toWork(clock.moment(day, offset, true)) - clock.toWork(taskStartMoment(task, clock));
-  const days = (work * clock.hoursPerDay) / project.calendar.hoursPerDay;
+  // A finish dragged further out is more work; the pauses stay as they are.
+  const days = (work * clock.hoursPerDay) / project.calendar.hoursPerDay - cleanSplits(task).reduce((total, split) => total + split.gap, 0);
   setDuration(project, id, Math.max(1 / (project.calendar.hoursPerDay * 60), days));
 }
 
@@ -1766,6 +1833,45 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
  * ------------------------------------------------------------------ */
 
 /** Fresh ids for every task and resource, and the links and assignments pointed at them. */
+/**
+ * How much of a task's work is done by a drawing position on its bar (a
+ * day number plus a working fraction), in the plan's days — what the
+ * Split tool turns a click into. Pauses count for nothing.
+ */
+export function workAt(project: Project, id: string, position: number): number {
+  const task = project.tasks.find((entry) => entry.id === id);
+  if (!task) return 0;
+  const clock = new Clock(calendarOf(project, task), dayNumber(task.start));
+  const day = Math.floor(position);
+  const at = clock.toWork(clock.moment(day, position - day, false));
+  const startWork = clock.toWork(taskStartMoment(task, clock));
+  const length = (task.duration * project.calendar.hoursPerDay) / clock.hoursPerDay;
+  let done = 0;
+  for (const [a, b] of workPieces(project, task, clock, startWork, length)) {
+    if (at <= a) break;
+    done += Math.min(at, b) - a;
+  }
+  return roundMinutes((done * clock.hoursPerDay) / project.calendar.hoursPerDay, project.calendar.hoursPerDay);
+}
+
+/**
+ * Splits a task after `at` days of its work, for `gap` days. A split
+ * where one already is makes that pause longer.
+ */
+export function splitTask(project: Project, id: string, at: number, gap = 1): string | null {
+  const task = project.tasks.find((entry) => entry.id === id);
+  if (!task) return "That task is gone.";
+  if (task.milestone || task.duration <= 0) return "A milestone cannot be split.";
+  if (outline(project.tasks).summary[project.tasks.indexOf(task)]) return "Split the tasks inside a summary, not the summary.";
+  const hpd = project.calendar.hoursPerDay;
+  const where = roundMinutes(at, hpd);
+  if (where <= 0 || where >= task.duration) return "Split a task somewhere inside its work.";
+  const same = task.splits.find((split) => Math.abs(split.at - where) < 1e-6);
+  if (same) same.gap = roundMinutes(same.gap + gap, hpd);
+  else task.splits = [...task.splits, { at: where, gap: roundMinutes(gap, hpd) }].sort((a, b) => a.at - b.at);
+  return null;
+}
+
 export function renameProject(project: Project): void {
   const tasks = new Map<string, string>();
   for (const task of project.tasks) {

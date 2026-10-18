@@ -138,6 +138,8 @@ export interface PlannerUI {
   details: boolean;
   /** Which calendar the Project tab is editing: "" for the plan's own. */
   calendar: string;
+  /** The Split tool is armed: the next click on a bar puts a pause there. */
+  splitting: boolean;
 }
 
 /**
@@ -203,7 +205,7 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
       zoom: 1,
       editing: null,
     },
-    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true, calendar: "" },
+    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true, calendar: "", splitting: false },
     past: [],
     future: [],
   };

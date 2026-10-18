@@ -3577,6 +3577,10 @@ input.color.rack__tint {
   opacity: 1;
 }
 
+.planner-splitting .pl-chart .ng-hit[data-part="bar"] {
+  cursor: crosshair;
+}
+
 .pl-chart .ng-linkhit {
   cursor: pointer;
 }
