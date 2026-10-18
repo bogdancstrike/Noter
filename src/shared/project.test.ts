@@ -38,13 +38,17 @@ import {
   schedule,
   setDuration,
   splitTask,
+  insertRecurring,
+  occurrences,
+  recurrenceText,
+  regenerateRecurring,
   starterProject,
   workAt,
   weekday,
   workCalendar,
   workdaysBetween,
 } from "./project";
-import type { Project, ProjectTask } from "./types";
+import type { Project, ProjectTask, Recurrence } from "./types";
 
 /** Monday 5 October 2026. */
 const MON = "2026-10-05";
@@ -572,5 +576,69 @@ describe("split tasks", () => {
     splitTask(project, named(project, "A").id, 2, 1);
     splitTask(project, named(project, "A").id, 2, 1);
     expect(named(project, "A").splits).toEqual([{ at: 2, gap: 2 }]);
+  });
+});
+
+describe("recurring tasks", () => {
+  const rule = (fields: Partial<Recurrence>): Recurrence => ({
+    every: "week",
+    interval: 1,
+    weekdays: [1],
+    monthDay: 1,
+    from: MON,
+    until: null,
+    count: 4,
+    duration: 0.25,
+    ...fields,
+  });
+  const cal = defaultCalendar();
+
+  test("weekly on two days, every other week", () => {
+    expect(occurrences(rule({ weekdays: [1, 4], interval: 2, count: 4 }), cal)).toEqual(["2026-10-05", "2026-10-08", "2026-10-19", "2026-10-22"]);
+  });
+
+  test("daily is working days, and stops at its end date", () => {
+    expect(occurrences(rule({ every: "day", count: null, until: "2026-10-13" }), cal)).toEqual([
+      "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13",
+    ]);
+  });
+
+  test("monthly on the 31st falls on each month's last day, moved on past a weekend", () => {
+    expect(occurrences(rule({ every: "month", monthDay: 31, count: 3 }), cal)).toEqual(["2026-11-02", "2026-11-30", "2026-12-31"]);
+  });
+
+  test("holidays are skipped", () => {
+    expect(occurrences(rule({ count: 2 }), { ...cal, holidays: ["2026-10-12"] })).toEqual(["2026-10-05", "2026-10-19"]);
+  });
+
+  test("a recurring task is a summary over its occurrences, each held to its day", () => {
+    const project = plan({ name: "Kick-off", duration: 1 });
+    const made = insertRecurring(project, project.tasks[0]!.id, "Stand-up", rule({ every: "day", count: 5, duration: 0.25 }));
+    expect(typeof made).not.toBe("string");
+    schedule(project);
+    expect(project.tasks.map((task) => task.name)).toEqual(["Kick-off", "Stand-up", "Stand-up 1", "Stand-up 2", "Stand-up 3", "Stand-up 4", "Stand-up 5"]);
+    expect(project.tasks[1]!.recurrence?.count).toBe(5);
+    expect(project.tasks.slice(2).map((task) => task.start)).toEqual(["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]);
+    expect(project.tasks[2]!.constraint).toEqual({ type: "snet", date: "2026-10-05" });
+    expect(project.tasks[1]!.start).toBe("2026-10-05");
+    expect(project.tasks[1]!.finish).toBe("2026-10-09");
+  });
+
+  test("a new rule makes the occurrences again, keeping progress on the ones that stay", () => {
+    const project = plan({ name: "x", duration: 1 });
+    const summary = insertRecurring(project, null, "Review", rule({ count: 3 })) as ProjectTask;
+    project.tasks[project.tasks.indexOf(summary) + 1]!.percent = 100;
+    summary.recurrence = rule({ count: 2, weekdays: [3] });
+    expect(regenerateRecurring(project, summary.id)).toBeNull();
+    schedule(project);
+    const kids = project.tasks.slice(project.tasks.indexOf(summary) + 1);
+    expect(kids.map((task) => task.start)).toEqual(["2026-10-07", "2026-10-14"]);
+    expect(kids[0]!.percent).toBe(100);
+    expect(recurrenceText(summary.recurrence)).toBe("Every week on Wed, from 5 Oct 26, 2 times");
+  });
+
+  test("a rule that never lands is refused", () => {
+    const project = plan({ name: "x" });
+    expect(insertRecurring(project, null, "Never", rule({ weekdays: [0, 6] }))).toBe("That rule never falls on a working day.");
   });
 });

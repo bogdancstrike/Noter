@@ -29,6 +29,9 @@ import {
   schedule,
   todayIso,
   workAt,
+  occurrences,
+  recurrenceText,
+  RECURRENCE_LIMIT,
   workCalendar,
   workdaysBetween,
   type TaskInfo,
@@ -45,6 +48,7 @@ import {
   type LinkType,
   type Project,
   type ProjectTask,
+  type Recurrence,
 } from "../shared/types";
 import { clear, h, menu, modal, select, toast, type MenuEntry } from "./dom";
 import {
@@ -70,6 +74,8 @@ import {
   saveBaseline,
   setSplit,
   split,
+  addRecurring,
+  setRecurrence,
   select as pick,
   selectLink,
   selectRange,
@@ -414,6 +420,7 @@ function tools(project: Project): HTMLElement {
     button("lucide:arrow-up", "", "Move up (Alt Shift ↑)", () => move(-1), !picked),
     button("lucide:arrow-down", "", "Move down (Alt Shift ↓)", () => move(1), !picked),
     h("span.dgm__sep", {}),
+    button("lucide:repeat", "Recurring", "A task that repeats: a summary with one task per occurrence", () => recurrenceDialog(project, null)),
     h("button.btn.btn--tiny", {
       html: `${iconSvg("lucide:scissors", 12)}<span>Split</span>`,
       title: "Split a task: click its bar where the pause should start",
@@ -566,8 +573,12 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
         if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", title: "Milestone" }));
       } else if (column.field === "mode") {
         // A missed deadline outranks the mode: it is what needs looking at.
-        cell.innerHTML = entry.late ? iconSvg("lucide:triangle-alert", 12) : task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
-        cell.title = entry.late
+        cell.innerHTML = entry.late
+          ? iconSvg("lucide:triangle-alert", 12)
+          : task.recurrence ? iconSvg("lucide:repeat", 12) : task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
+        cell.title = !entry.late && task.recurrence
+          ? `Recurring: ${recurrenceText(task.recurrence)}`
+          : entry.late
           ? entry.summary ? "A task in here finishes after its deadline" : `Finishes after its deadline (${formatDate(task.deadline ?? "", true)})`
           : task.mode === "manual" ? "Manually scheduled: keeps its dates" : "Auto scheduled";
         cell.classList.add("pl-cell--mode");
@@ -1343,6 +1354,15 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       h("div.pair", {}, field("Start", start), field("Finish", finish)),
       h("div.pair", {}, field("% complete", percent), h("div.field", {}, h("label", { text: " " }), milestone)),
       field("Bar colour", colours),
+      task.recurrence ? h("div.pl-details__title", {}, h("span", { text: "Recurrence" })) : null,
+      task.recurrence ? h("p.pl-muted", { text: recurrenceText(task.recurrence) }) : null,
+      task.recurrence
+        ? h("button.btn.btn--tiny", {
+            html: `${iconSvg("lucide:repeat", 12)}<span>Edit recurrence</span>`,
+            title: "Change the rule; the occurrences are made again from it",
+            onClick: () => recurrenceDialog(project, task),
+          })
+        : null,
       canSplit || splitRows.length ? h("div.pl-details__title", {}, h("span", { text: "Splits" })) : null,
       ...splitRows,
       addSplit,
@@ -1856,4 +1876,138 @@ function revealRow(id: string): void {
   const top = row * ROW;
   if (top < cbody.scrollTop) cbody.scrollTop = top;
   else if (top + ROW > cbody.scrollTop + cbody.clientHeight - 16) cbody.scrollTop = top + ROW - cbody.clientHeight + 16;
+}
+
+/* ------------------------------------------------------------------ *
+ * Recurring tasks
+ * ------------------------------------------------------------------ */
+
+/** Project's Recurring Task Information: a new one, or the rule of an existing one. */
+function recurrenceDialog(project: Project, summary: ProjectTask | null): void {
+  const hpd = project.calendar.hoursPerDay;
+  const rule: Recurrence = summary?.recurrence
+    ? { ...summary.recurrence, weekdays: [...summary.recurrence.weekdays] }
+    : {
+        every: "week",
+        interval: 1,
+        weekdays: [1],
+        monthDay: 1,
+        from: project.statusDate ?? todayIso(),
+        until: null,
+        count: 10,
+        duration: 1,
+      };
+  modal(summary ? "Recurring task" : "New recurring task", (close) => {
+    const name = h("input", { value: summary?.name ?? "Weekly meeting", id: "pl-r-name" }) as HTMLInputElement;
+    const duration = h("input", { value: durationLabel(rule.duration, hpd), id: "pl-r-duration", title: "Each time: 1d, 2h, 30m" }) as HTMLInputElement;
+    const every = select(
+      [
+        { value: "day", label: "Daily (working days)" },
+        { value: "week", label: "Weekly" },
+        { value: "month", label: "Monthly" },
+      ],
+      rule.every,
+      (value) => {
+        rule.every = value as Recurrence["every"];
+        refresh();
+      },
+    );
+    const interval = h("input", { type: "number", min: "1", max: "52", value: String(rule.interval), id: "pl-r-interval" }) as HTMLInputElement;
+    const days = h(
+      "div.pl-days",
+      {},
+      ...[1, 2, 3, 4, 5, 6, 0].map((d) => {
+        const box = h("input", { type: "checkbox", checked: rule.weekdays.includes(d) }) as HTMLInputElement;
+        box.addEventListener("change", () => {
+          rule.weekdays = box.checked ? [...rule.weekdays, d] : rule.weekdays.filter((entry) => entry !== d);
+          refresh();
+        });
+        return h("label.pl-check", {}, box, DAY_NAMES[d]!.slice(0, 3));
+      }),
+    );
+    const monthDay = h("input", { type: "number", min: "1", max: "31", value: String(rule.monthDay), id: "pl-r-monthday" }) as HTMLInputElement;
+    const from = h("input", { type: "date", value: rule.from, id: "pl-r-from" }) as HTMLInputElement;
+    const endKind = select(
+      [
+        { value: "count", label: "After a number of times" },
+        { value: "until", label: "By a date" },
+      ],
+      rule.until ? "until" : "count",
+      (value) => {
+        if (value === "until") {
+          rule.until = rule.until ?? from.value;
+          rule.count = null;
+        } else {
+          rule.until = null;
+          rule.count = rule.count ?? 10;
+        }
+        refresh();
+      },
+    );
+    const count = h("input", { type: "number", min: "1", max: String(RECURRENCE_LIMIT), value: String(rule.count ?? 10), id: "pl-r-count" }) as HTMLInputElement;
+    const until = h("input", { type: "date", value: rule.until ?? "", id: "pl-r-until" }) as HTMLInputElement;
+    const preview = h("p.pl-muted", {});
+    const weekly = h("div.field", {}, h("label", { text: "On" }), days);
+    const monthly = h("div.field", {}, h("label", { text: "Day of the month" }), monthDay);
+    const countField = h("div.field", {}, h("label", { text: "Times" }), count);
+    const untilField = h("div.field", {}, h("label", { text: "Until" }), until);
+
+    const read = (): boolean => {
+      const days = parseDuration(duration.value, hpd);
+      if (days === null) return false;
+      rule.duration = days;
+      rule.interval = Math.max(1, Math.min(52, Math.round(Number(interval.value) || 1)));
+      rule.monthDay = Math.max(1, Math.min(31, Math.round(Number(monthDay.value) || 1)));
+      rule.from = isIsoDate(from.value) ? from.value : rule.from;
+      if (rule.until !== null) rule.until = isIsoDate(until.value) ? until.value : rule.from;
+      else rule.count = Math.max(1, Math.min(RECURRENCE_LIMIT, Math.round(Number(count.value) || 1)));
+      return true;
+    };
+    const refresh = () => {
+      weekly.hidden = rule.every !== "week";
+      monthly.hidden = rule.every !== "month";
+      countField.hidden = rule.until !== null;
+      untilField.hidden = rule.until === null;
+      if (!read()) {
+        preview.textContent = `"${duration.value}" is not a duration.`;
+        return;
+      }
+      const dates = occurrences(rule, project.calendar);
+      preview.textContent = dates.length
+        ? `${recurrenceText(rule)}: ${dates.length} occurrence${dates.length === 1 ? "" : "s"}, ${formatDate(dates[0]!)} \u2192 ${formatDate(dates[dates.length - 1]!)}.`
+        : "That never falls on a working day.";
+    };
+    for (const input of [duration, interval, monthDay, from, count, until]) input.addEventListener("input", refresh);
+    setTimeout(refresh);
+
+    return [
+      h(
+        "div.modal__body",
+        {},
+        h("div.pair", {}, h("div.field", {}, h("label", { text: "Name" }), name), h("div.field", {}, h("label", { text: "Duration of each" }), duration)),
+        h("div.pair", {}, h("div.field", {}, h("label", { text: "Repeats" }), every), h("div.field", {}, h("label", { text: "Every (1 = each one)" }), interval)),
+        weekly,
+        monthly,
+        h("div.pair", {}, h("div.field", {}, h("label", { text: "From" }), from), h("div.field", {}, h("label", { text: "Ends" }), endKind)),
+        countField,
+        untilField,
+        preview,
+      ),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+        h("button.btn.btn--primary", {
+          text: summary ? "Update" : "Insert",
+          onClick: () => {
+            if (!read()) return toast(`"${duration.value}" is not a duration.`, "error");
+            if (!occurrences(rule, project.calendar).length) return toast("That never falls on a working day.", "error");
+            close();
+            if (summary) setRecurrence(summary.id, name.value, rule);
+            else addRecurring(name.value, rule);
+          },
+        }),
+      ),
+    ];
+  });
 }

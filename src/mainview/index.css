@@ -2005,6 +2005,10 @@ body.dragging .blk__gutter {
   min-width: 0;
 }
 
+.field[hidden] {
+  display: none;
+}
+
 .field > label {
   font-size: 11px;
   color: var(--muted);

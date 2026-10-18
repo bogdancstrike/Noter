@@ -3,7 +3,7 @@ import { toDocx } from "../bun/docx";
 import { blockMarkup } from "./blocks";
 import { copyBlocks, emptyDoc, newPage, projectBlock } from "./document";
 import { dayAt, ganttPages, phaseOf, relatedTasks, renderGantt, rowAt, visibleTasks } from "./gantt";
-import { addLink, dayNumber, makeTask, schedule, starterProject } from "./project";
+import { addLink, dayNumber, insertRecurring, makeTask, schedule, starterProject } from "./project";
 import { fromHtml, toHtml } from "./serialize";
 import type { Project } from "./types";
 
@@ -220,5 +220,22 @@ describe("split tasks on the chart", () => {
     doc.pages = [newPage("Plan", [block])];
     const back = fromHtml(toHtml(doc))!.pages[0]!.blocks[0]!;
     expect(back.kind === "project" && back.project.tasks[4]!.splits).toEqual([{ at: 3, gap: 2 }]);
+  });
+});
+
+describe("recurring tasks in a saved note", () => {
+  test("the rule survives a save and reopen", () => {
+    const doc = emptyDoc("Plan");
+    const block = projectBlock(starterProject(MON));
+    insertRecurring(block.project, null, "Sync", {
+      every: "week", interval: 1, weekdays: [2], monthDay: 1, from: MON, until: null, count: 3, duration: 0.125,
+    });
+    schedule(block.project);
+    doc.pages = [newPage("Plan", [block])];
+    const back = fromHtml(toHtml(doc))!.pages[0]!.blocks[0]!;
+    if (back.kind !== "project") throw new Error("not a plan");
+    const summary = back.project.tasks.find((task) => task.recurrence)!;
+    expect(summary.recurrence).toEqual({ every: "week", interval: 1, weekdays: [2], monthDay: 1, from: MON, until: null, count: 3, duration: 0.125 });
+    expect(back.project.tasks.filter((task) => task.name.startsWith("Sync ")).length).toBe(3);
   });
 });

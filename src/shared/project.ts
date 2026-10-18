@@ -11,6 +11,7 @@ import {
   type ProjectResource,
   type ProjectTask,
   type ProjectView,
+  type Recurrence,
 } from "./types";
 
 /**
@@ -201,6 +202,7 @@ export function makeTask(fields: Partial<ProjectTask> = {}): ProjectTask {
     assignments: fields.assignments ?? [],
     notes: fields.notes ?? "",
     deadline: fields.deadline ?? null,
+    recurrence: fields.recurrence ?? null,
     color: fields.color ?? "",
     baseline: fields.baseline ?? null,
   };
@@ -1870,6 +1872,112 @@ export function splitTask(project: Project, id: string, at: number, gap = 1): st
   if (same) same.gap = roundMinutes(same.gap + gap, hpd);
   else task.splits = [...task.splits, { at: where, gap: roundMinutes(gap, hpd) }].sort((a, b) => a.at - b.at);
   return null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Recurring tasks
+ * ------------------------------------------------------------------ */
+
+/** The most occurrences one rule makes, so a typo cannot fill the plan. */
+export const RECURRENCE_LIMIT = 500;
+
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** The dates a rule falls on, on a calendar: always working days. */
+export function occurrences(rule: Recurrence, calendar: ProjectCalendar): string[] {
+  if (!isIsoDate(rule.from)) return [];
+  const cal = workCalendar(calendar);
+  const from = dayNumber(rule.from);
+  const until = rule.until && isIsoDate(rule.until) ? dayNumber(rule.until) : null;
+  const limit = Math.min(RECURRENCE_LIMIT, rule.count && rule.count > 0 ? rule.count : until === null ? 10 : RECURRENCE_LIMIT);
+  const interval = Math.max(1, Math.round(rule.interval) || 1);
+  const dates: number[] = [];
+  const add = (day: number) => {
+    if (dates.length < limit && (until === null || day <= until) && day >= from && dates[dates.length - 1] !== day) dates.push(day);
+  };
+  const horizon = until ?? from + 366 * 10;
+  if (rule.every === "day") {
+    // Every so many working days.
+    for (let day = nextWorkday(cal, from); day <= horizon && dates.length < limit; day = addWorkdays(cal, day, interval)) add(day);
+  } else if (rule.every === "week") {
+    const days = rule.weekdays.length ? [...new Set(rule.weekdays)].sort() : [weekday(from)];
+    const weekStart = from - weekday(from);
+    for (let week = weekStart; week <= horizon && dates.length < limit; week += 7 * interval) {
+      for (const d of days) {
+        const day = week + d;
+        if (day >= from && cal.isWork(day)) add(day);
+      }
+    }
+  } else {
+    const start = new Date(from * 86_400_000);
+    for (let k = 0; dates.length < limit; k += interval) {
+      const year = start.getUTCFullYear();
+      const month = start.getUTCMonth() + k;
+      const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const day = Math.round(Date.UTC(year, month, Math.min(Math.max(1, rule.monthDay), last)) / 86_400_000);
+      if (day > horizon) break;
+      // A day off moves the occurrence to the next working day, as in Project.
+      add(nextWorkday(cal, day));
+    }
+  }
+  return dates.map(isoDate);
+}
+
+/** "Every 2 weeks on Mon, Thu, from 5 Oct 26, 8 times." */
+export function recurrenceText(rule: Recurrence): string {
+  const every =
+    rule.every === "day"
+      ? rule.interval === 1 ? "Every working day" : `Every ${rule.interval} working days`
+      : rule.every === "week"
+        ? `${rule.interval === 1 ? "Every week" : `Every ${rule.interval} weeks`} on ${(rule.weekdays.length ? rule.weekdays : [weekday(dayNumber(rule.from))]).map((d) => DAY_SHORT[d]).join(", ")}`
+        : `${rule.interval === 1 ? "Every month" : `Every ${rule.interval} months`} on day ${rule.monthDay}`;
+  const end = rule.until ? `until ${formatDate(rule.until)}` : `${rule.count ?? 10} times`;
+  return `${every}, from ${formatDate(rule.from)}, ${end}`;
+}
+
+/**
+ * The occurrences of a recurring task, under its summary: one task per
+ * date, held there with "start no earlier than". Ones already there are
+ * reused in order, so their progress and notes survive a change of rule.
+ */
+export function regenerateRecurring(project: Project, summaryId: string, name?: string): string | null {
+  const at = taskIndex(project, summaryId);
+  const summary = project.tasks[at];
+  if (!summary || !summary.recurrence) return "That is not a recurring task.";
+  const rule = summary.recurrence;
+  const dates = occurrences(rule, project.calendar);
+  if (!dates.length) return "That rule never falls on a working day.";
+  const { end } = outline(project.tasks);
+  const old = project.tasks.slice(at + 1, end[at]);
+  const base = (name ?? summary.name).trim() || "Recurring task";
+  const made = dates.map((date, k) => {
+    const reuse = old[k];
+    return makeTask({
+      ...(reuse ? { id: reuse.id, uid: reuse.uid, percent: reuse.percent, notes: reuse.notes, links: reuse.links, assignments: reuse.assignments } : {}),
+      name: `${base} ${k + 1}`,
+      level: summary.level + 1,
+      start: date,
+      duration: rule.duration,
+      milestone: rule.duration === 0,
+      constraint: { type: "snet", date },
+    });
+  });
+  const gone = new Set(old.slice(made.length).map((task) => task.id));
+  project.tasks.splice(at + 1, old.length, ...made);
+  for (const task of project.tasks) task.links = task.links.filter((link) => !gone.has(link.taskId));
+  summary.name = base;
+  summary.mode = "auto";
+  assignUids(project);
+  return null;
+}
+
+/** Adds a recurring task below `afterId`: its summary, and the occurrences under it. */
+export function insertRecurring(project: Project, afterId: string | null, name: string, rule: Recurrence): ProjectTask | string {
+  if (!occurrences(rule, project.calendar).length) return "That rule never falls on a working day.";
+  const summary = insertTask(project, afterId, { name, duration: rule.duration, start: rule.from });
+  summary.recurrence = { ...rule, weekdays: [...rule.weekdays] };
+  const problem = regenerateRecurring(project, summary.id, name);
+  return problem ?? summary;
 }
 
 export function renameProject(project: Project): void {

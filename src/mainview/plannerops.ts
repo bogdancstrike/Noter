@@ -24,8 +24,10 @@ import {
   setFinish,
   splitTask,
   subtreeIds,
+  insertRecurring,
+  regenerateRecurring,
 } from "../shared/project";
-import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask } from "../shared/types";
+import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../shared/types";
 import { toast } from "./dom";
 import { activeProject, edit, paint, state } from "./state";
 
@@ -314,6 +316,33 @@ export function patchTask(taskId: string, patch: (task: ProjectTask, project: Pr
 /* ------------------------------------------------------------------ *
  * Pointer edits on the chart
  * ------------------------------------------------------------------ */
+
+/** A recurring task under the picked one: its summary and every occurrence. */
+export function addRecurring(name: string, rule: Recurrence): void {
+  let made: string | null = null;
+  const after = state.plan.selection[0] ?? null;
+  const ok = change((project) => {
+    const result = insertRecurring(project, after, name, rule);
+    if (typeof result === "string") return result;
+    if (made) result.id = made;
+    else made = result.id;
+    return undefined;
+  });
+  if (ok && made) {
+    state.plan.selection = [made];
+    paint("planner");
+  }
+}
+
+/** A new rule for a recurring task: its occurrences are made again from it. */
+export function setRecurrence(summaryId: string, name: string, rule: Recurrence): void {
+  change((project) => {
+    const summary = project.tasks.find((task) => task.id === summaryId);
+    if (!summary) return "That task is gone.";
+    summary.recurrence = { ...rule, weekdays: [...rule.weekdays] };
+    return regenerateRecurring(project, summaryId, name) ?? undefined;
+  });
+}
 
 /** A pause in a task, after `at` days of its work, `gap` days long. */
 export function split(taskId: string, at: number, gap: number): void {

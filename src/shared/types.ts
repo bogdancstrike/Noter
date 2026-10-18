@@ -1177,7 +1177,30 @@ export interface ProjectTask {
   deadline: string | null;
   /** Bar colour; empty takes the colour of the top-level phase. */
   color: string;
+  /** On a recurring task's summary: the rule its occurrences come from. */
+  recurrence: Recurrence | null;
   baseline: { start: string; finish: string } | null;
+}
+
+/**
+ * How a recurring task repeats: every `interval` working days, weeks or
+ * months, from a date until a date or for a number of times. It lives on
+ * the recurring task's summary; the occurrences under it are generated
+ * from it, as Project's Recurring Task does.
+ */
+export interface Recurrence {
+  every: "day" | "week" | "month";
+  interval: number;
+  /** For weekly: the days, Sunday first (0) as in `ProjectCalendar.workDays`. */
+  weekdays: number[];
+  /** For monthly: the day of the month, 1 to 31; past a short month's end, its last day. */
+  monthDay: number;
+  from: string;
+  /** Stop after this date, or after `count` times; one of the two. */
+  until: string | null;
+  count: number | null;
+  /** Each occurrence's duration, in the plan's days. */
+  duration: number;
 }
 
 export type ResourceType = "work" | "material" | "cost";

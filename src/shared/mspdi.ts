@@ -419,6 +419,7 @@ export function toMspdi(project: Project, source = "project.xml"): string {
         `${task.constraint.date && constraint > 1 ? tag("ConstraintDate", startAt(task.constraint.date)) : ""}` +
         `${task.mode === "manual" ? `${tag("ManualStart", start)}${tag("ManualFinish", finish)}${tag("ManualDuration", hoursText(hours))}` : ""}` +
         `${task.deadline ? tag("Deadline", finishAt(task.deadline)) : ""}` +
+        `${task.recurrence ? tag("Recurring", 1) : ""}` +
         `${task.notes ? tag("Notes", task.notes) : ""}${links}` +
         `${task.baseline ? `<Baseline>${tag("Number", 0)}${tag("Start", startAt(task.baseline.start))}${tag("Finish", finishAt(task.baseline.finish))}</Baseline>` : ""}` +
         `</Task>`,
