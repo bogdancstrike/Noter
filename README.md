@@ -1,10 +1,18 @@
 # Noter
 
-A desktop editor for notes made of words and diagrams. A note is a stack
-of pages; a page is a stack of blocks — headings, paragraphs, lists,
-tables, quotes, code — and any one of those blocks can be a diagram you
-open in a full drawing studio, or a project plan you open in a planner
-that reads and writes Microsoft Project files.
+A desktop editor for notes made of words, diagrams and project plans. A
+note is a stack of pages; a page is a stack of blocks — headings,
+paragraphs, lists, tables, quotes, code — and any one of those blocks can
+be a diagram you open in a full drawing studio, or a project plan you
+open in a planner.
+
+The planner works with **Microsoft Project** files: it opens `.mpp`
+(and MS Project XML, Excel and CSV task lists, Primavera, ProjectLibre,
+GanttProject), shows them as an interactive Gantt chart with Project's
+own dates, lets you edit them the way Project does — outline, links,
+constraints, calendars, resources, hours, deadlines, splits, recurring
+tasks, critical path — and saves them as MS Project XML, which Project
+opens without loss. See [Project plans](#project-plans-microsoft-project).
 
 Every note saves as **one HTML file** with the document JSON embedded in
 it — open it in any browser to read it, export it straight to PDF from
@@ -22,7 +30,15 @@ bun test           # the round-trip, drawing and layout tests
 
 cd tools/pdf && uv sync   # once, for PDF export
 cd tools/mpp && uv sync   # once, to open .mpp files (needs Java 11+)
+scripts/install-desktop.sh   # optional: Noter in the app menu, .mpp opens on double-click
 ```
+
+**Opening your first `.mpp`:** start Noter (`bun run dev`, or the built
+app at `build/<platform>/Noter*/bin/launcher` started from the
+repository folder), then **Project → Open a Microsoft Project file** and
+pick the file. It opens as a landscape page with the Gantt chart; **Open
+planner** (or a double-click on the chart) to edit it, **Project → Save
+as MS Project XML** to hand it back to Microsoft Project.
 
 Documentation lives in [`docs/`](docs/README.md): the guide to project
 plans, their design, and the backlog.
@@ -357,44 +373,174 @@ Hold `Alt` to ignore both and put it exactly where you meant.
 A selection moves as one piece — its own top-left takes the step, and
 everything keeps its offset from it, so a group never drifts out of shape.
 
-## Project plans
+## Project plans (Microsoft Project)
 
-A **project plan** block holds a schedule the way Microsoft Project
-keeps one — an outline of tasks with durations, links (finish-to-start,
-start-to-start, finish-to-finish, start-to-finish, with lag), constraints,
-manual or automatic scheduling, resources, a working calendar with
-holidays, progress and a baseline — and shows it as a Gantt chart that
-prints a page-sized run of rows at a time.
+A **project plan** block holds a schedule the way Microsoft Project keeps
+one: an outline of tasks with durations, links, constraints, manual or
+automatic scheduling, resources and assignments, working calendars with
+holidays, progress, a baseline, deadlines, splits and recurring tasks.
+On the page it is a Gantt chart that prints a page-sized run of rows at a
+time; opened, it is the **planner**, which takes over the window the way
+the diagram studio does and edits the plan in place, on the note's own
+undo stack. Everything about plans is in the **Project** menu.
 
-Durations and lags can be hours (`4h`, `+2h`), tasks have times of day,
-any task can work to a calendar of its own (a 24-hour shift), and a plan
-picks its engine: working time, or the classic whole days. Tasks can
-have **deadlines**, be **split** around a pause, or **recur** (daily,
-weekly, monthly).
+### Setting up
 
-Open an `.mpp` (or `.xml`, `.xlsx`, `.csv`, Primavera `.xer`, ProjectLibre
-`.pod`, GanttProject `.gan` …) with **File → Open**, or drop it on the
-window, and it arrives as a landscape note holding the plan, with
-Project's own dates. **Open planner** takes over the window, as the
-diagram studio does:
+| What | Needed for | How |
+| --- | --- | --- |
+| Java 11 or newer | opening `.mpp` and the other binary formats | `sudo apt install default-jre`, or any JDK/JRE |
+| The reader (`tools/mpp`) | the same | `cd tools/mpp && uv sync` once; a built app does it itself on first use, which takes about half a minute |
+| Nothing | MS Project XML, Excel, CSV, and everything Noter saves and exports | — |
+| `scripts/install-desktop.sh` (optional) | Noter in the applications menu; `.mpp`, `.mpt`, `.mpx` and `.noter.html` opening on a double-click, in a tab of the running window | run once as yourself; `--remove` undoes it |
+
+**Project → Can Noter open .mpp files here?** checks Java and the reader
+and says what is missing.
+
+`.mpp` is read with [MPXJ](https://www.mpxj.org), the library most
+Project-compatible tools use; it turns the file into MS Project XML, which
+Noter reads.
+
+### Opening and starting plans
+
+| To | Do |
+| --- | --- |
+| Open an `.mpp` (or `.mpt`, `.mpx`, `.xml`, `.xer`, `.pmxml`, `.pp`, `.pod`, `.gan`, `.xlsx`, `.csv`) | **Project → Open a Microsoft Project file**, **File → Open** (`Ctrl O`), drag it onto the window, or double-click it after `install-desktop.sh` |
+| Start a new plan | **File → New project plan** (`Ctrl Shift N`): an empty plan in a new tab, straight in the planner; **… from an example** for a worked one |
+| Put a plan into the note you are in | **Insert → Project plan**, or **Project → Add a plan from a file** |
+
+The Open panels filter by type (with *All files* one choice away). A plan
+opened from a file arrives as a note with one landscape page holding it,
+with **Project's own dates**: manually scheduled tasks and summaries keep
+theirs, and auto tasks Project held somewhere stay there.
+
+### The planner
 
 | View | What it is |
 | --- | --- |
-| **Gantt chart** | Project's task sheet beside the chart: edit in the cells, drag bars to move and stretch them, drag between bars to link them, a Timeline strip of the whole plan, phase colours, critical path, baseline, filter, and a task form under it all |
-| **Network** | A box per task in the order the links impose, critical chain in red |
+| **Gantt chart** | Project's task sheet beside the chart, scrolling together under a pinned date header; a Timeline strip of the whole plan and a phase legend above; a task form below |
+| **Network** | A box per task in the order the links impose, the critical chain in red |
 | **Calendar** | A month at a time, tasks as bars across their days |
-| **Resources** | The resource sheet, with work, peak load and over-allocation |
-| **Usage** | Hours per resource per day, week or month, over-booked periods in red |
-| **Project & calendar** | Name, dates, statistics, baseline variance, working days, hours and holidays |
+| **Resources** | The resource sheet: type, max units, work, peak load, over-allocation |
+| **Usage** | Project's Resource Usage: hours per person per day, week or month, over-booked periods in red |
+| **Project & calendar** | Name, start and status dates, statistics and baseline variance, the scheduler, and every working calendar |
 
-It saves back as **MS Project XML**, written to Microsoft's schema and
-carrying everything — splits and recurring tasks included — so plans go
-back and forth with Microsoft Project (`.mpp` itself cannot be written
-by anything open: open the XML in Project and save it as `.mpp` there).
-It exports to **Excel**, **CSV**, **PDF** and **Word**, and every view —
-Gantt chart, Timeline, Network diagram, Calendar, Resource usage — as a
-**PNG** or **SVG** picture. The whole
-story, keys included, is in [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md).
+In the **task sheet** you edit in the cells — double-click, `F2`, or just
+type — the way Project reads them: durations `5`, `2w`, `1.5d`, `4h`,
+`90m`; dates `2026-10-19`, `19.10.2026`, `2026-10-19 13:00`, with a
+calendar dropping down beside the cell; predecessors `3, 5SS+2d, 7FF-4h`;
+resources `Ana, Dan[50%]`. Rows drag to reorder the outline (further
+right nests a task under the row above; a picked run moves together),
+and a right-click opens the task menu: insert above or below, milestone,
+recurring task, indent, outdent, move, fold, link, split, auto or manual,
+delete.
+
+In the **chart** you drag a bar to move it, its right end to stretch it,
+its foot to set % complete, and its dot onto another task to link them;
+a click picks a link and a double-click sets its type and lag. Hovering
+shows a task's dates, slack and resources. Day, Week and Month zoom,
+**Critical path**, **Links**, **Baseline**, **Today** and a filter sit on
+the toolbar, with **Outline** to fold and unfold the picked summaries or
+all of them, or show the outline to a level.
+
+The **task form** holds a task's name, mode, duration, start and finish,
+% complete, milestone, colour, calendar, predecessors with type and lag,
+successors, resources with units, constraint, deadline, splits, its
+recurrence rule, and notes.
+
+The bar across the top has **Undo**, **Redo**, **Discard changes** (back
+to the last save, and itself undoable), **Save** (with a dot while there
+are unsaved changes), **Export**, **Keys** and **Done**.
+
+### Scheduling
+
+- **Links**: finish-to-start, start-to-start, finish-to-finish and
+  start-to-finish, with lag or lead in days or hours.
+- **Constraints**: as soon as possible, start no earlier than, must start
+  on, finish no earlier than, must finish on (and the rest of Project's
+  list); dragging an auto task's bar sets *start no earlier than*, as in
+  Project. **Manual** tasks keep the dates they are given.
+- **Hours and times**: durations and lags in hours and minutes; tasks
+  start and finish at times of day (08:00–12:00, 13:00–17:00 on the
+  standard calendar).
+- **Calendars**: the plan's own and any others (a 24-hour shift, a short
+  week), each with its working days, hours a day and holidays; any task
+  can work to one.
+- **Deadlines** do not move a task but pull in how late it may finish:
+  missing one makes it critical and flags it.
+- **Split tasks** pause in the middle; **recurring tasks** are a summary
+  with one task per occurrence, from a daily, weekly or monthly rule.
+- **Critical path and slack** are worked out on every change; summaries
+  roll up their tasks; a **baseline** can be set and compared against.
+- The **engine** is chosen per plan: *working time* (all of the above),
+  or *whole days*, the original scheduler kept as an alternative.
+
+### Going back and forth with Microsoft Project
+
+Saving writes **MS Project XML** (**Project → Save as MS Project XML**,
+or the type in **Save as**). It follows Microsoft's schema element for
+element, in the order Project checks when it opens a file, and carries:
+
+| In Noter | In the XML |
+| --- | --- |
+| Tasks, outline, WBS, manual/auto, durations in days or hours, start and finish times | Project's own task fields |
+| Links with type and lag | PredecessorLink |
+| Constraints, deadlines, notes, % complete, baseline | Task fields |
+| Calendars, holidays, each task's calendar | Calendars, CalendarUID |
+| Resources and assignments with units | Resources, Assignments |
+| Split tasks | Time-phased work on the assignment, as Project stores splits |
+| Recurring tasks | The summary marked Recurring, the occurrences as tasks, and the rule in custom field Text30 |
+
+A plan opened from `.xml` saves back to it with `Ctrl S`. **Nothing open
+can write a binary `.mpp`** — Microsoft never published the format, and
+the only library that writes it (Aspose.Tasks) is commercial — so a plan
+opened from `.mpp` saves as XML: open that in Project and *Save as*
+`.mpp` there if someone needs the binary file. The tests check every
+element against the schema's order, and use MPXJ as a second reader of
+Noter's files.
+
+### Exports and pictures
+
+| Export | What you get |
+| --- | --- |
+| MS Project XML | The plan, for Microsoft Project, ProjectLibre, GanttProject |
+| Excel workbook | Tasks (real dates, phases grouped and foldable), Resources, Calendar |
+| CSV task list | Project's columns, readable back in |
+| PDF, Word | The note, the chart printed a page of rows at a time; in Word the tasks also as an editable table |
+| PNG or SVG picture | The Gantt chart (as shown), Timeline, Network diagram, Calendar month or Resource usage |
+
+All from the **Project** menu, **File → Export**, or the planner's
+**Export** button; pictures also from **Picture** on the plan block.
+
+### Planner keys
+
+The ones used most; **Keys** in the planner, or `?` / `F1` there, lists
+them all.
+
+| | |
+| --- | --- |
+| `Insert` / `Shift` `Insert` | New task / milestone below the picked one |
+| `Del` | Delete the picked tasks, or the picked link |
+| `F2`, `Enter`, or type | Edit the task name |
+| `Alt` `Shift` `→` / `←` | Indent, outdent |
+| `Alt` `Shift` `↑` / `↓` | Move among its siblings |
+| `Alt` `Shift` `−` / `=` / `*` | Fold the picked summaries, unfold them, unfold all |
+| `Ctrl` `F2` / `Shift` `Ctrl` `F2` | Link the picked tasks in order, unlink them |
+| `Ctrl` `+` / `-` | Zoom |
+| `Ctrl` `F` | Filter |
+| `Ctrl` `Z` / `Shift` `Ctrl` `Z`, `Ctrl` `S` | Undo, redo, save |
+| `Esc` | Drop the pick, then close the planner |
+
+### When an `.mpp` does not open
+
+- **"Java was not found"**: install a JRE or JDK 11+.
+- **"…set up the reader once with uv sync"**: run `cd tools/mpp && uv sync`
+  (or let a built app do it: it needs internet once).
+- The first `.mpp` a fresh build opens takes about half a minute while
+  the reader is set up; after that it is a few seconds.
+- **Project → Can Noter open .mpp files here?** says which of these it is.
+
+The whole story is in [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md);
+how it is built, in [`docs/projects/DESIGN.md`](docs/projects/DESIGN.md).
 
 ## The file format
 
@@ -515,6 +661,15 @@ Press `?` for this list in the app, or find it under **View**.
 | `Alt` while dragging | Ignore the grid and the guides |
 | `Esc` | Drop the selection, then close the diagram |
 
+**Project plans** — the planner's own list is under **Keys** in its bar,
+or `?` / `F1` there; the most used are in [Planner keys](#planner-keys).
+
+| | |
+| --- | --- |
+| `Shift` `Ctrl` `N` | New project plan |
+| `Ctrl` `O` | Open a note, or a project file (`.mpp`, `.xml`, `.xlsx` …) |
+| `Esc` | Close the planner |
+
 **The view**
 
 | | |
@@ -536,9 +691,11 @@ pointer; `Shift` `Ctrl` `V` puts it back where it came from.
 The note's own title — what the window bar shows and what the saved file
 is headed with — is under **File → Rename note**, or `F2`.
 
-The window bar is drawn by the app, not the platform: it holds the menus,
-drags the window, and minimises, maximises and closes it. Dropping a
-`.noter.html` file onto the window opens it.
+The window bar is drawn by the app, not the platform: it holds the menus
+(File, Edit, Insert, **Project**, View), drags the window, and minimises,
+maximises and closes it. Dropping a `.noter.html` file onto the window
+opens it; so does dropping a project file — `.mpp`, `.xml`, `.xlsx`,
+`.csv` and the rest.
 
 ## Layout
 
