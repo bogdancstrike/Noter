@@ -23,6 +23,8 @@ import {
   moveTask,
   moveTaskStart,
   moveTaskTo,
+  moveTasksTo,
+  insertTaskAbove,
   outdentTasks,
   outline,
   parseCsv,
@@ -168,6 +170,24 @@ describe("the outline", () => {
     expect(moveTaskTo(project, named(project, "A").id, 1)).toBe(false);
     moveTaskTo(project, named(project, "B").id, 0);
     expect(project.tasks.map((task) => task.name)).toEqual(["B", "A", "a1"]);
+  });
+
+  test("a dragged selection moves together, in order, children and all", () => {
+    const project = plan({ name: "A" }, { name: "a1", level: 2 }, { name: "B" }, { name: "C" }, { name: "D" });
+    const [a, a1, b, c, d] = project.tasks.map((task) => task.id) as [string, string, string, string, string];
+    expect(moveTasksTo(project, [c, a], d, 1)).toBe(true);
+    expect(project.tasks.map((task) => [task.name, task.level])).toEqual([["B", 1], ["A", 1], ["a1", 2], ["C", 1], ["D", 1]]);
+    // Under D: one level deeper, subtree keeping its shape.
+    expect(moveTasksTo(project, [a, a1], null, 2)).toBe(true);
+    expect(project.tasks.map((task) => [task.name, task.level])).toEqual([["B", 1], ["C", 1], ["D", 1], ["A", 2], ["a1", 3]]);
+    expect(moveTasksTo(project, [d], a1, 1)).toBe(false);
+    expect(b).toBeTruthy();
+  });
+
+  test("a task inserted above another takes its place and level", () => {
+    const project = plan({ name: "A" }, { name: "a1", level: 2 });
+    insertTaskAbove(project, project.tasks[1]!.id, { name: "new" });
+    expect(project.tasks.map((task) => [task.name, task.level])).toEqual([["A", 1], ["new", 2], ["a1", 2]]);
   });
 
   test("a task inserted after a summary goes after its children", () => {

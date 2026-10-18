@@ -23,6 +23,7 @@ If either is missing, opening an `.mpp` says which in plain words.
 
 ## Opening a plan
 
+Everything about plans is in the **Project** menu in the title bar.
 Any of these works:
 
 - **File → Open note** (or `Ctrl O`) and pick an `.mpp`, `.xml`, `.csv`
@@ -40,6 +41,18 @@ column. Columns are found by their headings (Name, Duration, Start,
 Finish, Predecessors, Resource Names, % Complete, Outline Level or WBS,
 Deadline, Notes — English or Romanian); without a level or WBS column,
 Excel's own row grouping says what nests under what.
+
+The Open panels filter by type: the project panel shows `.mpp`, `.mpt`,
+`.mpx`, MS Project `.xml`, `.xer`, `.pod`, `.gan`, `.xlsx` and `.csv`
+(with *All files* one choice away), and **File → Open** shows notes and
+plans together.
+
+**From the desktop.** `scripts/install-desktop.sh` (once, no root) puts
+Noter in the applications menu and makes `.mpp`, `.mpt`, `.mpx` and
+`.noter.html` open in it with a double-click — in a new tab of the
+window already open, or starting Noter if it is not running. Noter is
+also offered under *Open with* for `.xer`, `.pod` and `.gan`.
+`scripts/install-desktop.sh --remove` takes it out again.
 
 A plan opened from a file becomes a note with one landscape page holding
 it. Everything MPXJ reads opens: `.mpp` `.mpt` `.mpx`, Primavera `.xer`
@@ -107,8 +120,22 @@ Predecessors, Resource Names, % Done.
   plain finish-to-start: `3, 5SS+2d, 7FF-1d`.
 - Resource Names: `Ana, Dan[50%]`. A name nobody has yet becomes a new
   resource.
-- Drag a row by its ID to move it and its subtasks; drop it further
-  right to put it under the row above.
+- **Drag a row** — from anywhere on it, or its ⠿ handle — to move it with
+  its subtasks. The drop line shows where it lands; further right puts it
+  under the row above, further left brings it out. A ghost says what is
+  moving, and the sheet scrolls by itself near its top and bottom. Pick
+  several rows first (`Ctrl`-click, `Shift`-click) to move them together.
+- **Right-click** a row (or a bar in the chart) for the task menu: details,
+  rename, insert above or below, milestone, recurring task, indent,
+  outdent, move, fold, link, unlink, make a milestone or a task, auto or
+  manual scheduling, split, delete.
+- **Dates from a calendar.** Editing a Start or Finish cell drops a month
+  calendar down beside it — days off shaded, today ringed, and the times
+  of the working day when the plan works in hours. Pick a day, or keep
+  typing. Every date in the task form and on the Project tab (start,
+  finish, constraint, deadline, project start, status date, days off) has
+  the same calendar behind its button. Arrows move a day, Page Up and
+  Page Down a month, Enter picks, Esc closes.
 
 **The chart**:
 

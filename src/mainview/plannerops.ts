@@ -10,6 +10,8 @@ import {
   moveTask,
   moveTaskStart,
   moveTaskTo,
+  moveTasksTo,
+  insertTaskAbove,
   outdentTasks,
   outline,
   parseDateTime,
@@ -156,6 +158,25 @@ export function move(delta: -1 | 1): void {
   const id = state.plan.selection[0];
   if (!id) return;
   change((project) => (moveTask(project, id, delta) ? undefined : delta < 0 ? "Already the first in its group." : "Already the last in its group."));
+}
+
+/** Dragged rows let go before another (null: at the end), at a level. */
+export function dropRows(ids: string[], beforeId: string | null, level: number): void {
+  change((project) => (moveTasksTo(project, ids, beforeId, level) ? undefined : "Tasks cannot go inside themselves."));
+}
+
+/** A new task just above another, picked in its place. */
+export function addTaskAbove(id: string, milestone = false): void {
+  let made: string | null = null;
+  change((project) => {
+    const task = insertTaskAbove(project, id, { name: milestone ? "New milestone" : "New task", duration: milestone ? 0 : 1, milestone });
+    if (made) task.id = made;
+    else made = task.id;
+  });
+  if (made) {
+    state.plan.selection = [made];
+    paint("planner");
+  }
 }
 
 /** A dragged row let go before another, at a level. */

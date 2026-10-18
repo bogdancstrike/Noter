@@ -459,6 +459,53 @@ export function moveTaskTo(project: Project, id: string, beforeIndex: number, le
 }
 
 /**
+ * Moves several tasks, each with its subtree, so they land together in
+ * the order they had, before the task `beforeId` (null for the end), each
+ * at `level`. A task already inside another one being moved goes with it.
+ * The drop of a dragged selection; false when it would land inside itself.
+ */
+export function moveTasksTo(project: Project, ids: string[], beforeId: string | null, level: number): boolean {
+  const tasks = project.tasks;
+  const { end } = outline(tasks);
+  const roots: number[] = [];
+  const wanted = new Set(ids);
+  let covered = -1;
+  tasks.forEach((task, i) => {
+    if (i < covered || !wanted.has(task.id)) return;
+    roots.push(i);
+    covered = end[i]!;
+  });
+  if (!roots.length) return false;
+  const moving = new Set<number>();
+  for (const root of roots) for (let i = root; i < end[root]!; i += 1) moving.add(i);
+  const target = beforeId ? taskIndex(project, beforeId) : tasks.length;
+  if (beforeId && target < 0) return false;
+  if (moving.has(target)) return false;
+  const blocks = roots.map((root) => {
+    const block = tasks.slice(root, end[root]);
+    const shift = level - block[0]!.level;
+    return block.map((task) => ({ ...task, level: Math.max(1, task.level + shift) }));
+  });
+  const kept = tasks.filter((_, i) => !moving.has(i));
+  const at = beforeId ? kept.findIndex((task) => task.id === beforeId) : kept.length;
+  kept.splice(at, 0, ...blocks.flat());
+  project.tasks = kept;
+  tidyLevels(project.tasks);
+  return true;
+}
+
+/** A new task just above another, at its level, starting where it starts. */
+export function insertTaskAbove(project: Project, beforeId: string, fields: Partial<ProjectTask> = {}): ProjectTask {
+  const at = taskIndex(project, beforeId);
+  const before = project.tasks[at];
+  const task = makeTask({ name: "", level: before?.level ?? 1, start: before?.start ?? project.start, duration: 1, ...fields });
+  project.tasks.splice(Math.max(0, at), 0, task);
+  tidyLevels(project.tasks);
+  assignUids(project);
+  return task;
+}
+
+/**
  * A new task below `afterId` (or at the end), at the same level and
  * starting where that one starts. Returns the new task.
  */
