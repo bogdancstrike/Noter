@@ -543,6 +543,9 @@ export interface TaskInfo {
   /** Dates the scheduler arrived at, as day numbers. */
   start: number;
   finish: number;
+  /** For a summary, the span of its children; differs from start/finish only when it is manual. */
+  rollStart: number;
+  rollFinish: number;
 }
 
 export interface ScheduleResult {
@@ -650,17 +653,29 @@ export function schedule(project: Project, apply = true): ScheduleResult {
   for (const e of list) incoming[e.succ]!.push(e);
 
   // Summary dates, worked out on demand from whatever leaves are placed.
+  // A manually scheduled summary keeps its own dates, as in Project;
+  // its children's span is still worked out, for the roll-up bar.
+  const manualSummary = (i: number) =>
+    out.summary[i]! && tasks[i]!.mode === "manual" && isIsoDate(tasks[i]!.start) && isIsoDate(tasks[i]!.finish);
+  // A manual summary inside counts with its own dates, which can reach
+  // past its children; Project rolls those up too.
   const rolled = (i: number): { s: number; f: number } => {
     let s = Infinity;
     let f = -Infinity;
     for (let j = i + 1; j < out.end[i]!; j += 1) {
-      if (out.summary[j]) continue;
-      s = Math.min(s, start[j]!);
-      f = Math.max(f, finish[j]!);
+      const own = out.summary[j] ? (manualSummary(j) ? { s: dayNumber(tasks[j]!.start), f: dayNumber(tasks[j]!.finish) } : null) : { s: start[j]!, f: finish[j]! };
+      if (!own) continue;
+      s = Math.min(s, own.s);
+      f = Math.max(f, own.f);
     }
     return Number.isFinite(s) ? { s, f } : { s: projectStart, f: projectStart };
   };
-  const datesOf = (i: number) => (out.summary[i] ? rolled(i) : { s: start[i]!, f: finish[i]! });
+  const datesOf = (i: number) =>
+    out.summary[i]
+      ? manualSummary(i)
+        ? { s: dayNumber(tasks[i]!.start), f: dayNumber(tasks[i]!.finish) }
+        : rolled(i)
+      : { s: start[i]!, f: finish[i]! };
 
   for (const i of looped) {
     start[i] = dayNumber(tasks[i]!.start);
@@ -683,7 +698,11 @@ export function schedule(project: Project, apply = true): ScheduleResult {
         // Work starts the day after the predecessor's last day. A
         // milestone marks the end of its day, so one that follows a task
         // sits on that task's last day, and work after it starts the next.
-        candidate = addWorkdays(cal, p.f, (duration === 0 ? 0 : 1) + e.lag);
+        // Counted from the first working day after the finish, which
+        // matters when a manual task ends on a day off.
+        candidate = duration === 0
+          ? addWorkdays(cal, p.f, e.lag)
+          : addWorkdays(cal, nextWorkday(cal, p.f + 1), e.lag);
       } else if (e.type === "SS") {
         candidate = addWorkdays(cal, p.s, e.lag);
       } else if (e.type === "FF") {
@@ -705,16 +724,24 @@ export function schedule(project: Project, apply = true): ScheduleResult {
     finish[i] = finishOf(cal, start[i]!, duration);
   }
 
+  const rollStart = new Array<number>(n).fill(0);
+  const rollFinish = new Array<number>(n).fill(0);
   for (let i = 0; i < n; i += 1) {
     if (!out.summary[i]) continue;
     const r = rolled(i);
-    start[i] = r.s;
-    finish[i] = r.f;
+    rollStart[i] = r.s;
+    rollFinish[i] = r.f;
+    const own = datesOf(i);
+    start[i] = own.s;
+    finish[i] = own.f;
   }
 
   const leaves = [...Array(n).keys()].filter((i) => !out.summary[i]);
-  const projectFinish = leaves.length ? Math.max(...leaves.map((i) => finish[i]!)) : projectStart;
-  const first = leaves.length ? Math.min(projectStart, ...leaves.map((i) => start[i]!)) : projectStart;
+  // Everything that has a bar of its own counts towards the span:
+  // leaves, and manual summaries, which can reach past their children.
+  const spans = [...Array(n).keys()].filter((i) => !out.summary[i] || manualSummary(i));
+  const projectFinish = spans.length ? Math.max(...spans.map((i) => finish[i]!)) : projectStart;
+  const first = spans.length ? Math.min(projectStart, ...spans.map((i) => start[i]!)) : projectStart;
 
   // Backward pass. Late finish starts at the project finish and is
   // pulled in by every successor, in reverse link order.
@@ -752,6 +779,8 @@ export function schedule(project: Project, apply = true): ScheduleResult {
     critical: false,
     start: start[i]!,
     finish: finish[i]!,
+    rollStart: out.summary[i] ? rollStart[i]! : start[i]!,
+    rollFinish: out.summary[i] ? rollFinish[i]! : finish[i]!,
   }));
   for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 0;
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -772,8 +801,7 @@ export function schedule(project: Project, apply = true): ScheduleResult {
       task.start = isoDate(start[i]!);
       task.finish = isoDate(finish[i]!);
       if (out.summary[i]) {
-        task.mode = task.mode === "manual" ? "manual" : "auto";
-        task.duration = workdaysBetween(cal, start[i]!, finish[i]!);
+        if (!manualSummary(i)) task.duration = workdaysBetween(cal, start[i]!, finish[i]!);
         task.milestone = false;
         let weight = 0;
         let done = 0;

@@ -277,6 +277,20 @@ describe("scheduling", () => {
     expect(phase.percent).toBe(25);
   });
 
+  test("a manual summary keeps its own dates and drives what follows it", () => {
+    const project = plan(
+      { name: "Phase", mode: "manual", start: MON, finish: "2026-10-16", duration: 10 },
+      { name: "p1", level: 2, duration: 2 },
+      { name: "After", duration: 1 },
+    );
+    addLink(project, named(project, "Phase").id, named(project, "After").id);
+    const { info } = schedule(project);
+    expect(named(project, "Phase").finish).toBe("2026-10-16");
+    expect(named(project, "Phase").duration).toBe(10);
+    expect(isoDate(info[0]!.rollFinish)).toBe("2026-10-06");
+    expect(named(project, "After").start).toBe("2026-10-19");
+  });
+
   test("the critical path is the chain with no slack", () => {
     const project = plan({ name: "A", duration: 5 }, { name: "B", duration: 1 }, { name: "End", duration: 0 });
     const [a, b, end] = project.tasks.map((task) => task.id) as [string, string, string];
