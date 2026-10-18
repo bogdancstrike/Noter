@@ -11,6 +11,7 @@ import type {
   Orientation,
   PageRole,
   PrintSetup,
+  Project,
   TableBlock,
   WindowAction,
 } from "../shared/types";
@@ -111,6 +112,22 @@ export interface DiagramUI {
   editing: string | null;
 }
 
+/** The planner's views: Project's Gantt chart and its other sheets. */
+export type PlannerTab = "gantt" | "network" | "calendar" | "resources" | "project";
+
+/** Everything the planner needs that is not part of the plan itself. */
+export interface PlannerUI {
+  /** Which project block is open in the planner, or null when it is shut. */
+  blockId: string | null;
+  /** Picked tasks; the first is the one the details panel shows. */
+  selection: string[];
+  /** A picked link, as "predecessorId>successorId". */
+  link: string | null;
+  tab: PlannerTab;
+  /** Tasks whose name or WBS holds this. */
+  filter: string;
+}
+
 /**
  * What the app knows about one open note, on top of the note itself.
  *
@@ -128,6 +145,7 @@ export interface Session {
   pageId: string;
   blockId: string | null;
   dia: DiagramUI;
+  plan: PlannerUI;
   past: NoterDoc[];
   future: NoterDoc[];
 }
@@ -142,6 +160,7 @@ export interface UIState {
   /** The block the caret is in, or that is selected. */
   blockId: string | null;
   dia: DiagramUI;
+  plan: PlannerUI;
   maximized: boolean;
 }
 
@@ -169,6 +188,7 @@ function newSession(doc: NoterDoc, path: string | null): Session {
       zoom: 1,
       editing: null,
     },
+    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "" },
     past: [],
     future: [],
   };
@@ -234,6 +254,12 @@ export const state: UIState = {
   set dia(value: DiagramUI) {
     activeNote().dia = value;
   },
+  get plan(): PlannerUI {
+    return activeNote().plan;
+  },
+  set plan(value: PlannerUI) {
+    activeNote().plan = value;
+  },
   get maximized(): boolean {
     return windowMaximized;
   },
@@ -254,13 +280,23 @@ export function studioOpen(): boolean {
   return state.dia.blockId !== null;
 }
 
+export function plannerOpen(): boolean {
+  return state.plan.blockId !== null;
+}
+
+/** The plan open in the planner, or null. */
+export function activeProject(): Project | null {
+  const site = findBlock(state.doc, state.plan.blockId);
+  return site && site.block.kind === "project" ? site.block.project : null;
+}
+
 /* ------------------------------------------------------------------ *
  * Painting
  * ------------------------------------------------------------------ */
 
-export type Pane = "chrome" | "sidebar" | "doc" | "canvas" | "palette" | "inspector";
+export type Pane = "chrome" | "sidebar" | "doc" | "canvas" | "palette" | "inspector" | "planner";
 
-const ALL: Pane[] = ["chrome", "sidebar", "doc", "canvas", "palette", "inspector"];
+const ALL: Pane[] = ["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "planner"];
 
 const painters = new Map<Pane, () => void>();
 
@@ -1120,6 +1156,7 @@ export const studio = {
   open(blockId: string): void {
     const diagram = findDiagram(state.doc, blockId);
     if (!diagram) return;
+    state.plan.blockId = null;
     state.dia.blockId = blockId;
     state.dia.selection.clear();
     state.dia.editing = null;
@@ -1135,6 +1172,31 @@ export const studio = {
     state.dia.blockId = null;
     state.dia.selection.clear();
     state.dia.editing = null;
+    paint();
+  },
+};
+
+/* ------------------------------------------------------------------ *
+ * The planner
+ * ------------------------------------------------------------------ */
+
+export const planner = {
+  open(blockId: string): void {
+    const site = findBlock(state.doc, blockId);
+    if (!site || site.block.kind !== "project") return;
+    if (studioOpen()) studio.close();
+    state.plan.blockId = blockId;
+    state.plan.selection = [];
+    state.plan.link = null;
+    state.plan.filter = "";
+    state.blockId = blockId;
+    paint();
+  },
+
+  close(): void {
+    state.plan.blockId = null;
+    state.plan.selection = [];
+    state.plan.link = null;
     paint();
   },
 };
@@ -1188,6 +1250,8 @@ function adopt(doc: NoterDoc, path: string | null): Session {
     current.dia.blockId = null;
     current.dia.selection.clear();
     current.dia.editing = null;
+    current.plan.blockId = null;
+    current.plan.selection = [];
     current.past.length = 0;
     current.future.length = 0;
     settleOpened();

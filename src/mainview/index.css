@@ -1096,6 +1096,29 @@ body.dragging .blk__gutter {
   margin: 0 auto;
 }
 
+/* A plan on the page: the chart at its own size, scrolled rather than
+   shrunk, so the dates stay readable; the facts sit above it. */
+.plan__chart {
+  max-height: 460px;
+  padding: 0;
+}
+
+.plan__chart svg {
+  max-width: none;
+  margin: 0;
+}
+
+.plan__chart [data-toggle] {
+  cursor: pointer;
+}
+
+.plan__facts {
+  margin: 0 0 6px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .dgm__empty {
   margin: 8px 0 0;
   color: var(--ink-dim);

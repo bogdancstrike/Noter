@@ -56,6 +56,7 @@ import {
   noteLabel,
   pages,
   paint,
+  planner,
   redo,
   renameDoc,
   setPrint,
@@ -214,6 +215,7 @@ const INSERT_ORDER: BlockKind[] = [
   "code",
   "divider",
   "diagram",
+  "project",
 ];
 
 function insertEntries(): MenuEntry[] {
@@ -223,6 +225,7 @@ function insertEntries(): MenuEntry[] {
       run: () => {
         const id = blocks.insert(kind, state.blockId);
         if (kind === "diagram") studio.open(id);
+        else if (kind === "project") planner.open(id);
         else focusBlock(id);
       },
     })),

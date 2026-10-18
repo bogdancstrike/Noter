@@ -9,10 +9,14 @@ import {
 import { fitCanvas } from "../shared/diagram";
 import { autoLayout, LAYOUTS, type LayoutKind } from "../shared/layout";
 import { renderGantt } from "../shared/gantt";
+import { formatDate, projectStats } from "../shared/project";
 import { renderDiagram } from "../shared/render";
 import { colourClass, sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { iconSvg } from "../shared/icons";
 import {
+  GANTT_COLUMNS,
+  GANTT_COLUMN_LABEL,
+  GANTT_SCALES,
   TABLE_STYLES,
   TABLE_STYLE_LABEL,
   type Block,
@@ -51,6 +55,7 @@ import {
   pasteIntoList,
   pasteIntoTable,
   rpc,
+  planner,
   state,
   studio,
   tableOps,
@@ -615,6 +620,7 @@ const INSERTABLE: BlockKind[] = [
   "sequence",
   "contents",
   "timeline",
+  "project",
   "cover",
 ];
 
@@ -644,6 +650,7 @@ function insertMenu(anchor: HTMLElement, afterId: string | null): void {
       run: () => {
         const id = blockOps.insert(kind, afterId);
         if (kind === "diagram") studio.open(id);
+        else if (kind === "project") planner.open(id);
         else focusBlock(id);
       },
     })),
@@ -1435,8 +1442,107 @@ function diagramBlockView(block: DiagramBlock): HTMLElement {
 
 /* ----------------------------- project ------------------------------- */
 
+/**
+ * A plan on the page: the chart as it prints, the facts above it, and a
+ * bar for how it is shown. Editing the plan itself happens in the
+ * planner, the way a diagram is drawn in the studio.
+ */
 function projectBlockView(block: ProjectBlock): HTMLElement {
-  return h("figure.plan", {}, h("div.plan__chart", { html: renderGantt(block.project).svg }));
+  const project = block.project;
+  const view = project.view;
+  const stats = projectStats(project);
+  const chart = h("div.dgm__canvas.plan__chart", { html: renderGantt(project).svg });
+  chart.addEventListener("dblclick", () => planner.open(block.id));
+  // A caret on a summary folds it right here on the page as well.
+  chart.addEventListener("click", (event) => {
+    const caret = (event.target as Element).closest("[data-toggle]");
+    if (!caret) return;
+    const id = caret.getAttribute("data-toggle")!;
+    edit(() => {
+      view.collapsed = view.collapsed.includes(id) ? view.collapsed.filter((entry) => entry !== id) : [...view.collapsed, id];
+    }, "doc");
+  });
+
+  const toggle = (label: string, on: boolean, hint: string, flip: () => void) =>
+    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", onClick: () => edit(flip, "doc") });
+
+  const caption = h("input.dgm__caption", { value: block.caption, placeholder: "Caption (optional)" }) as HTMLInputElement;
+  caption.addEventListener("change", () =>
+    edit(() => {
+      block.caption = caption.value;
+    }, "doc"),
+  );
+
+  const columnsButton = h("button.btn.btn--tiny", { text: "Columns", title: "Which columns the table shows" });
+  columnsButton.addEventListener("click", () =>
+    menu(
+      columnsButton,
+      GANTT_COLUMNS.map((column) => ({
+        label: GANTT_COLUMN_LABEL[column],
+        className: view.columns.includes(column) ? "on" : "",
+        run: () =>
+          edit(() => {
+            view.columns = view.columns.includes(column)
+              ? view.columns.filter((entry) => entry !== column)
+              : GANTT_COLUMNS.filter((entry) => entry === column || view.columns.includes(entry));
+          }, "doc"),
+      })),
+    ),
+  );
+
+  const summaries = project.tasks.filter((_, i) => project.tasks[i + 1] && project.tasks[i + 1]!.level > project.tasks[i]!.level);
+
+  return h(
+    "figure.dgm.plan",
+    {},
+    h("p.plan__facts", {
+      text:
+        `${project.name} \u00b7 ${stats.tasks} task${stats.tasks === 1 ? "" : "s"} \u00b7 ${formatDate(stats.start)} \u2192 ${formatDate(stats.finish)} \u00b7 ` +
+        `${stats.workdays} working days \u00b7 ${stats.percent}% done \u00b7 ${stats.critical} critical`,
+    }),
+    chart,
+    h(
+      "div.dgm__bar",
+      {},
+      h("button.btn.btn--primary.btn--tiny", {
+        html: `${iconSvg("lucide:calendar-clock", 12)}<span>Open planner</span>`,
+        title: "Edit tasks, links, resources and the calendar (or double-click the chart)",
+        onClick: () => planner.open(block.id),
+      }),
+      h("span.dgm__sep", {}),
+      ...GANTT_SCALES.map((scale) =>
+        toggle(scale[0]!.toUpperCase() + scale.slice(1), view.scale === scale, `Zoom to ${scale}s`, () => {
+          view.scale = scale;
+        }),
+      ),
+      h("span.dgm__sep", {}),
+      toggle("Critical path", view.critical, "Show the tasks that decide the finish date in red", () => {
+        view.critical = !view.critical;
+      }),
+      toggle("Links", view.links, "Draw the arrows between linked tasks", () => {
+        view.links = !view.links;
+      }),
+      project.tasks.some((task) => task.baseline)
+        ? toggle("Baseline", view.baseline, "Show the saved baseline under each bar", () => {
+            view.baseline = !view.baseline;
+          })
+        : null,
+      columnsButton,
+      summaries.length
+        ? h("button.btn.btn--tiny", {
+            text: view.collapsed.length ? "Expand all" : "Phases only",
+            title: view.collapsed.length ? "Show every task" : "Fold every phase to its summary",
+            onClick: () =>
+              edit(() => {
+                view.collapsed = view.collapsed.length
+                  ? []
+                  : project.tasks.filter((task) => task.level === 1 && summaries.includes(task)).map((task) => task.id);
+              }, "doc"),
+          })
+        : null,
+      caption,
+    ),
+  );
 }
 
 /* ------------------------------ cover -------------------------------- */
