@@ -1,5 +1,5 @@
 import { BrowserView, BrowserWindow, Utils } from "electrobun/bun";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   fileInfo,
@@ -18,6 +18,7 @@ import {
 } from "./files";
 import {
   isProjectFile,
+  mppProjectDir,
   openProject,
   PROJECT_EXTENSIONS,
   readProjectBytes,
@@ -379,6 +380,16 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         } catch (error) {
           return failed(error instanceof Error ? error.message : String(error));
         }
+      },
+
+      projectTools: () => {
+        const folder = mppProjectDir();
+        return {
+          java: Bun.which("java") !== null,
+          reader: !!folder && existsSync(join(folder, ".venv")),
+          uv: Bun.which("uv") !== null,
+          folder,
+        };
       },
 
       /* ---------------------------- prompting ---------------------------- */

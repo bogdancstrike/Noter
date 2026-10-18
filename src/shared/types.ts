@@ -1509,6 +1509,11 @@ export type AppRPC = {
         params: { data: string; format: "svg" | "png"; directory?: string; filename?: string };
         response: SaveResult;
       };
+      /** Whether this machine can read .mpp files, and what is missing if not. */
+      projectTools: {
+        params: Record<string, never>;
+        response: { java: boolean; reader: boolean; uv: boolean; folder: string | null };
+      };
       /** Native three-way prompt before work would be discarded. */
       confirmDiscard: {
         params: { action: string; detail?: string };

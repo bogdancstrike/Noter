@@ -293,6 +293,71 @@ function insertEntries(): MenuEntry[] {
   ];
 }
 
+/**
+ * Everything about project plans in one place: opening Microsoft Project
+ * files, starting a plan, the planner, and writing plans back out.
+ */
+function projectEntries(): MenuEntry[] {
+  const plans = state.doc.pages.flatMap((page) =>
+    page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
+  );
+  return [
+    { label: "Open a Microsoft Project file (.mpp, .xml) …", shortcut: `${modKey} O`, run: () => void file.openProject() },
+    { label: "Open an Excel or CSV task list …", run: () => void file.openProject() },
+    { separator: true },
+    {
+      label: "New project plan in this note",
+      run: () => {
+        const id = blocks.insert("project", state.blockId);
+        planner.open(id);
+      },
+    },
+    { label: "Add a plan from a file to this note …", run: () => void insertPlanFromFile() },
+    ...(plans.length
+      ? ([
+          { separator: true },
+          ...plans.map((entry) => ({
+            label: `Open the planner: ${entry.block.kind === "project" ? entry.block.project.name : ""}`,
+            run: () => planner.open(entry.block.id),
+          })),
+          { separator: true },
+          { label: "Save as MS Project XML (opens in Microsoft Project) …", run: () => void saveAsDialog() },
+          { label: "Export MS Project XML …", run: () => void exportPlan("mspdi") },
+          { label: "Export Excel workbook …", run: () => void exportPlan("xlsx") },
+          { label: "Export CSV task list …", run: () => void exportPlan("csv") },
+          { label: "Export a picture (PNG, SVG) …", run: () => void exportPlan("picture") },
+          { label: "Export PDF …", run: () => void exportAs("pdf") },
+        ] as MenuEntry[])
+      : []),
+    { separator: true },
+    { label: "Can Noter open .mpp files here?", run: () => void projectToolsDialog() },
+  ];
+}
+
+/** What reading .mpp needs, what this machine has, and how to add what is missing. */
+async function projectToolsDialog(): Promise<void> {
+  const tools = await rpc.projectTools({});
+  const ok = tools.java && tools.reader;
+  const line = (good: boolean, text: string) => h("p", { text: `${good ? "\u2713" : "\u2717"}  ${text}` });
+  modal(ok ? "Ready to open .mpp files" : "Opening .mpp files needs a one-time setup", (close) => [
+    h(
+      "div.modal__body",
+      {},
+      line(tools.java, tools.java ? "Java is installed." : "Java is missing: install a JDK or JRE 11 or newer (for example: sudo apt install default-jre)."),
+      line(
+        tools.reader,
+        tools.reader
+          ? "The project-file reader is set up."
+          : tools.folder
+            ? `The reader is not set up yet: run  cd ${tools.folder} && uv sync${tools.uv ? "" : "  (install uv first: https://docs.astral.sh/uv/)"}`
+            : "The reader (tools/mpp) is not next to the app.",
+      ),
+      h("p.hint", { text: "MS Project XML, Excel and CSV plans open without any of this. Saving always writes MS Project XML, which Microsoft Project opens." }),
+    ),
+    h("div.modal__foot", {}, h("button.btn.btn--primary", { text: "OK", onClick: close })),
+  ]);
+}
+
 function viewEntries(): MenuEntry[] {
   const notes = tabs.list();
   return [
@@ -405,6 +470,7 @@ function paintChrome(): void {
     ["File", fileEntries],
     ["Edit", editEntries],
     ["Insert", insertEntries],
+    ["Project", projectEntries],
     ["View", viewEntries],
   ] as [string, () => MenuEntry[]][]) {
     const button = h("button.tb__item", { text: label });
