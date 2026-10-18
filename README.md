@@ -3,7 +3,8 @@
 A desktop editor for notes made of words and diagrams. A note is a stack
 of pages; a page is a stack of blocks — headings, paragraphs, lists,
 tables, quotes, code — and any one of those blocks can be a diagram you
-open in a full drawing studio.
+open in a full drawing studio, or a project plan you open in a planner
+that reads and writes Microsoft Project files.
 
 Every note saves as **one HTML file** with the document JSON embedded in
 it — open it in any browser to read it, export it straight to PDF from
@@ -20,7 +21,11 @@ bun run build      # package it
 bun test           # the round-trip, drawing and layout tests
 
 cd tools/pdf && uv sync   # once, for PDF export
+cd tools/mpp && uv sync   # once, to open .mpp files (needs Java 11+)
 ```
+
+Documentation lives in [`docs/`](docs/README.md): the guide to project
+plans, their design, and the backlog.
 
 The first run opens the sample note, so there is something to look at
 before there is anything to save.
@@ -352,6 +357,34 @@ Hold `Alt` to ignore both and put it exactly where you meant.
 A selection moves as one piece — its own top-left takes the step, and
 everything keeps its offset from it, so a group never drifts out of shape.
 
+## Project plans
+
+A **project plan** block holds a schedule the way Microsoft Project
+keeps one — an outline of tasks with durations, links (finish-to-start,
+start-to-start, finish-to-finish, start-to-finish, with lag), constraints,
+manual or automatic scheduling, resources, a working calendar with
+holidays, progress and a baseline — and shows it as a Gantt chart that
+prints a page-sized run of rows at a time.
+
+Open an `.mpp` (or `.xml`, `.csv`, Primavera `.xer`, ProjectLibre
+`.pod`, GanttProject `.gan` …) with **File → Open**, or drop it on the
+window, and it arrives as a landscape note holding the plan, with
+Project's own dates. **Open planner** takes over the window, as the
+diagram studio does:
+
+| View | What it is |
+| --- | --- |
+| **Gantt chart** | Project's task sheet beside the chart: edit in the cells, drag bars to move and stretch them, drag between bars to link them, a Timeline strip of the whole plan, phase colours, critical path, baseline, filter, and a task form under it all |
+| **Network** | A box per task in the order the links impose, critical chain in red |
+| **Calendar** | A month at a time, tasks as bars across their days |
+| **Resources** | The resource sheet, with work, peak load and over-allocation |
+| **Project & calendar** | Name, dates, statistics, baseline variance, working days, hours and holidays |
+
+It saves back as **MS Project XML**, which Microsoft Project opens
+without loss (`.mpp` itself cannot be written by anything open), and
+exports to **Excel**, **CSV**, **SVG**, **PDF** and **Word**. The whole
+story, keys included, is in [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md).
+
 ## The file format
 
 `something.noter.html` is a normal web page:
@@ -393,7 +426,9 @@ nothing you type can break out of the tag.
 Also exportable, under **File**: the whole note as a **PDF** or a
 **Word document**, one drawing — a diagram or a sequence — as a plain
 `.svg`, or the document as `.noter.json`. The last two open again like
-any other note.
+any other note. A note with a project plan in it also exports the plan
+as **MS Project XML**, an **Excel workbook** or a **CSV task list**, and
+can be saved as MS Project XML outright.
 
 The Word export (`src/bun/docx.ts`) needs nothing installed. It writes
 the note as editable Word content rather than pictures of pages:

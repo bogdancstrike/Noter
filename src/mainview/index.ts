@@ -499,7 +499,8 @@ function paintStatus(): void {
         ? "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents"
         : studioOpen()
         ? "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans"
-        : `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams`,
+        : `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams` +
+          (countBlocks(state.doc, "project") ? ` · ${countBlocks(state.doc, "project")} plan${countBlocks(state.doc, "project") === 1 ? "" : "s"}` : ""),
     }),
   );
 }

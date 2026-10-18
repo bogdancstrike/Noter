@@ -54,7 +54,8 @@ src/shared/serialize.ts    normalizeProject — every field read from disk
 src/bun/projectfiles.ts    open/import/export of project files, MPXJ bridge
 src/bun/xlsx.ts            Excel workbook writer (on top of bun/zip.ts)
 tools/mpp/                 uv project: MPXJ (Java) → MSPDI converter
-src/mainview/planner.ts    the planner mode: bar, grid, chart, details
+src/shared/planviews.ts    Network diagram and Calendar views as SVG
+src/mainview/planner.ts    the planner mode: bar, views, sheet, chart, task form, keys
 src/mainview/plannerops.ts operations on the open plan (one undo step each)
 ```
 
@@ -191,13 +192,21 @@ bytes are written to a scratch file first.
 is open (`state.plan.blockId`). Layout:
 
 ```
-┌ bar: title · Day/Week/Month · Critical · Links · Baseline · Today · Export ▾ · Done ┐
-├ tabs: Tasks | Resources | Calendar & project ───────────────────────────────────────┤
-│ grid (WBS, name, dur, start, finish, preds, res, %) │ Gantt chart (same rows)       │
-│                                                    │                               │
-├ details of the selected task: dates, mode, constraint, links (type/lag), resources ┤
+┌ bar: name · Gantt | Network | Calendar | Resources | Project · Day/Week/Month ·    ┐
+│      Critical · Links · Baseline · Today · Export ▾ · Done                         │
+├ toolbar: + Task · + Milestone · Delete · Outdent · Indent · ↑ ↓ · Link · Unlink … ┤
+├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
+├ legend: a chip per phase ───────────────────────────────────────────────────────────┤
+│ sheet header (HTML)               ║ chart header (SVG, part "header")              │
+│ sheet rows (HTML, editable cells) ║ chart rows (SVG, part "body", interactive)     │
+├ task form: general · predecessors/successors · resources/constraint/notes ─────────┤
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+The chart body is the one scroller; the chart header and the sheet
+follow its scroll. Pointer work mutates nothing until the button comes
+up: the dragged pieces are moved with a transform, then one operation
+runs.
 
 Every change is one call through `plannerops.ts`, which wraps it in
 `edit()` and re-runs `schedule()`, so undo restores exactly what was on

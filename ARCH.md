@@ -16,7 +16,11 @@ bun run sample       # regenerate examples/sample.noter.html
 bun scripts/convert-sad.ts   # samples/sad.html -> samples/sad.noter.html
 
 cd tools/pdf && uv sync       # the PDF exporter, once
+cd tools/mpp && uv sync       # the .mpp reader (MPXJ, needs Java 11+), once
 ```
+
+`docs/` holds the project-plan guide and design and the backlog; work is
+done a backlog step at a time, one commit each.
 
 `bun run typecheck` reports ~7 pre-existing errors from `node_modules/electrobun`
 (it ships `.ts` sources, so `skipLibCheck` does not cover them). Only `^src/`
@@ -301,6 +305,45 @@ and zone panels), `templates.ts` the starter diagrams. The palette's icons
 can be dragged onto the canvas (`application/x-noter-icon`, handled in
 `canvas.ts`), and an icon with a `role` drops a device rather than a box.
 
+### Project plans
+
+A `project` block holds a `Project` (`types.ts`): tasks in a flat list
+in outline order, nesting by `level` — a task is a summary when the next
+one is deeper, which is computed and never stored, so indenting is
+changing one number. Dates are ISO strings and durations whole working
+days. The full design is `docs/projects/DESIGN.md`; the user's side is
+`docs/projects/GUIDE.md`.
+
+- `shared/project.ts` is the engine, DOM-free: calendar arithmetic on UTC
+  day numbers, the outline (WBS, indent, move, insert, remove), links
+  with loop checks, `schedule()` (forward pass, roll-up, backward pass,
+  slack, critical path), what people type (durations, dates, `3SS+2d`,
+  `Ana[50%]`) and CSV. **`schedule()` runs inside every edit**: the
+  stored dates are always the scheduled ones, so a reader of the file
+  never needs the engine. Manual tasks keep their dates, and a manual
+  *summary* keeps its own span — which is what makes a real `.mpp` come
+  in with Project's dates; check any scheduler change against one.
+- `shared/mspdi.ts` reads and writes MS Project XML, on `shared/xml.ts`.
+  It is the only reader of project files: `tools/mpp/convert.py` (MPXJ)
+  turns `.mpp` and every other binary format into MSPDI first, and
+  `bun/projectfiles.ts` runs it (venv, then `uv run`, like `pdf.ts`).
+  `.mpp` cannot be written by anything open; `writeProject` is where a
+  licensed writer would go.
+- `shared/gantt.ts` is the one Gantt renderer — block, planner, saved
+  file, PDF — with the same `interactive` rule as `render.ts`, and
+  `part` to draw the header and rows apart. `shared/planviews.ts` draws
+  the Network and Calendar views. Printed, a plan is runs of rows
+  (`ganttPages`) each kept whole.
+- `bun/xlsx.ts` writes the Excel export on `zip.ts`, like the Word one.
+- The planner is a mode like the studio: `#planner` in `index.html`,
+  `state.plan` per session, `planner.open/close`, the `planner` pane.
+  `mainview/planner.ts` draws and listens; every change goes through
+  `mainview/plannerops.ts`, whose `change()` tries the mutation on a copy
+  first (a refused change leaves no undo step), then `edit()`s and
+  reschedules. Keys reach it through `plannerKey` from `index.ts`.
+- A session has a `format` (`noter` or `mspdi`): a plan opened from
+  `.xml` saves back to it; Save as offers both when the note holds a plan.
+
 ## Generated files
 
 - `src/shared/icons.ts` — 1538 icons inlined (ids are `set:name`, e.g.
@@ -373,6 +416,10 @@ A new diagram element kind touches `types.ts` (the shape, and
 `render.ts` (its drawing, and the front layer in `sceneBody`), `serialize.ts`
 (`normalizeDiagram`), `canvas.ts` (in-place editing) and `inspector.ts` (its
 panels). `layout.ts` places it too if links should arrange it.
+
+The planner is a second mode beside the studio, with its own pane
+(`planner`), its own state (`state.plan`) and its own keys (`plannerKey`);
+opening either closes the other.
 
 A new block kind touches six places: `types.ts` (the kind and its shape),
 `document.ts` (a factory, `BLOCK_LABEL`, `newBlock`, `blockSummary`, and

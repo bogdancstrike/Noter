@@ -1997,7 +1997,7 @@ export function paintDoc(): void {
 
   const sheet = h(
     "article.sheet",
-    {},
+    { class: page.orientation === "landscape" ? "sheet--landscape" : "" },
     h(
       "header.sheet__head",
       {},
