@@ -199,6 +199,7 @@ export function makeTask(fields: Partial<ProjectTask> = {}): ProjectTask {
     links: fields.links ?? [],
     assignments: fields.assignments ?? [],
     notes: fields.notes ?? "",
+    deadline: fields.deadline ?? null,
     color: fields.color ?? "",
     baseline: fields.baseline ?? null,
   };
@@ -555,6 +556,8 @@ export interface TaskInfo {
   /** The exact start and end, as moments: a day number plus the fraction of its work done. */
   startAt: number;
   endAt: number;
+  /** Finishes after its deadline (or, for a summary, one of its tasks does). */
+  late: boolean;
 }
 
 export interface ScheduleResult {
@@ -969,6 +972,8 @@ export function schedule(project: Project, apply = true): ScheduleResult {
     const c = clock[i]!;
     const len = c.toWork(eM[i]!) - c.toWork(sM[i]!);
     let le = c.toWork(projectEnd);
+    const deadline = tasks[i]!.deadline;
+    if (deadline && isIsoDate(deadline)) le = Math.min(le, c.toWork(c.moment(dayNumber(deadline), 1, true)));
     for (const e of outgoing[i]!) {
       const sc = clock[e.succ]!;
       const lag = tidy((e.lag * project.calendar.hoursPerDay) / sc.hoursPerDay);
@@ -1003,6 +1008,7 @@ export function schedule(project: Project, apply = true): ScheduleResult {
       // Drawn by working fractions, so a whole day fills its column.
       startAt: s.day + (milestoneHere ? s.offset : Math.min(s.offset, 0.999)),
       endAt: milestoneHere ? s.day + s.offset : finishDay + (f.day < s.day ? 1 : f.offset),
+      late: !out.summary[i] && !!tasks[i]!.deadline && isIsoDate(tasks[i]!.deadline) && finishDay > dayNumber(tasks[i]!.deadline!),
     };
   });
   for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 1e-6;
@@ -1017,6 +1023,10 @@ export function schedule(project: Project, apply = true): ScheduleResult {
     }
     info[i]!.slack = slack;
     info[i]!.critical = critical;
+  }
+  for (let i = n - 1; i >= 0; i -= 1) {
+    if (!info[i]!.summary) continue;
+    for (let j = i + 1; j < out.end[i]! && !info[i]!.late; j += 1) info[i]!.late = info[j]!.late;
   }
 
   if (apply) {
@@ -1193,6 +1203,7 @@ export function scheduleByDays(project: Project, apply = true): ScheduleResult {
     const task = tasks[i]!;
     const duration = finish[i]! === start[i]! && (task.milestone || task.duration === 0) ? 0 : workdaysBetween(cal, start[i]!, finish[i]!);
     let lf = projectFinish;
+    if (task.deadline && isIsoDate(task.deadline)) lf = Math.min(lf, prevWorkday(cal, dayNumber(task.deadline)));
     for (const e of outgoing[i]!) {
       const sDur = tasks[e.succ]!.milestone || tasks[e.succ]!.duration === 0 ? 0 : 1;
       let limit: number;
@@ -1218,8 +1229,13 @@ export function scheduleByDays(project: Project, apply = true): ScheduleResult {
     rollFinish: out.summary[i] ? rollFinish[i]! : finish[i]!,
     startAt: start[i]!,
     endAt: finish[i]! + 1,
+    late: !out.summary[i] && !!tasks[i]!.deadline && isIsoDate(tasks[i]!.deadline) && finish[i]! > dayNumber(tasks[i]!.deadline!),
   }));
   for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 0;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    if (!info[i]!.summary) continue;
+    for (let j = i + 1; j < out.end[i]! && !info[i]!.late; j += 1) info[i]!.late = info[j]!.late;
+  }
   for (let i = n - 1; i >= 0; i -= 1) {
     if (!info[i]!.summary) continue;
     let slack = Infinity;
@@ -1536,6 +1552,8 @@ export interface ProjectStats {
   workdays: number;
   critical: number;
   percent: number;
+  /** Tasks finishing after their deadline. */
+  late: number;
 }
 
 export function projectStats(project: Project): ProjectStats {
@@ -1556,6 +1574,7 @@ export function projectStats(project: Project): ProjectStats {
     finish: isoDate(result.finish),
     workdays: workdaysBetween(cal, result.start, result.finish),
     critical: result.info.filter((entry) => !entry.summary && entry.critical).length,
+    late: result.info.filter((entry) => !entry.summary && entry.late).length,
     percent: weight ? Math.round(done / weight) : 0,
   };
 }
@@ -1581,6 +1600,7 @@ const CSV_HEAD = [
   "Mode",
   "Constraint Type",
   "Constraint Date",
+  "Deadline",
   "Notes",
 ];
 
@@ -1614,6 +1634,7 @@ export function projectToCsv(project: Project): string {
     task.mode === "manual" ? "Manually Scheduled" : "Auto Scheduled",
     task.constraint.type,
     task.constraint.date ?? "",
+    task.deadline ?? "",
     task.notes,
   ]);
   return [CSV_HEAD, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
@@ -1680,6 +1701,7 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
     percent: col("% complete", "percent complete", "%", "progress"),
     mode: col("mode", "task mode"),
     notes: col("notes", "note"),
+    deadline: col("deadline", "termen", "due", "due date"),
   };
   const nameCol = c.name >= 0 ? c.name : 0;
   const body = rows.slice(1);
@@ -1702,6 +1724,7 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
       percent: parseFloat(get(c.percent)) || 0,
       mode: /manual/i.test(get(c.mode)) ? "manual" : "auto",
       notes: get(c.notes),
+      deadline: parseDate(get(c.deadline)),
       startOffset: startWhen?.minutes != null ? minutesToOffset(startWhen.minutes, project.calendar.hoursPerDay) : 0,
       finishOffset: finishWhen?.minutes != null ? minutesToOffset(finishWhen.minutes, project.calendar.hoursPerDay) || 1 : 1,
     });

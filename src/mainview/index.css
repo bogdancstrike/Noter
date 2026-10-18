@@ -3497,6 +3497,10 @@ input.color.rack__tint {
   justify-content: center;
 }
 
+.pl-cell--late {
+  color: #d1342f;
+}
+
 .pl-cell__edit {
   width: 100%;
   height: 22px;

@@ -1035,6 +1035,7 @@ export function normalizeProject(raw: unknown): Project {
         })
         .filter((assignment) => resourceIds.has(assignment.resourceId)),
       notes: str(task.notes),
+      deadline: isIsoDate(task.deadline) ? task.deadline : null,
       color: /^#[0-9a-f]{6}$/i.test(str(task.color)) ? str(task.color) : "",
       baseline:
         baselineIn && isIsoDate(baselineIn.start) && isIsoDate(baselineIn.finish)

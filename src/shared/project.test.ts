@@ -485,3 +485,37 @@ describe("CSV in working time", () => {
     );
   });
 });
+
+describe("deadlines", () => {
+  test("a deadline met leaves the task where it is, with less slack", () => {
+    const project = plan({ name: "A", duration: 3 }, { name: "B", duration: 10 });
+    named(project, "A").deadline = "2026-10-08";
+    const { info } = schedule(project);
+    expect(named(project, "A").finish).toBe("2026-10-07");
+    expect(info[0]!.late).toBe(false);
+    expect(info[0]!.slack).toBe(1);
+  });
+
+  test("a deadline missed is late, with negative slack, and critical", () => {
+    for (const scheduler of ["time", "days"] as const) {
+      const project = plan({ name: "A", duration: 5, deadline: "2026-10-07" }, { name: "B", duration: 10 });
+      project.scheduler = scheduler;
+      const { info } = schedule(project);
+      expect(info[0]!.late).toBe(true);
+      expect(info[0]!.slack).toBe(-2);
+      expect(info[0]!.critical).toBe(true);
+      expect(projectStats(project).late).toBe(1);
+    }
+  });
+
+  test("a summary is late when one of its tasks is", () => {
+    const project = plan({ name: "P" }, { name: "a", level: 2, duration: 5, deadline: "2026-10-06" });
+    expect(schedule(project).info[0]!.late).toBe(true);
+  });
+
+  test("deadlines travel through CSV", () => {
+    const project = plan({ name: "A", duration: 2, deadline: "2026-10-30" });
+    schedule(project);
+    expect(projectFromCsv(projectToCsv(project)).tasks[0]!.deadline).toBe("2026-10-30");
+  });
+});

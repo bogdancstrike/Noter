@@ -51,7 +51,7 @@ The items that were under *Later*, one commit each.
 | # | Step | Status |
 | --- | --- | --- |
 | 9 | Scheduler on working time: hour-level durations and start/finish times, per-task calendars | done |
-| 10 | Deadlines: marker on the chart, missed-deadline warnings, in XML/Excel/CSV | |
+| 10 | Deadlines: marker on the chart, missed-deadline warnings, in XML/Excel/CSV | done |
 | 11 | Split tasks: gaps inside a task, drawn as segments | |
 | 12 | Recurring tasks: a summary with generated occurrences, editable rule | |
 | 13 | Resource usage view (work per resource per period) and over-allocation warnings on tasks | |

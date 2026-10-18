@@ -1163,6 +1163,12 @@ export interface ProjectTask {
   links: ProjectLink[];
   assignments: ProjectAssignment[];
   notes: string;
+  /**
+   * A date the task should be finished by. It does not move the task;
+   * it pulls in how late the task may finish, so a task that misses it
+   * has negative slack and turns critical, as in Project.
+   */
+  deadline: string | null;
   /** Bar colour; empty takes the colour of the top-level phase. */
   color: string;
   baseline: { start: string; finish: string } | null;

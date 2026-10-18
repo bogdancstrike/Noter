@@ -2,6 +2,7 @@ import {
   calendarOf,
   dayNumber,
   durationLabel,
+  formatDate,
   formatWhen,
   formatPredecessors,
   formatResources,
@@ -175,6 +176,7 @@ function range(project: Project, info: TaskInfo[], scale: GanttScale, today: num
   const days = info.flatMap((entry) => [entry.start, entry.finish, entry.rollStart, entry.rollFinish]);
   for (const task of project.tasks) {
     if (task.baseline && isIsoDate(task.baseline.start)) days.push(dayNumber(task.baseline.start), dayNumber(task.baseline.finish));
+    if (task.deadline && isIsoDate(task.deadline)) days.push(dayNumber(task.deadline));
   }
   let lo = days.length ? Math.min(...days) : dayNumber(project.start);
   let hi = days.length ? Math.max(...days) : lo + 30;
@@ -403,6 +405,17 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
       bars.push(`<circle class="ng-handle ng-handle--link" cx="${lx.toFixed(1)}" cy="${mid.toFixed(1)}" r="4.5" fill="#ffffff" stroke="${DIM}" data-task="${task.id}" data-part="link"><title>Drag onto another task to link them</title></circle>`);
     }
 
+    // A deadline: Project's green arrow on its day, red once it is missed.
+    if (task.deadline && isIsoDate(task.deadline)) {
+      const dx = xOf(dayNumber(task.deadline) + 1);
+      const top = yOf(at) + 2;
+      const colour = entry.late ? CRIT : "#16a34a";
+      bars.push(
+        `<path class="ng-deadline" d="M${(dx - 4).toFixed(1)} ${top}h8l-4 6z M${(dx - 0.6).toFixed(1)} ${top + 5}h1.2v${(rowH * 0.6).toFixed(1)}h-1.2z" fill="${colour}">` +
+          `<title>Deadline ${escapeHtml(formatDate(task.deadline))}${entry.late ? " \u2014 missed" : ""}</title></path>`,
+      );
+    }
+
     // The label right of the bar: resources, as Project puts them, else the name.
     const resources = formatResources(project, task);
     const label = entry.summary || milestone ? task.name : resources || (columns.length ? "" : task.name);
@@ -499,7 +512,8 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
                 table.push(`<rect class="ng-caret" x="${cx2 + indent + 2}" y="${yOf(at)}" width="14" height="${rowH}" fill="transparent" data-toggle="${task.id}"/>`);
               }
             }
-            table.push(text(cx2 + indent + 18, y, fit(task.name || "(unnamed)", w - indent - 24), `${weight} fill="${task.name ? INK : "#a0aab4"}"`));
+            if (entry.late) table.push(text(cx2 + w - 12, y, "!", ` fill="${CRIT}" font-weight="700"`));
+            table.push(text(cx2 + indent + 18, y, fit(task.name || "(unnamed)", w - indent - (entry.late ? 36 : 24)), `${weight} fill="${task.name ? INK : "#a0aab4"}"`));
             cx2 += w;
             continue;
           }

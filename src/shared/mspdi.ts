@@ -253,6 +253,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
         date: datePart(textOf(entry, "ConstraintDate")),
       },
       notes: textOf(entry, "Notes"),
+      deadline: datePart(textOf(entry, "Deadline")),
       baseline: baseStart && baseFinish ? { start: baseStart, finish: baseFinish } : null,
     });
     if (task.constraint.type === "asap" || task.constraint.type === "alap") task.constraint.date = null;
@@ -417,6 +418,7 @@ export function toMspdi(project: Project, source = "project.xml"): string {
         `${tag("ConstraintType", constraint < 0 ? 0 : constraint)}` +
         `${task.constraint.date && constraint > 1 ? tag("ConstraintDate", startAt(task.constraint.date)) : ""}` +
         `${task.mode === "manual" ? `${tag("ManualStart", start)}${tag("ManualFinish", finish)}${tag("ManualDuration", hoursText(hours))}` : ""}` +
+        `${task.deadline ? tag("Deadline", finishAt(task.deadline)) : ""}` +
         `${task.notes ? tag("Notes", task.notes) : ""}${links}` +
         `${task.baseline ? `<Baseline>${tag("Number", 0)}${tag("Start", startAt(task.baseline.start))}${tag("Finish", finishAt(task.baseline.finish))}</Baseline>` : ""}` +
         `</Task>`,

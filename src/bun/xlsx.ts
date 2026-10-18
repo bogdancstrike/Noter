@@ -137,12 +137,12 @@ export function toXlsx(project: Project): Uint8Array {
   const tasks: Sheet = {
     name: "Tasks",
     header: true,
-    widths: [6, 9, 48, 10, 17, 17, 16, 26, 11, 10, 22, 17, 9, 40],
+    widths: [6, 9, 48, 10, 21, 21, 16, 26, 11, 10, 22, 17, 17, 9, 40],
     rows: [
       {
         cells: head([
           "ID", "WBS", "Task Name", "Duration (days)", "Start", "Finish", "Predecessors", "Resource Names",
-          "% Complete", "Mode", "Constraint", "Constraint Date", "Critical", "Notes",
+          "% Complete", "Mode", "Constraint", "Constraint Date", "Deadline", "Critical", "Notes",
         ]),
       },
       ...project.tasks.map((task, i) => {
@@ -163,7 +163,8 @@ export function toXlsx(project: Project): Uint8Array {
             { text: task.mode === "manual" ? "Manual" : "Auto" },
             { text: CONSTRAINT_LABEL[task.constraint.type] },
             task.constraint.date ? { date: task.constraint.date, s: S.date } : { blank: true as const },
-            { text: info[i]!.critical ? "Yes" : "No" },
+            task.deadline ? { date: task.deadline, s: S.date } : { blank: true as const },
+            { text: info[i]!.late ? "Late" : info[i]!.critical ? "Yes" : "No" },
             { text: task.notes },
           ] as Cell[],
         };

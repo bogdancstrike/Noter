@@ -190,3 +190,13 @@ describe("the chart in working time", () => {
     expect(svg).toContain("5 Oct 26 12:00");
   });
 });
+
+describe("deadlines on the chart", () => {
+  test("a deadline is a green arrow, red once missed", () => {
+    const project = starterProject(MON);
+    project.tasks[1]!.deadline = "2026-10-30";
+    expect(renderGantt(project).svg).toMatch(/class="ng-deadline"[^>]*fill="#16a34a"/);
+    project.tasks[1]!.deadline = "2026-10-05";
+    expect(renderGantt(project).svg).toMatch(/class="ng-deadline"[^>]*fill="#d1342f"/);
+  });
+});

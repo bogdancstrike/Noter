@@ -551,9 +551,13 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
         cell.appendChild(h("span.pl-cell__text", { text: task.name || "(unnamed)", class: task.name ? "" : "pl-cell__text--empty" }));
         if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", title: "Milestone" }));
       } else if (column.field === "mode") {
-        cell.innerHTML = task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
-        cell.title = task.mode === "manual" ? "Manually scheduled: keeps its dates" : "Auto scheduled";
+        // A missed deadline outranks the mode: it is what needs looking at.
+        cell.innerHTML = entry.late ? iconSvg("lucide:triangle-alert", 12) : task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
+        cell.title = entry.late
+          ? entry.summary ? "A task in here finishes after its deadline" : `Finishes after its deadline (${formatDate(task.deadline ?? "", true)})`
+          : task.mode === "manual" ? "Manually scheduled: keeps its dates" : "Auto scheduled";
         cell.classList.add("pl-cell--mode");
+        if (entry.late) cell.classList.add("pl-cell--late");
       } else if (column.field === "id") {
         cell.textContent = String(i + 1);
         cell.classList.add("pl-cell--id");
@@ -843,6 +847,7 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
         `${formatDate(isoDate(entry.start), true)} → ${formatDate(isoDate(entry.finish), true)} · ${task.milestone ? "milestone" : `${task.duration}d`}\n` +
         `${task.percent}% done · ${entry.critical ? "critical" : `slack ${durationLabel(Number.isFinite(entry.slack) ? entry.slack : 0, project.calendar.hoursPerDay)}`}` +
         (task.mode === "manual" ? " · manual" : "") +
+        (task.deadline ? `\nDeadline ${formatDate(task.deadline, true)}${entry.late ? " — missed" : ""}` : "") +
         (resources ? `\n${resources}` : ""),
     );
   });
@@ -1235,6 +1240,16 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
             t.constraint = { ...t.constraint, date: value };
           }),
         { type: "date" });
+  const deadline = text(
+    "pl-d-deadline",
+    task.deadline ?? "",
+    (value) =>
+      patchTask(task.id, (t) => {
+        if (value && !isIsoDate(value)) return "Pick a date for the deadline, or clear it.";
+        t.deadline = value || null;
+      }),
+    { type: "date", title: "Should be finished by this day. Missing it makes the task critical." },
+  );
   const notes = h("textarea", { id: "pl-d-notes", rows: "3", placeholder: "Notes" }) as HTMLTextAreaElement;
   notes.value = task.notes;
   notes.addEventListener("change", () => setField(task.id, "notes", notes.value));
@@ -1282,6 +1297,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       names,
       h("div.pl-details__title", {}, h("span", { text: "Advanced" })),
       h("div.pair", {}, field("Constraint", constraint), field("Date", constraintDate)),
+      field(entry.late ? "Deadline — missed" : "Deadline", deadline),
       field("Notes", notes),
     ),
   );
@@ -1577,6 +1593,7 @@ function projectView(project: Project): HTMLElement {
         stat("Duration", `${stats.workdays} working days`),
         stat("Tasks", `${stats.tasks} (${stats.milestones} milestone${stats.milestones === 1 ? "" : "s"})`),
         stat("Critical tasks", String(stats.critical)),
+        stat("Missed deadlines", String(stats.late), stats.late > 0),
         stat("Complete", `${stats.percent}%`),
         stat("Resources", String(project.resources.length)),
       ),

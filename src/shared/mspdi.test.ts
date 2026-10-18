@@ -149,3 +149,14 @@ describe("MS Project XML with hours and calendars", () => {
     expect(when(back)).toEqual(when(project));
   });
 });
+
+describe("deadlines in MS Project XML", () => {
+  test("a deadline goes out and comes back", () => {
+    const project = starterProject(MON);
+    project.tasks[4]!.deadline = "2026-10-21";
+    schedule(project);
+    const xml = toMspdi(project);
+    expect(xml).toContain("<Deadline>2026-10-21T17:00:00</Deadline>");
+    expect(projectFromMspdi(xml).tasks[4]!.deadline).toBe("2026-10-21");
+  });
+});
