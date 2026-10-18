@@ -334,6 +334,11 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   *summary* keeps its own span — which is what makes a real `.mpp` come
   in with Project's dates; check any scheduler change against one.
 - `shared/mspdi.ts` reads and writes MS Project XML, on `shared/xml.ts`.
+  Every element is written through `el()` in the order of Microsoft's
+  schema (`shared/mspdi-schema.ts`, regenerated from MPXJ's JAXB classes,
+  not edited by hand); a test checks every element of a full export.
+  Adding a field means adding it by its schema name: `el()` throws on
+  a name the schema does not have for that element.
   It is the only reader of project files: `tools/mpp/convert.py` (MPXJ)
   turns `.mpp` and every other binary format into MSPDI first, and
   `bun/projectfiles.ts` runs it (venv, then `uv run`, like `pdf.ts`).
@@ -345,6 +350,9 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   the Network and Calendar views. Printed, a plan is runs of rows
   (`ganttPages`) each kept whole.
 - `bun/xlsx.ts` writes the Excel export on `zip.ts`, like the Word one.
+- `shared/pictures.ts` draws any view as SVG for the PNG/SVG exports;
+  the view turns SVG into PNG (`raster.ts` `svgToPng`), Bun writes it
+  (`exportImage`).
 - The planner is a mode like the studio: `#planner` in `index.html`,
   `state.plan` per session, `planner.open/close`, the `planner` pane.
   `mainview/planner.ts` draws and listens; every change goes through

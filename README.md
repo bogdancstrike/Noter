@@ -387,9 +387,13 @@ diagram studio does:
 | **Usage** | Hours per resource per day, week or month, over-booked periods in red |
 | **Project & calendar** | Name, dates, statistics, baseline variance, working days, hours and holidays |
 
-It saves back as **MS Project XML**, which Microsoft Project opens
-without loss (`.mpp` itself cannot be written by anything open), and
-exports to **Excel**, **CSV**, **SVG**, **PDF** and **Word**. The whole
+It saves back as **MS Project XML**, written to Microsoft's schema and
+carrying everything — splits and recurring tasks included — so plans go
+back and forth with Microsoft Project (`.mpp` itself cannot be written
+by anything open: open the XML in Project and save it as `.mpp` there).
+It exports to **Excel**, **CSV**, **PDF** and **Word**, and every view —
+Gantt chart, Timeline, Network diagram, Calendar, Resource usage — as a
+**PNG** or **SVG** picture. The whole
 story, keys included, is in [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md).
 
 ## The file format

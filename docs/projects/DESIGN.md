@@ -33,10 +33,14 @@ and `tools/mpp/`. The step-by-step build is tracked in
   Project and *Save as* `.mpp` there if a binary file is required.
 - No resource calendars, resource levelling, cost accounting or earned
   value. Resource rates and costs read from a file are not kept.
-- Some things have no plain field in MS Project XML and stay in Noter's
-  own file: a task's **splits** (Project keeps them in assignment
-  time-phased data) and a recurring task's **rule** (the summary is
-  marked `Recurring`, the occurrences go out as ordinary tasks).
+- MS Project XML is written to Microsoft's schema (`mspdi-schema.ts`
+  holds the element order of every element written, taken from the JAXB
+  classes MPXJ generates from `mspdi_pj15.xsd`; `toMspdi` builds every
+  element through `el()`, which sorts children into that order and
+  refuses names the schema does not have). Splits go out as the
+  assignment's time-phased work (worked stretches and zero-work pauses,
+  on resource -65535 when nobody is assigned), as Project writes them;
+  a recurring task's rule goes in custom field Text30. Both read back.
 
 ## 3. Where things live
 
@@ -45,6 +49,8 @@ src/shared/types.ts        ProjectBlock, Project, ProjectTask, … (the model)
 src/shared/project.ts      factories, calendar arithmetic, outline, scheduling,
                            critical path, CSV — DOM-free, tested
 src/shared/mspdi.ts        MS Project XML: read and write — DOM-free, tested
+src/shared/mspdi-schema.ts the schema's element order, for the writer
+src/shared/pictures.ts     every view as one SVG, for PNG/SVG exports
 src/shared/xml.ts          a small, strict-enough XML reader for the above
 src/shared/usage.ts        hours per resource per day, over-allocation (Resource Usage)
 src/shared/xlsxread.ts     an .xlsx task sheet as rows of text (import)
@@ -202,7 +208,7 @@ links in red, and baseline bars as a thin grey line under each bar.
 | export | `.xlsx` | `bun/xlsx.ts`: Tasks, Resources, and Calendar sheets |
 | export | `.csv` | `project.ts` `projectToCsv` |
 | export | `.pdf` | the note through WeasyPrint, the chart paginated by `blocks.ts` |
-| export | `.svg` | the whole chart as one drawing |
+| export | `.svg` `.png` | any view (Gantt, Timeline, Network, Calendar, Usage) via `pictures.ts`; PNG drawn by the view (`raster.ts` `svgToPng`), written by `exportImage` |
 
 A note opened from a project file is a new note with one landscape page
 holding the plan. Saving it asks where; the format defaults to the one it
@@ -212,6 +218,9 @@ Ctrl S writes the XML back in place. When the note holds more than the
 plan, saving as XML says so: only the first plan goes into the XML.
 
 ### The MPXJ bridge
+
+`tools/mpp/inspect.py FILE` prints what MPXJ reads from a file as JSON;
+the tests use it as a second opinion on Noter's XML.
 
 `tools/mpp` is a uv project, like `tools/pdf`. `convert.py IN OUT.xml`
 reads anything MPXJ's `UniversalProjectReader` knows and writes MSPDI.

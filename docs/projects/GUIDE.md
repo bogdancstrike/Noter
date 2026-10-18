@@ -268,14 +268,48 @@ MS Project XML holds one plan and nothing else. When the note has more
 in it, Noter says so once, and the rest of the note stays in the
 `.noter.html` if you save that too.
 
-### What stays in Noter
+### Working back and forth with Microsoft Project
 
-MS Project XML carries times, hour durations and lags, calendars and
-each task's calendar, deadlines, and marks recurring tasks. Two things
-have no plain field in it: a task's **splits** go out as one span from
-start to finish, and a recurring task's **rule** stays behind (its
-occurrences go out as ordinary tasks). Keep the `.noter.html` for those.
-Constraints hold a day, not a time.
+The MS Project XML Noter writes follows Microsoft's own schema element
+for element, in the order Project checks when it opens a file, and it
+carries everything a plan in Noter holds:
+
+| In Noter | In the XML |
+| --- | --- |
+| Tasks, outline, WBS, manual/auto, durations in days or hours, start and finish times | Task fields, Project's own |
+| Links with type and lag (days or hours) | PredecessorLink |
+| Constraints (finish ones at the end of their day), deadlines, notes, % complete, baseline | Task fields |
+| Calendars: working week, hours, holidays; each task's calendar | Calendars, CalendarUID |
+| Resources, assignments with units | Resources, Assignments |
+| Split tasks | Time-phased work on the assignment, the way Project stores splits |
+| Recurring tasks | The summary marked Recurring, the occurrences as tasks, and the rule in custom field **Text30** ("Noter recurrence") so it comes back |
+
+So the round trip is: open the `.mpp` in Noter (or Project's own XML),
+work on it, save as MS Project XML, open that in Project — and the other
+way. To hand someone an `.mpp`, open the XML in Project and *Save as*.
+
+Noter's tests hold this to account: every element of a file using all of
+the above is checked against the schema's order, and MPXJ — the library
+other Project-compatible tools use — reads Noter's files back with the
+same dates, links, calendars, deadlines and splits.
+
+## Pictures
+
+Every view of a plan exports as **PNG** (twice its size on screen, for
+slides, mail and chat) or **SVG** (a drawing that stays sharp at any
+size, for print and documents):
+
+| View | What the picture shows |
+| --- | --- |
+| Gantt chart | The whole plan in one picture, as it is shown: zoom, table columns, folded phases, critical path, links, baseline, and the filter when the planner has one |
+| Timeline | The plan on one line: phases in lanes, milestones, months, today, start and finish |
+| Network diagram | The task boxes in link order, critical chain in red when that is on |
+| Calendar month | The month the Calendar tab shows |
+| Resource usage | Hours per person per day, week or month (the zoom), over-booked periods in red |
+
+From the planner's **Export** menu (each view as PNG or SVG, or *Picture
+of any view…*), from **Picture** on the plan block's bar, or from
+**File → Export a picture of a plan**.
 
 ## What is not there (yet)
 
