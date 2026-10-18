@@ -318,7 +318,17 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   day numbers, the outline (WBS, indent, move, insert, remove), links
   with loop checks, `schedule()` (forward pass, roll-up, backward pass,
   slack, critical path), what people type (durations, dates, `3SS+2d`,
-  `Ana[50%]`) and CSV. **`schedule()` runs inside every edit**: the
+  `Ana[50%]`), CSV, splits, recurring tasks. `schedule()` works in
+  moments (clock time) through a `Clock` per calendar, so hours, times of
+  day and per-task calendars all fall out of addition in working time;
+  `scheduleByDays` is the original whole-day engine, kept as the plan's
+  alternative (`scheduler: "days"`) and as the tests' reference. Any
+  change to either must keep both agreeing on whole-day plans and
+  `PlanProiect.mpp`'s dates.
+- `shared/usage.ts` is Resource Usage: hours per task per day, per
+  resource per period, over-allocation. `shared/xlsxread.ts` reads an
+  `.xlsx` task sheet (the zip is opened by `bun/zip.ts` `unzip`) into the
+  rows `projectFromRows` takes, the same as CSV. **`schedule()` runs inside every edit**: the
   stored dates are always the scheduled ones, so a reader of the file
   never needs the engine. Manual tasks keep their dates, and a manual
   *summary* keeps its own span — which is what makes a real `.mpp` come

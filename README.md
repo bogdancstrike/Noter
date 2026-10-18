@@ -366,7 +366,13 @@ manual or automatic scheduling, resources, a working calendar with
 holidays, progress and a baseline — and shows it as a Gantt chart that
 prints a page-sized run of rows at a time.
 
-Open an `.mpp` (or `.xml`, `.csv`, Primavera `.xer`, ProjectLibre
+Durations and lags can be hours (`4h`, `+2h`), tasks have times of day,
+any task can work to a calendar of its own (a 24-hour shift), and a plan
+picks its engine: working time, or the classic whole days. Tasks can
+have **deadlines**, be **split** around a pause, or **recur** (daily,
+weekly, monthly).
+
+Open an `.mpp` (or `.xml`, `.xlsx`, `.csv`, Primavera `.xer`, ProjectLibre
 `.pod`, GanttProject `.gan` …) with **File → Open**, or drop it on the
 window, and it arrives as a landscape note holding the plan, with
 Project's own dates. **Open planner** takes over the window, as the
@@ -378,6 +384,7 @@ diagram studio does:
 | **Network** | A box per task in the order the links impose, critical chain in red |
 | **Calendar** | A month at a time, tasks as bars across their days |
 | **Resources** | The resource sheet, with work, peak load and over-allocation |
+| **Usage** | Hours per resource per day, week or month, over-booked periods in red |
 | **Project & calendar** | Name, dates, statistics, baseline variance, working days, hours and holidays |
 
 It saves back as **MS Project XML**, which Microsoft Project opens

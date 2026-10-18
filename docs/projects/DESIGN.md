@@ -31,13 +31,12 @@ and `tools/mpp/`. The step-by-step build is tracked in
   opens it directly, with tasks, outline, links, lags, constraints,
   calendars, resources, assignments and progress intact. Open it in
   Project and *Save as* `.mpp` there if a binary file is required.
-- No hour-level scheduling. Noter schedules in **whole working days**
-  (a day is the calendar's `hoursPerDay`, 8 by default). Durations in
-  hours, minutes or elapsed days read from a file are converted to
-  working days, rounding up, and a file written back states them in
-  hours, as MSPDI does.
-- No resource levelling, cost accounting or earned value. Resource rates
-  and costs read from a file are not kept.
+- No resource calendars, resource levelling, cost accounting or earned
+  value. Resource rates and costs read from a file are not kept.
+- Some things have no plain field in MS Project XML and stay in Noter's
+  own file: a task's **splits** (Project keeps them in assignment
+  time-phased data) and a recurring task's **rule** (the summary is
+  marked `Recurring`, the occurrences go out as ordinary tasks).
 
 ## 3. Where things live
 
@@ -47,6 +46,8 @@ src/shared/project.ts      factories, calendar arithmetic, outline, scheduling,
                            critical path, CSV — DOM-free, tested
 src/shared/mspdi.ts        MS Project XML: read and write — DOM-free, tested
 src/shared/xml.ts          a small, strict-enough XML reader for the above
+src/shared/usage.ts        hours per resource per day, over-allocation (Resource Usage)
+src/shared/xlsxread.ts     an .xlsx task sheet as rows of text (import)
 src/shared/gantt.ts        Gantt chart as SVG — one renderer for the block
                            preview, the planner, the saved file and the PDF
 src/shared/blocks.ts       printed markup for the block (paginated chart)
@@ -97,17 +98,34 @@ a change to one number.
 `start`/`finish` are stored even for auto tasks so that a saved file is
 self-describing and the printed chart never needs to run the scheduler.
 
-## 5. Calendar arithmetic
+## 5. Working time
 
 Dates are ISO `YYYY-MM-DD` strings, handled as UTC day numbers so no
 time zone can shift them. A working day is one whose weekday is ticked
-in `calendar.workDays` (Sunday first, as MS Project numbers them) and
-that is not listed in `calendar.holidays`.
+in a calendar's `workDays` (Sunday first, as MS Project numbers them)
+and that is not in its `holidays`.
 
-- `finish = addWorkdays(start, duration - 1)` — a 1-day task starts and
-  finishes on the same day. A milestone finishes on its start.
-- `nextWorkday(d)` is `d` if it is a working day, else the next one.
-- Lag is in working days and may be negative (lead).
+A task also has a **time** at each end: `startOffset` and `finishOffset`
+are fractions of a working day (0 and 1 for a whole-day task). On the
+standard 8-hour day they map onto 08:00–12:00 and 13:00–17:00; a longer
+day runs straight from 08:00, and 24 hours from midnight
+(`offsetToMinutes` / `minutesToOffset`). Durations and lags are in the
+plan's working days, so hours are fractions: 4h is 0.5 on an 8-hour day.
+
+The scheduler works in **moments** — a day number plus minutes ÷ 1440,
+real clock time — and each calendar has a **clock** (`Clock`) that turns
+a moment into a position in that calendar's working time (working days
+from an anchor, fractions included) and back: `startAt` for where
+something starts, `endAt` for where it ends (a whole day ends at that
+day's end, not at the next one's start). In working time every rule is
+addition. Tasks on different calendars meet in moments, which is what
+makes a 24-hour task hand over to a day shift at the right hour.
+
+A plan picks its engine (`project.scheduler`): **working time** (`time`,
+the default, all of the above) or **whole days** (`days`, the original
+scheduler kept as `scheduleByDays`: the plan's calendar only, durations
+and lags rounded up to days). The tests hold the two to the same dates,
+slack and critical path on whole-day plans.
 
 ## 6. Scheduling
 
@@ -116,14 +134,19 @@ that is not listed in `calendar.holidays`.
 1. **Forward pass** over leaf tasks in dependency order (topological;
    a cycle is refused when a link is added, so none can exist).
    For an **auto** task the earliest start is the project start, raised by
-   each predecessor link:
+   each predecessor link, in the task's own working time:
 
    | Link | Rule (pred → succ) |
    | --- | --- |
-   | FS | succ starts the working day after pred finishes, + lag |
+   | FS | succ starts where pred ends, + lag (a whole day: the next working day) |
    | SS | succ starts no earlier than pred start + lag |
    | FF | succ finishes no earlier than pred finish + lag |
    | SF | succ finishes no earlier than pred start + lag |
+
+   A milestone placed by an end (after a task) sits at that day's end;
+   one placed by a start, at the day's start. A task's span is its work
+   plus its **splits** (pauses after so much work), so a split moves the
+   finish out and what follows with it.
 
    then by its constraint: *Start no earlier than* raises it, *Must start
    on* pins it, *Finish no earlier than* raises the finish, *As soon as
@@ -134,9 +157,19 @@ that is not listed in `calendar.holidays`.
    latest; its duration is the working days between, and its percent is
    the duration-weighted mean of its children.
 3. **Backward pass** for slack: late finish of a task is the project
-   finish, pulled in by every successor; total slack is late start − early
-   start in working days. **Critical** = slack ≤ 0. A summary is critical
-   when any child is.
+   finish, pulled in by every successor and by its **deadline**; total
+   slack is late finish − early finish in working days. **Critical** =
+   slack ≤ 0, so a missed deadline (negative slack) is critical. A
+   summary is critical when any child is, and late when any child is.
+
+**Recurring tasks** are a summary holding the rule (`recurrence`) and one
+task per occurrence, each held to its day with *start no earlier than*;
+changing the rule makes the occurrences again (`regenerateRecurring`),
+reusing the ones that stay.
+
+**Resource usage** (`usage.ts`) counts the hours each task works on each
+day from its own calendar and splits; a work resource is over-allocated
+on a day when it has more hours than max units × the plan's working day.
 
 Dragging an auto task's bar sets a *Start no earlier than* constraint at
 the drop date — the same thing MS Project does.
@@ -163,6 +196,7 @@ links in red, and baseline bars as a thin grey line under each bar.
 | open | `.mpp` `.mpt` `.mpx` `.xer` `.pmxml` `.pp` `.pod` `.gan` `.planner` … | `tools/mpp` (MPXJ) converts to MSPDI, then `mspdi.ts` reads it |
 | open | `.xml` (MS Project XML) | `mspdi.ts` directly — no Java needed |
 | open | `.csv` (task list) | `project.ts` `projectFromCsv` |
+| open | `.xlsx` `.xlsm` (task list) | `bun/zip.ts` `unzip`, `xlsxread.ts`, then `projectFromRows` — the CSV reader's columns, nesting from a level/WBS column or Excel's row grouping |
 | save | `.noter.html` | the ordinary note; the plan rides in the document JSON |
 | save | `.xml` (MSPDI) | `mspdi.ts` `toMspdi` — Ctrl S writes it back if the note came from one |
 | export | `.xlsx` | `bun/xlsx.ts`: Tasks, Resources, and Calendar sheets |

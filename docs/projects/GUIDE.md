@@ -34,6 +34,13 @@ Any of these works:
   you are in, at the caret, instead of opening a new note.
 - **Insert → Project plan** starts a fresh one from a small worked plan.
 
+An Excel task list (`.xlsx`) opens the same way: Noter's own export,
+Project's *Export to Excel*, or any sheet with at least a task-name
+column. Columns are found by their headings (Name, Duration, Start,
+Finish, Predecessors, Resource Names, % Complete, Outline Level or WBS,
+Deadline, Notes — English or Romanian); without a level or WBS column,
+Excel's own row grouping says what nests under what.
+
 A plan opened from a file becomes a note with one landscape page holding
 it. Everything MPXJ reads opens: `.mpp` `.mpt` `.mpx`, Primavera `.xer`
 and `.pmxml`, Asta `.pp`, ProjectLibre `.pod`, GanttProject `.gan`,
@@ -127,6 +134,55 @@ units; its constraint (as soon as possible, start no earlier than, must
 start on …) and notes. The line at the top gives its ID, WBS, length,
 and slack, or says it is critical.
 
+### Hours, times of day and calendars
+
+Durations and lags can be hours and minutes as well as days: `4h`,
+`90m`, `1.5d`, `+2h`. A task of half a day ends at 12:00 and the next
+one starts at 13:00; Start and Finish show and take a time when there is
+one (`2026-10-19 13:00`). The bars are drawn to the hour at the Day zoom.
+
+**Calendars.** Besides the plan's own, a plan can have other calendars —
+a 24-hour shift, a short week — made on the **Project & calendar** tab
+(*+ Copy of this*, *+ 24 hours*, rename, remove; each with its own
+working days, hours and holidays). A task works to the one picked in its
+**Calendar** field. Durations stay in the plan's days (8h), so one day
+on a 24-hour calendar takes eight hours of it; links between tasks on
+different calendars meet at the right hour.
+
+**Engine.** *Project & calendar → Scheduler* chooses **Working time**
+(all of the above) or **Whole days (classic)**: the original scheduler,
+whole days on the plan's calendar only. Both give the same dates on a
+plan in whole days.
+
+### Deadlines
+
+A task's **Deadline** (in its details) is the day it should be finished
+by. It does not move the task — as in Project, it shows as a green arrow
+on the chart and pulls in how late the task may finish. Miss it and the
+arrow turns red, the task gets a warning, goes critical (negative slack),
+and its summary is flagged too. The statistics count missed deadlines.
+
+### Split tasks
+
+A task can pause in the middle: arm **Split** in the toolbar and click
+its bar where the pause should start (snapped to whole days, or to the
+hour at the Day zoom), or use *Split in the middle* in its details. The
+pieces are drawn joined by a dotted line; the duration stays the work,
+and the finish (and what follows) moves out by the pause. Each split is
+listed in the details — *after* how much work, *pause* for how long —
+to edit, or × to join the task up again.
+
+### Recurring tasks
+
+**Recurring** in the toolbar makes a task that repeats — a weekly sync,
+a monthly report: name, duration of each (`1h`), daily (working days),
+weekly on chosen days, or monthly on a day of the month, every so many,
+from a date, for a number of times or until a date. A preview says how
+many and when. It becomes a summary (with a repeat icon) and one task per
+occurrence, each held to its day. **Edit recurrence** in the summary's
+details changes the rule and makes the occurrences again; ones that stay
+keep their progress and notes.
+
 ### Network
 
 A box per task, placed one column after the tasks it waits for, so the
@@ -142,9 +198,19 @@ A month at a time, the tasks as bars across their days, today ringed.
 ### Resources
 
 The resource sheet: name, type (work, material, cost), initials, group
-and max units, then how many tasks each has, the work in person-days,
-and its peak load. A resource booked past its max units on any day is
-flagged **over-allocated**, with the day.
+and max units, then how many tasks each has, its work in hours, and its
+peak load. A resource booked past its max units on any day is flagged
+**over-allocated**, with the day.
+
+### Usage
+
+Project's **Resource Usage**: each resource with its tasks under it, and
+the hours of work in each day, week or month (the zoom buttons choose).
+Periods where a person has more work than time are red. Hours come from
+each task's own calendar and splits, so a four-hour job books four hours.
+Click a task to see it in the Gantt chart. A task that works an
+over-booked person on one of their busy days gets a warning in the task
+sheet, and the statistics count the over-allocated resources.
 
 ### Project & calendar
 
@@ -170,7 +236,7 @@ many hours a day, and holidays.
 | `Ctrl F` | Filter |
 | `Ctrl +` / `Ctrl −` | Zoom in / out |
 | `Ctrl A` | Pick every visible task |
-| `Esc` | Drop the pick, then close the planner |
+| `Esc` | Disarm Split, drop the pick, then close the planner |
 
 ## Saving and exporting
 
@@ -202,9 +268,16 @@ MS Project XML holds one plan and nothing else. When the note has more
 in it, Noter says so once, and the rest of the note stays in the
 `.noter.html` if you save that too.
 
+### What stays in Noter
+
+MS Project XML carries times, hour durations and lags, calendars and
+each task's calendar, deadlines, and marks recurring tasks. Two things
+have no plain field in it: a task's **splits** go out as one span from
+start to finish, and a recurring task's **rule** stays behind (its
+occurrences go out as ordinary tasks). Keep the `.noter.html` for those.
+Constraints hold a day, not a time.
+
 ## What is not there (yet)
 
-Scheduling is in whole working days; hours and minutes are rounded up
-to days on the way in. One calendar for the whole plan, no resource
-calendars, no levelling, no costs. See the *Later* list in
+No resource calendars, no levelling, no costs. See the *Later* list in
 [`../BACKLOG.md`](../BACKLOG.md).
