@@ -132,6 +132,13 @@ export function setPlannerExport(handler: (format: ExportFormat, blockId: string
   exportHandler = handler;
 }
 
+/** Set by the shell: the planner's keyboard shortcuts. */
+let helpHandler: () => void = () => {};
+
+export function setPlannerHelp(handler: () => void): void {
+  helpHandler = handler;
+}
+
 /** Set by the shell: a picture of one of a plan's views, or the dialog to choose one. */
 let pictureHandler: (blockId: string, view?: PlanView, format?: "png" | "svg") => void = () => {};
 
@@ -335,6 +342,7 @@ function paintBar(project: Project): void {
         onClick: () => void file.save(),
       }),
       exportButton,
+      h("button.btn.btn--tiny", { text: "Keys", title: "Keyboard shortcuts in the planner (? or F1)", onClick: () => helpHandler() }),
       h("button.btn.btn--primary", { text: "Done", title: "Back to the page (Esc)", onClick: () => planner.close() }),
     ),
   );
@@ -2054,6 +2062,12 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
   const visible = visibleTasks(project, { filter: state.plan.filter }).map((i) => project.tasks[i]!.id);
   const current = state.plan.selection[0] ?? null;
   const key = event.key;
+
+  // The list of keys, before a "?" could start typing a task's name.
+  if (!mod && (key === "?" || key === "F1")) {
+    helpHandler();
+    return true;
+  }
 
   if (mod) {
     const lower = key.toLowerCase();

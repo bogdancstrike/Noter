@@ -74,7 +74,7 @@ import {
   windowChrome,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
-import { discardDialog, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
+import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../shared/pictures";
 import { svgToPng } from "./raster";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
@@ -388,6 +388,7 @@ function viewEntries(): MenuEntry[] {
     { label: "Fit diagram to window", disabled: !studioOpen(), run: zoomToFit },
     { separator: true },
     { label: "Keyboard shortcuts", shortcut: "?", run: () => shortcutSheet() },
+    { label: "Planner keyboard shortcuts", shortcut: "F1 in the planner", run: () => shortcutSheet(true) },
   ];
 }
 
@@ -1283,7 +1284,90 @@ function typing(): boolean {
 }
 
 /** The whole list, and the source of the shortcut sheet under View. */
-const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
+const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[] = [
+  {
+    group: "Planner: tasks",
+    planner: true,
+    rows: [
+      ["Insert", "New task below the picked one"],
+      ["⇧ Insert", "New milestone below the picked one"],
+      ["Del / Backspace", "Delete the picked tasks (with their subtasks), or the picked link"],
+      ["F2, Enter, or just type", "Edit the picked task's name"],
+      ["Double-click a cell", "Edit that cell; dates drop a calendar down"],
+      ["↑ / ↓", "Pick the task above or below"],
+      ["⇧ ↑ / ⇧ ↓", "Extend the pick"],
+      ["Home / End", "Pick the first or last task"],
+      [`${modKey} click / ⇧ click`, "Add a task to the pick, or pick a run"],
+      [`${modKey} A`, "Pick every task on show"],
+      ["Esc", "Disarm Split, drop the pick, then close the planner"],
+    ],
+  },
+  {
+    group: "Planner: outline",
+    planner: true,
+    rows: [
+      ["Alt ⇧ → / Alt ⇧ ←", "Indent, outdent"],
+      ["Alt ⇧ ↑ / Alt ⇧ ↓", "Move among its siblings, subtasks and all"],
+      ["Alt → / Alt ←", "Unfold, fold the picked summary"],
+      ["Alt ⇧ −", "Fold the picked summaries"],
+      ["Alt ⇧ =", "Unfold the picked summaries, all levels"],
+      ["Alt ⇧ *", "Unfold everything"],
+      ["Drag a row", "Move it; further right puts it under the row above"],
+      ["Pick rows, then drag", "Move them together, in order"],
+    ],
+  },
+  {
+    group: "Planner: links",
+    planner: true,
+    rows: [
+      [`${modKey} F2`, "Link the picked tasks, in the order picked"],
+      [`${modKey} ⇧ F2`, "Remove their links"],
+      ["Drag a bar's dot onto a task", "Link them, finish to start"],
+      ["Click a link", "Pick it (Del removes it)"],
+      ["Double-click a link", "Set its type and lag"],
+    ],
+  },
+  {
+    group: "Planner: editing a cell",
+    planner: true,
+    rows: [
+      ["Enter / ⇧ Enter", "Save, and go to the row below or above"],
+      ["Tab / ⇧ Tab", "Save, and edit the next or previous column"],
+      ["Esc", "Leave the cell as it was"],
+      ["Duration", "5, 5d, 2w, 1.5d, 4h, 90m, 0 for a milestone"],
+      ["Start, Finish", "2026-10-19, 19.10.2026, 2026-10-19 13:00"],
+      ["Predecessors", "3, 5SS+2d, 7FF-4h — rows by number"],
+      ["Resource Names", "Ana, Dan[50%] — new names become resources"],
+    ],
+  },
+  {
+    group: "Planner: chart (mouse)",
+    planner: true,
+    rows: [
+      ["Drag a bar", "Move the task (an auto task gets start no earlier than)"],
+      ["Drag a bar's right end", "Change its duration"],
+      ["Drag the handle at a bar's foot", "Set its % complete"],
+      ["Split, then click a bar", "Pause the task there"],
+      ["Double-click a bar", "Open its details"],
+      ["Right-click a row or a bar", "The task menu"],
+      ["Click the Timeline strip", "Scroll the chart there"],
+    ],
+  },
+  {
+    group: "Planner: views and files",
+    planner: true,
+    rows: [
+      [`${modKey} + / ${modKey} −`, "Zoom in, zoom out (Day, Week, Month)"],
+      [`${modKey} F`, "Filter the tasks"],
+      [`${modKey} Z / ${modKey} ⇧ Z`, "Undo, redo"],
+      [`${modKey} S / ${modKey} ⇧ S`, "Save, save as (Noter note or MS Project XML)"],
+      [`${modKey} ⇧ N`, "New project plan"],
+      ["Date picker: arrows", "A day, or a week up and down"],
+      ["Date picker: Page Up / Page Down", "A month back or on"],
+      ["Date picker: Enter / Esc", "Pick, close"],
+      ["? or F1", "This list"],
+    ],
+  },
   {
     group: "Notes",
     rows: [
@@ -1390,12 +1474,14 @@ const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
   },
 ];
 
-function shortcutSheet(): void {
-  modal("Keyboard shortcuts", (close) => [
+/** The shortcut sheet: everything, or (from the planner) the planner's keys first. */
+function shortcutSheet(onlyPlanner = false): void {
+  const sections = onlyPlanner ? SHORTCUTS.filter((section) => section.planner) : [...SHORTCUTS.filter((s) => !s.planner), ...SHORTCUTS.filter((s) => s.planner)];
+  modal(onlyPlanner ? "Planner keyboard shortcuts" : "Keyboard shortcuts", (close) => [
     h(
       "div.modal__body.shortcuts",
       {},
-      ...SHORTCUTS.map((section) =>
+      ...sections.map((section) =>
         h(
           "section.shortcuts__group",
           {},
@@ -1411,9 +1497,24 @@ function shortcutSheet(): void {
         ),
       ),
     ),
-    h("div.modal__foot", {}, h("button.btn.btn--primary", { text: "Close", onClick: close })),
+    h(
+      "div.modal__foot",
+      {},
+      onlyPlanner
+        ? h("button.btn.btn--quiet", {
+            text: "All of Noter's shortcuts",
+            onClick: () => {
+              close();
+              shortcutSheet(false);
+            },
+          })
+        : null,
+      h("button.btn.btn--primary", { text: "Close", onClick: close }),
+    ),
   ]);
 }
+
+setPlannerHelp(() => shortcutSheet(true));
 
 /**
  * Copy, cut, paste and duplicate for whole blocks: what the studio
@@ -1673,6 +1774,12 @@ document.addEventListener("keydown", (event) => {
 
   if (plannerOpen()) {
     if (plannerKey(event, inText)) event.preventDefault();
+    return;
+  }
+
+  if (event.key === "F1") {
+    event.preventDefault();
+    shortcutSheet();
     return;
   }
 

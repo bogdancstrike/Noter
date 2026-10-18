@@ -268,6 +268,10 @@ many hours a day, and holidays.
 
 ## Keys
 
+All of these are in the app: **Keys** in the planner's bar, or `?` or
+`F1` in the planner, lists the planner's shortcuts (and, one click on,
+all of Noter's); **View → Planner keyboard shortcuts** does the same.
+
 | Key | Does |
 | --- | --- |
 | `Insert` (`Shift Insert`) | New task (milestone) under the picked one |
