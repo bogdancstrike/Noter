@@ -2,4 +2,5 @@ node_modules/
 build/
 *.log
 tools/pdf/.venv/
+tools/mpp/.venv/
 .idea/

@@ -1,0 +1,19 @@
+# The project-file reader.
+#
+# Microsoft Project's .mpp is an undocumented binary format; MPXJ is the
+# library that reads it (and Primavera, Asta, Phoenix, ProjectLibre,
+# GanttProject, Planner and the rest). It is Java, reached here through
+# its Python packaging, so a JDK or JRE 11+ must be on PATH.
+#
+# `convert.py` turns any file MPXJ knows into MS Project XML, which
+# `src/shared/mspdi.ts` then reads: one reader in the app for all of them.
+# `uv sync` here sets it up; `src/bun/projectfiles.ts` runs it.
+[project]
+name = "noter-mpp"
+version = "0.1.0"
+description = "Converts Microsoft Project and other project files to MS Project XML with MPXJ."
+requires-python = ">=3.10"
+dependencies = ["mpxj>=13", "jpype1>=1.5"]
+
+[tool.uv]
+package = false

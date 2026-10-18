@@ -9,11 +9,20 @@ import {
   markSeen,
   readDoc,
   readImage,
+  rememberRecent,
   samplePath,
   withExtension,
   writeDoc,
   writeExport,
 } from "./files";
+import {
+  isProjectFile,
+  openProject,
+  PROJECT_EXTENSIONS,
+  readProjectBytes,
+  writeProject,
+} from "./projectfiles";
+import { projectDoc } from "../shared/document";
 import type {
   AppRPC,
   DirectoryListing,
@@ -24,6 +33,7 @@ import type {
   OpenManyResult,
   OpenResult,
   PickImageResult,
+  SaveFormat,
   SaveResult,
   WindowAction,
 } from "../shared/types";
@@ -75,6 +85,22 @@ async function pickFolder(): Promise<string | null> {
   return picked.filter(Boolean)[0] ?? null;
 }
 
+/**
+ * Opens whatever was chosen: a note, or a project file as a note holding
+ * its plan. MS Project XML keeps its path, so saving writes it back; a
+ * binary plan does not, since `.mpp` cannot be written.
+ */
+async function readAny(path: string): Promise<{ path: string | null; doc: NoterDoc; format?: SaveFormat }> {
+  const full = resolve(path);
+  if (isProjectFile(full)) {
+    const doc = await openProject(full);
+    const keepsPath = /\.xml$/i.test(full);
+    rememberRecent(full);
+    return { path: keepsPath ? full : null, doc, format: "mspdi" };
+  }
+  return { path: full, doc: readDoc(full) };
+}
+
 function failed(message: string): SaveResult {
   return { cancelled: true, path: null, message };
 }
@@ -100,10 +126,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         const chosen = path ?? (await pickNotes(false))[0];
         if (!chosen) return { cancelled: true, path: null, doc: null, message: "" };
         try {
-          const doc = readDoc(chosen);
-          const full = resolve(chosen);
+          const { path: full, doc, format } = await readAny(chosen);
           win.setTitle(titleFor(full));
-          return { cancelled: false, path: full, doc, message: `Opened ${basename(full)}` };
+          return { cancelled: false, path: full, doc, format, message: `Opened ${basename(chosen)}` };
         } catch (error) {
           return {
             cancelled: true,
@@ -124,19 +149,21 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         const chosen = paths?.length ? paths : await pickNotes(true);
         if (!chosen.length) return { cancelled: true, opened: [], message: "" };
 
-        const opened: { path: string | null; doc: NoterDoc }[] = [];
+        const opened: { path: string | null; doc: NoterDoc; format?: SaveFormat }[] = [];
         const failures: string[] = [];
         for (const candidate of chosen) {
           try {
-            opened.push({ path: resolve(candidate), doc: readDoc(candidate) });
-          } catch {
-            failures.push(basename(candidate));
+            opened.push(await readAny(candidate));
+          } catch (error) {
+            // A project file says why, which is usually Java or tools/mpp.
+            const why = isProjectFile(candidate) && error instanceof Error ? ` (${error.message})` : "";
+            failures.push(`${basename(candidate)}${why}`);
           }
         }
         if (opened.length) win.setTitle(titleFor(opened[opened.length - 1]!.path));
 
         const message = opened.length
-          ? `Opened ${opened.length === 1 ? basename(opened[0]!.path!) : `${opened.length} notes`}` +
+          ? `Opened ${opened.length === 1 ? opened[0]!.doc.title : `${opened.length} notes`}` +
             (failures.length ? ` \u00b7 could not read ${failures.join(", ")}` : "")
           : `Could not read ${failures.join(", ")}`;
         return { cancelled: false, opened, message };
@@ -155,6 +182,57 @@ const rpc = BrowserView.defineRPC<AppRPC>({
             path: null,
             doc,
             message: `Imported ${basename(chosen)}. Save it to keep it.`,
+          };
+        } catch (error) {
+          return {
+            cancelled: true,
+            path: null,
+            doc: null,
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+
+      openProject: async ({
+        path,
+        bytes,
+        name,
+      }: {
+        path?: string;
+        bytes?: string;
+        name?: string;
+      }): Promise<OpenResult> => {
+        try {
+          if (bytes !== undefined) {
+            const project = await readProjectBytes(bytes, name ?? "plan.mpp");
+            return {
+              cancelled: false,
+              path: null,
+              doc: projectDoc(project),
+              format: "mspdi",
+              message: `Opened ${name ?? "the plan"}. Saving writes MS Project XML.`,
+            };
+          }
+          const chosen =
+            path ??
+            (
+              await Utils.openFileDialog({
+                startingFolder: homeDirectory(),
+                allowedFileTypes: [...PROJECT_EXTENSIONS, ".xml", ".csv"].map((ext) => ext.slice(1)).join(","),
+                canChooseFiles: true,
+                canChooseDirectory: false,
+                allowsMultipleSelection: false,
+              })
+            ).filter(Boolean)[0];
+          if (!chosen) return { cancelled: true, path: null, doc: null, message: "" };
+          const opened = await readAny(chosen);
+          win.setTitle(titleFor(opened.path));
+          return {
+            cancelled: false,
+            ...opened,
+            message: opened.path
+              ? `Opened ${basename(chosen)}`
+              : `Opened ${basename(chosen)}. Saving writes MS Project XML beside it.`,
           };
         } catch (error) {
           return {
@@ -194,11 +272,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       /* ------------------------------ save ------------------------------ */
 
-      saveFile: ({ doc, path }: { doc: NoterDoc; path: string | null }): SaveResult => {
+      saveFile: ({ doc, path, format }: { doc: NoterDoc; path: string | null; format?: SaveFormat }): SaveResult => {
         // Never invent a file name: an unsaved note goes through Save as.
         if (!path) return { cancelled: true, path: null, message: "", needsSaveAs: true };
         try {
-          const written = writeDoc(doc, path);
+          const written = format === "mspdi" ? writeProject(doc, path, "mspdi") : writeDoc(doc, path);
           win.setTitle(titleFor(written));
           return { cancelled: false, path: written, message: `Saved ${basename(written)}` };
         } catch (error) {
@@ -210,16 +288,22 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         doc,
         directory,
         filename,
+        format,
       }: {
         doc: NoterDoc;
         directory?: string;
         filename?: string;
+        format?: SaveFormat;
       }): Promise<SaveResult> => {
         const folder = directory ?? (await pickFolder());
         if (!folder) return { cancelled: true, path: null, message: "" };
         const name = (filename ?? "").trim() || `${doc.title || "note"}`;
         try {
-          const written = writeDoc(doc, withExtension(join(folder, name)));
+          const written =
+            format === "mspdi"
+              ? writeProject(doc, join(folder, `${name.replace(/\.(noter\.html|html|xml|mpp)$/i, "")}.xml`), "mspdi")
+              : writeDoc(doc, withExtension(join(folder, name)));
+          if (format === "mspdi") rememberRecent(written);
           win.setTitle(titleFor(written));
           return { cancelled: false, path: written, message: `Saved ${basename(written)}` };
         } catch (error) {
@@ -245,19 +329,20 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         const folder = directory ?? (await pickFolder());
         if (!folder) return { cancelled: true, path: null, message: "" };
         const stem = ((filename ?? "").trim() || doc.title || "note").replace(
-          /\.(noter\.)?(html|svg|json|pdf|docx)$/i,
+          /\.(noter\.)?(html|svg|json|pdf|docx|xml|xlsx|csv)$/i,
           "",
         );
-        const suffix =
-          format === "html"
-            ? ".noter.html"
-            : format === "svg"
-              ? ".svg"
-              : format === "pdf"
-                ? ".pdf"
-                : format === "docx"
-                  ? ".docx"
-                  : ".noter.json";
+        const SUFFIX: Record<ExportFormat, string> = {
+          html: ".noter.html",
+          svg: ".svg",
+          pdf: ".pdf",
+          docx: ".docx",
+          json: ".noter.json",
+          mspdi: ".xml",
+          xlsx: ".xlsx",
+          csv: ".csv",
+        };
+        const suffix = SUFFIX[format];
         try {
           const written = await writeExport(doc, join(folder, `${stem}${suffix}`), format, diagramId, rasters);
           return { cancelled: false, path: null, message: `Exported ${basename(written)}` };

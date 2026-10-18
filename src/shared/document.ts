@@ -172,6 +172,20 @@ export function projectBlock(project: Project = starterProject(), caption = ""):
   return { kind: "project", id: newId("pj"), caption, project };
 }
 
+/**
+ * A note made from a plan: what opening a project file gives you. One
+ * landscape page, since a Gantt chart is wider than it is tall, named
+ * after the plan, with the plan's own facts as the caption's place.
+ */
+export function projectDoc(project: Project): NoterDoc {
+  const doc = emptyDoc(project.name || "Project");
+  const page = newPage(project.name || "Plan", [projectBlock(project)]);
+  page.orientation = "landscape";
+  page.showTitle = false;
+  doc.pages = [page];
+  return doc;
+}
+
 export function newBlock(kind: BlockKind): Block {
   switch (kind) {
     case "heading":

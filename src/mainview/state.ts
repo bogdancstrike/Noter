@@ -12,6 +12,7 @@ import type {
   PageRole,
   PrintSetup,
   Project,
+  SaveFormat,
   TableBlock,
   WindowAction,
 } from "../shared/types";
@@ -24,6 +25,7 @@ import {
   newBlock,
   newPage,
   paragraph,
+  projectDoc,
 } from "../shared/document";
 import { fitCanvas, newId } from "../shared/diagram";
 import {
@@ -49,6 +51,8 @@ import {
 } from "../shared/clip";
 import { isBlank } from "../shared/richtext";
 import { docFromHtml } from "../shared/import";
+import { looksLikeMspdi, projectFromMspdi } from "../shared/mspdi";
+import { projectFromCsv } from "../shared/project";
 import { fromHtml, normalizeDoc } from "../shared/serialize";
 import { toast } from "./dom";
 import { docxRasters } from "./raster";
@@ -141,6 +145,8 @@ export interface Session {
   id: string;
   doc: NoterDoc;
   path: string | null;
+  /** What a save writes: the note, or its plan as MS Project XML. */
+  format: SaveFormat;
   dirty: boolean;
   pageId: string;
   blockId: string | null;
@@ -166,12 +172,13 @@ export interface UIState {
 
 let sessionCount = 0;
 
-function newSession(doc: NoterDoc, path: string | null): Session {
+function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "noter"): Session {
   sessionCount += 1;
   return {
     id: `s${sessionCount}${Math.random().toString(36).slice(2, 6)}`,
     doc,
     path,
+    format,
     dirty: false,
     pageId: doc.pages[0]!.id,
     blockId: null,
@@ -1226,11 +1233,12 @@ export function refit(): void {
  * empty tab behind; a file that is already open is brought forward
  * instead of being opened twice.
  */
-function adopt(doc: NoterDoc, path: string | null): Session {
+function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter"): Session {
   if (path) {
     const already = sessions.find((session) => session.path === path);
     if (already) {
       already.doc = doc;
+      already.format = format;
       already.dirty = false;
       already.past.length = 0;
       already.future.length = 0;
@@ -1244,6 +1252,7 @@ function adopt(doc: NoterDoc, path: string | null): Session {
   if (untouched(current)) {
     current.doc = doc;
     current.path = path;
+    current.format = format;
     current.dirty = false;
     current.pageId = doc.pages[0]!.id;
     current.blockId = null;
@@ -1258,7 +1267,7 @@ function adopt(doc: NoterDoc, path: string | null): Session {
     return current;
   }
 
-  const session = newSession(doc, path);
+  const session = newSession(doc, path, format);
   sessions.splice(sessions.indexOf(current) + 1, 0, session);
   activeSessionId = session.id;
   settleOpened();
@@ -1408,7 +1417,7 @@ export const file = {
     if (path) {
       const result = await rpc.openFile({ path });
       if (result.doc) {
-        adopt(result.doc, result.path);
+        adopt(result.doc, result.path, result.format);
         toast(result.message, "ok");
       } else if (result.message) {
         toast(result.message, "error");
@@ -1416,7 +1425,7 @@ export const file = {
       return;
     }
     const result = await rpc.openFiles({});
-    for (const opened of result.opened) adopt(opened.doc, opened.path);
+    for (const opened of result.opened) adopt(opened.doc, opened.path, opened.format);
     if (result.message) toast(result.message, result.opened.length ? "ok" : "error");
   },
 
@@ -1441,9 +1450,40 @@ export const file = {
     }
   },
 
+  /**
+   * A project file: .mpp and friends, MS Project XML, a CSV task list.
+   * With no path the panel asks, filtered to the kinds it can read.
+   */
+  async openProject(path?: string): Promise<void> {
+    toast("Reading the plan\u2026", "info");
+    const result = await rpc.openProject(path ? { path } : {});
+    if (result.doc) {
+      adopt(result.doc, result.path, result.format ?? "mspdi");
+      toast(result.message, "ok");
+    } else if (result.message) {
+      toast(result.message, "error");
+    }
+  },
+
+  /** A plan dropped on the window: it has no path, so its bytes make the trip. */
+  async dropProject(item: File): Promise<void> {
+    toast(`Reading ${item.name}\u2026`, "info");
+    const buffer = new Uint8Array(await item.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+    const result = await rpc.openProject({ bytes: btoa(binary), name: item.name });
+    if (result.doc) {
+      adopt(result.doc, null, "mspdi");
+      toast(result.message, "ok");
+    } else {
+      toast(result.message || `Could not read ${item.name}`, "error");
+    }
+  },
+
   /** Returns true when the note ended up on disk. */
   async save(): Promise<boolean> {
-    const result = await rpc.saveFile({ doc: forSaving(), path: state.path });
+    if (state.path && activeNote().format === "mspdi") warnPlanOnly();
+    const result = await rpc.saveFile({ doc: forSaving(), path: state.path, format: activeNote().format });
     if (result.needsSaveAs) return saveAsPrompt();
     if (result.cancelled) {
       if (result.message) toast(result.message, "error");
@@ -1458,12 +1498,14 @@ export const file = {
     return true;
   },
 
-  async saveAs(directory?: string, filename?: string): Promise<boolean> {
-    const result = await rpc.saveFileAs({ doc: forSaving(), directory, filename });
+  async saveAs(directory?: string, filename?: string, format: SaveFormat = activeNote().format): Promise<boolean> {
+    if (format === "mspdi") warnPlanOnly();
+    const result = await rpc.saveFileAs({ doc: forSaving(), directory, filename, format });
     if (result.cancelled) {
       if (result.message) toast(result.message, "error");
       return false;
     }
+    activeNote().format = format;
     state.path = result.path;
     state.dirty = false;
     void refreshRecent();
@@ -1509,6 +1551,21 @@ export const file = {
    * it can be, which is what the import does.
    */
   async openText(source: string, name: string): Promise<void> {
+    // A plan as text — MS Project XML or a CSV task list — reads right here.
+    if (/\.xml$/i.test(name) && looksLikeMspdi(source)) {
+      try {
+        adopt(projectDoc(projectFromMspdi(source, name.replace(/\.[^.]+$/, ""))), null, "mspdi");
+        toast(`Opened ${name}. Save to give it a home.`, "ok");
+      } catch (error) {
+        toast(error instanceof Error ? error.message : String(error), "error");
+      }
+      return;
+    }
+    if (/\.csv$/i.test(name)) {
+      adopt(projectDoc(projectFromCsv(source, name.replace(/\.[^.]+$/, ""))), null, "noter");
+      toast(`Read ${name} as a plan. Save to keep it.`, "ok");
+      return;
+    }
     const own = fromHtml(source);
     const doc = own ?? (/\.x?html?$/i.test(name) ? docFromHtml(source, { title: name.replace(/\.[^.]+$/, "") }) : null);
     if (!doc) {
@@ -1522,6 +1579,29 @@ export const file = {
     );
   },
 };
+
+/**
+ * MS Project XML holds one plan and nothing else, so a note with more in
+ * it says so — once per note, not at every Ctrl S.
+ */
+const warned = new Set<string>();
+
+function warnPlanOnly(): void {
+  const note = activeNote();
+  if (warned.has(note.id)) return;
+  const blocks = note.doc.pages.flatMap((page) => page.blocks);
+  const plans = blocks.filter((block) => block.kind === "project").length;
+  const other = blocks.filter((block) => block.kind !== "project" && !(block.kind === "paragraph" && !block.html.trim())).length;
+  if (plans > 1 || other) {
+    warned.add(note.id);
+    toast(
+      plans > 1
+        ? "MS Project XML holds one plan: the first one is written. Save as a note to keep the rest."
+        : "Only the plan goes into the MS Project XML. Save as a note to keep the rest of the page.",
+      "info",
+    );
+  }
+}
 
 /**
  * Save as needs a folder and a name. The folder comes from the native
@@ -1558,6 +1638,11 @@ export const windowChrome = {
 export function fileName(): string {
   const name = state.path ? state.path.split(/[\\/]/).pop()! : "Untitled note";
   return `${name}${state.dirty ? " *" : ""}`;
+}
+
+/** How the note in front saves: as itself, or as its plan in MS Project XML. */
+export function saveFormat(): SaveFormat {
+  return activeNote().format;
 }
 
 /** The short name a tab wears: the file, or the note's own title. */

@@ -15,6 +15,7 @@ import {
   newId,
 } from "./diagram";
 import { defaultPrint, emptyDoc, imageSource, newPage, paragraph } from "./document";
+import { renderGantt } from "./gantt";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
 import { assignUids, defaultCalendar, defaultView, isIsoDate, schedule, tidyLevels, todayIso } from "./project";
@@ -1322,6 +1323,10 @@ export function toSvg(doc: NoterDoc, blockId?: string): string {
       }
       if (block.kind === "sequence" && (!blockId || block.id === blockId)) {
         return renderSequence(block.sequence);
+      }
+      // A plan only when asked for by name: "the first drawing" means a diagram.
+      if (block.kind === "project" && blockId && block.id === blockId) {
+        return renderGantt(block.project, { folding: false }).svg;
       }
     }
   }

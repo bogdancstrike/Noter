@@ -1334,12 +1334,14 @@ export interface OpenResult {
   path: string | null;
   doc: NoterDoc | null;
   message: string;
+  /** How a save should write it back; a note when absent. */
+  format?: SaveFormat;
 }
 
 /** What one Open command brought back: the app opens a tab per note. */
 export interface OpenManyResult {
   cancelled: boolean;
-  opened: { path: string | null; doc: NoterDoc }[];
+  opened: { path: string | null; doc: NoterDoc; format?: SaveFormat }[];
   message: string;
 }
 
@@ -1355,7 +1357,15 @@ export interface SaveResult {
  * `pdf` goes through WeasyPrint; see `src/bun/pdf.ts`. `docx` is
  * written by `src/bun/docx.ts`.
  */
-export type ExportFormat = "html" | "svg" | "json" | "pdf" | "docx";
+export type ExportFormat = "html" | "svg" | "json" | "pdf" | "docx" | "mspdi" | "xlsx" | "csv";
+
+/**
+ * What a save writes: the note itself, or its plan as MS Project XML.
+ * A note opened from a project file remembers which, so Ctrl S writes
+ * the file back in the format it came in (as far as that can be done:
+ * `.mpp` comes back as XML).
+ */
+export type SaveFormat = "noter" | "mspdi";
 
 /**
  * A picture chosen from disk, already turned into a data URI: the
@@ -1403,10 +1413,19 @@ export type AppRPC = {
        * The view owns the open documents, so it says which file this
        * one belongs to; a note with no path comes back needing Save as.
        */
-      saveFile: { params: { doc: NoterDoc; path: string | null }; response: SaveResult };
+      saveFile: { params: { doc: NoterDoc; path: string | null; format?: SaveFormat }; response: SaveResult };
       saveFileAs: {
-        params: { doc: NoterDoc; directory?: string; filename?: string };
+        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat };
         response: SaveResult;
+      };
+      /**
+       * A project file — .mpp and everything else MPXJ reads, MS Project
+       * XML, CSV — as a note holding the plan. `bytes` (base64) is for a
+       * file dropped on the window, which comes with no path.
+       */
+      openProject: {
+        params: { path?: string; bytes?: string; name?: string };
+        response: OpenResult;
       };
       exportFile: {
         params: {
@@ -1414,7 +1433,7 @@ export type AppRPC = {
           format: ExportFormat;
           directory?: string;
           filename?: string;
-          /** Which diagram to write, for the SVG export. */
+          /** Which drawing to write, for the SVG export, or which plan for the project formats. */
           diagramId?: string;
           /** PNG data URIs by block id, drawn by the view for the Word export. */
           rasters?: Record<string, string>;

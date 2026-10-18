@@ -27,6 +27,11 @@ export default {
       "tools/pdf/pyproject.toml": "tools/pdf/pyproject.toml",
       "tools/pdf/uv.lock": "tools/pdf/uv.lock",
       "tools/pdf/.python-version": "tools/pdf/.python-version",
+      // The project-file reader (MPXJ), set up the same way on first use.
+      "tools/mpp/pyproject.toml": "tools/mpp/pyproject.toml",
+      "tools/mpp/uv.lock": "tools/mpp/uv.lock",
+      "tools/mpp/.python-version": "tools/mpp/.python-version",
+      "tools/mpp/convert.py": "tools/mpp/convert.py",
     },
     mac: {
       icons: "assets/icon.iconset",

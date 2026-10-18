@@ -59,6 +59,7 @@ import {
   planner,
   redo,
   renameDoc,
+  saveFormat,
   setPrint,
   rpc,
   setLoadedHook,
@@ -95,6 +96,7 @@ function fileEntries(): MenuEntry[] {
   return [
     { label: "New note", shortcut: `${modKey} N`, run: () => void file.new() },
     { label: "Open note", shortcut: `${modKey} O`, run: () => void file.open() },
+    { label: "Open a project file (.mpp, .xml, .csv …)", run: () => void file.openProject() },
     { label: "Import an HTML document", run: () => void file.import() },
     { label: "Open sample", run: () => void file.sample() },
     { separator: true },
@@ -114,6 +116,16 @@ function fileEntries(): MenuEntry[] {
     { label: "Export PDF", run: () => void exportAs("pdf") },
     { label: "Export Word document", run: () => void exportAs("docx") },
     { label: "Export SVG of a drawing", run: () => void exportDiagram() },
+    ...(countBlocks(state.doc, "project")
+      ? ([
+          { separator: true },
+          { label: "Export MS Project XML", run: () => void exportPlan("mspdi") },
+          { label: "Export Excel workbook", run: () => void exportPlan("xlsx") },
+          { label: "Export CSV task list", run: () => void exportPlan("csv") },
+          { label: "Export SVG of a plan", run: () => void exportPlan("svg") },
+          { separator: true },
+        ] as MenuEntry[])
+      : []),
     { label: "Export JSON", run: () => void exportAs("json") },
     {
       label: "Reveal in file manager",
@@ -270,6 +282,8 @@ function insertEntries(): MenuEntry[] {
     { label: "Sign-in sequence", run: () => void insertSequence("auth") },
     { label: "Write path sequence", run: () => void insertSequence("order") },
     { label: "Retry loop sequence", run: () => void insertSequence("retry") },
+    { separator: true },
+    { label: "Project plan from a file\u2026", run: () => void insertPlanFromFile() },
     { separator: true },
     { label: "New page", run: () => pages.add() },
   ];
@@ -786,10 +800,17 @@ function renameNote(): void {
  * through the open panel and takes the name here.
  * ------------------------------------------------------------------ */
 
+/** A "save as type" choice: each option names the extension it writes. */
+interface TypeChoice {
+  options: { value: string; label: string; extension: string }[];
+  value: string;
+}
+
 function nameDialog(
   title: string,
   suggestion: string,
-  onAccept: (directory: string, filename: string) => Promise<void>,
+  onAccept: (directory: string, filename: string, type?: string) => Promise<void>,
+  types?: TypeChoice,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let listing: DirectoryListing = { path: "", parent: null, entries: [] };
@@ -799,6 +820,24 @@ function nameDialog(
       title,
       (close) => {
         const nameInput = h("input", { value: suggestion, id: "save-name" }) as HTMLInputElement;
+        let type = types?.value;
+        // Switching the type swaps the extension, as a native Save panel does.
+        const typePicker = types
+          ? select(
+              types.options.map((option) => ({ value: option.value, label: option.label })),
+              types.value,
+              (value) => {
+                const from = types.options.find((option) => option.value === type);
+                const to = types.options.find((option) => option.value === value);
+                type = value;
+                if (!from || !to) return;
+                const name = nameInput.value;
+                nameInput.value = name.toLowerCase().endsWith(from.extension)
+                  ? `${name.slice(0, -from.extension.length)}${to.extension}`
+                  : `${name.replace(/\.[^.]*$/, "")}${to.extension}`;
+              },
+            )
+          : null;
         const pathLabel = h("div.browser__path", { text: "" });
         const list = h("div.browser__list", {});
 
@@ -834,7 +873,7 @@ function nameDialog(
           if (!name) return;
           done = true;
           close();
-          await onAccept(listing.path, name);
+          await onAccept(listing.path, name, type);
           resolve(true);
         };
 
@@ -852,8 +891,9 @@ function nameDialog(
               {},
               h("label", { text: "File name" }),
               nameInput,
-              h("p.hint", { text: "Saved as a .noter.html file unless you are exporting." }),
+              typePicker ? null : h("p.hint", { text: "Saved as a .noter.html file unless you are exporting." }),
             ),
+            typePicker ? h("div.field", {}, h("label", { text: "Save as type" }), typePicker) : null,
             h(
               "div.row",
               {},
@@ -885,20 +925,90 @@ function safeName(value: string): string {
   return (value || "note").replace(/[\\/:*?"<>|]/g, "-");
 }
 
+/**
+ * Save as. A note holding a plan can also be saved as MS Project XML;
+ * one that came from a project file starts on that choice.
+ */
 async function saveAsDialog(): Promise<boolean> {
-  return nameDialog("Save note as", `${safeName(state.doc.title)}.noter.html`, async (dir, name) => {
-    await file.saveAs(dir, name);
-  });
+  const hasPlan = countBlocks(state.doc, "project") > 0;
+  const format = hasPlan ? saveFormat() : "noter";
+  const extension = format === "mspdi" ? ".xml" : ".noter.html";
+  return nameDialog(
+    "Save note as",
+    `${safeName(state.doc.title)}${extension}`,
+    async (dir, name, type) => {
+      await file.saveAs(dir, name, type === "mspdi" ? "mspdi" : "noter");
+    },
+    hasPlan
+      ? {
+          value: format,
+          options: [
+            { value: "noter", label: "Noter note (.noter.html) — everything in the note", extension: ".noter.html" },
+            { value: "mspdi", label: "MS Project XML (.xml) — opens in Microsoft Project", extension: ".xml" },
+          ],
+        }
+      : undefined,
+  );
 }
+
+const EXPORT_TITLE: Partial<Record<ExportFormat, string>> = {
+  docx: "Export Word document",
+  mspdi: "Export MS Project XML",
+  xlsx: "Export Excel workbook",
+  csv: "Export CSV task list",
+};
+
+const EXPORT_EXTENSION: Record<ExportFormat, string> = {
+  html: "noter.html",
+  json: "noter.json",
+  svg: "svg",
+  pdf: "pdf",
+  docx: "docx",
+  mspdi: "xml",
+  xlsx: "xlsx",
+  csv: "csv",
+};
 
 async function exportAs(format: ExportFormat, diagramId?: string): Promise<void> {
   await nameDialog(
-    format === "docx" ? "Export Word document" : `Export ${format.toUpperCase()}`,
-    `${safeName(state.doc.title)}.${format === "json" ? "noter.json" : format}`,
+    EXPORT_TITLE[format] ?? `Export ${format.toUpperCase()}`,
+    `${safeName(state.doc.title)}.${EXPORT_EXTENSION[format]}`,
     async (dir, name) => {
       await file.export(format, dir, name, diagramId);
     },
   );
+}
+
+/** The plan formats: which plan, when the note holds more than one. */
+async function exportPlan(format: "mspdi" | "xlsx" | "csv" | "svg"): Promise<void> {
+  const found = state.doc.pages.flatMap((page) =>
+    page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
+  );
+  if (!found.length) {
+    toast("This note has no project plan. Insert one, or open a project file.", "error");
+    return;
+  }
+  const preferred = found.find((entry) => entry.block.id === state.plan.blockId) ?? (found.length === 1 ? found[0] : null);
+  if (preferred) {
+    await exportAs(format, preferred.block.id);
+    return;
+  }
+  modal("Export which plan?", (close) => [
+    h(
+      "div.modal__body",
+      {},
+      ...found.map((entry) =>
+        h("button.browser__row", {
+          text: `${entry.page.title} — ${blockSummary(entry.block)}`,
+          onClick: () => {
+            close();
+            void exportAs(format, entry.block.id);
+          },
+        }),
+      ),
+    ),
+    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
+  ]);
 }
 
 /** Which drawing to write out, when the note has more than one. */
@@ -978,6 +1088,25 @@ async function insertSequence(kind: SequenceTemplateKind): Promise<void> {
   paint("doc", "sidebar");
   const named = SEQUENCE_TEMPLATES.find((entry) => entry.id === kind);
   toast(`${named?.label ?? "Sequence"} added`, "ok");
+}
+
+/**
+ * A plan read from a project file, dropped into the note at the caret
+ * rather than opened as a note of its own.
+ */
+async function insertPlanFromFile(): Promise<void> {
+  const result = await rpc.openProject({});
+  const plan = result.doc?.pages[0]?.blocks.find((block) => block.kind === "project");
+  if (!plan || plan.kind !== "project") {
+    if (result.message) toast(result.message, result.cancelled ? "error" : "info");
+    return;
+  }
+  const id = blocks.insert("project", state.blockId);
+  const site = findBlock(state.doc, id);
+  if (!site || site.block.kind !== "project") return;
+  site.block.project = plan.project;
+  paint("doc", "sidebar");
+  toast(`${plan.project.name} added`, "ok");
 }
 
 /* ------------------------------------------------------------------ *
@@ -1461,6 +1590,9 @@ document.addEventListener("keydown", (event) => {
  * Dropping a file on the window
  * ------------------------------------------------------------------ */
 
+/** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
+const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
+
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();
@@ -1468,8 +1600,13 @@ window.addEventListener("drop", (event) => {
   if (!dropped.length) return;
   // Several files at once: each opens in its own tab, in the order they
   // were dropped.
+  // A binary plan (.mpp and the rest) goes to the Bun process as bytes;
+  // everything else, plan XML and CSV included, reads as text here.
   void (async () => {
-    for (const item of dropped) await file.openText(await item.text(), item.name);
+    for (const item of dropped) {
+      if (BINARY_PLAN.test(item.name)) await file.dropProject(item);
+      else await file.openText(await item.text(), item.name);
+    }
   })();
 });
 

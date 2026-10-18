@@ -12,6 +12,7 @@ import { docFromHtml } from "../shared/import";
 import { fromHtml, toHtml, toJson, toSvg } from "../shared/serialize";
 import { toDocx } from "./docx";
 import { writePdf } from "./pdf";
+import { PROJECT_EXTENSIONS, writeProject } from "./projectfiles";
 
 export const ROOT_DIR = join(homedir(), "Noter");
 export const PREFS_PATH = join(ROOT_DIR, "preferences.json");
@@ -130,6 +131,7 @@ export async function writeExport(
   const full = resolve(path);
   mkdirSync(dirname(full), { recursive: true });
   if (format === "pdf") return writePdf(doc, full);
+  if (format === "mspdi" || format === "xlsx" || format === "csv") return writeProject(doc, full, format, diagramId);
   if (format === "docx") {
     writeFileSync(full, toDocx(doc, { rasters }));
     return full;
@@ -194,7 +196,8 @@ export function withExtension(path: string): string {
 }
 
 export function looksLikeNote(name: string): boolean {
-  return /\.(noter\.html|html|noter\.json|json)$/i.test(name);
+  const lower = name.toLowerCase();
+  return /\.(noter\.html|html|noter\.json|json|xml|csv)$/.test(lower) || PROJECT_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
 /* ------------------------------------------------------------------ *
@@ -260,7 +263,7 @@ function writePrefs(): void {
   }
 }
 
-function rememberRecent(path: string): void {
+export function rememberRecent(path: string): void {
   recent = [path, ...recent.filter((entry) => entry !== path)].slice(0, RECENT_LIMIT);
   writePrefs();
 }
