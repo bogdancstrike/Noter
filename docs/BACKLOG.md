@@ -58,6 +58,14 @@ The items that were under *Later*, one commit each.
 | 14 | Import task lists from Excel (`.xlsx`) | done |
 | 15 | Docs for all of the above | done |
 
+## Round three: MS Project round trips, pictures of every view
+
+| # | Step | Status |
+| --- | --- | --- |
+| 16 | MS Project XML written in the schema's element order (checked by test), splits as Project's time-phased work, recurring rule in Text30, finish constraints at day end; MPXJ as a second opinion in the tests | done |
+| 17 | PNG and SVG of every view: Gantt chart, Timeline, Network diagram, Calendar, Resource usage | |
+| 18 | Docs | |
+
 ## Later
 
 - Real `.mpp` writing via Aspose.Tasks, if a licence is ever bought:

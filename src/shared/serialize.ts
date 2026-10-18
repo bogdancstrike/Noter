@@ -18,7 +18,7 @@ import { defaultPrint, emptyDoc, imageSource, newPage, paragraph } from "./docum
 import { renderGantt } from "./gantt";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
-import { assignUids, defaultCalendar, defaultView, isIsoDate, schedule, tidyLevels, todayIso } from "./project";
+import { assignUids, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import {
   blankSequence,
@@ -39,7 +39,6 @@ import {
   RESOURCE_TYPES,
   type Project,
   type ProjectTask,
-  type Recurrence,
   ARROWS,
   CABLES,
   DEVICE_STATUSES,
@@ -946,25 +945,6 @@ export function normalizeSequence(raw: unknown): SequenceDiagram {
     activations: bool(input.activations, true),
     numbered: bool(input.numbered, false),
     background: str(input.background, "#ffffff") || "#ffffff",
-  };
-}
-
-function normalizeRecurrence(raw: unknown): Recurrence | null {
-  if (!raw || typeof raw !== "object") return null;
-  const rule = raw as Record<string, unknown>;
-  if (!isIsoDate(rule.from)) return null;
-  const count = rule.count === null || rule.count === undefined ? null : Math.max(1, Math.round(num(rule.count, 1)));
-  return {
-    every: oneOf(rule.every, ["day", "week", "month"] as const, "week"),
-    interval: Math.max(1, Math.min(52, Math.round(num(rule.interval, 1)))),
-    weekdays: (Array.isArray(rule.weekdays) ? rule.weekdays : [])
-      .map((day) => Math.round(num(day, -1)))
-      .filter((day) => day >= 0 && day <= 6),
-    monthDay: Math.max(1, Math.min(31, Math.round(num(rule.monthDay, 1)))),
-    from: rule.from,
-    until: isIsoDate(rule.until) ? rule.until : null,
-    count: isIsoDate(rule.until) ? null : count ?? 10,
-    duration: Math.max(0, Math.round(num(rule.duration, 1) * 1440) / 1440),
   };
 }
 

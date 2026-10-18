@@ -1,6 +1,12 @@
 import {
+  Clock,
   assignUids,
+  calendarOf,
+  cleanSplits,
+  normalizeRecurrence,
   clockText,
+  todayIso,
+  workStretches,
   dayNumber,
   defaultCalendar,
   minutesToOffset,
@@ -27,6 +33,20 @@ import type {
   ResourceType,
 } from "./types";
 import { child, children, escapeXml, numberOf, parseXml, tag, textOf, type XmlElement } from "./xml";
+import {
+  ASSIGNMENT_ORDER,
+  CALENDAR_ORDER,
+  EXTENDED_ORDER,
+  LINK_ORDER,
+  PROJECT_EXTENDED_ORDER,
+  PROJECT_ORDER,
+  RESOURCE_ORDER,
+  TASK_BASELINE_ORDER,
+  TASK_ORDER,
+  TEXT_FIELD_ID,
+  TIMEPHASED_ORDER,
+  WEEKDAY_ORDER,
+} from "./mspdi-schema";
 
 /**
  * MS Project XML (MSPDI): the format Microsoft Project writes under
@@ -275,6 +295,21 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
     }
   }
 
+  // Noter's own data in a custom field: a recurring task's rule.
+  for (const entry of children(child(root, "Tasks"), "Task")) {
+    const task = byUid.get(textOf(entry, "UID"));
+    if (!task) continue;
+    for (const attribute of children(entry, "ExtendedAttribute")) {
+      const value = textOf(attribute, "Value");
+      if (numberOf(attribute, "FieldID", 0) !== RECURRENCE_FIELD || !value.startsWith(RECURRENCE_PREFIX)) continue;
+      try {
+        task.recurrence = normalizeRecurrence(JSON.parse(value.slice(RECURRENCE_PREFIX.length)));
+      } catch {
+        /* a field someone typed into by hand: ignored */
+      }
+    }
+  }
+
   const resByUid = new Map<string, ProjectResource>();
   for (const entry of children(child(root, "Resources"), "Resource")) {
     const name = textOf(entry, "Name");
@@ -297,11 +332,63 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
     task.assignments.push({ resourceId: res.id, units: numberOf(entry, "Units", 1) });
   }
 
+  readSplits(root, project, byUid);
   tidyLevels(project.tasks);
   assignUids(project);
   holdImportedDates(project, fileStart);
   schedule(project);
   return project;
+}
+
+/** "2026-10-07T13:00:00" as a moment: day number plus minutes ÷ 1440. */
+function momentOf(text: string): number | null {
+  const date = datePart(text);
+  if (!date) return null;
+  return dayNumber(date) + timePart(text) / 1440;
+}
+
+/**
+ * Splits, from the time-phased work Project keeps on a task's assignment:
+ * stretches with work in them, and between them working time with none.
+ * Project writes a period a day; touching periods are one stretch.
+ */
+function readSplits(root: XmlElement, project: Project, byUid: Map<string, ProjectTask>): void {
+  const hpd = project.calendar.hoursPerDay;
+  const done = new Set<string>();
+  for (const entry of children(child(root, "Assignments"), "Assignment")) {
+    const taskUid = textOf(entry, "TaskUID");
+    const task = byUid.get(taskUid);
+    if (!task || done.has(taskUid) || task.milestone) continue;
+    const units = numberOf(entry, "Units", 1) || 1;
+    const periods = children(entry, "TimephasedData")
+      .filter((period) => {
+        const type = numberOf(period, "Type", 0);
+        return type === 1 || type === 2;
+      })
+      .map((period) => ({
+        from: momentOf(textOf(period, "Start")),
+        to: momentOf(textOf(period, "Finish")),
+        hours: parseIsoDuration(textOf(period, "Value")) / units,
+      }))
+      .filter((period): period is { from: number; to: number; hours: number } => period.from !== null && period.to !== null && period.hours > 1e-6)
+      .sort((a, b) => a.from - b.from);
+    if (periods.length < 2) continue;
+    done.add(taskUid);
+    const clock = new Clock(calendarOf(project, task), Math.floor(periods[0]!.from));
+    const splits: { at: number; gap: number }[] = [];
+    let worked = periods[0]!.hours;
+    for (let n = 1; n < periods.length; n += 1) {
+      const gapWork = clock.toWork(periods[n]!.from) - clock.toWork(periods[n - 1]!.to);
+      if (gapWork > 1e-3) {
+        splits.push({
+          at: roundMinutes(worked / hpd, hpd),
+          gap: roundMinutes((gapWork * clock.hoursPerDay) / hpd, hpd),
+        });
+      }
+      worked += periods[n]!.hours;
+    }
+    task.splits = splits.filter((split) => split.at > 0 && split.at < task.duration);
+  }
 }
 
 /** Pins auto tasks the scheduler would move to where the file had them. */
@@ -364,8 +451,44 @@ function exceptions(holidays: string[]): string {
 }
 
 /**
+ * One element with its children in the order the schema wants them.
+ * Children are given as [name, markup] pairs, empty markup left out; a
+ * name the schema does not list for this element is a mistake here, not
+ * something to write, so it throws.
+ */
+function el(name: string, order: readonly string[], children: [string, string][]): string {
+  const rank = (child: string) => {
+    const at = order.indexOf(child);
+    if (at < 0) throw new Error(`<${child}> is not a child of <${name}> in the MS Project schema.`);
+    return at;
+  };
+  const kept = children.filter(([, markup]) => markup !== "");
+  kept.sort((a, b) => rank(a[0]) - rank(b[0]));
+  return `<${name}>${kept.map(([, markup]) => markup).join("")}</${name}>`;
+}
+
+/** A child that is a plain value: `["Name", "<Name>…</Name>"]`. */
+function field(name: string, value: string | number | boolean | null | undefined): [string, string] {
+  return [name, tag(name, value)];
+}
+
+/** A moment (day number + minutes ÷ 1440) as MSPDI's local date-time. */
+function momentText(moment: number): string {
+  const day = Math.floor(moment + 1e-9);
+  const minutes = Math.round((moment - day) * 1440);
+  return `${isoDate(day + Math.floor(minutes / 1440))}T${clockText(minutes % 1440)}:00`;
+}
+
+/** The custom field Noter keeps a recurring task's rule in, so it survives a trip through Project. */
+const RECURRENCE_FIELD = TEXT_FIELD_ID.text30;
+const RECURRENCE_PREFIX = "noter-recurrence:";
+
+/**
  * The plan as MS Project XML. `source` is the name it goes out under;
  * Project shows it in its title bar until the file is saved again.
+ *
+ * Every element is written in the order Microsoft's schema fixes
+ * (`mspdi-schema.ts`), which Project checks when it opens a file.
  */
 export function toMspdi(project: Project, source = "project.xml"): string {
   const result = schedule(project, false);
@@ -375,119 +498,285 @@ export function toMspdi(project: Project, source = "project.xml"): string {
   const prop = (label: string) => project.properties.find((entry) => entry.label === label)?.value ?? "";
   const finishAt = (date: string) => `${date}T${endTime}`;
   const startAt = (date: string) => `${date}T08:00:00`;
-  // A task's own times, from its offsets on its own calendar.
   const calendarUid = new Map<string, number>(project.calendars.map((entry, i) => [entry.name, i + 2]));
+  // A task's own times, from its offsets on its own calendar.
   const when = (task: ProjectTask, date: string, offset: number, end: boolean) => {
     const own = task.calendar ? project.calendars.find((entry) => entry.name === task.calendar) : undefined;
     return `${date}T${clockText(offsetToMinutes(offset, own?.hoursPerDay ?? hpd, end))}:00`;
   };
+  const stamp = `${todayIso()}T08:00:00`;
 
-  const tasks: string[] = [];
-  tasks.push(
-    `<Task>${tag("UID", 0)}${tag("ID", 0)}${tag("Name", project.name)}${tag("Type", 1)}${tag("IsNull", 0)}` +
-      `${tag("WBS", 0)}${tag("OutlineNumber", 0)}${tag("OutlineLevel", 0)}` +
-      `${tag("Start", startAt(isoDate(result.start)))}${tag("Finish", finishAt(isoDate(result.finish)))}` +
-      `${tag("Summary", 1)}${tag("Milestone", 0)}</Task>`,
-  );
+  /* ------------------------------ tasks ------------------------------ */
+  const tasks: string[] = [
+    el("Task", TASK_ORDER, [
+      field("UID", 0),
+      field("ID", 0),
+      field("Name", project.name),
+      field("Active", 1),
+      field("Manual", 0),
+      field("Type", 1),
+      field("IsNull", 0),
+      field("WBS", 0),
+      field("OutlineNumber", 0),
+      field("OutlineLevel", 0),
+      field("Start", startAt(isoDate(result.start))),
+      field("Finish", finishAt(isoDate(result.finish))),
+      field("Milestone", 0),
+      field("Summary", 1),
+      field("CalendarUID", -1),
+    ]),
+  ];
+  const usesRecurrence = project.tasks.some((task) => task.recurrence);
+
   project.tasks.forEach((task, i) => {
     const summary = out.summary[i]!;
+    const info = result.info[i]!;
     const milestone = !summary && (task.milestone || task.duration === 0);
     const hours = (milestone ? 0 : task.duration) * hpd;
-    const links = task.links
-      .map((link) => {
-        const pred = project.tasks.find((entry) => entry.id === link.taskId);
-        if (!pred) return "";
-        return (
-          `<PredecessorLink>${tag("PredecessorUID", pred.uid)}${tag("Type", LINK_TO_CODE[link.type])}` +
-          `${tag("CrossProject", 0)}${tag("LinkLag", Math.round(link.lag * hpd * LAG_UNIT))}${tag("LagFormat", Math.abs(link.lag - Math.round(link.lag)) > 1e-6 ? 5 : 7)}</PredecessorLink>`
-        );
-      })
-      .join("");
+    const work = hours * Math.max(1, task.assignments.reduce((total, entry) => total + entry.units, 0) || 1);
     const constraint = CONSTRAINT_CODES.indexOf(task.constraint.type);
+    // Finish constraints hold the end of their day, start constraints its start.
+    const finishConstraint = task.constraint.type === "mfo" || task.constraint.type === "fnet" || task.constraint.type === "fnlt";
     const start = when(task, task.start, task.startOffset, milestone && task.startOffset >= 1);
     const finish = when(task, task.finish, task.finishOffset, true);
     const fractional = Math.abs(task.duration - Math.round(task.duration)) > 1e-6;
+    const slackMinutes = Number.isFinite(info.slack) ? Math.round(info.slack * hpd * 60 * 10) : 0;
+    const links: [string, string][] = task.links.flatMap((link) => {
+      const pred = project.tasks.find((entry) => entry.id === link.taskId);
+      if (!pred) return [];
+      const markup = el("PredecessorLink", LINK_ORDER, [
+        field("PredecessorUID", pred.uid),
+        field("Type", LINK_TO_CODE[link.type]),
+        field("CrossProject", 0),
+        field("LinkLag", Math.round(link.lag * hpd * LAG_UNIT)),
+        field("LagFormat", Math.abs(link.lag - Math.round(link.lag)) > 1e-6 ? 5 : 7),
+      ]);
+      return [["PredecessorLink", markup] as [string, string]];
+    });
     tasks.push(
-      `<Task>${tag("UID", task.uid)}${tag("ID", i + 1)}${tag("Name", task.name)}${tag("Active", 1)}` +
-        `${tag("Manual", task.mode === "manual")}${tag("Type", 0)}${tag("IsNull", 0)}` +
-        `${tag("WBS", out.wbs[i])}${tag("OutlineNumber", out.wbs[i])}${tag("OutlineLevel", task.level)}` +
-        `${tag("Start", start)}${tag("Finish", finish)}${tag("Duration", hoursText(hours))}${tag("DurationFormat", fractional ? 5 : 7)}` +
-        `${tag("CalendarUID", task.calendar && calendarUid.has(task.calendar) ? calendarUid.get(task.calendar)! : -1)}` +
-        `${tag("Milestone", milestone)}${tag("Summary", summary)}${tag("Critical", result.info[i]!.critical)}` +
-        `${tag("PercentComplete", task.percent)}${tag("RemainingDuration", hoursText(hours * (1 - task.percent / 100)))}` +
-        `${tag("ConstraintType", constraint < 0 ? 0 : constraint)}` +
-        `${task.constraint.date && constraint > 1 ? tag("ConstraintDate", startAt(task.constraint.date)) : ""}` +
-        `${task.mode === "manual" ? `${tag("ManualStart", start)}${tag("ManualFinish", finish)}${tag("ManualDuration", hoursText(hours))}` : ""}` +
-        `${task.deadline ? tag("Deadline", finishAt(task.deadline)) : ""}` +
-        `${task.recurrence ? tag("Recurring", 1) : ""}` +
-        `${task.notes ? tag("Notes", task.notes) : ""}${links}` +
-        `${task.baseline ? `<Baseline>${tag("Number", 0)}${tag("Start", startAt(task.baseline.start))}${tag("Finish", finishAt(task.baseline.finish))}</Baseline>` : ""}` +
-        `</Task>`,
+      el("Task", TASK_ORDER, [
+        field("UID", task.uid),
+        field("ID", i + 1),
+        field("Name", task.name),
+        field("Active", 1),
+        field("Manual", task.mode === "manual"),
+        field("Type", 0),
+        field("IsNull", 0),
+        field("CreateDate", stamp),
+        field("WBS", out.wbs[i]),
+        field("OutlineNumber", out.wbs[i]),
+        field("OutlineLevel", task.level),
+        field("Priority", 500),
+        field("Start", start),
+        field("Finish", finish),
+        field("Duration", hoursText(hours)),
+        field("DurationFormat", fractional ? 5 : 7),
+        field("Work", hoursText(work)),
+        field("ResumeValid", 0),
+        field("EffortDriven", 0),
+        field("Recurring", !!task.recurrence),
+        field("OverAllocated", 0),
+        field("Estimated", 0),
+        field("Milestone", milestone),
+        field("Summary", summary),
+        field("Critical", info.critical),
+        field("EarlyStart", start),
+        field("EarlyFinish", finish),
+        field("TotalSlack", slackMinutes),
+        field("FreeSlack", 0),
+        field("PercentComplete", task.percent),
+        field("PercentWorkComplete", task.percent),
+        field("RemainingDuration", hoursText(hours * (1 - task.percent / 100))),
+        field("ConstraintType", constraint < 0 ? 0 : constraint),
+        field("CalendarUID", task.calendar && calendarUid.has(task.calendar) ? calendarUid.get(task.calendar)! : -1),
+        ["ConstraintDate", task.constraint.date && constraint > 1 ? tag("ConstraintDate", finishConstraint ? finishAt(task.constraint.date) : startAt(task.constraint.date)) : ""],
+        ["Deadline", task.deadline ? tag("Deadline", finishAt(task.deadline)) : ""],
+        field("IgnoreResourceCalendar", 0),
+        ["Notes", task.notes ? tag("Notes", task.notes) : ""],
+        field("HideBar", 0),
+        field("Rollup", 0),
+        ...links,
+        [
+          "ExtendedAttribute",
+          task.recurrence
+            ? el("ExtendedAttribute", EXTENDED_ORDER, [
+                field("FieldID", RECURRENCE_FIELD),
+                field("Value", `${RECURRENCE_PREFIX}${JSON.stringify(task.recurrence)}`),
+              ])
+            : "",
+        ],
+        [
+          "Baseline",
+          task.baseline
+            ? el("Baseline", TASK_BASELINE_ORDER, [
+                field("Number", 0),
+                field("Start", startAt(task.baseline.start)),
+                field("Finish", finishAt(task.baseline.finish)),
+              ])
+            : "",
+        ],
+        ...(task.mode === "manual"
+          ? ([field("ManualStart", start), field("ManualFinish", finish), field("ManualDuration", hoursText(hours))] as [string, string][])
+          : []),
+      ]),
     );
   });
 
-  const resources = project.resources
-    .map(
-      (res, i) =>
-        `<Resource>${tag("UID", res.uid)}${tag("ID", i + 1)}${tag("Name", res.name)}${tag("Type", RESOURCE_TO_CODE[res.type])}` +
-        `${tag("IsNull", 0)}${tag("Initials", res.initials)}${res.group ? tag("Group", res.group) : ""}${tag("MaxUnits", res.maxUnits)}</Resource>`,
-    )
-    .join("");
+  /* ---------------------------- resources ---------------------------- */
+  const resources = project.resources.map((res, i) =>
+    el("Resource", RESOURCE_ORDER, [
+      field("UID", res.uid),
+      field("ID", i + 1),
+      field("Name", res.name),
+      field("Type", RESOURCE_TO_CODE[res.type]),
+      field("IsNull", 0),
+      field("Initials", res.initials),
+      ["Group", res.group ? tag("Group", res.group) : ""],
+      field("MaxUnits", res.maxUnits),
+      field("CanLevel", 1),
+      field("AccrueAt", 3),
+      field("IsGeneric", 0),
+      field("IsInactive", 0),
+      field("IsEnterprise", 0),
+    ]),
+  );
 
+  /* --------------------------- assignments --------------------------- */
   let assignmentUid = 1;
-  const assignments = project.tasks
-    .flatMap((task, i) =>
-      out.summary[i]
-        ? []
-        : task.assignments.map((entry) => {
-            const res = project.resources.find((r) => r.id === entry.resourceId);
-            if (!res) return "";
-            const work = (task.milestone ? 0 : task.duration) * hpd * entry.units;
-            return (
-              `<Assignment>${tag("UID", assignmentUid++)}${tag("TaskUID", task.uid)}${tag("ResourceUID", res.uid)}` +
-              `${tag("PercentWorkComplete", task.percent)}${tag("Start", startAt(task.start))}${tag("Finish", finishAt(task.finish))}` +
-              `${tag("Units", entry.units)}${tag("Work", hoursText(work))}</Assignment>`
-            );
-          }),
-    )
-    .join("");
+  const assignments: string[] = [];
+  project.tasks.forEach((task, i) => {
+    if (out.summary[i]) return;
+    const splitTask = cleanSplits(task).length > 0;
+    const owners = task.assignments
+      .map((entry) => ({ entry, res: project.resources.find((r) => r.id === entry.resourceId) }))
+      .filter((owner) => owner.res);
+    // A split task with nobody on it still needs an assignment for its
+    // time-phased work: Project's own placeholder resource, -65535.
+    const rows: { resourceUid: number; units: number }[] = owners.length
+      ? owners.map((owner) => ({ resourceUid: owner.res!.uid, units: owner.entry.units }))
+      : splitTask
+        ? [{ resourceUid: -65535, units: 1 }]
+        : [];
+    const stretches = splitTask ? workStretches(project, task) : [];
+    for (const row of rows) {
+      const uid = assignmentUid++;
+      const work = (task.milestone ? 0 : task.duration) * hpd * row.units;
+      // Split work, the way Project writes it: worked stretches with their
+      // hours, and a period of no work over each pause.
+      const phased: [string, string][] = stretches.flatMap((stretch, n) => {
+        const entries: [string, string][] = [];
+        if (n > 0) {
+          entries.push([
+            "TimephasedData",
+            el("TimephasedData", TIMEPHASED_ORDER, [
+              field("Type", 1),
+              field("UID", uid),
+              field("Start", momentText(stretches[n - 1]!.to)),
+              field("Finish", momentText(stretch.from)),
+              field("Unit", 2),
+              field("Value", "PT0H0M0S"),
+            ]),
+          ]);
+        }
+        entries.push([
+          "TimephasedData",
+          el("TimephasedData", TIMEPHASED_ORDER, [
+            field("Type", 1),
+            field("UID", uid),
+            field("Start", momentText(stretch.from)),
+            field("Finish", momentText(stretch.to)),
+            field("Unit", 2),
+            field("Value", hoursText(stretch.hours * row.units)),
+          ]),
+        ]);
+        return entries;
+      });
+      assignments.push(
+        el("Assignment", ASSIGNMENT_ORDER, [
+          field("UID", uid),
+          field("TaskUID", task.uid),
+          field("ResourceUID", row.resourceUid),
+          field("PercentWorkComplete", task.percent),
+          field("Finish", when(task, task.finish, task.finishOffset, true)),
+          field("RemainingWork", hoursText(work * (1 - task.percent / 100))),
+          field("Start", when(task, task.start, task.startOffset, false)),
+          field("Units", row.units),
+          field("Work", hoursText(work)),
+          ...phased,
+        ]),
+      );
+    }
+  });
 
-  const weekDays = project.calendar.workDays
-    .map(
-      (working, index) =>
-        `<WeekDay>${tag("DayType", index + 1)}${tag("DayWorking", working)}${working ? workingTimes(hpd) : ""}</WeekDay>`,
-    )
-    .join("");
+  /* ---------------------------- calendars ---------------------------- */
+  const calendarXml = (uid: number, calendar: ProjectCalendar) =>
+    el("Calendar", CALENDAR_ORDER, [
+      field("UID", uid),
+      field("Name", calendar.name || "Standard"),
+      field("IsBaseCalendar", 1),
+      field("IsBaselineCalendar", 0),
+      field("BaseCalendarUID", -1),
+      [
+        "WeekDays",
+        `<WeekDays>${calendar.workDays
+          .map((working, index) =>
+            el("WeekDay", WEEKDAY_ORDER, [
+              field("DayType", index + 1),
+              field("DayWorking", working),
+              ["WorkingTimes", working ? workingTimes(calendar.hoursPerDay) : ""],
+            ]),
+          )
+          .join("")}</WeekDays>`,
+      ],
+      ["Exceptions", exceptions(calendar.holidays)],
+    ]);
 
+  const header: [string, string][] = [
+    field("SaveVersion", 14),
+    field("Name", source),
+    field("Title", project.name),
+    ["Subject", prop("Subject") ? tag("Subject", prop("Subject")) : ""],
+    ["Company", prop("Company") ? tag("Company", prop("Company")) : ""],
+    ["Manager", prop("Manager") ? tag("Manager", prop("Manager")) : ""],
+    ["Author", prop("Author") ? tag("Author", prop("Author")) : ""],
+    field("CreationDate", stamp),
+    field("ScheduleFromStart", 1),
+    field("StartDate", startAt(project.start)),
+    field("FinishDate", finishAt(isoDate(result.finish))),
+    field("CriticalSlackLimit", 0),
+    field("CalendarUID", 1),
+    field("DefaultStartTime", "08:00:00"),
+    field("DefaultFinishTime", endTime),
+    field("MinutesPerDay", Math.round(hpd * 60)),
+    field("MinutesPerWeek", Math.round(hpd * 60 * project.calendar.workDays.filter(Boolean).length)),
+    field("DaysPerMonth", 20),
+    field("DefaultTaskType", 0),
+    field("DurationFormat", 7),
+    field("WorkFormat", 2),
+    field("HonorConstraints", 1),
+    field("SplitsInProgressTasks", 1),
+    field("WeekStartDay", 1),
+    ["StatusDate", project.statusDate ? tag("StatusDate", finishAt(project.statusDate)) : ""],
+    field("NewTasksAreManual", 0),
+    [
+      "ExtendedAttributes",
+      usesRecurrence
+        ? `<ExtendedAttributes>${el("ExtendedAttribute", PROJECT_EXTENDED_ORDER, [
+            field("FieldID", RECURRENCE_FIELD),
+            field("FieldName", "Text30"),
+            field("Alias", "Noter recurrence"),
+          ])}</ExtendedAttributes>`
+        : "",
+    ],
+    ["Calendars", `<Calendars>${[calendarXml(1, project.calendar), ...project.calendars.map((entry, i) => calendarXml(i + 2, entry))].join("")}</Calendars>`],
+    ["Tasks", `<Tasks>${tasks.join("")}</Tasks>`],
+    ["Resources", `<Resources>${resources.join("")}</Resources>`],
+    ["Assignments", `<Assignments>${assignments.join("")}</Assignments>`],
+  ];
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
-    `<Project xmlns="${NS}">` +
-    `${tag("SaveVersion", 14)}${tag("Name", source)}${tag("Title", project.name)}` +
-    `${prop("Author") ? tag("Author", prop("Author")) : ""}${prop("Company") ? tag("Company", prop("Company")) : ""}` +
-    `${prop("Manager") ? tag("Manager", prop("Manager")) : ""}${prop("Subject") ? tag("Subject", prop("Subject")) : ""}` +
-    `${tag("ScheduleFromStart", 1)}${tag("StartDate", startAt(project.start))}${tag("FinishDate", finishAt(isoDate(result.finish)))}` +
-    `${project.statusDate ? tag("StatusDate", finishAt(project.statusDate)) : ""}` +
-    `${tag("CalendarUID", 1)}${tag("DefaultStartTime", "08:00:00")}${tag("DefaultFinishTime", endTime)}` +
-    `${tag("MinutesPerDay", Math.round(hpd * 60))}${tag("MinutesPerWeek", Math.round(hpd * 60 * project.calendar.workDays.filter(Boolean).length))}` +
-    `${tag("DaysPerMonth", 20)}${tag("DurationFormat", 7)}${tag("WorkFormat", 2)}${tag("HonorConstraints", 1)}` +
-    `${tag("NewTasksAreManual", 0)}${tag("WeekStartDay", 1)}` +
-    `<Calendars><Calendar>${tag("UID", 1)}${tag("Name", project.calendar.name || "Standard")}${tag("IsBaseCalendar", 1)}` +
-    `${tag("IsBaselineCalendar", 0)}${tag("BaseCalendarUID", -1)}<WeekDays>${weekDays}</WeekDays>` +
-    `${exceptions(project.calendar.holidays)}</Calendar>` +
-    project.calendars
-      .map(
-        (entry, i) =>
-          `<Calendar>${tag("UID", i + 2)}${tag("Name", entry.name)}${tag("IsBaseCalendar", 1)}${tag("IsBaselineCalendar", 0)}${tag("BaseCalendarUID", -1)}` +
-          `<WeekDays>${entry.workDays
-            .map((working, index) => `<WeekDay>${tag("DayType", index + 1)}${tag("DayWorking", working)}${working ? workingTimes(entry.hoursPerDay) : ""}</WeekDay>`)
-            .join("")}</WeekDays>${exceptions(entry.holidays)}</Calendar>`,
-      )
-      .join("") +
-    `</Calendars>` +
-    `<Tasks>${tasks.join("")}</Tasks>` +
-    `<Resources>${resources}</Resources>` +
-    `<Assignments>${assignments}</Assignments>` +
-    `</Project>\n`
+    el("Project", PROJECT_ORDER, header).replace(/^<Project>/, `<Project xmlns="${NS}">`) +
+    `\n`
   );
 }
 

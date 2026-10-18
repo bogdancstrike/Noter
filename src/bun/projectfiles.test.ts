@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyDoc, newPage, projectBlock, projectDoc } from "../shared/document";
-import { toMspdi } from "../shared/mspdi";
+import { projectFromMspdi, toMspdi } from "../shared/mspdi";
 import { formatPredecessors, projectToCsv, schedule, starterProject } from "../shared/project";
 import { inflateRawSync } from "node:zlib";
 import { convertWithMpxj, isProjectFile, mppProjectDir, projectFromWorkbook, readProject, readProjectBytes, writeProject } from "./projectfiles";
@@ -177,4 +177,67 @@ describe("Excel task lists", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("a second opinion from MPXJ", () => {
+  const ready = (() => {
+    const dir = mppProjectDir();
+    return !!dir && existsSync(join(dir, ".venv")) && Bun.which("java") !== null;
+  })();
+
+  async function inspect(path: string): Promise<{ tasks: { uid: number; name: string; start: string; finish: string; splits: string[][]; predecessors: number[]; calendar: string; deadline: string }[]; calendars: string[] }> {
+    const dir = mppProjectDir()!;
+    const child = Bun.spawn([join(dir, ".venv", "bin", "python"), "-I", join(dir, "inspect.py"), path], { stdout: "pipe", stderr: "ignore" });
+    const text = await new Response(child.stdout).text();
+    await child.exited;
+    return JSON.parse(text.trim().split("\n").pop()!);
+  }
+
+  test.skipIf(!ready)("MPXJ reads Noter's XML with the same dates, links, calendars, deadlines and splits", async () => {
+    const dir = scratch();
+    try {
+      const project = starterProject(MON);
+      project.calendars = [{ name: "24 Hours", workDays: [true, true, true, true, true, true, true], holidays: [], hoursPerDay: 24 }];
+      project.tasks[1]!.duration = 0.5;
+      project.tasks[2]!.calendar = "24 Hours";
+      project.tasks[4]!.splits = [{ at: 3, gap: 2 }];
+      project.tasks[4]!.deadline = "2026-11-02";
+      schedule(project);
+      const path = join(dir, "plan.xml");
+      writeFileSync(path, toMspdi(project, "plan.xml"));
+      const seen = await inspect(path);
+      expect(seen.tasks.map((t) => t.name)).toEqual(project.tasks.map((t) => t.name));
+      // Dates as Project-compatible software reads them, to the minute.
+      const when = (iso: string) => iso.slice(0, 16);
+      const ours = toMspdi(project);
+      for (const [i, task] of project.tasks.entries()) {
+        const start = new RegExp(`<UID>${task.uid}</UID>[\\s\\S]*?<Start>([^<]+)</Start>`).exec(ours)![1]!;
+        expect(when(seen.tasks[i]!.start)).toBe(when(start));
+      }
+      expect(seen.tasks[2]!.calendar).toBe("24 Hours");
+      expect(seen.tasks[4]!.deadline.slice(0, 10)).toBe("2026-11-02");
+      expect(seen.tasks[4]!.splits.length).toBe(2);
+      expect(seen.tasks[6]!.predecessors.sort()).toEqual([project.tasks[4]!.uid, project.tasks[5]!.uid].sort());
+      expect(seen.calendars).toContain("24 Hours");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test.skipIf(!ready)("a plan through MPXJ and back keeps its dates", async () => {
+    const dir = scratch();
+    try {
+      const project = starterProject(MON);
+      project.tasks[1]!.duration = 1.5;
+      project.tasks[2]!.links[0]!.lag = 0.25;
+      schedule(project);
+      const path = join(dir, "plan.xml");
+      writeFileSync(path, toMspdi(project));
+      const back = projectFromMspdi(await convertWithMpxj(path));
+      const dates = (p: typeof project) => p.tasks.map((t) => [t.name, t.start, t.startOffset, t.finish, t.finishOffset]);
+      expect(dates(back)).toEqual(dates(project));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

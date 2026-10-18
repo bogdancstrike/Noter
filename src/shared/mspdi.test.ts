@@ -1,7 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { looksLikeMspdi, parseIsoDuration, projectFromMspdi, toMspdi } from "./mspdi";
-import { formatPredecessors, formatResources, schedule, starterProject } from "./project";
-import { parseXml, textOf } from "./xml";
+import { formatPredecessors, formatResources, insertRecurring, schedule, setBaseline, starterProject } from "./project";
+import {
+  ASSIGNMENT_ORDER,
+  CALENDAR_ORDER,
+  EXCEPTION_ORDER,
+  EXTENDED_ORDER,
+  LINK_ORDER,
+  PROJECT_EXTENDED_ORDER,
+  PROJECT_ORDER,
+  RESOURCE_ORDER,
+  TASK_BASELINE_ORDER,
+  TASK_ORDER,
+  TIMEPHASED_ORDER,
+  WEEKDAY_ORDER,
+} from "./mspdi-schema";
+import { parseXml, textOf, type XmlElement } from "./xml";
 
 const MON = "2026-10-05";
 
@@ -158,5 +172,106 @@ describe("deadlines in MS Project XML", () => {
     const xml = toMspdi(project);
     expect(xml).toContain("<Deadline>2026-10-21T17:00:00</Deadline>");
     expect(projectFromMspdi(xml).tasks[4]!.deadline).toBe("2026-10-21");
+  });
+});
+
+describe("what Microsoft Project's schema requires", () => {
+  /** A plan using everything Noter writes. */
+  function everything() {
+    const project = starterProject(MON);
+    project.calendars = [{ name: "24 Hours", workDays: [true, true, true, true, true, true, true], holidays: ["2026-12-25"], hoursPerDay: 24 }];
+    project.calendar.holidays = ["2026-10-26"];
+    project.statusDate = "2026-10-12";
+    project.properties = [{ label: "Author", value: "A" }, { label: "Company", value: "C" }, { label: "Manager", value: "M" }, { label: "Subject", value: "S" }];
+    project.tasks[1]!.duration = 0.5;
+    project.tasks[2]!.calendar = "24 Hours";
+    project.tasks[2]!.notes = "notes";
+    project.tasks[4]!.deadline = "2026-11-02";
+    project.tasks[4]!.splits = [{ at: 3, gap: 2 }];
+    project.tasks[5]!.constraint = { type: "fnet", date: "2026-10-30" };
+    insertRecurring(project, null, "Sync", { every: "week", interval: 1, weekdays: [2], monthDay: 1, from: MON, until: null, count: 3, duration: 0.125 });
+    setBaseline(project);
+    schedule(project);
+    return project;
+  }
+
+  const ORDERS: Record<string, readonly string[]> = {
+    Project: PROJECT_ORDER,
+    Task: TASK_ORDER,
+    PredecessorLink: LINK_ORDER,
+    Calendar: CALENDAR_ORDER,
+    WeekDay: WEEKDAY_ORDER,
+    Exception: EXCEPTION_ORDER,
+    Resource: RESOURCE_ORDER,
+    Assignment: ASSIGNMENT_ORDER,
+    TimephasedData: TIMEPHASED_ORDER,
+  };
+
+  test("every element's children come in the schema's order, and are all in it", () => {
+    const root = parseXml(toMspdi(everything()));
+    let checked = 0;
+    const visit = (element: XmlElement, parent: string) => {
+      const order =
+        element.name === "Baseline" && parent === "Task" ? TASK_BASELINE_ORDER
+        : element.name === "ExtendedAttribute" ? (parent === "ExtendedAttributes" ? PROJECT_EXTENDED_ORDER : EXTENDED_ORDER)
+        : ORDERS[element.name];
+      if (order) {
+        const ranks = element.children.map((entry) => order.indexOf(entry.name));
+        expect(ranks.filter((rank) => rank < 0)).toEqual([]);
+        expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+        checked += 1;
+      }
+      for (const entry of element.children) visit(entry, element.name);
+    };
+    visit(root, "");
+    expect(checked).toBeGreaterThan(30);
+  });
+
+  test("splits go out as Project's time-phased work and come back", () => {
+    const project = everything();
+    const xml = toMspdi(project);
+    expect(xml).toContain("<Value>PT0H0M0S</Value>");
+    expect(xml).toContain("<ResourceUID>");
+    const back = projectFromMspdi(xml);
+    const task = back.tasks.find((t) => t.name === "Do the work")!;
+    expect(task.splits).toEqual([{ at: 3, gap: 2 }]);
+    expect(task.finish).toBe(project.tasks.find((t) => t.name === "Do the work")!.finish);
+  });
+
+  test("Project's day-by-day periods are one stretch until a pause", () => {
+    const xml = toMspdi(starterProject(MON)).replace(
+      /<Assignments>[\s\S]*<\/Assignments>/,
+      `<Assignments><Assignment><UID>9</UID><TaskUID>5</TaskUID><ResourceUID>-65535</ResourceUID><Units>1</Units>` +
+        ["15", "16", "19"].map((d) => `<TimephasedData><Type>1</Type><UID>9</UID><Start>2026-10-${d}T08:00:00</Start><Finish>2026-10-${d}T17:00:00</Finish><Unit>2</Unit><Value>PT8H0M0S</Value></TimephasedData>`).join("") +
+        `<TimephasedData><Type>1</Type><UID>9</UID><Start>2026-10-20T08:00:00</Start><Finish>2026-10-21T17:00:00</Finish><Unit>2</Unit><Value>PT0H0M0S</Value></TimephasedData>` +
+        `<TimephasedData><Type>1</Type><UID>9</UID><Start>2026-10-22T08:00:00</Start><Finish>2026-10-30T17:00:00</Finish><Unit>2</Unit><Value>PT56H0M0S</Value></TimephasedData>` +
+        `</Assignment></Assignments>`,
+    );
+    const back = projectFromMspdi(xml);
+    expect(back.tasks.find((t) => t.uid === 5)!.splits).toEqual([{ at: 3, gap: 2 }]);
+  });
+
+  test("a recurring task's rule rides in Text30 and comes back", () => {
+    const project = everything();
+    const xml = toMspdi(project);
+    expect(xml).toContain("<FieldName>Text30</FieldName>");
+    expect(xml).toContain("<Recurring>1</Recurring>");
+    const back = projectFromMspdi(xml);
+    expect(back.tasks.find((t) => t.recurrence)?.recurrence).toEqual(project.tasks.find((t) => t.recurrence)!.recurrence);
+  });
+
+  test("finish constraints hold the end of their day", () => {
+    expect(toMspdi(everything())).toContain("<ConstraintDate>2026-10-30T17:00:00</ConstraintDate>");
+  });
+
+  test("the whole plan survives the trip", () => {
+    const project = everything();
+    const back = projectFromMspdi(toMspdi(project));
+    const shape = (p: typeof project) =>
+      p.tasks.map((t) => [t.name, t.level, t.start, t.startOffset, t.finish, t.finishOffset, t.duration, t.calendar, t.deadline, formatPredecessors(p, t), formatResources(p, t)]);
+    expect(shape(back)).toEqual(shape(project));
+    expect(back.calendars).toEqual(project.calendars);
+    expect(back.calendar.holidays).toEqual(project.calendar.holidays);
+    expect(back.statusDate).toBe(project.statusDate);
   });
 });

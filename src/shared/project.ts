@@ -1850,6 +1850,22 @@ export function projectFromRows(rows: string[][], name = "Imported plan", outlin
 
 /** Fresh ids for every task and resource, and the links and assignments pointed at them. */
 /**
+ * The stretches a task works, in clock time (moments), with the hours of
+ * work in each: what MS Project XML's time-phased work for a split task
+ * is written from.
+ */
+export function workStretches(project: Project, task: ProjectTask): { from: number; to: number; hours: number }[] {
+  const clock = new Clock(calendarOf(project, task), dayNumber(task.start));
+  const startWork = clock.toWork(taskStartMoment(task, clock));
+  const length = ((task.milestone ? 0 : task.duration) * project.calendar.hoursPerDay) / clock.hoursPerDay;
+  return workPieces(project, task, clock, startWork, length).map(([a, b]) => ({
+    from: clock.startAt(a),
+    to: clock.endAt(b),
+    hours: Math.round((b - a) * clock.hoursPerDay * 1000) / 1000,
+  }));
+}
+
+/**
  * How much of a task's work is done by a drawing position on its bar (a
  * day number plus a working fraction), in the plan's days — what the
  * Split tool turns a click into. Pauses count for nothing.
@@ -1896,6 +1912,36 @@ export function splitTask(project: Project, id: string, at: number, gap = 1): st
 export const RECURRENCE_LIMIT = 500;
 
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+
+function num(value: unknown, fallback: number): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+/** A recurring task's rule from a file, checked field by field; null when it cannot be one. */
+export function normalizeRecurrence(raw: unknown): Recurrence | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rule = raw as Record<string, unknown>;
+  if (!isIsoDate(rule.from)) return null;
+  const count = rule.count === null || rule.count === undefined ? null : Math.max(1, Math.round(num(rule.count, 1)));
+  return {
+    every: oneOf(rule.every, ["day", "week", "month"] as const, "week"),
+    interval: Math.max(1, Math.min(52, Math.round(num(rule.interval, 1)))),
+    weekdays: (Array.isArray(rule.weekdays) ? rule.weekdays : [])
+      .map((day) => Math.round(num(day, -1)))
+      .filter((day) => day >= 0 && day <= 6),
+    monthDay: Math.max(1, Math.min(31, Math.round(num(rule.monthDay, 1)))),
+    from: rule.from,
+    until: isIsoDate(rule.until) ? rule.until : null,
+    count: isIsoDate(rule.until) ? null : count ?? 10,
+    duration: Math.max(0, Math.round(num(rule.duration, 1) * 1440) / 1440),
+  };
+}
 
 /** The dates a rule falls on, on a calendar: always working days. */
 export function occurrences(rule: Recurrence, calendar: ProjectCalendar): string[] {
