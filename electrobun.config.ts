@@ -32,7 +32,7 @@ export default {
       "tools/mpp/uv.lock": "tools/mpp/uv.lock",
       "tools/mpp/.python-version": "tools/mpp/.python-version",
       "tools/mpp/convert.py": "tools/mpp/convert.py",
-      "tools/mpp/inspect.py": "tools/mpp/inspect.py",
+      "tools/mpp/mpxj_view.py": "tools/mpp/mpxj_view.py",
     },
     mac: {
       icons: "assets/icon.iconset",

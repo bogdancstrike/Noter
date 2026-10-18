@@ -1,6 +1,6 @@
 """Prints what MPXJ reads from a project file, as JSON: a second opinion.
 
-    python inspect.py FILE
+    python mpxj_view.py FILE
 
 Used by Noter's tests to check that the MS Project XML it writes is read
 the way Project-compatible software reads it: tasks with their dates,

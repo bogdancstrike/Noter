@@ -187,7 +187,7 @@ describe("a second opinion from MPXJ", () => {
 
   async function inspect(path: string): Promise<{ tasks: { uid: number; name: string; start: string; finish: string; splits: string[][]; predecessors: number[]; calendar: string; deadline: string }[]; calendars: string[] }> {
     const dir = mppProjectDir()!;
-    const child = Bun.spawn([join(dir, ".venv", "bin", "python"), "-I", join(dir, "inspect.py"), path], { stdout: "pipe", stderr: "ignore" });
+    const child = Bun.spawn([join(dir, ".venv", "bin", "python"), "-I", join(dir, "mpxj_view.py"), path], { stdout: "pipe", stderr: "ignore" });
     const text = await new Response(child.stdout).text();
     await child.exited;
     return JSON.parse(text.trim().split("\n").pop()!);
@@ -240,4 +240,17 @@ describe("a second opinion from MPXJ", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("the reader's own files", () => {
+  test("no script in tools/mpp has the name of a Python standard module", async () => {
+    const dir = mppProjectDir();
+    const python = Bun.which("python3");
+    if (!dir || !python) return;
+    const child = Bun.spawn([python, "-I", "-c", "import sys; print('\\n'.join(sorted(sys.stdlib_module_names)))"], { stdout: "pipe" });
+    const stdlib = new Set((await new Response(child.stdout).text()).split("\n"));
+    const scripts = [...new Bun.Glob("*.py").scanSync(dir)].map((name) => name.replace(/\.py$/, ""));
+    // A script named like one (inspect.py did this) hides the real module from MPXJ's Python side.
+    expect(scripts.filter((name) => stdlib.has(name))).toEqual([]);
+  });
 });

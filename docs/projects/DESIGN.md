@@ -219,7 +219,7 @@ plan, saving as XML says so: only the first plan goes into the XML.
 
 ### The MPXJ bridge
 
-`tools/mpp/inspect.py FILE` prints what MPXJ reads from a file as JSON;
+`tools/mpp/mpxj_view.py FILE` prints what MPXJ reads from a file as JSON;
 the tests use it as a second opinion on Noter's XML.
 
 `tools/mpp` is a uv project, like `tools/pdf`. `convert.py IN OUT.xml`

@@ -106,7 +106,9 @@ export async function convertWithMpxj(source: string): Promise<string> {
   const venv = join(project, ".venv", PYTHON);
   if (existsSync(venv)) attempts.push({ command: [venv, "-I", script, source, target], hint: "" });
   attempts.push({
-    command: ["uv", "run", "--project", project, "--quiet", "python", script, source, target],
+    // -I keeps Python from importing anything that happens to sit beside
+    // the script in place of its own modules.
+    command: ["uv", "run", "--project", project, "--quiet", "python", "-I", script, source, target],
     hint: `Set up the reader once with \`uv sync\` in ${project}.`,
   });
   try {
