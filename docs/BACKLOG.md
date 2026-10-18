@@ -16,8 +16,8 @@ Design: [`projects/DESIGN.md`](projects/DESIGN.md) · Guide: [`projects/GUIDE.md
 | 3 | Gantt renderer (`gantt.ts`) and the `project` block wired through document, markup, normaliser, copy, Word; tests | done |
 | 4 | Block on the page: preview, bar, insert menu | done |
 | 5 | Files: `tools/mpp` (MPXJ), open/import/save/save-as/export (XML, Excel, CSV, PDF, SVG) over RPC | done |
-| 6 | Planner mode: grid, interactive chart, details, resources, calendar | |
-| 7 | Drag and drop (files onto the window, bars, links, rows) and keyboard | |
+| 6 | Planner mode: grid, interactive chart, details, resources, calendar | done |
+| 7 | Drag and drop (files onto the window, bars, links, rows) and keyboard | done |
 | 8 | Docs: guide, README, CLAUDE.md; verify against a real `.mpp` | |
 
 ### Planner look and feel (step 6/7 checklist)
@@ -25,24 +25,24 @@ Design: [`projects/DESIGN.md`](projects/DESIGN.md) · Guide: [`projects/GUIDE.md
 Everything the stand-alone PlanProiect Gantt page had, plus what
 Microsoft Project users reach for:
 
-- [ ] Phase colours: each top-level phase has its own colour; a legend under the bar jumps to a phase
-- [ ] Sticky task table on the left of the chart, synchronised scrolling
-- [ ] Zoom: Day / Week / Month, keeping the centre of the view
-- [ ] Today (status date) line, and a Today button that scrolls to it
-- [ ] Dependency arrows; the selected task's links highlighted
-- [ ] Critical path toggle: critical bars outlined red, the rest dimmed
-- [ ] Filter box: tasks by name or WBS, ancestors kept for context
-- [ ] Click a task: its predecessors and successors highlighted, details strip with clickable links
-- [ ] Hover tooltip on bars: name, dates, duration, critical
-- [ ] Expand all / Phases only, carets on summaries, Alt ← / → on a row
-- [ ] Weekends and holidays shaded
-- [ ] MS Project: Task sheet columns (ID, mode, WBS, name, duration, start, finish, predecessors, resources, % complete)
-- [ ] MS Project: summary brackets, milestone diamonds, progress fill, baseline bars, slack
-- [ ] MS Project: Timeline strip across the top showing the whole plan and the visible window
-- [ ] MS Project: Resource sheet, Calendar & project information
-- [ ] MS Project: task information panel — general, predecessors (type, lag), resources (units), advanced (constraint, mode), notes
-- [ ] MS Project: Network diagram view (boxes and arrows, by link order)
-- [ ] MS Project: Calendar view (month grid of task bars)
+- [x] Phase colours: each top-level phase has its own colour; a legend under the bar jumps to a phase
+- [x] Sticky task table on the left of the chart, synchronised scrolling
+- [x] Zoom: Day / Week / Month, keeping the centre of the view
+- [x] Today (status date) line, and a Today button that scrolls to it
+- [x] Dependency arrows; the selected task's links highlighted
+- [x] Critical path toggle: critical bars outlined red, the rest dimmed
+- [x] Filter box: tasks by name or WBS, ancestors kept for context
+- [x] Click a task: its predecessors and successors highlighted, details strip with clickable links
+- [x] Hover tooltip on bars: name, dates, duration, critical
+- [x] Expand all / Phases only, carets on summaries, Alt ← / → on a row
+- [x] Weekends and holidays shaded
+- [x] MS Project: Task sheet columns (ID, mode, WBS, name, duration, start, finish, predecessors, resources, % complete)
+- [x] MS Project: summary brackets, milestone diamonds, progress fill, baseline bars, slack
+- [x] MS Project: Timeline strip across the top showing the whole plan and the visible window
+- [x] MS Project: Resource sheet, Calendar & project information
+- [x] MS Project: task information panel — general, predecessors (type, lag), resources (units), advanced (constraint, mode), notes
+- [x] MS Project: Network diagram view (boxes and arrows, by link order)
+- [x] MS Project: Calendar view (month grid of task bars)
 
 ## Later
 

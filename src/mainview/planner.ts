@@ -1,0 +1,1647 @@
+import { findBlock } from "../shared/document";
+import {
+  dayAt,
+  phaseColour,
+  phaseOf,
+  relatedTasks,
+  renderGantt,
+  rowAt,
+  visibleTasks,
+  type GanttGeometry,
+} from "../shared/gantt";
+import { iconSvg } from "../shared/icons";
+import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "../shared/planviews";
+import {
+  dayNumber,
+  formatDate,
+  formatPredecessors,
+  formatResources,
+  isIsoDate,
+  isoDate,
+  outline,
+  projectStats,
+  schedule,
+  todayIso,
+  workCalendar,
+  workdaysBetween,
+  type TaskInfo,
+} from "../shared/project";
+import {
+  CONSTRAINT_LABEL,
+  CONSTRAINT_TYPES,
+  GANTT_SCALES,
+  LINK_TYPES,
+  LINK_TYPE_LABEL,
+  RESOURCE_TYPES,
+  type ConstraintType,
+  type ExportFormat,
+  type LinkType,
+  type Project,
+  type ProjectTask,
+} from "../shared/types";
+import { clear, h, menu, modal, select, toast, type MenuEntry } from "./dom";
+import {
+  addResource,
+  addTask,
+  dragFinish,
+  dragProgress,
+  dragStart,
+  dropBaseline,
+  dropRow,
+  foldAll,
+  indent,
+  link,
+  linkSelected,
+  move,
+  outdent,
+  patchProject,
+  patchResource,
+  patchTask,
+  plan,
+  removeResource,
+  removeSelected,
+  saveBaseline,
+  select as pick,
+  selectLink,
+  selectRange,
+  selectedTask,
+  setField,
+  setLink,
+  setScale,
+  toggleCollapse,
+  toggleView,
+  unlink,
+  unlinkSelected,
+  type TaskField,
+} from "./plannerops";
+import { file, paint, planner, state, type PlannerTab } from "./state";
+
+/**
+ * The planner: a project block opened over the whole window, the way the
+ * studio opens a diagram, and edited in place on the same undo stack.
+ *
+ * What Microsoft Project calls the Gantt Chart view is the heart of it:
+ * the task sheet on the left, the chart on the right, scrolling as one,
+ * and a task form underneath. The Network Diagram, Calendar, Resource
+ * Sheet and Project Information are the other tabs. Every change goes
+ * through `plannerops.ts`; this file draws and listens.
+ */
+
+const ROW = 26;
+const MOD = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl";
+
+let shell: HTMLElement;
+let bar: HTMLElement;
+let body: HTMLElement;
+
+/** Where the chart was scrolled, kept across repaints. */
+const scroll = { top: 0, left: 0, keyed: "" };
+
+/** A cell being typed into: which task and which column. */
+let editing: { taskId: string; field: TaskField; seed?: string } | null = null;
+
+/** Set by the shell: how File's export commands are reached from here. */
+let exportHandler: (format: ExportFormat, blockId: string) => void = () => {};
+
+export function setPlannerExport(handler: (format: ExportFormat, blockId: string) => void): void {
+  exportHandler = handler;
+}
+
+export function mountPlanner(root: HTMLElement, barHost: HTMLElement, bodyHost: HTMLElement): void {
+  shell = root;
+  bar = barHost;
+  body = bodyHost;
+  body.addEventListener("scroll", () => hideTip(), true);
+}
+
+/* ------------------------------------------------------------------ *
+ * Painting
+ * ------------------------------------------------------------------ */
+
+export function paintPlanner(): void {
+  if (!shell) return;
+  const open = state.plan.blockId !== null;
+  shell.hidden = !open;
+  document.body.classList.toggle("planner-open", open);
+  const project = plan();
+  if (!open || !project) {
+    clear(bar);
+    clear(body);
+    return;
+  }
+
+  // Keep the scroll and the focused field across the rebuild.
+  const scroller = body.querySelector<HTMLElement>(".pl-cbody");
+  if (scroller && scroll.keyed === state.plan.blockId) {
+    scroll.top = scroller.scrollTop;
+    scroll.left = scroller.scrollLeft;
+  }
+  scroll.keyed = state.plan.blockId!;
+  const focusId = (document.activeElement as HTMLElement | null)?.id || "";
+
+  // Drop picks of tasks that are gone (an undo can take them away).
+  const ids = new Set(project.tasks.map((task) => task.id));
+  state.plan.selection = state.plan.selection.filter((id) => ids.has(id));
+
+  paintBar(project);
+  clear(body);
+  const tab = state.plan.tab;
+  if (tab === "gantt") body.appendChild(ganttView(project));
+  else if (tab === "network") body.appendChild(networkView(project));
+  else if (tab === "calendar") body.appendChild(calendarView(project));
+  else if (tab === "resources") body.appendChild(resourcesView(project));
+  else body.appendChild(projectView(project));
+
+  const restored = body.querySelector<HTMLElement>(".pl-cbody");
+  if (restored) {
+    restored.scrollTop = scroll.top;
+    restored.scrollLeft = scroll.left;
+    syncScroll(restored);
+  }
+  if (focusId) {
+    const again = document.getElementById(focusId);
+    if (again && again !== document.activeElement) again.focus();
+  }
+  const input = body.querySelector<HTMLInputElement>(".pl-cell__edit");
+  if (input) {
+    input.focus();
+    if (editing?.seed !== undefined) {
+      input.setSelectionRange(input.value.length, input.value.length);
+    } else input.select();
+  }
+}
+
+const TABS: { id: PlannerTab; label: string; icon: string }[] = [
+  { id: "gantt", label: "Gantt chart", icon: "lucide:calendar-clock" },
+  { id: "network", label: "Network", icon: "lucide:workflow" },
+  { id: "calendar", label: "Calendar", icon: "lucide:calendar-days" },
+  { id: "resources", label: "Resources", icon: "lucide:users" },
+  { id: "project", label: "Project & calendar", icon: "lucide:settings" },
+];
+
+function paintBar(project: Project): void {
+  clear(bar);
+  const site = findBlock(state.doc, state.plan.blockId);
+  const page = site?.page.title ?? "";
+
+  const name = h("input.pl-name", { value: project.name, id: "pl-name", title: "The plan's name" }) as HTMLInputElement;
+  name.addEventListener("change", () =>
+    patchProject((p) => {
+      if (!name.value.trim()) return "A plan needs a name.";
+      p.name = name.value.trim();
+    }),
+  );
+
+  const tabs = h(
+    "div.segmented.pl-tabs",
+    {},
+    ...TABS.map((tab) =>
+      h("button.segment", {
+        class: state.plan.tab === tab.id ? "segment--on" : "",
+        html: `${iconSvg(tab.icon, 13)}<span>${tab.label}</span>`,
+        title: tab.label,
+        onClick: () => {
+          state.plan.tab = tab.id;
+          paint("planner");
+        },
+      }),
+    ),
+  );
+
+  const view = project.view;
+  const toggle = (label: string, on: boolean, hint: string, run: () => void) =>
+    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", onClick: run });
+
+  const exportButton = h("button.btn.btn--tiny", { html: `${iconSvg("lucide:download", 12)}<span>Export</span>`, title: "Write the plan out" });
+  exportButton.addEventListener("click", () => {
+    const blockId = state.plan.blockId!;
+    const entries: MenuEntry[] = [
+      { label: "Save", shortcut: `${MOD} S`, run: () => void file.save() },
+      { separator: true },
+      { label: "MS Project XML (.xml)", run: () => exportHandler("mspdi", blockId) },
+      { label: "Excel workbook (.xlsx)", run: () => exportHandler("xlsx", blockId) },
+      { label: "CSV task list (.csv)", run: () => exportHandler("csv", blockId) },
+      { label: "Chart as SVG", run: () => exportHandler("svg", blockId) },
+      { separator: true },
+      { label: "PDF of the note", run: () => exportHandler("pdf", blockId) },
+      { label: "Word document of the note", run: () => exportHandler("docx", blockId) },
+    ];
+    menu(exportButton, entries);
+  });
+
+  const scale =
+    state.plan.tab === "gantt"
+      ? h(
+          "div.segmented",
+          {},
+          ...GANTT_SCALES.map((entry) =>
+            h("button.segment", {
+              text: entry[0]!.toUpperCase() + entry.slice(1),
+              class: view.scale === entry ? "segment--on" : "",
+              title: `Zoom to ${entry}s (${MOD} + and ${MOD} −)`,
+              onClick: () => setScale(entry),
+            }),
+          ),
+        )
+      : null;
+
+  bar.append(
+    h(
+      "div.studio__title",
+      {},
+      h("span.studio__mark", { html: iconSvg("lucide:calendar-clock", 15) }),
+      name,
+      h("span.studio__where", { text: page }),
+    ),
+    tabs,
+    h(
+      "div.studio__right",
+      {},
+      scale,
+      state.plan.tab === "gantt" || state.plan.tab === "network" || state.plan.tab === "calendar"
+        ? toggle("Critical path", view.critical, "Tasks that decide the finish date, in red", () => toggleView("critical"))
+        : null,
+      state.plan.tab === "gantt" ? toggle("Links", view.links, "Arrows between linked tasks", () => toggleView("links")) : null,
+      state.plan.tab === "gantt" && project.tasks.some((task) => task.baseline)
+        ? toggle("Baseline", view.baseline, "Grey bars where the baseline had each task", () => toggleView("baseline"))
+        : null,
+      state.plan.tab === "gantt"
+        ? h("button.btn.btn--tiny", { text: "Today", title: "Scroll to today (status date)", onClick: () => scrollToDay(statusDay(project)) })
+        : null,
+      exportButton,
+      h("button.btn.btn--primary", { text: "Done", title: "Back to the page (Esc)", onClick: () => planner.close() }),
+    ),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Gantt chart view
+ * ------------------------------------------------------------------ */
+
+interface Column {
+  field: TaskField | "id" | "mode" | "wbs";
+  label: string;
+  width: number;
+  align?: "right";
+}
+
+const COLUMNS: Column[] = [
+  { field: "id", label: "", width: 36, align: "right" },
+  { field: "mode", label: "", width: 24 },
+  { field: "name", label: "Task Name", width: 250 },
+  { field: "duration", label: "Duration", width: 70, align: "right" },
+  { field: "start", label: "Start", width: 96 },
+  { field: "finish", label: "Finish", width: 96 },
+  { field: "predecessors", label: "Predecessors", width: 100 },
+  { field: "resources", label: "Resource Names", width: 130 },
+  { field: "percent", label: "% Done", width: 62, align: "right" },
+];
+
+const SHEET_WIDTH = COLUMNS.reduce((total, column) => total + column.width, 0);
+
+function statusDay(project: Project): number {
+  return dayNumber(project.statusDate && isIsoDate(project.statusDate) ? project.statusDate : todayIso());
+}
+
+let geometry: GanttGeometry | null = null;
+
+function ganttView(project: Project): HTMLElement {
+  const result = schedule(project, false);
+  const info = result.info;
+  const rows = visibleTasks(project, { filter: state.plan.filter });
+  const selected = state.plan.selection[0] ?? null;
+  const related = selected ? relatedTasks(project, selected) : undefined;
+  const options = {
+    interactive: true,
+    chartOnly: true,
+    rowHeight: ROW,
+    selected,
+    related,
+    filter: state.plan.filter,
+  };
+  const head = renderGantt(project, { ...options, part: "header" });
+  const chart = renderGantt(project, { ...options, part: "body" });
+  geometry = chart.geometry;
+
+  const chead = h("div.pl-chead", { html: head.svg });
+  const cbody = h("div.pl-cbody", {}, h("div.pl-chart", { html: chart.svg }));
+  const ghead = h("div.pl-ghead", {}, sheetHead());
+  const gbody = h("div.pl-gbody", {}, sheetBody(project, rows, info));
+  const splitter = h("div.pl-split", { title: "Drag to widen the task sheet" });
+
+  cbody.addEventListener("scroll", () => syncScroll(cbody));
+  gbody.addEventListener("wheel", (event) => {
+    cbody.scrollTop += event.deltaY;
+    if (event.shiftKey || event.deltaX) gbody.scrollLeft += event.deltaX || event.deltaY;
+    event.preventDefault();
+  }, { passive: false });
+  gbody.addEventListener("scroll", () => {
+    ghead.scrollLeft = gbody.scrollLeft;
+  });
+  splitter.addEventListener("mousedown", (event) => startSplit(event, splitter));
+  wireChart(cbody, project, chart.geometry);
+  highlightLink(cbody);
+
+  const main = h(
+    "div.pl-main",
+    { style: { gridTemplateColumns: `${state.plan.gridWidth}px 6px 1fr` } },
+    ghead,
+    h("div.pl-split.pl-split--head", {}),
+    chead,
+    gbody,
+    splitter,
+    cbody,
+  );
+
+  return h(
+    "div.pl",
+    {},
+    tools(project),
+    timelineStrip(project, info),
+    legend(project),
+    main,
+    state.plan.details && selected ? details(project, info) : null,
+  );
+}
+
+/** Keeps the header and the sheet in step with the chart's scrolling. */
+function syncScroll(cbody: HTMLElement): void {
+  const host = cbody.closest(".pl-main");
+  if (!host) return;
+  const chead = host.querySelector<HTMLElement>(".pl-chead");
+  const gbody = host.querySelector<HTMLElement>(".pl-gbody");
+  if (chead) chead.scrollLeft = cbody.scrollLeft;
+  if (gbody) gbody.scrollTop = cbody.scrollTop;
+  paintWindow(cbody);
+  hideTip();
+}
+
+function tools(project: Project): HTMLElement {
+  const picked = state.plan.selection.length;
+  const button = (icon: string, label: string, hint: string, run: () => void, disabled = false) =>
+    h("button.btn.btn--tiny", { html: `${iconSvg(icon, 12)}<span>${label}</span>`, title: hint, disabled, onClick: run });
+  const filter = h("input.pl-filter", {
+    id: "pl-filter",
+    type: "search",
+    value: state.plan.filter,
+    placeholder: "Filter tasks by name or WBS",
+    title: `Filter (${MOD} F)`,
+  }) as HTMLInputElement;
+  filter.addEventListener("input", () => {
+    state.plan.filter = filter.value;
+    paint("planner");
+  });
+  const { summary } = outline(project.tasks);
+  return h(
+    "div.pl-tools",
+    {},
+    button("lucide:plus", "Task", "Insert a task under the picked one (Insert)", () => addTask(false)),
+    button("lucide:diamond", "Milestone", "Insert a milestone", () => addTask(true)),
+    button("lucide:trash-2", "Delete", "Delete the picked tasks and their subtasks (Del)", () => removeSelected(), !picked),
+    h("span.dgm__sep", {}),
+    button("lucide:arrow-left", "Outdent", "Outdent (Alt Shift ←)", () => outdent(), !picked),
+    button("lucide:arrow-right", "Indent", "Indent under the task above (Alt Shift →)", () => indent(), !picked),
+    button("lucide:arrow-up", "", "Move up (Alt Shift ↑)", () => move(-1), !picked),
+    button("lucide:arrow-down", "", "Move down (Alt Shift ↓)", () => move(1), !picked),
+    h("span.dgm__sep", {}),
+    button("lucide:link", "Link", `Link the picked tasks in order (${MOD} F2)`, () => linkSelected(), picked < 2),
+    button("lucide:unlink", "Unlink", `Remove their links (${MOD} Shift F2)`, () => unlinkSelected(), !picked),
+    h("span.dgm__sep", {}),
+    summary.some(Boolean)
+      ? button(
+          project.view.collapsed.length ? "lucide:maximize-2" : "lucide:list-tree",
+          project.view.collapsed.length ? "Expand all" : "Phases only",
+          "Fold every phase to its summary, or open them all",
+          () => foldAll(!project.view.collapsed.length),
+        )
+      : null,
+    project.tasks.some((task) => task.baseline)
+      ? button("lucide:flag", "Clear baseline", "Forget the saved baseline", () => dropBaseline())
+      : button("lucide:flag", "Set baseline", "Save today's dates to compare later changes against", () => saveBaseline()),
+    h("span.pl-tools__fill", {}),
+    filter,
+    h("button.btn.btn--tiny", {
+      text: state.plan.details ? "Hide details" : "Details",
+      class: state.plan.details ? "btn--on" : "",
+      title: "The task form under the chart",
+      onClick: () => {
+        state.plan.details = !state.plan.details;
+        paint("planner");
+      },
+    }),
+  );
+}
+
+/* --------------------------- the task sheet --------------------------- */
+
+function sheetHead(): HTMLElement {
+  return h(
+    "div.pl-row.pl-row--head",
+    { style: { width: `${SHEET_WIDTH}px` } },
+    ...COLUMNS.map((column) =>
+      h("div.pl-cell", {
+        text: column.label,
+        style: { width: `${column.width}px`, textAlign: column.align ?? "left" },
+      }),
+    ),
+  );
+}
+
+function cellText(project: Project, task: ProjectTask, field: Column["field"], index: number, entry: TaskInfo): string {
+  switch (field) {
+    case "id":
+      return String(index + 1);
+    case "wbs":
+      return entry.wbs;
+    case "mode":
+      return "";
+    case "name":
+      return task.name;
+    case "duration":
+      return `${task.milestone && !entry.summary ? 0 : task.duration}d`;
+    case "start":
+      return formatDate(isoDate(entry.start), true);
+    case "finish":
+      return formatDate(isoDate(entry.finish), true);
+    case "predecessors":
+      return formatPredecessors(project, task);
+    case "resources":
+      return formatResources(project, task);
+    case "percent":
+      return `${task.percent}%`;
+    case "notes":
+      return task.notes;
+  }
+}
+
+/** What an edit box starts with: the value in a form that reads back. */
+function editValue(project: Project, task: ProjectTask, field: TaskField): string {
+  switch (field) {
+    case "start":
+      return task.start;
+    case "finish":
+      return task.finish;
+    case "duration":
+      return String(task.milestone ? 0 : task.duration);
+    case "percent":
+      return String(task.percent);
+    case "predecessors":
+      return formatPredecessors(project, task);
+    case "resources":
+      return formatResources(project, task);
+    default:
+      return task[field];
+  }
+}
+
+function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElement {
+  const holder = h("div.pl-sheet", { style: { width: `${SHEET_WIDTH}px` } });
+  const visible = rows.map((i) => project.tasks[i]!.id);
+  for (const i of rows) {
+    const task = project.tasks[i]!;
+    const entry = info[i]!;
+    const picked = state.plan.selection.includes(task.id);
+    const related = state.plan.selection[0] && relatedTasks(project, state.plan.selection[0]).has(task.id);
+    const row = h("div.pl-row", {
+      class: [
+        picked ? "pl-row--on" : "",
+        related ? "pl-row--related" : "",
+        entry.summary ? "pl-row--summary" : "",
+        task.level === 1 && entry.summary ? "pl-row--phase" : "",
+        project.view.critical && entry.critical ? "pl-row--critical" : "",
+      ].filter(Boolean).join(" "),
+      dataset: { task: task.id },
+    });
+    for (const column of COLUMNS) {
+      const cell = h("div.pl-cell", {
+        style: { width: `${column.width}px`, textAlign: column.align ?? "left" },
+        dataset: { field: column.field },
+      });
+      if (editing && editing.taskId === task.id && editing.field === column.field) {
+        cell.appendChild(editBox(project, task, column.field as TaskField));
+      } else if (column.field === "name") {
+        cell.style.paddingLeft = `${6 + (task.level - 1) * 14}px`;
+        if (entry.summary) {
+          const shut = project.view.collapsed.includes(task.id);
+          const caret = h("button.pl-caret", {
+            html: shut ? "&#9656;" : "&#9662;",
+            title: shut ? "Show its tasks (Alt →)" : "Fold its tasks (Alt ←)",
+          });
+          caret.addEventListener("click", (event) => {
+            event.stopPropagation();
+            toggleCollapse(task.id);
+          });
+          cell.appendChild(caret);
+        } else cell.appendChild(h("span.pl-caret.pl-caret--none", {}));
+        cell.appendChild(h("span.pl-cell__text", { text: task.name || "(unnamed)", class: task.name ? "" : "pl-cell__text--empty" }));
+        if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", title: "Milestone" }));
+      } else if (column.field === "mode") {
+        cell.innerHTML = task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
+        cell.title = task.mode === "manual" ? "Manually scheduled: keeps its dates" : "Auto scheduled";
+        cell.classList.add("pl-cell--mode");
+      } else if (column.field === "id") {
+        cell.textContent = String(i + 1);
+        cell.classList.add("pl-cell--id");
+        cell.title = "Drag to move the task (and its subtasks)";
+        cell.addEventListener("mousedown", (event) => startRowDrag(event, task.id, project));
+      } else {
+        cell.textContent = cellText(project, task, column.field, i, entry);
+      }
+      row.appendChild(cell);
+    }
+    row.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).closest(".pl-cell__edit")) return;
+      if (event.shiftKey) selectRange(task.id, visible);
+      else pick(task.id, event.ctrlKey || event.metaKey);
+    });
+    row.addEventListener("dblclick", (event) => {
+      const field = (event.target as HTMLElement).closest<HTMLElement>("[data-field]")?.dataset.field as Column["field"] | undefined;
+      if (!field || field === "id" || field === "mode" || field === "wbs") return;
+      startEdit(task.id, field as TaskField);
+    });
+    holder.appendChild(row);
+  }
+  if (!rows.length) {
+    holder.appendChild(
+      h("p.pl-empty", {
+        text: state.plan.filter ? `No task matches “${state.plan.filter}”.` : "No tasks yet. Press Insert, or + Task above.",
+      }),
+    );
+  }
+  return holder;
+}
+
+export function startEdit(taskId: string, field: TaskField, seed?: string): void {
+  editing = { taskId, field, seed };
+  state.plan.selection = [taskId];
+  paint("planner");
+}
+
+const EDIT_ORDER: TaskField[] = ["name", "duration", "start", "finish", "predecessors", "resources", "percent"];
+
+function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInputElement {
+  const seeded = editing?.seed;
+  const input = h("input.pl-cell__edit", {
+    value: seeded ?? editValue(project, task, field),
+    placeholder: field === "start" || field === "finish" ? "2026-10-19" : field === "predecessors" ? "3, 5SS+2d" : "",
+  }) as HTMLInputElement;
+  let settled = false;
+  const finish = (save: boolean, next?: TaskField | "down" | "up") => {
+    if (settled) return;
+    settled = true;
+    const value = input.value;
+    editing = null;
+    if (save && value !== editValue(project, task, field)) setField(task.id, field, value);
+    else paint("planner");
+    if (!next) return;
+    if (next === "down" || next === "up") {
+      const rows = visibleTasks(plan()!, { filter: state.plan.filter }).map((i) => plan()!.tasks[i]!.id);
+      const at = rows.indexOf(task.id) + (next === "down" ? 1 : -1);
+      if (rows[at]) pick(rows[at]!);
+    } else startEdit(task.id, next);
+  };
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true, event.shiftKey ? "up" : "down");
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      const at = EDIT_ORDER.indexOf(field) + (event.shiftKey ? -1 : 1);
+      finish(true, EDIT_ORDER[Math.max(0, Math.min(EDIT_ORDER.length - 1, at))]);
+    }
+  });
+  // A repaint takes the box away and fires blur on the way out; only a
+  // person leaving the field should end the edit.
+  input.addEventListener("blur", () =>
+    setTimeout(() => {
+      if (input.isConnected) finish(true);
+    }),
+  );
+  input.addEventListener("click", (event) => event.stopPropagation());
+  return input;
+}
+
+/* --------------------------- dragging rows --------------------------- */
+
+function startRowDrag(event: MouseEvent, id: string, project: Project): void {
+  if (event.button !== 0) return;
+  const gbody = (event.currentTarget as HTMLElement).closest<HTMLElement>(".pl-gbody");
+  if (!gbody) return;
+  event.preventDefault();
+  const startY = event.clientY;
+  let live = false;
+  let line: HTMLElement | null = null;
+  let target: { before: number; level: number } | null = null;
+  const rows = visibleTasks(project, { filter: state.plan.filter });
+
+  const move = (moveEvent: MouseEvent) => {
+    if (!live && Math.abs(moveEvent.clientY - startY) < 4) return;
+    live = true;
+    const box = gbody.getBoundingClientRect();
+    const y = moveEvent.clientY - box.top + gbody.scrollTop;
+    const at = Math.max(0, Math.min(rows.length, Math.round(y / ROW)));
+    const before = at < rows.length ? rows[at]! : project.tasks.length;
+    // Further right than the row above's text indents it under that row.
+    const above = at > 0 ? project.tasks[rows[at - 1]!]! : null;
+    const x = moveEvent.clientX - box.left + gbody.scrollLeft;
+    const nameLeft = COLUMNS[0]!.width + COLUMNS[1]!.width;
+    const wanted = Math.max(1, Math.round((x - nameLeft) / 14) + 1);
+    const level = Math.min(above ? above.level + 1 : 1, wanted);
+    target = { before, level };
+    line ??= gbody.appendChild(h("div.pl-dropline", {}));
+    line.style.top = `${at * ROW - 1}px`;
+    line.style.left = `${nameLeft + (level - 1) * 14}px`;
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    line?.remove();
+    if (live && target) dropRow(id, target.before, target.level);
+    else pick(id);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
+function startSplit(event: MouseEvent, splitter: HTMLElement): void {
+  event.preventDefault();
+  const main = splitter.closest<HTMLElement>(".pl-main")!;
+  const startX = event.clientX;
+  const startW = state.plan.gridWidth;
+  const move = (moveEvent: MouseEvent) => {
+    state.plan.gridWidth = Math.max(140, Math.min(SHEET_WIDTH + 2, startW + moveEvent.clientX - startX));
+    main.style.gridTemplateColumns = `${state.plan.gridWidth}px 6px 1fr`;
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
+/* ------------------------- pointer work on bars ------------------------- */
+
+const DRAG_THRESHOLD = 3;
+
+function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): void {
+  const chart = cbody.querySelector<HTMLElement>(".pl-chart")!;
+  const svg = chart.querySelector("svg")!;
+  const local = (event: MouseEvent) => {
+    const box = svg.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+
+  chart.addEventListener("mousedown", (event) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element;
+    const linkHit = target.closest("[data-link]");
+    if (linkHit) {
+      selectLink(linkHit.getAttribute("data-link"));
+      return;
+    }
+    const part = target.getAttribute("data-part");
+    const taskId = target.getAttribute("data-task");
+    const start = local(event);
+    if (!part || !taskId) {
+      const row = rowAt(geo, start.y);
+      pick(row, event.ctrlKey || event.metaKey);
+      return;
+    }
+    event.preventDefault();
+    const task = project.tasks.find((entry) => entry.id === taskId)!;
+    const pieces = [...svg.querySelectorAll<SVGElement>(`[data-task="${taskId}"]`)];
+    const barRect = svg.querySelector<SVGRectElement>(`.ng-bar[data-task="${taskId}"]`);
+    const startDay = dayNumber(task.start);
+    const finishDay = dayNumber(task.finish);
+    let live = false;
+    let days = 0;
+    let percent = task.percent;
+    let line: SVGLineElement | null = null;
+
+    const move = (moveEvent: MouseEvent) => {
+      const now = local(moveEvent);
+      if (!live && Math.abs(now.x - start.x) + Math.abs(now.y - start.y) < DRAG_THRESHOLD) return;
+      live = true;
+      days = Math.round((now.x - start.x) / geo.ppd);
+      if (part === "bar" || part === "summary") {
+        if (part === "summary") return;
+        for (const piece of pieces) piece.setAttribute("transform", `translate(${days * geo.ppd} 0)`);
+        tip(moveEvent, `${task.name || "Task"}\nStart ${formatDate(isoDate(startDay + days), true)}`);
+      } else if (part === "end" && barRect) {
+        const width = Math.max(geo.ppd, (finishDay - startDay + 1 + days) * geo.ppd);
+        barRect.setAttribute("width", String(width));
+        tip(moveEvent, `${task.name || "Task"}\nFinish ${formatDate(isoDate(Math.max(startDay, finishDay + days)), true)}`);
+      } else if (part === "progress" && barRect) {
+        const x0 = parseFloat(barRect.getAttribute("x")!);
+        const w = parseFloat(barRect.getAttribute("width")!);
+        percent = Math.max(0, Math.min(100, Math.round(((now.x - x0) / w) * 100)));
+        tip(moveEvent, `${percent}% complete`);
+      } else if (part === "link") {
+        if (!line) {
+          line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          line.setAttribute("stroke", "#0b6e8a");
+          line.setAttribute("stroke-width", "1.6");
+          line.setAttribute("stroke-dasharray", "4 3");
+          line.setAttribute("x1", String(start.x));
+          line.setAttribute("y1", String(start.y));
+          svg.appendChild(line);
+        }
+        line.setAttribute("x2", String(now.x));
+        line.setAttribute("y2", String(now.y));
+        const over = rowAt(geo, now.y);
+        const overTask = over && project.tasks.find((entry) => entry.id === over);
+        tip(moveEvent, overTask && over !== taskId ? `Link to: ${overTask.name || "(unnamed)"}` : "Drop on the task that follows");
+      }
+    };
+    const up = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      hideTip();
+      line?.remove();
+      if (!live) {
+        pick(taskId, upEvent.ctrlKey || upEvent.metaKey);
+        return;
+      }
+      if (part === "bar" && days) dragStart(taskId, isoDate(startDay + days));
+      else if (part === "end" && days) dragFinish(taskId, isoDate(Math.max(startDay, finishDay + days)));
+      else if (part === "progress" && percent !== task.percent) dragProgress(taskId, percent);
+      else if (part === "link") {
+        const to = rowAt(geo, local(upEvent).y);
+        if (to && to !== taskId && link(taskId, to)) {
+          state.plan.link = `${taskId}>${to}`;
+          paint("planner");
+        }
+      } else paint("planner");
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+
+  chart.addEventListener("dblclick", (event) => {
+    const target = event.target as Element;
+    const linkHit = target.closest("[data-link]");
+    if (linkHit) {
+      linkDialog(linkHit.getAttribute("data-link")!);
+      return;
+    }
+    const taskId = target.getAttribute("data-task") ?? rowAt(geo, local(event).y);
+    if (!taskId) return;
+    state.plan.details = true;
+    state.plan.selection = [taskId];
+    paint("planner");
+    document.getElementById("pl-d-name")?.focus();
+  });
+
+  chart.addEventListener("mousemove", (event) => {
+    if (event.buttons) return;
+    const target = event.target as Element;
+    const taskId = target.getAttribute("data-task");
+    const linkKey = target.closest("[data-link]")?.getAttribute("data-link");
+    if (linkKey) {
+      const [from, to] = linkKey.split(">");
+      const a = project.tasks.findIndex((entry) => entry.id === from);
+      const b = project.tasks.findIndex((entry) => entry.id === to);
+      const found = project.tasks[b]?.links.find((entry) => entry.taskId === from);
+      if (found) {
+        tip(event, `${LINK_TYPE_LABEL[found.type]}${found.lag ? `, lag ${found.lag}d` : ""}\n${a + 1} ${project.tasks[a]!.name} → ${b + 1} ${project.tasks[b]!.name}\nClick to pick, double-click to edit`);
+      }
+      return;
+    }
+    if (!taskId) {
+      hideTip();
+      return;
+    }
+    const index = project.tasks.findIndex((entry) => entry.id === taskId);
+    const task = project.tasks[index];
+    if (!task) return;
+    const { info } = schedule(project, false);
+    const entry = info[index]!;
+    const resources = formatResources(project, task);
+    tip(
+      event,
+      `${index + 1}  ${task.name || "(unnamed)"}\n` +
+        `${formatDate(isoDate(entry.start), true)} → ${formatDate(isoDate(entry.finish), true)} · ${task.milestone ? "milestone" : `${task.duration}d`}\n` +
+        `${task.percent}% done · ${entry.critical ? "critical" : `slack ${Number.isFinite(entry.slack) ? entry.slack : 0}d`}` +
+        (task.mode === "manual" ? " · manual" : "") +
+        (resources ? `\n${resources}` : ""),
+    );
+  });
+  chart.addEventListener("mouseleave", () => hideTip());
+}
+
+function highlightLink(cbody: HTMLElement): void {
+  const key = state.plan.link;
+  if (!key) return;
+  const hit = cbody.querySelector(`[data-link="${CSS.escape(key)}"]`);
+  const drawn = hit?.previousElementSibling;
+  if (drawn) {
+    drawn.setAttribute("stroke", "#0b6e8a");
+    drawn.setAttribute("stroke-width", "2.6");
+  }
+}
+
+function linkDialog(key: string): void {
+  const project = plan();
+  if (!project) return;
+  const [from, to] = key.split(">") as [string, string];
+  const succ = project.tasks.find((task) => task.id === to);
+  const found = succ?.links.find((entry) => entry.taskId === from);
+  const pred = project.tasks.find((task) => task.id === from);
+  if (!succ || !found || !pred) return;
+  modal("Task dependency", (close) => {
+    const type = select(
+      LINK_TYPES.map((entry) => ({ value: entry, label: `${LINK_TYPE_LABEL[entry]} (${entry})` })),
+      found.type,
+      () => {},
+    );
+    const lag = h("input", { type: "number", value: String(found.lag), step: "1" }) as HTMLInputElement;
+    return [
+      h(
+        "div.modal__body",
+        {},
+        h("p", { text: `From: ${pred.name || "(unnamed)"}` }),
+        h("p", { text: `To: ${succ.name || "(unnamed)"}` }),
+        h("div.field", {}, h("label", { text: "Type" }), type),
+        h("div.field", {}, h("label", { text: "Lag in working days (negative for a lead)" }), lag),
+      ),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--danger", {
+          text: "Delete",
+          onClick: () => {
+            close();
+            unlink(key);
+          },
+        }),
+        h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+        h("button.btn.btn--primary", {
+          text: "OK",
+          onClick: () => {
+            close();
+            setLink(to, from, { type: type.value as LinkType, lag: Math.round(Number(lag.value) || 0) });
+          },
+        }),
+      ),
+    ];
+  });
+}
+
+/* ------------------------------ tooltip ------------------------------ */
+
+let tipEl: HTMLElement | null = null;
+
+function tip(event: MouseEvent, text: string): void {
+  tipEl ??= document.body.appendChild(h("div.pl-tip", {}));
+  tipEl.textContent = text;
+  tipEl.hidden = false;
+  const x = Math.min(event.clientX + 14, window.innerWidth - tipEl.offsetWidth - 8);
+  const y = event.clientY + 18 + tipEl.offsetHeight > window.innerHeight ? event.clientY - tipEl.offsetHeight - 10 : event.clientY + 18;
+  tipEl.style.left = `${x}px`;
+  tipEl.style.top = `${y}px`;
+}
+
+function hideTip(): void {
+  if (tipEl) tipEl.hidden = true;
+}
+
+/* -------------------------- the timeline strip -------------------------- */
+
+/**
+ * Project's Timeline: the whole plan in one thin strip, its phases as
+ * blocks, the milestones as diamonds, today, and a frame round the
+ * stretch the chart below is showing. Click to go there.
+ */
+function timelineStrip(project: Project, info: TaskInfo[]): HTMLElement {
+  const strip = h("div.pl-timeline", { title: "The whole plan: click to scroll the chart there" });
+  const span = schedule(project, false);
+  const total = Math.max(1, span.finish - span.start + 1);
+  const pct = (day: number) => ((day - span.start) / total) * 100;
+  const phases = phaseOf(project);
+  const parts: string[] = [];
+  // Phases that overlap go in lanes, one above the other, as Project stacks them.
+  const laneEnds: number[] = [];
+  project.tasks.forEach((task, i) => {
+    if (task.level !== 1) return;
+    const entry = info[i]!;
+    if (!entry.summary && (task.milestone || task.duration === 0)) return;
+    let lane = laneEnds.findIndex((end) => end < entry.start);
+    if (lane < 0) lane = laneEnds.length;
+    laneEnds[lane] = entry.finish;
+    const left = pct(entry.start);
+    const width = Math.max(0.4, pct(entry.finish + 1) - left);
+    parts.push(
+      `<div class="pl-timeline__phase" style="left:${left}%;width:${width}%;top:${3 + lane * 17}px;background:${task.color || phaseColour(phases[i]!)}" title="${escapeAttr(task.name)} \u00b7 ${formatDate(isoDate(entry.start))} \u2192 ${formatDate(isoDate(entry.finish))}"><span>${escapeAttr(task.name)}</span></div>`,
+    );
+  });
+  project.tasks.forEach((task, i) => {
+    if (info[i]!.summary || !(task.milestone || task.duration === 0)) return;
+    parts.push(`<div class="pl-timeline__milestone" style="left:${pct(info[i]!.start + 0.5)}%" title="${escapeAttr(task.name)} · ${formatDate(isoDate(info[i]!.start))}"></div>`);
+  });
+  const today = statusDay(project);
+  if (today >= span.start && today <= span.finish) parts.push(`<div class="pl-timeline__today" style="left:${pct(today + 0.5)}%"></div>`);
+  strip.innerHTML =
+    `<span class="pl-timeline__date">${formatDate(isoDate(span.start))}</span>` +
+    `<div class="pl-timeline__track" style="height:${Math.max(1, laneEnds.length) * 17 + 6}px">${parts.join("")}<div class="pl-timeline__window"></div></div>` +
+    `<span class="pl-timeline__date">${formatDate(isoDate(span.finish))}</span>`;
+  strip.addEventListener("click", (event) => {
+    const track = strip.querySelector<HTMLElement>(".pl-timeline__track")!;
+    const box = track.getBoundingClientRect();
+    const ratio = (event.clientX - box.left) / box.width;
+    if (ratio < 0 || ratio > 1) return;
+    scrollToDay(span.start + Math.round(ratio * total));
+  });
+  strip.dataset.start = String(span.start);
+  strip.dataset.total = String(total);
+  return strip;
+}
+
+/** Moves the frame on the timeline strip to what the chart shows. */
+function paintWindow(cbody: HTMLElement): void {
+  const strip = body.querySelector<HTMLElement>(".pl-timeline");
+  const frame = strip?.querySelector<HTMLElement>(".pl-timeline__window");
+  if (!strip || !frame || !geometry) return;
+  const start = Number(strip.dataset.start);
+  const total = Number(strip.dataset.total);
+  const first = geometry.d0 + cbody.scrollLeft / geometry.ppd;
+  const last = first + cbody.clientWidth / geometry.ppd;
+  const left = Math.max(0, ((first - start) / total) * 100);
+  const right = Math.min(100, ((last - start) / total) * 100);
+  frame.style.left = `${left}%`;
+  frame.style.width = `${Math.max(0, right - left)}%`;
+}
+
+function scrollToDay(day: number): void {
+  const cbody = body.querySelector<HTMLElement>(".pl-cbody");
+  if (!cbody || !geometry) return;
+  cbody.scrollTo({ left: Math.max(0, (day - geometry.d0) * geometry.ppd - cbody.clientWidth / 3), behavior: "smooth" });
+}
+
+/** Scrolls the sheet and chart so a task is in view, opening its summaries. */
+export function revealTask(id: string): void {
+  const project = plan();
+  if (!project) return;
+  const out = outline(project.tasks);
+  const at = project.tasks.findIndex((task) => task.id === id);
+  if (at < 0) return;
+  const shut = new Set(project.view.collapsed);
+  let opened = false;
+  for (let p = out.parent[at]!; p >= 0; p = out.parent[p]!) {
+    if (shut.has(project.tasks[p]!.id)) {
+      shut.delete(project.tasks[p]!.id);
+      opened = true;
+    }
+  }
+  if (opened) project.view.collapsed = [...shut];
+  state.plan.tab = "gantt";
+  state.plan.selection = [id];
+  paint("planner");
+  const cbody = body.querySelector<HTMLElement>(".pl-cbody");
+  const row = geometry?.rows.indexOf(id) ?? -1;
+  if (cbody && row >= 0 && geometry) {
+    const { info } = schedule(project, false);
+    cbody.scrollTo({
+      top: Math.max(0, row * ROW - cbody.clientHeight / 3),
+      left: Math.max(0, (info[at]!.start - geometry.d0) * geometry.ppd - 60),
+      behavior: "smooth",
+    });
+  }
+}
+
+function legend(project: Project): HTMLElement | null {
+  const phases = project.tasks.filter((task) => task.level === 1);
+  if (phases.length < 2) return null;
+  const all = phaseOf(project);
+  return h(
+    "div.pl-legend",
+    {},
+    ...phases.map((task) => {
+      const i = project.tasks.indexOf(task);
+      return h(
+        "button.pl-legend__item",
+        { title: `Go to ${task.name}`, onClick: () => revealTask(task.id) },
+        h("i", { style: { background: task.color || phaseColour(all[i]!) } }),
+        task.name || "(unnamed)",
+      );
+    }),
+  );
+}
+
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/* ------------------------------------------------------------------ *
+ * The task form
+ * ------------------------------------------------------------------ */
+
+function details(project: Project, info: TaskInfo[]): HTMLElement | null {
+  const task = selectedTask();
+  if (!task) return null;
+  const index = project.tasks.indexOf(task);
+  const entry = info[index]!;
+  const summary = entry.summary;
+  const out = outline(project.tasks);
+  const fixedDates = summary && task.mode !== "manual";
+
+  const text = (id: string, value: string, onCommit: (value: string) => void, attrs: Record<string, unknown> = {}) => {
+    const input = h("input", { id, value, ...attrs }) as HTMLInputElement;
+    input.addEventListener("change", () => onCommit(input.value));
+    return input;
+  };
+  const field = (label: string, control: HTMLElement | null) => (control ? h("div.field", {}, h("label", { text: label }), control) : null);
+
+  const name = text("pl-d-name", task.name, (value) => setField(task.id, "name", value), { placeholder: "Task name" });
+  const mode = select(
+    [
+      { value: "auto", label: "Auto scheduled" },
+      { value: "manual", label: "Manually scheduled" },
+    ],
+    task.mode,
+    (value) =>
+      patchTask(task.id, (t) => {
+        t.mode = value === "manual" ? "manual" : "auto";
+      }),
+  );
+  mode.id = "pl-d-mode";
+  const duration = text("pl-d-duration", String(task.milestone ? 0 : task.duration), (value) => setField(task.id, "duration", value), {
+    disabled: fixedDates,
+    title: "Working days: 5, 5d, 2w, 16h",
+  });
+  const start = text("pl-d-start", isoDate(entry.start), (value) => setField(task.id, "start", value), { type: "date", disabled: fixedDates });
+  const finish = text("pl-d-finish", isoDate(entry.finish), (value) => setField(task.id, "finish", value), { type: "date", disabled: fixedDates });
+  const percent = text("pl-d-percent", String(task.percent), (value) => setField(task.id, "percent", value), {
+    type: "number",
+    min: "0",
+    max: "100",
+    step: "5",
+    disabled: summary,
+  });
+  const milestone = h("label.pl-check", {}, h("input", {
+    type: "checkbox",
+    checked: task.milestone,
+    disabled: summary,
+    id: "pl-d-milestone",
+    onChange: (event: Event) =>
+      patchTask(task.id, (t) => {
+        t.milestone = (event.target as HTMLInputElement).checked;
+        if (t.milestone) t.duration = 0;
+        else if (!t.duration) t.duration = 1;
+      }),
+  }), "Milestone");
+
+  const colours = h(
+    "div.pl-swatches",
+    {},
+    h("button.pl-swatch.pl-swatch--auto", {
+      title: "The phase's colour",
+      class: task.color ? "" : "pl-swatch--on",
+      text: "A",
+      onClick: () => patchTask(task.id, (t) => void (t.color = "")),
+    }),
+    ...["#3b6ea8", "#b4532a", "#2b8a6c", "#8a4fb0", "#a7801a", "#be4470", "#4d8a2c", "#56616d", "#0b6e8a", "#d1342f"].map((colour) =>
+      h("button.pl-swatch", {
+        style: { background: colour },
+        class: task.color === colour ? "pl-swatch--on" : "",
+        title: colour,
+        onClick: () => patchTask(task.id, (t) => void (t.color = colour)),
+      }),
+    ),
+  );
+
+  // Predecessors, each with its kind and lag.
+  const candidates = project.tasks
+    .map((other, i) => ({ other, i }))
+    .filter(({ other }) => other.id !== task.id);
+  const option = ({ other, i }: { other: ProjectTask; i: number }) => ({ value: other.id, label: `${i + 1}  ${out.wbs[i]}  ${other.name || "(unnamed)"}` });
+  const predRows = task.links.map((entryLink) => {
+    const choose = select(candidates.map(option), entryLink.taskId, (value) => setLink(task.id, entryLink.taskId, { taskId: value }));
+    const kind = select(LINK_TYPES.map((type) => ({ value: type, label: type })), entryLink.type, (value) => setLink(task.id, entryLink.taskId, { type: value as LinkType }));
+    kind.title = LINK_TYPE_LABEL[entryLink.type];
+    const lag = h("input", { type: "number", value: String(entryLink.lag), step: "1", title: "Lag in working days" }) as HTMLInputElement;
+    lag.addEventListener("change", () => setLink(task.id, entryLink.taskId, { lag: Math.round(Number(lag.value) || 0) }));
+    return h(
+      "div.pl-linkrow",
+      {},
+      choose,
+      kind,
+      lag,
+      h("button.btn.btn--tiny.btn--quiet", { text: "×", title: "Remove this link", onClick: () => unlink(`${entryLink.taskId}>${task.id}`) }),
+    );
+  });
+  const addPred = select([{ value: "", label: "+ Add a predecessor…" }, ...candidates.filter(({ other }) => !task.links.some((l) => l.taskId === other.id)).map(option)], "", (value) => {
+    if (value) link(value, task.id);
+  });
+  const successors = project.tasks
+    .map((other, i) => ({ other, i }))
+    .filter(({ other }) => other.links.some((entryLink) => entryLink.taskId === task.id));
+
+  // Resources, with their units.
+  const assignmentRows = task.assignments.map((assignment) => {
+    const res = project.resources.find((entryRes) => entryRes.id === assignment.resourceId);
+    const units = h("input", { type: "number", value: String(Math.round(assignment.units * 100)), min: "0", step: "10", title: "Units, % of full time" }) as HTMLInputElement;
+    units.addEventListener("change", () =>
+      patchTask(task.id, (t) => {
+        const found = t.assignments.find((a) => a.resourceId === assignment.resourceId);
+        if (found) found.units = Math.max(0, Number(units.value) || 0) / 100;
+      }),
+    );
+    return h(
+      "div.pl-linkrow",
+      {},
+      h("span.pl-linkrow__name", { text: res?.name ?? "?" }),
+      units,
+      h("span.pl-unit", { text: "%" }),
+      h("button.btn.btn--tiny.btn--quiet", {
+        text: "×",
+        title: "Take this resource off the task",
+        onClick: () => patchTask(task.id, (t) => void (t.assignments = t.assignments.filter((a) => a.resourceId !== assignment.resourceId))),
+      }),
+    );
+  });
+  const addRes = h("input", { id: "pl-d-addres", placeholder: "+ Assign a resource (type a name)", list: "pl-resource-names" }) as HTMLInputElement;
+  addRes.addEventListener("change", () => {
+    const value = addRes.value.trim();
+    if (!value) return;
+    const current = formatResources(project, task);
+    setField(task.id, "resources", current ? `${current}, ${value}` : value);
+  });
+  const names = h("datalist", { id: "pl-resource-names" }, ...project.resources.map((res) => h("option", { value: res.name })));
+
+  const constraint = select(
+    CONSTRAINT_TYPES.map((type) => ({ value: type, label: CONSTRAINT_LABEL[type] })),
+    task.constraint.type,
+    (value) =>
+      patchTask(task.id, (t) => {
+        const type = value as ConstraintType;
+        t.constraint = { type, date: type === "asap" || type === "alap" ? null : t.constraint.date ?? t.start };
+      }),
+  );
+  constraint.id = "pl-d-constraint";
+  const constraintDate =
+    task.constraint.type === "asap" || task.constraint.type === "alap"
+      ? null
+      : text("pl-d-cdate", task.constraint.date ?? "", (value) =>
+          patchTask(task.id, (t) => {
+            if (!isIsoDate(value)) return "Pick a date for the constraint.";
+            t.constraint = { ...t.constraint, date: value };
+          }),
+        { type: "date" });
+  const notes = h("textarea", { id: "pl-d-notes", rows: "3", placeholder: "Notes" }) as HTMLTextAreaElement;
+  notes.value = task.notes;
+  notes.addEventListener("change", () => setField(task.id, "notes", notes.value));
+
+  const slack = Number.isFinite(entry.slack) ? entry.slack : 0;
+  const facts = [
+    `ID ${index + 1}`,
+    `WBS ${entry.wbs}`,
+    summary ? "Summary" : task.milestone ? "Milestone" : `${task.duration} working day${task.duration === 1 ? "" : "s"}`,
+    entry.critical ? "Critical" : `Slack ${slack}d`,
+    task.baseline ? `Baseline ${formatDate(task.baseline.start)} → ${formatDate(task.baseline.finish)}` : "",
+  ].filter(Boolean);
+
+  return h(
+    "section.pl-details",
+    {},
+    h(
+      "div.pl-details__col",
+      {},
+      h("div.pl-details__title", {}, h("span", { text: "Task" }), h("span.pl-details__facts", { text: facts.join(" · ") })),
+      field("Name", name),
+      h("div.pair", {}, field("Mode", mode), field("Duration", duration)),
+      h("div.pair", {}, field("Start", start), field("Finish", finish)),
+      h("div.pair", {}, field("% complete", percent), h("div.field", {}, h("label", { text: " " }), milestone)),
+      field("Bar colour", colours),
+    ),
+    h(
+      "div.pl-details__col",
+      {},
+      h("div.pl-details__title", {}, h("span", { text: "Predecessors" })),
+      ...predRows,
+      addPred,
+      h("div.pl-details__title", {}, h("span", { text: "Successors" })),
+      successors.length
+        ? h("div.pl-chips", {}, ...successors.map(({ other, i }) => h("button.pl-chip", { text: `${i + 1} ${other.name || "(unnamed)"}`, onClick: () => revealTask(other.id) })))
+        : h("p.pl-muted", { text: "Nothing waits on this task." }),
+    ),
+    h(
+      "div.pl-details__col",
+      {},
+      h("div.pl-details__title", {}, h("span", { text: "Resources" })),
+      ...assignmentRows,
+      addRes,
+      names,
+      h("div.pl-details__title", {}, h("span", { text: "Advanced" })),
+      h("div.pair", {}, field("Constraint", constraint), field("Date", constraintDate)),
+      field("Notes", notes),
+    ),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Network diagram, calendar
+ * ------------------------------------------------------------------ */
+
+function networkView(project: Project): HTMLElement {
+  const { svg } = renderNetwork(project, {
+    interactive: true,
+    critical: project.view.critical,
+    selected: state.plan.selection[0] ?? null,
+  });
+  const area = h("div.pl-paper", { html: svg });
+  area.addEventListener("click", (event) => {
+    const id = (event.target as Element).closest("[data-task]")?.getAttribute("data-task");
+    pick(id ?? null);
+  });
+  area.addEventListener("dblclick", (event) => {
+    const id = (event.target as Element).closest("[data-task]")?.getAttribute("data-task");
+    if (id) revealTask(id);
+  });
+  return h(
+    "div.pl",
+    {},
+    h("div.pl-tools", {}, h("span.pl-muted", { text: "Each box is a task, placed after the tasks it waits for. Double-click one to see it in the Gantt chart." })),
+    area,
+  );
+}
+
+function calendarView(project: Project): HTMLElement {
+  const month = state.plan.month ?? calendarMonth(project, project.statusDate ?? todayIso());
+  const { svg } = renderCalendar(project, month, { interactive: true, selected: state.plan.selection[0] ?? null, today: project.statusDate });
+  const area = h("div.pl-paper", { html: svg });
+  area.addEventListener("click", (event) => {
+    const id = (event.target as Element).closest("[data-task]")?.getAttribute("data-task");
+    pick(id ?? null);
+  });
+  area.addEventListener("dblclick", (event) => {
+    const id = (event.target as Element).closest("[data-task]")?.getAttribute("data-task");
+    if (id) revealTask(id);
+  });
+  const go = (value: string) => {
+    state.plan.month = value;
+    paint("planner");
+  };
+  return h(
+    "div.pl",
+    {},
+    h(
+      "div.pl-tools",
+      {},
+      h("button.btn.btn--tiny", { text: "‹", title: "Previous month", onClick: () => go(shiftMonth(month, -1)) }),
+      h("button.btn.btn--tiny", { text: "Today", onClick: () => go(calendarMonth(project, todayIso())) }),
+      h("button.btn.btn--tiny", { text: "›", title: "Next month", onClick: () => go(shiftMonth(month, 1)) }),
+      h("strong.pl-month", { text: monthTitle(month) }),
+      h("span.pl-muted", { text: "Double-click a bar to see the task in the Gantt chart." }),
+    ),
+    area,
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Resource sheet
+ * ------------------------------------------------------------------ */
+
+/** Peak units each resource is booked for on any one day, and the day it peaks. */
+function allocation(project: Project): Map<string, { peak: number; day: number; work: number; tasks: number }> {
+  const { info } = schedule(project, false);
+  const cal = workCalendar(project.calendar);
+  const load = new Map<string, Map<number, number>>();
+  const result = new Map<string, { peak: number; day: number; work: number; tasks: number }>();
+  project.tasks.forEach((task, i) => {
+    if (info[i]!.summary) return;
+    for (const assignment of task.assignments) {
+      const stats = result.get(assignment.resourceId) ?? { peak: 0, day: 0, work: 0, tasks: 0 };
+      stats.tasks += 1;
+      stats.work += workdaysBetween(cal, info[i]!.start, info[i]!.finish) * assignment.units;
+      result.set(assignment.resourceId, stats);
+      const days = load.get(assignment.resourceId) ?? new Map<number, number>();
+      for (let day = info[i]!.start; day <= info[i]!.finish; day += 1) {
+        if (cal.isWork(day)) days.set(day, (days.get(day) ?? 0) + assignment.units);
+      }
+      load.set(assignment.resourceId, days);
+    }
+  });
+  for (const [id, days] of load) {
+    const stats = result.get(id)!;
+    for (const [day, units] of days) {
+      if (units > stats.peak) {
+        stats.peak = units;
+        stats.day = day;
+      }
+    }
+  }
+  return result;
+}
+
+function resourcesView(project: Project): HTMLElement {
+  const usage = allocation(project);
+  const rows = project.resources.map((res, i) => {
+    const stats = usage.get(res.id);
+    const over = stats && stats.peak > res.maxUnits + 1e-9;
+    const input = (value: string, onCommit: (value: string) => void, attrs: Record<string, unknown> = {}) => {
+      const el = h("input", { value, ...attrs }) as HTMLInputElement;
+      el.addEventListener("change", () => onCommit(el.value));
+      return el;
+    };
+    return h(
+      "tr",
+      { class: over ? "pl-res--over" : "" },
+      h("td.pl-num", { text: String(i + 1) }),
+      h("td", {}, input(res.name, (value) => patchResource(res.id, { name: value.trim() }))),
+      h("td", {}, select(RESOURCE_TYPES.map((type) => ({ value: type, label: type[0]!.toUpperCase() + type.slice(1) })), res.type, (value) => patchResource(res.id, { type: value as typeof res.type }))),
+      h("td", {}, input(res.initials, (value) => patchResource(res.id, { initials: value.trim() }))),
+      h("td", {}, input(res.group, (value) => patchResource(res.id, { group: value.trim() }))),
+      h("td", {}, input(String(Math.round(res.maxUnits * 100)), (value) => patchResource(res.id, { maxUnits: Math.max(0, Number(value) || 0) / 100 }), { type: "number", min: "0", step: "10" })),
+      h("td.pl-num", { text: String(stats?.tasks ?? 0) }),
+      h("td.pl-num", { text: `${Math.round((stats?.work ?? 0) * 10) / 10}d` }),
+      h("td", {
+        text: over ? `Over-allocated: ${Math.round(stats!.peak * 100)}% on ${formatDate(isoDate(stats!.day), true)}` : stats ? `Peak ${Math.round(stats.peak * 100)}%` : "Not assigned",
+        class: over ? "pl-warn" : "pl-muted",
+      }),
+      h("td", {}, h("button.btn.btn--tiny.btn--quiet", { text: "×", title: "Delete this resource and its assignments", onClick: () => removeResource(res.id) })),
+    );
+  });
+  return h(
+    "div.pl.pl--sheet",
+    {},
+    h(
+      "div.pl-tools",
+      {},
+      h("button.btn.btn--tiny", { html: `${iconSvg("lucide:plus", 12)}<span>Resource</span>`, onClick: () => addResource() }),
+      h("span.pl-muted", { text: "People, material and costs. Assign them from a task's details, or type names into the Resource Names column." }),
+    ),
+    h(
+      "div.pl-tablewrap",
+      {},
+      h(
+        "table.pl-table",
+        {},
+        h("thead", {}, h("tr", {}, ...["", "Resource Name", "Type", "Initials", "Group", "Max Units %", "Tasks", "Work", "Load", ""].map((label) => h("th", { text: label })))),
+        h("tbody", {}, ...rows),
+      ),
+      project.resources.length ? null : h("p.pl-empty", { text: "No resources yet." }),
+    ),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Project information and the calendar
+ * ------------------------------------------------------------------ */
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function projectView(project: Project): HTMLElement {
+  const stats = projectStats(project);
+  const baselineFinish = project.tasks.reduce<string | null>((latest, task) => (task.baseline && (!latest || task.baseline.finish > latest) ? task.baseline.finish : latest), null);
+  const cal = workCalendar(project.calendar);
+  const variance = baselineFinish
+    ? workdaysBetween(cal, Math.min(dayNumber(baselineFinish), dayNumber(stats.finish)), Math.max(dayNumber(baselineFinish), dayNumber(stats.finish))) - 1
+    : 0;
+  const late = baselineFinish ? stats.finish > baselineFinish : false;
+
+  const input = (id: string, value: string, onCommit: (value: string) => void, attrs: Record<string, unknown> = {}) => {
+    const el = h("input", { id, value, ...attrs }) as HTMLInputElement;
+    el.addEventListener("change", () => onCommit(el.value));
+    return el;
+  };
+  const field = (label: string, control: HTMLElement) => h("div.field", {}, h("label", { text: label }), control);
+
+  const days = h(
+    "div.pl-days",
+    {},
+    ...[1, 2, 3, 4, 5, 6, 0].map((d) =>
+      h("label.pl-check", {}, h("input", {
+        type: "checkbox",
+        checked: project.calendar.workDays[d],
+        onChange: (event: Event) =>
+          patchProject((p) => {
+            p.calendar.workDays[d] = (event.target as HTMLInputElement).checked;
+            if (!p.calendar.workDays.some(Boolean)) return "At least one day of the week has to be worked.";
+          }),
+      }), DAY_NAMES[d]!.slice(0, 3)),
+    ),
+  );
+  const holidayInput = h("input", { type: "date", id: "pl-holiday" }) as HTMLInputElement;
+  const holidays = h(
+    "div.pl-chips",
+    {},
+    ...project.calendar.holidays.map((date) =>
+      h("button.pl-chip", {
+        text: `${formatDate(date, true)} ×`,
+        title: "Make this a working day again",
+        onClick: () => patchProject((p) => void (p.calendar.holidays = p.calendar.holidays.filter((entry) => entry !== date))),
+      }),
+    ),
+  );
+
+  const stat = (label: string, value: string, warn = false) => h("div.pl-stat", {}, h("span", { text: label }), h("strong", { text: value, class: warn ? "pl-warn" : "" }));
+
+  return h(
+    "div.pl.pl--sheet",
+    {},
+    h(
+      "div.pl-project",
+      {},
+      h(
+        "section.pl-card",
+        {},
+        h("h3", { text: "Project information" }),
+        field("Name", input("pl-p-name", project.name, (value) => patchProject((p) => (value.trim() ? void (p.name = value.trim()) : "A plan needs a name.")))),
+        h(
+          "div.pair",
+          {},
+          field("Start date", input("pl-p-start", project.start, (value) => patchProject((p) => (isIsoDate(value) ? void (p.start = value) : "Pick a start date.")), { type: "date" })),
+          field("Status date (blank: today)", input("pl-p-status", project.statusDate ?? "", (value) => patchProject((p) => void (p.statusDate = isIsoDate(value) ? value : null)), { type: "date" })),
+        ),
+        ...project.properties.map((prop) => h("div.pl-stat", {}, h("span", { text: prop.label }), h("strong", { text: prop.value }))),
+      ),
+      h(
+        "section.pl-card",
+        {},
+        h("h3", { text: "Statistics" }),
+        stat("Start", formatDate(stats.start, true)),
+        stat("Finish", formatDate(stats.finish, true), late),
+        baselineFinish ? stat("Baseline finish", formatDate(baselineFinish, true)) : null,
+        baselineFinish ? stat("Variance", late ? `${variance} working days late` : variance ? `${variance} working days early` : "On time", late) : null,
+        stat("Duration", `${stats.workdays} working days`),
+        stat("Tasks", `${stats.tasks} (${stats.milestones} milestone${stats.milestones === 1 ? "" : "s"})`),
+        stat("Critical tasks", String(stats.critical)),
+        stat("Complete", `${stats.percent}%`),
+        stat("Resources", String(project.resources.length)),
+      ),
+      h(
+        "section.pl-card",
+        {},
+        h("h3", { text: "Working calendar" }),
+        field("Calendar name", input("pl-c-name", project.calendar.name, (value) => patchProject((p) => void (p.calendar.name = value.trim() || "Standard")))),
+        field("Working days", days),
+        field("Hours in a working day", input("pl-c-hours", String(project.calendar.hoursPerDay), (value) => patchProject((p) => {
+          const hours = Number(value);
+          if (!(hours > 0 && hours <= 24)) return "A working day is between 1 and 24 hours.";
+          p.calendar.hoursPerDay = hours;
+        }), { type: "number", min: "1", max: "24" })),
+        field(
+          "Holidays and days off",
+          h(
+            "div",
+            {},
+            holidays,
+            h(
+              "div.pl-linkrow",
+              {},
+              holidayInput,
+              h("button.btn.btn--tiny", {
+                text: "Add day off",
+                onClick: () => {
+                  const value = holidayInput.value;
+                  if (!isIsoDate(value)) return toast("Pick a date first.", "error");
+                  patchProject((p) => {
+                    if (p.calendar.holidays.includes(value)) return "That day is already off.";
+                    p.calendar.holidays = [...p.calendar.holidays, value].sort();
+                  });
+                },
+              }),
+            ),
+          ),
+        ),
+        h("p.pl-muted", { text: "Auto-scheduled tasks move round days off; manual ones keep their dates." }),
+      ),
+    ),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Keyboard
+ *
+ * Project's own keys where it has them: Insert adds, Alt Shift and the
+ * arrows indent, outdent and move, Ctrl F2 links, F2 edits. Typing on a
+ * picked row starts renaming it, as in a spreadsheet.
+ * ------------------------------------------------------------------ */
+
+/** True when the key was the planner's. `inText` is a field having the caret. */
+export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
+  const project = plan();
+  if (!project) return false;
+  const mod = event.ctrlKey || event.metaKey;
+  const target = event.target as HTMLElement | null;
+
+  if (inText) {
+    if (event.key === "Escape" && target?.id === "pl-filter") {
+      state.plan.filter = "";
+      target.blur();
+      paint("planner");
+      return true;
+    }
+    return false;
+  }
+
+  const visible = visibleTasks(project, { filter: state.plan.filter }).map((i) => project.tasks[i]!.id);
+  const current = state.plan.selection[0] ?? null;
+  const key = event.key;
+
+  if (mod) {
+    const lower = key.toLowerCase();
+    if (lower === "f") {
+      const filter = document.getElementById("pl-filter") as HTMLInputElement | null;
+      if (state.plan.tab !== "gantt") {
+        state.plan.tab = "gantt";
+        paint("planner");
+      }
+      (filter ?? (document.getElementById("pl-filter") as HTMLInputElement | null))?.focus();
+      return true;
+    }
+    if (lower === "a") {
+      state.plan.selection = visible;
+      paint("planner");
+      return true;
+    }
+    if (key === "F2") {
+      if (event.shiftKey) unlinkSelected();
+      else linkSelected();
+      return true;
+    }
+    if (key === "=" || key === "+" || key === "-") {
+      const order = GANTT_SCALES;
+      const at = order.indexOf(project.view.scale) + (key === "-" ? 1 : -1);
+      if (order[at]) setScale(order[at]!);
+      return true;
+    }
+    return false;
+  }
+
+  if (event.altKey && event.shiftKey) {
+    if (key === "ArrowRight") indent();
+    else if (key === "ArrowLeft") outdent();
+    else if (key === "ArrowUp") move(-1);
+    else if (key === "ArrowDown") move(1);
+    else return false;
+    return true;
+  }
+
+  if (event.altKey && current && (key === "ArrowLeft" || key === "ArrowRight")) {
+    const shut = project.view.collapsed.includes(current);
+    const { summary } = outline(project.tasks);
+    if (summary[project.tasks.findIndex((task) => task.id === current)] && shut === (key === "ArrowRight")) toggleCollapse(current);
+    return true;
+  }
+
+  switch (key) {
+    case "Insert":
+      addTask(event.shiftKey);
+      return true;
+    case "Delete":
+    case "Backspace":
+      if (state.plan.link) unlink(state.plan.link);
+      else if (state.plan.selection.length) removeSelected();
+      else return false;
+      return true;
+    case "ArrowDown":
+    case "ArrowUp": {
+      if (state.plan.tab !== "gantt" || !visible.length) return false;
+      const at = current ? visible.indexOf(current) : -1;
+      const next = visible[Math.max(0, Math.min(visible.length - 1, at + (key === "ArrowDown" ? 1 : -1)))]!;
+      if (event.shiftKey && current) selectRange(next, visible);
+      else pick(next);
+      revealRow(next);
+      return true;
+    }
+    case "Home":
+    case "End":
+      if (!visible.length) return false;
+      pick(key === "Home" ? visible[0]! : visible[visible.length - 1]!);
+      revealRow(state.plan.selection[0]!);
+      return true;
+    case "F2":
+    case "Enter":
+      if (!current) return false;
+      startEdit(current, "name");
+      return true;
+    case "Escape":
+      if (state.plan.link) selectLink(null);
+      else if (state.plan.selection.length) pick(null);
+      else planner.close();
+      return true;
+  }
+
+  // A printable key on a picked row starts typing its name.
+  if (current && key.length === 1 && !event.altKey && state.plan.tab === "gantt") {
+    startEdit(current, "name", key);
+    return true;
+  }
+  return false;
+}
+
+/** Scrolls just enough to bring a row into view. */
+function revealRow(id: string): void {
+  const cbody = body.querySelector<HTMLElement>(".pl-cbody");
+  const row = geometry?.rows.indexOf(id) ?? -1;
+  if (!cbody || row < 0) return;
+  const top = row * ROW;
+  if (top < cbody.scrollTop) cbody.scrollTop = top;
+  else if (top + ROW > cbody.scrollTop + cbody.clientHeight - 16) cbody.scrollTop = top + ROW - cbody.clientHeight + 16;
+}

@@ -66,6 +66,7 @@ import {
   setPainter,
   setSaveAsPrompt,
   state,
+  plannerOpen,
   studio,
   studioOpen,
   tabs,
@@ -73,6 +74,7 @@ import {
   windowChrome,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
+import { mountPlanner, paintPlanner, plannerKey, setPlannerExport } from "./planner";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
 
 const titlebar = document.getElementById("titlebar")!;
@@ -493,7 +495,9 @@ function paintStatus(): void {
     h("span.status__file", { text: state.path ?? "Not saved yet" }),
     h("span.status__spacer"),
     h("span.status__hint", {
-      text: studioOpen()
+      text: plannerOpen()
+        ? "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents"
+        : studioOpen()
         ? "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans"
         : `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams`,
     }),
@@ -1509,12 +1513,22 @@ document.addEventListener("keydown", (event) => {
       redo();
       return;
     }
+    // The planner has keys of its own: Ctrl F2, Ctrl F, Ctrl +/−.
+    if (plannerOpen()) {
+      if (plannerKey(event, inText)) event.preventDefault();
+      return;
+    }
     // Anything below is about the drawing, and a text field outranks it.
     if (studioOpen()) {
       if (!inText && studioModKey(event, key)) event.preventDefault();
       return;
     }
     if (blockModKey(event, key, inText)) event.preventDefault();
+    return;
+  }
+
+  if (plannerOpen()) {
+    if (plannerKey(event, inText)) event.preventDefault();
     return;
   }
 
@@ -1620,6 +1634,15 @@ mountPalette(document.getElementById("palette")!);
 mountCanvas(document.getElementById("canvas")!);
 mountInspector(document.getElementById("inspector")!);
 mountStudio(document.getElementById("studio")!, document.getElementById("studio-bar")!);
+mountPlanner(
+  document.getElementById("planner")!,
+  document.getElementById("planner-bar")!,
+  document.getElementById("planner-body")!,
+);
+setPlannerExport((format, blockId) => {
+  if (format === "pdf" || format === "docx") void exportAs(format);
+  else void exportAs(format, blockId);
+});
 
 setPainter("chrome", paintChrome);
 setPainter("sidebar", paintSidebar);
@@ -1632,6 +1655,7 @@ setPainter("canvas", () => {
   paintCanvas();
 });
 setPainter("palette", paintPalette);
+setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 
 setLoadedHook(() => {

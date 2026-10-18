@@ -24,7 +24,7 @@ describe("the Gantt chart", () => {
     const links = project.tasks.reduce((total, task) => total + task.links.length, 0);
     expect(count(svg, /marker-end=/g)).toBe(links);
     expect(geometry.rows).toEqual(project.tasks.map((task) => task.id));
-    expect(svg).toContain("TODAY");
+    expect(svg).toContain("<title>Today</title>");
   });
 
   test("is plain unless asked to be interactive", () => {

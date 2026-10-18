@@ -85,6 +85,11 @@ export interface GanttOptions {
   nameWidth?: number;
   /** Draw only the chart, no table at the left. */
   chartOnly?: boolean;
+  /**
+   * The date header alone, the rows alone, or both. The planner draws
+   * them apart so the header stays put while the rows scroll under it.
+   */
+  part?: "all" | "header" | "body";
 }
 
 /** Where everything is, for the code that turns a pointer into a date or a row. */
@@ -201,7 +206,8 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
   const showBaseline = options.baseline ?? project.view.baseline;
   const interactive = options.interactive ?? false;
   const rowH = options.rowHeight ?? 24;
-  const headH = 42;
+  const part = options.part ?? "all";
+  const headH = part === "body" ? 0 : 42;
   const columns: ("id" | GanttColumn)[] = options.chartOnly
     ? []
     : ["id", ...(options.columns ?? project.view.columns)];
@@ -224,7 +230,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
 
   const allRows = visibleTasks(project, { filter: options.filter, folding: options.folding });
   const [from, to] = options.rows ?? [0, allRows.length];
-  const rows = allRows.slice(Math.max(0, from), Math.min(allRows.length, to));
+  const rows = part === "header" ? [] : allRows.slice(Math.max(0, from), Math.min(allRows.length, to));
   const width = x0 + chartW;
   const height = headH + rows.length * rowH + 1;
   const rowOf = new Map(rows.map((i, at) => [i, at]));
@@ -291,7 +297,8 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
       bottom.push(text(x + 3, 35, `${date.getUTCDate()} ${MONTH[date.getUTCMonth()]}`, ` fill="${DIM}"`));
     }
   }
-  parts.push(...bottom);
+  // Labels belong to the header; the lines run on down through the rows.
+  parts.push(...bottom.filter((entry) => part !== "body" || !entry.startsWith("<text")));
 
   /* ---------------------------- status line ---------------------------- */
   if (today >= d0 && today <= d1) {
@@ -520,15 +527,15 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
   }
 
   /* ------------------------------- header ------------------------------- */
-  const header =
+  const header = part === "body" ? "" :
     `<rect x="${x0}" y="0" width="${chartW}" height="${headH}" fill="#f8fafc"/>` +
     `<line x1="${x0}" x2="${width}" y1="${headH / 2}" y2="${headH / 2}" stroke="${LINE}"/>` +
     top.join("") +
     bottom.filter((entry) => entry.startsWith("<text")).join("") +
     `<line x1="0" x2="${width}" y1="${headH}" y2="${headH}" stroke="#cbd5e1"/>` +
+    // Today: a small marker on the header's edge, clear of the dates.
     (today >= d0 && today <= d1
-      ? `<rect x="${(xOf(today) + ppd / 2 - 18).toFixed(1)}" y="${headH - 11}" width="36" height="11" rx="2" fill="${TODAY}"/>` +
-        text(xOf(today) + ppd / 2, headH - 2.5, "TODAY", ` text-anchor="middle" font-size="7.5" font-weight="700" fill="#ffffff" letter-spacing="0.06em"`)
+      ? `<path d="M${(xOf(today) + ppd / 2 - 5).toFixed(1)} ${headH - 6}h10l-5 6z" fill="${TODAY}"><title>Today</title></path>`
       : "");
 
   const defs =
@@ -550,7 +557,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
     bars.join("") +
     table.join("") +
     header +
-    `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="#cbd5e1"/>` +
+    (part === "all" ? `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="#cbd5e1"/>` : "") +
     `</svg>`;
 
   return {

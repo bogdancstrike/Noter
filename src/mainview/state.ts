@@ -130,6 +130,12 @@ export interface PlannerUI {
   tab: PlannerTab;
   /** Tasks whose name or WBS holds this. */
   filter: string;
+  /** The month the Calendar view shows, "YYYY-MM"; null for the plan's own. */
+  month: string | null;
+  /** Width of the task sheet beside the chart, in pixels. */
+  gridWidth: number;
+  /** The task details panel under the chart. */
+  details: boolean;
 }
 
 /**
@@ -195,7 +201,7 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
       zoom: 1,
       editing: null,
     },
-    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "" },
+    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true },
     past: [],
     future: [],
   };
@@ -1196,6 +1202,7 @@ export const planner = {
     state.plan.selection = [];
     state.plan.link = null;
     state.plan.filter = "";
+    state.plan.month = null;
     state.blockId = blockId;
     paint();
   },
