@@ -136,6 +136,8 @@ export interface PlannerUI {
   gridWidth: number;
   /** The task details panel under the chart. */
   details: boolean;
+  /** Which calendar the Project tab is editing: "" for the plan's own. */
+  calendar: string;
 }
 
 /**
@@ -201,7 +203,7 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
       zoom: 1,
       editing: null,
     },
-    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true },
+    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true, calendar: "" },
     past: [],
     future: [],
   };

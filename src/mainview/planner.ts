@@ -12,8 +12,14 @@ import {
 import { iconSvg } from "../shared/icons";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "../shared/planviews";
 import {
+  calendarOf,
+  clockText,
   dayNumber,
+  durationLabel,
   formatDate,
+  formatWhen,
+  offsetToMinutes,
+  parseDuration,
   formatPredecessors,
   formatResources,
   isIsoDate,
@@ -290,8 +296,8 @@ const COLUMNS: Column[] = [
   { field: "mode", label: "", width: 24 },
   { field: "name", label: "Task Name", width: 250 },
   { field: "duration", label: "Duration", width: 70, align: "right" },
-  { field: "start", label: "Start", width: 96 },
-  { field: "finish", label: "Finish", width: 96 },
+  { field: "start", label: "Start", width: 128 },
+  { field: "finish", label: "Finish", width: 128 },
   { field: "predecessors", label: "Predecessors", width: 100 },
   { field: "resources", label: "Resource Names", width: 130 },
   { field: "percent", label: "% Done", width: 62, align: "right" },
@@ -458,11 +464,11 @@ function cellText(project: Project, task: ProjectTask, field: Column["field"], i
     case "name":
       return task.name;
     case "duration":
-      return `${task.milestone && !entry.summary ? 0 : task.duration}d`;
+      return task.milestone && !entry.summary ? "0d" : durationLabel(task.duration, project.calendar.hoursPerDay);
     case "start":
-      return formatDate(isoDate(entry.start), true);
+      return formatWhen(isoDate(entry.start), entry.startAt - entry.start, calendarOf(project, task).hoursPerDay, false, true);
     case "finish":
-      return formatDate(isoDate(entry.finish), true);
+      return formatWhen(isoDate(entry.finish), entry.endAt - entry.finish, calendarOf(project, task).hoursPerDay, true, true);
     case "predecessors":
       return formatPredecessors(project, task);
     case "resources":
@@ -474,15 +480,24 @@ function cellText(project: Project, task: ProjectTask, field: Column["field"], i
   }
 }
 
+/** A start or finish as it is typed back in: "2026-10-05", or with a time when the task has one. */
+function whenValue(project: Project, task: ProjectTask, end: boolean): string {
+  const offset = end ? task.finishOffset : task.startOffset;
+  const date = end ? task.finish : task.start;
+  const plain = end ? offset >= 1 - 1e-9 : offset <= 1e-9;
+  if (plain || project.scheduler === "days") return date;
+  return `${date} ${clockText(offsetToMinutes(offset, calendarOf(project, task).hoursPerDay, end))}`;
+}
+
 /** What an edit box starts with: the value in a form that reads back. */
 function editValue(project: Project, task: ProjectTask, field: TaskField): string {
   switch (field) {
     case "start":
-      return task.start;
+      return whenValue(project, task, false);
     case "finish":
-      return task.finish;
+      return whenValue(project, task, true);
     case "duration":
-      return String(task.milestone ? 0 : task.duration);
+      return task.milestone ? "0" : durationLabel(task.duration, project.calendar.hoursPerDay);
     case "percent":
       return String(task.percent);
     case "predecessors":
@@ -826,7 +841,7 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
       event,
       `${index + 1}  ${task.name || "(unnamed)"}\n` +
         `${formatDate(isoDate(entry.start), true)} → ${formatDate(isoDate(entry.finish), true)} · ${task.milestone ? "milestone" : `${task.duration}d`}\n` +
-        `${task.percent}% done · ${entry.critical ? "critical" : `slack ${Number.isFinite(entry.slack) ? entry.slack : 0}d`}` +
+        `${task.percent}% done · ${entry.critical ? "critical" : `slack ${durationLabel(Number.isFinite(entry.slack) ? entry.slack : 0, project.calendar.hoursPerDay)}`}` +
         (task.mode === "manual" ? " · manual" : "") +
         (resources ? `\n${resources}` : ""),
     );
@@ -859,7 +874,8 @@ function linkDialog(key: string): void {
       found.type,
       () => {},
     );
-    const lag = h("input", { type: "number", value: String(found.lag), step: "1" }) as HTMLInputElement;
+    const lag = h("input", { value: String(found.lag ? durationLabel(Math.abs(found.lag), project.calendar.hoursPerDay) : "0"), placeholder: "2d, 4h" }) as HTMLInputElement;
+    if (found.lag < 0) lag.value = `-${lag.value}`;
     return [
       h(
         "div.modal__body",
@@ -867,7 +883,7 @@ function linkDialog(key: string): void {
         h("p", { text: `From: ${pred.name || "(unnamed)"}` }),
         h("p", { text: `To: ${succ.name || "(unnamed)"}` }),
         h("div.field", {}, h("label", { text: "Type" }), type),
-        h("div.field", {}, h("label", { text: "Lag in working days (negative for a lead)" }), lag),
+        h("div.field", {}, h("label", { text: "Lag: 2d, 4h, or negative for a lead" }), lag),
       ),
       h(
         "div.modal__foot",
@@ -884,7 +900,10 @@ function linkDialog(key: string): void {
           text: "OK",
           onClick: () => {
             close();
-            setLink(to, from, { type: type.value as LinkType, lag: Math.round(Number(lag.value) || 0) });
+            const text = lag.value.trim();
+            const amount = parseDuration(text.replace(/^[-+]/, ""), project.calendar.hoursPerDay);
+            if (amount === null) return void toast(`"${text}" is not a lag. Try 2d, 4h or -1d.`, "error");
+            setLink(to, from, { type: type.value as LinkType, lag: text.startsWith("-") ? -amount : amount });
           },
         }),
       ),
@@ -1069,12 +1088,27 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       }),
   );
   mode.id = "pl-d-mode";
-  const duration = text("pl-d-duration", String(task.milestone ? 0 : task.duration), (value) => setField(task.id, "duration", value), {
+  const duration = text("pl-d-duration", task.milestone ? "0" : durationLabel(task.duration, project.calendar.hoursPerDay), (value) => setField(task.id, "duration", value), {
     disabled: fixedDates,
-    title: "Working days: 5, 5d, 2w, 16h",
+    title: "5, 5d, 2w, 1.5d, 16h, 90m",
   });
-  const start = text("pl-d-start", isoDate(entry.start), (value) => setField(task.id, "start", value), { type: "date", disabled: fixedDates });
-  const finish = text("pl-d-finish", isoDate(entry.finish), (value) => setField(task.id, "finish", value), { type: "date", disabled: fixedDates });
+  const start = text("pl-d-start", whenValue(project, task, false), (value) => setField(task.id, "start", value), {
+    disabled: fixedDates,
+    placeholder: "2026-10-19 or 2026-10-19 13:00",
+  });
+  const finish = text("pl-d-finish", whenValue(project, task, true), (value) => setField(task.id, "finish", value), {
+    disabled: fixedDates,
+    placeholder: "2026-10-23 or 2026-10-23 12:00",
+  });
+  const calendarChoice =
+    project.scheduler === "days" || !project.calendars.length
+      ? null
+      : select(
+          [{ value: "", label: `The plan's (${project.calendar.name})` }, ...project.calendars.map((entry) => ({ value: entry.name, label: entry.name }))],
+          task.calendar,
+          (value) => patchTask(task.id, (t) => void (t.calendar = value)),
+        );
+  if (calendarChoice) calendarChoice.id = "pl-d-calendar";
   const percent = text("pl-d-percent", String(task.percent), (value) => setField(task.id, "percent", value), {
     type: "number",
     min: "0",
@@ -1123,8 +1157,17 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
     const choose = select(candidates.map(option), entryLink.taskId, (value) => setLink(task.id, entryLink.taskId, { taskId: value }));
     const kind = select(LINK_TYPES.map((type) => ({ value: type, label: type })), entryLink.type, (value) => setLink(task.id, entryLink.taskId, { type: value as LinkType }));
     kind.title = LINK_TYPE_LABEL[entryLink.type];
-    const lag = h("input", { type: "number", value: String(entryLink.lag), step: "1", title: "Lag in working days" }) as HTMLInputElement;
-    lag.addEventListener("change", () => setLink(task.id, entryLink.taskId, { lag: Math.round(Number(lag.value) || 0) }));
+    const lag = h("input.pl-lag", {
+      value: entryLink.lag ? `${entryLink.lag < 0 ? "-" : ""}${durationLabel(Math.abs(entryLink.lag), project.calendar.hoursPerDay)}` : "0",
+      title: "Lag: 2d, 4h, -1d for a lead",
+    }) as HTMLInputElement;
+    lag.addEventListener("change", () => {
+      const text = lag.value.trim();
+      const negative = text.startsWith("-");
+      const amount = parseDuration(text.replace(/^[-+]/, ""), project.calendar.hoursPerDay);
+      if (amount === null) return toast(`"${text}" is not a lag. Try 2d, 4h or -1d.`, "error");
+      setLink(task.id, entryLink.taskId, { lag: negative ? -amount : amount });
+    });
     return h(
       "div.pl-linkrow",
       {},
@@ -1201,7 +1244,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
     `ID ${index + 1}`,
     `WBS ${entry.wbs}`,
     summary ? "Summary" : task.milestone ? "Milestone" : `${task.duration} working day${task.duration === 1 ? "" : "s"}`,
-    entry.critical ? "Critical" : `Slack ${slack}d`,
+    entry.critical ? "Critical" : `Slack ${durationLabel(slack, project.calendar.hoursPerDay)}`,
     task.baseline ? `Baseline ${formatDate(task.baseline.start)} → ${formatDate(task.baseline.finish)}` : "",
   ].filter(Boolean);
 
@@ -1214,6 +1257,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       h("div.pl-details__title", {}, h("span", { text: "Task" }), h("span.pl-details__facts", { text: facts.join(" · ") })),
       field("Name", name),
       h("div.pair", {}, field("Mode", mode), field("Duration", duration)),
+      calendarChoice ? field("Calendar", calendarChoice) : null,
       h("div.pair", {}, field("Start", start), field("Finish", finish)),
       h("div.pair", {}, field("% complete", percent), h("div.field", {}, h("label", { text: " " }), milestone)),
       field("Bar colour", colours),
@@ -1411,17 +1455,22 @@ function projectView(project: Project): HTMLElement {
   };
   const field = (label: string, control: HTMLElement) => h("div.field", {}, h("label", { text: label }), control);
 
+  // Which calendar the card edits: the plan's own, or one of the others.
+  const editing = state.plan.calendar && project.calendars.some((entry) => entry.name === state.plan.calendar) ? state.plan.calendar : "";
+  const pickCal = (p: Project) => (editing ? p.calendars.find((entry) => entry.name === editing)! : p.calendar);
+  const shown = pickCal(project);
   const days = h(
     "div.pl-days",
     {},
     ...[1, 2, 3, 4, 5, 6, 0].map((d) =>
       h("label.pl-check", {}, h("input", {
         type: "checkbox",
-        checked: project.calendar.workDays[d],
+        checked: shown.workDays[d],
         onChange: (event: Event) =>
           patchProject((p) => {
-            p.calendar.workDays[d] = (event.target as HTMLInputElement).checked;
-            if (!p.calendar.workDays.some(Boolean)) return "At least one day of the week has to be worked.";
+            const c = pickCal(p);
+            c.workDays[d] = (event.target as HTMLInputElement).checked;
+            if (!c.workDays.some(Boolean)) return "At least one day of the week has to be worked.";
           }),
       }), DAY_NAMES[d]!.slice(0, 3)),
     ),
@@ -1430,14 +1479,71 @@ function projectView(project: Project): HTMLElement {
   const holidays = h(
     "div.pl-chips",
     {},
-    ...project.calendar.holidays.map((date) =>
+    ...shown.holidays.map((date) =>
       h("button.pl-chip", {
-        text: `${formatDate(date, true)} ×`,
+        text: `${formatDate(date, true)} \u00d7`,
         title: "Make this a working day again",
-        onClick: () => patchProject((p) => void (p.calendar.holidays = p.calendar.holidays.filter((entry) => entry !== date))),
+        onClick: () => patchProject((p) => void (pickCal(p).holidays = pickCal(p).holidays.filter((entry) => entry !== date))),
       }),
     ),
   );
+  const pickCalendar = (name: string) => {
+    state.plan.calendar = name;
+    paint("planner");
+  };
+  const calendarTabs = h(
+    "div.pl-chips",
+    {},
+    h("button.pl-chip", { text: `${project.calendar.name} (the plan's)`, class: editing ? "" : "pl-chip--on", onClick: () => pickCalendar("") }),
+    ...project.calendars.map((entry) =>
+      h("button.pl-chip", {
+        text: `${entry.name} \u00b7 ${project.tasks.filter((task) => task.calendar === entry.name).length} tasks`,
+        class: editing === entry.name ? "pl-chip--on" : "",
+        onClick: () => pickCalendar(entry.name),
+      }),
+    ),
+  );
+  const addCalendar = (preset: "copy" | "24h") =>
+    patchProject((p) => {
+      let name = preset === "24h" ? "24 Hours" : `${pickCal(p).name} copy`;
+      for (let n = 2; p.calendar.name === name || p.calendars.some((entry) => entry.name === name); n += 1) name = `${preset === "24h" ? "24 Hours" : `${pickCal(p).name} copy`} ${n}`;
+      const base = pickCal(p);
+      p.calendars.push(
+        preset === "24h"
+          ? { name, workDays: [true, true, true, true, true, true, true], holidays: [], hoursPerDay: 24 }
+          : { name, workDays: [...base.workDays], holidays: [...base.holidays], hoursPerDay: base.hoursPerDay },
+      );
+      state.plan.calendar = name;
+    });
+  const renameCalendar = (value: string) =>
+    patchProject((p) => {
+      const name = value.trim();
+      if (!name) return "A calendar needs a name.";
+      if (name !== pickCal(p).name && (p.calendar.name === name || p.calendars.some((entry) => entry.name === name))) return "There is a calendar of that name already.";
+      if (editing) {
+        for (const task of p.tasks) if (task.calendar === editing) task.calendar = name;
+        state.plan.calendar = name;
+      }
+      pickCal(p).name = name;
+    });
+  const removeCalendar = () =>
+    patchProject((p) => {
+      p.calendars = p.calendars.filter((entry) => entry.name !== editing);
+      for (const task of p.tasks) if (task.calendar === editing) task.calendar = "";
+      state.plan.calendar = "";
+    });
+  const engine = select(
+    [
+      { value: "time", label: "Working time: hours, times of day, task calendars" },
+      { value: "days", label: "Whole days (classic)" },
+    ],
+    project.scheduler,
+    (value) =>
+      patchProject((p) => {
+        p.scheduler = value === "days" ? "days" : "time";
+      }),
+  );
+  engine.id = "pl-p-engine";
 
   const stat = (label: string, value: string, warn = false) => h("div.pl-stat", {}, h("span", { text: label }), h("strong", { text: value, class: warn ? "pl-warn" : "" }));
 
@@ -1477,13 +1583,28 @@ function projectView(project: Project): HTMLElement {
       h(
         "section.pl-card",
         {},
-        h("h3", { text: "Working calendar" }),
-        field("Calendar name", input("pl-c-name", project.calendar.name, (value) => patchProject((p) => void (p.calendar.name = value.trim() || "Standard")))),
+        h("h3", { text: "Working calendars" }),
+        field("Scheduler", engine),
+        h("p.pl-muted", {
+          text:
+            project.scheduler === "days"
+              ? "Whole days on the plan's calendar: durations and lags round to days, task calendars are not used."
+              : "Durations and lags in hours, times of day, and a calendar of its own for any task.",
+        }),
+        calendarTabs,
+        h(
+          "div.pl-linkrow",
+          {},
+          h("button.btn.btn--tiny", { text: "+ Copy of this", title: "A new calendar like this one", onClick: () => addCalendar("copy") }),
+          h("button.btn.btn--tiny", { text: "+ 24 hours", title: "Every day, round the clock", onClick: () => addCalendar("24h") }),
+          editing ? h("button.btn.btn--tiny.btn--danger", { text: "Remove", title: "Its tasks go back to the plan's calendar", onClick: removeCalendar }) : null,
+        ),
+        field("Calendar name", input("pl-c-name", shown.name, renameCalendar)),
         field("Working days", days),
-        field("Hours in a working day", input("pl-c-hours", String(project.calendar.hoursPerDay), (value) => patchProject((p) => {
+        field(editing ? "Hours in a working day" : "Hours in a working day (a duration's \u201cday\u201d)", input("pl-c-hours", String(shown.hoursPerDay), (value) => patchProject((p) => {
           const hours = Number(value);
           if (!(hours > 0 && hours <= 24)) return "A working day is between 1 and 24 hours.";
-          p.calendar.hoursPerDay = hours;
+          pickCal(p).hoursPerDay = hours;
         }), { type: "number", min: "1", max: "24" })),
         field(
           "Holidays and days off",
@@ -1501,8 +1622,9 @@ function projectView(project: Project): HTMLElement {
                   const value = holidayInput.value;
                   if (!isIsoDate(value)) return toast("Pick a date first.", "error");
                   patchProject((p) => {
-                    if (p.calendar.holidays.includes(value)) return "That day is already off.";
-                    p.calendar.holidays = [...p.calendar.holidays, value].sort();
+                    const c = pickCal(p);
+                    if (c.holidays.includes(value)) return "That day is already off.";
+                    c.holidays = [...c.holidays, value].sort();
                   });
                 },
               }),

@@ -126,3 +126,26 @@ describe("MS Project XML", () => {
     expect(() => projectFromMspdi(`<svg/>`)).toThrow();
   });
 });
+
+describe("MS Project XML with hours and calendars", () => {
+  test("times, hour durations, hour lags and task calendars survive the trip", () => {
+    const project = starterProject(MON);
+    project.calendars = [{ name: "24 Hours", workDays: [true, true, true, true, true, true, true], holidays: ["2026-12-25"], hoursPerDay: 24 }];
+    const [, scope, design] = project.tasks;
+    scope!.duration = 0.5;
+    design!.links[0]!.lag = 0.25;
+    design!.calendar = "24 Hours";
+    schedule(project);
+    const xml = toMspdi(project);
+    expect(xml).toContain("<Name>24 Hours</Name>");
+    expect(xml).toContain("<Duration>PT4H0M0S</Duration>");
+    expect(xml).toContain("<FromTime>00:00:00</FromTime>");
+    const back = projectFromMspdi(xml);
+    expect(back.calendars.map((c) => [c.name, c.hoursPerDay, c.holidays])).toEqual([["24 Hours", 24, ["2026-12-25"]]]);
+    expect(back.tasks[2]!.calendar).toBe("24 Hours");
+    expect(back.tasks[1]!.duration).toBe(0.5);
+    expect(back.tasks[2]!.links[0]!.lag).toBe(0.25);
+    const when = (p: typeof project) => p.tasks.map((t) => [t.start, t.startOffset, t.finish, t.finishOffset]);
+    expect(when(back)).toEqual(when(project));
+  });
+});

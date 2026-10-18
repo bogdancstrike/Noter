@@ -170,3 +170,23 @@ describe("the project block", () => {
     expect(bytes.length).toBeGreaterThan(1000);
   });
 });
+
+describe("the chart in working time", () => {
+  test("a four-hour task is drawn half a day wide", () => {
+    const project = starterProject(MON);
+    project.tasks[1]!.duration = 0.5;
+    schedule(project);
+    const svg = renderGantt(project, { scale: "day" }).svg;
+    const widths = [...svg.matchAll(/class="ng-bar" x="[\d.]+" y="[\d.]+" width="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(widths[0]).toBe(12);
+  });
+
+  test("the table shows hours and times where a task has them", () => {
+    const project = starterProject(MON);
+    project.tasks[1]!.duration = 0.5;
+    schedule(project);
+    const svg = renderGantt(project, { columns: ["name", "duration", "finish"] }).svg;
+    expect(svg).toContain(">4h<");
+    expect(svg).toContain("5 Oct 26 12:00");
+  });
+});

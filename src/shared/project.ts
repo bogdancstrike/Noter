@@ -179,7 +179,8 @@ export function defaultView(): ProjectView {
 
 export function makeTask(fields: Partial<ProjectTask> = {}): ProjectTask {
   const start = fields.start && isIsoDate(fields.start) ? fields.start : todayIso();
-  const duration = Math.max(0, Math.round(fields.duration ?? 1));
+  // Durations keep their hours; nothing finer than a minute survives.
+  const duration = Math.max(0, Math.round((fields.duration ?? 1) * 1440) / 1440);
   return {
     id: fields.id ?? newId("tk"),
     uid: fields.uid ?? 0,
@@ -188,7 +189,10 @@ export function makeTask(fields: Partial<ProjectTask> = {}): ProjectTask {
     mode: fields.mode ?? "auto",
     start,
     finish: fields.finish && isIsoDate(fields.finish) ? fields.finish : start,
+    startOffset: fields.startOffset ?? 0,
+    finishOffset: fields.finishOffset ?? 1,
     duration,
+    calendar: fields.calendar ?? "",
     milestone: fields.milestone ?? duration === 0,
     percent: Math.max(0, Math.min(100, Math.round(fields.percent ?? 0))),
     constraint: fields.constraint ?? { type: "asap", date: null },
@@ -225,6 +229,8 @@ export function initialsOf(name: string): string {
 export function emptyProject(name = "New project", start = todayIso()): Project {
   const project: Project = {
     name,
+    scheduler: "time",
+    calendars: [],
     start,
     statusDate: null,
     calendar: defaultCalendar(),
@@ -546,6 +552,9 @@ export interface TaskInfo {
   /** For a summary, the span of its children; differs from start/finish only when it is manual. */
   rollStart: number;
   rollFinish: number;
+  /** The exact start and end, as moments: a day number plus the fraction of its work done. */
+  startAt: number;
+  endAt: number;
 }
 
 export interface ScheduleResult {
@@ -630,6 +639,194 @@ export function hasCycle(project: Project): boolean {
   return order(project, out, edges(project, out)).looped.length > 0;
 }
 
+/* ------------------------------------------------------------------ *
+ * Working time
+ *
+ * The scheduler works in moments: a day number plus the fraction of that
+ * day's work done, so the end of Friday is Friday + 1. A clock turns a
+ * moment into a position on one calendar's working time — working days
+ * counted from an anchor, fractions and all — and back. In working time
+ * every rule is addition: finish-to-start is "starts where the other
+ * ends, plus the lag". Two tasks on different calendars meet in moments.
+ * ------------------------------------------------------------------ */
+
+/** Rounds away float dust: a minute is 1/1440 of a day, and nothing finer is kept. */
+function tidy(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+export class Clock {
+  readonly hoursPerDay: number;
+  private readonly cal: WorkCalendar;
+  /** Working days from `lo` on, in order; `index` is each one's place. */
+  private days: number[] = [];
+  private lo: number;
+  private hi: number;
+  private readonly place = new Map<number, number>();
+  /** The place of the first working day at or after `lo`. */
+  private base = 0;
+
+  constructor(calendar: ProjectCalendar, anchor: number) {
+    this.cal = workCalendar(calendar);
+    this.hoursPerDay = this.cal.hoursPerDay;
+    this.lo = anchor;
+    this.hi = anchor;
+    this.extend(anchor - 400, anchor + 800);
+  }
+
+  isWork(day: number): boolean {
+    return this.cal.isWork(day);
+  }
+
+  private extend(lo: number, hi: number): void {
+    lo = Math.max(lo, this.lo - WALK_LIMIT);
+    hi = Math.min(hi, this.hi + WALK_LIMIT);
+    if (lo >= this.lo && hi <= this.hi && this.days.length) return;
+    const from = Math.min(lo, this.lo);
+    const to = Math.max(hi, this.hi);
+    // Places stay fixed relative to the first build, so cached numbers hold.
+    const anchorPlace = this.days.length ? this.place.get(this.days[0]!)! : 0;
+    const before: number[] = [];
+    for (let day = from; day < (this.days.length ? this.lo : from); day += 1) if (this.cal.isWork(day)) before.push(day);
+    const after: number[] = [];
+    for (let day = this.days.length ? this.hi + 1 : from; day <= to; day += 1) if (this.cal.isWork(day)) after.push(day);
+    const startPlace = this.days.length ? anchorPlace - before.length : 0;
+    this.days = this.days.length ? [...before, ...this.days, ...after] : after;
+    this.place.clear();
+    this.days.forEach((day, i) => this.place.set(day, startPlace + i));
+    this.base = startPlace;
+    this.lo = from;
+    this.hi = to;
+  }
+
+  /** Working days before `day`, counted from the clock's own zero. */
+  private index(day: number): number {
+    if (day < this.lo || day > this.hi) this.extend(day - 200, day + 200);
+    // The first working day at or after `day`.
+    let at = day;
+    while (at <= this.hi && !this.place.has(at)) at += 1;
+    if (at > this.hi) {
+      this.extend(this.lo, this.hi + 400);
+      return this.index(day);
+    }
+    return this.place.get(at)!;
+  }
+
+  private dayAt(index: number): number {
+    let at = index - this.base;
+    while (at < 0 && this.lo > -WALK_LIMIT * 100) {
+      this.extend(this.lo - 400, this.hi);
+      at = index - this.base;
+    }
+    while (at >= this.days.length && this.hi < WALK_LIMIT * 100) {
+      this.extend(this.lo, this.hi + 400);
+      at = index - this.base;
+    }
+    return this.days[Math.max(0, Math.min(this.days.length - 1, at))] ?? this.lo;
+  }
+
+  /**
+   * The moment an offset into a working day falls at, in clock time:
+   * offset 0 of an 8-hour day is 08:00, offset 1 is 17:00.
+   */
+  moment(day: number, offset: number, end: boolean): number {
+    return tidy(day + offsetToMinutes(Math.max(0, Math.min(1, offset)), this.hoursPerDay, end) / 1440);
+  }
+
+  /** Which day a moment is on, and how far into that day's work. An end at a day's very start belongs to the day before. */
+  offsetAt(moment: number, end: boolean): { day: number; offset: number } {
+    let day = Math.floor(moment + 1e-9);
+    let offset = minutesToOffset(Math.round((moment - day) * 1440), this.hoursPerDay);
+    if (end && offset <= 1e-9 && !(this.hoursPerDay >= 24 && Math.abs(moment - day) > 1e-9)) {
+      day = this.cal.isWork(day - 1) ? day - 1 : prevWorkday(this.cal, day - 1);
+      offset = 1;
+    }
+    return { day, offset };
+  }
+
+  /** A moment as a working-time position. A moment on a day off is where the next working day starts. */
+  toWork(moment: number): number {
+    const day = Math.floor(moment + 1e-9);
+    if (!this.cal.isWork(day)) return this.index(day);
+    return tidy(this.index(day) + minutesToOffset(Math.round((moment - day) * 1440), this.hoursPerDay));
+  }
+
+  /** A position where something starts: the start of a working day, or part way in. */
+  startAt(work: number): number {
+    const w = tidy(work);
+    const whole = Math.floor(w);
+    return this.moment(this.dayAt(whole), w - whole, false);
+  }
+
+  /** A position where something ends: a whole day ends at that day's end, not the next one's start. */
+  endAt(work: number): number {
+    const w = tidy(work);
+    const whole = Math.floor(w);
+    return w === whole ? this.moment(this.dayAt(whole - 1), 1, true) : this.moment(this.dayAt(whole), w - whole, true);
+  }
+}
+
+/** The day a start moment falls on. */
+export function startDay(moment: number): number {
+  return Math.floor(moment + 1e-9);
+}
+
+/** The day an end moment falls on: the end of Friday is still Friday. */
+export function endDay(moment: number): number {
+  return Math.ceil(moment - 1e-9) - 1;
+}
+
+/** When a task starts, in clock time, on its own calendar's clock. A milestone at offset 1 is at its day's end. */
+export function taskStartMoment(task: ProjectTask, clock: Clock): number {
+  const offset = task.startOffset ?? 0;
+  return clock.moment(dayNumber(task.start), offset, task.milestone && offset >= 1);
+}
+
+export function taskEndMoment(task: ProjectTask, clock: Clock): number {
+  if (task.milestone) return taskStartMoment(task, clock);
+  return clock.moment(dayNumber(task.finish), task.finishOffset ?? 1, true);
+}
+
+/** The calendar a task works to: its own by name, else the plan's. */
+export function calendarOf(project: Project, task: ProjectTask): ProjectCalendar {
+  return (task.calendar && project.calendars.find((entry) => entry.name === task.calendar)) || project.calendar;
+}
+
+/** Every calendar's clock, sharing one anchor so positions can be compared within a calendar. */
+export function clocks(project: Project, anchor: number): (task: ProjectTask) => Clock {
+  const made = new Map<string, Clock>();
+  return (task) => {
+    const calendar = calendarOf(project, task);
+    const key = calendar === project.calendar ? "" : calendar.name;
+    let clock = made.get(key);
+    if (!clock) {
+      clock = new Clock(calendar, anchor);
+      made.set(key, clock);
+    }
+    return clock;
+  };
+}
+
+/**
+ * A task's length in its own calendar's working days. A duration is
+ * kept in the plan's days, so on a 24-hour calendar one day of work
+ * takes a third of a calendar day.
+ */
+function workLength(project: Project, task: ProjectTask, clock: Clock): number {
+  const hours = (task.milestone ? 0 : Math.max(0, task.duration)) * project.calendar.hoursPerDay;
+  return tidy(hours / clock.hoursPerDay);
+}
+
+/** Writes a scheduled start and end back into a task's dates and offsets. */
+function place(task: ProjectTask, start: number, end: number, clock: Clock): void {
+  const s = clock.offsetAt(start, false);
+  const f = clock.offsetAt(end, true);
+  task.start = isoDate(s.day);
+  task.startOffset = s.offset >= 1 ? 0 : s.offset;
+  task.finish = isoDate(Math.max(s.day, f.day));
+  task.finishOffset = f.day < s.day ? 1 : f.offset;
+}
+
 /**
  * Works the dates out, and with `apply` writes them back into the tasks.
  *
@@ -638,6 +835,244 @@ export function hasCycle(project: Project): boolean {
  * keep their dates. See docs/projects/DESIGN.md §6.
  */
 export function schedule(project: Project, apply = true): ScheduleResult {
+  if (project.scheduler === "days") return scheduleByDays(project, apply);
+  const tasks = project.tasks;
+  tidyLevels(tasks);
+  const projectCal = workCalendar(project.calendar);
+  const out = outline(tasks);
+  const list = edges(project, out);
+  const { sorted, looped } = order(project, out, list);
+  const n = tasks.length;
+  const startDayOfProject = nextWorkday(projectCal, dayNumber(isIsoDate(project.start) ? project.start : todayIso()));
+  const clockOf = clocks(project, startDayOfProject);
+  const clock = tasks.map((task) => clockOf(task));
+  const length = tasks.map((task, i) => workLength(project, task, clock[i]!));
+  const isMilestone = (i: number) => !out.summary[i] && (tasks[i]!.milestone || tasks[i]!.duration === 0);
+
+  /** Start and end moments as the scheduler places them. */
+  const sM = new Array<number>(n).fill(startDayOfProject);
+  const eM = new Array<number>(n).fill(startDayOfProject + 1);
+  const firstMoment = clockOf({ calendar: "" } as ProjectTask).moment(startDayOfProject, 0, false);
+  /** Milestones placed at an end (after a task) rather than a start. */
+  const atEnd = new Array<boolean>(n).fill(false);
+
+  const incoming: Edge[][] = Array.from({ length: n }, () => []);
+  for (const e of list) incoming[e.succ]!.push(e);
+
+  // A manually scheduled summary keeps its own dates, as in Project;
+  // its children's span is still worked out, for the roll-up bar.
+  const manualSummary = (i: number) =>
+    out.summary[i]! && tasks[i]!.mode === "manual" && isIsoDate(tasks[i]!.start) && isIsoDate(tasks[i]!.finish);
+  const ownMoments = (i: number) => ({ s: taskStartMoment(tasks[i]!, clock[i]!), e: taskEndMoment(tasks[i]!, clock[i]!) });
+  // A manual summary inside counts with its own dates, which can reach
+  // past its children; Project rolls those up too.
+  const rolled = (i: number): { s: number; e: number } => {
+    let s = Infinity;
+    let e = -Infinity;
+    for (let j = i + 1; j < out.end[i]!; j += 1) {
+      const own = out.summary[j] ? (manualSummary(j) ? ownMoments(j) : null) : { s: sM[j]!, e: eM[j]! };
+      if (!own) continue;
+      s = Math.min(s, own.s);
+      e = Math.max(e, own.e);
+    }
+    return Number.isFinite(s) ? { s, e } : { s: firstMoment, e: firstMoment };
+  };
+  const momentsOf = (i: number) =>
+    out.summary[i] ? (manualSummary(i) ? ownMoments(i) : rolled(i)) : { s: sM[i]!, e: eM[i]! };
+
+  for (const i of looped) {
+    const own = ownMoments(i);
+    sM[i] = own.s;
+    eM[i] = own.e;
+  }
+
+  for (const i of sorted) {
+    const task = tasks[i]!;
+    const c = clock[i]!;
+    const len = length[i]!;
+    if (task.mode === "manual") {
+      const own = ownMoments(i);
+      sM[i] = own.s;
+      eM[i] = isIsoDate(task.finish) && own.e >= own.s ? own.e : c.endAt(c.toWork(own.s) + len);
+      atEnd[i] = isMilestone(i) && task.startOffset === 1;
+      continue;
+    }
+    // Earliest start in this task's working time, and whether the
+    // binding limit was an end (a milestone then sits at a day's end).
+    let es = c.toWork(firstMoment);
+    let fromEnd = false;
+    const raise = (value: number, end: boolean) => {
+      if (value > es + 1e-9 || (Math.abs(value - es) <= 1e-9 && end)) {
+        es = value;
+        fromEnd = end;
+      }
+    };
+    for (const e of incoming[i]!) {
+      const p = momentsOf(e.pred);
+      const lag = tidy((e.lag * project.calendar.hoursPerDay) / c.hoursPerDay);
+      if (e.type === "FS") raise(c.toWork(p.e) + lag, true);
+      else if (e.type === "SS") raise(c.toWork(p.s) + lag, false);
+      else if (e.type === "FF") raise(c.toWork(p.e) + lag - len, true);
+      else raise(c.toWork(p.s) + lag - len, true);
+    }
+    const constraint = task.constraint;
+    const cDay = constraint.date && isIsoDate(constraint.date) ? dayNumber(constraint.date) : null;
+    if (cDay !== null) {
+      // A constraint holds a day: from its first working moment, or to its last.
+      const dayStart = c.toWork(c.moment(cDay, 0, false));
+      const dayEnd = c.isWork(cDay) ? dayStart + 1 : dayStart;
+      if (constraint.type === "snet") raise(dayStart, false);
+      else if (constraint.type === "fnet") raise(dayEnd - len, true);
+      else if (constraint.type === "mso") {
+        es = dayStart;
+        fromEnd = false;
+      } else if (constraint.type === "mfo") {
+        es = dayEnd - len;
+        fromEnd = true;
+      }
+    }
+    const milestone = isMilestone(i);
+    atEnd[i] = milestone && fromEnd;
+    sM[i] = milestone && fromEnd ? c.endAt(es) : c.startAt(es);
+    eM[i] = milestone ? sM[i]! : c.endAt(es + len);
+  }
+
+  const rollS = new Array<number>(n).fill(0);
+  const rollE = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i += 1) {
+    if (!out.summary[i]) continue;
+    const r = rolled(i);
+    rollS[i] = r.s;
+    rollE[i] = r.e;
+    const own = momentsOf(i);
+    sM[i] = own.s;
+    eM[i] = own.e;
+  }
+
+  const leaves = [...Array(n).keys()].filter((i) => !out.summary[i]);
+  // Everything that has a bar of its own counts towards the span:
+  // leaves, and manual summaries, which can reach past their children.
+  const spans = [...Array(n).keys()].filter((i) => !out.summary[i] || manualSummary(i));
+  const projectEnd = spans.length ? Math.max(...spans.map((i) => eM[i]!)) : firstMoment;
+  const projectBegin = spans.length ? Math.min(firstMoment, ...spans.map((i) => sM[i]!)) : firstMoment;
+
+  // Backward pass, in moments: the latest each task may end without
+  // moving the project's end, pulled in by every successor.
+  const lateEnd = new Array<number>(n).fill(projectEnd);
+  const lateStart = new Array<number>(n).fill(projectEnd);
+  const outgoing: Edge[][] = Array.from({ length: n }, () => []);
+  for (const e of list) {
+    const preds = out.summary[e.pred] ? leaves.filter((j) => j > e.pred && j < out.end[e.pred]!) : [e.pred];
+    for (const p of preds) outgoing[p]!.push(e);
+  }
+  for (const i of [...sorted].reverse()) {
+    const c = clock[i]!;
+    const len = c.toWork(eM[i]!) - c.toWork(sM[i]!);
+    let le = c.toWork(projectEnd);
+    for (const e of outgoing[i]!) {
+      const sc = clock[e.succ]!;
+      const lag = tidy((e.lag * project.calendar.hoursPerDay) / sc.hoursPerDay);
+      if (e.type === "FS") le = Math.min(le, c.toWork(sc.endAt(sc.toWork(lateStart[e.succ]!) - lag)));
+      else if (e.type === "FF") le = Math.min(le, c.toWork(sc.endAt(sc.toWork(lateEnd[e.succ]!) - lag)));
+      else if (e.type === "SS") le = Math.min(le, c.toWork(sc.startAt(sc.toWork(lateStart[e.succ]!) - lag)) + len);
+      else le = Math.min(le, c.toWork(sc.startAt(sc.toWork(lateEnd[e.succ]!) - lag)) + len);
+    }
+    lateEnd[i] = c.endAt(le);
+    lateStart[i] = c.startAt(le - len);
+  }
+
+  const info: TaskInfo[] = tasks.map((_, i) => {
+    const c = clock[i]!;
+    const slack = out.summary[i]
+      ? Infinity
+      : tidy(((c.toWork(lateEnd[i]!) - c.toWork(eM[i]!)) * c.hoursPerDay) / project.calendar.hoursPerDay);
+    const milestoneHere = isMilestone(i);
+    const s = c.offsetAt(sM[i]!, milestoneHere && atEnd[i]!);
+    const f = milestoneHere ? s : c.offsetAt(eM[i]!, true);
+    const finishDay = Math.max(s.day, f.day);
+    return {
+      summary: out.summary[i]!,
+      parent: out.parent[i]!,
+      wbs: out.wbs[i]!,
+      slack,
+      critical: false,
+      start: s.day,
+      finish: finishDay,
+      rollStart: out.summary[i] ? c.offsetAt(rollS[i]!, false).day : s.day,
+      rollFinish: out.summary[i] ? c.offsetAt(rollE[i]!, true).day : finishDay,
+      // Drawn by working fractions, so a whole day fills its column.
+      startAt: s.day + (milestoneHere ? s.offset : Math.min(s.offset, 0.999)),
+      endAt: milestoneHere ? s.day + s.offset : finishDay + (f.day < s.day ? 1 : f.offset),
+    };
+  });
+  for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 1e-6;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    if (!info[i]!.summary) continue;
+    let slack = Infinity;
+    let critical = false;
+    for (let j = i + 1; j < out.end[i]!; j += 1) {
+      if (info[j]!.summary) continue;
+      slack = Math.min(slack, info[j]!.slack);
+      critical ||= info[j]!.critical;
+    }
+    info[i]!.slack = slack;
+    info[i]!.critical = critical;
+  }
+
+  if (apply) {
+    const projectClock = clockOf({ calendar: "" } as ProjectTask);
+    tasks.forEach((task, i) => {
+      if (out.summary[i]) {
+        if (!manualSummary(i)) {
+          place(task, sM[i]!, eM[i]!, clock[i]!);
+          task.duration = tidy(projectClock.toWork(eM[i]!) - projectClock.toWork(sM[i]!));
+        }
+        task.milestone = false;
+        let weight = 0;
+        let done = 0;
+        for (let j = i + 1; j < out.end[i]!; j += 1) {
+          if (out.summary[j]) continue;
+          const w = Math.max(1, tasks[j]!.duration);
+          weight += w;
+          done += w * tasks[j]!.percent;
+        }
+        task.percent = weight ? Math.round(done / weight) : 0;
+        return;
+      }
+      if (task.mode === "manual") return;
+      if (isMilestone(i)) {
+        task.duration = 0;
+        task.milestone = true;
+        const at = clock[i]!.offsetAt(sM[i]!, atEnd[i]!);
+        task.start = isoDate(at.day);
+        task.finish = task.start;
+        task.startOffset = at.offset;
+        task.finishOffset = at.offset;
+      } else {
+        place(task, sM[i]!, eM[i]!, clock[i]!);
+      }
+    });
+    project.start = isoDate(startDayOfProject);
+  }
+
+  const mainClock = clockOf({ calendar: "" } as ProjectTask);
+  return {
+    info,
+    start: mainClock.offsetAt(projectBegin, false).day,
+    finish: Math.max(mainClock.offsetAt(projectBegin, false).day, mainClock.offsetAt(projectEnd, true).day),
+    looped: looped.map((i) => tasks[i]!.id),
+  };
+}
+
+/**
+ * The classic scheduler: whole working days on the plan's own calendar.
+ *
+ * Kept as an alternative to the working-time one (a plan picks it with
+ * `scheduler: "days"`), and as the reference the tests hold the newer
+ * engine to on whole-day plans. Durations and lags are rounded to whole
+ * days, every task works to the plan's calendar, offsets are ignored.
+ */
+export function scheduleByDays(project: Project, apply = true): ScheduleResult {
   const tasks = project.tasks;
   tidyLevels(tasks);
   const cal = workCalendar(project.calendar);
@@ -684,7 +1119,7 @@ export function schedule(project: Project, apply = true): ScheduleResult {
 
   for (const i of sorted) {
     const task = tasks[i]!;
-    const duration = task.milestone ? 0 : Math.max(0, task.duration);
+    const duration = task.milestone ? 0 : Math.max(0, Math.ceil(task.duration - 1e-9));
     if (task.mode === "manual") {
       start[i] = isIsoDate(task.start) ? dayNumber(task.start) : projectStart;
       finish[i] = isIsoDate(task.finish) && task.finish >= task.start ? dayNumber(task.finish) : finishOf(cal, start[i]!, duration);
@@ -701,8 +1136,8 @@ export function schedule(project: Project, apply = true): ScheduleResult {
         // Counted from the first working day after the finish, which
         // matters when a manual task ends on a day off.
         candidate = duration === 0
-          ? addWorkdays(cal, p.f, e.lag)
-          : addWorkdays(cal, nextWorkday(cal, p.f + 1), e.lag);
+          ? addWorkdays(cal, p.f, Math.round(e.lag))
+          : addWorkdays(cal, nextWorkday(cal, p.f + 1), Math.round(e.lag));
       } else if (e.type === "SS") {
         candidate = addWorkdays(cal, p.s, e.lag);
       } else if (e.type === "FF") {
@@ -781,6 +1216,8 @@ export function schedule(project: Project, apply = true): ScheduleResult {
     finish: finish[i]!,
     rollStart: out.summary[i] ? rollStart[i]! : start[i]!,
     rollFinish: out.summary[i] ? rollFinish[i]! : finish[i]!,
+    startAt: start[i]!,
+    endAt: finish[i]! + 1,
   }));
   for (let i = 0; i < n; i += 1) if (!info[i]!.summary) info[i]!.critical = info[i]!.slack <= 0;
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -800,6 +1237,8 @@ export function schedule(project: Project, apply = true): ScheduleResult {
     tasks.forEach((task, i) => {
       task.start = isoDate(start[i]!);
       task.finish = isoDate(finish[i]!);
+      task.startOffset = 0;
+      task.finishOffset = 1;
       if (out.summary[i]) {
         if (!manualSummary(i)) task.duration = workdaysBetween(cal, start[i]!, finish[i]!);
         task.milestone = false;
@@ -831,39 +1270,67 @@ export function schedule(project: Project, apply = true): ScheduleResult {
  * than" constraint, which is what dragging a bar does in Project; a
  * manual one simply moves, keeping its length.
  */
-export function moveTaskStart(project: Project, id: string, iso: string): void {
+export function moveTaskStart(project: Project, id: string, iso: string, minutes: number | null = null): void {
   const task = project.tasks.find((entry) => entry.id === id);
   if (!task || !isIsoDate(iso)) return;
-  const cal = workCalendar(project.calendar);
+  const calendar = calendarOf(project, task);
+  const cal = workCalendar(calendar);
   const day = nextWorkday(cal, dayNumber(iso));
+  const offset = minutes === null || day !== dayNumber(iso) ? 0 : minutesToOffset(minutes, calendar.hoursPerDay);
   if (task.mode === "manual") {
+    const clock = new Clock(calendar, day);
+    const start = clock.moment(day, offset, false);
     task.start = isoDate(day);
-    task.finish = isoDate(finishOf(cal, day, task.milestone ? 0 : task.duration));
+    task.startOffset = offset;
+    if (task.milestone) {
+      task.finish = task.start;
+      task.finishOffset = offset;
+    } else {
+      const end = clock.offsetAt(clock.endAt(clock.toWork(start) + (task.duration * project.calendar.hoursPerDay) / clock.hoursPerDay), true);
+      task.finish = isoDate(Math.max(day, end.day));
+      task.finishOffset = end.offset;
+    }
   } else {
+    // Project's own move: a constraint at the drop. Constraints hold a
+    // day, so an auto task moved by the hour lands at that day's start.
     task.constraint = { type: "snet", date: isoDate(day) };
   }
 }
 
-/** New duration in working days, keeping the start. */
+/** New duration in working days (fractions are hours), keeping the start. */
 export function setDuration(project: Project, id: string, days: number): void {
   const task = project.tasks.find((entry) => entry.id === id);
   if (!task) return;
-  const cal = workCalendar(project.calendar);
-  task.duration = Math.max(0, Math.round(days));
+  task.duration = Math.max(0, roundMinutes(days, project.calendar.hoursPerDay));
+  if (project.scheduler === "days") task.duration = Math.ceil(task.duration - 1e-9);
   task.milestone = task.duration === 0;
   if (task.mode === "manual") {
-    task.finish = isoDate(finishOf(cal, dayNumber(task.start), task.duration));
+    const calendar = calendarOf(project, task);
+    const clock = new Clock(calendar, dayNumber(task.start));
+    if (task.milestone) {
+      task.finish = task.start;
+      task.finishOffset = task.startOffset;
+    } else {
+      const start = taskStartMoment(task, clock);
+      const end = clock.offsetAt(clock.endAt(clock.toWork(start) + (task.duration * project.calendar.hoursPerDay) / clock.hoursPerDay), true);
+      task.finish = isoDate(Math.max(dayNumber(task.start), end.day));
+      task.finishOffset = end.offset;
+    }
   }
 }
 
-/** A finish typed or dragged: the duration follows it. */
-export function setFinish(project: Project, id: string, iso: string): void {
+/** A finish typed or dragged, with a time or not: the duration follows it. */
+export function setFinish(project: Project, id: string, iso: string, minutes: number | null = null): void {
   const task = project.tasks.find((entry) => entry.id === id);
   if (!task || !isIsoDate(iso)) return;
-  const cal = workCalendar(project.calendar);
-  const startDay = dayNumber(task.start);
-  const end = Math.max(startDay, prevWorkday(cal, dayNumber(iso)));
-  setDuration(project, id, Math.max(1, workdaysBetween(cal, nextWorkday(cal, startDay), end)));
+  const calendar = calendarOf(project, task);
+  const cal = workCalendar(calendar);
+  const day = Math.max(dayNumber(task.start), prevWorkday(cal, dayNumber(iso)));
+  const offset = minutes === null || day !== dayNumber(iso) ? 1 : minutesToOffset(minutes, calendar.hoursPerDay);
+  const clock = new Clock(calendar, dayNumber(task.start));
+  const work = clock.toWork(clock.moment(day, offset, true)) - clock.toWork(taskStartMoment(task, clock));
+  const days = (work * clock.hoursPerDay) / project.calendar.hoursPerDay;
+  setDuration(project, id, Math.max(1 / (project.calendar.hoursPerDay * 60), days));
 }
 
 /** Records the current dates as the baseline every bar is compared to. */
@@ -882,30 +1349,111 @@ export function clearBaseline(project: Project): void {
  * ------------------------------------------------------------------ */
 
 /**
- * "5", "5d", "5 days", "2w", "16h", "1mo", "0" — into working days.
- * Hours round up to whole days. Null when it is not a duration.
+ * "5", "5d", "5 days", "2w", "16h", "90m", "1.5d", "1mo", "0" — into
+ * working days of `hoursPerDay` hours. Hours and minutes are kept as
+ * fractions of a day (4h is 0.5 on an 8-hour day), to the minute. Null
+ * when it is not a duration.
  */
 export function parseDuration(text: string, hoursPerDay = 8): number | null {
-  const match = /^\s*(\d+(?:[.,]\d+)?)\s*(d|day|days|z|zi|zile|w|wk|wks|week|weeks|h|hr|hrs|hour|hours|mo|mon|month|months)?\??\s*$/i.exec(text);
+  const match = /^\s*(\d+(?:[.,]\d+)?)\s*(d|day|days|z|zi|zile|w|wk|wks|week|weeks|h|hr|hrs|hour|hours|ore|m|min|mins|minute|minutes|mo|mon|month|months)?\??\s*$/i.exec(text);
   if (!match) return null;
   const value = parseFloat(match[1]!.replace(",", "."));
   const unit = (match[2] ?? "d").toLowerCase();
   const days = unit.startsWith("w")
     ? value * 5
-    : unit.startsWith("h")
+    : unit.startsWith("h") || unit === "ore"
       ? value / hoursPerDay
       : unit.startsWith("mo")
         ? value * 20
-        : value;
-  return Math.max(0, Math.ceil(days - 1e-9));
+        : unit.startsWith("m")
+          ? value / 60 / hoursPerDay
+          : value;
+  return Math.max(0, roundMinutes(days, hoursPerDay));
 }
 
-export function formatDuration(days: number): string {
-  return `${days} day${days === 1 ? "" : "s"}`;
+/** A duration in days, to the nearest minute of a `hoursPerDay`-hour day. */
+export function roundMinutes(days: number, hoursPerDay = 8): number {
+  const perDay = hoursPerDay * 60;
+  return Math.round(days * perDay) / perDay;
 }
 
-function formatLag(lag: number): string {
-  return lag ? `${lag > 0 ? "+" : ""}${lag}d` : "";
+/**
+ * How a duration reads: whole days as days, part of a day in hours (and
+ * minutes), and a day and a bit as a decimal day — "3d", "4h", "1.5d".
+ */
+export function durationLabel(days: number, hoursPerDay = 8): string {
+  if (Math.abs(days - Math.round(days)) < 1e-6) return `${Math.round(days)}d`;
+  if (days >= 1) return `${Math.round(days * 100) / 100}d`;
+  const minutes = Math.round(days * hoursPerDay * 60);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? (hours ? `${hours}h${String(rest).padStart(2, "0")}m` : `${rest}m`) : `${hours}h`;
+}
+
+export function formatDuration(days: number, hoursPerDay = 8): string {
+  if (Math.abs(days - Math.round(days)) < 1e-6) return `${Math.round(days)} day${Math.round(days) === 1 ? "" : "s"}`;
+  return durationLabel(days, hoursPerDay).replace(/h$/, " hrs");
+}
+
+function formatLag(lag: number, hoursPerDay = 8): string {
+  if (!lag) return "";
+  return `${lag > 0 ? "+" : "-"}${durationLabel(Math.abs(lag), hoursPerDay)}`;
+}
+
+/* ------------------------------------------------------------------ *
+ * Times of day
+ *
+ * An offset is a fraction of a working day. On the usual 8-hour day it
+ * maps onto 08:00–12:00 and 13:00–17:00, the hours Project's standard
+ * calendar works; a longer day starts at 08:00 (or midnight for 24
+ * hours) and runs straight through.
+ * ------------------------------------------------------------------ */
+
+/** Minutes past midnight for an offset. An end at the lunch break reads 12:00, a start there 13:00. */
+export function offsetToMinutes(offset: number, hoursPerDay: number, end: boolean): number {
+  const worked = Math.round(offset * hoursPerDay * 60);
+  if (hoursPerDay === 8) {
+    if (worked < 240 || (end && worked === 240)) return 480 + worked;
+    return 780 + (worked - 240);
+  }
+  const first = hoursPerDay >= 24 ? 0 : Math.min(8 * 60, 24 * 60 - hoursPerDay * 60);
+  return first + worked;
+}
+
+/** The offset for a time of day; times outside working hours clamp to the day's start or end. */
+export function minutesToOffset(minutes: number, hoursPerDay: number): number {
+  const perDay = hoursPerDay * 60;
+  let worked: number;
+  if (hoursPerDay === 8) {
+    worked = minutes <= 480 ? 0 : minutes <= 720 ? minutes - 480 : minutes <= 780 ? 240 : Math.min(480, 240 + minutes - 780);
+  } else {
+    const first = hoursPerDay >= 24 ? 0 : Math.min(8 * 60, 24 * 60 - perDay);
+    worked = Math.max(0, Math.min(perDay, minutes - first));
+  }
+  return Math.round((worked / perDay) * 1e6) / 1e6;
+}
+
+export function clockText(minutes: number): string {
+  return `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/**
+ * A task's start or finish as a person reads it: the date, and the
+ * time when it is not the plain start or end of the day.
+ */
+export function formatWhen(iso: string, offset: number, hoursPerDay: number, end: boolean, withWeekday = false): string {
+  const date = formatDate(iso, withWeekday);
+  const plain = end ? offset >= 1 - 1e-9 : offset <= 1e-9;
+  return plain ? date : `${date} ${clockText(offsetToMinutes(offset, hoursPerDay, end))}`;
+}
+
+/** "2026-10-05", "2026-10-05 13:00", "5.10.2026 13:30" — a date, and a time if one is given. */
+export function parseDateTime(text: string): { date: string; minutes: number | null } | null {
+  const match = /^(.*?)(?:[ T](\d{1,2}):(\d{2}))?\s*$/.exec(text.trim());
+  if (!match) return null;
+  const date = parseDate(match[1]!);
+  if (!date) return null;
+  return { date, minutes: match[2] ? +match[2] * 60 + +match[3]! : null };
 }
 
 /** "3, 5SS+2d, 7FF-1d" — predecessors by row number, the way Project writes them. */
@@ -915,7 +1463,7 @@ export function formatPredecessors(project: Project, task: ProjectTask): string 
     .filter((link) => row.has(link.taskId))
     .map((link) => {
       const plain = link.type === "FS" && !link.lag;
-      return `${row.get(link.taskId)}${plain ? "" : link.type}${formatLag(link.lag)}`;
+      return `${row.get(link.taskId)}${plain ? "" : link.type}${formatLag(link.lag, project.calendar.hoursPerDay)}`;
     })
     .join(", ");
 }
@@ -927,13 +1475,15 @@ export function formatPredecessors(project: Project, task: ProjectTask): string 
 export function parsePredecessors(project: Project, text: string): { links: ProjectLink[] } | { error: string } {
   const links: ProjectLink[] = [];
   for (const part of text.split(/[,;]/).map((entry) => entry.trim()).filter(Boolean)) {
-    const match = /^(\d+)\s*(FS|SS|FF|SF)?\s*(?:([+-])\s*(\d+)\s*(?:d|days?|z|zile)?)?$/i.exec(part);
+    const match = /^(\d+)\s*(FS|SS|FF|SF)?\s*(?:([+-])\s*(.+))?$/i.exec(part);
     if (!match) return { error: `"${part}" is not a predecessor. Write a row number, like 3 or 3SS+2d.` };
     const row = +match[1]!;
     const task = project.tasks[row - 1];
     if (!task) return { error: `There is no row ${row}.` };
     const type = (match[2]?.toUpperCase() ?? "FS") as LinkType;
-    const lag = match[3] ? (match[3] === "-" ? -1 : 1) * +match[4]! : 0;
+    const amount = match[4] ? parseDuration(match[4], project.calendar.hoursPerDay) : 0;
+    if (amount === null) return { error: `"${match[4]}" is not a lag. Write it like +2d, -1d or +4h.` };
+    const lag = match[3] === "-" ? -amount : amount;
     links.push({ taskId: task.id, type: LINK_TYPES.includes(type) ? type : "FS", lag });
   }
   return { links };
@@ -1039,6 +1589,15 @@ function csvCell(value: string | number): string {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/** A start or finish as a sheet holds it: the date, and the time when the task has one. */
+export function whenText(project: Project, task: ProjectTask, end: boolean): string {
+  const offset = end ? task.finishOffset : task.startOffset;
+  const date = end ? task.finish : task.start;
+  const plain = task.milestone ? offset <= 1e-9 || offset >= 1 - 1e-9 : end ? offset >= 1 - 1e-9 : offset <= 1e-9;
+  if (plain) return date;
+  return `${date} ${clockText(offsetToMinutes(offset, calendarOf(project, task).hoursPerDay, end))}`;
+}
+
 export function projectToCsv(project: Project): string {
   const out = outline(project.tasks);
   const rows = project.tasks.map((task, i) => [
@@ -1046,9 +1605,9 @@ export function projectToCsv(project: Project): string {
     out.wbs[i]!,
     task.level,
     task.name,
-    task.milestone ? "0 days" : formatDuration(task.duration),
-    task.start,
-    task.finish,
+    task.milestone ? "0 days" : formatDuration(task.duration, project.calendar.hoursPerDay),
+    whenText(project, task, false),
+    whenText(project, task, true),
     formatPredecessors(project, task),
     formatResources(project, task),
     `${task.percent}%`,
@@ -1128,8 +1687,10 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
   const tasks = body.map((cells, i) => {
     const get = (index: number) => (index >= 0 ? (cells[index] ?? "").trim() : "");
     if (get(c.id)) rowOf.set(get(c.id), i);
-    const start = parseDate(get(c.start)) ?? project.start;
-    const finish = parseDate(get(c.finish));
+    const startWhen = parseDateTime(get(c.start));
+    const finishWhen = parseDateTime(get(c.finish));
+    const start = startWhen?.date ?? project.start;
+    const finish = finishWhen?.date ?? null;
     const level = c.level >= 0 ? parseInt(get(c.level), 10) || 1 : c.wbs >= 0 ? get(c.wbs).split(".").length : 1;
     const duration = parseDuration(get(c.duration));
     const task = makeTask({
@@ -1141,6 +1702,8 @@ export function projectFromCsv(text: string, name = "Imported plan"): Project {
       percent: parseFloat(get(c.percent)) || 0,
       mode: /manual/i.test(get(c.mode)) ? "manual" : "auto",
       notes: get(c.notes),
+      startOffset: startWhen?.minutes != null ? minutesToOffset(startWhen.minutes, project.calendar.hoursPerDay) : 0,
+      finishOffset: finishWhen?.minutes != null ? minutesToOffset(finishWhen.minutes, project.calendar.hoursPerDay) || 1 : 1,
     });
     // A start with no links and no other say stays where the sheet put it.
     if (get(c.start) && task.mode === "auto") task.constraint = { type: "snet", date: start };

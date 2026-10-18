@@ -959,17 +959,26 @@ export function normalizeProject(raw: unknown): Project {
   const date = (value: unknown, fallback: string) => (isIsoDate(value) ? value : fallback);
   const start = date(input.start, todayIso());
 
-  const calIn = (input.calendar ?? {}) as Record<string, unknown>;
-  const fallbackCal = defaultCalendar();
-  const workDays = Array.isArray(calIn.workDays) && calIn.workDays.length === 7
-    ? calIn.workDays.map((day) => day === true)
-    : fallbackCal.workDays;
-  const calendar = {
-    name: str(calIn.name, fallbackCal.name) || fallbackCal.name,
-    workDays,
-    holidays: (Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate).sort(),
-    hoursPerDay: Math.max(1, Math.min(24, num(calIn.hoursPerDay, 8))),
+  const readCalendar = (raw: unknown) => {
+    const calIn = (raw ?? {}) as Record<string, unknown>;
+    const fallbackCal = defaultCalendar();
+    const workDays = Array.isArray(calIn.workDays) && calIn.workDays.length === 7
+      ? calIn.workDays.map((day) => day === true)
+      : fallbackCal.workDays;
+    return {
+      name: str(calIn.name, fallbackCal.name) || fallbackCal.name,
+      workDays,
+      holidays: (Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate).sort(),
+      hoursPerDay: Math.max(1, Math.min(24, num(calIn.hoursPerDay, 8))),
+    };
   };
+  const calendar = readCalendar(input.calendar);
+  // Other calendars by name; a name used twice keeps its first.
+  const calendars = (Array.isArray(input.calendars) ? input.calendars : [])
+    .map(readCalendar)
+    .filter((entry, i, all) => entry.name !== calendar.name && all.findIndex((other) => other.name === entry.name) === i);
+  const calendarNames = new Set(calendars.map((entry) => entry.name));
+  const fraction = (value: unknown, fallback: number) => Math.max(0, Math.min(1, num(value, fallback)));
 
   const resourcesIn = Array.isArray(input.resources) ? input.resources : [];
   const resources = resourcesIn.map((entry) => {
@@ -992,7 +1001,7 @@ export function normalizeProject(raw: unknown): Project {
     const taskStart = date(task.start, start);
     const constraintIn = (task.constraint ?? {}) as Record<string, unknown>;
     const baselineIn = task.baseline as Record<string, unknown> | null | undefined;
-    const duration = Math.max(0, Math.round(num(task.duration, 1)));
+    const duration = Math.max(0, Math.round(num(task.duration, 1) * 1440) / 1440);
     return {
       id: str(task.id) || newId("tk"),
       uid: Math.max(0, Math.round(num(task.uid, 0))),
@@ -1001,7 +1010,10 @@ export function normalizeProject(raw: unknown): Project {
       mode: oneOf(task.mode, ["auto", "manual"] as const, "auto"),
       start: taskStart,
       finish: date(task.finish, taskStart),
+      startOffset: fraction(task.startOffset, 0),
+      finishOffset: fraction(task.finishOffset, 1),
       duration,
+      calendar: calendarNames.has(str(task.calendar)) ? str(task.calendar) : "",
       milestone: bool(task.milestone, duration === 0),
       percent: Math.max(0, Math.min(100, Math.round(num(task.percent, 0)))),
       constraint: {
@@ -1043,6 +1055,8 @@ export function normalizeProject(raw: unknown): Project {
   );
   const project: Project = {
     name: str(input.name, "Project") || "Project",
+    scheduler: oneOf(input.scheduler, ["time", "days"] as const, "time"),
+    calendars,
     start,
     statusDate: isIsoDate(input.statusDate) ? input.statusDate : null,
     calendar,

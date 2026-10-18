@@ -1137,8 +1137,25 @@ export interface ProjectTask {
   mode: TaskMode;
   start: string;
   finish: string;
-  /** Working days. 0 is a milestone. */
+  /**
+   * Where in its working day the task starts, as a fraction of that day:
+   * 0 is first thing, 0.5 half way through. Whole-day plans leave it 0.
+   */
+  startOffset: number;
+  /**
+   * How much of its last day the task works, as a fraction: 1 is the
+   * whole day. A milestone's offsets are equal: 1 sits it at the end of
+   * its day (after a task that finishes then), 0 at the start.
+   */
+  finishOffset: number;
+  /**
+   * Working days of the plan's calendar (so of `calendar.hoursPerDay`
+   * hours each); fractions are hours: 0.5 is 4h on an 8-hour day.
+   * 0 is a milestone.
+   */
   duration: number;
+  /** A calendar of the plan's by name, or "" for the plan's own. */
+  calendar: string;
   milestone: boolean;
   /** 0 to 100. */
   percent: number;
@@ -1207,8 +1224,17 @@ export interface ProjectView {
   collapsed: string[];
 }
 
+/**
+ * Which scheduler a plan runs on: working time (hours, per-task
+ * calendars, split tasks) or the classic whole-day one.
+ */
+export type SchedulerKind = "time" | "days";
+
 export interface Project {
   name: string;
+  scheduler: SchedulerKind;
+  /** Other calendars tasks can work to (a 24-hour shift, a short week); the plan's own is `calendar`. */
+  calendars: ProjectCalendar[];
   /** ISO date the schedule starts from. */
   start: string;
   /** The "today" line; null draws the real today. */

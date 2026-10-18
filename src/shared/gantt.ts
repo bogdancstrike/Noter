@@ -1,6 +1,8 @@
 import {
+  calendarOf,
   dayNumber,
-  formatDate,
+  durationLabel,
+  formatWhen,
   formatPredecessors,
   formatResources,
   isIsoDate,
@@ -55,8 +57,8 @@ const COLUMN_WIDTH: Record<GanttColumn | "id", number> = {
   wbs: 46,
   name: 230,
   duration: 62,
-  start: 74,
-  finish: 74,
+  start: 96,
+  finish: 96,
   predecessors: 84,
   resources: 110,
   percent: 50,
@@ -230,6 +232,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
 
   const allRows = visibleTasks(project, { filter: options.filter, folding: options.folding });
   const [from, to] = options.rows ?? [0, allRows.length];
+  const hoursOf = (task: ProjectTask) => calendarOf(project, task).hoursPerDay;
   const rows = part === "header" ? [] : allRows.slice(Math.max(0, from), Math.min(allRows.length, to));
   const width = x0 + chartW;
   const height = headH + rows.length * rowH + 1;
@@ -284,8 +287,12 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
     }
     if (first || day === d0) {
       top.push(`<line x1="${x}" x2="${x}" y1="0" y2="${headH / 2}" stroke="${LINE}"/>`);
-      const label = `${scale === "day" ? MONTH_LONG[date.getUTCMonth()] : MONTH[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
-      top.push(text(x + 4, 14, label, ` font-weight="600" fill="${INK}"`));
+      const long = `${MONTH_LONG[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+      const short = `${MONTH[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+      // A month that only shows a few days gets a label that fits them, or none.
+      const room = (Math.round(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) / 86_400_000) - day) * ppd - 8;
+      const label = scale === "day" && long.length * 6.6 <= room ? long : short.length * 6.6 <= room ? short : "";
+      if (label) top.push(text(x + 4, 14, label, ` font-weight="600" fill="${INK}"`));
     }
     if (scale === "day") {
       bottom.push(`<line x1="${x}" x2="${x}" y1="${headH / 2}" y2="${headH}" stroke="${LINE}"/>`);
@@ -321,11 +328,12 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
     const critical = showCritical && entry.critical;
     const y = barTop(at);
     const mid = yOf(at) + rowH / 2;
-    const xs = xOf(entry.start);
-    const xf = xOf(entry.finish + 1);
+    // Exact moments: a task of a few hours is that share of its day.
+    const xs = x0 + (entry.startAt - d0) * ppd;
+    const xf = Math.max(xs, x0 + (entry.endAt - d0) * ppd);
     const hook = interactive ? ` data-task="${task.id}"` : "";
     const milestone = !entry.summary && (task.milestone || task.duration === 0);
-    anchors.set(i, { start: xs, finish: milestone ? xs + ppd / 2 : xf, y: mid, milestone });
+    anchors.set(i, { start: xs, finish: xf, y: mid, milestone });
 
     if (showBaseline && task.baseline && isIsoDate(task.baseline.start) && isIsoDate(task.baseline.finish)) {
       const bs = xOf(dayNumber(task.baseline.start));
@@ -354,7 +362,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
         bars.push(`<rect class="ng-hit" x="${xs.toFixed(1)}" y="${yOf(at)}" width="${w.toFixed(1)}" height="${rowH}" fill="transparent" data-task="${task.id}" data-part="summary"/>`);
       }
     } else if (milestone) {
-      const cx = xs + ppd / 2;
+      const cx = xs;
       const r = Math.min(7, rowH * 0.3);
       const fill = critical ? CRIT : INK;
       bars.push(
@@ -391,7 +399,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
       }
     }
     if (interactive && !entry.summary) {
-      const lx = milestone ? xs + ppd / 2 + 10 : xf + 5;
+      const lx = milestone ? xs + 10 : xf + 5;
       bars.push(`<circle class="ng-handle ng-handle--link" cx="${lx.toFixed(1)}" cy="${mid.toFixed(1)}" r="4.5" fill="#ffffff" stroke="${DIM}" data-task="${task.id}" data-part="link"><title>Drag onto another task to link them</title></circle>`);
     }
 
@@ -399,7 +407,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
     const resources = formatResources(project, task);
     const label = entry.summary || milestone ? task.name : resources || (columns.length ? "" : task.name);
     if (label) {
-      const lx = (milestone ? xs + ppd / 2 + 10 : xf + 6) + (interactive && !entry.summary ? 10 : 0);
+      const lx = (milestone ? xs + 10 : xf + 6) + (interactive && !entry.summary ? 10 : 0);
       bars.push(text(lx, mid + 4, fit(label, 260), ` fill="${DIM}" font-size="10.5"`));
     }
   });
@@ -496,14 +504,14 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
             continue;
           }
           case "duration":
-            value = entry.summary ? `${task.duration}d` : task.milestone || task.duration === 0 ? "0d" : `${task.duration}d`;
+            value = !entry.summary && (task.milestone || task.duration === 0) ? "0d" : durationLabel(task.duration, project.calendar.hoursPerDay);
             anchor = ` text-anchor="end"`;
             break;
           case "start":
-            value = formatDate(isoDate(entry.start));
+            value = formatWhen(isoDate(entry.start), entry.startAt - entry.start, hoursOf(task), false);
             break;
           case "finish":
-            value = formatDate(isoDate(entry.finish));
+            value = formatWhen(isoDate(entry.finish), entry.endAt - entry.finish, hoursOf(task), true);
             break;
           case "predecessors":
             value = formatPredecessors(project, task);

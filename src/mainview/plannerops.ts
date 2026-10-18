@@ -12,7 +12,7 @@ import {
   moveTaskTo,
   outdentTasks,
   outline,
-  parseDate,
+  parseDateTime,
   parseDuration,
   parsePredecessors,
   parseResources,
@@ -253,23 +253,23 @@ export function setField(taskId: string, field: TaskField, text: string): boolea
       case "duration": {
         if (summary && task.mode !== "manual") return "A summary's duration comes from its tasks.";
         const days = parseDuration(text, project.calendar.hoursPerDay);
-        if (days === null) return `"${text}" is not a duration. Try 5, 5d, 2w or 16h.`;
+        if (days === null) return `"${text}" is not a duration. Try 5, 5d, 2w, 1.5d, 16h or 90m.`;
         setDuration(project, task.id, days);
         return undefined;
       }
       case "start": {
-        const date = parseDate(text);
-        if (!date) return `"${text}" is not a date. Try 2026-10-19 or 19.10.2026.`;
+        const when = parseDateTime(text);
+        if (!when) return `"${text}" is not a date. Try 2026-10-19, 19.10.2026 or 2026-10-19 13:00.`;
         if (summary && task.mode !== "manual") return "Move a summary by moving its tasks.";
-        moveTaskStart(project, task.id, date);
+        moveTaskStart(project, task.id, when.date, project.scheduler === "days" ? null : when.minutes);
         return undefined;
       }
       case "finish": {
-        const date = parseDate(text);
-        if (!date) return `"${text}" is not a date. Try 2026-10-23 or 23.10.2026.`;
+        const when = parseDateTime(text);
+        if (!when) return `"${text}" is not a date. Try 2026-10-23, 23.10.2026 or 2026-10-23 12:00.`;
         if (summary && task.mode !== "manual") return "A summary finishes when its last task does.";
-        if (date < task.start) return "A task cannot finish before it starts.";
-        setFinish(project, task.id, date);
+        if (when.date < task.start) return "A task cannot finish before it starts.";
+        setFinish(project, task.id, when.date, project.scheduler === "days" ? null : when.minutes);
         return undefined;
       }
       case "predecessors": {

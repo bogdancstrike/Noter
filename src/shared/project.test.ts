@@ -3,7 +3,13 @@ import {
   addLink,
   addWorkdays,
   chainTasks,
+  clockText,
   dayNumber,
+  durationLabel,
+  formatWhen,
+  minutesToOffset,
+  offsetToMinutes,
+  parseDateTime,
   defaultCalendar,
   emptyProject,
   finishOf,
@@ -91,7 +97,9 @@ describe("reading what people type", () => {
     expect(parseDuration("5")).toBe(5);
     expect(parseDuration("5d")).toBe(5);
     expect(parseDuration("2 weeks")).toBe(10);
-    expect(parseDuration("12h")).toBe(2);
+    expect(parseDuration("12h")).toBe(1.5);
+    expect(parseDuration("90m")).toBe(0.1875);
+    expect(parseDuration("4 ore")).toBe(0.5);
     expect(parseDuration("0")).toBe(0);
     expect(parseDuration("3 zile")).toBe(3);
     expect(parseDuration("soon")).toBeNull();
@@ -362,5 +370,118 @@ describe("copying", () => {
     renameProject(project);
     expect(formatPredecessors(project, named(project, "Done"))).toBe(before);
     expect(formatResources(project, named(project, "Review"))).toBe(res);
+  });
+});
+
+describe("working time: hours, times of day, task calendars", () => {
+  const hours = (project: Project, name: string) => {
+    const task = named(project, name);
+    return `${task.start} ${clockText(offsetToMinutes(task.startOffset, 8, false))} → ${task.finish} ${clockText(offsetToMinutes(task.finishOffset, 8, true))}`;
+  };
+
+  test("times of day follow the standard 8-12, 13-17 day", () => {
+    expect(offsetToMinutes(0, 8, false)).toBe(480);
+    expect(offsetToMinutes(0.5, 8, true)).toBe(720);
+    expect(offsetToMinutes(0.5, 8, false)).toBe(780);
+    expect(offsetToMinutes(1, 8, true)).toBe(1020);
+    expect(minutesToOffset(780, 8)).toBe(0.5);
+    expect(minutesToOffset(900, 8)).toBe(0.75);
+    expect(offsetToMinutes(0.25, 24, false)).toBe(360);
+  });
+
+  test("two four-hour tasks share a day, the second after lunch", () => {
+    const project = plan({ name: "A", duration: 0.5 }, { name: "B", duration: 0.5 });
+    addLink(project, named(project, "A").id, named(project, "B").id);
+    schedule(project);
+    expect(hours(project, "A")).toBe("2026-10-05 08:00 → 2026-10-05 12:00");
+    expect(hours(project, "B")).toBe("2026-10-05 13:00 → 2026-10-05 17:00");
+  });
+
+  test("a day and a half finishes at noon on the second day; lags can be hours", () => {
+    const project = plan({ name: "A", duration: 1.5 }, { name: "B", duration: 1 });
+    addLink(project, named(project, "A").id, named(project, "B").id, "FS", 0.25);
+    schedule(project);
+    expect(hours(project, "A")).toBe("2026-10-05 08:00 → 2026-10-06 12:00");
+    expect(hours(project, "B")).toBe("2026-10-06 15:00 → 2026-10-07 15:00");
+    expect(formatPredecessors(project, named(project, "B"))).toBe("1FS+2h");
+    const parsed = parsePredecessors(project, "1SS-4h");
+    expect("links" in parsed && parsed.links[0]!.lag).toBe(-0.5);
+  });
+
+  test("a task on a 24-hour calendar hands over to a standard one at the right hour", () => {
+    const project = plan({ name: "Night", duration: 1, calendar: "24 Hours" }, { name: "Day", duration: 1 });
+    project.calendars = [{ name: "24 Hours", workDays: [true, true, true, true, true, true, true], holidays: [], hoursPerDay: 24 }];
+    addLink(project, named(project, "Night").id, named(project, "Day").id);
+    schedule(project);
+    // Eight hours of work from 08:00 round the clock ends at 16:00 …
+    const night = named(project, "Night");
+    expect(night.finish).toBe("2026-10-05");
+    expect(clockText(offsetToMinutes(night.finishOffset, 24, true))).toBe("16:00");
+    // … and the day shift picks up at 16:00, an hour before it stops.
+    expect(hours(project, "Day")).toBe("2026-10-05 16:00 → 2026-10-06 16:00");
+  });
+
+  test("a 24-hour task works through the weekend", () => {
+    const project = plan({ name: "Burn-in", duration: 6, calendar: "24 Hours", constraint: { type: "snet", date: "2026-10-09" } });
+    project.calendars = [{ name: "24 Hours", workDays: [true, true, true, true, true, true, true], holidays: [], hoursPerDay: 24 }];
+    schedule(project);
+    // 48 hours from Friday 08:00 (its constraint day's start on the standard clock is midnight here).
+    expect(named(project, "Burn-in").start).toBe("2026-10-09");
+    expect(named(project, "Burn-in").finish).toBe("2026-10-10");
+  });
+
+  test("the classic engine rounds hours up to whole days", () => {
+    const project = plan({ name: "A", duration: 0.5 }, { name: "B", duration: 0.5 });
+    project.scheduler = "days";
+    addLink(project, named(project, "A").id, named(project, "B").id);
+    schedule(project);
+    expect(named(project, "A").finish).toBe("2026-10-05");
+    expect(named(project, "B").start).toBe("2026-10-06");
+  });
+
+  test("both engines agree on a whole-day plan", () => {
+    for (const make of [() => starterProject(MON), () => projectFromCsv(projectToCsv(starterProject(MON)))]) {
+      const a = make();
+      const b = make();
+      b.scheduler = "days";
+      const ra = schedule(a);
+      const rb = schedule(b);
+      expect(a.tasks.map((task) => [task.start, task.finish])).toEqual(b.tasks.map((task) => [task.start, task.finish]));
+      expect(ra.info.map((entry) => entry.critical)).toEqual(rb.info.map((entry) => entry.critical));
+      expect(ra.info.map((entry) => entry.slack)).toEqual(rb.info.map((entry) => entry.slack));
+    }
+  });
+
+  test("a time typed into a start moves a manual task to that hour", () => {
+    const project = plan({ name: "M", mode: "manual", start: MON, finish: MON, duration: 0.5 });
+    const when = parseDateTime("2026-10-06 13:00")!;
+    moveTaskStart(project, named(project, "M").id, when.date, when.minutes);
+    expect(hours(project, "M")).toBe("2026-10-06 13:00 → 2026-10-06 17:00");
+    setDuration(project, named(project, "M").id, parseDuration("6h")!);
+    expect(hours(project, "M")).toBe("2026-10-06 13:00 → 2026-10-07 10:00");
+  });
+
+  test("labels", () => {
+    expect(durationLabel(3)).toBe("3d");
+    expect(durationLabel(0.5)).toBe("4h");
+    expect(durationLabel(1.5)).toBe("1.5d");
+    expect(durationLabel(0.1875)).toBe("1h30m");
+    expect(formatWhen("2026-10-05", 0.5, 8, true)).toBe("5 Oct 26 12:00");
+    expect(formatWhen("2026-10-05", 1, 8, true)).toBe("5 Oct 26");
+  });
+});
+
+describe("CSV in working time", () => {
+  test("hours and times go out and come back", () => {
+    const project = plan({ name: "A", duration: 0.5 }, { name: "B", duration: 0.5 });
+    addLink(project, named(project, "A").id, named(project, "B").id);
+    schedule(project);
+    const csv = projectToCsv(project);
+    expect(csv).toContain("4 hrs");
+    expect(csv).toContain("2026-10-05 13:00");
+    const back = projectFromCsv(csv);
+    expect(back.tasks.map((t) => [t.duration, t.start, t.startOffset, t.finishOffset])).toEqual(
+      project.tasks.map((t) => [t.duration, t.start, t.startOffset, t.finishOffset]),
+    );
   });
 });

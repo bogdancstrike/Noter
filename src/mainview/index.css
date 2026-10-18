@@ -3647,6 +3647,7 @@ input.color.rack__tint {
   flex: none;
 }
 
+.pl-linkrow .pl-lag,
 .pl-linkrow input[type="number"] {
   width: 64px;
   flex: none;
@@ -3713,6 +3714,12 @@ input.color.rack__tint {
   font-size: 11.5px;
   padding: 2px 9px;
   cursor: pointer;
+}
+
+.pl-chip--on {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--accent-dim);
 }
 
 .pl-chip:hover {

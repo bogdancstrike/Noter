@@ -1,6 +1,11 @@
 import {
   assignUids,
+  clockText,
   dayNumber,
+  defaultCalendar,
+  minutesToOffset,
+  offsetToMinutes,
+  roundMinutes,
   emptyProject,
   isIsoDate,
   isoDate,
@@ -16,6 +21,7 @@ import type {
   ConstraintType,
   LinkType,
   Project,
+  ProjectCalendar,
   ProjectResource,
   ProjectTask,
   ResourceType,
@@ -89,28 +95,71 @@ function periodDates(period: XmlElement | undefined): string[] {
   return dates;
 }
 
-function readCalendar(root: XmlElement, project: Project): void {
-  const calendars = children(child(root, "Calendars"), "Calendar");
-  const wanted = textOf(root, "CalendarUID");
-  const calendar =
-    calendars.find((entry) => textOf(entry, "UID") === wanted) ??
-    calendars.find((entry) => textOf(entry, "IsBaseCalendar") === "1") ??
-    calendars[0];
-  if (!calendar) return;
-  project.calendar.name = textOf(calendar, "Name") || project.calendar.name;
+function minutesOf(text: string): number {
+  const match = /^(\d{1,2}):(\d{2})/.exec(text.trim());
+  return match ? +match[1]! * 60 + +match[2]! : 0;
+}
+
+/** One `<Calendar>` as a plan calendar: working week, hours a day, days off. */
+function calendarFrom(entry: XmlElement, fallbackHours: number): ProjectCalendar {
+  const calendar = defaultCalendar();
+  calendar.name = textOf(entry, "Name") || "Calendar";
+  calendar.hoursPerDay = fallbackHours;
   const holidays = new Set<string>();
-  for (const day of children(child(calendar, "WeekDays"), "WeekDay")) {
+  let hours = 0;
+  for (const day of children(child(entry, "WeekDays"), "WeekDay")) {
     const type = numberOf(day, "DayType", -1);
     const working = textOf(day, "DayWorking") === "1";
-    if (type >= 1 && type <= 7) project.calendar.workDays[type - 1] = working;
+    if (type >= 1 && type <= 7) {
+      calendar.workDays[type - 1] = working;
+      if (working && !hours) {
+        for (const span of children(child(day, "WorkingTimes"), "WorkingTime")) {
+          let to = minutesOf(textOf(span, "ToTime"));
+          const from = minutesOf(textOf(span, "FromTime"));
+          if (to <= from) to += 24 * 60; // 00:00 to 00:00 is the whole day
+          hours += (to - from) / 60;
+        }
+      }
+    }
     // Day type 0 is how Project 2003 wrote an exception.
     else if (type === 0 && !working) for (const date of periodDates(child(day, "TimePeriod"))) holidays.add(date);
   }
-  for (const exception of children(child(calendar, "Exceptions"), "Exception")) {
+  if (hours > 0) calendar.hoursPerDay = Math.round(hours * 100) / 100;
+  for (const exception of children(child(entry, "Exceptions"), "Exception")) {
     if (textOf(exception, "DayWorking") === "1") continue;
     for (const date of periodDates(child(exception, "TimePeriod"))) holidays.add(date);
   }
-  project.calendar.holidays = [...holidays].sort();
+  calendar.holidays = [...holidays].sort();
+  return calendar;
+}
+
+/**
+ * The plan's calendar, and every other base calendar a task can work to.
+ * Returns the names by UID, for the tasks that name one.
+ */
+function readCalendars(root: XmlElement, project: Project): Map<string, string> {
+  const entries = children(child(root, "Calendars"), "Calendar");
+  const wanted = textOf(root, "CalendarUID");
+  const main =
+    entries.find((entry) => textOf(entry, "UID") === wanted) ??
+    entries.find((entry) => textOf(entry, "IsBaseCalendar") === "1") ??
+    entries[0];
+  const names = new Map<string, string>();
+  if (!main) return names;
+  const hours = project.calendar.hoursPerDay;
+  project.calendar = calendarFrom(main, hours);
+  // The plan's day is MinutesPerDay; its own calendar's working times only
+  // decide which days are worked.
+  project.calendar.hoursPerDay = hours;
+  names.set(textOf(main, "UID"), "");
+  for (const entry of entries) {
+    if (entry === main || textOf(entry, "IsBaseCalendar") !== "1") continue;
+    const calendar = calendarFrom(entry, hours);
+    if (calendar.name === project.calendar.name || project.calendars.some((other) => other.name === calendar.name)) continue;
+    project.calendars.push(calendar);
+    names.set(textOf(entry, "UID"), calendar.name);
+  }
+  return names;
 }
 
 /**
@@ -130,7 +179,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
   const minutesPerDay = numberOf(root, "MinutesPerDay", 480);
   project.calendar.hoursPerDay = minutesPerDay > 0 ? minutesPerDay / 60 : 8;
   const hoursPerDay = project.calendar.hoursPerDay;
-  readCalendar(root, project);
+  const calendarNames = readCalendars(root, project);
   project.start = datePart(textOf(root, "StartDate")) ?? project.start;
   project.statusDate = datePart(textOf(root, "StatusDate"));
   const dayStart = (() => {
@@ -166,12 +215,22 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
     }
     const startText = textOf(entry, "Start");
     const finishText = textOf(entry, "Finish");
+    const calendarName = calendarNames.get(textOf(entry, "CalendarUID")) ?? "";
+    const taskHours = (calendarName && project.calendars.find((c) => c.name === calendarName)?.hoursPerDay) || hoursPerDay;
     const start = datePart(startText) ?? project.start;
     let finish = datePart(finishText) ?? start;
+    let startOffset = minutesToOffset(timePart(startText) || dayStart, taskHours);
+    let finishOffset = finishText.includes("T") ? minutesToOffset(timePart(finishText), taskHours) : 1;
     // A finish at the very start of a day means the work ended the day before.
-    if (finish > start && timePart(finishText) <= dayStart) finish = isoDate(prevWorkday(cal, dayNumber(finish) - 1));
-    const hours = parseIsoDuration(textOf(entry, "Duration"));
+    if (finish > start && finishOffset <= 0) {
+      finish = isoDate(prevWorkday(cal, dayNumber(finish) - 1));
+      finishOffset = 1;
+    }
+    // A start at the very end of a working day is the next day's start, except for a milestone.
     const milestone = textOf(entry, "Milestone") === "1";
+    if (!milestone && startOffset >= 1) startOffset = 0;
+    if (milestone) finishOffset = startOffset;
+    const hours = parseIsoDuration(textOf(entry, "Duration"));
     const constraintCode = numberOf(entry, "ConstraintType", 0);
     const baselineEntry = children(entry, "Baseline").find((b) => numberOf(b, "Number", 0) === 0);
     const baseStart = baselineEntry ? datePart(textOf(baselineEntry, "Start")) : null;
@@ -183,7 +242,10 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
       mode: textOf(entry, "Manual") === "1" ? "manual" : "auto",
       start,
       finish,
-      duration: milestone ? 0 : hoursToDays(hours, hoursPerDay),
+      startOffset,
+      finishOffset,
+      duration: milestone ? 0 : roundMinutes(hours / hoursPerDay, hoursPerDay),
+      calendar: calendarName,
       milestone,
       percent: numberOf(entry, "PercentComplete", 0),
       constraint: {
@@ -207,7 +269,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
       const lagUnits = numberOf(link, "LinkLag", 0);
       // Lag formats 19/20 and the e- forms are percentages and elapsed
       // time; anything but a plain duration is read as working time.
-      const lag = Math.round(lagUnits / LAG_UNIT / hoursPerDay);
+      const lag = roundMinutes(lagUnits / LAG_UNIT / hoursPerDay, hoursPerDay);
       task.links.push({ taskId: pred.id, type: LINK_FROM_CODE[numberOf(link, "Type", 1)] ?? "FS", lag });
     }
   }
@@ -259,15 +321,18 @@ function holdImportedDates(project: Project, fileStart: Map<ProjectTask, string>
  * ------------------------------------------------------------------ */
 
 function hoursText(hours: number): string {
-  return `PT${Math.round(hours)}H0M0S`;
+  const minutes = Math.round(hours * 60);
+  return `PT${Math.floor(minutes / 60)}H${minutes % 60}M0S`;
 }
 
-/** The working hours of a day: 8–12 and 13–17 for the usual eight. */
+/** The working hours of a day: 8–12 and 13–17 for the usual eight, else one run from the day's start. */
 function workingTimes(hoursPerDay: number): string {
+  const time = (minutes: number) => `${clockText(minutes % (24 * 60))}:00`;
+  const first = offsetToMinutes(0, hoursPerDay, false);
   const spans: [string, string][] =
     hoursPerDay === 8
       ? [["08:00:00", "12:00:00"], ["13:00:00", "17:00:00"]]
-      : [["08:00:00", `${String(Math.min(23, 8 + Math.round(hoursPerDay))).padStart(2, "0")}:00:00`]];
+      : [[time(first), time(first + Math.round(hoursPerDay * 60))]];
   return `<WorkingTimes>${spans
     .map(([from, to]) => `<WorkingTime><FromTime>${from}</FromTime><ToTime>${to}</ToTime></WorkingTime>`)
     .join("")}</WorkingTimes>`;
@@ -309,6 +374,12 @@ export function toMspdi(project: Project, source = "project.xml"): string {
   const prop = (label: string) => project.properties.find((entry) => entry.label === label)?.value ?? "";
   const finishAt = (date: string) => `${date}T${endTime}`;
   const startAt = (date: string) => `${date}T08:00:00`;
+  // A task's own times, from its offsets on its own calendar.
+  const calendarUid = new Map<string, number>(project.calendars.map((entry, i) => [entry.name, i + 2]));
+  const when = (task: ProjectTask, date: string, offset: number, end: boolean) => {
+    const own = task.calendar ? project.calendars.find((entry) => entry.name === task.calendar) : undefined;
+    return `${date}T${clockText(offsetToMinutes(offset, own?.hoursPerDay ?? hpd, end))}:00`;
+  };
 
   const tasks: string[] = [];
   tasks.push(
@@ -327,18 +398,20 @@ export function toMspdi(project: Project, source = "project.xml"): string {
         if (!pred) return "";
         return (
           `<PredecessorLink>${tag("PredecessorUID", pred.uid)}${tag("Type", LINK_TO_CODE[link.type])}` +
-          `${tag("CrossProject", 0)}${tag("LinkLag", Math.round(link.lag * hpd * LAG_UNIT))}${tag("LagFormat", 7)}</PredecessorLink>`
+          `${tag("CrossProject", 0)}${tag("LinkLag", Math.round(link.lag * hpd * LAG_UNIT))}${tag("LagFormat", Math.abs(link.lag - Math.round(link.lag)) > 1e-6 ? 5 : 7)}</PredecessorLink>`
         );
       })
       .join("");
     const constraint = CONSTRAINT_CODES.indexOf(task.constraint.type);
-    const start = milestone ? finishAt(task.start) : startAt(task.start);
-    const finish = finishAt(task.finish);
+    const start = when(task, task.start, task.startOffset, milestone && task.startOffset >= 1);
+    const finish = when(task, task.finish, task.finishOffset, true);
+    const fractional = Math.abs(task.duration - Math.round(task.duration)) > 1e-6;
     tasks.push(
       `<Task>${tag("UID", task.uid)}${tag("ID", i + 1)}${tag("Name", task.name)}${tag("Active", 1)}` +
         `${tag("Manual", task.mode === "manual")}${tag("Type", 0)}${tag("IsNull", 0)}` +
         `${tag("WBS", out.wbs[i])}${tag("OutlineNumber", out.wbs[i])}${tag("OutlineLevel", task.level)}` +
-        `${tag("Start", start)}${tag("Finish", finish)}${tag("Duration", hoursText(hours))}${tag("DurationFormat", 7)}` +
+        `${tag("Start", start)}${tag("Finish", finish)}${tag("Duration", hoursText(hours))}${tag("DurationFormat", fractional ? 5 : 7)}` +
+        `${tag("CalendarUID", task.calendar && calendarUid.has(task.calendar) ? calendarUid.get(task.calendar)! : -1)}` +
         `${tag("Milestone", milestone)}${tag("Summary", summary)}${tag("Critical", result.info[i]!.critical)}` +
         `${tag("PercentComplete", task.percent)}${tag("RemainingDuration", hoursText(hours * (1 - task.percent / 100)))}` +
         `${tag("ConstraintType", constraint < 0 ? 0 : constraint)}` +
@@ -397,7 +470,17 @@ export function toMspdi(project: Project, source = "project.xml"): string {
     `${tag("NewTasksAreManual", 0)}${tag("WeekStartDay", 1)}` +
     `<Calendars><Calendar>${tag("UID", 1)}${tag("Name", project.calendar.name || "Standard")}${tag("IsBaseCalendar", 1)}` +
     `${tag("IsBaselineCalendar", 0)}${tag("BaseCalendarUID", -1)}<WeekDays>${weekDays}</WeekDays>` +
-    `${exceptions(project.calendar.holidays)}</Calendar></Calendars>` +
+    `${exceptions(project.calendar.holidays)}</Calendar>` +
+    project.calendars
+      .map(
+        (entry, i) =>
+          `<Calendar>${tag("UID", i + 2)}${tag("Name", entry.name)}${tag("IsBaseCalendar", 1)}${tag("IsBaselineCalendar", 0)}${tag("BaseCalendarUID", -1)}` +
+          `<WeekDays>${entry.workDays
+            .map((working, index) => `<WeekDay>${tag("DayType", index + 1)}${tag("DayWorking", working)}${working ? workingTimes(entry.hoursPerDay) : ""}</WeekDay>`)
+            .join("")}</WeekDays>${exceptions(entry.holidays)}</Calendar>`,
+      )
+      .join("") +
+    `</Calendars>` +
     `<Tasks>${tasks.join("")}</Tasks>` +
     `<Resources>${resources}</Resources>` +
     `<Assignments>${assignments}</Assignments>` +

@@ -1,5 +1,5 @@
 import { CONSTRAINT_LABEL, type Project } from "../shared/types";
-import { dayNumber, formatPredecessors, formatResources, isIsoDate, schedule } from "../shared/project";
+import { dayNumber, formatPredecessors, formatResources, isIsoDate, schedule, whenText } from "../shared/project";
 import { escapeXml } from "../shared/xml";
 import { zip } from "./zip";
 
@@ -24,10 +24,10 @@ function columnName(index: number): string {
   return name;
 }
 
-type Cell = { s?: number } & ({ text: string } | { number: number } | { date: string } | { blank: true });
+type Cell = { s?: number } & ({ text: string } | { number: number } | { date: string; minutes?: number } | { blank: true });
 
 /** Style ids, in the order `styles()` writes them. */
-const S = { plain: 0, head: 1, date: 2, bold: 3, boldDate: 4, percent: 5, boldPercent: 6, indent: 7 } as const;
+const S = { plain: 0, head: 1, date: 2, bold: 3, boldDate: 4, percent: 5, boldPercent: 6, dateTime: 7, boldDateTime: 8, indent: 9 } as const;
 const MAX_INDENT = 8;
 
 function styles(): string {
@@ -42,6 +42,8 @@ function styles(): string {
     `${xf(1, 0, 164)}/>`,
     `${xf(0, 0, 9)}/>`,
     `${xf(1, 0, 9)}/>`,
+    `${xf(0, 0, 165)}/>`,
+    `${xf(1, 0, 165)}/>`,
   ];
   // Name cells, indented one step per outline level, plain and bold.
   for (let level = 0; level < MAX_INDENT; level += 1) {
@@ -52,7 +54,7 @@ function styles(): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<numFmts count="1"><numFmt numFmtId="164" formatCode="ddd d mmm yyyy"/></numFmts>` +
+    `<numFmts count="2"><numFmt numFmtId="164" formatCode="ddd d mmm yyyy"/><numFmt numFmtId="165" formatCode="ddd d mmm yyyy hh:mm"/></numFmts>` +
     `<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>` +
     `<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>` +
     `<fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF5"/><bgColor indexed="64"/></patternFill></fill></fills>` +
@@ -72,7 +74,11 @@ function cellXml(cell: Cell, ref: string): string {
   const style = cell.s ? ` s="${cell.s}"` : "";
   if ("blank" in cell) return `<c r="${ref}"${style}/>`;
   if ("number" in cell) return `<c r="${ref}"${style}><v>${cell.number}</v></c>`;
-  if ("date" in cell) return isIsoDate(cell.date) ? `<c r="${ref}"${style}><v>${serial(cell.date)}</v></c>` : `<c r="${ref}"${style}/>`;
+  if ("date" in cell) {
+    if (!isIsoDate(cell.date)) return `<c r="${ref}"${style}/>`;
+    const value = serial(cell.date) + (cell.minutes ?? 0) / 1440;
+    return `<c r="${ref}"${style}><v>${Math.round(value * 1e6) / 1e6}</v></c>`;
+  }
   return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${escapeXml(cell.text)}</t></is></c>`;
 }
 
@@ -119,6 +125,14 @@ const head = (labels: string[]): Cell[] => labels.map((text) => ({ text, s: S.he
 
 export function toXlsx(project: Project): Uint8Array {
   const { info } = schedule(project, false);
+  // A date cell, with its time of day when the task has one.
+  const when = (task: Project["tasks"][number], end: boolean, bold: boolean): Cell => {
+    const text = whenText(project, task, end);
+    const match = / (\d{2}):(\d{2})$/.exec(text);
+    const date = end ? task.finish : task.start;
+    if (!match) return { date, s: bold ? S.boldDate : S.date };
+    return { date, minutes: +match[1]! * 60 + +match[2]!, s: bold ? S.boldDateTime : S.dateTime };
+  };
 
   const tasks: Sheet = {
     name: "Tasks",
@@ -141,8 +155,8 @@ export function toXlsx(project: Project): Uint8Array {
             { text: info[i]!.wbs },
             { text: task.name, s: indentStyle(task.level, summary) },
             { number: task.milestone ? 0 : task.duration, s: summary ? S.bold : undefined },
-            { date: task.start, s: summary ? S.boldDate : S.date },
-            { date: task.finish, s: summary ? S.boldDate : S.date },
+            when(task, false, summary),
+            when(task, true, summary),
             { text: formatPredecessors(project, task) },
             { text: formatResources(project, task) },
             { number: task.percent / 100, s: summary ? S.boldPercent : S.percent },
