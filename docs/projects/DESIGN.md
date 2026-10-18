@@ -1,0 +1,210 @@
+# Project plans in Noter — design
+
+This document describes how Noter opens, edits and writes project plans
+(Microsoft Project `.mpp` and friends). It is the reference for the code
+under `src/shared/project*.ts`, `src/shared/gantt.ts`,
+`src/shared/mspdi.ts`, `src/mainview/planner*.ts`, `src/bun/projectfiles.ts`
+and `tools/mpp/`. The step-by-step build is tracked in
+[`../BACKLOG.md`](../BACKLOG.md); how to *use* it is in
+[`GUIDE.md`](GUIDE.md).
+
+## 1. Goals
+
+- Open `.mpp` files (and the other formats MPXJ reads) and see them as an
+  interactive Gantt chart.
+- Edit the plan the way Microsoft Project edits one: an outline of tasks,
+  durations, dependencies, constraints, resources, a working calendar, a
+  critical path, and dates that recalculate when something changes.
+- Write the plan back out in a form Microsoft Project opens without loss,
+  and to Excel, CSV and PDF.
+- Keep Noter's own model: **a note is one HTML file**, a plan is a
+  **block** inside a note, and opening it is a **mode**, not a separate
+  window — exactly how a diagram block and the diagram studio work.
+
+## 2. Non-goals, and one hard limit
+
+- **Writing binary `.mpp` is not possible with open-source software.**
+  Microsoft never published the format; MPXJ, the reference library,
+  reads it but does not write it. The only writer is the commercial
+  Aspose.Tasks. Noter writes **MS Project XML (MSPDI)** instead — the
+  format Microsoft Project itself offers under *Save as → XML*. Project
+  opens it directly, with tasks, outline, links, lags, constraints,
+  calendars, resources, assignments and progress intact. Open it in
+  Project and *Save as* `.mpp` there if a binary file is required.
+- No hour-level scheduling. Noter schedules in **whole working days**
+  (a day is the calendar's `hoursPerDay`, 8 by default). Durations in
+  hours, minutes or elapsed days read from a file are converted to
+  working days, rounding up, and a file written back states them in
+  hours, as MSPDI does.
+- No resource levelling, cost accounting or earned value. Resource rates
+  and costs read from a file are not kept.
+
+## 3. Where things live
+
+```
+src/shared/types.ts        ProjectBlock, Project, ProjectTask, … (the model)
+src/shared/project.ts      factories, calendar arithmetic, outline, scheduling,
+                           critical path, CSV — DOM-free, tested
+src/shared/mspdi.ts        MS Project XML: read and write — DOM-free, tested
+src/shared/xml.ts          a small, strict-enough XML reader for the above
+src/shared/gantt.ts        Gantt chart as SVG — one renderer for the block
+                           preview, the planner, the saved file and the PDF
+src/shared/blocks.ts       printed markup for the block (paginated chart)
+src/shared/serialize.ts    normalizeProject — every field read from disk
+src/bun/projectfiles.ts    open/import/export of project files, MPXJ bridge
+src/bun/xlsx.ts            Excel workbook writer (on top of bun/zip.ts)
+tools/mpp/                 uv project: MPXJ (Java) → MSPDI converter
+src/mainview/planner.ts    the planner mode: bar, grid, chart, details
+src/mainview/plannerops.ts operations on the open plan (one undo step each)
+```
+
+## 4. The model
+
+```ts
+interface ProjectBlock { kind: "project"; id; caption; project: Project }
+
+interface Project {
+  name: string;
+  start: string;            // ISO date, the project start
+  statusDate: string | null;// "today" line; null = the real today
+  calendar: ProjectCalendar;
+  tasks: ProjectTask[];     // flat, in outline order; nesting is `level`
+  resources: ProjectResource[];
+  view: ProjectView;        // how the chart is shown and printed
+}
+
+interface ProjectTask {
+  id; uid;                  // uid is the MS Project UID, kept for round trips
+  name; level;              // 1 = top level
+  mode: "auto" | "manual";
+  start; finish;            // ISO dates; stored, so a reader needs no engine
+  duration;                 // working days; 0 = milestone
+  milestone: boolean;
+  percent;                  // 0..100
+  constraint: { type: ConstraintType; date: string | null };
+  links: ProjectLink[];     // predecessors: { taskId, type, lag }
+  assignments: { resourceId, units }[];
+  notes; color;             // color "" = the phase colour
+  baseline: { start, finish } | null;
+}
+```
+
+A task is a **summary** when the next task in the list is deeper than it.
+That is computed, never stored, which is what lets indent and outdent be
+a change to one number.
+
+`start`/`finish` are stored even for auto tasks so that a saved file is
+self-describing and the printed chart never needs to run the scheduler.
+
+## 5. Calendar arithmetic
+
+Dates are ISO `YYYY-MM-DD` strings, handled as UTC day numbers so no
+time zone can shift them. A working day is one whose weekday is ticked
+in `calendar.workDays` (Sunday first, as MS Project numbers them) and
+that is not listed in `calendar.holidays`.
+
+- `finish = addWorkdays(start, duration - 1)` — a 1-day task starts and
+  finishes on the same day. A milestone finishes on its start.
+- `nextWorkday(d)` is `d` if it is a working day, else the next one.
+- Lag is in working days and may be negative (lead).
+
+## 6. Scheduling
+
+`schedule(project)` runs after **every** edit (inside the same undo step):
+
+1. **Forward pass** over leaf tasks in dependency order (topological;
+   a cycle is refused when a link is added, so none can exist).
+   For an **auto** task the earliest start is the project start, raised by
+   each predecessor link:
+
+   | Link | Rule (pred → succ) |
+   | --- | --- |
+   | FS | succ starts the working day after pred finishes, + lag |
+   | SS | succ starts no earlier than pred start + lag |
+   | FF | succ finishes no earlier than pred finish + lag |
+   | SF | succ finishes no earlier than pred start + lag |
+
+   then by its constraint: *Start no earlier than* raises it, *Must start
+   on* pins it, *Finish no earlier than* raises the finish, *As soon as
+   possible* does nothing. A **manual** task keeps the dates it was given
+   — that is what manual means in MS Project too — but still counts as a
+   predecessor for others.
+2. **Roll-up**: a summary starts at its earliest child and finishes at its
+   latest; its duration is the working days between, and its percent is
+   the duration-weighted mean of its children.
+3. **Backward pass** for slack: late finish of a task is the project
+   finish, pulled in by every successor; total slack is late start − early
+   start in working days. **Critical** = slack ≤ 0. A summary is critical
+   when any child is.
+
+Dragging an auto task's bar sets a *Start no earlier than* constraint at
+the drop date — the same thing MS Project does.
+
+## 7. The Gantt renderer (`gantt.ts`)
+
+One function, `renderGantt(project, options)`, returns SVG. Options pick
+the scale (`day`, `week`, `month`), the table columns, the row range (for
+paging in print), whether to draw links / critical path / baseline /
+status line, and `interactive`, which only adds `data-*` ids and
+invisible hit targets — the drawing itself is identical, the same rule
+`render.ts` follows for diagrams.
+
+Drawn: a header with two tiers (months over weeks or days), shaded
+non-working days, a status line, a table of columns at the left, summary
+brackets, task bars with a progress fill, milestones as diamonds,
+finish-to-start/… link arrows routed with an elbow, critical bars and
+links in red, and baseline bars as a thin grey line under each bar.
+
+## 8. Files
+
+| Direction | Format | How |
+| --- | --- | --- |
+| open | `.mpp` `.mpt` `.mpx` `.xer` `.pmxml` `.pp` `.pod` `.gan` `.planner` … | `tools/mpp` (MPXJ) converts to MSPDI, then `mspdi.ts` reads it |
+| open | `.xml` (MS Project XML) | `mspdi.ts` directly — no Java needed |
+| open | `.csv` (task list) | `project.ts` `projectFromCsv` |
+| save | `.noter.html` | the ordinary note; the plan rides in the document JSON |
+| save | `.xml` (MSPDI) | `mspdi.ts` `toMspdi` — Ctrl S writes it back if the note came from one |
+| export | `.xlsx` | `bun/xlsx.ts`: Tasks, Resources, and Calendar sheets |
+| export | `.csv` | `project.ts` `projectToCsv` |
+| export | `.pdf` | the note through WeasyPrint, the chart paginated by `blocks.ts` |
+| export | `.svg` | the whole chart as one drawing |
+
+A note opened from a project file is a new note with one landscape page
+holding the plan. Saving it asks where; the format defaults to the one it
+came in (MS Project XML when it came from `.mpp`, since `.mpp` cannot be
+written). A note opened from `.xml` remembers its path and format, so
+Ctrl S writes the XML back in place. When the note holds more than the
+plan, saving as XML says so: only the first plan goes into the XML.
+
+### The MPXJ bridge
+
+`tools/mpp` is a uv project, like `tools/pdf`. `convert.py IN OUT.xml`
+reads anything MPXJ's `UniversalProjectReader` knows and writes MSPDI.
+MPXJ is Java, so a JDK or JRE (11+) must be on `PATH`. The Bun side tries
+the project's `.venv` first, then `uv run`, and reports what is missing
+in plain words if neither works. Dropped files have no path, so their
+bytes are written to a scratch file first.
+
+## 9. The planner
+
+`#planner` in `index.html`, shown over the document while a project block
+is open (`state.plan.blockId`). Layout:
+
+```
+┌ bar: title · Day/Week/Month · Critical · Links · Baseline · Today · Export ▾ · Done ┐
+├ tabs: Tasks | Resources | Calendar & project ───────────────────────────────────────┤
+│ grid (WBS, name, dur, start, finish, preds, res, %) │ Gantt chart (same rows)       │
+│                                                    │                               │
+├ details of the selected task: dates, mode, constraint, links (type/lag), resources ┤
+└─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Every change is one call through `plannerops.ts`, which wraps it in
+`edit()` and re-runs `schedule()`, so undo restores exactly what was on
+screen. Pointer work on the chart: drag a bar to move it, drag its right
+end to change the duration, drag its progress handle to set % complete,
+drag from a bar's end onto another bar to link them; click a link to
+select it, Delete removes it. Grid rows drag by their grip to reorder
+(the whole subtree moves). Keys follow MS Project where it has one:
+Insert/Enter add, Delete removes, Alt Shift → / ← indent and outdent,
+Alt Shift ↑ / ↓ move, F2 renames, Ctrl F2 links the selected tasks.
