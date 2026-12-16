@@ -7,8 +7,8 @@
  * Pure: no DOM. `lookVars` answers "which variables, with which values,
  * for this look in this theme"; the view (`mainview/personalize.ts`)
  * sets them on <html>. Every value it emits overrides a variable that
- * index.css already defines, so a default look emits nothing and the
- * stylesheet's own values stand.
+ * index.css already defines, so a default look emits nothing but the
+ * dark page (in the dark theme) and the stylesheet's own values stand.
  */
 import type { ColorScheme } from "./types";
 
@@ -32,7 +32,11 @@ export interface Look {
   lineHeight: number;
   corners: Corners;
   density: Density;
-  /** In the dark theme: white paper (as printed) or a dark page. */
+  /**
+   * The page's colour on screen in the dark theme: "dark" follows the
+   * theme (a dark page, the default), "paper" keeps it white as printed.
+   * Printing, PDF and the saved file are always white either way.
+   */
   darkPage: PageTone;
   /** "" for the default yellow, otherwise a #rrggbb highlight colour. */
   highlight: string;
@@ -47,7 +51,7 @@ export const DEFAULT_LOOK: Look = {
   lineHeight: 1.62,
   corners: "soft",
   density: "comfortable",
-  darkPage: "paper",
+  darkPage: "dark",
   highlight: "",
 };
 
@@ -172,7 +176,7 @@ export function normalizeLook(raw: unknown): Look {
     lineHeight: num(input.lineHeight, 1.3, 2, DEFAULT_LOOK.lineHeight),
     corners: pick(input.corners, ["sharp", "soft", "round"] as const, "soft"),
     density: pick(input.density, ["compact", "comfortable", "spacious"] as const, "comfortable"),
-    darkPage: pick(input.darkPage, ["paper", "dark"] as const, "paper"),
+    darkPage: pick(input.darkPage, ["paper", "dark"] as const, DEFAULT_LOOK.darkPage),
     highlight: typeof input.highlight === "string" && HEX.test(input.highlight) ? input.highlight.toLowerCase() : "",
   };
 }
@@ -213,21 +217,49 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** White or near-black, whichever reads better on `hex`. */
-export function inkOn(hex: string): string {
-  return contrast(hex, "#ffffff") >= contrast(hex, "#111418") ? "#ffffff" : "#111418";
+/**
+ * White or near-black, whichever reads better on `hex`. Small text on a
+ * mid colour can pass `dark = "#000000"` to get the most out of it:
+ * the better of white and black always reaches 4.58:1.
+ */
+export function inkOn(hex: string, dark = "#111418"): string {
+  return contrast(hex, "#ffffff") >= contrast(hex, dark) ? "#ffffff" : dark;
 }
 
 /**
- * Nudges an accent until it stands out against the theme's background
- * (at least 3:1, the WCAG figure for interface parts): lighter in the
- * dark theme, darker in the light one.
+ * The chrome's own text colours and surfaces in each theme, as index.css
+ * defines them (themecontrast.test.ts checks the two agree). Text sits
+ * on any of the surfaces, the hover colour included.
  */
-export function readableAccent(hex: string, theme: ColorScheme, background = theme === "dark" ? "#0f1216" : "#f4f5f7"): string {
-  const toward = theme === "dark" ? "#ffffff" : "#000000";
+export const THEME_TOKENS: Record<ColorScheme, { text: string; dim: string; muted: string; surfaces: string[] }> = {
+  dark: { text: "#e6e9ee", dim: "#a4adb9", muted: "#8b96a4", surfaces: ["#0f1216", "#161a20", "#171b21", "#1e242b", "#232a33"] },
+  light: { text: "#1d232b", dim: "#4d5866", muted: "#5c6673", surfaces: ["#f4f5f7", "#fbfbfc", "#f7f8fa", "#ffffff", "#eceef2"] },
+};
+
+/** WCAG AA: body text needs 4.5:1, large text and interface parts 3:1. */
+export const AA_TEXT = 4.5;
+export const AA_UI = 3;
+
+/**
+ * Nudges `hex` toward `toward` (white on a dark theme, black on a light
+ * one) in small steps until it reaches `min` against every colour in
+ * `backgrounds`. A colour that already passes comes back unchanged.
+ */
+export function ensureContrast(hex: string, backgrounds: string[], min: number, toward: string): string {
+  const passes = (colour: string) => backgrounds.every((background) => contrast(colour, background) >= min);
   let out = hex;
-  for (let step = 1; step <= 10 && contrast(out, background) < 3; step += 1) out = mix(hex, toward, step * 0.08);
+  for (let step = 1; step <= 25 && !passes(out); step += 1) out = mix(hex, toward, step * 0.04);
   return out;
+}
+
+/**
+ * Nudges an accent until it reads as text against the theme's surfaces
+ * (WCAG AA, 4.5:1, since links and active labels are drawn in it):
+ * lighter in the dark theme, darker in the light one.
+ */
+export function readableAccent(hex: string, theme: ColorScheme, surfaces: string | string[] = THEME_TOKENS[theme].surfaces): string {
+  const toward = theme === "dark" ? "#ffffff" : "#000000";
+  return ensureContrast(hex, Array.isArray(surfaces) ? surfaces : [surfaces], AA_TEXT, toward);
 }
 
 const alpha = (hex: string, opacity: number) => {
@@ -257,11 +289,20 @@ export function lookVars(look: Look, theme: ColorScheme): Record<string, string>
     vars["--line"] = surfaces.line;
     vars["--line-soft"] = surfaces.lineSoft;
     vars["--desk"] = mix(surfaces.bg, theme === "dark" ? "#000000" : "#ffffff", 0.2);
+    // The theme's grey text is tuned for its own surfaces; on a scheme's
+    // it is nudged until it reads (AA) on every one of them.
+    const on = schemeSurfaces(surfaces);
+    const toward = theme === "dark" ? "#ffffff" : "#000000";
+    const tokens = THEME_TOKENS[theme];
+    const muted = ensureContrast(tokens.muted, on, AA_TEXT, toward);
+    const dim = ensureContrast(tokens.dim, on, AA_TEXT, toward);
+    if (muted !== tokens.muted) vars["--muted"] = muted;
+    if (dim !== tokens.dim) vars["--text-dim"] = dim;
   }
 
   const chosen = look.accent || scheme?.accent?.[theme] || "";
   if (chosen) {
-    const accent = readableAccent(chosen, theme, surfaces?.bg);
+    const accent = readableAccent(chosen, theme, surfaces ? schemeSurfaces(surfaces) : undefined);
     vars["--accent"] = accent;
     vars["--accent-ink"] = inkOn(accent);
     vars["--accent-soft"] = alpha(accent, theme === "dark" ? 0.18 : 0.12);
@@ -289,20 +330,39 @@ export function lookVars(look: Look, theme: ColorScheme): Record<string, string>
   if (look.density === "compact") vars["--control-h"] = "24px";
   else if (look.density === "spacious") vars["--control-h"] = "32px";
 
-  if (theme === "dark" && look.darkPage === "dark") {
-    const base = surfaces?.raised ?? "#1b2027";
-    vars["--paper"] = mix(base, "#000000", 0.15);
-    vars["--ink"] = "#e3e7ec";
-    vars["--ink-dim"] = "#9aa5b3";
-    vars["--ink-line"] = mix(base, "#ffffff", 0.12);
-    vars["--sheet-shadow"] = "0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 46px rgba(0, 0, 0, 0.45)";
-  }
+  if (theme === "dark" && look.darkPage === "dark") Object.assign(vars, darkPageVars(surfaces?.raised));
   return vars;
+}
+
+/** Every surface of a scheme that text is drawn on. */
+function schemeSurfaces(surfaces: Surfaces): string[] {
+  return [surfaces.bg, surfaces.chrome, surfaces.panel, surfaces.raised, surfaces.hover];
+}
+
+/**
+ * The page in dark tokens (Page colour on screen: Follow theme): a dark
+ * sheet with light ink, a shade under the chrome's raised surface. Only
+ * the screen: printing and the saved file have their own white page.
+ */
+export function darkPageVars(raised = "#1b2027"): Record<string, string> {
+  const paper = mix(raised, "#000000", 0.15);
+  return {
+    "--paper": paper,
+    "--ink": "#e3e7ec",
+    "--ink-dim": ensureContrast("#9aa5b3", [paper, mix(paper, "#e3e7ec", 0.08)], AA_TEXT, "#ffffff"),
+    "--ink-line": mix(raised, "#ffffff", 0.12),
+    "--sheet-shadow": "0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 46px rgba(0, 0, 0, 0.45)",
+  };
+}
+
+/** True when `vars` (from `lookVars`) put the page in dark tokens. */
+export function pageIsDark(vars: Record<string, string>): boolean {
+  return "--paper" in vars;
 }
 
 /** Every variable `lookVars` can set, so the view can clear the ones a new look no longer sets. */
 export const LOOK_VARIABLES = [
-  "--bg", "--chrome", "--panel", "--raised", "--hover", "--line", "--line-soft", "--desk",
+  "--bg", "--chrome", "--panel", "--raised", "--hover", "--line", "--line-soft", "--desk", "--muted", "--text-dim",
   "--accent", "--accent-ink", "--accent-soft", "--accent-dim",
   "--mark", "--mark-current",
   "--sans", "--page-font", "--page-size", "--page-leading",

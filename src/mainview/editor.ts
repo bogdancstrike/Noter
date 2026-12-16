@@ -5,6 +5,7 @@ import {
   coverField,
   findBlock,
   gatherContents,
+  pageWordCount,
   heading,
   list,
   newBlock,
@@ -81,6 +82,7 @@ import {
   studio,
   tableOps,
   tablePick,
+  onNoteChange,
   typed,
 } from "./state";
 import { startDrag } from "./dnd";
@@ -1914,6 +1916,43 @@ function input(
   return el;
 }
 
+/**
+ * A one-line text field that wraps instead of clipping: a textarea that
+ * grows to its content's height (Enter settles it rather than adding a
+ * line). Used where a value can be longer than its box, as a cover's
+ * fields are.
+ */
+function growingInput(
+  value: string,
+  placeholder: string,
+  label: string,
+  onCommit: (value: string) => void,
+  className: string,
+): HTMLTextAreaElement {
+  const el = h(`textarea.blk__input.blk__grow.${className}`, {
+    rows: "1",
+    placeholder,
+    "aria-label": label,
+    spellcheck: "false",
+  }) as HTMLTextAreaElement;
+  el.value = value;
+  const fit = () => {
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  };
+  el.addEventListener("input", fit);
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      el.blur();
+    }
+  });
+  el.addEventListener("change", () => edit(() => onCommit(el.value.replace(/\s*\n\s*/g, " ")), "doc"));
+  // Measured once it is on the page (the height of content is known only then).
+  requestAnimationFrame(fit);
+  return el;
+}
+
 function coverBlockView(block: CoverBlock): HTMLElement {
   const title = editable({
     tag: "h1",
@@ -1926,46 +1965,54 @@ function coverBlockView(block: CoverBlock): HTMLElement {
     },
   });
 
+  // Labels in one column as wide as the longest (within reason), values
+  // in the rest of the row; both wrap rather than cut a long entry off.
+  const longest = Math.max(6, ...block.fields.map((entry) => entry.label.length));
   const fields = h(
     "div.cover__fields",
-    {},
-    ...block.fields.map((entry, index) =>
-      h(
+    { style: { "--cover-label": `${Math.min(longest + 2, 22)}ch` } },
+    ...block.fields.map((entry, index) => {
+      const name = entry.label || `field ${index + 1}`;
+      return h(
         "div.cover__field",
         {},
-        input(entry.label, "Label", (value) => {
+        growingInput(entry.label, "Label", `Label of field ${index + 1}`, (value) => {
           entry.label = value;
         }, "cover__label"),
-        input(entry.value, "Value", (value) => {
+        growingInput(entry.value, "Value", `Value of ${name}`, (value) => {
           entry.value = value;
         }, "cover__value"),
         h("button.btn.btn--tiny", {
           text: "\u00d7",
-          title: "Remove",
+          title: "Remove this field",
+          "aria-label": `Remove ${name}`,
           onClick: () =>
             edit(() => {
               block.fields.splice(index, 1);
             }, "doc"),
         }),
-      ),
-    ),
+      );
+    }),
   );
 
-  const stripe = h("input", { type: "color", value: block.stripe || "#222222" }) as HTMLInputElement;
+  const stripe = h("input", { type: "color", value: block.stripe || "#222222", "aria-label": "Stripe colour", title: "Stripe colour" }) as HTMLInputElement;
   stripe.addEventListener("change", () =>
     edit(() => {
       block.stripe = stripe.value;
     }, "doc"),
   );
 
+  const subtitle = input(block.subtitle, "Subtitle", (value) => {
+    block.subtitle = value;
+  }, "cover__subtitle");
+  subtitle.setAttribute("aria-label", "Subtitle");
+
   return h(
     "div.cover",
     {},
     h("div.cover__stripe", { style: { background: block.stripe || "transparent" } }),
     title,
-    input(block.subtitle, "Subtitle", (value) => {
-      block.subtitle = value;
-    }, "cover__subtitle"),
+    subtitle,
     fields,
     h(
       "div.blk__bar",
@@ -1977,11 +2024,12 @@ function coverBlockView(block: CoverBlock): HTMLElement {
             block.fields.push(coverField("", ""));
           }, "doc"),
       }),
-      h("span.blk__hint", { text: "Stripe" }),
+      h("span.blk__hint", { text: "Stripe", "aria-hidden": "true" }),
       stripe,
       h("button.btn.btn--tiny", {
         text: "No stripe",
         class: block.stripe ? "" : "btn--on",
+        "aria-pressed": block.stripe ? "false" : "true",
         onClick: () =>
           edit(() => {
             block.stripe = block.stripe ? "" : "#222222";
@@ -1993,60 +2041,93 @@ function coverBlockView(block: CoverBlock): HTMLElement {
 
 /* ----------------------------- contents ------------------------------ */
 
+/**
+ * The Contents block, edited as a small table: a header names the
+ * columns (No., Entry, Page), every field has an accessible name, and
+ * the fields read as plain text until pointed at or focused. A blank
+ * page number is "auto": the printer fills it in; the hint says so.
+ */
 function contentsBlockView(block: ContentsBlock): HTMLElement {
+  const named = (el: HTMLInputElement, label: string) => {
+    el.setAttribute("aria-label", label);
+    return el;
+  };
   const rows = h(
     "div.toc",
-    {},
-    ...block.entries.map((entry, index) =>
-      h(
-        "div.toc__row",
-        { style: { marginLeft: `${entry.level * 22}px` } },
-        input(entry.number, "1", (value) => {
-          entry.number = value;
-        }, "toc__num"),
-        input(entry.text, "Title", (value) => {
-          entry.text = value;
-        }, "toc__text"),
-        input(entry.page, "auto", (value) => {
-          entry.page = value;
-        }, "toc__page"),
-        h("button.btn.btn--tiny", {
-          text: "\u2192",
-          title: "Indent",
-          onClick: () =>
-            edit(() => {
-              entry.level = Math.min(3, entry.level + 1);
-            }, "doc"),
-        }),
-        h("button.btn.btn--tiny", {
-          text: "\u2190",
-          title: "Outdent",
-          onClick: () =>
-            edit(() => {
-              entry.level = Math.max(0, entry.level - 1);
-            }, "doc"),
-        }),
-        h("button.btn.btn--tiny", {
-          text: "\u00d7",
-          title: "Remove",
-          onClick: () =>
-            edit(() => {
-              block.entries.splice(index, 1);
-            }, "doc"),
-        }),
-      ),
+    { role: "group", "aria-label": "Contents entries" },
+    h(
+      "div.toc__row.toc__row--head",
+      { "aria-hidden": "true" },
+      h("span.toc__col.toc__num", { text: "No." }),
+      h("span.toc__col.toc__text", { text: "Entry" }),
+      h("span.toc__col.toc__page", { text: "Page" }),
+      h("span.toc__col.toc__tools"),
     ),
+    ...block.entries.map((entry, index) => {
+      const which = entry.text || `entry ${index + 1}`;
+      return h(
+        "div.toc__row",
+        { style: { "--toc-indent": `${entry.level * 22}px` } },
+        named(input(entry.number, "", (value) => {
+          entry.number = value;
+        }, "toc__num"), `Number of ${which}`),
+        named(input(entry.text, "Title", (value) => {
+          entry.text = value;
+        }, "toc__text"), `Title of entry ${index + 1}, level ${entry.level + 1}`),
+        named(input(entry.page, "auto", (value) => {
+          entry.page = value;
+        }, "toc__page"), `Page number of ${which} (blank: auto)`),
+        h(
+          "span.toc__tools",
+          {},
+          h("button.btn.btn--tiny", {
+            text: "\u2192",
+            title: "Indent",
+            "aria-label": `Indent ${which}`,
+            disabled: entry.level >= 3,
+            onClick: () =>
+              edit(() => {
+                entry.level = Math.min(3, entry.level + 1);
+              }, "doc"),
+          }),
+          h("button.btn.btn--tiny", {
+            text: "\u2190",
+            title: "Outdent",
+            "aria-label": `Outdent ${which}`,
+            disabled: entry.level <= 0,
+            onClick: () =>
+              edit(() => {
+                entry.level = Math.max(0, entry.level - 1);
+              }, "doc"),
+          }),
+          h("button.btn.btn--tiny", {
+            text: "\u00d7",
+            title: "Remove",
+            "aria-label": `Remove ${which}`,
+            onClick: () =>
+              edit(() => {
+                block.entries.splice(index, 1);
+              }, "doc"),
+          }),
+        ),
+      );
+    }),
   );
+
+  const heading = named(input(block.title, "Contents", (value) => {
+    block.title = value;
+  }, "toc__heading"), "Contents heading");
 
   return h(
     "div.toc__wrap",
     {},
-    input(block.title, "Contents", (value) => {
-      block.title = value;
-    }, "toc__heading"),
+    heading,
     block.entries.length
       ? rows
       : h("p.blk__empty", { text: "No entries yet. Gather them from the note's own pages." }),
+    block.entries.length
+      ? h("p.toc__note", { text: "Page \u201cauto\u201d: leave it blank and the page number is filled in when the note is printed." })
+      : null,
     h(
       "div.blk__bar",
       {},
@@ -2065,21 +2146,22 @@ function contentsBlockView(block: ContentsBlock): HTMLElement {
             block.entries.push(contentsEntry(""));
           }, "doc"),
       }),
-      select(
-        [
-          { value: "1", label: "Pages only" },
-          { value: "2", label: "With headings" },
-          { value: "3", label: "Two levels deep" },
-        ],
-        String(block.depth),
-        (value) =>
-          edit(() => {
-            block.depth = Number(value);
-          }, "doc"),
-      ),
-      h("span.blk__hint", {
-        text: "A blank page number is worked out by the printer.",
-      }),
+      (() => {
+        const depth = select(
+          [
+            { value: "1", label: "Pages only" },
+            { value: "2", label: "With headings" },
+            { value: "3", label: "Two levels deep" },
+          ],
+          String(block.depth),
+          (value) =>
+            edit(() => {
+              block.depth = Number(value);
+            }, "doc"),
+        );
+        depth.setAttribute("aria-label", "What Gather includes");
+        return depth;
+      })(),
     ),
   );
 }
@@ -2387,10 +2469,6 @@ export function paintDoc(): void {
     },
   });
 
-  const words = page.blocks.reduce(
-    (total, block) => total + blockSummary(block).split(/\s+/).filter(Boolean).length,
-    0,
-  );
 
   const sheet = h(
     "article.sheet",
@@ -2403,7 +2481,8 @@ export function paintDoc(): void {
       h(
         "div.sheet__meta",
         {},
-        `Page ${index + 1} of ${state.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`,
+        // The word count is its own span, kept current as you type (refreshPageWords).
+        h("span", {}, `Page ${index + 1} of ${state.doc.pages.length} · `, h("span.sheet__words", { text: wordsLabel(pageWordCount(page)) })),
         addPropertyButton(page),
         commentsButton(page),
       ),
@@ -2420,6 +2499,33 @@ export function paintDoc(): void {
   host.appendChild(withComments(sheet, page));
   applyFocus();
 }
+
+/* ----------------------- the page's word count ----------------------- */
+
+function wordsLabel(count: number): string {
+  return `${count} word${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * The header's word count follows typing. Typing repaints nothing (the
+ * DOM already shows it), so the count is put right in place a moment
+ * after the last keystroke — well within half a second, and from the
+ * same count the status bar sums (`pageWordCount`).
+ */
+let wordsTimer: ReturnType<typeof setTimeout> | null = null;
+
+function refreshPageWords(): void {
+  wordsTimer = null;
+  const shown = host?.querySelector<HTMLElement>(".sheet__words");
+  if (!shown) return;
+  const label = wordsLabel(pageWordCount(currentPage()));
+  if (shown.textContent !== label) shown.textContent = label;
+}
+
+onNoteChange(() => {
+  if (wordsTimer) clearTimeout(wordsTimer);
+  wordsTimer = setTimeout(refreshPageWords, 150);
+});
 
 /** Used by the shell when a block edit happened somewhere else. */
 export function refreshBlock(blockId: string): void {

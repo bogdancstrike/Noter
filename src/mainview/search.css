@@ -36,7 +36,6 @@
   padding: 5px 8px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  box-shadow: var(--shadow);
   color: var(--text);
   font-size: 12px;
 }
@@ -47,9 +46,11 @@
   display: none;
 }
 
-/* The sheet starts below the bar rather than under it. */
+/* The document area starts below the bar rather than under it: the bar
+   takes a strip off its top, so it never covers the title or a match,
+   at any scroll position and in either page mode (A20). */
 body.findbar-open #doc {
-  padding-top: calc(var(--findbar-h, 40px) + 14px);
+  margin-top: var(--findbar-h, 40px);
 }
 
 .findbar__row {
@@ -636,4 +637,15 @@ mark.reveal-mark {
   font-weight: 600;
   color: var(--text);
   margin-top: 4px;
+}
+
+/* A scope that doesn't apply to the page in front (a flat note has no
+   project): greyed out and inert, its tooltip says why (A19). Still
+   hoverable, so the tooltip shows. */
+.fin__scope--off,
+.fin__scope--off:hover {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: not-allowed;
 }

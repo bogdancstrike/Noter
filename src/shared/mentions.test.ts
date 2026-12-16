@@ -87,6 +87,20 @@ describe("suggestions", () => {
     expect(hasMatch(choices)).toBe(false);
     expect(hasMatch(suggestions("@", "road", pages, null, now))).toBe(true);
   });
+
+  test("Create page is the last entry even when pages match", () => {
+    const choices = suggestions("[[", "ro", pages, null, now);
+    expect(choices[0]!.kind).toBe("page");
+    expect(choices.at(-1)).toEqual({ kind: "create", title: "ro" });
+    const mention = suggestions("@", "ro", pages, null, now);
+    expect(mention.at(-1)).toEqual({ kind: "create", title: "ro" });
+  });
+
+  test("Create page is not offered for a title that exists, nor for nothing typed", () => {
+    const title = pages[0]!.title;
+    expect(suggestions("[[", title.toUpperCase(), pages, null, now).some((c) => c.kind === "create")).toBe(false);
+    expect(suggestions("[[", "  ", pages, null, now).some((c) => c.kind === "create")).toBe(false);
+  });
 });
 
 describe("the markup a choice becomes", () => {

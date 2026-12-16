@@ -285,7 +285,7 @@
 .kb-card__label {
   padding: 0 6px;
   border-radius: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 16px;
   background: color-mix(in srgb, var(--accent) 13%, var(--paper));
   color: color-mix(in srgb, var(--accent) 70%, var(--ink));

@@ -58,7 +58,7 @@ There is no account, no cloud and no telemetry.
 
 ## Guided tour
 
-Press `F1` and choose **Hands-on tutorials → Open practice note** to try
+Press `Shift F1` and choose **Hands-on tutorials → Open practice note** to try
 the project shown here. Each click opens a fresh copy of **Harbor checkout**.
 Use `Ctrl S` to keep your changes. Select any screenshot to see it full size.
 
@@ -365,7 +365,7 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 ### Templates
 
 - **25 built-in templates** in a gallery with search, categories and a
-  live preview (**File › New note from a template**, `Ctrl Alt T`):
+  live preview (**File › New note from a template**, `Ctrl Shift T`):
   - *Architecture and engineering*: Architecture decision record (MADR),
     Decision log (an ADR index as a Base, grouped by status), High-level
     design (HLD), Low-level design (LLD), arc42, API specification, Threat
@@ -641,10 +641,10 @@ here?** checks Java and the reader. The full guide is
 
 ### Built-in documentation
 
-Open **Documentation** (`F1`) to search the offline manual. Start with
+Open **Documentation** (`Shift F1`) to search the offline manual. Start with
 **Hands-on tutorials** for eleven exercises using the [practice note](#guided-tour).
 Select a screenshot to enlarge it, then press `Esc` to return to the
-instructions. Press `F1` again to switch between the manual and your note.
+instructions. Press `Shift F1` again to switch between the manual and your note.
 
 The reference covers page types, Markdown, templates, search, graphs,
 boards, plans, split view, import and export, plugins, and troubleshooting.
@@ -655,15 +655,15 @@ directly from the app.
 
 ## Keyboard shortcuts
 
-`?` shows the full list in the app (also **Settings ›
-Keyboard**); `F1` opens the in-app **Documentation**, which has it too. The planner has its own list under **Keys**. On macOS, read
+`F1` (or `?` outside a text field) shows the full list in the app, with a filter;
+**Settings › Keyboard** lists every command and lets you rebind it. `Shift F1` opens the in-app **Documentation**, which has the list too. The planner has its own list under **Keys**. On macOS, read
 `Cmd` for `Ctrl`.
 
 **Notes and the app**
 
 | Keys | Does |
 | --- | --- |
-| `Ctrl N` / `Ctrl Alt T` | New note / new note from a template |
+| `Ctrl N` / `Ctrl Shift T` | New note / new note from a template |
 | `Ctrl O`, `Ctrl S`, `Ctrl Shift S`, `Ctrl W` | Open, save, save as, close |
 | `Ctrl Tab`, `Ctrl Shift Tab`, `Ctrl 1…9` | Next, previous, n-th note |
 | `F2` | Rename the note |
@@ -680,8 +680,8 @@ Keyboard**); `F1` opens the in-app **Documentation**, which has it too. The plan
 | `Ctrl +`, `Ctrl −`, `Ctrl 0` | Interface zoom |
 | `Ctrl G`, `Ctrl Shift G` | Graph view, local graph |
 | `Ctrl` + hover | Preview a link: a page link, `@mention` or backlink |
-| `?` | Shortcut list |
-| `F1` | Documentation (searchable, every feature and setting) |
+| `F1` (or `?`) | Shortcut list, with a filter |
+| `Shift F1` | Documentation (searchable, every feature and setting) |
 
 **Search**
 

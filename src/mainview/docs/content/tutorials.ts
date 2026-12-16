@@ -4,7 +4,7 @@ export const tutorials: DocChapter = {
   id: "tutorials",
   title: "Hands-on tutorials",
   icon: "lucide:book-open",
-  summary: "Try a checkout launch in a fresh copy of Harbor checkout. Open the practice note once, then use F1 to return to these steps.",
+  summary: "Try a checkout launch in a fresh copy of Harbor checkout. Open the practice note once, then use Shift F1 to return to these steps.",
   sections: [
     {
       id: "brief",

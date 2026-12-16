@@ -38,7 +38,7 @@ import {
   selectAll,
   ungroupSelected,
 } from "./diagramops";
-import { clear, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
 import { focusBlock, mountEditor, paintDoc } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
@@ -86,7 +86,8 @@ import { insertEmbed } from "./embedview";
 import { openGraph } from "./graphview";
 import { exportCanvasDialog, exportMarkdownFile, exportMarkdownVault, isVaultFileName, openCanvasFile, openDroppedFile, openMarkdownFile, openMarkdownFolder } from "./vaultops";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
-import { addMenu, newFolderDialog, newPageDialog, openDailyNote, registerPageKind, setSidebarHooks } from "./sidebar";
+import { addMenu, focusNewPage, newFolderDialog, newPageDialog, openDailyNote, registerPageKind, setSidebarHooks } from "./sidebar";
+import { tabMove } from "./keynav";
 import { installPlatform } from "./platform";
 import { newCanvasPage } from "../shared/document";
 import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
@@ -105,7 +106,7 @@ import "./analyticsactions";
 import { openAnalytics } from "./analyticsview";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
-import { registerShellCommands } from "./commands";
+import { registerCommand, registerShellCommands } from "./commands";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
 import { startPlugins } from "./plugins/host";
 import { uiIcon } from "./uiicons";
@@ -114,6 +115,7 @@ import { openFindInNotes } from "./findinnotes";
 import { canUndoReplace, undoLastReplace } from "./replaceacross";
 import { registerReplaceActions } from "./replaceactions";
 import { attachHoverPreview } from "./hoverpreview";
+import { KEY_COMMANDS, commandForEvent, formatShortcut, keyLabel, normalizeAccelerator, onKeymapChange, withKey } from "./keymap";
 
 const titlebar = document.getElementById("titlebar")!;
 const tabbar = document.getElementById("tabs")!;
@@ -127,78 +129,122 @@ const modKey = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl"
  * Menus
  * ------------------------------------------------------------------ */
 
+/**
+ * File: what is done most sits at the top level (new, open, save,
+ * close); the rest is grouped one level down, so the menu fits a short
+ * window without scrolling.
+ */
 function fileEntries(): MenuEntry[] {
-  const recent: MenuEntry[] = state.recent.slice(0, 6).map((path) => ({
-    label: path.split(/[\\/]/).pop() ?? path,
-    className: "recent",
-    run: () => void file.open(path),
-  }));
+  const several = tabs.list().length > 1;
   return [
-    { label: "New note", shortcut: `${modKey} N`, run: () => void newNote() },
-    { label: "New note from a template\u2026", shortcut: `${modKey} Alt T`, run: () => newNoteFromTemplate() },
-    { label: "Add to this note\u2026", hint: "A page, directory, canvas, plan, daily note", shortcut: `${modKey} Alt N`, run: () => addMenu({ x: 260, y: 90 }) },
-    { label: "Today's daily note", shortcut: `${modKey} Alt D`, run: () => openDailyNote() },
-    { label: "New project plan", shortcut: `${modKey} ⇧ N`, run: () => void file.newProject() },
-    { label: "New project plan from an example", run: () => void file.newProject(true) },
-    { label: "Open note", shortcut: `${modKey} O`, run: () => void file.open() },
-    { label: "Open a project file (.mpp, .xml, .xlsx, .csv …)", run: () => void file.openProject() },
-    { label: "Import an HTML document", run: () => void file.import() },
-    { label: "Open a Markdown file (.md) \u2026", run: () => void openMarkdownFile() },
-    { label: "Open a folder of Markdown (Obsidian vault) \u2026", run: () => void openMarkdownFolder() },
-    { label: "Open a JSON Canvas (.canvas) \u2026", run: () => void openCanvasFile() },
-    { label: "Open sample", run: () => void file.sample() },
+    { label: "New note", shortcut: keyLabel("note.new"), run: () => void newNote() },
+    { label: "New note from a template\u2026", shortcut: keyLabel("note.template"), run: () => newNoteFromTemplate() },
+    { label: "New", submenu: newEntries },
     { separator: true },
-    { label: "Rename note", shortcut: "F2", run: () => renameNote() },
-    { label: "Save as a template\u2026", run: () => saveAsTemplateDialog() },
-    ...(recent.length ? [{ separator: true }, ...recent] : []),
+    { label: "Open note\u2026", shortcut: keyLabel("note.open"), run: () => void file.open() },
+    { label: "Open recent", submenu: recentEntries },
+    { label: "Open other", submenu: openOtherEntries },
     { separator: true },
-    { label: "Save", shortcut: `${modKey} S`, run: () => void file.save() },
-    { label: "Discard changes (revert to saved)", disabled: !state.dirty, run: () => discardDialog() },
-    { label: "Save as", shortcut: `${modKey} ⇧ S`, run: () => void saveAsDialog() },
+    { label: "Save", shortcut: keyLabel("note.save"), run: () => void file.save() },
+    { label: "Save as\u2026", shortcut: keyLabel("note.saveAs"), run: () => void saveAsDialog() },
     {
       label: "Save every open note",
       disabled: !tabs.list().some((note) => note.dirty),
       run: () => void file.saveAll(),
     },
     { separator: true },
-    { label: "Page setup", run: () => printDialog() },
+    { label: "This note", submenu: thisNoteEntries },
+    { label: "Export", submenu: exportEntries },
     { separator: true },
-    { label: "Export PDF", run: () => void exportAs("pdf") },
-    { label: "Export Word document", run: () => void exportAs("docx") },
-    { label: "Export with a preset\u2026", run: () => exportNoteDialog() },
+    { label: "Close note", shortcut: keyLabel("note.close"), run: () => void file.close() },
+    { label: "Close all notes", hint: several ? "Asks to save each unsaved one" : undefined, run: () => void closeAll() },
+    ...(several ? [{ label: "Close the other notes", run: () => void closeOthers() }] : []),
+    { label: "Quit", run: () => void windowChrome.control("close") },
+  ];
+}
+
+/** File › New: everything else that starts something. */
+function newEntries(): MenuEntry[] {
+  return [
+    { label: "Page or directory in this note\u2026", hint: "A page, directory, canvas, plan, daily note", shortcut: keyLabel("note.add"), run: () => addMenu({ x: 260, y: 90 }) },
+    { label: "Today's daily note", shortcut: keyLabel("note.daily"), run: () => openDailyNote() },
+    { separator: true },
+    { label: "Project plan", shortcut: keyLabel("plan.new"), run: () => void file.newProject() },
+    { label: "Project plan from an example", run: () => void file.newProject(true) },
+    { separator: true },
+    { label: "The sample note", run: () => void file.sample() },
+  ];
+}
+
+/** File › Open recent: the last ten notes, newest first, and a way to forget them. */
+function recentEntries(): MenuEntry[] {
+  const recent = state.recent.slice(0, 10);
+  if (!recent.length) return [{ label: "No recent notes", disabled: true }];
+  return [
+    ...recent.map((path) => ({
+      label: path.split(/[\\/]/).pop() ?? path,
+      hint: path,
+      className: "recent",
+      run: () => void file.open(path),
+    })),
+    { separator: true },
+    { label: "Clear the list", run: () => void clearRecent() },
+  ];
+}
+
+/** Forgets the recent notes, here and on disk. */
+async function clearRecent(): Promise<void> {
+  await rpc.clearRecent({});
+  state.recent = [];
+  paint("chrome");
+  toast("The recent list is clear", "ok");
+}
+
+/** File › Open other: files that are not Noter notes. */
+function openOtherEntries(): MenuEntry[] {
+  return [
+    { label: "Markdown file (.md)\u2026", run: () => void openMarkdownFile() },
+    { label: "Folder of Markdown (Obsidian vault)\u2026", run: () => void openMarkdownFolder() },
+    { label: "JSON Canvas (.canvas)\u2026", run: () => void openCanvasFile() },
+    { label: "HTML document\u2026", run: () => void file.import() },
+    { label: "Project file (.mpp, .xml, .xlsx, .csv)\u2026", run: () => void file.openProject() },
+  ];
+}
+
+/** File › This note: what concerns the note in front as a file. */
+function thisNoteEntries(): MenuEntry[] {
+  return [
+    { label: "Rename\u2026", shortcut: keyLabel("note.rename"), run: () => renameNote() },
+    { label: "Save as a template\u2026", run: () => saveAsTemplateDialog() },
+    { label: "Page setup\u2026", run: () => printDialog() },
+    { label: "Reveal in file manager", disabled: !state.path, run: () => void rpc.reveal({ path: state.path! }) },
+    { separator: true },
+    { label: "Discard changes (revert to saved)", disabled: !state.dirty, className: "danger", run: () => discardDialog() },
+  ];
+}
+
+/** File › Export: every format, then the plan formats when the note has a plan. */
+function exportEntries(): MenuEntry[] {
+  return [
+    { label: "PDF", run: () => void exportAs("pdf") },
+    { label: "Word document", run: () => void exportAs("docx") },
+    { label: "Markdown (one file)\u2026", run: () => void exportMarkdownFile() },
+    { label: "Markdown vault (a folder)\u2026", run: () => void exportMarkdownVault() },
+    { label: "JSON", run: () => void exportAs("json") },
+    { label: "SVG of a drawing", run: () => void exportDiagram() },
+    { label: "JSON Canvas of a drawing\u2026", run: () => void exportCanvasDialog() },
+    { separator: true },
+    { label: "With a preset\u2026", run: () => exportNoteDialog() },
     { label: "Publish as a static site\u2026", run: () => publishSiteDialog([{ path: state.path, noteId: tabs.activeId() }]) },
-    { label: "Export SVG of a drawing", run: () => void exportDiagram() },
-    { label: "Export as Markdown vault (folder) \u2026", run: () => void exportMarkdownVault() },
-    { label: "Export Markdown (single file) \u2026", run: () => void exportMarkdownFile() },
-    { label: "Export JSON Canvas of a drawing \u2026", run: () => void exportCanvasDialog() },
     ...(countBlocks(state.doc, "project")
       ? ([
           { separator: true },
-          { label: "Export MS Project XML", run: () => void exportPlan("mspdi") },
-          { label: "Export Excel workbook", run: () => void exportPlan("xlsx") },
-          { label: "Export CSV task list", run: () => void exportPlan("csv") },
-          { label: "Export a picture of a plan (PNG, SVG)\u2026", run: () => void exportPlan("picture") },
-          { separator: true },
+          { label: "MS Project XML", run: () => void exportPlan("mspdi") },
+          { label: "Excel workbook", run: () => void exportPlan("xlsx") },
+          { label: "CSV task list", run: () => void exportPlan("csv") },
+          { label: "Picture of a plan (PNG, SVG)\u2026", run: () => void exportPlan("picture") },
         ] as MenuEntry[])
       : []),
-    { label: "Export JSON", run: () => void exportAs("json") },
-    {
-      label: "Reveal in file manager",
-      disabled: !state.path,
-      run: () => void rpc.reveal({ path: state.path! }),
-    },
-    { separator: true },
-    { label: "Close note", shortcut: `${modKey} W`, run: () => void file.close() },
-    { label: "Close all notes", hint: "Asks to save each unsaved one", run: () => void closeAll() },
-    ...(tabs.list().length > 1
-      ? [
-          {
-            label: "Close the other notes",
-            run: () => void closeOthers(),
-          },
-        ]
-      : []),
-    { label: "Quit", run: () => void windowChrome.control("close") },
   ];
 }
 
@@ -206,32 +252,32 @@ function editEntries(): MenuEntry[] {
   const inStudio = studioOpen();
   const picked = state.dia.selection.size;
   return [
-    { label: "Undo", shortcut: `${modKey} Z`, disabled: !canUndo(), run: undo },
-    { label: "Redo", shortcut: `${modKey} ⇧ Z`, disabled: !canRedo(), run: redo },
+    { label: "Undo", shortcut: keyLabel("undo"), disabled: !canUndo(), run: undo },
+    { label: "Redo", shortcut: keyLabel("redo"), disabled: !canRedo(), run: redo },
     { separator: true },
-    { label: "Find on this page", shortcut: `${modKey} F`, disabled: inStudio || plannerOpen(), run: () => openFindBar() },
-    { label: "Replace on this page", shortcut: `${modKey} H`, disabled: inStudio || plannerOpen(), run: () => openReplaceBar() },
-    { label: "Find in notes\u2026", hint: "Everywhere, open notes, this note, a project, a module, a page", shortcut: `${modKey} \u21e7 F`, run: () => openFindInNotes() },
-    { label: "Replace across notes\u2026", hint: "Preview every change in scope, then apply with one undo", shortcut: `${modKey} \u21e7 H`, run: () => openFindInNotes(undefined, { replace: true }) },
+    { label: "Find on this page", shortcut: keyLabel("find"), disabled: inStudio || plannerOpen(), run: () => openFindBar() },
+    { label: "Replace on this page", shortcut: keyLabel("replace"), disabled: inStudio || plannerOpen(), run: () => openReplaceBar() },
+    { label: "Find in notes\u2026", hint: "Everywhere, open notes, this note, a project, a module, a page", shortcut: keyLabel("find.notes"), run: () => openFindInNotes() },
+    { label: "Replace across notes\u2026", hint: "Preview every change in scope, then apply with one undo", shortcut: keyLabel("replace.notes"), run: () => openFindInNotes(undefined, { replace: true }) },
     { label: "Undo last replace across notes", hint: canUndoReplace() ? "Open notes through their history, files from their backups" : "Files from the newest backup", run: () => void undoLastReplace() },
     ...(inStudio
       ? ([
           { separator: true },
-          { label: "Cut", shortcut: `${modKey} X`, disabled: !picked, run: () => cutSelection() },
-          { label: "Copy", shortcut: `${modKey} C`, disabled: !picked, run: () => copySelection() },
+          { label: "Cut", shortcut: keyLabel("edit.cut"), disabled: !picked, run: () => cutSelection() },
+          { label: "Copy", shortcut: keyLabel("edit.copy"), disabled: !picked, run: () => copySelection() },
           {
             label: "Paste",
-            shortcut: `${modKey} V`,
+            shortcut: keyLabel("edit.paste"),
             disabled: !clipboardHasContent(),
             run: () => pasteClipboard(pasteAnchor() ?? undefined),
           },
           {
             label: "Duplicate",
-            shortcut: `${modKey} D`,
+            shortcut: keyLabel("edit.duplicate"),
             disabled: !picked,
             run: () => duplicateSelected(),
           },
-          { label: "Select all", shortcut: `${modKey} A`, run: () => selectAll() },
+          { label: "Select all", shortcut: keyLabel("edit.selectAll"), run: () => selectAll() },
           {
             label: "Delete",
             shortcut: "Del",
@@ -247,16 +293,16 @@ function editEntries(): MenuEntry[] {
           { separator: true },
           ...(tablePick.current()
             ? ([
-                { label: "Cut picked rows or columns", shortcut: `${modKey} X`, run: () => tableOps.cut() },
-                { label: "Copy picked rows or columns", shortcut: `${modKey} C`, run: () => tableOps.copy() },
+                { label: "Cut picked rows or columns", shortcut: keyLabel("edit.cut"), run: () => tableOps.cut() },
+                { label: "Copy picked rows or columns", shortcut: keyLabel("edit.copy"), run: () => tableOps.copy() },
               ] as MenuEntry[])
             : ([
-                { label: "Cut block", shortcut: `${modKey} X`, disabled: !state.blockId, run: () => blocks.cut() },
-                { label: "Copy block", shortcut: `${modKey} C`, disabled: !state.blockId, run: () => blocks.copy() },
+                { label: "Cut block", shortcut: keyLabel("edit.cut"), disabled: !state.blockId, run: () => blocks.cut() },
+                { label: "Copy block", shortcut: keyLabel("edit.copy"), disabled: !state.blockId, run: () => blocks.copy() },
               ] as MenuEntry[])),
           {
             label: blocks.clipboardHasContent() ? `Paste ${blocks.clipboardLabel()}` : "Paste block",
-            shortcut: `${modKey} V`,
+            shortcut: keyLabel("edit.paste"),
             disabled: !blocks.clipboardHasContent(),
             run: () => tableOps.paste() || blocks.paste(),
           },
@@ -264,7 +310,7 @@ function editEntries(): MenuEntry[] {
     { separator: true },
     {
       label: "Duplicate block",
-      shortcut: inStudio ? undefined : `${modKey} D`,
+      shortcut: inStudio ? undefined : keyLabel("edit.duplicate"),
       disabled: !state.blockId,
       run: () => state.blockId && blocks.duplicate(state.blockId),
     },
@@ -363,10 +409,11 @@ function projectEntries(): MenuEntry[] {
     page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
   );
   return [
-    { label: "New project plan", shortcut: `${modKey} ⇧ N`, run: () => void file.newProject() },
+    { label: "New project plan", shortcut: keyLabel("plan.new"), run: () => void file.newProject() },
     { label: "New project plan from an example", run: () => void file.newProject(true) },
     { separator: true },
-    { label: "Open a Microsoft Project file (.mpp, .xml) …", shortcut: `${modKey} O`, run: () => void file.openProject() },
+    // Not Ctrl O: that opens a note (one key, one command).
+    { label: "Open a Microsoft Project file (.mpp, .xml) …", run: () => void file.openProject() },
     { label: "Open an Excel or CSV task list …", run: () => void file.openProject() },
     { separator: true },
     {
@@ -430,8 +477,8 @@ function viewEntries(): MenuEntry[] {
     ...(notes.length > 1
       ? ([
           { separator: true },
-          { label: "Next note", shortcut: `${modKey} ⇥`, run: () => tabs.step(1) },
-          { label: "Previous note", shortcut: `${modKey} ⇧ ⇥`, run: () => tabs.step(-1) },
+          { label: "Next note", shortcut: keyLabel("tabs.next"), run: () => tabs.step(1) },
+          { label: "Previous note", shortcut: keyLabel("tabs.previous"), run: () => tabs.step(-1) },
           ...notes.slice(0, 9).map((note, index) => ({
             label: `${index + 1}  ${noteLabel(note)}${note.dirty ? " *" : ""}`,
             className: note.id === tabs.activeId() ? "on" : "",
@@ -440,36 +487,55 @@ function viewEntries(): MenuEntry[] {
         ] as MenuEntry[])
       : []),
     { separator: true },
-    { label: "Zoom in (diagram)", disabled: !studioOpen(), run: () => zoomBy(1.1) },
-    { label: "Zoom out (diagram)", disabled: !studioOpen(), run: () => zoomBy(1 / 1.1) },
-    { label: "Actual size", disabled: !studioOpen(), run: () => setZoom(1) },
-    { label: "Fit diagram to window", disabled: !studioOpen(), run: zoomToFit },
+    {
+      label: "Diagram zoom",
+      disabled: !studioOpen(),
+      submenu: () => [
+        { label: "Zoom in", run: () => zoomBy(1.1) },
+        { label: "Zoom out", run: () => zoomBy(1 / 1.1) },
+        { label: "Actual size", run: () => setZoom(1) },
+        { label: "Fit diagram to window", run: zoomToFit },
+      ],
+    },
     { separator: true },
-    { group: "Split view" },
-    ...splitViewEntries(),
+    // One level down, so the View menu fits a short window without scrolling.
+    { label: "Split view", submenu: splitViewEntries },
+    { label: "Comments", submenu: commentsViewEntries },
     { separator: true },
-    ...commentsViewEntries(),
-    { separator: true },
-    { label: "Graph view", shortcut: `${modKey}+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
+    { label: "Graph view", shortcut: keyLabel("graph"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
+    { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
     { label: "Analytics", run: () => openAnalytics() },
-    { label: "Local graph", shortcut: `${modKey}+\u21e7+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
     { separator: true },
-    { group: "Theme" },
-    ...(["system", "light", "dark"] as const).map((pref) => ({
-      label: pref === "system" ? "System" : pref === "light" ? "Light" : "Dark",
-      className: themePreference() === pref ? "on" : "",
-      run: () => void changeSettings({ theme: pref }),
-    })),
+    { label: "Theme", hint: THEME_LABEL[themePreference()], submenu: themeEntries },
     { separator: true },
-    { label: "Command palette", shortcut: `${modKey} \u21e7 P`, run: () => openCommandPalette() },
-    { label: "Show or hide the sidebar", shortcut: `${modKey} \\`, run: () => toggleSidebar() },
-    { label: "Bigger interface", shortcut: `${modKey} +`, run: () => zoomInterface(0.1) },
-    { label: "Smaller interface", shortcut: `${modKey} \u2212`, run: () => zoomInterface(-0.1) },
-    { label: "Interface at 100%", shortcut: `${modKey} 0`, run: () => zoomInterface(0) },
+    { label: "Command palette", shortcut: keyLabel("palette"), run: () => openCommandPalette() },
+    { label: "Show or hide the sidebar", shortcut: keyLabel("sidebar"), run: () => toggleSidebar() },
+    {
+      label: "Interface size",
+      hint: `${Math.round(settings().uiZoom * 100)}%`,
+      submenu: () => [
+        { label: "Bigger", shortcut: keyLabel("zoom.in"), run: () => zoomInterface(0.1) },
+        { label: "Smaller", shortcut: keyLabel("zoom.out"), run: () => zoomInterface(-0.1) },
+        { label: "100%", shortcut: keyLabel("zoom.reset"), run: () => zoomInterface(0) },
+      ],
+    },
     { separator: true },
-    { label: "Keyboard shortcuts", shortcut: "?", run: () => shortcutSheet() },
-    { label: "Planner keyboard shortcuts", shortcut: "F1 in the planner", run: () => shortcutSheet(true) },
+    { label: "Keyboard shortcuts", shortcut: keyLabel("shortcuts"), run: () => shortcutSheet() },
+    { label: "Planner keyboard shortcuts", hint: `${keyLabel("shortcuts") ?? "F1"} inside the planner`, run: () => shortcutSheet(true) },
   ];
+}
+
+const THEME_LABEL = { light: "Light", dark: "Dark", system: "System" } as const;
+
+/** View › Theme: the three choices, the one in use ticked (the palette lists them as "View: Theme › Light"). */
+function themeEntries(): MenuEntry[] {
+  return (["light", "dark", "system"] as const).map((pref) => ({
+    label: THEME_LABEL[pref],
+    hint: pref === "system" ? "Follows the desktop" : undefined,
+    checked: themePreference() === pref,
+    keywords: "theme appearance colour scheme mode",
+    run: () => void changeSettings({ theme: pref }),
+  }));
 }
 
 /** Interface zoom by a step; 0 resets to 100%. */
@@ -576,13 +642,13 @@ function tabMenuEntries(id: string, path: string | null): MenuEntry[] {
   const notes = tabs.list();
   const at = notes.findIndex((note) => note.id === id);
   return [
-    { label: "Save", shortcut: `${modKey} S`, run: () => { tabs.select(id); void file.save(); } },
+    { label: "Save", shortcut: keyLabel("note.save"), run: () => { tabs.select(id); void file.save(); } },
     { label: "Save as\u2026", run: () => { tabs.select(id); void saveAsDialog(); } },
     { separator: true },
     { label: "Copy the file path", disabled: !path, run: () => void navigator.clipboard.writeText(path ?? "").then(() => toast("Path copied", "ok")) },
     { label: "Reveal in file manager", disabled: !path, run: () => void rpc.reveal({ path: path! }) },
     { separator: true },
-    { label: "Close", shortcut: `${modKey} W`, run: () => void tabs.close(id) },
+    { label: "Close", shortcut: keyLabel("note.close"), run: () => void tabs.close(id) },
     { label: "Close the others", disabled: notes.length < 2, run: () => { tabs.select(id); void closeOthers(); } },
     {
       label: "Close all",
@@ -599,45 +665,93 @@ function tabMenuEntries(id: string, path: string | null): MenuEntry[] {
   ];
 }
 
+/**
+ * The document tabs: a `tablist` of the open notes (A16). Each tab is a
+ * `role="tab"` button with `aria-selected`; its close button is a
+ * sibling, not inside it. The tabs share one tab stop (the note in
+ * front); ← → Home End move between them and bring that note to the
+ * front, Delete closes one; Ctrl Tab cycles from anywhere (the keydown
+ * handler). The tooltip is the name and the path, and the unsaved state
+ * is the dot, named for screen readers on the tab itself.
+ */
 function paintTabs(): void {
+  const hadFocus = tabbar.contains(document.activeElement);
   clear(tabbar);
   const notes = tabs.list();
-  if (notes.length < 2) return;
+  if (notes.length < 2) {
+    tabbar.removeAttribute("role");
+    return;
+  }
+  tabbar.setAttribute("role", "tablist");
+  tabbar.setAttribute("aria-label", "Open notes");
 
-  for (const note of notes) {
+  notes.forEach((note, at) => {
     const on = note.id === tabs.activeId();
+    const name = noteLabel(note);
+    const tab = h(
+      "button.tab__main",
+      {
+        role: "tab",
+        "aria-selected": on ? "true" : "false",
+        "aria-label": note.dirty ? `${name}, unsaved changes` : name,
+        tabindex: on ? "0" : "-1",
+        title: `${name}\n${note.path ?? "Not saved to a file yet"}`,
+        dataset: { note: note.id },
+        onClick: () => tabs.select(note.id),
+        onKeydown: (event: KeyboardEvent) => {
+          if (event.key === "Delete") {
+            event.preventDefault();
+            void tabs.close(note.id);
+            return;
+          }
+          const to = tabMove(event.key, notes.length, at);
+          if (to === null || event.ctrlKey || event.altKey || event.metaKey) return;
+          event.preventDefault();
+          tabs.select(notes[to]!.id);
+        },
+      },
+      note.dirty ? h("span.tab__dot", { "aria-hidden": "true", title: "Unsaved changes" }) : null,
+      h("span.tab__name", { text: name }),
+    );
     const close = h("button.tab__close", {
       text: "\u00d7",
-      title: "Close this note",
-    });
-    close.addEventListener("click", (event) => {
-      event.stopPropagation();
-      void tabs.close(note.id);
+      title: `Close ${name}`,
+      "aria-label": `Close ${name}`,
+      tabindex: "-1",
+      onClick: (event: MouseEvent) => {
+        event.stopPropagation();
+        void tabs.close(note.id);
+      },
     });
     tabbar.appendChild(
       h(
-        "button.tab",
+        "div.tab",
         {
+          role: "presentation",
           class: on ? "tab--on" : "",
-          title: note.path ?? "Not saved yet",
           // Dragged onto the document area, it opens beside the page (splitview.ts).
           draggable: "true",
           onDragstart: (event: DragEvent) => startTabDrag(event, note.id),
-          onClick: () => tabs.select(note.id),
           onContextmenu: (event: MouseEvent) => {
             event.preventDefault();
             menuAt(event.clientX, event.clientY, tabMenuEntries(note.id, note.path));
           },
         },
-        note.dirty ? h("span.tab__dot", { title: "Unsaved changes" }) : null,
-        h("span.tab__name", { text: noteLabel(note) }),
+        tab,
         close,
       ),
     );
-  }
+  });
   tabbar.appendChild(
-    h("button.tabs__new", { text: "+", title: "New note", onClick: () => void file.new() }),
+    h("button.tabs__new", {
+      text: "+",
+      title: "New note",
+      "aria-label": "New note",
+      onClick: () => void file.new().then(() => focusNewPage()),
+    }),
   );
+  // ← → repaint the tabs: the keyboard stays on the one in front.
+  if (hadFocus) tabbar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
 }
 
 /**
@@ -676,14 +790,26 @@ function paintChrome(): void {
   // Narrow tiles still need room for dragging and the window controls.
   const compactMenu = (): MenuEntry[] => [
     ...menus.map(([label, submenu]) => ({ label, submenu })),
-    { label: "Documentation", shortcut: "F1", run: toggleDocs },
-    { label: "Settings", shortcut: `${modKey} ,`, run: toggleSettings },
+    { label: "Documentation", shortcut: keyLabel("docs.open"), run: toggleDocs },
+    { label: "Settings", shortcut: keyLabel("settings"), run: toggleSettings },
   ];
+  /** ← → in an open menu: the menu beside it in the bar opens instead (the buttons on show). */
+  const across = (id: string) => (step: 1 | -1) => {
+    const buttons = [...titlebar.querySelectorAll<HTMLElement>('.tb__item[aria-haspopup="menu"]')].filter((b) => b.offsetParent !== null);
+    const at = buttons.findIndex((b) => b.id === id);
+    const next = buttons[(at + step + buttons.length) % buttons.length];
+    if (!next || at === -1 || next.id === id) return;
+    closeMenu();
+    next.focus();
+    next.click();
+  };
   const menuButton = (label: string, entries: () => MenuEntry[]) => {
-    const button = h("button.tb__item", { text: label, "aria-haspopup": "menu" });
+    // An id, so the focus finds its way back after a repaint of the bar (dom.ts giveFocusBack).
+    const id = `tb-menu-${label.toLowerCase()}`;
+    const button = h("button.tb__item", { id, text: label, "aria-haspopup": "menu", "aria-expanded": "false" });
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      menu(button, entries());
+      menu(button, entries(), { onArrowAcross: across(id) });
       markOpenMenu(button);
     });
     return button;
@@ -695,7 +821,7 @@ function paintChrome(): void {
   menuBar.append(
     h("button.tb__item", {
       text: "Documentation",
-      title: "Documentation (F1)",
+      title: withKey("Documentation", "docs.open"),
       class: docsOpen() ? "is-on" : "",
       onClick: (event: MouseEvent) => {
         event.stopPropagation();
@@ -704,7 +830,7 @@ function paintChrome(): void {
     }),
     h("button.tb__item", {
       text: "Settings",
-      title: `Settings (${modKey} ,)`,
+      title: withKey("Settings", "settings"),
       class: settingsOpen() ? "is-on" : "",
       onClick: (event: MouseEvent) => {
         event.stopPropagation();
@@ -717,7 +843,7 @@ function paintChrome(): void {
   // receive a native drag. The note title stays a rename button.
   const noteTitle = h("button.tb__title.electrobun-webkit-app-region-no-drag", {
     text: state.doc.title || "Untitled note",
-    title: "Rename this note (F2)",
+    title: withKey("Rename this note", "note.rename"),
   });
   noteTitle.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -728,8 +854,10 @@ function paintChrome(): void {
     "div.tb__drag.electrobun-webkit-app-region-drag",
     {},
     noteTitle,
+    // The file's name, or "Not saved": never a name that could disagree with the title.
     h("span.tb__path", { text: fileName() }),
-    state.dirty ? h("span.tb__dirty", { title: "Unsaved changes" }) : null,
+    // The one unsaved marker: a dot, named for screen readers.
+    state.dirty ? h("span.tb__dirty", { role: "img", "aria-label": "Unsaved changes", title: "Unsaved changes" }) : null,
   );
   drag.addEventListener("mousedown", (event) => {
     // Electrobun listens on document for presses of any mouse button.
@@ -801,7 +929,7 @@ function paintSidebar(): void {
       {},
       h("button.side__btn", {
         html: uiIcon("panel-left", 15),
-        title: `Show the sidebar (${modKey} \\)`,
+        title: withKey("Show the sidebar", "sidebar"),
         "aria-label": "Show the sidebar",
         onClick: () => toggleSidebar(false),
       }),
@@ -1390,35 +1518,38 @@ function typing(): boolean {
   );
 }
 
-/** The whole list, and the source of the shortcut sheet under View. */
-const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[] = [
+type SheetGroup = { group: string; rows: [string, string][]; planner?: boolean };
+
+/** The keymap's commands, grouped, with the keys they have now (rebound ones included). */
+function keymapGroups(): SheetGroup[] {
+  const groups = new Map<string, [string, string][]>();
+  for (const command of KEY_COMMANDS) {
+    const keys = keyLabel(command.id);
+    if (!keys) continue;
+    if (!groups.has(command.group)) groups.set(command.group, []);
+    groups.get(command.group)!.push([keys, command.title]);
+  }
+  return [...groups].map(([group, rows]) => ({ group, rows }));
+}
+
+/** Every shortcut: the keymap's commands first, then the keys each surface answers on its own. */
+function shortcutGroups(): SheetGroup[] {
+  return [...keymapGroups(), ...SHORTCUTS];
+}
+
+/** Keys that belong to one surface or gesture, beside the keymap's commands. */
+const SHORTCUTS: SheetGroup[] = [
   {
-    group: "Anywhere",
+    group: "Getting about",
     rows: [
-      [`${modKey} ⇧ P`, "Command palette: every command by name"],
-      [`${modKey} P`, "Go to a page, by name or directory"],
-      [`${modKey} R`, "Go to a heading on this page"],
-      [`${modKey} Alt P`, "Open a file from the vault"],
-      [`${modKey} ,`, "Settings"],
-      [`${modKey} F / ${modKey} H`, "Find, or find and replace, on this page"],
-      ["F3 / ⇧ F3", "Next or previous match"],
-      [`${modKey} ⇧ F`, "Find in notes: everywhere, a note, a project, a module, a page"],
-      [`${modKey} ⇧ H`, "Replace across notes: a preview of every change, then one undo"],
-      [`${modKey} \\`, "Show or hide the sidebar"],
-      [`${modKey} Alt \\`, "Split view: the page again, on the right"],
-      [`${modKey} Alt W`, `Close the active pane (${modKey} W closes the note)`],
-      [`${modKey} Alt ← / →`, "Previous or next pane"],
+      ["?", "Keyboard shortcuts (outside a text field)"],
+      [`${modKey} 1 … 9`, "Jump to a note by number"],
+      ["F6", "Between the page and its comments"],
       ["Drag a page or tab onto the page", "Split view: drop on an edge, the centre, or a layout at the top"],
-      [`${modKey} + / ${modKey} − / ${modKey} 0`, "Bigger, smaller, or 100% interface"],
-      [`${modKey} Alt N`, "Add to this note: page, directory, canvas, plan, daily note"],
-      [`${modKey} Alt T`, "New note from a template"],
-      [`${modKey} Alt D`, "Today's daily note"],
-      [`${modKey} G / ${modKey} ⇧ G`, "Graph view, or this page's local graph"],
-      [`${modKey} Alt M / ${modKey} Alt ↓ ↑ / F6`, "Add a comment on the selection; next or previous comment; page ↔ comments"],
-      [`${modKey} + hover`, "Preview a link: a page link, @mention or backlink (Esc closes)"],
-      ["F1", "Documentation: how everything works, searchable"],
+      [`${modKey} hover`, "Preview a link: a page link, @mention or backlink (Esc closes)"],
       ["/ on an empty line", "Pick a block to put there"],
       ["Alt ⇧ ← → ↑ ↓ (page tree)", "Outdent, indent, move a page"],
+      ["↓, Enter or Space on a menu button", "Open its menu; the arrows move, Esc closes"],
     ],
   },
   {
@@ -1525,21 +1656,6 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
     ],
   },
   {
-    group: "Notes",
-    rows: [
-      [`${modKey} N`, "New note"],
-      [`${modKey} O`, "Open a note"],
-      [`${modKey} S`, "Save"],
-      [`${modKey} ⇧ S`, "Save as"],
-      [`${modKey} W`, "Close the note"],
-      [`${modKey} ⇥ / ${modKey} ⇧ ⇥`, "Next note, previous note"],
-      [`${modKey} 1 … 9`, "Jump to a note by number"],
-      ["F2", "Rename the note"],
-      [`${modKey} Z / ${modKey} ⇧ Z`, "Undo, redo"],
-      [`${modKey} G / ${modKey} ⇧ G`, "Graph view, local graph"],
-    ],
-  },
-  {
     group: "Blocks",
     rows: [
       [`${modKey} C / ${modKey} X`, "Copy, cut the block the caret is in"],
@@ -1577,11 +1693,8 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
     ],
   },
   {
-    group: "Text",
-    rows: [
-      [`${modKey} B / I / U`, "Bold, italic, underline"],
-      ["Select words", "The toolbar: colour, highlight, tags, links"],
-    ],
+    group: "Selected words",
+    rows: [["Select words", "The toolbar: colour, highlight, tags, links"]],
   },
   {
     group: "Diagram tools",
@@ -1631,32 +1744,82 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
   },
 ];
 
-/** The shortcut sheet: everything, or (from the planner) the planner's keys first. */
+/**
+ * Words a row of the sheet is found by: its keys as shown, the same keys
+ * spelled out ("shift", "ctrl+h"), and what it does.
+ */
+function sheetHaystack(keys: string, what: string): string {
+  const spelled = keys.replace(/⇧/g, "shift").replace(/⇥/g, "tab").replace(/−/g, "-");
+  return `${keys} ${spelled} ${spelled.replace(/\s+/g, "+")} ${what}`.toLowerCase();
+}
+
+/**
+ * The shortcut sheet (F1): everything, or (from the planner) the
+ * planner's keys. A filter field at the top, focused on open, narrows it
+ * by key or description as you type.
+ */
 function shortcutSheet(onlyPlanner = false): void {
-  const sections = onlyPlanner ? SHORTCUTS.filter((section) => section.planner) : [...SHORTCUTS.filter((s) => !s.planner), ...SHORTCUTS.filter((s) => s.planner)];
+  const all = shortcutGroups();
+  const sections = onlyPlanner ? all.filter((section) => section.planner) : [...all.filter((s) => !s.planner), ...all.filter((s) => s.planner)];
+  const rows: { el: HTMLElement[]; hay: string; keys: string[]; section: HTMLElement }[] = [];
+  const empty = h("p.shortcuts__empty", { text: "No shortcut matches", hidden: true });
+  const status = h("span.sr-only", { role: "status", "aria-live": "polite" });
+  const body = h(
+    "div.modal__body.shortcuts",
+    {},
+    ...sections.map((group) => {
+      const list = h("dl");
+      const section = h("section.shortcuts__group", {}, h("h4", { text: group.group }), list);
+      for (const [keys, what] of group.rows) {
+        const shown = formatShortcut(keys);
+        const pair = [h("dt", {}, h("kbd", { text: shown })), h("dd", { text: what })];
+        list.append(...pair);
+        rows.push({ el: pair, hay: sheetHaystack(shown, what), keys: shown.toLowerCase().split(/\s+\/\s+/), section });
+      }
+      return section;
+    }),
+    empty,
+  );
+  const filter = h("input.shortcuts__filter", {
+    type: "search",
+    placeholder: "Filter by key or what it does…",
+    "aria-label": "Filter the shortcuts",
+    spellcheck: "false",
+    autocomplete: "off",
+    autofocus: true,
+  }) as HTMLInputElement;
+  filter.addEventListener("input", () => {
+    const words = filter.value.toLowerCase().replace(/\+/g, " ").split(/\s+/).filter(Boolean);
+    // A typed chord ("ctrl h", "Ctrl+Shift+F") finds the rows with exactly that key.
+    const chord = words.length > 1 ? normalizeAccelerator(filter.value) : "";
+    const wanted = chord ? formatShortcut(chord).toLowerCase() : "";
+    let shown = 0;
+    const open = new Set<HTMLElement>();
+    for (const row of rows) {
+      const hit = chord ? row.keys.includes(wanted) : words.every((word) => row.hay.includes(word));
+      for (const el of row.el) el.hidden = !hit;
+      if (hit) {
+        shown += 1;
+        open.add(row.section);
+      }
+    }
+    for (const section of body.querySelectorAll<HTMLElement>(".shortcuts__group")) section.hidden = !open.has(section);
+    empty.hidden = shown > 0;
+    status.textContent = words.length ? `${shown} shortcut${shown === 1 ? "" : "s"}` : "";
+  });
   modal(onlyPlanner ? "Planner keyboard shortcuts" : "Keyboard shortcuts", (close) => [
-    h(
-      "div.modal__body.shortcuts",
-      {},
-      ...sections.map((section) =>
-        h(
-          "section.shortcuts__group",
-          {},
-          h("h4", { text: section.group }),
-          h(
-            "dl",
-            {},
-            ...section.rows.flatMap(([keys, what]) => [
-              h("dt", {}, h("kbd", { text: keys })),
-              h("dd", { text: what }),
-            ]),
-          ),
-        ),
-      ),
-    ),
+    h("div.shortcuts__head", {}, filter, status),
+    body,
     h(
       "div.modal__foot",
       {},
+      h("button.btn.btn--quiet", {
+        text: "Change shortcuts…",
+        onClick: () => {
+          close();
+          openSettings("Keyboard");
+        },
+      }),
       onlyPlanner
         ? h("button.btn.btn--quiet", {
             text: "All of Noter's shortcuts",
@@ -1668,7 +1831,7 @@ function shortcutSheet(onlyPlanner = false): void {
         : null,
       h("button.btn.btn--primary", { text: "Close", onClick: close }),
     ),
-  ]);
+  ], undefined, { className: "modal--shortcuts" });
 }
 
 setPlannerHelp(() => shortcutSheet(true));
@@ -1855,28 +2018,72 @@ function studioPlainKey(event: KeyboardEvent): boolean {
   return false;
 }
 
-// Ctrl Shift P opens the command palette from anywhere: caught before
+/**
+ * What each rebindable key does; keymap.ts holds the keys themselves
+ * (Settings › Keyboard changes them). An action returns false when it
+ * has nothing to do where the caret is, and the key then goes on to
+ * whatever else would take it (the planner, the diagram, a field).
+ */
+const KEY_ACTIONS: Record<string, (inText: boolean) => boolean | void> = {
+  palette: () => openCommandPalette(),
+  "go.page": () => void goToPage(),
+  "go.file": () => void openVaultFile(),
+  // Always taken, so it never reloads the window; it acts on the document only.
+  "go.heading": () => void (!plannerOpen() && !studioOpen() && goToHeading()),
+  settings: () => (settingsOpen() ? closeSettings() : openSettings()),
+  // In the planner its own list answers (planner.ts); everywhere else, the whole sheet.
+  shortcuts: () => (plannerOpen() ? false : shortcutSheet()),
+  "docs.open": () => (docsOpen() ? closeDocs() : openDocs()),
+  sidebar: () => toggleSidebar(),
+  // In the planner and the diagram studio, Ctrl G and Ctrl F are theirs.
+  graph: () => (plannerOpen() || studioOpen() ? false : openGraph({ local: false })),
+  "graph.local": () => (plannerOpen() || studioOpen() ? false : openGraph({ local: true })),
+  find: () => (plannerOpen() || studioOpen() ? false : openFindBar()),
+  replace: () => (plannerOpen() || studioOpen() ? false : openReplaceBar()),
+  "find.next": () => (plannerOpen() || studioOpen() ? false : findNext()),
+  "find.previous": () => (plannerOpen() || studioOpen() ? false : findPrevious()),
+  "find.notes": () => openFindInNotes(),
+  "replace.notes": () => openFindInNotes(undefined, { replace: true }),
+  "note.new": () => void newNote(),
+  "note.template": () => newNoteFromTemplate(),
+  "note.add": () => addMenu({ x: 260, y: 90 }),
+  "note.daily": () => openDailyNote(),
+  "plan.new": () => void file.newProject(),
+  "note.open": () => void file.open(),
+  "note.save": () => void file.save(),
+  "note.saveAs": () => void saveAsDialog(),
+  "note.close": () => void file.close(),
+  // Out of text only: in a field F2 is the field's, in a drawing it edits the picked shape.
+  "note.rename": (inText) => (inText || studioOpen() || plannerOpen() ? false : renameNote()),
+};
+
+/** Keys taken before any field or editor sees them (a code block would keep Ctrl P). */
+const EARLY_KEYS = new Set(["palette", "go.page", "go.file"]);
+
+/** Runs the rebindable command bound to the key, if any; true when it took the key. */
+function runBoundKey(event: KeyboardEvent, early: boolean): boolean {
+  const id = commandForEvent(event);
+  if (!id || EARLY_KEYS.has(id) !== early) return false;
+  const action = KEY_ACTIONS[id];
+  if (!action || action(typing()) === false) return false;
+  event.preventDefault();
+  if (early) event.stopPropagation();
+  return true;
+}
+
+// The palette and the go-to pickers answer from anywhere: caught before
 // any field or editor sees the key, and by the physical key, so a
 // keyboard layout or Caps Lock cannot change it.
-document.addEventListener(
-  "keydown",
-  (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && (event.code === "KeyP" || event.key.toLowerCase() === "p")) {
-      event.preventDefault();
-      event.stopPropagation();
-      openCommandPalette();
-      return;
-    }
-    // Ctrl P: go to a page (Sublime's Goto Anything); Ctrl Alt P: a file in the vault.
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyP") {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.altKey) void openVaultFile();
-      else void goToPage();
-    }
-  },
-  true,
-);
+document.addEventListener("keydown", (event) => void runBoundKey(event, true), true);
+
+// The keymap changed (Settings › Keyboard): the bar's tooltips and
+// anything marked with `data-key-command` show the new key at once.
+onKeymapChange(() => {
+  paint("chrome");
+  for (const el of document.querySelectorAll<HTMLElement>("[data-key-command]")) {
+    el.title = withKey(el.dataset.keyLabel ?? el.title, el.dataset.keyCommand!);
+  }
+});
 
 document.addEventListener("keydown", (event) => {
   const mod = event.metaKey || event.ctrlKey;
@@ -1889,78 +2096,13 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  // The app's own commands (settings, find, files, the graph…), by the
+  // keys in the keymap: wherever the caret is, unless the command says
+  // it has nothing to do here.
+  if (runBoundKey(event, false)) return;
+
   if (mod) {
     const key = event.key.toLowerCase();
-    // App-wide commands: wherever the caret is, whatever mode is open.
-    if (key === ",") {
-      event.preventDefault();
-      if (settingsOpen()) closeSettings();
-      else openSettings();
-      return;
-    }
-    // Search every note (IntelliJ's Find in Files), from anywhere.
-    if (key === "f" && event.shiftKey) {
-      event.preventDefault();
-      openFindInNotes();
-      return;
-    }
-    // Replace across notes: Find in Notes with Replace shown.
-    if (key === "h" && event.shiftKey) {
-      event.preventDefault();
-      openFindInNotes(undefined, { replace: true });
-      return;
-    }
-    // The find bar is the document's; the planner has its own Ctrl F.
-    if (!plannerOpen() && !studioOpen() && (key === "f" || key === "h")) {
-      event.preventDefault();
-      if (key === "h") openReplaceBar();
-      else openFindBar();
-      return;
-    }
-    // Ctrl R: go to a heading on this page (and never reload the window).
-    if (key === "r" && !event.shiftKey) {
-      event.preventDefault();
-      if (!plannerOpen() && !studioOpen()) void goToHeading();
-      return;
-    }
-    if (key === "\\") {
-      event.preventDefault();
-      toggleSidebar();
-      return;
-    }
-    if (event.altKey && (key === "n" || key === "d" || key === "t")) {
-      event.preventDefault();
-      if (key === "n") addMenu({ x: 260, y: 90 });
-      else if (key === "d") openDailyNote();
-      else newNoteFromTemplate();
-      return;
-    }
-    // File commands answer wherever the caret is.
-    if (key === "s") {
-      event.preventDefault();
-      void (event.shiftKey ? saveAsDialog() : file.save());
-      return;
-    }
-    if (key === "n" && !event.shiftKey) {
-      event.preventDefault();
-      void newNote();
-      return;
-    }
-    if (key === "n" && event.shiftKey) {
-      event.preventDefault();
-      void file.newProject();
-      return;
-    }
-    if (key === "o") {
-      event.preventDefault();
-      void file.open();
-      return;
-    }
-    if (key === "w") {
-      event.preventDefault();
-      void file.close();
-      return;
-    }
     // Ctrl-1..9 picks a note; Ctrl-Tab steps through them. Inside the
     // studio the digits are zoom commands, so they only mean notes out
     // here in the document.
@@ -1997,40 +2139,12 @@ document.addEventListener("keydown", (event) => {
       zoomInterface(key === "0" ? 0 : key === "-" ? -0.1 : 0.1);
       return;
     }
-    // Ctrl+G: the graph view (Ctrl+Shift+G: local graph); in the studio it groups.
-    if (key === "g") {
-      event.preventDefault();
-      openGraph({ local: event.shiftKey });
-      return;
-    }
     if (blockModKey(event, key, inText)) event.preventDefault();
     return;
   }
 
   if (plannerOpen()) {
     if (plannerKey(event, inText)) event.preventDefault();
-    return;
-  }
-
-  if (event.key === "F3" && !studioOpen()) {
-    event.preventDefault();
-    if (event.shiftKey) findPrevious();
-    else findNext();
-    return;
-  }
-
-  // F1 is help: the documentation (the shortcut sheet is ? and View › Keyboard shortcuts;
-  // in the planner, F1 is its own key list, handled above).
-  if (event.key === "F1") {
-    event.preventDefault();
-    if (docsOpen()) closeDocs();
-    else openDocs();
-    return;
-  }
-
-  if (event.key === "F2" && !inText && !studioOpen()) {
-    event.preventDefault();
-    renameNote();
     return;
   }
 
@@ -2172,7 +2286,7 @@ setExplorerHooks({
   headExtras: () => [
     h("button.side__btn", {
       html: uiIcon("panel-left", 14),
-      title: `Hide the sidebar (${modKey} \\)`,
+      title: withKey("Hide the sidebar", "sidebar"),
       "aria-label": "Hide the sidebar",
       onClick: () => toggleSidebar(true),
     }),
@@ -2207,7 +2321,7 @@ setSettingsHooks({
   },
 });
 setDocsHooks({
-  shortcuts: () => SHORTCUTS,
+  shortcuts: () => shortcutGroups(),
   openPractice: () => file.openDoc(practiceNote()),
   beforeOpen: () => closeSettings(),
   changed: () => paint("chrome"),
@@ -2216,6 +2330,10 @@ registerDocsCommands();
 registerReplaceActions();
 // Every menu entry is a command in the palette (Ctrl Shift P).
 registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
+// The menu bar's two plain buttons, and the sheet, as palette commands (their keys come from the keymap).
+registerCommand({ id: "settings", title: "Settings", keywords: "preferences options configure", icon: "lucide:settings", run: () => openSettings() });
+registerCommand({ id: "shortcuts", category: "Help", title: "Keyboard shortcuts", keywords: "keys hotkeys keymap bindings", icon: "lucide:keyboard", run: () => shortcutSheet() });
+registerCommand({ id: "keyboard.settings", category: "Help", title: "Change keyboard shortcuts", keywords: "rebind keys hotkeys keymap bindings", icon: "lucide:keyboard", run: () => openSettings("Keyboard") });
 registerWorkspaceCommands({
   showExplorer: () => {
     toggleSidebar(false);

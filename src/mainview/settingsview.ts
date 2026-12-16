@@ -2,16 +2,17 @@
  * Settings (File › Settings, Ctrl ,): one dialog with a section list on
  * the left and the section on the right.
  *
- *   General      new notes and pages, drafts (hot exit), reopening the
+ *   General      new notes and pages, drafts (kept between runs), reopening the
  *                last session's tabs
- *   Appearance   theme (System, Light, Dark), interface zoom, page width
+ *   Appearance   theme (System, Light, Dark), interface zoom, page width,
+ *                page colour on screen (follow the theme, or always white)
  *   Templates    customise, hide or restore the built-ins; your own
  *                templates: new, edit, delete
  *   Files        the folder the Files tab shows (the vault)
  *   Export       export presets: theme, page, cover, header and footer,
  *                with a live preview (exportsettings.ts)
  *   Plugins      turn plugins on and off, reload them
- *   Keyboard     the shortcut list
+ *   Keyboard     every command's key, and rebinding (keyboardsettings.ts)
  *
  * Every control saves as soon as it changes (there is no OK button), via
  * `changeSettings`; the listeners in index.ts apply theme and zoom.
@@ -25,13 +26,15 @@
 import { emptyDoc, heading, paragraph } from "../shared/document";
 import { hint, page as templatePage } from "../shared/templatekit";
 import { iconSvg } from "../shared/icons";
-import { allTemplates, TEMPLATE_CATEGORIES, templateSource, type NoteTemplate } from "../shared/notetemplates";
+import { allTemplates, TEMPLATE_CATEGORIES, templateName, templateSource, type NoteTemplate } from "../shared/notetemplates";
+import { tildePath } from "../shared/paths";
 import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "../shared/types";
 import { clear, h, modal, toast } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { changeSettings, settings } from "./settings";
 import { paintExport } from "./exportsettings";
+import { keyboardSettings } from "./keyboardsettings";
 import {
   ACCENT_PRESETS,
   DEFAULT_LOOK,
@@ -189,8 +192,9 @@ async function paintTemplates(body: HTMLElement, close: () => void, repaint: () 
   const overrideOf = (id: string) => saved.find((info) => info.overrides === id);
   const own = saved.filter((info) => !info.overrides);
 
-  const templateOptions: [string, string][] = [
-    ...allTemplates().map((template): [string, string] => [template.id, template.name]),
+  // The same choices for both, named for what they make ("Blank note", "Blank page").
+  const templateOptions = (mode: "note" | "page"): [string, string][] => [
+    ...allTemplates().map((template): [string, string] => [template.id, templateName(template, mode)]),
     ...own.map((info): [string, string] => [info.path, `${info.name} (yours)`]),
   ];
 
@@ -199,12 +203,12 @@ async function paintTemplates(body: HTMLElement, close: () => void, repaint: () 
     row(
       "New notes start from",
       "What Ctrl N makes without asking. File › New note from template… always asks.",
-      selectOf(templateOptions, settings().defaultTemplate, (value) => void changeSettings({ defaultTemplate: value })),
+      selectOf(templateOptions("note"), settings().defaultTemplate, (value) => void changeSettings({ defaultTemplate: value })),
     ),
     row(
-      "New pages select",
+      "New pages start from",
       "The template picked first when you add a page.",
-      selectOf(templateOptions, settings().defaultPageTemplate, (value) => void changeSettings({ defaultPageTemplate: value })),
+      selectOf(templateOptions("page"), settings().defaultPageTemplate, (value) => void changeSettings({ defaultPageTemplate: value })),
     ),
     h("h3.set__sub", { text: "Your templates" }),
   );
@@ -225,7 +229,10 @@ async function paintTemplates(body: HTMLElement, close: () => void, repaint: () 
   for (const category of TEMPLATE_CATEGORIES) {
     const inCategory = allTemplates().filter((template) => template.category === category && template.id !== "blank");
     if (!inCategory.length) continue;
-    body.appendChild(h("h3.set__sub", { text: `Built-in · ${category}` }));
+    // A header over the list's right edge names the switches' column.
+    body.appendChild(
+      h("div.set__listhead", {}, h("h3.set__sub", { text: `Built-in · ${category}` }), h("span.set__colhead", { text: "In gallery", "aria-hidden": "true" })),
+    );
     const list = h("div.set__list", {});
     for (const template of inCategory) {
       const custom = overrideOf(template.id);
@@ -302,7 +309,7 @@ function paintGeneral(body: HTMLElement): void {
     h("h2.set__title", { text: "General" }),
     row(
       "Keep unsaved work as drafts",
-      "Like Sublime's hot exit: changes are kept between runs without saving the file; Ctrl S still writes the file. Takes effect at the next start.",
+      "Your changes are kept when Noter closes, even if you have not saved, and are there again when it starts. Ctrl S still writes the file. Takes effect at the next start.",
       toggle(settings().drafts, (on) => void changeSettings({ drafts: on }), "Keep drafts"),
     ),
     row(
@@ -331,7 +338,7 @@ function authorField(): HTMLElement {
 }
 
 function paintAppearance(body: HTMLElement): void {
-  const zoom = h("input", { type: "range", min: "70", max: "160", step: "5", value: String(Math.round(settings().uiZoom * 100)) }) as HTMLInputElement;
+  const zoom = h("input", { type: "range", min: "70", max: "160", step: "5", value: String(Math.round(settings().uiZoom * 100)), "aria-label": "Interface size" }) as HTMLInputElement;
   const zoomLabel = h("span.set__value", { text: `${zoom.value}%` });
   zoom.addEventListener("input", () => (zoomLabel.textContent = `${zoom.value}%`));
   zoom.addEventListener("change", () => void changeSettings({ uiZoom: Number(zoom.value) / 100 }));
@@ -349,6 +356,15 @@ function paintAppearance(body: HTMLElement): void {
       "Page width",
       "Full uses the whole document area; Paper shows the page at its printed width.",
       selectOf<"full" | "paper">([["full", "Full width"], ["paper", "Paper"]], settings().pageWidth, (value) => void changeSettings({ pageWidth: value })),
+    ),
+    row(
+      "Page colour on screen",
+      "Follow theme draws the page, the planner's task sheet and its chart dark in the dark theme. Always white shows them as printed. Printing, PDF and the saved file are always white.",
+      selectOf<PageTone>(
+        [["dark", "Follow theme"], ["paper", "Always white"]],
+        settings().look.darkPage,
+        (darkPage) => void changeSettings({ look: { ...settings().look, darkPage } }),
+      ),
     ),
   );
 }
@@ -405,9 +421,9 @@ function segmented<T extends string>(options: [T, string][], value: T, change: (
   );
 }
 
-/** A slider with its value beside it; saved when let go. */
-function slider(min: number, max: number, step: number, value: number, format: (value: number) => string, change: (value: number) => void): HTMLElement {
-  const input = h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(value) }) as HTMLInputElement;
+/** A slider with its value beside it, named `label` for a screen reader; saved when let go. */
+function slider(label: string, min: number, max: number, step: number, value: number, format: (value: number) => string, change: (value: number) => void): HTMLElement {
+  const input = h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(value), "aria-label": label }) as HTMLInputElement;
   const shown = h("span.set__value", { text: format(value) });
   input.addEventListener("input", () => (shown.textContent = format(Number(input.value))));
   input.addEventListener("change", () => change(Number(input.value)));
@@ -473,16 +489,11 @@ function paintPersonalization(body: HTMLElement, repaint: () => void): void {
     row("Accent colour", "Buttons, selection, links and focus rings. Too light or too dark a colour is nudged so it stays readable.", swatches(ACCENT_PRESETS, look.accent, "The scheme's own", (accent) => set({ accent }))),
     row("Colour scheme", "The background, panels and lines of the window.", schemeCards),
     row("Highlight colour", "What highlighted text (==like this==) and search matches are marked with.", swatches(HIGHLIGHT_PRESETS, look.highlight, "Default yellow", (highlight) => set({ highlight }))),
-    row(
-      "Page in the dark theme",
-      "White paper looks like the printed page; Dark is easier on the eyes at night. Printing and PDF are always on white.",
-      segmented<PageTone>([["paper", "White paper"], ["dark", "Dark page"]], look.darkPage, (darkPage) => set({ darkPage }), "Page in the dark theme"),
-    ),
     h("h3.set__sub", { text: "Text" }),
     row("Interface font", "Menus, sidebar, dialogs.", selectOf(fontOptions, look.uiFont, (uiFont) => set({ uiFont }))),
     row("Page font", "What you write in. Code always uses a monospace font.", selectOf(fontOptions, look.pageFont, (pageFont) => set({ pageFont }))),
-    row("Page text size", "Only the page; Interface size (Appearance) scales everything.", slider(13, 22, 0.5, look.pageSize, (value) => `${value}px`, (pageSize) => set({ pageSize }))),
-    row("Line height", "Space between lines on the page.", slider(1.3, 2, 0.05, look.lineHeight, (value) => value.toFixed(2), (lineHeight) => set({ lineHeight }))),
+    row("Page text size", "Only the page; Interface size (Appearance) scales everything.", slider("Page text size", 13, 22, 0.5, look.pageSize, (value) => `${value}px`, (pageSize) => set({ pageSize }))),
+    row("Line height", "Space between lines on the page.", slider("Line height", 1.3, 2, 0.05, look.lineHeight, (value) => value.toFixed(2), (lineHeight) => set({ lineHeight }))),
     h("h3.set__sub", { text: "Shape" }),
     row("Corners", "How round buttons, menus and the page are.", segmented<Corners>([["sharp", "Sharp"], ["soft", "Soft"], ["round", "Round"]], look.corners, (corners) => set({ corners }), "Corners")),
     row("Density", "How tall buttons and fields are.", segmented<Density>([["compact", "Compact"], ["comfortable", "Comfortable"], ["spacious", "Spacious"]], look.density, (density) => set({ density }), "Density")),
@@ -499,12 +510,13 @@ function paintPersonalization(body: HTMLElement, repaint: () => void): void {
 }
 
 function paintFiles(body: HTMLElement, repaint: () => void): void {
-  const folder = h("code.set__path", { text: settings().vaultFolder || "~/Noter" });
+  // Paths are shown one way throughout: ~ for the home folder.
+  const folder = h("code.set__path", { text: tildePath(settings().vaultFolder || "~/Noter"), title: settings().vaultFolder || "~/Noter" });
   body.append(
     h("h2.set__title", { text: "Files" }),
     row(
       "Vault folder",
-      "The folder the Files tab shows. Point it at an Obsidian vault to work on its Markdown notes.",
+      "The folder the explorer shows. Point it at any folder of Markdown notes to work on them.",
       h(
         "div.set__inline",
         {},
@@ -556,16 +568,20 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
       {},
       h("button.btn", { text: "Reload plugins", onClick: () => void reloadPlugins().then(repaint) }),
     ),
-    h("p.set__note", { text: "Add your own in ~/Noter/plugins. Start one with:  noter generate plugin my-plugin  (see docs/PLUGINS.md)." }),
+    h(
+      "p.set__note",
+      {},
+      "Add your own in ~/Noter/plugins. Start one with ",
+      h("code", { text: "noter generate plugin my-plugin" }),
+      ". ",
+      h("button.linklike", { type: "button", text: "Read the plugin guide", onClick: () => openDocs("plugins") }),
+    ),
   );
 }
 
+/** Every command with its key, and rebinding (keyboardsettings.ts). */
 function paintKeyboard(body: HTMLElement, close: () => void): void {
-  body.append(
-    h("h2.set__title", { text: "Keyboard" }),
-    h("p.set__note", { text: "Every command is in the command palette (Ctrl Shift P), with its shortcut beside it." }),
-    h("div.set__actions", {}, h("button.btn", { text: "Show every shortcut", onClick: () => { close(); hooks.shortcuts(); } })),
-  );
+  body.append(keyboardSettings({ showSheet: () => { close(); hooks.shortcuts(); } }));
 }
 
 /* ------------------------------------------------------------------ *

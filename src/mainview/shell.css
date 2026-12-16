@@ -192,14 +192,6 @@ body:not(.page-paper) #doc .sheet {
   position: relative;
 }
 
-.tree__row.is-cursor:not(.page--on) {
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.tree:focus-visible .tree__row.is-cursor {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
 .tree__caret {
   display: grid;
   place-items: center;
@@ -505,6 +497,8 @@ input.switch {
   height: 18px;
   border-radius: 9px;
   background: var(--line);
+  /* The off track's edge, at 3:1 against the panel (WCAG 1.4.11). */
+  box-shadow: inset 0 0 0 1px var(--muted);
   position: relative;
   flex: none;
   margin: 0;
@@ -525,6 +519,7 @@ input.switch::after {
 
 input.switch:checked {
   background: var(--accent);
+  box-shadow: none;
 }
 
 input.switch:checked::after {
@@ -686,7 +681,7 @@ input.switch:checked::after {
 }
 
 .tg__custom {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -770,7 +765,7 @@ input.switch:checked::after {
 }
 
 .tg__pv-props .chip {
-  font-size: 10px;
+  font-size: 11px;
   padding: 0 5px;
   line-height: 15px;
 }
@@ -938,8 +933,40 @@ input.switch:checked::after {
   background: var(--panel);
 }
 
-.set__item.is-off .set__item-text {
-  opacity: 0.55;
+/* A switched-off item reads quieter, in a token that still passes AA
+   (an opacity would take the text under 4.5:1). */
+.set__item.is-off .set__item-text,
+.set__item.is-off .set__item-desc {
+  color: var(--muted);
+}
+
+/* A list's heading, with the name of its switches' column on the right
+   (over the switches: 32px wide plus the row's 10px padding). */
+.set__listhead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.set__colhead {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* A link inside running text that does something in the app. */
+.linklike {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .set__item-icon {
@@ -1059,7 +1086,7 @@ input[type="search"] {
 }
 
 .crumbs__kind {
-  font-size: 9.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-weight: 650;
@@ -1091,19 +1118,15 @@ input[type="search"] {
   padding: 2px 6px;
   margin-left: 2px;
   border-radius: 4px;
+  /* The dim ink at full strength: an opacity on it would fall under
+     4.5:1 (A13). */
   color: var(--ink-dim);
   font: inherit;
-  opacity: 0.85;
-  transition: opacity var(--speed), background var(--speed);
+  transition: background var(--speed), color var(--speed);
 }
 
 .sheet__meta-btn span {
   display: flex;
-}
-
-.sheet__head:hover .sheet__meta-btn,
-.sheet__meta-btn:focus-visible {
-  opacity: 1;
 }
 
 .sheet__meta-btn:hover {
@@ -1182,7 +1205,7 @@ input[type="search"] {
 }
 
 .props__input::placeholder {
-  color: #a0aab8;
+  color: var(--ink-dim);
 }
 
 .props__check {
@@ -2046,8 +2069,10 @@ body.window-resizing * {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--sidebar-w) - 3px);
-  width: 6px;
+  /* A 24 px target (WCAG 2.5.8) that mostly overhangs the document side,
+     so the tree rows' end buttons stay clickable; the line drawn stays 2 px. */
+  left: calc(var(--sidebar-w) - 8px);
+  width: 24px;
   z-index: 20;
   cursor: col-resize;
   touch-action: none;
@@ -2058,7 +2083,7 @@ body.window-resizing * {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 2px;
+  left: 7px;
   width: 2px;
   background: transparent;
   transition: background 120ms ease;
@@ -2376,7 +2401,7 @@ body.sidebar-hidden .side-resizer {
 
 .lookprev__p mark {
   background: var(--mark);
-  color: inherit;
+  color: var(--ink);
 }
 
 .lookprev__actions {
@@ -2426,4 +2451,425 @@ body.sidebar-hidden .side-resizer {
     animation: none;
     background: var(--accent-soft);
   }
+}
+
+/* A picker capped to the room by the caret scrolls under its filter
+   field, which stays in view (A22). */
+.pop > .pop__filter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-shadow: 0 -4px 0 4px var(--raised);
+}
+
+/* The `@` and `[[` list looks like every other menu (.pop): same frame,
+   rows and active colour. The typed letters are marked by weight and an
+   underline in the row's own text colour, so they keep the text's
+   contrast on the plain and the active row alike (A28). */
+.ac {
+  font-size: inherit;
+  border: 1px solid var(--line);
+  outline: none;
+}
+
+.ac__opt {
+  gap: 10px;
+  padding: 6px 9px;
+}
+
+.ac__label b {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.ac__opt--create {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 8px;
+  border-radius: 0 0 3px 3px;
+}
+
+/* ==================================================================
+   Explorer, document tabs and block controls: keyboard, names, targets
+   (audit A3, A14, A15, A16, A27, A29).
+   ================================================================== */
+
+/* A3: the tree has a roving tabindex, and the row with the focus has a
+   2px ring of its own, apart from the open page's fill and the picked
+   rows' tint, in both themes (the accent is a theme variable). */
+.vault__tree [role="treeitem"]:focus {
+  outline: none;
+}
+
+.vault__tree [role="treeitem"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The row's "+" and "⋯" show while the keyboard is on it, as on hover. */
+.tree__row:focus-visible .tree__acts,
+.tree__row:focus-within .tree__acts {
+  display: flex;
+}
+
+.tree__row:focus-visible .tree__count {
+  display: none;
+}
+
+/* A27: the row a right-click menu acts on, until the menu closes. */
+.vault__tree .is-context {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* A29: a file being opened. */
+.vault__row.is-busy {
+  cursor: progress;
+}
+
+.vault__busy {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: vault-busy 0.8s linear infinite;
+}
+
+@keyframes vault-busy {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault__busy {
+    animation: none;
+    border-color: var(--accent);
+  }
+}
+
+/* An open note with unsaved changes (named for screen readers on the row). */
+.vault__dirty {
+  flex: none;
+  color: var(--accent);
+}
+
+/* A16: a tab is a wrapper holding the tab button and, beside it, its
+   close button. The wrapper keeps the old .tab look; the button inside
+   is bare and takes the whole tab but the close button. */
+.tab {
+  cursor: default;
+  padding: 0 4px 0 0;
+}
+
+.tab__main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab__main:focus {
+  outline: none;
+}
+
+.tab__main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+
+/* A15: every pointer target at least 24 × 24 CSS px (WCAG 2.5.8). */
+.tab__close {
+  align-self: center;
+  width: 24px;
+  height: 24px;
+}
+
+.tabs__new {
+  width: 24px;
+  height: 24px;
+}
+
+.tree__act {
+  width: 24px;
+  height: 24px;
+}
+
+/* The fold caret and the note twisty keep their look, with a 24px
+   target (negative margins, so the row does not grow). */
+.tree__caret {
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px;
+}
+
+.vault__row .vault__twisty {
+  width: 24px;
+  height: 24px;
+  margin: -6px -6px;
+}
+
+.outline__row {
+  min-height: 24px;
+}
+
+.blk__handle,
+.blk__add {
+  width: 24px;
+  height: 24px;
+}
+
+/* Two 24px buttons fill the 48px gutter exactly. */
+.blk__gutter {
+  gap: 0;
+}
+
+.findbar__btn {
+  height: 24px;
+}
+
+/* A property chip's ×: a 24px target, the chip keeps its height. */
+.props__chip-x {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  margin: -6px -6px -6px -2px;
+}
+
+/* The switch keeps its 32 × 18 track, inside a 38 × 24 target: the
+   transparent border is part of the box, and the background, the
+   inset edge and the knob all sit within it. */
+input.switch {
+  width: 38px;
+  height: 24px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  background-clip: padding-box;
+}
+
+/* A14: the table, list and diagram controls show at full strength
+   whenever the block holds the keyboard or is the selected one, not on
+   hover alone. Idle they stay out of sight but in the tab order, so the
+   keyboard can still reach them: focus on any of them puts the block in
+   :focus-within, which shows the whole bar at once (never an unseen
+   focus). The gutter buttons come first in a block, so Tab into a block
+   lights it before its bar. */
+.blk:focus-within :is(.tbl__bar, .dgm__bar, .tbl__add),
+.blk--on :is(.tbl__bar, .dgm__bar, .tbl__add),
+.blk--picked :is(.tbl__bar, .dgm__bar, .tbl__add) {
+  opacity: 1;
+}
+
+/* A15, continued: the remaining small targets the size scan found. */
+.sheet__meta-btn {
+  min-height: 24px;
+}
+
+.tbl__add--col {
+  width: 24px;
+}
+
+.list__add {
+  height: 24px;
+}
+
+.chip--small {
+  min-height: 24px;
+}
+
+input.slider {
+  height: 24px;
+}
+
+/* A to-do tick keeps its 16px box (drawn by ::before) in a 24px target. */
+.list__tick {
+  position: relative;
+  isolation: isolate;
+  align-self: flex-start;
+  width: 24px;
+  height: 24px;
+  /* Centred on the first line of text (13px type, a 19px line). */
+  margin: -3px -4px -4px;
+  transform: none;
+  border-color: transparent;
+  background: transparent;
+}
+
+.list__tick::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border: 1.5px solid var(--page-edge);
+  border-radius: 4px;
+  background: var(--paper);
+}
+
+.list__tick--on::before {
+  border-color: #16a34a;
+  background: color-mix(in srgb, var(--ok) 12%, var(--paper));
+}
+
+/* ---------- Menus, keys and the shortcut sheet (A4, A8, A9, A21) ---------- */
+
+/* Menu entries take the focus (roving tabindex); the active-row colour is the focus mark. */
+.pop button:focus {
+  outline: none;
+}
+
+.pop button:focus-visible.is-active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* The tick beside the choice in use (View › Theme). */
+.pop__check {
+  flex: none;
+  width: 14px;
+  color: var(--accent);
+  font-weight: 600;
+  text-align: center;
+}
+
+.cmdp__check {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The F1 sheet's filter, above the scrolling list. */
+.shortcuts__head {
+  padding: 10px 16px 0;
+}
+
+.shortcuts__filter,
+.kbd-set__filter {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 6px);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.shortcuts__filter:focus-visible,
+.kbd-set__filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.shortcuts__empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.modal--shortcuts .modal__body.shortcuts {
+  max-height: min(64vh, 620px);
+  overflow: auto;
+}
+
+/* Settings › Keyboard: one row per command, its key a button that records a new one. */
+.kbd-set__filter {
+  margin: 4px 0 12px;
+}
+
+.kbd-set__group {
+  margin-bottom: 14px;
+}
+
+.kbd-set__head {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kbd-set__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, auto) 64px;
+  gap: 4px 12px;
+  align-items: center;
+  min-height: 32px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line-soft, var(--line));
+}
+
+.kbd-set__key {
+  justify-self: start;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.kbd-set__key kbd {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.kbd-set__key:hover {
+  border-color: var(--accent);
+}
+
+.kbd-set__key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.kbd-set__key.is-recording {
+  border-color: var(--accent);
+  background: var(--accent-dim, var(--raised));
+}
+
+.kbd-set__key.is-fixed {
+  border-style: dashed;
+  background: none;
+  cursor: default;
+}
+
+.kbd-set__tag {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.kbd-set__msg {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-dim, var(--text));
+  font-size: 12px;
+}
+
+.kbd-set__msg:empty {
+  display: none;
+}
+
+.kbd-set__warn {
+  color: var(--text);
 }

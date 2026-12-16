@@ -1,5 +1,5 @@
 /**
- * Documentation (the menu bar's Documentation item, F1): the whole app's
+ * Documentation (the menu bar's Documentation item, Shift F1): the whole app's
  * guide as a page of its own in the document area, like Settings.
  *
  *   contents   a nav landmark on the left: chapters that fold, their
@@ -590,7 +590,7 @@ export function openDocs(link?: string): void {
 /** "Documentation: <chapter>" in the command palette, one per chapter. */
 export function registerDocsCommands(): void {
   const icon = iconSvg("lucide:book-open", 16);
-  registerCommand({ id: "docs.open", category: "Documentation", title: "Open", shortcut: "F1", icon, keywords: "help manual guide", run: () => openDocs() });
+  registerCommand({ id: "docs.open", category: "Documentation", title: "Open", shortcut: "Shift+F1", icon, keywords: "help manual guide", run: () => openDocs() });
   for (const chapter of CHAPTERS) {
     registerCommand({
       id: `docs.${chapter.id}`,

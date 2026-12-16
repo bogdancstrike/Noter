@@ -110,6 +110,29 @@ export function scopePageIds(pages: DocPage[], pageId: string, scope: SearchScop
   return new Set(subtree(pages, head.id).map((entry) => entry.id));
 }
 
+/**
+ * Why a scope does not apply around the page in front, or null when it
+ * does. Find in notes greys such a scope out with this as its tooltip,
+ * rather than let it quietly search something else:
+ *   - project needs pages above or under the page (else it is the page);
+ *   - module needs the page to be below the top level;
+ *   - dir needs a directory, the page itself or one above it.
+ * Scopes that are not about the page tree always apply.
+ */
+export function scopeUnavailable(pages: DocPage[], pageId: string, scope: SearchScope): string | null {
+  if (scope !== "project" && scope !== "module" && scope !== "dir") return null;
+  const page = pages.find((entry) => entry.id === pageId);
+  if (!page) return "No page is open";
+  const chain = [...ancestors(pages, page.id), page];
+  if (scope === "project") {
+    return subtree(pages, chain[0]!.id).length > 1 ? null : "This page has no pages above or under it, so it is not in a project";
+  }
+  if (scope === "module") {
+    return levelOf(page) >= 1 ? null : "This page is at the top level; a module is a page one level down";
+  }
+  return chain.some((entry) => !!entry.folderKind) ? null : "This page is not in a directory";
+}
+
 /* ------------------------------------------------------------------ *
  * Units: the text of a note, in pieces that know where they came from
  * ------------------------------------------------------------------ */

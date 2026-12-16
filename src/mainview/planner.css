@@ -2,8 +2,11 @@
    The planner
    A project block opened over the document area, the way the studio
    opens a diagram: chrome (themed, light or dark) for the bars and
-   panels, white paper for the task sheet and the chart, which is what
-   prints and looks the same in either theme.
+   panels, paper for the task sheet and the chart: white, as printed,
+   or — in the dark theme with Settings › Appearance › "Page colour on
+   screen: Follow theme" (the default) — dark tokens on screen, set
+   under :root[data-page="dark"] below. Pictures, PDF and the saved
+   file are drawn by shared/gantt.ts and stay white.
 
    Loaded after index.css; it only reads index.css's chrome variables
    (--bg, --chrome, --panel, --raised, --hover, --line, --text, --accent,
@@ -29,13 +32,17 @@
   --pl-paper-rule: #cbd5e1;
   --pl-paper-ink: var(--ink, #1f2937);
   --pl-paper-dim: #5b6779;
+  --pl-paper-faint: #556070;
+  --pl-paper-grip: #8a94a3;
+  --pl-split: #e2e8f0;
+  --pl-field: #ffffff;
   --pl-row-hover: #f1f5fb;
   --pl-row-on: #dbeafe;
   --pl-row-on-edge: #2563eb;
   --pl-row-related: #eef4ff;
   --pl-teal: #0b6e8a;
-  --pl-critical: #c62f2a;
-  --pl-warn: #c2410c;
+  --pl-critical: #b42a25;
+  --pl-warn: #a8380a;
   --pl-manual: #b4532a;
 
   /* Chrome-side extras, with light values under the light theme below. */
@@ -63,6 +70,89 @@
   --pl-over-text: #a12a24;
   --pl-holiday: #b4372f;
   --pl-off-day: rgba(15, 23, 42, 0.045);
+}
+
+/* The paper in dark tokens on screen (Page colour on screen: Follow
+   theme, in the dark theme; personalize.ts sets data-page). Text pairs
+   are held to AA by src/shared/themecontrast.test.ts. */
+:root[data-page="dark"] {
+  --pl-paper: var(--paper);
+  --pl-paper-head: color-mix(in srgb, var(--ink) 8%, var(--paper));
+  --pl-paper-stripe: color-mix(in srgb, var(--ink) 3%, var(--paper));
+  --pl-paper-line: color-mix(in srgb, var(--ink) 9%, var(--paper));
+  --pl-paper-rule: color-mix(in srgb, var(--ink) 22%, var(--paper));
+  --pl-paper-ink: var(--ink);
+  --pl-paper-dim: var(--ink-dim);
+  --pl-paper-faint: var(--ink-dim);
+  --pl-paper-grip: var(--ink-dim);
+  --pl-row-hover: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  --pl-row-on: color-mix(in srgb, var(--accent) 24%, var(--paper));
+  --pl-row-on-edge: var(--accent);
+  --pl-row-related: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  --pl-teal: #4fb3cf;
+  --pl-critical: #f0857d;
+  --pl-warn: #f59e5b;
+  --pl-manual: #e59a6f;
+  --pl-split: color-mix(in srgb, var(--ink) 14%, var(--paper));
+  --pl-field: color-mix(in srgb, var(--ink) 6%, var(--paper));
+}
+
+/* The Gantt chart (in the planner, and the plan block on the page) is
+   an SVG drawn by shared/gantt.ts with the printed page's colours as
+   attributes; on a dark page, CSS (which outranks a presentation
+   attribute) maps each to its dark token. */
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg rect[fill="#ffffff"] {
+  fill: var(--pl-paper);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#f8fafc"],
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#f1f4f7"] {
+  fill: var(--pl-paper-stripe);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#f1f5f9"] {
+  fill: var(--pl-paper-head);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#dbeafe"] {
+  fill: var(--pl-row-on);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#eef4ff"] {
+  fill: var(--pl-row-related);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [stroke="#e2e8f0"] {
+  stroke: var(--pl-paper-line);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [stroke="#cbd5e1"] {
+  stroke: var(--pl-paper-rule);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#e2e8f0"] {
+  fill: var(--pl-paper-line);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#1f2937"] {
+  fill: var(--pl-paper-ink);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#64748b"],
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#a0aab4"] {
+  fill: var(--pl-paper-dim);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [stroke="#64748b"] {
+  stroke: var(--pl-paper-dim);
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [fill="#334155"] {
+  fill: #aab4c2;
+}
+
+:root[data-page="dark"] :is(.pl-chart, .pl-chead, .plan__chart) svg [stroke="#334155"] {
+  stroke: #aab4c2;
 }
 
 #planner {
@@ -199,7 +289,7 @@
   background: var(--bg);
   color: var(--text-dim);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 15px;
 }
 
@@ -232,11 +322,13 @@
   scrollbar-width: thin;
 }
 
+/* The title gives way first as the planner narrows, but never below a
+   readable stub of the name, so it cannot slide under the tabs. */
 .pl-title {
   display: flex;
   align-items: center;
   gap: var(--pl-2);
-  min-width: 0;
+  min-width: 96px;
   flex: 0 1 auto;
 }
 
@@ -246,8 +338,9 @@
 }
 
 .pl-name {
+  flex: 1 1 auto;
   width: 220px;
-  min-width: 110px;
+  min-width: 0;
   height: var(--pl-control-h);
   background: transparent;
   border-color: transparent;
@@ -327,6 +420,20 @@
 
 .pl-actions > .pl-btn--primary {
   margin-left: var(--pl-2);
+}
+
+/* "More": the folded groups' actions; shown only on a narrow planner. */
+.pl-more {
+  display: none;
+}
+
+/* The rows and the task form under them (a drawer when narrow). */
+.pl-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
 }
 
 /* The save button wears a dot while there are unsaved changes. */
@@ -479,16 +586,17 @@
   position: absolute;
   height: 15px;
   border-radius: 3px;
-  opacity: 0.9;
   overflow: hidden;
   border-right: 1px solid var(--pl-paper);
 }
 
 .pl-timeline__phase span {
   display: block;
-  padding: 1px 6px;
-  color: #ffffff;
-  font-size: 10.5px;
+  padding: 0 6px;
+  /* The colour is set per phase (inkOn: white or near-black, whichever reads). */
+  color: inherit;
+  font-size: 11px;
+  line-height: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -616,14 +724,14 @@
 }
 
 .pl-split {
-  background: #e2e8f0;
+  background: var(--pl-split);
   cursor: col-resize;
   border-left: 1px solid var(--pl-paper-rule);
   border-right: 1px solid var(--pl-paper-rule);
 }
 
 .pl-split:hover {
-  background: color-mix(in srgb, var(--accent) 35%, #e2e8f0);
+  background: color-mix(in srgb, var(--accent) 35%, var(--pl-split));
 }
 
 .pl-split--head,
@@ -717,7 +825,7 @@
 }
 
 .pl-cell__text--empty {
-  color: #8a94a3;
+  color: var(--pl-paper-faint);
   font-style: italic;
 }
 
@@ -747,7 +855,7 @@
   width: 100%;
   height: 22px;
   padding: 1px 5px;
-  background: #ffffff;
+  background: var(--pl-field);
   color: var(--pl-paper-ink);
   border: 1px solid var(--pl-teal);
   border-radius: 3px;
@@ -780,7 +888,7 @@
 }
 
 .pl-caret:hover {
-  background: #e2e8f0;
+  background: var(--pl-split);
   color: var(--pl-paper-ink);
 }
 
@@ -791,7 +899,7 @@
 
 .pl-badge {
   color: var(--pl-paper-dim);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .pl-empty {
@@ -930,7 +1038,7 @@
 
 /* Tree editing in the task sheet: a grip on hover, a ghost while dragging. */
 .pl-grip {
-  color: #94a3b8;
+  color: var(--pl-paper-grip);
   font-size: 12px;
   opacity: 0;
   margin-right: auto;
@@ -1007,6 +1115,7 @@ body.pl-dragging * {
 
 .pl-details {
   max-height: min(340px, 40vh);
+  min-height: 0;
   overflow-y: auto;
   background: var(--panel);
   border-top: 1px solid var(--line);
@@ -1081,7 +1190,7 @@ body.pl-dragging * {
 
 .pl-details__title {
   margin: 0 0 var(--pl-2);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1192,7 +1301,7 @@ body.pl-dragging * {
   background: var(--raised);
   border-color: var(--line);
   color: var(--text-dim);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* The chosen colour: a ring in the text colour, clear of the swatch. */
@@ -1452,7 +1561,7 @@ body.pl-dragging * {
 
 .dp__dow {
   text-align: center;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
   padding: 2px 0 4px;
 }
@@ -1615,13 +1724,86 @@ body.pl-dragging * {
   }
 }
 
-@container planner (max-width: 720px) {
+@container planner (max-width: 900px) {
+  /* The task toolbar keeps adding, deleting, zoom, the filter and
+     Details on one line; the rest folds into its More menu. */
+  .pl-tools .pl-fold {
+    display: none;
+  }
+
+  .pl-tools .pl-more {
+    display: inline-flex;
+  }
+
+  /* The task form becomes a drawer over the chart's right side, so the
+     task rows keep the whole height (rather than losing 40% of it). */
+  .pl-details {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 88%);
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    box-shadow: var(--pl-shadow);
+  }
+
+  .pl-details__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container planner (max-width: 760px) {
+  /* The plan-wide actions fold into the bar's More menu, beside Done. */
+  .pl-actions .pl-fold {
+    display: none;
+  }
+
+  .pl-actions .pl-more {
+    display: inline-flex;
+  }
+
   .pl-actions .pl-btn:not(.pl-btn--primary) .pl-btn__label {
     display: none;
   }
 
+  #planner-bar {
+    gap: var(--pl-2);
+    padding: 0 var(--pl-2);
+  }
+
+  .pl-title__mark {
+    display: none;
+  }
+
+  .pl-tab {
+    padding: 0 8px;
+  }
+
+  .pl-filter {
+    width: 124px;
+  }
+
   .pl-timeline__date {
     display: none;
+  }
+}
+
+@container planner (max-width: 560px) {
+  /* The narrowest (a 640px window with the sidebar open): tighter tabs
+     and a shorter stub of the name keep Done in view. */
+  .pl-title {
+    min-width: 72px;
+  }
+
+  .pl-tab {
+    padding: 0 6px;
+  }
+
+  .pl-actions > .pl-btn--primary {
+    margin-left: 0;
   }
 }
 

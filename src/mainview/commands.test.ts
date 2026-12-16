@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { addCommandSource, allCommands, commandsFromMenus, rankCommands, registerCommand, registerShellCommands, runCommand } from "./commands";
+import { addCommandSource, allCommands, commandsFromMenus, matchTier, rankCommands, registerCommand, registerShellCommands, runCommand } from "./commands";
 
 test("menus flatten into commands: separators, headings and disabled entries skipped", () => {
   const ran: string[] = [];
@@ -46,4 +46,46 @@ test("palette ranking: best match first, recent lifted, empty query lists recent
   expect(rankCommands(commands, "py", []).map((r) => r.command.id)).toEqual(["b"]);
   expect(rankCommands(commands, "s", ["b"])[0]!.command.id).toBe("b");
   expect(rankCommands(commands, "", ["c"]).map((r) => r.command.id)).toEqual(["c", "b", "a"]);
+});
+
+test("strict palette ranking: recent, then core commands, then the rest, with nothing typed", () => {
+  const make = (id: string, title: string, category?: string) => ({ id, title, category, run: () => {} });
+  const commands = [
+    make("plugin.b64", "Encode: Base64", "Code"),
+    make("csv", "Sort CSV rows", "CSV"),
+    make("menu.file.new-note", "New note", "File"),
+    make("go.page", "Page…", "Go to"),
+    make("settings", "Settings"),
+    make("menu.file.save", "Save", "File"),
+  ];
+  const ids = rankCommands(commands, "", ["menu.file.save"], { strict: true }).map((r) => r.command.id);
+  expect(ids).toEqual(["menu.file.save", "menu.file.new-note", "go.page", "settings", "plugin.b64", "csv"]);
+});
+
+test("strict palette ranking: whole words first, scattered letters dropped", () => {
+  const make = (id: string, title: string, category?: string, keywords?: string) => ({ id, title, category, keywords, run: () => {} });
+  const commands = [
+    make("menu.view.theme-light", "Theme › Light", "View", "theme appearance"),
+    make("menu.view.theme-dark", "Theme › Dark", "View", "theme appearance"),
+    make("menu.view.theme-system", "Theme › System", "View", "theme appearance"),
+    make("print", "Hide the title in print", "Export"),
+    make("palette", "Command palette", "View"),
+    make("templates", "New note from a template…", "File"),
+    make("hm", "The menu", "Help"),
+  ];
+  const theme = rankCommands(commands, "theme", [], { strict: true });
+  expect(theme.map((r) => r.command.id)).toEqual(["menu.view.theme-dark", "menu.view.theme-light", "menu.view.theme-system"]);
+  expect(theme[0]!.label).toBe("View: Theme › Dark");
+  expect(theme.length).toBeLessThanOrEqual(6);
+  // Initials still find a command; words in any order too.
+  expect(rankCommands(commands, "cp", [], { strict: true }).map((r) => r.command.id)).toEqual(["palette"]);
+  expect(rankCommands(commands, "template new", [], { strict: true })[0]!.command.id).toBe("templates");
+  // Inside a word counts below a word start.
+  expect(rankCommands(commands, "plate", [], { strict: true }).map((r) => r.command.id)).toEqual(["templates"]);
+});
+
+test("matchTier: the reasons a label fits, best first", () => {
+  expect(matchTier("theme", "View: Theme › Light")!.positions).toEqual([6, 7, 8, 9, 10]);
+  expect(matchTier("tme", "View: Theme › Light")).toBeNull();
+  expect(matchTier("look", "Settings", "appearance look")!.tier).toBe(1);
 });

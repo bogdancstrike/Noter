@@ -41,6 +41,8 @@ import {
   list,
   newPage,
   paragraph,
+  pageWordCount,
+  docWordCount,
   sequenceBlock,
   table,
   tableRow,
@@ -1655,5 +1657,17 @@ describe("copying blocks", () => {
     expect(first!.id).not.toBe(second!.id);
     if (first!.kind !== "list" || second!.kind !== "list") return;
     expect(first!.items[0]!.id).not.toBe(second!.items[0]!.id);
+  });
+});
+
+describe("word counts", () => {
+  test("a page's words, and the note's as the sum of its pages'", () => {
+    const one = newPage("One", [heading("Two words"), paragraph("three <b>more</b> words")]);
+    const two = newPage("Two", [paragraph("")]);
+    expect(pageWordCount(one)).toBe(5);
+    expect(pageWordCount(two)).toBe(0);
+    const doc = emptyDoc();
+    doc.pages = [one, two];
+    expect(docWordCount(doc)).toBe(5);
   });
 });

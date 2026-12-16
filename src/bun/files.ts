@@ -23,7 +23,7 @@ import { PROJECT_EXTENSIONS, writeProject } from "./projectfiles";
 export const ROOT_DIR = join(homedir(), "Noter");
 export const PREFS_PATH = join(ROOT_DIR, "preferences.json");
 
-const RECENT_LIMIT = 8;
+const RECENT_LIMIT = 10;
 
 /** What a fresh install starts with; also the fallback for anything unreadable. */
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -346,6 +346,12 @@ function writePrefs(): void {
 
 export function rememberRecent(path: string): void {
   recent = [path, ...recent.filter((entry) => entry !== path)].slice(0, RECENT_LIMIT);
+  writePrefs();
+}
+
+/** Empties the recent list (File › Open recent › Clear the list). */
+export function clearRecent(): void {
+  recent = [];
   writePrefs();
 }
 

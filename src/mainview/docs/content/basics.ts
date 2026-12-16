@@ -43,7 +43,7 @@ A note can hold a whole project (Project › Module › Page), or you can keep o
     {
       id: "first-note",
       title: "Your first note",
-      body: `1. Press \`Ctrl N\` for a new note, or \`Ctrl Alt T\` to start from a template (meeting notes, an ADR, a design document…). See [Templates](doc:templates/overview).
+      body: `1. Press \`Ctrl N\` for a new note, or \`Ctrl Shift T\` to start from a template (meeting notes, an ADR, a design document…). See [Templates](doc:templates/overview).
 2. Click the title at the top of the page and give it a name. \`F2\` renames the note itself (the name in the title bar).
 3. Start typing. Press \`/\` on an empty line to pick a block: a heading, a list, a table, a code block, a diagram, a Kanban board and more. Markdown works as you type: \`# \` makes a heading, \`- \` a list, \`[ ] \` a to-do. See [Writing](doc:writing/blocks).
 4. Add pages with the **+** at the top of the explorer, or \`Ctrl Alt N\`. See [Creating pages](doc:pages/creating).
@@ -56,7 +56,7 @@ For a guided project, open [Hands-on tutorials](doc:tutorials) and choose **Open
       title: "Saving and drafts",
       body: `**\`Ctrl S\` writes the file.** Nothing is written to your note file until you save it. \`Ctrl Shift S\` saves under another name or format, and **File › Save every open note** saves them all.
 
-**Drafts keep your work safe in between.** While a note has unsaved changes, Noter keeps a copy of it as a *draft* (in \`~/Noter/drafts\`), written a moment after you stop typing. If Noter closes or the computer goes down, the next start brings every unsaved note back in its tab, still marked unsaved. Saving, closing the note, or undoing back to the saved state removes its draft. This is like Sublime Text's "hot exit". It is on by default: [Settings › General](doc:settings/general) turns it off.
+**Drafts keep your work safe in between.** While a note has unsaved changes, Noter keeps a copy of it as a *draft* (in \`~/Noter/drafts\`), written a moment after you stop typing. If Noter closes or the computer goes down, the next start brings every unsaved note back in its tab, still marked unsaved. Saving, closing the note, or undoing back to the saved state removes its draft. It is on by default: [Settings › General](doc:settings/general) turns it off.
 
 **Sessions.** Noter also reopens the notes that were open last time, each on the page it was on, and the split view layout (see [Split view](doc:split-view/overview)). This is also a switch in Settings › General.
 
@@ -70,7 +70,7 @@ Other things worth knowing:
     {
       id: "help",
       title: "Finding your way",
-      body: `- **This documentation**: **Documentation** in the menu bar, or \`F1\`. The search box at the top of the contents (\`Ctrl F\` while it is open) filters every section.
+      body: `- **This documentation**: **Documentation** in the menu bar, or \`Shift F1\` (\`F1\` is the shortcut sheet). The search box at the top of the contents (\`Ctrl F\` while it is open) filters every section.
 - **The command palette**: \`Ctrl Shift P\` lists every command by name, with its shortcut. Type a few letters of what you want. See [The command palette](doc:search/palette).
 - **The shortcut list**: \`?\` (when you are not typing), or **View › Keyboard shortcuts**. The same list is in [Keyboard shortcuts](doc:keyboard/all).
 - **Right-click** almost anything (words, a block, a page in the sidebar, a tab) to see what it offers.
@@ -98,12 +98,12 @@ export const theWindow: DocChapter = {
 
 | Menu | What is in it |
 | --- | --- |
-| **File** | New note (\`Ctrl N\`), new note from a template (\`Ctrl Alt T\`), add a page or directory (\`Ctrl Alt N\`), today's daily note (\`Ctrl Alt D\`), open, import, recent notes, save, page setup, every export, close and quit. |
+| **File** | New note (\`Ctrl N\`), new note from a template (\`Ctrl Shift T\`), add a page or directory (\`Ctrl Alt N\`), today's daily note (\`Ctrl Alt D\`), open, import, recent notes, save, page setup, every export, close and quit. |
 | **Edit** | Undo and redo, find and replace on the page, Find in notes, and the block commands: cut, copy, paste, duplicate, delete, move up and down. In the diagram studio it acts on the drawing. |
 | **Insert** | Every kind of block, the diagram and sequence starters (network, campus, flow, cloud, ERD, BPMN, racks; sign-in, write path, retry), a plan from a file, an embed, a base, and a new page. |
 | **Project** | Project plans: new plan, open a Microsoft Project file, open the planner for a plan in this note, the plan exports, and a check of whether \`.mpp\` files can be opened here. |
 | **View** | Next and previous page or note, diagram zoom, split view, the graph view, the theme, the command palette, the sidebar, interface size, and the shortcut lists. |
-| **Documentation** | This page (\`F1\`). |
+| **Documentation** | This page (\`Shift F1\`). |
 | **Settings** | The settings page (\`Ctrl ,\`). See [Settings](doc:settings/overview). |
 
 Every menu entry is also a command in the [command palette](doc:search/palette), so you can run any of them by name.`,
@@ -167,7 +167,7 @@ By default the page uses the whole width of the document area. **Settings › Ap
 | **Canvas** | Double-click a canvas block, or **Open canvas**. A Drawing page is a canvas that fills the page. See [Drawing](doc:page-types/drawing). |
 | **Graph view** | \`Ctrl G\`, \`Ctrl Shift G\`. See [Graph view](doc:graph/graph-view). |
 | **Settings** | \`Ctrl ,\` or the menu bar. |
-| **Documentation** | \`F1\` or the menu bar. Opening Settings closes it, and the other way round. |
+| **Documentation** | \`Shift F1\` or the menu bar. Opening Settings closes it, and the other way round. |
 
 Clicking a page in the sidebar also closes Settings and the documentation.`,
     },

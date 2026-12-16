@@ -15,7 +15,7 @@ export const templates: DocChapter = {
       title: "Using a template",
       body: `A template is a ready-made note or page: headings, hints in grey, tables and typed properties (status, owner, date…) so [Bases](doc:writing/bases) can index what you write.
 
-- **File › New note from a template…** (\`Ctrl Alt T\`) opens the gallery: search, categories on the left, and a preview of the pages, headings and properties on the right. Pick one, name the note, press Enter. Tick **Use for every new note** to make it what \`Ctrl N\` makes.
+- **File › New note from a template…** (\`Ctrl Shift T\`) opens the gallery: search, categories on the left, and a preview of the pages, headings and properties on the right. Pick one, name the note, press Enter. Tick **Use for every new note** to make it what \`Ctrl N\` makes.
 - **New page from a template**: **+ › Page** opens the same gallery for one page (Blank is selected first). See [New page from a template](doc:templates/new-page).
 - **Quick create**: the common ones (ADR, HLD, LLD, test case, meeting notes, runbook) are one click away in the "+" and right-click menus of the sidebar.`,
     },
@@ -30,7 +30,7 @@ export const templates: DocChapter = {
       title: "New page from a template",
       body: `**+ › Page** (or **New inside** on a page, or **New page here** on a directory) asks for a name and offers **Blank** (selected first) or any template, with the same preview. A template made for whole notes fills a single page; one with several pages puts them under the new page.
 
-To have new pages start from something other than Blank, set **Settings › Templates › New pages select**.`,
+To have new pages start from something other than Blank, set **Settings › Templates › New pages start from**.`,
     },
     {
       id: "your-own",
@@ -68,7 +68,7 @@ The switch beside each template hides it from the gallery (and from quick create
       body: `In [Settings › Templates](doc:settings/templates):
 
 - **New notes start from**: what \`Ctrl N\` makes without asking (Blank unless you change it). **File › New note from a template…** always asks.
-- **New pages select**: the template selected first when you add a page.
+- **New pages start from**: the template selected first when you add a page.
 
 Both lists offer every built-in and your own templates.`,
     },
@@ -112,7 +112,7 @@ The counter shows "3 of 12", and every match on the page is highlighted. The sea
       title: "Find in notes ( Ctrl Shift F )",
       body: `\`Ctrl Shift F\` (or **Edit › Find in notes…**) searches beyond the page, with the same Case, Word and Regex toggles.
 
-**Scope** (remembered; \`←\` \`→\` move between them):
+**Scope** (remembered; \`←\` \`→\` move between them). A scope that doesn't fit the page in front is greyed out, and its tooltip says why: a page with no pages above or under it is in no project, a top-level page is in no module, and a page outside every directory is in no directory. Then This note is searched instead.
 
 | Scope | Searches |
 | --- | --- |
@@ -128,7 +128,7 @@ The counter shows "3 of 12", and every match on the page is highlighted. The sea
 
 **Results** are grouped by note, then by page (shown as Project › Module › Page), with the kind of text, a snippet and a count. \`↑\` \`↓\` move; Enter or a click opens the result (from disk if needed), with the match selected; \`Ctrl Enter\` opens it and keeps the dialog. After a jump, \`F3\` keeps going on that page.
 
-**Replace across notes** (\`Ctrl Shift H\`, or the ⇄ button): type the replacement, then **Replace…** shows a preview of every change, grouped by note › page, the old words struck through and the new ones beside them. Every change has a box (and so do pages and notes), all ticked; untick what should stay. The heading counts what will change ("42 replacements in 7 notes").
+**Replace across notes** (\`Ctrl Shift H\`, or the ⇄ button): type the replacement, then **Replace…** (it says how much it would change, "Replace 12 in 3 notes…", and is off while nothing matches) shows a preview of every change, grouped by note › page, the old words struck through and the new ones beside them. Every change has a box (and so do pages and notes), all ticked; untick what should stay. The heading counts what will change ("42 replacements in 7 notes").
 
 - **Apply** changes open notes with one undo step each, and saved notes on disk directly: each file is backed up first (in \`~/.cache/noter/replace-undo\`), written in one step, and skipped if it changed since the preview.
 - A toast says "Replaced 42 in 7 notes · **Undo**". **Edit › Undo last replace across notes** does the same later. A note or file edited since is left as it is.

@@ -55,6 +55,7 @@ import {
   type Recurrence,
 } from "../shared/types";
 import { clear, closeMenu, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import { inkOn } from "../shared/personalize";
 import {
   addResource,
   addTask,
@@ -247,7 +248,10 @@ const rovingStop = new Map<string, string>();
 function roving(row: HTMLElement, preferred?: string): HTMLElement {
   const key = row.id;
   row.dataset.roving = "true";
-  const items = () => [...row.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+  // Buttons folded away on a narrow planner (display: none) are skipped;
+  // before the row is on the page none has a box yet, so all count.
+  const shown = (item: HTMLElement) => !row.isConnected || item.getClientRects().length > 0;
+  const items = () => [...row.querySelectorAll<HTMLElement>("button:not(:disabled)")].filter(shown);
   const all = items();
   const remembered = rovingStop.get(key);
   const stop =
@@ -255,6 +259,11 @@ function roving(row: HTMLElement, preferred?: string): HTMLElement {
     all.find((item) => item.id === preferred) ??
     all[0];
   for (const item of all) item.tabIndex = item === stop ? 0 : -1;
+  // Once laid out: if the stop was folded away, the first shown button takes it.
+  requestAnimationFrame(() => {
+    const visible = items();
+    if (visible.length && !visible.some((item) => item.tabIndex === 0)) visible[0]!.tabIndex = 0;
+  });
   row.addEventListener("focusin", (event) => {
     const item = event.target as HTMLElement;
     if (!item.id || !items().includes(item)) return;
@@ -341,6 +350,38 @@ function menuTool(spec: Omit<ToolSpec, "run" | "menu">, entries: () => MenuEntry
     event.stopPropagation();
     plannerMenu(button, entries(), true);
   });
+  return button;
+}
+
+/**
+ * Narrow planners fold part of a toolbar into a "More" menu (see the
+ * container queries at the end of planner.css): the folded groups carry
+ * `.pl-fold` and are hidden, and the More button, hidden on wide
+ * planners, offers the same actions from the same specs — so nothing is
+ * out of reach and nothing needs a horizontal scroll.
+ */
+function specEntry(spec: ToolSpec): MenuEntry {
+  return {
+    label: spec.label,
+    shortcut: spec.keys,
+    disabled: spec.disabled,
+    checked: spec.pressed,
+    className: spec.variant === "danger" ? "danger" : undefined,
+    run: spec.run,
+  };
+}
+
+/** A toolbar group that folds into the More menu on a narrow planner. */
+function foldGroup(label: string, ...controls: (HTMLElement | null)[]): HTMLElement {
+  const box = group(label, ...controls);
+  box.classList.add("pl-fold");
+  return box;
+}
+
+/** The More button: only shown when the planner is narrow enough to fold groups away. */
+function moreTool(id: string, hint: string, entries: () => MenuEntry[]): HTMLButtonElement {
+  const button = menuTool({ id, icon: "lucide:ellipsis", label: "More", hint, iconOnly: true }, entries);
+  button.classList.add("pl-more");
   return button;
 }
 
@@ -561,28 +602,39 @@ function barActions(): HTMLElement {
     save.prepend(h("span.pl-dirty", { "aria-hidden": "true" }));
     save.setAttribute("aria-label", "Save (unsaved changes)");
   }
+  const undoSpec: ToolSpec = { id: "pl-undo", icon: "lucide:undo-2", label: "Undo", keys: `${MOD} Z`, iconOnly: true, disabled: !canUndo(), run: () => undo() };
+  const redoSpec: ToolSpec = { id: "pl-redo", icon: "lucide:redo-2", label: "Redo", keys: `${MOD} Shift Z`, iconOnly: true, disabled: !canRedo(), run: () => redo() };
+  const discardSpec: ToolSpec = {
+    id: "pl-discard",
+    icon: "lucide:rotate-ccw",
+    label: "Discard changes",
+    hint: "Go back to the plan as it was last saved (or opened)",
+    disabled: !state.dirty,
+    run: () => discardDialog(),
+  };
+  // Folded away on a narrow planner: all of it is in More, before Done.
+  const more = moreTool("pl-bar-more", "Undo, redo, save, export and the shortcuts", () => [
+    specEntry(undoSpec),
+    specEntry(redoSpec),
+    { separator: true },
+    { label: state.dirty ? "Save (unsaved changes)" : "Save", shortcut: `${MOD} S`, run: () => void file.save() },
+    specEntry(discardSpec),
+    { label: "Export", submenu: exportEntries },
+    { separator: true },
+    { label: "Keyboard shortcuts", shortcut: "F1", run: () => helpHandler() },
+  ]);
   const row = h(
     "div.pl-actions",
     { id: "pl-actions", role: "toolbar", "aria-label": "Plan" },
-    group(
-      "History",
-      tool({ id: "pl-undo", icon: "lucide:undo-2", label: "Undo", keys: `${MOD} Z`, iconOnly: true, disabled: !canUndo(), run: () => undo() }),
-      tool({ id: "pl-redo", icon: "lucide:redo-2", label: "Redo", keys: `${MOD} Shift Z`, iconOnly: true, disabled: !canRedo(), run: () => redo() }),
-    ),
-    group(
+    foldGroup("History", tool(undoSpec), tool(redoSpec)),
+    foldGroup(
       "File",
-      tool({
-        id: "pl-discard",
-        icon: "lucide:rotate-ccw",
-        label: "Discard changes",
-        hint: "Go back to the plan as it was last saved (or opened)",
-        disabled: !state.dirty,
-        run: () => discardDialog(),
-      }),
+      tool(discardSpec),
       save,
       menuTool({ id: "pl-export", icon: "lucide:download", label: "Export", hint: "Write the plan out: Project, Excel, CSV, pictures, PDF, Word" }, exportEntries),
     ),
-    group("Help", helpButton()),
+    foldGroup("Help", helpButton()),
+    more,
     tool({ id: "pl-done", icon: "lucide:check", label: "Done", hint: "Back to the page", keys: "Esc", keep: true, variant: "primary", run: () => planner.close() }),
   );
   return roving(row);
@@ -763,8 +815,9 @@ function ganttView(project: Project): HTMLElement {
     tools(project),
     timelineStrip(project, info),
     legend(project),
-    stage,
-    state.plan.details && selected ? details(project, info) : null,
+    // The rows and the task form under them; on a narrow planner the
+    // form is a drawer over this area's right side (planner.css).
+    h("div.pl-work", {}, stage, state.plan.details && selected ? details(project, info) : null),
   );
 }
 
@@ -886,16 +939,23 @@ function baselineButton(project: Project): HTMLElement {
 }
 
 /** The Gantt chart's view controls: zoom, what is drawn, today. */
-function viewControls(project: Project): HTMLElement {
+function viewSpecs(project: Project): ToolSpec[] {
   const view = project.view;
+  return [
+    { id: "pl-critical", icon: "lucide:route", label: "Critical path", hint: "Show the tasks that decide the finish date, in red", pressed: view.critical, run: () => toggleView("critical") },
+    { id: "pl-links", icon: "lucide:spline", label: "Links", hint: "Show the arrows between linked tasks", pressed: view.links, run: () => toggleView("links") },
+    { id: "pl-today", icon: "lucide:locate-fixed", label: "Today", hint: "Scroll the chart to today (the status date)", run: () => scrollToDay(statusDay(project)) },
+  ];
+}
+
+/** The Gantt chart's view controls: zoom, what is drawn, today (folded into More when narrow). */
+function viewControls(project: Project): HTMLElement {
+  const [critical, links, today] = viewSpecs(project).map(tool);
   return h(
     "div.pl-group",
     { role: "group", "aria-label": "View" },
     zoomControl(project),
-    tool({ id: "pl-critical", icon: "lucide:route", label: "Critical path", hint: "Show the tasks that decide the finish date, in red", pressed: view.critical, run: () => toggleView("critical") }),
-    tool({ id: "pl-links", icon: "lucide:spline", label: "Links", hint: "Show the arrows between linked tasks", pressed: view.links, run: () => toggleView("links") }),
-    baselineButton(project),
-    tool({ id: "pl-today", icon: "lucide:locate-fixed", label: "Today", hint: "Scroll the chart to today (the status date)", run: () => scrollToDay(statusDay(project)) }),
+    h("div.pl-group.pl-fold", { role: "none" }, critical!, links!, baselineButton(project), today!),
   );
 }
 
@@ -950,6 +1010,48 @@ function tools(project: Project): HTMLElement {
   const picked = state.plan.selection.length;
   const none = !picked;
   const { summary } = outline(project.tasks);
+  const hasOutline = summary.some(Boolean);
+  const addSpecs: ToolSpec[] = [
+    { id: "pl-add-milestone", icon: "lucide:diamond", label: "Milestone", hint: "Add a milestone: a moment, no duration", keys: "Shift Insert", run: () => addAndName(true) },
+    { id: "pl-add-recurring", icon: "lucide:repeat", label: "Recurring", hint: "Add a task that repeats: a summary with one task per occurrence", run: () => recurrenceDialog(project, null) },
+  ];
+  const outlineSpecs: ToolSpec[] = [
+    { id: "pl-outdent", icon: "lucide:arrow-left", label: "Outdent", hint: "Outdent: one level up the outline", keys: "Alt Shift ←", iconOnly: true, disabled: none, run: () => outdent() },
+    { id: "pl-indent", icon: "lucide:arrow-right", label: "Indent", hint: "Indent: under the task above", keys: "Alt Shift →", iconOnly: true, disabled: none, run: () => indent() },
+    { id: "pl-up", icon: "lucide:arrow-up", label: "Move up", keys: "Alt Shift ↑", iconOnly: true, disabled: none, run: () => move(-1) },
+    { id: "pl-down", icon: "lucide:arrow-down", label: "Move down", keys: "Alt Shift ↓", iconOnly: true, disabled: none, run: () => move(1) },
+  ];
+  const linkSpecs: ToolSpec[] = [
+    { id: "pl-link", icon: "lucide:link", label: "Link", hint: "Link the picked tasks in order, each finishing before the next starts", keys: `${MOD} F2`, disabled: picked < 2, run: () => linkSelected() },
+    { id: "pl-unlink", icon: "lucide:unlink", label: "Unlink", hint: "Remove the picked tasks' links", keys: `${MOD} Shift F2`, disabled: none, run: () => unlinkSelected() },
+    {
+      id: "pl-split",
+      icon: "lucide:scissors",
+      label: "Split",
+      hint: "Split a task: then click its bar where the pause should start",
+      pressed: state.plan.splitting,
+      run: () => {
+        state.plan.splitting = !state.plan.splitting;
+        paint("planner");
+        if (state.plan.splitting) toast("Click a bar where the pause should go. Esc cancels.", "info");
+      },
+    },
+  ];
+  const has = project.tasks.some((task) => task.baseline);
+  // On a narrow planner the folded groups' actions, in the toolbar's order.
+  const more = moreTool("pl-tools-more", "More task and view actions", () => [
+    { group: "Add" },
+    ...addSpecs.map(specEntry),
+    { group: "Outline" },
+    ...outlineSpecs.map(specEntry),
+    hasOutline ? { label: "Outline", submenu: () => outlineEntries(project) } : null,
+    { group: "Links" },
+    ...linkSpecs.map(specEntry),
+    { group: "View" },
+    ...viewSpecs(project).map(specEntry),
+    { label: has ? "Save the baseline again" : "Set baseline", run: () => saveBaseline() },
+    { label: "Show baseline bars", checked: has && project.view.baseline, disabled: !has, run: () => toggleView("baseline") },
+  ].filter((entry): entry is MenuEntry => entry !== null));
   const row = h(
     "div.pl-tools",
     { id: "pl-tools", role: "toolbar", "aria-label": "Tasks" },
@@ -965,34 +1067,10 @@ function tools(project: Project): HTMLElement {
         variant: "accent",
         run: () => addAndName(false),
       }),
-      tool({ id: "pl-add-milestone", icon: "lucide:diamond", label: "Milestone", hint: "Add a milestone: a moment, no duration", keys: "Shift Insert", run: () => addAndName(true) }),
-      tool({ id: "pl-add-recurring", icon: "lucide:repeat", label: "Recurring", hint: "Add a task that repeats: a summary with one task per occurrence", run: () => recurrenceDialog(project, null) }),
+      h("div.pl-group.pl-fold", { role: "none" }, ...addSpecs.map(tool)),
     ),
-    group(
-      "Outline",
-      tool({ id: "pl-outdent", icon: "lucide:arrow-left", label: "Outdent", hint: "Outdent: one level up the outline", keys: "Alt Shift ←", iconOnly: true, disabled: none, run: () => outdent() }),
-      tool({ id: "pl-indent", icon: "lucide:arrow-right", label: "Indent", hint: "Indent: under the task above", keys: "Alt Shift →", iconOnly: true, disabled: none, run: () => indent() }),
-      tool({ id: "pl-up", icon: "lucide:arrow-up", label: "Move up", keys: "Alt Shift ↑", iconOnly: true, disabled: none, run: () => move(-1) }),
-      tool({ id: "pl-down", icon: "lucide:arrow-down", label: "Move down", keys: "Alt Shift ↓", iconOnly: true, disabled: none, run: () => move(1) }),
-      summary.some(Boolean) ? outlineButton(project) : null,
-    ),
-    group(
-      "Links",
-      tool({ id: "pl-link", icon: "lucide:link", label: "Link", hint: "Link the picked tasks in order, each finishing before the next starts", keys: `${MOD} F2`, disabled: picked < 2, run: () => linkSelected() }),
-      tool({ id: "pl-unlink", icon: "lucide:unlink", label: "Unlink", hint: "Remove the picked tasks' links", keys: `${MOD} Shift F2`, disabled: none, run: () => unlinkSelected() }),
-      tool({
-        id: "pl-split",
-        icon: "lucide:scissors",
-        label: "Split",
-        hint: "Split a task: then click its bar where the pause should start",
-        pressed: state.plan.splitting,
-        run: () => {
-          state.plan.splitting = !state.plan.splitting;
-          paint("planner");
-          if (state.plan.splitting) toast("Click a bar where the pause should go. Esc cancels.", "info");
-        },
-      }),
-    ),
+    foldGroup("Outline", ...outlineSpecs.map(tool), hasOutline ? outlineButton(project) : null),
+    foldGroup("Links", ...linkSpecs.map(tool)),
     group(
       "Delete",
       tool({
@@ -1006,6 +1084,7 @@ function tools(project: Project): HTMLElement {
         run: () => confirmRemove(),
       }),
     ),
+    more,
     h("span.pl-tools__fill", {}),
     viewControls(project),
     group(
@@ -1684,8 +1763,10 @@ function timelineStrip(project: Project, info: TaskInfo[]): HTMLElement {
     laneEnds[lane] = entry.finish;
     const left = pct(entry.start);
     const width = Math.max(0.4, pct(entry.finish + 1) - left);
+    // The label in whichever of white or near-black reads on the phase's colour.
+    const fill = task.color || phaseColour(phases[i]!);
     parts.push(
-      `<div class="pl-timeline__phase" style="left:${left}%;width:${width}%;top:${3 + lane * 17}px;background:${task.color || phaseColour(phases[i]!)}" title="${escapeAttr(task.name)} \u00b7 ${formatDate(isoDate(entry.start))} \u2192 ${formatDate(isoDate(entry.finish))}"><span>${escapeAttr(task.name)}</span></div>`,
+      `<div class="pl-timeline__phase" style="left:${left}%;width:${width}%;top:${3 + lane * 17}px;background:${fill};color:${inkOn(fill, "#000000")}" title="${escapeAttr(task.name)} \u00b7 ${formatDate(isoDate(entry.start))} \u2192 ${formatDate(isoDate(entry.finish))}"><span>${escapeAttr(task.name)}</span></div>`,
     );
   });
   project.tasks.forEach((task, i) => {

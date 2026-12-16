@@ -103,7 +103,12 @@ remembered):
     tag layouts, an orphan is a page with no tag.
 - **Groups**: rows of *query → colour*. A page takes the colour of the
   first group it matches. Pages no group matches keep the colour of their
-  top-level page. The legend lists the groups in use. A query is one or
+  top-level page. The colour key, a strip under the drawing (so it never
+  covers a dot, and its **Key** button folds it away), lists the groups in
+  use and the projects that colour two pages or more; when colour tells
+  no pages apart it is not shown. A layout with nothing to show says so
+  above the drawing ("No tags yet: add a `tags` property or a #tag to a
+  page.", "No links yet: link pages with [[ or @."). A query is one or
   more terms, and a page must match all of them:
   - `tag:#area/work`: the page has the tag, or a tag nested under it.
   - `path:Payments/API`: its directories' titles, then its own, start

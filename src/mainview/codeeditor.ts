@@ -166,7 +166,7 @@ const theme = EditorView.theme(
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#f8fafc", borderLeftWidth: "2px" },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
       { backgroundColor: "#334a6b" },
-    ".cm-gutters": { backgroundColor: "transparent", color: "#4b5b73", border: "none" },
+    ".cm-gutters": { backgroundColor: "transparent", color: "#7c8aa0", border: "none" }, // 5:1 on the block's #0f172a
     ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 14px", minWidth: "28px" },
     ".cm-activeLine": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "#94a3b8" },

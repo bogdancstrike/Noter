@@ -11,7 +11,8 @@
  *     pages above each one as a hint;
  *   - for `@` only, the dates Today, Tomorrow and Yesterday, and "Pick a
  *     date…" for the calendar;
- *   - "Create page …" when no page matches what was typed.
+ *   - last, "Create page …" for what was typed, unless a page already
+ *     has exactly that title.
  *
  * A chosen page becomes an ordinary page link (see `links.ts`), so
  * backlinks and the graph see it like any other: a mention just wears
@@ -108,7 +109,8 @@ const PICK_LABEL = "Pick a date…";
 
 /**
  * What the list offers for a trigger and its query: matching pages, then
- * (for `@`) the dates, then "Create page" when no page matched.
+ * (for `@`) the dates, then "Create page" for the typed text, unless a
+ * page of the note is already called that (case aside).
  */
 export function suggestions(
   trigger: Trigger,
@@ -119,14 +121,14 @@ export function suggestions(
 ): Choice[] {
   const typed = query.trim();
   const choices: Choice[] = rankPages(pages, typed, currentPageId);
-  const pageCount = choices.length;
   if (trigger === "@") {
     for (const date of dateShortcuts(now)) {
       if (!typed || fuzzyMatch(typed, date.label) || date.iso.startsWith(typed)) choices.push({ kind: "date", ...date });
     }
     if (!typed || fuzzyMatch(typed, "pick a date")) choices.push({ kind: "pick", label: PICK_LABEL });
   }
-  if (typed && pageCount === 0) choices.push({ kind: "create", title: typed });
+  const wanted = typed.toLowerCase();
+  if (typed && !pages.some((page) => titleOf(page).toLowerCase() === wanted)) choices.push({ kind: "create", title: typed });
   return choices;
 }
 

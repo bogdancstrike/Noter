@@ -579,15 +579,19 @@ export function gatherContents(doc: NoterDoc, depth = 2): ContentsEntry[] {
   return entries;
 }
 
-export function docWordCount(doc: NoterDoc): number {
+/** The words on one page: what the page header shows. */
+export function pageWordCount(page: DocPage): number {
   let words = 0;
-  for (const page of doc.pages) {
-    for (const block of page.blocks) {
-      const text = blockSummary(block);
-      if (text) words += text.split(/\s+/).filter(Boolean).length;
-    }
+  for (const block of page.blocks) {
+    const text = blockSummary(block);
+    if (text) words += text.split(/\s+/).filter(Boolean).length;
   }
   return words;
+}
+
+/** The words in the whole note (the status bar): the sum of its pages'. */
+export function docWordCount(doc: NoterDoc): number {
+  return doc.pages.reduce((total, page) => total + pageWordCount(page), 0);
 }
 
 export function countBlocks(doc: NoterDoc, kind: BlockKind): number {

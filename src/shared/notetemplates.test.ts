@@ -12,6 +12,7 @@ import {
   pagesFromSavedTemplate,
   placeholderValues,
   templateById,
+  templateName,
   templateSource,
 } from "./notetemplates";
 import { fromHtml, toHtml } from "./serialize";
@@ -163,5 +164,15 @@ describe("the template registry", () => {
     removeSecond();
     expect(templateById("test-plugin-template")).toBeUndefined();
     expect(allTemplates()).toHaveLength(NOTE_TEMPLATES.length);
+  });
+});
+
+describe("templateName", () => {
+  test("the blank template is a Blank page when it makes a page", () => {
+    const blank = templateById("blank")!;
+    expect(templateName(blank, "page")).toBe("Blank page");
+    expect(templateName(blank, "note")).toBe("Blank note");
+    const other = allTemplates().find((template) => template.id !== "blank")!;
+    expect(templateName(other, "page")).toBe(other.name);
   });
 });

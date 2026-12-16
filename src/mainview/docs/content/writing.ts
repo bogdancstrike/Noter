@@ -243,9 +243,9 @@ Links to web addresses: select the words and use the link button, or type \`[tex
 
 - the note's **pages**, filtered by what you type after the \`@\`, which make a **mention**: a chip that links to the page (click it to go there). Mentions count as links, for backlinks and the graph, where they are drawn dashed;
 - **Today**, **Tomorrow** and **Yesterday**, and **Pick a date…** (a calendar), which insert the date as \`YYYY-MM-DD\`;
-- **Create page**, when no page matches what you typed.
+- last, **Create page “…”** with what you typed (a new page beside this one), unless a page has that title already.
 
-\`↑\` \`↓\` move, Enter or Tab choose, Esc closes and leaves what you typed.`,
+\`↑\` \`↓\` move, Enter or Tab choose, Esc closes and leaves what you typed. A space typed straight after an inserted link or date is the one already put there, so you never get two.`,
     },
     {
       id: "hover-preview",

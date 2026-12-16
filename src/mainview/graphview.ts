@@ -1,6 +1,7 @@
 import { findBlock, newGraphPage, pageById } from "../shared/document";
 import { DEFAULT_FORCES, FORCE_LIMITS, ForceSim, normalizeForces, type ForceParams, type SimLink } from "../shared/forcesim";
 import { groupMatcher, normalizeGroups, type GraphGroup, type GroupSubject } from "../shared/graphgroups";
+import { colourKey, graphHint } from "../shared/graphlegend";
 import { directoryTreeItems, pageLinkKinds, tagLabel, tagNodeId, tagTreeItems, UNTAGGED_ID } from "../shared/graphmodel";
 import { linkGraph } from "../shared/links";
 import { ancestors, levelOf } from "../shared/pagetree";
@@ -127,6 +128,8 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 ];
 const MODE_KEY = "noter.graph.mode";
 const PREFS_KEY = "noter.graph.prefs";
+/** Whether the colour key is folded away ("1") or open. */
+const KEY_FOLDED = "noter.graph.keyFolded";
 
 type Orphans = "show" | "hide" | "only";
 
@@ -1100,16 +1103,45 @@ export function openGraph(options: GraphOptions = {}): void {
   const ctx = canvas.getContext("2d")!;
   const keysHelp = h("p.graph__sr", { id: "graph-keys", text: "Arrow keys go to the nearest page that way, Enter shows it beside the graph with where it is mentioned, Control+Enter opens it and keeps the graph, Shift+F10 opens its menu, Home goes to the open page." });
   const live = h("p.graph__sr", { "aria-live": "polite", role: "status" });
-  const legend = h("ul.graph__legend", { "aria-label": "Key" });
+  // The colour key: a strip under the canvas (never over a dot), shown
+  // only when colour groups pages, and folded away with its button.
+  const legend = h("ul.graph__legend", { id: "graph-key-list", "aria-label": "Key" });
+  let keyFolded = false;
+  try {
+    keyFolded = localStorage.getItem(KEY_FOLDED) === "1";
+  } catch {
+    // Not kept: it starts open.
+  }
+  const keyToggle = h("button.graph__keytoggle", {
+    type: "button",
+    "aria-controls": "graph-key-list",
+    title: "Show or hide the colour key",
+    onClick: () => foldKey(!keyFolded),
+  }) as HTMLButtonElement;
+  const keyBox = h("div.graph__key", { role: "group", "aria-label": "Colour key", hidden: true }, keyToggle, legend);
+  const foldKey = (folded: boolean) => {
+    keyFolded = folded;
+    legend.hidden = folded;
+    keyToggle.setAttribute("aria-expanded", String(!folded));
+    keyToggle.textContent = folded ? "Key \u25b8" : "Key \u25be";
+    try {
+      localStorage.setItem(KEY_FOLDED, folded ? "1" : "0");
+    } catch {
+      // Not kept: the graph still works.
+    }
+  };
+  foldKey(keyFolded);
+  // What a layout with nothing to show says, and how to fix it: a strip above the drawing, not on it.
+  const hint = h("p.graph__hint", { role: "status", hidden: true });
   const tagPanel = h("section.graph__tagpanel", { "aria-label": "Pages with this tag", hidden: true });
   const mentionsPanel = h("section.graph__tagpanel.graph__mentions", { "aria-label": "Where it's mentioned", hidden: true });
-  const stage = h("div.graph__stage", {}, canvas, legend, tagPanel, mentionsPanel, keysHelp, live);
+  const stage = h("div.graph__stage", {}, canvas, keyBox, tagPanel, mentionsPanel, keysHelp, live);
   const list = h("div.graph__list");
   const empty = h("p.graph__empty");
   // Reads the theme's colours for the canvas (it cannot use CSS variables).
   const probe = h("span.graph__probe", { "aria-hidden": "true" });
 
-  const root = h("div.graph", { role: "region", "aria-labelledby": "graph-title", tabindex: "-1" }, bar, stage, list, empty, probe);
+  const root = h("div.graph", { role: "region", "aria-labelledby": "graph-title", tabindex: "-1" }, bar, hint, stage, list, empty, probe);
   overlay = root;
 
   /* ---- colours ---- */
@@ -2304,23 +2336,48 @@ export function openGraph(options: GraphOptions = {}): void {
     list.replaceChildren(h("ul.graph__items", { "aria-label": "Pages, tags and their links" }, ...items));
   };
 
+  /**
+   * The colour key, under the canvas: only when colour tells groups of
+   * pages apart (colour groups, projects, notes or communities of two
+   * pages or more; `colourKey`), with the marks' meanings beside it.
+   */
   function drawLegend(): void {
     const used = applyGroups(data);
+    const pageNodes = data.nodes.filter((node) => node.kind === "page");
+    const swatches = colourKey(pageNodes, data.projects, used.map((at) => settings.groups[at]!));
+    keyBox.hidden = settings.list || !swatches.length;
+    if (!swatches.length) {
+      legend.replaceChildren();
+      return;
+    }
     const keys: HTMLElement[] = [];
     if (data.tagCount) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--tag", { "aria-hidden": "true" }), "Tag"));
     if (data.edges.some((edge) => edge.kind === "mention")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--mention", { "aria-hidden": "true" }), "@-mention"));
     if (data.edges.some((edge) => edge.kind === "also")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--also", { "aria-hidden": "true" }), "Also tagged"));
     if (data.nodes.some((node) => node.orphan && node.kind === "page")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--orphan", { "aria-hidden": "true" }), "Orphan (no links)"));
-    const groups = used.map((at) => settings.groups[at]!).map((group) => h("li", { title: group.query }, h("span.graph__swatch", { style: { background: group.color }, "aria-hidden": "true" }), group.query));
-    // The projects still shown in their own colour.
-    const fallback = data.projects.filter((project) => data.nodes.some((node) => node.project === project.id && node.color === node.baseColor));
     legend.replaceChildren(
+      ...swatches.slice(0, 12).map((swatch) => h("li", { title: swatch.title ?? swatch.label }, h("span.graph__swatch", { style: { background: swatch.color }, "aria-hidden": "true" }), swatch.label)),
+      ...(swatches.length > 12 ? [h("li", { text: `+ ${swatches.length - 12} more` })] : []),
       ...keys,
-      ...groups,
-      ...fallback.slice(0, 10).map((project) => h("li", {}, h("span.graph__swatch", { style: { background: project.color }, "aria-hidden": "true" }), project.title)),
-      ...(fallback.length > 10 ? [h("li", { text: `+ ${fallback.length - 10} more` })] : []),
     );
   }
+
+  /** Says what an empty layout lacks, and how to fix it (`graphHint`); `code` for the backticked words. */
+  function layoutHint(): string | null {
+    const narrowed = !!settings.filter.trim() || hiddenIds.size > 0 || !settings.links || !settings.mentions || !!chosen || settings.orphans === "only";
+    // Pages in scope, counted before orphans are hidden.
+    const pages = source === "note" ? state.doc.pages.length : (indexed?.graph.pageCount ?? data.pageCount);
+    return graphHint(
+      settings.mode,
+      {
+        pages,
+        tags: data.nodes.filter((node) => node.kind === "tag" && node.id !== UNTAGGED_ID).length,
+        links: data.edges.filter((edge) => edge.kind === "link" || edge.kind === "mention").length,
+      },
+      narrowed,
+    );
+  }
+  const hintNodes = (text: string) => text.split("`").map((part, at) => (at % 2 ? h("code", { text: part }) : part));
 
   /** Fetches the workspace graph for the scope, caches it, and draws it. */
   async function loadIndexed(query: ReturnType<typeof indexQuery>, relayout: boolean): Promise<void> {
@@ -2403,15 +2460,17 @@ export function openGraph(options: GraphOptions = {}): void {
     canvas.setAttribute("aria-label", `A ${MODES.find((mode) => mode.id === settings.mode)!.label.toLowerCase()} graph of ${count.textContent}. The List button shows it as a list.`);
     const waiting = source !== "note" && indexed?.key !== indexQuery().key;
     if (waiting && !data.nodes.length) count.textContent = "Loading…";
-    empty.textContent = data.nodes.length
-      ? ""
-      : waiting
-        ? "Reading the workspace…"
-        : settings.orphans === "only"
-        ? settings.mode === "tags" || settings.mode === "tagtree"
-          ? "No orphan pages: every page has a tag."
-          : "No orphan pages: every page has a link."
-        : "No pages match.";
+    // A layout with nothing to show says so over the drawing (or instead of it, when it is empty).
+    const nothing = waiting ? null : layoutHint();
+    hint.replaceChildren(...(nothing && data.nodes.length ? hintNodes(nothing) : []));
+    hint.hidden = !hint.firstChild;
+    const emptyText = () => {
+      if (waiting) return "Reading the workspace…";
+      if (nothing) return nothing.replace(/`/g, "");
+      if (settings.orphans !== "only") return "No pages match.";
+      return settings.mode === "tags" || settings.mode === "tagtree" ? "No orphan pages: every page has a tag." : "No orphan pages: every page has a link.";
+    };
+    empty.textContent = data.nodes.length ? "" : emptyText();
     empty.hidden = data.nodes.length > 0;
     stage.hidden = settings.list || !data.nodes.length;
     list.hidden = !settings.list || !data.nodes.length;

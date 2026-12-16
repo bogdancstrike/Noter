@@ -43,6 +43,7 @@ The settings are kept in \`~/Noter/preferences.json\`, together with the recent 
 | **Theme** | **System** follows your desktop's light or dark setting, live, as it changes. **Light** and **Dark** stay put. Also in **View › Theme**. | System |
 | **Interface size** | Scales the whole window, 70% to 160%. \`Ctrl +\`, \`Ctrl −\` and \`Ctrl 0\` change it too. | 100% |
 | **Page width** | **Full width** uses the whole document area; **Paper** shows the page at its printed width, like a sheet on a desk. | Full width |
+| **Page colour on screen** | **Follow theme** draws the page, the planner's task sheet and its Gantt chart dark in the dark theme; **Always white** shows them as they print. Printing, PDF and the saved file are always white. | Follow theme |
 
 Colours, fonts and shapes are in [Personalization](doc:settings/personalization).`,
     },
@@ -58,7 +59,6 @@ Colours, fonts and shapes are in [Personalization](doc:settings/personalization)
 | **Accent colour** | Buttons, selection, links and focus rings: Indigo, Blue, Teal, Green, Amber, Orange, Red, Pink, Grape, Violet or Slate. A colour too light or too dark for the theme is nudged so it stays readable. | The scheme's own |
 | **Colour scheme** | The background, panels and lines of the window: Default, Graphite, Nord, Solarized, Forest or Rosé, each in a light and a dark version. | Default |
 | **Highlight colour** | What highlighted text and search matches are marked with: Yellow, Green, Blue, Pink or Orange. | Yellow |
-| **Page in the dark theme** | **White paper** shows the page as it prints; **Dark page** is easier on the eyes at night. Printing and PDF are always on white. | White paper |
 
 **Text**
 
@@ -84,7 +84,7 @@ Colours, fonts and shapes are in [Personalization](doc:settings/personalization)
       body: `| Setting | What it does | Default |
 | --- | --- | --- |
 | **New notes start from** | What \`Ctrl N\` makes without asking: any built-in or your own template. *File › New note from a template…* always asks. | Blank |
-| **New pages select** | The template selected first when you add a page. | Blank |
+| **New pages start from** | The template selected first when you add a page. | Blank page |
 
 Below them:
 
@@ -124,7 +124,7 @@ All plugins are on by default. Which ones are off is remembered by the app (in i
     {
       id: "keyboard",
       title: "Keyboard",
-      body: `**Show every shortcut** opens the shortcut list (also \`?\` and **View › Keyboard shortcuts**). Every command is in the command palette (\`Ctrl Shift P\`) with its shortcut beside it. Shortcuts cannot be changed yet. The full list, searchable, is in [Keyboard shortcuts](doc:keyboard/all).`,
+      body: `Every command with its shortcut, grouped, with a filter at the top. To change one, press its shortcut, then the new keys: it needs \`Ctrl\` or \`Alt\` (or a function key), so typing never sets it off. \`Esc\` gives up and \`Backspace\` leaves the command with no key. A key the desktop takes first (\`Ctrl Alt T\` opens a terminal on Ubuntu) is refused; a key another command has asks whether to take it from that one. **Reset** puts one back, **Reset all to the defaults** every one. Changes apply at once: the menus, the command palette and the shortcut sheet show the new key. Keys marked *fixed* belong to one place (the find bar, the text, panes and comments) and stay as they are. **Show every shortcut** opens the sheet (\`F1\`).`,
     },
   ],
 };
@@ -159,7 +159,9 @@ export const personalize: DocChapter = {
       title: "Theme",
       body: `Noter has a light and a dark theme. **System** (the default) follows your desktop: GNOME's or KDE's light or dark setting, or \`GTK_THEME\`, and switches live when the desktop does. The Excalidraw canvas, Mermaid diagrams and the graph follow the theme too.
 
-The page itself stays white in the dark theme, as it prints, unless you choose **Dark page** in Settings › Personalization. Printed and exported files are always light.`,
+In the dark theme the page follows it and is dark too, on screen; choose **Always white** in Settings › Appearance › **Page colour on screen** to see it as it prints. Printed and exported files are always light.
+
+Both themes meet WCAG AA contrast: text and hints read at 4.5:1 or more against what they sit on, and controls at 3:1.`,
     },
     {
       id: "colours-fonts",
@@ -196,10 +198,10 @@ export const keyboard: DocChapter = {
       id: "basics",
       title: "How the keys work",
       body: `- On a Mac, read \`Cmd\` wherever this says \`Ctrl\`.
-- **\`F1\` opens this documentation**, anywhere outside the planner. In the planner, \`F1\` shows the planner's own keys.
-- \`?\` shows the shortcut list in a dialog, when you are not typing. It is also under **View › Keyboard shortcuts**.
+- **\`F1\` shows the shortcut sheet**, with a filter field: type a key (\`ctrl h\`) or what it does. In the planner, \`F1\` shows the planner's own keys. \`?\` does the same when you are not typing, and it is under **View › Keyboard shortcuts**.
+- **\`Shift F1\` opens this documentation.**
 - The command palette (\`Ctrl Shift P\`) shows each command's shortcut beside it, so it is a good way to learn them.
-- Shortcuts cannot be rebound yet.
+- Change a shortcut in **Settings › Keyboard**.
 
 Typing in a text field has priority: keys such as \`Ctrl D\` act on the field (a code block's next occurrence) rather than the page.`,
     },

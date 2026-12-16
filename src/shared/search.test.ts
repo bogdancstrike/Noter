@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { emptyDoc, heading, list, newPage, paragraph, table } from "./document";
-import { buildIndex, compileMatcher, docUnits, query, scopePageIds, snippetOf, DEFAULT_OPTIONS, type SearchOptions } from "./search";
+import { buildIndex, compileMatcher, docUnits, query, scopePageIds, scopeUnavailable, snippetOf, DEFAULT_OPTIONS, type SearchOptions } from "./search";
 
 function doc() {
   const note = emptyDoc("Search");
@@ -125,6 +125,27 @@ describe("search scopes", () => {
     expect(ids(scopePageIds(tree, "s1", "dir"))).toEqual(["s", "s1"]);
     expect(ids(scopePageIds(tree, "s", "dir"))).toEqual(["s", "s1"]);
     expect(ids(scopePageIds(tree, "l", "dir"))).toEqual(["a", "s", "s1", "l"]);
+  });
+
+  test("scopes that don't apply say why", () => {
+    const flat = [
+      { ...newPage("One"), id: "x", level: 0 },
+      { ...newPage("Two"), id: "y", level: 0 },
+    ];
+    for (const scope of ["project", "module", "dir"] as const) expect(scopeUnavailable(flat, "x", scope)).toBeString();
+    for (const scope of ["everywhere", "folder", "open", "note", "page"] as const) expect(scopeUnavailable(flat, "x", scope)).toBeNull();
+    expect(scopeUnavailable(pages, "a1x", "project")).toBeNull();
+    expect(scopeUnavailable(pages, "a1x", "module")).toBeNull();
+    expect(scopeUnavailable(pages, "a", "module")).toBeString();
+    expect(scopeUnavailable(pages, "a1x", "dir")).toBeString();
+    const tree = [
+      { ...newPage("Project A"), id: "a", level: 0 },
+      { ...newPage("Service"), id: "s", level: 1, folderKind: "Service" },
+      { ...newPage("Spec"), id: "s1", level: 2 },
+    ];
+    expect(scopeUnavailable(tree, "s1", "dir")).toBeNull();
+    expect(scopeUnavailable(tree, "s", "dir")).toBeNull();
+    expect(scopeUnavailable(tree, "a", "dir")).toBeString();
   });
 
   test("module falls back to the project at the top level", () => {

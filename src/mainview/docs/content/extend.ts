@@ -57,7 +57,7 @@ It prints what it made:
 Created plugin "my-tools":
   ~/Noter/plugins/my-tools/plugin.js
   ~/Noter/plugins/my-tools/README.md
-In Noter: Ctrl+Shift+P → "Plugins: Reload", then type its name.
+In Noter: Ctrl Shift P → "Plugins: Reload", then type its name.
 \`\`\`
 
 Then:

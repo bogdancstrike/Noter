@@ -15,10 +15,17 @@
  *   - Drag a row onto another: the top quarter puts it before, the
  *     bottom quarter after, the middle inside (see dnd.ts).
  *   - Right-click or "⋯" for everything else: rename, change kind,
- *     indent, outdent, move, duplicate, export, delete.
- *   - Keyboard (the tree has focus): ↑ ↓ move, ← → fold and unfold (or
- *     go to the parent / first child), Enter opens, F2 renames, Delete
- *     deletes, Alt Shift ← → outdents and indents, Alt Shift ↑ ↓ moves.
+ *     indent, outdent, move, duplicate, export, delete. The menu hangs
+ *     below the row and the row is outlined while it is open (rowmenu.ts).
+ *   - Keyboard: the rows are `treeitem`s of the explorer's one tree
+ *     (vaultview.ts), which moves the focus over them with ↑ ↓ Home End
+ *     and ← → (fold and unfold, or go to the parent / first child);
+ *     `pageRowKey` adds Enter (open), F2 (rename in place), Delete,
+ *     Alt Shift ← → (outdent, indent), Alt Shift ↑ ↓ (move), Ctrl A and
+ *     the Menu key.
+ *   - A new page, directory or template page takes the caret
+ *     (`focusNewPage`): its first empty block, or its title when no
+ *     name was given.
  *   - A filter box narrows the tree to matching pages and their parents.
  *
  * Under the page in front, its headings and drawings make an outline to
@@ -55,6 +62,7 @@ import { plainText } from "../shared/richtext";
 import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
+import { openRowMenu } from "./rowmenu";
 import { clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
 import { pagesFor, templateGallery } from "./templategallery";
 
@@ -71,6 +79,66 @@ let hooks: SidebarHooks = {};
 
 export function setSidebarHooks(next: SidebarHooks): void {
   hooks = next;
+}
+
+/* ------------------------------------------------------------------ *
+ * The caret after creating (A12)
+ * ------------------------------------------------------------------ */
+
+/** Puts the caret at the start (or, with `all`, selects all) of an editable field. */
+function caretInto(field: HTMLElement, all: boolean): void {
+  field.focus({ preventScroll: true });
+  const range = document.createRange();
+  range.selectNodeContents(field);
+  if (!all) range.collapse(true);
+  const chosen = window.getSelection();
+  chosen?.removeAllRanges();
+  chosen?.addRange(range);
+  field.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Where the caret goes in a page just made: its first empty text block
+ * (a template's first blank to fill), else its first text block; its
+ * title, all selected so typing replaces it, when the name was left
+ * empty (`named` false) or the page has no text block at all.
+ */
+function newPageField(doc: HTMLElement, named: boolean): { field: HTMLElement; all: boolean } | null {
+  const title = doc.querySelector<HTMLElement>('.sheet__title[contenteditable="true"]');
+  if (!named && title) return { field: title, all: true };
+  const fields = [...doc.querySelectorAll<HTMLElement>('.blk[data-block] .rt[contenteditable="true"], .blk[data-block] [contenteditable="true"]')];
+  const field = fields.find((entry) => !entry.textContent?.trim()) ?? fields[0];
+  if (field) return { field, all: false };
+  return title ? { field: title, all: true } : null;
+}
+
+/**
+ * After New page / directory / template page (or a new note): the caret
+ * goes into the page in front, so one can type at once, keyboard only.
+ * The dialog that asked has just closed and handed the focus back to
+ * whatever opened it (often a menu that is gone, so <body>); this waits
+ * for the page to be drawn, then takes the focus, and checks a few
+ * frames later that nothing took it back.
+ */
+export function focusNewPage(named = true): void {
+  const pageId = state.pageId;
+  let frames = 0;
+  let held = 0;
+  const step = () => {
+    frames += 1;
+    // Gone to another page meanwhile, or the page never drew (a canvas page has no sheet).
+    if (state.pageId !== pageId || frames > 30) return;
+    const doc = document.getElementById("doc");
+    const target = doc ? newPageField(doc, named) : null;
+    if (target) {
+      if (!doc!.contains(document.activeElement)) caretInto(target.field, target.all);
+      // Kept for a few frames: a closing dialog may hand the focus back late.
+      held += 1;
+      if (held >= 4) return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 /* ------------------------------------------------------------------ *
@@ -94,6 +162,7 @@ export function newPageDialog(parentId: string | null = null): void {
       if (name) run[0]!.title = name;
       else if (choice.kind === "builtin" && choice.template.id === "blank") run[0]!.title = `Page ${state.doc.pages.length + 1}`;
       pages.insert(run, parentId ? { parentId } : { afterId: state.pageId });
+      focusNewPage(!!name);
     },
   });
 }
@@ -132,6 +201,7 @@ export function newFolderDialog(parentId: string | null = null, kind = ""): void
       const title = name.value.trim() || `New ${kindInput.value.trim() || "directory"}`;
       close();
       pages.addFolder(title, kindInput.value.trim() || "Folder", parentId);
+      focusNewPage(!!name.value.trim());
     };
     for (const input of [name, kindInput]) {
       input.addEventListener("keydown", (event) => {
@@ -284,6 +354,7 @@ function nameThen(kind: string, suggested: string, apply: (title: string) => voi
     const accept = () => {
       close();
       apply(input.value.trim() || suggested);
+      focusNewPage(!!input.value.trim());
     };
     input.addEventListener("keydown", (event) => {
       if ((event as KeyboardEvent).key === "Enter") accept();
@@ -323,6 +394,7 @@ export function openDailyNote(): void {
     pages.insert([journal], {});
   }
   pages.insert([dailyPage(now)], { parentId: journal.id });
+  focusNewPage();
 }
 
 /* ------------------------------------------------------------------ *
@@ -342,7 +414,9 @@ export async function quickCreate(templateId: string, parentId: string | null): 
   const saved = (await rpc.listTemplates({})).templates;
   const custom = saved.find((info) => info.overrides === templateId);
   const made = await pagesFor(custom ? { kind: "saved", info: custom, base: template } : { kind: "builtin", template }, state.doc);
-  if (made?.pages.length) pages.insert(made.pages, parentId ? { parentId } : { afterId: state.pageId });
+  if (!made?.pages.length) return;
+  pages.insert(made.pages, parentId ? { parentId } : { afterId: state.pageId });
+  focusNewPage();
 }
 
 function templateEntry(id: string, parentId: string | null): MenuEntry | null {
@@ -399,7 +473,10 @@ export function kindEntries(parentId: string | null, withPreviews: boolean): Men
         preview: preview(kind.label, [kind.hint]),
         run: () => {
           const run = kind.make();
-          if (kind.named === false) pages.insert(run, where);
+          if (kind.named === false) {
+            pages.insert(run, where);
+            focusNewPage();
+          }
           else nameThen(kind.label, run[0]!.title, (title) => {
             run[0]!.title = title;
             pages.insert(run, where);
@@ -678,8 +755,6 @@ function directoryKindDialog(page: DocPage): void {
  * ------------------------------------------------------------------ */
 
 let filter = "";
-/** The row the keyboard is on (can differ from the page in front). */
-let cursorId: string | null = null;
 
 /** Pages matching the filter, with every ancestor kept for context. */
 function filtered(list: DocPage[]): DocPage[] {
@@ -696,7 +771,7 @@ function filtered(list: DocPage[]): DocPage[] {
   return list.filter((page) => keep.has(page.id));
 }
 
-function outlineOf(page: DocPage): HTMLElement | null {
+function outlineOf(page: DocPage, baseLevel: number): HTMLElement | null {
   const outline = h("div.outline", { role: "group", "aria-label": "On this page", style: { "--level": String(levelOf(page)) } });
   for (const block of page.blocks) {
     // Headings and drawings: what someone scrolls looking for.
@@ -707,6 +782,10 @@ function outlineOf(page: DocPage): HTMLElement | null {
         class: `outline__row--${block.kind === "heading" ? `h${block.level}` : "dg"}`,
         style: { "--level": String(levelOf(page) + 1) },
         text: label,
+        // A row of the explorer tree, one level under its page (Enter goes to it).
+        role: "treeitem",
+        "aria-level": String(baseLevel + levelOf(page) + 2),
+        dataset: { key: `heading:${block.id}` },
         tabindex: "-1",
         title: `Go to “${label}”`,
         onClick: () => {
@@ -720,7 +799,7 @@ function outlineOf(page: DocPage): HTMLElement | null {
   return outline.childElementCount ? outline : null;
 }
 
-function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
+function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: number): HTMLElement {
   const on = page.id === state.pageId;
   const parent = hasChildren(list, index);
   const folded = collapsedPages().has(page.id);
@@ -768,17 +847,20 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
         state.pageId === page.id || inOpenBranch(page.id) ? "is-path-child" : "",
         picked(page.id) ? "is-selected" : "",
         folder ? "tree__row--dir" : "",
-        cursorId === page.id && !on ? "is-cursor" : "",
       ].join(" "),
       role: "treeitem",
       id: `tree-${page.id}`,
-      "aria-level": String(level + 1),
+      // The name is the page's alone, not its "+" and "⋯" buttons' too (A16).
+      "aria-labelledby": `tree-${page.id}-name`,
+      "aria-level": String(baseLevel + level + 1),
+      // Roving tabindex: the explorer gives one row of the whole tree tabindex 0 (vaultview.ts).
+      tabindex: "-1",
       "aria-selected": on || picked(page.id) ? "true" : "false",
       "aria-expanded": parent ? (folded ? "false" : "true") : undefined,
       "aria-current": on ? "page" : undefined,
       style: { "--level": String(level) },
       draggable: "true",
-      dataset: { page: page.id },
+      dataset: { page: page.id, key: `page:${page.id}` },
       title: folder ? `${page.folderKind} · drag to move, or drop pages onto it` : "Drag to move: drop on a page to put it inside, near its edge to put it beside",
       onClick: (event: MouseEvent) => {
         // Ctrl-click picks several pages; Shift-click a run of them.
@@ -799,7 +881,6 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
           if (fresh) inlineRename(fresh, page.title, (name) => void renamePageWithLinks(page.id, name));
           return;
         }
-        cursorId = page.id;
         closeSettings();
         closeDocs();
         closeGraph();
@@ -824,7 +905,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
       html: iconSvg(folder ? (folded || !parent ? "lucide:folder" : "lucide:folder-open") : "lucide:file-text", 14),
       "aria-hidden": "true",
     }),
-    h("span.tree__title", { text: page.title || "Untitled page" }),
+    h("span.tree__title", { id: `tree-${page.id}-name`, text: page.title || "Untitled page" }),
     folder ? h("span.chip.tree__kind", { text: page.folderKind }) : null,
     parent && folded ? h("span.tree__count", { text: String(descendantCount(list, page.id)), title: "Pages inside" }) : null,
     h("span.tree__acts", {}, add, more),
@@ -835,11 +916,11 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
     event.stopPropagation();
     // On a picked row with others picked: the menu for all of them.
     if (selection().length > 1 && picked(page.id)) {
-      menuAt(event.clientX, event.clientY, selectionMenu("pages"));
+      openRowMenu(row, selectionMenu("pages"), event.clientX);
       return;
     }
     if (selection().length) clearSelection("pages");
-    menuAt(event.clientX, event.clientY, pageMenuEntries(page));
+    openRowMenu(row, pageMenuEntries(page), event.clientX);
   });
   return row;
 }
@@ -914,33 +995,28 @@ export function pageTreeButtons(): HTMLElement[] {
 /**
  * The note in front as a tree of its directories and pages (with the
  * open page's outline under it): what the explorer shows under the open
- * note's row. `hadFocus` says whether the previous tree had the keys,
- * so the keyboard cursor survives a repaint.
+ * note's row. `baseLevel` is the `aria-level` of that row, so the page
+ * rows continue the explorer's levels. The explorer owns the keyboard:
+ * its tree moves the focus over these rows as over its own and hands
+ * the page keys to `pageRowKey`.
  */
-export function pageTree(hadFocus: boolean): HTMLElement {
-  // The keyboard cursor only means something while the tree has the
-  // keys; otherwise the open page is the one place that is marked.
-  if (!hadFocus) cursorId = null;
+export function pageTree(baseLevel = 1): HTMLElement {
   openPath = new Set(ancestors(state.doc.pages, state.pageId).map((page) => page.id));
   // Picked pages that were deleted (or undone away) drop out of the pick.
   pruneGone();
   const list = state.doc.pages;
-  if (cursorId && !list.some((page) => page.id === cursorId)) cursorId = null;
 
-  const tree = h("div.tree.pages", { role: "group", "aria-label": `Pages of ${state.doc.title || "the open note"}`, "aria-multiselectable": "true", tabindex: "0" });
+  const tree = h("div.tree.pages", { role: "group", "aria-label": `Pages of ${state.doc.title || "the open note"}` });
   const shown = filtered(list);
   for (const page of shown) {
     const index = list.indexOf(page);
-    tree.appendChild(treeRow(page, index, list));
+    tree.appendChild(treeRow(page, index, list, baseLevel));
     if (page.id === state.pageId && !filter && outlineShown()) {
-      const outline = outlineOf(page);
+      const outline = outlineOf(page, baseLevel);
       if (outline) tree.appendChild(outline);
     }
   }
   if (!shown.length) tree.appendChild(h("div.side__empty", { text: filter ? "No page matches the filter." : "No pages." }));
-  const cursor = cursorId ?? state.pageId;
-  tree.setAttribute("aria-activedescendant", `tree-${cursor}`);
-  tree.addEventListener("keydown", (event) => treeKey(event, shown));
   // Right-click on the empty part of the tree: what can be added.
   tree.addEventListener("contextmenu", (event) => {
     if ((event.target as HTMLElement).closest(".tree__row, .outline")) return;
@@ -948,24 +1024,32 @@ export function pageTree(hadFocus: boolean): HTMLElement {
     event.stopPropagation();
     addMenu({ x: event.clientX, y: event.clientY });
   });
-  tree.addEventListener("focus", () => tree.querySelector(`#tree-${CSS.escape(cursor)}`)?.classList.add("is-cursor"));
   return tree;
 }
 
-/** Keyboard in the tree. */
-function treeKey(event: KeyboardEvent, shown: DocPage[]): void {
+/**
+ * Opens or closes a page row's branch (the explorer's ← and →).
+ * Returns false when the page has nothing under it to fold.
+ */
+export function foldPage(pageId: string, folded: boolean): boolean {
   const list = state.doc.pages;
-  const id = cursorId ?? state.pageId;
-  const at = shown.findIndex((page) => page.id === id);
-  const page = shown[at];
-  if (!page) return;
-  const index = list.indexOf(page);
-  const go = (next: DocPage | undefined) => {
-    if (!next) return;
-    cursorId = next.id;
-    paint("sidebar");
-    document.getElementById(`tree-${next.id}`)?.scrollIntoView({ block: "nearest" });
-  };
+  const index = list.findIndex((page) => page.id === pageId);
+  if (index === -1 || !hasChildren(list, index)) return false;
+  pages.toggleCollapsed(pageId, folded);
+  return true;
+}
+
+/**
+ * The page keys on a focused page row, beyond moving about (which the
+ * explorer's tree does for every row): Enter or Space opens the page,
+ * F2 renames it in place, Delete deletes (the picked pages, when several
+ * are), Alt Shift arrows move it, Ctrl A picks every page shown, Esc
+ * drops the pick, and the Menu key or Shift F10 opens its menu. Returns
+ * whether the key was one of them (the event is then handled).
+ */
+export function pageRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
+  const page = state.doc.pages.find((entry) => entry.id === row.dataset.page);
+  if (!page) return false;
 
   if (event.altKey && event.shiftKey) {
     const moves: Record<string, () => void> = {
@@ -975,61 +1059,48 @@ function treeKey(event: KeyboardEvent, shown: DocPage[]): void {
       ArrowRight: () => pages.indent(page.id),
     };
     const run = moves[event.key];
-    if (run) {
-      event.preventDefault();
-      run();
-    }
-    return;
+    if (!run) return false;
+    run();
+    event.preventDefault();
+    return true;
   }
 
   switch (event.key) {
-    case "ArrowDown":
-      go(shown[at + 1]);
-      break;
-    case "ArrowUp":
-      go(shown[at - 1]);
-      break;
-    case "Home":
-      go(shown[0]);
-      break;
-    case "End":
-      go(shown[shown.length - 1]);
-      break;
-    case "ArrowRight":
-      if (hasChildren(list, index) && collapsedPages().has(page.id)) pages.toggleCollapsed(page.id, false);
-      else if (hasChildren(list, index)) go(shown[at + 1]);
-      break;
-    case "ArrowLeft":
-      if (hasChildren(list, index) && !collapsedPages().has(page.id)) pages.toggleCollapsed(page.id, true);
-      else go(ancestors(list, page.id).pop());
-      break;
     case "Enter":
     case " ":
+      closeSettings();
+      closeDocs();
+      closeGraph();
       pages.select(page.id);
       break;
-    case "F2":
-      renamePageDialog(page);
+    case "F2": {
+      const label = row.querySelector<HTMLElement>(".tree__title");
+      if (label) inlineRename(label, page.title, (name) => void renamePageWithLinks(page.id, name));
+      else renamePageDialog(page);
       break;
+    }
     case "Delete":
       confirmDelete(selectedPageIds().length > 1 ? selectedRoots() : [page.id]);
       break;
     case "Escape":
-      if (!selection().length && !selectModeOn()) return;
+      if (!selection().length && !selectModeOn()) return false;
       clearSelection("pages");
       break;
     case "a":
     case "A":
-      if (!(event.ctrlKey || event.metaKey)) return;
-      select(shown.map((entry) => pageRef(entry.id)), { from: "pages", mode: "add" });
+      if (!(event.ctrlKey || event.metaKey)) return false;
+      select(filtered(state.doc.pages).map((entry) => pageRef(entry.id)), { from: "pages", mode: "add" });
       break;
-    case "ContextMenu": {
-      const row = document.getElementById(`tree-${page.id}`);
-      const box = row?.getBoundingClientRect();
-      if (box) menuAt(box.left + 24, box.bottom, pageMenuEntries(page));
+    case "F10":
+      if (!event.shiftKey) return false;
+      openRowMenu(row, pageMenuEntries(page));
       break;
-    }
+    case "ContextMenu":
+      openRowMenu(row, pageMenuEntries(page));
+      break;
     default:
-      return;
+      return false;
   }
   event.preventDefault();
+  return true;
 }

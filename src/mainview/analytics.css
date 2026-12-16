@@ -282,7 +282,7 @@ line.an__axis {
 
 .an__tick {
   fill: var(--text-dim);
-  font-size: 10.5px;
+  font-size: 11px;
   font-family: var(--sans, system-ui, sans-serif);
 }
 
@@ -631,7 +631,7 @@ ol.an__list {
   grid-template-columns: repeat(var(--weeks, 53), 12px);
   margin-left: 33px;
   margin-bottom: 3px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
   white-space: nowrap;
 }
@@ -644,7 +644,7 @@ ol.an__list {
 
 .an__heatday {
   grid-column: 1;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 12px;
   color: var(--text-dim);
 }
@@ -692,7 +692,7 @@ ol.an__list {
   justify-content: flex-end;
   gap: 3px;
   margin-top: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
 }
 

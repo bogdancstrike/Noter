@@ -10,6 +10,8 @@ import {
   mix,
   normalizeLook,
   readableAccent,
+  ensureContrast,
+  THEME_TOKENS,
 } from "./personalize";
 
 describe("normalizeLook", () => {
@@ -46,23 +48,39 @@ describe("colours", () => {
     expect(contrast("#4c6ef5", "#4c6ef5")).toBeCloseTo(1, 5);
   });
 
+  test("white or black ink reads at 4.5:1 on any colour", () => {
+    for (let value = 0; value < 0xffffff; value += 0x0f0b07) {
+      const hex = `#${value.toString(16).padStart(6, "0")}`;
+      expect(contrast(inkOn(hex, "#000000"), hex)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test("ink on a light accent is dark, on a dark one white", () => {
     expect(inkOn("#ffd43b")).not.toBe("#ffffff");
     expect(inkOn("#1c3d8f")).toBe("#ffffff");
   });
 
-  test("every preset accent is made readable (3:1) against both themes' backgrounds", () => {
+  test("every preset accent is made readable as text (AA, 4.5:1) on every surface of both themes", () => {
     for (const preset of ACCENT_PRESETS) {
-      expect(contrast(readableAccent(preset.color, "dark"), "#0f1216")).toBeGreaterThanOrEqual(3);
-      expect(contrast(readableAccent(preset.color, "light"), "#f4f5f7")).toBeGreaterThanOrEqual(3);
+      for (const theme of ["dark", "light"] as const) {
+        const accent = readableAccent(preset.color, theme);
+        for (const surface of THEME_TOKENS[theme].surfaces) expect(contrast(accent, surface)).toBeGreaterThanOrEqual(4.5);
+      }
     }
+  });
+
+  test("ensureContrast leaves a passing colour alone and nudges a failing one", () => {
+    expect(ensureContrast("#000000", ["#ffffff"], 4.5, "#000000")).toBe("#000000");
+    const nudged = ensureContrast("#999999", ["#ffffff"], 4.5, "#000000");
+    expect(contrast(nudged, "#ffffff")).toBeGreaterThanOrEqual(4.5);
   });
 });
 
 describe("lookVars", () => {
-  test("the default look changes nothing", () => {
-    expect(lookVars(DEFAULT_LOOK, "dark")).toEqual({});
+  test("the default look changes nothing but the page, which follows the dark theme", () => {
     expect(lookVars(DEFAULT_LOOK, "light")).toEqual({});
+    expect(Object.keys(lookVars(DEFAULT_LOOK, "dark")).sort()).toEqual(["--ink", "--ink-dim", "--ink-line", "--paper", "--sheet-shadow"]);
+    expect(lookVars({ ...DEFAULT_LOOK, darkPage: "paper" }, "dark")).toEqual({});
   });
 
   test("an accent sets the accent family, with readable ink", () => {

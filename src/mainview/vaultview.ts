@@ -27,10 +27,22 @@
  * a Markdown file or a canvas comes in as a new untitled note (see
  * `bun/vault.ts`) and the file itself is never written over.
  *
- * Keyboard: the tree is a `role="tree"` of `treeitem` rows; ↑/↓ move,
- * → opens a folder (or steps into it), ← closes it (or goes to its
- * folder), Enter/Space opens; the pages' own tree takes the keys while
- * it has the focus. Colours are the theme's variables only (vault.css).
+ * Keyboard: the whole explorer is one `role="tree"` whose `treeitem`s
+ * are the folders, notes, pages and headings alike, with a roving
+ * tabindex (one row has tabindex 0, so Tab enters the tree once and
+ * lands where it left). ↑ ↓ Home End move, → opens a row (or steps into
+ * it), ← closes it (or goes to its parent), Enter/Space opens, F2
+ * renames, the Menu key or Shift F10 opens the row's menu; page rows add
+ * their own keys (`pageRowKey`, sidebar.ts). Every row has a `data-key`
+ * (`file:` path, `note:` session, `page:` id, `heading:` block id), and
+ * a repaint puts the focus back on the row with the key it had, so any
+ * number of keys can follow one another. The rules are keynav.ts.
+ *
+ * A row's accessible name is its label only (`aria-labelledby`), not
+ * its buttons. Right-click menus hang below the row and outline it
+ * while open (rowmenu.ts). Opening a file shows the row busy until the
+ * note is in front, or a toast says why it could not be opened.
+ * Colours are the theme's variables only (vault.css, shell.css).
  */
 import type { VaultListing, VaultNode } from "../shared/types";
 import { iconSvg } from "../shared/icons";
@@ -38,7 +50,9 @@ import type { ItemRef } from "../shared/itemref";
 import { templateById } from "../shared/notetemplates";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from "./state";
-import { addMenuEntries, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, setPageFilter } from "./sidebar";
+import { addMenuEntries, focusNewPage, foldPage, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, setPageFilter } from "./sidebar";
+import { treeMove } from "./keynav";
+import { markContextRow, openRowMenu } from "./rowmenu";
 import { clearSelection, isSelected, select, selection, selectionAnchor, setSelectionAnchor } from "./selection";
 import { fileRef, itemActionEntries, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
 import { closeSettings } from "./settingsview";
@@ -59,7 +73,14 @@ let fetching: Promise<void> | null = null;
 let failure = "";
 /** The folder "New note here" and "New folder" use: the last one picked, or the root. */
 let targetFolder: string | null = null;
-let focusPath: string | null = null;
+/** The `data-key` of the tree row that last had the focus: the roving tab stop, kept across repaints. */
+let focusKey: string | null = null;
+/** Whether the keyboard was last in the tree, so a repaint that drops the focus to <body> gives it back. */
+let treeOwnsFocus = false;
+/** Files being opened (the row shows busy meanwhile). */
+const opening = new Set<string>();
+/** For unique label ids (rows are named by their label: `aria-labelledby`). */
+let labelCount = 0;
 const hosts = new Set<HTMLElement>();
 /** The explorer's filter: narrows files and the open note's pages. */
 let filter = "";
@@ -213,7 +234,9 @@ function nodeMatches(node: VaultNode): boolean {
 }
 
 function render(host: HTMLElement): void {
-  const hadPagesFocus = host.querySelector(".tree.pages")?.contains(document.activeElement) ?? false;
+  // The tree had the keys, or had them until a repaint or a closed input dropped them to <body>.
+  const active = document.activeElement;
+  const hadTreeFocus = !!host.querySelector(".vault__tree")?.contains(active) || ((!active || active === document.body) && treeOwnsFocus);
   const filterFocus = document.activeElement?.classList.contains("explorer__filter") ?? false;
   clear(host);
   host.classList.add("vault", "explorer");
@@ -225,21 +248,10 @@ function render(host: HTMLElement): void {
     const target = event.target as HTMLElement;
     if (target.closest(".tree.pages, .selbar, .vault__head, .side__search")) return;
     const row = target.closest<HTMLElement>(".vault__row");
-    const ref = row ? rowRef(row) : null;
     if (!row && !listing?.exists) return;
     event.preventDefault();
-    if (ref && selection().length > 1 && isSelected(ref)) {
-      menuAt(event.clientX, event.clientY, selectionMenu("files"));
-      return;
-    }
-    if (selection().length) clearSelection("files");
-    if (row?.dataset.session) {
-      const note = allNotes().find((entry) => entry.id === row.dataset.session);
-      if (note) menuAt(event.clientX, event.clientY, sessionMenu(note));
-      return;
-    }
-    const node = row ? findNode(row.dataset.path!) : null;
-    menuAt(event.clientX, event.clientY, node ? nodeMenu(node) : folderMenu(listing!.root));
+    if (row) openVaultRowMenu(row, event.clientX);
+    else menuAt(event.clientX, event.clientY, folderMenu(listing!.root));
   };
   const root = listing?.root ?? "";
 
@@ -256,7 +268,7 @@ function render(host: HTMLElement): void {
   filterInput.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      host.querySelector<HTMLElement>(".vault__row, .tree.pages")?.focus();
+      host.querySelector<HTMLElement>('.vault__tree [role="treeitem"]')?.focus();
     } else if (event.key === "Escape" && filter) {
       event.stopPropagation();
       filter = "";
@@ -276,6 +288,8 @@ function render(host: HTMLElement): void {
           html: iconSvg("lucide:plus", 14),
           title: "Add a page, directory, canvas, note file or folder…",
           "aria-label": "Add",
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
           onClick: (event: MouseEvent) => menu(event.currentTarget as HTMLElement, headAddEntries()),
         }),
         ...pageTreeButtons(),
@@ -283,6 +297,8 @@ function render(host: HTMLElement): void {
           html: iconSvg("lucide:ellipsis", 14),
           title: "The vault: refresh, reveal, change folder",
           "aria-label": "Vault commands",
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
           onClick: (event: MouseEvent) => menu(event.currentTarget as HTMLElement, vaultCommandEntries()),
         }),
         ...(explorerHooks.headExtras?.() ?? []),
@@ -297,7 +313,7 @@ function render(host: HTMLElement): void {
   const outside = outsideNotes().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
   if (outside.length) {
     tree.append(h("div.explorer__group", { text: "Open notes", role: "presentation" }));
-    for (const note of outside) addSessionRow(tree, note, hadPagesFocus);
+    for (const note of outside) addSessionRow(tree, note);
   }
 
   if (failure) tree.append(h("p.vault__empty", { text: `Could not list the vault folder: ${failure}` }));
@@ -328,7 +344,7 @@ function render(host: HTMLElement): void {
       void moveTo(dragging, top);
     });
     const shown = listing.tree.filter(nodeMatches);
-    for (const node of shown) addRow(tree, node, 1, hadPagesFocus);
+    for (const node of shown) addRow(tree, node, 1);
     if (!shown.length && filter.trim()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
     if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
@@ -336,16 +352,77 @@ function render(host: HTMLElement): void {
   const bar = selectionBar("files");
   if (bar) host.append(bar);
 
-  // Keep the keyboard where it was across a repaint.
+  // One tab stop for the whole tree, and the keyboard kept where it was across a repaint.
+  const stop = settleRoving(tree);
+  markContextRow(tree);
   if (filterFocus) {
     filterInput.focus();
     filterInput.setSelectionRange(filter.length, filter.length);
-  } else if (hadPagesFocus) {
-    host.querySelector<HTMLElement>(".tree.pages")?.focus();
-  } else if (focusPath) {
-    const again = [...tree.querySelectorAll<HTMLElement>(".vault__row")].find((row) => row.dataset.path === focusPath);
-    if (again && host.contains(document.activeElement) === false && document.activeElement === document.body) again.focus();
+  } else if (hadTreeFocus && stop && !tree.contains(document.activeElement)) {
+    stop.focus({ preventScroll: true });
+    stop.scrollIntoView({ block: "nearest" });
   }
+}
+
+/** The tree's rows in order: folders, notes, pages and headings. */
+function treeRows(tree: ParentNode): HTMLElement[] {
+  return [...tree.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+}
+
+/**
+ * Roving tabindex: the row last focused keeps the one tab stop (else
+ * the open page, else the open note, else the first row); every other
+ * row has tabindex -1. Returns the tab stop.
+ */
+function settleRoving(tree: HTMLElement): HTMLElement | null {
+  const rows = treeRows(tree);
+  const stop =
+    rows.find((row) => row.dataset.key === focusKey) ??
+    rows.find((row) => row.matches('.tree__row[aria-current="page"]')) ??
+    rows.find((row) => row.matches('[aria-current="page"]')) ??
+    rows[0] ??
+    null;
+  for (const row of rows) row.tabIndex = row === stop ? 0 : -1;
+  return stop;
+}
+
+// Where the focus is decides the tab stop and whether a repaint gives the focus back.
+document.addEventListener("focusin", (event) => {
+  const target = event.target as Element | null;
+  const tree = target?.closest?.(".vault__tree") as HTMLElement | null;
+  treeOwnsFocus = !!tree;
+  const row = tree ? target!.closest<HTMLElement>('[role="treeitem"]') : null;
+  if (!tree || !row?.dataset.key || row.dataset.key === focusKey) return;
+  focusKey = row.dataset.key;
+  for (const other of treeRows(tree)) other.tabIndex = other === row ? 0 : -1;
+});
+
+// A click anywhere else means the keyboard has left the tree, even where nothing takes the focus.
+document.addEventListener("mousedown", (event) => {
+  if (!(event.target as Element | null)?.closest?.(".vault__tree")) treeOwnsFocus = false;
+});
+
+/** A label for a row: its id names the row (the row's other parts do not). */
+function rowLabel(text: string): HTMLElement {
+  labelCount += 1;
+  return h("span.vault__label", { id: `vault-label-${labelCount}`, text });
+}
+
+/** A row's menu: the selection's on a picked row with others picked, else the row's own. */
+function openVaultRowMenu(row: HTMLElement, x?: number): void {
+  const ref = rowRef(row);
+  if (ref && selection().length > 1 && isSelected(ref)) {
+    openRowMenu(row, selectionMenu("files"), x);
+    return;
+  }
+  if (selection().length) clearSelection("files");
+  if (row.dataset.session) {
+    const note = allNotes().find((entry) => entry.id === row.dataset.session);
+    if (note) openRowMenu(row, sessionMenu(note), x);
+    return;
+  }
+  const node = findNode(row.dataset.path!);
+  if (node) openRowMenu(row, nodeMenu(node), x);
 }
 
 /** What "+" in the head offers: the pages of the open note, then files in the vault. */
@@ -383,9 +460,9 @@ function rowRef(row: HTMLElement): ItemRef | null {
 }
 
 /** The open note's pages, under its row and indented to it. */
-function pagesUnder(tree: HTMLElement, level: number, hadFocus: boolean): void {
+function pagesUnder(tree: HTMLElement, level: number): void {
   const wrap = h("div.explorer__pages", { style: { "--base": String(level) } });
-  wrap.append(pageTree(hadFocus));
+  wrap.append(pageTree(level));
   tree.append(wrap);
 }
 
@@ -416,9 +493,10 @@ function frontNote(note: Session): void {
 }
 
 /** A row for an open note that is not in the vault ("Open notes"). */
-function addSessionRow(tree: HTMLElement, note: Session, hadFocus: boolean): void {
+function addSessionRow(tree: HTMLElement, note: Session): void {
   const front = note.id === tabs.activeId();
   const ref: ItemRef = { kind: "note", note: noteKeyOf(note) };
+  const label = rowLabel(noteLabel(note));
   const row = h(
     "button.vault__row.vault__row--note",
     {
@@ -428,8 +506,11 @@ function addSessionRow(tree: HTMLElement, note: Session, hadFocus: boolean): voi
       "aria-expanded": front ? String(!foldedNotes.has(note.id)) : null,
       "aria-selected": String(front || isSelected(ref)),
       class: [front ? "vault__row--on" : "", isSelected(ref) ? "is-selected" : "", note.dirty ? "is-dirty" : ""].filter(Boolean).join(" "),
-      title: note.path ?? "Not saved yet",
-      dataset: { session: note.id, kind: "note" },
+      title: `${noteLabel(note)}\n${note.path ?? "Not saved to a file yet"}${note.dirty ? "\nUnsaved changes" : ""}`,
+      "aria-labelledby": label.id,
+      "aria-description": note.dirty ? "Unsaved changes" : null,
+      tabindex: "-1",
+      dataset: { session: note.id, kind: "note", key: `note:${note.id}` },
       style: { "--depth": "0" },
       onClick: (event: MouseEvent) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -443,13 +524,14 @@ function addSessionRow(tree: HTMLElement, note: Session, hadFocus: boolean): voi
     },
     noteTwisty(note),
     h("span.vault__icon", { html: ICON.note }),
-    h("span.vault__label", { text: `${noteLabel(note)}${note.dirty ? " •" : ""}` }),
+    label,
+    note.dirty ? h("span.vault__dirty", { text: "•", "aria-hidden": "true" }) : null,
   );
   tree.append(row);
-  if (front && !foldedNotes.has(note.id)) pagesUnder(tree, 1, hadFocus);
+  if (front && !foldedNotes.has(note.id)) pagesUnder(tree, 1);
 }
 
-function addRow(tree: HTMLElement, node: VaultNode, level: number, hadFocus = false): void {
+function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
   const isFolder = node.kind === "folder";
   const filtering = !!filter.trim();
   const expanded = isFolder && (open.has(node.path) || filtering);
@@ -460,6 +542,8 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number, hadFocus = fa
   // A folder holding the open note is on its path; the "new here" target
   // is only marked when it is not, so two unrelated rows are never lit.
   const onPath = isFolder && !!state.path && state.path.startsWith(`${node.path}/`);
+  const busy = opening.has(node.path);
+  const label = rowLabel(shownName(node));
   const row = h(
     "button.vault__row",
     {
@@ -475,11 +559,15 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number, hadFocus = fa
         onPath ? "is-path" : "",
         picked ? "is-selected" : "",
         isFolder && targetFolder === node.path && !state.path?.startsWith(`${node.path}/`) && !pathOpen() ? "vault__row--target" : "",
+        busy ? "is-busy" : "",
       ]
         .filter(Boolean)
         .join(" "),
       title: isFolder ? node.path : `${KIND_LABEL[node.kind]} · ${when(node.mtime)}\n${node.path}`,
-      dataset: { path: node.path, kind: node.kind },
+      "aria-labelledby": label.id,
+      "aria-busy": busy ? "true" : null,
+      tabindex: "-1",
+      dataset: { path: node.path, kind: node.kind, key: `file:${node.path}` },
       style: { "--depth": String(level - 1) },
       draggable: "true",
       onClick: (event: MouseEvent) => {
@@ -512,13 +600,11 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number, hadFocus = fa
         dragging = null;
         clearDropMarks();
       },
-      onFocus: () => {
-        focusPath = node.path;
-      },
     },
     isFolder ? h("span.vault__twisty", { html: ICON.chevron }) : noteTwisty(current ? session : undefined),
     h("span.vault__icon", { html: ICON[node.kind] }),
-    h("span.vault__label", { text: shownName(node) }),
+    label,
+    busy ? h("span.vault__busy", { "aria-hidden": "true" }) : null,
   );
   row.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && selection().length) {
@@ -549,8 +635,8 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number, hadFocus = fa
     else void moveTo(dragging, into);
   });
   tree.append(row);
-  if (current && session && !foldedNotes.has(session.id)) pagesUnder(tree, level, hadFocus);
-  if (expanded) for (const child of (node.children ?? []).filter(nodeMatches)) addRow(tree, child, level + 1, hadFocus);
+  if (current && session && !foldedNotes.has(session.id)) pagesUnder(tree, level);
+  if (expanded) for (const child of (node.children ?? []).filter(nodeMatches)) addRow(tree, child, level + 1);
 }
 
 function activate(node: VaultNode): void {
@@ -559,7 +645,7 @@ function activate(node: VaultNode): void {
     if (open.has(node.path)) open.delete(node.path);
     else open.add(node.path);
     saveOpen();
-    for (const host of hosts) if (host.isConnected) render(host);
+    repaintHosts();
     return;
   }
   // Opening a note makes its folder the one "New note here" uses.
@@ -572,7 +658,26 @@ function activate(node: VaultNode): void {
   closeSettings();
   closeDocs();
   closeGraph();
-  void file.open(node.path);
+  void openFile(node);
+}
+
+/** Opens a vault file, the row busy meanwhile; a failure says why (file.open toasts what the Bun side reports). */
+async function openFile(node: VaultNode): Promise<void> {
+  if (opening.has(node.path)) return;
+  opening.add(node.path);
+  repaintHosts();
+  try {
+    await file.open(node.path);
+  } catch (error) {
+    toast(`Could not open ${shownName(node)}: ${error instanceof Error ? error.message : String(error)}`, "error");
+  } finally {
+    opening.delete(node.path);
+    repaintHosts();
+  }
+}
+
+function repaintHosts(): void {
+  for (const host of hosts) if (host.isConnected) render(host);
 }
 
 /** Whether the note in front lives in the vault (so its path is what is marked). */
@@ -580,48 +685,60 @@ function pathOpen(): boolean {
   return !!state.path && !!listing && state.path.startsWith(`${listing.root}/`);
 }
 
-/** Arrow keys over the rows, the way a tree view moves. */
+/**
+ * The keys of the explorer tree, for every row (see the module comment
+ * and keynav.ts). Page rows first get their own keys (`pageRowKey`).
+ */
 function onTreeKey(event: KeyboardEvent): void {
   const tree = event.currentTarget as HTMLElement;
-  const rows = [...tree.querySelectorAll<HTMLElement>(".vault__row")];
-  const at = rows.indexOf(document.activeElement as HTMLElement);
-  if (at === -1) return;
-  const row = rows[at]!;
-  const level = Number(row.getAttribute("aria-level"));
-  const folder = row.dataset.kind === "folder";
-  const expanded = row.getAttribute("aria-expanded") === "true";
-  const node = findNode(row.dataset.path!);
-  let target: HTMLElement | undefined;
-  switch (event.key) {
-    case "ArrowDown":
-      target = rows[at + 1];
-      break;
-    case "ArrowUp":
-      target = rows[at - 1];
-      break;
-    case "Home":
-      target = rows[0];
-      break;
-    case "End":
-      target = rows[rows.length - 1];
-      break;
-    case "ArrowRight":
-      if (folder && !expanded && node) activate(node);
-      else if (folder) target = rows[at + 1];
-      break;
-    case "ArrowLeft":
-      if (folder && expanded && node) activate(node);
-      else target = rows.slice(0, at).reverse().find((entry) => Number(entry.getAttribute("aria-level")) < level);
-      break;
-    default:
-      return;
+  const row = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+  // Keys typed into a field in a row (rename in place) are the field's.
+  if (!row || row !== event.target) return;
+  if (row.dataset.page && pageRowKey(event, row)) return;
+  if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+    event.preventDefault();
+    if (row.matches(".vault__row")) openVaultRowMenu(row);
+    return;
   }
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const rows = treeRows(tree);
+  const at = rows.indexOf(row);
+  const move = treeMove(
+    event.key,
+    rows.map((entry) => ({
+      level: Number(entry.getAttribute("aria-level")) || 1,
+      expanded: entry.hasAttribute("aria-expanded") ? entry.getAttribute("aria-expanded") === "true" : null,
+    })),
+    at,
+  );
+  if (!move && !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
-  if (target) target.focus();
-  else {
-    const again = [...document.querySelectorAll<HTMLElement>(".vault__row")].find((entry) => entry.dataset.path === focusPath);
-    again?.focus();
+  if (!move) return;
+  if ("focus" in move) {
+    const target = rows[move.focus]!;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  } else {
+    setRowOpen(row, "expand" in move);
   }
+}
+
+/** Opens or closes a row's branch: a folder, the open note's pages, or a page's pages. */
+function setRowOpen(row: HTMLElement, wanted: boolean): void {
+  if (row.dataset.page) {
+    foldPage(row.dataset.page, !wanted);
+    return;
+  }
+  if (row.dataset.kind === "folder") {
+    const node = findNode(row.dataset.path!);
+    if (node && open.has(node.path) !== wanted) activate(node);
+    return;
+  }
+  const note = row.dataset.session ? allNotes().find((entry) => entry.id === row.dataset.session) : allNotes().find((entry) => entry.path === row.dataset.path);
+  if (!note) return;
+  if (wanted) foldedNotes.delete(note.id);
+  else foldedNotes.add(note.id);
+  paint("sidebar");
 }
 
 function findNode(path: string, nodes: VaultNode[] = listing?.tree ?? []): VaultNode | null {
@@ -705,7 +822,7 @@ async function renameNow(path: string, name: string): Promise<string | null> {
   else if (state.path?.startsWith(`${path}/`)) state.path = result.path + state.path.slice(path.length);
   if (open.delete(path)) open.add(result.path);
   if (targetFolder === path) targetFolder = result.path;
-  focusPath = result.path;
+  focusKey = `file:${result.path}`;
   saveOpen();
   await refreshVault();
   return result.path;
@@ -1009,6 +1126,7 @@ async function newFromTemplate(folder: string, choice: TemplateChoice): Promise<
   }
   doc.title = name;
   file.openDoc(doc, result.path);
+  focusNewPage();
   await file.save();
   if (listing && folder !== listing.root) open.add(folder);
   saveOpen();
@@ -1032,9 +1150,14 @@ async function newEntry(kind: "note" | "folder"): Promise<void> {
   if (kind === "folder") {
     open.add(result.path);
     targetFolder = result.path;
+    // The new folder's row takes the keyboard when the tree repaints.
+    focusKey = `file:${result.path}`;
+    treeOwnsFocus = true;
   }
   saveOpen();
   await refreshVault();
-  if (kind === "note") await file.open(result.path);
-  else toast(result.message, "ok");
+  if (kind === "note") {
+    await file.open(result.path);
+    focusNewPage();
+  } else toast(result.message, "ok");
 }

@@ -4,8 +4,9 @@
  * The theme is one attribute: `data-theme="light"` or `"dark"` on
  * <html>. index.css defines the chrome's colours as variables in
  * `:root` (dark) and overrides them under `:root[data-theme="light"]`,
- * so nothing else in the app knows themes exist. The page itself — the
- * white sheet — is paper in both, because it is what prints.
+ * so nothing else in the app knows themes exist. The page follows the
+ * theme on screen unless Settings › Appearance says "Always white"
+ * (personalize.ts sets its colours); it always prints white.
  *
  * "System" is answered by two sources, and dark wins if either says so:
  * the engine's `prefers-color-scheme`, and the Bun process, which asks

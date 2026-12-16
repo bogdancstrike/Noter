@@ -1,9 +1,10 @@
 /**
  * The Find bar (Ctrl F): find and replace in the page in front, the way
- * IntelliJ's editor does it — a bar docked over the top of the document
+ * IntelliJ's editor does it — a bar docked at the top of the document
  * area, a running "3 of 12", Enter / Shift Enter (and F3 / Shift F3) to
  * step, Alt C / Alt W / Alt X for Match case, Words and Regex, and a
- * Replace row that Ctrl R folds out.
+ * Replace row that Ctrl H (the "replace" key in keymap.ts) folds out.
+ * Tooltips read their keys from the keymap.
  *
  * Finding reads the page as it is drawn: the text of `.sheet`, a rich
  * text field (`.rt`) at a time so a match may run across bold or a link,
@@ -18,13 +19,15 @@
  * sheet repaints from the model.
  *
  * The bar lives outside `#doc` (the editor clears `#doc` on every
- * repaint) and is laid over its top edge; a MutationObserver on `#doc`
+ * repaint) and is docked in a strip the document area gives up at its
+ * top, so it covers nothing; a MutationObserver on `#doc`
  * re-runs the search, debounced, whenever the page changes under it.
  */
 import { compileMatcher, DEFAULT_OPTIONS, type SearchOptions } from "../shared/search";
 import { compileReplacer, replaceInDoc, replaceInHtml, replaceInText } from "../shared/replace";
 import type { Block, DocPage, NoterDoc } from "../shared/types";
 import { h, toast } from "./dom";
+import { binding, eventMatches, withKey } from "./keymap";
 import { currentPage, edit, plannerOpen, studioOpen } from "./state";
 
 /* ------------------------------------------------------------------ *
@@ -309,18 +312,20 @@ function sheet(): HTMLElement | null {
   return docHost()?.querySelector<HTMLElement>(".sheet") ?? null;
 }
 
-function iconButton(label: string, glyph: string, onClick: () => void, shortcut?: string): HTMLButtonElement {
+/** A small button whose tooltip shows its key from the keymap (`keyId`), kept current if the key is rebound. */
+function iconButton(label: string, glyph: string, onClick: () => void, keyId?: string): HTMLButtonElement {
   return h("button.findbar__btn", {
     type: "button",
-    title: shortcut ? `${label} (${shortcut})` : label,
+    title: keyId ? withKey(label, keyId) : label,
+    dataset: keyId ? { keyCommand: keyId, keyLabel: label } : undefined,
     "aria-label": label,
     text: glyph,
     onClick,
   }) as HTMLButtonElement;
 }
 
-function toggleButton(key: keyof SearchOptions, label: string, glyph: string, shortcut: string): HTMLButtonElement {
-  const button = iconButton(label, glyph, () => toggle(key), shortcut);
+function toggleButton(key: keyof SearchOptions, label: string, glyph: string, keyId: string): HTMLButtonElement {
+  const button = iconButton(label, glyph, () => toggle(key), keyId);
   button.classList.add("findbar__toggle", `findbar__toggle--${key}`);
   button.setAttribute("aria-pressed", String(options[key]));
   return button;
@@ -363,12 +368,12 @@ function build(): HTMLElement {
   }) as HTMLInputElement;
 
   toggles = {
-    caseSensitive: toggleButton("caseSensitive", "Match case", "Cc", "Alt+C"),
-    wholeWord: toggleButton("wholeWord", "Words", "W", "Alt+W"),
-    regex: toggleButton("regex", "Regex", ".*", "Alt+X"),
+    caseSensitive: toggleButton("caseSensitive", "Match case", "Cc", "findbar.case"),
+    wholeWord: toggleButton("wholeWord", "Words", "W", "findbar.words"),
+    regex: toggleButton("regex", "Regex", ".*", "findbar.regex"),
   };
   countEl = h("span.findbar__count", { role: "status", "aria-live": "polite", text: "" });
-  replaceToggle = iconButton("Replace", "⇄", () => setReplacing(!replacing), "Ctrl+R");
+  replaceToggle = iconButton("Replace", "⇄", () => setReplacing(!replacing), "replace");
   replaceToggle.classList.add("findbar__expand");
 
   replaceRow = h(
@@ -376,7 +381,7 @@ function build(): HTMLElement {
     {},
     replaceInput,
     h("button.btn.btn--tiny", { type: "button", text: "Replace", title: "Replace this match (Enter)", onClick: () => replaceCurrent() }),
-    h("button.btn.btn--tiny", { type: "button", text: "Replace all", title: "Replace every match on this page (Ctrl+Alt+Enter)", onClick: () => replaceAll() }),
+    h("button.btn.btn--tiny", { type: "button", text: "Replace all", title: withKey("Replace every match on this page", "findbar.replaceAll"), onClick: () => replaceAll() }),
   );
 
   const root = h(
@@ -388,10 +393,10 @@ function build(): HTMLElement {
       replaceToggle,
       h("div.findbar__field", {}, findInput, toggles.caseSensitive, toggles.wholeWord, toggles.regex),
       countEl,
-      iconButton("Previous match", "↑", () => step(-1), "Shift+Enter"),
-      iconButton("Next match", "↓", () => step(1), "Enter"),
+      iconButton("Previous match", "↑", () => step(-1), "findbar.previous"),
+      iconButton("Next match", "↓", () => step(1), "findbar.next"),
       h("span.findbar__spacer"),
-      iconButton("Close", "×", () => closeFindBar(), "Escape"),
+      iconButton("Close", "×", () => closeFindBar(), "findbar.close"),
     ),
     replaceRow,
   );
@@ -415,10 +420,11 @@ function onKey(event: KeyboardEvent): void {
   else if (event.altKey && !event.ctrlKey && (event.code === "KeyC" || key.toLowerCase() === "c")) toggle("caseSensitive");
   else if (event.altKey && !event.ctrlKey && (event.code === "KeyW" || key.toLowerCase() === "w")) toggle("wholeWord");
   else if (event.altKey && !event.ctrlKey && (event.code === "KeyX" || key.toLowerCase() === "x")) toggle("regex");
-  else if (event.ctrlKey && !event.shiftKey && key.toLowerCase() === "r") {
+  // The "replace" key (Ctrl H) folds the Replace row in and out while in the bar.
+  else if (eventMatches(event, binding("replace"))) {
     setReplacing(!replacing);
     (replacing ? replaceInput : findInput).focus();
-  } else if (event.ctrlKey && !event.shiftKey && key.toLowerCase() === "f") {
+  } else if (eventMatches(event, binding("find"))) {
     findInput.focus();
     findInput.select();
   } else handled = false;
@@ -431,15 +437,20 @@ function onKey(event: KeyboardEvent): void {
   }
 }
 
-/** Lays the bar over the top edge of the document area. */
+/**
+ * Docks the bar along the top of the document area, in the strip the
+ * area gives up for it (`body.findbar-open #doc` has a top margin the
+ * height of the bar), so the bar covers none of the page.
+ */
 function placeBar(): void {
   if (!bar || bar.hidden) return;
   const host = docHost();
   if (!host) return;
   const frame = host.getBoundingClientRect();
+  const strip = parseFloat(getComputedStyle(host).marginTop) || 0;
   const scrollbar = host.offsetWidth - host.clientWidth;
   bar.style.left = `${Math.round(frame.left)}px`;
-  bar.style.top = `${Math.round(frame.top)}px`;
+  bar.style.top = `${Math.round(frame.top - strip)}px`;
   bar.style.width = `${Math.round(frame.width - scrollbar)}px`;
   document.body.style.setProperty("--findbar-h", `${bar.offsetHeight}px`);
 }

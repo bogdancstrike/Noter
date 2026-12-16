@@ -58,9 +58,9 @@ This is a large dialog with the following parts:
   - *This note*: every page of the note in front.
   - *This project*: the current page's top-level page, and everything under it.
   - *This module*: the current page's ancestor at the second level, and
-    everything under it. If you are on a top-level page, this is the project.
+    everything under it. Greyed out on a top-level page.
   - *This directory*: the nearest directory (the page itself, or the
-    directory above it) and everything under it; the project when there is none.
+    directory above it) and everything under it. Greyed out when there is none.
   - *This page*.
   - *Folder*: the notes saved in a folder and below it: the vault folder,
     or one typed or picked with **Choose…**.
@@ -88,7 +88,11 @@ This is a large dialog with the following parts:
 - **Replace** (Ctrl Shift H opens the dialog with it shown; the ⇄ button
   shows or hides it): the replacement, **Preserve case** (Alt P) and
   **Include link targets** (Alt L), and **Replace…** (or Enter), which opens
-  the preview described below.
+  the preview described below. The button states the count ("Replace 12 in
+  3 notes…") and is off until there are matches.
+- Scopes that don't apply to the page in front (no project, module or
+  directory around it) are greyed out with a tooltip saying why, and This
+  note is searched instead.
 
 The status line shows the number of matches and notes, how many saved notes
 were searched, and how long it took. Screen readers hear the same summary

@@ -1964,9 +1964,12 @@ export const windowChrome = {
   },
 };
 
+/**
+ * The title bar's file slot: the file's name, or "Not saved" for a note
+ * that has no file yet. The unsaved state is the bar's dot, not a "*".
+ */
 export function fileName(): string {
-  const name = state.path ? state.path.split(/[\\/]/).pop()! : "Untitled note";
-  return `${name}${state.dirty ? " *" : ""}`;
+  return state.path ? state.path.split(/[\\/]/).pop()! : "Not saved";
 }
 
 /** How the note in front saves: as itself, or as its plan in MS Project XML. */

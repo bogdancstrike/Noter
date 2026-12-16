@@ -20,6 +20,7 @@ import {
   TEMPLATE_CATEGORIES,
   docFromTemplate,
   pagesFromSavedTemplate,
+  templateName,
   type NoteTemplate,
 } from "../shared/notetemplates";
 import { plainText } from "../shared/richtext";
@@ -59,10 +60,10 @@ function choiceById(id: string, saved: UserTemplateInfo[]): TemplateChoice | nul
   return info ? { kind: "saved", info } : null;
 }
 
-/** A choice's name, description and icon, whichever kind it is. */
-function describe(choice: TemplateChoice): { name: string; description: string; icon: string; custom: boolean } {
+/** A choice's name, description and icon, whichever kind it is ("Blank page" when it makes a page). */
+function describe(choice: TemplateChoice, mode: "note" | "page" = "note"): { name: string; description: string; icon: string; custom: boolean } {
   if (choice.kind === "builtin") {
-    return { name: choice.template.name, description: choice.template.description, icon: choice.template.icon, custom: false };
+    return { name: templateName(choice.template, mode), description: choice.template.description, icon: choice.template.icon, custom: false };
   }
   if (choice.base) {
     return { name: choice.base.name, description: choice.base.description, icon: choice.base.icon, custom: true };
@@ -209,7 +210,7 @@ export function templateGallery(options: GalleryOptions): void {
 
       const paintPreview = async () => {
         clear(preview);
-        const about = describe(selected);
+        const about = describe(selected, options.mode);
         preview.append(
           h("div.tg__preview-head", {}, about.name, about.custom ? h("span.chip", { text: "customised" }) : null),
           h("div.tg__preview-desc", { text: about.description }),
@@ -238,12 +239,12 @@ export function templateGallery(options: GalleryOptions): void {
               },
               onDblclick: () => finish(),
             },
-            h("span.tg__card-icon", { html: iconSvg(describe(choice).icon, 20), "aria-hidden": "true" }),
+            h("span.tg__card-icon", { html: iconSvg(describe(choice, options.mode).icon, 20), "aria-hidden": "true" }),
             h(
               "span.tg__card-text",
               {},
-              h("span.tg__card-name", {}, describe(choice).name, describe(choice).custom ? h("span.tg__custom", { text: "customised", title: "Changed in Settings › Templates" }) : null),
-              h("span.tg__card-desc", { text: choice.kind === "saved" && !choice.base ? "Saved by you" : describe(choice).description }),
+              h("span.tg__card-name", {}, describe(choice, options.mode).name, describe(choice, options.mode).custom ? h("span.tg__custom", { text: "customised", title: "Changed in Settings › Templates" }) : null),
+              h("span.tg__card-desc", { text: choice.kind === "saved" && !choice.base ? "Saved by you" : describe(choice, options.mode).description }),
             ),
             choice.kind === "saved" && !choice.base
               ? h("button.tg__card-del", {

@@ -3,6 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   fileInfo,
+  clearRecent,
   getSettings,
   homeDirectory,
   updateSettings,
@@ -148,6 +149,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
   handlers: {
     requests: {
       fileInfo: (): FileInfo => fileInfo(),
+      clearRecent: () => {
+        clearRecent();
+        return { ok: true };
+      },
 
       /* ------------------------------ open ------------------------------ */
 

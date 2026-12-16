@@ -1969,6 +1969,8 @@ export type AppRPC = {
   bun: RPCSchema<{
     requests: {
       fileInfo: { params: Record<string, never>; response: FileInfo };
+      /** Forgets the recent notes (File › Open recent › Clear the list). */
+      clearRecent: { params: Record<string, never>; response: { ok: boolean } };
       openFile: { params: { path?: string }; response: OpenResult };
       /** The Open dialog, which takes several files at once. */
       openFiles: { params: { paths?: string[] }; response: OpenManyResult };

@@ -14,9 +14,12 @@
  *     asked afresh every time the palette opens.
  *
  * Recently run commands are remembered in localStorage and ranked first.
+ * A command whose id is in the keymap (keymap.ts) shows the key it has
+ * there now, so a rebound key shows at once.
  */
 import type { MenuEntry } from "./dom";
-import { fuzzyMatch } from "../shared/fuzzy";
+import { boundaryBonus, fuzzyMatch } from "../shared/fuzzy";
+import { keyCommand, keyLabel } from "./keymap";
 
 /** dom.ts touches the document as it loads; fetched only when an error needs showing, so this file stays importable in tests. */
 function toast(message: string, kind: "info" | "ok" | "error"): void {
@@ -32,8 +35,10 @@ export interface Command {
   category?: string;
   /** Extra words the filter matches. */
   keywords?: string | string[];
-  /** Shown on the right, e.g. "Ctrl ⇧ P". Display only: nothing binds it. */
+  /** Shown on the right, e.g. "Ctrl ⇧ P". Display only: the keymap (or the command's own code) binds it. */
   shortcut?: string;
+  /** One of a set of choices, and the one in use (the theme): shown with ✓. */
+  checked?: boolean;
   /** Markup, or an icon id from `shared/icons.ts` such as "lucide:hash". */
   icon?: string;
   /** A quieter second line. */
@@ -144,6 +149,7 @@ export function commandsFromMenus(groups: CommandGroup[]): Command[] {
         category: group,
         keywords: [entry.keywords ?? "", entry.hint ?? "", ...trail].filter(Boolean).join(" "),
         shortcut: entry.shortcut,
+        checked: entry.checked,
         icon: entry.icon,
         hint: entry.hint,
         run: () => run(),
@@ -173,7 +179,10 @@ export function allCommands(): Command[] {
       console.error("a command source failed", error);
     }
   }
-  return [...[...registry.values()].filter(offered), ...commandsFromMenus(fromSources)];
+  const registered = [...registry.values()].filter(offered).map((command) =>
+    keyCommand(command.id) ? { ...command, shortcut: keyLabel(command.id) } : command,
+  );
+  return [...registered, ...commandsFromMenus(fromSources)];
 }
 
 /** A registered command by id, whether or not it is on offer right now. */
@@ -268,11 +277,116 @@ export interface RankedCommand {
   score: number;
 }
 
-/** The rows for a query: matches best first, recent commands lifted. */
-export function rankCommands(commands: Command[], query: string, recent: string[]): RankedCommand[] {
+/**
+ * What the palette lists first when nothing is typed, after the recent
+ * commands: the everyday ones, in this order.
+ */
+export const CORE_COMMANDS: readonly string[] = [
+  "menu.file.new-note",
+  "go.page",
+  "menu.edit.find-in-notes",
+  "menu.file.open-note",
+  "menu.file.save",
+  "go.heading",
+  "settings",
+  "menu.view.theme-light",
+  "menu.view.theme-dark",
+  "menu.view.theme-system",
+  "shortcuts",
+  "docs.open",
+];
+
+/**
+ * How well a query fits a command, best first. A command that fits
+ * none of these is not listed: letters scattered through a label
+ * ("theme" in "Hide the title in print") are noise.
+ */
+const TIER = {
+  /** The query as typed, starting a word of the label: "theme" in "Theme › Light". */
+  wordStart: 5,
+  /** Every typed word starts a word of the label, in any order: "new tem" in "New note from a template". */
+  words: 4,
+  /** The query as typed, inside a word: "plate" in "template". */
+  inside: 3,
+  /** The query's letters start the label's words, as initials: "cp" for "Command palette". */
+  initials: 2,
+  /** Every typed word starts a word of the keywords or hint. */
+  keywords: 1,
+} as const;
+
+/** Whether `index` starts a word of `text`. */
+function atWordStart(text: string, index: number): boolean {
+  return index === 0 || !/[\p{L}\p{N}]/u.test(text[index - 1]!);
+}
+
+/** Every place `needle` starts a word in `hay` (both lower case). */
+function wordStarts(hay: string, needle: string): number[] {
+  const out: number[] = [];
+  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) if (atWordStart(hay, at)) out.push(at);
+  return out;
+}
+
+const span = (from: number, length: number) => Array.from({ length }, (_, i) => from + i);
+
+/** The tier a query reaches in a label and its keywords, with the letters to highlight; null when it does not fit. */
+export function matchTier(query: string, label: string, keywords = ""): { tier: number; positions: number[] } | null {
+  const q = query.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!q) return { tier: 0, positions: [] };
+  const lower = label.toLowerCase();
+  const whole = wordStarts(lower, q)[0];
+  if (whole !== undefined) return { tier: TIER.wordStart, positions: span(whole, q.length) };
+  const words = q.split(" ");
+  if (words.length > 1) {
+    const hits = words.map((word) => wordStarts(lower, word)[0]);
+    if (hits.every((at) => at !== undefined)) {
+      return { tier: TIER.words, positions: hits.flatMap((at, i) => span(at!, words[i]!.length)).sort((a, b) => a - b) };
+    }
+  }
+  const inside = lower.indexOf(q);
+  if (inside !== -1 && q.length >= 3) return { tier: TIER.inside, positions: span(inside, q.length) };
+  const fuzzy = fuzzyMatch(q, label);
+  if (fuzzy && fuzzy.positions.length && runsStartWords(label, fuzzy.positions)) return { tier: TIER.initials, positions: fuzzy.positions };
+  const extra = keywords.toLowerCase();
+  if (extra && words.every((word) => wordStarts(extra, word).length > 0)) return { tier: TIER.keywords, positions: [] };
+  return null;
+}
+
+/**
+ * Whether the matched letters read as initials: every run of them begins
+ * a word (or a camelCase hump) and is at most two letters long ("cp" in
+ * "Command palette", "nnt" in "New note from a template"). Longer runs
+ * split across words ("the" + "me" for "theme" in "The menu") are noise.
+ */
+function runsStartWords(text: string, positions: readonly number[]): boolean {
+  let run = 0;
+  return positions.every((at, i) => {
+    run = i > 0 && positions[i - 1] === at - 1 ? run + 1 : 1;
+    return run <= 2 && (run > 1 || boundaryBonus(text, at) > 0);
+  });
+}
+
+export interface RankOptions {
+  /**
+   * The command palette's rules: only labels the query fits well
+   * (`matchTier`), and the core commands first when nothing is typed.
+   * Off, as for the quick picks over pages and files, any fuzzy match
+   * counts, best first.
+   */
+  strict?: boolean;
+}
+
+/**
+ * The rows for a query, best first. With nothing typed: the recent
+ * commands, then (strict) the core ones (`CORE_COMMANDS`), then the rest
+ * by name. With a query, strict: by how well it fits (`matchTier`), then
+ * the fuzzy score, recent commands lifted within their tier; loose: by
+ * the fuzzy score over the label and keywords.
+ */
+export function rankCommands(commands: Command[], query: string, recent: string[], options: RankOptions = {}): RankedCommand[] {
   const recentAt = new Map(recent.map((id, index) => [id, index]));
   const text = query.trim();
   if (!text) {
+    const coreAt = new Map(options.strict ? CORE_COMMANDS.map((id, index) => [id, index]) : []);
     const rows = commands.map((command) => ({
       command,
       label: commandLabel(command),
@@ -284,9 +398,29 @@ export function rankCommands(commands: Command[], query: string, recent: string[
       const ra = recentAt.get(a.command.id) ?? Infinity;
       const rb = recentAt.get(b.command.id) ?? Infinity;
       if (ra !== rb) return ra - rb;
+      const ca = coreAt.get(a.command.id) ?? Infinity;
+      const cb = coreAt.get(b.command.id) ?? Infinity;
+      if (ca !== cb) return ca - cb;
       return a.label.localeCompare(b.label);
     });
   }
+  if (!options.strict) return rankLoose(commands, text, recentAt);
+  const rows: RankedCommand[] = [];
+  for (const command of commands) {
+    const label = commandLabel(command);
+    const fit = matchTier(text, label, [commandKeywords(command), command.hint ?? ""].join(" "));
+    if (!fit) continue;
+    // Within a tier: the fuzzy score (early, tight, short wins), then recency.
+    const fine = fuzzyMatch(text, label)?.score ?? 0;
+    const index = recentAt.get(command.id);
+    const lift = index !== undefined ? Math.max(2, 12 - index * 0.5) : 0;
+    rows.push({ command, label, positions: fit.positions, recent: index !== undefined, score: fit.tier * 1000 + Math.min(fine, 900) + lift });
+  }
+  return rows.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+}
+
+/** Any fuzzy match of the label (or, a little behind, the keywords), best first. */
+function rankLoose(commands: Command[], text: string, recentAt: Map<string, number>): RankedCommand[] {
   const rows: RankedCommand[] = [];
   for (const command of commands) {
     const label = commandLabel(command);
@@ -310,4 +444,3 @@ export function rankCommands(commands: Command[], query: string, recent: string[
   }
   return rows.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
 }
-

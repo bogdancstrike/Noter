@@ -164,7 +164,7 @@ button.embed__link:focus-visible .embed__title {
   height: 14px;
   border: 1px solid var(--ink-line);
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--accent);
 }
 

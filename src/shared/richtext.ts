@@ -8,6 +8,7 @@
  * always the same short list of tags. The sanitizer is plain string
  * work: the Bun process runs it too, where there is no DOM.
  */
+import { ensureContrast } from "./personalize";
 
 /** Tags kept as-is. */
 const KEEP = new Set(["b", "i", "u", "s", "code", "a", "br", "mark", "sub", "sup", "span"]);
@@ -30,16 +31,21 @@ export interface TextColour {
   tagInk: string;
 }
 
+/**
+ * The text colours. Each `ink` reads at WCAG AA (4.5:1) on white paper,
+ * and each `tagInk` on its own `wash` (richtext.test.ts checks both);
+ * on a dark page the editor lightens the inks (`darkPageTextCss`).
+ */
 export const TEXT_COLOURS: TextColour[] = [
   { id: "grey", label: "Grey", ink: "#64748b", wash: "#e2e8f0", tagInk: "#334155" },
   { id: "red", label: "Red", ink: "#dc2626", wash: "#fee2e2", tagInk: "#991b1b" },
-  { id: "orange", label: "Orange", ink: "#ea580c", wash: "#ffedd5", tagInk: "#9a3412" },
+  { id: "orange", label: "Orange", ink: "#c2410c", wash: "#ffedd5", tagInk: "#9a3412" },
   { id: "amber", label: "Amber", ink: "#b45309", wash: "#fef3c7", tagInk: "#92400e" },
-  { id: "green", label: "Green", ink: "#16a34a", wash: "#dcfce7", tagInk: "#166534" },
-  { id: "teal", label: "Teal", ink: "#0d9488", wash: "#ccfbf1", tagInk: "#115e59" },
+  { id: "green", label: "Green", ink: "#15803d", wash: "#dcfce7", tagInk: "#166534" },
+  { id: "teal", label: "Teal", ink: "#0f766e", wash: "#ccfbf1", tagInk: "#115e59" },
   { id: "blue", label: "Blue", ink: "#2563eb", wash: "#dbeafe", tagInk: "#1e40af" },
   { id: "violet", label: "Violet", ink: "#7c3aed", wash: "#ede9fe", tagInk: "#5b21b6" },
-  { id: "pink", label: "Pink", ink: "#db2777", wash: "#fce7f3", tagInk: "#9d174d" },
+  { id: "pink", label: "Pink", ink: "#be185d", wash: "#fce7f3", tagInk: "#9d174d" },
 ];
 
 /** Class names each colour gives rise to, by what they colour. */
@@ -92,6 +98,17 @@ export function richTextCss(scope = ""): string {
     );
   }
   return rules.join("\n");
+}
+
+/**
+ * The coloured words on a dark page (on screen only: Page colour on
+ * screen, Follow theme): each ink mixed toward white until it reads at
+ * 4.5:1 on every one of `papers` (the dark page of each colour scheme).
+ * Highlights and tags keep their light washes and dark inks, which read
+ * on any page. `scope` prefixes each rule.
+ */
+export function darkPageTextCss(scope: string, papers: string[]): string {
+  return TEXT_COLOURS.map((colour) => `${scope} .${colourClass.text(colour.id)} { color: ${ensureContrast(colour.ink, papers, 4.5, "#ffffff")}; }`).join("\n");
 }
 
 /**

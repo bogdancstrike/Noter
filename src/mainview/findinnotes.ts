@@ -1,5 +1,5 @@
 /**
- * Find in Notes (Ctrl Shift F): IntelliJ's "Find in Files" for notes.
+ * Find in notes (Ctrl Shift F): IntelliJ's "Find in Files" for notes.
  *
  * A large dialog: the query with Match case / Words / Regex, a scope
  * (Everywhere by default, remembered), a file mask (`*.noter.html,
@@ -15,13 +15,19 @@
  * which keeps its own index per file keyed by modification time. The open
  * notes' answer is drawn at once; the disk's is merged in when it comes.
  *
- * Replace (Ctrl Shift H opens the dialog with it shown) plans every
- * change in scope, open notes and saved ones alike, and shows a preview
- * to tick and apply, with one-click undo (`replaceacross.ts`).
+ * Replace sits behind the ⇄ toggle, folded away by default (Ctrl Shift H
+ * opens the dialog with it shown). Its button says what it would do
+ * ("Replace 12 in 3 notes…") and is off until there are matches; it
+ * plans every change in scope, open notes and saved ones alike, and
+ * shows a preview to tick and apply, with one-click undo
+ * (`replaceacross.ts`).
  *
  * Scopes: Everywhere, a Folder (the vault folder or one picked), Open
  * notes, This note / project / module / directory / page, and "These
  * items" when opened from the explorer's "Find in these…" with refs.
+ * A page-tree scope that doesn't apply to the page in front (a flat
+ * note has no project) is greyed out, its tooltip says why, and the
+ * search falls back to This note (`scopeUnavailable`).
  */
 import { maskIsEmpty, parseMask, type PathMask } from "../shared/glob";
 import { compileReplacer } from "../shared/replace";
@@ -35,6 +41,7 @@ import {
   SCOPE_HINT,
   SCOPE_LABEL,
   SEARCH_SCOPES,
+  scopeUnavailable,
   type SearchIndex,
   type SearchOptions,
   type SearchRow,
@@ -46,7 +53,7 @@ import { primeFindBar, selectedQuery } from "./findbar";
 import { openNotesInScope, previewReplace, scopeReachesDisk, type ReplaceScope } from "./replaceacross";
 import { reveal } from "./reveal";
 import { settings } from "./settings";
-import { allNotes, rpc, type Session } from "./state";
+import { activeNote, allNotes, rpc, type Session } from "./state";
 
 /** Results kept and drawn, open notes and disk together. */
 const LIMIT = 1000;
@@ -199,7 +206,7 @@ const KIND_LABEL: Record<string, string> = {
   image: "Picture",
 };
 
-/** Opens Find in Notes (Ctrl Shift F), seeded with the selection or the last query. */
+/** Opens Find in notes (Ctrl Shift F), seeded with the selection or the last query. */
 export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions = {}): void {
   const seed = initialQuery ?? selectedQuery();
   if (openDialog) {
@@ -210,6 +217,8 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   const saved = loadSaved();
   let options = saved.options;
   let scope: SearchScope = opts.refs?.length ? "refs" : saved.scope;
+  /** The scope last picked by hand: what is remembered, even while it doesn't apply. */
+  let preferred: SearchScope = saved.scope;
   let refs: ItemRef[] = opts.refs ?? [];
   let folder = saved.folder;
   let preserveCase = saved.preserveCase;
@@ -256,8 +265,31 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
 
   const scopeButtons = new Map<SearchScope, HTMLButtonElement>();
   const scopeGroup = h("div.fin__scopes", { role: "radiogroup", "aria-label": "Where to search" });
-  /** The scopes on offer: "These items" only while there are refs. */
-  const offered = () => (refs.length ? (["refs", ...SEARCH_SCOPES] as SearchScope[]) : SEARCH_SCOPES);
+  /** The scopes on offer: "These items" only while there are refs, and none that doesn't apply. */
+  const offered = () => (refs.length ? (["refs", ...SEARCH_SCOPES] as SearchScope[]) : SEARCH_SCOPES).filter((entry) => !unavailable.has(entry));
+  /** Scopes that don't apply around the page in front, with why. */
+  let unavailable = new Map<SearchScope, string>();
+  /**
+   * Greys out the scopes that don't apply to the page in front (their
+   * tooltip says why) and, if the scope in use is one, searches This
+   * note instead; the scope picked by hand comes back once it applies.
+   */
+  const refreshScopes = () => {
+    const front = activeNote();
+    unavailable = new Map();
+    for (const entry of SEARCH_SCOPES) {
+      const why = scopeUnavailable(front.doc.pages, front.pageId, entry);
+      if (why) unavailable.set(entry, why);
+    }
+    for (const [entry, button] of scopeButtons) {
+      const why = unavailable.get(entry);
+      button.setAttribute("aria-disabled", String(!!why));
+      button.classList.toggle("fin__scope--off", !!why);
+      if (entry !== "refs") button.title = why ? `${SCOPE_LABEL[entry]}: ${why}` : SCOPE_HINT[entry];
+    }
+    const wanted = scope === "refs" ? scope : preferred;
+    setScope(unavailable.has(wanted) ? "note" : wanted, false);
+  };
   for (const entry of ["refs", ...SEARCH_SCOPES] as SearchScope[]) {
     const button = h("button.fin__scope", {
       type: "button",
@@ -266,7 +298,9 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       tabindex: entry === scope ? "0" : "-1",
       title: SCOPE_HINT[entry],
       text: SCOPE_LABEL[entry],
-      onClick: () => setScope(entry, false),
+      onClick: () => {
+        if (!unavailable.has(entry)) setScope(entry, false, true);
+      },
     }) as HTMLButtonElement;
     if (entry === "refs") button.hidden = !refs.length;
     scopeButtons.set(entry, button);
@@ -286,10 +320,11 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     const list = offered();
     const at = list.indexOf(scope);
     const next = list[(at + (event.key === "ArrowRight" ? 1 : -1) + list.length) % list.length]!;
-    setScope(next, true);
+    setScope(next, true, true);
   });
-  const setScope = (next: SearchScope, focus: boolean) => {
+  const setScope = (next: SearchScope, focus: boolean, picked = false) => {
     scope = next;
+    if (picked && next !== "refs") preferred = next;
     for (const [entry, button] of scopeButtons) {
       button.setAttribute("aria-checked", String(entry === next));
       button.tabIndex = entry === next ? 0 : -1;
@@ -360,9 +395,19 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   const replaceButton = h("button.btn", {
     type: "button",
     text: "Replace…",
+    disabled: true,
     title: "Preview every change in scope, open notes and saved ones (Enter in Replace)",
     onClick: () => replaceAll(),
   }) as HTMLButtonElement;
+  /** The Replace button says how much it would change, and is off while nothing matches. */
+  const updateReplaceButton = () => {
+    const found = lastText && lastOutcome && !lastOutcome.error ? lastOutcome : null;
+    const count = found?.matchCount ?? 0;
+    replaceButton.disabled = count === 0;
+    replaceButton.textContent = count
+      ? `Replace ${count}${found!.truncated ? "+" : ""} in ${found!.noteCount} note${found!.noteCount === 1 ? "" : "s"}…`
+      : "Replace…";
+  };
   const optionToggle = (label: string, glyph: string, get: () => boolean, set: (on: boolean) => void, shortcut: string) => {
     const button = h("button.findbar__btn.findbar__toggle", {
       type: "button",
@@ -400,7 +445,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     text: "⇄",
     onClick: () => showReplace(replaceRow.hidden),
   }) as HTMLButtonElement;
-  const persist = () => save({ scope: scope === "refs" ? loadSaved().scope : scope, options, mask: maskInput.value, query: input.value, folder, preserveCase, includeLinks });
+  const persist = () => save({ scope: preferred, options, mask: maskInput.value, query: input.value, folder, preserveCase, includeLinks });
 
   const status = h("div.fin__status", { text: "" });
   const live = h("div.sr-only", { role: "status", "aria-live": "polite" });
@@ -514,6 +559,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       list.appendChild(h("div.fin__empty", { text: "Nothing found." }));
     }
     setActive(Math.max(0, active), false);
+    updateReplaceButton();
   };
 
   const run = async () => {
@@ -622,6 +668,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       input.focus();
       return;
     }
+    if (replaceButton.disabled) return; // nothing matches: nothing to replace
     const replacer = compileReplacer(text, options);
     if ("error" in replacer) {
       toast(replacer.error, "error");
@@ -669,7 +716,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   maskInput.addEventListener("input", () => schedule());
 
   modal(
-    "Find in Notes",
+    "Find in notes",
     (close) => {
       closeDialog = close;
       const body = h(
@@ -723,8 +770,10 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     }
   }
 
+  refreshScopes();
   openDialog = {
     apply(next: FindInNotesOptions) {
+      refreshScopes();
       if (next.refs?.length) {
         refs = next.refs;
         refsLabel();

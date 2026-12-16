@@ -1087,7 +1087,7 @@ body:not(.page-paper) .cmt-c + .cmt-c { border-top-color: var(--ink-line); }
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: #fff;
   background: hsl(var(--av-hue, 220) 55% 46%);

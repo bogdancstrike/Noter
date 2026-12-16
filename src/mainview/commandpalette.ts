@@ -1,6 +1,8 @@
 /**
- * The command palette (Ctrl+Shift+P): every command the registry offers,
- * narrowed by fuzzy name.
+ * The command palette (Ctrl ⇧ P): every command the registry offers,
+ * narrowed by name. With nothing typed it lists the recent commands,
+ * then the core ones, then the rest; typed words must fit a label well
+ * (`rankCommands`' strict rules), so stray letters don't list everything.
  *
  * A centred overlay with a combobox over a listbox, keyboard-first:
  * ↑ ↓ PageUp PageDown move, Enter runs, Escape closes; the pointer works
@@ -13,6 +15,7 @@
  * was selected, and Escape leaves things as they were.
  */
 import { h } from "./dom";
+import { formatShortcut } from "./keymap";
 import { allCommands, rankCommands, recentCommandIds, runResolved, type Command, type RankedCommand as Row } from "./commands";
 import { highlightRuns } from "../shared/fuzzy";
 import { ICONS, iconSvg } from "../shared/icons";
@@ -88,6 +91,7 @@ export function openCommandPalette(initial = ""): void {
     label: "Command palette",
     noun: ["command", "commands"],
     onChoose: (command) => void runResolved(command),
+    strict: true,
   });
 }
 
@@ -149,6 +153,8 @@ interface ListOptions {
   onChoose: (command: Command) => void;
   onDismiss?: () => void;
   badge?: string;
+  /** The command palette's ranking (see `rankCommands`); quick picks match loosely. */
+  strict?: boolean;
 }
 
 function openList(options: ListOptions): void {
@@ -217,14 +223,16 @@ function openList(options: ListOptions): void {
         role: "option",
         title: row.command.hint ? `${row.label}\n${row.command.hint}` : row.label,
         "aria-selected": index === active ? "true" : "false",
+        "aria-label": `${row.label}${row.command.checked ? ", in use" : ""}${row.command.shortcut ? `, ${formatShortcut(row.command.shortcut)}` : ""}`,
         class: index === active ? "is-active" : "",
         style: { top: `${index * ROW}px`, height: `${ROW}px` },
         dataset: { index: String(index) },
       },
       h("span.cmdp__icon", { html: icon, "aria-hidden": "true" }),
       h("span.cmdp__text", {}, title, row.command.hint ? h("span.cmdp__hint", { text: row.command.hint }) : null),
+      row.command.checked ? h("span.cmdp__check", { text: "\u2713", title: "In use", "aria-label": "in use" }) : null,
       row.recent ? h("span.cmdp__badge", { text: options.badge ?? "recent" }) : null,
-      row.command.shortcut ? h("kbd.cmdp__kbd", { text: row.command.shortcut }) : null,
+      row.command.shortcut ? h("kbd.cmdp__kbd", { text: formatShortcut(row.command.shortcut) }) : null,
     );
   };
 
@@ -259,7 +267,7 @@ function openList(options: ListOptions): void {
   };
 
   const refilter = () => {
-    rows = rankCommands(commands, input.value, recent);
+    rows = rankCommands(commands, input.value, recent, { strict: options.strict });
     active = 0;
     list.scrollTop = 0;
     status.textContent = rows.length === 1 ? `1 ${options.noun[0]}` : `${rows.length} ${options.noun[1]}`;

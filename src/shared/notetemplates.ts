@@ -490,6 +490,15 @@ export function allTemplates(): NoteTemplate[] {
   return [...NOTE_TEMPLATES, ...PLUGIN_TEMPLATES];
 }
 
+/**
+ * A template's name where it is offered: the blank one is a "Blank note"
+ * when it makes a note and a "Blank page" when it makes a page; every
+ * other template keeps its own name.
+ */
+export function templateName(template: NoteTemplate, mode: "note" | "page"): string {
+  return template.id === "blank" && mode === "page" ? "Blank page" : template.name;
+}
+
 export function templateById(id: string): NoteTemplate | undefined {
   return allTemplates().find((template) => template.id === id);
 }

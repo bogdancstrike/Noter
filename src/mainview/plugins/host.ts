@@ -401,7 +401,7 @@ function howTo(): void {
       "  },",
       "};",
       "",
-      "The full reference is docs/PLUGINS.md.",
+      "The full reference is in the documentation (F1), under Plugins.",
     ].join("\n"),
   );
 }
