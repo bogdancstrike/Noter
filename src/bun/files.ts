@@ -23,7 +23,7 @@ export const PREFS_PATH = join(ROOT_DIR, "preferences.json");
 const RECENT_LIMIT = 8;
 
 /** What a fresh install starts with; also the fallback for anything unreadable. */
-export const DEFAULT_SETTINGS: AppSettings = { theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true };
+export const DEFAULT_SETTINGS: AppSettings = { theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true, reopenSession: true };
 
 const prefs = readPrefs();
 let recent: string[] = prefs.recent;
@@ -274,6 +274,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       ? input.hiddenTemplates.filter((id): id is string => typeof id === "string").slice(0, 200)
       : [],
     drafts: input.drafts !== false,
+    reopenSession: input.reopenSession !== false,
     // The Files explorer's folder: any absolute path; ~/Noter otherwise.
     vaultFolder:
       typeof input.vaultFolder === "string" && isAbsolute(input.vaultFolder.trim())

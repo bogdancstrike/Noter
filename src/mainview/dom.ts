@@ -141,6 +141,11 @@ export interface MenuEntry {
   group?: string;
   /** What the entry would make, shown beside the menu while it is active. */
   preview?: () => HTMLElement;
+  /**
+   * A nested menu, opened beside this entry on hover, click, → or Enter
+   * (← or Esc closes it). Keeps long menus short: rarer actions go in here.
+   */
+  submenu?: () => MenuEntry[];
   run?: () => void;
 }
 
@@ -158,11 +163,77 @@ interface OpenMenu {
   items: { el: HTMLElement; entry: MenuEntry }[];
   active: number;
   options: MenuOptions;
+  /** The submenu open beside it, if any. */
+  child: OpenMenu | null;
+  /** Which entry the child belongs to. */
+  childOf: number;
+  /** The menu this one is a submenu of. */
+  parent: OpenMenu | null;
 }
 
 let current: OpenMenu | null = null;
 
+/** The innermost open menu: where the keys go. */
+function deepest(menu: OpenMenu): OpenMenu {
+  return menu.child ? deepest(menu.child) : menu;
+}
+
+function closeChild(menu: OpenMenu): void {
+  if (!menu.child) return;
+  closeChild(menu.child);
+  menu.child.pop.remove();
+  menu.child.preview?.remove();
+  menu.items[menu.childOf]?.el.setAttribute("aria-expanded", "false");
+  menu.child = null;
+  menu.childOf = -1;
+}
+
+/** Opens the submenu of `menu`'s entry `index` beside it. */
+function openSubmenu(menu: OpenMenu, index: number, focusFirst: boolean): void {
+  const item = menu.items[index];
+  if (!item?.entry.submenu) return;
+  if (menu.child && menu.childOf === index) {
+    if (focusFirst) setActive(menu.child, firstEnabled(menu.child), true);
+    return;
+  }
+  closeChild(menu);
+  let entries: MenuEntry[];
+  try {
+    entries = item.entry.submenu();
+  } catch {
+    return;
+  }
+  if (!entries.some((entry) => !entry.separator && !entry.group)) return;
+  const child = buildMenu(entries, {}, true);
+  child.parent = menu;
+  menu.child = child;
+  menu.childOf = index;
+  item.el.setAttribute("aria-expanded", "true");
+  const row = item.el.getBoundingClientRect();
+  const box = menu.pop.getBoundingClientRect();
+  const width = child.pop.offsetWidth;
+  const height = child.pop.offsetHeight;
+  const left = box.right + width > window.innerWidth - 6 ? Math.max(6, box.left - width + 2) : box.right - 2;
+  const top = Math.max(6, Math.min(row.top - 5, window.innerHeight - height - 6));
+  child.pop.style.left = `${left}px`;
+  child.pop.style.top = `${top}px`;
+  if (focusFirst) setActive(child, firstEnabled(child), true);
+}
+
+function firstEnabled(menu: OpenMenu): number {
+  return Math.max(0, menu.items.findIndex((item) => !item.entry.disabled && !item.el.hidden));
+}
+
+/** Whether a node is inside the open menu or any of its submenus or previews. */
+function insideMenus(menu: OpenMenu | null, node: Node): boolean {
+  for (let at = menu; at; at = at.child) {
+    if (at.pop.contains(node) || at.preview?.contains(node)) return true;
+  }
+  return false;
+}
+
 export function closeMenu(): void {
+  if (current) closeChild(current);
   current?.pop.remove();
   current?.preview?.remove();
   current = null;
@@ -184,8 +255,7 @@ export function menuIsOpen(): boolean {
 
 document.addEventListener("mousedown", (event) => {
   if (!current) return;
-  const target = event.target as Node;
-  if (current.pop.contains(target) || current.preview?.contains(target)) return;
+  if (insideMenus(current, event.target as Node)) return;
   dismissMenu();
 });
 
@@ -193,7 +263,7 @@ document.addEventListener(
   "keydown",
   (event) => {
     if (!current) return;
-    const menu = current;
+    const menu = deepest(current);
     const visible = menu.items.filter((item) => !item.el.hidden && !item.entry.disabled);
     const at = visible.findIndex((item) => menu.items.indexOf(item) === menu.active);
     const go = (index: number) => {
@@ -203,7 +273,16 @@ document.addEventListener(
     let handled = true;
     switch (event.key) {
       case "Escape":
-        dismissMenu();
+        if (menu.parent) closeChild(menu.parent);
+        else dismissMenu();
+        break;
+      case "ArrowLeft":
+        if (menu.parent) closeChild(menu.parent);
+        else handled = false;
+        break;
+      case "ArrowRight":
+        if (menu.items[menu.active]?.entry.submenu) openSubmenu(menu, menu.active, true);
+        else handled = false;
         break;
       case "ArrowDown":
         go(at + 1);
@@ -222,6 +301,10 @@ document.addEventListener(
       case "Enter": {
         const item = menu.items[menu.active];
         if (item && !item.el.hidden && !item.entry.disabled) {
+          if (item.entry.submenu) {
+            openSubmenu(menu, menu.active, true);
+            break;
+          }
           closeMenu();
           item.entry.run?.();
         }
@@ -327,10 +410,12 @@ function place(pop: HTMLElement, left: number, top: number): void {
 let menuCount = 0;
 
 /** The menu's element, in the page so it can be measured. */
-function buildMenu(entries: MenuEntry[], options: MenuOptions): HTMLElement {
+function buildMenu(entries: MenuEntry[], options: MenuOptions): HTMLElement;
+function buildMenu(entries: MenuEntry[], options: MenuOptions, nested: true): OpenMenu;
+function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false): HTMLElement | OpenMenu {
   menuCount += 1;
-  const pop = h("div.pop", { role: "menu", "aria-orientation": "vertical" });
-  const open: OpenMenu = { pop, preview: null, items: [], active: -1, options };
+  const pop = h("div.pop", { role: "menu", "aria-orientation": "vertical", class: nested ? "pop--sub" : "" });
+  const open: OpenMenu = { pop, preview: null, items: [], active: -1, options, child: null, childOf: -1, parent: null };
   const rules: { el: HTMLElement }[] = [];
   const heads: HTMLElement[] = [];
 
@@ -380,8 +465,18 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions): HTMLElement {
         // away from it, or the words picked there are lost before
         // Cut or Copy can see them.
         onMouseDown: (event: MouseEvent) => event.preventDefault(),
-        onMouseEnter: () => setActive(open, index),
+        "aria-haspopup": entry.submenu ? "menu" : undefined,
+        "aria-expanded": entry.submenu ? "false" : undefined,
+        onMouseEnter: () => {
+          setActive(open, index);
+          if (entry.submenu) openSubmenu(open, index, false);
+          else closeChild(open);
+        },
         onClick: () => {
+          if (entry.submenu) {
+            openSubmenu(open, index, true);
+            return;
+          }
           closeMenu();
           entry.run?.();
         },
@@ -394,12 +489,14 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions): HTMLElement {
         entry.hint ? h("span.pop__hint", { text: entry.hint }) : null,
       ),
       entry.shortcut ? h("kbd", { text: entry.shortcut }) : null,
+      entry.submenu ? h("span.pop__more", { text: "\u203a", "aria-hidden": "true" }) : null,
     );
     open.items.push({ el, entry });
     pop.appendChild(el);
   }
   pop.addEventListener("contextmenu", (event) => event.preventDefault());
   document.body.appendChild(pop);
+  if (nested) return open;
   current = open;
   // A filtering menu starts on its first entry, so Enter takes it at once.
   if (options.filter) {

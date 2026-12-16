@@ -90,8 +90,9 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
-import { restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
+import { mountResizeGrips, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
 import { restoreDrafts, startDrafts } from "./drafts";
+import { restoreSession, startSession } from "./session";
 import { paintVault } from "./vaultview";
 import { exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
@@ -2155,10 +2156,10 @@ setSidebarHooks({
 });
 // The "+" menu offers a canvas page (Excalidraw; canvaspage.ts).
 registerPageKind({
-  label: "Canvas",
-  hint: "An infinite whiteboard: shapes, arrows, freehand, Mermaid, images",
+  label: "Drawing",
+  hint: "Excalidraw whiteboard: sketch, shapes, arrows, Mermaid, images",
   icon: iconSvg("lucide:pen-line", 15),
-  make: () => [newCanvasPage("Canvas", 0)],
+  make: () => [newCanvasPage("Drawing", 0)],
 });
 setSettingsHooks({ shortcuts: () => shortcutSheet(), saveAsTemplate: () => saveAsTemplateDialog(), changed: () => paint("chrome") });
 // Every menu entry is a command in the palette (Ctrl Shift P).
@@ -2185,6 +2186,8 @@ setLoadedHook(() => {
   state.blockId = page.blocks[0]?.id ?? null;
 });
 
+// The frameless window's edges and corners resize it (layout.ts).
+mountResizeGrips();
 paint();
 
 // First run gets the sample note so the app opens with something to
@@ -2198,12 +2201,13 @@ void (async () => {
     console.error("Settings could not be read", error);
   }
   void startPlugins().catch((error) => console.error("Plugins failed to start", error));
-  // Unsaved notes from last time come back as tabs (Sublime's hot exit).
+  // Last time's tabs come back (session.ts), unsaved notes from their
+  // drafts (Sublime's hot exit); with sessions off, just the drafts.
   let restored = 0;
-  if (settings().drafts) {
-    startDrafts();
-    restored = await restoreDrafts().catch(() => 0);
-  }
+  if (settings().drafts) startDrafts();
+  if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
+  else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
+  startSession();
   const info = await rpc.fileInfo({});
   // A file opened from the desktop wins over the welcome note.
   const paths = (await rpc.takeOpenRequests({})).paths ?? [];

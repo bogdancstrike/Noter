@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 bun install
 bun run dev          # electrobun dev — builds and launches the app
 bun run build        # electrobun build — packages into build/
-bun test             # all tests (src/shared/*.test.ts)
+bun test             # all tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
 bun run typecheck    # tsc --noEmit
 bun run icons        # regenerate src/shared/icons.ts
@@ -32,9 +32,9 @@ Electrobun app: a **Bun process** and a **webview**, with a typed RPC channel
 between them.
 
 - `src/bun/` — owns the window, native dialogs, and the file system, and
-  nothing else. `files.ts` keeps prefs and the recent list under `~/Noter/`,
-  and reads a picture off disk as a data URI; `pdf.ts` shells out to
-  WeasyPrint.
+  nothing else. `files.ts` keeps prefs, settings and the recent list under
+  `~/Noter/`, and reads a picture off disk as a data URI; `pdf.ts` shells out
+  to WeasyPrint.
 - `src/mainview/` — owns the open document and all editing. No framework;
   `dom.ts` provides an `h()` element factory, menus, modals and toasts.
 - `src/shared/` — the document model and everything that draws it; imported by
@@ -44,6 +44,81 @@ The document lives in the view and only crosses to Bun when something needs
 writing, so typing and dragging never wait on a round trip. The RPC contract is
 `AppRPC` in `src/shared/types.ts` — add a request there first, then implement it
 in `src/bun/index.ts` and call it through `rpc` from `src/mainview/state.ts`.
+
+### Module map
+
+Each file opens with a comment saying what it is for; this is the index.
+
+**`src/bun/`** (the Bun process; each module is reached through the RPC
+handlers in `index.ts`)
+
+| Module | What it does |
+| --- | --- |
+| `index.ts` | The window, the menus' native side, and the `AppRPC` handlers. |
+| `files.ts` | Notes on disk (read, write, import, export), the recent list, and the settings (`AppSettings`): stored in `~/Noter/preferences.json`, every field checked by `normalizeSettings` against `DEFAULT_SETTINGS`. |
+| `vault.ts` | Markdown vaults and JSON Canvas on disk: a `.md` file, a `.canvas` file or a folder read into a note (folders become directory pages, folder notes their content, `[[links]]` resolved, pictures read in); a note written out as a vault, one `.md`, or a `.canvas`; the Files explorer's listing (`listVault`) and its create, move and rename. |
+| `vaultrpc.ts` | The RPC handlers for the above, spread into `index.ts`. |
+| `drafts.ts` | Hot exit: each unsaved note kept as `~/Noter/drafts/<key>.json`, written atomically, listed oldest first at start-up, removed when the note is saved, closed or undone back to the file. |
+| `plugins.ts` | Reads user plugins (`~/Noter/plugins/<id>/plugin.js`); the view runs them. |
+| `usertemplates.ts` | Templates people save: ordinary notes in `~/Noter/templates`. |
+| `library.ts` | Find in Notes over notes on disk that are not open: an index per file (`shared/search.ts`), rebuilt only when its modification time or size changes; a bounded walk of `~/Noter` and the recent list. |
+| `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
+| `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
+| `projectfiles.ts`, `pdf.ts`, `docx.ts`, `xlsx.ts`, `zip.ts` | Project files through MPXJ, the PDF export through WeasyPrint, the Word and Excel exports, and the zip they are written with. |
+
+**`src/mainview/`** (the webview; no framework, `dom.ts` provides `h()`,
+menus, modals and toasts; `state.ts` the store, sessions and undo; `index.ts`
+boots and wires everything)
+
+| Module | What it does |
+| --- | --- |
+| `editor.ts` | The sheet: every block's view (`blockView`) and the editing around it. |
+| `sidebar.ts` | The Pages tab: the note's pages as a tree of directories (pages with a named kind) and pages, read through `shared/pagetree.ts`; fold, drag (before, after, inside), keyboard, filter, rename in place, right-click quick create; the outline of the page in front. Every change goes through `pages` in `state.ts`. |
+| `vaultview.ts` | The Files tab: the vault folder (`vaultFolder` setting, `~/Noter` by default) as a tree of folders and the notes Noter opens (`.noter.html`, `.md`, `.canvas`); `paintVault(host)` redraws from a cached listing and refreshes it from `listVault`. |
+| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch, importing into the open note. |
+| `templategallery.ts` | One dialog for New note (Ctrl N) and New page: Blank (the default for pages) or a template from the registry, plugins or `~/Noter/templates`; filter, keyboard, a preview of pages, headings and properties. |
+| `settings.ts` | The view's copy of the settings the Bun process owns: `settings()`, `changeSettings`, `onSettingsChange`. |
+| `settingsview.ts` | The Settings dialog (Ctrl ,): General, Appearance, Templates, Files, Plugins, Keyboard; every control saves at once. Customising a built-in template writes an editable copy to `~/Noter/templates/builtin-<id>.noter.html`. |
+| `theme.ts` | Light, Dark or System (the default): one `data-theme` attribute on `<html>`; System is dark when the desktop (`bun/appearance.ts`) or the engine's `prefers-color-scheme` says so (`resolveTheme`); the last theme is cached so the first paint is right. |
+| `layout.ts` | The window's frame: the studio and planner laid over the document area only (`trackOverlayFrame`), the sidebar shown or collapsed. |
+| `pageheader.ts` | Around a page's blocks: the breadcrumb, the typed properties editor, and at the foot backlinks and unlinked mentions ("Link it"). |
+| `blockpicker.ts` | The block picker behind "+ Add a block", the "+" beside a block, "/" and right-click: grouped choices, a filter that knows Markdown triggers, and a live preview of each block drawn as the saved file draws it. |
+| `commands.ts` | The command registry: `registerCommand` (stable ids, used by plugins), command sources (`addCommandSource`; the menu bar is exposed through `registerShellCommands`), recently run commands first. |
+| `commandpalette.ts` | The palette (Ctrl Shift P): a virtual, fuzzy-filtered list that gives focus and selection back before a command runs. `quickPick(title, items)` is the same look over any list, resolving to the chosen value or null; plugins' `ui.pick` uses it. |
+| `workspacecommands.ts` | Palette commands that are not on a menu: go to page (Ctrl P), heading (Ctrl R), vault file (Ctrl Alt P) and tab; quick create; the page menu's actions for the page in front; Settings sections; the sidebar tabs. |
+| `plugins/` | `api.ts` the contract (`NoterPlugin`, `PluginAPI`, types only), `context.ts` the parts shared by every plugin (the focused field of any kind, the document, dialogs), `host.ts` loads the built-in plugins (`src/plugins/`) and the user's, and undoes a plugin's registrations when it is turned off or reloaded. See docs/PLUGINS.md. |
+| `findbar.ts` | Find and replace in the page in front (Ctrl F, Ctrl H): matches painted with the CSS Custom Highlight API; replacing changes the model through `shared/replace.ts`, one undo step. |
+| `findinnotes.ts` | Find in Notes (Ctrl Shift F): scopes, masks (`shared/glob.ts`), results grouped by note and page path; open notes searched here from a cached index, notes on disk by `bun/library.ts`; replace in open notes. |
+| `canvaspage.ts` | Canvas pages and canvas blocks: Excalidraw (`src/canvasview/`) in one long-lived iframe laid over a placeholder; one undo step per spell of drawing. See docs/CANVAS.md. |
+| `embedview.ts` | The embed block's view (drawn with the saved file's markup, never editable in place) and the pickers that point an embed at a page or block. |
+| `baseview.ts` | The base block's editor: a toolbar over a live table, cards or board computed by `runBase` on every paint. |
+| `graphview.ts` | The graph view: an overlay drawing `linkGraph()` with a small force simulation; local graph, tree edges, and a plain list for the keyboard and screen readers. |
+| `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
+| `uiicons.ts` | The chrome's own Lucide glyphs, kept apart from the generated `shared/icons.ts`. |
+
+The studio (`studio.ts`, `canvas.ts`, `diagramops.ts`, `palette.ts`,
+`inspector.ts`), the planner (`planner.ts`, `plannerops.ts`) and the other
+block editors are described in their sections below.
+
+**`src/shared/`** (DOM-free; imported by both sides and the tests)
+
+| Module | What it does |
+| --- | --- |
+| `types.ts` | The whole model and the `AppRPC` contract. |
+| `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
+| `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |
+| `links.ts` | Page links (`<a href="#pg…">`), outgoing links, backlinks, unlinked mentions and linking one in place, `[[Title]]` resolution, the link graph and orphans. |
+| `properties.ts` | Typed page properties (text, number, date, list, checkbox): `coerce` between types, `normalizeProperties` for what is read from disk, lookups. |
+| `bases.ts` | The Bases engine: `runBase` filters, sorts, groups and lays out pages by their properties. |
+| `embeds.ts` | Resolving an embed's page or block reference, with unset, missing and loop states rather than exceptions. |
+| `markdown.ts`, `jsoncanvas.ts` | Obsidian-flavoured Markdown and JSON Canvas 1.0, both ways. |
+| `canvas.ts` | The canvas block: Excalidraw's scene carried opaquely, its normaliser, printed markup and the view messages. |
+| `search.ts`, `replace.ts`, `glob.ts`, `fuzzy.ts` | The search index and queries, replace in rich text without touching tags, file masks, and the palette's fuzzy match. |
+| `notetemplates.ts`, `archtemplates.ts`, `templatekit.ts` | The note template registry (built-ins, then plugins' via `registerNoteTemplate`), the architecture documents, and the template contract and helpers; saved-template placeholders (`{{date}}`). |
+| `codelangs.ts`, `codehighlight.ts` | The code block's language registry and the static highlighter for the saved file and PDF. |
+| `clip.ts` | Clipboard and drag and drop shapes (section below). |
+| `diagram.ts`, `render.ts`, `layout.ts`, `sequence.ts`, `rack.ts`, `network.ts`, `recolour.ts`, `icons.ts` | Diagrams (sections below). |
+| `project.ts`, `gantt.ts`, `planviews.ts`, `usage.ts`, `mspdi.ts`, `xml.ts`, `xlsxread.ts`, `pictures.ts` | Project plans (section below). |
 
 ### Document model
 

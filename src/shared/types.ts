@@ -1647,6 +1647,8 @@ export interface AppSettings {
   hiddenTemplates: string[];
   /** Keep unsaved changes as drafts between runs (Sublime's hot exit). */
   drafts: boolean;
+  /** Reopen the tabs that were open when Noter last closed (see `bun/session.ts`). */
+  reopenSession: boolean;
   /** The whole interface's zoom, 0.7 to 1.6 (View › Zoom, Ctrl + / − / 0). */
   uiZoom: number;
   /** "full": the page fills the document area; "paper": drawn at its printed width. */
@@ -1687,6 +1689,29 @@ export interface DraftRecord {
   format: SaveFormat;
   savedAt: string;
   doc: NoterDoc;
+}
+
+/**
+ * One tab of the last session. A saved note is found again by its path;
+ * an unsaved one by its draft (both, for a saved note with unsaved
+ * changes: the draft wins while it exists).
+ */
+export interface SessionTab {
+  path: string | null;
+  /** The draft key (`bun/drafts.ts`) of a note left with unsaved changes. */
+  draft: string | null;
+  format: SaveFormat;
+  /** The page the tab was on. */
+  pageId: string | null;
+}
+
+/** The tabs open when Noter last closed, in tab order (~/Noter/session.json). */
+export interface SessionRecord {
+  version: 1;
+  /** Index into `tabs` of the tab in front. */
+  active: number;
+  tabs: SessionTab[];
+  savedAt: string;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1788,8 +1813,16 @@ export type AppRPC = {
       discardDraft: { params: { key: string }; response: { ok: boolean } };
       listDrafts: { params: Record<string, never>; response: { drafts: DraftRecord[] } };
 
+      /* Sessions: the tabs to reopen at the next start */
+      saveSession: { params: { session: Omit<SessionRecord, "version" | "savedAt"> }; response: { ok: boolean } };
+      /** The last session with vanished files left out; `missing` names them. */
+      loadSession: { params: Record<string, never>; response: { session: SessionRecord | null; missing: string[] } };
+
       /* The window's own edges, since it draws its own frame */
-      windowResizeStart: { params: Record<string, never>; response: { x: number; y: number; width: number; height: number } };
+      windowResizeStart: {
+        params: Record<string, never>;
+        response: { x: number; y: number; width: number; height: number; maximized: boolean };
+      };
       windowSetFrame: { params: { x: number; y: number; width: number; height: number }; response: { ok: boolean } };
       setPageZoom: { params: { zoom: number }; response: { ok: boolean } };
 

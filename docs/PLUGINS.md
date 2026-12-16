@@ -96,7 +96,7 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | `api.document.replaceBlock(id, blocks)` | Swaps one block for others. |
 | `api.ui.toast(message, kind?)` | Shows a message: `"info"`, `"ok"` or `"error"`. |
 | `api.ui.prompt({ title, label?, value?, placeholder?, ok?, multiline? })` | Asks for text. Resolves to `null` when cancelled. |
-| `api.ui.pick(title, [{ value, label, hint? }])` | Asks for one choice. Resolves to `null` when cancelled. |
+| `api.ui.pick(title, [{ value, label, hint? }])` | Asks for one choice in a quick pick: the command palette's look, with the list narrowed by fuzzy matching as you type (↑ ↓ to move, Enter to choose). Resolves to the chosen `value`, or `null` when cancelled (Escape). The focus and selection it took are given back before it resolves. |
 | `api.ui.show(title, textOrElement)` | Shows a dialog with a Close button. |
 | `api.ui.copy(text)` | Copies text to the clipboard. Resolves to whether it worked. |
 | `api.settings.get(key, fallback)` / `set(key, value)` / `remove(key)` / `keys()` | Per-plugin settings, stored as JSON under `noter.plugin.<id>.`. |
@@ -142,7 +142,7 @@ use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 
 | Plugin | Commands |
 | --- | --- |
-| **syntax-highlighting** | `Code: Set language → <language>` for every known language (Bash, Python, Java, Dockerfile, Go, Rust, SQL, YAML, …), `Code: Set language…` (picker), `Code: Detect language` (shebang and telltale lines), `Code: Insert code block…`. Registers extra languages from `@codemirror/legacy-modes`: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
+| **syntax-highlighting** | Category *Syntax*: `Highlight as <language>` for every known language (Bash, Python, Java, Dockerfile, Go, Rust, SQL, YAML, …), `Highlight as…` (a quick pick), `Remove highlighting (plain text)`, `Detect language and highlight` (shebang and telltale lines). Each acts on what you are on, like Sublime's Set Syntax: the **selection** (selected text in a paragraph, heading or quote becomes a code block in that language), else the **code block** the caret is in, else **every code block on the page** (on a page without code, the text block the caret is in becomes code). Also `Code: Insert code block…`. Registers extra languages from `@codemirror/legacy-modes`: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
 | **text-tools** | Sort lines (A→Z, Z→A, natural order), unique lines, reverse lines or characters, trim whitespace, remove blank lines, UPPER, lower, Title, Sentence, camelCase, PascalCase, snake_case, CONSTANT_CASE, kebab-case, slugify. |
 | **insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum (one paragraph or N). |
 | **csv-tools** | `CSV: Convert CSV to table` (from the selection or a code block; the delimiter is detected). `Table: Export as CSV / TSV / Markdown table / SQL INSERT statements` (added as a code block under the table, and copied). |

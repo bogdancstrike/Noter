@@ -2,7 +2,8 @@
  * Settings (File › Settings, Ctrl ,): one dialog with a section list on
  * the left and the section on the right.
  *
- *   General      new notes and pages, drafts (hot exit)
+ *   General      new notes and pages, drafts (hot exit), reopening the
+ *                last session's tabs
  *   Appearance   theme (System, Light, Dark), interface zoom, page width
  *   Templates    customise, hide or restore the built-ins; your own
  *                templates: new, edit, delete
@@ -285,6 +286,11 @@ function paintGeneral(body: HTMLElement): void {
       "Like Sublime's hot exit: changes are kept between runs without saving the file; Ctrl S still writes the file. Takes effect at the next start.",
       toggle(settings().drafts, (on) => void changeSettings({ drafts: on }), "Keep drafts"),
     ),
+    row(
+      "Reopen last session's tabs",
+      "At start, the notes that were open last time come back in their tabs, on the page they were on. Unsaved ones come back from their drafts.",
+      toggle(settings().reopenSession, (on) => void changeSettings({ reopenSession: on }), "Reopen last session's tabs"),
+    ),
   );
 }
 
@@ -477,7 +483,9 @@ export function openSettings(section: Section = lastSection): void {
     ),
     h("div.set", {}, nav, body),
   );
-  document.body.appendChild(page);
+  // In the layout grid, in the document's place: the title bar, the tabs
+  // and the sidebar stay exactly where they are.
+  (document.getElementById("body") ?? document.body).appendChild(page);
   document.body.classList.add("settings-open");
   document.addEventListener("keydown", onKey, true);
   hooks.changed?.();

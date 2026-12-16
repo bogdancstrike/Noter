@@ -17,6 +17,7 @@ const FALLBACK: AppSettings = {
   defaultPageTemplate: "blank",
   hiddenTemplates: [],
   drafts: true,
+  reopenSession: true,
   uiZoom: 1,
   pageWidth: "full",
   vaultFolder: "",

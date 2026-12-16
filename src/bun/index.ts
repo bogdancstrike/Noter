@@ -28,10 +28,12 @@ import {
   writeProject,
 } from "./projectfiles";
 import { projectDoc } from "../shared/document";
+import { MIN_WINDOW } from "../shared/windowframe";
 import { takeOpenRequests, watchOpenRequests } from "./openqueue";
 import { systemScheme, watchSystemScheme } from "./appearance";
 import { searchLibrary } from "./library";
 import { discardDraft, listDrafts, saveDraft } from "./drafts";
+import { loadSession, saveSession } from "./session";
 import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DIR } from "./usertemplates";
 import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
@@ -563,10 +565,30 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       },
       listDrafts: () => ({ drafts: listDrafts() }),
 
+      /* Sessions: the tabs to reopen next time (see session.ts) */
+      saveSession: ({ session }) => {
+        try {
+          saveSession(session);
+          return { ok: true };
+        } catch (error) {
+          console.error(`Could not write the session: ${errorMessage(error)}`);
+          return { ok: false };
+        }
+      },
+      loadSession: () => loadSession(),
+
       /* Resizing from the window's edges, and the interface zoom */
-      windowResizeStart: () => win.getFrame(),
+      // The view tracks the pointer (layout.ts) and sends each new frame;
+      // Electrobun has a native move but no native resize-drag.
+      windowResizeStart: () => ({ ...win.getFrame(), maximized: isMaximized() }),
       windowSetFrame: ({ x, y, width, height }) => {
-        win.setFrame(Math.round(x), Math.round(y), Math.max(640, Math.round(width)), Math.max(420, Math.round(height)));
+        if (isMaximized()) return { ok: false };
+        win.setFrame(
+          Math.round(x),
+          Math.round(y),
+          Math.max(MIN_WINDOW.width, Math.round(width)),
+          Math.max(MIN_WINDOW.height, Math.round(height)),
+        );
         return { ok: true };
       },
       setPageZoom: ({ zoom }) => {
@@ -610,6 +632,15 @@ watchOpenRequests((paths) => {
     /* bringing the window forward is a nicety */
   }
 });
+
+/** Maximised by the title bar button, or by the desktop (a keyboard shortcut, a snap). */
+function isMaximized(): boolean {
+  try {
+    return maximized || win.isMaximized();
+  } catch {
+    return maximized;
+  }
+}
 
 /** An error's message, whatever was thrown. */
 function errorMessage(error: unknown): string {

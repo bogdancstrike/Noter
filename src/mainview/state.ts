@@ -401,6 +401,18 @@ export function paint(...panes: Pane[]): void {
       log(`painting ${pane} failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  onPainted();
+}
+
+let onPainted: () => void = () => {};
+
+/**
+ * Called after every paint. Opening, closing or switching a tab and
+ * moving to another page all end in one, so the session tracker
+ * (`session.ts`) listens here instead of at each of them.
+ */
+export function setPaintedHook(hook: () => void): void {
+  onPainted = hook;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1903,11 +1915,31 @@ export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFor
   paint();
 }
 
+/**
+ * Opens a note from the last session in a tab of its own, quietly (no
+ * toast per tab; `session.ts` sums it up). Returns its tab.
+ */
+export function reopenNote(doc: NoterDoc, path: string | null, format: SaveFormat): Session {
+  return adopt(doc, path, format);
+}
+
+let onQuitting: () => Promise<void> = async () => {};
+
+/** Run once closing is settled (every question answered): the session is written here. */
+export function setQuittingHook(hook: () => Promise<void>): void {
+  onQuitting = hook;
+}
+
 export const windowChrome = {
   async control(action: WindowAction): Promise<void> {
-    if (action === "close" && !(await beforeQuit())) return;
+    if (action === "close") {
+      if (!(await beforeQuit())) return;
+      await onQuitting().catch((error) => console.error("Writing the session failed", error));
+    }
     const result = await rpc.windowControl({ action });
     state.maximized = result.maximized;
+    // No edge grips on a maximised window (layout.ts).
+    document.body.classList.toggle("window-maximized", result.maximized);
   },
 
   async dragStart(): Promise<void> {

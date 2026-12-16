@@ -220,6 +220,9 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
   const isFolder = node.kind === "folder";
   const expanded = isFolder && open.has(node.path);
   const current = !isFolder && state.path === node.path;
+  // A folder holding the open note is on its path; the "new here" target
+  // is only marked when it is not, so two unrelated rows are never lit.
+  const onPath = isFolder && !!state.path && state.path.startsWith(`${node.path}/`);
   const row = h(
     "button.vault__row",
     {
@@ -231,7 +234,8 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       class: [
         isFolder ? "vault__row--folder" : `vault__row--${node.kind}`,
         current ? "vault__row--on" : "",
-        isFolder && targetFolder === node.path ? "vault__row--target" : "",
+        onPath ? "is-path" : "",
+        isFolder && targetFolder === node.path && !state.path?.startsWith(`${node.path}/`) && !pathOpen() ? "vault__row--target" : "",
       ]
         .filter(Boolean)
         .join(" "),
@@ -302,7 +306,14 @@ function activate(node: VaultNode): void {
     for (const host of hosts) if (host.isConnected) render(host);
     return;
   }
+  // Opening a note makes its folder the one "New note here" uses.
+  targetFolder = parentOf(node.path);
   void file.open(node.path);
+}
+
+/** Whether the note in front lives in the vault (so its path is what is marked). */
+function pathOpen(): boolean {
+  return !!state.path && !!listing && state.path.startsWith(`${listing.root}/`);
 }
 
 /** Arrow keys over the rows, the way a tree view moves. */
@@ -497,34 +508,45 @@ function folderMenu(folder: string): MenuEntry[] {
     run();
   };
   const ic = (name: string) => iconSvg(name, 14);
+  const templates = QUICK_TEMPLATES.map((id) => templateById(id))
+    .filter((template) => !!template)
+    .map(
+      (template): MenuEntry => ({
+        label: template!.name,
+        icon: ic(template!.icon),
+        run: at(() => void newFromTemplate(folder, { kind: "builtin", template: template! })),
+      }),
+    );
+  const isRoot = folder === listing?.root;
   return [
-    { group: `Create in ${baseName(folder)}` },
-    { label: "Note…", icon: ic("lucide:file-text"), hint: "A blank note", run: at(() => void newEntry("note")) },
-    ...QUICK_TEMPLATES.map((id) => templateById(id))
-      .filter((template) => !!template)
-      .map(
-        (template): MenuEntry => ({
-          label: template!.name,
-          icon: ic(template!.icon),
-          run: at(() => void newFromTemplate(folder, { kind: "builtin", template: template! })),
-        }),
-      ),
+    { label: "New note", icon: ic("lucide:file-text"), run: at(() => void newEntry("note")) },
+    { label: "New folder", icon: ic("lucide:folder"), run: at(() => void newEntry("folder")) },
     {
-      label: "Note from a template…",
+      label: "New from a template",
       icon: ic("lucide:layout-grid"),
-      run: at(() =>
-        templateGallery({ mode: "note", title: `New note in ${baseName(folder)}`, onChoose: (choice) => void newFromTemplate(folder, choice) }),
-      ),
+      submenu: () => [
+        ...templates,
+        { separator: true },
+        {
+          label: "All templates…",
+          run: at(() =>
+            templateGallery({ mode: "note", title: `New note in ${baseName(folder)}`, onChoose: (choice) => void newFromTemplate(folder, choice) }),
+          ),
+        },
+      ],
     },
-    { label: "Folder…", icon: ic("lucide:folder"), run: at(() => void newEntry("folder")) },
-    { group: "Folder" },
-    ...(folder !== listing?.root
-      ? [{ label: "Rename…", shortcut: "F2", run: () => { const node = findNode(folder); if (node) startRename(node); } }]
-      : []),
-    { label: "Reveal in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: folder }) },
-    { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(folder) },
-    { label: "Refresh", run: () => void refreshVault() },
-    ...(folder === listing?.root ? [{ label: "Change vault folder…", run: () => void changeFolder() }] : []),
+    { separator: true },
+    ...(isRoot ? [] : [{ label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => { const node = findNode(folder); if (node) startRename(node); } }]),
+    { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: folder }) },
+    {
+      label: "More",
+      icon: ic("lucide:ellipsis"),
+      submenu: () => [
+        { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(folder) },
+        { label: "Refresh", run: () => void refreshVault() },
+        ...(isRoot ? [{ label: "Change vault folder…", run: () => void changeFolder() }] : []),
+      ],
+    },
   ];
 }
 
@@ -532,10 +554,9 @@ function nodeMenu(node: VaultNode): MenuEntry[] {
   if (node.kind === "folder") return folderMenu(node.path);
   const ic = (name: string) => iconSvg(name, 14);
   return [
-    { group: shownName(node) },
     { label: "Open", icon: ic("lucide:file-text"), run: () => void file.open(node.path) },
-    { label: "Rename…", shortcut: "F2", run: () => startRename(node) },
-    { label: "Reveal in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
+    { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startRename(node) },
+    { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
     { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(node.path) },
   ];
 }

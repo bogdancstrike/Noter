@@ -44,6 +44,7 @@ import { canvasBlockView, mountCanvasPage } from "./canvaspage";
 import { isCanvasPage } from "../shared/canvas";
 import { copyBlockLink, embedBlockView, embedElsewhere, insertEmbed, repoint } from "./embedview";
 import { goTo } from "./navigate";
+import { attachAutocomplete } from "./autocomplete";
 import {
   clearColours,
   installRichTextCss,
@@ -318,6 +319,8 @@ function editable(options: EditableOptions): HTMLElement {
   });
   el.innerHTML = options.html || "";
   if (options.placeholder) el.dataset.placeholder = options.placeholder;
+  // `@` mentions and `[[` links; first, so its list gets Enter and the arrows.
+  attachAutocomplete(el);
 
   el.addEventListener("beforeinput", () => {
     // The first edit after arriving in a field is the undo point.
@@ -778,60 +781,86 @@ function rangeMenuEntries(): MenuEntry[] {
  * What a right-click inside a text field offers: the words first, then
  * the block the field belongs to.
  */
+/**
+ * The right-click menu in a text field. Short on purpose: with words
+ * selected, what is done to them comes first (highlight, bold, italic,
+ * link), then cut, copy, paste and delete; everything rarer is one level
+ * down (Format ›, Search ›, Turn into ›, Table ›, Block ›).
+ */
 function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
   const selection = window.getSelection();
   const text = selection?.toString() ?? "";
-  const picked = !!text;
+  const picked = !!text.trim();
   const rich = field.classList.contains("rt");
   const clip = clipboard.held();
   const range = picked && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
-  const quoted = text.length > 28 ? `${text.slice(0, 28).trim()}\u2026` : text;
+  const quoted = text.length > 24 ? `${text.slice(0, 24).trim()}\u2026` : text;
   const ic = (name: string) => iconSvg(name, 14);
-  const entries: MenuEntry[] = [
-    { label: "Cut", icon: ic("lucide:scissors"), shortcut: `${modKey}+X`, disabled: !picked, run: () => document.execCommand("cut") },
-    { label: "Copy", icon: ic("lucide:copy"), shortcut: `${modKey}+C`, disabled: !picked, run: () => document.execCommand("copy") },
-    { label: "Paste", icon: ic("lucide:clipboard"), shortcut: `${modKey}+V`, run: () => void pasteText(field) },
-    { label: "Select all", shortcut: `${modKey}+A`, run: () => selectAllIn(field) },
-  ];
-  if (rich) {
+  const entries: MenuEntry[] = [];
+
+  if (picked && rich) {
     entries.push(
-      { group: "Format" },
-      { label: "Bold", icon: ic("lucide:bold"), shortcut: `${modKey}+B`, disabled: !picked, run: () => runFormat("bold") },
-      { label: "Italic", icon: ic("lucide:italic"), shortcut: `${modKey}+I`, disabled: !picked, run: () => runFormat("italic") },
-      { label: "Underline", shortcut: `${modKey}+U`, disabled: !picked, run: () => runFormat("underline") },
-      { label: "Strikethrough", disabled: !picked, run: () => runFormat("strikeThrough") },
-      { label: "Inline code", icon: ic("lucide:code"), disabled: !picked, run: () => wrapSelection("code") },
-      { label: "Highlight", icon: ic("lucide:highlighter"), disabled: !picked, run: () => wrapSelection("mark") },
-      { label: "Clear formatting", icon: ic("lucide:eraser"), disabled: !picked, run: () => runFormat("removeFormat") },
-      { group: "Link" },
-      { label: "Link to a page\u2026", icon: ic("lucide:link-2"), hint: "A wiki link inside this note", disabled: !picked, run: () => linkToPage(field, range) },
-      { label: "Link to a web address\u2026", icon: ic("lucide:link"), disabled: !picked, run: () => askForLink() },
+      { label: "Highlight", icon: ic("lucide:highlighter"), run: () => wrapSelection("mark") },
+      { label: "Bold", icon: ic("lucide:bold"), shortcut: `${modKey}+B`, run: () => runFormat("bold") },
+      { label: "Italic", icon: ic("lucide:italic"), shortcut: `${modKey}+I`, run: () => runFormat("italic") },
+      { label: "Link to a page\u2026", icon: ic("lucide:link-2"), run: () => linkToPage(field, range) },
+      {
+        label: "Format",
+        icon: ic("lucide:type"),
+        submenu: () => [
+          { label: "Underline", shortcut: `${modKey}+U`, run: () => runFormat("underline") },
+          { label: "Strikethrough", run: () => runFormat("strikeThrough") },
+          { label: "Inline code", icon: ic("lucide:code"), run: () => wrapSelection("code") },
+          { label: "Link to a web address\u2026", icon: ic("lucide:link"), run: () => askForLink() },
+          { separator: true },
+          { label: "Clear formatting", icon: ic("lucide:eraser"), run: () => runFormat("removeFormat") },
+        ],
+      },
+      { separator: true },
     );
   }
-  if (block.kind === "table") entries.push(...cellMenuEntries(block, field));
+
   entries.push(
-    { group: "Search" },
-    {
-      label: picked ? `Find \u201c${quoted}\u201d on this page` : "Find on this page",
-      icon: ic("lucide:search"),
-      shortcut: `${modKey}+F`,
-      run: () => openFindBar(),
-    },
-    {
-      label: picked ? `Search every note for \u201c${quoted}\u201d` : "Search every note\u2026",
-      shortcut: `${modKey}+\u21e7+F`,
-      run: () => openFindInNotes(picked ? text : undefined),
-    },
-    { group: "Block" },
-    ...convertEntries(block),
-    { label: "Insert a block below\u2026", hint: "Text, heading, table, diagram, code\u2026", run: () => insertMenuAt(block.id) },
-    ...(clip ? [{ label: `Paste ${clipLabel(clip)} below`, run: () => blockOps.paste(block.id, true) }] : []),
-    { label: "Copy the block", run: () => blockOps.copy(block.id) },
-    { label: "Duplicate the block", icon: ic("lucide:files"), run: () => blockOps.duplicate(block.id) },
-    { label: "More block options\u2026", icon: ic("lucide:settings-2"), run: () => blockMenuAtHandle(block.id) },
+    ...(picked
+      ? [
+          { label: "Cut", icon: ic("lucide:scissors"), shortcut: `${modKey}+X`, run: () => document.execCommand("cut") },
+          { label: "Copy", icon: ic("lucide:copy"), shortcut: `${modKey}+C`, run: () => document.execCommand("copy") },
+        ]
+      : []),
+    { label: "Paste", icon: ic("lucide:clipboard"), shortcut: `${modKey}+V`, run: () => void pasteText(field) },
+    ...(picked
+      ? [{ label: "Delete", icon: ic("lucide:x"), shortcut: "Del", run: () => runFormat("delete") }]
+      : [{ label: "Select all", shortcut: `${modKey}+A`, run: () => selectAllIn(field) }]),
     { separator: true },
-    { label: "Delete the block", icon: ic("lucide:trash-2"), className: "danger", run: () => blockOps.remove(block.id) },
+    {
+      label: picked ? `Search for \u201c${quoted}\u201d` : "Search",
+      icon: ic("lucide:search"),
+      submenu: () => [
+        { label: "On this page", shortcut: `${modKey}+F`, run: () => openFindBar() },
+        { label: "In every note\u2026", shortcut: `${modKey}+\u21e7+F`, run: () => openFindInNotes(picked ? text : undefined) },
+      ],
+    },
   );
+
+  const turnInto = convertEntries(block);
+  if (turnInto.length) entries.push({ label: "Turn into", icon: ic("lucide:repeat"), submenu: () => turnInto });
+  if (block.kind === "table") {
+    const cells = cellMenuEntries(block, field).filter((entry) => !entry.group);
+    if (cells.length) entries.push({ label: "Table", icon: ic("lucide:table"), submenu: () => cells });
+  }
+  entries.push({
+    label: "Block",
+    icon: ic("lucide:square"),
+    submenu: () => [
+      { label: "Insert a block below\u2026", run: () => insertMenuAt(block.id) },
+      ...(clip ? [{ label: `Paste ${clipLabel(clip)} below`, run: () => blockOps.paste(block.id, true) }] : []),
+      { label: "Copy the block", run: () => blockOps.copy(block.id) },
+      { label: "Duplicate the block", run: () => blockOps.duplicate(block.id) },
+      { label: "More options\u2026", run: () => blockMenuAtHandle(block.id) },
+      { separator: true },
+      { label: "Delete the block", className: "danger", run: () => blockOps.remove(block.id) },
+    ],
+  });
   return entries;
 }
 
@@ -841,7 +870,7 @@ function convertEntries(block: Block): MenuEntry[] {
   if (!convertible.includes(block.kind)) return [];
   return convertible
     .filter((kind) => kind !== block.kind)
-    .map((kind) => ({ label: `Turn into ${BLOCK_LABEL[kind].toLowerCase()}`, icon: BLOCK_ICON[kind], run: () => blockOps.convert(block.id, kind) }));
+    .map((kind) => ({ label: BLOCK_LABEL[kind], icon: BLOCK_ICON[kind], run: () => blockOps.convert(block.id, kind) }));
 }
 
 /** Links the selected words to a page of this note, picked from a filtered list. */

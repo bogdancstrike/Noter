@@ -79,6 +79,8 @@ export function richTextCss(scope = ""): string {
       .join(", ");
   const rules: string[] = [
     `${at(".tag")} { display: inline-block; font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace; font-size: 0.8em; font-weight: 500; line-height: 1.45; padding: 0 0.5em; border-radius: 4px; white-space: nowrap; vertical-align: 0.06em; background: #e2e8f0; color: #334155; letter-spacing: 0; text-decoration: none; }`,
+    // An `@` mention of a page: a link worn as a soft chip.
+    `${at("a.mention")} { display: inline-block; padding: 0 0.4em; border-radius: 4px; background: #e0e7ff; color: #3730a3; font-weight: 500; line-height: 1.45; white-space: nowrap; text-decoration: none; }`,
   ];
   // A plain <mark> keeps the engine's own yellow, as it always has; only
   // the coloured highlights are ours.
@@ -230,7 +232,9 @@ export function sanitizeHtml(input: string): string {
     if (name === "a") {
       const href = safeHref(attribute(match[2] ?? "", "href") ?? "");
       if (!href) continue;
-      out.push(`<a href="${escapeHtml(href)}">`);
+      // An `@` mention is a page link dressed as a chip (see mentions.ts).
+      const mention = (attribute(match[2] ?? "", "class") ?? "").split(/\s+/).includes("mention");
+      out.push(mention ? `<a href="${escapeHtml(href)}" class="mention">` : `<a href="${escapeHtml(href)}">`);
     } else {
       const allowed = CLASSES[name];
       const kept = allowed

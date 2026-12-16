@@ -1419,13 +1419,17 @@ input[type="search"] {
    Settings: a page of its own over the document area
    ------------------------------------------------------------------ */
 
+/* Settings takes the document's cell of the #body grid; nothing else moves. */
+body.settings-open #doc {
+  display: none;
+}
+
 #settings-page {
-  position: fixed;
-  left: var(--overlay-left, 0);
-  right: 0;
-  top: var(--overlay-top, var(--titlebar-h));
-  bottom: var(--overlay-bottom, var(--status-h));
-  z-index: 70;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--panel);
@@ -1626,4 +1630,175 @@ input[type="search"] {
   color: var(--text);
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* Submenus: a chevron on the entry, and the nested menu just beside it. */
+.pop__more {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.pop button[aria-expanded="true"] {
+  background: var(--panel-hover, rgba(127, 127, 127, 0.14));
+}
+
+/* An open menu is what the eye is on: the floating format bar steps back. */
+body:has(.pop) .fmt {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ *
+ * Window edge grips (layout.ts › mountResizeGrips)
+ *
+ * The window is frameless, so these invisible strips on the edges and
+ * corners stand in for the desktop's resize borders. They sit above
+ * everything, even dialogs, and go away while the window is maximised.
+ * ------------------------------------------------------------------ */
+
+.win-grip {
+  position: fixed;
+  z-index: 2147483000;
+  background: transparent;
+  --grip: 5px;
+  --corner: 10px;
+}
+
+.win-grip--n,
+.win-grip--s {
+  left: var(--corner);
+  right: var(--corner);
+  height: var(--grip);
+  cursor: ns-resize;
+}
+
+.win-grip--e,
+.win-grip--w {
+  top: var(--corner);
+  bottom: var(--corner);
+  width: var(--grip);
+  cursor: ew-resize;
+}
+
+.win-grip--n { top: 0; }
+.win-grip--s { bottom: 0; }
+.win-grip--e { right: 0; }
+.win-grip--w { left: 0; }
+
+.win-grip--ne,
+.win-grip--nw,
+.win-grip--se,
+.win-grip--sw {
+  width: var(--corner);
+  height: var(--corner);
+}
+
+.win-grip--nw { top: 0; left: 0; cursor: nwse-resize; }
+.win-grip--se { bottom: 0; right: 0; cursor: nwse-resize; }
+.win-grip--ne { top: 0; right: 0; cursor: nesw-resize; }
+.win-grip--sw { bottom: 0; left: 0; cursor: nesw-resize; }
+
+body.window-maximized .win-grip {
+  display: none;
+}
+
+/* While a grip is dragged the cursor holds, whatever it passes over. */
+body.window-resizing,
+body.window-resizing * {
+  cursor: var(--resize-cursor) !important;
+  user-select: none !important;
+}
+
+/* ------------------------------------------------------------------ *
+ * Inline autocomplete (autocomplete.ts): the list `@` and `[[` open at
+ * the caret, and the mention chip as it looks in the editor.
+ * ------------------------------------------------------------------ */
+.ac {
+  position: fixed;
+  z-index: 130;
+  min-width: 220px;
+  max-width: 380px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 4px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.ac__opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 3px;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.ac__opt.is-active {
+  background: var(--accent-dim);
+}
+
+.ac__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-dim);
+}
+
+.ac__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ac__label b {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.ac__hint {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.rt a.mention {
+  cursor: pointer;
+}
+
+.rt a.mention:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--paper));
+}
+
+/* A sidebar head button that is switched on (the headings outline). */
+.side__btn.is-on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* The directories the open page is inside: its path, marked quietly. */
+.tree__row.is-path {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.tree__row.is-path .tree__title {
+  color: var(--text);
+}
+
+.tree__row.is-path .tree__icon {
+  color: var(--accent);
+}
+
+.vault__row.is-path {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
 }

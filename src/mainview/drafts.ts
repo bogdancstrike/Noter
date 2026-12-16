@@ -22,6 +22,7 @@ import {
   setClosedHook,
   type Session,
 } from "./state";
+import type { DraftRecord } from "../shared/types";
 
 /** How long typing must pause before a draft is written. */
 const QUIET_MS = 800;
@@ -77,31 +78,37 @@ export function startDrafts(): void {
 }
 
 /**
- * Opens every draft left from last time. Returns how many came back.
- * A draft of a saved file is compared with the file as it is now, so
- * Discard changes still goes back to the file.
+ * Opens one draft left from last time as a tab, in front. A draft of a
+ * saved file is compared with the file as it is now, so Discard changes
+ * still goes back to the file.
  */
+export async function restoreDraftRecord(draft: DraftRecord): Promise<void> {
+  let original: string | null = null;
+  if (draft.path) {
+    try {
+      const onDisk = await rpc.openFile({ path: draft.path });
+      if (onDisk.doc) original = JSON.stringify(onDisk.doc);
+    } catch {
+      /* the file is gone: the draft is all there is */
+    }
+  }
+  restoreDraft(draft.doc, draft.path, draft.format, draft.key, original);
+  written.set(draft.key, -1);
+}
+
+/** Says how many unsaved notes came back. */
+export function announceRestoredDrafts(count: number): void {
+  if (!count) return;
+  toast(`Restored ${count} unsaved note${count === 1 ? "" : "s"} from last time. Save to keep the changes.`, "ok");
+}
+
+/** Opens every draft left from last time, oldest first. Returns how many came back. */
 export async function restoreDrafts(): Promise<number> {
   const { drafts } = await rpc.listDrafts({});
-  for (const draft of drafts) {
-    let original: string | null = null;
-    if (draft.path) {
-      try {
-        const onDisk = await rpc.openFile({ path: draft.path });
-        if (onDisk.doc) original = JSON.stringify(onDisk.doc);
-      } catch {
-        /* the file is gone: the draft is all there is */
-      }
-    }
-    restoreDraft(draft.doc, draft.path, draft.format, draft.key, original);
-    written.set(draft.key, -1);
-  }
+  for (const draft of drafts) await restoreDraftRecord(draft);
   if (drafts.length) {
     paint();
-    toast(
-      `Restored ${drafts.length} unsaved note${drafts.length === 1 ? "" : "s"} from last time. Save to keep the changes.`,
-      "ok",
-    );
+    announceRestoredDrafts(drafts.length);
   }
   return drafts.length;
 }

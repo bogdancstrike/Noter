@@ -24,12 +24,13 @@
  * Under the page in front, its headings and drawings make an outline to
  * jump to, as before.
  */
-import { BLOCK_LABEL, blockSummary, newFolder, newPage, projectBlock } from "../shared/document";
+import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newPage, projectBlock } from "../shared/document";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
 import { blankProject } from "../shared/project";
 import { iconSvg } from "../shared/icons";
 import { uiIcon } from "./uiicons";
 import { closeSettings } from "./settingsview";
+import { closeGraph } from "./graphview";
 import {
   ancestors,
   canIndent,
@@ -231,58 +232,24 @@ function kindPreview(title: string, lines: string[]): () => HTMLElement {
 export function addMenu(anchor: HTMLElement | { x: number; y: number }, parentId: string | null = null): void {
   const where = parentId ? { parentId } : { afterId: state.pageId };
   const entries: MenuEntry[] = [
-    { group: parentId ? "Add inside" : "Add" },
+    { group: parentId ? "New inside" : "New" },
+    ...kindEntries(parentId, true),
+    { group: "From a template" },
+    ...quickCreateEntries(parentId),
+    { separator: true },
     {
-      label: "Page",
-      hint: "Blank, or from a template: ADR, HLD, LLD, test case…",
-      icon: iconSvg("lucide:file-text", 15),
-      shortcut: "Ctrl Alt N",
-      keywords: "note document text template",
-      preview: kindPreview("Page", ["A page of blocks: text, lists, tables, code, drawings.", "Choose Blank or one of 25 pre-filled templates."]),
-      run: () => newPageDialog(parentId),
-    },
-    {
-      label: "Directory",
-      hint: "Groups pages: name its kind — Project, Module, Epic…",
-      icon: iconSvg("lucide:folder", 15),
-      keywords: "folder project module group",
-      preview: kindPreview("Directory", ["Project › Module › Page", "You choose what each kind of directory is called."]),
-      run: () => newFolderDialog(parentId),
-    },
-    ...extraKinds.map(
-      (kind): MenuEntry => ({
-        label: kind.label,
-        hint: kind.hint,
-        icon: kind.icon,
-        preview: kindPreview(kind.label, [kind.hint]),
-        run: () => {
-          const run = kind.make();
-          if (kind.named === false) pages.insert(run, where);
-          else nameThen(kind.label, run[0]!.title, (title) => {
-            run[0]!.title = title;
-            pages.insert(run, where);
-          });
+      label: "More",
+      icon: iconSvg("lucide:plus", 15),
+      keywords: "project plan gantt daily journal",
+      submenu: () => [
+        {
+          label: "Project plan",
+          hint: "Gantt: tasks, links, resources",
+          icon: iconSvg("lucide:calendar-clock", 15),
+          run: () => nameThen("Project plan", "Plan", (title) => pages.insert([planPage(title)], where)),
         },
-      }),
-    ),
-    { group: "Quick create" },
-    ...quickCreateEntries(parentId).filter((entry) => !extraKinds.some((kind) => kind.label === entry.label) && entry.label !== "From another template…"),
-    { group: "More" },
-    {
-      label: "Project plan",
-      hint: "A Gantt plan: tasks, links, resources, critical path",
-      icon: iconSvg("lucide:calendar-clock", 15),
-      keywords: "gantt schedule tasks ms project",
-      preview: kindPreview("Project plan", ["A landscape page holding a plan.", "Opens in the planner: tasks, links, resources."]),
-      run: () => nameThen("Project plan", "Plan", (title) => pages.insert([planPage(title)], where)),
-    },
-    {
-      label: "Daily note",
-      hint: "Today's page under Journal",
-      icon: iconSvg("lucide:notebook-pen", 15),
-      keywords: "journal today diary",
-      preview: kindPreview("Daily note", ["Focus, Log, Notes, Tomorrow.", "Filed under the Journal directory."]),
-      run: () => openDailyNote(),
+        { label: "Daily note", hint: "Today's page under Journal", icon: iconSvg("lucide:notebook-pen", 15), run: () => openDailyNote() },
+      ],
     },
   ];
   if ("x" in anchor) menuAt(anchor.x, anchor.y, entries);
@@ -352,6 +319,9 @@ export function openDailyNote(): void {
 /** The templates offered without opening the gallery, most used first. */
 export const QUICK_TEMPLATES = ["adr", "hld", "lld", "test-case", "meeting", "runbook"];
 
+/** How many of them show at the top level of a menu; the rest are one level down. */
+const QUICK_SHOWN = 3;
+
 /** Makes a page (or pages) from a built-in or customised template, inside `parentId` or beside the page in front. */
 export async function quickCreate(templateId: string, parentId: string | null): Promise<void> {
   const template = templateById(templateId);
@@ -362,28 +332,89 @@ export async function quickCreate(templateId: string, parentId: string | null): 
   if (made?.pages.length) pages.insert(made.pages, parentId ? { parentId } : { afterId: state.pageId });
 }
 
-/** Entries for the quick-create templates, plus a canvas and the full gallery. */
+function templateEntry(id: string, parentId: string | null): MenuEntry | null {
+  const template = templateById(id);
+  if (!template) return null;
+  return {
+    label: template.name,
+    icon: iconSvg(template.icon, 14),
+    keywords: (template.keywords ?? []).join(" "),
+    run: () => void quickCreate(id, parentId),
+  };
+}
+
+/**
+ * The quick templates: the first few, then "More templates ›" with the
+ * rest and the full gallery, so a menu stays short.
+ */
 export function quickCreateEntries(parentId: string | null): MenuEntry[] {
-  const entries: MenuEntry[] = [];
-  for (const id of QUICK_TEMPLATES) {
-    const template = templateById(id);
-    if (!template) continue;
-    entries.push({
-      label: template.name,
-      icon: iconSvg(template.icon, 14),
-      keywords: (template.keywords ?? []).join(" "),
-      run: () => void quickCreate(id, parentId),
-    });
-  }
-  for (const kind of extraKinds) {
-    entries.push({
-      label: kind.label,
-      icon: kind.icon,
-      run: () => pages.insert(kind.make(), parentId ? { parentId } : { afterId: state.pageId }),
-    });
-  }
-  entries.push({ label: "From another template…", icon: iconSvg("lucide:layout-grid", 14), run: () => newPageDialog(parentId) });
-  return entries;
+  const all = QUICK_TEMPLATES.map((id) => templateEntry(id, parentId)).filter((entry): entry is MenuEntry => !!entry);
+  return [
+    ...all.slice(0, QUICK_SHOWN),
+    {
+      label: "More templates",
+      icon: iconSvg("lucide:layout-grid", 14),
+      keywords: all.slice(QUICK_SHOWN).map((entry) => entry.label).join(" "),
+      submenu: () => [
+        ...all.slice(QUICK_SHOWN),
+        { separator: true },
+        { label: "All templates…", hint: "The gallery: 25 templates, and yours", run: () => newPageDialog(parentId) },
+      ],
+    },
+  ];
+}
+
+/** The kinds of page the "+" menu and "New inside ›" offer: page, drawing, diagram, directory. */
+function kindEntries(parentId: string | null, withPreviews: boolean): MenuEntry[] {
+  const where = parentId ? { parentId } : { afterId: state.pageId };
+  const preview = (title: string, lines: string[]) => (withPreviews ? kindPreview(title, lines) : undefined);
+  return [
+    {
+      label: "Page",
+      hint: withPreviews ? "Blank, or from a template" : undefined,
+      icon: iconSvg("lucide:file-text", 15),
+      keywords: "note document text template blank",
+      preview: preview("Page", ["A page of blocks: text, lists, tables, code, drawings.", "Choose Blank or one of 25 pre-filled templates."]),
+      run: () => newPageDialog(parentId),
+    },
+    ...extraKinds.map(
+      (kind): MenuEntry => ({
+        label: kind.label,
+        hint: withPreviews ? kind.hint : undefined,
+        icon: kind.icon,
+        keywords: "canvas excalidraw whiteboard sketch draw",
+        preview: preview(kind.label, [kind.hint]),
+        run: () => {
+          const run = kind.make();
+          if (kind.named === false) pages.insert(run, where);
+          else nameThen(kind.label, run[0]!.title, (title) => {
+            run[0]!.title = title;
+            pages.insert(run, where);
+          });
+        },
+      }),
+    ),
+    {
+      label: "Diagram",
+      hint: withPreviews ? "Flowchart, graph, architecture: boxes and arrows" : undefined,
+      icon: iconSvg("lucide:workflow", 15),
+      keywords: "graph flowchart boxes arrows architecture c4 uml",
+      preview: preview("Diagram", ["A page holding a diagram you edit in the studio.", "Flowcharts, graphs, architecture views."]),
+      run: () => nameThen("Diagram", "Diagram", (title) => {
+        const page = newPage(title, [diagramBlock()]);
+        page.orientation = "landscape";
+        pages.insert([page], where);
+      }),
+    },
+    {
+      label: "Directory",
+      hint: withPreviews ? "Project, Module, Epic… you name the kind" : undefined,
+      icon: iconSvg("lucide:folder", 15),
+      keywords: "folder project module group",
+      preview: preview("Directory", ["Project › Module › Page", "You choose what each kind of directory is called."]),
+      run: () => newFolderDialog(parentId),
+    },
+  ];
 }
 
 /* ------------------------------------------------------------------ *
@@ -394,44 +425,72 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
   const list = state.doc.pages;
   const folder = isFolder(page);
   const under = descendantCount(list, page.id);
+  const ic = (name: string) => iconSvg(name, 14);
+  const extra = hooks.pageEntries?.(page) ?? [];
   return [
-    { group: `Create in ${folder ? `${page.folderKind.toLowerCase()} ` : ""}${page.title || "Untitled"}` },
-    { label: "Page…", icon: iconSvg("lucide:file-text", 14), hint: "Blank or from a template", run: () => newPageDialog(page.id) },
-    { label: "Directory…", icon: iconSvg("lucide:folder", 14), hint: "Project, Module, Epic…", run: () => newFolderDialog(page.id) },
-    ...quickCreateEntries(page.id),
-    ...(hooks.pageEntries?.(page) ?? []),
-    { group: folder ? page.folderKind : "Page" },
-    { label: "Rename…", shortcut: "F2", run: () => renamePageDialog(page) },
-    folder
-      ? { label: "Make it a plain page", run: () => pages.setFolderKind(page.id, "") }
-      : { label: "Make it a directory…", run: () => directoryKindDialog(page) },
-    { label: "Duplicate", hint: under ? `With the ${under} page${under === 1 ? "" : "s"} inside` : undefined, run: () => pages.duplicate(page.id) },
-    { label: "Copy page", run: () => pages.copy(page.id) },
+    // Creating comes first: on a directory it is what you came for.
+    ...(folder ? kindEntries(page.id, false).map((entry) => ({ ...entry, label: `New ${entry.label!.toLowerCase()} here` })) : []),
     {
-      label: clipboard.has() ? `Paste ${clipboard.label()} as a page after` : "Paste as a page after",
-      disabled: !clipboard.has(),
-      run: () => pages.paste(page.id),
+      label: folder ? "New from a template" : "New inside",
+      icon: ic("lucide:plus"),
+      submenu: () => [
+        ...(folder ? [] : kindEntries(page.id, false)),
+        ...(folder ? [] : [{ separator: true } as MenuEntry]),
+        ...quickCreateEntries(page.id),
+      ],
     },
     { separator: true },
-    { label: "Move up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
-    { label: "Move down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
-    { label: "Indent (into the page above)", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
-    { label: "Outdent", shortcut: "Alt ⇧ ←", disabled: !canOutdent(list, page.id), run: () => pages.outdent(page.id) },
-    { separator: true },
-    { group: "When printed" },
-    ...PAGE_ROLES.map((role) => ({
-      label: PAGE_ROLE_LABEL[role],
-      className: page.role === role ? "on" : "",
-      run: () => pages.setRole(page.id, role),
-    })),
+    { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => renamePageDialog(page) },
+    { label: "Duplicate", icon: ic("lucide:copy"), hint: under ? `With the ${under} page${under === 1 ? "" : "s"} inside` : undefined, run: () => pages.duplicate(page.id) },
     {
-      label: page.orientation === "landscape" ? "Portrait" : "Landscape",
-      run: () => pages.setOrientation(page.id, page.orientation === "landscape" ? "portrait" : "landscape"),
+      label: "Move",
+      icon: ic("lucide:move"),
+      submenu: () => [
+        { label: "Up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
+        { label: "Down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
+        { label: "Into the page above", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
+        { label: "Out one level", shortcut: "Alt ⇧ ←", disabled: !canOutdent(list, page.id), run: () => pages.outdent(page.id) },
+      ],
     },
-    { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
+    {
+      label: "Copy and paste",
+      icon: ic("lucide:clipboard"),
+      submenu: () => [
+        { label: "Copy page", run: () => pages.copy(page.id) },
+        {
+          label: clipboard.has() ? `Paste ${clipboard.label()} after it` : "Paste after it",
+          disabled: !clipboard.has(),
+          run: () => pages.paste(page.id),
+        },
+      ],
+    },
+    ...(extra.some((entry) => entry.run)
+      ? [{ label: "Export and import", icon: ic("lucide:external-link"), submenu: () => extra.filter((entry) => !entry.group) } as MenuEntry]
+      : []),
+    {
+      label: "More",
+      icon: ic("lucide:ellipsis"),
+      submenu: () => [
+        folder
+          ? { label: "Make it a plain page", run: () => pages.setFolderKind(page.id, "") }
+          : { label: "Make it a directory…", hint: "Project, Module, Epic…", run: () => directoryKindDialog(page) },
+        { group: "When printed" },
+        ...PAGE_ROLES.map((role) => ({
+          label: PAGE_ROLE_LABEL[role],
+          className: page.role === role ? "on" : "",
+          run: () => pages.setRole(page.id, role),
+        })),
+        {
+          label: page.orientation === "landscape" ? "Portrait" : "Landscape",
+          run: () => pages.setOrientation(page.id, page.orientation === "landscape" ? "portrait" : "landscape"),
+        },
+        { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
+      ],
+    },
     { separator: true },
     {
-      label: under ? `Delete, with the ${under} page${under === 1 ? "" : "s"} inside` : "Delete",
+      label: under ? `Delete, with the ${under} inside` : "Delete",
+      icon: ic("lucide:trash-2"),
       shortcut: "Del",
       className: "danger",
       run: () => pages.remove(page.id),
@@ -556,7 +615,12 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
   const row = h(
     "div.page.tree__row",
     {
-      class: [on ? "page--on" : "", folder ? "tree__row--dir" : "", cursorId === page.id ? "is-cursor" : ""].join(" "),
+      class: [
+        on ? "page--on" : "",
+        openPath.has(page.id) ? "is-path" : "",
+        folder ? "tree__row--dir" : "",
+        cursorId === page.id && !on ? "is-cursor" : "",
+      ].join(" "),
       role: "treeitem",
       id: `tree-${page.id}`,
       "aria-level": String(level + 1),
@@ -576,6 +640,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
         }
         cursorId = page.id;
         closeSettings();
+        closeGraph();
         pages.select(page.id);
       },
     },
@@ -598,8 +663,34 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
   return row;
 }
 
+const OUTLINE_KEY = "noter.sidebar.outline";
+
+/** Whether the open page's headings are listed under it in the tree (on unless turned off). */
+export function outlineShown(): boolean {
+  try {
+    return localStorage.getItem(OUTLINE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setOutlineShown(shown: boolean): void {
+  try {
+    localStorage.setItem(OUTLINE_KEY, shown ? "on" : "off");
+  } catch {
+    /* a convenience only */
+  }
+}
+
+/** The directories (and pages) the open page sits inside, root first: marked as its path. */
+let openPath = new Set<string>();
+
 export function paintSidebar(host: HTMLElement): void {
   const hadFocus = host.contains(document.activeElement);
+  // The keyboard cursor only means something while the tree has the
+  // keys; otherwise the open page is the one place that is marked.
+  if (!hadFocus) cursorId = null;
+  openPath = new Set(ancestors(state.doc.pages, state.pageId).map((page) => page.id));
   const focusFilter = document.activeElement?.classList.contains("side__filter") ?? false;
   clear(host);
   const list = state.doc.pages;
@@ -631,7 +722,7 @@ export function paintSidebar(host: HTMLElement): void {
   for (const page of shown) {
     const index = list.indexOf(page);
     tree.appendChild(treeRow(page, index, list));
-    if (page.id === state.pageId && !filter) {
+    if (page.id === state.pageId && !filter && outlineShown()) {
       const outline = outlineOf(page);
       if (outline) tree.appendChild(outline);
     }
@@ -661,6 +752,17 @@ export function paintSidebar(host: HTMLElement): void {
       headButton("lucide:list-tree", "Fold or unfold every directory", () =>
         pages.setAllCollapsed(collapsedPages().size === 0),
       ),
+      h("button.side__btn", {
+        html: iconSvg("lucide:list", 14),
+        class: outlineShown() ? "is-on" : "",
+        title: outlineShown() ? "Hide the headings under the open page" : "Show the headings under the open page",
+        "aria-label": "Headings under the open page",
+        "aria-pressed": outlineShown() ? "true" : "false",
+        onClick: () => {
+          setOutlineShown(!outlineShown());
+          paint("sidebar");
+        },
+      }),
     ),
     h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput),
     tree,

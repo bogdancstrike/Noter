@@ -3,6 +3,8 @@ import { emptyDoc } from "./document";
 import { ICONS } from "./icons";
 import {
   NOTE_TEMPLATES,
+  allTemplates,
+  registerNoteTemplate,
   TEMPLATE_CATEGORIES,
   docFromTemplate,
   fillPlaceholders,
@@ -107,5 +109,59 @@ describe("templateSource (customising a built-in)", () => {
     const source = templateSource(templateById("hld")!, now);
     expect(source.title).toBe(templateById("hld")!.name);
     for (const page of source.pages) expect(page.id).toMatch(/^pg/);
+  });
+});
+
+describe("the template registry", () => {
+  const now = new Date(2026, 11, 16, 9, 30);
+
+  test("every built-in template builds, alone or into a note, with titled, non-empty pages of unique ids", () => {
+    const into = emptyDoc();
+    for (const template of NOTE_TEMPLATES) {
+      for (const context of [{ now }, { now, into }]) {
+        const result = template.build(context);
+        expect(result.pages.length, template.id).toBeGreaterThan(0);
+        for (const page of result.pages) {
+          expect(page.title.trim(), template.id).not.toBe("");
+          expect(page.blocks.length, `${template.id}: ${page.title}`).toBeGreaterThan(0);
+        }
+        const ids = result.pages.map((page) => page.id);
+        expect(new Set(ids).size, template.id).toBe(ids.length);
+      }
+      expect(template.name.trim(), template.id).not.toBe("");
+      expect(template.description.trim(), template.id).not.toBe("");
+    }
+  });
+
+  test("building twice gives fresh page ids", () => {
+    for (const template of NOTE_TEMPLATES) {
+      const first = new Set(template.build({ now }).pages.map((page) => page.id));
+      for (const page of template.build({ now }).pages) expect(first.has(page.id), template.id).toBe(false);
+    }
+  });
+
+  test("a plugin's template joins the gallery after the built-in ones, replaces one of the same id, and leaves", () => {
+    const make = (name: string) => ({
+      id: "test-plugin-template",
+      name,
+      description: "From a test",
+      icon: "lucide:file",
+      category: TEMPLATE_CATEGORIES[0]!,
+      build: () => ({ title: name, pages: [] }),
+    });
+    const first = make("First");
+    const second = make("Second");
+    const removeFirst = registerNoteTemplate(first);
+    expect(allTemplates().slice(0, NOTE_TEMPLATES.length)).toEqual(NOTE_TEMPLATES);
+    expect(allTemplates().at(-1)).toBe(first);
+    expect(templateById("test-plugin-template")).toBe(first);
+
+    const removeSecond = registerNoteTemplate(second);
+    expect(allTemplates().filter((template) => template.id === "test-plugin-template")).toEqual([second]);
+    removeFirst(); // already replaced: takes nothing away
+    expect(templateById("test-plugin-template")).toBe(second);
+    removeSecond();
+    expect(templateById("test-plugin-template")).toBeUndefined();
+    expect(allTemplates()).toHaveLength(NOTE_TEMPLATES.length);
   });
 });

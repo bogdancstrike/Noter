@@ -90,6 +90,21 @@ open; in the studio, Ctrl+G groups.
   the background to pan, and **Fit** to frame everything.
 - **List** shows the same pages with "Links to / Linked from" as
   buttons. This is the keyboard and screen-reader way through the graph.
+- **Layout** switches between **Links** (the force graph above),
+  **Tags** (tags as squares, tied to the pages that carry them),
+  **Tree by tags** (a left-to-right tree: tags are the branches, `a`
+  above `a/b`, pages the leaves; a page with several tags hangs from its
+  most nested one and is tied to the others by a dotted line; untagged
+  pages hang from "Untagged") and **Tree by directories** (the page
+  tree, Project › Module › Page). The choice is remembered.
+- A page's tags are its `tags` property plus the tags in its text (tag
+  chips and plain `#words`). In Links mode, **Tags** adds them.
+- **Links** and **Mentions** show or hide those lines; an @-mention is
+  drawn dashed. **Orphans** shows, hides, or shows only the pages no link
+  touches (in the tag modes: the pages with no tag).
+- **Find** lights up matching pages and tags; Enter (Shift+Enter) moves
+  to the next (previous) one. Click a tag to list its pages in a panel
+  and light them up; click the background or press Esc to let go.
 - Esc closes the graph, or clears the filter first if the filter has
   focus. If your system asks for reduced motion, the layout settles
   before it is shown.
@@ -130,6 +145,7 @@ its source.
 | `mainview/embedview.ts` | the embed view, the page/block picker (`pickTarget`), `insertEmbed`, `repoint`, `embedElsewhere`, `copyBlockLink`, `copyPageLink` |
 | `mainview/baseview.ts` | the toolbar, table/cards/board, the filter/sort/columns dialogs, inline cell editing, `insertBase` |
 | `mainview/graphview.ts` | `openGraph({local})`, `closeGraph`, `graphOpen`: a force layout drawn as SVG, plus the list alternative |
+| `shared/tags.ts`, `shared/graphmodel.ts`, `shared/treelayout.ts` | `pageTags`, `tagIndex` (tags and nesting); `pageLinkKinds` (link vs @-mention), `tagTreeItems`, `directoryTreeItems`; `tidyTree(items, {direction, breadth, depthGap})`, a pure tree layout |
 | `mainview/navigate.ts` | `goTo(pageId, blockId)` and `followHref(href)`, the sidebar outline's "go there" for everyone else |
 | `mainview/embed-base.css`, `mainview/graph.css` | styles. These use only theme variables, plus `color-mix` of them. |
 
@@ -185,4 +201,4 @@ itself). `MAX_EMBED_DEPTH` (4) caps chains that aren't loops.
   pages; past that it gets slow.
 - Dragged positions in the graph last only while it is open.
 - Graph settings (scope, depth, toggles, filter, list) are remembered
-  for the session, not saved.
+  for the session, not saved; only the layout mode is kept in localStorage.

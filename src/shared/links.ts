@@ -7,7 +7,8 @@
  * survives the sanitizer (which keeps `#` links), and in the saved file
  * every page is a `<section id="pg…">`, so the same link works when the
  * note is opened in a browser or printed to PDF. Typing `[[` in a text
- * block offers the pages to link (see `mainview/wikilinks.ts`).
+ * block offers the pages to link (see `shared/mentions.ts` and `mainview/autocomplete.ts`;
+ * an `@` mention is the same link with `class="mention"`).
  *
  * Everything here reads the document and is DOM-free.
  */

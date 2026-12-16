@@ -6,8 +6,12 @@
    ------------------------------------------------------------------ */
 
 .graph {
+  /* Over the document area only: the title bar, menus, tabs and sidebar stay. */
   position: fixed;
-  inset: 0;
+  left: var(--overlay-left, 0);
+  right: 0;
+  top: var(--overlay-top, var(--titlebar-h, 38px));
+  bottom: var(--overlay-bottom, 0);
   z-index: 150;
   display: flex;
   flex-direction: column;
@@ -101,6 +105,25 @@
   font: inherit;
 }
 
+.graph__find {
+  width: 140px;
+}
+
+.graph__select {
+  height: var(--control-h);
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.graph__filter[hidden],
+.graph__count[hidden] {
+  display: none;
+}
+
 .graph__filter:focus {
   outline: none;
   border-color: var(--accent);
@@ -177,8 +200,58 @@
   stroke-opacity: 0.22;
 }
 
+/* An @-mention: a link, dashed. */
+.graph__edge--mention {
+  stroke-dasharray: 5 3;
+}
+
+/* A tag to the pages that carry it, and a tag to the tags nested in it. */
+.graph__edge--tag,
+.graph__edge--tagtree {
+  stroke: var(--accent);
+  stroke-opacity: 0.4;
+}
+
+.graph__edge--tagtree {
+  stroke-width: 1.6;
+  stroke-opacity: 0.6;
+}
+
+/* In "Tree by tags", a page's other tags. */
+.graph__edge--also {
+  stroke: var(--accent);
+  stroke-dasharray: 1 4;
+  stroke-opacity: 0.3;
+}
+
 .graph__node {
   cursor: pointer;
+}
+
+.graph__node--tag rect {
+  fill: var(--accent-dim);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  transition: opacity var(--speed, 120ms) ease;
+}
+
+.graph__node--tag text {
+  fill: var(--accent);
+  font-weight: 600;
+}
+
+.graph__node--untagged rect {
+  fill: var(--raised);
+  stroke: var(--muted);
+  stroke-dasharray: 2 2;
+}
+
+.graph__node--untagged text {
+  fill: var(--muted);
+}
+
+.graph__node--selected rect {
+  stroke-width: 3;
 }
 
 .graph__node circle {
@@ -206,6 +279,27 @@
 .graph__node--centre circle {
   stroke: var(--accent);
   stroke-width: 3;
+}
+
+/* Find: the matches ring, the rest step back a little. */
+.graph__svg--finding .graph__node {
+  opacity: 0.45;
+}
+
+.graph__svg--finding .graph__node--match {
+  opacity: 1;
+}
+
+.graph__node--match circle,
+.graph__node--match rect {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.graph__svg--finding .graph__node--match text {
+  opacity: 1;
+  fill: var(--text);
+  font-weight: 600;
 }
 
 /* Zoomed far out, the labels would be a smear: they come back on hover. */
@@ -273,6 +367,76 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
+}
+
+.graph__swatch--tag {
+  border-radius: 2px;
+  background: var(--accent-dim);
+  border: 1.5px solid var(--accent);
+}
+
+.graph__swatch--mention,
+.graph__swatch--also {
+  width: 16px;
+  height: 0;
+  border-radius: 0;
+  border-top: 2px dashed var(--muted);
+}
+
+.graph__swatch--also {
+  border-top: 2px dotted var(--accent);
+}
+
+/* ---- a clicked tag's pages ---- */
+
+.graph__tagpanel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 260px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 8px 10px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+}
+
+.graph__tagpanel[hidden] {
+  display: none;
+}
+
+.graph__tagpanelhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.graph__tagpanelhead h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph__tagpanelhead .graph__deg {
+  margin-left: auto;
+}
+
+.graph__tagpages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.graph__tagpages .graph__pagebtn {
+  text-align: left;
 }
 
 .graph__empty {
@@ -343,7 +507,41 @@
 @media (prefers-reduced-motion: reduce) {
   .graph__edge,
   .graph__node circle,
+  .graph__node rect,
   .graph__node text {
     transition: none;
   }
+}
+
+/* The Display panel: drawing options, dropped under the bar on the right. */
+.graph__bar {
+  position: relative;
+}
+
+.graph__panel {
+  position: absolute;
+  right: 12px;
+  top: calc(100% + 6px);
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  min-width: 260px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow, 0 12px 32px rgba(0, 0, 0, 0.3));
+}
+
+.graph__panel[hidden] {
+  display: none;
+}
+
+.graph__panelrow {
+  display: flex;
+  gap: 16px;
+}
+
+.graph__panel .graph__filter {
+  width: 100%;
 }
