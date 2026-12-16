@@ -653,6 +653,8 @@ body.sidebar-hidden #sidebar {
    ------------------------------------------------------------------ */
 
 #doc {
+  container-type: inline-size;
+  min-width: 0;
   overflow-y: auto;
   min-height: 0;
   background: var(--desk);
@@ -673,7 +675,9 @@ body.sidebar-hidden #sidebar {
   color: var(--ink);
   border-radius: var(--radius-lg, 10px);
   box-shadow: var(--sheet-shadow);
-  padding: 44px 52px 56px;
+  --gutter: 48px;
+  --page-tint: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  padding: 40px 48px 56px 58px;
   user-select: text;
   /* Settings › Personalization: the page's font, size and line height. */
   font-family: var(--page-font, var(--sans));
@@ -688,11 +692,11 @@ body.sidebar-hidden #sidebar {
 }
 
 .sheet__title {
-  font-size: 27px;
-  line-height: 1.25;
+  font-size: clamp(1.6em, 3.2cqi, 2.15em);
+  line-height: 1.2;
   margin: 0;
   font-weight: 650;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.025em;
   outline: none;
 }
 
@@ -705,46 +709,30 @@ body.sidebar-hidden #sidebar {
 
 .sheet__blocks {
   display: grid;
-  gap: 2px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
 }
-
-.sheet__append {
-  display: flex;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-.sheet__append .btn {
-  background: #f8fafc;
-  border-color: var(--ink-line);
-  color: var(--ink-dim);
-}
-
-.sheet__append .btn:hover {
-  background: #eef2f7;
-  color: var(--ink);
-}
-
-/* Blocks and their gutter */
 
 .blk {
   display: grid;
-  grid-template-columns: 34px 1fr;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  margin-left: calc(-1 * var(--gutter));
   align-items: start;
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 1px 0;
 }
 
-.blk--on {
-  background: rgba(109, 139, 255, 0.06);
+.blk--on,
+.blk:focus-within {
+  background: var(--page-tint);
 }
 
 /* Whole blocks picked together: by a drag across them, a shift-click
    or select-all. They read as one selection, so no text caret shows. */
 .blk--picked,
 .blk--picked.blk--on {
-  background: rgba(109, 139, 255, 0.16);
-  box-shadow: inset 0 0 0 1px rgba(109, 139, 255, 0.35);
+  background: color-mix(in srgb, var(--accent) 15%, var(--paper));
+  box-shadow: inset 3px 0 var(--accent);
 }
 
 .blk--picked + .blk--picked {
@@ -776,6 +764,7 @@ body.sidebar-hidden #sidebar {
   user-select: none;
 }
 
+.blk:focus-within .blk__gutter,
 .blk:hover .blk__gutter,
 .blk--on .blk__gutter {
   opacity: 1;
@@ -783,12 +772,12 @@ body.sidebar-hidden #sidebar {
 
 .blk__handle,
 .blk__add {
-  width: 15px;
-  height: 20px;
+  width: 21px;
+  height: 22px;
   border: 0;
   background: none;
-  color: #b6c0cd;
-  cursor: default;
+  color: var(--ink-dim);
+  cursor: pointer;
   display: grid;
   place-items: center;
   border-radius: 3px;
@@ -798,8 +787,16 @@ body.sidebar-hidden #sidebar {
 
 .blk__handle:hover,
 .blk__add:hover {
-  background: #eef2f7;
+  background: var(--ink-line);
   color: var(--ink);
+}
+
+.blk--heading .blk__gutter {
+  padding-top: 16px;
+}
+
+.blk--table .blk__gutter {
+  padding-top: 2px;
 }
 
 .blk__body {
@@ -809,22 +806,24 @@ body.sidebar-hidden #sidebar {
 /* Editable text */
 
 .rt {
+  overflow-wrap: anywhere;
   outline: none;
   min-height: 1.2em;
 }
 
 .rt--empty::before {
   content: attr(data-placeholder);
-  color: #b6c0cd;
+  color: var(--ink-dim);
   pointer-events: none;
 }
 
 .rt a {
-  color: #3949ab;
+  color: color-mix(in srgb, var(--accent) 76%, var(--ink));
+  text-underline-offset: 3px;
 }
 
 .rt code {
-  background: #f1f5f9;
+  background: var(--ink-line);
   padding: 1px 5px;
   border-radius: 4px;
   font-family: var(--mono);
@@ -832,19 +831,20 @@ body.sidebar-hidden #sidebar {
 }
 
 .head {
-  margin: 12px 0 4px;
+  margin: 12px 0 2px;
+  line-height: 1.35;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .head--1 {
-  font-size: 24px;
+  font-size: 1.6em;
 }
 .head--2 {
-  font-size: 19.5px;
+  font-size: 1.3em;
 }
 .head--3 {
-  font-size: 16.5px;
+  font-size: 1.1em;
   text-transform: none;
 }
 
@@ -854,9 +854,11 @@ body.sidebar-hidden #sidebar {
 
 blockquote.rt {
   margin: 6px 0;
-  padding: 2px 0 2px 16px;
-  border-left: 3px solid #c7d2fe;
-  color: #475569;
+  padding: 10px 16px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--page-tint);
+  color: var(--ink);
 }
 
 .quote__cite {
@@ -931,7 +933,7 @@ blockquote.rt {
 /* Tables */
 
 .tbl__wrap {
-  margin: 8px 0;
+  margin: 0 0 0 -14px;
 }
 
 .tbl__scroll {
@@ -939,9 +941,10 @@ blockquote.rt {
 }
 
 .tbl {
+  /* Leave room for the collapsed outer border in the scroller. */
+  width: calc(100% - 1px);
   border-collapse: collapse;
-  width: 100%;
-  font-size: 14.5px;
+  font-size: 0.94em;
 }
 
 .tbl th,
@@ -953,9 +956,14 @@ blockquote.rt {
 }
 
 .tbl th {
-  background: #f8fafc;
+  background: var(--page-tint);
   font-weight: 600;
   text-align: left;
+}
+
+.tbl :is(td, th):focus-within:has(.tbl__text) {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--paper);
 }
 
 .tbl__text {
@@ -965,12 +973,31 @@ blockquote.rt {
 
 .tbl__bar {
   display: flex;
+  scrollbar-width: thin;
+  margin-left: 14px;
+  overflow-x: auto;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 3px;
   opacity: 0;
   transition: opacity 0.1s ease;
 }
 
+.tbl__bar > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.tbl__bar select {
+  width: auto;
+  padding: 2px 6px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+.blk:focus-within .tbl__bar,
 .blk:hover .tbl__bar,
 .blk--on .tbl__bar {
   opacity: 1;
@@ -978,14 +1005,14 @@ blockquote.rt {
 
 .tbl__bar .btn,
 .dgm__bar .btn {
-  background: #f8fafc;
+  background: var(--page-tint);
   border-color: var(--ink-line);
   color: var(--ink-dim);
 }
 
 .tbl__bar .btn:hover,
 .dgm__bar .btn:hover {
-  background: #eef2f7;
+  background: var(--ink-line);
   color: var(--ink);
 }
 
@@ -1254,7 +1281,7 @@ body.dragging .blk__gutter {
   gap: 5px;
   background: var(--accent);
   border-color: var(--accent);
-  color: #0d1117;
+  color: var(--accent-ink);
 }
 
 .dgm__sep {
@@ -1618,6 +1645,12 @@ body.dragging .blk__gutter {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 45%;
+}
+
+.status__hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status__spacer {
@@ -2315,7 +2348,7 @@ input[type="color"] {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0d1117;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
@@ -2350,7 +2383,7 @@ input[type="color"] {
 :where(.sheet) .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0d1117;
+  color: var(--accent-ink);
 }
 
 :where(.sheet) .btn--danger {

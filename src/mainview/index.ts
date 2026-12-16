@@ -90,6 +90,7 @@ import { installPlatform } from "./platform";
 import { newCanvasPage } from "../shared/document";
 import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
+import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
@@ -651,94 +652,76 @@ function paintChrome(): void {
   clear(titlebar);
 
   const menuBar = h("div.tb__menu", {});
-  for (const [label, entries] of [
+  const menus: [string, () => MenuEntry[]][] = [
     ["File", fileEntries],
     ["Edit", editEntries],
     ["Insert", insertEntries],
     ["Project", projectEntries],
     ["View", viewEntries],
-  ] as [string, () => MenuEntry[]][]) {
+  ];
+  const toggleDocs = () => docsOpen() ? closeDocs() : openDocs();
+  const toggleSettings = () => settingsOpen() ? closeSettings() : openSettings();
+  // Narrow tiles still need room for dragging and the window controls.
+  const compactMenu = (): MenuEntry[] => [
+    ...menus.map(([label, submenu]) => ({ label, submenu })),
+    { label: "Documentation", shortcut: "F1", run: toggleDocs },
+    { label: "Settings", shortcut: `${modKey} ,`, run: toggleSettings },
+  ];
+  const menuButton = (label: string, entries: () => MenuEntry[]) => {
     const button = h("button.tb__item", { text: label, "aria-haspopup": "menu" });
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       menu(button, entries());
       markOpenMenu(button);
     });
-    menuBar.appendChild(button);
-  }
-  // Documentation and Settings are pages of their own, not menus: one click opens one (docsview.ts, settingsview.ts).
-  menuBar.appendChild(
+    return button;
+  };
+  const compact = menuButton("Menu", compactMenu);
+  compact.classList.add("tb__compact");
+  menuBar.append(compact, ...menus.map(([label, entries]) => menuButton(label, entries)));
+  // Documentation and Settings open directly from the full menu bar.
+  menuBar.append(
     h("button.tb__item", {
       text: "Documentation",
-      title: "Documentation: everything Noter does (F1)",
+      title: "Documentation (F1)",
       class: docsOpen() ? "is-on" : "",
       onClick: (event: MouseEvent) => {
         event.stopPropagation();
-        if (docsOpen()) closeDocs();
-        else openDocs();
+        toggleDocs();
       },
     }),
-  );
-  menuBar.appendChild(
     h("button.tb__item", {
       text: "Settings",
       title: `Settings (${modKey} ,)`,
       class: settingsOpen() ? "is-on" : "",
       onClick: (event: MouseEvent) => {
         event.stopPropagation();
-        if (settingsOpen()) closeSettings();
-        else openSettings();
+        toggleSettings();
       },
     }),
   );
 
-  // A frameless window moves itself: track the pointer in screen space
-  // and ask the Bun process to put the window where it should be.
-  const noteTitle = h("button.tb__title", {
+  // Let the desktop own the move so window managers and Tiling Shell
+  // receive a native drag. The note title stays a rename button.
+  const noteTitle = h("button.tb__title.electrobun-webkit-app-region-no-drag", {
     text: state.doc.title || "Untitled note",
     title: "Rename this note (F2)",
   });
-  noteTitle.addEventListener("mousedown", (event) => event.stopPropagation());
   noteTitle.addEventListener("click", (event) => {
     event.stopPropagation();
     renameNote();
   });
 
   const drag = h(
-    "div.tb__drag",
+    "div.tb__drag.electrobun-webkit-app-region-drag",
     {},
     noteTitle,
     h("span.tb__path", { text: fileName() }),
     state.dirty ? h("span.tb__dirty", { title: "Unsaved changes" }) : null,
   );
   drag.addEventListener("mousedown", (event) => {
-    if (event.button !== 0) return;
-    const originX = event.screenX;
-    const originY = event.screenY;
-    let started = false;
-    let frame = 0;
-
-    const move = (moveEvent: MouseEvent) => {
-      const dx = moveEvent.screenX - originX;
-      const dy = moveEvent.screenY - originY;
-      if (!started) {
-        if (Math.abs(dx) + Math.abs(dy) < 3) return;
-        started = true;
-        void windowChrome.dragStart();
-      }
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        void windowChrome.dragMove(dx, dy);
-      });
-    };
-    const up = () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      if (frame) cancelAnimationFrame(frame);
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
+    // Electrobun listens on document for presses of any mouse button.
+    if (event.button !== 0) event.stopPropagation();
   });
   drag.addEventListener("dblclick", () => void windowChrome.control("toggleMaximize"));
 
@@ -2203,7 +2186,12 @@ setSettingsHooks({
     paint("chrome");
   },
 });
-setDocsHooks({ shortcuts: () => SHORTCUTS, beforeOpen: () => closeSettings(), changed: () => paint("chrome") });
+setDocsHooks({
+  shortcuts: () => SHORTCUTS,
+  openPractice: () => file.openDoc(practiceNote()),
+  beforeOpen: () => closeSettings(),
+  changed: () => paint("chrome"),
+});
 registerDocsCommands();
 // Every menu entry is a command in the palette (Ctrl Shift P).
 registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });

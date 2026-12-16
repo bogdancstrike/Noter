@@ -33,7 +33,7 @@ export const plugins: DocChapter = {
       title: "What the built-in plugins do",
       body: `| Plugin | Commands |
 | --- | --- |
-| **Syntax highlighting** | *Highlight as* any language, *Highlight as…* (a picker), *Remove highlighting*, *Detect language and highlight*, *Code: Insert code block…*. They act on the selection (selected text becomes a code block), else the code block you are in, else every code block on the page. Adds about 30 languages: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
+| **Syntax highlighting** | *Highlight as* any language, *Choose highlighting language…* (a picker), *Remove highlighting*, *Detect language and highlight*, *Code: Insert code block…*. They act on the selection (selected text becomes a code block), else the code block you are in, else every code block on the page. Adds about 30 languages: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
 | **Text tools** | Sort lines (A→Z, Z→A, natural), unique, reverse lines or characters, trim, remove blank lines; UPPER, lower, Title, Sentence, camelCase, PascalCase, snake case, CONSTANT case, kebab-case; slugify. |
 | **Insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum. |
 | **CSV tools** | *CSV: Convert CSV to table* (the delimiter is detected); *Table: Export as CSV / TSV / Markdown table / SQL INSERT statements*. |

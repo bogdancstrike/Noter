@@ -21,6 +21,8 @@ Every note is saved as **one file**, \`something.noter.html\`. It is an ordinary
 - print it, or export it to PDF, and get exactly what you see;
 - open it in Noter again to keep editing.
 
+Try [the illustrated tutorials](doc:tutorials) with an editable practice note.
+
 Pictures, icons and drawings are stored inside the file, so there is never a folder of attachments to lose. There is no account, no cloud and no telemetry: your notes are files on your computer.`,
     },
     {
@@ -44,10 +46,10 @@ A note can hold a whole project (Project › Module › Page), or you can keep o
       body: `1. Press \`Ctrl N\` for a new note, or \`Ctrl Alt T\` to start from a template (meeting notes, an ADR, a design document…). See [Templates](doc:templates/overview).
 2. Click the title at the top of the page and give it a name. \`F2\` renames the note itself (the name in the title bar).
 3. Start typing. Press \`/\` on an empty line to pick a block: a heading, a list, a table, a code block, a diagram, a Kanban board and more. Markdown works as you type: \`# \` makes a heading, \`- \` a list, \`[ ] \` a to-do. See [Writing](doc:writing/blocks).
-4. Add pages with the **+** at the top of the **Pages** tab, or \`Ctrl Alt N\`. See [Creating pages](doc:pages/creating).
+4. Add pages with the **+** at the top of the explorer, or \`Ctrl Alt N\`. See [Creating pages](doc:pages/creating).
 5. Press \`Ctrl S\` to save. The first time, Noter asks where; \`~/Noter\` is a good place, because the explorer and Find in notes look there.
 
-The first time Noter starts, it opens a sample note (**File › Open sample** brings it back), so there is something to look at and copy from.`,
+For a guided project, open [Hands-on tutorials](doc:tutorials) and choose **Open practice note**. **File › Open sample** opens the separate welcome note.`,
     },
     {
       id: "saving",
@@ -87,7 +89,7 @@ export const theWindow: DocChapter = {
       id: "overview",
       title: "The parts of the window",
       body: `From top to bottom, the window has a **title bar** with the menus, a row of **tabs** (one per open note, shown when more than one is open), the **sidebar** on the left beside the **document area**, and a **status bar** at the foot.`,
-      generated: "window",
+      screenshot: { name: "editor", caption: "The explorer on the left shows the pages and headings in Harbor checkout. The editor on the right shows Launch brief." },
     },
     {
       id: "menu-bar",
@@ -173,7 +175,9 @@ Clicking a page in the sidebar also closes Settings and the documentation.`,
       id: "responsive",
       title: "Window size and zoom",
       body: `- **Interface size**: \`Ctrl +\` and \`Ctrl −\` make everything bigger or smaller (70% to 160%), \`Ctrl 0\` goes back to 100%. It is also in [Settings › Appearance](doc:settings/appearance).
-- **Narrow windows** get a compact layout: the menus, tabs and sidebar stay usable, and the settings and this documentation put their lists on top.
+- **Tile the window** by dragging the space beside the note name. On GNOME with Tiling Shell, hold your configured tiling key while dragging and release over a zone. Drag the same strip to move it back. The name itself opens Rename.
+- **Narrow windows** collect the menus under **Menu**. In the smallest tiles, the explorer shrinks to a rail. Click its panel icon to reopen it. Widening the window restores your usual sidebar preference.
+- To arrange pages inside one window, use [Split view](doc:tutorials/split).
 - The window opens large, centred on the screen. Resize it from its edges and corners; double-click the title bar to maximise it or bring it back.`,
     },
   ],

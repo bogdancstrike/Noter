@@ -139,13 +139,13 @@ export default definePlugin({
       api.registerLanguage({ ...spec, load: stream(parser) });
     }
 
-    const HINT = "The selection, else the code block, else every code block on the page";
+    const HINT = "Selection, current block or all code on this page";
     for (const language of api.languages()) {
       api.registerCommand({
         id: `set-language.${language.id}`,
         category: "Syntax",
         title: `Highlight as ${language.label}`,
-        hint: HINT,
+        hint: language.extensions.slice(0, 3).join("  "),
         keywords: ["set syntax", "language", "highlight", "code", language.id, ...language.aliases, ...language.extensions].join(" "),
         run: () => highlightAs(api, language.id, language.label),
       });
@@ -154,7 +154,7 @@ export default definePlugin({
     api.registerCommand({
       id: "pick-language",
       category: "Syntax",
-      title: "Highlight as…",
+      title: "Choose highlighting language…",
       hint: HINT,
       keywords: "set syntax language mode code",
       run: async () => {

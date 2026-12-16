@@ -22,20 +22,28 @@ body:not(.page-paper) #doc .sheet {
   margin: 0;
   border-radius: 0;
   box-shadow: none;
-  padding: 36px clamp(20px, 5vw, 72px) 90px;
+  padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px clamp(56px, 6cqi, 88px);
 }
 
-/* Narrow windows: less padding everywhere, the sidebar overlays. */
+.tb__compact {
+  display: none;
+}
+
+/* Keep a draggable strip even when a long note title fills the bar. */
+.tb__drag {
+  padding-inline: 24px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 @media (max-width: 760px) {
   :root {
     --sidebar-w: 220px;
   }
-  .sheet {
-    padding: 24px 18px 60px;
+  .tb__compact {
+    display: block;
   }
-  .tb__menu .tb__item {
-    padding-inline: 6px;
-  }
+  .tb__menu > :not(.tb__compact),
   .tb__path {
     display: none;
   }
@@ -44,6 +52,9 @@ body:not(.page-paper) #doc .sheet {
 @media (max-width: 560px) {
   .tb__brand {
     display: none;
+  }
+  .tb__win {
+    width: 32px;
   }
 }
 
@@ -1066,6 +1077,7 @@ input[type="search"] {
 
 .sheet__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -1081,7 +1093,7 @@ input[type="search"] {
   border-radius: 4px;
   color: var(--ink-dim);
   font: inherit;
-  opacity: 0.45;
+  opacity: 0.85;
   transition: opacity var(--speed), background var(--speed);
 }
 
@@ -1340,48 +1352,58 @@ input[type="search"] {
    ------------------------------------------------------------------ */
 
 .sheet__append {
-  display: block;
-}
-
-.sheet__add {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 8px;
-  padding: 8px 10px;
+  gap: 4px;
+  margin-top: 22px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ink-line);
+  user-select: none;
+}
+
+.sheet__append button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: var(--radius);
   background: none;
-  border: 1px dashed transparent;
-  border-radius: 8px;
   color: var(--ink-dim);
-  font: inherit;
-  font-size: 13.5px;
-  text-align: left;
-  opacity: 0.6;
-  transition: opacity var(--speed), border-color var(--speed), background var(--speed);
+  font: 500 13px var(--sans);
+  cursor: pointer;
 }
 
-.sheet__add:hover,
-.sheet__add:focus-visible {
-  opacity: 1;
-  border-color: var(--ink-line);
-  background: #f8fafc;
+.sheet__append span {
+  display: flex;
+}
+
+.sheet__append .sheet__add {
+  background: var(--page-tint);
   color: var(--ink);
+  font-weight: 600;
 }
 
-.sheet__add-icon {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+.sheet__append button:hover,
+.sheet__append button:focus-visible {
+  color: var(--ink);
   background: var(--ink-line);
 }
 
-.sheet__add-hint {
-  margin-left: auto;
-  font-size: 12px;
-  color: #94a3b8;
+@container (max-width: 580px) {
+  .sheet {
+    padding: 22px 14px 48px 54px;
+  }
+  .sheet__meta {
+    gap: 4px;
+  }
+  .props__row {
+    grid-template-columns: minmax(80px, 36%) minmax(0, 1fr);
+  }
+  .sheet__append button {
+    padding-inline: 6px;
+  }
 }
 
 .bp-preview {
@@ -1545,12 +1567,6 @@ body.settings-open #doc {
   display: flex;
 }
 
-.tbl__add--row {
-  width: calc(100% - 26px);
-  margin: 4px 0 0 0;
-  height: 26px;
-}
-
 .tbl__add--col {
   width: 22px;
   margin-top: 26px;
@@ -1571,10 +1587,17 @@ body.settings-open #doc {
 }
 
 .list__add {
+  height: 22px;
   width: auto;
   justify-content: flex-start;
   padding: 0 8px;
   margin-left: 14px;
+}
+
+@container (min-width: 580px) {
+  .tbl__grid {
+    margin-right: -26px;
+  }
 }
 
 /* Where a dragged page or file will land: a line above or below, or the row lit for "inside". */

@@ -140,6 +140,7 @@ It is fast because every note has a word index, rebuilt only when the note chang
     },
     {
       id: "palette",
+      screenshot: { name: "palette", caption: "Type highlight to compare language commands. In small windows, names stay visible as the hints disappear." },
       title: "The command palette ( Ctrl Shift P )",
       body: `\`Ctrl Shift P\` (or **View › Command palette**) lists every command Noter has: every entry of the File, Edit, Insert, Project and View menus, the page's own actions, quick create, Go to, Settings sections, these documentation chapters (*Documentation: …*), and every command plugins add.
 
@@ -171,6 +172,7 @@ export const graph: DocChapter = {
   sections: [
     {
       id: "graph-view",
+      screenshot: { name: "graph", caption: "The whole-note graph shows how the four decisions refer to Order API and Release board." },
       title: "Opening the graph",
       body: `- **View › Graph view** (\`Ctrl G\`): every page of the note.
 - **View › Local graph** (\`Ctrl Shift G\`): the page in front and what lies within a few links of it (set the **Depth**, 1 to 5).
@@ -249,6 +251,7 @@ An Excel or CSV list needs at least a task-name column; Noter finds the others b
     },
     {
       id: "planner",
+      screenshot: { name: "planner", caption: "Select a task to see its dates and assignments below the chart. Drag the divider to adjust the task sheet." },
       title: "The planner",
       body: `The planner's bar holds the plan's name (click to rename), the views as tabs, **Undo** and **Redo**, **Discard changes**, **Save** (with a dot while there are unsaved changes), **Export**, **Shortcuts** (\`F1\` in the planner) and **Done** (or \`Esc\`).
 
@@ -426,6 +429,7 @@ The pane you work in (the **active** pane) has the editor, and the sidebar follo
     },
     {
       id: "splitting",
+      screenshot: { name: "split", caption: "Click either pane to make it active. In this example, a new page choice will replace Order API on the right." },
       title: "Splitting",
       body: `**Drag** a page from the tree, a tab, or a pane's header over the document area. An orange box shows where it will land:
 

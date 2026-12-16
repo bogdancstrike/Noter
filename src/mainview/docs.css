@@ -10,6 +10,7 @@ body.docs-open #panes {
 }
 
 #docs-page {
+  container-type: inline-size;
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
@@ -367,137 +368,88 @@ body.docs-open #panes {
   border-radius: 2px;
 }
 
-/* ------------------- The window, drawn small ------------------- */
+/* Bundled screenshots reserve their space while loading so section
+   links land at the right height. The dialog keeps every pixel readable. */
+.docs-shot {
+  margin: 16px 0 0;
+}
 
-.docs-win {
-  margin: 4px 0 12px;
+.docs-shot > button {
+  position: relative;
+  contain: paint;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  overflow: hidden;
-  font-size: 11.5px;
-  line-height: 1.4;
-  background: var(--bg);
+  background: var(--raised);
+  cursor: zoom-in;
+}
+
+.docs-shot > button:hover,
+.docs-shot > button:focus-visible {
+  border-color: var(--accent);
+}
+
+.docs-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1344 / 865;
+}
+
+.docs-shot figcaption,
+.docs-zoom__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--text-dim);
 }
 
-.docs-win > div {
-  position: relative;
+.docs-shot figcaption {
+  margin-top: 8px;
 }
 
-.docs-win__n {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: 700;
+.docs-shot__zoom {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: zoom-in;
 }
 
-.docs-win__bar,
-.docs-win__tabs,
-.docs-win__status {
+.docs-zoom[open] {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 5px 10px;
+  flex-direction: column;
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   background: var(--chrome);
+  box-shadow: var(--shadow-lg);
+}
+
+.docs-zoom::backdrop {
+  background: var(--backdrop);
+}
+
+.docs-zoom__bar {
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
 
-.docs-win__title {
-  margin-left: auto;
-  font-weight: 600;
-  color: var(--text);
+.docs-zoom__scroll {
+  overflow: auto;
 }
 
-.docs-win__tabs span.is-on {
-  color: var(--text);
-  font-weight: 600;
-  border-bottom: 2px solid var(--accent);
-}
-
-.docs-win__main {
-  display: grid;
-  grid-template-columns: 150px 1fr;
-  min-height: 150px;
-}
-
-.docs-win__side {
-  padding: 8px;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.docs-win__sidetabs {
-  display: flex;
-  gap: 10px;
-  margin: 6px 0;
-}
-
-.docs-win__sidetabs .is-on,
-.docs-win__row.is-on {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.docs-win__row {
-  padding: 2px 0;
-}
-
-.docs-win__row--in {
-  padding-left: 12px;
-}
-
-.docs-win__doc {
-  padding: 8px 14px;
-  background: var(--raised);
-}
-
-.docs-win__crumb {
-  margin-top: 4px;
-  color: var(--muted);
-}
-
-.docs-win__h {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.docs-win__props {
-  margin: 2px 0 8px;
-  color: var(--muted);
-}
-
-.docs-win__line {
-  height: 7px;
-  margin: 6px 0;
-  border-radius: 4px;
-  background: var(--line);
-}
-
-.docs-win__line--short {
-  width: 60%;
-}
-
-.docs-win__add {
-  margin-top: 8px;
-  color: var(--accent);
-}
-
-.docs-win__status {
-  justify-content: space-between;
-  border-top: 1px solid var(--line);
-  border-bottom: 0;
-}
-
-.docs-win__key li {
-  margin: 4px 0;
+.docs-zoom img {
+  display: block;
+  max-width: none;
 }
 
 /* ---------------------------- Pager ---------------------------- */
@@ -554,9 +506,9 @@ body.docs-open #panes {
 
 /* ---------------------------- Narrow ---------------------------- */
 
-@media (max-width: 720px) {
+@container (max-width: 660px) {
   .docs {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 38%) minmax(0, 1fr);
   }
   .docs__toc {
@@ -566,8 +518,8 @@ body.docs-open #panes {
   .docs__article {
     padding: 20px 18px 48px;
   }
-  .docs-win__main {
-    grid-template-columns: 110px 1fr;
+  #docs-page .set__saved {
+    display: none;
   }
 }
 

@@ -5,6 +5,9 @@ import {
   coverField,
   findBlock,
   gatherContents,
+  heading,
+  list,
+  newBlock,
 } from "../shared/document";
 import { openFindBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
@@ -106,8 +109,23 @@ let typingIn: string | null = null;
 export function mountEditor(element: HTMLElement): void {
   host = element;
   installRichTextCss();
+  // Pointer presses also select non-editable blocks. Keyboard navigation
+  // and programmatic focus after insertion use the same active marker.
+  const activate = (block: HTMLElement | null) => {
+    const id = block?.dataset.block;
+    if (!block || !id) return;
+    if (!block.classList.contains("blk--on")) {
+      host.querySelector(".blk--on")?.classList.remove("blk--on");
+      block.classList.add("blk--on");
+    }
+    if (state.blockId !== id) {
+      state.blockId = id;
+      paint("chrome");
+    }
+  };
+  host.addEventListener("focusin", (event) => activate((event.target as Element).closest(".blk[data-block]")));
   host.addEventListener("mousedown", (event) => {
-    const block = (event.target as HTMLElement).closest?.("[data-block]") as HTMLElement | null;
+    const block = (event.target as Element).closest<HTMLElement>(".blk[data-block]");
     const id = block?.dataset.block;
     // A right-click on picked blocks is about the pick, not the words:
     // it must not put the caret in one of them and leave the pick behind.
@@ -124,10 +142,7 @@ export function mountEditor(element: HTMLElement): void {
       if (blockRange.clear(false)) markPicked();
       sweep = id && sweepable(event.target as Element) ? { from: id, ranging: false } : null;
     }
-    if (id && state.blockId !== id) {
-      state.blockId = id;
-      paint("chrome");
-    }
+    activate(block);
   });
   window.addEventListener("mousemove", onSweep);
   window.addEventListener("mouseup", () => {
@@ -691,6 +706,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
 function openPicked(block: Block): void {
   if (block.kind === "diagram") studio.open(block.id);
   else if (block.kind === "project") planner.open(block.id);
+  else if (block.kind === "code") host.querySelector<HTMLElement>(`[data-block="${block.id}"] .cm-content`)?.focus();
   else focusBlock(block.id);
 }
 
@@ -1009,7 +1025,9 @@ function pasteEntries(block: Block): MenuEntry[] {
 function blockShell(block: Block, body: HTMLElement): HTMLElement {
   const handle = h("button.blk__handle", {
     title: "Block options — drag to move, Ctrl-drag to copy",
-    html: iconSvg("lucide:grip-vertical", 13),
+    "aria-label": `Options for ${BLOCK_LABEL[block.kind]}`,
+    "aria-haspopup": "menu",
+    html: iconSvg("lucide:grip-vertical", 16),
     draggable: "true",
   });
   handle.addEventListener("click", (event) => {
@@ -1029,7 +1047,12 @@ function blockShell(block: Block, body: HTMLElement): HTMLElement {
       handle.closest(".blk"),
     );
   });
-  const add = h("button.blk__add", { title: "Insert below", text: "+" });
+  const add = h("button.blk__add", {
+    title: "Insert below",
+    "aria-label": "Insert a block below",
+    "aria-haspopup": "menu",
+    html: iconSvg("lucide:plus", 15),
+  });
   add.addEventListener("click", () => insertMenu(add, block.id));
 
   return h(
@@ -1179,7 +1202,8 @@ function listBlock(block: ListBlock): HTMLElement {
       block.style === "todo"
         ? h("button.list__tick", {
             class: item.done ? "list__tick--on" : "",
-            title: "Done",
+            title: item.done ? "Mark incomplete" : "Mark complete",
+            "aria-pressed": String(item.done),
             html: item.done ? iconSvg("lucide:check", 12) : "",
             onClick: () =>
               edit(() => {
@@ -1203,7 +1227,7 @@ function listBlock(block: ListBlock): HTMLElement {
 
   // A strip under the list for one more item (Enter at the end of an item does the same).
   const addItem = h(
-    "button.tbl__add.tbl__add--row.list__add",
+    "button.tbl__add.list__add",
     {
       title: "New item (Enter at the end of an item)",
       "aria-label": "Add an item",
@@ -1396,7 +1420,12 @@ function tableBlock(block: TableBlock): HTMLElement {
   const bar = h(
     "div.tbl__bar",
     {},
-    h("button.btn.btn--tiny", { text: "+ Row", onClick: () => addRow(block) }),
+    h("button.btn.btn--tiny", {
+      text: "+ New row",
+      title: `New row (Tab in the last cell, or ${modKey} Enter in any row)`,
+      "aria-label": "Add a row",
+      onClick: () => addRow(block),
+    }),
     h("button.btn.btn--tiny", { text: "+ Column", onClick: () => addColumn(block) }),
     h("button.btn.btn--tiny", {
       text: "\u2212 Row",
@@ -1430,14 +1459,6 @@ function tableBlock(block: TableBlock): HTMLElement {
     ),
   );
 
-  // Always-there ways to grow the table: a strip under it for a row, one
-  // beside it for a column. They show on hover, and are keyboard-reachable.
-  const addRowStrip = h(
-    "button.tbl__add.tbl__add--row",
-    { title: `New row (Tab in the last cell, or ${modKey} Enter in any row)`, "aria-label": "Add a row", onClick: () => addRow(block) },
-    h("span", { html: iconSvg("lucide:plus", 13), "aria-hidden": "true" }),
-    "New row",
-  );
   const addColumnStrip = h("button.tbl__add.tbl__add--col", {
     title: "New column",
     "aria-label": "Add a column",
@@ -1449,7 +1470,6 @@ function tableBlock(block: TableBlock): HTMLElement {
     "div.tbl__wrap",
     { class: mine ? "tbl__wrap--picking" : "" },
     h("div.tbl__grid", {}, h("div.tbl__scroll", {}, tableEl), addColumnStrip),
-    addRowStrip,
     picked ?? bar,
   );
 }
@@ -2280,6 +2300,35 @@ function blockView(block: Block): HTMLElement {
   }
 }
 
+/** Append in one click, using the same placement and undo path as the picker. */
+function pageFooter(): HTMLElement {
+  const quick = (label: string, kind: BlockKind, make: () => Block = () => newBlock(kind)) =>
+    h("button.sheet__quick", {
+      title: `Add ${label.toLowerCase()} at the end of the page`,
+      onClick: () => {
+        const last = currentPage().blocks.at(-1);
+        const block = make();
+        blockOps.place(block, null, last?.id);
+        openPicked(block);
+      },
+    }, h("span", { html: iconSvg(BLOCK_ICON[kind], 15), "aria-hidden": "true" }), label);
+  return h(
+    "div.sheet__append",
+    { role: "group", "aria-label": "Add to this page" },
+    h("button.sheet__add", {
+      title: "Pick any block (or type / on an empty line)",
+      "aria-haspopup": "menu",
+      onClick: (event: MouseEvent) => insertMenu(event.currentTarget as HTMLElement, null, currentPage().blocks.at(-1)?.id),
+    }, h("span", { html: iconSvg("lucide:plus", 16), "aria-hidden": "true" }), "Add a block"),
+    quick("Text", "paragraph"),
+    quick("Heading", "heading", () => heading()),
+    quick("To-do", "list", () => list("todo")),
+    quick("Table", "table"),
+    quick("Code", "code"),
+    quick("Diagram", "diagram"),
+  );
+}
+
 export function paintDoc(): void {
   const page = currentPage();
   // A canvas page is the whiteboard edge to edge, not a sheet (mainview/canvaspage.ts).
@@ -2330,20 +2379,7 @@ export function paintDoc(): void {
       propertiesPanel(page),
     ),
     h("div.sheet__blocks", {}, ...page.blocks.map(blockView)),
-    h(
-      "div.sheet__append",
-      {},
-      h(
-        "button.sheet__add",
-        {
-          title: "Add a block at the end of the page",
-          onClick: (event: MouseEvent) => insertMenu(event.currentTarget as HTMLElement, null),
-        },
-        h("span.sheet__add-icon", { html: iconSvg("lucide:plus", 14), "aria-hidden": "true" }),
-        h("span", { text: "Add a block" }),
-        h("span.sheet__add-hint", { text: "or type / on an empty line" }),
-      ),
-    ),
+    pageFooter(),
   );
 
   // Who links here, and who mentions this page without a link.

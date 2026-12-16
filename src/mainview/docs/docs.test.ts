@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { blockLinks } from "../../shared/links";
+import { fromHtml, toHtml } from "../../shared/serialize";
+import { practiceNote } from "./practice";
 import { CHAPTERS } from "./content/index";
 import { docLinksIn, renderDocMarkdown, resolveDocLink, textOf } from "./render";
 
@@ -109,5 +112,33 @@ describe("documentation rendering", () => {
     expect(html).toContain("<table>");
     expect(html).toContain("<ul><li>one</li><li>two</li></ul>");
     expect(html).toContain('<pre data-lang="sh">');
+  });
+});
+
+describe("illustrated tutorials", () => {
+  test("every screenshot has a caption and a local PNG at the reserved size", () => {
+    for (const chapter of CHAPTERS) {
+      for (const { screenshot } of chapter.sections) {
+        if (!screenshot) continue;
+        expect(screenshot.name).toMatch(ID);
+        expect(screenshot.caption.trim().length).toBeGreaterThan(20);
+        const png = readFileSync(join(SRC, "../docs/screenshots", screenshot.name + ".png"));
+        expect(png.toString("hex", 0, 8)).toBe("89504e470d0a1a0a");
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1344, 865]);
+      }
+    }
+  });
+
+  test("each practice copy has its own pages and working links after save and reopen", () => {
+    const first = practiceNote();
+    const copy = fromHtml(toHtml(practiceNote()))!;
+    const ids = new Set(copy.pages.map((page) => page.id));
+    expect(ids.size).toBe(10);
+    expect(first.pages.some((page) => ids.has(page.id))).toBe(false);
+    const links = copy.pages.flatMap((page) => page.blocks.flatMap(blockLinks));
+    expect(links.length).toBeGreaterThan(10);
+    expect(links.every((id) => ids.has(id))).toBe(true);
+    const kinds = copy.pages.flatMap((page) => page.blocks.map((block) => block.kind));
+    for (const kind of ["table", "diagram", "code", "board", "project", "base"] as const) expect(kinds).toContain(kind);
   });
 });

@@ -2365,8 +2365,9 @@ export function openGraph(options: GraphOptions = {}): void {
     live.textContent = `Opened ${titleOf(id) || "the page"}`;
   }
 
-  readInk();
   document.body.appendChild(root);
+  // The colour probe inherits theme variables only once it is in the document.
+  readInk();
   rebuild(true);
   resize();
   root.focus();

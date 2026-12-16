@@ -10,9 +10,11 @@ import { graph, importExport, projects, search, splitView, templates } from "./o
 import { pageTypes, pagesChapter } from "./pages";
 import { keyboard, personalize, settingsChapter } from "./settings";
 import { writing } from "./writing";
+import { tutorials } from "./tutorials";
 
 export const CHAPTERS: DocChapter[] = [
   gettingStarted,
+  tutorials,
   theWindow,
   pagesChapter,
   pageTypes,

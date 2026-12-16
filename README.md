@@ -21,6 +21,7 @@
 </p>
 
 <p align="center">
+  <a href="#guided-tour">Tour</a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
@@ -31,6 +32,8 @@
 </p>
 
 ---
+
+![Launch brief in the page editor, with linked pages, a milestone table, a checklist and a quote](docs/screenshots/editor.png)
 
 ## Why Noter
 
@@ -52,6 +55,28 @@ and **Microsoft Project** (`.mpp` in, MS Project XML out).
 There is no account, no cloud and no telemetry.
 
 ---
+
+## Guided tour
+
+Press `F1` and choose **Hands-on tutorials → Open practice note** to try
+the project shown here. Each click opens a fresh copy of **Harbor checkout**.
+Use `Ctrl S` to keep your changes. Select any screenshot to see it full size.
+
+1. Open **Launch brief**. Tick a task, then use **Heading** at the bottom
+   to add *Pilot results*. Press `Enter` and type `[[Order API` to link a page.
+2. Press `Ctrl Alt \` to split the view. Choose **Order API** on the right
+   and compare the retry example with the brief on the left.
+3. In **Release board**, move *Test duplicate orders* to **Done**.
+   Open **Launch schedule** and choose **Open planner** to see how the
+   pilot depends on the build.
+
+| Compare pages in split view | Follow the request through the diagram |
+| --- | --- |
+| [![Launch brief beside the Python example](docs/screenshots/split.png)](docs/screenshots/split.png) | [![Order flow in the diagram studio](docs/screenshots/studio.png)](docs/screenshots/studio.png) |
+| **Explore links between pages** | **Review decisions by status** |
+| [![Whole-note graph of linked pages](docs/screenshots/graph.png)](docs/screenshots/graph.png) | [![Decision log grouped by the status property](docs/screenshots/base.png)](docs/screenshots/base.png) |
+| **Track work on a Kanban board** | **Inspect dependencies in the planner** |
+| [![Release board with tasks in three columns](docs/screenshots/board.png)](docs/screenshots/board.png) | [![Gantt chart and task details for Build checkout](docs/screenshots/planner.png)](docs/screenshots/planner.png) |
 
 ## Install
 
@@ -135,12 +160,17 @@ anything takes you to the exact place, with the text highlighted.
   selection — a page holding a picture of those pages and their links
   (links, tags, tree by tags, tree by directories) that prints and
   exports too.
-- Being finished now: one explorer tree (vault folders › notes › pages ›
-  headings, instead of separate lists), a vault-wide index so graphs,
-  backlinks and search span every note, and "click a graph node → the
-  note opens with the linking text highlighted".
+- **Explorer.** Expand a note to see its pages and headings. Select a
+  heading to jump there, or use the filter to narrow the tree.
 
 ### Writing
+
+Use the buttons at the foot of a page to add text, a heading, a to-do,
+a table, code or a diagram. Hover over a block or move focus into it to
+reveal its six-dot handle. Drag the handle to move the block, or click it
+for more actions. The **+** beside the handle inserts a block below it.
+
+![A focused table with row and column grips and its editing toolbar](docs/screenshots/table.png)
 
 | Block | What it is |
 | --- | --- |
@@ -386,6 +416,13 @@ Details: [`docs/SEARCH.md`](docs/SEARCH.md).
 
 ### Sublime-style editing
 
+| Edit a code block | Find commands with `Ctrl Shift P` |
+| --- | --- |
+| [![Python code and test cases in Order API](docs/screenshots/code.png)](docs/screenshots/code.png) | [![Highlight commands with language names and file extensions](docs/screenshots/palette.png)](docs/screenshots/palette.png) |
+
+Try searching for `highlight python`. The palette gives command names
+priority and hides hints in narrow windows.
+
 - **Command palette** (`Ctrl Shift P`): fuzzy search over every menu
   command and every plugin command; recent commands first. Type a block's
   name (*table*, *list*, *code*, *diagram*…) to **insert it at the
@@ -510,25 +547,25 @@ here?** checks Java and the reader. The full guide is
 - **Settings** (its own item in the menu bar, `Ctrl ,`): General (new
   notes and pages, drafts, reopening the last session), Appearance,
   Personalization, Templates, Files (vault folder), Plugins, Keyboard.
-- **Responsive window**: a narrow-window layout, a sticky title bar,
-  tabs and sidebar, and a sidebar that hides with `Ctrl \`. The title
-  bar is drawn by the app and holds the File, Edit, Insert, Project and
-  View menus, then Documentation and Settings. Resize the window from its
-  edges and corners; it opens at most of the screen, centred.
+- **Window tiling.** Drag the empty title bar beside the note name.
+  With GNOME Tiling Shell, hold your configured tiling key while dragging
+  and release over a zone. In small tiles, **Menu** groups the menus and
+  the explorer collapses to a rail. Toggle it with `Ctrl \`.
 - **Keyboard and screen readers**: menus are keyboard-driven with ARIA
   roles; the planner's task sheet is a treegrid; the graph has a list
   view.
 
 ### Built-in documentation
 
-**Documentation** in the menu bar (`F1`) is the full manual inside the
-app: getting started, where everything is, every page type, writing and
-Markdown, templates, search and the command palette, the graph, boards
-and plans, import and export, split view, **every setting**,
-personalization, the keyboard shortcuts (read live from the app),
-writing a plugin (`noter generate plugin`), terminal commands, where
-your files live, and troubleshooting. It has its own search, and each
-Settings section links to its chapter.
+Open **Documentation** (`F1`) to search the offline manual. Start with
+**Hands-on tutorials** for eleven exercises using the [practice note](#guided-tour).
+Select a screenshot to enlarge it, then press `Esc` to return to the
+instructions. Press `F1` again to switch between the manual and your note.
+
+The reference covers page types, Markdown, templates, search, graphs,
+boards, plans, split view, import and export, plugins, and troubleshooting.
+Each Settings section links to its chapter. The shortcut list comes
+directly from the app.
 
 ---
 

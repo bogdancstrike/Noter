@@ -14,6 +14,7 @@ import { RESIZE_EDGES, resizeFrame, type Frame, type ResizeEdge } from "../share
 import { rpc } from "./state";
 
 const SIDEBAR_KEY = "noter.sidebarHidden";
+const narrowTile = window.matchMedia("(max-width: 560px)");
 
 /** Keeps the overlay variables in step with the document area. */
 export function trackOverlayFrame(docHost: HTMLElement): void {
@@ -40,6 +41,7 @@ export function sidebarHidden(): boolean {
 export function toggleSidebar(force?: boolean): void {
   const hide = force ?? !sidebarHidden();
   document.body.classList.toggle("sidebar-hidden", hide);
+  if (narrowTile.matches) return;
   try {
     localStorage.setItem(SIDEBAR_KEY, hide ? "1" : "");
   } catch {
@@ -48,11 +50,19 @@ export function toggleSidebar(force?: boolean): void {
 }
 
 export function restoreSidebar(): void {
-  try {
-    if (localStorage.getItem(SIDEBAR_KEY)) document.body.classList.add("sidebar-hidden");
-  } catch {
-    /* nothing remembered */
-  }
+  // Collapse to the rail on entry to a small tile. Reopening it there
+  // is temporary and leaves the normal window preference untouched.
+  const restore = () => {
+    let hide = narrowTile.matches;
+    try {
+      hide ||= localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      /* nothing remembered */
+    }
+    document.body.classList.toggle("sidebar-hidden", hide);
+  };
+  restore();
+  narrowTile.addEventListener("change", restore);
 }
 
 /* ------------------------------------------------------------------ *
@@ -236,6 +246,17 @@ function startResize(edge: ResizeEdge, down: MouseEvent): void {
 
 /** Puts the edge and corner grips on the window. Call once, at boot. */
 export function mountResizeGrips(): void {
+  // Desktop shortcuts and native drags can change maximisation without
+  // a window-control click. Check once after the resize settles.
+  let timer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(async () => {
+      const { maximized } = await rpc.windowResizeStart({});
+      document.body.classList.toggle("window-maximized", maximized);
+    }, 100);
+  });
+
   for (const edge of RESIZE_EDGES) {
     const grip = document.createElement("div");
     grip.className = `win-grip win-grip--${edge}`;

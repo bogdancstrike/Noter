@@ -184,8 +184,7 @@ body.split-resizing--column * {
   .pane__body .pane__preview {
     padding-inline: 8px;
   }
-  body .pane__body .sheet,
-  body:not(.page-paper) .pane__body #doc .sheet,
+  body .pane__body .pane__preview .sheet,
   body:not(.page-paper) .pane__body .pane__preview .sheet {
     padding: 24px 16px 60px;
   }

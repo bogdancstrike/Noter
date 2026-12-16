@@ -46,6 +46,7 @@ export interface ShortcutGroup {
 export interface DocsHooks {
   /** The app's shortcut list (index.ts's SHORTCUTS). */
   shortcuts: () => ShortcutGroup[];
+  openPractice?: () => void;
   /** Called before the page opens: Settings closes. */
   beforeOpen?: () => void;
   /** The page opened or closed (the menu bar shows which). */
@@ -118,27 +119,29 @@ function languagesHtml(): string {
   return `<p>${all.map((language) => `<code>${escapeHtml(language.label)}</code>`).join(", ")}.</p><p>${all.length} languages, plugins' included.</p>`;
 }
 
-/** The window, drawn small, with numbered parts and a key. */
-function windowHtml(): string {
-  const tag = (n: number) => `<span class="docs-win__n" aria-hidden="true">${n}</span>`;
-  const parts: [string, string][] = [
-    ["Title bar", "The menus (File, Edit, Insert, Project, View), Documentation, Settings, the note's name and the window buttons."],
-    ["Tabs", "One per open note, shown when two or more are open."],
-    ["Sidebar", "Pages (this note's tree) and Files (the vault folder). Ctrl \\ hides it."],
-    ["Document area", "The page: breadcrumb, title, properties, blocks, backlinks. Split view divides it into panes."],
-    ["Status bar", "Where the note is saved, and the count of pages, words and diagrams."],
-  ];
-  return (
-    `<figure class="docs-win" role="img" aria-label="A sketch of the Noter window, its five parts numbered as in the list below">` +
-    `<div class="docs-win__bar">${tag(1)}<span>File</span><span>Edit</span><span>Insert</span><span>Project</span><span>View</span><span>Documentation</span><span>Settings</span><span class="docs-win__title">My note</span></div>` +
-    `<div class="docs-win__tabs">${tag(2)}<span class="is-on">My note</span><span>Plan</span><span>+</span></div>` +
-    `<div class="docs-win__main"><div class="docs-win__side">${tag(3)}<div class="docs-win__sidetabs"><span class="is-on">Pages</span><span>Files</span></div>` +
-    `<div class="docs-win__row">▾ Project</div><div class="docs-win__row docs-win__row--in">▸ Module</div><div class="docs-win__row docs-win__row--in is-on">Page</div></div>` +
-    `<div class="docs-win__doc">${tag(4)}<div class="docs-win__crumb">Project › Module</div><div class="docs-win__h">Page</div>` +
-    `<div class="docs-win__props">status · owner · date</div><div class="docs-win__line"></div><div class="docs-win__line docs-win__line--short"></div><div class="docs-win__add">+ Add a block</div></div></div>` +
-    `<div class="docs-win__status">${tag(5)}<span>~/Noter/my-note.noter.html</span><span>3 pages · 420 words</span></div>` +
-    `</figure>` +
-    `<ol class="docs-win__key">${parts.map(([name, what]) => `<li><b>${escapeHtml(name)}</b>: ${escapeHtml(what)}</li>`).join("")}</ol>`
+/** Keep screenshots separate from Markdown so only bundled images can load. */
+function screenshot({ name, caption }: NonNullable<DocSection["screenshot"]>): HTMLElement {
+  const src = `screenshots/${name}.png`;
+  const enlarge = () => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "docs-zoom";
+    dialog.setAttribute("aria-label", caption);
+    dialog.append(
+      h("div.docs-zoom__bar", {}, h("span", { text: caption }),
+        h("button.btn", { text: "Close", onClick: () => dialog.close() })),
+      h("div.docs-zoom__scroll", { tabindex: "0" }, h("img", { src, alt: caption })),
+    );
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    page!.appendChild(dialog);
+    dialog.showModal();
+  };
+  return h("figure.docs-shot", {},
+    h("button", { "aria-label": `Enlarge screenshot. ${caption}`, onClick: enlarge },
+      h("img", { src, alt: caption, decoding: "sync", width: 1344, height: 865 })),
+    h("figcaption", {}, caption, h("button.docs-shot__zoom", { text: "Enlarge", onClick: enlarge })),
   );
 }
 
@@ -147,7 +150,6 @@ const GENERATORS: Record<DocGenerated, () => string> = {
   templates: templatesHtml,
   plugins: pluginsHtml,
   languages: languagesHtml,
-  window: windowHtml,
 };
 
 /* ------------------------------------------------------------------ *
@@ -176,7 +178,7 @@ function sectionHtml(chapter: DocChapter, section: DocSection): string {
 
 /** The words a section is searched by: its title, its chapter's and its body. */
 function sectionText(chapter: DocChapter, section: DocSection): string {
-  return `${chapter.title} ${section.title} ${textOf(sectionHtml(chapter, section))}`.toLowerCase();
+  return `${chapter.title} ${section.title} ${textOf(sectionHtml(chapter, section))} ${section.screenshot?.caption ?? ""}`.toLowerCase();
 }
 
 function terms(query: string): string[] {
@@ -259,6 +261,11 @@ export function closeDocs(): void {
 
 function onKey(event: KeyboardEvent): void {
   if (!page) return;
+  if (page.querySelector("dialog[open]")) {
+    // Let the native dialog handle Escape without closing the manual too.
+    event.stopPropagation();
+    return;
+  }
   // A dialog or menu on top answers first.
   if (document.querySelector("#modal-root .backdrop, .pop")) return;
   const mod = event.ctrlKey || event.metaKey;
@@ -419,6 +426,15 @@ function paintArticle(scroll: boolean, focus = false): void {
       h("div.docs__kicker", { text: `Chapter ${at + 1} of ${CHAPTERS.length}` }),
       h("h1.docs__title", { id: `doc-${chapter.id}`, tabindex: "-1", text: chapter.title }),
       h("p.docs__summary", { text: chapter.summary }),
+      chapter.id === "tutorials" && hooks.openPractice
+        ? h("button.btn.btn--primary", {
+            text: "Open practice note",
+            onClick: () => {
+              closeDocs();
+              hooks.openPractice?.();
+            },
+          })
+        : null,
     ),
   );
   for (const section of chapter.sections) {
@@ -429,6 +445,7 @@ function paintArticle(scroll: boolean, focus = false): void {
         { id, "aria-labelledby": `${id}-title`, dataset: { section: section.id } },
         h("h2.docs__section-title", { id: `${id}-title`, tabindex: "-1" }, h("a.docs__anchor", { href: `#doc/${chapter.id}/${section.id}`, dataset: { doc: `${chapter.id}/${section.id}` }, "aria-hidden": "true", tabindex: "-1", text: "#" }), section.title),
         h("div.docs__body", { html: sectionHtml(chapter, section) }),
+        section.screenshot ? screenshot(section.screenshot) : null,
       ),
     );
   }

@@ -1968,11 +1968,6 @@ export type AppRPC = {
       setTitle: { params: { title: string }; response: { ok: boolean } };
 
       windowControl: { params: { action: WindowAction }; response: { maximized: boolean } };
-      windowDragStart: {
-        params: Record<string, never>;
-        response: { x: number; y: number; maximized: boolean };
-      };
-      windowDragMove: { params: { x: number; y: number }; response: { ok: boolean } };
 
       /* Settings and appearance */
       settings: { params: Record<string, never>; response: { settings: AppSettings; system: ColorScheme } };

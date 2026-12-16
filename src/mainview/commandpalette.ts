@@ -215,6 +215,7 @@ function openList(options: ListOptions): void {
       {
         id: rowId(index),
         role: "option",
+        title: row.command.hint ? `${row.label}\n${row.command.hint}` : row.label,
         "aria-selected": index === active ? "true" : "false",
         class: index === active ? "is-active" : "",
         style: { top: `${index * ROW}px`, height: `${ROW}px` },

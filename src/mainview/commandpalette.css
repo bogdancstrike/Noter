@@ -103,7 +103,10 @@
   overflow: hidden;
 }
 
+/* Give the command its natural width before allocating space to hints. */
 .cmdp__label {
+  flex: none;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -119,10 +122,20 @@
 }
 
 .cmdp__hint {
+  margin-left: auto;
+  min-width: 0;
   color: var(--muted);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 480px) {
+  .cmdp__icon:empty,
+  .cmdp__hint,
+  .cmdp__badge {
+    display: none;
+  }
 }
 
 .cmdp__badge {

@@ -26,6 +26,8 @@ export const writing: DocChapter = {
 
 Headings make the page's outline in the sidebar and the contents of a printed file. A **Cover** is a full-page title for printing; **Contents** is a table of contents (gathered from the headings, or written by hand), with page numbers filled in when printed.
 
+At the foot of the page, choose **Text**, **Heading**, **To-do**, **Table**, **Code** or **Diagram** to add it immediately. These buttons reuse a trailing empty paragraph. **Add a block** opens the full picker. Try [editing the launch brief](doc:tutorials/brief).
+
 Hover a block to see its grip **⠿** (drag to move) and a **+** (add a block below). Right-click a block for insert below, copy, duplicate, delete, turn into, and more.`,
     },
     {
@@ -94,6 +96,7 @@ A list can be bullets, numbers, to-dos or plain indented lines; change it from t
     },
     {
       id: "tables",
+      screenshot: { name: "table", caption: "To move a column, drag its top grip. To move a row, drag its left grip." },
       title: "Tables",
       body: `| Key | Does |
 | --- | --- |
@@ -102,7 +105,7 @@ A list can be bullets, numbers, to-dos or plain indented lines; change it from t
 | \`Ctrl Enter\` | A new row under this one (\`Ctrl Shift Enter\`: above) |
 | Backspace in an empty row's first cell | Removes the row |
 
-Hovering a table shows **New row** and **+** column strips. Right-click a cell to insert or delete rows and columns around it.
+Hover a table or focus a cell to show **+ New row** and **+ Column** below it. Right-click a cell to insert or delete rows and columns around it.
 
 **Rows and columns as a whole**: click the grip at the start of a row or the top of a column to pick it (\`Shift\`-click extends). Then \`Ctrl C\`, \`Ctrl X\`, \`Ctrl V\`, \`Ctrl D\` and \`Delete\` act on the pick, and dragging a grip reorders, or moves the rows into another table, a list, or between blocks.
 
@@ -110,10 +113,11 @@ A table has four styles (grid, records, definitions, rows) and an optional heade
     },
     {
       id: "code",
+      screenshot: { name: "code", caption: "Choose the language in the upper right of the block. The test cases below are an ordinary table." },
       title: "Code blocks",
       body: `A code block is a real code editor (CodeMirror) with syntax highlighting. The saved file and the PDF use the same colours.
 
-Type the language in the box at the top right of the block: \`python\`, \`sh\`, \`java\`, \`Dockerfile\`, \`yml\`… Aliases and file names work too (\`py\`, \`bash\`, \`c++\`, \`Cargo.toml\`, \`nginx.conf\`). An unknown name shows a dashed border, and the code stays plain text. The **Syntax** commands in the palette (*Highlight as…*, *Detect language and highlight*) set it for you.
+Type the language in the box at the top right of the block: \`python\`, \`sh\`, \`java\`, \`Dockerfile\`, \`yml\`… Aliases and file names work too (\`py\`, \`bash\`, \`c++\`, \`Cargo.toml\`, \`nginx.conf\`). An unknown name shows a dashed border, and the code stays plain text. The **Syntax** commands in the palette (*Choose highlighting language…*, *Detect language and highlight*) set it for you.
 
 Brackets and quotes close themselves, matching brackets light up, and so does every other copy of the selected word. Long lines scroll sideways.
 
@@ -202,6 +206,7 @@ From the image's bar: width, alignment, a frame, rounded corners, alt text (for 
     },
     {
       id: "diagrams",
+      screenshot: { name: "studio", caption: "The diagram studio shows the cloud region and the path an order takes from the browser to the database." },
       title: "Diagrams (the studio)",
       body: `Double-click a diagram block (or **Edit diagram**) to open the **studio** over the document area: a palette on the left, the drawing in the middle, and an inspector on the right for what is selected.
 
@@ -277,6 +282,7 @@ An embed of something deleted, or one that would show itself, says so plainly an
     },
     {
       id: "bases",
+      screenshot: { name: "base", caption: "Each decision is a separate page. The status property determines which group its row belongs to." },
       title: "Bases (tables of pages)",
       body: `A **base** is a live table of pages, built from their properties, like a small database. **Insert › Base (a table of pages)**, or **/ › Base**. A new base looks at the pages under the page it sits on and shows every property they have.
 

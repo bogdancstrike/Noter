@@ -217,6 +217,7 @@ While writing, type \`@\` to insert a date (Today, Tomorrow, Yesterday, or *Pick
     },
     {
       id: "kanban",
+      screenshot: { name: "board", caption: "Cards show their labels and checklist progress. Drag a card across the board to change its column." },
       title: "Kanban board",
       body: `A **Kanban board** shows tasks as cards in columns (by default *TO DO*, *IN PROGRESS* and *DONE*). Make one with the **Kanban board** template, or as a block (**/ › Kanban board**) on any page.
 

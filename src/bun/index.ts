@@ -133,7 +133,6 @@ function failed(message: string): SaveResult {
 }
 
 let maximized = false;
-let dragOrigin = { x: 0, y: 0 };
 
 /**
  * Declared here and assigned below: the RPC handlers need the window and
@@ -496,7 +495,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         if (action === "minimize") {
           win.minimize();
         } else if (action === "toggleMaximize") {
-          maximized = !maximized;
+          maximized = !isMaximized();
           if (maximized) win.maximize();
           else win.unmaximize();
         } else {
@@ -505,17 +504,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
           setTimeout(() => process.exit(0), 60);
         }
         return { maximized };
-      },
-
-      windowDragStart: (): { x: number; y: number; maximized: boolean } => {
-        const frame = win.getFrame();
-        dragOrigin = { x: frame.x, y: frame.y };
-        return { x: frame.x, y: frame.y, maximized };
-      },
-
-      windowDragMove: ({ x, y }: { x: number; y: number }): { ok: boolean } => {
-        win.setPosition(dragOrigin.x + x, dragOrigin.y + y);
-        return { ok: true };
       },
 
       /* Settings and appearance */
@@ -669,7 +657,7 @@ watchOpenRequests((paths) => {
 /** Maximised by the title bar button, or by the desktop (a keyboard shortcut, a snap). */
 function isMaximized(): boolean {
   try {
-    return maximized || win.isMaximized();
+    return win.isMaximized();
   } catch {
     return maximized;
   }

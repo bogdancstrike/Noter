@@ -223,7 +223,6 @@ export interface UIState {
   blockId: string | null;
   dia: DiagramUI;
   plan: PlannerUI;
-  maximized: boolean;
 }
 
 let sessionCount = 0;
@@ -302,7 +301,6 @@ export function activeNote(): Session {
 
 /** Things that belong to the window rather than to any one note. */
 let recentFiles: string[] = [];
-let windowMaximized = false;
 
 /**
  * A view onto whichever note is in front. It is the same shape the
@@ -357,12 +355,6 @@ export const state: UIState = {
   },
   set plan(value: PlannerUI) {
     activeNote().plan = value;
-  },
-  get maximized(): boolean {
-    return windowMaximized;
-  },
-  set maximized(value: boolean) {
-    windowMaximized = value;
   },
 };
 
@@ -1967,18 +1959,8 @@ export const windowChrome = {
       await onQuitting().catch((error) => console.error("Writing the session failed", error));
     }
     const result = await rpc.windowControl({ action });
-    state.maximized = result.maximized;
     // No edge grips on a maximised window (layout.ts).
     document.body.classList.toggle("window-maximized", result.maximized);
-  },
-
-  async dragStart(): Promise<void> {
-    const result = await rpc.windowDragStart({});
-    state.maximized = result.maximized;
-  },
-
-  async dragMove(x: number, y: number): Promise<void> {
-    await rpc.windowDragMove({ x, y });
   },
 };
 

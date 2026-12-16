@@ -11,7 +11,7 @@
  */
 
 /** Parts written by the view at open time, from the app's own data, so they never go stale. */
-export type DocGenerated = "shortcuts" | "templates" | "plugins" | "languages" | "window";
+export type DocGenerated = "shortcuts" | "templates" | "plugins" | "languages";
 
 export interface DocSection {
   /** Unique within its chapter: lower-case letters, digits and dashes. */
@@ -21,6 +21,8 @@ export interface DocSection {
   body: string;
   /** Drawn after the body, from live data (see docsview.ts). */
   generated?: DocGenerated;
+  /** A local PNG in docs/screenshots. Only shipped content can supply one. */
+  screenshot?: { name: string; caption: string };
 }
 
 export interface DocChapter {
