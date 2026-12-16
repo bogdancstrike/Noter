@@ -467,6 +467,16 @@ Details: [`docs/VAULT.md`](docs/VAULT.md),
   changes (open notes in the view, files on disk in the Bun process, keyed
   by modification time).
 
+- **Replace across notes** (`Ctrl Shift H`): a Sublime-style preview of
+  every change, grouped by note › page, with a box per change, page and
+  note; apply changes open notes (one undo step each) and saved files
+  (checked, written atomically, backed up), then "Replaced 42 in 7 notes ·
+  Undo". Regex with `$1`/`$<name>`, preserve case, link targets left alone
+  unless asked. Scopes add *This directory*, a *Folder*, and *Find / Replace
+  in these…* from the explorer.
+- **Link-safe rename**: renaming a page, or renaming or moving a vault
+  file, counts the links that point to it and offers to update them.
+
 Details: [`docs/SEARCH.md`](docs/SEARCH.md).
 
 ### Sublime-style editing
@@ -681,6 +691,7 @@ Keyboard**); `F1` opens the in-app **Documentation**, which has it too. The plan
 | `F3`, `Shift F3` | Next, previous match |
 | `Alt C`, `Alt W`, `Alt X` | Match case, whole word, regex |
 | `Ctrl Shift F` | Find in notes |
+| `Ctrl Shift H` | Replace across notes |
 
 **Writing and blocks**
 

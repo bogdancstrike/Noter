@@ -70,7 +70,7 @@ function askAboutLinks(what: string, from: string, to: string, edits: readonly N
             "div.modal__body.rename-links",
             {},
             h("p", {}, "Rename ", h("strong", { text: `“${from}”` }), " to ", h("strong", { text: `“${to}”` }), "?"),
-            h("p", { text: `${countLine(links, notes, "link")} point to it.` }),
+            h("p", { text: `${countLine(links, notes, "link")} ${links === 1 ? "points" : "point"} to it.` }),
             h("details", {}, h("summary", { text: "Show the links" }), list),
           ),
           h(

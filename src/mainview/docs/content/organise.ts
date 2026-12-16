@@ -121,11 +121,22 @@ The counter shows "3 of 12", and every match on the page is highlighted. The sea
 | This note | Every page of the note in front |
 | This project | The top-level directory you are in, and everything under it |
 | This module | The second-level directory you are in, and everything under it |
+| This directory | The nearest directory (the page itself, or one above it), and everything under it |
 | This page | The page in front |
+| Folder | The notes saved in a folder (the vault folder, or **Choose…** another) |
+| These items | What you picked in the explorer, from **Find in these…** / **Replace in these…** on the right-click menu |
 
 **Results** are grouped by note, then by page (shown as Project › Module › Page), with the kind of text, a snippet and a count. \`↑\` \`↓\` move; Enter or a click opens the result (from disk if needed), with the match selected; \`Ctrl Enter\` opens it and keeps the dialog. After a jump, \`F3\` keeps going on that page.
 
-**Replace all in open notes…** asks once, then replaces in every open note in scope (one undo step per note). Notes only on disk say *Open to replace*.
+**Replace across notes** (\`Ctrl Shift H\`, or the ⇄ button): type the replacement, then **Replace…** shows a preview of every change, grouped by note › page, the old words struck through and the new ones beside them. Every change has a box (and so do pages and notes), all ticked; untick what should stay. The heading counts what will change ("42 replacements in 7 notes").
+
+- **Apply** changes open notes with one undo step each, and saved notes on disk directly: each file is backed up first (in \`~/.cache/noter/replace-undo\`), written in one step, and skipped if it changed since the preview.
+- A toast says "Replaced 42 in 7 notes · **Undo**". **Edit › Undo last replace across notes** does the same later. A note or file edited since is left as it is.
+- **Preserve case** (\`Alt P\`): "Service" becomes "Api", "SERVICE" becomes "API".
+- **Include link targets** (\`Alt L\`): also replace inside links' targets (\`[[Target]]\`, web addresses, Markdown destinations). Off by default, so links never break.
+- Only words change, never formatting. Markdown files are changed in their text.
+
+**Renaming keeps links.** When you rename a page that other pages link to by its title (\`[[Old]]\`, \`[[Note#Old]]\`, \`@Old\`, a link that reads "Old"), Noter first says how many links point to it: **Update links** (the default), **Rename only** or **Cancel**, with the list of links folded below. Renaming or moving a file or folder in the explorer does the same for links to it. Updated links can be undone like a replace.
 
 It is fast because every note has a word index, rebuilt only when the note changes (open notes in the app, saved notes keyed by their modification time).`,
     },

@@ -59,7 +59,15 @@ This is a large dialog with the following parts:
   - *This project*: the current page's top-level page, and everything under it.
   - *This module*: the current page's ancestor at the second level, and
     everything under it. If you are on a top-level page, this is the project.
+  - *This directory*: the nearest directory (the page itself, or the
+    directory above it) and everything under it; the project when there is none.
   - *This page*.
+  - *Folder*: the notes saved in a folder and below it: the vault folder,
+    or one typed or picked with **Choose…**.
+  - *These items*: offered when the dialog is opened from the explorer's
+    **Find in these…** / **Replace in these…** (right-click, or the
+    selection's menu) on folders, notes, pages and directories. Saved notes
+    are narrowed on the Bun side with `scopePages`.
 - **File mask**: comma-separated globs. A leading `-` or `!` excludes, for
   example `*.noter.html, -*/archive/*`.
   - A pattern without `/` matches the file name. A pattern with `/` matches
@@ -77,15 +85,89 @@ This is a large dialog with the following parts:
   - **Ctrl Enter** or Ctrl click opens the result and keeps the dialog open.
   - After you jump to a result, F3 keeps going through that page with the
     same query.
-- **Replace / Replace all in open notes…**: asks once to confirm, then
-  replaces in every open note in scope, with one undo step per note. Notes
-  that are only on disk are labelled "Open to replace". Open them (click a
-  result) to replace in them.
+- **Replace** (Ctrl Shift H opens the dialog with it shown; the ⇄ button
+  shows or hides it): the replacement, **Preserve case** (Alt P) and
+  **Include link targets** (Alt L), and **Replace…** (or Enter), which opens
+  the preview described below.
 
 The status line shows the number of matches and notes, how many saved notes
 were searched, and how long it took. Screen readers hear the same summary
 through a live region. Results are capped at 1000 lines, but every match is
 still counted.
+
+## Replace across notes
+
+Sublime's Find in Files replace, with a preview:
+
+1. **Plan.** Every match in scope is planned with
+   `shared/replaceplan.ts`: open notes here in the view, from their live
+   documents; saved notes that are not open by the Bun process
+   (`planReplaceInFiles`, open notes' paths excluded). Fields are what the
+   Find bar replaces in (titles, text, headings, quotes, list items, table
+   cells, code); diagrams, plans and timelines keep their words. Rich text is
+   read as the screen shows it, so tags and attributes are never touched; a
+   Markdown file is changed in its raw text.
+2. **Preview.** A dialog lists every change by note › page: the line, the
+   old words struck through and the new ones beside them. Each change, page
+   and note has a box, all ticked; the heading counts what will change
+   ("42 replacements in 7 notes"). A double-click on a change in an open
+   note reveals it.
+3. **Apply.** The ticked matches become field changes (`{ loc, before,
+   after }`). An open note gets them through the editor, as one undo step,
+   only if every field still reads what the preview read. Files go to
+   `replaceInFiles({ edits })`: a file whose modification time changed
+   since the preview, or whose fields no longer match, is refused; the rest
+   are backed up to `~/.cache/noter/replace-undo/<timestamp>/` (with a
+   `manifest.json`), then written atomically (a flushed temporary file
+   renamed over the note). The newest 30 batches are kept.
+4. **Undo.** The toast "Replaced 42 in 7 notes · Undo", or **Edit › Undo
+   last replace across notes** (also in the command palette, with
+   "Replace across notes…"). Open notes go back through their history (a
+   plain undo when nothing was typed since, otherwise the changed fields are
+   put back where they still read as replaced); files are restored from
+   their backups by `undoReplace({ id })`, each only if it is unchanged since
+   the replace. After a restart, the undo offers the newest batch of files.
+
+Options:
+
+- **Regex** replacements use `$1`…`$99`, `$<name>`, `$&` and `$$`.
+- **Preserve case**: the replacement takes the shape of the match:
+  "service" → "api", "SERVICE" → "API", "Service" → "Api"; a match of
+  mixed case gets the replacement as typed.
+- **Include link targets** (off by default): also replace in what links
+  point at: the target of `[[Target|alias]]` (the alias is words and is
+  always replaced), a link's `href` (decoded, so `#wiki:Old%20name`
+  matches "Old name"), a Markdown destination, an autolink or a bare web
+  address. Off, these are never changed, so a replace cannot break a link.
+
+## Rename with links
+
+Renaming a page (double-click or F2 in the explorer, or the page menu's
+Rename) first plans the link edits with `shared/renameplan.ts`
+`planPageRename`: open notes in the view, saved notes in Bun
+(`planRenameInFiles`), where only notes the workspace index says link to
+the page (`occurrences`), or that have `[[` and the title in their words,
+are read. When any link would change, a dialog says "Rename “Old” to
+“New”? 12 links in 4 notes point to it." with **Update links** (default),
+**Rename only** and **Cancel**, and the list folded below.
+
+- Rewritten: `[[Old]]` → `[[New]]`; `[[Old|alias]]` keeps its alias;
+  `[[Old#Heading]]`; `[[Note#Old]]` (Note being the page's note); pending
+  `#wiki:` links. In another note, `[[Old]]` is left alone when that note
+  has a page called Old of its own.
+- Links by id (`#pg…`, `file:…#pg…`) need no change; their label is
+  updated when it read the old title exactly (`@Old` for a mention).
+
+Renaming or moving a file or folder in the explorer (rename, drag and
+drop, Move into…) does the same with `planFileMoves`: `file:` links,
+relative links (`../a/x.md`, Markdown `[label](x.md)`) and absolute paths
+to what moved are pointed at its new place; a moved note's own relative
+links are re-anchored from its new folder; a renamed file's
+`[[OldName…]]` becomes `[[NewName…]]`. The edits are planned against the
+name the vault will give it; the move happens first, then the edits apply.
+
+Updates go through the same apply as Replace across notes, so they are
+checked, atomic, backed up, and undone by the same Undo.
 
 ## How the index works
 
@@ -129,10 +211,19 @@ query is dropped.
 - `src/shared/replace.ts`: `compileReplacer`, `replaceInText`,
   `replaceInHtml` (text-only and tag-safe), `replaceInBlock`,
   `replaceInPage`, `replaceInDoc`.
+- `src/shared/replaceplan.ts`: replace across notes planned
+  (`planDocReplace`, `planMarkdownReplace`, `preserveCase`, `noteEditOf`,
+  `applyChanges`), and the RPC's shapes.
+- `src/shared/renameplan.ts`: `planPageRename`, `planFileMoves`,
+  `planFileMove`.
 - `src/shared/glob.ts`: `parseMask`, `compileGlob`, `compileMask`.
 - `src/bun/library.ts`: the on-disk library and its cache.
 - `src/mainview/findbar.ts`: the Find bar. It uses the CSS Custom Highlight
   API (`::highlight(noter-find)` and `::highlight(noter-find-current)`).
   Where that API is missing, it selects the current match instead.
 - `src/mainview/findinnotes.ts`: the dialog.
+- `src/mainview/replaceacross.ts`: the preview, apply and undo.
+- `src/mainview/renamelinks.ts`: the rename dialog and its flows.
+- `src/mainview/replaceactions.ts`: Find in these… / Replace in these….
+- `src/bun/replacefiles.ts`, `src/bun/replacerpc.ts`: the disk side.
 - `src/mainview/search.css`: styles for both, using theme variables only.
