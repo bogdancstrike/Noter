@@ -60,3 +60,7 @@ Updated after every task.
 | 45 | Adding lines is easy in every block: tables (Enter, Tab past the last cell, Ctrl Enter, Backspace on an empty row, "New row" and "+" column strips, cell right-click insert or delete), lists ("New item" strip); fixes the caret never landing in a table cell | IN PROGRESS | Built; checked in a browser preview; needs a check in the app |
 | 46 | Drag and drop to move: pages in the Pages tree (before, after or inside, with sub-pages); files and folders in the Files tab, on disk (never overwrites) | IN PROGRESS | Built; `moveInVault` tested; checked in a browser preview |
 | 47 | Commit and push from time to time | IN PROGRESS | Standing instruction |
+| 48 | Double-click (or F2) renames a page, directory, file or folder in place | IN PROGRESS | Built; `renameInVault` tested; checked with a real double-click in a browser preview |
+| 49 | Collapsed sidebar is a slim bar where it was, with show, Pages and Files buttons | IN PROGRESS | Built; checked in a browser preview |
+| 50 | Command palette: more commands (Go to page Ctrl P, heading Ctrl R, vault file Ctrl Alt P, tab; New…; Page…; Settings sections; Sidebar) and Highlight as <language> on the selection, else the code block, else the whole page; filtered quick picks | IN PROGRESS | Built; checked in a browser preview |
+| 51 | @-mention a page from a page; graph view by tags and mentions | TO DO | |

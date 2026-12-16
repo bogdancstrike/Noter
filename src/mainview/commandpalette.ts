@@ -13,7 +13,7 @@
  * was selected, and Escape leaves things as they were.
  */
 import { h } from "./dom";
-import { allCommands, rankCommands, recentCommandIds, runResolved, type RankedCommand as Row } from "./commands";
+import { allCommands, rankCommands, recentCommandIds, runResolved, type Command, type RankedCommand as Row } from "./commands";
 import { highlightRuns } from "../shared/fuzzy";
 import { ICONS, iconSvg } from "../shared/icons";
 
@@ -80,9 +80,80 @@ export function openCommandPalette(initial = ""): void {
     open.setQuery(initial);
     return;
   }
+  openList({
+    commands: allCommands(),
+    recent: recentCommandIds(),
+    initial,
+    placeholder: "Type a command…",
+    label: "Command palette",
+    noun: ["command", "commands"],
+    onChoose: (command) => void runResolved(command),
+  });
+}
+
+/** One choice in a quick pick. */
+export interface QuickPickItem {
+  value: string;
+  label: string;
+  hint?: string;
+  /** Shown quieter before the label, and matched too ("Page", "File"…). */
+  category?: string;
+  /** Markup, or an icon id such as "lucide:file-text". */
+  icon?: string;
+  keywords?: string;
+  shortcut?: string;
+}
+
+/**
+ * The palette's look and fuzzy filter over any list: resolves to the
+ * chosen item's value, or null when dismissed. The focus (and selection)
+ * it took is given back before it resolves, so what runs next acts on
+ * it. `first` is put at the top when there is no query (the current
+ * value, say).
+ */
+export function quickPick(title: string, items: QuickPickItem[], options: { placeholder?: string; first?: string } = {}): Promise<string | null> {
+  open?.close(true);
+  return new Promise((resolve) => {
+    const commands: Command[] = items.map((item) => ({
+      id: item.value,
+      title: item.label,
+      category: item.category,
+      hint: item.hint,
+      icon: item.icon,
+      keywords: item.keywords,
+      shortcut: item.shortcut,
+      run: () => {},
+    }));
+    openList({
+      commands,
+      recent: options.first ? [options.first] : [],
+      initial: "",
+      placeholder: options.placeholder ?? title,
+      label: title,
+      noun: ["match", "matches"],
+      onChoose: (command) => resolve(command.id),
+      onDismiss: () => resolve(null),
+      badge: options.first ? "current" : undefined,
+    });
+  });
+}
+
+interface ListOptions {
+  commands: Command[];
+  /** Ids lifted to the top (and badged) when there is no query. */
+  recent: string[];
+  initial: string;
+  placeholder: string;
+  label: string;
+  noun: [string, string];
+  onChoose: (command: Command) => void;
+  onDismiss?: () => void;
+  badge?: string;
+}
+
+function openList(options: ListOptions): void {
+  const { commands, recent } = options;
   const restore = captureFocus();
-  const commands = allCommands();
-  const recent = recentCommandIds();
   paletteCount += 1;
   const listId = `cmdp-list-${paletteCount}`;
 
@@ -92,20 +163,20 @@ export function openCommandPalette(initial = ""): void {
   const input = h("input.cmdp__input", {
     type: "text",
     role: "combobox",
-    placeholder: "Type a command…",
+    placeholder: options.placeholder,
     spellcheck: "false",
     autocomplete: "off",
-    "aria-label": "Command",
+    "aria-label": options.label,
     "aria-autocomplete": "list",
     "aria-expanded": "true",
     "aria-controls": listId,
   }) as HTMLInputElement;
   const inner = h("div.cmdp__inner");
-  const list = h("div.cmdp__list", { id: listId, role: "listbox", "aria-label": "Commands" }, inner);
+  const list = h("div.cmdp__list", { id: listId, role: "listbox", "aria-label": options.label }, inner);
   const status = h("div.cmdp__status", { "aria-live": "polite" });
   const dialog = h(
     "div.cmdp",
-    { role: "dialog", "aria-modal": "true", "aria-label": "Command palette" },
+    { role: "dialog", "aria-modal": "true", "aria-label": options.label },
     h("div.cmdp__field", {}, input),
     list,
     h(
@@ -151,7 +222,7 @@ export function openCommandPalette(initial = ""): void {
       },
       h("span.cmdp__icon", { html: icon, "aria-hidden": "true" }),
       h("span.cmdp__text", {}, title, row.command.hint ? h("span.cmdp__hint", { text: row.command.hint }) : null),
-      row.recent ? h("span.cmdp__badge", { text: "recent" }) : null,
+      row.recent ? h("span.cmdp__badge", { text: options.badge ?? "recent" }) : null,
       row.command.shortcut ? h("kbd.cmdp__kbd", { text: row.command.shortcut }) : null,
     );
   };
@@ -168,7 +239,7 @@ export function openCommandPalette(initial = ""): void {
     }
     inner.replaceChildren(...children);
     inner.style.height = `${rows.length * ROW}px`;
-    if (!rows.length) inner.replaceChildren(h("div.cmdp__empty", { text: "No matching commands" }));
+    if (!rows.length) inner.replaceChildren(h("div.cmdp__empty", { text: `No matching ${options.noun[1]}` }));
     if (rows.length && active >= 0) input.setAttribute("aria-activedescendant", rowId(active));
     else input.removeAttribute("aria-activedescendant");
   };
@@ -190,12 +261,14 @@ export function openCommandPalette(initial = ""): void {
     rows = rankCommands(commands, input.value, recent);
     active = 0;
     list.scrollTop = 0;
-    status.textContent = rows.length === 1 ? "1 command" : `${rows.length} commands`;
+    status.textContent = rows.length === 1 ? `1 ${options.noun[0]}` : `${rows.length} ${options.noun[1]}`;
     paintWindow();
   };
 
+  let closed = false;
   const close = (giveBack: boolean) => {
-    if (!open) return;
+    if (closed) return;
+    closed = true;
     open = null;
     backdrop.remove();
     document.removeEventListener("focusin", keepFocus, true);
@@ -206,7 +279,12 @@ export function openCommandPalette(initial = ""): void {
     const row = rows[index];
     if (!row) return;
     close(true);
-    void runResolved(row.command);
+    options.onChoose(row.command);
+  };
+
+  const dismiss = () => {
+    close(true);
+    options.onDismiss?.();
   };
 
   /** Focus stays in the palette while it is open. */
@@ -243,7 +321,7 @@ export function openCommandPalette(initial = ""): void {
         choose(active);
         break;
       case "Escape":
-        close(true);
+        dismiss();
         break;
       case "Tab":
         break;
@@ -273,13 +351,16 @@ export function openCommandPalette(initial = ""): void {
   backdrop.addEventListener("mousedown", (event) => {
     if (event.target === backdrop) {
       event.preventDefault();
-      close(true);
+      dismiss();
     }
   });
   backdrop.addEventListener("keydown", (event) => event.stopPropagation());
 
   open = {
-    close,
+    close: (giveBack: boolean) => {
+      close(giveBack);
+      options.onDismiss?.();
+    },
     setQuery: (text: string) => {
       input.value = text;
       refilter();
@@ -288,7 +369,7 @@ export function openCommandPalette(initial = ""): void {
   };
   document.body.appendChild(backdrop);
   document.addEventListener("focusin", keepFocus, true);
-  input.value = initial;
+  input.value = options.initial;
   input.focus();
   refilter();
 }

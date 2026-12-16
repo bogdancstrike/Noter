@@ -11,6 +11,7 @@
  */
 import { EditorView } from "@codemirror/view";
 import { h, modal, toast } from "../dom";
+import { quickPick } from "../commandpalette";
 import { currentPage, edit, state } from "../state";
 import { findBlock } from "../../shared/document";
 import type { Block, CodeBlock, NoterDoc, TableBlock } from "../../shared/types";
@@ -170,7 +171,10 @@ export const documentApi: DocumentAPI = {
   doc: (): NoterDoc => state.doc,
   page: () => currentPage(),
   block(): Block | null {
-    return findBlock(state.doc, state.blockId)?.block ?? null;
+    // The block the focused field is in, else the one last selected.
+    const host = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-block]") : null;
+    const id = host?.dataset.block ?? state.blockId;
+    return findBlock(state.doc, id)?.block ?? null;
   },
   codeBlock(): CodeBlock | null {
     const block = documentApi.block();
@@ -256,50 +260,9 @@ function prompt(options: PromptOptions): Promise<string | null> {
   });
 }
 
+/** A filtered, fuzzy-matched list in the palette's style (see commandpalette.ts). */
 function pick(title: string, options: { value: string; label: string; hint?: string }[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    let answered = false;
-    const finish = (value: string | null) => {
-      if (answered) return;
-      answered = true;
-      resolve(value);
-    };
-    modal(
-      title,
-      (close) => {
-        const buttons = options.map((option) =>
-          h(
-            "button.btn.btn--quiet",
-            {
-              style: { display: "block", width: "100%", textAlign: "left" },
-              onClick: () => {
-                finish(option.value);
-                close();
-              },
-            },
-            option.label,
-            option.hint ? h("span", { text: `  ${option.hint}`, style: { opacity: "0.65" } }) : null,
-          ),
-        );
-        setTimeout(() => buttons[0]?.focus(), 20);
-        return [
-          h("div.modal__body", {}, ...buttons),
-          h(
-            "div.modal__foot",
-            {},
-            h("button.btn.btn--quiet", {
-              text: "Cancel",
-              onClick: () => {
-                finish(null);
-                close();
-              },
-            }),
-          ),
-        ];
-      },
-      () => finish(null),
-    );
-  });
+  return quickPick(title, options);
 }
 
 function show(title: string, content: string | HTMLElement): void {

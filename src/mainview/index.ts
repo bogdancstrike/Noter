@@ -96,6 +96,7 @@ import { paintVault } from "./vaultview";
 import { exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerShellCommands } from "./commands";
+import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
 import { startPlugins } from "./plugins/host";
 import { uiIcon } from "./uiicons";
 import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
@@ -1406,6 +1407,9 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
     group: "Anywhere",
     rows: [
       [`${modKey} ⇧ P`, "Command palette: every command by name"],
+      [`${modKey} P`, "Go to a page, by name or directory"],
+      [`${modKey} R`, "Go to a heading on this page"],
+      [`${modKey} Alt P`, "Open a file from the vault"],
       [`${modKey} ,`, "Settings"],
       [`${modKey} F / ${modKey} H`, "Find, or find and replace, on this page"],
       ["F3 / ⇧ F3", "Next or previous match"],
@@ -1849,6 +1853,14 @@ document.addEventListener(
       event.preventDefault();
       event.stopPropagation();
       openCommandPalette();
+      return;
+    }
+    // Ctrl P: go to a page (Sublime's Goto Anything); Ctrl Alt P: a file in the vault.
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyP") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.altKey) void openVaultFile();
+      else void goToPage();
     }
   },
   true,
@@ -1887,9 +1899,10 @@ document.addEventListener("keydown", (event) => {
       else openFindBar();
       return;
     }
-    // Ctrl R would reload the window.
+    // Ctrl R: go to a heading on this page (and never reload the window).
     if (key === "r" && !event.shiftKey) {
       event.preventDefault();
+      if (!plannerOpen() && !studioOpen()) void goToHeading();
       return;
     }
     if (key === "\\") {
@@ -2150,6 +2163,12 @@ registerPageKind({
 setSettingsHooks({ shortcuts: () => shortcutSheet(), saveAsTemplate: () => saveAsTemplateDialog(), changed: () => paint("chrome") });
 // Every menu entry is a command in the palette (Ctrl Shift P).
 registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
+registerWorkspaceCommands({
+  showSidebarTab: (tab) => {
+    toggleSidebar(false);
+    setSideTab(tab);
+  },
+});
 onSystemScheme(setDesktopScheme);
 
 /** What a settings change means for the window. */

@@ -8,6 +8,7 @@
  */
 import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { code } from "../../shared/document";
+import { isBlank, plainText } from "../../shared/richtext";
 import { definePlugin, type CodeLanguageSpec, type PluginAPI } from "../../mainview/plugins/api";
 import { detectLanguage } from "./detect";
 
@@ -49,27 +50,87 @@ const EXTRA: (Omit<CodeLanguageSpec, "load"> & { parser: Loader })[] = [
   { id: "nsis", label: "NSIS", extensions: [".nsi", ".nsh"], parser: async () => (await import("@codemirror/legacy-modes/mode/nsis")).nsis },
 ];
 
-function setLanguage(api: PluginAPI, id: string, label: string): void {
-  const block = api.document.codeBlock();
-  if (!block) {
-    api.ui.toast("Put the caret in a code block first");
+/** Block kinds whose words can become a code block as they are. */
+const TEXT_KINDS = new Set(["paragraph", "heading", "quote", "callout"]);
+
+/**
+ * "Highlight as …", like Sublime's Set Syntax, working on what you are on:
+ *
+ *   - text selected in a paragraph (or heading, quote): the selection
+ *     becomes a code block in that language (the whole block, when all of
+ *     it is selected);
+ *   - the caret in a code block: that block's language;
+ *   - nothing selected: the whole page — every code block on it; on a
+ *     page without code, the text block the caret is in becomes code.
+ */
+export function highlightAs(api: PluginAPI, id: string, label: string): void {
+  const field = api.editor.field();
+  const selected = field === "rich" ? api.editor.selection() : "";
+  const block = api.document.block();
+
+  if (field === "code" || (!selected.trim() && block?.kind === "code")) {
+    const target = api.document.codeBlock();
+    if (target) {
+      setLanguages(api, [target.id], id);
+      api.ui.toast(`Code block: ${label}`, "ok");
+      return;
+    }
+  }
+
+  if (selected.trim() && block) {
+    const whole = (api.editor.fieldText() ?? "").trim();
+    if (TEXT_KINDS.has(block.kind) && whole === selected.trim()) {
+      api.document.replaceBlock(block.id, [code(selected, id)]);
+    } else {
+      api.editor.replaceSelection("");
+      api.document.insertBlocks([code(selected, id)], block.id);
+    }
+    api.ui.toast(`Selection is now ${label} code`, "ok");
     return;
   }
-  const blockId = block.id;
+
+  const page = api.document.page();
+  const codeIds = page.blocks.filter((entry) => entry.kind === "code").map((entry) => entry.id);
+  if (codeIds.length) {
+    setLanguages(api, codeIds, id);
+    api.ui.toast(`${codeIds.length === 1 ? "The code block" : `All ${codeIds.length} code blocks`} on this page: ${label}`, "ok");
+    return;
+  }
+  if (block && TEXT_KINDS.has(block.kind) && "html" in block && !isBlank(block.html)) {
+    api.document.replaceBlock(block.id, [code(plainText(block.html), id)]);
+    api.ui.toast(`This block is now ${label} code`, "ok");
+    return;
+  }
+  api.ui.toast("Nothing to highlight: select some text, or put the caret in a code block");
+}
+
+function setLanguages(api: PluginAPI, ids: string[], language: string): void {
+  const wanted = new Set(ids);
   api.document.edit((doc) => {
     for (const page of doc.pages) {
-      const found = page.blocks.find((entry) => entry.id === blockId);
-      if (found?.kind === "code") found.language = id;
+      for (const entry of page.blocks) if (entry.kind === "code" && wanted.has(entry.id)) entry.language = language;
     }
   });
-  api.ui.toast(`Code block: ${label}`, "ok");
+}
+
+/** What "Detect language" reads: the selection, the code block, or the page's code. */
+function detectTarget(api: PluginAPI): string {
+  const selected = api.editor.selection();
+  if (selected.trim()) return selected;
+  const block = api.document.codeBlock();
+  if (block) return block.text;
+  return api.document
+    .page()
+    .blocks.map((entry) => (entry.kind === "code" ? entry.text : ""))
+    .join("\n");
 }
 
 export default definePlugin({
   id: "syntax-highlighting",
   name: "Syntax highlighting",
-  version: "1.0.0",
-  description: "Set or detect a code block's language from the palette, and more languages (Haskell, Erlang, Clojure, Julia, LaTeX, OCaml, F#, …).",
+  version: "2.0.0",
+  description:
+    "Highlight as any language from the palette — the selection, the code block, or the whole page — detect the language, and more languages (Haskell, Erlang, Clojure, Julia, LaTeX, OCaml, F#, …).",
 
   activate(api) {
     const known = new Set(api.languages().flatMap((language) => [language.id, ...language.aliases]));
@@ -78,51 +139,63 @@ export default definePlugin({
       api.registerLanguage({ ...spec, load: stream(parser) });
     }
 
-    const inCode = () => api.document.codeBlock() !== null;
+    const HINT = "The selection, else the code block, else every code block on the page";
     for (const language of api.languages()) {
       api.registerCommand({
         id: `set-language.${language.id}`,
-        category: "Code",
-        title: `Set language → ${language.label}`,
-        keywords: ["syntax", "highlight", language.id, ...language.aliases, ...language.extensions].join(" "),
-        when: inCode,
-        run: () => setLanguage(api, language.id, language.label),
+        category: "Syntax",
+        title: `Highlight as ${language.label}`,
+        hint: HINT,
+        keywords: ["set syntax", "language", "highlight", "code", language.id, ...language.aliases, ...language.extensions].join(" "),
+        run: () => highlightAs(api, language.id, language.label),
       });
     }
 
     api.registerCommand({
       id: "pick-language",
-      category: "Code",
-      title: "Set language…",
-      keywords: "syntax highlight mode",
-      when: inCode,
+      category: "Syntax",
+      title: "Highlight as…",
+      hint: HINT,
+      keywords: "set syntax language mode code",
       run: async () => {
         const all = api.languages();
+        const current = api.document.codeBlock()?.language;
         const id = await api.ui.pick(
-          "Code block language",
-          all.map((language) => ({ value: language.id, label: language.label, hint: language.aliases.slice(0, 3).join(", ") })),
+          "Highlight as",
+          all.map((language) => ({
+            value: language.id,
+            label: language.label,
+            hint: [current === language.id ? "current" : "", ...language.extensions.slice(0, 3)].filter(Boolean).join("  "),
+          })),
         );
         const chosen = all.find((language) => language.id === id);
-        if (chosen) setLanguage(api, chosen.id, chosen.label);
+        if (chosen) highlightAs(api, chosen.id, chosen.label);
       },
     });
 
     api.registerCommand({
+      id: "plain-text",
+      category: "Syntax",
+      title: "Remove highlighting (plain text)",
+      hint: HINT,
+      keywords: "no syntax plain none clear",
+      run: () => highlightAs(api, "text", "Plain text"),
+    });
+
+    api.registerCommand({
       id: "detect-language",
-      category: "Code",
-      title: "Detect language",
+      category: "Syntax",
+      title: "Detect language and highlight",
+      hint: HINT,
       keywords: "guess auto syntax",
-      when: inCode,
       run: () => {
-        const block = api.document.codeBlock();
-        if (!block) return;
-        const id = detectLanguage(block.text);
+        const id = detectLanguage(detectTarget(api));
         const language = id ? api.languages().find((entry) => entry.id === id) : null;
         if (!language) {
           api.ui.toast("Could not tell which language this is");
           return;
         }
-        setLanguage(api, language.id, language.label);
+        highlightAs(api, language.id, language.label);
       },
     });
 
@@ -135,8 +208,7 @@ export default definePlugin({
         const all = api.languages();
         const id = await api.ui.pick("Language", all.map((language) => ({ value: language.id, label: language.label })));
         if (id === null) return;
-        const selected = api.editor.selection();
-        api.document.insertBlocks([code(selected, id)]);
+        api.document.insertBlocks([code("", id)]);
       },
     });
   },
