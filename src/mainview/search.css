@@ -510,3 +510,124 @@ mark.reveal-mark {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* ------------------------- Replace across notes ------------------------- */
+
+.fin__line--mask {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr);
+}
+
+.fin__replace-row,
+.fin__folder-row {
+  display: grid;
+  grid-template-columns: auto minmax(160px, 1fr) auto;
+}
+
+.fin__replace-row[hidden],
+.fin__folder-row[hidden],
+.fin__scope[hidden] {
+  display: none;
+}
+
+.fin__folder {
+  min-width: 0;
+}
+
+.rep__what {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.rep__summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.rep__note,
+.rep__page,
+.rep__row {
+  cursor: pointer;
+}
+
+.rep__note input,
+.rep__page input,
+.rep__row input {
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.rep__old {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  color: var(--text);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.rep__new {
+  background: color-mix(in srgb, var(--ok) 24%, transparent);
+  color: var(--text);
+  text-decoration: none;
+  border-radius: 2px;
+  padding: 0 1px;
+  margin-left: 1px;
+}
+
+.rep__row:has(input:not(:checked)) .rep__new {
+  display: none;
+}
+
+.rep__row:has(input:not(:checked)) .rep__old {
+  background: transparent;
+  text-decoration: none;
+}
+
+.toast--undo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toast__action {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.rename-links {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  max-width: 560px;
+}
+
+.rename-links details {
+  font-size: 12.5px;
+}
+
+.rename-links__list {
+  max-height: 240px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  list-style: none;
+}
+
+.rename-links__list li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.rename-links__note {
+  font-weight: 600;
+  color: var(--text);
+  margin-top: 4px;
+}

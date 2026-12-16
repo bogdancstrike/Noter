@@ -40,7 +40,7 @@ import { h, menuIsOpen, toast } from "./dom";
 import { closeGraph, openGraph } from "./graphview";
 import { GRAPH_PALETTE } from "../shared/graphinput";
 import { reveal } from "./reveal";
-import { select } from "./selection";
+import { select, selection } from "./selection";
 import { closeSettings } from "./settingsview";
 import { workspaceActivity, workspaceGraph, workspacePages } from "./workspace";
 
@@ -449,7 +449,7 @@ function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: stri
   const words = chartFigure(
     "Words over time",
     `Words in pages created up to each week, last 26 weeks: from ${wordPoints[0]!.value.toLocaleString()} to ${wordPoints[wordPoints.length - 1]!.value.toLocaleString()}.`,
-    areaChart(wordPoints),
+    (width) => areaChart(wordPoints, width),
     { head: ["Week of", "Words"], rows: wordPoints.map((point, at) => [series.weeks[at]!, point.value]) },
   );
 
@@ -473,11 +473,13 @@ function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: stri
   const perWeek = chartFigure(
     "Pages per week",
     `Pages created and updated per week, last 26 weeks; ${weeks.reduce((sum, week) => sum + week.created, 0)} created and ${weeks.reduce((sum, week) => sum + week.updated, 0)} updated. Activate a week to list its pages.`,
-    barChart(
-      weeks.map((week) => ({ label: shortDay(week.week), values: [week.created, week.updated], tip: `Week of ${shortDay(week.week)}: ${week.created} created, ${week.updated} updated` })),
-      SERIES,
-      pickWeek,
-    ),
+    (width) =>
+      barChart(
+        weeks.map((week) => ({ label: shortDay(week.week), values: [week.created, week.updated], tip: `Week of ${shortDay(week.week)}: ${week.created} created, ${week.updated} updated` })),
+        SERIES,
+        width,
+        pickWeek,
+      ),
     { head: ["Week of", "Created", "Updated"], rows: weeks.map((week) => [week.week, week.created, week.updated]) },
     h("div", {}, legend(SERIES), drill),
   );
@@ -608,7 +610,7 @@ function paintActivity(panel: HTMLElement, facts: PageFact[], activity: Workspac
   const figure = chartFigure(
     "Activity map",
     `Pages created and updated per day over the last 12 months: ${total} changes on ${streaks.activeDays} days.`,
-    h("div.an__heatwrap", {}, months, heat, scale),
+    () => h("div.an__heatwrap", {}, months, heat, scale),
     { head: ["Week of", "Created", "Updated"], rows: weeksTable.map((week) => [week.week, week.created, week.updated]) },
     detail,
   );
@@ -783,7 +785,9 @@ function paintHealth(panel: HTMLElement, facts: PageFact[], repaint: () => void)
   const health: VaultHealth = vaultHealth(facts, { today: today(), staleDays: current.staleDays });
   const selectAll = (refs: ItemRef[], what: string) => {
     select(refs, { from: "analytics", mode: "replace" });
-    toast(`${plural(refs.length, what)} selected: the explorer's selection bar acts on them`, "ok");
+    // Say what the Selection holds now (the platform may keep only what it can act on).
+    const held = selection().length;
+    toast(held ? `${plural(held, what)} selected: the explorer's selection bar acts on them` : "Nothing could be selected", held ? "ok" : "info");
   };
   const tone = health.score >= 80 ? "good" : health.score >= 50 ? "fair" : "poor";
   const scoreCard = h(

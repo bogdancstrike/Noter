@@ -46,7 +46,11 @@ import type { DocPage, NoterDoc } from "./types";
  * ------------------------------------------------------------------ */
 
 interface ThemeStyle {
-  /** Declarations for every page box (a background for an accent bar). */
+  /**
+   * Declarations for the preview's sheet (an accent bar as a background).
+   * On paper the same bar is the fixed `.xp-bar` element, repeated on
+   * every sheet, since WeasyPrint does not size a page box's background.
+   */
   page: string;
   /**
    * Declarations for the cover sheet's box (`.xp-cover__inner`, the whole
@@ -76,8 +80,8 @@ const THEMES: Record<ThemeId, (preset: ExportPreset) => ThemeStyle> = {
 
   /* An accent bar along the top of every sheet, a branded cover. */
   corporate: (preset) => ({
-    // Longhands: WeasyPrint ignores the size inside the shorthand.
-    page: `background-color: #fff; background-image: linear-gradient(${preset.accent}, ${preset.accent}); background-repeat: no-repeat; background-position: 0 0; background-size: 100% 5mm;`,
+    // The preview's sheet; on paper the bar is `.xp-bar` (WeasyPrint sizes no page-box background).
+    page: `background: linear-gradient(${preset.accent}, ${preset.accent}) no-repeat top left / 100% 5mm, #fff;`,
     cover: `background: ${preset.accent};`,
     runner: "font-size: 7.5pt; color: #475569; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;",
     css: () => `
@@ -88,6 +92,10 @@ const THEMES: Record<ThemeId, (preset: ExportPreset) => ThemeStyle> = {
       .noter-sheet h2 { color: var(--accent); font-weight: 700; }
       .noter-sheet h3 { color: #1f2937; font-weight: 700; }
       .noter-table--grid th { background: var(--accent); color: #fff; border-color: var(--accent); }
+      .xp-bar {
+        position: fixed; top: -${preset.margins.top}mm; left: -${preset.margins.left}mm; right: -${preset.margins.right}mm;
+        height: 5mm; background: var(--accent);
+      }
       .xp-cover { color: #fff; }
       .xp-cover__inner { justify-content: center; }
       .xp-cover__title { font-size: 30pt; font-weight: 800; letter-spacing: -0.02em; }
@@ -192,7 +200,7 @@ function commonCss(preset: ExportPreset): string {
   .xp-cover { page: cover; break-before: page; padding: 0; position: relative; }
   .xp-cover:first-child { break-before: auto; }
   .xp-cover__inner {
-    height: ${(portrait.height - 1).toFixed(1)}mm; box-sizing: border-box;
+    height: ${portrait.height}mm; box-sizing: border-box; overflow: hidden;
     display: flex; flex-direction: column; justify-content: flex-end; gap: 3mm;
     padding: 24mm ${Math.max(18, preset.margins.left)}mm 26mm;
   }
@@ -200,6 +208,7 @@ function commonCss(preset: ExportPreset): string {
   .xp-cover__title { font-size: 28pt; line-height: 1.15; font-weight: 700; }
   .xp-cover__subtitle { font-size: 13pt; color: #4b5563; }
   .xp-cover__meta { display: flex; gap: 10mm; font-size: 9pt; color: #6b7280; margin-top: 6mm; }
+  .xp-cover__meta span { white-space: nowrap; }
   .xp-cover__band { position: absolute; top: 0; left: 0; right: 0; }
   .xp-toc { break-before: page; }
   .xp-toc .noter-toc__num { min-width: 2.6em; }
@@ -221,21 +230,24 @@ export function themeCss(preset: ExportPreset, ctx: TokenContext): string {
   const style = THEMES[preset.theme](preset);
   const { width, height } = sheetSize(preset);
   const m = preset.margins;
+  // Margin boxes inherit nothing from the body: give them its font first.
+  const runner = `font-family: ${EXPORT_FONT_STACK[preset.fonts.body]}; ${style.runner}`;
   const boxes = BOXES.map(
     ([slot, top, bottom]) =>
-      `@${top} { content: ${slotContent(preset.header[slot], ctx)}; ${style.runner} }\n` +
-      `    @${bottom} { content: ${slotContent(preset.footer[slot], ctx)}; ${style.runner} }`,
+      `@${top} { content: ${slotContent(preset.header[slot], ctx)}; ${runner} }\n` +
+      `    @${bottom} { content: ${slotContent(preset.footer[slot], ctx)}; ${runner} }`,
   ).join("\n    ");
   const none = BOXES.map(([, top, bottom]) => `@${top} { content: none; } @${bottom} { content: none; }`).join(" ");
   return `
   @page {
     size: ${width}mm ${height}mm;
     margin: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;
-    ${style.page}
     ${boxes}
   }
   @page landscape { size: ${sheetSize(preset, true).width}mm ${sheetSize(preset, true).height}mm; }
-  @page cover { size: ${sheetSize(preset, false).width}mm ${sheetSize(preset, false).height}mm; margin: 0; counter-reset: page 0; ${none} }
+  @page cover { size: ${sheetSize(preset, false).width}mm ${sheetSize(preset, false).height}mm; margin: 0; ${none} }
+  /* Physical page numbers, so {page} of {pages} agree: front matter does not restart the count. */
+  @page front { counter-reset: none; }
   ${commonCss(preset)}
   .xp-cover__inner { ${style.cover} }
   ${style.css(preset)}
@@ -337,6 +349,7 @@ export function presetBody(doc: NoterDoc, preset: ExportPreset, ctx: TokenContex
   const numbers = preset.numberedHeadings ? headingNumbers(pages) : new Map<string, string>();
   const parts: string[] = [];
   if (preset.watermark) parts.push(`<div class="xp-watermark" aria-hidden="true">${escapeHtml(preset.watermark)}</div>`);
+  if (preset.theme === "corporate") parts.push(`<div class="xp-bar" aria-hidden="true"></div>`);
   if (preset.cover.enabled) parts.push(coverMarkup(preset, ctx));
   if (preset.toc) {
     const toc = contents("Contents", true);
@@ -461,6 +474,8 @@ export function previewHtml(preset: ExportPreset, doc: NoterDoc = samplePresetDo
   .xpv-right { text-align: right; }
   .xp-cover { page: auto; }
   .xp-watermark { position: absolute; top: 40%; }
+  .xp-bar { display: none; }
+  .xpv-run { font-family: ${EXPORT_FONT_STACK[preset.fonts.body]}; }
 </style></head><body>
 ${preset.cover.enabled ? `<div class="xpv-sheet xpv-sheet--cover">${coverMarkup(preset, ctx).replace(/^<section[^>]*>|<\/section>$/g, "")}</div>` : ""}
 <div class="xpv-sheet xpv-sheet--page">

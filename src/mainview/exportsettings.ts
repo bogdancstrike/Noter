@@ -502,6 +502,7 @@ export const EXPORT_CSS = `
 .xp-picker select { flex: 1; min-width: 160px; }
 .vault-dialog__choice.is-preset-format { outline: 2px solid var(--accent); outline-offset: -2px; }
 .xp-publish { display: grid; gap: 10px; }
+.xp-publish .field--inline { display: flex; flex-direction: row; align-items: center; gap: 10px; }
 .xp-publish__folder { display: flex; gap: 8px; align-items: center; }
 .xp-publish__folder code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .xp-progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }

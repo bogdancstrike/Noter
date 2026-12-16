@@ -29,10 +29,12 @@ export interface TableData {
   rows: (string | number)[][];
 }
 
-/** A chart figure: heading, the chart, and a "View as table" toggle. */
-export function chartFigure(title: string, summary: string, chart: Element, table: TableData, extra: HTMLElement | null = null): HTMLElement {
-  chart.setAttribute("role", "img");
-  chart.setAttribute("aria-label", summary);
+/**
+ * A chart figure: heading, the chart, and a "View as table" toggle. The
+ * chart is drawn by `render(width)` at the width it gets on screen (and
+ * again when that changes), so its labels stay at their real size.
+ */
+export function chartFigure(title: string, summary: string, render: (width: number) => Element, table: TableData, extra: HTMLElement | null = null): HTMLElement {
   const tableEl = h(
     "div.an__tablewrap",
     { hidden: true },
@@ -44,7 +46,22 @@ export function chartFigure(title: string, summary: string, chart: Element, tabl
       h("tbody", {}, ...table.rows.map((row) => h("tr", {}, ...row.map((cell, at) => h(at ? "td" : "th", at ? { text: String(cell) } : { scope: "row", text: String(cell) }))))),
     ),
   );
-  const chartWrap = h("div.an__chart", {}, chart as unknown as HTMLElement);
+  const chartWrap = h("div.an__chart");
+  let drawnAt = 0;
+  const draw = () => {
+    const width = Math.round(chartWrap.clientWidth);
+    if (!width || Math.abs(width - drawnAt) < 24) return;
+    drawnAt = width;
+    const chart = render(width);
+    // An SVG chart is one image with a summary; HTML (the heatmap grid) keeps its own roles.
+    if (chart instanceof SVGElement) {
+      chart.setAttribute("role", "img");
+      chart.setAttribute("aria-label", summary);
+    }
+    if (chart.parentNode !== chartWrap) chartWrap.replaceChildren(chart);
+  };
+  // Drawn once it has a width, and again when the width changes.
+  new ResizeObserver(() => draw()).observe(chartWrap);
   const toggle = h("button.btn.btn--tiny.btn--quiet.an__tabletoggle", {
     text: "View as table",
     "aria-pressed": "false",
@@ -71,12 +88,11 @@ export function sparklineSvg(values: number[], label: string): SVGElement {
   );
 }
 
-const W = 600;
 const H = 200;
 const M = { top: 12, right: 12, bottom: 26, left: 44 };
 
 /** Y axis gridlines and labels for ticks; returns the scale. */
-function yAxis(group: SVGElement, max: number, innerH: number) {
+function yAxis(group: SVGElement, max: number, innerH: number, W: number) {
   const ticks = niceTicks(0, Math.max(1, max), 4);
   const top = ticks[ticks.length - 1]!;
   const y = linearScale([0, top], [M.top + innerH, M.top]);
@@ -99,11 +115,11 @@ function xLabels(group: SVGElement, labels: string[], xAt: (index: number) => nu
 }
 
 /** An area chart of one series over labelled points (weeks, days). */
-export function areaChart(points: { label: string; value: number; tip: string }[]): SVGElement {
+export function areaChart(points: { label: string; value: number; tip: string }[], W: number): SVGElement {
   const root = svg("svg", { class: "an__svg", viewBox: `0 0 ${W} ${H}` });
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
-  const { top } = yAxis(root, Math.max(0, ...points.map((point) => point.value)), innerH);
+  const { top } = yAxis(root, Math.max(0, ...points.map((point) => point.value)), innerH, W);
   const xy = seriesPoints(
     points.map((point) => point.value),
     { width: innerW, height: innerH },
@@ -118,7 +134,7 @@ export function areaChart(points: { label: string; value: number; tip: string }[
     root.append(svg("circle", { cx: x, cy: y, r: 3, class: "an__dot" }));
     root.append(svg("rect", { x: x - band / 2, y: M.top, width: band, height: innerH, class: "an__hit", "data-tip": point.tip }));
   });
-  xLabels(root, points.map((point) => point.label), (index) => xy[Math.min(index, xy.length - 1)]![0]);
+  xLabels(root, points.map((point) => point.label), (index) => xy[Math.min(index, xy.length - 1)]![0], Math.max(2, Math.floor(W / 110)));
   return root;
 }
 
@@ -132,12 +148,12 @@ export interface BarSeries {
  * Grouped vertical bars: one group per row, one bar per series. A bar
  * with `onPick` is focusable and opens what is behind it.
  */
-export function barChart(rows: { label: string; values: number[]; tip: string }[], series: BarSeries[], onPick?: (index: number) => void): SVGElement {
+export function barChart(rows: { label: string; values: number[]; tip: string }[], series: BarSeries[], W: number, onPick?: (index: number) => void): SVGElement {
   const root = svg("svg", { class: "an__svg", viewBox: `0 0 ${W} ${H}` });
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
   const max = Math.max(0, ...rows.flatMap((row) => row.values));
-  const { top } = yAxis(root, max, innerH);
+  const { top } = yAxis(root, max, innerH, W);
   const slot = innerW / Math.max(1, rows.length);
   rows.forEach((row, index) => {
     const bars = barRects(row.values, Math.max(2, slot - 2), innerH, 1, top);
@@ -161,7 +177,7 @@ export function barChart(rows: { label: string; values: number[]; tip: string }[
     });
     root.append(group);
   });
-  xLabels(root, rows.map((row) => row.label), (index) => M.left + index * slot + slot / 2);
+  xLabels(root, rows.map((row) => row.label), (index) => M.left + index * slot + slot / 2, Math.max(2, Math.floor(W / 110)));
   return root;
 }
 

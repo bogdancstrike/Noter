@@ -794,7 +794,7 @@
 /* A click on a page docks the graph to the left half of the document area;
    the page opens in the split pane on the right (graphview.ts `dock`). */
 .graph--docked {
-  right: calc((100vw - var(--overlay-left, 0px)) / 2);
+  /* left and right are set from the panes area (graphview.ts placeDocked). */
   border-right: 1px solid var(--line);
   box-shadow: 2px 0 10px rgb(0 0 0 / 0.08);
 }

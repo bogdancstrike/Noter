@@ -15,11 +15,16 @@
  * which keeps its own index per file keyed by modification time. The open
  * notes' answer is drawn at once; the disk's is merged in when it comes.
  *
- * Replace in results changes open notes only, one undo step per note;
- * a note on disk has to be opened first, which a click does.
+ * Replace (Ctrl Shift H opens the dialog with it shown) plans every
+ * change in scope, open notes and saved ones alike, and shows a preview
+ * to tick and apply, with one-click undo (`replaceacross.ts`).
+ *
+ * Scopes: Everywhere, a Folder (the vault folder or one picked), Open
+ * notes, This note / project / module / directory / page, and "These
+ * items" when opened from the explorer's "Find in these…" with refs.
  */
-import { compileMask, maskIsEmpty, parseMask, type PathMask } from "../shared/glob";
-import { compileReplacer, replaceInDoc } from "../shared/replace";
+import { maskIsEmpty, parseMask, type PathMask } from "../shared/glob";
+import { compileReplacer } from "../shared/replace";
 import {
   buildIndex,
   compileMatcher,
@@ -29,19 +34,19 @@ import {
   rowsOf,
   SCOPE_HINT,
   SCOPE_LABEL,
-  scopePageIds,
   SEARCH_SCOPES,
   type SearchIndex,
   type SearchOptions,
   type SearchRow,
   type SearchScope,
 } from "../shared/search";
-import type { NoterDoc } from "../shared/types";
 import { clear, h, modal, toast } from "./dom";
-import type { ItemRef } from "../shared/itemref";
+import { refLabel, type ItemRef } from "../shared/itemref";
 import { primeFindBar, selectedQuery } from "./findbar";
+import { openNotesInScope, previewReplace, scopeReachesDisk, type ReplaceScope } from "./replaceacross";
 import { reveal } from "./reveal";
-import { activeNote, allNotes, edit, file, noteLabel, pages, rpc, tabs, type Session } from "./state";
+import { settings } from "./settings";
+import { allNotes, rpc, type Session } from "./state";
 
 /** Results kept and drawn, open notes and disk together. */
 const LIMIT = 1000;
@@ -68,17 +73,7 @@ function pruneIndexes(): void {
   for (const id of indexes.keys()) if (!open.has(id)) indexes.delete(id);
 }
 
-/** The pages a scope covers in the note in front (see `scopePageIds`). */
-export function scopePages(doc: NoterDoc, pageId: string, scope: SearchScope): Set<string> | null {
-  return scopePageIds(doc.pages, pageId, scope);
-}
 
-/** The notes a scope looks through, here in the view. */
-function scopeNotes(scope: SearchScope, mask: PathMask): Session[] {
-  const passes = compileMask(mask);
-  const notes = scope === "everywhere" || scope === "open" ? [...allNotes()] : [activeNote()];
-  return notes.filter((note) => passes(note.path, note.doc.title, noteLabel(note)));
-}
 
 interface Outcome {
   rows: SearchRow[];
@@ -89,12 +84,10 @@ interface Outcome {
   error?: string;
 }
 
-function searchOpen(text: string, options: SearchOptions, scope: SearchScope, mask: PathMask): Outcome {
+function searchOpen(text: string, options: SearchOptions, choice: ReplaceScope, mask: PathMask): Outcome {
   pruneIndexes();
   const outcome: Outcome = { rows: [], matchCount: 0, noteCount: 0, fileCount: 0, truncated: false };
-  const front = activeNote();
-  for (const note of scopeNotes(scope, mask)) {
-    const pageIds = note === front ? scopePages(note.doc, note.pageId, scope) : null;
+  for (const { note, pageIds } of openNotesInScope(choice, mask)) {
     const found = runQuery(indexOf(note), text, options, pageIds, Math.max(0, LIMIT - outcome.rows.length));
     if (found.error) return { ...outcome, error: found.error };
     if (found.matchCount) outcome.noteCount += 1;
@@ -114,15 +107,22 @@ interface Saved {
   options: SearchOptions;
   mask: string;
   query: string;
+  /** The Folder scope's folder ("" for the vault folder). */
+  folder: string;
+  preserveCase: boolean;
+  includeLinks: boolean;
 }
 
 function loadSaved(): Saved {
-  const fallback: Saved = { scope: "everywhere", options: { ...DEFAULT_OPTIONS }, mask: "", query: "" };
+  const fallback: Saved = { scope: "everywhere", options: { ...DEFAULT_OPTIONS }, mask: "", query: "", folder: "", preserveCase: false, includeLinks: false };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Saved> | null;
     if (!raw) return fallback;
     return {
       scope: SEARCH_SCOPES.includes(raw.scope as SearchScope) ? (raw.scope as SearchScope) : "everywhere",
+      folder: typeof raw.folder === "string" ? raw.folder : "",
+      preserveCase: !!raw.preserveCase,
+      includeLinks: !!raw.includeLinks,
       options: { ...DEFAULT_OPTIONS, ...(raw.options ?? {}) },
       mask: typeof raw.mask === "string" ? raw.mask : "",
       query: typeof raw.query === "string" ? raw.query : "",
@@ -163,7 +163,14 @@ async function goTo(row: SearchRow, text: string, options: SearchOptions): Promi
  * The dialog
  * ------------------------------------------------------------------ */
 
-let openDialog: { setQuery(text: string): void } | null = null;
+export interface FindInNotesOptions {
+  /** Show the Replace row (Ctrl Shift H, "Replace in these…"). */
+  replace?: boolean;
+  /** Search these (the explorer's "Find in these…"): the "These items" scope. */
+  refs?: ItemRef[];
+}
+
+let openDialog: { setQuery(text: string): void; apply(opts: FindInNotesOptions): void } | null = null;
 let uid = 0;
 
 function snippetView(row: SearchRow): HTMLElement {
@@ -193,22 +200,26 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /** Opens Find in Notes (Ctrl Shift F), seeded with the selection or the last query. */
-export function openFindInNotes(initialQuery?: string): void {
+export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions = {}): void {
   const seed = initialQuery ?? selectedQuery();
   if (openDialog) {
+    openDialog.apply(opts);
     if (seed) openDialog.setQuery(seed);
     return;
   }
   const saved = loadSaved();
   let options = saved.options;
-  let scope = saved.scope;
+  let scope: SearchScope = opts.refs?.length ? "refs" : saved.scope;
+  let refs: ItemRef[] = opts.refs ?? [];
+  let folder = saved.folder;
+  let preserveCase = saved.preserveCase;
+  let includeLinks = saved.includeLinks;
   let rows: SearchRow[] = [];
   let active = -1;
   let seq = 0;
   let timer = 0;
   let lastText = "";
   let lastOutcome: Outcome | null = null;
-  let confirming = false;
   const prefix = `fin${(uid += 1)}`;
 
   const input = h("input.fin__input", {
@@ -245,7 +256,9 @@ export function openFindInNotes(initialQuery?: string): void {
 
   const scopeButtons = new Map<SearchScope, HTMLButtonElement>();
   const scopeGroup = h("div.fin__scopes", { role: "radiogroup", "aria-label": "Where to search" });
-  for (const entry of SEARCH_SCOPES) {
+  /** The scopes on offer: "These items" only while there are refs. */
+  const offered = () => (refs.length ? (["refs", ...SEARCH_SCOPES] as SearchScope[]) : SEARCH_SCOPES);
+  for (const entry of ["refs", ...SEARCH_SCOPES] as SearchScope[]) {
     const button = h("button.fin__scope", {
       type: "button",
       role: "radio",
@@ -255,15 +268,24 @@ export function openFindInNotes(initialQuery?: string): void {
       text: SCOPE_LABEL[entry],
       onClick: () => setScope(entry, false),
     }) as HTMLButtonElement;
+    if (entry === "refs") button.hidden = !refs.length;
     scopeButtons.set(entry, button);
     scopeGroup.appendChild(button);
   }
+  const refsLabel = () => {
+    const button = scopeButtons.get("refs")!;
+    button.hidden = !refs.length;
+    button.textContent = refs.length === 1 ? `In ${refLabel(refs[0]!)}` : `These ${refs.length} items`;
+    button.title = refs.map((ref) => refLabel(ref)).join(", ");
+  };
+  refsLabel();
   scopeGroup.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
     event.stopPropagation();
-    const at = SEARCH_SCOPES.indexOf(scope);
-    const next = SEARCH_SCOPES[(at + (event.key === "ArrowRight" ? 1 : -1) + SEARCH_SCOPES.length) % SEARCH_SCOPES.length]!;
+    const list = offered();
+    const at = list.indexOf(scope);
+    const next = list[(at + (event.key === "ArrowRight" ? 1 : -1) + list.length) % list.length]!;
     setScope(next, true);
   });
   const setScope = (next: SearchScope, focus: boolean) => {
@@ -273,7 +295,49 @@ export function openFindInNotes(initialQuery?: string): void {
       button.tabIndex = entry === next ? 0 : -1;
     }
     if (focus) scopeButtons.get(next)!.focus();
+    folderRow.hidden = next !== "folder";
     schedule(0);
+  };
+
+  // The Folder scope's folder: the vault folder unless one is picked.
+  const folderInput = h("input.fin__mask.fin__folder", {
+    type: "text",
+    placeholder: settings().vaultFolder || "~/Noter",
+    spellcheck: "false",
+    autocomplete: "off",
+    id: `${prefix}-folder`,
+    title: "The folder to search, and everything under it. Empty: the vault folder.",
+  }) as HTMLInputElement;
+  folderInput.value = folder;
+  folderInput.addEventListener("input", () => {
+    folder = folderInput.value.trim();
+    schedule();
+  });
+  const folderRow = h(
+    "div.fin__line.fin__folder-row",
+    { hidden: scope !== "folder" },
+    h("label.fin__label", { for: `${prefix}-folder`, text: "Folder" }),
+    folderInput,
+    h("button.btn", {
+      type: "button",
+      text: "Choose…",
+      onClick: async () => {
+        const picked = await rpc.pickFolder({});
+        if (!picked.path) return;
+        folderInput.value = folder = picked.path;
+        schedule(0);
+      },
+    }),
+  );
+
+  /** The scope as the search and the replace use it. */
+  const currentScope = (): ReplaceScope => {
+    if (scope === "refs") return { scope, refs };
+    if (scope === "folder") {
+      const path = folder || settings().vaultFolder;
+      return { scope, refs: path ? [{ kind: "folder", path }] : [] };
+    }
+    return { scope };
   };
 
   const maskInput = h("input.fin__mask", {
@@ -295,11 +359,48 @@ export function openFindInNotes(initialQuery?: string): void {
   }) as HTMLInputElement;
   const replaceButton = h("button.btn", {
     type: "button",
-    text: "Replace all in open notes…",
-    title: "Replace every match in the open notes in scope: one undo step per note",
+    text: "Replace…",
+    title: "Preview every change in scope, open notes and saved ones (Enter in Replace)",
     onClick: () => replaceAll(),
   }) as HTMLButtonElement;
-  const confirmRow = h("div.fin__confirm", { hidden: true, role: "alert" });
+  const optionToggle = (label: string, glyph: string, get: () => boolean, set: (on: boolean) => void, shortcut: string) => {
+    const button = h("button.findbar__btn.findbar__toggle", {
+      type: "button",
+      title: `${label} (${shortcut})`,
+      "aria-label": label,
+      "aria-pressed": String(get()),
+      text: glyph,
+    }) as HTMLButtonElement;
+    button.addEventListener("click", () => {
+      set(!get());
+      button.setAttribute("aria-pressed", String(get()));
+      persist();
+    });
+    return button;
+  };
+  const caseToggle = optionToggle("Preserve case", "Aa→", () => preserveCase, (on) => (preserveCase = on), "Alt+P");
+  const linkToggle = optionToggle("Include link targets", "[[]]", () => includeLinks, (on) => (includeLinks = on), "Alt+L");
+  const replaceRow = h(
+    "div.fin__line.fin__replace-row",
+    { hidden: !opts.replace },
+    h("label.fin__label", { for: `${prefix}-replace`, text: "Replace" }),
+    h("div.findbar__field.fin__field", {}, replaceInput, caseToggle, linkToggle),
+    replaceButton,
+  );
+  const showReplace = (on: boolean) => {
+    replaceRow.hidden = !on;
+    replaceShown.setAttribute("aria-expanded", String(on));
+    if (on) replaceInput.focus();
+  };
+  const replaceShown = h("button.findbar__btn.findbar__expand", {
+    type: "button",
+    title: "Show or hide Replace (Ctrl+Shift+H)",
+    "aria-label": "Replace",
+    "aria-expanded": String(!!opts.replace),
+    text: "⇄",
+    onClick: () => showReplace(replaceRow.hidden),
+  }) as HTMLButtonElement;
+  const persist = () => save({ scope: scope === "refs" ? loadSaved().scope : scope, options, mask: maskInput.value, query: input.value, folder, preserveCase, includeLinks });
 
   const status = h("div.fin__status", { text: "" });
   const live = h("div.sr-only", { role: "status", "aria-live": "polite" });
@@ -368,7 +469,7 @@ export function openFindInNotes(initialQuery?: string): void {
           { id: groupId },
           h("span.fin__note-title", { text: first.noteTitle }),
           first.path ? h("span.fin__path", { text: first.path, title: first.path }) : h("span.fin__path", { text: "not saved" }),
-          isOpen ? null : h("span.fin__hint", { text: "Open to replace", title: "Saved on disk, not open: open it to replace in it" }),
+          isOpen ? null : h("span.fin__hint", { text: "on disk" }),
           h("span.fin__count", { text: String(count) }),
         ),
       );
@@ -419,11 +520,9 @@ export function openFindInNotes(initialQuery?: string): void {
     window.clearTimeout(timer);
     const text = input.value;
     const mask = parseMask(maskInput.value);
-    save({ scope, options, mask: maskInput.value, query: text });
+    persist();
     const mine = ++seq;
     lastText = text;
-    confirming = false;
-    confirmRow.hidden = true;
     input.removeAttribute("aria-invalid");
     if (!text) {
       rows = [];
@@ -445,8 +544,9 @@ export function openFindInNotes(initialQuery?: string): void {
       return;
     }
     const started = performance.now();
-    const local = searchOpen(text, options, scope, mask);
-    const disk = scope === "everywhere";
+    const choice = currentScope();
+    const local = searchOpen(text, options, choice, mask);
+    const disk = scopeReachesDisk(choice);
     rows = local.rows;
     lastOutcome = local;
     active = 0;
@@ -464,6 +564,7 @@ export function openFindInNotes(initialQuery?: string): void {
         exclude,
         limit: Math.max(0, LIMIT - local.rows.length),
         ...(maskIsEmpty(mask) ? {} : { mask }),
+        ...(choice.scope === "everywhere" ? {} : { refs: choice.refs ?? [] }),
       });
       if (mine !== seq) return; // a newer search has started
       const merged: Outcome = {
@@ -514,65 +615,26 @@ export function openFindInNotes(initialQuery?: string): void {
     void goTo(row, text, chosenOptions);
   };
 
+  /** Replace…: the preview of every change in scope (replaceacross.ts). */
   const replaceAll = () => {
     const text = input.value;
-    if (!text) return;
+    if (!text) {
+      input.focus();
+      return;
+    }
     const replacer = compileReplacer(text, options);
     if ("error" in replacer) {
       toast(replacer.error, "error");
       return;
     }
+    persist();
     const mask = parseMask(maskInput.value);
-    const front = activeNote();
-    const plan = scopeNotes(scope, mask)
-      .map((note) => {
-        const pageIds = note === front ? scopePages(note.doc, note.pageId, scope) : null;
-        const trial = JSON.parse(JSON.stringify(note.doc)) as NoterDoc;
-        return { note, pageIds, count: replaceInDoc(trial, replacer, replaceInput.value, pageIds) };
-      })
-      .filter((entry) => entry.count > 0);
-    const total = plan.reduce((sum, entry) => sum + entry.count, 0);
-    if (!total) {
-      toast("Nothing in the open notes can be replaced: matches in diagrams, plans and saved notes are left alone.");
-      return;
-    }
-    if (!confirming) {
-      confirming = true;
-      const disk = rows.filter((row) => !allNotes().some((note) => note.id === row.source)).length;
-      clear(confirmRow).append(
-        h("span", {
-          text:
-            `Replace ${total} match${total === 1 ? "" : "es"} in ${plan.length} open note${plan.length === 1 ? "" : "s"} with “${replaceInput.value}”?` +
-            (disk ? ` ${disk} result${disk === 1 ? "" : "s"} in saved notes will not change.` : ""),
-        }),
-        h("button.btn.btn--primary", { type: "button", text: "Replace", onClick: () => replaceAll() }),
-        h("button.btn", {
-          type: "button",
-          text: "Cancel",
-          onClick: () => {
-            confirming = false;
-            confirmRow.hidden = true;
-            replaceInput.focus();
-          },
-        }),
-      );
-      confirmRow.hidden = false;
-      return;
-    }
-    confirming = false;
-    confirmRow.hidden = true;
-    const back = front.id;
-    const focused = document.activeElement as HTMLElement | null;
-    if (focused?.isContentEditable) focused.blur();
-    for (const entry of plan) {
-      tabs.select(entry.note.id);
-      edit((doc) => {
-        replaceInDoc(doc, replacer, replaceInput.value, entry.pageIds);
-      }, "doc", "sidebar", "chrome");
-    }
-    tabs.select(back);
-    toast(`Replaced ${total} match${total === 1 ? "" : "es"} in ${plan.length} note${plan.length === 1 ? "" : "s"}. Undo works per note.`, "ok");
-    void run();
+    void previewReplace(
+      { query: text, options: { ...options }, replacement: replaceInput.value, preserveCase, includeLinks },
+      currentScope(),
+      maskIsEmpty(mask) ? null : mask,
+      () => void run(),
+    );
   };
 
   const onKey = (event: KeyboardEvent) => {
@@ -590,6 +652,9 @@ export function openFindInNotes(initialQuery?: string): void {
     } else if (event.altKey && !event.ctrlKey && event.code === "KeyC") flip("caseSensitive");
     else if (event.altKey && !event.ctrlKey && event.code === "KeyW") flip("wholeWord");
     else if (event.altKey && !event.ctrlKey && event.code === "KeyX") flip("regex");
+    else if (event.altKey && !event.ctrlKey && event.code === "KeyP") caseToggle.click();
+    else if (event.altKey && !event.ctrlKey && event.code === "KeyL") linkToggle.click();
+    else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyH") showReplace(replaceRow.hidden);
     else handled = false;
     if (handled) {
       event.preventDefault();
@@ -613,19 +678,18 @@ export function openFindInNotes(initialQuery?: string): void {
         h(
           "div.fin__line",
           {},
+          replaceShown,
           h("div.findbar__field.fin__field", {}, input, makeToggle("caseSensitive", "Match case", "Cc", "Alt+C"), makeToggle("wholeWord", "Words", "W", "Alt+W"), makeToggle("regex", "Regex", ".*", "Alt+X")),
         ),
+        replaceRow,
         h("div.fin__line", {}, scopeGroup),
+        folderRow,
         h(
-          "div.fin__line.fin__line--fields",
+          "div.fin__line.fin__line--mask",
           {},
           h("label.fin__label", { for: `${prefix}-mask`, text: "File mask" }),
           maskInput,
-          h("label.fin__label", { for: `${prefix}-replace`, text: "Replace" }),
-          replaceInput,
-          replaceButton,
         ),
-        confirmRow,
         status,
         live,
         list,
@@ -660,6 +724,14 @@ export function openFindInNotes(initialQuery?: string): void {
   }
 
   openDialog = {
+    apply(next: FindInNotesOptions) {
+      if (next.refs?.length) {
+        refs = next.refs;
+        refsLabel();
+        setScope("refs", false);
+      }
+      if (next.replace) showReplace(true);
+    },
     setQuery(text: string) {
       input.value = text;
       input.focus();
@@ -667,8 +739,11 @@ export function openFindInNotes(initialQuery?: string): void {
       schedule(0);
     },
   };
-  input.focus();
-  input.select();
+  if (opts.replace && input.value) replaceInput.focus();
+  else {
+    input.focus();
+    input.select();
+  }
   if (input.value) schedule(0);
   else status.textContent = describe(null, false, 0);
 }

@@ -46,6 +46,8 @@ import { closeDocs } from "./docsview";
 import { closeGraph } from "./graphview";
 import { quickPick } from "./commandpalette";
 import { docFor, templateGallery, type TemplateChoice } from "./templategallery";
+import { moveWithLinks } from "./renamelinks";
+import { safeFileName } from "../shared/markdown";
 
 /** How long a listing is trusted before the next paint fetches again. */
 const STALE_MS = 4000;
@@ -674,11 +676,30 @@ function startRename(node: VaultNode): void {
   inlineRename(label, shownName(node), (name) => void renameTo(node.path, name));
 }
 
+/** Where a rename will land, as `bun/vault.ts` `renameInVault` names it (links are planned against it). */
+function renamedPath(path: string, name: string): string {
+  const folder = findNode(path)?.kind === "folder";
+  const ending = folder ? "" : (/\.noter\.(html|json)$|\.(md|markdown|canvas)$/i.exec(baseName(path))?.[0] ?? "");
+  let clean = safeFileName(name.trim());
+  if (ending && !clean.toLowerCase().endsWith(ending.toLowerCase())) clean += ending;
+  return `${path.slice(0, path.lastIndexOf("/"))}/${clean}`;
+}
+
+/** Renames a file or folder, offering first to update the links to it (renamelinks.ts). */
 async function renameTo(path: string, name: string): Promise<void> {
+  const to = renamedPath(path, name);
+  if (to === path) return;
+  await moveWithLinks([{ from: path, to }], async () => {
+    const landed = await renameNow(path, name);
+    return landed ? [{ from: path, to: landed }] : null;
+  });
+}
+
+async function renameNow(path: string, name: string): Promise<string | null> {
   const result = await rpc.vaultRename({ path, name });
   if (!result.path) {
     toast(result.message || "Could not rename it", "error");
-    return;
+    return null;
   }
   if (state.path === path) state.path = result.path;
   else if (state.path?.startsWith(`${path}/`)) state.path = result.path + state.path.slice(path.length);
@@ -687,16 +708,29 @@ async function renameTo(path: string, name: string): Promise<void> {
   focusPath = result.path;
   saveOpen();
   await refreshVault();
+  return result.path;
 }
 
+/** Moves a file or folder (drag and drop), offering first to update the links to it (renamelinks.ts). */
 async function moveTo(path: string, folder: string): Promise<void> {
   dragging = null;
   clearDropMarks();
   if (!canDrop(path, folder)) return;
+  await moveWithLinks(
+    [{ from: path, to: `${folder}/${baseName(path)}` }],
+    async () => {
+      const landed = await moveNow(path, folder);
+      return landed ? [{ from: path, to: landed }] : null;
+    },
+    "Move",
+  );
+}
+
+async function moveNow(path: string, folder: string): Promise<string | null> {
   const result = await rpc.vaultMove({ path, folder });
   if (!result.path) {
     toast(result.message || "Could not move it", "error");
-    return;
+    return null;
   }
   if (listing && folder !== listing.root) open.add(folder);
   // A note open from the old place now lives at the new one.
@@ -705,6 +739,7 @@ async function moveTo(path: string, folder: string): Promise<void> {
   saveOpen();
   toast(result.message, "ok");
   await refreshVault();
+  return result.path;
 }
 
 /* ------------------------------------------------------------------ *
@@ -763,21 +798,29 @@ async function moveMany(paths: string[], folder: string): Promise<void> {
   draggingMany = [];
   clearDropMarks();
   // A folder that is moving takes what is inside it along.
-  const tops = paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`)));
-  let moved = 0;
-  for (const path of tops) {
-    if (!canDrop(path, folder)) continue;
-    const result = await rpc.vaultMove({ path, folder });
-    if (!result.path) continue;
-    moved += 1;
-    if (state.path === path) state.path = result.path;
-    else if (state.path?.startsWith(`${path}/`)) state.path = result.path + state.path.slice(path.length);
-  }
-  if (listing && folder !== listing.root) open.add(folder);
-  saveOpen();
-  clearSelection("files");
-  toast(moved ? `Moved ${moved} item${moved === 1 ? "" : "s"} to ${baseName(folder)}` : "Nothing could be moved there", moved ? "ok" : "error");
-  await refreshVault();
+  const tops = paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`))).filter((path) => canDrop(path, folder));
+  // Links to what moves are offered an update first (renamelinks.ts).
+  await moveWithLinks(
+    tops.map((path) => ({ from: path, to: `${folder}/${baseName(path)}` })),
+    async () => {
+      const landed: { from: string; to: string }[] = [];
+      for (const path of tops) {
+        const result = await rpc.vaultMove({ path, folder });
+        if (!result.path) continue;
+        landed.push({ from: path, to: result.path });
+        if (state.path === path) state.path = result.path;
+        else if (state.path?.startsWith(`${path}/`)) state.path = result.path + state.path.slice(path.length);
+      }
+      const moved = landed.length;
+      if (listing && folder !== listing.root) open.add(folder);
+      saveOpen();
+      clearSelection("files");
+      toast(moved ? `Moved ${moved} item${moved === 1 ? "" : "s"} to ${baseName(folder)}` : "Nothing could be moved there", moved ? "ok" : "error");
+      await refreshVault();
+      return landed;
+    },
+    "Move",
+  );
 }
 
 /** Moves several vault files and folders into a folder picked from a list ("Move into…"). */

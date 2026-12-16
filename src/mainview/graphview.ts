@@ -2485,6 +2485,7 @@ export function openGraph(options: GraphOptions = {}): void {
   document.addEventListener("keydown", onKey, true);
 
   function close(): void {
+    undock();
     cancelAnimationFrame(frame);
     scheduled = false;
     sizeWatch.disconnect();
@@ -2515,10 +2516,15 @@ export function openGraph(options: GraphOptions = {}): void {
     const ref = target?.ref ?? node.ref;
     if (!ref) return;
     const highlight = target?.highlight ?? (find.value.trim() || node.title);
+    // Docked with the active pane already on the right, beside the graph: reveal there ("side" is relative to the active pane).
+    const activeHost = document.getElementById("doc");
+    const besideAlready = docked && !!activeHost && activeHost.getBoundingClientRect().left >= root.getBoundingClientRect().right - 4;
     if (how === "close") close();
     else if (how === "side") dock();
-    void reveal(ref, { pane: how === "side" ? "side" : "active", highlight }).then((ok) => {
+    void reveal(ref, { pane: how === "side" && !besideAlready ? "side" : "active", highlight }).then((ok) => {
       if (!overlay || how === "close") return;
+      // The split may have just been made: measure the panes again.
+      placeDocked();
       // A local graph of the open page follows it.
       if (ok && settings.local && !localCentre) rebuild(true);
       else kick();
@@ -2533,18 +2539,41 @@ export function openGraph(options: GraphOptions = {}): void {
     void showMentions(node);
   }
 
-  /** The graph takes the left half of the document area; the revealed page shows beside it. */
+  /**
+   * Docked, the graph covers the left half of the panes area (where the
+   * pane the reveal started from is) and the revealed page shows in the
+   * pane on the right. Measured from `#panes` (else `#doc`), not from the
+   * overlay frame, which follows the active pane.
+   */
+  const placeDocked = () => {
+    if (!docked) return;
+    const host = document.getElementById("panes") ?? document.getElementById("doc");
+    if (!host) return;
+    const box = host.getBoundingClientRect();
+    root.style.left = `${Math.round(box.left)}px`;
+    root.style.right = `${Math.round(window.innerWidth - (box.left + box.width / 2))}px`;
+  };
+  const dockWatch = new ResizeObserver(() => placeDocked());
+
   function dock(): void {
     if (docked) return;
     docked = true;
     root.classList.add("graph--docked");
     undockButton.hidden = false;
+    placeDocked();
+    const host = document.getElementById("panes") ?? document.getElementById("doc");
+    if (host) dockWatch.observe(host);
+    window.addEventListener("resize", placeDocked);
   }
 
   function undock(): void {
     if (!docked) return;
     docked = false;
     root.classList.remove("graph--docked");
+    root.style.left = "";
+    root.style.right = "";
+    dockWatch.disconnect();
+    window.removeEventListener("resize", placeDocked);
     undockButton.hidden = true;
     root.focus();
   }

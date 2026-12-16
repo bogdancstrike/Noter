@@ -101,7 +101,7 @@ import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./s
 import { restoreDrafts, startDrafts } from "./drafts";
 import { restoreSession, startSession } from "./session";
 import { paintVault, setExplorerHooks } from "./vaultview";
-import { exportSubtreeDialog, importIntoDialog } from "./vaultops";
+import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerShellCommands } from "./commands";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
@@ -109,6 +109,8 @@ import { startPlugins } from "./plugins/host";
 import { uiIcon } from "./uiicons";
 import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
+import { canUndoReplace, undoLastReplace } from "./replaceacross";
+import { registerReplaceActions } from "./replaceactions";
 import { attachHoverPreview } from "./hoverpreview";
 
 const titlebar = document.getElementById("titlebar")!;
@@ -161,6 +163,8 @@ function fileEntries(): MenuEntry[] {
     { separator: true },
     { label: "Export PDF", run: () => void exportAs("pdf") },
     { label: "Export Word document", run: () => void exportAs("docx") },
+    { label: "Export with a preset\u2026", run: () => exportNoteDialog() },
+    { label: "Publish as a static site\u2026", run: () => publishSiteDialog([{ path: state.path, noteId: tabs.activeId() }]) },
     { label: "Export SVG of a drawing", run: () => void exportDiagram() },
     { label: "Export as Markdown vault (folder) \u2026", run: () => void exportMarkdownVault() },
     { label: "Export Markdown (single file) \u2026", run: () => void exportMarkdownFile() },
@@ -206,6 +210,8 @@ function editEntries(): MenuEntry[] {
     { label: "Find on this page", shortcut: `${modKey} F`, disabled: inStudio || plannerOpen(), run: () => openFindBar() },
     { label: "Replace on this page", shortcut: `${modKey} H`, disabled: inStudio || plannerOpen(), run: () => openReplaceBar() },
     { label: "Find in notes\u2026", hint: "Everywhere, open notes, this note, a project, a module, a page", shortcut: `${modKey} \u21e7 F`, run: () => openFindInNotes() },
+    { label: "Replace across notes\u2026", hint: "Preview every change in scope, then apply with one undo", shortcut: `${modKey} \u21e7 H`, run: () => openFindInNotes(undefined, { replace: true }) },
+    { label: "Undo last replace across notes", hint: canUndoReplace() ? "Open notes through their history, files from their backups" : "Files from the newest backup", run: () => void undoLastReplace() },
     ...(inStudio
       ? ([
           { separator: true },
@@ -1394,6 +1400,7 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       [`${modKey} F / ${modKey} H`, "Find, or find and replace, on this page"],
       ["F3 / ⇧ F3", "Next or previous match"],
       [`${modKey} ⇧ F`, "Find in notes: everywhere, a note, a project, a module, a page"],
+      [`${modKey} ⇧ H`, "Replace across notes: a preview of every change, then one undo"],
       [`${modKey} \\`, "Show or hide the sidebar"],
       [`${modKey} Alt \\`, "Split view: the page again, on the right"],
       [`${modKey} Alt W`, `Close the active pane (${modKey} W closes the note)`],
@@ -1894,6 +1901,12 @@ document.addEventListener("keydown", (event) => {
       openFindInNotes();
       return;
     }
+    // Replace across notes: Find in Notes with Replace shown.
+    if (key === "h" && event.shiftKey) {
+      event.preventDefault();
+      openFindInNotes(undefined, { replace: true });
+      return;
+    }
     // The find bar is the document's; the planner has its own Ctrl F.
     if (!plannerOpen() && !studioOpen() && (key === "f" || key === "h")) {
       event.preventDefault();
@@ -2197,6 +2210,7 @@ setDocsHooks({
   changed: () => paint("chrome"),
 });
 registerDocsCommands();
+registerReplaceActions();
 // Every menu entry is a command in the palette (Ctrl Shift P).
 registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
 registerWorkspaceCommands({

@@ -35,6 +35,7 @@ import { closeDocs } from "./docsview";
 import { closeGraph, openGraph } from "./graphview";
 import { reveal } from "./reveal";
 import { exportPages } from "./actions";
+import { renamePageWithLinks } from "./renamelinks";
 import { clearSelection, isSelected, onSelection, pruneSelection, select, selection, selectionAnchor, selectModeOn, setSelectionAnchor, setSelectMode } from "./selection";
 import { activeNoteKey, confirmDeleteDialog, itemActionEntries, pageRef, pruneGone, selectionMenu } from "./platform";
 import { quickPick } from "./commandpalette";
@@ -168,7 +169,7 @@ export function renamePageDialog(page: DocPage): void {
     const kindInput = h("input", { type: "text", value: page.folderKind, list: "folder-kinds-rename", "aria-label": "Kind" }) as HTMLInputElement;
     const accept = () => {
       close();
-      pages.rename(page.id, name.value.trim() || page.title);
+      void renamePageWithLinks(page.id, name.value.trim() || page.title);
       if (folder && kindInput.value.trim() && kindInput.value.trim() !== page.folderKind) {
         pages.setFolderKind(page.id, kindInput.value);
       }
@@ -795,7 +796,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
         // Double-click renames in place (the caret folds and unfolds).
         if (isSecondClick(`page:${page.id}`) && !(event.target as HTMLElement).closest(".tree__caret, .tree__acts")) {
           const fresh = document.querySelector<HTMLElement>(`#tree-${page.id} .tree__title`);
-          if (fresh) inlineRename(fresh, page.title, (name) => pages.rename(page.id, name));
+          if (fresh) inlineRename(fresh, page.title, (name) => void renamePageWithLinks(page.id, name));
           return;
         }
         cursorId = page.id;
