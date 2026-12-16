@@ -251,12 +251,15 @@ function withInside(roots: string[]): string[] {
   return [...new Set(roots.flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id)))];
 }
 
-/** Whether a ref still names something: a page that exists in an open note, a note that is open or on disk. */
+/** Whether a ref still names something: a page of an open note or of a note on disk, a note that is open or on disk. */
 function stillThere(ref: ItemRef): boolean {
   if (!hasNote(ref)) return true;
   const session = sessionFor(ref.note);
   if (ref.kind === "note") return !!session || !!ref.note.path;
-  if (!session) return false;
+  // A page of a note that is only on disk (Analytics, the vault graph) is
+  // still real: the workspace index knows it, and the actions that take
+  // vault refs work on it. Only an unsaved note that was closed is gone.
+  if (!session) return !!ref.note.path;
   return session.doc.pages.some((page) => page.id === ref.pageId);
 }
 
