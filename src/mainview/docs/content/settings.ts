@@ -98,7 +98,7 @@ See [Templates](doc:templates/overview).`,
       title: "Files",
       body: `| Setting | What it does | Default |
 | --- | --- | --- |
-| **Vault folder** | The folder the **Files** tab shows, and where *Open a file from the vault* (\`Ctrl Alt P\`) looks. **Change…** picks another; point it at an Obsidian vault to work on its Markdown notes. | \`~/Noter\` |
+| **Vault folder** | The folder the sidebar's explorer shows, and where *Open a file from the vault* (\`Ctrl Alt P\`) looks. **Change…** picks another; point it at an Obsidian vault to work on its Markdown notes. | \`~/Noter\` |
 | **Templates folder** | Where your templates and customised copies are kept (shown for reference). | \`~/Noter/templates\` |
 
 Find in notes' *Everywhere* scope searches \`~/Noter\` and the recent list.`,
@@ -138,7 +138,7 @@ export const personalize: DocChapter = {
 | The page in the dark theme: white paper or dark | Settings › Personalization |
 | The size of everything | \`Ctrl +\` / \`Ctrl −\` / \`Ctrl 0\`, or Settings › Appearance |
 | Page at full width or paper width | Settings › Appearance |
-| The sidebar: width, hidden, outline | Drag its edge; \`Ctrl \\\`; the Pages header's buttons |
+| The sidebar: width, hidden, outline | Drag its edge; \`Ctrl \\\`; the explorer header's buttons |
 | What new notes and pages start from | [Settings › Templates](doc:settings/templates) |
 | Which templates the gallery shows | Settings › Templates |
 | Your own commands | [Plugins](doc:plugins/overview) |`,
@@ -166,8 +166,8 @@ Everything is a matter of taste and safe to try: **Reset to the default look** u
     {
       id: "layout",
       title: "Layout of the window",
-      body: `- **Sidebar**: drag its edge to resize it, double-click the edge to reset it, \`Ctrl \\\` to hide it (a [slim bar](doc:window/rail) stays). The Pages and Files tabs remember which one you used last.
-- **The outline** under the open page: the **Headings under the open page** button in the Pages header.
+      body: `- **Sidebar**: drag its edge to resize it, double-click the edge to reset it, \`Ctrl \\\` to hide it (a [slim bar](doc:window/rail) stays).
+- **The outline** under the open page: the **Headings under the open page** button in the explorer's header.
 - **Page width**: full width or paper, in Settings › Appearance.
 - **Split view**: several pages side by side, saved with the session. See [Split view](doc:split-view/overview).
 - **Interface size**: \`Ctrl +\` and \`Ctrl −\`.`,

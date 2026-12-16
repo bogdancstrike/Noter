@@ -90,7 +90,7 @@ interface Action {
 - **RPCs:** `workspaceGraph({ refs, mode, depth, tags?, tree?, maxNodes? })`, `workspaceStats({ refs, from?, to?, top? })`, `workspaceActivity({ from?, to?, refs? })`, `workspaceOccurrences({ target, scope?, text?, limit? })` and `workspaceUpdate({ note, doc, open? })` (the view's push), plus search, which already exists. Dates: a page's `created`/`updated` (or `date`, `modified`…) property, else the file's mtime (`createdFrom`/`updatedFrom` say which).
 - **Consumers:** search, the graph (every note, not just the open one), backlinks across notes, analytics, the hover preview and the explorer's counts.
 
-### 6. One explorer (`src/mainview/explorer.ts`, replaces the Pages/Files tabs)
+### 6. One explorer (`src/mainview/vaultview.ts`, replaces the Pages/Files tabs)
 
 - **One tree:** vault folders › notes › pages and directories (today's Pages tree, with all its features) › headings (the outline toggle).
   - Notes open from outside the vault sit under "Open notes" at the top.
@@ -121,7 +121,7 @@ interface Action {
 
 | Phase | Scope | Done when |
 | --- | --- | --- |
-| P0-1 | ItemRef, Selection, Actions, Reveal (with highlight). Migrate sidebar and Files multi-select, graph node click, search results, backlinks, outline click, board cards | Every right-click menu and the selection bar come from `actionsFor`; every "open" goes through `reveal`; tests pass |
+| P0-1 | ItemRef, Selection, Actions, Reveal (with highlight). Migrate sidebar and Files multi-select, graph node click, search results, backlinks, outline click, board cards | Every right-click menu and the selection bar come from `actionsFor`; every "open" goes through `reveal`; tests pass. **Built** (`shared/itemref.ts`, `shared/occurrences.ts`, `selection.ts`, `actions.ts`, `reveal.ts`, `platform.ts`); explorer selection and menus, the palette's "Selection" group, outline, Find in Notes, backlinks, mentions, embeds and `goTo` migrated; plugin `registerAction`. Left: the graph's `openNode` seam and node picks (graph agent), board cards' picks (they open through `goTo` already) |
 | P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index. **Index built** (`shared/workspaceindex.ts`, `bun/workspace.ts`, `bun/workspacerpc.ts`, `mainview/workspace.ts`; tests pass; 500 notes: about 300 ms cold, under 1 ms warm, a graph 3–50 ms). Search reads it; the graph view, backlinks across notes and `startWorkspaceSync()` at start-up are wired in P0-4 |
-| P0-3 | One explorer (Pages + Files merged) | One tree, no tabs; every row an ItemRef; drag and drop between notes |
+| P0-3 | One explorer (Pages + Files merged) | One tree, no tabs; every row an ItemRef; drag and drop between notes. **Built in `vaultview.ts`** (one tree, no tabs, "Open notes", the open note's page tree under its row, one filter, rows as ItemRefs). Left: pages of notes not in front (needs P0-2's index), dropping a page onto another note |
 | P0-4 | The flagship flow end to end, plus Analytics on the same services | The six steps above pass in the preview and the app |

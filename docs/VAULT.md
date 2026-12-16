@@ -116,20 +116,22 @@ legends go out as text cards holding their words. Lines with a loose end are
 left out, because in a canvas a line always joins two cards. Icons, shapes
 and line styles are lost.
 
-### The Files explorer
+### The explorer
 
-The Files explorer shows the **vault folder**: `~/Noter` unless you choose
+The sidebar's explorer shows the **vault folder**: `~/Noter` unless you choose
 another, such as an Obsidian vault. It lists folders, notes (`.noter.html`),
 Markdown files and canvases. Click a note to open it. The note in front is
 highlighted.
 
-The toolbar has five buttons:
+The note in front unfolds into its pages right under its row, and notes
+open from outside the vault (or not saved yet) are listed at the top under
+**Open notes**. One filter box narrows files and pages together.
 
-- **New note here** makes a note in the folder you last clicked.
-- **New folder** makes a folder there.
-- **Refresh** reads the folder again.
-- **Reveal in file manager** opens the folder.
-- **Change vault folder** picks another folder.
+The header's **+** offers **New note file** (in the folder you last
+clicked) and **New folder** beside the kinds of page; its **⋯** has
+**Refresh**, **Reveal in file manager** and **Change vault folder**.
+Files and folders can be picked with Ctrl- and Shift-click, together with
+pages, and moved, copied or deleted (to the Trash) from the selection bar.
 
 Keys: ↑ and ↓ move, → opens a folder, ← closes it, and Enter opens.
 
@@ -154,7 +156,7 @@ pictures. What Markdown cannot hold does not come back:
 | `src/bun/vault.ts` | Files on disk: `readMarkdownFile`, `readCanvasFile`, `readVaultFolder`, `readVaultSource`, `readForImport`, `writeMarkdownVault`, `writeMarkdownFile`, `writeCanvasFile`, `listVault`, `createInVault` |
 | `src/bun/vaultrpc.ts` | The RPC handlers, spread into `index.ts` (`...vaultHandlers`) |
 | `src/mainview/vaultops.ts` | The view's commands: open, drop, export, `exportSubtreeDialog(pageId)`, `importIntoDialog(parentPageId)` |
-| `src/mainview/vaultview.ts` | `paintVault(host)`, the Files explorer (styles in `vault.css`) |
+| `src/mainview/vaultview.ts` | `paintVault(host)`, the explorer: vault folders › notes › pages (styles in `vault.css`) |
 
 **RPC** (`AppRPC` in `types.ts`):
 

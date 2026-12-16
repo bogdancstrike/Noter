@@ -32,9 +32,9 @@ Pictures, icons and drawings are stored inside the file, so there is never a fol
 | --- | --- |
 | **Note** | One file (\`.noter.html\`). It opens in a tab. A note holds pages. |
 | **Page** | One page of a note: a title, properties, and blocks. Pages nest inside pages to any depth, and a page can be a **directory** with a kind you name, such as *Project* or *Module*. |
-| **Vault** | A folder of notes on disk. It is \`~/Noter\` unless you pick another folder, for example an Obsidian vault. The **Files** tab of the sidebar shows it. |
+| **Vault** | A folder of notes on disk. It is \`~/Noter\` unless you pick another folder, for example an Obsidian vault. The sidebar's explorer shows it, with the open note's pages under it. |
 
-So there are two trees in the sidebar: **Pages** is the tree of pages *inside* the note in front, and **Files** is the folder of note files *on disk*. See [The sidebar](doc:window/sidebar).
+The sidebar shows one tree, the *explorer*: the folders and note files *on disk*, and under the note in front, the pages *inside* it. See [The sidebar](doc:window/sidebar).
 
 A note can hold a whole project (Project › Module › Page), or you can keep one note per topic in the vault and link between them. Both work; most people mix them.`,
     },
@@ -45,7 +45,7 @@ A note can hold a whole project (Project › Module › Page), or you can keep o
 2. Click the title at the top of the page and give it a name. \`F2\` renames the note itself (the name in the title bar).
 3. Start typing. Press \`/\` on an empty line to pick a block: a heading, a list, a table, a code block, a diagram, a Kanban board and more. Markdown works as you type: \`# \` makes a heading, \`- \` a list, \`[ ] \` a to-do. See [Writing](doc:writing/blocks).
 4. Add pages with the **+** at the top of the **Pages** tab, or \`Ctrl Alt N\`. See [Creating pages](doc:pages/creating).
-5. Press \`Ctrl S\` to save. The first time, Noter asks where; \`~/Noter\` is a good place, because the Files tab and Find in notes look there.
+5. Press \`Ctrl S\` to save. The first time, Noter asks where; \`~/Noter\` is a good place, because the explorer and Find in notes look there.
 
 The first time Noter starts, it opens a sample note (**File › Open sample** brings it back), so there is something to look at and copy from.`,
     },
@@ -120,17 +120,20 @@ Every menu entry is also a command in the [command palette](doc:search/palette),
     {
       id: "sidebar",
       title: "The sidebar",
-      body: `The sidebar has two tabs at the top:
+      body: `The sidebar is one tree, the **explorer**:
 
-- **Pages**: the pages of the note in front, as a tree. The header shows the note's name and small buttons: select several pages, show or hide the headings under the open page, and **+** to add a page. Below is a filter box: type to narrow the tree by title. Under the open page, its headings and drawings form an *outline*; click one to jump there. All about it in [Pages and directories](doc:pages/tree).
-- **Files**: the [vault folder](doc:pages/files-tab) on disk: folders, notes, Markdown files and canvases. Click a note to open it.
+- **Open notes** at the top: notes open from outside the vault, and ones not saved yet.
+- Then the [vault folder](doc:pages/files-tab) on disk: folders, notes, Markdown files and canvases. Click a note to open it.
+- The note in front unfolds into its **pages and directories**, right under its row; the caret beside it folds them away. Under the open page, its headings and drawings form an *outline*; click one to jump there. All about the pages in [Pages and directories](doc:pages/tree).
+
+The header shows the vault's name and small buttons: **+** to add a page, a directory, a note file or a folder; select several; fold every directory; show or hide the headings under the open page; and **⋯** for the vault (Refresh, Reveal in file manager, Change vault folder). The filter box below narrows files and pages together.
 
 \`Ctrl \\\` hides or shows the sidebar. Drag its right edge to make it wider or narrower (double-click the edge to reset it). See [Sidebar width](doc:pages/sidebar-size).`,
     },
     {
       id: "rail",
       title: "The slim bar (sidebar hidden)",
-      body: `When the sidebar is hidden (\`Ctrl \\\`, or **View › Show or hide the sidebar**), a slim bar stays where it was, with three buttons: show the sidebar again, open it on **Pages**, or open it on **Files**. That way the sidebar is always one click away, even on a narrow screen.`,
+      body: `When the sidebar is hidden (\`Ctrl \\\`, or **View › Show or hide the sidebar**), a slim bar stays where it was, with a button to show the sidebar again. That way the sidebar is always one click away, even on a narrow screen.`,
     },
     {
       id: "document-area",

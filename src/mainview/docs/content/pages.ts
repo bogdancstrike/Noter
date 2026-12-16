@@ -12,7 +12,7 @@ export const pagesChapter: DocChapter = {
     {
       id: "tree",
       title: "The page tree",
-      body: `The **Pages** tab of the sidebar shows the note's pages as a tree. Pages nest inside pages to any depth.
+      body: `In the sidebar's explorer, the note in front unfolds into its pages, as a tree under its row. Pages nest inside pages to any depth.
 
 - Click a page to open it. The directories above it are marked as its path.
 - Click the caret beside a page, or use \`→\` and \`←\`, to unfold or fold it. A folded page shows how many pages are inside it.
@@ -33,7 +33,7 @@ export const pagesChapter: DocChapter = {
     {
       id: "creating",
       title: "Adding pages",
-      body: `The **+** at the top of the Pages tab (or \`Ctrl Alt N\`, or **File › Add to this note…**) asks what to add:
+      body: `The **+** at the top of the explorer (or \`Ctrl Alt N\`, or **File › Add to this note…**) asks what to add:
 
 | Choice | What you get |
 | --- | --- |
@@ -76,18 +76,18 @@ Every move is one undo step (\`Ctrl Z\`).`,
 - \`F2\` with the tree focused, or **Rename** in the page menu, opens a dialog with the name (and, for a directory, its kind).
 - On the page itself, click its title and type.
 
-\`F2\` outside the tree and outside any text renames the **note** (the name in the title bar), not the page. In the **Files** tab, double-click or \`F2\` renames a file or folder on disk.`,
+\`F2\` outside the tree and outside any text renames the **note** (the name in the title bar), not the page. On a file or folder row of the explorer, double-click or \`F2\` renames it on disk.`,
     },
     {
       id: "multi-select",
       title: "Selecting several pages",
       body: `- \`Ctrl\`-click pages to add them to the selection; \`Shift\`-click picks every page between.
-- Or press the **Select several pages** button in the Pages header: every row gets a checkbox, and a click ticks instead of opening.
+- Or press the **Select several** button in the explorer's header: every row gets a checkbox, and a click ticks instead of opening.
 - \`Ctrl A\` in the tree selects every page shown (the filter narrows it first).
 
-While pages are selected, a bar at the foot of the sidebar says how many and offers **Create a graph from them**, **Export…**, **Move into…**, **Delete…** and **More actions** (Show them in the graph view, Duplicate, Clear the selection). Right-clicking a selected page gives the same menu. \`Esc\` or the **×** ends the selection.
+Files and folders of the vault are picked the same way (\`Ctrl\`- and \`Shift\`-click), and one selection can hold pages and files together.
 
-The **Files** tab selects several files the same way (\`Ctrl\`- and \`Shift\`-click) to move them together.`,
+While things are selected, a bar at the foot of the sidebar says what ("3 pages, 1 file selected") and offers the actions that fit: for pages **Create a graph from them**, **Export…**, **Move into…** and **Delete…**; for files **Move into…**, **Copy the paths**, **Open** and **Delete…**; **More actions** has the rest (Show them in the graph view, Duplicate, Copy links, Clear the selection). Right-clicking a selected row gives the same menu, and so does the command palette's **Selection** group. \`Esc\` or the **×** ends the selection. Deleting files moves them to the Trash, after the same confirmation.`,
     },
     {
       id: "deleting",
@@ -112,7 +112,7 @@ A delete is one undo step: \`Ctrl Z\` brings the pages back. Nothing is removed 
     {
       id: "outline",
       title: "The outline under the open page",
-      body: `Under the page in front, the tree lists its headings and drawings, indented by level. Click one to scroll there. The **Headings under the open page** button in the Pages header hides or shows this outline; the choice is remembered. \`Ctrl R\` jumps to a heading by name from anywhere (see [Go to](doc:search/go-to)).`,
+      body: `Under the page in front, the tree lists its headings and drawings, indented by level. Click one to scroll there. The **Headings under the open page** button in the explorer's header hides or shows this outline; the choice is remembered. \`Ctrl R\` jumps to a heading by name from anywhere (see [Go to](doc:search/go-to)).`,
     },
     {
       id: "sidebar-size",
@@ -121,12 +121,12 @@ A delete is one undo step: \`Ctrl Z\` brings the pages back. Nothing is removed 
     },
     {
       id: "files-tab",
-      title: "The Files tab",
-      body: `The **Files** tab shows the **vault folder**: \`~/Noter\` unless you choose another in [Settings › Files](doc:settings/files), for example an Obsidian vault. It lists folders, notes (\`.noter.html\`), Markdown files (\`.md\`) and canvases (\`.canvas\`).
+      title: "The explorer and the vault",
+      body: `The explorer shows the **vault folder**: \`~/Noter\` unless you choose another in [Settings › Files](doc:settings/files), for example an Obsidian vault. It lists folders, notes (\`.noter.html\`), Markdown files (\`.md\`) and canvases (\`.canvas\`).
 
-- Click a note to open it in a tab; the note in front is highlighted. A Markdown file or a canvas opens as a new, untitled note: Noter never writes over a \`.md\` or \`.canvas\` file.
-- The toolbar: **New note here**, **New folder**, **Refresh**, **Reveal in file manager**, **Change vault folder**.
-- Right-click a folder for New note, New folder, New from a template, Rename, Show in file manager, Copy the path; a file for Open, Rename, Show in file manager, Copy the path.
+- Click a note to open it in a tab (or bring its tab to the front); the note in front is highlighted and unfolds into its pages. A Markdown file or a canvas opens as a new, untitled note: Noter never writes over a \`.md\` or \`.canvas\` file.
+- The header: **+** (New note file, New folder, besides the kinds of page) and **⋯** (Refresh, Reveal in file manager, Change vault folder).
+- Right-click a folder for New note, New folder, New from a template, Rename, Show in file manager, Copy the path; a file for Open, Rename, Show in file manager, Copy the path, Open to the side, Move into… and Delete….
 - Drag files and folders onto a folder to move them on disk. Double-click or \`F2\` renames.
 - Keys: \`↑\` \`↓\` move, \`→\` opens a folder, \`←\` closes it, Enter opens.
 

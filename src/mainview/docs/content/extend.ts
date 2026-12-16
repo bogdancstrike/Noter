@@ -284,7 +284,7 @@ export const files: DocChapter = {
 | \`~/Noter/open.queue\` | Files waiting to be opened by the running window |
 | \`~/.cache/noter/\` | Helper environments for PDF export and \`.mpp\` reading, and \`tools/plantuml.jar\` (\`$XDG_CACHE_HOME/noter\` if that is set) |
 
-A few view preferences are kept in the app's own storage rather than in a file: the sidebar's width, whether it is hidden, the Pages or Files tab, the outline switch, which plugins are off, plugin settings, recently run commands, and the graph's layout and Display panel.`,
+A few view preferences are kept in the app's own storage rather than in a file: the sidebar's width, whether it is hidden, the folders open in the explorer, the outline switch, which plugins are off, plugin settings, recently run commands, and the graph's layout and Display panel.`,
     },
     {
       id: "format",
@@ -372,7 +372,7 @@ The error message shows the last lines WeasyPrint printed. Meanwhile you can ope
       title: "Questions people ask",
       body: `**Can I edit a note in another program?** The \`.noter.html\` is for reading anywhere and editing in Noter. To work elsewhere, export Markdown (or a vault), Word or JSON Canvas.
 
-**Can Noter open my Obsidian vault?** Yes: **File › Open a folder of Markdown**, or point the Files tab at it in Settings › Files. Noter never writes over \`.md\` files; saving makes a \`.noter.html\`.
+**Can Noter open my Obsidian vault?** Yes: **File › Open a folder of Markdown**, or point the explorer at it in Settings › Files. Noter never writes over \`.md\` files; saving makes a \`.noter.html\`.
 
 **Can it save \`.mpp\`?** No open tool can. Save as MS Project XML, which Microsoft Project opens without loss.
 

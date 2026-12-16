@@ -145,14 +145,25 @@ Predecessors, Resource Names, % Done.
 - Resource Names: `Ana, Dan[50%]`. A name nobody has yet becomes a new
   resource.
 - **Drag a row** — from anywhere on it, or its ⠿ handle — to move it with
-  its subtasks. The drop line shows where it lands; further right puts it
-  under the row above, further left brings it out. A ghost says what is
-  moving, and the sheet scrolls by itself near its top and bottom. Pick
-  several rows first (`Ctrl`-click, `Shift`-click) to move them together.
-- **Right-click** a row (or a bar in the chart) for the task menu: details,
-  rename, insert above or below, milestone, recurring task, indent,
-  outdent, move, fold, link, unlink, make a milestone or a task, auto or
-  manual scheduling, split, delete.
+  its subtasks, as pages move in the sidebar: the top of another row puts
+  it before that task, the bottom after it, the middle *into* it as its
+  last subtask (at any depth). A line (or a box, for into) and a label
+  — *Before “Design”*, *Into “Backend”* — show where it lands; over its
+  own subtasks it turns red, *Can't go here*. The dragged rows fade, the
+  sheet scrolls by itself near its top and bottom, holding over a folded
+  summary unfolds it, and `Esc` gives up. Pick several rows first
+  (`Ctrl`-click, `Shift`-click) to move them together. Each drop is one
+  undo step; links stay and the dates are worked out again.
+- **Right-click** a row (or a bar in the chart) for the task menu: open
+  details, rename, insert above or below, add a subtask, indent, outdent,
+  move, outline, convert to a milestone, *Link to…* (by type, then pick the
+  task), set progress, priority, assign, colour, scheduling, duplicate,
+  copy, cut, paste, delete (asking first when subtasks would go too). With
+  several rows picked it acts on all of them (and *Link in a chain*). A bar
+  adds *Remove dependency*; a link has its own menu (type, lag, remove);
+  empty space offers new task, paste, zoom, today and the view; a column's
+  heading sorts by it (within each summary), hides it or picks the columns.
+  The menu key or `Shift F10` opens the picked row's menu.
 - **Dates from a calendar.** Editing a Start or Finish cell drops a month
   calendar down beside it — days off shaded, today ringed, and the times
   of the working day when the plan works in hours. Pick a day, or keep
@@ -167,6 +178,7 @@ Predecessors, Resource Names, % Done.
 | --- | --- |
 | Drag a bar | Move the task. An auto task gets a *start no earlier than* constraint, as in Project; a manual one simply moves |
 | Drag a bar's right end | Change its duration |
+| Drag a bar's left end | Change its start, keeping its finish |
 | Drag the small handle at the bottom of a bar | Set % complete |
 | Drag the dot right of a bar onto another task | Link them, finish-to-start |
 | Click a link | Pick it; `Delete` removes it |
@@ -295,6 +307,9 @@ task, its level, and whether it is folded. In a Start or Finish cell,
 | `Alt Shift →` / `←` | Indent / outdent |
 | `Alt Shift ↑` / `↓` | Move up / down among its siblings |
 | `Alt →` / `←` | Unfold / fold a summary |
+| `Ctrl D` | Duplicate the picked tasks with their subtasks |
+| `Ctrl C` / `Ctrl X` / `Ctrl V` | Copy, cut, paste tasks (after the pick) |
+| Menu key, `Shift F10` | The picked task's menu |
 | `↑` `↓` (`Shift` to extend), `Home`, `End` | Move the pick |
 | `F2`, `Enter`, or any letter | Edit the name |
 | `Ctrl F2` / `Ctrl Shift F2` | Link the picked tasks in order / unlink them |

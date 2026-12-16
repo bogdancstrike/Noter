@@ -321,9 +321,9 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 ### Knowledge base (Obsidian-style)
 
 - **Local-first files**: notes are plain files wherever you save them;
-  the **Files** tab in the sidebar browses a vault folder (`~/Noter` by
-  default, or any Obsidian vault), with new note, new folder, refresh and
-  reveal in file manager.
+  the sidebar's **explorer** is one tree of the vault folder (`~/Noter` by
+  default, or any Obsidian vault) with the open note unfolding into its
+  pages; new note, new folder, refresh and reveal in file manager.
 - **Markdown in and out**: open a `.md` file or a whole **Obsidian vault**
   (folders become directories, front matter becomes properties, `[[links]]`
   resolve, pictures are pulled in); export a note as a vault folder or one
@@ -624,7 +624,7 @@ Keyboard**); `F1` opens the in-app **Documentation**, which has it too. The plan
 | [`ARCH.md`](ARCH.md) | How the code is laid out and the rules it keeps |
 | [`docs/TASKS.md`](docs/TASKS.md) | Every feature request of the current round and its status |
 | [`docs/BACKLOG.md`](docs/BACKLOG.md) | Step-by-step backlog |
-| [`docs/VAULT.md`](docs/VAULT.md) | Markdown, Obsidian vaults, JSON Canvas, the Files explorer |
+| [`docs/VAULT.md`](docs/VAULT.md) | Markdown, Obsidian vaults, JSON Canvas, the explorer |
 | [`docs/SEARCH.md`](docs/SEARCH.md) | Find bar, Find in notes, the index |
 | [`docs/BASES-EMBEDS-GRAPH.md`](docs/BASES-EMBEDS-GRAPH.md) | Embeds, Bases and the graph view |
 | [`docs/CODE-BLOCKS.md`](docs/CODE-BLOCKS.md) | Code blocks, languages, multiple cursors |
