@@ -1,4 +1,7 @@
 import { documentMarkup } from "./blocks";
+import { normalizeBase } from "./bases";
+import { normalizeEmbed } from "./embeds";
+import { CANVAS_PRINT_CSS, normalizeCanvasScene, sanitizeCanvasSvg } from "./canvas";
 import {
   defaultCanvas,
   emptyDiagram,
@@ -16,10 +19,13 @@ import {
 } from "./diagram";
 import { defaultPrint, emptyDoc, imageSource, newPage, paragraph } from "./document";
 import { renderGantt } from "./gantt";
+import { normalizeLevels } from "./pagetree";
+import { normalizeProperties } from "./properties";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
 import { assignUids, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
+import { codeTokenCss } from "./codehighlight";
 import {
   blankSequence,
   makeActor,
@@ -221,6 +227,7 @@ function pageCss(print: PrintSetup): string {
     font-size: 0.578em; background: none; padding: 0; color: #e2e8f0;
     white-space: pre; line-height: 1.5;
   }
+  ${codeTokenCss("pre")}
 
   /* Lines of their own inside inline text. The gaps hang below rather
      than above, so a line that lands at the top of a page does not
@@ -347,6 +354,24 @@ function pageCss(print: PrintSetup): string {
   .noter-plan__run { break-inside: avoid; margin-bottom: 6mm; }
   .noter-plan__run svg { display: block; width: 100%; height: auto; }
 
+  /* Embeds and bases ------------------------------------------- */
+  /* An embed is the other page's content behind a thin rule; a base
+     is a table per group. Both are drawn from the note at save time. */
+  .noter-embed { border-left: 2px solid var(--line); padding-left: 12px; margin: 0.8em 0; }
+  .noter-embed__head { font-size: 0.75em; color: var(--dim); margin: 0 0 0.3em; }
+  .noter-embed__head a { color: inherit; text-decoration: none; }
+  .noter-embed__why { font-size: 0.85em; color: var(--dim); font-style: italic; }
+  .noter-base { margin: 1em 0; }
+  .noter-base__title { font-weight: 600; margin: 0 0 0.4em; }
+  .noter-base__group { font-size: 0.8em; color: var(--dim); margin: 0.9em 0 0.3em; break-after: avoid; }
+  .noter-base__group strong { color: var(--ink); }
+  .noter-base__group span { margin-left: 4px; }
+  .noter-base__empty { font-size: 0.85em; color: var(--dim); font-style: italic; }
+  .noter-base td a { color: inherit; }
+
+  /* Canvases (shared/canvas.ts) ---------------------------------- */
+  ${CANVAS_PRINT_CSS}
+
   /* Pictures ----------------------------------------------------- */
   /* The width is a share of the text column, so it means the same on
      paper as on screen. A picture is kept whole across a break. */
@@ -405,6 +430,15 @@ function headMarkup(doc: NoterDoc, stamp: string): string {
 function withHead(markup: string, head: string): string {
   if (!head) return markup;
   return markup.replace(/(<section class="noter-sheet[^>]*>)/, (open) => `${open}${head}`);
+}
+
+/**
+ * The saved file's stylesheet, for drawing printed block markup inside
+ * the app (the block picker's previews, in a shadow root so it cannot
+ * touch the interface).
+ */
+export function printCss(print: PrintSetup): string {
+  return pageCss(print);
 }
 
 export function toHtml(doc: NoterDoc, savedAt = new Date()): string {
@@ -1249,6 +1283,19 @@ function normalizeBlock(raw: unknown): Block | null {
         caption: str(block.caption),
         project: normalizeProject(block.project),
       };
+    case "embed":
+      return normalizeEmbed(block, id);
+    case "base":
+      return normalizeBase(block, id);
+    // The scene is Excalidraw's own JSON: see shared/canvas.ts.
+    case "canvas":
+      return {
+        kind: "canvas",
+        id,
+        caption: str(block.caption),
+        scene: normalizeCanvasScene(block.scene),
+        svg: sanitizeCanvasSvg(block.svg),
+      };
     default:
       return null;
   }
@@ -1267,6 +1314,11 @@ function normalizePage(raw: unknown, fallbackTitle: string): DocPage {
     showTitle: bool(page.showTitle, role === "content"),
     role,
     orientation: oneOf(page.orientation, ["portrait", "landscape"] as const, "portrait"),
+    // Older notes have no tree: every page is at the top. The outline
+    // itself is repaired once all pages are read (`normalizeLevels`).
+    level: Math.max(0, Math.round(num(page.level, 0))),
+    folderKind: str(page.folderKind).trim().slice(0, 40),
+    properties: normalizeProperties(page.properties),
     blocks: blocks.length ? blocks : [paragraph()],
   };
 }
@@ -1325,7 +1377,7 @@ export function normalizeDoc(raw: unknown): NoterDoc | null {
     version: DOC_VERSION,
     title,
     print: normalizePrint(input.print),
-    pages: pages.length ? pages : [newPage("Page 1")],
+    pages: pages.length ? normalizeLevels(pages) : [newPage("Page 1")],
   };
 }
 

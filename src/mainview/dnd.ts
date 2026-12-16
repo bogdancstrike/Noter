@@ -18,7 +18,7 @@ import {
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
 import type { Block, DocPage, TableBlock } from "../shared/types";
 import { toast } from "./dom";
-import { blockRange, currentPage, dropEmptyTable, edit, paint, state, tablePick } from "./state";
+import { blockRange, currentPage, dropEmptyTable, edit, pages, paint, state, tablePick } from "./state";
 
 /**
  * Drag and drop, for everything in the document that has a handle.
@@ -58,7 +58,14 @@ type DropTarget =
   | { kind: "table"; blockId: string; at: number }
   | { kind: "list"; blockId: string; at: number }
   | { kind: "pages"; at: number }
+  | { kind: "tree"; pageId: string; placement: "before" | "after" | "inside" }
   | { kind: "page"; pageId: string };
+
+const TREE_MARKS = ["page--drop", "drop-before", "drop-after", "drop-inside"];
+
+function clearTreeMarks(): void {
+  sideHost?.querySelectorAll(".page--drop, .drop-before, .drop-after, .drop-inside").forEach((row) => row.classList.remove(...TREE_MARKS));
+}
 
 let payload: DragPayload | null = null;
 let target: DropTarget | null = null;
@@ -85,7 +92,7 @@ function finish(): void {
   target = null;
   line?.remove();
   line = null;
-  sideHost?.querySelectorAll(".page--drop").forEach((row) => row.classList.remove("page--drop"));
+  clearTreeMarks();
   document.body.classList.remove("dragging", "dragging--block", "dragging--rows", "dragging--columns", "dragging--page");
 }
 
@@ -101,7 +108,7 @@ export function mountDnd(sheet: HTMLElement, sidebar: HTMLElement): void {
       if (into && host.contains(into)) return;
       target = null;
       showLine(null);
-      host.querySelectorAll(".page--drop").forEach((row) => row.classList.remove("page--drop"));
+      clearTreeMarks();
     });
   }
   document.addEventListener("dragend", finish);
@@ -116,7 +123,7 @@ function over(event: DragEvent, host: HTMLElement): void {
   event.preventDefault();
   event.stopPropagation();
   if (event.dataTransfer) event.dataTransfer.dropEffect = event.ctrlKey || event.altKey ? "copy" : "move";
-  sideHost.querySelectorAll(".page--drop").forEach((row) => row.classList.remove("page--drop"));
+  clearTreeMarks();
   target = host === docHost ? sheetTarget(event) : sideTarget(event);
   if (host === docHost) autoScroll(event);
 }
@@ -214,10 +221,24 @@ function sideTarget(event: DragEvent): DropTarget | null {
   const rows = [...sideHost.querySelectorAll<HTMLElement>(".page[data-page]")];
   if (!rows.length || !payload) return null;
   if (payload.type === "page") {
-    const rects = rows.map((row) => row.getBoundingClientRect());
-    const at = gapIndex(rects, event.clientY, true);
-    across(rects, at, rows[0]!.parentElement!.getBoundingClientRect());
-    return { kind: "pages", at };
+    // In the tree: the top quarter of a row puts the page before it, the
+    // bottom quarter after it, the middle inside it. Below the last row:
+    // after the last top-level page.
+    showLine(null);
+    const row = under?.closest?.<HTMLElement>(".page[data-page]") ?? null;
+    if (!row) {
+      const last = [...rows].reverse().find((entry) => entry.getAttribute("aria-level") === "1") ?? rows.at(-1)!;
+      const bottom = rows.at(-1)!.getBoundingClientRect().bottom;
+      if (event.clientY < bottom) return null;
+      last.classList.add("drop-after");
+      return { kind: "tree", pageId: last.dataset.page!, placement: "after" };
+    }
+    if (row.dataset.page === payload.pageId) return null;
+    const box = row.getBoundingClientRect();
+    const y = (event.clientY - box.top) / box.height;
+    const placement = y < 0.25 ? "before" : y > 0.75 ? "after" : "inside";
+    row.classList.add(`drop-${placement}`);
+    return { kind: "tree", pageId: row.dataset.page!, placement };
   }
   showLine(null);
   const row = under?.closest?.<HTMLElement>(".page[data-page]");
@@ -424,6 +445,20 @@ function landRows(
 function landPage(pageId: string, where: DropTarget, copy: boolean): void {
   const source = state.doc.pages.find((entry) => entry.id === pageId);
   if (!source) return;
+
+  if (where.kind === "tree") {
+    if (copy) {
+      // Ctrl-drag: a copy of the branch goes there; the original stays.
+      pages.duplicate(pageId);
+      const copyId = state.pageId;
+      if (copyId !== pageId) pages.place(copyId, where.pageId, where.placement);
+      return;
+    }
+    if (!pages.place(pageId, where.pageId, where.placement)) {
+      toast("A page cannot go inside itself, or deeper than six levels", "error");
+    }
+    return;
+  }
 
   if (where.kind === "pages") {
     const pages = state.doc.pages;

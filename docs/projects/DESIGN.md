@@ -235,16 +235,26 @@ bytes are written to a scratch file first.
 is open (`state.plan.blockId`). Layout:
 
 ```
-┌ bar: name · Gantt | Network | Calendar | Resources | Project · Day/Week/Month ·    ┐
-│      Critical · Links · Baseline · Today · Export ▾ · Done                         │
-├ toolbar: + Task · + Milestone · Delete · Outdent · Indent · ↑ ↓ · Link · Unlink … ┤
+┌ bar: name · [Gantt|Network|Calendar|Resources|Usage|Project] tabs ·               ┐
+│      Undo Redo │ Discard Save Export ▾ │ Shortcuts F1 │ Done                       │
+├ toolbar: Add task Milestone Recurring │ ← → ↑ ↓ Outline ▾ │ Link Unlink Split │   ┤
+│          Delete ……… Day/Week/Month Critical Links Baseline ▾ Today │ filter Details│
+├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
 ├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
 ├ legend: a chip per phase ───────────────────────────────────────────────────────────┤
 │ sheet header (HTML)               ║ chart header (SVG, part "header")              │
 │ sheet rows (HTML, editable cells) ║ chart rows (SVG, part "body", interactive)     │
-├ task form: general · predecessors/successors · resources/constraint/notes ─────────┤
+├ task form: heading + facts · schedule · dependencies · resources and limits ───────┤
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+The bar is the same on every view; each view has its own toolbar row
+(the Gantt chart's above, the calendar's month arrows, the usage zoom).
+Toolbars and the tabs are one Tab stop each with arrow keys inside
+(roving focus); the sheet and chart together are an ARIA treegrid whose
+active row is the pick; the chart is `aria-hidden`, the sheet says it
+all. Styles are in `planner.css`, on index.css's theme variables, with
+the paper (sheet, chart) white in either theme.
 
 The chart body is the one scroller; the chart header and the sheet
 follow its scroll. Pointer work mutates nothing until the button comes

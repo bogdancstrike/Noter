@@ -1,0 +1,21 @@
+#!/bin/sh
+# postinst: after files are unpacked, refresh the system caches that
+# make the desktop see Noter's file types, menu entry and icon at once.
+# Every step is best effort (|| true): a missing tool must never make the
+# package fail to install. (On Debian and Ubuntu dpkg triggers usually do
+# this too; running them here covers systems where they are absent.)
+set -e
+
+if [ "$1" = "configure" ]; then
+  if command -v update-mime-database >/dev/null 2>&1; then
+    update-mime-database /usr/share/mime >/dev/null 2>&1 || true
+  fi
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+  fi
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  fi
+fi
+
+exit 0

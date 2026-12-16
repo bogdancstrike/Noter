@@ -1,0 +1,276 @@
+/**
+ * The view's side of Markdown vaults and JSON Canvas: the File menu's
+ * open and export commands, a dropped `.md`/`.canvas`, exporting one
+ * branch of the page tree, and importing files into the open note.
+ *
+ * Opening never needs a new path through the session store: a `.md`, a
+ * `.canvas` or a folder is handed to `file.open(path)`, and the Bun
+ * process (`bun/vault.ts`, via `readAny`) reads it into a new untitled
+ * note. A dropped file has no path, so it is converted here — the
+ * converters are DOM-free and live in `shared/` — and handed to
+ * `file.openText` as the document's JSON, which it opens as a note.
+ *
+ * See docs/VAULT.md for what each command writes and reads.
+ */
+import { canvasToDiagram } from "../shared/jsoncanvas";
+import { freshPages, markdownToDoc } from "../shared/markdown";
+import { diagramBlock, emptyDoc, newFolder, newPage, BLOCK_LABEL, blockSummary } from "../shared/document";
+import { insertUnder, subtree } from "../shared/pagetree";
+import { normalizeDoc } from "../shared/serialize";
+import type { DiagramBlock, DocPage, NoterDoc, VaultPick } from "../shared/types";
+import { h, modal, toast } from "./dom";
+import { docxRasters } from "./raster";
+import { edit, file, paint, rpc, state } from "./state";
+
+/** The note in front, as it would be saved (fields written back, tidied). */
+function snapshot(doc: NoterDoc = state.doc): NoterDoc {
+  return normalizeDoc(JSON.parse(JSON.stringify(doc))) ?? doc;
+}
+
+function report(result: { cancelled: boolean; message: string }): void {
+  if (result.message) toast(result.message, result.cancelled ? "error" : "ok");
+}
+
+/* ------------------------------------------------------------------ *
+ * Opening
+ * ------------------------------------------------------------------ */
+
+async function pickAndOpen(kind: VaultPick, reading: string): Promise<void> {
+  const { path } = await rpc.pickVaultSource({ kind });
+  if (!path) return;
+  toast(reading, "info");
+  await file.open(path);
+}
+
+/** File › Open a Markdown file: one `.md` as a new note. */
+export function openMarkdownFile(): Promise<void> {
+  return pickAndOpen("markdown", "Reading the Markdown…");
+}
+
+/** File › Open a folder of Markdown (an Obsidian vault) as one note. */
+export function openMarkdownFolder(): Promise<void> {
+  return pickAndOpen("folder", "Reading the folder…");
+}
+
+/** File › Open a JSON Canvas: a `.canvas` as a note holding the drawing. */
+export function openCanvasFile(): Promise<void> {
+  return pickAndOpen("canvas", "Reading the canvas…");
+}
+
+/** Whether a dropped file is one of ours: the window's drop handler asks. */
+export function isVaultFileName(name: string): boolean {
+  return /\.(md|markdown|canvas)$/i.test(name);
+}
+
+/** A `.md` or `.canvas` dropped on the window. Pictures it embeds by file name cannot come with it. */
+export async function openDroppedFile(item: File): Promise<void> {
+  const stem = item.name.replace(/\.(md|markdown|canvas)$/i, "");
+  try {
+    const text = await item.text();
+    let doc: NoterDoc;
+    if (/\.canvas$/i.test(item.name)) {
+      doc = emptyDoc(stem);
+      const page = newPage(stem, [diagramBlock(canvasToDiagram(text), stem)]);
+      page.orientation = "landscape";
+      doc.pages = [page];
+    } else {
+      doc = markdownToDoc(text, stem);
+    }
+    await file.openText(JSON.stringify(doc), item.name);
+  } catch (error) {
+    toast(`${item.name}: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Exporting the note
+ * ------------------------------------------------------------------ */
+
+/** File › Export as Markdown vault: a folder of `.md` files plus `attachments/`. */
+export async function exportMarkdownVault(doc: NoterDoc = state.doc): Promise<void> {
+  report(await rpc.exportMarkdown({ doc: snapshot(doc), mode: "vault" }));
+}
+
+/** File › Export Markdown (single file): the whole note, pictures inline. */
+export async function exportMarkdownFile(doc: NoterDoc = state.doc): Promise<void> {
+  report(await rpc.exportMarkdown({ doc: snapshot(doc), mode: "file" }));
+}
+
+function drawingsOf(doc: NoterDoc): { page: DocPage; block: DiagramBlock }[] {
+  return doc.pages.flatMap((page) =>
+    page.blocks.filter((block): block is DiagramBlock => block.kind === "diagram").map((block) => ({ page, block })),
+  );
+}
+
+/**
+ * File › Export JSON Canvas of a drawing. With a block id (a diagram
+ * block's own menu) that drawing; otherwise the only one, or a choice.
+ */
+export async function exportCanvasDialog(blockId?: string): Promise<void> {
+  const doc = snapshot();
+  const found = drawingsOf(doc);
+  const write = async (block: DiagramBlock) =>
+    report(await rpc.exportCanvas({ doc, blockId: block.id, filename: block.caption || doc.title }));
+  const named = blockId ? found.find((entry) => entry.block.id === blockId) : undefined;
+  if (named) return write(named.block);
+  if (!found.length) {
+    toast("This note has no drawings to export", "error");
+    return;
+  }
+  if (found.length === 1) return write(found[0]!.block);
+  modal("Export a drawing as JSON Canvas", (close) => [
+    h(
+      "div.modal__body",
+      {},
+      ...found.map((entry) =>
+        h("button.browser__row", {
+          text: `${entry.page.title} — ${blockSummary(entry.block) || entry.block.caption || BLOCK_LABEL.diagram}`,
+          onClick: () => {
+            close();
+            void write(entry.block);
+          },
+        }),
+      ),
+    ),
+    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
+  ]);
+}
+
+/* ------------------------------------------------------------------ *
+ * One branch of the page tree
+ * ------------------------------------------------------------------ */
+
+/**
+ * A page and everything under it as a note of its own: levels re-based
+ * so the page is at the top, titled after it. Links to pages outside
+ * the branch stay in the markup but lead nowhere in the copy.
+ */
+export function subtreeDoc(pageId: string, doc: NoterDoc = state.doc): NoterDoc | null {
+  const run = subtree(doc.pages, pageId);
+  if (!run.length) return null;
+  const base = run[0]!.level ?? 0;
+  const copy = snapshot({ ...doc, title: run[0]!.title || doc.title, pages: run.map((page) => ({ ...page, level: (page.level ?? 0) - base })) });
+  return copy;
+}
+
+type BranchFormat = "markdown" | "markdown-file" | "noter" | "pdf" | "docx";
+
+const BRANCH_FORMATS: { value: BranchFormat; label: string; hint: string }[] = [
+  { value: "markdown", label: "Markdown folder", hint: "Sub-pages become folders; pictures and drawings go in attachments/" },
+  { value: "markdown-file", label: "Markdown, one file", hint: "Every page a heading, pictures inline" },
+  { value: "noter", label: "Noter note (.noter.html)", hint: "A note of its own, this page at the top" },
+  { value: "pdf", label: "PDF", hint: "Printed through WeasyPrint" },
+  { value: "docx", label: "Word document", hint: "" },
+];
+
+/** Exports a branch in one format; the folder is asked for by the native panel. */
+export async function exportSubtree(pageId: string, format: BranchFormat): Promise<void> {
+  const doc = subtreeDoc(pageId);
+  if (!doc) return;
+  if (format === "markdown") return exportMarkdownVault(doc);
+  if (format === "markdown-file") return exportMarkdownFile(doc);
+  if (format === "pdf") toast("Rendering the PDF…", "info");
+  const rasters = format === "docx" ? await docxRasters(doc) : undefined;
+  const result = await rpc.exportFile({ doc, format: format === "noter" ? "html" : format, filename: doc.title, rasters });
+  toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
+}
+
+/**
+ * "Export this page and everything under it…": a choice of format,
+ * then the folder. For the sidebar's page menu.
+ */
+export function exportSubtreeDialog(pageId: string): void {
+  const run = subtree(state.doc.pages, pageId);
+  if (!run.length) return;
+  const count = run.length - 1;
+  modal(`Export “${run[0]!.title || "Untitled page"}”`, (close) => [
+    h(
+      "div.modal__body",
+      {},
+      h("p.vault-dialog__note", {
+        text: count ? `This page and the ${count} page${count === 1 ? "" : "s"} under it.` : "This page.",
+      }),
+      ...BRANCH_FORMATS.map((option) =>
+        h(
+          "button.vault-dialog__choice",
+          {
+            onClick: () => {
+              close();
+              void exportSubtree(pageId, option.value);
+            },
+          },
+          h("span.vault-dialog__label", { text: option.label }),
+          option.hint ? h("span.vault-dialog__hint", { text: option.hint }) : null,
+        ),
+      ),
+    ),
+    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
+  ]);
+}
+
+/* ------------------------------------------------------------------ *
+ * Importing into the open note
+ * ------------------------------------------------------------------ */
+
+const IMPORT_SOURCES: { kind: VaultPick; label: string; hint: string }[] = [
+  { kind: "folder", label: "A folder of Markdown…", hint: "Becomes a directory; its folders become directories too" },
+  { kind: "markdown", label: "A Markdown file…", hint: "Becomes one page" },
+  { kind: "note", label: "A Noter note (.noter.html)…", hint: "All its pages, in their tree" },
+  { kind: "canvas", label: "A JSON Canvas (.canvas)…", hint: "Becomes a page holding the drawing" },
+];
+
+/**
+ * Reads a file or folder and puts its pages into the open note, under
+ * `parentPageId` (at the end of the note for null), as one undo step.
+ * A folder arrives as a directory named after it, holding its tree.
+ */
+export async function importInto(parentPageId: string | null, kind: VaultPick): Promise<void> {
+  const { path } = await rpc.pickVaultSource({ kind });
+  if (!path) return;
+  toast("Reading…", "info");
+  const result = await rpc.readForImport({ path });
+  if (!result.doc) {
+    toast(result.message || "Nothing could be read", "error");
+    return;
+  }
+  let run = freshPages(result.doc.pages);
+  if (kind === "folder") {
+    const folder = newFolder(result.doc.title || "Imported", "Folder", 0);
+    run = [folder, ...run.map((page) => ({ ...page, level: (page.level ?? 0) + 1 }))];
+  }
+  if (!run.length) {
+    toast("There were no pages to import", "error");
+    return;
+  }
+  edit((doc) => {
+    doc.pages = insertUnder(doc.pages, parentPageId, run);
+  });
+  state.pageId = run[0]!.id;
+  paint();
+  toast(`${result.message}: ${run.length} page${run.length === 1 ? "" : "s"}`, "ok");
+}
+
+/** "Import here…": what to bring in, then the file. For the sidebar's page menu (null: at the end). */
+export function importIntoDialog(parentPageId: string | null): void {
+  const parent = parentPageId ? state.doc.pages.find((page) => page.id === parentPageId) : null;
+  modal(parent ? `Import into “${parent.title || "Untitled page"}”` : "Import into this note", (close) => [
+    h(
+      "div.modal__body",
+      {},
+      ...IMPORT_SOURCES.map((source) =>
+        h(
+          "button.vault-dialog__choice",
+          {
+            onClick: () => {
+              close();
+              void importInto(parentPageId, source.kind);
+            },
+          },
+          h("span.vault-dialog__label", { text: source.label }),
+          h("span.vault-dialog__hint", { text: source.hint }),
+        ),
+      ),
+    ),
+    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
+  ]);
+}

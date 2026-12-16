@@ -15,7 +15,10 @@ import type {
   SaveFormat,
   TableBlock,
   WindowAction,
+  ColorScheme,
+  PageProperty,
 } from "../shared/types";
+import { normalizeProperties } from "../shared/properties";
 import {
   BLOCK_LABEL,
   copyBlocks,
@@ -27,6 +30,21 @@ import {
   paragraph,
   projectDoc,
 } from "../shared/document";
+import { newFolder } from "../shared/document";
+import {
+  canIndent,
+  canOutdent,
+  hasChildren,
+  indentPage,
+  insertAfter,
+  insertUnder,
+  movePage,
+  outdentPage,
+  placePage,
+  removeSubtree,
+  subtree,
+  type PagePlacement,
+} from "../shared/pagetree";
 import { fitCanvas, newId } from "../shared/diagram";
 import {
   clipBlocks,
@@ -65,6 +83,13 @@ import { docxRasters } from "./raster";
  * keystroke and drag local, with no round trip in the way.
  */
 
+const schemeListeners: ((scheme: ColorScheme) => void)[] = [];
+
+/** Called when the desktop's light or dark preference changes. */
+export function onSystemScheme(listener: (scheme: ColorScheme) => void): void {
+  schemeListeners.push(listener);
+}
+
 const rpcConfig = Electroview.defineRPC<AppRPC>({
   // Requests that open a native dialog stay outstanding for as long as
   // the person stands in front of it. A deadline would only lose the reply.
@@ -79,6 +104,10 @@ const rpcConfig = Electroview.defineRPC<AppRPC>({
         void (async () => {
           for (const path of paths) await file.open(path);
         })();
+      },
+      // The desktop switched between light and dark (see bun/appearance.ts).
+      systemScheme: ({ scheme }: { scheme: ColorScheme }) => {
+        for (const listener of schemeListeners) listener(scheme);
       },
     },
   },
@@ -171,6 +200,16 @@ export interface Session {
   plan: PlannerUI;
   past: NoterDoc[];
   future: NoterDoc[];
+  /** Pages folded shut in the sidebar's tree. View state: not saved, not undone. */
+  collapsed: Set<string>;
+  /**
+   * Bumped by every change to the document. Whatever is derived from it
+   * and costly to redo — the search index, the draft on disk — compares
+   * revisions rather than documents.
+   */
+  revision: number;
+  /** Names this note's draft in ~/Noter/drafts (see `drafts.ts`). */
+  draftKey: string;
 }
 
 export interface UIState {
@@ -216,11 +255,34 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
     plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true, calendar: "", splitting: false },
     past: [],
     future: [],
+    collapsed: new Set(),
+    revision: 0,
+    draftKey: newId("draft"),
   };
 }
 
 const sessions: Session[] = [newSession(emptyDoc(), null)];
 let activeSessionId = sessions[0]!.id;
+
+/** The pages folded shut in the sidebar, for the note in front. */
+export function collapsedPages(): Set<string> {
+  return activeNote().collapsed;
+}
+
+/** Marks the note in front as changed: dirty, and a new revision. */
+function touch(): void {
+  const note = activeNote();
+  note.revision += 1;
+  state.dirty = true;
+  onChange(note);
+}
+
+let onChange: (note: Session) => void = () => {};
+
+/** Called after every change to a note (drafts listen here). */
+export function setChangeHook(hook: (note: Session) => void): void {
+  onChange = hook;
+}
 
 /** The note being edited. Every pane reads the document through this. */
 export function activeNote(): Session {
@@ -365,7 +427,7 @@ export function begin(): void {
 
 /** A change already applied to `state.doc`: mark dirty and repaint. */
 export function commit(...panes: Pane[]): void {
-  state.dirty = true;
+  touch();
   paint(...panes);
 }
 
@@ -379,7 +441,7 @@ export function edit(mutate: (doc: NoterDoc) => void, ...panes: Pane[]): void {
 /** A change in the middle of a drag: no new snapshot, canvas only. */
 export function live(mutate: (doc: NoterDoc) => void): void {
   mutate(state.doc);
-  state.dirty = true;
+  touch();
   paint("canvas");
 }
 
@@ -388,7 +450,7 @@ export function live(mutate: (doc: NoterDoc) => void): void {
  * repaints. One snapshot is taken when a field is first touched.
  */
 export function typed(): void {
-  state.dirty = true;
+  touch();
   paint("chrome");
 }
 
@@ -413,7 +475,10 @@ function restore(doc: NoterDoc): void {
   }
   if (state.plan.blockId && !findBlock(state.doc, state.plan.blockId)) state.plan.blockId = null;
   // Back where it was saved is not a change.
-  state.dirty = JSON.stringify(state.doc) !== activeNote().original;
+  const note = activeNote();
+  note.revision += 1;
+  state.dirty = JSON.stringify(state.doc) !== note.original;
+  onChange(note);
   paint();
 }
 
@@ -451,6 +516,18 @@ export function renameDoc(title: string): void {
 
 export const pages = {
   /**
+   * A page's properties, replaced as a whole (one undo step). The
+   * properties editor builds the new list; `normalizeProperties` keeps
+   * every value the shape its type says.
+   */
+  setProperties(id: string, properties: PageProperty[]): void {
+    edit((doc) => {
+      const page = doc.pages.find((entry) => entry.id === id);
+      if (page) page.properties = normalizeProperties(properties);
+    }, "doc");
+  },
+
+  /**
    * What the page is for when it prints, and which way round the sheet
    * goes. A cover carries no running head and no number; front matter
    * is headed but unnumbered, and the body starts again at one after
@@ -479,44 +556,117 @@ export const pages = {
     }, "doc", "sidebar");
   },
 
-  add(title = `Page ${state.doc.pages.length + 1}`): void {
+  /**
+   * Adds pages to the tree and goes to the first of them: as the last
+   * children of `parentId`, as siblings right after `afterId`'s subtree,
+   * or at the end of the note when neither is given. One undo step.
+   */
+  insert(run: DocPage[], where: { parentId?: string | null; afterId?: string | null } = {}): void {
+    if (!run.length) return;
+    edit((doc) => {
+      if (where.parentId) doc.pages = insertUnder(doc.pages, where.parentId, run);
+      else if (where.afterId) doc.pages = insertAfter(doc.pages, where.afterId, run);
+      else doc.pages = insertUnder(doc.pages, null, run);
+    });
+    if (where.parentId) collapsedPages().delete(where.parentId);
+    state.pageId = run[0]!.id;
+    state.blockId = run[0]!.blocks[0]?.id ?? null;
+    paint();
+  },
+
+  /** A blank page beside the current one (or inside `parentId`). */
+  add(title = `Page ${state.doc.pages.length + 1}`, parentId: string | null = null): void {
     const page = newPage(title);
-    edit((doc) => {
-      doc.pages.push(page);
-    });
-    state.pageId = page.id;
-    state.blockId = page.blocks[0]?.id ?? null;
-    paint();
+    this.insert([page], parentId ? { parentId } : { afterId: state.pageId });
   },
 
+  /** A directory ("Project", "Module" …), beside the current page or inside `parentId`. */
+  addFolder(title: string, kind: string, parentId: string | null = null): void {
+    const folder = newFolder(title, kind);
+    this.insert([folder], parentId ? { parentId } : { afterId: state.pageId });
+  },
+
+  /** Makes a page a directory of some kind, or (with "") an ordinary page again. */
+  setFolderKind(id: string, kind: string): void {
+    edit((doc) => {
+      const page = doc.pages.find((entry) => entry.id === id);
+      if (page) page.folderKind = kind.trim();
+    }, "sidebar", "doc");
+  },
+
+  indent(id: string): void {
+    if (!canIndent(state.doc.pages, id)) return;
+    edit((doc) => {
+      doc.pages = indentPage(doc.pages, id);
+    }, "sidebar", "doc");
+  },
+
+  outdent(id: string): void {
+    if (!canOutdent(state.doc.pages, id)) return;
+    edit((doc) => {
+      doc.pages = outdentPage(doc.pages, id);
+    }, "sidebar", "doc");
+  },
+
+  /** Moves a page with everything under it, next to or into another. */
+  place(id: string, targetId: string, placement: PagePlacement): boolean {
+    const next = placePage(state.doc.pages, id, targetId, placement);
+    if (next === state.doc.pages) return false;
+    edit((doc) => {
+      doc.pages = next;
+    }, "sidebar", "doc");
+    if (placement === "inside") collapsedPages().delete(targetId);
+    return true;
+  },
+
+  /** Shows or hides what is under a page in the sidebar. View state: no undo, not saved. */
+  toggleCollapsed(id: string, force?: boolean): void {
+    const collapsed = collapsedPages();
+    const fold = force ?? !collapsed.has(id);
+    if (fold) collapsed.add(id);
+    else collapsed.delete(id);
+    paint("sidebar");
+  },
+
+  /** Folds or unfolds every page that has pages under it. */
+  setAllCollapsed(fold: boolean): void {
+    const collapsed = collapsedPages();
+    collapsed.clear();
+    if (fold) state.doc.pages.forEach((page, index) => hasChildren(state.doc.pages, index) && collapsed.add(page.id));
+    paint("sidebar");
+  },
+
+  /** Copies a page and everything under it, placed right after it. */
   duplicate(id: string): void {
-    const source = state.doc.pages.find((page) => page.id === id);
-    if (!source) return;
-    const copy = JSON.parse(JSON.stringify(source)) as DocPage;
-    copy.id = `${source.id}c${Math.random().toString(36).slice(2, 6)}`;
-    copy.title = `${source.title} copy`;
-    copy.blocks = copyBlocks(copy.blocks);
-    edit((doc) => {
-      doc.pages.splice(doc.pages.findIndex((page) => page.id === id) + 1, 0, copy);
+    const source = subtree(state.doc.pages, id);
+    if (!source.length) return;
+    const copies = source.map((page) => {
+      const copy = JSON.parse(JSON.stringify(page)) as DocPage;
+      copy.id = newId("pg");
+      copy.blocks = copyBlocks(copy.blocks);
+      return copy;
     });
-    state.pageId = copy.id;
-    paint();
+    copies[0]!.title = `${source[0]!.title} copy`;
+    this.insert(copies, { afterId: id });
   },
 
+  /** Deletes a page and everything under it (one undo step brings them all back). */
   remove(id: string): void {
-    if (state.doc.pages.length === 1) {
+    const gone = subtree(state.doc.pages, id);
+    if (gone.length >= state.doc.pages.length) {
       toast("A note keeps at least one page", "error");
       return;
     }
     const at = state.doc.pages.findIndex((page) => page.id === id);
     edit((doc) => {
-      doc.pages = doc.pages.filter((page) => page.id !== id);
+      doc.pages = removeSubtree(doc.pages, id);
     });
-    if (state.pageId === id) {
-      state.pageId = state.doc.pages[Math.max(0, at - 1)]!.id;
+    if (gone.some((page) => page.id === state.pageId)) {
+      state.pageId = state.doc.pages[Math.max(0, Math.min(at, state.doc.pages.length) - 1)]!.id;
       state.blockId = null;
     }
     paint();
+    if (gone.length > 1) toast(`Deleted ${gone.length} pages \u00b7 ${navigator.platform.includes("Mac") ? "Cmd" : "Ctrl"} Z brings them back`, "ok");
   },
 
   rename(id: string, title: string): void {
@@ -527,14 +677,13 @@ export const pages = {
     }, "sidebar", "chrome");
   },
 
+  /** Moves a page (and what is under it) past its neighbouring sibling. */
   move(id: string, delta: number): void {
-    const at = state.doc.pages.findIndex((page) => page.id === id);
-    const to = at + delta;
-    if (at === -1 || to < 0 || to >= state.doc.pages.length) return;
+    const next = movePage(state.doc.pages, id, delta < 0 ? -1 : 1);
+    if (next === state.doc.pages) return;
     edit((doc) => {
-      const [page] = doc.pages.splice(at, 1);
-      doc.pages.splice(to, 0, page!);
-    }, "sidebar");
+      doc.pages = next;
+    }, "sidebar", "doc");
   },
 
   /** Puts a whole page on the clipboard. */
@@ -571,8 +720,18 @@ export const pages = {
     toast(`Pasted ${clipLabel(clip)} as a page`, "ok");
   },
 
+  /**
+   * Goes to a page. The studio and the planner are modes over the page
+   * in front, so going to another page leaves them: the sidebar is the
+   * way back to the pages from either.
+   */
   select(id: string): void {
-    if (state.pageId === id) return;
+    if (studioOpen()) studio.close();
+    if (plannerOpen()) planner.close();
+    if (state.pageId === id) {
+      paint("sidebar", "doc", "chrome");
+      return;
+    }
     state.pageId = id;
     state.blockId = null;
     paint("sidebar", "doc", "chrome");
@@ -1027,6 +1186,27 @@ export const blocks = {
     return block.id;
   },
 
+  /**
+   * Puts a ready-made block on the page after `afterId` (at the end when
+   * null). With `replaceId` naming an empty paragraph — where "/" was
+   * typed — the block takes its place instead. One undo step.
+   */
+  place(block: Block, afterId: string | null, replaceId: string | null = null): string {
+    const page = currentPage();
+    edit(() => {
+      const replaced = replaceId ? page.blocks.findIndex((entry) => entry.id === replaceId) : -1;
+      if (replaced !== -1 && blankParagraph(page.blocks[replaced])) {
+        page.blocks.splice(replaced, 1, block);
+        return;
+      }
+      const at = afterId ? page.blocks.findIndex((entry) => entry.id === afterId) : -1;
+      if (at === -1) page.blocks.push(block);
+      else page.blocks.splice(at + 1, 0, block);
+    }, "doc", "sidebar");
+    state.blockId = block.id;
+    return block.id;
+  },
+
   remove(id: string): void {
     const page = currentPage();
     const at = page.blocks.findIndex((block) => block.id === id);
@@ -1366,6 +1546,7 @@ export const tabs = {
       if (!(await guard("closing this note"))) return false;
     }
     sessions.splice(at, 1);
+    onClosed(session);
     if (!sessions.length) sessions.push(newSession(emptyDoc(), null));
     if (activeSessionId === id) {
       activeSessionId = sessions[Math.min(at, sessions.length - 1)]!.id;
@@ -1432,6 +1613,15 @@ export const file = {
   async new(): Promise<void> {
     adopt(emptyDoc(), null);
     toast("New note");
+  },
+
+  /**
+   * Opens a document made in the view (a template, an import) as a new,
+   * unsaved note in its own tab. `path` names a file it should save to,
+   * for a template being edited in ~/Noter/templates.
+   */
+  openDoc(doc: NoterDoc, path: string | null = null): void {
+    adopt(normalizeDoc(doc) ?? doc, path);
   },
 
   /**
@@ -1529,6 +1719,7 @@ export const file = {
     state.path = result.path;
     state.dirty = false;
     activeNote().original = JSON.stringify(state.doc);
+    onChange(activeNote()); // saved: its draft goes
     void refreshRecent();
     void refreshTitle();
     paint("chrome");
@@ -1547,6 +1738,7 @@ export const file = {
     state.path = result.path;
     state.dirty = false;
     activeNote().original = JSON.stringify(state.doc);
+    onChange(activeNote()); // saved: its draft goes
     void refreshRecent();
     void refreshTitle();
     paint("chrome");
@@ -1674,9 +1866,46 @@ export function setSaveAsPrompt(prompt: () => Promise<boolean>): void {
  * Window chrome
  * ------------------------------------------------------------------ */
 
+/**
+ * What happens before the window closes. By default every unsaved note
+ * is offered for saving; with drafts on (`drafts.ts`), nothing is asked
+ * and the drafts bring the unsaved notes back next time.
+ */
+let beforeQuit: () => Promise<boolean> = () => guardEvery("quitting");
+
+export function setBeforeQuit(hook: () => Promise<boolean>): void {
+  beforeQuit = hook;
+}
+
+let onClosed: (note: Session) => void = () => {};
+
+/** Called when a note's tab is closed (after any question about saving it). */
+export function setClosedHook(hook: (note: Session) => void): void {
+  onClosed = hook;
+}
+
+/** Every open note, in tab order (for drafts and Find in Notes). */
+export function allNotes(): readonly Session[] {
+  return sessions;
+}
+
+/**
+ * Brings back a note that was left unsaved when Noter last closed: it
+ * opens in a tab, still marked unsaved, still pointing at its file.
+ */
+export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFormat, key: string, original: string | null): void {
+  const note = adopt(doc, path, format);
+  note.draftKey = key;
+  // What Discard changes goes back to: the file as it is on disk, when known.
+  if (original !== null) note.original = original;
+  note.dirty = JSON.stringify(doc) !== note.original;
+  note.revision += 1;
+  paint();
+}
+
 export const windowChrome = {
   async control(action: WindowAction): Promise<void> {
-    if (action === "close" && !(await guardEvery("quitting"))) return;
+    if (action === "close" && !(await beforeQuit())) return;
     const result = await rpc.windowControl({ action });
     state.maximized = result.maximized;
   },

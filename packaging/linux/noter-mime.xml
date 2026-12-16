@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  File types Noter opens, for shared-mime-info.
+  Installed as /usr/share/mime/packages/noter.xml; postinst/postrm run
+  update-mime-database so the desktop sees changes at once.
+
+  Keep in step with:
+    - MimeType= in noter.desktop (every type here should be listed there)
+    - scripts/install-desktop.sh (the per-user, no-root variant)
+
+  Noter does not claim .xml, .xlsx or .csv: they belong to other
+  applications and are opened from Noter's Project menu instead.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <!-- .mpp is also Musepack audio on most systems: a heavier glob, and
+       the OLE compound-file header every Project file starts with. -->
+  <mime-type type="application/vnd.ms-project">
+    <comment>Microsoft Project plan</comment>
+    <sub-class-of type="application/x-ole-storage"/>
+    <magic priority="80">
+      <match type="string" value="\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" offset="0"/>
+    </magic>
+    <glob pattern="*.mpp" weight="80"/>
+    <glob pattern="*.mpt" weight="80"/>
+  </mime-type>
+  <mime-type type="application/x-mpx">
+    <comment>MPX project plan</comment>
+    <glob pattern="*.mpx"/>
+  </mime-type>
+  <!-- A note is a standalone HTML page with the document JSON embedded:
+       still HTML to a browser, a Noter note to the file manager. -->
+  <mime-type type="application/x-noter-note">
+    <comment>Noter note</comment>
+    <sub-class-of type="text/html"/>
+    <glob pattern="*.noter.html" weight="80"/>
+  </mime-type>
+  <mime-type type="application/x-primavera-xer">
+    <comment>Primavera project plan</comment>
+    <glob pattern="*.xer"/>
+  </mime-type>
+  <mime-type type="application/x-projectlibre">
+    <comment>ProjectLibre project plan</comment>
+    <glob pattern="*.pod"/>
+  </mime-type>
+  <mime-type type="application/x-ganttproject">
+    <comment>GanttProject plan</comment>
+    <glob pattern="*.gan"/>
+  </mime-type>
+</mime-info>

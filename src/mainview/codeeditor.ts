@@ -1,0 +1,300 @@
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import {
+  addCursorAbove,
+  addCursorBelow,
+  copyLineDown,
+  defaultKeymap,
+  deleteLine,
+  history,
+  historyKeymap,
+  indentLess,
+  indentMore,
+  moveLineDown,
+  moveLineUp,
+  selectLine,
+  simplifySelection,
+  toggleComment,
+} from "@codemirror/commands";
+import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
+import { highlightSelectionMatches, selectNextOccurrence, selectSelectionMatches } from "@codemirror/search";
+import { Compartment, EditorSelection, EditorState, type SelectionRange, type StateCommand } from "@codemirror/state";
+import {
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+  type Command,
+  type KeyBinding,
+} from "@codemirror/view";
+import { classHighlighter } from "@lezer/highlight";
+import { codeTokenCss } from "../shared/codehighlight";
+import { languageNow, loadLanguage } from "./codelangs";
+
+/**
+ * The code block's editor: CodeMirror 6 with a Sublime Text keymap.
+ *
+ * Highlighting uses `classHighlighter`, so tokens carry the same
+ * `tok-*` classes the saved file's static highlighter writes, and one
+ * palette (`codeTokenCss`) colours both.
+ *
+ * Undo: while the editor has focus, Ctrl Z / Ctrl Shift Z / Ctrl Y are
+ * CodeMirror's own history, keystroke by keystroke. The app's
+ * whole-document undo gets one snapshot per visit — `onChange`'s first
+ * call after a focus is the caller's cue to `begin()` — so after leaving
+ * the block a single Ctrl Z takes back everything typed in it.
+ */
+
+export interface CodeEditorOptions {
+  text: string;
+  /** Anything `languageFor` understands: "python", "sh", "Dockerfile". */
+  language: string;
+  /** Every change to the text. `first` is true for the first change since focus. */
+  onChange?: (text: string, first: boolean) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  /** Sees a keydown before CodeMirror does; return true to take it. */
+  onKey?: (event: KeyboardEvent) => boolean | void;
+}
+
+export interface CodeEditor {
+  readonly view: EditorView;
+  setLanguage(language: string): Promise<void>;
+  setText(text: string): void;
+  focus(): void;
+  destroy(): void;
+}
+
+/* ------------------------------------------------------------------ *
+ * Sublime commands CodeMirror lacks
+ * ------------------------------------------------------------------ */
+
+/** Alt F3: every occurrence of the selection (or the word at the caret). */
+const selectAllOccurrences: Command = (view) => {
+  const { state } = view;
+  let main = state.selection.main;
+  if (main.empty) {
+    const word = state.wordAt(main.head);
+    if (!word) return false;
+    main = EditorSelection.range(word.from, word.to);
+  }
+  if (state.selection.ranges.length > 1 || main !== state.selection.main) {
+    view.dispatch({ selection: EditorSelection.create([main]) });
+  }
+  return selectSelectionMatches(view);
+};
+
+/** Ctrl Shift L: one caret at the end of every line a selection covers. */
+const splitSelectionIntoLines: StateCommand = ({ state, dispatch }) => {
+  if (state.selection.ranges.every((r) => r.empty)) return false;
+  const ranges: SelectionRange[] = [];
+  for (const range of state.selection.ranges) {
+    if (range.empty) {
+      ranges.push(range);
+      continue;
+    }
+    const first = state.doc.lineAt(range.from).number;
+    let last = state.doc.lineAt(range.to).number;
+    // A selection ending at the very start of a line does not cover it.
+    if (last > first && state.doc.line(last).from === range.to) last--;
+    for (let n = first; n <= last; n++) {
+      ranges.push(EditorSelection.cursor(Math.min(state.doc.line(n).to, range.to)));
+    }
+  }
+  dispatch(state.update({ selection: EditorSelection.create(ranges), scrollIntoView: true, userEvent: "select" }));
+  return true;
+};
+
+/** Tab: indent a selection, or insert one indent unit at every caret. */
+const tabKey: StateCommand = ({ state, dispatch }) => {
+  if (state.selection.ranges.some((r) => !r.empty)) return indentMore({ state, dispatch });
+  dispatch(state.update(state.replaceSelection(state.facet(indentUnit)), { scrollIntoView: true, userEvent: "input" }));
+  return true;
+};
+
+/** Ahead of CodeMirror's defaults, so these win where both bind a key. */
+const sublimeKeymap: KeyBinding[] = [
+  { key: "Mod-d", run: selectNextOccurrence, preventDefault: true },
+  { key: "Alt-F3", run: selectAllOccurrences, preventDefault: true },
+  { key: "Shift-Mod-l", run: splitSelectionIntoLines, preventDefault: true },
+  { key: "Mod-Alt-ArrowUp", run: addCursorAbove, preventDefault: true },
+  { key: "Mod-Alt-ArrowDown", run: addCursorBelow, preventDefault: true },
+  { key: "Escape", run: simplifySelection },
+  { key: "Mod-/", run: toggleComment, preventDefault: true },
+  { key: "Shift-Mod-k", run: deleteLine, preventDefault: true },
+  { key: "Shift-Mod-ArrowUp", run: moveLineUp, preventDefault: true },
+  { key: "Shift-Mod-ArrowDown", run: moveLineDown, preventDefault: true },
+  { key: "Shift-Mod-d", run: copyLineDown, preventDefault: true },
+  { key: "Mod-l", run: selectLine, preventDefault: true },
+  { key: "Mod-]", run: indentMore, preventDefault: true },
+  { key: "Mod-[", run: indentLess, preventDefault: true },
+  { key: "Tab", run: tabKey, preventDefault: true },
+  { key: "Shift-Tab", run: indentLess, preventDefault: true },
+];
+
+/**
+ * App-wide shortcuts that still reach the window from inside a code
+ * block when CodeMirror does not use them: file commands, tabs, the
+ * command palette, find. Everything else stops at the editor, so Ctrl D
+ * here never duplicates the block and Ctrl B never runs a rich-text
+ * command over CodeMirror's DOM.
+ */
+const PASS_THROUGH = new Set(["s", "n", "o", "w", "q", "p", "f", "g", ",", "tab"]);
+
+function leaksToApp(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented) return false;
+  if (event.key === "Escape" || /^F\d{1,2}$/.test(event.key)) return true;
+  if (!(event.ctrlKey || event.metaKey)) return false;
+  return PASS_THROUGH.has(event.key.toLowerCase());
+}
+
+/* ------------------------------------------------------------------ *
+ * Look
+ * ------------------------------------------------------------------ */
+
+const theme = EditorView.theme(
+  {
+    "&": { color: "#e2e8f0", backgroundColor: "transparent", fontSize: "13px" },
+    "&.cm-focused": { outline: "none" },
+    ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.55" },
+    ".cm-content": { caretColor: "#f8fafc", padding: "6px 0 14px" },
+    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#f8fafc", borderLeftWidth: "2px" },
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+      { backgroundColor: "#334a6b" },
+    ".cm-gutters": { backgroundColor: "transparent", color: "#4b5b73", border: "none" },
+    ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 14px", minWidth: "28px" },
+    ".cm-activeLine": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
+    ".cm-activeLineGutter": { backgroundColor: "transparent", color: "#94a3b8" },
+    ".cm-selectionMatch": { backgroundColor: "rgba(250, 204, 21, 0.16)" },
+    "&.cm-focused .cm-matchingBracket": { backgroundColor: "rgba(148, 163, 184, 0.28)", outline: "none" },
+    "&.cm-focused .cm-nonmatchingBracket": { backgroundColor: "rgba(244, 63, 94, 0.3)" },
+  },
+  { dark: true },
+);
+
+let tokenCssInstalled = false;
+function installTokenCss(): void {
+  if (tokenCssInstalled) return;
+  tokenCssInstalled = true;
+  const style = document.createElement("style");
+  style.id = "code-tokens";
+  style.textContent = codeTokenCss(".cm-editor");
+  document.head.appendChild(style);
+}
+
+/* ------------------------------------------------------------------ *
+ * Mounting
+ * ------------------------------------------------------------------ */
+
+/**
+ * Live editors. The sheet is rebuilt wholesale on structural changes
+ * with no teardown hook, so editors whose DOM has left the page are
+ * destroyed on the next mount (CodeMirror keeps document-level
+ * listeners that would otherwise leak).
+ */
+const live = new Set<EditorView>();
+
+function sweep(): void {
+  for (const view of live) {
+    if (!view.dom.isConnected) {
+      live.delete(view);
+      view.destroy();
+    }
+  }
+}
+
+export function mountCodeEditor(host: HTMLElement, options: CodeEditorOptions): CodeEditor {
+  installTokenCss();
+  sweep();
+  const language = new Compartment();
+  let first = true;
+  let requested = options.language;
+
+  const view = new EditorView({
+    parent: host,
+    state: EditorState.create({
+      doc: options.text,
+      extensions: [
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        highlightSpecialChars(),
+        history(),
+        drawSelection(),
+        dropCursor(),
+        EditorState.allowMultipleSelections.of(true),
+        EditorState.tabSize.of(4),
+        indentUnit.of("    "),
+        indentOnInput(),
+        bracketMatching(),
+        closeBrackets(),
+        rectangularSelection(), // Alt drag
+        crosshairCursor(), // the crosshair while Alt is down
+        highlightActiveLine(),
+        highlightSelectionMatches(),
+        syntaxHighlighting(classHighlighter),
+        language.of(languageNow(options.language) ?? []),
+        EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
+        theme,
+        EditorView.domEventHandlers({
+          keydown: (event) => options.onKey?.(event) === true,
+          focus: () => {
+            first = true;
+            options.onFocus?.();
+          },
+          blur: () => {
+            options.onBlur?.();
+          },
+        }),
+        keymap.of([...sublimeKeymap, ...closeBracketsKeymap, ...historyKeymap, ...defaultKeymap]),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return;
+          const wasFirst = first;
+          first = false;
+          options.onChange?.(update.state.doc.toString(), wasFirst);
+        }),
+      ],
+    }),
+  });
+  live.add(view);
+
+  // CodeMirror's keymap runs on the content element; by the time the
+  // event bubbles to the editor's root it is settled whether it was used.
+  const stopLeaks = (event: KeyboardEvent) => {
+    if (!leaksToApp(event)) event.stopPropagation();
+  };
+  view.dom.addEventListener("keydown", stopLeaks);
+  // The sheet's own paste and copy handlers are for rich text and blocks.
+  for (const type of ["paste", "copy", "cut"] as const) {
+    view.dom.addEventListener(type, (event) => event.stopPropagation());
+  }
+
+  const setLanguage = async (name: string) => {
+    requested = name;
+    const support = await loadLanguage(name);
+    if (requested !== name || !live.has(view)) return;
+    view.dispatch({ effects: language.reconfigure(support ?? []) });
+  };
+  // Built-ins are ready at once; a plugin language may still be loading.
+  if (!languageNow(options.language)) void setLanguage(options.language);
+
+  return {
+    view,
+    setLanguage,
+    setText(text: string) {
+      if (text === view.state.doc.toString()) return;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    },
+    focus() {
+      view.focus();
+    },
+    destroy() {
+      live.delete(view);
+      view.destroy();
+    },
+  };
+}

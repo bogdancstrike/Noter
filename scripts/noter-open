@@ -27,5 +27,10 @@ if [ -z "$launcher" ]; then
   echo "Noter is not built yet: run 'bun run build' in $repo" >&2
   exit 1
 fi
+# Electrobun loads the window icon from "Resources/appIcon.png" relative
+# to bin/, the launcher's working directory; give it that path (see
+# packaging/linux/build-deb.sh).
+bindir="$(dirname "$launcher")"
+[ -e "$bindir/Resources" ] || ln -s ../Resources "$bindir/Resources" 2>/dev/null
 cd "$repo" || exit 1
 nohup "$launcher" >/dev/null 2>&1 &

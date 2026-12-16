@@ -87,9 +87,10 @@ Click a summary's caret in the chart to fold it right there.
 ## The planner
 
 The bar across the top holds the plan's name (click to rename), the
-views, **Undo** and **Redo**, **Discard changes**, **Save** (with an
-orange dot while there are unsaved changes), **Export** and **Done** (or
-`Esc`). Everything you do is on the note's undo stack: the buttons,
+views as tabs, **Undo** and **Redo**, **Discard changes**, **Save** (with
+an orange dot while there are unsaved changes), **Export**, **Shortcuts**
+(`F1`) and **Done** (or `Esc`). The bar is the same on every view; what
+belongs to one view is on that view's own toolbar. Everything you do is on the note's undo stack: the buttons,
 `Ctrl Z` and `Ctrl Shift Z` all step through it, and undoing back to what
 was saved clears the unsaved dot.
 
@@ -106,11 +107,16 @@ widen the sheet.
 
 Above the chart:
 
-- **The toolbar**: + Task, + Milestone, Delete, Outdent, Indent, move
-  up and down, Recurring, Split, Link, Unlink, **Outline**, Set or Clear
-  baseline; then the view — Day / Week / Month, **Critical path**,
-  **Links**, **Baseline**, **Today** — and the **filter** box (tasks by
-  name or WBS number; their summaries stay for context).
+- **The toolbar**, in groups: **Add task**, Milestone, Recurring (a new
+  task or milestone has its name ready to type over); Outdent, Indent,
+  move up and down, **Outline**; Link, Unlink, Split; Delete. Then the
+  view — Day / Week / Month, **Critical path**, **Links**, **Baseline**
+  (set it, show it, clear it), **Today** — the **filter** box (tasks by
+  name or WBS number; their summaries stay for context) and **Details**.
+  On a narrower planner the less-used buttons fold to their icons; each
+  still says its name and key in its tooltip.
+- A new plan shows **Add the first task** over the empty sheet, and the
+  sheet always ends in an **Add task** row that adds one at the end.
 - **Outline** folds and unfolds: *Fold selected* (the picked summaries,
   or the summaries the picked tasks are in), *Unfold selected* (all levels
   under them), *Fold all*, *Unfold all*, and *Show level 1, 1–2, 1–3 …*
@@ -176,8 +182,9 @@ everything about the picked task: name, auto or manual, duration, start,
 finish, % complete, milestone, bar colour; its predecessors with type
 and lag, and its successors (click one to go there); its resources with
 units; its constraint (as soon as possible, start no earlier than, must
-start on …) and notes. The line at the top gives its ID, WBS, length,
-and slack, or says it is critical.
+start on …) and notes. Its heading gives the task's number and name, then
+its WBS, length, and slack, or says it is critical; the × beside them
+hides the form.
 
 ### Hours, times of day and calendars
 
@@ -268,9 +275,18 @@ many hours a day, and holidays.
 
 ## Keys
 
-All of these are in the app: **Keys** in the planner's bar, or `?` or
+All of these are in the app: **Shortcuts** in the planner's bar, or `?` or
 `F1` in the planner, lists the planner's shortcuts (and, one click on,
 all of Noter's); **View → Planner keyboard shortcuts** does the same.
+
+Everything in the planner can be reached without the mouse. `Tab` goes
+from the view tabs to the bar's buttons, the toolbar, the filter and the
+task sheet; inside a toolbar or the tabs, `←` and `→` move along it and
+`Enter` or `Space` presses. Menus (Export, Outline, Baseline) open with
+`Enter` or `↓` and are walked with the arrows. The task sheet is one
+stop: the arrows move the pick in it, and a screen reader reads each
+task, its level, and whether it is folded. In a Start or Finish cell,
+`Alt ↓` goes into the calendar beside it.
 
 | Key | Does |
 | --- | --- |

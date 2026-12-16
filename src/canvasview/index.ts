@@ -1,0 +1,425 @@
+/**
+ * The canvas view: Excalidraw, on its own page.
+ *
+ * This is a second Electrobun view (`views://canvasview/index.html`),
+ * loaded in an <iframe> by the editor (`mainview/canvasframe.ts`), so
+ * React and Excalidraw never enter the main bundle. It owns nothing: the
+ * editor sends a scene in, and every change goes back out as a message
+ * (`ToCanvas` / `FromCanvas` in shared/canvas.ts). Fonts are served from
+ * this view's own folder (`fonts/`, copied by electrobun.config.ts) —
+ * `EXCALIDRAW_ASSET_PATH` is set in index.html before this loads — so
+ * nothing is fetched from the network. See docs/CANVAS.md.
+ */
+import { createElement as h, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  CaptureUpdateAction,
+  Excalidraw,
+  MainMenu,
+  exportToBlob,
+  exportToSvg,
+  getSceneVersion,
+} from "@excalidraw/excalidraw";
+import type {
+  AppState,
+  BinaryFileData,
+  BinaryFiles,
+  ExcalidrawImperativeAPI,
+  ExcalidrawInitialDataState,
+  LibraryItems,
+} from "@excalidraw/excalidraw/types";
+import {
+  CANVAS_APPSTATE_KEYS,
+  CANVAS_TAG,
+  type CanvasMenuAction,
+  type CanvasScene,
+  type CanvasTheme,
+  type FromCanvas,
+  type ToCanvas,
+} from "../shared/canvas";
+
+type Element = { id: string; isDeleted?: boolean; fileId?: string | null };
+
+let api: ExcalidrawImperativeAPI | null = null;
+
+function post(message: FromCanvas): void {
+  window.parent.postMessage({ ...message, tag: CANVAS_TAG }, "*");
+}
+
+/* ------------------------------------------------------------------ *
+ * Scenes in and out
+ * ------------------------------------------------------------------ */
+
+/** Excalidraw keeps zoom as `{ value }`; the saved scene keeps a number. */
+function toExcalidrawAppState(appState: CanvasScene["appState"]): Partial<AppState> {
+  const out: Record<string, unknown> = { ...appState };
+  if (typeof appState.zoom === "number") out.zoom = { value: appState.zoom };
+  else delete out.zoom;
+  return out as Partial<AppState>;
+}
+
+function pickAppState(appState: AppState): CanvasScene["appState"] {
+  const source = appState as unknown as Record<string, unknown>;
+  const out: CanvasScene["appState"] = {};
+  for (const key of CANVAS_APPSTATE_KEYS) {
+    const value = key === "zoom" ? appState.zoom?.value : source[key];
+    if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+      out[key] = value as string | number | boolean | null;
+    }
+  }
+  return out;
+}
+
+function sceneOf(elements: readonly Element[], appState: AppState, files: BinaryFiles): CanvasScene {
+  const live = elements.filter((element) => !element.isDeleted);
+  const wanted = new Set(live.map((element) => element.fileId).filter(Boolean) as string[]);
+  const kept: CanvasScene["files"] = {};
+  for (const [id, file] of Object.entries(files)) {
+    if (!wanted.has(id)) continue;
+    kept[id] = { id, mimeType: file.mimeType, dataURL: file.dataURL, created: file.created };
+  }
+  // A structured clone of Excalidraw's frozen objects, as plain JSON.
+  return JSON.parse(JSON.stringify({ elements: live, appState: pickAppState(appState), files: kept })) as CanvasScene;
+}
+
+/** What counts as a change: the drawing and its settings, but not where it is scrolled to. */
+function signature(elements: readonly Element[], appState: CanvasScene["appState"], files: object): string {
+  const settings = { ...appState };
+  delete settings.scrollX;
+  delete settings.scrollY;
+  delete settings.zoom;
+  return `${getSceneVersion(elements as never)}|${elements.length}|${Object.keys(files).sort().join(",")}|${JSON.stringify(settings)}`;
+}
+
+/* ------------------------------------------------------------------ *
+ * Sending changes, debounced
+ * ------------------------------------------------------------------ */
+
+const CHANGE_DELAY = 250;
+const SVG_DELAY = 1200;
+
+/** The load the scene on screen came from; changes go back under it. */
+let currentKey = "";
+let lastSignature = "";
+let changeTimer: ReturnType<typeof setTimeout> | null = null;
+let svgTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingScene: CanvasScene | null = null;
+let svgDirty = false;
+
+function onChange(elements: readonly Element[], appState: AppState, files: BinaryFiles): void {
+  const picked = pickAppState(appState);
+  const live = elements.filter((element) => !element.isDeleted);
+  const wanted = Object.fromEntries(
+    Object.keys(files)
+      .filter((id) => live.some((element) => element.fileId === id))
+      .map((id) => [id, true]),
+  );
+  const sig = signature(elements, picked, wanted);
+  if (sig === lastSignature) return;
+  lastSignature = sig;
+  pendingScene = sceneOf(elements, appState, files);
+  svgDirty = true;
+  if (changeTimer) clearTimeout(changeTimer);
+  changeTimer = setTimeout(sendChange, CHANGE_DELAY);
+  if (svgTimer) clearTimeout(svgTimer);
+  svgTimer = setTimeout(() => void sendSvg(), SVG_DELAY);
+}
+
+function sendChange(): void {
+  if (changeTimer) clearTimeout(changeTimer);
+  changeTimer = null;
+  if (!pendingScene) return;
+  // Scroll and zoom travel with the next real change.
+  if (api) pendingScene.appState = pickAppState(api.getAppState());
+  post({ type: "change", key: currentKey, scene: pendingScene });
+  pendingScene = null;
+}
+
+async function sendSvg(): Promise<void> {
+  if (svgTimer) clearTimeout(svgTimer);
+  svgTimer = null;
+  if (!svgDirty) return;
+  svgDirty = false;
+  try {
+    const key = currentKey;
+    post({ type: "svg", key, svg: await drawSvg(false) });
+  } catch (error) {
+    console.error("canvas: could not draw the SVG", error);
+  }
+}
+
+async function flush(): Promise<void> {
+  sendChange();
+  await sendSvg();
+}
+
+/* ------------------------------------------------------------------ *
+ * Exports
+ * ------------------------------------------------------------------ */
+
+function exportInput(dark: boolean, scale = 1) {
+  if (!api) throw new Error("The canvas is not ready.");
+  return {
+    elements: api.getSceneElements(),
+    appState: {
+      ...api.getAppState(),
+      exportBackground: true,
+      exportWithDarkMode: dark,
+      exportEmbedScene: false,
+      exportScale: scale,
+    },
+    files: api.getFiles(),
+    exportPadding: 16,
+  };
+}
+
+async function drawSvg(dark: boolean): Promise<string> {
+  if (!api || !api.getSceneElements().length) return "";
+  const svg = await exportToSvg(exportInput(dark));
+  return new XMLSerializer().serializeToString(svg);
+}
+
+async function drawPng(dark: boolean): Promise<string | null> {
+  if (!api || !api.getSceneElements().length) return null;
+  const blob = await exportToBlob({ ...exportInput(dark, 2), mimeType: "image/png" });
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * The library: the shapes a person keeps, shared by every canvas
+ * ------------------------------------------------------------------ */
+
+const LIBRARY_KEY = "noter.canvas.library";
+
+function readLibrary(): LibraryItems {
+  try {
+    const raw = localStorage.getItem(LIBRARY_KEY);
+    const items = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(items) ? (items as LibraryItems) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLibrary(items: LibraryItems): void {
+  try {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(items));
+  } catch {
+    /* storage full or unavailable: the library lasts for this session */
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * The page
+ * ------------------------------------------------------------------ */
+
+interface Loaded {
+  scene: CanvasScene;
+  theme: CanvasTheme;
+  name: string;
+  closable: boolean;
+}
+
+/** A load that arrived before React drew the page, or before Excalidraw handed over its API. */
+let queued: Loaded | null = null;
+let deferredScene: CanvasScene | null = null;
+
+let setLoaded: ((loaded: Loaded) => void) | null = null;
+let setTheme: ((theme: CanvasTheme) => void) | null = null;
+let setName: ((name: string) => void) | null = null;
+let setClosable: ((closable: boolean) => void) | null = null;
+
+function initialData(scene: CanvasScene): ExcalidrawInitialDataState {
+  return {
+    elements: scene.elements as never,
+    appState: toExcalidrawAppState(scene.appState),
+    files: scene.files as unknown as BinaryFiles,
+    libraryItems: readLibrary(),
+    scrollToContent: typeof scene.appState.scrollX !== "number",
+  };
+}
+
+function menuItem(label: string, action: CanvasMenuAction) {
+  return h(MainMenu.Item, { key: action, onSelect: () => post({ type: "menu", action }), children: label });
+}
+
+function App() {
+  const [loaded, load] = useState<Loaded | null>(() => queued);
+  const [theme, themeTo] = useState<CanvasTheme>(() => queued?.theme ?? "light");
+  const [name, nameTo] = useState(() => queued?.name ?? "Canvas");
+  const [closable, closableTo] = useState(() => queued?.closable ?? false);
+  setLoaded = load;
+  setTheme = themeTo;
+  setName = nameTo;
+  setClosable = closableTo;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  if (!loaded) return null;
+  return h(
+    Excalidraw,
+    {
+      initialData: initialData(loaded.scene),
+      excalidrawAPI: (instance: ExcalidrawImperativeAPI) => {
+        api = instance;
+        if (deferredScene) {
+          const scene = deferredScene;
+          deferredScene = null;
+          setTimeout(() => replaceScene(scene), 0);
+        }
+      },
+      onChange: onChange as never,
+      onLibraryChange: writeLibrary,
+      theme,
+      name,
+      autoFocus: true,
+      // The AI features call excalidraw.com; Mermaid and charts stay.
+      aiEnabled: false,
+      handleKeyboardGlobally: true,
+      UIOptions: {
+        canvasActions: {
+          // Files are Noter's business: the note saves the scene, and the
+          // menu below exports through the app.
+          loadScene: false,
+          saveToActiveFile: false,
+          export: false,
+          saveAsImage: false,
+          // The theme follows the app's.
+          toggleTheme: null,
+        },
+      },
+    },
+    h(
+      MainMenu,
+      null,
+      closable ? menuItem("Back to the note", "close") : null,
+      menuItem("Export as PNG…", "export-png"),
+      menuItem("Export as SVG…", "export-svg"),
+      menuItem("Export as HTML…", "export-html"),
+      menuItem("Export as PDF…", "export-pdf"),
+      h(MainMenu.Separator, null),
+      h(MainMenu.DefaultItems.CommandPalette, null),
+      h(MainMenu.DefaultItems.SearchMenu, null),
+      h(MainMenu.DefaultItems.Help, null),
+      h(MainMenu.DefaultItems.ClearCanvas, null),
+      h(MainMenu.Separator, null),
+      h(MainMenu.DefaultItems.ChangeCanvasBackground, null),
+    ),
+  );
+}
+
+/** A second scene for a canvas that is already showing: undo in the note, say. */
+function replaceScene(scene: CanvasScene): void {
+  if (!api) return;
+  const files = Object.values(scene.files) as unknown as BinaryFileData[];
+  if (files.length) api.addFiles(files);
+  api.updateScene({
+    elements: scene.elements as never,
+    appState: toExcalidrawAppState(scene.appState) as never,
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+  api.history.clear();
+}
+
+let mounted = false;
+
+async function receive(message: ToCanvas): Promise<void> {
+  switch (message.type) {
+    case "load": {
+      // Anything still waiting belongs to the scene on screen: send it first.
+      if (api) await flush();
+      currentKey = message.key;
+      // Whatever arrives was not drawn here, so it is not a change to report.
+      lastSignature = signature(
+        message.scene.elements as Element[],
+        message.scene.appState,
+        Object.fromEntries(Object.keys(message.scene.files).map((id) => [id, true])),
+      );
+      pendingScene = null;
+      svgDirty = false;
+      if (!setLoaded) {
+        // React has not drawn yet; App starts from this one.
+        queued = message;
+        mounted = true;
+        return;
+      }
+      setTheme?.(message.theme);
+      setName?.(message.name);
+      setClosable?.(message.closable);
+      if (mounted && api) replaceScene(message.scene);
+      else if (mounted) deferredScene = message.scene;
+      else {
+        mounted = true;
+        setLoaded(message);
+      }
+      return;
+    }
+    case "theme":
+      if (queued) queued = { ...queued, theme: message.theme };
+      setTheme?.(message.theme);
+      return;
+    case "export": {
+      try {
+        const data = message.format === "svg" ? await drawSvg(message.dark) : await drawPng(message.dark);
+        post({ type: "exported", id: message.id, data });
+      } catch (error) {
+        post({ type: "exported", id: message.id, data: null, error: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+    case "flush":
+      await flush();
+      post({ type: "flushed", id: message.id });
+      return;
+  }
+}
+
+window.addEventListener("message", (event: MessageEvent) => {
+  if (event.source !== window.parent) return;
+  const data = event.data as (ToCanvas & { tag?: string }) | null;
+  if (!data || data.tag !== CANVAS_TAG) return;
+  void receive(data);
+});
+
+/* Focus: the editor takes one undo step per spell of drawing, and a spell ends here. */
+window.addEventListener("focus", () => post({ type: "focus" }));
+window.addEventListener("blur", () => {
+  void flush().then(() => post({ type: "blur" }));
+});
+
+/*
+ * Keys typed here never reach the editor's window, so the app's own
+ * shortcuts — save, open, new, close, switch note — are passed up, after
+ * any waiting change, so a save writes what is on screen.
+ */
+const APP_KEYS = new Set(["s", "o", "n", "w", "tab", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (!APP_KEYS.has(key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const forward = {
+      type: "key" as const,
+      key: event.key,
+      ctrlKey: event.ctrlKey,
+      shiftKey: event.shiftKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+    };
+    void flush().then(() => post(forward));
+  },
+  true,
+);
+
+createRoot(document.getElementById("root")!).render(h(App));
+post({ type: "ready" });

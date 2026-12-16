@@ -1,0 +1,282 @@
+/**
+ * What surrounds a page's blocks on the sheet, besides its title:
+ *
+ *   - the breadcrumb: the directories and pages above it, each a link;
+ *   - the properties (Obsidian's properties): typed fields — text,
+ *     number, date, list, checkbox — edited in place, used by Bases;
+ *   - at the foot, the backlinks: pages that link here, and pages that
+ *     mention this page's title without linking it ("Link it" turns
+ *     the mention into a link).
+ *
+ * Each edit is one undo step through `pages.setProperties` or `edit`.
+ */
+import { linkMention, backlinks, unlinkedMentions } from "../shared/links";
+import { coerce, displayValue, emptyValue, propertyKeys } from "../shared/properties";
+import { ancestors, isFolder } from "../shared/pagetree";
+import { PROPERTY_TYPES, PROPERTY_TYPE_LABEL, type DocPage, type PageProperty, type PropertyType } from "../shared/types";
+import { iconSvg } from "../shared/icons";
+import { h, menu, type MenuEntry } from "./dom";
+import { goTo } from "./navigate";
+import { edit, pages, state } from "./state";
+
+const TYPE_ICON: Record<PropertyType, string> = {
+  text: "lucide:type",
+  number: "lucide:hash",
+  date: "lucide:calendar",
+  list: "lucide:list",
+  checkbox: "lucide:square-check",
+};
+
+/* ------------------------------------------------------------------ *
+ * Breadcrumb
+ * ------------------------------------------------------------------ */
+
+export function breadcrumb(page: DocPage): HTMLElement | null {
+  const above = ancestors(state.doc.pages, page.id);
+  if (!above.length) return null;
+  const nav = h("nav.crumbs", { "aria-label": "Where this page is" });
+  for (const entry of above) {
+    nav.append(
+      h(
+        "button.crumbs__item",
+        { onClick: () => pages.select(entry.id), title: isFolder(entry) ? entry.folderKind : "Page" },
+        isFolder(entry) ? h("span.crumbs__kind", { text: entry.folderKind }) : null,
+        entry.title || "Untitled",
+      ),
+      h("span.crumbs__sep", { text: "›", "aria-hidden": "true" }),
+    );
+  }
+  nav.append(h("span.crumbs__here", { text: page.title || "Untitled", "aria-current": "page" }));
+  return nav;
+}
+
+/* ------------------------------------------------------------------ *
+ * Properties
+ * ------------------------------------------------------------------ */
+
+function save(page: DocPage, next: PageProperty[]): void {
+  pages.setProperties(page.id, next);
+}
+
+function valueEditor(page: DocPage, index: number, property: PageProperty): HTMLElement {
+  const replace = (value: unknown) => {
+    const next = page.properties.map((entry, at) => (at === index ? { ...entry, value: coerce(value, entry.type) } : entry));
+    save(page, next);
+  };
+  const label = `Value of ${property.key}`;
+  switch (property.type) {
+    case "checkbox": {
+      const box = h("input.props__check", { type: "checkbox", "aria-label": label }) as HTMLInputElement;
+      box.checked = property.value === true;
+      box.addEventListener("change", () => replace(box.checked));
+      return box;
+    }
+    case "date": {
+      const input = h("input.props__input", { type: "date", value: String(property.value ?? ""), "aria-label": label }) as HTMLInputElement;
+      input.addEventListener("change", () => replace(input.value));
+      return input;
+    }
+    case "number": {
+      const input = h("input.props__input", {
+        type: "number",
+        value: property.value === null ? "" : String(property.value),
+        placeholder: "Empty",
+        "aria-label": label,
+      }) as HTMLInputElement;
+      input.addEventListener("change", () => replace(input.value));
+      return input;
+    }
+    case "list": {
+      const items = Array.isArray(property.value) ? property.value : [];
+      const box = h("div.props__list", {});
+      items.forEach((item, at) =>
+        box.appendChild(
+          h(
+            "span.props__chip",
+            {},
+            item,
+            h("button.props__chip-x", {
+              text: "×",
+              title: `Remove ${item}`,
+              "aria-label": `Remove ${item}`,
+              onClick: () => replace(items.filter((_, other) => other !== at)),
+            }),
+          ),
+        ),
+      );
+      const add = h("input.props__input.props__input--add", { type: "text", placeholder: items.length ? "Add" : "Empty — type and press Enter", "aria-label": label }) as HTMLInputElement;
+      add.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === ",") {
+          event.preventDefault();
+          const value = add.value.trim();
+          if (value) replace([...items, value]);
+        } else if (event.key === "Backspace" && !add.value && items.length) {
+          replace(items.slice(0, -1));
+        }
+      });
+      box.appendChild(add);
+      return box;
+    }
+    default: {
+      const input = h("input.props__input", { type: "text", value: displayValue(property), placeholder: "Empty", "aria-label": label }) as HTMLInputElement;
+      input.addEventListener("change", () => replace(input.value));
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") input.blur();
+      });
+      return input;
+    }
+  }
+}
+
+function keyMenu(anchor: HTMLElement, page: DocPage, index: number): void {
+  const property = page.properties[index]!;
+  const entries: MenuEntry[] = [
+    { group: "Type" },
+    ...PROPERTY_TYPES.map(
+      (type): MenuEntry => ({
+        label: PROPERTY_TYPE_LABEL[type],
+        icon: iconSvg(TYPE_ICON[type], 14),
+        className: property.type === type ? "on" : "",
+        run: () =>
+          save(
+            page,
+            page.properties.map((entry, at) => (at === index ? { ...entry, type, value: coerce(entry.value, type) } : entry)),
+          ),
+      }),
+    ),
+    { separator: true },
+    {
+      label: "Rename…",
+      run: () => {
+        const key = window.prompt("Property name", property.key)?.trim();
+        if (key && key !== property.key) save(page, page.properties.map((entry, at) => (at === index ? { ...entry, key } : entry)));
+      },
+    },
+    { label: "Remove", className: "danger", run: () => save(page, page.properties.filter((_, at) => at !== index)) },
+  ];
+  menu(anchor, entries);
+}
+
+function addProperty(anchor: HTMLElement, page: DocPage): void {
+  const have = new Set(page.properties.map((property) => property.key));
+  const known = propertyKeys(state.doc.pages).filter((entry) => !have.has(entry.key));
+  const add = (key: string, type: PropertyType) => save(page, [...page.properties, { key, type, value: emptyValue(type) }]);
+  menu(
+    anchor,
+    [
+      ...(known.length ? [{ group: "Used in this note" } as MenuEntry] : []),
+      ...known.slice(0, 12).map(
+        (entry): MenuEntry => ({
+          label: entry.key,
+          icon: iconSvg(TYPE_ICON[entry.type], 14),
+          hint: PROPERTY_TYPE_LABEL[entry.type],
+          run: () => add(entry.key, entry.type),
+        }),
+      ),
+      { group: "New property" },
+      ...PROPERTY_TYPES.map(
+        (type): MenuEntry => ({
+          label: `${PROPERTY_TYPE_LABEL[type]}…`,
+          icon: iconSvg(TYPE_ICON[type], 14),
+          run: () => {
+            const key = window.prompt(`Name of the new ${PROPERTY_TYPE_LABEL[type].toLowerCase()} property`)?.trim();
+            if (key && !have.has(key)) add(key, type);
+          },
+        }),
+      ),
+    ],
+    { filter: true, placeholder: "Property name" },
+  );
+}
+
+/** The properties panel; null when the page has none (the "+ Property" button lives in the meta line). */
+export function propertiesPanel(page: DocPage): HTMLElement | null {
+  if (!page.properties.length) return null;
+  const table = h("div.props", { role: "table", "aria-label": "Properties" });
+  page.properties.forEach((property, index) => {
+    const key = h(
+      "button.props__key",
+      { title: "Type, rename or remove", onClick: (event: MouseEvent) => keyMenu(event.currentTarget as HTMLElement, page, index) },
+      h("span.props__icon", { html: iconSvg(TYPE_ICON[property.type], 13), "aria-hidden": "true" }),
+      h("span.props__name", { text: property.key }),
+    );
+    table.appendChild(h("div.props__row", { role: "row" }, key, h("div.props__value", {}, valueEditor(page, index, property))));
+  });
+  table.appendChild(
+    h("button.props__add", { onClick: (event: MouseEvent) => addProperty(event.currentTarget as HTMLElement, page) }, h("span", { html: iconSvg("lucide:plus", 13) }), "Add property"),
+  );
+  return table;
+}
+
+/** A small button for the meta line: add the first property. */
+export function addPropertyButton(page: DocPage): HTMLElement | null {
+  if (page.properties.length) return null;
+  return h(
+    "button.sheet__meta-btn",
+    {
+      title: "Add a typed property (status, owner, date…) that Bases can filter and sort by",
+      onClick: (event: MouseEvent) => addProperty(event.currentTarget as HTMLElement, page),
+    },
+    h("span", { html: iconSvg("lucide:plus", 12), "aria-hidden": "true" }),
+    "Add property",
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Backlinks and unlinked mentions
+ * ------------------------------------------------------------------ */
+
+function snippet(text: string): string {
+  return text.length > 140 ? `${text.slice(0, 140)}…` : text;
+}
+
+export function linksPanel(page: DocPage): HTMLElement | null {
+  const linked = backlinks(state.doc, page.id);
+  const mentions = unlinkedMentions(state.doc, page.id);
+  if (!linked.length && !mentions.length) return null;
+  const section = h("section.links", { "aria-label": "Links to this page" });
+  if (linked.length) {
+    section.append(
+      h("h3.links__head", { text: `Linked from ${linked.length} place${linked.length === 1 ? "" : "s"}` }),
+      ...linked.map((entry) =>
+        h(
+          "button.links__row",
+          { onClick: () => goTo(entry.page.id, entry.block.id) },
+          h("span.links__page", { text: entry.page.title || "Untitled" }),
+          h("span.links__text", { text: snippet(entry.text) }),
+        ),
+      ),
+    );
+  }
+  if (mentions.length) {
+    const details = h("details.links__more", {});
+    details.append(
+      h("summary.links__head", { text: `Unlinked mentions (${mentions.length})` }),
+      ...mentions.map((entry) =>
+        h(
+          "div.links__row.links__row--mention",
+          {},
+          h(
+            "button.links__go",
+            { onClick: () => goTo(entry.page.id, entry.block.id) },
+            h("span.links__page", { text: entry.page.title || "Untitled" }),
+            h("span.links__text", { text: snippet(entry.text) }),
+          ),
+          entry.linkable
+            ? h("button.btn.btn--small", {
+                text: "Link it",
+                title: `Turn this mention into a link to ${page.title}`,
+                onClick: () =>
+                  edit((doc) => {
+                    const block = doc.pages.find((other) => other.id === entry.page.id)?.blocks.find((other) => other.id === entry.block.id);
+                    if (block) linkMention(block, page);
+                  }, "doc"),
+              })
+            : null,
+        ),
+      ),
+    );
+    section.appendChild(details);
+  }
+  return section;
+}

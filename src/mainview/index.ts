@@ -5,6 +5,7 @@ import {
   PAGE_ROLES,
   PAGE_ROLE_LABEL,
   PAGE_SIZES,
+  type AppSettings,
   type BlockKind,
   type DirectoryListing,
   type DocPage,
@@ -69,6 +70,7 @@ import {
   plannerOpen,
   studio,
   studioOpen,
+  onSystemScheme,
   tabs,
   undo,
   windowChrome,
@@ -77,7 +79,27 @@ import { mountStudio, paintStudio } from "./studio";
 import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../shared/pictures";
 import { svgToPng } from "./raster";
+import { insertBase } from "./baseview";
+import { insertEmbed } from "./embedview";
+import { openGraph } from "./graphview";
+import { exportCanvasDialog, exportMarkdownFile, exportMarkdownVault, isVaultFileName, openCanvasFile, openDroppedFile, openMarkdownFile, openMarkdownFolder } from "./vaultops";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
+import { addMenu, newFolderDialog, newPageDialog, openDailyNote, paintSidebar as paintPageTree, registerPageKind, setSidebarHooks } from "./sidebar";
+import { newCanvasPage } from "../shared/document";
+import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
+import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
+import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
+import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
+import { restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
+import { restoreDrafts, startDrafts } from "./drafts";
+import { paintVault } from "./vaultview";
+import { exportSubtreeDialog, importIntoDialog } from "./vaultops";
+import { openCommandPalette } from "./commandpalette";
+import { registerShellCommands } from "./commands";
+import { startPlugins } from "./plugins/host";
+import { uiIcon } from "./uiicons";
+import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
+import { openFindInNotes } from "./findinnotes";
 
 const titlebar = document.getElementById("titlebar")!;
 const tabbar = document.getElementById("tabs")!;
@@ -98,15 +120,22 @@ function fileEntries(): MenuEntry[] {
     run: () => void file.open(path),
   }));
   return [
-    { label: "New note", shortcut: `${modKey} N`, run: () => void file.new() },
+    { label: "New note", shortcut: `${modKey} N`, run: () => void newNote() },
+    { label: "New note from a template\u2026", shortcut: `${modKey} Alt T`, run: () => newNoteFromTemplate() },
+    { label: "Add to this note\u2026", hint: "A page, directory, canvas, plan, daily note", shortcut: `${modKey} Alt N`, run: () => addMenu({ x: 260, y: 90 }) },
+    { label: "Today's daily note", shortcut: `${modKey} Alt D`, run: () => openDailyNote() },
     { label: "New project plan", shortcut: `${modKey} ⇧ N`, run: () => void file.newProject() },
     { label: "New project plan from an example", run: () => void file.newProject(true) },
     { label: "Open note", shortcut: `${modKey} O`, run: () => void file.open() },
     { label: "Open a project file (.mpp, .xml, .xlsx, .csv …)", run: () => void file.openProject() },
     { label: "Import an HTML document", run: () => void file.import() },
+    { label: "Open a Markdown file (.md) \u2026", run: () => void openMarkdownFile() },
+    { label: "Open a folder of Markdown (Obsidian vault) \u2026", run: () => void openMarkdownFolder() },
+    { label: "Open a JSON Canvas (.canvas) \u2026", run: () => void openCanvasFile() },
     { label: "Open sample", run: () => void file.sample() },
     { separator: true },
     { label: "Rename note", shortcut: "F2", run: () => renameNote() },
+    { label: "Save as a template\u2026", run: () => saveAsTemplateDialog() },
     ...(recent.length ? [{ separator: true }, ...recent] : []),
     { separator: true },
     { label: "Save", shortcut: `${modKey} S`, run: () => void file.save() },
@@ -123,6 +152,9 @@ function fileEntries(): MenuEntry[] {
     { label: "Export PDF", run: () => void exportAs("pdf") },
     { label: "Export Word document", run: () => void exportAs("docx") },
     { label: "Export SVG of a drawing", run: () => void exportDiagram() },
+    { label: "Export as Markdown vault (folder) \u2026", run: () => void exportMarkdownVault() },
+    { label: "Export Markdown (single file) \u2026", run: () => void exportMarkdownFile() },
+    { label: "Export JSON Canvas of a drawing \u2026", run: () => void exportCanvasDialog() },
     ...(countBlocks(state.doc, "project")
       ? ([
           { separator: true },
@@ -159,6 +191,10 @@ function editEntries(): MenuEntry[] {
   return [
     { label: "Undo", shortcut: `${modKey} Z`, disabled: !canUndo(), run: undo },
     { label: "Redo", shortcut: `${modKey} ⇧ Z`, disabled: !canRedo(), run: redo },
+    { separator: true },
+    { label: "Find on this page", shortcut: `${modKey} F`, disabled: inStudio || plannerOpen(), run: () => openFindBar() },
+    { label: "Replace on this page", shortcut: `${modKey} H`, disabled: inStudio || plannerOpen(), run: () => openReplaceBar() },
+    { label: "Find in notes\u2026", hint: "Everywhere, open notes, this note, a project, a module, a page", shortcut: `${modKey} \u21e7 F`, run: () => openFindInNotes() },
     ...(inStudio
       ? ([
           { separator: true },
@@ -292,6 +328,9 @@ function insertEntries(): MenuEntry[] {
     { separator: true },
     { label: "Project plan from a file\u2026", run: () => void insertPlanFromFile() },
     { separator: true },
+    { label: "Embed a page or block\u2026", run: () => insertEmbed(state.blockId) },
+    { label: "Base (a table of pages)", run: () => insertBase(state.blockId) },
+    { separator: true },
     { label: "New page", run: () => pages.add() },
   ];
 }
@@ -387,9 +426,71 @@ function viewEntries(): MenuEntry[] {
     { label: "Actual size", disabled: !studioOpen(), run: () => setZoom(1) },
     { label: "Fit diagram to window", disabled: !studioOpen(), run: zoomToFit },
     { separator: true },
+    { label: "Graph view", shortcut: `${modKey}+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
+    { label: "Local graph", shortcut: `${modKey}+\u21e7+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
+    { separator: true },
+    { group: "Theme" },
+    ...(["system", "light", "dark"] as const).map((pref) => ({
+      label: pref === "system" ? "System" : pref === "light" ? "Light" : "Dark",
+      className: themePreference() === pref ? "on" : "",
+      run: () => void changeSettings({ theme: pref }),
+    })),
+    { separator: true },
+    { label: "Command palette", shortcut: `${modKey} \u21e7 P`, run: () => openCommandPalette() },
+    { label: "Show or hide the sidebar", shortcut: `${modKey} \\`, run: () => toggleSidebar() },
+    { label: "Bigger interface", shortcut: `${modKey} +`, run: () => zoomInterface(0.1) },
+    { label: "Smaller interface", shortcut: `${modKey} \u2212`, run: () => zoomInterface(-0.1) },
+    { label: "Interface at 100%", shortcut: `${modKey} 0`, run: () => zoomInterface(0) },
+    { separator: true },
     { label: "Keyboard shortcuts", shortcut: "?", run: () => shortcutSheet() },
     { label: "Planner keyboard shortcuts", shortcut: "F1 in the planner", run: () => shortcutSheet(true) },
   ];
+}
+
+/** Interface zoom by a step; 0 resets to 100%. */
+function zoomInterface(step: number): void {
+  const next = step === 0 ? 1 : Math.round((settings().uiZoom + step) * 100) / 100;
+  void changeSettings({ uiZoom: Math.min(1.6, Math.max(0.7, next)) });
+}
+
+/** Ctrl N: a note from the default template (Blank unless Settings says otherwise). */
+async function newNote(): Promise<void> {
+  if (settings().defaultTemplate === "blank") return file.new();
+  const doc = await docFor(await defaultNoteChoice());
+  if (doc) file.openDoc(doc);
+  else await file.new();
+}
+
+/** File › New note from a template: the gallery, then a new tab. */
+function newNoteFromTemplate(): void {
+  templateGallery({
+    mode: "note",
+    title: "New note",
+    onChoose: async (choice, _name, makeDefault) => {
+      const doc = await docFor(choice);
+      if (!doc) return;
+      file.openDoc(doc);
+      if (makeDefault) {
+        const id = choice.kind === "builtin" ? choice.template.id : choice.base?.id ?? choice.info.path;
+        await changeSettings({ defaultTemplate: id });
+        toast("New notes start from this template now (Settings \u203a Templates to change)", "ok");
+      }
+    },
+  });
+}
+
+/** Saves the note in front as one of the person's templates. */
+function saveAsTemplateDialog(): void {
+  askForName(
+    "Save as a template",
+    "Template name",
+    state.doc.title || "My template",
+    async (name) => {
+      const result = await rpc.saveTemplate({ doc: state.doc, name });
+      toast(result.path ? `Saved the template \u201c${name}\u201d. It is in the gallery under Yours.` : result.message, result.path ? "ok" : "error");
+    },
+    "Save template",
+  );
 }
 
 function stepPage(delta: number): void {
@@ -434,6 +535,29 @@ async function closeOthers(): Promise<void> {
   tabs.select(keep);
 }
 
+/** A tab's right-click menu. */
+function tabMenuEntries(id: string, path: string | null): MenuEntry[] {
+  const notes = tabs.list();
+  const at = notes.findIndex((note) => note.id === id);
+  return [
+    { label: "Save", shortcut: `${modKey} S`, run: () => { tabs.select(id); void file.save(); } },
+    { label: "Save as\u2026", run: () => { tabs.select(id); void saveAsDialog(); } },
+    { separator: true },
+    { label: "Copy the file path", disabled: !path, run: () => void navigator.clipboard.writeText(path ?? "").then(() => toast("Path copied", "ok")) },
+    { label: "Reveal in file manager", disabled: !path, run: () => void rpc.reveal({ path: path! }) },
+    { separator: true },
+    { label: "Close", shortcut: `${modKey} W`, run: () => void tabs.close(id) },
+    { label: "Close the others", disabled: notes.length < 2, run: () => { tabs.select(id); void closeOthers(); } },
+    {
+      label: "Close the ones to the right",
+      disabled: at === notes.length - 1,
+      run: async () => {
+        for (const note of notes.slice(at + 1)) if (!(await tabs.close(note.id))) return;
+      },
+    },
+  ];
+}
+
 function paintTabs(): void {
   clear(tabbar);
   const notes = tabs.list();
@@ -456,6 +580,10 @@ function paintTabs(): void {
           class: on ? "tab--on" : "",
           title: note.path ?? "Not saved yet",
           onClick: () => tabs.select(note.id),
+          onContextmenu: (event: MouseEvent) => {
+            event.preventDefault();
+            menuAt(event.clientX, event.clientY, tabMenuEntries(note.id, note.path));
+          },
         },
         note.dirty ? h("span.tab__dot", { title: "Unsaved changes" }) : null,
         h("span.tab__name", { text: noteLabel(note) }),
@@ -466,6 +594,25 @@ function paintTabs(): void {
   tabbar.appendChild(
     h("button.tabs__new", { text: "+", title: "New note", onClick: () => void file.new() }),
   );
+}
+
+/**
+ * The menu bar shows one item as current: the menu that is open, or
+ * Settings while its page is showing and no menu is open.
+ */
+function markOpenMenu(button: HTMLElement): void {
+  for (const other of titlebar.querySelectorAll(".tb__item.is-open")) other.classList.remove("is-open");
+  button.classList.add("is-open");
+  button.setAttribute("aria-expanded", "true");
+  const watch = () => {
+    if (document.querySelector(".pop")) {
+      requestAnimationFrame(watch);
+      return;
+    }
+    button.classList.remove("is-open");
+    button.setAttribute("aria-expanded", "false");
+  };
+  requestAnimationFrame(watch);
 }
 
 function paintChrome(): void {
@@ -480,13 +627,27 @@ function paintChrome(): void {
     ["Project", projectEntries],
     ["View", viewEntries],
   ] as [string, () => MenuEntry[]][]) {
-    const button = h("button.tb__item", { text: label });
+    const button = h("button.tb__item", { text: label, "aria-haspopup": "menu" });
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       menu(button, entries());
+      markOpenMenu(button);
     });
     menuBar.appendChild(button);
   }
+  // Settings is a page of its own, not a menu: one click opens it.
+  menuBar.appendChild(
+    h("button.tb__item", {
+      text: "Settings",
+      title: `Settings (${modKey} ,)`,
+      class: settingsOpen() ? "is-on" : "",
+      onClick: (event: MouseEvent) => {
+        event.stopPropagation();
+        if (settingsOpen()) closeSettings();
+        else openSettings();
+      },
+    }),
+  );
 
   // A frameless window moves itself: track the pointer in screen space
   // and ask the Bun process to put the window where it should be.
@@ -581,124 +742,52 @@ function paintStatus(): void {
 }
 
 /* ------------------------------------------------------------------ *
- * Sidebar: pages and their outline
+ * Sidebar: Pages (the note's tree, sidebar.ts) and Files (vaultview.ts)
  * ------------------------------------------------------------------ */
 
-/** What a page offers, from its menu button or a right-click on its row. */
-function pageMenuEntries(page: DocPage): MenuEntry[] {
-  return [
-    { label: "Rename", run: () => renamePage(page.id, page.title) },
-    { label: "Duplicate", run: () => pages.duplicate(page.id) },
-    { label: "Copy page", run: () => pages.copy(page.id) },
-    {
-      label: clipboard.has() ? `Paste ${clipboard.label()} as a page after` : "Paste as a page after",
-      disabled: !clipboard.has(),
-      run: () => pages.paste(page.id),
-    },
-    { label: "Move up", run: () => pages.move(page.id, -1) },
-    { label: "Move down", run: () => pages.move(page.id, 1) },
-    { separator: true },
-    ...PAGE_ROLES.map((role) => ({
-      label: PAGE_ROLE_LABEL[role],
-      className: page.role === role ? "on" : "",
-      run: () => pages.setRole(page.id, role),
-    })),
-    {
-      label: page.orientation === "landscape" ? "Portrait" : "Landscape",
-      run: () =>
-        pages.setOrientation(page.id, page.orientation === "landscape" ? "portrait" : "landscape"),
-    },
-    {
-      label: page.showTitle ? "Hide the title in print" : "Print the title",
-      run: () => pages.toggleTitle(page.id),
-    },
-    { separator: true },
-    { label: "New page", run: () => pages.add() },
-    { label: "Delete page", className: "danger", run: () => pages.remove(page.id) },
-  ];
+type SideTab = "pages" | "files";
+let sideTab: SideTab = (localStorage.getItem("noter.sideTab") as SideTab) === "files" ? "files" : "pages";
+
+function setSideTab(tab: SideTab): void {
+  sideTab = tab;
+  localStorage.setItem("noter.sideTab", tab);
+  paint("sidebar");
 }
 
 function paintSidebar(): void {
   clear(sidebar);
-
-  const list = h("div.pages", {});
-  state.doc.pages.forEach((page, index) => {
-    const on = page.id === state.pageId;
-    const row = h(
-      "div.page",
+  const tab = (id: SideTab, label: string, icon: string, hint: string) =>
+    h(
+      "button.side__tab",
       {
-        class: on ? "page--on" : "",
-        onClick: () => pages.select(page.id),
-        draggable: "true",
-        dataset: { page: page.id },
-        title: "Drag to reorder, or into the sheet to pour its blocks in there",
+        role: "tab",
+        "aria-selected": sideTab === id ? "true" : "false",
+        class: sideTab === id ? "is-on" : "",
+        title: hint,
+        onClick: () => setSideTab(id),
       },
-      h("span.page__no", { text: String(index + 1) }),
-      h(
-        "span.page__body",
-        {},
-        h("span.page__title", { text: page.title || "Untitled page" }),
-        h("span.page__meta", {
-          text:
-            `${page.blocks.length} block${page.blocks.length === 1 ? "" : "s"}` +
-            (page.role === "content" ? "" : ` \u00b7 ${PAGE_ROLE_LABEL[page.role].toLowerCase()}`) +
-            (page.orientation === "landscape" ? " \u00b7 landscape" : ""),
-        }),
-      ),
+      h("span", { html: iconSvg(icon, 14), "aria-hidden": "true" }),
+      label,
     );
-    row.addEventListener("dragstart", (event) =>
-      startDrag(event as DragEvent, { type: "page", pageId: page.id }, row),
-    );
-    const more = h("button.page__more", { html: iconSvg("lucide:menu", 12), title: "Page options" });
-    more.addEventListener("click", (event) => {
-      event.stopPropagation();
-      menu(more, pageMenuEntries(page));
-    });
-    row.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      menuAt(event.clientX, event.clientY, pageMenuEntries(page));
-    });
-    row.appendChild(more);
-    list.appendChild(row);
-
-    if (on) {
-      const outline = h("div.outline", {});
-      for (const block of page.blocks) {
-        // Headings and drawings: what someone scrolls looking for.
-        if (block.kind !== "heading" && block.kind !== "diagram" && block.kind !== "sequence") {
-          continue;
-        }
-        const label =
-          block.kind === "heading"
-            ? plainText(block.html) || "Heading"
-            : blockSummary(block) || BLOCK_LABEL[block.kind];
-        outline.appendChild(
-          h("button.outline__row", {
-            class: `outline__row--${block.kind === "heading" ? `h${block.level}` : "dg"}`,
-            text: label,
-            onClick: () => {
-              state.blockId = block.id;
-              const el = document.querySelector(`[data-block="${block.id}"]`);
-              el?.scrollIntoView({ behavior: "smooth", block: "center" });
-              paint("doc");
-            },
-          }),
-        );
-      }
-      if (outline.childElementCount) list.appendChild(outline);
-    }
-  });
-
+  const body = h("div.side__body", { role: "tabpanel" });
   sidebar.append(
     h(
-      "div.side__head",
-      {},
-      h("span", { text: "Pages" }),
-      h("button.btn.btn--tiny", { text: "+", title: "New page", onClick: () => pages.add() }),
+      "div.side__tabs",
+      { role: "tablist", "aria-label": "Sidebar" },
+      tab("pages", "Pages", "lucide:files", "The pages of this note"),
+      tab("files", "Files", "lucide:folder-tree", "Notes and Markdown files on disk (the vault)"),
+      h("span.spacer"),
+      h("button.side__btn", {
+        html: uiIcon("panel-left", 14),
+        title: `Hide the sidebar (${modKey} \\)`,
+        "aria-label": "Hide the sidebar",
+        onClick: () => toggleSidebar(true),
+      }),
     ),
-    list,
+    body,
   );
+  if (sideTab === "files") paintVault(body);
+  else paintPageTree(body);
 }
 
 /* ------------------------------------------------------------------ *
@@ -838,6 +927,7 @@ function askForName(
   label: string,
   current: string,
   apply: (value: string) => void,
+  action = "Rename",
 ): void {
   modal(heading, (close) => {
     const input = h("input", { value: current }) as HTMLInputElement;
@@ -855,15 +945,12 @@ function askForName(
         "div.modal__foot",
         {},
         h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
-        h("button.btn.btn--primary", { text: "Rename", onClick: accept }),
+        h("button.btn.btn--primary", { text: action, onClick: accept }),
       ),
     ];
   });
 }
 
-function renamePage(id: string, current: string): void {
-  askForName("Rename page", "Title", current, (value) => pages.rename(id, value));
-}
 
 /**
  * The note's own title: what the window bar shows, what the saved HTML
@@ -1286,6 +1373,24 @@ function typing(): boolean {
 /** The whole list, and the source of the shortcut sheet under View. */
 const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[] = [
   {
+    group: "Anywhere",
+    rows: [
+      [`${modKey} ⇧ P`, "Command palette: every command by name"],
+      [`${modKey} ,`, "Settings"],
+      [`${modKey} F / ${modKey} H`, "Find, or find and replace, on this page"],
+      ["F3 / ⇧ F3", "Next or previous match"],
+      [`${modKey} ⇧ F`, "Find in notes: everywhere, a note, a project, a module, a page"],
+      [`${modKey} \\`, "Show or hide the sidebar"],
+      [`${modKey} + / ${modKey} − / ${modKey} 0`, "Bigger, smaller, or 100% interface"],
+      [`${modKey} Alt N`, "Add to this note: page, directory, canvas, plan, daily note"],
+      [`${modKey} Alt T`, "New note from a template"],
+      [`${modKey} Alt D`, "Today's daily note"],
+      [`${modKey} G / ${modKey} ⇧ G`, "Graph view, or this page's local graph"],
+      ["/ on an empty line", "Pick a block to put there"],
+      ["Alt ⇧ ← → ↑ ↓ (page tree)", "Outdent, indent, move a page"],
+    ],
+  },
+  {
     group: "Planner: tasks",
     planner: true,
     rows: [
@@ -1334,6 +1439,7 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       ["Enter / ⇧ Enter", "Save, and go to the row below or above"],
       ["Tab / ⇧ Tab", "Save, and edit the next or previous column"],
       ["Esc", "Leave the cell as it was"],
+      ["Alt ↓ in Start or Finish", "Into the calendar beside the cell"],
       ["Duration", "5, 5d, 2w, 1.5d, 4h, 90m, 0 for a milestone"],
       ["Start, Finish", "2026-10-19, 19.10.2026, 2026-10-19 13:00"],
       ["Predecessors", "3, 5SS+2d, 7FF-4h — rows by number"],
@@ -1364,8 +1470,10 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       [`${modKey} ⇧ N`, "New project plan"],
       ["Date picker: arrows", "A day, or a week up and down"],
       ["Date picker: Page Up / Page Down", "A month back or on"],
+      ["Date picker: Home / End", "Monday, Sunday of the week"],
       ["Date picker: Enter / Esc", "Pick, close"],
       ["? or F1", "This list"],
+      ["Tab, ← / →", "Between the toolbars, then along one; Enter or Space presses"],
     ],
   },
   {
@@ -1380,6 +1488,7 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       [`${modKey} 1 … 9`, "Jump to a note by number"],
       ["F2", "Rename the note"],
       [`${modKey} Z / ${modKey} ⇧ Z`, "Undo, redo"],
+      [`${modKey} G / ${modKey} ⇧ G`, "Graph view, local graph"],
     ],
   },
   {
@@ -1700,6 +1809,21 @@ function studioPlainKey(event: KeyboardEvent): boolean {
   return false;
 }
 
+// Ctrl Shift P opens the command palette from anywhere: caught before
+// any field or editor sees the key, and by the physical key, so a
+// keyboard layout or Caps Lock cannot change it.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && (event.code === "KeyP" || event.key.toLowerCase() === "p")) {
+      event.preventDefault();
+      event.stopPropagation();
+      openCommandPalette();
+    }
+  },
+  true,
+);
+
 document.addEventListener("keydown", (event) => {
   const mod = event.metaKey || event.ctrlKey;
   const inText = typing();
@@ -1713,6 +1837,43 @@ document.addEventListener("keydown", (event) => {
 
   if (mod) {
     const key = event.key.toLowerCase();
+    // App-wide commands: wherever the caret is, whatever mode is open.
+    if (key === ",") {
+      event.preventDefault();
+      if (settingsOpen()) closeSettings();
+      else openSettings();
+      return;
+    }
+    // Search every note (IntelliJ's Find in Files), from anywhere.
+    if (key === "f" && event.shiftKey) {
+      event.preventDefault();
+      openFindInNotes();
+      return;
+    }
+    // The find bar is the document's; the planner has its own Ctrl F.
+    if (!plannerOpen() && !studioOpen() && (key === "f" || key === "h")) {
+      event.preventDefault();
+      if (key === "h") openReplaceBar();
+      else openFindBar();
+      return;
+    }
+    // Ctrl R would reload the window.
+    if (key === "r" && !event.shiftKey) {
+      event.preventDefault();
+      return;
+    }
+    if (key === "\\") {
+      event.preventDefault();
+      toggleSidebar();
+      return;
+    }
+    if (event.altKey && (key === "n" || key === "d" || key === "t")) {
+      event.preventDefault();
+      if (key === "n") addMenu({ x: 260, y: 90 });
+      else if (key === "d") openDailyNote();
+      else newNoteFromTemplate();
+      return;
+    }
     // File commands answer wherever the caret is.
     if (key === "s") {
       event.preventDefault();
@@ -1721,7 +1882,7 @@ document.addEventListener("keydown", (event) => {
     }
     if (key === "n" && !event.shiftKey) {
       event.preventDefault();
-      void file.new();
+      void newNote();
       return;
     }
     if (key === "n" && event.shiftKey) {
@@ -1768,12 +1929,32 @@ document.addEventListener("keydown", (event) => {
       if (!inText && studioModKey(event, key)) event.preventDefault();
       return;
     }
+    // Ctrl + / − / 0: the whole interface's size (the planner and the
+    // studio zoom their own canvas with these, above).
+    if (key === "=" || key === "+" || key === "-" || (key === "0" && !inText)) {
+      event.preventDefault();
+      zoomInterface(key === "0" ? 0 : key === "-" ? -0.1 : 0.1);
+      return;
+    }
+    // Ctrl+G: the graph view (Ctrl+Shift+G: local graph); in the studio it groups.
+    if (key === "g") {
+      event.preventDefault();
+      openGraph({ local: event.shiftKey });
+      return;
+    }
     if (blockModKey(event, key, inText)) event.preventDefault();
     return;
   }
 
   if (plannerOpen()) {
     if (plannerKey(event, inText)) event.preventDefault();
+    return;
+  }
+
+  if (event.key === "F3" && !studioOpen()) {
+    event.preventDefault();
+    if (event.shiftKey) findPrevious();
+    else findNext();
     return;
   }
 
@@ -1870,6 +2051,7 @@ window.addEventListener("drop", (event) => {
   void (async () => {
     for (const item of dropped) {
       if (BINARY_PLAN.test(item.name)) await file.dropProject(item);
+      else if (isVaultFileName(item.name)) await openDroppedFile(item);
       else await file.openText(await item.text(), item.name);
     }
   })();
@@ -1879,6 +2061,9 @@ window.addEventListener("drop", (event) => {
  * Boot
  * ------------------------------------------------------------------ */
 
+applyCachedTheme();
+restoreSidebar();
+trackOverlayFrame(docHost);
 mountEditor(docHost);
 mountDnd(docHost, sidebar);
 mountPalette(document.getElementById("palette")!);
@@ -1913,6 +2098,39 @@ setPainter("palette", paintPalette);
 setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 
+setSidebarHooks({
+  pageEntries: (page) => [
+    { group: "Export and import" },
+    {
+      label: page.folderKind ? `Export this ${page.folderKind.toLowerCase()}\u2026` : "Export this page and its sub-pages\u2026",
+      icon: iconSvg("lucide:external-link", 14),
+      hint: "Markdown folder, one file, a note, PDF or Word",
+      run: () => exportSubtreeDialog(page.id),
+    },
+    { label: "Import into it\u2026", icon: iconSvg("lucide:folder-open", 14), hint: "Markdown, a vault folder, a note, JSON Canvas", run: () => importIntoDialog(page.id) },
+  ],
+});
+// The "+" menu offers a canvas page (Excalidraw; canvaspage.ts).
+registerPageKind({
+  label: "Canvas",
+  hint: "An infinite whiteboard: shapes, arrows, freehand, Mermaid, images",
+  icon: iconSvg("lucide:pen-line", 15),
+  make: () => [newCanvasPage("Canvas", 0)],
+});
+setSettingsHooks({ shortcuts: () => shortcutSheet(), saveAsTemplate: () => saveAsTemplateDialog(), changed: () => paint("chrome") });
+// Every menu entry is a command in the palette (Ctrl Shift P).
+registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
+onSystemScheme(setDesktopScheme);
+
+/** What a settings change means for the window. */
+function applySettings(next: AppSettings, previous: AppSettings | null): void {
+  if (!previous || next.theme !== previous.theme) setThemePreference(next.theme);
+  if (!previous ? next.uiZoom !== 1 : next.uiZoom !== previous.uiZoom) void rpc.setPageZoom({ zoom: next.uiZoom });
+  document.body.classList.toggle("page-paper", next.pageWidth === "paper");
+  if (previous) paint();
+}
+onSettingsChange((next, previous) => applySettings(next, previous));
+
 setLoadedHook(() => {
   const page = currentPage();
   state.blockId = page.blocks[0]?.id ?? null;
@@ -1923,11 +2141,25 @@ paint();
 // First run gets the sample note so the app opens with something to
 // look at; after that it starts on a blank page.
 void (async () => {
+  try {
+    const system = await loadSettings();
+    initTheme(settings().theme, system);
+    applySettings(settings(), null);
+  } catch (error) {
+    console.error("Settings could not be read", error);
+  }
+  void startPlugins().catch((error) => console.error("Plugins failed to start", error));
+  // Unsaved notes from last time come back as tabs (Sublime's hot exit).
+  let restored = 0;
+  if (settings().drafts) {
+    startDrafts();
+    restored = await restoreDrafts().catch(() => 0);
+  }
   const info = await rpc.fileInfo({});
   // A file opened from the desktop wins over the welcome note.
   const paths = (await rpc.takeOpenRequests({})).paths ?? [];
   if (paths.length) {
     for (const path of paths) await file.open(path);
-  } else if (info.firstRun) await file.sample();
+  } else if (info.firstRun && !restored) await file.sample();
   else paint();
 })();

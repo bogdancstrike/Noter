@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
+import { spawnEnv, uvProject } from "./uvproject";
 
 /**
  * PDF export.
@@ -16,9 +17,14 @@ import type { NoterDoc } from "../shared/types";
  * WeasyPrint lives in its own uv project under `tools/pdf`, which
  * `uv sync` sets up. Three ways in, first one that answers:
  *
- *   1. the project's own `.venv/bin/weasyprint` — no resolution to do
+ *   1. an environment that already has `bin/weasyprint` — no resolution
+ *      to do: the per-user one (installed, read-only copy) or the
+ *      project's own `.venv`
  *   2. `uv run --project tools/pdf weasyprint`, which syncs if it must
  *   3. a `weasyprint` already on PATH
+ *
+ * In an installed copy `tools/pdf` is read-only, so the environment goes
+ * to `~/.cache/noter/venv-pdf` instead; `uvproject.ts` decides.
  */
 
 const BIN = process.platform === "win32" ? "Scripts/weasyprint.exe" : "bin/weasyprint";
@@ -38,6 +44,8 @@ export function pdfProjectDir(): string | null {
 
 interface Recipe {
   command: string[];
+  /** Extra environment for the child (uv's environment location). */
+  env?: Record<string, string>;
   /** What to say when this one is the reason nothing worked. */
   hint: string;
 }
@@ -46,10 +54,12 @@ function recipes(source: string, target: string): Recipe[] {
   const project = pdfProjectDir();
   const found: Recipe[] = [];
   if (project) {
-    const venv = join(project, ".venv", BIN);
-    if (existsSync(venv)) found.push({ command: [venv, source, target], hint: "" });
+    const uv = uvProject(project, "pdf");
+    const venv = uv.venvs.map((dir) => join(dir, BIN)).find((bin) => existsSync(bin));
+    if (venv) found.push({ command: [venv, source, target], hint: "" });
     found.push({
-      command: ["uv", "run", "--project", project, "--quiet", "weasyprint", source, target],
+      command: ["uv", "run", "--project", project, ...uv.uvArgs, "--quiet", "weasyprint", source, target],
+      env: uv.uvEnv,
       hint: `uv could not run WeasyPrint. Try \`uv sync\` in ${project}.`,
     });
   }
@@ -62,9 +72,9 @@ function recipes(source: string, target: string): Recipe[] {
   return found;
 }
 
-async function run(command: string[]): Promise<{ ok: boolean; message: string }> {
+async function run(command: string[], env: Record<string, string> = {}): Promise<{ ok: boolean; message: string }> {
   try {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", env: spawnEnv(env) });
     const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     // WeasyPrint warns about things it worked around; only the code decides.
     return { ok: code === 0, message: stderr.trim().split("\n").slice(-3).join(" ") };
@@ -91,7 +101,7 @@ export async function writePdf(doc: NoterDoc, path: string): Promise<string> {
     const attempts = recipes(scratch, target);
     let last = "";
     for (const attempt of attempts) {
-      const result = await run(attempt.command);
+      const result = await run(attempt.command, attempt.env);
       if (result.ok) return target;
       last = result.message || attempt.hint;
     }

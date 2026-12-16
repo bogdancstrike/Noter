@@ -1,0 +1,103 @@
+/* Canvas pages and canvas blocks (mainview/canvaspage.ts, docs/CANVAS.md). */
+
+/* The one frame Excalidraw runs in. It lives on <body> and is laid over
+   whichever placeholder is showing a canvas; canvaspage.ts sets its box. */
+.canvas-frame {
+  position: fixed;
+  display: block;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  /* Over the document, under the studio (60), menus and dialogs. */
+  z-index: 30;
+}
+
+.canvas-frame[hidden] {
+  display: none;
+}
+
+/* Opened from a block: over its own overlay. */
+.canvas-frame.canvas-frame--over {
+  z-index: 101;
+}
+
+/* A canvas page: the document area loses its paper and its margins. */
+#doc:has(> .canvas-page) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  background-image: none;
+}
+
+.canvas-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+/* A canvas block on an ordinary page: its cached picture. */
+.canvas-block__preview {
+  border: 1px solid var(--ink-line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+}
+
+.canvas-block__picture {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  height: auto;
+  user-select: none;
+}
+
+.canvas-block__empty {
+  color: #888;
+  font-size: 13px;
+  padding: 24px;
+}
+
+/* A canvas block opened: the document area, as the studio covers it. */
+.canvas-overlay {
+  position: fixed;
+  left: var(--overlay-left, 0);
+  right: 0;
+  top: var(--overlay-top, var(--titlebar-h));
+  bottom: var(--overlay-bottom, var(--status-h));
+  display: grid;
+  grid-template-rows: 38px 1fr;
+  background: var(--bg);
+  z-index: 100;
+}
+
+.canvas-overlay__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+
+.canvas-overlay__title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.canvas-overlay__fill {
+  flex: 1;
+}
+
+.canvas-overlay__slot {
+  min-height: 0;
+}

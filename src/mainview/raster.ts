@@ -83,6 +83,9 @@ export async function docxRasters(doc: NoterDoc): Promise<Record<string, string>
           const { width, height } = svgSize(svg);
           queue(projectRasterId(block.id, run), toPng(svgSource(svg), width, height, SCALE));
         });
+      } else if (block.kind === "canvas" && block.svg) {
+        const { width, height } = svgSize(block.svg);
+        queue(block.id, toPng(svgSource(block.svg), width, height, SCALE));
       } else if (block.kind === "image" && block.src.startsWith("data:") && !NATIVE.test(block.src)) {
         queue(block.id, toPng(block.src, 0, 0, /^data:image\/svg/i.test(block.src) ? SCALE : 1));
       }

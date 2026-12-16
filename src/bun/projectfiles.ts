@@ -6,6 +6,7 @@ import { looksLikeMspdi, projectFromMspdi, toMspdi } from "../shared/mspdi";
 import { projectFromCsv, projectFromRows, projectToCsv } from "../shared/project";
 import { readWorkbook } from "../shared/xlsxread";
 import type { NoterDoc, Project, ProjectBlock } from "../shared/types";
+import { spawnEnv, uvProject } from "./uvproject";
 import { toXlsx } from "./xlsx";
 import { unzip } from "./zip";
 
@@ -78,9 +79,9 @@ export function mppProjectDir(): string | null {
   return candidates.find((candidate) => existsSync(join(candidate, "convert.py"))) ?? null;
 }
 
-async function run(command: string[]): Promise<{ code: number; message: string }> {
+async function run(command: string[], env: Record<string, string> = {}): Promise<{ code: number; message: string }> {
   try {
-    const child = Bun.spawn(command, { stdout: "ignore", stderr: "pipe" });
+    const child = Bun.spawn(command, { stdout: "ignore", stderr: "pipe", env: spawnEnv(env) });
     const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     // Java and Log4j chatter on stderr; the script's own message is its last real line.
     const lines = stderr
@@ -102,19 +103,22 @@ export async function convertWithMpxj(source: string): Promise<string> {
   const scratch = mkdtempSync(join(tmpdir(), "noter-mpp-"));
   const target = join(scratch, "plan.xml");
   const script = join(project, "convert.py");
-  const attempts: { command: string[]; hint: string }[] = [];
-  const venv = join(project, ".venv", PYTHON);
-  if (existsSync(venv)) attempts.push({ command: [venv, "-I", script, source, target], hint: "" });
+  const attempts: { command: string[]; env?: Record<string, string>; hint: string }[] = [];
+  // Read-only (installed) copies keep their environment in ~/.cache/noter/venv-mpp.
+  const uv = uvProject(project, "mpp");
+  const venv = uv.venvs.map((dir) => join(dir, PYTHON)).find((python) => existsSync(python));
+  if (venv) attempts.push({ command: [venv, "-I", script, source, target], hint: "" });
   attempts.push({
     // -I keeps Python from importing anything that happens to sit beside
     // the script in place of its own modules.
-    command: ["uv", "run", "--project", project, "--quiet", "python", "-I", script, source, target],
+    command: ["uv", "run", "--project", project, ...uv.uvArgs, "--quiet", "python", "-I", script, source, target],
+    env: uv.uvEnv,
     hint: `Set up the reader once with \`uv sync\` in ${project}.`,
   });
   try {
     let last = "";
     for (const attempt of attempts) {
-      const result = await run(attempt.command);
+      const result = await run(attempt.command, attempt.env);
       if (result.code === 0 && existsSync(target)) return readFileSync(target, "utf8");
       // Not a project file, or no Java: trying another way will not help.
       if (result.code === 2 || result.code === 3) throw new Error(result.message);

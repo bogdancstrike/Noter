@@ -1,0 +1,56 @@
+/* Code blocks: CodeMirror (codeeditor.ts) on a dark panel.
+   The panel stays dark in both app themes, as the printed block does;
+   token colours come from codeTokenCss() in shared/codehighlight.ts,
+   installed by codeeditor.ts, so the editor and the saved file agree. */
+
+.code {
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.code__head {
+  align-items: center;
+  gap: 6px;
+}
+
+.code__lang {
+  font-family: var(--mono);
+}
+
+.code__lang:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* A language the registry does not know: kept, but drawn as plain text. */
+.code__lang--unknown {
+  border-style: dashed;
+  color: #94a3b8;
+}
+
+.code__body {
+  padding-bottom: 2px;
+}
+
+.code__body .cm-editor {
+  max-height: 70vh;
+}
+
+.code__body .cm-scroller {
+  overflow: auto;
+}
+
+/* The current line is marked only while typing in the block. */
+.code__body .cm-editor:not(.cm-focused) .cm-activeLine,
+.code__body .cm-editor:not(.cm-focused) .cm-activeLineGutter {
+  background: transparent;
+  color: inherit;
+}
+
+.code__body .cm-editor:not(.cm-focused) .cm-cursorLayer {
+  display: none;
+}
+
+.code:focus-within {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}

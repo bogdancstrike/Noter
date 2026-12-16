@@ -1,4 +1,6 @@
-import { tableRow } from "../shared/document";
+import { findBlock, tableRow } from "../shared/document";
+import { baseText, runBase } from "../shared/bases";
+import { embedPlainLines, embedText, pageTrail } from "../shared/embeds";
 import { ganttPages, projectRasterId, renderGantt } from "../shared/gantt";
 import { formatDate, formatPredecessors, formatResources, outline } from "../shared/project";
 import { renderDiagram } from "../shared/render";
@@ -1043,6 +1045,31 @@ class DocxWriter {
       case "project":
         this.pendingBookmarks.push(block.id);
         return this.project(block, section);
+      // Embeds and bases are live views of other pages; Word gets what
+      // they show as text (shared/embeds.ts, shared/bases.ts).
+      case "embed": {
+        const host = findBlock(this.doc, block.id)?.page ?? null;
+        const [head, ...lines] = [embedText(this.doc, block), ...embedPlainLines(this.doc, block, pageTrail(host))];
+        return (
+          this.p(textRun(head ?? "", { size: this.base * 0.85, color: DIM })) +
+          lines.map((line) => this.p(textRun(line, {}))).join("")
+        );
+      }
+      case "base": {
+        const host = findBlock(this.doc, block.id)?.page.id ?? null;
+        const result = runBase(this.doc, block, { hostPageId: host });
+        const titles = result.groups.flatMap((group) => group.rows.map((row) => row.title));
+        return (
+          this.p(textRun(baseText(this.doc, block, host), { bold: true })) +
+          [...new Set(titles)].map((title) => this.p(textRun(`\u2022 ${title}`, {}))).join("")
+        );
+      }
+      // A canvas goes in as its cached SVG (and the PNG the view drew of it).
+      case "canvas":
+        this.pendingBookmarks.push(block.id);
+        return block.svg
+          ? this.figure(block.id, block.svg, block.caption, section)
+          : this.p(textRun(block.caption || "Canvas", { size: this.base * 0.85, color: DIM }));
     }
   }
 

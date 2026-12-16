@@ -6,12 +6,17 @@ import {
   findBlock,
   gatherContents,
 } from "../shared/document";
+import { openFindBar } from "./findbar";
+import { openFindInNotes } from "./findinnotes";
+import { addPropertyButton, breadcrumb, linksPanel, propertiesPanel } from "./pageheader";
+import { blockPickerEntries } from "./blockpicker";
+import { pageMenuEntries } from "./sidebar";
 import { fitCanvas } from "../shared/diagram";
 import { autoLayout, LAYOUTS, type LayoutKind } from "../shared/layout";
 import { renderGantt } from "../shared/gantt";
 import { formatDate, projectStats } from "../shared/project";
 import { renderDiagram } from "../shared/render";
-import { colourClass, sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
+import { colourClass, isBlank, sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { iconSvg } from "../shared/icons";
 import {
   GANTT_COLUMNS,
@@ -34,6 +39,11 @@ import {
 import { sequenceBlockView } from "./sequenceview";
 import { exportPlanPicture } from "./planner";
 import { timelineBlockView } from "./timelineview";
+import { baseBlockView } from "./baseview";
+import { canvasBlockView, mountCanvasPage } from "./canvaspage";
+import { isCanvasPage } from "../shared/canvas";
+import { copyBlockLink, embedBlockView, embedElsewhere, insertEmbed, repoint } from "./embedview";
+import { goTo } from "./navigate";
 import {
   clearColours,
   installRichTextCss,
@@ -64,6 +74,8 @@ import {
   typed,
 } from "./state";
 import { startDrag } from "./dnd";
+import { mountCodeEditor } from "./codeeditor";
+import { languageFor, languages } from "./codelangs";
 import { clipLabel, spreadGrid } from "../shared/clip";
 
 const modKey = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl";
@@ -224,26 +236,33 @@ function onContextMenu(event: MouseEvent): void {
   const shell = target.closest<HTMLElement>(".sheet__blocks > .blk");
   const site = shell?.dataset.block ? findBlock(state.doc, shell.dataset.block) : null;
   if (!site) {
+    // The page's head (title, breadcrumb, properties): the page's own menu.
+    if (target.closest(".sheet__head") && !target.closest(".props")) {
+      event.preventDefault();
+      const picked = !!window.getSelection()?.toString();
+      menuAt(event.clientX, event.clientY, [
+        { label: "Cut", shortcut: `${modKey}+X`, disabled: !picked, run: () => document.execCommand("cut") },
+        { label: "Copy", shortcut: `${modKey}+C`, disabled: !picked, run: () => document.execCommand("copy") },
+        ...pageMenuEntries(currentPage()),
+      ]);
+      return;
+    }
     // Anywhere else on the sheet: what can go on it.
     if (!target.closest(".sheet")) return;
     event.preventDefault();
     const clip = clipboard.held();
     const last = currentPage().blocks.at(-1)?.id ?? null;
-    menuAt(event.clientX, event.clientY, [
-      ...INSERTABLE.map((kind) => ({
-        label: `Add ${BLOCK_LABEL[kind].toLowerCase()}`,
-        icon: BLOCK_ICON[kind],
-        run: () => {
-          const id = blockOps.insert(kind, last);
-          if (kind === "diagram") studio.open(id);
-          else focusBlock(id);
-        },
-      })),
-      { separator: true },
-      ...(clip ? [{ label: `Paste ${clipLabel(clip)}`, run: () => blockOps.paste(last, true) }] : []),
-      { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
-      { label: "New page", run: () => pages.add() },
-    ]);
+    menuAt(
+      event.clientX,
+      event.clientY,
+      [
+        ...(clip ? [{ label: `Paste ${clipLabel(clip)}`, icon: iconSvg("lucide:clipboard", 15), run: () => blockOps.paste(last, true) }] : []),
+        { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
+        { label: "Find on this page", shortcut: `${modKey}+F`, run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })) },
+        ...blockPickerEntries({ afterId: last, opened: openPicked, embed: insertEmbed }),
+      ],
+      { filter: true, placeholder: "Add a block…" },
+    );
     return;
   }
   event.preventDefault();
@@ -376,7 +395,7 @@ function applyFocus(): void {
   if (!pendingFocus) return;
   const { blockId, itemId, at } = pendingFocus;
   pendingFocus = null;
-  const selector = itemId ? `[data-item="${itemId}"]` : `[data-block="${blockId}"] .rt`;
+  const selector = itemId ? `[data-item="${itemId}"], [data-cell="${itemId}"]` : `[data-block="${blockId}"] .rt`;
   const target = host.querySelector<HTMLElement>(selector);
   if (!target) return;
   target.focus();
@@ -623,6 +642,9 @@ const INSERTABLE: BlockKind[] = [
   "timeline",
   "project",
   "cover",
+  "embed",
+  "base",
+  "canvas",
 ];
 
 const BLOCK_ICON: Record<BlockKind, string> = {
@@ -640,22 +662,27 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   contents: "lucide:list-ordered",
   timeline: "lucide:calendar-range",
   project: "lucide:calendar-clock",
+  embed: "lucide:corner-down-right",
+  base: "lucide:database",
+  canvas: "lucide:pen-line",
 };
 
-function insertMenu(anchor: HTMLElement, afterId: string | null): void {
-  menu(
-    anchor,
-    INSERTABLE.map((kind) => ({
-      label: BLOCK_LABEL[kind],
-      icon: BLOCK_ICON[kind],
-      run: () => {
-        const id = blockOps.insert(kind, afterId);
-        if (kind === "diagram") studio.open(id);
-        else if (kind === "project") planner.open(id);
-        else focusBlock(id);
-      },
-    })),
-  );
+/** Once a picked block is down: drawings and plans open in their editor, the rest take the caret. */
+function openPicked(block: Block): void {
+  if (block.kind === "diagram") studio.open(block.id);
+  else if (block.kind === "project") planner.open(block.id);
+  else focusBlock(block.id);
+}
+
+/**
+ * The block picker (blockpicker.ts) under `anchor`. `replaceId` names an
+ * empty paragraph the new block takes the place of ("/" typed in it).
+ */
+function insertMenu(anchor: HTMLElement, afterId: string | null, replaceId: string | null = null): void {
+  menu(anchor, blockPickerEntries({ afterId, replaceId, opened: openPicked, embed: insertEmbed }), {
+    filter: true,
+    placeholder: "Find a block — heading, table, diagram, code…",
+  });
 }
 
 function blockMenu(anchor: HTMLElement, block: Block): void {
@@ -697,6 +724,15 @@ function blockMenuEntries(block: Block): MenuEntry[] {
           }))
       : []),
     ...(block.kind === "diagram" ? [{ label: "Open in the studio", run: () => studio.open(block.id) }] : []),
+    ...(block.kind === "embed"
+      ? [
+          { label: "Go to the original", disabled: !block.pageId, run: () => goTo(block.pageId, block.blockId) },
+          { label: "Pick another\u2026", run: () => repoint(block) },
+        ]
+      : []),
+    { separator: true },
+    { label: "Copy link to block", run: () => copyBlockLink(block.id) },
+    { label: "Embed this block on another page\u2026", run: () => embedElsewhere(block.id) },
     { separator: true },
     { label: "Move up", run: () => blockOps.move(block.id, -1) },
     { label: "Move down", run: () => blockOps.move(block.id, 1) },
@@ -743,35 +779,95 @@ function rangeMenuEntries(): MenuEntry[] {
  * the block the field belongs to.
  */
 function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
-  const picked = !!window.getSelection()?.toString();
+  const selection = window.getSelection();
+  const text = selection?.toString() ?? "";
+  const picked = !!text;
   const rich = field.classList.contains("rt");
   const clip = clipboard.held();
+  const range = picked && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+  const quoted = text.length > 28 ? `${text.slice(0, 28).trim()}\u2026` : text;
+  const ic = (name: string) => iconSvg(name, 14);
   const entries: MenuEntry[] = [
-    { label: "Cut", shortcut: `${modKey}+X`, disabled: !picked, run: () => document.execCommand("cut") },
-    { label: "Copy", shortcut: `${modKey}+C`, disabled: !picked, run: () => document.execCommand("copy") },
-    { label: "Paste", shortcut: `${modKey}+V`, run: () => void pasteText(field) },
-    { label: "Select all", run: () => selectAllIn(field) },
+    { label: "Cut", icon: ic("lucide:scissors"), shortcut: `${modKey}+X`, disabled: !picked, run: () => document.execCommand("cut") },
+    { label: "Copy", icon: ic("lucide:copy"), shortcut: `${modKey}+C`, disabled: !picked, run: () => document.execCommand("copy") },
+    { label: "Paste", icon: ic("lucide:clipboard"), shortcut: `${modKey}+V`, run: () => void pasteText(field) },
+    { label: "Select all", shortcut: `${modKey}+A`, run: () => selectAllIn(field) },
   ];
   if (rich) {
     entries.push(
-      { separator: true },
-      { label: "Bold", shortcut: `${modKey}+B`, disabled: !picked, run: () => runFormat("bold") },
-      { label: "Italic", shortcut: `${modKey}+I`, disabled: !picked, run: () => runFormat("italic") },
+      { group: "Format" },
+      { label: "Bold", icon: ic("lucide:bold"), shortcut: `${modKey}+B`, disabled: !picked, run: () => runFormat("bold") },
+      { label: "Italic", icon: ic("lucide:italic"), shortcut: `${modKey}+I`, disabled: !picked, run: () => runFormat("italic") },
       { label: "Underline", shortcut: `${modKey}+U`, disabled: !picked, run: () => runFormat("underline") },
-      { label: "Link\u2026", disabled: !picked, run: () => askForLink() },
-      { label: "Clear formatting", disabled: !picked, run: () => runFormat("removeFormat") },
+      { label: "Strikethrough", disabled: !picked, run: () => runFormat("strikeThrough") },
+      { label: "Inline code", icon: ic("lucide:code"), disabled: !picked, run: () => wrapSelection("code") },
+      { label: "Highlight", icon: ic("lucide:highlighter"), disabled: !picked, run: () => wrapSelection("mark") },
+      { label: "Clear formatting", icon: ic("lucide:eraser"), disabled: !picked, run: () => runFormat("removeFormat") },
+      { group: "Link" },
+      { label: "Link to a page\u2026", icon: ic("lucide:link-2"), hint: "A wiki link inside this note", disabled: !picked, run: () => linkToPage(field, range) },
+      { label: "Link to a web address\u2026", icon: ic("lucide:link"), disabled: !picked, run: () => askForLink() },
     );
   }
+  if (block.kind === "table") entries.push(...cellMenuEntries(block, field));
   entries.push(
-    { separator: true },
+    { group: "Search" },
+    {
+      label: picked ? `Find \u201c${quoted}\u201d on this page` : "Find on this page",
+      icon: ic("lucide:search"),
+      shortcut: `${modKey}+F`,
+      run: () => openFindBar(),
+    },
+    {
+      label: picked ? `Search every note for \u201c${quoted}\u201d` : "Search every note\u2026",
+      shortcut: `${modKey}+\u21e7+F`,
+      run: () => openFindInNotes(picked ? text : undefined),
+    },
+    { group: "Block" },
+    ...convertEntries(block),
+    { label: "Insert a block below\u2026", hint: "Text, heading, table, diagram, code\u2026", run: () => insertMenuAt(block.id) },
     ...(clip ? [{ label: `Paste ${clipLabel(clip)} below`, run: () => blockOps.paste(block.id, true) }] : []),
     { label: "Copy the block", run: () => blockOps.copy(block.id) },
-    { label: "Duplicate the block", run: () => blockOps.duplicate(block.id) },
-    { label: "Block options\u2026", run: () => blockMenuAtHandle(block.id) },
+    { label: "Duplicate the block", icon: ic("lucide:files"), run: () => blockOps.duplicate(block.id) },
+    { label: "More block options\u2026", icon: ic("lucide:settings-2"), run: () => blockMenuAtHandle(block.id) },
     { separator: true },
-    { label: "Delete the block", className: "danger", run: () => blockOps.remove(block.id) },
+    { label: "Delete the block", icon: ic("lucide:trash-2"), className: "danger", run: () => blockOps.remove(block.id) },
   );
   return entries;
+}
+
+/** "Turn into …" for the text kinds, minus what the block already is. */
+function convertEntries(block: Block): MenuEntry[] {
+  const convertible: BlockKind[] = ["paragraph", "heading", "list", "quote", "code"];
+  if (!convertible.includes(block.kind)) return [];
+  return convertible
+    .filter((kind) => kind !== block.kind)
+    .map((kind) => ({ label: `Turn into ${BLOCK_LABEL[kind].toLowerCase()}`, icon: BLOCK_ICON[kind], run: () => blockOps.convert(block.id, kind) }));
+}
+
+/** Links the selected words to a page of this note, picked from a filtered list. */
+function linkToPage(field: HTMLElement, range: Range | null): void {
+  if (!range) return;
+  const box = range.getBoundingClientRect();
+  menuAt(
+    box.left,
+    box.bottom + 4,
+    state.doc.pages
+      .filter((page) => page.id !== currentPage().id)
+      .map((page) => ({
+        label: page.title || "Untitled page",
+        icon: iconSvg(page.folderKind ? "lucide:folder" : "lucide:file-text", 14),
+        hint: page.folderKind || undefined,
+        run: () => {
+          field.focus();
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          document.execCommand("createLink", false, `#${page.id}`);
+          typed();
+        },
+      })),
+    { filter: true, placeholder: "Link to which page?" },
+  );
 }
 
 function runFormat(command: string): void {
@@ -939,7 +1035,7 @@ function textBlock(block: Block): HTMLElement {
       }
       if (event.key === "/" && isEmpty(node)) {
         event.preventDefault();
-        insertMenu(node, block.id);
+        insertMenu(node, block.id, block.kind === "paragraph" ? block.id : null);
       }
     },
   });
@@ -1046,7 +1142,26 @@ function listBlock(block: ListBlock): HTMLElement {
     );
   });
 
-  return listEl;
+  // A strip under the list for one more item (Enter at the end of an item does the same).
+  const addItem = h(
+    "button.tbl__add.tbl__add--row.list__add",
+    {
+      title: "New item (Enter at the end of an item)",
+      "aria-label": "Add an item",
+      onClick: () => {
+        settleField();
+        const last = block.items.at(-1);
+        const fresh = { id: `li${Math.random().toString(36).slice(2, 8)}`, html: "", indent: last?.indent ?? 0, done: false };
+        edit(() => {
+          block.items.push(fresh);
+        }, "doc");
+        focusBlock(block.id, "start", fresh.id);
+      },
+    },
+    h("span", { html: iconSvg("lucide:plus", 13), "aria-hidden": "true" }),
+    block.style === "todo" ? "New task" : "New item",
+  );
+  return h("div.list__wrap", {}, listEl, addItem);
 }
 
 /* ------------------------------- tables ------------------------------ */
@@ -1143,12 +1258,33 @@ function tableBlock(block: TableBlock): HTMLElement {
         },
         onPaste: (event) => pasteInCell(block, rowIndex, columnIndex, event),
         onKey: (event) => {
+          // Ctrl Enter: a new row under this one (Ctrl Shift Enter: above).
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            insertRow(block, event.shiftKey ? rowIndex : rowIndex + 1, columnIndex);
+            return;
+          }
           if (event.key === "Tab") {
             event.preventDefault();
             const flat = block.rows.flatMap((entry) => entry.cells);
             const at = flat.findIndex((entry) => entry.id === cell.id);
             const next = flat[at + (event.shiftKey ? -1 : 1)];
             if (next) focusBlock(block.id, "end", next.id);
+            // Tab out of the last cell makes a new row, as in any word processor.
+            else if (!event.shiftKey) addRow(block);
+            return;
+          }
+          // Backspace in an empty row's first cell removes the row.
+          if (
+            event.key === "Backspace" &&
+            columnIndex === 0 &&
+            block.rows.length > 1 &&
+            !(block.header && rowIndex === 0) &&
+            row.cells.every((entry) => isBlank(entry.html)) &&
+            !(event.currentTarget as HTMLElement | null)?.textContent
+          ) {
+            event.preventDefault();
+            removeRow(block, rowIndex);
             return;
           }
           if (event.key === "Enter" && !event.shiftKey) {
@@ -1235,10 +1371,26 @@ function tableBlock(block: TableBlock): HTMLElement {
     ),
   );
 
+  // Always-there ways to grow the table: a strip under it for a row, one
+  // beside it for a column. They show on hover, and are keyboard-reachable.
+  const addRowStrip = h(
+    "button.tbl__add.tbl__add--row",
+    { title: `New row (Tab in the last cell, or ${modKey} Enter in any row)`, "aria-label": "Add a row", onClick: () => addRow(block) },
+    h("span", { html: iconSvg("lucide:plus", 13), "aria-hidden": "true" }),
+    "New row",
+  );
+  const addColumnStrip = h("button.tbl__add.tbl__add--col", {
+    title: "New column",
+    "aria-label": "Add a column",
+    html: iconSvg("lucide:plus", 13),
+    onClick: () => addColumn(block),
+  });
+
   return h(
     "div.tbl__wrap",
     { class: mine ? "tbl__wrap--picking" : "" },
-    h("div.tbl__scroll", {}, tableEl),
+    h("div.tbl__grid", {}, h("div.tbl__scroll", {}, tableEl), addColumnStrip),
+    addRowStrip,
     picked ?? bar,
   );
 }
@@ -1316,10 +1468,74 @@ function addRow(block: TableBlock): void {
       html: "",
     })),
   };
+  settleField();
   edit(() => {
     block.rows.push(row);
   }, "doc");
   focusBlock(block.id, "end", row.cells[0]!.id);
+}
+
+/** A new empty row at `index`, the caret in its `column`. One undo step. */
+function insertRow(block: TableBlock, index: number, column = 0): void {
+  settleField();
+  const columns = block.rows[0]?.cells.length ?? 1;
+  const row = {
+    id: `tr${Math.random().toString(36).slice(2, 8)}`,
+    cells: Array.from({ length: columns }, () => ({ id: `td${Math.random().toString(36).slice(2, 8)}`, html: "" })),
+  };
+  // Never above the header row.
+  const at = Math.max(block.header ? 1 : 0, Math.min(index, block.rows.length));
+  edit(() => {
+    block.rows.splice(at, 0, row);
+  }, "doc");
+  focusBlock(block.id, "end", row.cells[Math.min(column, columns - 1)]!.id);
+}
+
+function removeRow(block: TableBlock, index: number): void {
+  if (block.rows.length < 2) return;
+  settleField();
+  edit(() => {
+    block.rows.splice(index, 1);
+  }, "doc");
+  const above = block.rows[Math.max(0, index - 1)];
+  if (above) focusBlock(block.id, "end", above.cells.at(-1)!.id);
+}
+
+/** A new empty column at `index`. */
+function insertColumn(block: TableBlock, index: number): void {
+  settleField();
+  edit(() => {
+    for (const row of block.rows) row.cells.splice(index, 0, { id: `td${Math.random().toString(36).slice(2, 8)}`, html: "" });
+  }, "doc");
+  const first = block.rows[0]?.cells[index];
+  if (first) focusBlock(block.id, "end", first.id);
+}
+
+function removeColumn(block: TableBlock, index: number): void {
+  if ((block.rows[0]?.cells.length ?? 0) < 2) return;
+  settleField();
+  edit(() => {
+    for (const row of block.rows) row.cells.splice(index, 1);
+  }, "doc");
+}
+
+/** The right-click entries for a table cell: rows and columns around it. */
+function cellMenuEntries(block: TableBlock, field: HTMLElement): MenuEntry[] {
+  const cellId = field.dataset.cell;
+  const rowIndex = block.rows.findIndex((row) => row.cells.some((cell) => cell.id === cellId));
+  if (rowIndex === -1) return [];
+  const columnIndex = block.rows[rowIndex]!.cells.findIndex((cell) => cell.id === cellId);
+  const columns = block.rows[0]?.cells.length ?? 0;
+  const headerRow = block.header && rowIndex === 0;
+  return [
+    { group: "Table" },
+    { label: "Insert a row below", shortcut: `${modKey}+Enter`, run: () => insertRow(block, rowIndex + 1, columnIndex) },
+    { label: "Insert a row above", shortcut: `${modKey}+\u21e7+Enter`, disabled: headerRow, run: () => insertRow(block, rowIndex, columnIndex) },
+    { label: "Insert a column to the right", run: () => insertColumn(block, columnIndex + 1) },
+    { label: "Insert a column to the left", run: () => insertColumn(block, columnIndex) },
+    { label: "Delete this row", className: "danger", disabled: block.rows.length < 2 || headerRow, run: () => removeRow(block, rowIndex) },
+    { label: "Delete this column", className: "danger", disabled: columns < 2, run: () => removeColumn(block, columnIndex) },
+  ];
 }
 
 function addColumn(block: TableBlock): void {
@@ -1333,41 +1549,55 @@ function addColumn(block: TableBlock): void {
 /* -------------------------------- code ------------------------------- */
 
 function codeBlock(block: CodeBlock): HTMLElement {
-  const area = h("textarea.code__area", { spellcheck: "false" }) as HTMLTextAreaElement;
-  area.value = block.text;
-  const grow = () => {
-    area.style.height = "auto";
-    area.style.height = `${area.scrollHeight + 2}px`;
-  };
-  area.addEventListener("focus", () => begin());
-  area.addEventListener("input", () => {
-    block.text = area.value;
-    grow();
-    typed();
-  });
-  area.addEventListener("keydown", (event) => {
-    if (event.key === "Tab") {
-      event.preventDefault();
-      const at = area.selectionStart;
-      area.setRangeText("  ", at, area.selectionEnd, "end");
-      block.text = area.value;
+  // CodeMirror (codeeditor.ts): its own history while focused; one app
+  // undo step per visit, taken just before the first change.
+  const body = h("div.code__body");
+  const editor = mountCodeEditor(body, {
+    text: block.text,
+    language: block.language,
+    onChange: (text, first) => {
+      if (first) begin();
+      block.text = text;
       typed();
-    }
-    event.stopPropagation();
+    },
   });
-  setTimeout(grow, 0);
 
   const language = h("input.code__lang", {
     value: block.language,
     placeholder: "language",
+    list: codeLanguageList(),
+    title: "Language: python, sh, java, Dockerfile …",
   }) as HTMLInputElement;
-  language.addEventListener("change", () =>
-    edit(() => {
-      block.language = language.value.trim();
-    }, "doc"),
-  );
+  const known = () => language.classList.toggle("code__lang--unknown", !!language.value.trim() && !languageFor(language.value));
+  known();
+  language.addEventListener("input", known);
+  language.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") editor.focus();
+  });
+  language.addEventListener("change", () => {
+    begin();
+    block.language = language.value.trim();
+    commit("chrome");
+    void editor.setLanguage(block.language);
+  });
 
-  return h("div.code", {}, h("div.code__head", {}, language), area);
+  return h("div.code", {}, h("div.code__head", {}, language), body);
+}
+
+/** One shared <datalist> of the registered languages, for every picker. */
+function codeLanguageList(): string {
+  let list = document.getElementById("code-languages");
+  if (!list) {
+    list = h("datalist", { id: "code-languages" });
+    document.body.appendChild(list);
+  }
+  const all = languages().filter((lang) => lang.id !== "text");
+  // Plugins may add languages at any time; refill only when they have.
+  if (list.childElementCount !== all.length) {
+    clear(list);
+    for (const lang of all) list.appendChild(h("option", { value: lang.id, label: lang.label }));
+  }
+  return "code-languages";
 }
 
 /* ------------------------------ diagrams ----------------------------- */
@@ -1452,7 +1682,11 @@ function projectBlockView(block: ProjectBlock): HTMLElement {
   const project = block.project;
   const view = project.view;
   const stats = projectStats(project);
-  const chart = h("div.dgm__canvas.plan__chart", { html: renderGantt(project).svg });
+  const chart = h("div.dgm__canvas.plan__chart", {
+    html: renderGantt(project).svg,
+    role: "img",
+    "aria-label": `Gantt chart of ${project.name}: double-click to open it in the planner`,
+  });
   chart.addEventListener("dblclick", () => planner.open(block.id));
   // A caret on a summary folds it right here on the page as well.
   chart.addEventListener("click", (event) => {
@@ -1465,7 +1699,7 @@ function projectBlockView(block: ProjectBlock): HTMLElement {
   });
 
   const toggle = (label: string, on: boolean, hint: string, flip: () => void) =>
-    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", onClick: () => edit(flip, "doc") });
+    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", "aria-pressed": String(on), onClick: () => edit(flip, "doc") });
 
   const caption = h("input.dgm__caption", { value: block.caption, placeholder: "Caption (optional)" }) as HTMLInputElement;
   caption.addEventListener("change", () =>
@@ -1970,11 +2204,22 @@ function blockView(block: Block): HTMLElement {
       return blockShell(block, timelineBlockView(block));
     case "project":
       return blockShell(block, projectBlockView(block));
+    case "embed":
+      return blockShell(block, embedBlockView(block));
+    case "base":
+      return blockShell(block, baseBlockView(block));
+    case "canvas":
+      return blockShell(block, canvasBlockView(block));
   }
 }
 
 export function paintDoc(): void {
   const page = currentPage();
+  // A canvas page is the whiteboard edge to edge, not a sheet (mainview/canvaspage.ts).
+  if (isCanvasPage(page)) {
+    mountCanvasPage(host, page);
+    return;
+  }
   const index = state.doc.pages.findIndex((entry) => entry.id === page.id);
   clear(host);
 
@@ -2007,26 +2252,36 @@ export function paintDoc(): void {
     h(
       "header.sheet__head",
       {},
+      breadcrumb(page),
       title,
-      h("div.sheet__meta", {
-        text: `Page ${index + 1} of ${state.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`,
-      }),
+      h(
+        "div.sheet__meta",
+        {},
+        `Page ${index + 1} of ${state.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`,
+        addPropertyButton(page),
+      ),
+      propertiesPanel(page),
     ),
     h("div.sheet__blocks", {}, ...page.blocks.map(blockView)),
     h(
       "div.sheet__append",
       {},
-      h("button.btn.btn--quiet", {
-        text: "+ Add a block",
-        onClick: (event: MouseEvent) => insertMenu(event.currentTarget as HTMLElement, null),
-      }),
-      h("button.btn.btn--quiet", {
-        text: "+ New page",
-        onClick: () => pages.add(),
-      }),
+      h(
+        "button.sheet__add",
+        {
+          title: "Add a block at the end of the page",
+          onClick: (event: MouseEvent) => insertMenu(event.currentTarget as HTMLElement, null),
+        },
+        h("span.sheet__add-icon", { html: iconSvg("lucide:plus", 14), "aria-hidden": "true" }),
+        h("span", { text: "Add a block" }),
+        h("span.sheet__add-hint", { text: "or type / on an empty line" }),
+      ),
     ),
   );
 
+  // Who links here, and who mentions this page without a link.
+  const links = linksPanel(page);
+  if (links) sheet.appendChild(links);
   host.appendChild(sheet);
   applyFocus();
 }

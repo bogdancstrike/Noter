@@ -1,8 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   FILE_EXT,
+  THEME_PREFERENCES,
+  type AppSettings,
+  type ThemePreference,
   type DirectoryEntry,
   type DirectoryListing,
   type ExportFormat,
@@ -19,10 +22,15 @@ export const PREFS_PATH = join(ROOT_DIR, "preferences.json");
 
 const RECENT_LIMIT = 8;
 
+/** What a fresh install starts with; also the fallback for anything unreadable. */
+export const DEFAULT_SETTINGS: AppSettings = { theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true };
+
 const prefs = readPrefs();
 let recent: string[] = prefs.recent;
 /** Whether this install has been used before. Decides the welcome note. */
 let seen = prefs.seen;
+/** Window-wide settings: the theme, the template a new note starts from. */
+let settings: AppSettings = prefs.settings;
 
 /* ------------------------------------------------------------------ *
  * Bundled sample
@@ -242,22 +250,65 @@ export function listDirectory(path?: string): DirectoryListing {
  * Recent files
  * ------------------------------------------------------------------ */
 
-function readPrefs(): { recent: string[]; seen: boolean } {
+/** Settings read from disk, each field checked; anything unknown falls back to the default. */
+export function normalizeSettings(raw: unknown): AppSettings {
+  const input = (raw ?? {}) as Record<string, unknown>;
+  return {
+    theme: THEME_PREFERENCES.includes(input.theme as ThemePreference)
+      ? (input.theme as ThemePreference)
+      : DEFAULT_SETTINGS.theme,
+    defaultTemplate:
+      typeof input.defaultTemplate === "string" && input.defaultTemplate
+        ? input.defaultTemplate
+        : DEFAULT_SETTINGS.defaultTemplate,
+    uiZoom:
+      typeof input.uiZoom === "number" && Number.isFinite(input.uiZoom)
+        ? Math.min(1.6, Math.max(0.7, Math.round(input.uiZoom * 100) / 100))
+        : DEFAULT_SETTINGS.uiZoom,
+    pageWidth: input.pageWidth === "paper" ? "paper" : "full",
+    defaultPageTemplate:
+      typeof input.defaultPageTemplate === "string" && input.defaultPageTemplate
+        ? input.defaultPageTemplate
+        : DEFAULT_SETTINGS.defaultPageTemplate,
+    hiddenTemplates: Array.isArray(input.hiddenTemplates)
+      ? input.hiddenTemplates.filter((id): id is string => typeof id === "string").slice(0, 200)
+      : [],
+    drafts: input.drafts !== false,
+    // The Files explorer's folder: any absolute path; ~/Noter otherwise.
+    vaultFolder:
+      typeof input.vaultFolder === "string" && isAbsolute(input.vaultFolder.trim())
+        ? input.vaultFolder.trim()
+        : DEFAULT_SETTINGS.vaultFolder,
+  };
+}
+
+function readPrefs(): { recent: string[]; seen: boolean; settings: AppSettings } {
   try {
     const parsed = JSON.parse(readFileSync(PREFS_PATH, "utf8"));
     return {
       recent: Array.isArray(parsed?.recent) ? parsed.recent.slice(0, RECENT_LIMIT) : [],
       seen: parsed?.seen === true,
+      settings: normalizeSettings(parsed?.settings),
     };
   } catch {
-    return { recent: [], seen: false };
+    return { recent: [], seen: false, settings: { ...DEFAULT_SETTINGS } };
   }
+}
+
+export function getSettings(): AppSettings {
+  return { ...settings };
+}
+
+export function updateSettings(change: Partial<AppSettings>): AppSettings {
+  settings = normalizeSettings({ ...settings, ...change });
+  writePrefs();
+  return getSettings();
 }
 
 function writePrefs(): void {
   try {
     mkdirSync(ROOT_DIR, { recursive: true });
-    writeFileSync(PREFS_PATH, JSON.stringify({ recent, seen }, null, 2), "utf8");
+    writeFileSync(PREFS_PATH, JSON.stringify({ recent, seen, settings }, null, 2), "utf8");
   } catch {
     /* preferences are a convenience, never fatal */
   }

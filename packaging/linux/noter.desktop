@@ -1,0 +1,25 @@
+[Desktop Entry]
+# Installed as /usr/share/applications/noter.desktop.
+# Exec goes through /usr/bin/noter, which queues the files and starts
+# Noter only if it is not running yet (see packaging/linux/noter).
+# MimeType must list every type in noter-mime.xml, plus text/markdown
+# (shared-mime-info defines it; Noter is offered in "Open with", never
+# made the default).
+# StartupWMClass is what ties the running window to this entry in the
+# dock (so it shows Icon=noter): Electrobun's GTK wrapper hardcodes the
+# window's WM_CLASS as "ElectrobunKitchenSink-dev", in every build and
+# channel. The window is X11 (XWayland) even on a Wayland session.
+# Check with `xprop WM_CLASS`, then click the Noter window.
+Version=1.0
+Type=Application
+Name=Noter
+GenericName=Notes, diagrams and project plans
+Comment=Notes with diagrams and project plans; opens Microsoft Project files
+Exec=noter %F
+TryExec=noter
+Icon=noter
+Terminal=false
+StartupWMClass=ElectrobunKitchenSink-dev
+Categories=Office;ProjectManagement;
+Keywords=notes;diagram;network;rack;gantt;project;mpp;
+MimeType=application/vnd.ms-project;application/x-mpx;application/x-noter-note;application/x-primavera-xer;application/x-projectlibre;application/x-ganttproject;text/markdown;

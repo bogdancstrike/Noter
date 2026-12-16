@@ -1,0 +1,349 @@
+/* ------------------------------------------------------------------
+   The graph view (mainview/graphview.ts): a full-window dialog.
+
+   Chrome colours only, from the theme's variables. The dots' own
+   colours (one per top-level page) are set inline by the view.
+   ------------------------------------------------------------------ */
+
+.graph {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+.graph__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.graph__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.graph__title span {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.graph__seg {
+  display: inline-flex;
+}
+
+.graph__seg .btn {
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.graph__seg .btn:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+  margin-left: 0;
+}
+
+.graph__seg .btn:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.graph .btn--on {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.graph__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
+.graph__field[hidden] {
+  display: none;
+}
+
+.graph__depth {
+  width: 80px;
+  accent-color: var(--accent);
+}
+
+.graph__depthout {
+  min-width: 1ch;
+  color: var(--text);
+}
+
+.graph__field input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.graph__filter {
+  width: 180px;
+  height: var(--control-h);
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.graph__filter:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.graph__spacer {
+  flex: 1;
+}
+
+.graph__count {
+  color: var(--muted);
+}
+
+.graph__close {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-dim);
+}
+
+.graph__close:hover,
+.graph__close:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+  outline: none;
+}
+
+.graph :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---- the drawing ---- */
+
+.graph__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.graph__stage[hidden],
+.graph__list[hidden],
+.graph__empty[hidden] {
+  display: none;
+}
+
+.graph__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.graph__svg--panning {
+  cursor: grabbing;
+}
+
+.graph__edge {
+  stroke: var(--muted);
+  stroke-width: 1.2;
+  stroke-opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+  transition: stroke-opacity var(--speed, 120ms) ease;
+}
+
+.graph__edge--tree {
+  stroke-dasharray: 3 3;
+  stroke-opacity: 0.22;
+}
+
+.graph__node {
+  cursor: pointer;
+}
+
+.graph__node circle {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+  transition: opacity var(--speed, 120ms) ease;
+}
+
+.graph__node text {
+  fill: var(--text-dim);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: opacity var(--speed, 120ms) ease;
+}
+
+.graph__node--current circle {
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+
+.graph__node--centre circle {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+/* Zoomed far out, the labels would be a smear: they come back on hover. */
+.graph__svg--far .graph__node text {
+  opacity: 0;
+}
+
+/* Hovering a dot: it and its neighbours stay, the rest fade. */
+.graph__svg--focus .graph__node {
+  opacity: 0.18;
+}
+
+.graph__svg--focus .graph__node--hot {
+  opacity: 1;
+}
+
+.graph__svg--focus .graph__node--hot text {
+  opacity: 1;
+  fill: var(--text);
+}
+
+.graph__svg--focus .graph__edge {
+  stroke-opacity: 0.08;
+}
+
+.graph__svg--focus .graph__edge--hot {
+  stroke: var(--accent);
+  stroke-opacity: 0.9;
+}
+
+.graph__legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  max-width: 240px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.graph__legend:empty {
+  display: none;
+}
+
+.graph__legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph__swatch {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.graph__empty {
+  margin: 40px auto;
+  color: var(--text-dim);
+}
+
+/* ---- the list alternative ---- */
+
+.graph__list {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 20px 30px;
+}
+
+.graph__items {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 820px;
+  display: grid;
+  gap: 2px;
+}
+
+.graph__item {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+}
+
+.graph__itemhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.graph__deg {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.graph__pagebtn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.graph__pagebtn:hover {
+  text-decoration: underline;
+}
+
+.graph__pagebtn--main {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.graph__links {
+  margin: 3px 0 0 17px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph__edge,
+  .graph__node circle,
+  .graph__node text {
+    transition: none;
+  }
+}

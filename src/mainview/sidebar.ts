@@ -1,0 +1,741 @@
+/**
+ * The sidebar: the note's pages as a tree of directories and pages.
+ *
+ * A directory is a page with a kind the person named ("Project",
+ * "Module", "Epic" …; `DocPage.folderKind`); a page with pages under it
+ * is a parent whether or not it is a directory. The tree is the flat
+ * `doc.pages` list read through `shared/pagetree.ts`; every change goes
+ * through `pages` in state.ts, so each is one undo step.
+ *
+ * What it offers
+ *   - Click a row to go to the page (leaving the studio or planner).
+ *   - The caret folds a branch; Fold all / Unfold all in the head.
+ *   - "+" on a row adds inside it; the head's buttons add a page (with
+ *     the template picker, Blank by default) or a directory (name + kind).
+ *   - Drag a row onto another: the top quarter puts it before, the
+ *     bottom quarter after, the middle inside (see dnd.ts).
+ *   - Right-click or "⋯" for everything else: rename, change kind,
+ *     indent, outdent, move, duplicate, export, delete.
+ *   - Keyboard (the tree has focus): ↑ ↓ move, ← → fold and unfold (or
+ *     go to the parent / first child), Enter opens, F2 renames, Delete
+ *     deletes, Alt Shift ← → outdents and indents, Alt Shift ↑ ↓ moves.
+ *   - A filter box narrows the tree to matching pages and their parents.
+ *
+ * Under the page in front, its headings and drawings make an outline to
+ * jump to, as before.
+ */
+import { BLOCK_LABEL, blockSummary, newFolder, newPage, projectBlock } from "../shared/document";
+import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
+import { blankProject } from "../shared/project";
+import { iconSvg } from "../shared/icons";
+import { uiIcon } from "./uiicons";
+import { closeSettings } from "./settingsview";
+import {
+  ancestors,
+  canIndent,
+  canOutdent,
+  descendantCount,
+  folderKinds,
+  hasChildren,
+  isFolder,
+  levelOf,
+  subtree,
+  visiblePages,
+} from "../shared/pagetree";
+import { plainText } from "../shared/richtext";
+import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
+import { clear, h, menu, menuAt, modal, type MenuEntry } from "./dom";
+import { startDrag } from "./dnd";
+import { clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
+import { pagesFor, templateGallery } from "./templategallery";
+
+/* ------------------------------------------------------------------ *
+ * Hooks the shell fills in (export and import live in other modules)
+ * ------------------------------------------------------------------ */
+
+export interface SidebarHooks {
+  /** Extra entries for a page's menu, e.g. "Export this directory…". */
+  pageEntries?: (page: DocPage) => MenuEntry[];
+}
+
+let hooks: SidebarHooks = {};
+
+export function setSidebarHooks(next: SidebarHooks): void {
+  hooks = next;
+}
+
+/* ------------------------------------------------------------------ *
+ * Dialogs: new page, new directory, rename
+ * ------------------------------------------------------------------ */
+
+/**
+ * New page: a name and Blank (selected) or a template. With `parentId`
+ * the pages go inside that page; otherwise beside the page in front.
+ */
+export function newPageDialog(parentId: string | null = null): void {
+  const parent = parentId ? state.doc.pages.find((page) => page.id === parentId) : null;
+  templateGallery({
+    mode: "page",
+    title: parent ? `New page in ${parent.title || "Untitled"}` : "New page",
+    defaultName: "",
+    onChoose: async (choice, name) => {
+      const made = await pagesFor(choice, state.doc);
+      if (!made) return;
+      const run = made.pages.length ? made.pages : [newPage()];
+      if (name) run[0]!.title = name;
+      else if (choice.kind === "builtin" && choice.template.id === "blank") run[0]!.title = `Page ${state.doc.pages.length + 1}`;
+      pages.insert(run, parentId ? { parentId } : { afterId: state.pageId });
+    },
+  });
+}
+
+/**
+ * New directory: a name and a kind. The kind is free text with the
+ * note's own kinds and some suggestions one click away, so a team can
+ * call its directories whatever it calls them.
+ */
+export function newFolderDialog(parentId: string | null = null, kind = ""): void {
+  const kinds = folderKinds(state.doc.pages);
+  const parent = parentId ? state.doc.pages.find((page) => page.id === parentId) : null;
+  modal(parent ? `New directory in ${parent.title || "Untitled"}` : "New directory", (close) => {
+    const name = h("input", { type: "text", placeholder: "e.g. Payments", "aria-label": "Name" }) as HTMLInputElement;
+    const kindInput = h("input", {
+      type: "text",
+      value: kind || kinds[0] || "Project",
+      list: "folder-kinds",
+      "aria-label": "Kind",
+    }) as HTMLInputElement;
+    const chips = h(
+      "div.chips",
+      { role: "group", "aria-label": "Suggested kinds" },
+      ...kinds.slice(0, 8).map((entry) =>
+        h("button.chip.chip--button", {
+          text: entry,
+          type: "button",
+          onClick: () => {
+            kindInput.value = entry;
+            name.focus();
+          },
+        }),
+      ),
+    );
+    const accept = () => {
+      const title = name.value.trim() || `New ${kindInput.value.trim() || "directory"}`;
+      close();
+      pages.addFolder(title, kindInput.value.trim() || "Folder", parentId);
+    };
+    for (const input of [name, kindInput]) {
+      input.addEventListener("keydown", (event) => {
+        if ((event as KeyboardEvent).key === "Enter") accept();
+      });
+    }
+    setTimeout(() => name.focus(), 20);
+    return [
+      h(
+        "div.modal__body",
+        {},
+        h("div.field", {}, h("label", { text: "Name" }), name),
+        h("div.field", {}, h("label", { text: "Kind" }), kindInput),
+        h("datalist#folder-kinds", {}, ...kinds.map((entry) => h("option", { value: entry }))),
+        chips,
+        h("p.modal__note", {
+          text: "A directory groups pages. Name its kind after how your team works: Project, Module, Epic, Service…",
+        }),
+      ),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+        h("button.btn.btn--primary", { text: "Create directory", onClick: accept }),
+      ),
+    ];
+  });
+}
+
+/** Renames a page; for a directory, its kind too. */
+export function renamePageDialog(page: DocPage): void {
+  const folder = isFolder(page);
+  modal(folder ? `Rename ${page.folderKind.toLowerCase()}` : "Rename page", (close) => {
+    const name = h("input", { type: "text", value: page.title, "aria-label": "Name" }) as HTMLInputElement;
+    const kindInput = h("input", { type: "text", value: page.folderKind, list: "folder-kinds-rename", "aria-label": "Kind" }) as HTMLInputElement;
+    const accept = () => {
+      close();
+      pages.rename(page.id, name.value.trim() || page.title);
+      if (folder && kindInput.value.trim() && kindInput.value.trim() !== page.folderKind) {
+        pages.setFolderKind(page.id, kindInput.value);
+      }
+    };
+    for (const input of [name, kindInput]) {
+      input.addEventListener("keydown", (event) => {
+        if ((event as KeyboardEvent).key === "Enter") accept();
+      });
+    }
+    setTimeout(() => name.select(), 20);
+    return [
+      h(
+        "div.modal__body",
+        {},
+        h("div.field", {}, h("label", { text: "Name" }), name),
+        folder ? h("div.field", {}, h("label", { text: "Kind" }), kindInput) : null,
+        h("datalist#folder-kinds-rename", {}, ...folderKinds(state.doc.pages).map((entry) => h("option", { value: entry }))),
+      ),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+        h("button.btn.btn--primary", { text: "Rename", onClick: accept }),
+      ),
+    ];
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * "+": choose what kind of page to add
+ * ------------------------------------------------------------------ */
+
+/**
+ * Page kinds beyond the built-in ones (the canvas page registers here),
+ * so "+" offers them without this file knowing how they are made.
+ */
+export interface PageKind {
+  label: string;
+  hint: string;
+  icon: string;
+  /** Makes the page(s); level 0, the tree places them. */
+  make: () => DocPage[];
+  /** Ask for a name before adding. Default: true. */
+  named?: boolean;
+}
+
+const extraKinds: PageKind[] = [];
+
+export function registerPageKind(kind: PageKind): void {
+  extraKinds.push(kind);
+}
+
+/** A small "what you get" picture beside the menu. */
+function kindPreview(title: string, lines: string[]): () => HTMLElement {
+  return () =>
+    h(
+      "div.kind-preview",
+      {},
+      h("div.kind-preview__title", { text: title }),
+      ...lines.map((line) => h("div.kind-preview__line", { text: line })),
+    );
+}
+
+/**
+ * What "+" opens: the kinds of page there are. With `parentId` the new
+ * page goes inside that page; otherwise beside the page in front.
+ */
+export function addMenu(anchor: HTMLElement | { x: number; y: number }, parentId: string | null = null): void {
+  const where = parentId ? { parentId } : { afterId: state.pageId };
+  const entries: MenuEntry[] = [
+    { group: parentId ? "Add inside" : "Add" },
+    {
+      label: "Page",
+      hint: "Blank, or from a template: ADR, HLD, LLD, test case…",
+      icon: iconSvg("lucide:file-text", 15),
+      shortcut: "Ctrl Alt N",
+      keywords: "note document text template",
+      preview: kindPreview("Page", ["A page of blocks: text, lists, tables, code, drawings.", "Choose Blank or one of 25 pre-filled templates."]),
+      run: () => newPageDialog(parentId),
+    },
+    {
+      label: "Directory",
+      hint: "Groups pages: name its kind — Project, Module, Epic…",
+      icon: iconSvg("lucide:folder", 15),
+      keywords: "folder project module group",
+      preview: kindPreview("Directory", ["Project › Module › Page", "You choose what each kind of directory is called."]),
+      run: () => newFolderDialog(parentId),
+    },
+    ...extraKinds.map(
+      (kind): MenuEntry => ({
+        label: kind.label,
+        hint: kind.hint,
+        icon: kind.icon,
+        preview: kindPreview(kind.label, [kind.hint]),
+        run: () => {
+          const run = kind.make();
+          if (kind.named === false) pages.insert(run, where);
+          else nameThen(kind.label, run[0]!.title, (title) => {
+            run[0]!.title = title;
+            pages.insert(run, where);
+          });
+        },
+      }),
+    ),
+    { group: "Quick create" },
+    ...quickCreateEntries(parentId).filter((entry) => !extraKinds.some((kind) => kind.label === entry.label) && entry.label !== "From another template…"),
+    { group: "More" },
+    {
+      label: "Project plan",
+      hint: "A Gantt plan: tasks, links, resources, critical path",
+      icon: iconSvg("lucide:calendar-clock", 15),
+      keywords: "gantt schedule tasks ms project",
+      preview: kindPreview("Project plan", ["A landscape page holding a plan.", "Opens in the planner: tasks, links, resources."]),
+      run: () => nameThen("Project plan", "Plan", (title) => pages.insert([planPage(title)], where)),
+    },
+    {
+      label: "Daily note",
+      hint: "Today's page under Journal",
+      icon: iconSvg("lucide:notebook-pen", 15),
+      keywords: "journal today diary",
+      preview: kindPreview("Daily note", ["Focus, Log, Notes, Tomorrow.", "Filed under the Journal directory."]),
+      run: () => openDailyNote(),
+    },
+  ];
+  if ("x" in anchor) menuAt(anchor.x, anchor.y, entries);
+  else menu(anchor, entries);
+}
+
+/** A page holding a new project plan, printed landscape. */
+function planPage(title: string): DocPage {
+  const page = newPage(title, [projectBlock(blankProject(title))]);
+  page.orientation = "landscape";
+  page.showTitle = false;
+  return page;
+}
+
+/** Asks for a name, then runs `apply` with it. */
+function nameThen(kind: string, suggested: string, apply: (title: string) => void): void {
+  modal(`New ${kind.toLowerCase()}`, (close) => {
+    const input = h("input", { type: "text", value: suggested, "aria-label": "Name" }) as HTMLInputElement;
+    const accept = () => {
+      close();
+      apply(input.value.trim() || suggested);
+    };
+    input.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key === "Enter") accept();
+    });
+    setTimeout(() => input.select(), 20);
+    return [
+      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Name" }), input)),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+        h("button.btn.btn--primary", { text: "Create", onClick: accept }),
+      ),
+    ];
+  });
+}
+
+/**
+ * Today's daily note (Obsidian's daily notes): the page titled with
+ * today's date under a "Journal" directory, made from the Daily note
+ * template the first time and simply opened after that.
+ */
+export function openDailyNote(): void {
+  const now = new Date();
+  const title = isoDate(now);
+  const list = state.doc.pages;
+  let journal = list.find((page) => isFolder(page) && page.title === "Journal" && levelOf(page) === 0);
+  const existing = journal
+    ? subtree(list, journal.id).find((page) => page.title === title)
+    : list.find((page) => page.title === title);
+  if (existing) {
+    pages.select(existing.id);
+    return;
+  }
+  if (!journal) {
+    journal = newFolder("Journal", "Journal");
+    pages.insert([journal], {});
+  }
+  pages.insert([dailyPage(now)], { parentId: journal.id });
+}
+
+/* ------------------------------------------------------------------ *
+ * Quick create: one click makes a page from a common template
+ * ------------------------------------------------------------------ */
+
+/** The templates offered without opening the gallery, most used first. */
+export const QUICK_TEMPLATES = ["adr", "hld", "lld", "test-case", "meeting", "runbook"];
+
+/** Makes a page (or pages) from a built-in or customised template, inside `parentId` or beside the page in front. */
+export async function quickCreate(templateId: string, parentId: string | null): Promise<void> {
+  const template = templateById(templateId);
+  if (!template) return;
+  const saved = (await rpc.listTemplates({})).templates;
+  const custom = saved.find((info) => info.overrides === templateId);
+  const made = await pagesFor(custom ? { kind: "saved", info: custom, base: template } : { kind: "builtin", template }, state.doc);
+  if (made?.pages.length) pages.insert(made.pages, parentId ? { parentId } : { afterId: state.pageId });
+}
+
+/** Entries for the quick-create templates, plus a canvas and the full gallery. */
+export function quickCreateEntries(parentId: string | null): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  for (const id of QUICK_TEMPLATES) {
+    const template = templateById(id);
+    if (!template) continue;
+    entries.push({
+      label: template.name,
+      icon: iconSvg(template.icon, 14),
+      keywords: (template.keywords ?? []).join(" "),
+      run: () => void quickCreate(id, parentId),
+    });
+  }
+  for (const kind of extraKinds) {
+    entries.push({
+      label: kind.label,
+      icon: kind.icon,
+      run: () => pages.insert(kind.make(), parentId ? { parentId } : { afterId: state.pageId }),
+    });
+  }
+  entries.push({ label: "From another template…", icon: iconSvg("lucide:layout-grid", 14), run: () => newPageDialog(parentId) });
+  return entries;
+}
+
+/* ------------------------------------------------------------------ *
+ * A page's menu
+ * ------------------------------------------------------------------ */
+
+export function pageMenuEntries(page: DocPage): MenuEntry[] {
+  const list = state.doc.pages;
+  const folder = isFolder(page);
+  const under = descendantCount(list, page.id);
+  return [
+    { group: `Create in ${folder ? `${page.folderKind.toLowerCase()} ` : ""}${page.title || "Untitled"}` },
+    { label: "Page…", icon: iconSvg("lucide:file-text", 14), hint: "Blank or from a template", run: () => newPageDialog(page.id) },
+    { label: "Directory…", icon: iconSvg("lucide:folder", 14), hint: "Project, Module, Epic…", run: () => newFolderDialog(page.id) },
+    ...quickCreateEntries(page.id),
+    ...(hooks.pageEntries?.(page) ?? []),
+    { group: folder ? page.folderKind : "Page" },
+    { label: "Rename…", shortcut: "F2", run: () => renamePageDialog(page) },
+    folder
+      ? { label: "Make it a plain page", run: () => pages.setFolderKind(page.id, "") }
+      : { label: "Make it a directory…", run: () => directoryKindDialog(page) },
+    { label: "Duplicate", hint: under ? `With the ${under} page${under === 1 ? "" : "s"} inside` : undefined, run: () => pages.duplicate(page.id) },
+    { label: "Copy page", run: () => pages.copy(page.id) },
+    {
+      label: clipboard.has() ? `Paste ${clipboard.label()} as a page after` : "Paste as a page after",
+      disabled: !clipboard.has(),
+      run: () => pages.paste(page.id),
+    },
+    { separator: true },
+    { label: "Move up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
+    { label: "Move down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
+    { label: "Indent (into the page above)", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
+    { label: "Outdent", shortcut: "Alt ⇧ ←", disabled: !canOutdent(list, page.id), run: () => pages.outdent(page.id) },
+    { separator: true },
+    { group: "When printed" },
+    ...PAGE_ROLES.map((role) => ({
+      label: PAGE_ROLE_LABEL[role],
+      className: page.role === role ? "on" : "",
+      run: () => pages.setRole(page.id, role),
+    })),
+    {
+      label: page.orientation === "landscape" ? "Portrait" : "Landscape",
+      run: () => pages.setOrientation(page.id, page.orientation === "landscape" ? "portrait" : "landscape"),
+    },
+    { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
+    { separator: true },
+    {
+      label: under ? `Delete, with the ${under} page${under === 1 ? "" : "s"} inside` : "Delete",
+      shortcut: "Del",
+      className: "danger",
+      run: () => pages.remove(page.id),
+    },
+  ];
+}
+
+/** Turns a page into a directory, asking for its kind. */
+function directoryKindDialog(page: DocPage): void {
+  modal("Make it a directory", (close) => {
+    const kinds = folderKinds(state.doc.pages);
+    const input = h("input", { type: "text", value: kinds[0] ?? "Folder", list: "folder-kinds-make", "aria-label": "Kind" }) as HTMLInputElement;
+    const accept = () => {
+      close();
+      pages.setFolderKind(page.id, input.value.trim() || "Folder");
+    };
+    input.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key === "Enter") accept();
+    });
+    setTimeout(() => input.select(), 20);
+    return [
+      h(
+        "div.modal__body",
+        {},
+        h("div.field", {}, h("label", { text: "Kind" }), input),
+        h("datalist#folder-kinds-make", {}, ...kinds.map((entry) => h("option", { value: entry }))),
+      ),
+      h(
+        "div.modal__foot",
+        {},
+        h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
+        h("button.btn.btn--primary", { text: "Make it a directory", onClick: accept }),
+      ),
+    ];
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Painting
+ * ------------------------------------------------------------------ */
+
+let filter = "";
+/** The row the keyboard is on (can differ from the page in front). */
+let cursorId: string | null = null;
+
+/** Pages matching the filter, with every ancestor kept for context. */
+function filtered(list: DocPage[]): DocPage[] {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return visiblePages(list, collapsedPages());
+  const keep = new Set<string>();
+  for (const page of list) {
+    const text = `${page.title} ${page.folderKind}`.toLowerCase();
+    if (words.every((word) => text.includes(word))) {
+      keep.add(page.id);
+      for (const above of ancestors(list, page.id)) keep.add(above.id);
+    }
+  }
+  return list.filter((page) => keep.has(page.id));
+}
+
+function outlineOf(page: DocPage): HTMLElement | null {
+  const outline = h("div.outline", { role: "group", "aria-label": "On this page", style: { "--level": String(levelOf(page)) } });
+  for (const block of page.blocks) {
+    // Headings and drawings: what someone scrolls looking for.
+    if (block.kind !== "heading" && block.kind !== "diagram" && block.kind !== "sequence") continue;
+    const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || BLOCK_LABEL[block.kind];
+    outline.appendChild(
+      h("button.outline__row", {
+        class: `outline__row--${block.kind === "heading" ? `h${block.level}` : "dg"}`,
+        style: { "--level": String(levelOf(page) + 1) },
+        text: label,
+        tabindex: "-1",
+        onClick: () => {
+          state.blockId = block.id;
+          document.querySelector(`[data-block="${block.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          paint("doc");
+        },
+      }),
+    );
+  }
+  return outline.childElementCount ? outline : null;
+}
+
+function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
+  const on = page.id === state.pageId;
+  const parent = hasChildren(list, index);
+  const folded = collapsedPages().has(page.id);
+  const folder = isFolder(page);
+  const level = levelOf(page);
+
+  const caret = h("button.tree__caret", {
+    html: parent ? uiIcon("chevron-right", 12) : "",
+    class: parent ? (folded ? "" : "is-open") : "is-leaf",
+    tabindex: "-1",
+    "aria-hidden": "true",
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      if (parent) pages.toggleCollapsed(page.id);
+    },
+  });
+  const add = h("button.tree__act", {
+    html: iconSvg("lucide:plus", 12),
+    title: "Add inside: a page, a directory, a canvas…",
+    "aria-label": `Add inside ${page.title}`,
+    tabindex: "-1",
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      addMenu(add, page.id);
+    },
+  });
+  const more = h("button.tree__act", {
+    html: iconSvg("lucide:ellipsis", 13),
+    title: "Page options",
+    "aria-label": `Options for ${page.title}`,
+    tabindex: "-1",
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      menu(more, pageMenuEntries(page));
+    },
+  });
+
+  const row = h(
+    "div.page.tree__row",
+    {
+      class: [on ? "page--on" : "", folder ? "tree__row--dir" : "", cursorId === page.id ? "is-cursor" : ""].join(" "),
+      role: "treeitem",
+      id: `tree-${page.id}`,
+      "aria-level": String(level + 1),
+      "aria-selected": on ? "true" : "false",
+      "aria-expanded": parent ? (folded ? "false" : "true") : undefined,
+      "aria-current": on ? "page" : undefined,
+      style: { "--level": String(level) },
+      draggable: "true",
+      dataset: { page: page.id },
+      title: folder ? `${page.folderKind} · drag to move, or drop pages onto it` : "Drag to move: drop on a page to put it inside, near its edge to put it beside",
+      onClick: () => {
+        cursorId = page.id;
+        closeSettings();
+        pages.select(page.id);
+      },
+      onDblclick: () => parent && pages.toggleCollapsed(page.id),
+    },
+    caret,
+    h("span.tree__icon", {
+      html: iconSvg(folder ? (folded || !parent ? "lucide:folder" : "lucide:folder-open") : "lucide:file-text", 14),
+      "aria-hidden": "true",
+    }),
+    h("span.tree__title", { text: page.title || "Untitled page" }),
+    folder ? h("span.chip.tree__kind", { text: page.folderKind }) : null,
+    parent && folded ? h("span.tree__count", { text: String(descendantCount(list, page.id)), title: "Pages inside" }) : null,
+    h("span.tree__acts", {}, add, more),
+  );
+  row.addEventListener("dragstart", (event) => startDrag(event as DragEvent, { type: "page", pageId: page.id }, row));
+  row.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    menuAt(event.clientX, event.clientY, pageMenuEntries(page));
+  });
+  return row;
+}
+
+export function paintSidebar(host: HTMLElement): void {
+  const hadFocus = host.contains(document.activeElement);
+  const focusFilter = document.activeElement?.classList.contains("side__filter") ?? false;
+  clear(host);
+  const list = state.doc.pages;
+  if (cursorId && !list.some((page) => page.id === cursorId)) cursorId = null;
+
+  const filterInput = h("input.side__filter", {
+    type: "search",
+    value: filter,
+    placeholder: "Filter pages",
+    "aria-label": "Filter pages",
+  }) as HTMLInputElement;
+  filterInput.addEventListener("input", () => {
+    filter = filterInput.value;
+    paint("sidebar");
+  });
+  filterInput.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      host.querySelector<HTMLElement>(".tree")?.focus();
+    } else if (event.key === "Escape" && filter) {
+      event.stopPropagation();
+      filter = "";
+      paint("sidebar");
+    }
+  });
+
+  const tree = h("div.tree.pages", { role: "tree", "aria-label": "Pages", tabindex: "0" });
+  const shown = filtered(list);
+  for (const page of shown) {
+    const index = list.indexOf(page);
+    tree.appendChild(treeRow(page, index, list));
+    if (page.id === state.pageId && !filter) {
+      const outline = outlineOf(page);
+      if (outline) tree.appendChild(outline);
+    }
+  }
+  if (!shown.length) tree.appendChild(h("div.side__empty", { text: "No page matches the filter." }));
+  const cursor = cursorId ?? state.pageId;
+  tree.setAttribute("aria-activedescendant", `tree-${cursor}`);
+  tree.addEventListener("keydown", (event) => treeKey(event, shown));
+  // Right-click on the empty part of the tree: what can be added.
+  tree.addEventListener("contextmenu", (event) => {
+    if ((event.target as HTMLElement).closest(".tree__row, .outline")) return;
+    event.preventDefault();
+    addMenu({ x: event.clientX, y: event.clientY });
+  });
+  tree.addEventListener("focus", () => tree.querySelector(`#tree-${CSS.escape(cursor)}`)?.classList.add("is-cursor"));
+
+  const headButton = (icon: string, label: string, run: (event: MouseEvent) => void) =>
+    h("button.side__btn", { html: iconSvg(icon, 14), title: label, "aria-label": label, onClick: run });
+
+  host.append(
+    h(
+      "div.side__head",
+      {},
+      h("span.side__label", { text: state.doc.title || "Untitled note", title: "This note" }),
+      h("span.spacer"),
+      headButton("lucide:plus", "Add a page, directory, canvas, plan…", (event) => addMenu(event.currentTarget as HTMLElement)),
+      headButton("lucide:list-tree", "Fold or unfold every directory", () =>
+        pages.setAllCollapsed(collapsedPages().size === 0),
+      ),
+    ),
+    h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput),
+    tree,
+  );
+
+  if (focusFilter) {
+    filterInput.focus();
+    filterInput.setSelectionRange(filter.length, filter.length);
+  } else if (hadFocus) tree.focus();
+}
+
+/** Keyboard in the tree. */
+function treeKey(event: KeyboardEvent, shown: DocPage[]): void {
+  const list = state.doc.pages;
+  const id = cursorId ?? state.pageId;
+  const at = shown.findIndex((page) => page.id === id);
+  const page = shown[at];
+  if (!page) return;
+  const index = list.indexOf(page);
+  const go = (next: DocPage | undefined) => {
+    if (!next) return;
+    cursorId = next.id;
+    paint("sidebar");
+    document.getElementById(`tree-${next.id}`)?.scrollIntoView({ block: "nearest" });
+  };
+
+  if (event.altKey && event.shiftKey) {
+    const moves: Record<string, () => void> = {
+      ArrowUp: () => pages.move(page.id, -1),
+      ArrowDown: () => pages.move(page.id, 1),
+      ArrowLeft: () => pages.outdent(page.id),
+      ArrowRight: () => pages.indent(page.id),
+    };
+    const run = moves[event.key];
+    if (run) {
+      event.preventDefault();
+      run();
+    }
+    return;
+  }
+
+  switch (event.key) {
+    case "ArrowDown":
+      go(shown[at + 1]);
+      break;
+    case "ArrowUp":
+      go(shown[at - 1]);
+      break;
+    case "Home":
+      go(shown[0]);
+      break;
+    case "End":
+      go(shown[shown.length - 1]);
+      break;
+    case "ArrowRight":
+      if (hasChildren(list, index) && collapsedPages().has(page.id)) pages.toggleCollapsed(page.id, false);
+      else if (hasChildren(list, index)) go(shown[at + 1]);
+      break;
+    case "ArrowLeft":
+      if (hasChildren(list, index) && !collapsedPages().has(page.id)) pages.toggleCollapsed(page.id, true);
+      else go(ancestors(list, page.id).pop());
+      break;
+    case "Enter":
+    case " ":
+      pages.select(page.id);
+      break;
+    case "F2":
+      renamePageDialog(page);
+      break;
+    case "Delete":
+      pages.remove(page.id);
+      break;
+    case "ContextMenu": {
+      const row = document.getElementById(`tree-${page.id}`);
+      const box = row?.getBoundingClientRect();
+      if (box) menuAt(box.left + 24, box.bottom, pageMenuEntries(page));
+      break;
+    }
+    default:
+      return;
+  }
+  event.preventDefault();
+}

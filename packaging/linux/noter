@@ -1,0 +1,70 @@
+#!/bin/sh
+# /usr/bin/noter: starts Noter, and opens files in it.
+#
+#   noter                      start Noter (or do nothing if it is running)
+#   noter plan.mpp note.noter.html ...
+#                              open these files in Noter
+#   noter generate plugin <name>
+#                              scaffold ~/Noter/plugins/<id>/plugin.js
+#   noter plugin list          list your plugins (--help-cli for more)
+#
+# This is the installed twin of scripts/noter-open. The files are not
+# passed on the command line: their absolute paths are appended to
+# ~/Noter/open.queue (src/bun/openqueue.ts). A Noter that is already
+# running watches that file and opens each path in a new tab; otherwise
+# Noter is started and takes the queue as soon as its window is ready.
+#
+# Environment:
+#   NOTER_NO_LAUNCH=1   only queue the files, never start Noter
+#   NOTER_PREFIX=dir    where the app bundle lives (default /opt/noter);
+#                       for testing an unpacked .deb without installing it
+
+prefix="${NOTER_PREFIX:-/opt/noter}"
+launcher="$prefix/bin/launcher"
+queue="$HOME/Noter/open.queue"
+
+case "$1" in
+  -h|--help)
+    # The comment block above, minus install.sh --user's marker line.
+    awk 'NR == 1 { next } !/^#/ { exit } /^# Installed by/ { next } { sub(/^# ?/, ""); print }' "$0"
+    exit 0
+    ;;
+  generate|plugin|--help-cli)
+    # The command-line tools (`noter generate plugin <name>`, `noter plugin
+    # list`): src/cli/noter.ts, shipped in the bundle, run on its own bun.
+    cli="$prefix/Resources/app/cli/noter.ts"
+    bun="$prefix/bin/bun"
+    [ -x "$bun" ] || bun="$(command -v bun)"
+    if [ ! -f "$cli" ] || [ -z "$bun" ]; then
+      echo "noter: $cli or bun is missing; is the noter package installed?" >&2
+      exit 1
+    fi
+    exec "$bun" "$cli" "$@"
+    ;;
+esac
+
+mkdir -p "$HOME/Noter"
+for file in "$@"; do
+  [ -f "$file" ] && realpath "$file" >> "$queue"
+done
+
+# Told only to queue, or a Noter of this user already running (this
+# installed one, a build from a checkout, or `electrobun dev`): they all
+# watch the same queue, so the queue is enough.
+[ -n "$NOTER_NO_LAUNCH" ] && exit 0
+if pgrep -u "$(id -u)" -f "^$launcher|Noter[^ ]*/bin/launcher|electrobun dev" >/dev/null 2>&1; then
+  exit 0
+fi
+
+if [ ! -x "$launcher" ]; then
+  echo "noter: $launcher is missing; is the noter package installed?" >&2
+  exit 1
+fi
+
+# The launcher changes to its own bin/ directory before it starts the app,
+# and the app finds its bundled files (Resources/app/examples, tools/pdf,
+# tools/mpp) relative to that. Start from there anyway, so nothing depends
+# on that detail, and detach so the terminal (or file manager) is free.
+cd "$prefix/bin" || exit 1
+nohup "$launcher" >/dev/null 2>&1 &
+exit 0

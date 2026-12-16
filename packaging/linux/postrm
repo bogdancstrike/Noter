@@ -1,0 +1,24 @@
+#!/bin/sh
+# postrm: after Noter's files are gone, refresh the same caches postinst
+# does, so its file types and menu entry disappear too. Best effort.
+#
+# Per-user data is left alone, as Debian expects: notes are wherever the
+# user saved them, ~/Noter holds prefs and the open queue, and
+# ~/.cache/noter holds the PDF/.mpp Python environments.
+set -e
+
+case "$1" in
+  remove|purge)
+    if command -v update-mime-database >/dev/null 2>&1; then
+      update-mime-database /usr/share/mime >/dev/null 2>&1 || true
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+
+exit 0

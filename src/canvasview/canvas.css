@@ -1,0 +1,22 @@
+/* The canvas view: Excalidraw fills the frame it is shown in. */
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #ffffff;
+}
+
+html[data-theme="dark"] body {
+  background: #121212;
+}
+
+.excalidraw {
+  --ui-font: "Assistant", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

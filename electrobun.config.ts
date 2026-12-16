@@ -8,6 +8,9 @@ export default {
     description: "Notes with diagrams, saved as standalone HTML with the document JSON embedded.",
   },
   build: {
+    // Release builds (`--env=canary|stable`) also write update artifacts;
+    // keep them under build/ (ignored by git) rather than a top-level folder.
+    artifactFolder: "build/artifacts",
     bun: {
       entrypoint: "src/bun/index.ts",
       external: [],
@@ -16,11 +19,37 @@ export default {
       mainview: {
         entrypoint: "src/mainview/index.ts",
       },
+      // The canvas page: Excalidraw (React) in a view of its own, shown in
+      // an <iframe>, so none of it enters the main bundle. docs/CANVAS.md.
+      canvasview: {
+        entrypoint: "src/canvasview/index.ts",
+        splitting: true,
+        minify: true,
+        conditions: ["production"],
+        define: { "process.env.NODE_ENV": '"production"' },
+      },
     },
     copy: {
       "src/mainview/index.html": "views/mainview/index.html",
       "src/mainview/index.css": "views/mainview/index.css",
+      "src/mainview/search.css": "views/mainview/search.css",
+      "src/mainview/planner.css": "views/mainview/planner.css",
+      "src/mainview/code.css": "views/mainview/code.css",
+      "src/mainview/embed-base.css": "views/mainview/embed-base.css",
+      "src/mainview/graph.css": "views/mainview/graph.css",
+      "src/mainview/vault.css": "views/mainview/vault.css",
+      "src/mainview/canvas.css": "views/mainview/canvas.css",
+      "src/mainview/shell.css": "views/mainview/shell.css",
+      "src/mainview/commandpalette.css": "views/mainview/commandpalette.css",
       "src/mainview/icon.png": "views/mainview/icon.png",
+      // The `noter` CLI (one dependency-free file), run by /usr/bin/noter on the bundled bun.
+      "src/cli/noter.ts": "cli/noter.ts",
+      "src/canvasview/index.html": "views/canvasview/index.html",
+      "src/canvasview/canvas.css": "views/canvasview/canvas.css",
+      // Excalidraw's stylesheet and fonts, served locally so a canvas
+      // works offline (index.html points EXCALIDRAW_ASSET_PATH here).
+      "node_modules/@excalidraw/excalidraw/dist/prod/index.css": "views/canvasview/excalidraw.css",
+      "node_modules/@excalidraw/excalidraw/dist/prod/fonts": "views/canvasview/fonts",
       "examples/sample.noter.html": "examples/sample.noter.html",
       // The PDF exporter's uv project. The environment itself is not
       // shipped: `uv run` builds it from these on first use.

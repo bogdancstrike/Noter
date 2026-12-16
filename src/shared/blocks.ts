@@ -1,11 +1,17 @@
+import { canvasMarkup } from "./canvas";
+import { fieldLabel, runBase } from "./bases";
+import { embedTitle, pageTrail, resolveEmbed, type EmbedResolution } from "./embeds";
 import { ganttPages, renderGantt } from "./gantt";
 import { projectStats } from "./project";
 import { renderDiagram } from "./render";
 import { escapeHtml, sanitizeHtml } from "./richtext";
+import { highlightCodeHtml } from "./codehighlight";
 import { renderSequence } from "./sequence";
 import type {
+  BaseBlock,
   Block,
   ContentsBlock,
+  EmbedBlock,
   CoverBlock,
   DocPage,
   ImageBlock,
@@ -260,10 +266,111 @@ function imageMarkup(block: ImageBlock): string {
 }
 
 /* ------------------------------------------------------------------ *
+ * Embeds and bases
+ *
+ * Both show other pages, so both need the note: `MarkupContext` carries
+ * it, with the page being drawn and the trail of embeds drawn on the
+ * way down (which is how an embed that would show itself is caught).
+ * Without a context — a plain-text or HTML copy of a lone block — they
+ * fall back to a line saying what they are.
+ * ------------------------------------------------------------------ */
+
+export interface MarkupContext {
+  doc: NoterDoc;
+  /** The page the block sits on. */
+  host: DocPage | null;
+  /** See `resolveEmbed` in embeds.ts. */
+  trail: string[];
+}
+
+/** Block ids become `data-embed-of`, so the original keeps the anchor its links and contents name. */
+function withoutIds(markup: string, ids: string[]): string {
+  let out = markup;
+  for (const id of ids) out = out.split(`id="${id}"`).join(`data-embed-of="${id}"`);
+  return out;
+}
+
+export function embedMarkup(block: EmbedBlock, orientation: Orientation, context?: MarkupContext): string {
+  if (!context) return `<p class="noter-embed noter-embed--plain" id="${block.id}">↪ Embedded content</p>`;
+  const found = resolveEmbed(context.doc, block, context.trail);
+  const title = escapeHtml(embedTitle(context.doc, block));
+  const head = (href: string | null) =>
+    `<p class="noter-embed__head">` +
+    (href ? `<a href="#${escapeHtml(href)}">↪ ${title}</a>` : `↪ ${title}`) +
+    `</p>`;
+  if (found.status !== "ok") {
+    const why =
+      found.status === "loop"
+        ? "This embed would show itself, so it is not shown."
+        : found.status === "too-deep"
+          ? "Embedded too deeply to show here."
+          : found.status === "unset"
+            ? "No page picked to embed."
+            : "What this embed showed has been deleted.";
+    return (
+      `<div class="noter-embed noter-embed--broken" id="${block.id}">` +
+      head(null) +
+      `<p class="noter-embed__why">${escapeHtml(why)}</p></div>`
+    );
+  }
+  return (
+    `<div class="noter-embed" id="${block.id}">` +
+    head(found.block ? found.block.id : found.page.id) +
+    `<div class="noter-embed__body">${embeddedMarkup(context.doc, found, orientation)}</div></div>`
+  );
+}
+
+/** What a resolved embed shows, as markup: the editor's embed view draws this too. */
+export function embeddedMarkup(
+  doc: NoterDoc,
+  found: Extract<EmbedResolution, { status: "ok" }>,
+  orientation: Orientation,
+): string {
+  const inner: MarkupContext = { doc, host: found.page, trail: found.trail };
+  const body = found.blocks.map((entry) => blockMarkup(entry, orientation, inner)).join("\n");
+  return withoutIds(body, found.blocks.map((entry) => entry.id));
+}
+
+export function baseMarkup(block: BaseBlock, context?: MarkupContext): string {
+  const title = block.title ? `<p class="noter-base__title">${escapeHtml(block.title)}</p>` : "";
+  if (!context) return `<div class="noter-base" id="${block.id}">${title || "<p>Base</p>"}</div>`;
+  const result = runBase(context.doc, block, { hostPageId: context.host?.id ?? null });
+  const head = `<thead><tr>${result.columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("")}</tr></thead>`;
+  const table = (rows: (typeof result.groups)[number]["rows"]) =>
+    `<div class="noter-table noter-table--grid"><table>${head}<tbody>` +
+    rows
+      .map(
+        (row) =>
+          `<tr>${row.cells
+            .map((cell, index) =>
+              result.columns[index]!.key === "title"
+                ? `<td><a href="#${escapeHtml(row.pageId)}">${escapeHtml(row.title)}</a></td>`
+                : `<td>${escapeHtml(cell)}</td>`,
+            )
+            .join("")}</tr>`,
+      )
+      .join("") +
+    `</tbody></table></div>`;
+  const grouped = !!block.groupBy;
+  const body = result.matched
+    ? result.groups
+        .map(
+          (group) =>
+            (grouped
+              ? `<p class="noter-base__group">${escapeHtml(fieldLabel(block.groupBy!))}: ` +
+                `<strong>${escapeHtml(group.label)}</strong> <span>${group.rows.length}</span></p>`
+              : "") + table(group.rows),
+        )
+        .join("")
+    : `<p class="noter-base__empty">No pages match.</p>`;
+  return `<div class="noter-base" id="${block.id}">${title}${body}</div>`;
+}
+
+/* ------------------------------------------------------------------ *
  * Blocks
  * ------------------------------------------------------------------ */
 
-export function blockMarkup(block: Block, orientation: Orientation = "portrait"): string {
+export function blockMarkup(block: Block, orientation: Orientation = "portrait", context?: MarkupContext): string {
   switch (block.kind) {
     case "heading": {
       const tag = `h${Math.min(4, block.level + 1)}`;
@@ -284,7 +391,10 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait")
         `</blockquote>`
       );
     case "code":
-      return `<pre><code>${escapeHtml(block.text)}</code></pre>`;
+      return (
+        `<pre${block.language ? ` data-lang="${escapeHtml(block.language)}"` : ""}>` +
+        `<code>${highlightCodeHtml(block.text, block.language)}</code></pre>`
+      );
     case "divider":
       return `<hr />`;
     case "cover":
@@ -311,6 +421,12 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait")
         (block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "") +
         `</figure>`
       );
+    case "embed":
+      return embedMarkup(block, orientation, context);
+    case "base":
+      return baseMarkup(block, context);
+    case "canvas":
+      return canvasMarkup(block);
   }
 }
 
@@ -322,7 +438,7 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait")
  * sheet it is turned onto. Both are in the class, and the stylesheet
  * does the rest.
  */
-export function pageMarkup(page: DocPage): string {
+export function pageMarkup(page: DocPage, doc?: NoterDoc): string {
   const classes = [
     "noter-sheet",
     `noter-sheet--${page.role}`,
@@ -330,6 +446,7 @@ export function pageMarkup(page: DocPage): string {
   ]
     .filter(Boolean)
     .join(" ");
+  const context: MarkupContext | undefined = doc ? { doc, host: page, trail: pageTrail(page) } : undefined;
   const title =
     page.showTitle && page.title
       ? `<h1 class="noter-sheet__title">${escapeHtml(page.title)}</h1>`
@@ -337,11 +454,11 @@ export function pageMarkup(page: DocPage): string {
   return (
     `<section class="${classes}" id="${page.id}">` +
     title +
-    `<div class="noter-sheet__body">${page.blocks.map((block) => blockMarkup(block, page.orientation)).join("\n")}</div>` +
+    `<div class="noter-sheet__body">${page.blocks.map((block) => blockMarkup(block, page.orientation, context)).join("\n")}</div>` +
     `</section>`
   );
 }
 
 export function documentMarkup(doc: NoterDoc): string {
-  return doc.pages.map((page) => pageMarkup(page)).join("\n");
+  return doc.pages.map((page) => pageMarkup(page, doc)).join("\n");
 }

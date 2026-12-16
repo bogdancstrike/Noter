@@ -1,0 +1,218 @@
+/* The command palette (commandpalette.ts). Theme variables only, so the
+   light and dark themes both dress it. */
+
+.cmdp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+}
+
+.cmdp {
+  width: min(640px, calc(100vw - 32px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.cmdp__field {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cmdp__input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  outline: none;
+}
+
+.cmdp__input:focus {
+  border-color: var(--accent);
+}
+
+.cmdp__list {
+  position: relative;
+  height: min(420px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cmdp__inner {
+  position: relative;
+}
+
+.cmdp__row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cmdp__row.is-active {
+  background: var(--accent-soft);
+}
+
+.cmdp__row:not(.is-active):hover {
+  background: var(--hover);
+}
+
+.cmdp__icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  color: var(--text-dim);
+}
+
+.cmdp__icon svg,
+.cmdp__icon img {
+  width: 16px;
+  height: 16px;
+}
+
+.cmdp__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.cmdp__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmdp__label .cmdp__cat {
+  color: var(--text-dim);
+}
+
+.cmdp__label mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cmdp__hint {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmdp__badge {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cmdp__kbd {
+  flex: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.cmdp__empty {
+  padding: 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.cmdp__foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--bg);
+}
+
+.cmdp__foot kbd {
+  font: inherit;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* The plugin list (Plugins: List installed). */
+.plugin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 60vh;
+  overflow-y: auto;
+  min-width: min(520px, 80vw);
+}
+
+.plugin-list__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border-radius: var(--radius);
+}
+
+.plugin-list__row:hover {
+  background: var(--hover);
+}
+
+.plugin-list__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-list__name {
+  color: var(--text);
+}
+
+.plugin-list__meta,
+.plugin-list__desc {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.plugin-list__error {
+  color: var(--danger, var(--accent));
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.plugin-list__head {
+  padding: 8px 8px 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}

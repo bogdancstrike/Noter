@@ -524,7 +524,10 @@ function collect(node: Element, sink: Sink): void {
       }
       case "pre": {
         const text = textOf(child).replace(/^\n/, "").replace(/\s+$/, "");
-        if (text) sink.blocks.push(code(text));
+        // Noter writes `data-lang`; elsewhere it is `class="language-x"` on the `code`.
+        const inner = byTag(child, "code");
+        const fenced = /(?:^|\s)(?:language|lang)-(\S+)/.exec(`${child.attrs.class ?? ""} ${inner?.attrs.class ?? ""}`);
+        if (text) sink.blocks.push(code(text, child.attrs["data-lang"] ?? fenced?.[1] ?? ""));
         break;
       }
       case "blockquote": {

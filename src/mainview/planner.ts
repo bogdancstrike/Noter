@@ -10,7 +10,7 @@ import {
   type GanttGeometry,
 } from "../shared/gantt";
 import { iconSvg } from "../shared/icons";
-import { closeDatePicker, dateField, openDatePicker } from "./datepicker";
+import { closeDatePicker, dateField, focusDatePicker, openDatePicker } from "./datepicker";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "../shared/planviews";
 import type { PlanView } from "../shared/pictures";
 import { hoursLabel, overallocatedTasks, resourceUsage } from "../shared/usage";
@@ -54,7 +54,7 @@ import {
   type ProjectTask,
   type Recurrence,
 } from "../shared/types";
-import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import { clear, closeMenu, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
 import {
   addResource,
   addTask,
@@ -155,12 +155,239 @@ export function mountPlanner(root: HTMLElement, barHost: HTMLElement, bodyHost: 
   shell = root;
   bar = barHost;
   body = bodyHost;
+  // The shell's elements are static in index.html; what they are to a
+  // screen reader is said here, beside the code that fills them.
+  shell.setAttribute("aria-label", "Project planner");
+  body.setAttribute("role", "tabpanel");
   body.addEventListener("scroll", () => hideTip(), true);
+}
+
+/* ------------------------------------------------------------------ *
+ * Controls
+ *
+ * Every button in the planner is made by `tool()`, so they all carry
+ * the same things: an icon, a name a screen reader can read even when
+ * the visible label is folded away on a narrow window, a tooltip that
+ * says what it does and its key, and an id that lets the focus find
+ * it again after the repaint every change brings.
+ * ------------------------------------------------------------------ */
+
+/** An icon inside a control: decoration only, the control is named by its label. */
+function icon(id: string, size = 14): string {
+  return iconSvg(id, size).replace("<svg ", '<svg aria-hidden="true" focusable="false" ');
+}
+
+interface ToolSpec {
+  /** A stable id: the focus is put back on it after a repaint. */
+  id: string;
+  icon: string;
+  label: string;
+  /** What it does, when the label alone does not say. */
+  hint?: string;
+  /** Its shortcut, as shown in the tooltip. */
+  keys?: string;
+  run: () => void;
+  disabled?: boolean;
+  /** Set for an on/off button: announced as pressed or not. */
+  pressed?: boolean;
+  /** The label is never shown, only read out and in the tooltip. */
+  iconOnly?: boolean;
+  /** The label stays when narrow windows fold the others away. */
+  keep?: boolean;
+  /** It opens a menu. */
+  menu?: boolean;
+  variant?: "primary" | "danger" | "accent";
+}
+
+function tool(spec: ToolSpec): HTMLButtonElement {
+  const tip = `${spec.hint ?? spec.label}${spec.keys ? ` (${spec.keys})` : ""}`;
+  const classes = [
+    spec.iconOnly ? "pl-btn--icon" : "",
+    spec.keep ? "pl-btn--keep" : "",
+    spec.pressed ? "btn--on" : "",
+    spec.variant ? `pl-btn--${spec.variant}` : "",
+  ];
+  const button = h("button.btn.btn--tiny.pl-btn", {
+    id: spec.id,
+    type: "button",
+    class: classes.filter(Boolean).join(" "),
+    title: tip,
+    "aria-label": spec.label,
+    "aria-pressed": spec.pressed === undefined ? null : String(spec.pressed),
+    "aria-haspopup": spec.menu ? "menu" : null,
+    disabled: spec.disabled,
+    html:
+      icon(spec.icon) +
+      (spec.iconOnly ? "" : `<span class="pl-btn__label">${escapeAttr(spec.label)}</span>`) +
+      (spec.menu ? `<span class="pl-btn__more" aria-hidden="true">${icon("lucide:arrow-down", 10)}</span>` : ""),
+    onClick: spec.run,
+  }) as HTMLButtonElement;
+  return button;
+}
+
+/** A labelled cluster of controls in a toolbar, with a hairline before the next. */
+function group(label: string, ...controls: (HTMLElement | null)[]): HTMLElement {
+  return h("div.pl-group", { role: "group", "aria-label": label }, ...controls);
+}
+
+/**
+ * Roving focus (the WAI-ARIA toolbar and tabs patterns): the whole row
+ * is one Tab stop, the arrows walk its buttons, Home and End jump to the
+ * ends. Text fields in the row keep their own stop, since the arrows
+ * belong to their caret. Which button holds the stop is remembered by
+ * id, because every change rebuilds the row from scratch.
+ */
+const rovingStop = new Map<string, string>();
+
+function roving(row: HTMLElement, preferred?: string): HTMLElement {
+  const key = row.id;
+  row.dataset.roving = "true";
+  const items = () => [...row.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+  const all = items();
+  const remembered = rovingStop.get(key);
+  const stop =
+    all.find((item) => item.id === remembered) ??
+    all.find((item) => item.id === preferred) ??
+    all[0];
+  for (const item of all) item.tabIndex = item === stop ? 0 : -1;
+  row.addEventListener("focusin", (event) => {
+    const item = event.target as HTMLElement;
+    if (!item.id || !items().includes(item)) return;
+    rovingStop.set(key, item.id);
+    for (const other of items()) other.tabIndex = other === item ? 0 : -1;
+  });
+  row.addEventListener("keydown", (event) => {
+    const list = items();
+    const at = list.indexOf(event.target as HTMLElement);
+    if (at < 0) return;
+    const next =
+      event.key === "ArrowRight" ? list[(at + 1) % list.length]
+      : event.key === "ArrowLeft" ? list[(at - 1 + list.length) % list.length]
+      : event.key === "Home" ? list[0]
+      : event.key === "End" ? list[list.length - 1]
+      : null;
+    if (!next) return;
+    // Spent here: the planner's own arrow keys must not also move the pick.
+    event.preventDefault();
+    next.focus();
+  });
+  return row;
+}
+
+/** True when the person has asked the system for less motion. */
+function reducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * A menu hanging off a planner button, reachable from the keyboard: the
+ * first entry takes the focus when it was opened by a key, the arrows
+ * walk it, and closing it — by Escape or by a pick — gives the focus
+ * back to the button, so a keyboard user is never dropped on the page.
+ */
+function plannerMenu(anchor: HTMLElement, entries: MenuEntry[], byKey: boolean): void {
+  const wrapped = entries.map((entry) =>
+    entry.run ? { ...entry, run: () => { anchor.focus(); entry.run!(); } } : entry,
+  );
+  menu(anchor, wrapped);
+  // `menu()` keeps one menu open at a time, so the one in the page is ours.
+  const pop = document.querySelector<HTMLElement>("body > .pop");
+  if (!pop || anchor.dataset.menuOpen !== "true") return;
+  pop.setAttribute("role", "menu");
+  pop.setAttribute("aria-label", anchor.getAttribute("aria-label") ?? "");
+  const buttons = () => [...pop.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  for (const button of pop.querySelectorAll("button")) {
+    button.setAttribute("role", "menuitem");
+    button.tabIndex = -1;
+  }
+  anchor.setAttribute("aria-expanded", "true");
+  pop.addEventListener("keydown", (event) => {
+    const list = buttons();
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    let next: HTMLButtonElement | undefined;
+    if (event.key === "ArrowDown") next = list[(at + 1) % list.length];
+    else if (event.key === "ArrowUp") next = list[(at - 1 + list.length) % list.length];
+    else if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    else if (event.key === "Escape" || event.key === "Tab") {
+      closeMenu();
+      anchor.setAttribute("aria-expanded", "false");
+      anchor.focus();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+    next?.focus();
+  });
+  if (byKey) buttons()[0]?.focus();
+}
+
+/** A button that opens a menu: a click from the pointer, or Enter / Space / ↓ from the keyboard. */
+function menuTool(spec: Omit<ToolSpec, "run" | "menu">, entries: () => MenuEntry[]): HTMLButtonElement {
+  const button = tool({ ...spec, menu: true, run: () => {} });
+  button.setAttribute("aria-expanded", "false");
+  // `detail` is 0 for a click made by Enter or Space.
+  button.addEventListener("click", (event) => plannerMenu(button, entries(), event.detail === 0));
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown") return;
+    event.preventDefault();
+    event.stopPropagation();
+    plannerMenu(button, entries(), true);
+  });
+  return button;
 }
 
 /* ------------------------------------------------------------------ *
  * Painting
  * ------------------------------------------------------------------ */
+
+/** Whether the last paint showed the planner: the first paint after opening moves the focus in. */
+let wasOpen = false;
+
+/** Where the focus was before a repaint, in terms that survive the rebuild. */
+interface FocusMark {
+  id: string;
+  /** The roving row it was in, to land on another of its buttons if that one went. */
+  row: string;
+  /** A cell was being typed into: the focus goes back to the task sheet after. */
+  fromEdit: boolean;
+}
+
+function focusBefore(): FocusMark {
+  const active = document.activeElement as HTMLElement | null;
+  return {
+    id: active?.id ?? "",
+    row: active?.closest<HTMLElement>("[data-roving]")?.id ?? "",
+    fromEdit: !!active?.classList.contains("pl-cell__edit"),
+  };
+}
+
+/**
+ * Puts the focus back where it was. Everything is rebuilt on a change,
+ * so it is found again by id; a button that is now disabled (Delete,
+ * once nothing is picked) hands it to its row; a finished cell edit
+ * hands it to the sheet, so the arrows go on working. Opening the
+ * planner puts it on the sheet (or the view's tab) to begin with.
+ */
+function focusAfter(mark: FocusMark, opening: boolean): void {
+  const tryFocus = (el: HTMLElement | null) => {
+    if (!el || (el as HTMLButtonElement).disabled) return false;
+    if (el !== document.activeElement) el.focus({ preventScroll: true });
+    return document.activeElement === el;
+  };
+  if (opening) {
+    // An empty plan: straight onto "Add the first task".
+    tryFocus(document.getElementById("pl-empty-task")) ||
+      tryFocus(document.getElementById("pl-grid")) ||
+      tryFocus(document.getElementById(`pl-tab-${state.plan.tab}`));
+    return;
+  }
+  if (mark.id && tryFocus(document.getElementById(mark.id))) return;
+  if (mark.row && tryFocus(document.getElementById(mark.row)?.querySelector<HTMLElement>('[tabindex="0"]') ?? null)) return;
+  if (mark.fromEdit) tryFocus(document.getElementById("pl-grid"));
+}
 
 export function paintPlanner(): void {
   if (!shell) return;
@@ -172,6 +399,7 @@ export function paintPlanner(): void {
   if (!open || !project) {
     clear(bar);
     clear(body);
+    wasOpen = false;
     return;
   }
 
@@ -181,8 +409,9 @@ export function paintPlanner(): void {
     scroll.top = scroller.scrollTop;
     scroll.left = scroller.scrollLeft;
   }
+  const opening = scroll.keyed !== state.plan.blockId || !wasOpen;
   scroll.keyed = state.plan.blockId!;
-  const focusId = (document.activeElement as HTMLElement | null)?.id || "";
+  const focus = focusBefore();
 
   // Drop picks of tasks that are gone (an undo can take them away).
   const ids = new Set(project.tasks.map((task) => task.id));
@@ -191,6 +420,7 @@ export function paintPlanner(): void {
   paintBar(project);
   clear(body);
   const tab = state.plan.tab;
+  body.setAttribute("aria-labelledby", `pl-tab-${tab}`);
   if (tab === "gantt") body.appendChild(ganttView(project));
   else if (tab === "network") body.appendChild(networkView(project));
   else if (tab === "calendar") body.appendChild(calendarView(project));
@@ -204,10 +434,8 @@ export function paintPlanner(): void {
     restored.scrollLeft = scroll.left;
     syncScroll(restored);
   }
-  if (focusId) {
-    const again = document.getElementById(focusId);
-    if (again && again !== document.activeElement) again.focus();
-  }
+  focusAfter(focus, opening);
+  wasOpen = true;
   const input = body.querySelector<HTMLInputElement>(".pl-cell__edit");
   if (input) {
     input.focus();
@@ -226,126 +454,141 @@ const TABS: { id: PlannerTab; label: string; icon: string }[] = [
   { id: "project", label: "Project & calendar", icon: "lucide:settings" },
 ];
 
+/**
+ * The bar across the top is the same on every view, so it never jumps:
+ * the plan's name on the left, the views as tabs in the middle, and on
+ * the right what acts on the whole plan — undo, save, export, the keys
+ * and Done. What belongs to one view is on that view's own toolbar.
+ */
 function paintBar(project: Project): void {
   clear(bar);
+  bar.append(barTitle(project), viewTabs(), barActions());
+}
+
+function barTitle(project: Project): HTMLElement {
   const site = findBlock(state.doc, state.plan.blockId);
   const page = site?.page.title ?? "";
-
-  const name = h("input.pl-name", { value: project.name, id: "pl-name", title: "The plan's name" }) as HTMLInputElement;
+  const name = h("input.pl-name", {
+    value: project.name,
+    id: "pl-name",
+    title: "The plan's name: click to rename",
+    "aria-label": "Plan name",
+    spellcheck: "false",
+  }) as HTMLInputElement;
   name.addEventListener("change", () =>
     patchProject((p) => {
       if (!name.value.trim()) return "A plan needs a name.";
       p.name = name.value.trim();
     }),
   );
-
-  const tabs = h(
-    "div.segmented.pl-tabs",
+  // Enter settles the name and hands the keys back to the plan.
+  name.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") name.blur();
+  });
+  return h(
+    "div.pl-title",
     {},
-    ...TABS.map((tab) =>
-      h("button.segment", {
-        class: state.plan.tab === tab.id ? "segment--on" : "",
-        html: `${iconSvg(tab.icon, 13)}<span>${tab.label}</span>`,
+    h("span.pl-title__mark", { html: icon("lucide:calendar-clock", 16) }),
+    name,
+    page ? h("span.pl-title__where", { text: `on ${page}`, title: `The plan is a block on the page “${page}”` }) : null,
+  );
+}
+
+/** The views, as tabs: ← and → move between them, Enter or Space opens one. */
+function viewTabs(): HTMLElement {
+  const list = h(
+    "div.pl-tabs",
+    { id: "pl-tabs", role: "tablist", "aria-label": "Views" },
+    ...TABS.map((tab) => {
+      const on = state.plan.tab === tab.id;
+      return h("button.pl-tab", {
+        id: `pl-tab-${tab.id}`,
+        type: "button",
+        role: "tab",
+        class: on ? "pl-tab--on" : "",
+        "aria-selected": String(on),
+        "aria-controls": "planner-body",
         title: tab.label,
+        html: `${icon(tab.icon)}<span class="pl-tab__label">${tab.label}</span>`,
         onClick: () => {
+          if (state.plan.tab === tab.id) return;
           state.plan.tab = tab.id;
           paint("planner");
         },
-      }),
-    ),
+      });
+    }),
   );
+  // Tabs differ from a toolbar in one thing: Tab always comes back to the
+  // tab that is open, not the one last visited.
+  rovingStop.delete("pl-tabs");
+  return roving(list, `pl-tab-${state.plan.tab}`);
+}
 
-  const view = project.view;
-  const toggle = (label: string, on: boolean, hint: string, run: () => void) =>
-    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", onClick: run });
-
-  const exportButton = h("button.btn.btn--tiny", { html: `${iconSvg("lucide:download", 12)}<span>Export</span>`, title: "Write the plan out" });
-  exportButton.addEventListener("click", () => {
-    const blockId = state.plan.blockId!;
-    const entries: MenuEntry[] = [
-      { label: "Save", shortcut: `${MOD} S`, run: () => void file.save() },
-      { separator: true },
-      { label: "MS Project XML (.xml)", run: () => exportHandler("mspdi", blockId) },
-      { label: "Excel workbook (.xlsx)", run: () => exportHandler("xlsx", blockId) },
-      { label: "CSV task list (.csv)", run: () => exportHandler("csv", blockId) },
-      { separator: true },
-      { label: "Gantt chart as PNG", run: () => pictureHandler(blockId, "gantt", "png") },
-      { label: "Gantt chart as SVG", run: () => pictureHandler(blockId, "gantt", "svg") },
-      { label: "Timeline as PNG", run: () => pictureHandler(blockId, "timeline", "png") },
-      { label: "Network diagram as PNG", run: () => pictureHandler(blockId, "network", "png") },
-      { label: "Calendar month as PNG", run: () => pictureHandler(blockId, "calendar", "png") },
-      { label: "Resource usage as PNG", run: () => pictureHandler(blockId, "usage", "png") },
-      { label: "Picture of any view\u2026", run: () => pictureHandler(blockId) },
-      { separator: true },
-      { label: "PDF of the note", run: () => exportHandler("pdf", blockId) },
-      { label: "Word document of the note", run: () => exportHandler("docx", blockId) },
-    ];
-    menu(exportButton, entries);
+function barActions(): HTMLElement {
+  const blockId = state.plan.blockId!;
+  const exportEntries = (): MenuEntry[] => [
+    { label: "MS Project XML (.xml)", run: () => exportHandler("mspdi", blockId) },
+    { label: "Excel workbook (.xlsx)", run: () => exportHandler("xlsx", blockId) },
+    { label: "CSV task list (.csv)", run: () => exportHandler("csv", blockId) },
+    { separator: true },
+    { label: "Gantt chart as PNG", run: () => pictureHandler(blockId, "gantt", "png") },
+    { label: "Gantt chart as SVG", run: () => pictureHandler(blockId, "gantt", "svg") },
+    { label: "Timeline as PNG", run: () => pictureHandler(blockId, "timeline", "png") },
+    { label: "Network diagram as PNG", run: () => pictureHandler(blockId, "network", "png") },
+    { label: "Calendar month as PNG", run: () => pictureHandler(blockId, "calendar", "png") },
+    { label: "Resource usage as PNG", run: () => pictureHandler(blockId, "usage", "png") },
+    { label: "Picture of any view…", run: () => pictureHandler(blockId) },
+    { separator: true },
+    { label: "PDF of the note", run: () => exportHandler("pdf", blockId) },
+    { label: "Word document of the note", run: () => exportHandler("docx", blockId) },
+  ];
+  const save = tool({
+    id: "pl-save",
+    icon: "lucide:hard-drive-download",
+    label: "Save",
+    hint: state.dirty ? "Save: there are unsaved changes" : "Save: everything is saved",
+    keys: `${MOD} S`,
+    run: () => void file.save(),
+    keep: true,
   });
-
-  // The Gantt chart keeps its view controls on its own toolbar row; the
-  // other views, which have room up here, keep theirs in the bar.
-  const scale =
-    state.plan.tab === "usage"
-      ? h(
-          "div.segmented",
-          {},
-          ...GANTT_SCALES.map((entry) =>
-            h("button.segment", {
-              text: entry[0]!.toUpperCase() + entry.slice(1),
-              class: view.scale === entry ? "segment--on" : "",
-              title: `Zoom to ${entry}s (${MOD} + and ${MOD} −)`,
-              onClick: () => setScale(entry),
-            }),
-          ),
-        )
-      : null;
-
-  bar.append(
-    h(
-      "div.studio__title",
-      {},
-      h("span.studio__mark", { html: iconSvg("lucide:calendar-clock", 15) }),
-      name,
-      h("span.studio__where", { text: page }),
+  save.classList.add("pl-save");
+  if (state.dirty) {
+    save.prepend(h("span.pl-dirty", { "aria-hidden": "true" }));
+    save.setAttribute("aria-label", "Save (unsaved changes)");
+  }
+  const row = h(
+    "div.pl-actions",
+    { id: "pl-actions", role: "toolbar", "aria-label": "Plan" },
+    group(
+      "History",
+      tool({ id: "pl-undo", icon: "lucide:undo-2", label: "Undo", keys: `${MOD} Z`, iconOnly: true, disabled: !canUndo(), run: () => undo() }),
+      tool({ id: "pl-redo", icon: "lucide:redo-2", label: "Redo", keys: `${MOD} Shift Z`, iconOnly: true, disabled: !canRedo(), run: () => redo() }),
     ),
-    tabs,
-    h(
-      "div.studio__right",
-      {},
-      scale,
-      state.plan.tab === "network" || state.plan.tab === "calendar"
-        ? toggle("Critical path", view.critical, "Tasks that decide the finish date, in red", () => toggleView("critical"))
-        : null,
-      scale || state.plan.tab === "network" || state.plan.tab === "calendar" ? h("span.dgm__sep", {}) : null,
-      h("button.btn.btn--tiny", {
-        html: iconSvg("lucide:undo-2", 13),
-        title: `Undo (${MOD} Z)`,
-        disabled: !canUndo(),
-        onClick: () => undo(),
-      }),
-      h("button.btn.btn--tiny", {
-        html: iconSvg("lucide:redo-2", 13),
-        title: `Redo (${MOD} Shift Z)`,
-        disabled: !canRedo(),
-        onClick: () => redo(),
-      }),
-      h("button.btn.btn--tiny", {
-        html: `${iconSvg("lucide:rotate-ccw", 12)}<span>Discard changes</span>`,
-        title: "Go back to the plan as it was last saved (or opened)",
+    group(
+      "File",
+      tool({
+        id: "pl-discard",
+        icon: "lucide:rotate-ccw",
+        label: "Discard changes",
+        hint: "Go back to the plan as it was last saved (or opened)",
         disabled: !state.dirty,
-        onClick: () => discardDialog(),
+        run: () => discardDialog(),
       }),
-      h("button.btn.btn--tiny.pl-save", {
-        html: `${state.dirty ? `<span class="pl-dirty" title="Unsaved changes"></span>` : ""}${iconSvg("lucide:hard-drive-download", 12)}<span>Save</span>`,
-        title: `Save (${MOD} S)${state.dirty ? " \u2014 there are unsaved changes" : " \u2014 all saved"}`,
-        onClick: () => void file.save(),
-      }),
-      exportButton,
-      h("button.btn.btn--tiny", { text: "Keys", title: "Keyboard shortcuts in the planner (? or F1)", onClick: () => helpHandler() }),
-      h("button.btn.btn--primary", { text: "Done", title: "Back to the page (Esc)", onClick: () => planner.close() }),
+      save,
+      menuTool({ id: "pl-export", icon: "lucide:download", label: "Export", hint: "Write the plan out: Project, Excel, CSV, pictures, PDF, Word" }, exportEntries),
     ),
+    group("Help", helpButton()),
+    tool({ id: "pl-done", icon: "lucide:check", label: "Done", hint: "Back to the page", keys: "Esc", keep: true, variant: "primary", run: () => planner.close() }),
   );
+  return roving(row);
+}
+
+/** The keys sheet, with its key on the button itself: the way to find all the others. */
+function helpButton(): HTMLElement {
+  const button = tool({ id: "pl-help", icon: "lucide:keyboard", label: "Shortcuts", hint: "Keyboard shortcuts in the planner", keys: "F1 or ?", run: () => helpHandler() });
+  button.append(h("kbd.pl-kbd", { text: "F1", "aria-hidden": "true" }));
+  button.setAttribute("aria-keyshortcuts", "F1");
+  return button;
 }
 
 /* ------------------------------------------------------------------ *
@@ -397,11 +640,13 @@ function ganttView(project: Project): HTMLElement {
   const chart = renderGantt(project, { ...options, part: "body" });
   geometry = chart.geometry;
 
-  const chead = h("div.pl-chead", { html: head.svg });
-  const cbody = h("div.pl-cbody", {}, h("div.pl-chart", { html: chart.svg }));
-  const ghead = h("div.pl-ghead", {}, sheetHead());
-  const gbody = h("div.pl-gbody", {}, sheetBody(project, rows, info));
-  const splitter = h("div.pl-split", { title: "Drag to widen the task sheet" });
+  // The chart draws what the sheet already says, as bars: a screen
+  // reader is given the sheet, and the chart is kept out of its way.
+  const chead = h("div.pl-chead", { html: head.svg, "aria-hidden": "true" });
+  const cbody = h("div.pl-cbody", { "aria-hidden": "true" }, h("div.pl-chart", { html: chart.svg }));
+  const ghead = h("div.pl-ghead", { role: "rowgroup" }, sheetHead());
+  const gbody = h("div.pl-gbody", { role: "rowgroup" }, sheetBody(project, rows, info));
+  const splitter = h("div.pl-split", { title: "Drag to widen the task sheet", "aria-hidden": "true" });
 
   cbody.addEventListener("scroll", () => syncScroll(cbody));
   gbody.addEventListener("wheel", (event) => {
@@ -416,15 +661,42 @@ function ganttView(project: Project): HTMLElement {
   wireChart(cbody, project, chart.geometry);
   highlightLink(cbody);
 
+  // The four panes are one tree grid to the keyboard: it takes the
+  // focus as a whole, and the picked row is its active one, which the
+  // arrows (in `plannerKey`) move.
+  const visible = rows.map((i) => project.tasks[i]!.id);
   const main = h(
     "div.pl-main",
-    { style: { gridTemplateColumns: `${state.plan.gridWidth}px 6px 1fr` } },
+    {
+      id: "pl-grid",
+      role: "treegrid",
+      tabindex: "0",
+      "aria-label": `Tasks of ${project.name || "the plan"}`,
+      "aria-multiselectable": "true",
+      "aria-rowcount": String(rows.length + 1),
+      "aria-activedescendant": selected && visible.includes(selected) ? `pl-row-${selected}` : null,
+      "aria-describedby": "pl-grid-help",
+      style: { gridTemplateColumns: sheetColumns() },
+    },
     ghead,
-    h("div.pl-split.pl-split--head", {}),
+    h("div.pl-split.pl-split--head", { "aria-hidden": "true" }),
     chead,
     gbody,
     splitter,
     cbody,
+  );
+  // Beside the grid rather than in it, where only rows belong: the
+  // empty state over the rows, and the grid's description for a screen
+  // reader.
+  const stage = h(
+    "div.pl-stage",
+    {},
+    main,
+    rows.length ? null : emptyState(),
+    h("p.pl-sr", {
+      id: "pl-grid-help",
+      text: "Arrows move between tasks, Enter or F2 renames, Insert adds a task, Alt Shift and the arrows indent, outdent and move. F1 lists every key.",
+    }),
   );
 
   return h(
@@ -433,9 +705,62 @@ function ganttView(project: Project): HTMLElement {
     tools(project),
     timelineStrip(project, info),
     legend(project),
-    main,
+    stage,
     state.plan.details && selected ? details(project, info) : null,
   );
+}
+
+/**
+ * What the sheet shows with no rows: with a filter on, that nothing
+ * matched and a way out; on a new plan, the one thing to do next.
+ */
+function emptyState(): HTMLElement {
+  if (state.plan.filter) {
+    return h(
+      "div.pl-emptystate",
+      {},
+      h(
+        "div.pl-emptystate__card",
+        { role: "status" },
+        h("span.pl-emptystate__icon", { html: icon("lucide:search", 22) }),
+        h("strong", { text: `No task matches “${state.plan.filter}”` }),
+        h("p", { text: "The filter looks at task names and WBS codes." }),
+        tool({
+          id: "pl-empty-clear",
+          icon: "lucide:x",
+          label: "Clear the filter",
+          keep: true,
+          run: () => {
+            state.plan.filter = "";
+            paint("planner");
+          },
+        }),
+      ),
+    );
+  }
+  return h(
+    "div.pl-emptystate",
+    {},
+    h(
+      "div.pl-emptystate__card",
+      {},
+      h("span.pl-emptystate__icon", { html: icon("lucide:list-todo", 22) }),
+      h("strong", { text: "This plan has no tasks yet" }),
+      h("p", { text: "Add the first one and give it a name; the chart draws itself as you go." }),
+      h(
+        "div.pl-emptystate__actions",
+        {},
+        tool({ id: "pl-empty-task", icon: "lucide:plus", label: "Add the first task", keys: "Insert", keep: true, variant: "accent", run: () => addAndName(false) }),
+        tool({ id: "pl-empty-milestone", icon: "lucide:diamond", label: "Add a milestone", keys: "Shift Insert", keep: true, run: () => addAndName(true) }),
+      ),
+    ),
+  );
+}
+
+/** A new task under the picked one (or at the end), with its name ready to type over. */
+function addAndName(milestone: boolean): void {
+  const id = addTask(milestone);
+  if (id) startEdit(id, "name");
 }
 
 /** Keeps the header and the sheet in step with the chart's scrolling. */
@@ -471,112 +796,194 @@ function outlineEntries(project: Project): MenuEntry[] {
 
 function outlineButton(project: Project): HTMLElement {
   const folded = project.view.collapsed.length;
-  const button = h("button.btn.btn--tiny", {
-    html: `${iconSvg("lucide:list-tree", 12)}<span>Outline${folded ? ` \u00b7 ${folded} folded` : ""}</span>`,
-    title: "Fold or unfold the picked tasks, all of them, or show the outline to a level",
-  });
-  button.addEventListener("click", () => menu(button, outlineEntries(project)));
-  return button;
+  return menuTool(
+    {
+      id: "pl-outline",
+      icon: "lucide:list-tree",
+      label: folded ? `Outline (${folded} folded)` : "Outline",
+      hint: "Fold or unfold the picked tasks, all of them, or show the outline to a level",
+    },
+    () => outlineEntries(project),
+  );
 }
 
-/** The Gantt chart's view controls, on its toolbar row: zoom, what is drawn, today. */
-function viewControls(project: Project): HTMLElement[] {
+/** Saving a baseline, showing it and forgetting it: one menu, since they are one idea. */
+function baselineButton(project: Project): HTMLElement {
+  const has = project.tasks.some((task) => task.baseline);
+  return menuTool(
+    {
+      id: "pl-baseline",
+      icon: "lucide:flag",
+      label: "Baseline",
+      hint: has ? "The saved baseline: show it on the chart, save it again, or forget it" : "Save today's dates to compare later changes against",
+      pressed: has && project.view.baseline,
+    },
+    () => [
+      { label: has ? "Save the baseline again" : "Set baseline", run: () => saveBaseline() },
+      { label: "Show baseline bars", className: has && project.view.baseline ? "on" : "", disabled: !has, run: () => toggleView("baseline") },
+      { separator: true },
+      { label: "Clear baseline", disabled: !has, className: "danger", run: () => dropBaseline() },
+    ],
+  );
+}
+
+/** The Gantt chart's view controls: zoom, what is drawn, today. */
+function viewControls(project: Project): HTMLElement {
   const view = project.view;
-  const toggle = (label: string, on: boolean, hint: string, run: () => void) =>
-    h("button.btn.btn--tiny", { text: label, title: hint, class: on ? "btn--on" : "", onClick: run });
-  return [
-    h(
-      "div.segmented.pl-zoom",
-      {},
-      ...GANTT_SCALES.map((entry) =>
-        h("button.segment", {
-          text: entry[0]!.toUpperCase() + entry.slice(1),
-          class: view.scale === entry ? "segment--on" : "",
-          title: `Zoom to ${entry}s (${MOD} + and ${MOD} \u2212)`,
-          onClick: () => setScale(entry),
-        }),
-      ),
-    ),
-    toggle("Critical path", view.critical, "Tasks that decide the finish date, in red", () => toggleView("critical")),
-    toggle("Links", view.links, "Arrows between linked tasks", () => toggleView("links")),
-    ...(project.tasks.some((task) => task.baseline)
-      ? [toggle("Baseline", view.baseline, "Grey bars where the baseline had each task", () => toggleView("baseline"))]
-      : []),
-    h("button.btn.btn--tiny", { text: "Today", title: "Scroll to today (status date)", onClick: () => scrollToDay(statusDay(project)) }),
-  ];
+  return h(
+    "div.pl-group",
+    { role: "group", "aria-label": "View" },
+    zoomControl(project),
+    tool({ id: "pl-critical", icon: "lucide:route", label: "Critical path", hint: "Show the tasks that decide the finish date, in red", pressed: view.critical, run: () => toggleView("critical") }),
+    tool({ id: "pl-links", icon: "lucide:spline", label: "Links", hint: "Show the arrows between linked tasks", pressed: view.links, run: () => toggleView("links") }),
+    baselineButton(project),
+    tool({ id: "pl-today", icon: "lucide:locate-fixed", label: "Today", hint: "Scroll the chart to today (the status date)", run: () => scrollToDay(statusDay(project)) }),
+  );
 }
 
-function tools(project: Project): HTMLElement {
-  const picked = state.plan.selection.length;
-  const button = (icon: string, label: string, hint: string, run: () => void, disabled = false) =>
-    h("button.btn.btn--tiny", { html: `${iconSvg(icon, 12)}<span>${label}</span>`, title: hint, disabled, onClick: run });
+/** Day, week or month: a set of pressed buttons, as the zoom keys step through the same three. */
+function zoomControl(project: Project): HTMLElement {
+  return h(
+    "div.pl-zoom",
+    { role: "group", "aria-label": "Zoom" },
+    ...GANTT_SCALES.map((entry) =>
+      h("button.pl-zoom__step", {
+        id: `pl-zoom-${entry}`,
+        type: "button",
+        text: entry[0]!.toUpperCase() + entry.slice(1),
+        class: project.view.scale === entry ? "pl-zoom__step--on" : "",
+        "aria-pressed": String(project.view.scale === entry),
+        title: `Zoom to ${entry}s (${MOD} + and ${MOD} −)`,
+        onClick: () => setScale(entry),
+      }),
+    ),
+  );
+}
+
+/** The filter box: a search icon, the field, and a clear button once something is typed. */
+function filterBox(): HTMLElement {
   const filter = h("input.pl-filter", {
     id: "pl-filter",
     type: "search",
     value: state.plan.filter,
-    placeholder: "Filter tasks by name or WBS",
-    title: `Filter (${MOD} F)`,
+    placeholder: "Filter tasks",
+    title: `Filter tasks by name or WBS (${MOD} F); Esc clears`,
+    "aria-label": "Filter tasks by name or WBS",
+    "aria-keyshortcuts": "Control+F",
   }) as HTMLInputElement;
   filter.addEventListener("input", () => {
     state.plan.filter = filter.value;
     paint("planner");
   });
-  const { summary } = outline(project.tasks);
   return h(
-    "div.pl-tools",
+    "label.pl-search",
     {},
-    button("lucide:plus", "Task", "Insert a task under the picked one (Insert)", () => addTask(false)),
-    button("lucide:diamond", "Milestone", "Insert a milestone", () => addTask(true)),
-    button("lucide:trash-2", "Delete", "Delete the picked tasks and their subtasks (Del)", () => removeSelected(), !picked),
-    h("span.dgm__sep", {}),
-    button("lucide:arrow-left", "Outdent", "Outdent (Alt Shift ←)", () => outdent(), !picked),
-    button("lucide:arrow-right", "Indent", "Indent under the task above (Alt Shift →)", () => indent(), !picked),
-    button("lucide:arrow-up", "", "Move up (Alt Shift ↑)", () => move(-1), !picked),
-    button("lucide:arrow-down", "", "Move down (Alt Shift ↓)", () => move(1), !picked),
-    h("span.dgm__sep", {}),
-    button("lucide:repeat", "Recurring", "A task that repeats: a summary with one task per occurrence", () => recurrenceDialog(project, null)),
-    h("button.btn.btn--tiny", {
-      html: `${iconSvg("lucide:scissors", 12)}<span>Split</span>`,
-      title: "Split a task: click its bar where the pause should start",
-      class: state.plan.splitting ? "btn--on" : "",
-      onClick: () => {
-        state.plan.splitting = !state.plan.splitting;
-        paint("planner");
-        if (state.plan.splitting) toast("Click a bar where the pause should go. Esc cancels.", "info");
-      },
-    }),
-    button("lucide:link", "Link", `Link the picked tasks in order (${MOD} F2)`, () => linkSelected(), picked < 2),
-    button("lucide:unlink", "Unlink", `Remove their links (${MOD} Shift F2)`, () => unlinkSelected(), !picked),
-    h("span.dgm__sep", {}),
-    summary.some(Boolean) ? outlineButton(project) : null,
-    project.tasks.some((task) => task.baseline)
-      ? button("lucide:flag", "Clear baseline", "Forget the saved baseline", () => dropBaseline())
-      : button("lucide:flag", "Set baseline", "Save today's dates to compare later changes against", () => saveBaseline()),
-    h("span.pl-tools__fill", {}),
-    ...viewControls(project),
-    h("span.dgm__sep", {}),
+    h("span.pl-search__icon", { html: icon("lucide:search", 13) }),
     filter,
-    h("button.btn.btn--tiny", {
-      text: state.plan.details ? "Hide details" : "Details",
-      class: state.plan.details ? "btn--on" : "",
-      title: "The task form under the chart",
-      onClick: () => {
-        state.plan.details = !state.plan.details;
-        paint("planner");
-      },
-    }),
   );
+}
+
+/**
+ * The Gantt chart's toolbar, in the order work is done: add tasks, shape
+ * the outline, tie them together, take them away — then, on the right,
+ * how the chart is shown, the filter, and the task form.
+ */
+function tools(project: Project): HTMLElement {
+  const picked = state.plan.selection.length;
+  const none = !picked;
+  const { summary } = outline(project.tasks);
+  const row = h(
+    "div.pl-tools",
+    { id: "pl-tools", role: "toolbar", "aria-label": "Tasks" },
+    group(
+      "Add",
+      tool({
+        id: "pl-add",
+        icon: "lucide:plus",
+        label: "Add task",
+        hint: picked ? "Add a task under the picked one" : "Add a task at the end",
+        keys: "Insert",
+        keep: true,
+        variant: "accent",
+        run: () => addAndName(false),
+      }),
+      tool({ id: "pl-add-milestone", icon: "lucide:diamond", label: "Milestone", hint: "Add a milestone: a moment, no duration", keys: "Shift Insert", run: () => addAndName(true) }),
+      tool({ id: "pl-add-recurring", icon: "lucide:repeat", label: "Recurring", hint: "Add a task that repeats: a summary with one task per occurrence", run: () => recurrenceDialog(project, null) }),
+    ),
+    group(
+      "Outline",
+      tool({ id: "pl-outdent", icon: "lucide:arrow-left", label: "Outdent", hint: "Outdent: one level up the outline", keys: "Alt Shift ←", iconOnly: true, disabled: none, run: () => outdent() }),
+      tool({ id: "pl-indent", icon: "lucide:arrow-right", label: "Indent", hint: "Indent: under the task above", keys: "Alt Shift →", iconOnly: true, disabled: none, run: () => indent() }),
+      tool({ id: "pl-up", icon: "lucide:arrow-up", label: "Move up", keys: "Alt Shift ↑", iconOnly: true, disabled: none, run: () => move(-1) }),
+      tool({ id: "pl-down", icon: "lucide:arrow-down", label: "Move down", keys: "Alt Shift ↓", iconOnly: true, disabled: none, run: () => move(1) }),
+      summary.some(Boolean) ? outlineButton(project) : null,
+    ),
+    group(
+      "Links",
+      tool({ id: "pl-link", icon: "lucide:link", label: "Link", hint: "Link the picked tasks in order, each finishing before the next starts", keys: `${MOD} F2`, disabled: picked < 2, run: () => linkSelected() }),
+      tool({ id: "pl-unlink", icon: "lucide:unlink", label: "Unlink", hint: "Remove the picked tasks' links", keys: `${MOD} Shift F2`, disabled: none, run: () => unlinkSelected() }),
+      tool({
+        id: "pl-split",
+        icon: "lucide:scissors",
+        label: "Split",
+        hint: "Split a task: then click its bar where the pause should start",
+        pressed: state.plan.splitting,
+        run: () => {
+          state.plan.splitting = !state.plan.splitting;
+          paint("planner");
+          if (state.plan.splitting) toast("Click a bar where the pause should go. Esc cancels.", "info");
+        },
+      }),
+    ),
+    group(
+      "Delete",
+      tool({
+        id: "pl-delete",
+        icon: "lucide:trash-2",
+        label: picked > 1 ? `Delete ${picked}` : "Delete",
+        hint: "Delete the picked tasks and their subtasks",
+        keys: "Del",
+        variant: "danger",
+        disabled: none,
+        run: () => removeSelected(),
+      }),
+    ),
+    h("span.pl-tools__fill", {}),
+    viewControls(project),
+    group(
+      "Find and inspect",
+      filterBox(),
+      tool({
+        id: "pl-details-toggle",
+        icon: "lucide:table-properties",
+        label: "Details",
+        hint: picked ? "Show or hide the picked task's form under the chart" : "The task form under the chart: pick a task to see it",
+        pressed: state.plan.details,
+        keep: true,
+        run: () => {
+          state.plan.details = !state.plan.details;
+          paint("planner");
+        },
+      }),
+    ),
+  );
+  return roving(row);
 }
 
 /* --------------------------- the task sheet --------------------------- */
 
+/** What a screen reader calls the columns with no visible heading. */
+const COLUMN_NAME: Partial<Record<Column["field"], string>> = { id: "Row", mode: "Indicators" };
+
 function sheetHead(): HTMLElement {
   return h(
     "div.pl-row.pl-row--head",
-    { style: { width: `${SHEET_WIDTH}px` } },
+    { role: "row", "aria-rowindex": "1", style: { width: `${SHEET_WIDTH}px` } },
     ...COLUMNS.map((column) =>
       h("div.pl-cell", {
+        role: "columnheader",
         text: column.label,
+        "aria-label": column.label ? null : COLUMN_NAME[column.field] ?? null,
         style: { width: `${column.width}px`, textAlign: column.align ?? "left" },
       }),
     ),
@@ -639,16 +1046,70 @@ function editValue(project: Project, task: ProjectTask, field: TaskField): strin
   }
 }
 
+/** The indicator column's icon and what it means, worst news first. */
+function indicator(task: ProjectTask, entry: TaskInfo, busy: string[] | undefined): { icon: string; text: string; kind: string } | null {
+  // A missed deadline outranks the mode: it is what needs looking at.
+  if (entry.late) {
+    return {
+      icon: "lucide:triangle-alert",
+      text: entry.summary ? "A task in here finishes after its deadline" : `Finishes after its deadline (${formatDate(task.deadline ?? "", true)})`,
+      kind: "late",
+    };
+  }
+  if (busy) {
+    return {
+      icon: "lucide:circle-alert",
+      text: `Over-allocated: ${busy.join(", ")} ${busy.length === 1 ? "has" : "have"} more work than time while this runs. See the Usage tab.`,
+      kind: "busy",
+    };
+  }
+  if (task.recurrence) return { icon: "lucide:repeat", text: `Recurring: ${recurrenceText(task.recurrence)}`, kind: "info" };
+  if (task.mode === "manual") return { icon: "lucide:map-pin", text: "Manually scheduled: keeps its dates", kind: "info" };
+  return null;
+}
+
+/** The name cell: indented to its level, a caret on a summary, a diamond on a milestone. */
+function nameCell(cell: HTMLElement, project: Project, task: ProjectTask, entry: TaskInfo): void {
+  cell.style.paddingLeft = `${6 + (task.level - 1) * 14}px`;
+  if (entry.summary) {
+    const shut = project.view.collapsed.includes(task.id);
+    // The row says expanded or not to a screen reader, and Alt ← / → fold
+    // it from the keyboard: the caret is for the pointer only.
+    const caret = h("button.pl-caret", {
+      type: "button",
+      tabindex: "-1",
+      "aria-hidden": "true",
+      class: shut ? "pl-caret--shut" : "",
+      html: icon("lucide:arrow-down", 11),
+      title: shut ? "Show its tasks (Alt →)" : "Fold its tasks (Alt ←)",
+    });
+    caret.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleCollapse(task.id);
+    });
+    cell.appendChild(caret);
+  } else cell.appendChild(h("span.pl-caret.pl-caret--none", { "aria-hidden": "true" }));
+  cell.appendChild(h("span.pl-cell__text", { text: task.name || "(unnamed)", class: task.name ? "" : "pl-cell__text--empty" }));
+  if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", role: "img", "aria-label": "milestone", title: "Milestone" }));
+}
+
 function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElement {
-  const holder = h("div.pl-sheet", { style: { width: `${SHEET_WIDTH}px` } });
+  const holder = h("div.pl-sheet", { role: "none", style: { width: `${SHEET_WIDTH}px` } });
   const overbooked = overallocatedTasks(project);
-  const visible = rows.map((i) => project.tasks[i]!.id);
-  for (const i of rows) {
+  const first = state.plan.selection[0];
+  const relatives = first ? relatedTasks(project, first) : null;
+  rows.forEach((i, at) => {
     const task = project.tasks[i]!;
     const entry = info[i]!;
     const picked = state.plan.selection.includes(task.id);
-    const related = state.plan.selection[0] && relatedTasks(project, state.plan.selection[0]).has(task.id);
+    const related = !!relatives?.has(task.id);
     const row = h("div.pl-row", {
+      id: `pl-row-${task.id}`,
+      role: "row",
+      "aria-rowindex": String(at + 2),
+      "aria-level": String(task.level),
+      "aria-selected": String(picked),
+      "aria-expanded": entry.summary ? String(!project.view.collapsed.includes(task.id)) : null,
       class: [
         picked ? "pl-row--on" : "",
         related ? "pl-row--related" : "",
@@ -660,46 +1121,25 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
     });
     for (const column of COLUMNS) {
       const cell = h("div.pl-cell", {
+        role: "gridcell",
         style: { width: `${column.width}px`, textAlign: column.align ?? "left" },
         dataset: { field: column.field },
       });
       if (editing && editing.taskId === task.id && editing.field === column.field) {
         cell.appendChild(editBox(project, task, column.field as TaskField));
       } else if (column.field === "name") {
-        cell.style.paddingLeft = `${6 + (task.level - 1) * 14}px`;
-        if (entry.summary) {
-          const shut = project.view.collapsed.includes(task.id);
-          const caret = h("button.pl-caret", {
-            html: shut ? "&#9656;" : "&#9662;",
-            title: shut ? "Show its tasks (Alt →)" : "Fold its tasks (Alt ←)",
-          });
-          caret.addEventListener("click", (event) => {
-            event.stopPropagation();
-            toggleCollapse(task.id);
-          });
-          cell.appendChild(caret);
-        } else cell.appendChild(h("span.pl-caret.pl-caret--none", {}));
-        cell.appendChild(h("span.pl-cell__text", { text: task.name || "(unnamed)", class: task.name ? "" : "pl-cell__text--empty" }));
-        if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", title: "Milestone" }));
+        nameCell(cell, project, task, entry);
       } else if (column.field === "mode") {
-        // A missed deadline outranks the mode: it is what needs looking at.
-        const busy = overbooked.get(task.id);
-        cell.innerHTML = entry.late
-          ? iconSvg("lucide:triangle-alert", 12)
-          : busy ? iconSvg("lucide:circle-alert", 12)
-          : task.recurrence ? iconSvg("lucide:repeat", 12) : task.mode === "manual" ? iconSvg("lucide:map-pin", 12) : "";
-        if (busy && !entry.late) cell.classList.add("pl-cell--busy");
-        cell.title = !entry.late && busy
-          ? `Over-allocated: ${busy.join(", ")} ${busy.length === 1 ? "has" : "have"} more work than time while this runs. See the Usage tab.`
-          : !entry.late && task.recurrence
-          ? `Recurring: ${recurrenceText(task.recurrence)}`
-          : entry.late
-          ? entry.summary ? "A task in here finishes after its deadline" : `Finishes after its deadline (${formatDate(task.deadline ?? "", true)})`
-          : task.mode === "manual" ? "Manually scheduled: keeps its dates" : "Auto scheduled";
+        const mark = indicator(task, entry, overbooked.get(task.id));
         cell.classList.add("pl-cell--mode");
-        if (entry.late) cell.classList.add("pl-cell--late");
+        if (mark) {
+          cell.innerHTML = icon(mark.icon, 13);
+          cell.classList.add(`pl-cell--${mark.kind}`);
+          cell.title = mark.text;
+          cell.setAttribute("aria-label", mark.text);
+        } else cell.title = "Auto scheduled";
       } else if (column.field === "id") {
-        cell.append(h("span.pl-grip", { text: "\u283f" }), h("span", { text: String(i + 1) }));
+        cell.append(h("span.pl-grip", { text: "⠿", "aria-hidden": "true" }), h("span", { text: String(i + 1) }));
         cell.classList.add("pl-cell--id");
         cell.title = "Drag to move the task (and its subtasks); further right puts it under the row above";
       } else {
@@ -721,15 +1161,30 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
       startEdit(task.id, field as TaskField);
     });
     holder.appendChild(row);
-  }
-  if (!rows.length) {
-    holder.appendChild(
-      h("p.pl-empty", {
-        text: state.plan.filter ? `No task matches “${state.plan.filter}”.` : "No tasks yet. Press Insert, or + Task above.",
-      }),
-    );
-  }
+  });
+  if (rows.length && !state.plan.filter) holder.appendChild(addRow());
   return holder;
+}
+
+/**
+ * A last, ghost row that adds a task at the end of the plan: where the
+ * eye goes looking for the next line, as in a spreadsheet. For the
+ * pointer; the keyboard has Insert.
+ */
+function addRow(): HTMLElement {
+  const button = h("button.pl-addrow", {
+    type: "button",
+    tabindex: "-1",
+    "aria-hidden": "true",
+    title: "Add a task at the end of the plan",
+    html: `${icon("lucide:plus", 13)}<span>Add task</span>`,
+  });
+  button.addEventListener("mousedown", (event) => event.stopPropagation());
+  button.addEventListener("click", () => {
+    state.plan.selection = [];
+    addAndName(false);
+  });
+  return h("div.pl-row.pl-row--add", { role: "none" }, button);
 }
 
 export function startEdit(taskId: string, field: TaskField, seed?: string): void {
@@ -742,7 +1197,9 @@ const EDIT_ORDER: TaskField[] = ["name", "duration", "start", "finish", "predece
 
 function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInputElement {
   const seeded = editing?.seed;
+  const column = COLUMNS.find((entry) => entry.field === field);
   const input = h("input.pl-cell__edit", {
+    "aria-label": `${column?.label || field} of ${task.name || "the task"}${field === "start" || field === "finish" ? " (Alt \u2193 opens the calendar)" : ""}`,
     value: seeded ?? editValue(project, task, field),
     placeholder: field === "start" || field === "finish" ? "2026-10-19" : field === "predecessors" ? "3, 5SS+2d" : "",
   }) as HTMLInputElement;
@@ -764,6 +1221,12 @@ function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInp
   };
   input.addEventListener("keydown", (event) => {
     event.stopPropagation();
+    // Alt ↓ goes into the calendar dropped beside a date cell, as in a combo box.
+    if (event.key === "ArrowDown" && event.altKey && (field === "start" || field === "finish")) {
+      event.preventDefault();
+      focusDatePicker();
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       finish(true, event.shiftKey ? "up" : "down");
@@ -806,6 +1269,8 @@ function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInp
         onPick: (date, minutes) => {
           settled = true;
           editing = null;
+          // The picked day's button is gone with the picker: the sheet keeps the focus.
+          document.getElementById("pl-grid")?.focus({ preventScroll: true });
           setField(task.id, field, minutes === null ? date : `${date} ${clockText(minutes)}`);
         },
       });
@@ -985,14 +1450,24 @@ function rowMenu(event: MouseEvent, project: Project, taskId: string): void {
   ]);
 }
 
+/**
+ * The sheet's width beside the chart: what the splitter was dragged to,
+ * but never more than two thirds of the planner, so a narrow planner
+ * (a small window, the Pages sidebar open) still shows some chart.
+ */
+function sheetColumns(): string {
+  return `min(${state.plan.gridWidth}px, 66%) 6px minmax(0, 1fr)`;
+}
+
 function startSplit(event: MouseEvent, splitter: HTMLElement): void {
   event.preventDefault();
   const main = splitter.closest<HTMLElement>(".pl-main")!;
   const startX = event.clientX;
-  const startW = state.plan.gridWidth;
+  // From the width as shown, which the cap in `sheetColumns` may have narrowed.
+  const startW = main.querySelector<HTMLElement>(".pl-gbody")?.getBoundingClientRect().width ?? state.plan.gridWidth;
   const move = (moveEvent: MouseEvent) => {
     state.plan.gridWidth = Math.max(140, Math.min(SHEET_WIDTH + 2, startW + moveEvent.clientX - startX));
-    main.style.gridTemplateColumns = `${state.plan.gridWidth}px 6px 1fr`;
+    main.style.gridTemplateColumns = sheetColumns();
   };
   const up = () => {
     window.removeEventListener("mousemove", move);
@@ -1208,8 +1683,8 @@ function linkDialog(key: string): void {
         {},
         h("p", { text: `From: ${pred.name || "(unnamed)"}` }),
         h("p", { text: `To: ${succ.name || "(unnamed)"}` }),
-        h("div.field", {}, h("label", { text: "Type" }), type),
-        h("div.field", {}, h("label", { text: "Lag: 2d, 4h, or negative for a lead" }), lag),
+        labelled("Type", type),
+        labelled("Lag: 2d, 4h, or negative for a lead", lag),
       ),
       h(
         "div.modal__foot",
@@ -1324,7 +1799,7 @@ function paintWindow(cbody: HTMLElement): void {
 function scrollToDay(day: number): void {
   const cbody = body.querySelector<HTMLElement>(".pl-cbody");
   if (!cbody || !geometry) return;
-  cbody.scrollTo({ left: Math.max(0, (day - geometry.d0) * geometry.ppd - cbody.clientWidth / 3), behavior: "smooth" });
+  cbody.scrollTo({ left: Math.max(0, (day - geometry.d0) * geometry.ppd - cbody.clientWidth / 3), behavior: reducedMotion() ? "auto" : "smooth" });
 }
 
 /** Scrolls the sheet and chart so a task is in view, opening its summaries. */
@@ -1353,7 +1828,7 @@ export function revealTask(id: string): void {
     cbody.scrollTo({
       top: Math.max(0, row * ROW - cbody.clientHeight / 3),
       left: Math.max(0, (info[at]!.start - geometry.d0) * geometry.ppd - 60),
-      behavior: "smooth",
+      behavior: reducedMotion() ? "auto" : "smooth",
     });
   }
 }
@@ -1399,7 +1874,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
     input.addEventListener("change", () => onCommit(input.value));
     return input;
   };
-  const field = (label: string, control: HTMLElement | null) => (control ? h("div.field", {}, h("label", { text: label }), control) : null);
+  const field = (label: string, control: HTMLElement | null) => (control ? labelled(label, control) : null);
 
   const name = text("pl-d-name", task.name, (value) => setField(task.id, "name", value), { placeholder: "Task name" });
   const mode = select(
@@ -1451,7 +1926,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
     step: "5",
     disabled: summary,
   });
-  const milestone = h("label.pl-check", {}, h("input", {
+  const milestone = h("label.pl-check.pl-check--field", {}, h("input", {
     type: "checkbox",
     checked: task.milestone,
     disabled: summary,
@@ -1466,18 +1941,24 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
 
   const colours = h(
     "div.pl-swatches",
-    {},
+    { role: "group", "aria-label": "Bar colour" },
     h("button.pl-swatch.pl-swatch--auto", {
+      type: "button",
       title: "The phase's colour",
+      "aria-label": "Automatic: the phase's colour",
+      "aria-pressed": String(!task.color),
       class: task.color ? "" : "pl-swatch--on",
       text: "A",
       onClick: () => patchTask(task.id, (t) => void (t.color = "")),
     }),
-    ...["#3b6ea8", "#b4532a", "#2b8a6c", "#8a4fb0", "#a7801a", "#be4470", "#4d8a2c", "#56616d", "#0b6e8a", "#d1342f"].map((colour) =>
+    ...SWATCHES.map(([colour, label]) =>
       h("button.pl-swatch", {
+        type: "button",
         style: { background: colour },
         class: task.color === colour ? "pl-swatch--on" : "",
-        title: colour,
+        title: label,
+        "aria-label": label,
+        "aria-pressed": String(task.color === colour),
         onClick: () => patchTask(task.id, (t) => void (t.color = colour)),
       }),
     ),
@@ -1490,11 +1971,14 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
   const option = ({ other, i }: { other: ProjectTask; i: number }) => ({ value: other.id, label: `${i + 1}  ${out.wbs[i]}  ${other.name || "(unnamed)"}` });
   const predRows = task.links.map((entryLink) => {
     const choose = select(candidates.map(option), entryLink.taskId, (value) => setLink(task.id, entryLink.taskId, { taskId: value }));
+    choose.setAttribute("aria-label", "Predecessor");
     const kind = select(LINK_TYPES.map((type) => ({ value: type, label: type })), entryLink.type, (value) => setLink(task.id, entryLink.taskId, { type: value as LinkType }));
     kind.title = LINK_TYPE_LABEL[entryLink.type];
+    kind.setAttribute("aria-label", `Link type: ${LINK_TYPE_LABEL[entryLink.type]}`);
     const lag = h("input.pl-lag", {
       value: entryLink.lag ? `${entryLink.lag < 0 ? "-" : ""}${durationLabel(Math.abs(entryLink.lag), project.calendar.hoursPerDay)}` : "0",
       title: "Lag: 2d, 4h, -1d for a lead",
+      "aria-label": "Lag",
     }) as HTMLInputElement;
     lag.addEventListener("change", () => {
       const text = lag.value.trim();
@@ -1509,12 +1993,14 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       choose,
       kind,
       lag,
-      h("button.btn.btn--tiny.btn--quiet", { text: "×", title: "Remove this link", onClick: () => unlink(`${entryLink.taskId}>${task.id}`) }),
+      removeButton("Remove this link", () => unlink(`${entryLink.taskId}>${task.id}`)),
     );
   });
   const addPred = select([{ value: "", label: "+ Add a predecessor…" }, ...candidates.filter(({ other }) => !task.links.some((l) => l.taskId === other.id)).map(option)], "", (value) => {
     if (value) link(value, task.id);
   });
+  addPred.id = "pl-d-addpred";
+  addPred.setAttribute("aria-label", "Add a predecessor");
   const successors = project.tasks
     .map((other, i) => ({ other, i }))
     .filter(({ other }) => other.links.some((entryLink) => entryLink.taskId === task.id));
@@ -1522,7 +2008,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
   // Resources, with their units.
   const assignmentRows = task.assignments.map((assignment) => {
     const res = project.resources.find((entryRes) => entryRes.id === assignment.resourceId);
-    const units = h("input", { type: "number", value: String(Math.round(assignment.units * 100)), min: "0", step: "10", title: "Units, % of full time" }) as HTMLInputElement;
+    const units = h("input", { type: "number", value: String(Math.round(assignment.units * 100)), min: "0", step: "10", title: "Units, % of full time", "aria-label": `${res?.name ?? "Resource"}: units, % of full time` }) as HTMLInputElement;
     units.addEventListener("change", () =>
       patchTask(task.id, (t) => {
         const found = t.assignments.find((a) => a.resourceId === assignment.resourceId);
@@ -1535,14 +2021,12 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       h("span.pl-linkrow__name", { text: res?.name ?? "?" }),
       units,
       h("span.pl-unit", { text: "%" }),
-      h("button.btn.btn--tiny.btn--quiet", {
-        text: "×",
-        title: "Take this resource off the task",
-        onClick: () => patchTask(task.id, (t) => void (t.assignments = t.assignments.filter((a) => a.resourceId !== assignment.resourceId))),
-      }),
+      removeButton(`Take ${res?.name ?? "this resource"} off the task`, () =>
+        patchTask(task.id, (t) => void (t.assignments = t.assignments.filter((a) => a.resourceId !== assignment.resourceId))),
+      ),
     );
   });
-  const addRes = h("input", { id: "pl-d-addres", placeholder: "+ Assign a resource (type a name)", list: "pl-resource-names" }) as HTMLInputElement;
+  const addRes = h("input", { id: "pl-d-addres", placeholder: "+ Assign a resource (type a name)", list: "pl-resource-names", "aria-label": "Assign a resource" }) as HTMLInputElement;
   addRes.addEventListener("change", () => {
     const value = addRes.value.trim();
     if (!value) return;
@@ -1595,8 +2079,8 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
   // Pauses inside the task, each editable: after how much work, for how long.
   const hpd = project.calendar.hoursPerDay;
   const splitRows = [...task.splits].sort((a, b) => a.at - b.at).map((entrySplit, index) => {
-    const after = h("input.pl-lag", { value: durationLabel(entrySplit.at, hpd), title: "After this much of its work" }) as HTMLInputElement;
-    const pause = h("input.pl-lag", { value: durationLabel(entrySplit.gap, hpd), title: "Paused for" }) as HTMLInputElement;
+    const after = h("input.pl-lag", { value: durationLabel(entrySplit.at, hpd), title: "After this much of its work", "aria-label": `Split ${index + 1}: after this much work` }) as HTMLInputElement;
+    const pause = h("input.pl-lag", { value: durationLabel(entrySplit.gap, hpd), title: "Paused for", "aria-label": `Split ${index + 1}: paused for` }) as HTMLInputElement;
     const read = (input: HTMLInputElement) => {
       const value = parseDuration(input.value, hpd);
       if (value === null) toast(`"${input.value}" is not a duration.`, "error");
@@ -1617,77 +2101,170 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       after,
       h("span.pl-unit", { text: "pause" }),
       pause,
-      h("button.btn.btn--tiny.btn--quiet", { text: "\u00d7", title: "Join the task up again here", onClick: () => setSplit(task.id, index, null) }),
+      removeButton("Join the task up again here", () => setSplit(task.id, index, null)),
     );
   });
   const canSplit = !summary && !task.milestone && task.duration > 0;
   const addSplit = canSplit
-    ? h("button.btn.btn--tiny", {
-        html: `${iconSvg("lucide:scissors", 12)}<span>Split in the middle</span>`,
-        title: "Or arm Split in the toolbar and click the bar where the pause goes",
-        onClick: () => split(task.id, Math.max(1 / hpd, Math.round((task.duration / 2) * hpd) / hpd), 1),
+    ? tool({
+        id: "pl-d-split",
+        icon: "lucide:scissors",
+        label: "Split in the middle",
+        hint: "Or arm Split in the toolbar and click the bar where the pause goes",
+        keep: true,
+        run: () => split(task.id, Math.max(1 / hpd, Math.round((task.duration / 2) * hpd) / hpd), 1),
       })
     : null;
 
   const slack = Number.isFinite(entry.slack) ? entry.slack : 0;
-  const facts = [
-    `ID ${index + 1}`,
-    `WBS ${entry.wbs}`,
-    summary ? "Summary" : task.milestone ? "Milestone" : `${task.duration} working day${task.duration === 1 ? "" : "s"}`,
-    entry.critical ? "Critical" : `Slack ${durationLabel(slack, project.calendar.hoursPerDay)}`,
-    task.baseline ? `Baseline ${formatDate(task.baseline.start)} → ${formatDate(task.baseline.finish)}` : "",
-  ].filter(Boolean);
+  const facts: [string, string][] = [
+    [`WBS ${entry.wbs}`, ""],
+    [summary ? "Summary" : task.milestone ? "Milestone" : `${task.duration} working day${task.duration === 1 ? "" : "s"}`, ""],
+    entry.critical ? ["Critical", "pl-fact--critical"] : [`Slack ${durationLabel(slack, project.calendar.hoursPerDay)}`, ""],
+    entry.late ? ["Deadline missed", "pl-fact--critical"] : ["", ""],
+    task.baseline ? [`Baseline ${formatDate(task.baseline.start)} \u2192 ${formatDate(task.baseline.finish)}`, ""] : ["", ""],
+  ];
+
+  // Three sections side by side, each a heading over its fields: when
+  // it happens, what it waits on, and who does it under what limits.
+  const section = (id: string, title: string, ...children: (HTMLElement | null)[]) =>
+    h("section.pl-details__col", { "aria-labelledby": id }, h("h3.pl-details__title", { id, text: title }), ...children);
+  const sub = (title: string) => h("h4.pl-details__sub", { text: title });
 
   return h(
     "section.pl-details",
-    {},
+    { "aria-labelledby": "pl-details-name" },
     h(
-      "div.pl-details__col",
+      "header.pl-details__head",
       {},
-      h("div.pl-details__title", {}, h("span", { text: "Task" }), h("span.pl-details__facts", { text: facts.join(" · ") })),
-      field("Name", name),
-      h("div.pair", {}, field("Mode", mode), field("Duration", duration)),
-      calendarChoice ? field("Calendar", calendarChoice) : null,
-      h("div.pair", {}, field("Start", start), field("Finish", finish)),
-      h("div.pair", {}, field("% complete", percent), h("div.field", {}, h("label", { text: " " }), milestone)),
-      field("Bar colour", colours),
-      task.recurrence ? h("div.pl-details__title", {}, h("span", { text: "Recurrence" })) : null,
-      task.recurrence ? h("p.pl-muted", { text: recurrenceText(task.recurrence) }) : null,
-      task.recurrence
-        ? h("button.btn.btn--tiny", {
-            html: `${iconSvg("lucide:repeat", 12)}<span>Edit recurrence</span>`,
-            title: "Change the rule; the occurrences are made again from it",
-            onClick: () => recurrenceDialog(project, task),
-          })
-        : null,
-      canSplit || splitRows.length ? h("div.pl-details__title", {}, h("span", { text: "Splits" })) : null,
-      ...splitRows,
-      addSplit,
+      h("h2.pl-details__name", { id: "pl-details-name" }, h("span.pl-details__id", { text: `${index + 1}` }), task.name || "(unnamed)"),
+      h(
+        "ul.pl-details__facts",
+        { "aria-label": "Facts" },
+        ...facts.filter(([text]) => text).map(([text, kind]) => h("li.pl-fact", { class: kind, text })),
+      ),
+      h("span.pl-tools__fill", {}),
+      tool({
+        id: "pl-details-close",
+        icon: "lucide:x",
+        label: "Hide details",
+        hint: "Hide the task form (the Details button brings it back)",
+        iconOnly: true,
+        run: () => {
+          state.plan.details = false;
+          paint("planner");
+        },
+      }),
     ),
     h(
-      "div.pl-details__col",
+      "div.pl-details__body",
       {},
-      h("div.pl-details__title", {}, h("span", { text: "Predecessors" })),
-      ...predRows,
-      addPred,
-      h("div.pl-details__title", {}, h("span", { text: "Successors" })),
-      successors.length
-        ? h("div.pl-chips", {}, ...successors.map(({ other, i }) => h("button.pl-chip", { text: `${i + 1} ${other.name || "(unnamed)"}`, onClick: () => revealTask(other.id) })))
-        : h("p.pl-muted", { text: "Nothing waits on this task." }),
-    ),
-    h(
-      "div.pl-details__col",
-      {},
-      h("div.pl-details__title", {}, h("span", { text: "Resources" })),
-      ...assignmentRows,
-      addRes,
-      names,
-      h("div.pl-details__title", {}, h("span", { text: "Advanced" })),
-      h("div.pair", {}, field("Constraint", constraint), field("Date", constraintDate)),
-      field(entry.late ? "Deadline — missed" : "Deadline", deadline),
-      field("Notes", notes),
+      section(
+        "pl-details-schedule",
+        "Schedule",
+        field("Name", name),
+        h("div.pair", {}, field("Mode", mode), field("Duration", duration)),
+        calendarChoice ? field("Calendar", calendarChoice) : null,
+        h("div.pair", {}, field("Start", start), field("Finish", finish)),
+        h("div.pair", {}, field("% complete", percent), h("div.field.pl-field--check", {}, milestone)),
+        h("div.field", {}, h("span.pl-label", { text: "Bar colour", "aria-hidden": "true" }), colours),
+        task.recurrence ? sub("Recurrence") : null,
+        task.recurrence ? h("p.pl-muted", { text: recurrenceText(task.recurrence) }) : null,
+        task.recurrence
+          ? tool({
+              id: "pl-d-recurrence",
+              icon: "lucide:repeat",
+              label: "Edit recurrence",
+              hint: "Change the rule; the occurrences are made again from it",
+              keep: true,
+              run: () => recurrenceDialog(project, task),
+            })
+          : null,
+        canSplit || splitRows.length ? sub("Splits") : null,
+        ...splitRows,
+        addSplit,
+      ),
+      section(
+        "pl-details-links",
+        "Dependencies",
+        sub("Predecessors"),
+        ...predRows,
+        addPred,
+        sub("Successors"),
+        successors.length
+          ? h(
+              "div.pl-chips",
+              {},
+              ...successors.map(({ other, i }) =>
+                h("button.pl-chip", { type: "button", text: `${i + 1} ${other.name || "(unnamed)"}`, title: "Show this task", onClick: () => revealTask(other.id) }),
+              ),
+            )
+          : h("p.pl-muted", { text: "Nothing waits on this task." }),
+      ),
+      section(
+        "pl-details-resources",
+        "Resources and limits",
+        sub("Assigned"),
+        ...assignmentRows,
+        addRes,
+        names,
+        h("div.pair", {}, field("Constraint", constraint), field("Date", constraintDate)),
+        field(entry.late ? "Deadline (missed)" : "Deadline", deadline),
+        field("Notes", notes),
+      ),
     ),
   );
+}
+
+/** The swatches a bar can be given, with names a screen reader can say. */
+const SWATCHES: [string, string][] = [
+  ["#3b6ea8", "Blue"],
+  ["#b4532a", "Rust"],
+  ["#2b8a6c", "Green"],
+  ["#8a4fb0", "Purple"],
+  ["#a7801a", "Ochre"],
+  ["#be4470", "Rose"],
+  ["#4d8a2c", "Leaf"],
+  ["#56616d", "Slate"],
+  ["#0b6e8a", "Teal"],
+  ["#d1342f", "Red"],
+];
+
+/** An id made from a label, the same on every repaint so the focus can find the field again. */
+function labelId(label: string): string {
+  return `pl-f-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
+/**
+ * A form field: its label tied to the control by `for`, so a click on
+ * the words lands in the field and a screen reader reads them with it.
+ * A date field is a wrapper; its text box is what the label names. A
+ * cluster of controls (the working days) is a group the label names.
+ */
+function labelled(label: string, control: HTMLElement): HTMLElement {
+  const inner = control.matches("input, select, textarea") ? [control] : [...control.querySelectorAll<HTMLElement>("input, select, textarea")];
+  const tag = h("label", { text: label }) as HTMLLabelElement;
+  if (inner.length === 1) {
+    const target = inner[0]!;
+    if (!target.id) target.id = labelId(label);
+    tag.htmlFor = target.id;
+  } else {
+    tag.id = `${labelId(label)}-label`;
+    control.setAttribute("role", "group");
+    control.setAttribute("aria-labelledby", tag.id);
+  }
+  return h("div.field", {}, tag, control);
+}
+
+/** The small × that takes one entry off a list, named for what it takes. */
+function removeButton(label: string, run: () => void): HTMLElement {
+  return h("button.btn.btn--tiny.btn--quiet.pl-remove", {
+    type: "button",
+    title: label,
+    "aria-label": label,
+    html: icon("lucide:x", 12),
+    onClick: run,
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1700,7 +2277,7 @@ function networkView(project: Project): HTMLElement {
     critical: project.view.critical,
     selected: state.plan.selection[0] ?? null,
   });
-  const area = h("div.pl-paper", { html: svg });
+  const area = h("div.pl-paper", { html: svg, role: "img", "aria-label": `Network diagram of ${project.name || "the plan"}: each box a task, after the tasks it waits for` });
   area.addEventListener("click", (event) => {
     const id = (event.target as Element).closest("[data-task]")?.getAttribute("data-task");
     pick(id ?? null);
@@ -1712,15 +2289,36 @@ function networkView(project: Project): HTMLElement {
   return h(
     "div.pl",
     {},
-    h("div.pl-tools", {}, h("span.pl-muted", { text: "Each box is a task, placed after the tasks it waits for. Double-click one to see it in the Gantt chart." })),
+    roving(
+      h(
+        "div.pl-tools",
+        { id: "pl-tools", role: "toolbar", "aria-label": "Network diagram" },
+        h("span.pl-hint", { text: "Each box is a task, placed after the tasks it waits for. Double-click one to see it in the Gantt chart." }),
+        h("span.pl-tools__fill", {}),
+        group("View", criticalToggle(project)),
+      ),
+    ),
     area,
   );
+}
+
+/** Critical path on or off: the same switch on the Gantt chart, the network and the calendar. */
+function criticalToggle(project: Project): HTMLElement {
+  return tool({
+    id: "pl-critical",
+    icon: "lucide:route",
+    label: "Critical path",
+    hint: "Show the tasks that decide the finish date, in red",
+    pressed: project.view.critical,
+    keep: true,
+    run: () => toggleView("critical"),
+  });
 }
 
 function calendarView(project: Project): HTMLElement {
   const month = state.plan.month ?? calendarMonth(project, project.statusDate ?? todayIso());
   const { svg } = renderCalendar(project, month, { interactive: true, selected: state.plan.selection[0] ?? null, today: project.statusDate });
-  const area = h("div.pl-paper", { html: svg });
+  const area = h("div.pl-paper", { html: svg, role: "img", "aria-label": `Calendar of ${monthTitle(month)}, with the tasks that run in it` });
   area.addEventListener("click", (event) => {
     const id = (event.target as Element).closest("[data-task]")?.getAttribute("data-task");
     pick(id ?? null);
@@ -1736,14 +2334,21 @@ function calendarView(project: Project): HTMLElement {
   return h(
     "div.pl",
     {},
-    h(
-      "div.pl-tools",
-      {},
-      h("button.btn.btn--tiny", { text: "‹", title: "Previous month", onClick: () => go(shiftMonth(month, -1)) }),
-      h("button.btn.btn--tiny", { text: "Today", onClick: () => go(calendarMonth(project, todayIso())) }),
-      h("button.btn.btn--tiny", { text: "›", title: "Next month", onClick: () => go(shiftMonth(month, 1)) }),
-      h("strong.pl-month", { text: monthTitle(month) }),
-      h("span.pl-muted", { text: "Double-click a bar to see the task in the Gantt chart." }),
+    roving(
+      h(
+        "div.pl-tools",
+        { id: "pl-tools", role: "toolbar", "aria-label": "Calendar" },
+        group(
+          "Month",
+          tool({ id: "pl-month-prev", icon: "lucide:arrow-left", label: "Previous month", iconOnly: true, run: () => go(shiftMonth(month, -1)) }),
+          tool({ id: "pl-month-today", icon: "lucide:locate-fixed", label: "This month", hint: "Go to the month with today in it", keep: true, run: () => go(calendarMonth(project, todayIso())) }),
+          tool({ id: "pl-month-next", icon: "lucide:arrow-right", label: "Next month", iconOnly: true, run: () => go(shiftMonth(month, 1)) }),
+        ),
+        h("strong.pl-month", { text: monthTitle(month), "aria-live": "polite" }),
+        h("span.pl-hint", { text: "Double-click a bar to see the task in the Gantt chart." }),
+        h("span.pl-tools__fill", {}),
+        group("View", criticalToggle(project)),
+      ),
     ),
     area,
   );
@@ -1778,37 +2383,43 @@ function resourcesView(project: Project): HTMLElement {
   const rows = project.resources.map((res, i) => {
     const stats = usage.get(res.id);
     const over = stats && stats.peak > res.maxUnits + 1e-9;
-    const input = (value: string, onCommit: (value: string) => void, attrs: Record<string, unknown> = {}) => {
-      const el = h("input", { value, ...attrs }) as HTMLInputElement;
+    // A table cell has no label of its own: each control is named for its column and row.
+    const named = (column: string) => `${column} of ${res.name || `resource ${i + 1}`}`;
+    const input = (column: string, value: string, onCommit: (value: string) => void, attrs: Record<string, unknown> = {}) => {
+      const el = h("input", { value, "aria-label": named(column), ...attrs }) as HTMLInputElement;
       el.addEventListener("change", () => onCommit(el.value));
       return el;
     };
+    const type = select(RESOURCE_TYPES.map((entry) => ({ value: entry, label: entry[0]!.toUpperCase() + entry.slice(1) })), res.type, (value) => patchResource(res.id, { type: value as typeof res.type }));
+    type.setAttribute("aria-label", named("Type"));
     return h(
       "tr",
       { class: over ? "pl-res--over" : "" },
       h("td.pl-num", { text: String(i + 1) }),
-      h("td", {}, input(res.name, (value) => patchResource(res.id, { name: value.trim() }))),
-      h("td", {}, select(RESOURCE_TYPES.map((type) => ({ value: type, label: type[0]!.toUpperCase() + type.slice(1) })), res.type, (value) => patchResource(res.id, { type: value as typeof res.type }))),
-      h("td", {}, input(res.initials, (value) => patchResource(res.id, { initials: value.trim() }))),
-      h("td", {}, input(res.group, (value) => patchResource(res.id, { group: value.trim() }))),
-      h("td", {}, input(String(Math.round(res.maxUnits * 100)), (value) => patchResource(res.id, { maxUnits: Math.max(0, Number(value) || 0) / 100 }), { type: "number", min: "0", step: "10" })),
+      h("td", {}, input("Name", res.name, (value) => patchResource(res.id, { name: value.trim() }), { id: `pl-res-${res.id}-name` })),
+      h("td", {}, type),
+      h("td", {}, input("Initials", res.initials, (value) => patchResource(res.id, { initials: value.trim() }), { id: `pl-res-${res.id}-initials` })),
+      h("td", {}, input("Group", res.group, (value) => patchResource(res.id, { group: value.trim() }), { id: `pl-res-${res.id}-group` })),
+      h("td", {}, input("Max units %", String(Math.round(res.maxUnits * 100)), (value) => patchResource(res.id, { maxUnits: Math.max(0, Number(value) || 0) / 100 }), { type: "number", min: "0", step: "10", id: `pl-res-${res.id}-units` })),
       h("td.pl-num", { text: String(stats?.tasks ?? 0) }),
       h("td.pl-num", { text: hoursLabel(stats?.work ?? 0) || "0h" }),
       h("td", {
         text: over ? `Over-allocated: ${Math.round(stats!.peak * 100)}% on ${formatDate(isoDate(stats!.day), true)}` : stats ? `Peak ${Math.round(stats.peak * 100)}%` : "Not assigned",
         class: over ? "pl-warn" : "pl-muted",
       }),
-      h("td", {}, h("button.btn.btn--tiny.btn--quiet", { text: "×", title: "Delete this resource and its assignments", onClick: () => removeResource(res.id) })),
+      h("td", {}, removeButton(`Delete ${res.name || "this resource"} and its assignments`, () => removeResource(res.id))),
     );
   });
   return h(
     "div.pl.pl--sheet",
     {},
-    h(
-      "div.pl-tools",
-      {},
-      h("button.btn.btn--tiny", { html: `${iconSvg("lucide:plus", 12)}<span>Resource</span>`, onClick: () => addResource() }),
-      h("span.pl-muted", { text: "People, material and costs. Assign them from a task's details, or type names into the Resource Names column." }),
+    roving(
+      h(
+        "div.pl-tools",
+        { id: "pl-tools", role: "toolbar", "aria-label": "Resources" },
+        group("Add", tool({ id: "pl-add-resource", icon: "lucide:user-plus", label: "Add resource", keep: true, variant: "accent", run: () => addResource() })),
+        h("span.pl-hint", { text: "People, material and costs. Assign them from a task's details, or type names into the Resource Names column." }),
+      ),
     ),
     h(
       "div.pl-tablewrap",
@@ -1816,10 +2427,13 @@ function resourcesView(project: Project): HTMLElement {
       h(
         "table.pl-table",
         {},
-        h("thead", {}, h("tr", {}, ...["", "Resource Name", "Type", "Initials", "Group", "Max Units %", "Tasks", "Work", "Peak load", ""].map((label) => h("th", { text: label })))),
+        h("caption.pl-sr", { text: "Resources" }),
+        h("thead", {}, h("tr", {}, ...["#", "Resource Name", "Type", "Initials", "Group", "Max Units %", "Tasks", "Work", "Peak load", "Remove"].map((label, n) =>
+          h("th", { scope: "col", text: n === 0 || n === 9 ? "" : label, "aria-label": n === 0 || n === 9 ? label : null }),
+        ))),
         h("tbody", {}, ...rows),
       ),
-      project.resources.length ? null : h("p.pl-empty", { text: "No resources yet." }),
+      project.resources.length ? null : h("p.pl-empty", { text: "No resources yet: Add resource puts the first one in." }),
     ),
   );
 }
@@ -1844,7 +2458,7 @@ function projectView(project: Project): HTMLElement {
     el.addEventListener("change", () => onCommit(el.value));
     return el;
   };
-  const field = (label: string, control: HTMLElement) => h("div.field", {}, h("label", { text: label }), control);
+  const field = labelled;
 
   // Which calendar the card edits: the plan's own, or one of the others.
   const editing = state.plan.calendar && project.calendars.some((entry) => entry.name === state.plan.calendar) ? state.plan.calendar : "";
@@ -2063,6 +2677,16 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
   const current = state.plan.selection[0] ?? null;
   const key = event.key;
 
+  // A key a toolbar or a menu has already spent (the arrows walking its
+  // buttons) is not also the plan's.
+  if (event.defaultPrevented) return false;
+  // Enter and Space press the focused button, as they do everywhere;
+  // renaming with them is for the task sheet.
+  if ((key === "Enter" || key === " ") && target?.closest("button, a[href], [role='tab'], [role='menuitem']")) return false;
+  // Typing a name over a row, and Backspace taking rows away, only
+  // where the rows are: the sheet, or nothing focused at all.
+  const onSheet = !target || target === document.body || !!target.closest("#pl-grid");
+
   // The list of keys, before a "?" could start typing a task's name.
   if (!mod && (key === "?" || key === "F1")) {
     helpHandler();
@@ -2134,6 +2758,7 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
       return true;
     case "Delete":
     case "Backspace":
+      if (key === "Backspace" && !onSheet) return false;
       if (state.plan.link) unlink(state.plan.link);
       else if (state.plan.selection.length) removeSelected();
       else return false;
@@ -2170,7 +2795,7 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
   }
 
   // A printable key on a picked row starts typing its name.
-  if (current && key.length === 1 && !event.altKey && state.plan.tab === "gantt") {
+  if (current && onSheet && key.length === 1 && !event.altKey && state.plan.tab === "gantt") {
     startEdit(current, "name", key);
     return true;
   }
@@ -2256,10 +2881,10 @@ function recurrenceDialog(project: Project, summary: ProjectTask | null): void {
     const count = h("input", { type: "number", min: "1", max: String(RECURRENCE_LIMIT), value: String(rule.count ?? 10), id: "pl-r-count" }) as HTMLInputElement;
     const until = h("input", { type: "date", value: rule.until ?? "", id: "pl-r-until" }) as HTMLInputElement;
     const preview = h("p.pl-muted", {});
-    const weekly = h("div.field", {}, h("label", { text: "On" }), days);
-    const monthly = h("div.field", {}, h("label", { text: "Day of the month" }), monthDay);
-    const countField = h("div.field", {}, h("label", { text: "Times" }), count);
-    const untilField = h("div.field", {}, h("label", { text: "Until" }), until);
+    const weekly = labelled("On", days);
+    const monthly = labelled("Day of the month", monthDay);
+    const countField = labelled("Times", count);
+    const untilField = labelled("Until", until);
 
     const read = (): boolean => {
       const days = parseDuration(duration.value, hpd);
@@ -2293,11 +2918,11 @@ function recurrenceDialog(project: Project, summary: ProjectTask | null): void {
       h(
         "div.modal__body",
         {},
-        h("div.pair", {}, h("div.field", {}, h("label", { text: "Name" }), name), h("div.field", {}, h("label", { text: "Duration of each" }), duration)),
-        h("div.pair", {}, h("div.field", {}, h("label", { text: "Repeats" }), every), h("div.field", {}, h("label", { text: "Every (1 = each one)" }), interval)),
+        h("div.pair", {}, labelled("Name", name), labelled("Duration of each", duration)),
+        h("div.pair", {}, labelled("Repeats", every), labelled("Every (1 = each one)", interval)),
         weekly,
         monthly,
-        h("div.pair", {}, h("div.field", {}, h("label", { text: "From" }), from), h("div.field", {}, h("label", { text: "Ends" }), endKind)),
+        h("div.pair", {}, labelled("From", from), labelled("Ends", endKind)),
         countField,
         untilField,
         preview,
@@ -2350,7 +2975,7 @@ function usageView(project: Project): HTMLElement {
         h(
           "td.pl-usage__name",
           {},
-          over ? h("span.pl-warn", { html: iconSvg("lucide:circle-alert", 12), title: `Over-allocated on ${row.overDays.size} day${row.overDays.size === 1 ? "" : "s"}` }) : null,
+          over ? h("span.pl-warn", { html: icon("lucide:circle-alert", 12), role: "img", "aria-label": "Over-allocated", title: `Over-allocated on ${row.overDays.size} day${row.overDays.size === 1 ? "" : "s"}` }) : null,
           ` ${row.resource.name}`,
           h("span.pl-muted", { text: ` \u00b7 ${Math.round(row.resource.maxUnits * 100)}%` }),
         ),
@@ -2365,11 +2990,17 @@ function usageView(project: Project): HTMLElement {
       ),
     );
     for (const assignment of row.assignments) {
-      const name = h("td.pl-usage__name.pl-usage__task", {
-        text: `${assignment.index + 1}  ${assignment.task.name || "(unnamed)"}${assignment.units !== 1 ? ` [${Math.round(assignment.units * 100)}%]` : ""}`,
-        title: "Show this task in the Gantt chart",
-      });
-      name.addEventListener("click", () => revealTask(assignment.task.id));
+      // A real button inside the cell, so the keyboard can follow it too.
+      const name = h(
+        "td.pl-usage__name.pl-usage__task",
+        {},
+        h("button.pl-linkish", {
+          type: "button",
+          text: `${assignment.index + 1}  ${assignment.task.name || "(unnamed)"}${assignment.units !== 1 ? ` [${Math.round(assignment.units * 100)}%]` : ""}`,
+          title: "Show this task in the Gantt chart",
+          onClick: () => revealTask(assignment.task.id),
+        }),
+      );
       rows.push(
         h(
           "tr",
@@ -2385,15 +3016,19 @@ function usageView(project: Project): HTMLElement {
   return h(
     "div.pl.pl--sheet",
     {},
-    h(
-      "div.pl-tools",
-      {},
-      h("span.pl-muted", {
-        text:
-          `Hours of work per ${project.view.scale}; a working day is ${hpd}h. ` +
-          (unassigned ? `${unassigned} task${unassigned === 1 ? " has" : "s have"} nobody on ${unassigned === 1 ? "it" : "them"}. ` : "") +
-          "Click a task to see it in the Gantt chart.",
-      }),
+    roving(
+      h(
+        "div.pl-tools",
+        { id: "pl-tools", role: "toolbar", "aria-label": "Resource usage" },
+        h("span.pl-hint", {
+          text:
+            `Hours of work per ${project.view.scale}; a working day is ${hpd}h. ` +
+            (unassigned ? `${unassigned} task${unassigned === 1 ? " has" : "s have"} nobody on ${unassigned === 1 ? "it" : "them"}. ` : "") +
+            "Click a task to see it in the Gantt chart.",
+        }),
+        h("span.pl-tools__fill", {}),
+        group("View", zoomControl(project)),
+      ),
     ),
     usage.rows.length
       ? h("div.pl-tablewrap", {}, h("table.pl-table.pl-usage", {}, h("thead", {}, head), h("tbody", {}, ...rows)))

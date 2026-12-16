@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import { emptyDoc } from "./document";
+import { ICONS } from "./icons";
+import {
+  NOTE_TEMPLATES,
+  TEMPLATE_CATEGORIES,
+  docFromTemplate,
+  fillPlaceholders,
+  nextNumber,
+  pagesFromSavedTemplate,
+  placeholderValues,
+  templateById,
+  templateSource,
+} from "./notetemplates";
+import { fromHtml, toHtml } from "./serialize";
+
+const now = new Date(2026, 11, 16, 9, 30);
+
+describe("note templates", () => {
+  test("there are plenty, with unique ids, known categories and real icons", () => {
+    expect(NOTE_TEMPLATES.length).toBeGreaterThanOrEqual(15);
+    const ids = NOTE_TEMPLATES.map((template) => template.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const template of NOTE_TEMPLATES) {
+      expect(TEMPLATE_CATEGORIES).toContain(template.category);
+      expect(ICONS[template.icon], template.icon).toBeDefined();
+    }
+  });
+
+  test("the architecture documents are all there", () => {
+    for (const id of ["adr", "hld", "lld", "brd", "dod", "test-plan", "test-case", "arc42", "api-spec"]) {
+      expect(templateById(id), id).toBeDefined();
+    }
+  });
+
+  test("every template builds a note that survives a save and a reopen", () => {
+    for (const template of NOTE_TEMPLATES) {
+      const doc = docFromTemplate(template, { now });
+      expect(doc.pages.length, template.id).toBeGreaterThan(0);
+      expect(doc.pages[0]!.level, template.id).toBe(0);
+      const back = fromHtml(toHtml(doc))!;
+      expect(back.pages.length, template.id).toBe(doc.pages.length);
+      expect(back.pages.map((page) => page.level)).toEqual(doc.pages.map((page) => page.level));
+      expect(back.pages.map((page) => page.properties)).toEqual(doc.pages.map((page) => page.properties));
+    }
+  });
+
+  test("record templates carry typed properties", () => {
+    const adr = docFromTemplate(templateById("adr")!, { now }).pages[0]!;
+    expect(adr.properties.find((property) => property.key === "status")).toEqual({ key: "status", type: "text", value: "proposed" });
+    expect(adr.properties.find((property) => property.key === "date")?.value).toBe("2026-12-16");
+    const tc = docFromTemplate(templateById("test-case")!, { now }).pages[0]!;
+    expect(tc.properties.find((property) => property.key === "automated")?.value).toBe(false);
+  });
+
+  test("ADRs and test cases are numbered after the ones in the note", () => {
+    const doc = emptyDoc();
+    doc.pages[0]!.title = "ADR-007: Use Postgres";
+    expect(nextNumber(doc, "ADR")).toBe("ADR-008");
+    expect(nextNumber(null, "TC")).toBe("TC-001");
+    const built = templateById("adr")!.build({ now, into: doc });
+    expect(built.pages[0]!.title.startsWith("ADR-008")).toBe(true);
+  });
+
+  test("the arc42 workspace is a directory with its sections below it", () => {
+    const pages = templateById("arc42")!.build({ now }).pages;
+    expect(pages[0]!.folderKind).toBe("Architecture");
+    expect(pages.filter((page) => page.level === 1)).toHaveLength(12);
+    expect(pages.some((page) => page.level === 2 && page.title.startsWith("ADR-001"))).toBe(true);
+  });
+
+  test("placeholders in a saved template are filled, unknown ones left alone", () => {
+    const values = placeholderValues(now, "Standup");
+    expect(fillPlaceholders({ id: "{{date}}", a: "Standup {{date}} at {{time}}", b: ["{{weekday}}", "{{nope}}"] }, values)).toEqual({
+      id: "{{date}}",
+      a: "Standup 2026-12-16 at 09:30",
+      b: ["Wednesday", "{{nope}}"],
+    });
+  });
+
+  test("a saved template becomes fresh pages with new ids", () => {
+    const source = docFromTemplate(templateById("meeting")!, { now });
+    source.pages[0]!.title = "Sync {{date}}";
+    const pages = pagesFromSavedTemplate(source, now);
+    expect(pages[0]!.title).toBe("Sync 2026-12-16");
+    expect(pages[0]!.id).not.toBe(source.pages[0]!.id);
+    expect(pages[0]!.blocks[0]!.id).not.toBe(source.pages[0]!.blocks[0]!.id);
+  });
+});
+
+describe("templateSource (customising a built-in)", () => {
+  const now = new Date(2026, 11, 16, 9, 30);
+
+  test("today's date goes back to placeholders, and fills in again on use", () => {
+    const adr = templateById("adr")!;
+    const source = templateSource(adr, now);
+    const text = JSON.stringify(source);
+    expect(text).not.toContain("2026-12-16");
+    expect(text).toContain("{{date}}");
+    const later = new Date(2027, 0, 5);
+    const used = pagesFromSavedTemplate(source, later);
+    expect(JSON.stringify(used)).toContain("2027-01-05");
+    expect(JSON.stringify(used)).not.toContain("{{date}}");
+  });
+
+  test("ids are left alone and the title is the template's name", () => {
+    const source = templateSource(templateById("hld")!, now);
+    expect(source.title).toBe(templateById("hld")!.name);
+    for (const page of source.pages) expect(page.id).toMatch(/^pg/);
+  });
+});

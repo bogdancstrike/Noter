@@ -17,7 +17,7 @@ repo="$(dirname "$here")"
 apps="$HOME/.local/share/applications"
 mime="$HOME/.local/share/mime"
 desktop="$apps/noter.desktop"
-types="application/vnd.ms-project application/x-mpx application/x-noter-note application/x-primavera-xer application/x-projectlibre application/x-ganttproject"
+types="application/vnd.ms-project application/x-mpx application/x-noter-note application/x-primavera-xer application/x-projectlibre application/x-ganttproject text/markdown"
 defaults="application/vnd.ms-project application/x-mpx application/x-noter-note"
 
 if [ "$1" = "--remove" ]; then
@@ -79,7 +79,7 @@ Comment=Notes with diagrams and project plans; opens Microsoft Project files
 Exec="$here/noter-open" %F
 Icon=$repo/assets/icon.png
 Terminal=false
-StartupWMClass=Noter
+StartupWMClass=ElectrobunKitchenSink-dev
 Categories=Office;ProjectManagement;Utility;
 MimeType=$mimetypes
 DESKTOP

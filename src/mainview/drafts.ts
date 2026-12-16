@@ -1,0 +1,107 @@
+/**
+ * Drafts in the view: unsaved changes written to disk a moment after
+ * each edit, and brought back when Noter starts (Sublime's "hot exit").
+ * The Bun side, and the file format, are in `bun/drafts.ts`.
+ *
+ * - Every change to a note reaches `noteChanged` (state.ts's change
+ *   hook). A dirty note's draft is written after a short quiet spell, so
+ *   a burst of typing makes one write, not one per key.
+ * - A note that is clean again — saved, or undone back to the file — has
+ *   its draft removed at once; so does a note closed without saving.
+ * - Quitting writes every pending draft and closes without asking.
+ * - Starting up restores every draft as a tab, still marked unsaved.
+ */
+import { toast } from "./dom";
+import {
+  allNotes,
+  paint,
+  restoreDraft,
+  rpc,
+  setBeforeQuit,
+  setChangeHook,
+  setClosedHook,
+  type Session,
+} from "./state";
+
+/** How long typing must pause before a draft is written. */
+const QUIET_MS = 800;
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** The revision each note's draft on disk holds, so an unchanged note is not rewritten. */
+const written = new Map<string, number>();
+
+async function write(note: Session): Promise<void> {
+  timers.delete(note.draftKey);
+  if (!note.dirty || written.get(note.draftKey) === note.revision) return;
+  const revision = note.revision;
+  const result = await rpc.saveDraft({ key: note.draftKey, path: note.path, format: note.format, doc: note.doc });
+  if (result.ok) written.set(note.draftKey, revision);
+}
+
+function forget(note: Session): void {
+  const timer = timers.get(note.draftKey);
+  if (timer) clearTimeout(timer);
+  timers.delete(note.draftKey);
+  if (!written.has(note.draftKey)) return;
+  written.delete(note.draftKey);
+  void rpc.discardDraft({ key: note.draftKey });
+}
+
+function noteChanged(note: Session): void {
+  if (!note.dirty) {
+    forget(note);
+    return;
+  }
+  const timer = timers.get(note.draftKey);
+  if (timer) clearTimeout(timer);
+  timers.set(note.draftKey, setTimeout(() => void write(note), QUIET_MS));
+}
+
+/** Writes every pending draft now. */
+export async function flushDrafts(): Promise<void> {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  await Promise.all(allNotes().filter((note) => note.dirty).map(write));
+}
+
+/** Starts keeping drafts. Call once, at boot. */
+export function startDrafts(): void {
+  setChangeHook(noteChanged);
+  setClosedHook(forget);
+  setBeforeQuit(async () => {
+    await flushDrafts();
+    return true;
+  });
+  // A last chance if the window goes some other way (the desktop closing it).
+  window.addEventListener("beforeunload", () => void flushDrafts());
+}
+
+/**
+ * Opens every draft left from last time. Returns how many came back.
+ * A draft of a saved file is compared with the file as it is now, so
+ * Discard changes still goes back to the file.
+ */
+export async function restoreDrafts(): Promise<number> {
+  const { drafts } = await rpc.listDrafts({});
+  for (const draft of drafts) {
+    let original: string | null = null;
+    if (draft.path) {
+      try {
+        const onDisk = await rpc.openFile({ path: draft.path });
+        if (onDisk.doc) original = JSON.stringify(onDisk.doc);
+      } catch {
+        /* the file is gone: the draft is all there is */
+      }
+    }
+    restoreDraft(draft.doc, draft.path, draft.format, draft.key, original);
+    written.set(draft.key, -1);
+  }
+  if (drafts.length) {
+    paint();
+    toast(
+      `Restored ${drafts.length} unsaved note${drafts.length === 1 ? "" : "s"} from last time. Save to keep the changes.`,
+      "ok",
+    );
+  }
+  return drafts.length;
+}

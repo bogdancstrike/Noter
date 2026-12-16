@@ -107,117 +107,325 @@ export function select(
   return el;
 }
 
-/* ---------- Popup menus ---------- */
+/* ---------- Popup menus ----------
+ *
+ * One component for every menu: the menu bar's, a button's, a right-
+ * click's, and the "/" block picker. Menus are keyboard-driven as well
+ * as pointer-driven — ↑ ↓ Home End move, Enter runs, Escape closes —
+ * and carry ARIA menu roles.
+ *
+ * Two options make a menu richer:
+ *   - `filter`: a search field at the top narrows the entries as one
+ *     types (labels and `keywords`). The "/" picker uses it.
+ *   - an entry's `preview`: a panel beside the menu shows what the entry
+ *     would make, while it is hovered or chosen by keyboard.
+ *
+ * A menu opened from a text field does not take the focus (unless it
+ * has a filter field), so words picked there survive until Cut or Copy
+ * runs; the keys reach it through a capturing listener instead.
+ */
 
 export interface MenuEntry {
   label?: string;
   /** Markup for a small leading icon. */
   icon?: string;
   shortcut?: string;
+  /** A second, quieter line under the label. */
+  hint?: string;
+  /** Extra words a filtering menu matches. */
+  keywords?: string;
   disabled?: boolean;
   className?: string;
   separator?: boolean;
+  /** A heading over the entries that follow (not clickable). */
+  group?: string;
+  /** What the entry would make, shown beside the menu while it is active. */
+  preview?: () => HTMLElement;
   run?: () => void;
 }
 
-let openMenu: HTMLElement | null = null;
+export interface MenuOptions {
+  /** A search field at the top that narrows the entries. */
+  filter?: boolean;
+  placeholder?: string;
+  /** Called when the menu closes by Escape or a click elsewhere. */
+  onDismiss?: () => void;
+}
+
+interface OpenMenu {
+  pop: HTMLElement;
+  preview: HTMLElement | null;
+  items: { el: HTMLElement; entry: MenuEntry }[];
+  active: number;
+  options: MenuOptions;
+}
+
+let current: OpenMenu | null = null;
 
 export function closeMenu(): void {
-  openMenu?.remove();
-  openMenu = null;
+  current?.pop.remove();
+  current?.preview?.remove();
+  current = null;
   for (const el of document.querySelectorAll<HTMLElement>('[data-menu-open="true"]')) {
     el.dataset.menuOpen = "false";
   }
 }
 
-document.addEventListener("mousedown", (event) => {
-  if (openMenu && !openMenu.contains(event.target as Node)) closeMenu();
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !openMenu) return;
-  // The Escape that closes a menu is spent on it: whatever was picked
-  // behind the menu stays picked.
+/** Closing without choosing: Escape, or a click outside. */
+function dismissMenu(): void {
+  const onDismiss = current?.options.onDismiss;
   closeMenu();
-  event.stopImmediatePropagation();
-  event.preventDefault();
+  onDismiss?.();
+}
+
+export function menuIsOpen(): boolean {
+  return current !== null;
+}
+
+document.addEventListener("mousedown", (event) => {
+  if (!current) return;
+  const target = event.target as Node;
+  if (current.pop.contains(target) || current.preview?.contains(target)) return;
+  dismissMenu();
 });
+
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!current) return;
+    const menu = current;
+    const visible = menu.items.filter((item) => !item.el.hidden && !item.entry.disabled);
+    const at = visible.findIndex((item) => menu.items.indexOf(item) === menu.active);
+    const go = (index: number) => {
+      const item = visible[(index + visible.length) % visible.length];
+      if (item) setActive(menu, menu.items.indexOf(item), true);
+    };
+    let handled = true;
+    switch (event.key) {
+      case "Escape":
+        dismissMenu();
+        break;
+      case "ArrowDown":
+        go(at + 1);
+        break;
+      case "ArrowUp":
+        go(at <= 0 ? visible.length - 1 : at - 1);
+        break;
+      case "Home":
+        if (menu.options.filter) handled = false;
+        else go(0);
+        break;
+      case "End":
+        if (menu.options.filter) handled = false;
+        else go(visible.length - 1);
+        break;
+      case "Enter": {
+        const item = menu.items[menu.active];
+        if (item && !item.el.hidden && !item.entry.disabled) {
+          closeMenu();
+          item.entry.run?.();
+        }
+        break;
+      }
+      case "Tab":
+        dismissMenu();
+        handled = false;
+        break;
+      default:
+        handled = false;
+    }
+    if (handled) {
+      // The key is spent on the menu: whatever is behind it stays as it was.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+
+function setActive(menu: OpenMenu, index: number, scroll = false): void {
+  menu.items[menu.active]?.el.classList.remove("is-active");
+  menu.active = index;
+  const item = menu.items[index];
+  if (!item) {
+    showPreview(menu, null);
+    return;
+  }
+  item.el.classList.add("is-active");
+  menu.pop.setAttribute("aria-activedescendant", item.el.id);
+  if (scroll) item.el.scrollIntoView({ block: "nearest" });
+  showPreview(menu, item);
+}
+
+/** The preview panel beside the menu, level with the active entry. */
+function showPreview(menu: OpenMenu, item: { el: HTMLElement; entry: MenuEntry } | null): void {
+  menu.preview?.remove();
+  menu.preview = null;
+  if (!item?.entry.preview) return;
+  let body: HTMLElement;
+  try {
+    body = item.entry.preview();
+  } catch {
+    return; // a preview is a nicety; never let it break the menu
+  }
+  const panel = h("div.pop-preview", { role: "note", "aria-label": `Preview: ${item.entry.label ?? ""}` }, body);
+  document.body.appendChild(panel);
+  const box = menu.pop.getBoundingClientRect();
+  const row = item.el.getBoundingClientRect();
+  const width = panel.offsetWidth;
+  const height = panel.offsetHeight;
+  const right = box.right + 8;
+  const left = right + width > window.innerWidth - 6 ? Math.max(6, box.left - width - 8) : right;
+  const top = Math.max(6, Math.min(row.top - 8, window.innerHeight - height - 6));
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+  menu.preview = panel;
+}
 
 /**
  * A menu hanging off a button. Clicking the same button again closes it,
  * so a menu never opens twice on one round trip of the pointer.
  */
-export function menu(anchor: HTMLElement, entries: MenuEntry[]): void {
+export function menu(anchor: HTMLElement, entries: MenuEntry[], options: MenuOptions = {}): void {
   const wasOpen = anchor.dataset.menuOpen === "true";
   closeMenu();
   if (wasOpen) return;
   anchor.dataset.menuOpen = "true";
 
-  const pop = buildMenu(entries);
+  const pop = buildMenu(entries, options);
   const box = anchor.getBoundingClientRect();
   const width = pop.offsetWidth;
   const height = pop.offsetHeight;
   const left = Math.min(Math.max(6, box.left), window.innerWidth - width - 6);
   const below = box.bottom + 4;
   const top = below + height > window.innerHeight - 6 ? Math.max(6, box.top - height - 4) : below;
-  pop.style.left = `${left}px`;
-  pop.style.top = `${top}px`;
-  openMenu = pop;
+  place(pop, left, top);
 }
 
 /**
  * A menu at the pointer, for a right-click. It opens down and to the
  * right of the point, and flips to whichever side has the room.
  */
-export function menuAt(x: number, y: number, entries: MenuEntry[]): void {
+export function menuAt(x: number, y: number, entries: MenuEntry[], options: MenuOptions = {}): void {
   closeMenu();
-  if (!entries.some((entry) => !entry.separator)) return;
-  const pop = buildMenu(entries);
+  if (!entries.some((entry) => !entry.separator && !entry.group)) return;
+  const pop = buildMenu(entries, options);
   const width = pop.offsetWidth;
   const height = pop.offsetHeight;
   const left = x + width > window.innerWidth - 6 ? Math.max(6, x - width) : x;
   const top = y + height > window.innerHeight - 6 ? Math.max(6, y - height) : y;
-  pop.style.left = `${left}px`;
-  pop.style.top = `${top}px`;
-  openMenu = pop;
+  place(pop, left, top);
 }
 
+function place(pop: HTMLElement, left: number, top: number): void {
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  if (current?.options.filter) pop.querySelector<HTMLInputElement>(".pop__filter")?.focus();
+  else if (current && current.items.length && current.items[current.active]) setActive(current, current.active);
+}
+
+let menuCount = 0;
+
 /** The menu's element, in the page so it can be measured. */
-function buildMenu(entries: MenuEntry[]): HTMLElement {
-  const pop = h("div.pop");
+function buildMenu(entries: MenuEntry[], options: MenuOptions): HTMLElement {
+  menuCount += 1;
+  const pop = h("div.pop", { role: "menu", "aria-orientation": "vertical" });
+  const open: OpenMenu = { pop, preview: null, items: [], active: -1, options };
+  const rules: { el: HTMLElement }[] = [];
+  const heads: HTMLElement[] = [];
+
+  if (options.filter) {
+    const input = h("input.pop__filter", {
+      type: "text",
+      placeholder: options.placeholder ?? "Type to filter…",
+      "aria-label": options.placeholder ?? "Filter",
+      spellcheck: "false",
+    }) as HTMLInputElement;
+    input.addEventListener("input", () => applyFilter(open, input.value, rules, heads));
+    pop.appendChild(input);
+  }
+
   // Separators only ever sit between two groups: none leading, none
   // trailing, and never two together.
   let pendingRule = false;
   for (const entry of entries) {
     if (entry.separator) {
-      pendingRule = pop.childElementCount > 0;
+      pendingRule = open.items.length > 0;
       continue;
     }
-    if (pendingRule) pop.appendChild(h("hr"));
+    if (entry.group) {
+      const head = h("div.pop__group", { text: entry.group, role: "presentation" });
+      heads.push(head);
+      pop.appendChild(head);
+      pendingRule = false;
+      continue;
+    }
+    if (pendingRule) {
+      const rule = h("hr", { role: "separator" });
+      rules.push({ el: rule });
+      pop.appendChild(rule);
+    }
     pendingRule = false;
-    pop.appendChild(
-      h(
-        "button",
-        {
-          class: entry.className ?? "",
-          disabled: entry.disabled,
-          // A menu opened from a text field must not take the focus
-          // away from it, or the words picked there are lost before
-          // Cut or Copy can see them.
-          onMouseDown: (event: MouseEvent) => event.preventDefault(),
-          onClick: () => {
-            closeMenu();
-            entry.run?.();
-          },
+    const index = open.items.length;
+    const el = h(
+      "button",
+      {
+        id: `menu${menuCount}-${index}`,
+        role: "menuitem",
+        tabindex: "-1",
+        class: entry.className ?? "",
+        disabled: entry.disabled,
+        "aria-disabled": entry.disabled ? "true" : undefined,
+        // A menu opened from a text field must not take the focus
+        // away from it, or the words picked there are lost before
+        // Cut or Copy can see them.
+        onMouseDown: (event: MouseEvent) => event.preventDefault(),
+        onMouseEnter: () => setActive(open, index),
+        onClick: () => {
+          closeMenu();
+          entry.run?.();
         },
-        entry.icon ? h("span.pop__icon", { html: entry.icon }) : null,
+      },
+      entry.icon ? h("span.pop__icon", { html: entry.icon, "aria-hidden": "true" }) : null,
+      h(
+        "span.pop__text",
+        {},
         h("span.pop__label", { text: entry.label ?? "" }),
-        entry.shortcut ? h("kbd", { text: entry.shortcut }) : null,
+        entry.hint ? h("span.pop__hint", { text: entry.hint }) : null,
       ),
+      entry.shortcut ? h("kbd", { text: entry.shortcut }) : null,
     );
+    open.items.push({ el, entry });
+    pop.appendChild(el);
   }
   pop.addEventListener("contextmenu", (event) => event.preventDefault());
   document.body.appendChild(pop);
+  current = open;
+  // A filtering menu starts on its first entry, so Enter takes it at once.
+  if (options.filter) {
+    const first = open.items.findIndex((item) => !item.entry.disabled);
+    if (first !== -1) open.active = first;
+  }
   return pop;
+}
+
+function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[], heads: HTMLElement[]): void {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  let first = -1;
+  menu.items.forEach((item, index) => {
+    const haystack = `${item.entry.label ?? ""} ${item.entry.keywords ?? ""} ${item.entry.hint ?? ""}`.toLowerCase();
+    const shown = words.every((word) => haystack.includes(word));
+    item.el.hidden = !shown;
+    if (shown && first === -1 && !item.entry.disabled) first = index;
+  });
+  // Rules and group headings only make sense over the whole list.
+  for (const rule of rules) rule.el.hidden = words.length > 0;
+  for (const head of heads) head.hidden = words.length > 0;
+  let empty = menu.pop.querySelector<HTMLElement>(".pop__empty");
+  if (first === -1) {
+    if (!empty) menu.pop.appendChild((empty = h("div.pop__empty", { text: "Nothing matches" })));
+  } else empty?.remove();
+  setActive(menu, first);
 }
 
 /* ---------- Feedback ---------- */
@@ -230,18 +438,33 @@ export function toast(message: string, kind: "info" | "ok" | "error" = "info"): 
   setTimeout(() => el.remove(), kind === "error" ? 7000 : 3600);
 }
 
+export interface ModalOptions {
+  /** Extra class on the dialog, e.g. "modal--wide". */
+  className?: string;
+}
+
+/**
+ * A dialog over the window. `build` returns its body and footer; it is
+ * handed `close`. Escape or a click on the backdrop dismisses it (and
+ * calls `onDismiss`). Focus moves into the dialog, Tab stays inside it,
+ * and closing puts the focus back where it was.
+ */
 export function modal(
   title: string,
   build: (close: () => void) => HTMLElement[],
   onDismiss?: () => void,
+  options: ModalOptions = {},
 ): void {
   const root = document.getElementById("modal-root")!;
+  const before = document.activeElement as HTMLElement | null;
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    clear(root);
+    box.remove();
+    if (!root.childElementCount) clear(root);
     document.removeEventListener("keydown", onKey);
+    if (before && document.contains(before)) before.focus({ preventScroll: true });
   };
   /** Backing out rather than going through with it: Escape, or the backdrop. */
   const dismiss = () => {
@@ -250,19 +473,41 @@ export function modal(
     onDismiss?.();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") dismiss();
+    // Only the dialog on top answers.
+    if (root.lastElementChild !== box) return;
+    if (e.key === "Escape" && !menuIsOpen()) {
+      e.preventDefault();
+      dismiss();
+    } else if (e.key === "Tab") {
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )].filter((el) => el.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   };
   document.addEventListener("keydown", onKey);
-  root.appendChild(
-    h(
-      "div.backdrop",
-      { onClick: (e: MouseEvent) => e.target === e.currentTarget && dismiss() },
-      h(
-        "div.modal",
-        { role: "dialog", "aria-modal": "true" },
-        h("div.modal__head", { text: title }),
-        ...build(close),
-      ),
-    ),
+  const headId = `modal-head-${Date.now().toString(36)}`;
+  const dialog = h(
+    "div.modal",
+    { role: "dialog", "aria-modal": "true", "aria-labelledby": headId, class: options.className ?? "" },
+    h("div.modal__head", { id: headId, text: title }),
+    ...build(close),
   );
+  const box = h("div.backdrop", { onClick: (e: MouseEvent) => e.target === e.currentTarget && dismiss() }, dialog);
+  root.appendChild(box);
+  // Something inside takes the focus, unless `build` already gave it away.
+  requestAnimationFrame(() => {
+    if (closed || dialog.contains(document.activeElement)) return;
+    const target = dialog.querySelector<HTMLElement>("[autofocus], input, select, textarea, .btn--primary, button");
+    target?.focus();
+  });
 }

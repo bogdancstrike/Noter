@@ -1,4 +1,6 @@
 import type { RPCSchema } from "electrobun/bun";
+import type { LibrarySearchResult, SearchOptions } from "./search";
+import type { PathMask } from "./glob";
 
 /* ------------------------------------------------------------------ *
  * A note is a document: pages of blocks.
@@ -723,7 +725,10 @@ export type BlockKind =
   | "cover"
   | "contents"
   | "timeline"
-  | "project";
+  | "project"
+  | "embed"
+  | "base"
+  | "canvas";
 
 export interface HeadingBlock {
   kind: "heading";
@@ -1304,7 +1309,107 @@ export type Block =
   | CoverBlock
   | ContentsBlock
   | TimelineBlock
-  | ProjectBlock;
+  | ProjectBlock
+  | EmbedBlock
+  | BaseBlock
+  | CanvasBlock;
+
+/** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
+export interface CanvasFile {
+  id: string;
+  mimeType: string;
+  dataURL: string;
+  created: number;
+}
+
+/**
+ * An Excalidraw scene, kept as Excalidraw writes it. `elements` is
+ * opaque to Noter: `normalizeCanvasScene` (shared/canvas.ts) checks
+ * only that each is an object with an id and a type, and `appState`
+ * keeps a short list of view settings, never the editor's whole state.
+ */
+export interface CanvasScene {
+  elements: unknown[];
+  appState: Record<string, string | number | boolean | null>;
+  files: Record<string, CanvasFile>;
+}
+
+/**
+ * A free-hand whiteboard (Excalidraw, in its own view: see
+ * docs/CANVAS.md). `svg` is the scene drawn light, cached on every
+ * change, and is what printing, Word, Markdown and the preview show —
+ * none of them can run Excalidraw.
+ */
+export interface CanvasBlock {
+  kind: "canvas";
+  id: string;
+  caption: string;
+  scene: CanvasScene;
+  svg: string;
+}
+
+/**
+ * Another page, or one block of it, shown in place (Obsidian's
+ * `![[note]]` / `![[note#^block]]`). It holds a reference and nothing
+ * else: what it shows is read from the target every time it is drawn,
+ * so it is always current, and it is read-only where it appears.
+ * `blockId` null embeds the whole page. See `shared/embeds.ts`.
+ */
+export interface EmbedBlock {
+  kind: "embed";
+  id: string;
+  pageId: string | null;
+  blockId: string | null;
+}
+
+export type BaseScope = "note" | "subtree";
+export type BaseOp =
+  | "is"
+  | "is-not"
+  | "contains"
+  | "empty"
+  | "not-empty"
+  | "gt"
+  | "lt"
+  | "before"
+  | "after"
+  | "checked"
+  | "unchecked";
+export type BaseView = "table" | "cards" | "board";
+
+export interface BaseFilter {
+  /** A property name, or a built-in field: title, path, level, blocks, words. */
+  key: string;
+  op: BaseOp;
+  value: string;
+}
+
+export interface BaseSort {
+  key: string;
+  dir: "asc" | "desc";
+}
+
+/**
+ * A live table of pages (Obsidian's Bases): the pages of the note, or
+ * of one page's subtree, filtered, sorted and grouped by their
+ * properties. It stores only the query; `runBase` in `shared/bases.ts`
+ * works the rows out whenever it is drawn.
+ */
+export interface BaseBlock {
+  kind: "base";
+  id: string;
+  title: string;
+  /** `subtree` with `pageId` null means the pages under the base's own page. */
+  source: { scope: BaseScope; pageId: string | null };
+  filters: BaseFilter[];
+  match: "all" | "any";
+  sort: BaseSort[];
+  groupBy: string | null;
+  /** Property names and built-ins, in order; empty shows title and every property. */
+  columns: string[];
+  view: BaseView;
+  search: string;
+}
 
 /**
  * What a page is for when the note is printed.
@@ -1333,7 +1438,52 @@ export interface DocPage {
   showTitle: boolean;
   role: PageRole;
   orientation: Orientation;
+  /**
+   * Depth in the note's page tree: 0 for a project (a top-level page),
+   * 1 for a module inside it, and so on (see `shared/pagetree.ts`).
+   * Pages are stored flat, in outline order; this number is the tree.
+   */
+  level: number;
+  /**
+   * Empty for an ordinary page. Otherwise the page is a directory in the
+   * page tree, and this is what kind of directory the person called it
+   * when they made it — "Project", "Module", "Epic", anything. A
+   * directory groups the pages under it; it may also carry an overview
+   * of its own in its blocks (a "folder note").
+   */
+  folderKind: string;
+  /**
+   * Typed fields about the page (Obsidian's "properties"): status,
+   * owner, due date, tags. Bases (the `base` block) filter, sort and
+   * group pages by them. Empty for most pages.
+   */
+  properties: PageProperty[];
   blocks: Block[];
+}
+
+/** The kinds of value a page property holds. */
+export type PropertyType = "text" | "number" | "date" | "list" | "checkbox";
+
+export const PROPERTY_TYPES: PropertyType[] = ["text", "number", "date", "list", "checkbox"];
+
+export const PROPERTY_TYPE_LABEL: Record<PropertyType, string> = {
+  text: "Text",
+  number: "Number",
+  date: "Date",
+  list: "List",
+  checkbox: "Checkbox",
+};
+
+/**
+ * One property. The value's shape follows the type: a string for text
+ * and date (ISO `YYYY-MM-DD`), a number or null for number, a string
+ * array for list, a boolean for checkbox. `shared/properties.ts` holds
+ * the conversions; the normaliser enforces the shape.
+ */
+export interface PageProperty {
+  key: string;
+  type: PropertyType;
+  value: string | number | boolean | string[] | null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1456,6 +1606,89 @@ export interface DirectoryListing {
 
 export type WindowAction = "minimize" | "toggleMaximize" | "close";
 
+/** A user plugin's file as read off disk (see `bun/plugins.ts`); `error` instead of `source` when it could not be read. */
+export interface PluginSource {
+  /** The folder's name under ~/Noter/plugins. */
+  id: string;
+  path: string;
+  source?: string;
+  error?: string;
+}
+
+/** A template someone saved (see `bun/usertemplates.ts`). */
+export interface UserTemplateInfo {
+  path: string;
+  name: string;
+  pages: number;
+  /**
+   * The built-in template this one replaces, when it is a customised
+   * copy (saved as `builtin-<id>.noter.html`); empty for one of the
+   * person's own.
+   */
+  overrides: string;
+}
+
+/** What the person chose in View › Theme. "system" follows the desktop. */
+export type ThemePreference = "system" | "light" | "dark";
+
+export const THEME_PREFERENCES: ThemePreference[] = ["system", "light", "dark"];
+
+/** What a theme resolves to once "system" is answered. */
+export type ColorScheme = "light" | "dark";
+
+/** Window-wide settings, kept in ~/Noter/preferences.json. */
+export interface AppSettings {
+  theme: ThemePreference;
+  /** Built-in template id or a saved template's path; "blank" for none. */
+  defaultTemplate: string;
+  /** The template New page selects first: "blank" unless changed in Settings. */
+  defaultPageTemplate: string;
+  /** Built-in template ids hidden from the gallery (Settings › Templates). */
+  hiddenTemplates: string[];
+  /** Keep unsaved changes as drafts between runs (Sublime's hot exit). */
+  drafts: boolean;
+  /** The whole interface's zoom, 0.7 to 1.6 (View › Zoom, Ctrl + / − / 0). */
+  uiZoom: number;
+  /** "full": the page fills the document area; "paper": drawn at its printed width. */
+  pageWidth: "full" | "paper";
+  /**
+   * The folder the Files explorer shows (see `bun/vault.ts`): ~/Noter
+   * unless the person picks another, an Obsidian vault for instance.
+   */
+  vaultFolder: string;
+}
+
+/** One entry of the Files explorer: a folder, or a note it can open. */
+export interface VaultNode {
+  name: string;
+  path: string;
+  /** `note` is a .noter.html; `markdown` a .md; `canvas` a JSON Canvas. */
+  kind: "folder" | "note" | "markdown" | "canvas";
+  /** Last change, in milliseconds since the epoch. */
+  mtime: number;
+  children?: VaultNode[];
+}
+
+export interface VaultListing {
+  root: string;
+  exists: boolean;
+  tree: VaultNode[];
+  /** The walk stopped at its depth or count cap. */
+  truncated: boolean;
+}
+
+/** What the vault file pickers choose. `note` is a .noter.html, for importing into a note. */
+export type VaultPick = "markdown" | "canvas" | "folder" | "note" | "importable";
+
+/** An unsaved note kept on disk between runs (see `bun/drafts.ts`). */
+export interface DraftRecord {
+  key: string;
+  path: string | null;
+  format: SaveFormat;
+  savedAt: string;
+  doc: NoterDoc;
+}
+
 /* ------------------------------------------------------------------ *
  * RPC
  * ------------------------------------------------------------------ */
@@ -1506,7 +1739,8 @@ export type AppRPC = {
        * (only the view can draw one). Written where the person chooses.
        */
       exportImage: {
-        params: { data: string; format: "svg" | "png"; directory?: string; filename?: string };
+        /** `html` is a page written as given (a canvas export: docs/CANVAS.md). */
+        params: { data: string; format: "svg" | "png" | "html"; directory?: string; filename?: string };
         response: SaveResult;
       };
       /** Files the desktop asked Noter to open before the window was ready. */
@@ -1535,6 +1769,68 @@ export type AppRPC = {
         response: { x: number; y: number; maximized: boolean };
       };
       windowDragMove: { params: { x: number; y: number }; response: { ok: boolean } };
+
+      /* Settings and appearance */
+      settings: { params: Record<string, never>; response: { settings: AppSettings; system: ColorScheme } };
+      updateSettings: { params: Partial<AppSettings>; response: { settings: AppSettings } };
+
+      /* Templates people saved (built-in ones live in the view) */
+      listTemplates: { params: Record<string, never>; response: { templates: UserTemplateInfo[]; folder: string } };
+      readTemplate: { params: { path: string }; response: { doc: NoterDoc | null; message: string } };
+      saveTemplate: {
+        params: { doc: NoterDoc; name: string; overrides?: string };
+        response: { path: string | null; message: string };
+      };
+      deleteTemplate: { params: { path: string }; response: { ok: boolean; message: string } };
+
+      /* Drafts: unsaved changes kept between runs */
+      saveDraft: { params: { key: string; path: string | null; format: SaveFormat; doc: NoterDoc }; response: { ok: boolean } };
+      discardDraft: { params: { key: string }; response: { ok: boolean } };
+      listDrafts: { params: Record<string, never>; response: { drafts: DraftRecord[] } };
+
+      /* The window's own edges, since it draws its own frame */
+      windowResizeStart: { params: Record<string, never>; response: { x: number; y: number; width: number; height: number } };
+      windowSetFrame: { params: { x: number; y: number; width: number; height: number }; response: { ok: boolean } };
+      setPageZoom: { params: { zoom: number }; response: { ok: boolean } };
+
+      /* User plugins: ~/Noter/plugins/<id>/plugin.js (see bun/plugins.ts) */
+      listPlugins: { params: Record<string, never>; response: { folder: string; plugins: PluginSource[] } };
+
+      /* Find in Notes over the notes saved on disk */
+      searchLibrary: {
+        /** `exclude`: open notes' paths, searched by the view. `mask`: the File mask globs. */
+        params: { query: string; options: SearchOptions; exclude: string[]; limit?: number; mask?: PathMask };
+        response: LibrarySearchResult;
+      };
+
+      /* Markdown vaults and JSON Canvas (see bun/vault.ts, docs/VAULT.md).
+       * A .md, a .canvas or a folder also opens through openFile. */
+      /** A native panel for one kind of vault source; null when cancelled. */
+      pickVaultSource: { params: { kind: VaultPick }; response: { path: string | null } };
+      /** Reads a note, .md, .canvas or folder without opening it: for importing into the open note. */
+      readForImport: { params: { path: string }; response: { doc: NoterDoc | null; message: string } };
+      /** `vault`: a folder of Markdown; `file`: one self-contained .md. No directory asks. */
+      exportMarkdown: {
+        params: { doc: NoterDoc; mode: "vault" | "file"; directory?: string; filename?: string };
+        response: SaveResult;
+      };
+      /** One drawing (the first when no block is named) as a .canvas file. */
+      exportCanvas: {
+        params: { doc: NoterDoc; blockId?: string; directory?: string; filename?: string };
+        response: SaveResult;
+      };
+      /** The Files explorer's tree; the vault folder from the settings when no path is given. */
+      listVault: { params: { path?: string }; response: VaultListing };
+      /** A blank note or a folder inside the vault, under a free name. */
+      vaultCreate: {
+        params: { folder: string; kind: "note" | "folder"; name: string };
+        response: { path: string | null; message: string };
+      };
+      /** Moves a vault file or folder into another vault folder (never overwrites). */
+      vaultMove: {
+        params: { path: string; folder: string };
+        response: { path: string | null; message: string };
+      };
     };
     messages: {
       logToBun: { msg: string };
@@ -1547,6 +1843,8 @@ export type AppRPC = {
       command: { name: string };
       /** Files opened from the desktop while Noter runs: each opens in a tab. */
       openPaths: { paths: string[] };
+      /** The desktop switched between light and dark. */
+      systemScheme: { scheme: ColorScheme };
     };
   }>;
 };

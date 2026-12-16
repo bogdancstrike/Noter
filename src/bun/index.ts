@@ -3,7 +3,9 @@ import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   fileInfo,
+  getSettings,
   homeDirectory,
+  updateSettings,
   importDoc,
   imageExtensions,
   listDirectory,
@@ -27,6 +29,13 @@ import {
 } from "./projectfiles";
 import { projectDoc } from "../shared/document";
 import { takeOpenRequests, watchOpenRequests } from "./openqueue";
+import { systemScheme, watchSystemScheme } from "./appearance";
+import { searchLibrary } from "./library";
+import { discardDraft, listDrafts, saveDraft } from "./drafts";
+import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DIR } from "./usertemplates";
+import { listPlugins } from "./plugins";
+import { isVaultSource, readVaultSource } from "./vault";
+import { vaultHandlers } from "./vaultrpc";
 import type {
   AppRPC,
   DirectoryListing,
@@ -65,7 +74,7 @@ function titleFor(path: string | null, dirty = false): string {
 }
 
 /** What the Open panel shows: notes, and every kind of plan Noter reads. */
-const OPENABLE = [".noter.html", ".html", ".htm", ".noter.json", ".json", ...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv"];
+const OPENABLE = [".noter.html", ".html", ".htm", ".noter.json", ".json", ...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv", ".md", ".markdown", ".canvas"];
 
 /** What the "open a project file" panel shows. */
 const PLAN_FILES = [...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv"];
@@ -103,6 +112,9 @@ async function pickFolder(): Promise<string | null> {
  */
 async function readAny(path: string): Promise<{ path: string | null; doc: NoterDoc; format?: SaveFormat }> {
   const full = resolve(path);
+  // Markdown, a JSON Canvas or a whole folder of Markdown (bun/vault.ts):
+  // read into a new note with no path, so saving never writes over them.
+  if (isVaultSource(full)) return { path: null, doc: readVaultSource(full).doc };
   if (isProjectFile(full)) {
     const doc = await openProject(full);
     const keepsPath = /\.xml$/i.test(full);
@@ -369,16 +381,18 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         filename,
       }: {
         data: string;
-        format: "svg" | "png";
+        format: "svg" | "png" | "html";
         directory?: string;
         filename?: string;
       }): Promise<SaveResult> => {
         const folder = directory ?? (await pickFolder());
         if (!folder) return { cancelled: true, path: null, message: "" };
-        const stem = ((filename ?? "").trim() || "plan").replace(/\.(svg|png)$/i, "");
+        const stem = ((filename ?? "").trim() || "plan").replace(/\.(svg|png|html?)$/i, "");
         const target = join(folder, `${stem}.${format}`);
         try {
-          if (format === "svg") {
+          if (format === "html") {
+            writeFileSync(target, data, "utf8");
+          } else if (format === "svg") {
             writeFileSync(target, data.startsWith("<?xml") ? data : `<?xml version="1.0" encoding="UTF-8"?>\n${data}`, "utf8");
           } else {
             const base64 = /^data:image\/png;base64,(.*)$/s.exec(data)?.[1];
@@ -496,6 +510,79 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         win.setPosition(dragOrigin.x + x, dragOrigin.y + y);
         return { ok: true };
       },
+
+      /* Settings and appearance */
+      settings: () => ({ settings: getSettings(), system: systemScheme() }),
+      updateSettings: (change) => ({ settings: updateSettings(change) }),
+
+      /* Saved templates */
+      listTemplates: () => ({ templates: listTemplates(), folder: TEMPLATES_DIR }),
+      /* User plugins */
+      listPlugins: () => listPlugins(),
+      readTemplate: ({ path }) => {
+        try {
+          return { doc: readTemplate(path), message: "" };
+        } catch (error) {
+          return { doc: null, message: errorMessage(error) };
+        }
+      },
+      saveTemplate: ({ doc, name, overrides }) => {
+        try {
+          const path = saveTemplate(doc, name, overrides);
+          return { path, message: `Saved the template "${name}"` };
+        } catch (error) {
+          return { path: null, message: errorMessage(error) };
+        }
+      },
+      deleteTemplate: ({ path }) => {
+        try {
+          deleteTemplate(path);
+          return { ok: true, message: "Template removed" };
+        } catch (error) {
+          return { ok: false, message: errorMessage(error) };
+        }
+      },
+
+      /* Drafts */
+      saveDraft: (draft) => {
+        try {
+          saveDraft(draft);
+          return { ok: true };
+        } catch (error) {
+          console.error(`Could not write a draft: ${errorMessage(error)}`);
+          return { ok: false };
+        }
+      },
+      discardDraft: ({ key }) => {
+        try {
+          discardDraft(key);
+          return { ok: true };
+        } catch {
+          return { ok: false };
+        }
+      },
+      listDrafts: () => ({ drafts: listDrafts() }),
+
+      /* Resizing from the window's edges, and the interface zoom */
+      windowResizeStart: () => win.getFrame(),
+      windowSetFrame: ({ x, y, width, height }) => {
+        win.setFrame(Math.round(x), Math.round(y), Math.max(640, Math.round(width)), Math.max(420, Math.round(height)));
+        return { ok: true };
+      },
+      setPageZoom: ({ zoom }) => {
+        try {
+          win.setPageZoom(Math.min(1.6, Math.max(0.7, zoom)));
+          return { ok: true };
+        } catch {
+          return { ok: false };
+        }
+      },
+
+      /* Find in Notes, over the notes saved on disk */
+      searchLibrary: ({ query, options, exclude, limit, mask }) => searchLibrary(query, options, exclude, limit, mask),
+
+      /* Markdown vaults and JSON Canvas */
+      ...vaultHandlers,
     },
     messages: {
       logToBun: ({ msg }: { msg: string }) => {
@@ -523,6 +610,14 @@ watchOpenRequests((paths) => {
     /* bringing the window forward is a nicety */
   }
 });
+
+/** An error's message, whatever was thrown. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// The "System" theme follows the desktop while the window is open.
+watchSystemScheme((scheme) => rpc.send.systemScheme({ scheme }));
 
 console.log(`${APP_NAME} ready. Notes live wherever you save them.`);
 

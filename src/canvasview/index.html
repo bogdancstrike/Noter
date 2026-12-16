@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Canvas</title>
+    <!-- Excalidraw's fonts and stylesheet ship beside this page (see
+         electrobun.config.ts); point it here before it loads so it never
+         reaches for its CDN. -->
+    <script>
+      window.EXCALIDRAW_ASSET_PATH = new URL("./", location.href).href;
+    </script>
+    <link rel="stylesheet" href="excalidraw.css" />
+    <link rel="stylesheet" href="canvas.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="index.js"></script>
+  </body>
+</html>

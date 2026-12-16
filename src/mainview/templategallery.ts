@@ -1,0 +1,369 @@
+/**
+ * The template gallery: where a new note or a new page starts.
+ *
+ * One dialog serves both:
+ *   - New note (Ctrl N): pick a template; the note opens in a new tab.
+ *     "Use for every new note" makes it the default (Settings has it too).
+ *   - New page (sidebar +, Ctrl Alt N): a name, and Blank — selected by
+ *     default — or a template, whose pages land in the tree where asked.
+ *
+ * Templates come from the registry (`shared/notetemplates.ts`, plus any
+ * a plugin added) and from ~/Noter/templates (saved by "Save as
+ * template…"). The dialog is keyboard-first: type to filter, arrows to
+ * move, Enter to create, Escape to back out. The right-hand side
+ * previews the selected template: its pages, their headings and their
+ * properties.
+ */
+import { iconSvg } from "../shared/icons";
+import {
+  allTemplates,
+  TEMPLATE_CATEGORIES,
+  docFromTemplate,
+  pagesFromSavedTemplate,
+  type NoteTemplate,
+} from "../shared/notetemplates";
+import { plainText } from "../shared/richtext";
+import type { DocPage, NoterDoc, UserTemplateInfo } from "../shared/types";
+import { emptyDoc } from "../shared/document";
+import { clear, h, modal, toast } from "./dom";
+import { rpc, state } from "./state";
+import { settings } from "./settings";
+
+/** What was picked: a built-in template, or one saved on disk. */
+export type TemplateChoice =
+  | { kind: "builtin"; template: NoteTemplate }
+  | { kind: "saved"; info: UserTemplateInfo; base?: NoteTemplate };
+
+const BLANK = allTemplates().find((template) => template.id === "blank")!;
+
+/** The built-in templates the gallery offers: all but those hidden in Settings. */
+function builtins(): NoteTemplate[] {
+  const hidden = new Set(settings().hiddenTemplates);
+  return allTemplates().filter((template) => template.id === "blank" || !hidden.has(template.id));
+}
+
+/**
+ * A built-in as the gallery offers it: its customised copy when there
+ * is one (Settings › Templates › Customise), the built-in otherwise.
+ */
+function choiceFor(template: NoteTemplate, saved: UserTemplateInfo[]): TemplateChoice {
+  const custom = saved.find((info) => info.overrides === template.id);
+  return custom ? { kind: "saved", info: custom, base: template } : { kind: "builtin", template };
+}
+
+/** A setting's template (a built-in id or a saved template's path) as a choice. */
+function choiceById(id: string, saved: UserTemplateInfo[]): TemplateChoice | null {
+  const template = allTemplates().find((entry) => entry.id === id);
+  if (template) return choiceFor(template, saved);
+  const info = saved.find((entry) => entry.path === id);
+  return info ? { kind: "saved", info } : null;
+}
+
+/** A choice's name, description and icon, whichever kind it is. */
+function describe(choice: TemplateChoice): { name: string; description: string; icon: string; custom: boolean } {
+  if (choice.kind === "builtin") {
+    return { name: choice.template.name, description: choice.template.description, icon: choice.template.icon, custom: false };
+  }
+  if (choice.base) {
+    return { name: choice.base.name, description: choice.base.description, icon: choice.base.icon, custom: true };
+  }
+  return {
+    name: choice.info.name,
+    description: `Your template · ${choice.info.pages} page${choice.info.pages === 1 ? "" : "s"}`,
+    icon: "lucide:bookmark",
+    custom: false,
+  };
+}
+
+/** The template "New note" uses without asking, from Settings. */
+export async function defaultNoteChoice(): Promise<TemplateChoice> {
+  const saved = (await rpc.listTemplates({})).templates;
+  return choiceById(settings().defaultTemplate, saved) ?? { kind: "builtin", template: BLANK };
+}
+
+/** The pages a choice makes, ready to go into a note. */
+export async function pagesFor(choice: TemplateChoice, into: NoterDoc | null): Promise<{ title: string; pages: DocPage[] } | null> {
+  const now = new Date();
+  if (choice.kind === "builtin") return choice.template.build({ now, into });
+  const result = await rpc.readTemplate({ path: choice.info.path });
+  if (!result.doc) {
+    toast(result.message || "That template could not be read", "error");
+    return null;
+  }
+  return { title: result.doc.title, pages: pagesFromSavedTemplate(result.doc, now) };
+}
+
+/** A whole note from a choice. */
+export async function docFor(choice: TemplateChoice): Promise<NoterDoc | null> {
+  if (choice.kind === "builtin") return docFromTemplate(choice.template, { now: new Date() });
+  const made = await pagesFor(choice, null);
+  if (!made) return null;
+  const doc = emptyDoc(made.title);
+  doc.pages = made.pages;
+  return doc;
+}
+
+/* ------------------------------------------------------------------ *
+ * Preview
+ * ------------------------------------------------------------------ */
+
+function previewOf(pages: DocPage[]): HTMLElement {
+  const box = h("div.tg__preview-body", {});
+  for (const page of pages.slice(0, 14)) {
+    const head = h(
+      "div.tg__pv-page",
+      { style: { "--level": String(page.level) } },
+      h("span.tg__pv-icon", { html: iconSvg(page.folderKind ? "lucide:folder" : "lucide:file-text", 13), "aria-hidden": "true" }),
+      h("span.tg__pv-title", { text: page.title }),
+      page.folderKind ? h("span.chip", { text: page.folderKind }) : null,
+    );
+    box.appendChild(head);
+    if (page.properties.length) {
+      box.appendChild(
+        h(
+          "div.tg__pv-props",
+          { style: { "--level": String(page.level) } },
+          ...page.properties.slice(0, 6).map((property) => h("span.chip.chip--quiet", { text: property.key })),
+        ),
+      );
+    }
+    const headings = page.blocks.filter((block) => block.kind === "heading").slice(0, 8);
+    if (headings.length) {
+      box.appendChild(
+        h(
+          "ul.tg__pv-headings",
+          { style: { "--level": String(page.level) } },
+          ...headings.map((block) => h("li", { text: block.kind === "heading" ? plainText(block.html) : "" })),
+        ),
+      );
+    }
+  }
+  if (pages.length > 14) box.appendChild(h("div.tg__pv-more", { text: `and ${pages.length - 14} more pages` }));
+  return box;
+}
+
+/* ------------------------------------------------------------------ *
+ * The dialog
+ * ------------------------------------------------------------------ */
+
+export interface GalleryOptions {
+  mode: "note" | "page";
+  /** Dialog title. */
+  title: string;
+  /** For pages: the name field's starting value. */
+  defaultName?: string;
+  /** Pre-selects a template by id (default: Blank). */
+  selectedId?: string;
+  /** Called with the choice and, for pages, the name typed. */
+  onChoose: (choice: TemplateChoice, name: string, makeDefault: boolean) => void;
+}
+
+export function templateGallery(options: GalleryOptions): void {
+  let saved: UserTemplateInfo[] = [];
+  let query = "";
+  let category: string = "All";
+  const preferred = options.selectedId ?? (options.mode === "page" ? settings().defaultPageTemplate : settings().defaultTemplate);
+  let selected: TemplateChoice = { kind: "builtin", template: allTemplates().find((entry) => entry.id === preferred) ?? BLANK };
+
+  modal(
+    options.title,
+    (close) => {
+      const search = h("input.tg__search", {
+        type: "search",
+        placeholder: "Search templates — ADR, HLD, test case, meeting…",
+        "aria-label": "Search templates",
+      }) as HTMLInputElement;
+      const name = h("input.tg__name", {
+        type: "text",
+        value: options.defaultName ?? "",
+        placeholder: "Page name (the template's own when empty)",
+        "aria-label": "Page name",
+      }) as HTMLInputElement;
+      const makeDefault = h("input", { type: "checkbox", id: "tg-default" }) as HTMLInputElement;
+      const categories = h("nav.tg__cats", { role: "tablist", "aria-label": "Categories" });
+      const grid = h("div.tg__grid", { role: "listbox", "aria-label": "Templates", tabindex: "0" });
+      const preview = h("aside.tg__preview", { "aria-live": "polite" });
+      const create = h("button.btn.btn--primary", { text: options.mode === "note" ? "Create note" : "Create page" });
+
+      const choices = (): TemplateChoice[] => {
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const matches = (text: string) => words.every((word) => text.includes(word));
+        const fromBuiltins = builtins()
+          .filter((template) => category === "All" || template.category === category)
+          .filter((template) =>
+            matches(`${template.name} ${template.description} ${template.category} ${(template.keywords ?? []).join(" ")}`.toLowerCase()),
+          )
+          .map((template) => choiceFor(template, saved));
+        const fromSaved =
+          category === "All" || category === "Yours"
+            ? saved
+                .filter((info) => !info.overrides && matches(info.name.toLowerCase()))
+                .map((info): TemplateChoice => ({ kind: "saved", info }))
+            : [];
+        return [...fromBuiltins, ...fromSaved];
+      };
+
+      // A customised built-in keeps the built-in's key, so it stays selected.
+      const keyOf = (choice: TemplateChoice) =>
+        choice.kind === "builtin" ? choice.template.id : choice.base?.id ?? choice.info.path;
+
+      const paintPreview = async () => {
+        clear(preview);
+        const about = describe(selected);
+        preview.append(
+          h("div.tg__preview-head", {}, about.name, about.custom ? h("span.chip", { text: "customised" }) : null),
+          h("div.tg__preview-desc", { text: about.description }),
+        );
+        const made = await pagesFor(selected, state.doc);
+        if (made) preview.appendChild(previewOf(made.pages));
+      };
+
+      const paintGrid = () => {
+        clear(grid);
+        const list = choices();
+        if (!list.some((choice) => keyOf(choice) === keyOf(selected)) && list[0]) selected = list[0];
+        for (const choice of list) {
+          const on = keyOf(choice) === keyOf(selected);
+          const card = h(
+            "div.tg__card",
+            {
+              role: "option",
+              id: `tg-${keyOf(choice).replace(/[^\w-]/g, "_")}`,
+              "aria-selected": on ? "true" : "false",
+              class: on ? "is-on" : "",
+              onClick: () => {
+                selected = choice;
+                paintGrid();
+                void paintPreview();
+              },
+              onDblclick: () => finish(),
+            },
+            h("span.tg__card-icon", { html: iconSvg(describe(choice).icon, 20), "aria-hidden": "true" }),
+            h(
+              "span.tg__card-text",
+              {},
+              h("span.tg__card-name", {}, describe(choice).name, describe(choice).custom ? h("span.tg__custom", { text: "customised", title: "Changed in Settings › Templates" }) : null),
+              h("span.tg__card-desc", { text: choice.kind === "saved" && !choice.base ? "Saved by you" : describe(choice).description }),
+            ),
+            choice.kind === "saved" && !choice.base
+              ? h("button.tg__card-del", {
+                  title: "Remove this template",
+                  "aria-label": `Remove the template ${choice.info.name}`,
+                  html: iconSvg("lucide:trash-2", 13),
+                  onClick: async (event: MouseEvent) => {
+                    event.stopPropagation();
+                    const result = await rpc.deleteTemplate({ path: choice.info.path });
+                    toast(result.message, result.ok ? "ok" : "error");
+                    saved = saved.filter((info) => info.path !== choice.info.path);
+                    paintGrid();
+                  },
+                })
+              : null,
+          );
+          grid.appendChild(card);
+          if (on) grid.setAttribute("aria-activedescendant", card.id);
+        }
+        if (!list.length) grid.appendChild(h("div.tg__empty", { text: "No template matches. Try fewer words." }));
+        grid.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
+      };
+
+      const paintCategories = () => {
+        clear(categories);
+        for (const entry of ["All", ...TEMPLATE_CATEGORIES, ...(saved.some((info) => !info.overrides) ? ["Yours"] : [])]) {
+          categories.appendChild(
+            h("button.tg__cat", {
+              text: entry,
+              role: "tab",
+              "aria-selected": entry === category ? "true" : "false",
+              class: entry === category ? "is-on" : "",
+              onClick: () => {
+                category = entry;
+                paintCategories();
+                paintGrid();
+                void paintPreview();
+              },
+            }),
+          );
+        }
+      };
+
+      /** Arrow keys walk the cards in reading order; Enter creates. */
+      const step = (delta: number) => {
+        const list = choices();
+        const at = list.findIndex((choice) => keyOf(choice) === keyOf(selected));
+        const next = list[Math.max(0, Math.min(list.length - 1, at + delta))];
+        if (!next) return;
+        selected = next;
+        paintGrid();
+        void paintPreview();
+      };
+      const columns = () => {
+        const first = grid.querySelector<HTMLElement>(".tg__card");
+        return first ? Math.max(1, Math.round(grid.clientWidth / first.offsetWidth)) : 1;
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "ArrowDown") step(columns());
+        else if (event.key === "ArrowUp") step(-columns());
+        else if (event.key === "ArrowRight" && event.target !== search && event.target !== name) step(1);
+        else if (event.key === "ArrowLeft" && event.target !== search && event.target !== name) step(-1);
+        else if (event.key === "Enter") finish();
+        else return;
+        event.preventDefault();
+      };
+      search.addEventListener("keydown", onKey);
+      name.addEventListener("keydown", onKey);
+      grid.addEventListener("keydown", onKey);
+      search.addEventListener("input", () => {
+        query = search.value;
+        paintGrid();
+        void paintPreview();
+      });
+
+      const finish = () => {
+        close();
+        options.onChoose(selected, name.value.trim(), makeDefault.checked);
+      };
+      create.addEventListener("click", finish);
+
+      paintCategories();
+      paintGrid();
+      void paintPreview();
+      void rpc.listTemplates({}).then((result) => {
+        saved = result.templates;
+        // The setting may name a customised built-in or a saved template.
+        const wanted = choiceById(preferred, saved);
+        if (wanted && keyOf(wanted) === keyOf(selected)) selected = wanted;
+        else if (wanted && selected.kind === "builtin" && selected.template.id === "blank" && preferred !== "blank") selected = wanted;
+        paintCategories();
+        paintGrid();
+        void paintPreview();
+      });
+
+      // A page is named first: Enter in the name field makes a blank page at once.
+      setTimeout(() => (options.mode === "page" ? name : search).focus(), 30);
+
+      return [
+        h(
+          "div.modal__body.tg",
+          {},
+          options.mode === "page" ? h("div.field.tg__name-field", {}, h("label", { text: "Name" }), name) : null,
+          search,
+          categories,
+          h("div.tg__main", {}, grid, preview),
+        ),
+        h(
+          "div.modal__foot",
+          {},
+          options.mode === "note"
+            ? h("label.tg__default", {}, makeDefault, h("span", { text: "Use for every new note" }))
+            : h("span.tg__tip", { text: "Enter creates · arrows choose · Esc cancels" }),
+          h("span.spacer"),
+          h("button.btn.btn--quiet", { text: "Cancel", onClick: () => close() }),
+          create,
+        ),
+      ];
+    },
+    undefined,
+    { className: "modal--gallery" },
+  );
+}

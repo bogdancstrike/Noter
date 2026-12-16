@@ -1,8 +1,10 @@
 import { emptyDiagram, newId } from "./diagram";
 import { plainText } from "./richtext";
+import { canvasText, emptyScene } from "./canvas";
+import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
 import { renameProject, starterProject } from "./project";
-import { DOC_VERSION, type Block, type BlockKind, type CodeBlock, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
+import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
 
 /* ------------------------------------------------------------------ *
  * Building documents
@@ -23,6 +25,9 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   contents: "Contents",
   timeline: "Timeline",
   project: "Project plan",
+  embed: "Embed",
+  base: "Base",
+  canvas: "Canvas",
 };
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
@@ -173,6 +178,36 @@ export function projectBlock(project: Project = starterProject(), caption = ""):
 }
 
 /**
+ * An embed of a page (`blockId` null) or of one block of it. A new one
+ * starts unset and is pointed at its target by a picker.
+ */
+export function embedBlock(pageId: string | null = null, blockId: string | null = null): EmbedBlock {
+  return { kind: "embed", id: newId("em"), pageId, blockId };
+}
+
+/**
+ * A base: a live table of pages (see `shared/bases.ts`). A new one looks
+ * at the pages under the page it is put on, which is what an index page
+ * wants; the toolbar widens it to the whole note.
+ */
+export function baseBlock(patch: Partial<Omit<BaseBlock, "kind" | "id">> = {}): BaseBlock {
+  return {
+    kind: "base",
+    id: newId("bs"),
+    title: "",
+    source: { scope: "subtree", pageId: null },
+    filters: [],
+    match: "all",
+    sort: [],
+    groupBy: null,
+    columns: [],
+    view: "table",
+    search: "",
+    ...patch,
+  };
+}
+
+/**
  * A note made from a plan: what opening a project file gives you. One
  * landscape page, since a Gantt chart is wider than it is tall, named
  * after the plan, with the plan's own facts as the caption's place.
@@ -184,6 +219,26 @@ export function projectDoc(project: Project): NoterDoc {
   page.showTitle = false;
   doc.pages = [page];
   return doc;
+}
+
+/** A whiteboard (Excalidraw; shared/canvas.ts). `svg` is filled in the first time it is drawn. */
+export function canvasBlock(scene: CanvasScene = emptyScene(), caption = "", svg = ""): CanvasBlock {
+  return { kind: "canvas", id: newId("cvs"), caption, scene, svg };
+}
+
+export { isCanvasPage } from "./canvas";
+
+/**
+ * A canvas page: one canvas and nothing else, which the editor shows
+ * edge to edge as an infinite whiteboard instead of a sheet of paper.
+ * Landscape, since a drawing is usually wider than it is tall, and the
+ * title is left to the page list.
+ */
+export function newCanvasPage(title = "Canvas", level = 0): DocPage {
+  const page = newPage(title, [canvasBlock()], "content", level);
+  page.orientation = "landscape";
+  page.showTitle = false;
+  return page;
 }
 
 export function newBlock(kind: BlockKind): Block {
@@ -214,6 +269,12 @@ export function newBlock(kind: BlockKind): Block {
       return timeline();
     case "project":
       return projectBlock();
+    case "embed":
+      return embedBlock();
+    case "base":
+      return baseBlock();
+    case "canvas":
+      return canvasBlock();
     default:
       return paragraph();
   }
@@ -223,6 +284,7 @@ export function newPage(
   title = "Untitled page",
   blocks?: Block[],
   role: PageRole = "content",
+  level = 0,
 ): DocPage {
   return {
     id: newId("pg"),
@@ -230,8 +292,19 @@ export function newPage(
     showTitle: role === "content",
     role,
     orientation: "portrait",
+    level,
+    folderKind: "",
+    properties: [],
     blocks: blocks ?? [paragraph()],
   };
+}
+
+/**
+ * A directory in the page tree: a page that groups others, named by
+ * kind ("Project", "Module", …). It starts with an empty overview.
+ */
+export function newFolder(title: string, kind: string, level = 0): DocPage {
+  return { ...newPage(title, [paragraph()], "content", level), folderKind: kind.trim() || "Folder" };
 }
 
 /** A4, sensible margins, and the system's own sans — a printable default. */
@@ -281,6 +354,8 @@ export function copyBlocks(blocks: Block[]): Block[] {
     if (block.kind === "diagram") renameDiagram(block.diagram);
     if (block.kind === "sequence") renameSequence(block.sequence);
     if (block.kind === "project") renameProject(block.project);
+    // An embed and a base point at other pages and blocks, not at parts
+    // of themselves, so their references are kept as they are.
   }
   return copies;
 }
@@ -378,7 +453,10 @@ export function textBlocks(page: DocPage): Block[] {
       block.kind !== "diagram" &&
       block.kind !== "image" &&
       block.kind !== "sequence" &&
-      block.kind !== "project",
+      block.kind !== "project" &&
+      block.kind !== "embed" &&
+      block.kind !== "base" &&
+      block.kind !== "canvas",
   );
 }
 
@@ -430,6 +508,14 @@ export function blockSummary(block: Block): string {
       return block.rows.map((row) => row.label).filter(Boolean).slice(0, 6).join(", ");
     case "project":
       return block.caption || block.project.name;
+    case "base":
+      return block.title;
+    case "canvas":
+      return block.caption || canvasText(block).slice(0, 12).join(", ");
+    // An embed's words belong to the page it shows; counting them here
+    // would count them twice.
+    case "embed":
+      return "";
     default:
       return "";
   }
