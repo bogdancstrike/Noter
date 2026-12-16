@@ -58,7 +58,7 @@ handlers in `index.ts`)
 | --- | --- |
 | `index.ts` | The window, the menus' native side, and the `AppRPC` handlers. |
 | `files.ts` | Notes on disk (read, write, import, export), the recent list, and the settings (`AppSettings`): stored in `~/Noter/preferences.json`, every field checked by `normalizeSettings` against `DEFAULT_SETTINGS`. |
-| `vault.ts` | Markdown vaults and JSON Canvas on disk: a `.md` file, a `.canvas` file or a folder read into a note (folders become directory pages, folder notes their content, `[[links]]` resolved, pictures read in); a note written out as a vault, one `.md`, or a `.canvas`; the Files explorer's listing (`listVault`) and its create, move and rename. |
+| `vault.ts` | Markdown vaults and JSON Canvas on disk: a `.md` file, a `.canvas` file or a folder read into a note (folders become directory pages, folder notes their content, `[[links]]` resolved, pictures read in); a note written out as a vault, one `.md`, or a `.canvas`; the explorer's listing (`listVault`) and its create, move, rename and move to the Trash (`gio trash`). |
 | `vaultrpc.ts` | The RPC handlers for the above, spread into `index.ts`. |
 | `drafts.ts` | Hot exit: each unsaved note kept as `~/Noter/drafts/<key>.json`, written atomically, listed oldest first at start-up, removed when the note is saved, closed or undone back to the file. |
 | `plugins.ts` | Reads user plugins (`~/Noter/plugins/<id>/plugin.js`); the view runs them. |
