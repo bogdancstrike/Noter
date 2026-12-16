@@ -56,6 +56,102 @@ export function restoreSidebar(): void {
 }
 
 /* ------------------------------------------------------------------ *
+ * The sidebar's width: drag its right edge
+ * ------------------------------------------------------------------ */
+
+const WIDTH_KEY = "noter.sidebarWidth";
+const MIN_WIDTH = 180;
+const DEFAULT_WIDTH = 264;
+
+const maxWidth = () => Math.max(MIN_WIDTH, Math.min(560, Math.round(window.innerWidth * 0.45)));
+
+function setSidebarWidth(width: number, handle?: HTMLElement): number {
+  const px = Math.round(Math.max(MIN_WIDTH, Math.min(maxWidth(), width)));
+  document.documentElement.style.setProperty("--sidebar-w", `${px}px`);
+  handle?.setAttribute("aria-valuenow", String(px));
+  return px;
+}
+
+function saveSidebarWidth(px: number | null): void {
+  try {
+    if (px === null) localStorage.removeItem(WIDTH_KEY);
+    else localStorage.setItem(WIDTH_KEY, String(px));
+  } catch {
+    /* storage is a convenience */
+  }
+}
+
+/**
+ * Puts a grip on the sidebar's right edge. Dragging it sets the width
+ * (180 px up to 45% of the window), remembered between runs; a
+ * double-click goes back to the default. It is a focusable separator:
+ * ← and → change the width by 16 px (Shift: 64 px), Home resets it.
+ */
+export function mountSidebarResizer(sidebar: HTMLElement): void {
+  const handle = document.createElement("div");
+  handle.className = "side-resizer";
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-orientation", "vertical");
+  handle.setAttribute("aria-label", "Sidebar width");
+  handle.setAttribute("aria-valuemin", String(MIN_WIDTH));
+  handle.setAttribute("aria-valuemax", String(maxWidth()));
+  handle.tabIndex = 0;
+  handle.title = "Drag to resize the sidebar · double-click to reset";
+  // On #body, not in the sidebar: the sidebar repaints its own children.
+  (sidebar.parentElement ?? document.body).appendChild(handle);
+
+  let saved = Number(localStorage.getItem(WIDTH_KEY) ?? "");
+  if (saved) setSidebarWidth(saved, handle);
+  else handle.setAttribute("aria-valuenow", String(DEFAULT_WIDTH));
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const left = sidebar.getBoundingClientRect().left;
+    document.body.classList.add("is-resizing-sidebar");
+    const move = (next: PointerEvent) => {
+      saved = setSidebarWidth(next.clientX - left, handle);
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.classList.remove("is-resizing-sidebar");
+      saveSidebarWidth(saved);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+  handle.addEventListener("dblclick", () => {
+    saved = setSidebarWidth(DEFAULT_WIDTH, handle);
+    document.documentElement.style.removeProperty("--sidebar-w");
+    saveSidebarWidth(null);
+  });
+  handle.addEventListener("keydown", (event) => {
+    const now = sidebar.getBoundingClientRect().width;
+    const step = event.shiftKey ? 64 : 16;
+    if (event.key === "ArrowLeft") saved = setSidebarWidth(now - step, handle);
+    else if (event.key === "ArrowRight") saved = setSidebarWidth(now + step, handle);
+    else if (event.key === "Home") {
+      saved = setSidebarWidth(DEFAULT_WIDTH, handle);
+      document.documentElement.style.removeProperty("--sidebar-w");
+      saveSidebarWidth(null);
+      event.preventDefault();
+      return;
+    } else return;
+    event.preventDefault();
+    saveSidebarWidth(saved);
+  });
+  // A narrower window may no longer fit the width chosen.
+  window.addEventListener("resize", () => {
+    handle.setAttribute("aria-valuemax", String(maxWidth()));
+    if (saved) setSidebarWidth(saved, handle);
+  });
+}
+
+/* ------------------------------------------------------------------ *
  * Resizing from the window's edges
  *
  * The window draws its own frame (`titleBarStyle: "hidden"`), so the

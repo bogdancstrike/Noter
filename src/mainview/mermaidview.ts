@@ -1,32 +1,43 @@
 /**
- * Mermaid diagrams, drawn live under a code block's source.
+ * Diagrams as code, drawn live under a code block's source: Mermaid,
+ * PlantUML and C4 models in the Structurizr DSL.
  *
- * A code block whose language is `mermaid` shows its diagram under the
- * CodeMirror source, redrawn a moment after typing stops. A syntax error
- * is shown quietly under the source while the last good drawing stays.
- * The diagram follows the app theme (Mermaid's dark theme when
- * `<html data-theme>` is dark) and is redrawn when the theme changes.
- * "Hide source" folds the source away (stored on the block, one undo
- * step); a double-click on the diagram brings it back.
+ * A code block whose language is a diagram language (`diagramLanguage`
+ * in shared/mdinput.ts) shows its diagram under the CodeMirror source,
+ * redrawn a moment after typing stops. A syntax error is shown quietly
+ * under the source while the last good drawing stays. The diagram
+ * follows the app theme (dark when `<html data-theme>` is dark) and is
+ * redrawn when the theme changes. "Hide source" folds the source away
+ * (stored on the block, one undo step); a double-click on the diagram
+ * brings it back.
  *
- * Mermaid is big (several MB), so it is not in the main bundle. The
- * mainview build does not split chunks, and Bun inlines a dynamic
- * `import("mermaid")` into the bundle when splitting is off, so instead
- * its prebuilt `mermaid.min.js` is copied beside the view
- * (electrobun.config.ts) and loaded with a script tag the first time a
- * Mermaid block is shown. Only its types are imported here.
+ * - **Mermaid** runs here, in the view. It is big (several MB), so it is
+ *   not in the main bundle. The mainview build does not split chunks,
+ *   and Bun inlines a dynamic `import("mermaid")` into the bundle when
+ *   splitting is off, so instead its prebuilt `mermaid.min.js` is copied
+ *   beside the view (electrobun.config.ts) and loaded with a script tag
+ *   the first time a diagram needs it. Only its types are imported here.
+ * - **C4 / Structurizr** (`structurizr`, `c4`) is turned into Mermaid's
+ *   C4 diagrams by `shared/structurizr.ts`, one per view, and drawn by
+ *   Mermaid like the rest.
+ * - **PlantUML** (`plantuml`, `puml`, `uml`) is drawn by the Bun process
+ *   (`renderPlantUml`, bun/plantuml.ts) with plantuml.jar under Java, on
+ *   this computer: the diagram never goes to a server. Its SVG is shown
+ *   as an `<img>`, so its ids and styles cannot meet the page's.
  *
  * Each good render is also cached on the block (`svg`, light theme,
  * text labels rather than HTML ones) so the saved file and print can
- * show the picture without running Mermaid (`shared/blocks.ts`). Caching
- * is not an edit: it takes no undo step and does not mark the note
- * changed on its own.
+ * show the picture without running anything (`shared/blocks.ts`).
+ * Caching is not an edit: it takes no undo step and does not mark the
+ * note changed on its own.
  */
 import type MermaidApi from "mermaid";
-import { isMermaid } from "../shared/mdinput";
+import { sanitizeCanvasSvg, svgDataUri } from "../shared/canvas";
+import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage, type DiagramLanguage } from "../shared/mdinput";
+import { stackSvgs, structurizrToMermaid } from "../shared/structurizr";
 import type { CodeBlock } from "../shared/types";
 import { h } from "./dom";
-import { edit } from "./state";
+import { edit, rpc } from "./state";
 
 type Mermaid = typeof MermaidApi;
 
@@ -40,6 +51,8 @@ export interface MermaidView {
 }
 
 const DEBOUNCE_MS = 400;
+/** While PlantUML is being downloaded, ask again this often. */
+const PENDING_RETRY_MS = 2500;
 
 /* ------------------------------------------------------------------ *
  * Loading and rendering
@@ -105,11 +118,72 @@ function isDark(): boolean {
   return document.documentElement.dataset.theme === "dark";
 }
 
-/** The first line or two of a Mermaid error: enough to find the mistake. */
+/** The first lines of an error: enough to find the mistake. */
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.split("\n").filter((line) => line.trim()).slice(0, 3).join("\n").slice(0, 400);
 }
+
+/* ------------------------------------------------------------------ *
+ * Drawing each language
+ * ------------------------------------------------------------------ */
+
+/** What a render gives: markup for the view now, and the light SVG for the saved file. */
+interface Drawing {
+  html: string;
+  light: string;
+}
+
+/** PlantUML is still downloading: not an error, ask again soon. */
+class Pending extends Error {}
+
+async function drawMermaid(text: string, dark: boolean): Promise<Drawing> {
+  const svg = await renderSvg(text, dark);
+  return { html: svg, light: dark ? await renderSvg(text, false) : svg };
+}
+
+/** A C4 model: each view drawn by Mermaid, one under the other. */
+async function drawStructurizr(text: string, dark: boolean): Promise<Drawing> {
+  const { diagrams, errors } = structurizrToMermaid(text);
+  if (errors.length) throw new Error(errors.join("\n"));
+  const shown: string[] = [];
+  const light: string[] = [];
+  for (const diagram of diagrams) {
+    const svg = await renderSvg(diagram.mermaid, dark);
+    shown.push(`<div class="mmd__view">${svg}</div>`);
+    light.push(dark ? await renderSvg(diagram.mermaid, false) : svg);
+  }
+  return { html: shown.join(""), light: stackSvgs(light) };
+}
+
+async function plantUmlSvg(text: string, dark: boolean): Promise<string> {
+  const result = await rpc.renderPlantUml({ source: text, dark });
+  if (result.pending) throw new Pending(result.message);
+  const svg = result.svg ? sanitizeCanvasSvg(result.svg) : "";
+  if (!svg) throw new Error(result.message || "PlantUML did not return a picture.");
+  return svg;
+}
+
+/** PlantUML, drawn by the Bun process; shown as a picture so its ids stay its own. */
+async function drawPlantUml(text: string, dark: boolean): Promise<Drawing> {
+  const svg = await plantUmlSvg(text, dark);
+  return {
+    html: `<img class="mmd__picture" alt="PlantUML diagram" draggable="false" src="${svgDataUri(svg)}" />`,
+    light: dark ? await plantUmlSvg(text, false) : svg,
+  };
+}
+
+const DRAW: Record<DiagramLanguage, (text: string, dark: boolean) => Promise<Drawing>> = {
+  mermaid: drawMermaid,
+  structurizr: drawStructurizr,
+  plantuml: drawPlantUml,
+};
+
+const EMPTY_HINT: Record<DiagramLanguage, string> = {
+  mermaid: "Write a Mermaid diagram above: graph TD, sequenceDiagram, gantt …",
+  plantuml: "Write a PlantUML diagram above: Alice -> Bob : hello, class Order … Drawn on this computer with Java.",
+  structurizr: "Write a C4 model above in the Structurizr DSL: workspace { model { … } views { … } }",
+};
 
 /* ------------------------------------------------------------------ *
  * Redrawing on a theme change
@@ -131,12 +205,13 @@ function watchTheme(): void {
  * ------------------------------------------------------------------ */
 
 /**
- * The Mermaid parts of a code block: a source toggle for its head and a
- * diagram for under `source` (the CodeMirror body, hidden by the toggle).
- * They stay hidden while the block's language is anything else.
+ * The diagram parts of a code block (Mermaid, PlantUML or C4): a source
+ * toggle for its head and a diagram for under `source` (the CodeMirror
+ * body, hidden by the toggle). They stay hidden while the block's
+ * language is anything else. (Named for the first language it drew.)
  */
 export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView {
-  const out = h("div.mmd__out", { role: "img", "aria-label": "Mermaid diagram" });
+  const out = h("div.mmd__out", { role: "img", "aria-label": "Diagram" });
   const error = h("div.mmd__error", { role: "status", hidden: true });
   const view = h("div.mmd", { hidden: true }, out, error);
   const toggle = h("button.btn.btn--tiny.mmd__toggle", { type: "button", hidden: true }) as HTMLButtonElement;
@@ -145,10 +220,11 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
   let drawn = ""; // the source and theme of what is on show
   let good = false;
 
+  const label = () => DIAGRAM_LANGUAGE_LABEL[diagramLanguage(block.language) ?? "mermaid"];
   const showSource = (hide: boolean) => {
     source.hidden = hide;
     toggle.textContent = hide ? "Show source" : "Hide source";
-    toggle.title = hide ? "Show the Mermaid source" : "Show the diagram only";
+    toggle.title = hide ? `Show the ${label()} source` : "Show the diagram only";
   };
 
   const setHidden = (hide: boolean) => {
@@ -174,34 +250,43 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
       return;
     }
     waits = 0;
+    const language = diagramLanguage(block.language);
+    if (!language) return;
     const text = block.text;
     const dark = isDark();
-    const key = `${dark ? "dark" : "light"}\n${text}`;
+    const key = `${language}\n${dark ? "dark" : "light"}\n${text}`;
     if (key === drawn) return;
+    out.setAttribute("aria-label", `${DIAGRAM_LANGUAGE_LABEL[language]} diagram`);
     if (!text.trim()) {
       drawn = key;
       good = false;
-      out.replaceChildren(h("p.mmd__empty", { text: "Write a Mermaid diagram above: graph TD, sequenceDiagram, gantt …" }));
+      out.replaceChildren(h("p.mmd__empty", { text: EMPTY_HINT[language] }));
       error.hidden = true;
       delete block.svg;
       return;
     }
     view.classList.add("mmd--busy");
+    // Typed on, or the language changed, meanwhile: the next draw has it.
+    const stale = () => block.text !== text || diagramLanguage(block.language) !== language;
     try {
-      const svg = await renderSvg(text, dark);
-      // Typed on meanwhile: the next draw has it.
-      if (block.text !== text) return;
+      const drawing = await DRAW[language](text, dark);
+      if (stale()) return;
       drawn = key;
       good = true;
-      out.innerHTML = svg;
+      out.innerHTML = drawing.html;
       error.hidden = true;
       error.textContent = "";
+      error.classList.remove("mmd__error--note");
       // The picture for the saved file is always the light one.
-      block.svg = dark ? await renderSvg(text, false) : svg;
+      block.svg = drawing.light;
     } catch (failure) {
-      if (block.text !== text) return;
-      drawn = key;
+      if (stale()) return;
+      const pending = failure instanceof Pending;
+      // A download in progress is not a verdict on the source: ask again.
+      if (!pending) drawn = key;
+      else schedule(PENDING_RETRY_MS);
       error.textContent = errorText(failure);
+      error.classList.toggle("mmd__error--note", pending);
       error.hidden = false;
       if (!good) out.replaceChildren();
     } finally {
@@ -220,11 +305,11 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
       live.delete(redraw);
       return;
     }
-    if (isMermaid(block.language)) schedule(0);
+    if (diagramLanguage(block.language)) schedule(0);
   }
 
   const update = () => {
-    const on = isMermaid(block.language);
+    const on = diagramLanguage(block.language) !== null;
     view.hidden = !on;
     toggle.hidden = !on;
     if (!on) {

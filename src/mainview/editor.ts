@@ -41,6 +41,7 @@ import { exportPlanPicture } from "./planner";
 import { timelineBlockView } from "./timelineview";
 import { baseBlockView } from "./baseview";
 import { graphBlockView } from "./graphblock";
+import { boardBlockView } from "./kanban";
 import { canvasBlockView, mountCanvasPage } from "./canvaspage";
 import { isCanvasPage } from "../shared/canvas";
 import { copyBlockLink, embedBlockView, embedElsewhere, insertEmbed, repoint } from "./embedview";
@@ -661,6 +662,7 @@ const INSERTABLE: BlockKind[] = [
   "embed",
   "base",
   "canvas",
+  "board",
 ];
 
 const BLOCK_ICON: Record<BlockKind, string> = {
@@ -682,6 +684,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   base: "lucide:database",
   canvas: "lucide:pen-line",
   graph: "lucide:share-2",
+  board: "lucide:columns-3",
 };
 
 /** Once a picked block is down: drawings and plans open in their editor, the rest take the caret. */
@@ -695,6 +698,19 @@ function openPicked(block: Block): void {
  * The block picker (blockpicker.ts) under `anchor`. `replaceId` names an
  * empty paragraph the new block takes the place of ("/" typed in it).
  */
+/**
+ * The block picker's entries aimed at where the caret is: under the
+ * focused block (in place of it, when it is an empty paragraph), or at
+ * the end of the page. The command palette offers these as "Insert".
+ */
+export function insertHereEntries(): MenuEntry[] {
+  const page = currentPage();
+  const focused = state.blockId ? page.blocks.find((block) => block.id === state.blockId) : undefined;
+  const empty = focused?.kind === "paragraph" && isBlank(focused.html);
+  const afterId = focused?.id ?? page.blocks.at(-1)?.id ?? null;
+  return blockPickerEntries({ afterId, replaceId: empty ? focused!.id : null, opened: openPicked, embed: insertEmbed });
+}
+
 function insertMenu(anchor: HTMLElement, afterId: string | null, replaceId: string | null = null): void {
   menu(anchor, blockPickerEntries({ afterId, replaceId, opened: openPicked, embed: insertEmbed }), {
     filter: true,
@@ -2033,7 +2049,7 @@ function contentsBlockView(block: ContentsBlock): HTMLElement {
  */
 const PICTURE_LIMIT = 12 * 1024 * 1024;
 
-function readPicture(file: File): Promise<string> {
+export function readPicture(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith("image/")) {
       reject(new Error(`${file.name || "That file"} is not a picture.`));
@@ -2259,6 +2275,8 @@ function blockView(block: Block): HTMLElement {
       return blockShell(block, canvasBlockView(block));
     case "graph":
       return blockShell(block, graphBlockView(block));
+    case "board":
+      return blockShell(block, boardBlockView(block));
   }
 }
 

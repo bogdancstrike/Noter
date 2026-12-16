@@ -275,6 +275,17 @@ function touch(): void {
   note.revision += 1;
   state.dirty = true;
   onChange(note);
+  for (const listener of changeListeners) listener(note);
+}
+
+const changeListeners: ((note: Session) => void)[] = [];
+
+/**
+ * Listens to every change to any note, typing included (which repaints
+ * nothing). The split view redraws the other panes showing that note.
+ */
+export function onNoteChange(listener: (note: Session) => void): void {
+  changeListeners.push(listener);
 }
 
 let onChange: (note: Session) => void = () => {};

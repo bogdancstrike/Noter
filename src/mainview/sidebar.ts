@@ -31,6 +31,7 @@ import { iconSvg } from "../shared/icons";
 import { uiIcon } from "./uiicons";
 import { closeSettings } from "./settingsview";
 import { closeGraph, openGraph } from "./graphview";
+import { goTo } from "./navigate";
 import { quickPick } from "./commandpalette";
 import {
   ancestors,
@@ -370,7 +371,7 @@ export function quickCreateEntries(parentId: string | null): MenuEntry[] {
 }
 
 /** The kinds of page the "+" menu and "New inside ›" offer: page, drawing, diagram, directory. */
-function kindEntries(parentId: string | null, withPreviews: boolean): MenuEntry[] {
+export function kindEntries(parentId: string | null, withPreviews: boolean): MenuEntry[] {
   const where = parentId ? { parentId } : { afterId: state.pageId };
   const preview = (title: string, lines: string[]) => (withPreviews ? kindPreview(title, lines) : undefined);
   return [
@@ -436,19 +437,122 @@ function kindEntries(parentId: string | null, withPreviews: boolean): MenuEntry[
  * Several pages at once: Ctrl-click and Shift-click in the tree
  * ------------------------------------------------------------------ */
 
+/** Whether a page lies inside one of the open page's parents and above the open page (its branch). */
+function inOpenBranch(pageId: string): boolean {
+  const parents = ancestors(state.doc.pages, pageId);
+  return parents.length > 0 && openPath.has(parents.at(-1)!.id) && (openPath.has(pageId) || pageId === state.pageId);
+}
+
+/**
+ * Briefly marks a block the sidebar jumped to, and puts the caret at the
+ * start of a heading so you can type there at once.
+ */
+function flashBlock(blockId: string): void {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`#doc [data-block="${CSS.escape(blockId)}"]`);
+      if (!el) return;
+      el.classList.remove("is-flash");
+      void el.offsetWidth;
+      el.classList.add("is-flash");
+      setTimeout(() => el.classList.remove("is-flash"), 1300);
+      const field = el.querySelector<HTMLElement>('[contenteditable="true"]');
+      if (field) {
+        field.focus({ preventScroll: true });
+        const range = document.createRange();
+        range.selectNodeContents(field);
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+    }),
+  );
+}
+
 /** The pages picked with Ctrl/Shift-click (empty: just the open page). */
 const selection = new Set<string>();
 /** Where a Shift-click range starts. */
 let anchorId: string | null = null;
+/** Select mode: a checkbox on every row, and a click ticks instead of opening. */
+let selectMode = false;
+
+function setSelectMode(on: boolean): void {
+  selectMode = on;
+  if (!on) selection.clear();
+  paint("sidebar");
+}
 
 export function selectedPageIds(): string[] {
   return state.doc.pages.filter((page) => selection.has(page.id)).map((page) => page.id);
 }
 
 function clearSelection(): void {
-  if (!selection.size) return;
+  if (!selection.size && !selectMode) return;
   selection.clear();
+  selectMode = false;
   paint("sidebar");
+}
+
+/** Ticks or unticks one page (select mode and its checkboxes). */
+function toggleOne(pageId: string): void {
+  if (selection.has(pageId)) selection.delete(pageId);
+  else selection.add(pageId);
+  anchorId = pageId;
+  paint("sidebar");
+}
+
+/**
+ * The bar at the foot of the sidebar while pages are picked: how many,
+ * and the actions used most (the rest are on right-click).
+ */
+function selectionBar(): HTMLElement | null {
+  if (!selection.size && !selectMode) return null;
+  const roots = selectedRoots();
+  const none = !roots.length;
+  const act = (icon: string, label: string, run: () => void, extra = "") =>
+    h(`button.selbar__btn${extra}`, {
+      html: iconSvg(icon, 14),
+      title: label,
+      "aria-label": label,
+      disabled: none,
+      onClick: run,
+    });
+  return h(
+    "div.selbar",
+    { role: "toolbar", "aria-label": "Selected pages" },
+    h("span.selbar__count", { "aria-live": "polite", text: none ? "Tick pages to select" : `${plural(selection.size)} selected` }),
+    h("span.spacer"),
+    act("lucide:share-2", "Create a graph from them", () => graphFromSelection()),
+    act("lucide:external-link", "Export…", () => exportHook(roots)),
+    act("lucide:move", "Move into…", () => void moveSelectionInto(roots)),
+    act("lucide:trash-2", "Delete…", () => confirmDelete(roots), ".selbar__btn--danger"),
+    h("button.selbar__btn", {
+      html: iconSvg("lucide:more-horizontal", 14),
+      title: "More actions",
+      "aria-label": "More actions",
+      disabled: none,
+      onClick: (event: MouseEvent) => menu(event.currentTarget as HTMLElement, selectionMenuEntries()),
+    }),
+    h("button.selbar__btn", {
+      html: iconSvg("lucide:x", 14),
+      title: "Done selecting (Esc)",
+      "aria-label": "Done selecting",
+      onClick: () => clearSelection(),
+    }),
+  );
+}
+
+function selectionIds(): string[] {
+  return [...new Set(selectedRoots().flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id)))];
+}
+
+function graphFromSelection(): void {
+  const roots = selectedRoots();
+  if (!roots.length) return;
+  const page = newGraphPage(`Graph of ${plural(roots.length)}`, selectionIds());
+  clearSelection();
+  pages.insert([page]);
 }
 
 /** The picked pages without those already inside another picked one: what bulk actions act on. */
@@ -567,21 +671,9 @@ function selectionMenuEntries(): MenuEntry[] {
       label: "Create a graph from them",
       icon: ic("lucide:share-2"),
       hint: "A new page with these pages (and what is inside them) and their links",
-      run: () => {
-        const ids = [...new Set(roots.flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id)))];
-        const page = newGraphPage(`Graph of ${plural(roots.length)}`, ids);
-        clearSelection();
-        pages.insert([page]);
-      },
+      run: () => graphFromSelection(),
     },
-    {
-      label: "Show them in the graph view",
-      icon: ic("lucide:scan-eye"),
-      run: () => {
-        const ids = [...new Set(roots.flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id)))];
-        openGraph({ pageIds: ids });
-      },
-    },
+    { label: "Show them in the graph view", icon: ic("lucide:scan-eye"), run: () => openGraph({ pageIds: selectionIds() }) },
     { label: "Move into…", icon: ic("lucide:move"), run: () => void moveSelectionInto(roots) },
     {
       label: "Duplicate",
@@ -748,10 +840,13 @@ function outlineOf(page: DocPage): HTMLElement | null {
         style: { "--level": String(levelOf(page) + 1) },
         text: label,
         tabindex: "-1",
+        title: `Go to “${label}”`,
         onClick: () => {
-          state.blockId = block.id;
-          document.querySelector(`[data-block="${block.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-          paint("doc");
+          closeSettings();
+          closeGraph();
+          // Opens the page if needed, repaints, then scrolls the block into view.
+          goTo(page.id, block.id);
+          flashBlock(block.id);
         },
       }),
     );
@@ -803,6 +898,8 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
       class: [
         on ? "page--on" : "",
         openPath.has(page.id) ? "is-path" : "",
+        // Rows between a parent of the open page and the open page carry its guide.
+        state.pageId === page.id || inOpenBranch(page.id) ? "is-path-child" : "",
         selection.has(page.id) ? "is-selected" : "",
         folder ? "tree__row--dir" : "",
         cursorId === page.id && !on ? "is-cursor" : "",
@@ -819,8 +916,13 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
       title: folder ? `${page.folderKind} · drag to move, or drop pages onto it` : "Drag to move: drop on a page to put it inside, near its edge to put it beside",
       onClick: (event: MouseEvent) => {
         // Ctrl-click picks several pages; Shift-click a run of them.
-        if ((event.ctrlKey || event.metaKey || event.shiftKey) && !(event.target as HTMLElement).closest(".tree__caret, .tree__acts")) {
+        const onControl = !!(event.target as HTMLElement).closest(".tree__caret, .tree__acts");
+        if ((event.ctrlKey || event.metaKey || event.shiftKey) && !onControl) {
           pickRow(page.id, event.shiftKey);
+          return;
+        }
+        if (selectMode && !onControl) {
+          toggleOne(page.id);
           return;
         }
         if (selection.size) {
@@ -840,6 +942,19 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
       },
     },
     caret,
+    selectMode || selection.size
+      ? h("input.tree__check", {
+          type: "checkbox",
+          checked: selection.has(page.id),
+          tabindex: "-1",
+          "aria-label": `Select ${page.title || "Untitled page"}`,
+          onClick: (event: MouseEvent) => {
+            event.stopPropagation();
+            if (event.shiftKey) pickRow(page.id, true);
+            else toggleOne(page.id);
+          },
+        })
+      : null,
     h("span.tree__icon", {
       html: iconSvg(folder ? (folded || !parent ? "lucide:folder" : "lucide:folder-open") : "lucide:file-text", 14),
       "aria-hidden": "true",
@@ -952,6 +1067,14 @@ export function paintSidebar(host: HTMLElement): void {
       h("span.side__label", { text: state.doc.title || "Untitled note", title: "This note" }),
       h("span.spacer"),
       headButton("lucide:plus", "Add a page, directory, canvas, plan…", (event) => addMenu(event.currentTarget as HTMLElement)),
+      h("button.side__btn", {
+        html: iconSvg("lucide:list-checks", 14),
+        class: selectMode || selection.size ? "is-on" : "",
+        title: selectMode || selection.size ? "Done selecting (Esc)" : "Select several pages (or Ctrl-click / Shift-click)",
+        "aria-label": "Select several pages",
+        "aria-pressed": selectMode || selection.size ? "true" : "false",
+        onClick: () => (selectMode || selection.size ? clearSelection() : setSelectMode(true)),
+      }),
       headButton("lucide:list-tree", "Fold or unfold every directory", () =>
         pages.setAllCollapsed(collapsedPages().size === 0),
       ),
@@ -969,6 +1092,7 @@ export function paintSidebar(host: HTMLElement): void {
     ),
     h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput),
     tree,
+    ...[selectionBar()].filter((bar): bar is HTMLElement => !!bar),
   );
 
   if (focusFilter) {
@@ -1039,8 +1163,14 @@ function treeKey(event: KeyboardEvent, shown: DocPage[]): void {
       confirmDelete(selection.size > 1 ? selectedRoots() : [page.id]);
       break;
     case "Escape":
-      if (!selection.size) return;
+      if (!selection.size && !selectMode) return;
       clearSelection();
+      break;
+    case "a":
+    case "A":
+      if (!(event.ctrlKey || event.metaKey)) return;
+      for (const entry of shown) selection.add(entry.id);
+      paint("sidebar");
       break;
     case "ContextMenu": {
       const row = document.getElementById(`tree-${page.id}`);

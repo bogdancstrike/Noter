@@ -1,0 +1,177 @@
+/**
+ * Documentation: Getting started, and The window.
+ * Bodies are Markdown (see ../render.ts); `doc:` links name other sections.
+ */
+import type { DocChapter } from "../types";
+
+export const gettingStarted: DocChapter = {
+  id: "getting-started",
+  title: "Getting started",
+  icon: "lucide:rocket",
+  summary: "What Noter is, how notes are kept, and your first note.",
+  sections: [
+    {
+      id: "what-is-noter",
+      title: "What Noter is",
+      body: `Noter is a desktop app for notes that are more than text. A **note** is a tree of **pages**, and a page is a stack of **blocks**. A block can be a paragraph, a list or a table, but also a network diagram, a UML sequence, an Excalidraw whiteboard, a Kanban board, a database view over other pages, or a Gantt plan that opens in a full planner.
+
+Every note is saved as **one file**, \`something.noter.html\`. It is an ordinary web page with the note's data inside it, so you can:
+
+- open it in any browser to read it;
+- print it, or export it to PDF, and get exactly what you see;
+- open it in Noter again to keep editing.
+
+Pictures, icons and drawings are stored inside the file, so there is never a folder of attachments to lose. There is no account, no cloud and no telemetry: your notes are files on your computer.`,
+    },
+    {
+      id: "notes-and-vault",
+      title: "Notes, pages and the vault",
+      body: `Three words come up everywhere in Noter:
+
+| Word | What it is |
+| --- | --- |
+| **Note** | One file (\`.noter.html\`). It opens in a tab. A note holds pages. |
+| **Page** | One page of a note: a title, properties, and blocks. Pages nest inside pages to any depth, and a page can be a **directory** with a kind you name, such as *Project* or *Module*. |
+| **Vault** | A folder of notes on disk. It is \`~/Noter\` unless you pick another folder, for example an Obsidian vault. The **Files** tab of the sidebar shows it. |
+
+So there are two trees in the sidebar: **Pages** is the tree of pages *inside* the note in front, and **Files** is the folder of note files *on disk*. See [The sidebar](doc:window/sidebar).
+
+A note can hold a whole project (Project › Module › Page), or you can keep one note per topic in the vault and link between them. Both work; most people mix them.`,
+    },
+    {
+      id: "first-note",
+      title: "Your first note",
+      body: `1. Press \`Ctrl N\` for a new note, or \`Ctrl Alt T\` to start from a template (meeting notes, an ADR, a design document…). See [Templates](doc:templates/overview).
+2. Click the title at the top of the page and give it a name. \`F2\` renames the note itself (the name in the title bar).
+3. Start typing. Press \`/\` on an empty line to pick a block: a heading, a list, a table, a code block, a diagram, a Kanban board and more. Markdown works as you type: \`# \` makes a heading, \`- \` a list, \`[ ] \` a to-do. See [Writing](doc:writing/blocks).
+4. Add pages with the **+** at the top of the **Pages** tab, or \`Ctrl Alt N\`. See [Creating pages](doc:pages/creating).
+5. Press \`Ctrl S\` to save. The first time, Noter asks where; \`~/Noter\` is a good place, because the Files tab and Find in notes look there.
+
+The first time Noter starts, it opens a sample note (**File › Open sample** brings it back), so there is something to look at and copy from.`,
+    },
+    {
+      id: "saving",
+      title: "Saving and drafts",
+      body: `**\`Ctrl S\` writes the file.** Nothing is written to your note file until you save it. \`Ctrl Shift S\` saves under another name or format, and **File › Save every open note** saves them all.
+
+**Drafts keep your work safe in between.** While a note has unsaved changes, Noter keeps a copy of it as a *draft* (in \`~/Noter/drafts\`), written a moment after you stop typing. If Noter closes or the computer goes down, the next start brings every unsaved note back in its tab, still marked unsaved. Saving, closing the note, or undoing back to the saved state removes its draft. This is like Sublime Text's "hot exit". It is on by default: [Settings › General](doc:settings/general) turns it off.
+
+**Sessions.** Noter also reopens the notes that were open last time, each on the page it was on, and the split view layout (see [Split view](doc:split-view/overview)). This is also a switch in Settings › General.
+
+Other things worth knowing:
+
+- An unsaved note shows a dot in its tab and in the title bar.
+- **File › Discard changes (revert to saved)** throws away what you changed since the last save. It asks first.
+- Closing a note with unsaved changes asks Save, Don't save or Cancel. **Close all** asks for each unsaved note in turn.
+- **File › Reveal in file manager** shows where the note is on disk.`,
+    },
+    {
+      id: "help",
+      title: "Finding your way",
+      body: `- **This documentation**: **Documentation** in the menu bar, or \`F1\`. The search box at the top of the contents (\`Ctrl F\` while it is open) filters every section.
+- **The command palette**: \`Ctrl Shift P\` lists every command by name, with its shortcut. Type a few letters of what you want. See [The command palette](doc:search/palette).
+- **The shortcut list**: \`?\` (when you are not typing), or **View › Keyboard shortcuts**. The same list is in [Keyboard shortcuts](doc:keyboard/all).
+- **Right-click** almost anything (words, a block, a page in the sidebar, a tab) to see what it offers.
+- **Settings**: the **Settings** item in the menu bar, or \`Ctrl ,\`. Each section has a **Docs** button that opens its page here.`,
+    },
+  ],
+};
+
+export const theWindow: DocChapter = {
+  id: "window",
+  title: "The window",
+  icon: "lucide:layout-dashboard",
+  summary: "Where everything is: menu bar, tabs, sidebar, the page, the status bar and the overlays.",
+  sections: [
+    {
+      id: "overview",
+      title: "The parts of the window",
+      body: `From top to bottom, the window has a **title bar** with the menus, a row of **tabs** (one per open note, shown when more than one is open), the **sidebar** on the left beside the **document area**, and a **status bar** at the foot.`,
+      generated: "window",
+    },
+    {
+      id: "menu-bar",
+      title: "The menu bar",
+      body: `The title bar is drawn by Noter itself. It holds the menus, the note's name (click it, or press \`F2\`, to rename the note), its file name, and the window buttons. Drag the empty part of the bar to move the window.
+
+| Menu | What is in it |
+| --- | --- |
+| **File** | New note (\`Ctrl N\`), new note from a template (\`Ctrl Alt T\`), add a page or directory (\`Ctrl Alt N\`), today's daily note (\`Ctrl Alt D\`), open, import, recent notes, save, page setup, every export, close and quit. |
+| **Edit** | Undo and redo, find and replace on the page, Find in notes, and the block commands: cut, copy, paste, duplicate, delete, move up and down. In the diagram studio it acts on the drawing. |
+| **Insert** | Every kind of block, the diagram and sequence starters (network, campus, flow, cloud, ERD, BPMN, racks; sign-in, write path, retry), a plan from a file, an embed, a base, and a new page. |
+| **Project** | Project plans: new plan, open a Microsoft Project file, open the planner for a plan in this note, the plan exports, and a check of whether \`.mpp\` files can be opened here. |
+| **View** | Next and previous page or note, diagram zoom, split view, the graph view, the theme, the command palette, the sidebar, interface size, and the shortcut lists. |
+| **Documentation** | This page (\`F1\`). |
+| **Settings** | The settings page (\`Ctrl ,\`). See [Settings](doc:settings/overview). |
+
+Every menu entry is also a command in the [command palette](doc:search/palette), so you can run any of them by name.`,
+    },
+    {
+      id: "tabs",
+      title: "Tabs",
+      body: `Each open note has a tab. The bar appears when two or more notes are open.
+
+- Click a tab to bring it to the front. \`Ctrl Tab\` and \`Ctrl Shift Tab\` step through them, and \`Ctrl 1\` … \`Ctrl 9\` jump to one.
+- A dot on a tab means unsaved changes. The **×** closes it (\`Ctrl W\` closes the note in front).
+- Right-click a tab for Save, Save as, Copy the file path, Reveal in file manager, Close, Close the others, Close all and Close the ones to the right.
+- Drag a tab onto the document area to show it beside the note in front. See [Split view](doc:split-view/splitting).
+- The **+** at the end of the bar makes a new note.`,
+    },
+    {
+      id: "sidebar",
+      title: "The sidebar",
+      body: `The sidebar has two tabs at the top:
+
+- **Pages**: the pages of the note in front, as a tree. The header shows the note's name and small buttons: select several pages, show or hide the headings under the open page, and **+** to add a page. Below is a filter box: type to narrow the tree by title. Under the open page, its headings and drawings form an *outline*; click one to jump there. All about it in [Pages and directories](doc:pages/tree).
+- **Files**: the [vault folder](doc:pages/files-tab) on disk: folders, notes, Markdown files and canvases. Click a note to open it.
+
+\`Ctrl \\\` hides or shows the sidebar. Drag its right edge to make it wider or narrower (double-click the edge to reset it). See [Sidebar width](doc:pages/sidebar-size).`,
+    },
+    {
+      id: "rail",
+      title: "The slim bar (sidebar hidden)",
+      body: `When the sidebar is hidden (\`Ctrl \\\`, or **View › Show or hide the sidebar**), a slim bar stays where it was, with three buttons: show the sidebar again, open it on **Pages**, or open it on **Files**. That way the sidebar is always one click away, even on a narrow screen.`,
+    },
+    {
+      id: "document-area",
+      title: "The document area",
+      body: `The page in front fills the document area. From top to bottom:
+
+- **The breadcrumb**: the directories above the page (\`Project › Module › Page\`). Click one to go there.
+- **The title** of the page. Click to edit it.
+- **Properties**: typed fields such as status, owner or date. See [Properties](doc:writing/properties).
+- **The blocks**. Hover a block to see its grip (drag it to move the block) and a **+** to add a block below it. Right-click a block for its menu. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
+- **Backlinks and unlinked mentions** at the foot: the pages that link here, and pages that mention this page's title without a link (with **Link it** to make the link). See [Links between pages](doc:writing/links).
+
+By default the page uses the whole width of the document area. **Settings › Appearance › Page width › Paper** shows it at its printed width instead.`,
+    },
+    {
+      id: "status-bar",
+      title: "The status bar",
+      body: `The bar at the bottom shows where the note is saved ("Not saved yet" for a new one), and a summary: the number of pages, words, diagrams and plans in the note. In the diagram studio and the planner it shows a tip for the mouse instead.`,
+    },
+    {
+      id: "overlays",
+      title: "Editors that open over the page",
+      body: `Some things open over the document area. The title bar, tabs and sidebar stay where they are, and \`Esc\` (or **Done** / **Close**) goes back to the page.
+
+| What | How it opens |
+| --- | --- |
+| **Diagram studio** | Double-click a diagram block, or **Edit diagram** on it. See [Diagrams](doc:writing/diagrams). |
+| **Planner** | Double-click a project plan, or **Open planner**. See [The planner](doc:projects/planner). |
+| **Canvas** | Double-click a canvas block, or **Open canvas**. A Drawing page is a canvas that fills the page. See [Drawing](doc:page-types/drawing). |
+| **Graph view** | \`Ctrl G\`, \`Ctrl Shift G\`. See [Graph view](doc:graph/graph-view). |
+| **Settings** | \`Ctrl ,\` or the menu bar. |
+| **Documentation** | \`F1\` or the menu bar. Opening Settings closes it, and the other way round. |
+
+Clicking a page in the sidebar also closes Settings and the documentation.`,
+    },
+    {
+      id: "responsive",
+      title: "Window size and zoom",
+      body: `- **Interface size**: \`Ctrl +\` and \`Ctrl −\` make everything bigger or smaller (70% to 160%), \`Ctrl 0\` goes back to 100%. It is also in [Settings › Appearance](doc:settings/appearance).
+- **Narrow windows** get a compact layout: the menus, tabs and sidebar stay usable, and the settings and this documentation put their lists on top.
+- The window opens large, centred on the screen. Resize it from its edges and corners; double-click the title bar to maximise it or bring it back.`,
+    },
+  ],
+};

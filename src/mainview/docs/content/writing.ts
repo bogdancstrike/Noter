@@ -1,0 +1,321 @@
+/**
+ * Documentation: Writing (blocks, Markdown, code, diagrams as code, links,
+ * properties, bases, tags).
+ */
+import type { DocChapter } from "../types";
+
+export const writing: DocChapter = {
+  id: "writing",
+  title: "Writing",
+  icon: "lucide:pen-line",
+  summary: "Blocks, Markdown as you type, tables, code, diagrams, links, properties and bases.",
+  sections: [
+    {
+      id: "blocks",
+      title: "Blocks",
+      body: `A page is a stack of **blocks**. The kinds:
+
+| Group | Blocks |
+| --- | --- |
+| **Text** | Text (a paragraph), Heading 1, 2 and 3, Quote (with who said it), Code |
+| **Lists and tables** | Bulleted list, Numbered list, To-do list, Table |
+| **Visuals** | Diagram, Sequence diagram, PlantUML diagram, C4 model (Structurizr), Canvas, Graph, Image, Timeline |
+| **Planning** | Project plan, Kanban board, Base |
+| **Linking** | Embed a page or block, Contents |
+| **Layout** | Divider, Cover |
+
+Headings make the page's outline in the sidebar and the contents of a printed file. A **Cover** is a full-page title for printing; **Contents** is a table of contents (gathered from the headings, or written by hand), with page numbers filled in when printed.
+
+Hover a block to see its grip **⠿** (drag to move) and a **+** (add a block below). Right-click a block for insert below, copy, duplicate, delete, turn into, and more.`,
+    },
+    {
+      id: "block-picker",
+      title: "The block picker ( / )",
+      body: `Type \`/\` on an empty line, click **+ Add a block** at the end of the page, or the **+** beside a block. The picker lists every block, grouped as above.
+
+- Type to filter: \`/tab\` finds Table, \`/todo\` the to-do list. Markdown triggers match too: \`#\`, \`-\`, \`[]\`, \` \`\`\` \`, \`>\`, \`---\` and \`![[\`.
+- \`↑\` \`↓\` move, Enter inserts, Esc closes.
+- The entry under the pointer or the arrow keys is **previewed** beside the menu, drawn exactly as it will look.
+
+Diagrams, plans and canvases open their editor as soon as they are inserted; the other blocks take the caret.`,
+    },
+    {
+      id: "markdown",
+      title: "Markdown as you type",
+      body: `Noter is Markdown-first: type Markdown and it becomes the real block or format.
+
+**At the start of a line**, then a space:
+
+| Type | You get |
+| --- | --- |
+| \`#\`, \`##\`, \`###\` | Heading 1, 2, 3 (inside a heading: change its level) |
+| \`-\`, \`*\`, \`+\` | Bulleted list |
+| \`1.\` or \`1)\` | Numbered list |
+| \`[ ]\` or \`[x]\` | To-do item (ticked with \`x\`) |
+| \`>\` | Quote |
+
+**A whole line, then Enter:**
+
+- \` \`\`\` \` (three backticks), or three backticks and a language such as \` \`\`\`python \`: a code block in that language. \` \`\`\`mermaid \`, \` \`\`\`plantuml \` and \` \`\`\`c4 \` draw diagrams.
+- \`---\`: a divider.
+- A table header such as \`| Name | Owner |\`: a table with those columns.
+
+**While writing**, as the closing marker is typed: \`**bold**\`, \`*italic*\`, \`\` \`code\` \`\`, \`~~strike~~\`, \`==highlight==\` and \`[text](https://…)\` for a link.
+
+\`Ctrl Z\` straight after a conversion gives you the characters you typed instead. Backspace at the very start of a heading, quote or list item turns it back into plain text.`,
+    },
+    {
+      id: "paste",
+      title: "Pasting",
+      body: `- **Markdown**: plain text with Markdown structure (headings, lists, fences, tables, rules) comes in as real blocks. A single line keeps its inline formatting.
+- **From web pages and word processors**: anything pasted is cleaned down to the small set of formatting Noter writes, so a note never carries markup it cannot show.
+- **Spreadsheet cells** pasted into a table cell fill the cells from there on, growing the table as needed.
+- **Pictures** pasted with \`Ctrl V\` become image blocks.
+- \`Ctrl Shift V\` pastes the clipboard as plain text, exactly as it is.
+- Copied **blocks** paste below the block you are in (\`Ctrl V\` when no text is selected). See [Moving and copying blocks](doc:writing/moving-blocks).`,
+    },
+    {
+      id: "formatting",
+      title: "Formatting text",
+      body: `Select some words and a small toolbar appears: bold, italic, underline, strike, inline code, a link, **text colour** (nine colours), **highlight** (a coloured wash) and **tag** (a coloured chip, for a status, a version or a host name). \`Ctrl B\`, \`Ctrl I\` and \`Ctrl U\` work too.
+
+Right-click on selected words: Highlight, Bold, Italic, **Link to a page…**, then Cut, Copy, Paste and Delete, with rarer things one level down: **Format ›**, **Search ›** (search every note for the words), **Turn into ›** (heading, quote, list…), and the block's own menu.`,
+    },
+    {
+      id: "lists",
+      title: "Lists and to-dos",
+      body: `- Enter at the end of an item makes the next one; Enter on an empty item ends the list.
+- \`Tab\` and \`Shift Tab\` indent and outdent an item (four levels).
+- Backspace at the start of an item turns it into text.
+- Click a to-do's box to tick it.
+- Hovering a list shows a **New item** strip under it.
+
+A list can be bullets, numbers, to-dos or plain indented lines; change it from the block's menu (**Turn into**).`,
+    },
+    {
+      id: "tables",
+      title: "Tables",
+      body: `| Key | Does |
+| --- | --- |
+| \`Tab\`, \`Shift Tab\` | Next, previous cell. Tab in the last cell adds a row |
+| \`Enter\` | The cell below; on the last row, a new row |
+| \`Ctrl Enter\` | A new row under this one (\`Ctrl Shift Enter\`: above) |
+| Backspace in an empty row's first cell | Removes the row |
+
+Hovering a table shows **New row** and **+** column strips. Right-click a cell to insert or delete rows and columns around it.
+
+**Rows and columns as a whole**: click the grip at the start of a row or the top of a column to pick it (\`Shift\`-click extends). Then \`Ctrl C\`, \`Ctrl X\`, \`Ctrl V\`, \`Ctrl D\` and \`Delete\` act on the pick, and dragging a grip reorders, or moves the rows into another table, a list, or between blocks.
+
+A table has four styles (grid, records, definitions, rows) and an optional header row, from its menu.`,
+    },
+    {
+      id: "code",
+      title: "Code blocks",
+      body: `A code block is a real code editor (CodeMirror) with syntax highlighting. The saved file and the PDF use the same colours.
+
+Type the language in the box at the top right of the block: \`python\`, \`sh\`, \`java\`, \`Dockerfile\`, \`yml\`… Aliases and file names work too (\`py\`, \`bash\`, \`c++\`, \`Cargo.toml\`, \`nginx.conf\`). An unknown name shows a dashed border, and the code stays plain text. The **Syntax** commands in the palette (*Highlight as…*, *Detect language and highlight*) set it for you.
+
+Brackets and quotes close themselves, matching brackets light up, and so does every other copy of the selected word. Long lines scroll sideways.
+
+**Undo** has two levels: inside the block, \`Ctrl Z\` steps through your typing; after you leave it, one \`Ctrl Z\` takes back the whole visit.
+
+The languages Noter knows:`,
+      generated: "languages",
+    },
+    {
+      id: "multiple-cursors",
+      title: "Multiple cursors",
+      body: `Code blocks have Sublime Text's editing keys:
+
+| Keys | Does |
+| --- | --- |
+| \`Ctrl D\` | Select the word, then add the next occurrence |
+| \`Alt F3\` | Select every occurrence |
+| \`Ctrl Shift L\` | Split the selection into lines: a caret at the end of each |
+| \`Ctrl\` click | Add a caret |
+| \`Alt\` drag | Column (rectangular) selection |
+| \`Ctrl Alt ↑\` / \`↓\` | Add a caret on the line above or below |
+| \`Esc\` | Back to one caret |
+| \`Ctrl /\` | Comment or uncomment |
+| \`Ctrl Shift K\` | Delete the line |
+| \`Ctrl Shift ↑\` / \`↓\` | Move the lines |
+| \`Ctrl Shift D\` | Duplicate the line |
+| \`Ctrl L\` | Select the line (again to extend) |
+| \`Ctrl ]\` / \`Ctrl [\` | Indent, outdent |
+| \`Tab\` / \`Shift Tab\` | Indent the selection, or four spaces / outdent |
+
+While the caret is in a code block, the app keys still work for saving, opening, closing, tabs, the palette and Find; \`Ctrl D\` and \`Ctrl B\` belong to the editor there. On Linux, the desktop may take \`Alt\` drag and \`Ctrl Alt ↑ ↓\` for itself.`,
+    },
+    {
+      id: "mermaid",
+      title: "Mermaid diagrams",
+      body: `A code block in the \`mermaid\` language draws its diagram live under the source, in the app's light or dark colours: flowcharts, sequence, class, state, ER, Gantt, pie, mind maps and the rest of Mermaid. Type \` \`\`\`mermaid \` and Enter to start one.
+
+- A syntax error is shown quietly and the last good drawing stays.
+- The source can be hidden, so the page shows only the picture.
+- The saved file, the PDF and the other exports show the picture.
+
+A Mermaid flowchart can also be turned into editable shapes on a canvas: see [Drawing](doc:page-types/drawing).`,
+    },
+    {
+      id: "plantuml",
+      title: "PlantUML",
+      body: `A code block in the \`plantuml\` language (also \`puml\` or \`uml\`), or **/ › PlantUML diagram**, draws with the official PlantUML, **run on this computer**: your diagrams are never sent to a server.
+
+- It needs **Java 11 or newer** (on Debian or Ubuntu: \`sudo apt install default-jre\`). Graphviz is used if it is installed.
+- The first time a PlantUML block is shown, \`plantuml.jar\` (about 28 MB, a pinned version, checked against its checksum) is downloaded once from PlantUML's GitHub release into \`~/.cache/noter/tools\`.
+- It runs sandboxed: \`!include\` of web addresses or files is refused, but the bundled standard library works, for example \`!include <C4/C4_Container>\`.
+
+Errors are shown under the source, and the last good picture stays.`,
+    },
+    {
+      id: "c4",
+      title: "C4 models (Structurizr DSL)",
+      body: `A code block in the \`structurizr\` language (or \`c4\`), or **/ › C4 model (Structurizr)**, holds a model and its views in the Structurizr DSL:
+
+\`\`\`text
+workspace {
+  model {
+    user = person "Customer"
+    shop = softwareSystem "Shop" {
+      web = container "Web app"
+      db = container "Database"
+    }
+    user -> web "Buys from" "HTTPS"
+    web -> db "Reads and writes"
+  }
+  views {
+    systemContext shop { include * autoLayout }
+    container shop { include * autoLayout }
+  }
+}
+\`\`\`
+
+It understands \`person\`, \`softwareSystem\`, \`container\`, \`component\` and relationships (\`a -> b "Uses" "HTTPS"\`), and the views \`systemLandscape\`, \`systemContext\`, \`container\` and \`component\` with \`include *\` and \`autoLayout\`. Each view is drawn as a C4 diagram, so high- and low-level designs stay text that diffs well. The block picker starts it with an example.`,
+    },
+    {
+      id: "images",
+      title: "Images",
+      body: `Drop a picture on the page, paste one with \`Ctrl V\`, or add an **Image** block and choose a file. The picture is stored inside the note, so it travels with it.
+
+From the image's bar: width, alignment, a frame, rounded corners, alt text (for screen readers) and a caption.`,
+    },
+    {
+      id: "diagrams",
+      title: "Diagrams (the studio)",
+      body: `Double-click a diagram block (or **Edit diagram**) to open the **studio** over the document area: a palette on the left, the drawing in the middle, and an inspector on the right for what is selected.
+
+- **Elements**: nodes in 21 shapes, captions, zones (regions, subnets, swimlanes, pools), ERD entities with fields and keys, racks with devices per rack unit, legends, and links (straight, right-angled, curved or zigzag; five dash patterns; thirteen line ends including crow's feet; midpoints and labels).
+- **Icons**: more than 1,500, in eleven sets (Cisco, security, network 3D, generic network, Lucide, Material, AWS, cloud, brands). Device icons take a status colour.
+- **Networks**: a cable rail (console, copper, fibre, serial, coax…), automatic port names, link lights, presets and firewall zones with security levels.
+- **Layout**: Flow, Tree, Grid and Circle arrangements; snapping to the grid and to other elements; grouping; front and back.
+- **Starters** under **Insert**: network, campus, business flow, cloud, entity relationships, BPMN, a rack and a row of racks.
+
+Keys: \`V N E R T Z L H\` pick select, node, entity, rack, text, zone, link and pan; \`C\` wires a cable; Enter or double-click edits; \`Ctrl C X V D\` and \`Delete\`; \`Ctrl G\` groups; \`[\` and \`]\` send back and bring forward; arrows nudge (\`Shift\` five steps, \`Alt\` one unit); \`Alt\` while dragging ignores the grid; \`Ctrl 0\`, \`Ctrl 1\` and \`G\`: actual size, fit, grid. \`Esc\` drops the selection, then closes the studio.`,
+    },
+    {
+      id: "sequences-timelines",
+      title: "Sequence diagrams and timelines",
+      body: `A **sequence diagram** is a UML sequence laid out for you: participants (actor, boundary, control, entity, database), calls, signals, replies, create and destroy, activation bars, notes, dividers and nested \`alt\`, \`opt\`, \`loop\`, \`par\`, \`break\` and \`critical\` fragments. Edit it from its panel. **Insert** has three starters.
+
+A **timeline** is a simple Gantt strip: named columns, a bar per row and a "you are here" marker. Drag a bar to move it, its end to stretch it; drag across an empty row to draw a bar; \`Ctrl\`-drag puts down a copy; drag a row's grip to move the row.`,
+    },
+    {
+      id: "links",
+      title: "Links between pages",
+      body: `- Type \`[[\` and part of a page's title: a list of matching pages appears; Enter, Tab or a click picks one, and \`]]\` takes the best match. The link shows the page's title.
+- Or select words and choose **Link to a page…** from the right-click menu or the toolbar.
+- \`Ctrl\`-click a link to follow it. Hold \`Ctrl\` over it to [preview](doc:writing/hover-preview) the page.
+- **Backlinks**: at the foot of every page, the pages that link to it.
+- **Unlinked mentions**: pages whose text has this page's title without a link; **Link it** turns the mention into a link.
+
+Links to web addresses: select the words and use the link button, or type \`[text](https://…)\`. Links also come in from Markdown and Obsidian vaults: see [Obsidian](doc:import-export/obsidian).`,
+    },
+    {
+      id: "mentions",
+      title: "Mentions and dates ( @ )",
+      body: `Type \`@\` at the start of a line or after a space. A list opens at the caret with:
+
+- the note's **pages**, filtered by what you type after the \`@\`, which make a **mention**: a chip that links to the page (click it to go there). Mentions count as links, for backlinks and the graph, where they are drawn dashed;
+- **Today**, **Tomorrow** and **Yesterday**, and **Pick a date…** (a calendar), which insert the date as \`YYYY-MM-DD\`;
+- **Create page**, when no page matches what you typed.
+
+\`↑\` \`↓\` move, Enter or Tab choose, Esc closes and leaves what you typed.`,
+    },
+    {
+      id: "hover-preview",
+      title: "Previewing a link",
+      body: `Hold \`Ctrl\` (\`Cmd\` on a Mac) over a page link, an @-mention or a backlink: a popover shows the page's title, the directories above it and its first blocks, with an **Open** button. A link to another note in the vault shows the file's name and **Open**.
+
+It closes when you press Esc, move away, or let go of \`Ctrl\` with the pointer outside it.`,
+    },
+    {
+      id: "embeds",
+      title: "Embeds",
+      body: `An **embed** shows another page, or one block of another page, live in place: change the original and every embed of it changes too. Embeds are read-only; click an embed's header, or double-click its content, to go to the original.
+
+- **Insert › Embed a page or block…** or **/ › Embed** (the trigger \`![[\` works in the picker): pick a page, then the whole page or one block.
+- A block's menu: **Copy link to block** (paste it anywhere for an embed), and **Embed this block on another page…**.
+- On an embed: **Pick another…** and **Go to the original**.
+
+An embed of something deleted, or one that would show itself, says so plainly and offers to pick another or remove it. Embeds nest up to four deep. Printed, an embed shows the original's content with a small "↪ Page" line.`,
+    },
+    {
+      id: "properties",
+      title: "Properties",
+      body: `Under a page's title, **properties** hold typed facts about the page: status, owner, date, tags…
+
+| Type | Holds |
+| --- | --- |
+| Text | Any words |
+| Number | A number |
+| Date | A date, picked from a calendar |
+| List | Several values (tags, people) |
+| Checkbox | Yes or no |
+
+**Add property** adds one; each property's menu renames it, changes its type (the value is converted) or removes it. Many templates come with properties filled in, so [Bases](doc:writing/bases) can list and group those pages. Properties are written as YAML front matter in Markdown exports, and read back from it.`,
+    },
+    {
+      id: "bases",
+      title: "Bases (tables of pages)",
+      body: `A **base** is a live table of pages, built from their properties, like a small database. **Insert › Base (a table of pages)**, or **/ › Base**. A new base looks at the pages under the page it sits on and shows every property they have.
+
+The toolbar:
+
+- **Search** (the magnifier) filters rows by title, path and values as you type.
+- **Table**, **Cards** or **Board** switch the layout. A board needs a group and makes a column per value; drag cards between columns to change the property (see [Kanban board](doc:page-types/kanban)).
+- **Scope**: *Under this page*, *Under another page…* or *Whole note*.
+- **Filter**: conditions such as *is*, *is not*, *contains*, *is empty*, greater or less than, *before* or *after* a date (or \`today\`), *checked*, matched as **all** or **any**.
+- **Sort**: one or more keys. Clicking a column header sorts too (again to reverse, a third time to stop).
+- **Group** by a property. A page whose list property holds two values appears in both groups.
+- **Columns**: which fields to show and in what order. Besides properties: Title, Path, Level, Blocks and Words.
+
+Click a title to open the page. Double-click a cell to edit the property in place (Enter saves, Esc cancels). Printed, a base is a table per group with links to the pages. The **Decision log** template is a worked example: an ADR index grouped by status.`,
+    },
+    {
+      id: "tags",
+      title: "Tags",
+      body: `A page's tags are:
+
+- its \`tags\` property (a list), and
+- the tags in its text: **tag chips** (select words, then the tag button in the toolbar, in one of nine colours), and plain words written with a leading hash, such as \`#design\`.
+
+Tags can nest with a slash (\`#area/network\`). The [graph view](doc:graph/modes) can show pages by tag, or as a tree of tags. In Markdown imports and exports, tags in the text and the \`tags\` front matter are kept.`,
+    },
+    {
+      id: "moving-blocks",
+      title: "Moving and copying blocks",
+      body: `- **Drag** a block by its grip **⠿** to move it; drop it on a page in the sidebar to send it there. Hold \`Ctrl\` to copy instead.
+- **Pick several**: drag across blocks, or \`Shift\`-click; \`Ctrl A\` (twice while typing) picks every block on the page. \`Delete\` removes the pick, \`Esc\` drops it.
+- With no text selected, \`Ctrl C\` and \`Ctrl X\` copy or cut the block the caret is in (or the picked blocks), and \`Ctrl V\` pastes them below, even in a note in another tab. \`Ctrl D\` duplicates.
+- Rows, list items, blocks and pages turn into one another where they land: rows dropped in a list become items, a page dropped between blocks pours its blocks in.
+
+Every drop or paste is one undo step.`,
+    },
+    {
+      id: "undo",
+      title: "Undo and redo",
+      body: `\`Ctrl Z\` undoes, \`Ctrl Shift Z\` (or \`Ctrl Y\`) redoes. A spell of typing is one step, as is each drop, paste, move, delete, replace-all and plugin command. Each note has its own history. Undoing back to the saved state clears the unsaved mark (and its draft).`,
+    },
+  ],
+};

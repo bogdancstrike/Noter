@@ -23,6 +23,7 @@ import { templateById } from "../shared/notetemplates";
 import { clear, h, inlineRename, isSecondClick, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { file, rpc, state } from "./state";
 import { QUICK_TEMPLATES } from "./sidebar";
+import { quickPick } from "./commandpalette";
 import { docFor, templateGallery, type TemplateChoice } from "./templategallery";
 
 /** How long a listing is trusted before the next paint fetches again. */
@@ -36,6 +37,9 @@ let failure = "";
 /** The folder "New note here" and "New folder" use: the last one picked, or the root. */
 let targetFolder: string | null = null;
 let focusPath: string | null = null;
+/** Files and folders picked with Ctrl/Shift-click. */
+const picked = new Set<string>();
+let pickAnchor: string | null = null;
 const hosts = new Set<HTMLElement>();
 
 const open = new Set<string>(readOpen());
@@ -147,6 +151,11 @@ function render(host: HTMLElement): void {
     event.preventDefault();
     const row = (event.target as HTMLElement).closest<HTMLElement>(".vault__row");
     const node = row ? findNode(row.dataset.path!) : null;
+    if (node && picked.size > 1 && picked.has(node.path)) {
+      menuAt(event.clientX, event.clientY, pickedMenu());
+      return;
+    }
+    if (picked.size) clearPicked();
     menuAt(event.clientX, event.clientY, node ? nodeMenu(node) : folderMenu(listing.root));
   };
   const root = listing?.root ?? "";
@@ -235,6 +244,7 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
         isFolder ? "vault__row--folder" : `vault__row--${node.kind}`,
         current ? "vault__row--on" : "",
         onPath ? "is-path" : "",
+        picked.has(node.path) ? "is-selected" : "",
         isFolder && targetFolder === node.path && !state.path?.startsWith(`${node.path}/`) && !pathOpen() ? "vault__row--target" : "",
       ]
         .filter(Boolean)
@@ -243,7 +253,14 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       dataset: { path: node.path, kind: node.kind },
       style: { "--depth": String(level - 1) },
       draggable: "true",
-      onClick: () => {
+      onClick: (event: MouseEvent) => {
+        // Ctrl-click picks several; Shift-click a run of rows.
+        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+          pickPath(node.path, event.shiftKey);
+          return;
+        }
+        if (picked.size) clearPicked();
+        pickAnchor = node.path;
         // Double-click renames in place.
         if (isSecondClick(`file:${node.path}`)) {
           // Undo what the first click did to a folder (it opened or closed it).
@@ -255,6 +272,9 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       },
       onDragstart: (event: DragEvent) => {
         dragging = node.path;
+        // Dragging one of several picked rows moves them all.
+        draggingMany = picked.size > 1 && picked.has(node.path) ? [...picked] : [];
+        for (const path of draggingMany) rowFor(path)?.classList.add("vault__row--dragging");
         event.dataTransfer?.setData("text/plain", node.path);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
         row.classList.add("vault__row--dragging");
@@ -272,6 +292,11 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     h("span.vault__label", { text: shownName(node) }),
   );
   row.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && picked.size) {
+      event.preventDefault();
+      clearPicked();
+      return;
+    }
     if (event.key === "F2") {
       event.preventDefault();
       startRename(node);
@@ -279,7 +304,7 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
   });
   row.addEventListener("dragover", (event) => {
     const into = dropFolder(node);
-    if (!dragging || !into || !canDrop(dragging, into)) return;
+    if (!dragging || !into || !(draggingMany.length ? draggingMany.some((path) => canDrop(path, into)) : canDrop(dragging, into))) return;
     event.preventDefault();
     event.stopPropagation();
     clearDropMarks();
@@ -291,7 +316,8 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     if (!dragging || !into) return;
     event.preventDefault();
     event.stopPropagation();
-    void moveTo(dragging, into);
+    if (draggingMany.length) void moveMany(draggingMany, into);
+    else void moveTo(dragging, into);
   });
   tree.append(row);
   if (expanded) for (const child of node.children ?? []) addRow(tree, child, level + 1);
@@ -443,6 +469,122 @@ async function moveTo(path: string, folder: string): Promise<void> {
   saveOpen();
   toast(result.message, "ok");
   await refreshVault();
+}
+
+/* ------------------------------------------------------------------ *
+ * Several files at once
+ * ------------------------------------------------------------------ */
+
+let draggingMany: string[] = [];
+
+function rowFor(path: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>(".vault__row")].find((row) => row.dataset.path === path);
+}
+
+/** Marks the picked rows in place: no repaint, so focus and scrolling stay. */
+function markPicked(): void {
+  for (const row of document.querySelectorAll<HTMLElement>(".vault__row")) {
+    const on = picked.has(row.dataset.path!);
+    row.classList.toggle("is-selected", on);
+  }
+}
+
+function clearPicked(): void {
+  picked.clear();
+  markPicked();
+}
+
+function pickPath(path: string, range: boolean): void {
+  if (range && pickAnchor) {
+    const rows = [...(rowFor(path)?.closest(".vault__tree")?.querySelectorAll<HTMLElement>(".vault__row") ?? [])].map((row) => row.dataset.path!);
+    const from = rows.indexOf(pickAnchor);
+    const to = rows.indexOf(path);
+    if (from !== -1 && to !== -1) for (let at = Math.min(from, to); at <= Math.max(from, to); at += 1) picked.add(rows[at]!);
+  } else if (picked.has(path)) picked.delete(path);
+  else picked.add(path);
+  if (!range) pickAnchor = path;
+  markPicked();
+}
+
+/** Every folder of the vault, for "Move into…". */
+function allFolders(): string[] {
+  const out: string[] = [];
+  const walk = (node: VaultNode) => {
+    if (node.kind !== "folder") return;
+    out.push(node.path);
+    for (const child of node.children ?? []) walk(child);
+  };
+  if (listing) {
+    out.push(listing.root);
+    for (const node of listing.tree ?? []) walk(node);
+  }
+  return out;
+}
+
+/** Moves several files and folders into one folder; the ones that can't go are skipped. */
+async function moveMany(paths: string[], folder: string): Promise<void> {
+  dragging = null;
+  draggingMany = [];
+  clearDropMarks();
+  // A folder that is moving takes what is inside it along.
+  const tops = paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`)));
+  let moved = 0;
+  for (const path of tops) {
+    if (!canDrop(path, folder)) continue;
+    const result = await rpc.vaultMove({ path, folder });
+    if (!result.path) continue;
+    moved += 1;
+    if (state.path === path) state.path = result.path;
+    else if (state.path?.startsWith(`${path}/`)) state.path = result.path + state.path.slice(path.length);
+  }
+  if (listing && folder !== listing.root) open.add(folder);
+  saveOpen();
+  picked.clear();
+  toast(moved ? `Moved ${moved} item${moved === 1 ? "" : "s"} to ${baseName(folder)}` : "Nothing could be moved there", moved ? "ok" : "error");
+  await refreshVault();
+}
+
+/** The right-click menu for several picked files. */
+function pickedMenu(): MenuEntry[] {
+  const paths = [...picked];
+  const notes = paths.map((path) => findNode(path)).filter((node): node is VaultNode => !!node && node.kind !== "folder");
+  const ic = (name: string) => iconSvg(name, 14);
+  return [
+    { group: `${paths.length} selected` },
+    {
+      label: notes.length === 1 ? "Open" : `Open ${notes.length} notes`,
+      icon: ic("lucide:file-text"),
+      disabled: !notes.length,
+      run: async () => {
+        for (const node of notes) await file.open(node.path);
+      },
+    },
+    {
+      label: "Move into…",
+      icon: ic("lucide:move"),
+      run: async () => {
+        const root = listing?.root ?? "";
+        const choice = await quickPick(
+          `Move ${paths.length} items into`,
+          allFolders().map((folder) => ({
+            value: folder,
+            label: folder === root ? `${baseName(root)} (the vault's top folder)` : baseName(folder),
+            hint: folder === root ? "" : folder.slice(root.length + 1),
+            icon: "lucide:folder",
+          })),
+          { placeholder: "Which folder?" },
+        );
+        if (choice) await moveMany(paths, choice);
+      },
+    },
+    {
+      label: "Copy the paths",
+      icon: ic("lucide:copy"),
+      run: () => void navigator.clipboard.writeText(paths.join("\n")).then(() => toast("Paths copied", "ok")),
+    },
+    { separator: true },
+    { label: "Clear the selection", shortcut: "Esc", run: () => clearPicked() },
+  ];
 }
 
 /* ------------------------------------------------------------------ *

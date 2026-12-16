@@ -36,10 +36,12 @@ export default {
       "src/mainview/planner.css": "views/mainview/planner.css",
       "src/mainview/code.css": "views/mainview/code.css",
       "src/mainview/embed-base.css": "views/mainview/embed-base.css",
+      "src/mainview/kanban.css": "views/mainview/kanban.css",
       "src/mainview/graph.css": "views/mainview/graph.css",
       "src/mainview/vault.css": "views/mainview/vault.css",
       "src/mainview/canvas.css": "views/mainview/canvas.css",
       "src/mainview/shell.css": "views/mainview/shell.css",
+      "src/mainview/splitview.css": "views/mainview/splitview.css",
       "src/mainview/commandpalette.css": "views/mainview/commandpalette.css",
       "src/mainview/icon.png": "views/mainview/icon.png",
       // Mermaid's own prebuilt bundle, loaded only when a Mermaid code

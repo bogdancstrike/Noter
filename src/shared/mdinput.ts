@@ -294,10 +294,45 @@ export function looksLikeMarkdown(text: string): boolean {
 }
 
 /* ------------------------------------------------------------------ *
- * Mermaid
+ * Mermaid, PlantUML and C4
  * ------------------------------------------------------------------ */
 
 /** A code block whose language is Mermaid: drawn live, and as a picture in the saved file. */
 export function isMermaid(language: string): boolean {
   return language.trim().toLowerCase() === "mermaid";
+}
+
+/** The code-block languages drawn as diagrams, and what draws each. */
+export type DiagramLanguage = "mermaid" | "plantuml" | "structurizr";
+
+const DIAGRAM_LANGUAGES: Record<string, DiagramLanguage> = {
+  mermaid: "mermaid",
+  plantuml: "plantuml",
+  puml: "plantuml",
+  uml: "plantuml",
+  structurizr: "structurizr",
+  c4: "structurizr",
+};
+
+/** The friendly name of each diagram language, for labels and messages. */
+export const DIAGRAM_LANGUAGE_LABEL: Record<DiagramLanguage, string> = {
+  mermaid: "Mermaid",
+  plantuml: "PlantUML",
+  structurizr: "C4 (Structurizr)",
+};
+
+/**
+ * Which diagram a code block's language means, or null for ordinary
+ * code. Mermaid draws in the view, PlantUML on the Bun side
+ * (`bun/plantuml.ts`), and Structurizr DSL is turned into Mermaid's C4
+ * diagrams (`shared/structurizr.ts`). All three show their picture under
+ * the source and cache it on the block for the saved file.
+ */
+export function diagramLanguage(language: string): DiagramLanguage | null {
+  return DIAGRAM_LANGUAGES[language.trim().toLowerCase()] ?? null;
+}
+
+/** A code block drawn as a picture: Mermaid, PlantUML or Structurizr. */
+export function isDiagramCode(language: string): boolean {
+  return diagramLanguage(language) !== null;
 }

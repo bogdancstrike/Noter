@@ -1,6 +1,8 @@
+import type { Look } from "./personalize";
 import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
+import type { SavedPaneLayout } from "./panes";
 
 /* ------------------------------------------------------------------ *
  * A note is a document: pages of blocks.
@@ -729,7 +731,8 @@ export type BlockKind =
   | "embed"
   | "base"
   | "canvas"
-  | "graph";
+  | "graph"
+  | "board";
 
 export interface HeadingBlock {
   kind: "heading";
@@ -812,12 +815,13 @@ export interface CodeBlock {
   text: string;
   language: string;
   /**
-   * Mermaid only (`language` "mermaid"): the last good render, light
+   * Diagram languages only (Mermaid, PlantUML, C4/Structurizr; see
+   * `diagramLanguage` in mdinput.ts): the last good render, light
    * theme, cached by the editor so the saved file and print show the
-   * diagram without running Mermaid. Kept only if it is a clean SVG.
+   * diagram without running a renderer. Kept only if it is a clean SVG.
    */
   svg?: string;
-  /** Mermaid only: show the diagram without its source. */
+  /** Diagram languages only: show the diagram without its source. */
   hideSource?: boolean;
 }
 
@@ -1322,7 +1326,8 @@ export type Block =
   | EmbedBlock
   | BaseBlock
   | CanvasBlock
-  | GraphBlock;
+  | GraphBlock
+  | BoardBlock;
 
 /** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
 export interface CanvasFile {
@@ -1399,6 +1404,67 @@ export interface GraphBlock {
   caption: string;
 }
 
+/* ---- Kanban boards (operations in shared/kanban.ts) ---- */
+
+/** A checklist item on a card; `children` nest without limit. */
+export interface Subtask {
+  id: string;
+  title: string;
+  done: boolean;
+  children: Subtask[];
+}
+
+/** A remark on a card (or a page shown as one): `at` is an ISO timestamp. */
+export interface CardComment {
+  id: string;
+  author?: string;
+  text: string;
+  at: string;
+}
+
+/**
+ * A file on a card. `src` is a data URI (the note carries it, as the
+ * picture block does) or a path in the vault; `mime` says what it is.
+ */
+export interface CardAttachment {
+  id: string;
+  name: string;
+  src: string;
+  mime: string;
+}
+
+export interface KanbanColumn {
+  id: string;
+  title: string;
+}
+
+/** A task on a board block. `column` is a `KanbanColumn` id. */
+export interface KanbanCard {
+  id: string;
+  title: string;
+  column: string;
+  /** `YYYY-MM-DD`, or null for none. */
+  deadline: string | null;
+  description: RichText;
+  subtasks: Subtask[];
+  comments: CardComment[];
+  attachments: CardAttachment[];
+  labels: string[];
+}
+
+/**
+ * A kanban board of its own tasks (not pages; a base shows pages as a
+ * board instead). Columns are in order; cards are one list, and a
+ * column's cards are the ones naming it, in list order.
+ */
+export interface BoardBlock {
+  kind: "board";
+  id: string;
+  title: string;
+  columns: KanbanColumn[];
+  cards: KanbanCard[];
+}
+
 export type BaseScope = "note" | "subtree";
 export type BaseOp =
   | "is"
@@ -1446,6 +1512,12 @@ export interface BaseBlock {
   columns: string[];
   view: BaseView;
   search: string;
+  /**
+   * The board layout's own columns: values of `groupBy`, in order. The
+   * board shows these, then any other value the pages have. Renaming or
+   * adding a column on the board writes here.
+   */
+  boardColumns: string[];
 }
 
 /**
@@ -1495,6 +1567,11 @@ export interface DocPage {
    * group pages by them. Empty for most pages.
    */
   properties: PageProperty[];
+  /**
+   * Remarks on the page, added where a base board shows it as a card.
+   * Absent on most pages (and then not written out).
+   */
+  comments?: CardComment[];
   blocks: Block[];
 }
 
@@ -1695,6 +1772,8 @@ export interface AppSettings {
    * unless the person picks another, an Obsidian vault for instance.
    */
   vaultFolder: string;
+  /** Personalization: accent, colour scheme, fonts, sizes (see shared/personalize.ts). */
+  look: Look;
 }
 
 /** One entry of the Files explorer: a folder, or a note it can open. */
@@ -1749,6 +1828,11 @@ export interface SessionRecord {
   active: number;
   tabs: SessionTab[];
   savedAt: string;
+  /**
+   * The split view's panes, naming tabs by index (`shared/panes.ts`).
+   * Absent when the document area was not split; older files lack it.
+   */
+  layout?: SavedPaneLayout;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1807,6 +1891,17 @@ export type AppRPC = {
       };
       /** Files the desktop asked Noter to open before the window was ready. */
       takeOpenRequests: { params: Record<string, never>; response: { paths: string[] } };
+      /**
+       * A PlantUML code block drawn locally by plantuml.jar under Java
+       * (`bun/plantuml.ts`; the jar is downloaded once, nothing else
+       * leaves the machine). `svg` is null with a `message` when it could
+       * not be drawn; `pending` means "the jar is still downloading, ask
+       * again shortly".
+       */
+      renderPlantUml: {
+        params: { source: string; dark: boolean };
+        response: { svg: string | null; message: string; pending?: boolean };
+      };
       /** Whether this machine can read .mpp files, and what is missing if not. */
       projectTools: {
         params: Record<string, never>;

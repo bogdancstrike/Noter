@@ -14,11 +14,16 @@
  *               { "path": null, "draft": "draft…", "format": "noter",
  *                 "pageId": "p…" } ] }
  *
+ * When the document area was split, `"layout"` holds the panes, each
+ * naming a tab by its index (`shared/panes.ts`); it is optional, so a
+ * file written before split view reads as one pane.
+ *
  * Everything read back goes through `normalizeSession`, so a damaged or
  * hand-edited file degrades to fewer tabs, never to a failed start.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { normalizeSavedLayout } from "../shared/panes";
 import type { SessionRecord, SessionTab } from "../shared/types";
 import { DRAFTS_DIR } from "./drafts";
 import { ROOT_DIR } from "./files";
@@ -46,6 +51,8 @@ export function normalizeSession(raw: unknown): SessionRecord {
   const rawActive = typeof input.active === "number" && Number.isInteger(input.active) ? input.active : 0;
   const tabs: SessionTab[] = [];
   const paths = new Set<string>();
+  /** Old tab index -> its index among the tabs kept, for the layout. */
+  const kept = new Map<number, number>();
   let active = 0;
   list.forEach((entry, index) => {
     if (tabs.length >= SESSION_TAB_LIMIT || !entry || typeof entry !== "object") return;
@@ -57,6 +64,7 @@ export function normalizeSession(raw: unknown): SessionRecord {
     if (path) paths.add(path);
     // The tab in front, or the last one kept before it if it was dropped.
     if (index <= rawActive) active = tabs.length;
+    kept.set(index, tabs.length);
     tabs.push({
       path,
       draft,
@@ -64,11 +72,13 @@ export function normalizeSession(raw: unknown): SessionRecord {
       pageId: typeof tab.pageId === "string" && tab.pageId ? tab.pageId : null,
     });
   });
+  const layout = normalizeSavedLayout(input.layout, tabs.length, (tab) => kept.get(tab) ?? null);
   return {
     version: 1,
     active: tabs.length ? Math.min(active, tabs.length - 1) : 0,
     tabs,
     savedAt: typeof input.savedAt === "string" ? input.savedAt : "",
+    ...(layout ? { layout } : {}),
   };
 }
 
@@ -85,6 +95,7 @@ export function pruneSession(
 ): { session: SessionRecord; missing: string[] } {
   const missing: string[] = [];
   const tabs: SessionTab[] = [];
+  const kept = new Map<number, number>();
   let active = 0;
   session.tabs.forEach((tab, index) => {
     const draft = tab.draft && hasDraft(tab.draft) ? tab.draft : null;
@@ -94,10 +105,14 @@ export function pruneSession(
       return;
     }
     if (index <= session.active) active = tabs.length;
+    kept.set(index, tabs.length);
     tabs.push({ ...tab, draft, path: tab.path });
   });
+  // The panes follow their tabs; a pane whose tab is gone goes too.
+  const { layout: _old, ...rest } = session;
+  const layout = normalizeSavedLayout(session.layout, tabs.length, (tab) => kept.get(tab) ?? null);
   return {
-    session: { ...session, tabs, active: tabs.length ? Math.min(active, tabs.length - 1) : 0 },
+    session: { ...rest, tabs, active: tabs.length ? Math.min(active, tabs.length - 1) : 0, ...(layout ? { layout } : {}) },
     missing,
   };
 }

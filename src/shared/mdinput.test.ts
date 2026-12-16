@@ -8,6 +8,7 @@ import {
   blocksForLine,
   hasInlineMarkdown,
   inlineMatch,
+  diagramLanguage,
   isMermaid,
   lineShortcut,
   looksLikeMarkdown,
@@ -323,5 +324,26 @@ describe("Mermaid", () => {
     const without = documentMarkup(docWith(code(source, "mermaid")));
     expect(without).toContain("<pre");
     expect(without).not.toContain("Mermaid diagram");
+  });
+});
+
+describe("PlantUML and C4 code blocks", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><text>A</text></g></svg>';
+  const docWith = (block: CodeBlock): NoterDoc => ({ ...emptyDoc(), pages: [newPage("P", [block])] });
+
+  test("the languages that draw, by any of their names", () => {
+    expect(diagramLanguage("Mermaid")).toBe("mermaid");
+    expect(["plantuml", "PUML", " uml "].map(diagramLanguage)).toEqual(["plantuml", "plantuml", "plantuml"]);
+    expect(["structurizr", "C4"].map(diagramLanguage)).toEqual(["structurizr", "structurizr"]);
+    expect(diagramLanguage("python")).toBeNull();
+  });
+
+  test("their cached picture and source toggle survive loading, and print as a picture", () => {
+    for (const [language, alt] of [["puml", "PlantUML diagram"], ["c4", "C4 (Structurizr) diagram"]] as const) {
+      const block = { ...code("A -> B", language), svg, hideSource: true };
+      const loaded = normalizeDoc(JSON.parse(JSON.stringify(docWith(block))))!;
+      expect(loaded.pages[0]!.blocks[0]).toMatchObject({ svg, hideSource: true });
+      expect(documentMarkup(loaded)).toContain(`alt="${alt}"`);
+    }
   });
 });

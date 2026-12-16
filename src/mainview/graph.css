@@ -1,8 +1,7 @@
 /* ------------------------------------------------------------------
-   The graph view (mainview/graphview.ts): a full-window dialog.
-
-   Chrome colours only, from the theme's variables. The dots' own
-   colours (one per top-level page) are set inline by the view.
+   The graph view (mainview/graphview.ts): an overlay over the document
+   area. The graph itself is drawn on a canvas, which reads the theme's
+   colours through a probe element; these rules style the chrome.
    ------------------------------------------------------------------ */
 
 .graph {
@@ -78,16 +77,6 @@
 
 .graph__field[hidden] {
   display: none;
-}
-
-.graph__depth {
-  width: 80px;
-  accent-color: var(--accent);
-}
-
-.graph__depthout {
-  min-width: 1ch;
-  color: var(--text);
 }
 
 .graph__field input[type="checkbox"] {
@@ -174,160 +163,50 @@
   display: none;
 }
 
-.graph__svg {
+.graph__canvas {
   display: block;
   width: 100%;
   height: 100%;
   cursor: grab;
   touch-action: none;
   user-select: none;
+  outline: none;
 }
 
-.graph__svg--panning {
-  cursor: grabbing;
-}
-
-.graph__edge {
-  stroke: var(--muted);
-  stroke-width: 1.2;
-  stroke-opacity: 0.55;
-  vector-effect: non-scaling-stroke;
-  transition: stroke-opacity var(--speed, 120ms) ease;
-}
-
-.graph__edge--tree {
-  stroke-dasharray: 3 3;
-  stroke-opacity: 0.22;
-}
-
-/* An @-mention: a link, dashed. */
-.graph__edge--mention {
-  stroke-dasharray: 5 3;
-}
-
-/* A tag to the pages that carry it, and a tag to the tags nested in it. */
-.graph__edge--tag,
-.graph__edge--tagtree {
-  stroke: var(--accent);
-  stroke-opacity: 0.4;
-}
-
-.graph__edge--tagtree {
-  stroke-width: 1.6;
-  stroke-opacity: 0.6;
-}
-
-/* In "Tree by tags", a page's other tags. */
-.graph__edge--also {
-  stroke: var(--accent);
-  stroke-dasharray: 1 4;
-  stroke-opacity: 0.3;
-}
-
-.graph__node {
+.graph__canvas--over {
   cursor: pointer;
 }
 
-.graph__node--tag rect {
-  fill: var(--accent-dim);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  transition: opacity var(--speed, 120ms) ease;
+.graph__canvas--panning {
+  cursor: grabbing;
 }
 
-.graph__node--tag text {
-  fill: var(--accent);
-  font-weight: 600;
+/* The canvas draws its own focus ring, round the focused dot; this one
+   frames the drawing so it is clear the keys go there. */
+.graph__canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
-.graph__node--untagged rect {
-  fill: var(--raised);
-  stroke: var(--muted);
-  stroke-dasharray: 2 2;
-}
-
-.graph__node--untagged text {
-  fill: var(--muted);
-}
-
-.graph__node--selected rect {
-  stroke-width: 3;
-}
-
-.graph__node circle {
-  stroke: var(--bg);
-  stroke-width: 1.5;
-  transition: opacity var(--speed, 120ms) ease;
-}
-
-.graph__node text {
-  fill: var(--text-dim);
-  font-size: 11px;
-  paint-order: stroke;
-  stroke: var(--bg);
-  stroke-width: 3px;
-  stroke-linejoin: round;
+/* Read by the view to colour the canvas from the theme. */
+.graph__probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
   pointer-events: none;
-  transition: opacity var(--speed, 120ms) ease;
 }
 
-.graph__node--current circle {
-  stroke: var(--text);
-  stroke-width: 2.5;
-}
-
-.graph__node--centre circle {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-
-/* Find: the matches ring, the rest step back a little. */
-.graph__svg--finding .graph__node {
-  opacity: 0.45;
-}
-
-.graph__svg--finding .graph__node--match {
-  opacity: 1;
-}
-
-.graph__node--match circle,
-.graph__node--match rect {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-
-.graph__svg--finding .graph__node--match text {
-  opacity: 1;
-  fill: var(--text);
-  font-weight: 600;
-}
-
-/* Zoomed far out, the labels would be a smear: they come back on hover. */
-.graph__svg--far .graph__node text {
-  opacity: 0;
-}
-
-/* Hovering a dot: it and its neighbours stay, the rest fade. */
-.graph__svg--focus .graph__node {
-  opacity: 0.18;
-}
-
-.graph__svg--focus .graph__node--hot {
-  opacity: 1;
-}
-
-.graph__svg--focus .graph__node--hot text {
-  opacity: 1;
-  fill: var(--text);
-}
-
-.graph__svg--focus .graph__edge {
-  stroke-opacity: 0.08;
-}
-
-.graph__svg--focus .graph__edge--hot {
-  stroke: var(--accent);
-  stroke-opacity: 0.9;
+/* For screen readers only: the keys, and the focused page as it changes. */
+.graph__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .graph__legend {
@@ -385,6 +264,11 @@
 
 .graph__swatch--also {
   border-top: 2px dotted var(--accent);
+}
+
+.graph__swatch--orphan {
+  background: var(--muted);
+  opacity: 0.5;
 }
 
 /* ---- a clicked tag's pages ---- */
@@ -504,16 +388,8 @@
   color: var(--text-dim);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .graph__edge,
-  .graph__node circle,
-  .graph__node rect,
-  .graph__node text {
-    transition: none;
-  }
-}
-
-/* The Display panel: drawing options, dropped under the bar on the right. */
+/* The Display panel: dropped under the bar on the right, in collapsible
+   sections (Filters, Groups, Display, Forces). */
 .graph__bar {
   position: relative;
 }
@@ -524,9 +400,11 @@
   top: calc(100% + 6px);
   z-index: 5;
   display: grid;
-  gap: 10px;
-  min-width: 260px;
-  padding: 12px;
+  gap: 2px;
+  width: 290px;
+  max-height: calc(100vh - var(--overlay-top, 38px) - 90px);
+  overflow: auto;
+  padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -537,13 +415,131 @@
   display: none;
 }
 
+.graph__section + .graph__section {
+  border-top: 1px solid var(--line-soft, var(--line));
+}
+
+.graph__sectionhead {
+  padding: 7px 0;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.graph__sectionbody {
+  display: grid;
+  gap: 9px;
+  padding: 2px 0 12px;
+}
+
 .graph__panelrow {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 
 .graph__panel .graph__filter {
   width: 100%;
+}
+
+.graph__slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--text-dim);
+}
+
+.graph__slider[hidden] {
+  display: none;
+}
+
+.graph__range {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.graph__rangeout {
+  grid-row: 1;
+  grid-column: 2;
+  min-width: 3ch;
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.graph__groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.graph__groups:empty {
+  display: none;
+}
+
+.graph__group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph__panel .graph__groupquery {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.graph__groupcolor {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.graph__groupcolor::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.graph__groupcolor::-webkit-color-swatch {
+  border: none;
+  border-radius: 50%;
+}
+
+.graph__hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* "Reveal in sidebar": the page's row glows a moment. */
+.tree__row.graph-revealed {
+  animation: graph-reveal 1.5s ease-out;
+}
+
+@keyframes graph-reveal {
+  0%,
+  40% {
+    background: var(--accent-dim);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree__row.graph-revealed {
+    animation: none;
+    background: var(--accent-dim);
+  }
 }
 
 /* "Showing 5 chosen pages ×": the graph is limited to some pages; a click shows them all. */
@@ -559,6 +555,10 @@
   color: var(--text);
   font: inherit;
   cursor: pointer;
+}
+
+.graph__chip[hidden] {
+  display: none;
 }
 
 .graph__chip:hover {

@@ -7,6 +7,7 @@ import { renderDiagram } from "../shared/render";
 import { sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { renderSequence } from "../shared/sequence";
 import { graphSvg } from "../shared/graphsvg";
+import { cardDone, columnCards } from "../shared/kanban";
 import type {
   Block,
   ContentsBlock,
@@ -1075,6 +1076,20 @@ class DocxWriter {
       case "graph":
         this.pendingBookmarks.push(block.id);
         return this.figure(block.id, graphSvg(this.doc, block.pageIds, block.mode, { title: block.caption }), block.caption, section);
+      // A board: each column in bold, its cards as bullets (✓ once done).
+      case "board":
+        return (
+          (block.title ? this.p(textRun(block.title, { bold: true })) : "") +
+          block.columns
+            .map(
+              (column) =>
+                this.p(textRun(column.title, { bold: true, size: this.base * 0.85 })) +
+                columnCards(block, column.id)
+                  .map((card) => this.p(textRun(`${cardDone(block, card) ? "\u2713" : "\u2022"} ${card.title || "Untitled task"}${card.deadline ? ` (due ${card.deadline})` : ""}`, {})))
+                  .join(""),
+            )
+            .join("")
+        );
     }
   }
 

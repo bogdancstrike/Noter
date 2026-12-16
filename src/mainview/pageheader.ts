@@ -241,7 +241,8 @@ export function linksPanel(page: DocPage): HTMLElement | null {
       ...linked.map((entry) =>
         h(
           "button.links__row",
-          { onClick: () => goTo(entry.page.id, entry.block.id) },
+          // Ctrl + hover previews the page (hoverpreview.ts).
+          { onClick: () => goTo(entry.page.id, entry.block.id), dataset: { previewPage: entry.page.id } },
           h("span.links__page", { text: entry.page.title || "Untitled" }),
           h("span.links__text", { text: snippet(entry.text) }),
         ),
@@ -258,7 +259,7 @@ export function linksPanel(page: DocPage): HTMLElement | null {
           {},
           h(
             "button.links__go",
-            { onClick: () => goTo(entry.page.id, entry.block.id) },
+            { onClick: () => goTo(entry.page.id, entry.block.id), dataset: { previewPage: entry.page.id } },
             h("span.links__page", { text: entry.page.title || "Untitled" }),
             h("span.links__text", { text: snippet(entry.text) }),
           ),

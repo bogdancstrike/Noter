@@ -16,6 +16,7 @@
  * To offer a new block kind, add one entry to `CHOICES`.
  */
 import { baseBlock, code, divider, heading, list, newBlock, paragraph, quote } from "../shared/document";
+import { addCard, addSubtask, boardBlock } from "../shared/kanban";
 import { blockMarkup } from "../shared/blocks";
 import { iconSvg } from "../shared/icons";
 import { printCss } from "../shared/serialize";
@@ -48,6 +49,48 @@ interface Choice {
 
 const SAMPLE_TEXT =
   'Noter keeps notes as plain files you own. <b>Bold</b>, <i>italic</i>, <a href="#">links</a> and <code>code</code> all work inline.';
+
+/** A small sequence diagram to start a PlantUML block from. */
+const PLANTUML_STARTER = `@startuml
+actor User
+participant "Web app" as Web
+participant API
+database DB
+
+User -> Web : Place order
+Web -> API : POST /orders
+API -> DB : INSERT order
+API --> Web : 201 Created
+Web --> User : Confirmation
+@enduml`;
+
+/** A small model with a context and a container view, to start a C4 block from. */
+const C4_STARTER = `workspace "Shop" {
+  model {
+    customer = person "Customer" "Buys things online"
+    shop = softwareSystem "Shop" "Sells things online" {
+      web = container "Web app" "The storefront" "React"
+      api = container "API" "Orders and stock" "Java, Spring Boot"
+      db = container "Database" "Orders and products" "PostgreSQL" "Database"
+    }
+    payments = softwareSystem "Payments" "Card payments" "External"
+
+    customer -> web "Browses and buys" "HTTPS"
+    web -> api "Calls" "JSON/HTTPS"
+    api -> db "Reads and writes" "JDBC"
+    api -> payments "Charges cards" "HTTPS"
+  }
+  views {
+    systemContext shop {
+      include *
+      autoLayout
+    }
+    container shop {
+      include *
+      autoLayout lr
+    }
+  }
+}`;
 
 const CHOICES: Choice[] = [
   { label: "Text", group: "Text", icon: "lucide:type", hint: "A paragraph", keywords: "paragraph plain body", make: () => paragraph(), sample: () => paragraph(SAMPLE_TEXT) },
@@ -94,12 +137,46 @@ const CHOICES: Choice[] = [
 
   { label: "Diagram", group: "Visuals", icon: "lucide:workflow", hint: "Boxes and arrows, opens the drawing studio", keywords: "flowchart architecture drawing c4 network", make: () => newBlock("diagram") },
   { label: "Sequence diagram", group: "Visuals", icon: "lucide:git-compare", hint: "Who talks to whom, in order", keywords: "uml messages interaction", make: () => newBlock("sequence") },
+  {
+    label: "PlantUML diagram",
+    group: "Visuals",
+    icon: "lucide:file-code",
+    hint: "Diagram as code, drawn on this computer (needs Java)",
+    keywords: "plantuml puml uml sequence class activity component diagram as code text",
+    make: () => code(PLANTUML_STARTER, "plantuml"),
+  },
+  {
+    label: "C4 model (Structurizr)",
+    group: "Visuals",
+    icon: "lucide:boxes",
+    hint: "Context, container and component views from one model",
+    keywords: "c4 structurizr dsl architecture hld lld context container component diagram as code",
+    make: () => code(C4_STARTER, "structurizr"),
+  },
   { label: "Canvas", group: "Visuals", icon: "lucide:pen-line", hint: "Freehand whiteboard, hand-drawn style", keywords: "excalidraw sketch whiteboard draw", make: () => newBlock("canvas") },
   { label: "Graph", group: "Visuals", icon: "lucide:share-2", hint: "The pages of the note and the links between them", keywords: "graph network map links tags tree mindmap", make: () => newBlock("graph") },
   { label: "Image", group: "Visuals", icon: "lucide:image", hint: "A picture from a file or the clipboard", keywords: "picture photo screenshot png", make: () => newBlock("image") },
   { label: "Timeline", group: "Visuals", icon: "lucide:milestone", hint: "Milestones along a line", keywords: "roadmap milestones history", make: () => newBlock("timeline") },
 
   { label: "Project plan", group: "Planning", icon: "lucide:calendar-clock", hint: "Gantt chart, opens the planner", keywords: "gantt schedule tasks ms project", make: () => newBlock("project") },
+  {
+    label: "Kanban board",
+    group: "Planning",
+    icon: "lucide:columns-3",
+    hint: "Tasks in columns: drag to move, open for subtasks",
+    keywords: "kanban board tasks todo sprint trello columns status dod",
+    make: () => newBlock("board"),
+    sample: () => {
+      const board = boardBlock("Sprint");
+      const [todo, doing, done] = board.columns;
+      const card = addCard(board, todo!.id, "Write the release notes");
+      card.deadline = "2026-12-24";
+      addSubtask(card.subtasks, "Draft");
+      addCard(board, doing!.id, "Review the API");
+      addCard(board, done!.id, "Fix the login bug");
+      return board;
+    },
+  },
   { label: "Base", group: "Planning", icon: "lucide:database", hint: "A table of pages by their properties", keywords: "database query dataview index adr log", make: () => baseBlock({ title: `${currentPage().title || "Pages"} — index` }) },
 
   { label: "Embed a page or block", group: "Linking", icon: "lucide:corner-down-right", hint: "Show another page or block here, kept in sync", keywords: "transclude reference ![[", markdown: "![[", make: () => newBlock("embed"), special: "embed" },

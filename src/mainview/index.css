@@ -35,6 +35,8 @@
   --ok: #5fb37a;
   --danger: #e0756b;
   --warn: #e3a948;
+  /* Split view's drop preview and layout picker (splitview.css). */
+  --split-drop: #ff922b;
 
   /* Surfaces the chrome draws but does not name elsewhere. */
   --desk: #0c0f13;
@@ -98,6 +100,7 @@
   --ok: #2f8a4e;
   --danger: #c4392f;
   --warn: #a86a06;
+  --split-drop: #f76707;
 
   --desk: #e9ebef;
   --desk-dot: #d7dbe2;
@@ -668,12 +671,14 @@ body.sidebar-hidden #sidebar {
   margin: 0 auto;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 10px;
+  border-radius: var(--radius-lg, 10px);
   box-shadow: var(--sheet-shadow);
   padding: 44px 52px 56px;
   user-select: text;
-  font-size: 15.5px;
-  line-height: 1.62;
+  /* Settings › Personalization: the page's font, size and line height. */
+  font-family: var(--page-font, var(--sans));
+  font-size: var(--page-size, 15.5px);
+  line-height: var(--page-leading, 1.62);
 }
 
 .sheet__head {

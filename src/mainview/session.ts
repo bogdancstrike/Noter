@@ -9,6 +9,9 @@
  * - The list is sent a second after it last changed (tabs opened,
  *   closed, switched, saved under a name, another page chosen), and
  *   once more on quit.
+ * - The split view's panes are remembered with them (`splitview.ts`),
+ *   each naming its tab by index; panes of notes that do not come back
+ *   are left out.
  * - At start, the tabs come back in their old order: files read from
  *   disk, unsaved notes from their drafts. Drafts the session did not
  *   name follow at the end; files that have gone are listed in one toast.
@@ -16,6 +19,7 @@
 import { toast } from "./dom";
 import { announceRestoredDrafts, restoreDraftRecord } from "./drafts";
 import { settings } from "./settings";
+import { restoreSavedLayout, savedLayout } from "./splitview";
 import {
   activeNote,
   paint,
@@ -26,6 +30,7 @@ import {
   tabs,
   type Session,
 } from "./state";
+import type { SavedPaneLayout } from "../shared/panes";
 import type { DraftRecord, SessionTab } from "../shared/types";
 
 /** How long the tabs must stay put before the session is written. */
@@ -43,16 +48,21 @@ function tabOf(note: Session): SessionTab | null {
 }
 
 /** The open tabs as the Bun side stores them. */
-function snapshot(): { active: number; tabs: SessionTab[] } {
+function snapshot(): { active: number; tabs: SessionTab[]; layout?: SavedPaneLayout } {
   const list: SessionTab[] = [];
+  const indexOf = new Map<string, number>();
   let active = 0;
   const activeId = tabs.activeId();
   for (const note of tabs.list()) {
     const tab = tabOf(note);
     if (note.id === activeId) active = Math.max(0, tab ? list.length : list.length - 1);
-    if (tab) list.push(tab);
+    if (tab) {
+      indexOf.set(note.id, list.length);
+      list.push(tab);
+    }
   }
-  return { active, tabs: list };
+  const layout = savedLayout((noteId) => indexOf.get(noteId) ?? null);
+  return { active, tabs: list, ...(layout ? { layout } : {}) };
 }
 
 /** Writes the session now if it changed (and if sessions are on). */
@@ -143,6 +153,8 @@ export async function restoreSession(withDrafts: boolean): Promise<number> {
 
   const front = session ? frontTab(reopened, session.active) : null;
   if (front) tabs.select(front);
+  // The panes come back over the tabs; the active pane's note goes in front.
+  if (session?.layout) restoreSavedLayout(session.layout, (tab) => reopened[tab] ?? null);
   const count = reopened.filter(Boolean).length + byKey.size;
   if (count) paint();
   announceRestoredDrafts(fromDrafts);

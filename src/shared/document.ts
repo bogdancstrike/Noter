@@ -1,6 +1,7 @@
 import { emptyDiagram, newId } from "./diagram";
 import { plainText } from "./richtext";
 import { canvasText, emptyScene } from "./canvas";
+import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
 import { renameProject, starterProject } from "./project";
@@ -29,6 +30,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   base: "Base",
   canvas: "Canvas",
   graph: "Graph",
+  board: "Kanban board",
 };
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
@@ -204,6 +206,7 @@ export function baseBlock(patch: Partial<Omit<BaseBlock, "kind" | "id">> = {}): 
     columns: [],
     view: "table",
     search: "",
+    boardColumns: [],
     ...patch,
   };
 }
@@ -297,6 +300,8 @@ export function newBlock(kind: BlockKind): Block {
       return canvasBlock();
     case "graph":
       return graphBlock(null);
+    case "board":
+      return boardBlock();
     default:
       return paragraph();
   }
@@ -376,6 +381,7 @@ export function copyBlocks(blocks: Block[]): Block[] {
     if (block.kind === "diagram") renameDiagram(block.diagram);
     if (block.kind === "sequence") renameSequence(block.sequence);
     if (block.kind === "project") renameProject(block.project);
+    if (block.kind === "board") renameBoard(block);
     // An embed, a base and a graph point at other pages and blocks, not
     // at parts of themselves, so their references are kept as they are.
   }
@@ -479,7 +485,8 @@ export function textBlocks(page: DocPage): Block[] {
       block.kind !== "embed" &&
       block.kind !== "base" &&
       block.kind !== "canvas" &&
-      block.kind !== "graph",
+      block.kind !== "graph" &&
+      block.kind !== "board",
   );
 }
 
@@ -537,6 +544,8 @@ export function blockSummary(block: Block): string {
       return block.caption || canvasText(block).slice(0, 12).join(", ");
     case "graph":
       return block.caption;
+    case "board":
+      return boardSummary(block);
     // An embed's words belong to the page it shows; counting them here
     // would count them twice.
     case "embed":

@@ -1,0 +1,54 @@
+/**
+ * Applies the person's look (Settings › Personalization) to the window:
+ * the CSS variables `shared/personalize.ts` works out for the look and
+ * the current theme, set on <html> so they win over index.css. Called
+ * at start, whenever the settings change and whenever the theme flips
+ * (a scheme and an accent have a value for each theme).
+ *
+ * The last variables are cached in localStorage and put back before the
+ * first paint, like the theme, so the window never flashes the default
+ * colours on start.
+ */
+import { LOOK_VARIABLES, lookVars, type Look } from "../shared/personalize";
+import { currentTheme, onThemeChange } from "./theme";
+import { onSettingsChange, settings } from "./settings";
+
+const CACHE_KEY = "noter.look";
+
+function setVars(vars: Record<string, string>): void {
+  const style = document.documentElement.style;
+  for (const name of LOOK_VARIABLES) {
+    if (name in vars) style.setProperty(name, vars[name]!);
+    else style.removeProperty(name);
+  }
+}
+
+/** Applies `look` now (Settings uses this to preview before saving). */
+export function applyLook(look: Look = settings().look): void {
+  const vars = lookVars(look, currentTheme());
+  setVars(vars);
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(vars));
+  } catch {
+    /* storage is a convenience */
+  }
+}
+
+/** Puts back the last look's variables before anything is drawn. */
+export function applyCachedLook(): void {
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "{}") as Record<string, string>;
+    if (cached && typeof cached === "object") setVars(cached);
+  } catch {
+    /* nothing cached */
+  }
+}
+
+/** Keeps the window's look in step with the settings and the theme. */
+export function initLook(): void {
+  applyLook();
+  onSettingsChange((next, previous) => {
+    if (JSON.stringify(next.look) !== JSON.stringify(previous.look)) applyLook(next.look);
+  });
+  onThemeChange(() => applyLook());
+}

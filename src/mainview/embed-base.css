@@ -846,3 +846,105 @@ button.embed__link:focus-visible .embed__title {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* ------------------------- Hover preview -------------------------
+   Ctrl + hover over a link (mainview/hoverpreview.ts): a chrome frame
+   (title, where the page sits, Open) around a scrap of paper showing
+   the page's first blocks, drawn as an embed draws them. */
+
+.hoverpreview {
+  position: fixed;
+  z-index: 130;
+  display: flex;
+  flex-direction: column;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.hoverpreview__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.hoverpreview__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.hoverpreview__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.hoverpreview__title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hoverpreview__trail {
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hoverpreview__actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.hoverpreview__actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hoverpreview__actions .hoverpreview__icon {
+  color: inherit;
+}
+
+.hoverpreview__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 12px 16px;
+  outline: none;
+}
+
+.hoverpreview__body {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.hoverpreview__body img,
+.hoverpreview__body svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.hoverpreview__empty,
+.hoverpreview__more {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+}
+
+.hoverpreview__more {
+  margin-top: 8px;
+}

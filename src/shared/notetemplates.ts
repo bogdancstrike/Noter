@@ -22,7 +22,8 @@
  * ~/Noter/templates (see `bun/usertemplates.ts`); `fillPlaceholders`
  * gives them the same `{{date}}`-style fields the built-in ones get.
  */
-import { copyBlocks, divider, emptyDoc, heading, list, paragraph, quote } from "./document";
+import { baseBlock, copyBlocks, divider, emptyDoc, heading, list, paragraph, quote } from "./document";
+import { addCard, addSubtask, boardBlock, DEFAULT_COLUMNS } from "./kanban";
 import type { DocPage, NoterDoc } from "./types";
 import { newId } from "./diagram";
 import { decisionLogPages } from "./bases";
@@ -34,6 +35,7 @@ import {
   longDate,
   nextNumber,
   page,
+  props,
   rows,
   tag,
   todo,
@@ -321,6 +323,24 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     }),
   },
   {
+    id: "kanban",
+    name: "Kanban board",
+    description: "A board of tasks in TO DO, IN PROGRESS and DONE: drag cards between columns, open one for subtasks, comments and pictures.",
+    icon: "lucide:columns-3",
+    category: "Planning",
+    keywords: ["kanban", "board", "tasks", "sprint", "trello", "todo"],
+    build: () => ({ title: "Board", pages: [page("Board", [kanbanStarter()])] }),
+  },
+  {
+    id: "dod-tracker",
+    name: "DoD tracker",
+    description: "Work items as pages, each with its Definition of Done as a checklist, on a board by status.",
+    icon: "lucide:list-checks",
+    category: "Planning",
+    keywords: ["definition of done", "dod", "kanban", "board", "stories", "status", "checklist"],
+    build: () => ({ title: "DoD tracker", pages: dodTrackerPages() }),
+  },
+  {
     id: "weekly-review",
     name: "Weekly review",
     description: "Wins, lessons, next week's priorities and a clean inbox.",
@@ -377,6 +397,59 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     }),
   },
 ];
+
+/** A board block with a card to show what a card holds. */
+function kanbanStarter() {
+  const board = boardBlock("Tasks");
+  const [todo, doing, done] = board.columns;
+  const first = addCard(board, todo!.id, "Plan the next release");
+  first.labels = ["planning"];
+  const scope = addSubtask(first.subtasks, "Agree the scope");
+  addSubtask(first.subtasks, "List the stories", { parent: scope.id });
+  addSubtask(first.subtasks, "Set the date");
+  addCard(board, doing!.id, "Click a card to open it");
+  addCard(board, done!.id, "Drag a card to another column");
+  return board;
+}
+
+/** The Definition of Done every work item starts with. */
+const DEFINITION_OF_DONE = [
+  "Acceptance criteria met",
+  "Code reviewed",
+  "Tests written and passing",
+  "Documentation updated",
+  "Deployed to staging",
+];
+
+/**
+ * A DoD tracker: an index page whose base shows the items under it as a
+ * board by `status`, and the items, each with the Definition of Done as
+ * its to-do list (the subtasks a card on the board counts).
+ */
+function dodTrackerPages(): DocPage[] {
+  const index = page("DoD tracker", [
+    paragraph(
+      "Every work item is a page under this one, with a <b>status</b> property and its Definition of Done as a checklist. " +
+        "Drag a card to change its status; open it to tick the checklist.",
+    ),
+    baseBlock({
+      title: "Work items",
+      source: { scope: "subtree", pageId: null },
+      view: "board",
+      groupBy: "status",
+      columns: ["title", "status", "deadline"],
+      boardColumns: [...DEFAULT_COLUMNS],
+    }),
+  ]);
+  const item = (title: string, status: string, done: number) => {
+    const checklist = list("todo", DEFINITION_OF_DONE);
+    checklist.items.forEach((entry, at) => (entry.done = at < done));
+    const entry = page(title, [heading("Definition of Done", 2), checklist, heading("Notes", 2), paragraph("")], 1);
+    entry.properties = props(["status", "text", status], ["deadline", "date", ""]);
+    return entry;
+  };
+  return [index, item("Sign-up form", "TO DO", 0), item("Password reset", "IN PROGRESS", 2), item("Audit log", "DONE", 5)];
+}
 
 /** A daily note's page; also what "Today's daily note" adds. */
 export function dailyPage(now: Date, level = 0): DocPage {

@@ -261,6 +261,7 @@ describe("bases: file format", () => {
       columns: ["a", "b"],
       view: "table",
       search: "",
+      boardColumns: [],
     });
   });
 

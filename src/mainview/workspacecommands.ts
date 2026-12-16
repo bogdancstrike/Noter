@@ -20,7 +20,8 @@ import { quickPick, type QuickPickItem } from "./commandpalette";
 import { toast } from "./dom";
 import { goTo } from "./navigate";
 import { closeSettings, openSettings } from "./settingsview";
-import { pageMenuEntries, quickCreateEntries } from "./sidebar";
+import { kindEntries, pageMenuEntries, quickCreateEntries } from "./sidebar";
+import { insertHereEntries } from "./editor";
 import { currentPage, file, pages, rpc, state, tabs } from "./state";
 
 export interface WorkspaceHooks {
@@ -28,7 +29,7 @@ export interface WorkspaceHooks {
   showSidebarTab: (tab: "pages" | "files") => void;
 }
 
-const SETTINGS_SECTIONS = ["General", "Appearance", "Templates", "Files", "Plugins", "Keyboard"] as const;
+const SETTINGS_SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Plugins", "Keyboard"] as const;
 
 /** "Projects › Payments", the directories above a page. */
 function trail(pageId: string): string {
@@ -145,7 +146,10 @@ export function registerWorkspaceCommands(hooks: WorkspaceHooks): void {
 
   // What depends on the page in front: asked afresh each time the palette opens.
   addCommandSource(() => [
-    { group: "New", entries: quickCreateEntries(null) },
+    // "New page", "New drawing", "New graph"… and the quick templates.
+    { group: "New", entries: [...kindEntries(null, false).map((entry) => (entry.label ? { ...entry, label: `New ${entry.label.toLowerCase()}` } : entry)), ...quickCreateEntries(null)] },
+    // Everything the block picker offers, put where the caret is.
+    { group: "Insert", entries: insertHereEntries() },
     { group: "Page", entries: pageMenuEntries(currentPage()) },
   ]);
 }

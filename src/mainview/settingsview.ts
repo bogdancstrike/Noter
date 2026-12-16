@@ -28,14 +28,28 @@ import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "
 import { clear, h, modal, toast } from "./dom";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { changeSettings, settings } from "./settings";
+import {
+  ACCENT_PRESETS,
+  DEFAULT_LOOK,
+  FONTS,
+  FONT_LABEL,
+  HIGHLIGHT_PRESETS,
+  SCHEMES,
+  type Corners,
+  type Density,
+  type FontChoice,
+  type Look,
+  type PageTone,
+} from "../shared/personalize";
 import { file, rpc } from "./state";
 
-const SECTIONS = ["General", "Appearance", "Templates", "Files", "Plugins", "Keyboard"] as const;
+const SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Plugins", "Keyboard"] as const;
 type Section = (typeof SECTIONS)[number];
 
 const SECTION_ICON: Record<Section, string> = {
   General: "lucide:sliders-horizontal",
   Appearance: "lucide:palette",
+  Personalization: "lucide:paintbrush",
   Templates: "lucide:layout-grid",
   Files: "lucide:folder-open",
   Plugins: "lucide:plug",
@@ -317,6 +331,151 @@ function paintAppearance(body: HTMLElement): void {
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * Personalization: colours, fonts, shape
+ * ------------------------------------------------------------------ */
+
+/** Changes part of the look; the window follows at once (see personalize.ts). */
+function changeLook(change: Partial<Look>): Promise<unknown> {
+  return changeSettings({ look: { ...settings().look, ...change } });
+}
+
+/** A row of colour swatches, plus "Theme" (none) and a custom colour picker. */
+function swatches(
+  presets: { name: string; color: string }[],
+  value: string,
+  noneLabel: string,
+  change: (color: string) => void,
+): HTMLElement {
+  const group = h("div.swatches", { role: "radiogroup" });
+  const swatch = (color: string, name: string) =>
+    h("button.swatch", {
+      role: "radio",
+      "aria-checked": value === color ? "true" : "false",
+      "aria-label": name,
+      title: name,
+      class: color ? "" : "swatch--none",
+      style: color ? { "--swatch": color } : {},
+      onClick: () => change(color),
+    });
+  group.append(swatch("", noneLabel), ...presets.map((preset) => swatch(preset.color, preset.name)));
+  const custom = h("input.swatch__pick", {
+    type: "color",
+    value: value || presets[0]!.color,
+    title: "Any colour…",
+    "aria-label": "Pick any colour",
+  }) as HTMLInputElement;
+  const isCustom = !!value && !presets.some((preset) => preset.color === value);
+  if (isCustom) custom.classList.add("is-on");
+  custom.addEventListener("change", () => change(custom.value.toLowerCase()));
+  group.append(custom);
+  return group;
+}
+
+/** A row of mutually exclusive buttons. */
+function segmented<T extends string>(options: [T, string][], value: T, change: (value: T) => void, label: string): HTMLElement {
+  return h(
+    "div.seg",
+    { role: "radiogroup", "aria-label": label },
+    ...options.map(([id, text]) =>
+      h("button.seg__btn", { role: "radio", "aria-checked": id === value ? "true" : "false", text, onClick: () => change(id) }),
+    ),
+  );
+}
+
+/** A slider with its value beside it; saved when let go. */
+function slider(min: number, max: number, step: number, value: number, format: (value: number) => string, change: (value: number) => void): HTMLElement {
+  const input = h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(value) }) as HTMLInputElement;
+  const shown = h("span.set__value", { text: format(value) });
+  input.addEventListener("input", () => (shown.textContent = format(Number(input.value))));
+  input.addEventListener("change", () => change(Number(input.value)));
+  return h("div.set__inline", {}, input, shown);
+}
+
+/** A small picture of the window in the current look, so changes show at once. */
+function lookPreview(): HTMLElement {
+  return h(
+    "div.lookprev",
+    { "aria-hidden": "true" },
+    h("div.lookprev__bar", {}, h("span.lookprev__dot"), h("span.lookprev__menu"), h("span.lookprev__menu"), h("span.lookprev__menu")),
+    h(
+      "div.lookprev__body",
+      {},
+      h(
+        "div.lookprev__side",
+        {},
+        h("span.lookprev__row"),
+        h("span.lookprev__row.is-on"),
+        h("span.lookprev__row"),
+        h("span.lookprev__row"),
+      ),
+      h(
+        "div.lookprev__desk",
+        {},
+        h(
+          "div.lookprev__page",
+          {},
+          h("div.lookprev__h", { text: "Architecture decision" }),
+          h("p.lookprev__p", {}, "We will use ", h("mark", { text: "event sourcing" }), " for the ledger, so every change is kept."),
+          h("div.lookprev__actions", {}, h("span.lookprev__btn", { text: "Accept" }), h("span.lookprev__chip", { text: "proposed" })),
+        ),
+      ),
+    ),
+  );
+}
+
+function paintPersonalization(body: HTMLElement, repaint: () => void): void {
+  const look = settings().look;
+  const set = (change: Partial<Look>) => void changeLook(change).then(repaint);
+  const fontOptions = FONTS.map((font): [FontChoice, string] => [font, FONT_LABEL[font]]);
+  const schemeCards = h(
+    "div.schemes",
+    { role: "radiogroup", "aria-label": "Colour scheme" },
+    ...SCHEMES.map((scheme) => {
+      const dark = scheme.dark;
+      const light = scheme.light;
+      const chips = [dark?.bg ?? "#0f1216", dark?.panel ?? "#171b21", scheme.accent?.dark ?? "#7b96ff", light?.panel ?? "#f7f8fa", scheme.accent?.light ?? "#3b5bdb"];
+      return h(
+        "button.scheme",
+        { role: "radio", "aria-checked": look.scheme === scheme.id ? "true" : "false", onClick: () => set({ scheme: scheme.id }) },
+        h("span.scheme__chips", {}, ...chips.map((color) => h("span.scheme__chip", { style: { background: color } }))),
+        h("span.scheme__name", { text: scheme.name }),
+      );
+    }),
+  );
+  body.append(
+    h("h2.set__title", { text: "Personalization" }),
+    h("p.set__note", { text: "Make Noter yours. Every change shows at once, here and in the whole window; the light and dark themes each get a matching shade." }),
+    lookPreview(),
+    h("h3.set__sub", { text: "Colours" }),
+    row("Accent colour", "Buttons, selection, links and focus rings. Too light or too dark a colour is nudged so it stays readable.", swatches(ACCENT_PRESETS, look.accent, "The scheme's own", (accent) => set({ accent }))),
+    row("Colour scheme", "The background, panels and lines of the window.", schemeCards),
+    row("Highlight colour", "What highlighted text (==like this==) and search matches are marked with.", swatches(HIGHLIGHT_PRESETS, look.highlight, "Default yellow", (highlight) => set({ highlight }))),
+    row(
+      "Page in the dark theme",
+      "White paper looks like the printed page; Dark is easier on the eyes at night. Printing and PDF are always on white.",
+      segmented<PageTone>([["paper", "White paper"], ["dark", "Dark page"]], look.darkPage, (darkPage) => set({ darkPage }), "Page in the dark theme"),
+    ),
+    h("h3.set__sub", { text: "Text" }),
+    row("Interface font", "Menus, sidebar, dialogs.", selectOf(fontOptions, look.uiFont, (uiFont) => set({ uiFont }))),
+    row("Page font", "What you write in. Code always uses a monospace font.", selectOf(fontOptions, look.pageFont, (pageFont) => set({ pageFont }))),
+    row("Page text size", "Only the page; Interface size (Appearance) scales everything.", slider(13, 22, 0.5, look.pageSize, (value) => `${value}px`, (pageSize) => set({ pageSize }))),
+    row("Line height", "Space between lines on the page.", slider(1.3, 2, 0.05, look.lineHeight, (value) => value.toFixed(2), (lineHeight) => set({ lineHeight }))),
+    h("h3.set__sub", { text: "Shape" }),
+    row("Corners", "How round buttons, menus and the page are.", segmented<Corners>([["sharp", "Sharp"], ["soft", "Soft"], ["round", "Round"]], look.corners, (corners) => set({ corners }), "Corners")),
+    row("Density", "How tall buttons and fields are.", segmented<Density>([["compact", "Compact"], ["comfortable", "Comfortable"], ["spacious", "Spacious"]], look.density, (density) => set({ density }), "Density")),
+    h(
+      "div.set__actions",
+      {},
+      h("button.btn", {
+        text: "Reset to the default look",
+        disabled: JSON.stringify(look) === JSON.stringify(DEFAULT_LOOK),
+        onClick: () => void changeSettings({ look: { ...DEFAULT_LOOK } }).then(repaint),
+      }),
+    ),
+  );
+}
+
 function paintFiles(body: HTMLElement, repaint: () => void): void {
   const folder = h("code.set__path", { text: settings().vaultFolder || "~/Noter" });
   body.append(
@@ -454,6 +613,7 @@ export function openSettings(section: Section = lastSection): void {
     body.appendChild(inner);
     if (lastSection === "General") paintGeneral(inner);
     else if (lastSection === "Appearance") paintAppearance(inner);
+    else if (lastSection === "Personalization") paintPersonalization(inner, paintSection);
     else if (lastSection === "Templates") void paintTemplates(inner, close, paintSection);
     else if (lastSection === "Files") paintFiles(inner, paintSection);
     else if (lastSection === "Plugins") paintPlugins(inner, paintSection);

@@ -91,6 +91,27 @@ describe("pruneSession", () => {
   });
 });
 
+describe("the split view's layout", () => {
+  const layout = {
+    root: { direction: "row", ratio: 0.4, a: { tab: 0, pageId: "p1" }, b: { direction: "column", ratio: 0.5, a: { tab: 1, pageId: null }, b: { tab: 2, pageId: "p9" } } },
+    active: 2,
+  };
+
+  test("older sessions have none, and a damaged one is dropped", () => {
+    expect(normalizeSession({ tabs: [saved("/a")] })).not.toHaveProperty("layout");
+    expect(normalizeSession({ tabs: [saved("/a"), saved("/b")], layout: { root: "nonsense" } })).not.toHaveProperty("layout");
+  });
+
+  test("is kept, and follows its tabs when some are dropped", () => {
+    const whole = normalizeSession({ tabs: [saved("/a"), saved("/b"), saved("/c")], layout });
+    expect(whole.layout).toEqual(layout as never);
+    const { session: left } = pruneSession(whole, (path) => path !== "/b", () => false);
+    expect(left.layout).toEqual({ root: { direction: "row", ratio: 0.4, a: { tab: 0, pageId: "p1" }, b: { tab: 1, pageId: "p9" } }, active: 1 });
+    const { session: alone } = pruneSession(whole, (path) => path === "/a", () => false);
+    expect(alone).not.toHaveProperty("layout");
+  });
+});
+
 describe("saving and loading", () => {
   test("round-trips through the file, with missing files reported", () => {
     const dir = scratch();

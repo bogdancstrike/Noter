@@ -1,4 +1,4 @@
-import { BrowserView, BrowserWindow, Utils } from "electrobun/bun";
+import { BrowserView, BrowserWindow, Screen, Utils } from "electrobun/bun";
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
@@ -38,6 +38,7 @@ import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DI
 import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
 import { vaultHandlers } from "./vaultrpc";
+import { renderPlantUml } from "./plantuml";
 import type {
   AppRPC,
   DirectoryListing,
@@ -409,6 +410,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       takeOpenRequests: (): { paths: string[] } => ({ paths: takeOpenRequests(true) }),
 
+      // Drawn locally by plantuml.jar under Java; the jar is fetched once (plantuml.ts).
+      renderPlantUml: ({ source, dark }: { source: string; dark: boolean }) => renderPlantUml(source, dark),
+
       projectTools: () => {
         const folder = mppProjectDir();
         return {
@@ -614,10 +618,35 @@ const rpc = BrowserView.defineRPC<AppRPC>({
   },
 });
 
+/**
+ * The first window: most of the main screen (80%, at most 1600×1000),
+ * centred, so a note has room from the start. Falls back to 1600×1000
+ * when the screen cannot be read. A restored session may move or resize it afterwards.
+ */
+function startFrame(): { width: number; height: number; x: number; y: number } {
+  let area = { x: 0, y: 0, width: 0, height: 0 };
+  try {
+    area = Screen.getPrimaryDisplay().workArea;
+  } catch {
+    // No screen information: use the fallback below.
+  }
+  if (!area.width || !area.height) return { width: 1600, height: 1000, x: 60, y: 40 };
+  // Capped: on a desktop spread over several monitors the "work area" can
+  // be all of them together, and a window that big is no use.
+  const width = Math.min(area.width, Math.max(1100, Math.min(1600, Math.round(area.width * 0.8))));
+  const height = Math.min(area.height, Math.max(760, Math.min(1000, Math.round(area.height * 0.85))));
+  return {
+    width,
+    height,
+    x: area.x + Math.max(0, Math.round((area.width - width) / 2)),
+    y: area.y + Math.max(0, Math.round((area.height - height) / 2)),
+  };
+}
+
 win = new BrowserWindow({
   title: APP_NAME,
   url: "views://mainview/index.html",
-  frame: { width: 1440, height: 920, x: 60, y: 50 },
+  frame: startFrame(),
   // The window bar is drawn by the app itself, in the view.
   titleBarStyle: "hidden",
   rpc,

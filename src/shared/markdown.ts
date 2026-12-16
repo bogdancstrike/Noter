@@ -31,6 +31,7 @@ import { renderDiagram } from "./render";
 import { renderSequence } from "./sequence";
 import { renderGantt } from "./gantt";
 import { graphPages, graphSvg } from "./graphsvg";
+import { cardDone, columnCards, walkSubtasks } from "./kanban";
 import { coerce, inferType } from "./properties";
 import { escapeHtml, plainText, sanitizeHtml } from "./richtext";
 import { pageIdOfHref } from "./links";
@@ -281,6 +282,26 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
         lines.push(`${"\t".repeat(Math.min(3, entry.level))}- ${label}`);
       }
       return lines.join("\n");
+    }
+    // A board: a heading per column and its cards as a task list, the
+    // subtasks nested under each (ticked as they are), a card in the last
+    // column ticked as done. The board itself stays in Noter.
+    case "board": {
+      const lines: string[] = block.title ? [`**${escapeMd(block.title)}**`] : [];
+      for (const column of block.columns) {
+        lines.push("", `${headingMarks(3, ctx)} ${escapeMd(column.title)}`, "");
+        const cards = columnCards(block, column.id);
+        if (!cards.length) lines.push("*No cards*");
+        for (const card of cards) {
+          const due = card.deadline ? ` (due ${card.deadline})` : "";
+          const tags = card.labels.map((label) => ` #${label.replace(/\s+/g, "-")}`).join("");
+          lines.push(`- [${cardDone(block, card) ? "x" : " "}] ${escapeMd(card.title || "Untitled task")}${due}${tags}`);
+          for (const { task, depth } of walkSubtasks(card.subtasks)) {
+            lines.push(`${"\t".repeat(depth + 1)}- [${task.done ? "x" : " "}] ${escapeMd(task.title)}`.trimEnd());
+          }
+        }
+      }
+      return lines.join("\n").trim();
     }
     case "timeline": {
       const rows: string[][] = [];

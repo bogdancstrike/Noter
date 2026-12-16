@@ -490,6 +490,9 @@ export function normalizeBase(raw: Record<string, unknown>, id: string): BaseBlo
     columns,
     view: oneOf(raw.view, BASE_VIEWS, "table"),
     search: text(raw.search),
+    boardColumns: (Array.isArray(raw.boardColumns) ? raw.boardColumns : [])
+      .map((entry) => text(entry).trim())
+      .filter((entry, index, all) => entry && all.findIndex((other) => other.toLowerCase() === entry.toLowerCase()) === index),
   };
 }
 

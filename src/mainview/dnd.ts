@@ -16,8 +16,9 @@ import {
   type Clip,
 } from "../shared/clip";
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
+import { placePage } from "../shared/pagetree";
 import type { Block, DocPage, TableBlock } from "../shared/types";
-import { toast } from "./dom";
+import { h, toast } from "./dom";
 import { blockRange, currentPage, dropEmptyTable, edit, pages, paint, state, tablePick } from "./state";
 
 /**
@@ -67,6 +68,96 @@ function clearTreeMarks(): void {
   sideHost?.querySelectorAll(".page--drop, .drop-before, .drop-after, .drop-inside").forEach((row) => row.classList.remove(...TREE_MARKS));
 }
 
+/* ------------------------------------------------------------------ *
+ * The tree's drop marker: one element that glides to where the page
+ * would land — a line at the right depth (before / after), or an
+ * outline round a page (into it) — with a label saying so in words.
+ * A spot the page cannot go (into itself, too deep) shows in red.
+ * ------------------------------------------------------------------ */
+
+let marker: HTMLElement | null = null;
+let markerLabel: HTMLElement | null = null;
+let expandTimer = 0;
+let expandFor = "";
+
+function treeMarker(tree: HTMLElement): HTMLElement {
+  if (!marker || marker.parentElement !== tree) {
+    marker?.remove();
+    markerLabel = h("span.tree-drop__label");
+    marker = h("div.tree-drop", { "aria-hidden": "true" }, markerLabel);
+    tree.appendChild(marker);
+    // Start where it is drawn, then glide from there.
+    marker.style.transition = "none";
+    requestAnimationFrame(() => marker && (marker.style.transition = ""));
+  }
+  return marker;
+}
+
+function hideTreeMarker(): void {
+  marker?.remove();
+  marker = null;
+  markerLabel = null;
+  clearTimeout(expandTimer);
+  expandFor = "";
+}
+
+const titleOf = (pageId: string) => state.doc.pages.find((page) => page.id === pageId)?.title || "Untitled";
+
+/** Draws the marker for dropping on `row` with `placement`. */
+function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "inside", ok: boolean): void {
+  const tree = row.closest<HTMLElement>(".tree");
+  if (!tree) return;
+  const el = treeMarker(tree);
+  const pageId = row.dataset.page!;
+  const level = Number(row.getAttribute("aria-level") ?? "1") - 1 + (placement === "inside" ? 1 : 0);
+  // "After" a page with pages under it lands after all of them: draw the
+  // line under its last row that is showing.
+  let bottomRow = row;
+  if (placement === "after") {
+    let next = row.nextElementSibling as HTMLElement | null;
+    const own = Number(row.getAttribute("aria-level") ?? "1");
+    while (next) {
+      if (next.matches(".tree__row")) {
+        if (Number(next.getAttribute("aria-level") ?? "1") <= own) break;
+        bottomRow = next;
+      } else if (!next.matches(".outline")) break;
+      next = next.nextElementSibling as HTMLElement | null;
+    }
+  }
+  const indent = 6 + level * 14;
+  el.className = `tree-drop tree-drop--${placement === "inside" ? "box" : "line"}${ok ? "" : " tree-drop--no"}`;
+  if (placement === "inside") {
+    el.style.top = `${row.offsetTop}px`;
+    el.style.height = `${row.offsetHeight}px`;
+    el.style.left = `${4 + (level - 1) * 14}px`;
+  } else {
+    const y = placement === "before" ? row.offsetTop : bottomRow.offsetTop + bottomRow.offsetHeight;
+    el.style.top = `${y - 1}px`;
+    el.style.height = "2px";
+    el.style.left = `${indent}px`;
+  }
+  const title = titleOf(pageId);
+  markerLabel!.textContent = !ok
+    ? "Can't go here"
+    : placement === "inside"
+      ? `Into “${title}”`
+      : placement === "before"
+        ? `Before “${title}”`
+        : `After “${title}”`;
+
+  // Holding over a folded page opens it, so you can drop deeper.
+  if (placement === "inside" && ok && row.getAttribute("aria-expanded") === "false") {
+    if (expandFor !== pageId) {
+      clearTimeout(expandTimer);
+      expandFor = pageId;
+      expandTimer = window.setTimeout(() => pages.toggleCollapsed(pageId, false), 650);
+    }
+  } else if (expandFor && expandFor !== pageId) {
+    clearTimeout(expandTimer);
+    expandFor = "";
+  }
+}
+
 let payload: DragPayload | null = null;
 let target: DropTarget | null = null;
 let line: HTMLElement | null = null;
@@ -93,6 +184,8 @@ function finish(): void {
   line?.remove();
   line = null;
   clearTreeMarks();
+  hideTreeMarker();
+  document.querySelectorAll(".is-dragged").forEach((row) => row.classList.remove("is-dragged"));
   document.body.classList.remove("dragging", "dragging--block", "dragging--rows", "dragging--columns", "dragging--page");
 }
 
@@ -109,6 +202,7 @@ export function mountDnd(sheet: HTMLElement, sidebar: HTMLElement): void {
       target = null;
       showLine(null);
       clearTreeMarks();
+      hideTreeMarker();
     });
   }
   document.addEventListener("dragend", finish);
@@ -124,6 +218,7 @@ function over(event: DragEvent, host: HTMLElement): void {
   event.stopPropagation();
   if (event.dataTransfer) event.dataTransfer.dropEffect = event.ctrlKey || event.altKey ? "copy" : "move";
   clearTreeMarks();
+  if (host === docHost) hideTreeMarker();
   target = host === docHost ? sheetTarget(event) : sideTarget(event);
   if (host === docHost) autoScroll(event);
 }
@@ -225,20 +320,32 @@ function sideTarget(event: DragEvent): DropTarget | null {
     // bottom quarter after it, the middle inside it. Below the last row:
     // after the last top-level page.
     showLine(null);
+    document.getElementById(`tree-${payload.pageId}`)?.classList.add("is-dragged");
     const row = under?.closest?.<HTMLElement>(".page[data-page]") ?? null;
+    const fits = (pageId: string, placement: "before" | "after" | "inside") =>
+      placePage(state.doc.pages, payload!.type === "page" ? payload!.pageId : "", pageId, placement) !== state.doc.pages;
     if (!row) {
       const last = [...rows].reverse().find((entry) => entry.getAttribute("aria-level") === "1") ?? rows.at(-1)!;
       const bottom = rows.at(-1)!.getBoundingClientRect().bottom;
-      if (event.clientY < bottom) return null;
-      last.classList.add("drop-after");
-      return { kind: "tree", pageId: last.dataset.page!, placement: "after" };
+      if (event.clientY < bottom) {
+        hideTreeMarker();
+        return null;
+      }
+      const ok = fits(last.dataset.page!, "after");
+      showTreeMarker(last, "after", ok);
+      return ok ? { kind: "tree", pageId: last.dataset.page!, placement: "after" } : null;
     }
-    if (row.dataset.page === payload.pageId) return null;
+    if (row.dataset.page === payload.pageId) {
+      hideTreeMarker();
+      return null;
+    }
     const box = row.getBoundingClientRect();
     const y = (event.clientY - box.top) / box.height;
-    const placement = y < 0.25 ? "before" : y > 0.75 ? "after" : "inside";
-    row.classList.add(`drop-${placement}`);
-    return { kind: "tree", pageId: row.dataset.page!, placement };
+    const placement = y < 0.28 ? "before" : y > 0.72 ? "after" : "inside";
+    const ok = fits(row.dataset.page!, placement);
+    showTreeMarker(row, placement, ok);
+    if (!ok && event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    return ok ? { kind: "tree", pageId: row.dataset.page!, placement } : null;
   }
   showLine(null);
   const row = under?.closest?.<HTMLElement>(".page[data-page]");

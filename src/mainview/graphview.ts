@@ -1,50 +1,66 @@
 import { findBlock, pageById } from "../shared/document";
+import { DEFAULT_FORCES, FORCE_LIMITS, ForceSim, normalizeForces, type ForceParams, type SimLink } from "../shared/forcesim";
+import { groupMatcher, normalizeGroups, type GraphGroup, type GroupSubject } from "../shared/graphgroups";
 import { directoryTreeItems, pageLinkKinds, tagLabel, tagNodeId, tagTreeItems, UNTAGGED_ID } from "../shared/graphmodel";
 import { linkGraph, type GraphNode } from "../shared/links";
-import { levelOf } from "../shared/pagetree";
-import { tagAncestors, tagIndex } from "../shared/tags";
+import { ancestors, levelOf } from "../shared/pagetree";
+import { propertyOf } from "../shared/properties";
+import { pageTags, tagAncestors, tagIndex } from "../shared/tags";
 import { tidyTree, type TreeItem } from "../shared/treelayout";
 import { iconSvg } from "../shared/icons";
-import { h } from "./dom";
+import { h, menuAt, menuIsOpen, toast, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
-import { state } from "./state";
+import { pages as pageOps, state } from "./state";
 import type { GraphMode } from "../shared/types";
 
 /**
  * The graph view (Obsidian's graph): the note's pages as dots, the
  * links between them as lines, and the tags they carry.
  *
- * It is an overlay over the whole window rather than a pane: it owns no
+ * It is an overlay over the document area rather than a pane: it owns no
  * document state, reads the note when it opens and whenever a control
  * changes, and closes on Escape, on its close button, or by going to a
- * page. Everything in it is drawn here; the models are
- * `shared/links.ts`, `shared/tags.ts`, `shared/graphmodel.ts` and
- * `shared/treelayout.ts`.
+ * page. The models are `shared/links.ts`, `shared/tags.ts`,
+ * `shared/graphmodel.ts`, `shared/treelayout.ts`, the physics
+ * `shared/forcesim.ts` and the colour groups `shared/graphgroups.ts`.
  *
  * Four modes (the choice is kept in localStorage):
  *
- *   Links              a force layout of pages and links; tags optional
- *   Tags               a force layout of tags and the pages that carry them
+ *   Links              a live force layout of pages and links; tags optional
+ *   Tags               a live force layout of tags and the pages that carry them
  *   Tree by tags       a tidy tree: tags are the branches (`a` above
  *                      `a/b`), pages the leaves
  *   Tree by directories  the same, with the page tree (Project › Module ›
  *                      Page) as the hierarchy
  *
- *   dots     pages, sized by how many links touch them, coloured by the
- *            top-level page (project) they sit under
+ * It is drawn on a `<canvas>` (crisp at any devicePixelRatio), so a
+ * thousand pages and a few thousand links stay smooth; a hit test finds
+ * the dot under the pointer. The canvas takes the keyboard too: the
+ * arrow keys go to the nearest dot that way, Enter opens it, and an
+ * aria-live line says which page has the focus and how many links it
+ * has. **List** shows the same pages and links as plain buttons.
+ *
+ *   dots     pages, sized by how many links touch them (log scale),
+ *            coloured by the first matching colour group, else by the
+ *            top-level page (project) they sit under; orphans are dimmer
  *   squares  tags; click one to list its pages and light them up
  *   lines    a link is solid, an @-mention dashed; the page tree's
  *            parent → child is faint; tag lines take the accent colour
- *   local    the current page and what lies within 1–3 steps of it
- *   list     the same pages and links as a plain list, for the keyboard
- *            and for screen readers (the drawing itself is one image)
+ *   local    a page and what lies within 1–5 steps of it
  *
- * With `prefers-reduced-motion` the layout is settled before it is
- * shown, and dragging a dot moves only that dot.
+ * The Display panel holds everything else, in collapsible sections:
+ * Filters, Groups, Display (sizes, arrows, label fade, Animate) and
+ * Forces. Those settings are kept in localStorage.
+ *
+ * With `prefers-reduced-motion` the layout settles before it is shown,
+ * hover fades are instant, dragging a dot moves only that dot, and
+ * Animate shows the pages in order without moving them.
  */
 
 export interface GraphOptions {
   local?: boolean;
+  /** With `local`: the page to centre on (by default, the open page). */
+  centre?: string;
   /**
    * Show only these pages (and the tags and links among them), with a
    * chip in the bar to go back to every page. Ids that name no page are
@@ -66,51 +82,90 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "dirtree", label: "Tree by directories", hint: "A tree of the pages: Project › Module › Page" },
 ];
 const MODE_KEY = "noter.graph.mode";
+const PREFS_KEY = "noter.graph.prefs";
 
 type EdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "also";
 
 interface SimNode extends GraphNode {
+  /** Position in `data.nodes`. */
+  index: number;
   kind: "page" | "tag";
   x: number;
   y: number;
-  vx: number;
-  vy: number;
+  /** The radius before the "Node size" slider. */
+  baseR: number;
   r: number;
-  fixed: boolean;
   color: string;
+  /** The project's colour, used when no group matches. */
+  baseColor: string;
   project: string;
+  /** For a page: what colour-group queries look at. */
+  subject: GroupSubject | null;
+  /** A page that no link touches (in the tag modes: that has no tag). */
+  orphan: boolean;
+  /** Sort key for Animate: a created date if the page has one, else note order. */
+  order: number;
   /** For a tag: the pages that carry it or a tag nested under it. */
   pages: string[];
   /** For a tag: how it is shown in full, `#area/work` (or "Untagged"). */
   tagName: string;
   /** In a tree: whether the node has children (its label goes on the other side). */
   branch: boolean;
-  el?: SVGGElement;
 }
 
 interface SimEdge {
   from: string;
   to: string;
   kind: EdgeKind;
-  source: SimNode;
-  target: SimNode;
-  el?: SVGLineElement;
+  s: number;
+  t: number;
 }
 
 type Orphans = "show" | "hide" | "only";
 
-interface Settings {
-  mode: Mode;
-  local: boolean;
+/** What is kept in localStorage, besides the mode. */
+interface Prefs {
   depth: number;
   tree: boolean;
   tags: boolean;
   links: boolean;
   mentions: boolean;
   orphans: Orphans;
+  arrows: boolean;
+  /** Labels fade in from this zoom: −3 (always) … 3 (only close up). */
+  textFade: number;
+  nodeSize: number;
+  lineWidth: number;
+  forces: ForceParams;
+  groups: GraphGroup[];
+  /** The Display panel's open sections. */
+  open: string[];
+}
+
+interface Settings extends Prefs {
+  mode: Mode;
+  local: boolean;
   filter: string;
   list: boolean;
 }
+
+const DEFAULT_PREFS: Prefs = {
+  depth: 1,
+  tree: true,
+  tags: false,
+  links: true,
+  mentions: true,
+  orphans: "show",
+  arrows: false,
+  textFade: 0,
+  nodeSize: 1,
+  lineWidth: 1,
+  forces: { ...DEFAULT_FORCES },
+  groups: [],
+  open: ["filters"],
+};
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 function storedMode(): Mode {
   try {
@@ -129,19 +184,64 @@ function storeMode(mode: Mode): void {
   }
 }
 
-/** Remembered between openings, like Obsidian's graph settings; the mode is kept across sessions too. */
+function storedPrefs(): Prefs {
+  let raw: Record<string, unknown> = {};
+  try {
+    raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") ?? {};
+  } catch {
+    raw = {};
+  }
+  const bool = (key: keyof Prefs, fallback: boolean) => (typeof raw[key] === "boolean" ? (raw[key] as boolean) : fallback);
+  const num = (key: keyof Prefs, fallback: number, min: number, max: number) =>
+    typeof raw[key] === "number" && Number.isFinite(raw[key]) ? clamp(raw[key] as number, min, max) : fallback;
+  return {
+    depth: Math.round(num("depth", DEFAULT_PREFS.depth, 1, 5)),
+    tree: bool("tree", DEFAULT_PREFS.tree),
+    tags: bool("tags", DEFAULT_PREFS.tags),
+    links: bool("links", DEFAULT_PREFS.links),
+    mentions: bool("mentions", DEFAULT_PREFS.mentions),
+    orphans: raw.orphans === "hide" || raw.orphans === "only" ? raw.orphans : "show",
+    arrows: bool("arrows", DEFAULT_PREFS.arrows),
+    textFade: num("textFade", DEFAULT_PREFS.textFade, -3, 3),
+    nodeSize: num("nodeSize", DEFAULT_PREFS.nodeSize, 0.3, 3),
+    lineWidth: num("lineWidth", DEFAULT_PREFS.lineWidth, 0.2, 5),
+    forces: normalizeForces(raw.forces),
+    groups: normalizeGroups(raw.groups),
+    open: Array.isArray(raw.open) ? raw.open.filter((entry): entry is string => typeof entry === "string") : [...DEFAULT_PREFS.open],
+  };
+}
+
+/** Remembered between openings, like Obsidian's graph settings; the prefs are kept across sessions too. */
 const settings: Settings = {
   mode: storedMode(),
   local: false,
-  depth: 1,
-  tree: true,
-  tags: false,
-  links: true,
-  mentions: true,
-  orphans: "show",
   filter: "",
   list: false,
+  ...(typeof localStorage === "undefined" ? DEFAULT_PREFS : storedPrefs()),
 };
+
+function storePrefs(): void {
+  const prefs: Prefs = {
+    depth: settings.depth,
+    tree: settings.tree,
+    tags: settings.tags,
+    links: settings.links,
+    mentions: settings.mentions,
+    orphans: settings.orphans,
+    arrows: settings.arrows,
+    textFade: settings.textFade,
+    nodeSize: settings.nodeSize,
+    lineWidth: settings.lineWidth,
+    forces: settings.forces,
+    groups: settings.groups,
+    open: settings.open,
+  };
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Not kept: the graph still works.
+  }
+}
 
 const isTree = (mode: Mode) => mode === "tagtree" || mode === "dirtree";
 const showsTags = () => settings.mode === "tags" || settings.mode === "tagtree" || (settings.mode === "links" && settings.tags);
@@ -150,6 +250,8 @@ let overlay: HTMLElement | null = null;
 
 /** The pages the open graph is limited to (`openGraph({ pageIds })`), or null for all. */
 let chosen: Set<string> | null = null;
+/** The page a local graph centres on, when it is not the open page. */
+let localCentre: string | null = null;
 
 export function graphOpen(): boolean {
   return overlay !== null;
@@ -157,13 +259,6 @@ export function graphOpen(): boolean {
 
 export function closeGraph(): void {
   overlay?.dispatchEvent(new CustomEvent("graph-close"));
-}
-
-const SVG = "http://www.w3.org/2000/svg";
-function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
-  return el;
 }
 
 /* ------------------------------------------------------------------ *
@@ -174,9 +269,34 @@ interface GraphData {
   nodes: SimNode[];
   edges: SimEdge[];
   centre: string | null;
-  projects: { title: string; color: string }[];
+  projects: { id: string; title: string; color: string }[];
   pageCount: number;
   tagCount: number;
+}
+
+/** How long and how hard each kind of line pulls, relative to the Forces sliders. */
+const REST: Record<EdgeKind, [number, number]> = {
+  link: [1, 1],
+  mention: [1, 1],
+  tree: [0.75, 0.35],
+  tag: [0.9, 0.6],
+  tagtree: [0.75, 0.8],
+  also: [0.9, 0.25],
+};
+
+const pageRadius = (degree: number) => 3.5 + 2.4 * Math.log2(1 + degree);
+const tagRadius = (pages: number) => 4.5 + 2 * Math.log2(1 + pages);
+
+/** A date property (created, date) as a number, or NaN. */
+function createdOf(page: Parameters<typeof propertyOf>[0]): number {
+  for (const key of ["created", "date", "created at"]) {
+    const value = propertyOf(page, key)?.value;
+    if (typeof value === "string" && value) {
+      const time = Date.parse(value);
+      if (Number.isFinite(time)) return time;
+    }
+  }
+  return Number.NaN;
 }
 
 function gather(previous: Map<string, SimNode>): GraphData {
@@ -206,16 +326,22 @@ function gather(previous: Map<string, SimNode>): GraphData {
   const degree = new Map<string, number>();
   for (const edge of pageEdges) for (const id of [edge.from, edge.to]) degree.set(id, (degree.get(id) ?? 0) + 1);
 
-  // Every page's top-level page, for its colour.
+  // Every page's top-level page, for its colour, and its path of titles, for the groups.
   const projectOf = new Map<string, string>();
   const projects: { id: string; title: string; color: string }[] = [];
+  const pathOf = new Map<string, string[]>();
+  const trail: string[] = [];
   let current = "";
   for (const page of doc.pages) {
-    if (levelOf(page) === 0) {
+    const level = levelOf(page);
+    if (level === 0) {
       current = page.id;
       projects.push({ id: page.id, title: page.title || "Untitled page", color: PALETTE[projects.length % PALETTE.length]! });
     }
     projectOf.set(page.id, current);
+    trail.length = Math.min(trail.length, level);
+    trail.push(page.title || "Untitled page");
+    pathOf.set(page.id, [...trail]);
   }
   const colorOf = new Map(projects.map((project) => [project.id, project.color]));
 
@@ -246,7 +372,8 @@ function gather(previous: Map<string, SimNode>): GraphData {
     if (settings.orphans === "hide" && isOrphan(node.id)) return false;
     return true;
   });
-  const centreId = settings.local ? state.pageId : null;
+  const wantedCentre = localCentre && pageById(doc, localCentre) ? localCentre : state.pageId;
+  const centreId = settings.local ? wantedCentre : null;
   if (words.length) pages = pages.filter((node) => node.id === centreId || matches(node.title));
   const pageKeep = new Set(pages.map((node) => node.id));
   if (mode === "dirtree" && (words.length || settings.orphans !== "show")) {
@@ -310,18 +437,31 @@ function gather(previous: Map<string, SimNode>): GraphData {
 
   // The nodes: pages, then tags.
   const all = new Map<string, SimNode>();
-  const blank = { x: 0, y: 0, vx: 0, vy: 0, fixed: false, branch: false, tagName: "" };
+  const blank = { index: 0, x: 0, y: 0, branch: false, tagName: "", orphan: false, order: 0, subject: null };
+  const pageIndex = new Map(doc.pages.map((page, index) => [page.id, index]));
+  const created = new Map(doc.pages.map((page) => [page.id, createdOf(page)]));
+  const anyCreated = [...created.values()].some((time) => Number.isFinite(time));
   for (const node of graph.nodes) {
     if (!pageKeep.has(node.id)) continue;
     const d = degree.get(node.id) ?? 0;
+    const page = pageById(doc, node.id);
+    const base = colorOf.get(projectOf.get(node.id) ?? "") ?? PALETTE[0]!;
+    const at = pageIndex.get(node.id) ?? 0;
+    const time = created.get(node.id) ?? Number.NaN;
     all.set(node.id, {
       ...node,
       ...blank,
       degree: d,
       kind: "page",
-      r: 4 + Math.sqrt(d) * 2.6,
+      baseR: pageRadius(d),
+      r: pageRadius(d) * settings.nodeSize,
       project: projectOf.get(node.id) ?? "",
-      color: colorOf.get(projectOf.get(node.id) ?? "") ?? PALETTE[0]!,
+      color: base,
+      baseColor: base,
+      // Dated pages first, by date; undated ones after, in note order.
+      order: anyCreated ? (Number.isFinite(time) ? time : 8.64e15 + at) : at,
+      orphan: isOrphan(node.id),
+      subject: page ? { title: page.title || "Untitled page", path: pathOf.get(node.id) ?? [page.title], tags: [] } : null,
       pages: [],
     });
   }
@@ -336,20 +476,38 @@ function gather(previous: Map<string, SimNode>): GraphData {
         level: 0,
         degree: pagesUnder.length,
         kind: "tag",
-        r: 5 + Math.sqrt(pagesUnder.length) * 2,
+        baseR: tagRadius(pagesUnder.length),
+        r: tagRadius(pagesUnder.length) * settings.nodeSize,
         project: "",
         color: "",
+        baseColor: "",
+        order: Math.min(...pagesUnder.map((id) => all.get(id)?.order ?? Infinity), Infinity),
         pages: pagesUnder,
         tagName: `#${tag.name}`,
       });
     }
     if (untagged) {
       const pagesUnder = doc.pages.filter((page) => pageKeep.has(page.id) && !tagged(page.id)).map((page) => page.id);
-      all.set(UNTAGGED_ID, { ...blank, id: UNTAGGED_ID, title: "Untagged", level: 0, degree: pagesUnder.length, kind: "tag", r: 5, project: "", color: "", pages: pagesUnder, tagName: "Untagged" });
+      all.set(UNTAGGED_ID, {
+        ...blank,
+        id: UNTAGGED_ID,
+        title: "Untagged",
+        level: 0,
+        degree: pagesUnder.length,
+        kind: "tag",
+        baseR: tagRadius(0),
+        r: tagRadius(0) * settings.nodeSize,
+        project: "",
+        color: "",
+        baseColor: "",
+        order: -1,
+        pages: pagesUnder,
+        tagName: "Untagged",
+      });
     }
   }
 
-  // Local: what lies within `depth` steps of the current page, over the edges drawn.
+  // Local: what lies within `depth` steps of the centre page, over the edges drawn.
   let keep = new Set(all.keys());
   const centre = centreId && all.has(centreId) ? centreId : null;
   if (centre) {
@@ -384,20 +542,20 @@ function gather(previous: Map<string, SimNode>): GraphData {
   }
 
   const nodes: SimNode[] = [];
-  let index = 0;
   for (const node of all.values()) {
     if (!keep.has(node.id)) continue;
     const before = isTree(mode) ? undefined : previous.get(node.id);
     // A phyllotaxis spiral: an even, repeatable start with no randomness.
+    const index = nodes.length;
     const radius = 14 * Math.sqrt(0.5 + index);
     const angle = index * Math.PI * (3 - Math.sqrt(5));
     node.x = before?.x ?? radius * Math.cos(angle);
     node.y = before?.y ?? radius * Math.sin(angle);
+    node.index = index;
     nodes.push(node);
-    index += 1;
   }
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const drawn = edges.filter((edge) => byId.has(edge.from) && byId.has(edge.to));
+  const drawn = edges.filter((edge) => byId.has(edge.from) && byId.has(edge.to) && edge.from !== edge.to);
 
   // The tree modes are laid out once, from the data; no simulation.
   if (treeItems) {
@@ -413,9 +571,18 @@ function gather(previous: Map<string, SimNode>): GraphData {
     }
   }
 
+  // Groups read the tags too; collected only when some group exists.
+  if (settings.groups.length) {
+    for (const node of nodes) {
+      if (!node.subject) continue;
+      const page = pageById(doc, node.id);
+      if (page) node.subject.tags = pageTags(page);
+    }
+  }
+
   return {
     nodes,
-    edges: drawn.map((edge) => ({ ...edge, source: byId.get(edge.from)!, target: byId.get(edge.to)! })),
+    edges: drawn.map((edge) => ({ ...edge, s: byId.get(edge.from)!.index, t: byId.get(edge.to)!.index })),
     centre,
     projects: projects.filter((project) => nodes.some((node) => node.project === project.id)),
     pageCount: nodes.filter((node) => node.kind === "page").length,
@@ -423,71 +590,65 @@ function gather(previous: Map<string, SimNode>): GraphData {
   };
 }
 
+/** Puts each page in its first matching group's colour; the rest keep their project's. */
+function applyGroups(data: GraphData): number[] {
+  const match = groupMatcher(settings.groups);
+  const used: number[] = [];
+  for (const node of data.nodes) {
+    if (!node.subject) continue;
+    const at = settings.groups.length ? match(node.subject) : -1;
+    node.color = at >= 0 ? settings.groups[at]!.color : node.baseColor;
+    if (at >= 0 && !used.includes(at)) used.push(at);
+  }
+  return used.sort((a, b) => a - b);
+}
+
 /* ------------------------------------------------------------------ *
- * The simulation
- *
- * The usual three forces, d3-force style: every pair of dots pushes
- * apart, every line pulls its ends to a rest length, and a weak pull
- * keeps the whole thing near the middle. `alpha` cools from 1 towards
- * 0; the layout stops when it is cold.
+ * Copy link and Reveal in sidebar, from a dot's menu
  * ------------------------------------------------------------------ */
 
-const REST: Record<EdgeKind, [number, number]> = {
-  link: [80, 0.6],
-  mention: [80, 0.6],
-  tree: [60, 0.25],
-  tag: [70, 0.4],
-  tagtree: [60, 0.5],
-  also: [70, 0.2],
-};
+/** Puts a link to the page on the system clipboard: HTML for the editor, `[[Title]]` as text. */
+function copyLink(id: string): void {
+  const page = pageById(state.doc, id);
+  if (!page) return;
+  const title = page.title || "Untitled page";
+  const html = `<a href="#${page.id}">${title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</a>`;
+  const text = `[[${title}]]`;
+  let written = false;
+  const onCopy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData("text/html", html);
+    written = true;
+  };
+  document.addEventListener("copy", onCopy, true);
+  try {
+    document.execCommand("copy");
+  } catch {
+    // Handled below.
+  } finally {
+    document.removeEventListener("copy", onCopy, true);
+  }
+  if (!written) void navigator.clipboard?.writeText(text).catch(() => {});
+  toast(`Link to “${title}” copied`, "ok");
+}
 
-function tick(data: GraphData, alpha: number): void {
-  const { nodes, edges } = data;
-  for (let i = 0; i < nodes.length; i += 1) {
-    const a = nodes[i]!;
-    for (let j = i + 1; j < nodes.length; j += 1) {
-      const b = nodes[j]!;
-      let dx = b.x - a.x;
-      let dy = b.y - a.y;
-      let d2 = dx * dx + dy * dy;
-      if (d2 > 360000) continue;
-      if (d2 < 1) {
-        dx = (i - j) * 0.5 || 0.5;
-        dy = 0.5;
-        d2 = dx * dx + dy * dy;
-      }
-      const force = (-220 * alpha) / d2;
-      a.vx += dx * force;
-      a.vy += dy * force;
-      b.vx -= dx * force;
-      b.vy -= dy * force;
+/** Unfolds the directories above a page in the sidebar, scrolls to it and marks it a moment. */
+function revealInSidebar(id: string): void {
+  for (const parent of ancestors(state.doc.pages, id)) pageOps.toggleCollapsed(parent.id, false);
+  requestAnimationFrame(() => {
+    const row = document.getElementById(`tree-${id}`);
+    if (!row) {
+      toast("The sidebar is hidden, or its filter hides this page", "info");
+      return;
     }
-  }
-  for (const edge of edges) {
-    const { source, target } = edge;
-    const dx = target.x + target.vx - source.x - source.vx || 0.01;
-    const dy = target.y + target.vy - source.y - source.vy || 0.01;
-    const d = Math.sqrt(dx * dx + dy * dy);
-    const [rest, strength] = REST[edge.kind];
-    const pull = ((d - rest) / d) * alpha * strength;
-    source.vx += dx * pull * 0.5;
-    source.vy += dy * pull * 0.5;
-    target.vx -= dx * pull * 0.5;
-    target.vy -= dy * pull * 0.5;
-  }
-  for (const node of nodes) {
-    node.vx -= node.x * 0.04 * alpha;
-    node.vy -= node.y * 0.04 * alpha;
-    if (node.fixed) {
-      node.vx = 0;
-      node.vy = 0;
-      continue;
-    }
-    node.vx *= 0.6;
-    node.vy *= 0.6;
-    node.x += node.vx;
-    node.y += node.vy;
-  }
+    row.scrollIntoView({ block: "center" });
+    row.classList.remove("graph-revealed");
+    void row.offsetWidth;
+    row.classList.add("graph-revealed");
+    setTimeout(() => row.classList.remove("graph-revealed"), 1600);
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -499,13 +660,19 @@ export function openGraph(options: GraphOptions = {}): void {
     closeGraph();
   }
   if (options.local !== undefined) settings.local = options.local;
+  localCentre = options.local && options.centre ? options.centre : null;
   if (options.mode && MODES.some((mode) => mode.id === options.mode)) settings.mode = options.mode;
   chosen = options.pageIds ? new Set(options.pageIds.filter((id) => pageById(state.doc, id))) : null;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const returnFocus = document.activeElement as HTMLElement | null;
 
   let data: GraphData = { nodes: [], edges: [], centre: null, projects: [], pageCount: 0, tagCount: 0 };
-  let alpha = 0;
+  /** Each node's neighbours, by index. */
+  let adjacent: number[][] = [];
+  let sim: ForceSim | null = null;
+  /** sim index → node index, and back (−1: not in the simulation). */
+  let simNodes: number[] = [];
+  let simIndexOf = new Int32Array(0);
   let frame = 0;
   let view = { x: 0, y: 0, k: 1 };
   let userMoved = false;
@@ -514,6 +681,21 @@ export function openGraph(options: GraphOptions = {}): void {
   let selected: string | null = null;
   let findMatches: SimNode[] = [];
   let findAt = -1;
+  let findSet = new Set<number>();
+  let hovered = -1;
+  let focused = -1;
+  let dragging = -1;
+  /** Whether the canvas has the focus from the keyboard (not from a click on it). */
+  let keyMode = false;
+  const keyFocus = () => keyMode && document.activeElement === canvas;
+  /** What stands out (hover, focus, a drag or a picked tag), and how far the rest has faded. */
+  let lit: Set<number> | null = null;
+  let litFrom = -1;
+  let fade = 0;
+  let fadeTarget = 0;
+  /** Animate: which nodes are shown so far. */
+  let lapse: { order: number[]; shown: number; start: number; duration: number } | null = null;
+  let revealed: Uint8Array | null = null;
 
   /* ---- controls ---- */
   const modeButtons = MODES.map((mode) =>
@@ -536,25 +718,45 @@ export function openGraph(options: GraphOptions = {}): void {
       title: scope === "note" ? "Every page of the note" : "This page and what is near it",
       onClick: () => {
         settings.local = scope === "local";
+        localCentre = null;
+        userMoved = false;
         rebuild(true);
       },
     }),
   );
-  const depth = h("input.graph__depth", { type: "range", min: "1", max: "3", step: "1", value: String(settings.depth), "aria-label": "Depth" }) as HTMLInputElement;
-  const depthOut = h("output.graph__depthout", { text: String(settings.depth) });
-  depth.addEventListener("input", () => {
-    settings.depth = Number(depth.value);
-    depthOut.textContent = depth.value;
+
+  const persist = () => storePrefs();
+
+  /** A labelled range input with its value beside it. */
+  const slider = (label: string, hint: string, min: number, max: number, step: number, get: () => number, set: (value: number) => void, format = (v: number) => String(v)) => {
+    const input = h("input.graph__range", { type: "range", min: String(min), max: String(max), step: String(step), value: String(get()), "aria-label": label }) as HTMLInputElement;
+    const out = h("output.graph__rangeout", { text: format(get()) });
+    input.addEventListener("input", () => {
+      set(Number(input.value));
+      out.textContent = format(Number(input.value));
+    });
+    const sync = () => {
+      input.value = String(get());
+      out.textContent = format(get());
+    };
+    return { el: h("label.graph__slider", { title: hint }, h("span.graph__sliderlabel", { text: label }), input, out), sync };
+  };
+
+  const depth = slider("Depth", "How many links away from the page", 1, 5, 1, () => settings.depth, (value) => {
+    settings.depth = value;
+    persist();
     rebuild(true);
   });
-  const depthWrap = h("label.graph__field", { title: "How many links away from this page" }, "Depth", depth, depthOut);
+  const depthWrap = depth.el;
 
-  const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions", hint: string) => {
+  const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions" | "arrows", hint: string, relayout = true) => {
     const input = h("input", { type: "checkbox" }) as HTMLInputElement;
     input.checked = settings[key];
     input.addEventListener("change", () => {
       settings[key] = input.checked;
-      rebuild(true);
+      persist();
+      if (relayout) rebuild(true);
+      else kick();
     });
     return h("label.graph__field", { title: hint }, input, label);
   };
@@ -562,6 +764,7 @@ export function openGraph(options: GraphOptions = {}): void {
   const tagsBox = checkbox("Tags", "tags", "Show tags as squares, tied to the pages that carry them");
   const linksBox = checkbox("Links", "links", "Draw links between pages (solid lines)");
   const mentionsBox = checkbox("Mentions", "mentions", "Draw @-mentions between pages (dashed lines)");
+  const arrowsBox = checkbox("Arrows", "arrows", "Show which way each link points", false);
 
   const orphanSelect = h(
     "select.graph__select",
@@ -573,6 +776,7 @@ export function openGraph(options: GraphOptions = {}): void {
   orphanSelect.value = settings.orphans;
   orphanSelect.addEventListener("change", () => {
     settings.orphans = orphanSelect.value as Orphans;
+    persist();
     rebuild(true);
   });
   const orphanWrap = h("label.graph__field", {}, "Orphans", orphanSelect);
@@ -590,14 +794,131 @@ export function openGraph(options: GraphOptions = {}): void {
   }) as HTMLInputElement;
   const findOut = h("span.graph__count", { "aria-live": "polite" });
   find.addEventListener("input", () => runFind());
-  find.addEventListener("keydown", (event) => {
+  const findKey = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !findMatches.length) return;
     event.preventDefault();
     findAt = (findAt + (event.shiftKey ? -1 : 1) + findMatches.length) % findMatches.length;
     const node = findMatches[findAt]!;
     centreOn(node);
     findOut.textContent = `${findAt + 1} of ${findMatches.length}: ${node.title}`;
+  };
+
+  /* ---- Display: sizes, arrows, labels, Animate ---- */
+  const nodeSize = slider("Node size", "How big the dots are; a dot grows with its links", 0.3, 3, 0.05, () => settings.nodeSize, (value) => {
+    settings.nodeSize = value;
+    for (const node of data.nodes) node.r = node.baseR * value;
+    persist();
+    kick();
   });
+  const lineWidth = slider("Line thickness", "How thick the lines are", 0.2, 5, 0.1, () => settings.lineWidth, (value) => {
+    settings.lineWidth = value;
+    persist();
+    kick();
+  });
+  const textFade = slider("Text fade threshold", "Labels fade in as you zoom in; lower shows them sooner", -3, 3, 0.1, () => settings.textFade, (value) => {
+    settings.textFade = value;
+    persist();
+    kick();
+  });
+  const animateButton = h("button.btn.btn--tiny.graph__animate", {
+    text: "Animate",
+    title: "Show the pages appearing one after another (by created date when pages have one, else in note order)",
+    onClick: () => (lapse ? stopLapse() : startLapse()),
+  });
+
+  /* ---- Forces ---- */
+  const forceSlider = (key: keyof ForceParams, label: string, hint: string) =>
+    slider(label, hint, FORCE_LIMITS[key].min, FORCE_LIMITS[key].max, FORCE_LIMITS[key].step, () => settings.forces[key], (value) => {
+      settings.forces = { ...settings.forces, [key]: value };
+      persist();
+      if (sim) {
+        sim.params = { ...settings.forces };
+        sim.reheat(0.3);
+      }
+      kick();
+    });
+  const forces = [
+    forceSlider("centre", "Centre force", "How strongly everything is pulled to the middle"),
+    forceSlider("repel", "Repel force", "How strongly dots push each other away"),
+    forceSlider("link", "Link force", "How strongly a line pulls its two ends together"),
+    forceSlider("distance", "Link distance", "How long a line likes to be"),
+  ];
+  const resetForces = h("button.btn.btn--tiny", {
+    text: "Reset",
+    title: "Put the forces back as they were",
+    onClick: () => {
+      settings.forces = { ...DEFAULT_FORCES };
+      forces.forEach((entry) => entry.sync());
+      persist();
+      if (sim) {
+        sim.params = { ...settings.forces };
+        sim.reheat(0.5);
+      }
+      kick();
+    },
+  });
+
+  /* ---- Groups: query → colour ---- */
+  const groupList = h("ul.graph__groups", { "aria-label": "Colour groups" });
+  const drawGroups = () => {
+    groupList.replaceChildren(
+      ...settings.groups.map((group, index) => {
+        const colour = h("input.graph__groupcolor", { type: "color", value: group.color, "aria-label": `Colour of group ${index + 1}` }) as HTMLInputElement;
+        const query = h("input.graph__filter.graph__groupquery", {
+          type: "text",
+          value: group.query,
+          placeholder: "tag:#x, path:Project, title:…",
+          "aria-label": `Query of group ${index + 1}`,
+          spellcheck: "false",
+        }) as HTMLInputElement;
+        colour.addEventListener("input", () => {
+          settings.groups[index] = { ...settings.groups[index]!, color: colour.value };
+          groupsChanged();
+        });
+        query.addEventListener("input", () => {
+          settings.groups[index] = { ...settings.groups[index]!, query: query.value };
+          groupsChanged();
+        });
+        const remove = h("button.graph__close", {
+          title: "Remove this group",
+          "aria-label": `Remove group ${index + 1}`,
+          html: iconSvg("lucide:x", 13),
+          onClick: () => {
+            settings.groups.splice(index, 1);
+            drawGroups();
+            groupsChanged(true);
+          },
+        });
+        return h("li.graph__group", {}, colour, query, remove);
+      }),
+    );
+  };
+  const addGroup = h("button.btn.btn--tiny", {
+    text: "New group",
+    title: "Colour the pages a query matches",
+    onClick: () => {
+      settings.groups.push({ query: "", color: PALETTE[(settings.groups.length + 3) % PALETTE.length]! });
+      drawGroups();
+      groupsChanged(true);
+      groupList.querySelector<HTMLInputElement>("li:last-child .graph__groupquery")?.focus();
+    },
+  });
+  /** Groups need each page's tags; the first group (or a tag query) means a fresh gather. */
+  let groupsHadTags = settings.groups.length > 0;
+  function groupsChanged(structural = false): void {
+    persist();
+    if (settings.groups.length && !groupsHadTags) {
+      groupsHadTags = true;
+      rebuild(false);
+      return;
+    }
+    groupsHadTags = settings.groups.length > 0;
+    applyGroups(data);
+    drawLegend();
+    if (structural && settings.list) drawList();
+    kick();
+  }
+  drawGroups();
 
   const listToggle = h("button.btn.btn--tiny", {
     text: "List",
@@ -608,7 +929,15 @@ export function openGraph(options: GraphOptions = {}): void {
       rebuild(false);
     },
   });
-  const fitButton = h("button.btn.btn--tiny", { text: "Fit", title: "Fit the graph to the window", onClick: () => fit() });
+  const fitButton = h("button.btn.btn--tiny", {
+    text: "Fit",
+    title: "Fit the graph to the window",
+    onClick: () => {
+      userMoved = false;
+      fit();
+      kick();
+    },
+  });
   const closeButton = h("button.graph__close", { title: "Close (Esc)", "aria-label": "Close the graph", html: iconSvg("lucide:x", 16), onClick: () => close() });
   const count = h("span.graph__count", { "aria-live": "polite" });
   // Limited to some pages: say so, and offer the way back to all of them.
@@ -628,26 +957,48 @@ export function openGraph(options: GraphOptions = {}): void {
     chosenChip.setAttribute("aria-label", `Showing ${n} chosen page${n === 1 ? "" : "s"}: show every page instead`);
   }
 
-  // What is drawn, and which pages: in a panel under "Display", so the
-  // bar keeps to the few things used all the time.
+  // Everything but the few controls used all the time: in a panel under
+  // "Display", in collapsible sections whose open state is remembered.
+  const section = (id: string, title: string, ...children: (HTMLElement | null)[]) => {
+    const details = h("details.graph__section", { open: settings.open.includes(id) }, h("summary.graph__sectionhead", { text: title }), h("div.graph__sectionbody", {}, ...children));
+    details.addEventListener("toggle", () => {
+      const open = (details as HTMLDetailsElement).open;
+      settings.open = open ? [...new Set([...settings.open, id])] : settings.open.filter((entry) => entry !== id);
+      persist();
+    });
+    return details;
+  };
   const displayPanel = h(
     "div.graph__panel",
     { id: "graph-display", role: "group", "aria-label": "Display options", hidden: true },
-    filter,
-    depthWrap,
-    h("div.graph__panelrow", {}, linksBox, mentionsBox),
-    h("div.graph__panelrow", {}, tagsBox, treeBox),
-    orphanWrap,
+    section(
+      "filters",
+      "Filters",
+      filter,
+      depthWrap,
+      h("div.graph__panelrow", {}, linksBox, mentionsBox),
+      h("div.graph__panelrow", {}, tagsBox, treeBox),
+      orphanWrap,
+    ),
+    section(
+      "groups",
+      "Groups",
+      groupList,
+      h("div.graph__panelrow", {}, addGroup),
+      h("p.graph__hint", { text: "A page takes the first group it matches. Queries: tag:#x, path:Project/Module, title:text, or plain text; -term to exclude." }),
+    ),
+    section("display", "Display", arrowsBox, textFade.el, nodeSize.el, lineWidth.el, h("div.graph__panelrow", {}, animateButton)),
+    section("forces", "Forces", ...forces.map((entry) => entry.el), h("div.graph__panelrow", {}, resetForces)),
   );
   const displayButton = h("button.btn.btn--tiny", {
     text: "Display",
-    title: "What to draw: links, mentions, tags, orphans; filter pages",
+    title: "Filters, colour groups, sizes, forces and Animate",
     "aria-expanded": "false",
     "aria-controls": "graph-display",
     onClick: () => {
       displayPanel.hidden = !displayPanel.hidden;
       displayButton.setAttribute("aria-expanded", String(!displayPanel.hidden));
-      if (!displayPanel.hidden) filter.focus();
+      if (!displayPanel.hidden) displayPanel.querySelector<HTMLElement>("summary")?.focus();
     },
   });
   const bar = h(
@@ -669,133 +1020,295 @@ export function openGraph(options: GraphOptions = {}): void {
   );
 
   /* ---- the drawing ---- */
-  const svgEl = svg("svg", { class: "graph__svg", role: "img", "aria-labelledby": "graph-title graph-desc" });
-  const desc = svg("desc", { id: "graph-desc" });
-  const world = svg("g");
-  const edgeLayer = svg("g", { class: "graph__edges" });
-  const nodeLayer = svg("g", { class: "graph__nodes" });
-  world.append(edgeLayer, nodeLayer);
-  svgEl.append(desc, world);
-
+  const canvas = h("canvas.graph__canvas", {
+    tabindex: "0",
+    role: "application",
+    "aria-roledescription": "graph",
+    "aria-describedby": "graph-keys",
+  }) as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d")!;
+  const keysHelp = h("p.graph__sr", { id: "graph-keys", text: "Arrow keys go to the nearest page that way, Enter opens it, Control+Enter opens it and keeps the graph, Shift+F10 opens its menu, Home goes to the open page." });
+  const live = h("p.graph__sr", { "aria-live": "polite", role: "status" });
   const legend = h("ul.graph__legend", { "aria-label": "Key" });
   const tagPanel = h("section.graph__tagpanel", { "aria-label": "Pages with this tag", hidden: true });
-  const stage = h("div.graph__stage", {}, svgEl, legend, tagPanel);
+  const stage = h("div.graph__stage", {}, canvas, legend, tagPanel, keysHelp, live);
   const list = h("div.graph__list");
   const empty = h("p.graph__empty");
+  // Reads the theme's colours for the canvas (it cannot use CSS variables).
+  const probe = h("span.graph__probe", { "aria-hidden": "true" });
 
-  const root = h(
-    "div.graph",
-    { role: "region", "aria-labelledby": "graph-title", tabindex: "-1" },
-    bar,
-    stage,
-    list,
-    empty,
-  );
+  const root = h("div.graph", { role: "region", "aria-labelledby": "graph-title", tabindex: "-1" }, bar, stage, list, empty, probe);
   overlay = root;
 
-  const applyView = () => {
-    world.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
-    svgEl.classList.toggle("graph__svg--far", view.k < 0.55);
+  /* ---- colours ---- */
+  const ink = { bg: "#000", text: "#fff", dim: "#aaa", muted: "#888", accent: "#7b96ff", accentDim: "#334", raised: "#222" };
+  const readInk = () => {
+    const read = (variable: string, fallback: string) => {
+      probe.style.color = fallback;
+      probe.style.color = `var(${variable}, ${fallback})`;
+      return getComputedStyle(probe).color || fallback;
+    };
+    ink.bg = read("--bg", "#0f1216");
+    ink.text = read("--text", "#e6e9ee");
+    ink.dim = read("--text-dim", "#a4adb9");
+    ink.muted = read("--muted", "#7d8896");
+    ink.accent = read("--accent", "#7b96ff");
+    ink.accentDim = read("--accent-dim", "#2a3352");
+    ink.raised = read("--raised", "#1d232b");
   };
+  const themeWatch = new MutationObserver(() => {
+    readInk();
+    kick();
+  });
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
 
-  const place = () => {
-    for (const edge of data.edges) {
-      edge.el?.setAttribute("x1", edge.source.x.toFixed(1));
-      edge.el?.setAttribute("y1", edge.source.y.toFixed(1));
-      edge.el?.setAttribute("x2", edge.target.x.toFixed(1));
-      edge.el?.setAttribute("y2", edge.target.y.toFixed(1));
-    }
-    for (const node of data.nodes) node.el?.setAttribute("transform", `translate(${node.x.toFixed(1)} ${node.y.toFixed(1)})`);
+  /* ---- the canvas's size, crisp at any devicePixelRatio ---- */
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  const resize = () => {
+    const box = canvas.getBoundingClientRect();
+    dpr = window.devicePixelRatio || 1;
+    width = box.width;
+    height = box.height;
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    if (!userMoved) fit();
+    draw();
   };
+  const sizeWatch = new ResizeObserver(() => resize());
+  sizeWatch.observe(canvas);
 
   function fit(): void {
-    if (!data.nodes.length) return;
-    const box = svgEl.getBoundingClientRect();
-    const xs = data.nodes.map((node) => node.x);
-    const ys = data.nodes.map((node) => node.y);
+    const shown = data.nodes.filter((node) => !revealed || revealed[node.index]);
+    if (!shown.length || !width) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const node of shown) {
+      minX = Math.min(minX, node.x);
+      maxX = Math.max(maxX, node.x);
+      minY = Math.min(minY, node.y);
+      maxY = Math.max(maxY, node.y);
+    }
     // A tree's labels run sideways, so leave room for them.
     const side = isTree(settings.mode) ? 130 : 40;
-    const minX = Math.min(...xs) - side;
-    const maxX = Math.max(...xs) + side;
-    const minY = Math.min(...ys) - 40;
-    const maxY = Math.max(...ys) + 40;
-    const k = Math.min(2, Math.max(0.15, Math.min(box.width / (maxX - minX || 1), box.height / (maxY - minY || 1))));
-    view = { k, x: box.width / 2 - ((minX + maxX) / 2) * k, y: box.height / 2 - ((minY + maxY) / 2) * k };
-    applyView();
+    minX -= side;
+    maxX += side;
+    minY -= 40;
+    maxY += 40;
+    const k = clamp(Math.min(width / (maxX - minX || 1), height / (maxY - minY || 1)), 0.05, 2);
+    view = { k, x: width / 2 - ((minX + maxX) / 2) * k, y: height / 2 - ((minY + maxY) / 2) * k };
   }
 
   function centreOn(node: SimNode): void {
-    const box = svgEl.getBoundingClientRect();
     const k = Math.max(view.k, 0.9);
-    view = { k, x: box.width / 2 - node.x * k, y: box.height / 2 - node.y * k };
+    view = { k, x: width / 2 - node.x * k, y: height / 2 - node.y * k };
     userMoved = true;
-    applyView();
+    kick();
   }
 
-  const run = () => {
-    cancelAnimationFrame(frame);
+  /** Pans just enough to bring a node into view. */
+  function keepInView(node: SimNode): void {
+    const sx = view.x + node.x * view.k;
+    const sy = view.y + node.y * view.k;
+    const margin = 60;
+    if (sx < margin || sx > width - margin || sy < margin || sy > height - margin) centreOn(node);
+  }
+
+  /* ---- the simulation ---- */
+  /** (Re)makes the simulation over the shown nodes, starting from where they are. */
+  function buildSim(alpha: number): void {
     if (isTree(settings.mode)) {
-      // Laid out from the data already: just show it.
-      alpha = 0;
-      place();
-      if (!userMoved) fit();
+      sim = null;
       return;
     }
-    if (reduced) {
-      // Settle out of sight and show the result once.
-      while (alpha > 0.005) {
-        tick(data, alpha);
-        alpha += (0 - alpha) * 0.0228;
-      }
-      place();
-      if (!userMoved) fit();
-      return;
+    simNodes = data.nodes.filter((node) => !revealed || revealed[node.index]).map((node) => node.index);
+    simIndexOf = new Int32Array(data.nodes.length).fill(-1);
+    simNodes.forEach((nodeIndex, i) => (simIndexOf[nodeIndex] = i));
+    const links: SimLink[] = [];
+    for (const edge of data.edges) {
+      const s = simIndexOf[edge.s]!;
+      const t = simIndexOf[edge.t]!;
+      if (s < 0 || t < 0) continue;
+      const [distance, strength] = REST[edge.kind];
+      links.push({ source: s, target: t, distance, strength });
     }
-    const step = () => {
-      for (let i = 0; i < 2 && alpha > 0.005; i += 1) {
-        tick(data, alpha);
-        alpha += (0 - alpha) * 0.0228;
-      }
-      place();
-      // Keep it framed while it settles, until someone pans or zooms.
-      if (!userMoved) fit();
-      if (alpha > 0.005) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
+    const before = sim;
+    sim = new ForceSim(simNodes.length, links, {
+      seed: 1,
+      params: settings.forces,
+      x: simNodes.map((i) => data.nodes[i]!.x),
+      y: simNodes.map((i) => data.nodes[i]!.y),
+    });
+    sim.alpha = alpha;
+    if (before && dragging >= 0 && simIndexOf[dragging]! >= 0) {
+      sim.fixed[simIndexOf[dragging]!] = 1;
+      sim.alphaTarget = 0.3;
+    }
+  }
+
+  /** Copies the simulation's positions back onto the nodes. */
+  const readBack = () => {
+    if (!sim) return;
+    for (let i = 0; i < simNodes.length; i += 1) {
+      const node = data.nodes[simNodes[i]!]!;
+      node.x = sim.x[i]!;
+      node.y = sim.y[i]!;
+    }
   };
 
-  /* ---- hover and selection: a dot and its neighbours stand out ---- */
-  const neighbours = (id: string) => {
-    const near = new Set([id]);
-    for (const edge of data.edges) {
-      if (edge.from === id) near.add(edge.to);
-      if (edge.to === id) near.add(edge.from);
+  /* ---- the frame loop: runs only while something moves ---- */
+  let scheduled = false;
+  function kick(): void {
+    if (scheduled || !overlay) return;
+    scheduled = true;
+    frame = requestAnimationFrame(step);
+  }
+
+  function step(now: number): void {
+    scheduled = false;
+    let again = false;
+    if (lapse) again = lapseStep(now) || again;
+    if (sim && !sim.settled && !reduced) {
+      sim.tick();
+      readBack();
+      if (!userMoved) fit();
+      again = true;
     }
-    return near;
-  };
+    if (Math.abs(fade - fadeTarget) > 0.01) {
+      fade += (fadeTarget - fade) * 0.22;
+      again = true;
+    } else fade = fadeTarget;
+    if (fade === 0 && fadeTarget === 0 && litFrom < 0 && !selected) lit = null;
+    draw();
+    if (again) kick();
+  }
+
+  /** Starts the layout moving (or, with reduced motion, settles it at once). */
+  function run(alpha: number): void {
+    if (!sim) {
+      if (!userMoved) fit();
+      kick();
+      return;
+    }
+    sim.alpha = Math.max(sim.alpha, alpha);
+    if (reduced) {
+      sim.settle(800);
+      readBack();
+      if (!userMoved) fit();
+    }
+    kick();
+  }
+
+  /* ---- Animate: the pages appear one after another ---- */
+  function startLapse(): void {
+    if (!data.nodes.length || settings.list) return;
+    const order = data.nodes
+      .map((node) => node.index)
+      .sort((a, b) => data.nodes[a]!.order - data.nodes[b]!.order || a - b);
+    if (!reduced && !isTree(settings.mode)) {
+      // Every node will be dropped in beside a neighbour that is already there.
+      for (const node of data.nodes) {
+        node.x = 0;
+        node.y = 0;
+      }
+    } else if (sim) {
+      sim.settle(800);
+      readBack();
+    }
+    revealed = new Uint8Array(data.nodes.length);
+    lapse = { order, shown: 0, start: performance.now(), duration: clamp(order.length * 70, 2500, 12000) };
+    animateButton.textContent = "Stop";
+    animateButton.setAttribute("aria-pressed", "true");
+    userMoved = false;
+    live.textContent = `Animating ${order.length} pages`;
+    kick();
+  }
+
+  function stopLapse(): void {
+    if (!lapse) return;
+    for (const index of lapse.order) placeNew(index);
+    lapse = null;
+    revealed = null;
+    animateButton.textContent = "Animate";
+    animateButton.setAttribute("aria-pressed", "false");
+    buildSim(0.3);
+    run(0.3);
+  }
+
+  /** Drops a node in beside a neighbour that is already shown (or near the middle). */
+  function placeNew(index: number): void {
+    if (!revealed || revealed[index]) return;
+    revealed[index] = 1;
+    if (reduced || isTree(settings.mode)) return;
+    const node = data.nodes[index]!;
+    const anchor = adjacent[index]?.find((other) => revealed![other]);
+    const angle = index * 2.399963;
+    const reach = anchor === undefined ? 30 + Math.sqrt(lapse?.shown ?? 0) * 12 : 18;
+    const base = anchor === undefined ? { x: 0, y: 0 } : data.nodes[anchor]!;
+    node.x = base.x + Math.cos(angle) * reach;
+    node.y = base.y + Math.sin(angle) * reach;
+  }
+
+  function lapseStep(now: number): boolean {
+    if (!lapse || !revealed) return false;
+    const due = Math.min(lapse.order.length, Math.floor(((now - lapse.start) / lapse.duration) * lapse.order.length) + 1);
+    if (due > lapse.shown) {
+      while (lapse.shown < due) {
+        placeNew(lapse.order[lapse.shown]!);
+        lapse.shown += 1;
+      }
+      if (!reduced && !isTree(settings.mode)) {
+        buildSim(Math.max(sim?.alpha ?? 0, 0.4));
+        if (sim) sim.alphaTarget = 0.1;
+      }
+      if (!userMoved && (reduced || isTree(settings.mode))) fit();
+    }
+    if (lapse.shown >= lapse.order.length) {
+      lapse = null;
+      revealed = null;
+      animateButton.textContent = "Animate";
+      animateButton.setAttribute("aria-pressed", "false");
+      live.textContent = "Animation finished";
+      if (sim) sim.alphaTarget = 0;
+      return true;
+    }
+    return true;
+  }
+
+  /* ---- hover, focus and selection: a dot and its neighbours stand out ---- */
   /** The set a clicked tag lights up: the tag, its pages and the tags between. */
-  const selectedSet = (): Set<string> | null => {
+  const selectedSet = (): Set<number> | null => {
     if (!selected) return null;
     const node = data.nodes.find((entry) => entry.id === selected);
     if (!node) return null;
-    const lit = new Set([node.id, ...node.pages]);
+    const ids = new Set([node.id, ...node.pages]);
     if (node.id !== UNTAGGED_ID) {
       const prefix = `${node.id}/`;
-      for (const other of data.nodes) if (other.id.startsWith(prefix)) lit.add(other.id);
+      for (const other of data.nodes) if (other.id.startsWith(prefix)) ids.add(other.id);
     }
-    return lit;
+    return new Set(data.nodes.filter((entry) => ids.has(entry.id)).map((entry) => entry.index));
   };
-  const highlight = (id: string | null) => {
-    const near = id ? neighbours(id) : selectedSet();
-    svgEl.classList.toggle("graph__svg--focus", !!near);
-    for (const node of data.nodes) {
-      node.el?.classList.toggle("graph__node--hot", !!near?.has(node.id));
-      node.el?.classList.toggle("graph__node--selected", node.id === selected);
+  /** Recomputes what stands out: the dragged, hovered or focused dot, else a picked tag. */
+  const relight = () => {
+    const active = dragging >= 0 ? dragging : hovered >= 0 ? hovered : keyFocus() ? focused : -1;
+    if (active >= 0) {
+      if (active !== litFrom || !lit) lit = new Set([active, ...(adjacent[active] ?? [])]);
+      litFrom = active;
+      fadeTarget = 1;
+    } else if (selected) {
+      lit = selectedSet();
+      litFrom = -1;
+      fadeTarget = lit ? 1 : 0;
+    } else {
+      // Keep the last set while it fades out.
+      litFrom = -1;
+      fadeTarget = 0;
     }
-    for (const edge of data.edges) {
-      const hot = id ? edge.from === id || edge.to === id : !!near && near.has(edge.from) && near.has(edge.to);
-      edge.el?.classList.toggle("graph__edge--hot", hot);
-    }
+    if (reduced) fade = fadeTarget;
+    kick();
   };
 
   const titleOf = (id: string) => data.nodes.find((node) => node.id === id)?.title ?? "";
@@ -823,139 +1336,519 @@ export function openGraph(options: GraphOptions = {}): void {
       );
       tagPanel.hidden = false;
     }
-    highlight(null);
+    relight();
   }
 
   function runFind(): void {
     const wanted = find.value.trim().toLowerCase();
     findMatches = wanted ? data.nodes.filter((node) => node.title.toLowerCase().includes(wanted)) : [];
     findAt = -1;
-    const hits = new Set(findMatches.map((node) => node.id));
-    for (const node of data.nodes) node.el?.classList.toggle("graph__node--match", hits.has(node.id));
-    svgEl.classList.toggle("graph__svg--finding", !!wanted);
+    findSet = new Set(findMatches.map((node) => node.index));
     findOut.textContent = wanted ? (findMatches.length ? `${findMatches.length} found` : "None found") : "";
+    kick();
   }
 
-  /* ---- pointer: drag a dot, pan the background, click to go ---- */
-  const toWorld = (event: PointerEvent | WheelEvent) => {
-    const box = svgEl.getBoundingClientRect();
-    return { x: (event.clientX - box.left - view.x) / view.k, y: (event.clientY - box.top - view.y) / view.k };
+  const describe = (node: SimNode) => {
+    if (node.kind === "tag") return `Tag ${node.tagName}, ${node.pages.length} page${node.pages.length === 1 ? "" : "s"}`;
+    const parts = [`${node.title || "Untitled page"}, ${node.degree} link${node.degree === 1 ? "" : "s"}`];
+    if (node.id === state.pageId) parts.push("the open page");
+    if (node.orphan) parts.push("orphan");
+    return parts.join(", ");
   };
 
-  const drawNodes = () => {
-    edgeLayer.replaceChildren();
-    nodeLayer.replaceChildren();
-    const tree = isTree(settings.mode);
-    for (const edge of data.edges) {
-      edge.el = svg("line", { class: `graph__edge graph__edge--${edge.kind}` });
-      edgeLayer.appendChild(edge.el);
+  function focusNode(index: number, announce = true): void {
+    focused = index;
+    const node = data.nodes[index];
+    if (!node) return;
+    keepInView(node);
+    if (announce) live.textContent = describe(node);
+    relight();
+  }
+
+  /* ---- drawing ---- */
+  const isShown = (index: number) => !revealed || revealed[index] === 1;
+  const DASH: Partial<Record<EdgeKind, number[]>> = { mention: [5, 3], tree: [3, 3], also: [1, 4] };
+
+  /** `roundRect`, where the engine has it (older WebKitGTK does not). */
+  const roundRect = (x: number, y: number, w: number, hgt: number, radius: number) => {
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, hgt, radius);
+    else ctx.rect(x, y, w, hgt);
+  };
+
+  function draw(): void {
+    if (!width || !height || stage.hidden) return;
+    const { k } = view;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (!data.nodes.length) return;
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * view.x, dpr * view.y);
+
+    const focusing = !!lit && fade > 0.001;
+    const dimmed = 1 - 0.85 * fade;
+    const finding = findSet.size > 0 || !!find.value.trim();
+    const hotEdge = (edge: SimEdge) => {
+      if (!lit) return false;
+      if (litFrom >= 0) return edge.s === litFrom || edge.t === litFrom;
+      return lit.has(edge.s) && lit.has(edge.t);
+    };
+
+    // Lines: one path per kind, the standing-out ones last and on top.
+    const lw = settings.lineWidth / k;
+    for (const hot of [false, true]) {
+      if (hot && !focusing) break;
+      const byKind = new Map<EdgeKind, SimEdge[]>();
+      for (const edge of data.edges) {
+        if (!isShown(edge.s) || !isShown(edge.t)) continue;
+        if (focusing && hotEdge(edge) !== hot) continue;
+        const group = byKind.get(edge.kind);
+        if (group) group.push(edge);
+        else byKind.set(edge.kind, [edge]);
+      }
+      for (const [kind, edges] of byKind) {
+        const tagLine = kind === "tag" || kind === "tagtree" || kind === "also";
+        let alpha = kind === "tree" ? 0.25 : kind === "tagtree" ? 0.6 : tagLine ? 0.4 : 0.5;
+        if (finding) alpha *= 0.6;
+        if (focusing) alpha = hot ? 0.95 : alpha * dimmed;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = hot ? ink.accent : tagLine ? ink.accent : ink.muted;
+        ctx.lineWidth = (kind === "tagtree" ? 1.5 : 1.1) * lw * (hot ? 1.5 : 1);
+        ctx.setLineDash((DASH[kind] ?? []).map((dash) => dash / k));
+        ctx.beginPath();
+        for (const edge of edges) {
+          const a = data.nodes[edge.s]!;
+          const b = data.nodes[edge.t]!;
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        ctx.stroke();
+        // Arrowheads, at the target's rim.
+        if (settings.arrows && (kind === "link" || kind === "mention")) {
+          const size = (4 + settings.lineWidth * 1.5) / k;
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath();
+          for (const edge of edges) {
+            const a = data.nodes[edge.s]!;
+            const b = data.nodes[edge.t]!;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const d = Math.hypot(dx, dy);
+            if (d < b.r + size * 2) continue;
+            const ux = dx / d;
+            const uy = dy / d;
+            const tipX = b.x - ux * (b.r + 1 / k);
+            const tipY = b.y - uy * (b.r + 1 / k);
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX - ux * size * 1.6 - uy * size * 0.7, tipY - uy * size * 1.6 + ux * size * 0.7);
+            ctx.lineTo(tipX - ux * size * 1.6 + uy * size * 0.7, tipY - uy * size * 1.6 - ux * size * 0.7);
+            ctx.closePath();
+          }
+          ctx.fill();
+        }
+      }
     }
+    ctx.setLineDash([]);
+
+    // Dots and squares.
+    const nodeAlpha = (node: SimNode) => {
+      let alpha = node.orphan && node.kind === "page" ? 0.45 : 1;
+      if (finding && !findSet.has(node.index)) alpha *= 0.4;
+      if (focusing && !lit!.has(node.index)) alpha *= dimmed;
+      return alpha;
+    };
     for (const node of data.nodes) {
-      const classes = ["graph__node", `graph__node--${node.kind}`];
-      if (node.id === UNTAGGED_ID) classes.push("graph__node--untagged");
-      if (node.id === data.centre) classes.push("graph__node--centre");
-      if (node.id === state.pageId) classes.push("graph__node--current");
-      const g = svg("g", { class: classes.join(" ") });
-      let shape: SVGElement;
+      if (!isShown(node.index)) continue;
+      ctx.globalAlpha = nodeAlpha(node);
       if (node.kind === "tag") {
         const side = node.r * 1.7;
-        shape = svg("rect", { x: (-side / 2).toFixed(1), y: (-side / 2).toFixed(1), width: side.toFixed(1), height: side.toFixed(1), rx: 2.5 });
+        ctx.fillStyle = node.id === UNTAGGED_ID ? ink.raised : ink.accentDim;
+        ctx.strokeStyle = node.id === UNTAGGED_ID ? ink.muted : ink.accent;
+        ctx.lineWidth = (node.id === selected ? 3 : 1.5) / k;
+        ctx.beginPath();
+        roundRect(node.x - side / 2, node.y - side / 2, side, side, 2.5);
+        ctx.fill();
+        ctx.stroke();
       } else {
-        shape = svg("circle", { r: node.r.toFixed(1) });
-        shape.style.fill = node.color;
+        ctx.fillStyle = node.color;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.r, 0, Math.PI * 2);
+        ctx.fill();
       }
-      const label = tree
-        ? svg("text", { x: ((node.branch ? -1 : 1) * (node.r + 5)).toFixed(1), y: 4, "text-anchor": node.branch ? "end" : "start" })
-        : svg("text", { y: (node.r + 11).toFixed(1), "text-anchor": "middle" });
-      label.textContent = node.title;
-      const tip = svg("title");
-      tip.textContent =
-        node.kind === "tag"
-          ? `${node.tagName} — ${node.pages.length} page${node.pages.length === 1 ? "" : "s"}. Click to list them.`
-          : `${node.title} — ${node.degree} link${node.degree === 1 ? "" : "s"}`;
-      g.append(tip, shape, label);
-      g.addEventListener("pointerenter", () => highlight(node.id));
-      g.addEventListener("pointerleave", () => highlight(null));
-      g.addEventListener("pointerdown", (event) => {
-        event.stopPropagation();
-        event.preventDefault();
-        g.setPointerCapture(event.pointerId);
-        const start = { x: event.clientX, y: event.clientY };
-        let moved = false;
-        const wasFixed = node.fixed;
-        node.fixed = true;
-        const move = (moveEvent: PointerEvent) => {
-          if (!moved && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < 3) return;
-          moved = true;
-          const at = toWorld(moveEvent);
-          node.x = at.x;
-          node.y = at.y;
-          if (reduced || isTree(settings.mode)) place();
-          else if (alpha < 0.1) {
-            alpha = 0.3;
-            run();
-          }
-        };
-        const up = () => {
-          g.removeEventListener("pointermove", move);
-          g.removeEventListener("pointerup", up);
-          g.removeEventListener("pointercancel", up);
-          if (!moved) {
-            node.fixed = wasFixed;
-            if (node.kind === "tag") selectTag(selected === node.id ? null : node);
-            else go(node.id);
-          }
-        };
-        g.addEventListener("pointermove", move);
-        g.addEventListener("pointerup", up);
-        g.addEventListener("pointercancel", up);
-      });
-      node.el = g;
-      nodeLayer.appendChild(g);
     }
-    place();
+
+    // Rings: the open page, the local graph's centre, find matches, the keyboard focus.
+    const ring = (node: SimNode, colour: string, widthPx: number, gapPx: number) => {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = widthPx / k;
+      ctx.beginPath();
+      if (node.kind === "tag") {
+        const side = node.r * 1.7 + (gapPx * 2) / k;
+        roundRect(node.x - side / 2, node.y - side / 2, side, side, 3);
+      } else ctx.arc(node.x, node.y, node.r + gapPx / k, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    for (const node of data.nodes) {
+      if (!isShown(node.index)) continue;
+      if (findSet.has(node.index)) ring(node, ink.accent, 2.5, 2);
+      if (node.id === data.centre) ring(node, ink.accent, 2.5, 2.5);
+      if (node.id === state.pageId) ring(node, ink.text, 2, 3);
+    }
+    if (focused >= 0 && keyFocus() && data.nodes[focused] && isShown(focused)) {
+      const node = data.nodes[focused]!;
+      ring(node, ink.accent, 2.5, 5.5);
+    }
+
+    // Labels, in screen space so they stay crisp: they fade in as you zoom
+    // in; those of what stands out always show.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const tree = isTree(settings.mode);
+    const threshold = 0.6 * Math.pow(2, settings.textFade) * (tree ? 0.6 : 1);
+    const zoomAlpha = clamp((k - threshold * 0.7) / (threshold * 0.6), 0, 1);
+    ctx.font = "11px system-ui, -apple-system, 'Segoe UI', sans-serif";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = ink.bg;
+    for (const node of data.nodes) {
+      if (!isShown(node.index)) continue;
+      const isLit = focusing && lit!.has(node.index);
+      const special = isLit || findSet.has(node.index) || node.index === hovered || node.index === focused || node.id === selected;
+      let alpha = special ? 1 : zoomAlpha * nodeAlpha(node);
+      if (alpha < 0.03) continue;
+      if (special && focusing && !isLit && !findSet.has(node.index)) alpha *= dimmed;
+      const sx = view.x + node.x * k;
+      const sy = view.y + node.y * k;
+      if (sx < -200 || sx > width + 200 || sy < -40 || sy > height + 40) continue;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = node.kind === "tag" ? (node.id === UNTAGGED_ID ? ink.muted : ink.accent) : special ? ink.text : ink.dim;
+      let lx = sx;
+      let ly = sy;
+      if (tree) {
+        ctx.textAlign = node.branch ? "right" : "left";
+        ctx.textBaseline = "middle";
+        lx = sx + (node.branch ? -1 : 1) * (node.r * k + 5);
+      } else {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ly = sy + (node.kind === "tag" ? node.r * 0.85 : node.r) * k + 3;
+      }
+      const text = node.title.length > 48 ? `${node.title.slice(0, 47)}…` : node.title;
+      ctx.strokeText(text, lx, ly);
+      ctx.fillText(text, lx, ly);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---- pointer: drag a dot, pan the background, pinch, click to go ---- */
+  const toWorld = (clientX: number, clientY: number) => {
+    const box = canvas.getBoundingClientRect();
+    return { x: (clientX - box.left - view.x) / view.k, y: (clientY - box.top - view.y) / view.k };
   };
 
-  svgEl.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    svgEl.setPointerCapture(event.pointerId);
-    const start = { x: event.clientX - view.x, y: event.clientY - view.y };
-    const origin = { x: event.clientX, y: event.clientY };
-    let moved = false;
-    svgEl.classList.add("graph__svg--panning");
-    const move = (moveEvent: PointerEvent) => {
-      if (!moved && Math.hypot(moveEvent.clientX - origin.x, moveEvent.clientY - origin.y) < 3) return;
-      moved = true;
-      userMoved = true;
-      view.x = moveEvent.clientX - start.x;
-      view.y = moveEvent.clientY - start.y;
-      applyView();
+  /** The dot under a point, topmost first; a small dot still has a few pixels to aim at. */
+  const hit = (clientX: number, clientY: number): number => {
+    const at = toWorld(clientX, clientY);
+    const slack = 4 / view.k;
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = data.nodes.length - 1; i >= 0; i -= 1) {
+      if (!isShown(i)) continue;
+      const node = data.nodes[i]!;
+      const d = Math.hypot(node.x - at.x, node.y - at.y);
+      const reach = Math.max(node.r, 5 / view.k) + slack;
+      if (d <= reach && d < bestD) {
+        best = i;
+        bestD = d;
+      }
+    }
+    return best;
+  };
+
+  const zoomAt = (px: number, py: number, factor: number) => {
+    const k = clamp(view.k * factor, 0.03, 8);
+    view = { k, x: px - ((px - view.x) / view.k) * k, y: py - ((py - view.y) / view.k) * k };
+    userMoved = true;
+    kick();
+  };
+
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch: { d: number; k: number } | null = null;
+  let gesture: { kind: "node" | "pan"; index: number; start: { x: number; y: number }; origin: { x: number; y: number }; moved: boolean } | null = null;
+
+  canvas.addEventListener("pointerdown", (event) => {
+    keyMode = false;
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) {
+      // A second finger: pinch, and whatever the first was doing stops.
+      endDrag();
+      gesture = null;
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a!.x - b!.x, a!.y - b!.y) || 1, k: view.k };
+      return;
+    }
+    if (pointers.size > 2) return;
+    const index = hit(event.clientX, event.clientY);
+    gesture = {
+      kind: index >= 0 ? "node" : "pan",
+      index,
+      start: { x: event.clientX - view.x, y: event.clientY - view.y },
+      origin: { x: event.clientX, y: event.clientY },
+      moved: false,
     };
-    const up = () => {
-      svgEl.classList.remove("graph__svg--panning");
-      svgEl.removeEventListener("pointermove", move);
-      svgEl.removeEventListener("pointerup", up);
-      // A click on the background lets go of a selected tag.
-      if (!moved && selected) selectTag(null);
-    };
-    svgEl.addEventListener("pointermove", move);
-    svgEl.addEventListener("pointerup", up);
+    if (index < 0) canvas.classList.add("graph__canvas--panning");
   });
 
-  svgEl.addEventListener(
+  canvas.addEventListener("pointermove", (event) => {
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a!.x - b!.x, a!.y - b!.y) || 1;
+      const box = canvas.getBoundingClientRect();
+      zoomAt((a!.x + b!.x) / 2 - box.left, (a!.y + b!.y) / 2 - box.top, (pinch.k * (d / pinch.d)) / view.k);
+      return;
+    }
+    if (!gesture) {
+      // Hover.
+      const index = hit(event.clientX, event.clientY);
+      if (index !== hovered) {
+        hovered = index;
+        canvas.classList.toggle("graph__canvas--over", index >= 0);
+        relight();
+      }
+      return;
+    }
+    if (!gesture.moved && Math.hypot(event.clientX - gesture.origin.x, event.clientY - gesture.origin.y) < 3) return;
+    gesture.moved = true;
+    if (gesture.kind === "pan") {
+      userMoved = true;
+      view.x = event.clientX - gesture.start.x;
+      view.y = event.clientY - gesture.start.y;
+      kick();
+      return;
+    }
+    // Dragging a dot: it follows the pointer and, with live physics, pulls its neighbours along.
+    const index = gesture.index;
+    const node = data.nodes[index]!;
+    const at = toWorld(event.clientX, event.clientY);
+    node.x = at.x;
+    node.y = at.y;
+    if (dragging !== index) {
+      dragging = index;
+      relight();
+    }
+    const si = simIndexOf[index] ?? -1;
+    if (sim && si >= 0 && !reduced) {
+      sim.fixed[si] = 1;
+      sim.x[si] = at.x;
+      sim.y[si] = at.y;
+      sim.alphaTarget = 0.3;
+      sim.reheat(0.3);
+    } else if (sim && si >= 0) {
+      sim.x[si] = at.x;
+      sim.y[si] = at.y;
+    }
+    userMoved = true;
+    kick();
+  });
+
+  function endDrag(): void {
+    if (dragging < 0) return;
+    const si = simIndexOf[dragging] ?? -1;
+    if (sim && si >= 0) {
+      // Let go: it floats again and the whole settles.
+      sim.fixed[si] = 0;
+      sim.alphaTarget = lapse ? 0.1 : 0;
+    }
+    dragging = -1;
+    relight();
+  }
+
+  const pointerUp = (event: PointerEvent) => {
+    pointers.delete(event.pointerId);
+    if (pinch) {
+      if (pointers.size < 2) pinch = null;
+      return;
+    }
+    canvas.classList.remove("graph__canvas--panning");
+    const done = gesture;
+    gesture = null;
+    endDrag();
+    if (!done || done.moved || event.type === "pointercancel") return;
+    if (done.kind === "pan") {
+      // A click on the background lets go of a picked tag.
+      if (selected) selectTag(null);
+      return;
+    }
+    const node = data.nodes[done.index];
+    if (!node) return;
+    focused = done.index;
+    if (node.kind === "tag") selectTag(selected === node.id ? null : node);
+    else if (event.ctrlKey || event.metaKey) openKeeping(node.id);
+    else go(node.id);
+  };
+  canvas.addEventListener("pointerup", pointerUp);
+  canvas.addEventListener("pointercancel", pointerUp);
+  canvas.addEventListener("pointerleave", () => {
+    if (gesture || hovered < 0) return;
+    hovered = -1;
+    canvas.classList.remove("graph__canvas--over");
+    relight();
+  });
+
+  canvas.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
-      userMoved = true;
-      const box = svgEl.getBoundingClientRect();
-      const px = event.clientX - box.left;
-      const py = event.clientY - box.top;
-      const k = Math.min(4, Math.max(0.1, view.k * Math.exp(-event.deltaY * 0.0015)));
-      view = { k, x: px - ((px - view.x) / view.k) * k, y: py - ((py - view.y) / view.k) * k };
-      applyView();
+      const box = canvas.getBoundingClientRect();
+      const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+      // A trackpad pinch arrives as a wheel with Ctrl held: small steps, so a stronger factor.
+      const rate = event.ctrlKey ? 0.01 : 0.0015;
+      zoomAt(event.clientX - box.left, event.clientY - box.top, Math.exp(-event.deltaY * lines * rate));
     },
     { passive: false },
   );
+
+  canvas.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const index = hit(event.clientX, event.clientY);
+    if (index < 0) return;
+    focused = index;
+    nodeMenu(index, event.clientX, event.clientY);
+  });
+
+  let pointerFocus = false;
+  canvas.addEventListener("mousedown", () => (pointerFocus = true));
+  canvas.addEventListener("focus", () => {
+    // Focus from a click is not keyboard focus: no ring, no announcement, no panning.
+    keyMode = !pointerFocus;
+    pointerFocus = false;
+    if (!keyMode) return;
+    if (focused < 0 || !data.nodes[focused]) {
+      const current = data.nodes.find((node) => node.id === (data.centre ?? state.pageId));
+      focused = current?.index ?? nearestToMiddle();
+    }
+    if (focused >= 0) focusNode(focused);
+  });
+  canvas.addEventListener("blur", () => relight());
+
+  const nearestToMiddle = () => {
+    const at = toWorld(canvas.getBoundingClientRect().left + width / 2, canvas.getBoundingClientRect().top + height / 2);
+    let best = -1;
+    let bestD = Infinity;
+    for (const node of data.nodes) {
+      if (!isShown(node.index)) continue;
+      const d = Math.hypot(node.x - at.x, node.y - at.y);
+      if (d < bestD) {
+        best = node.index;
+        bestD = d;
+      }
+    }
+    return best;
+  };
+
+  /** The nearest dot in a direction, preferring those straight ahead. */
+  const nearestToward = (from: number, dx: number, dy: number): number => {
+    const origin = data.nodes[from];
+    if (!origin) return nearestToMiddle();
+    let best = -1;
+    let bestScore = Infinity;
+    for (const node of data.nodes) {
+      if (node.index === from || !isShown(node.index)) continue;
+      const vx = node.x - origin.x;
+      const vy = node.y - origin.y;
+      const d = Math.hypot(vx, vy);
+      if (d < 1e-6) continue;
+      const cos = (vx * dx + vy * dy) / d;
+      if (cos < 0.3) continue;
+      const score = d * (1 + 2.5 * (1 - cos));
+      if (score < bestScore) {
+        best = node.index;
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+
+  function canvasKey(event: KeyboardEvent): void {
+    if (!keyMode && /^(Arrow|Enter|Home|F10|ContextMenu)/.test(event.key)) {
+      // Keys after a click: from here on the keyboard drives.
+      keyMode = true;
+      if (focused < 0 || !data.nodes[focused]) focused = data.nodes.find((node) => node.id === (data.centre ?? state.pageId))?.index ?? nearestToMiddle();
+      if (event.key.startsWith("Arrow") && focused >= 0) {
+        event.preventDefault();
+        focusNode(focused);
+        return;
+      }
+    }
+    const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const node = data.nodes[focused];
+    if (directions[event.key]) {
+      event.preventDefault();
+      const [dx, dy] = directions[event.key]!;
+      const next = focused >= 0 ? nearestToward(focused, dx, dy) : nearestToMiddle();
+      if (next >= 0) focusNode(next);
+      else if (node) live.textContent = `Nothing further that way. ${describe(node)}`;
+    } else if (event.key === "Enter" && node) {
+      event.preventDefault();
+      if (node.kind === "tag") selectTag(selected === node.id ? null : node);
+      else if (event.ctrlKey || event.metaKey) openKeeping(node.id);
+      else go(node.id);
+    } else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && node) {
+      event.preventDefault();
+      const box = canvas.getBoundingClientRect();
+      nodeMenu(focused, box.left + view.x + node.x * view.k, box.top + view.y + node.y * view.k);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      const current = data.nodes.find((entry) => entry.id === state.pageId);
+      if (current) focusNode(current.index);
+    } else if (event.key === "+" || event.key === "=" || event.key === "-") {
+      event.preventDefault();
+      zoomAt(width / 2, height / 2, event.key === "-" ? 1 / 1.25 : 1.25);
+    }
+  }
+
+  /** A dot's right-click menu. */
+  function nodeMenu(index: number, x: number, y: number): void {
+    const node = data.nodes[index];
+    if (!node) return;
+    let entries: MenuEntry[];
+    if (node.kind === "tag") {
+      const query = node.id === UNTAGGED_ID ? "" : `tag:${node.tagName}`;
+      entries = [
+        { label: selected === node.id ? "Stop highlighting its pages" : "List its pages", icon: iconSvg("lucide:list", 14), run: () => selectTag(selected === node.id ? null : node) },
+        {
+          label: "Colour its pages (new group)",
+          icon: iconSvg("lucide:palette", 14),
+          disabled: !query,
+          run: () => {
+            settings.groups.push({ query, color: PALETTE[(settings.groups.length + 3) % PALETTE.length]! });
+            drawGroups();
+            groupsChanged(true);
+          },
+        },
+      ];
+    } else {
+      entries = [
+        { label: "Open", icon: iconSvg("lucide:file-text", 14), run: () => go(node.id) },
+        { label: "Open, keep the graph", shortcut: "Ctrl+click", icon: iconSvg("lucide:external-link", 14), run: () => openKeeping(node.id) },
+        {
+          label: "Show local graph",
+          icon: iconSvg("lucide:share-2", 14),
+          run: () => {
+            settings.local = true;
+            localCentre = node.id;
+            userMoved = false;
+            rebuild(true);
+          },
+        },
+        { separator: true },
+        { label: "Copy link", icon: iconSvg("lucide:link", 14), run: () => copyLink(node.id) },
+        { label: "Reveal in sidebar", icon: iconSvg("lucide:list-tree", 14), run: () => revealInSidebar(node.id) },
+      ];
+    }
+    menuAt(x, y, entries);
+  }
 
   /* ---- the list alternative ---- */
   const drawList = () => {
@@ -1005,25 +1898,47 @@ export function openGraph(options: GraphOptions = {}): void {
     list.replaceChildren(h("ul.graph__items", { "aria-label": "Pages, tags and their links" }, ...items));
   };
 
-  const drawLegend = () => {
+  function drawLegend(): void {
+    const used = applyGroups(data);
     const keys: HTMLElement[] = [];
     if (data.tagCount) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--tag", { "aria-hidden": "true" }), "Tag"));
     if (data.edges.some((edge) => edge.kind === "mention")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--mention", { "aria-hidden": "true" }), "@-mention"));
     if (data.edges.some((edge) => edge.kind === "also")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--also", { "aria-hidden": "true" }), "Also tagged"));
+    if (data.nodes.some((node) => node.orphan && node.kind === "page")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--orphan", { "aria-hidden": "true" }), "Orphan (no links)"));
+    const groups = used.map((at) => settings.groups[at]!).map((group) => h("li", { title: group.query }, h("span.graph__swatch", { style: { background: group.color }, "aria-hidden": "true" }), group.query));
+    // The projects still shown in their own colour.
+    const fallback = data.projects.filter((project) => data.nodes.some((node) => node.project === project.id && node.color === node.baseColor));
     legend.replaceChildren(
       ...keys,
-      ...data.projects.slice(0, 10).map((project) =>
-        h("li", {}, h("span.graph__swatch", { style: { background: project.color }, "aria-hidden": "true" }), project.title),
-      ),
-      ...(data.projects.length > 10 ? [h("li", { text: `+ ${data.projects.length - 10} more` })] : []),
+      ...groups,
+      ...fallback.slice(0, 10).map((project) => h("li", {}, h("span.graph__swatch", { style: { background: project.color }, "aria-hidden": "true" }), project.title)),
+      ...(fallback.length > 10 ? [h("li", { text: `+ ${fallback.length - 10} more` })] : []),
     );
-  };
+  }
 
   function rebuild(relayout: boolean): void {
+    if (lapse) {
+      lapse = null;
+      revealed = null;
+      animateButton.textContent = "Animate";
+      animateButton.setAttribute("aria-pressed", "false");
+    }
     const modeChanged = lastMode !== settings.mode;
     lastMode = settings.mode;
     const previous = modeChanged ? new Map<string, SimNode>() : new Map(data.nodes.map((node) => [node.id, node]));
+    const keptFocus = data.nodes[focused]?.id;
     data = gather(previous);
+    adjacent = data.nodes.map(() => []);
+    for (const edge of data.edges) {
+      adjacent[edge.s]!.push(edge.t);
+      adjacent[edge.t]!.push(edge.s);
+    }
+    focused = keptFocus ? (data.nodes.find((node) => node.id === keptFocus)?.index ?? -1) : -1;
+    hovered = -1;
+    dragging = -1;
+    lit = null;
+    litFrom = -1;
+    fade = fadeTarget = 0;
     if (selected && !data.nodes.some((node) => node.id === selected)) {
       selected = null;
       tagPanel.hidden = true;
@@ -1050,7 +1965,7 @@ export function openGraph(options: GraphOptions = {}): void {
       plural(links, "link"),
       ...(mentions ? [plural(mentions, "mention")] : []),
     ].join(" · ");
-    desc.textContent = `A ${MODES.find((mode) => mode.id === settings.mode)!.label.toLowerCase()} graph of ${count.textContent}. Use the List button for a readable list.`;
+    canvas.setAttribute("aria-label", `A ${MODES.find((mode) => mode.id === settings.mode)!.label.toLowerCase()} graph of ${count.textContent}. The List button shows it as a list.`);
     empty.textContent = data.nodes.length
       ? ""
       : settings.orphans === "only"
@@ -1064,24 +1979,30 @@ export function openGraph(options: GraphOptions = {}): void {
     fitButton.hidden = settings.list;
     find.hidden = settings.list;
     findOut.hidden = settings.list;
+    animateButton.toggleAttribute("disabled", settings.list);
+    drawLegend();
     if (settings.list) {
       drawList();
       return;
     }
-    drawLegend();
-    drawNodes();
     runFind();
-    highlight(null);
     if (selected) selectTag(data.nodes.find((node) => node.id === selected) ?? null);
     if (modeChanged) userMoved = false;
-    if (relayout || alpha <= 0.005) {
-      alpha = previous.size ? 0.5 : 1;
-      run();
+    const warm = sim && !sim.settled;
+    buildSim(previous.size ? 0.5 : 1);
+    if (relayout || warm || !previous.size) run(previous.size ? 0.5 : 1);
+    else {
+      if (sim) sim.alpha = 0;
+      kick();
     }
+    // The canvas was hidden (the list was showing): it has a size again.
+    if (!width) requestAnimationFrame(resize);
   }
 
   /* ---- opening and closing ---- */
   const onKey = (event: KeyboardEvent) => {
+    // A menu open over the graph has the keys.
+    if (menuIsOpen()) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (document.activeElement === filter && filter.value) {
@@ -1091,11 +2012,16 @@ export function openGraph(options: GraphOptions = {}): void {
       } else if (document.activeElement === find && find.value) {
         find.value = "";
         runFind();
-      } else if (selected) selectTag(null);
+      } else if (!displayPanel.hidden && displayPanel.contains(document.activeElement)) {
+        displayPanel.hidden = true;
+        displayButton.setAttribute("aria-expanded", "false");
+        displayButton.focus();
+      } else if (lapse) stopLapse();
+      else if (selected) selectTag(null);
       else close();
     } else if (event.key === "Tab") {
-      // Keep the focus inside the dialog.
-      const focusable = [...root.querySelectorAll<HTMLElement>("button, input, select")].filter((el) => !el.closest("[hidden]") && !el.hasAttribute("disabled"));
+      // Keep the focus inside the graph.
+      const focusable = [...root.querySelectorAll<HTMLElement>("button, input, select, summary, canvas")].filter((el) => !el.closest("[hidden]") && !el.hasAttribute("disabled"));
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -1105,15 +2031,20 @@ export function openGraph(options: GraphOptions = {}): void {
         event.preventDefault();
         first?.focus();
       }
-    }
-    // Nothing typed here is meant for the note behind.
+    } else if (event.target === canvas) canvasKey(event);
+    else if (event.target === find) findKey(event);
+    // Nothing typed here is meant for the note behind. (Caught at the
+    // document, so the graph's own keys are handled just above.)
     event.stopPropagation();
   };
-  // Captured at the document, so the keys reach the dialog first wherever the focus is.
+  // Captured at the document, so the keys reach the graph first wherever the focus is.
   document.addEventListener("keydown", onKey, true);
 
   function close(): void {
     cancelAnimationFrame(frame);
+    scheduled = false;
+    sizeWatch.disconnect();
+    themeWatch.disconnect();
     document.removeEventListener("keydown", onKey, true);
     root.remove();
     if (overlay === root) overlay = null;
@@ -1126,7 +2057,18 @@ export function openGraph(options: GraphOptions = {}): void {
     goTo(id);
   }
 
+  /** Opens a page behind the graph and keeps the graph (Ctrl-click). */
+  function openKeeping(id: string): void {
+    goTo(id);
+    // A local graph of the open page follows it.
+    if (settings.local && !localCentre) rebuild(true);
+    else kick();
+    live.textContent = `Opened ${titleOf(id) || "the page"}`;
+  }
+
+  readInk();
   document.body.appendChild(root);
   rebuild(true);
-  (settings.list ? root : filter).focus();
+  resize();
+  root.focus();
 }

@@ -1,0 +1,354 @@
+/* ==================================================================
+   Split view (mainview/splitview.ts)
+
+   #panes takes the document's cell of the #body grid while the area is
+   split; the active pane holds #doc, the others a read-only drawing of
+   their page (.pane__preview) dressed like #doc. The drop preview and
+   the tiling picker are orange (--split-drop, set per theme in
+   index.css) so they never read as a selection (--accent).
+   ================================================================== */
+
+#panes {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--line);
+}
+
+body.settings-open #panes {
+  display: none;
+}
+
+#panes > .split,
+#panes > .pane {
+  flex: 1 1 0;
+}
+
+/* ---------------------------- Splits ---------------------------- */
+
+.split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.split--row {
+  flex-direction: row;
+}
+
+.split--column {
+  flex-direction: column;
+}
+
+.split__part {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.split__part > .split,
+.split__part > .pane {
+  flex: 1 1 0;
+}
+
+.splitter {
+  flex: none;
+  position: relative;
+  background: var(--line);
+  outline: none;
+  transition: background var(--speed);
+}
+
+.splitter--row {
+  width: 4px;
+  cursor: col-resize;
+}
+
+.splitter--column {
+  height: 4px;
+  cursor: row-resize;
+}
+
+/* A wider grip than the line it draws. */
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.splitter--row::after {
+  inset: 0 -4px;
+}
+
+.splitter--column::after {
+  inset: -4px 0;
+}
+
+.splitter:hover,
+.splitter:focus-visible,
+body.split-resizing .splitter {
+  background: var(--accent);
+}
+
+body.split-resizing--row,
+body.split-resizing--row * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+body.split-resizing--column,
+body.split-resizing--column * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* ---------------------------- Panes ---------------------------- */
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--desk);
+}
+
+.pane__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+
+.pane--on .pane__head {
+  color: var(--text);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.pane__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pane__btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.pane__btn:hover,
+.pane__btn:focus-visible {
+  opacity: 1;
+  background: var(--hover);
+}
+
+.pane__body {
+  flex: 1 1 auto;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane__body > #doc,
+.pane__body > .pane__preview {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* A narrow pane: the sheet's margins shrink with the pane, not the window. */
+.pane__body {
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .pane__body #doc,
+  .pane__body .pane__preview {
+    padding-inline: 8px;
+  }
+  body .pane__body .sheet,
+  body:not(.page-paper) .pane__body #doc .sheet,
+  body:not(.page-paper) .pane__body .pane__preview .sheet {
+    padding: 24px 16px 60px;
+  }
+}
+
+/* The other panes: the page as it prints, on the editor's desk. */
+.pane__preview {
+  overflow-y: auto;
+  min-height: 0;
+  background: var(--desk);
+  background-image: radial-gradient(circle at 1px 1px, var(--desk-dot) 1px, transparent 0);
+  background-size: 24px 24px;
+  padding: 26px 20px 90px;
+  cursor: text;
+  outline: none;
+}
+
+body:not(.page-paper) .pane__preview {
+  padding: 0;
+  background-image: none;
+  background: var(--paper);
+}
+
+body:not(.page-paper) .pane__preview .sheet {
+  max-width: none;
+  min-height: 100%;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 36px clamp(20px, 5vw, 72px) 90px;
+}
+
+/* Not the active pane: a touch quieter, so the eye knows where typing goes. */
+.pane:not(.pane--on) .pane__sheet {
+  opacity: 0.92;
+}
+
+.pane__markup {
+  user-select: text;
+}
+
+.pane__markup h2 {
+  font-size: 22px;
+}
+
+.pane__markup p {
+  margin: 6px 0;
+}
+
+.pane__canvas {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  height: 100%;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ------------------------- The drop preview ------------------------- */
+
+.split-drop {
+  position: fixed;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--split-drop);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--split-drop) 25%, transparent);
+  transition:
+    left 90ms ease-out,
+    top 90ms ease-out,
+    width 90ms ease-out,
+    height 90ms ease-out;
+}
+
+.split-drop__label {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--split-drop);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+/* While a page is over the panes, dnd.ts's between-blocks line is not the drop. */
+body.split-dragging .dnd-line {
+  display: none;
+}
+
+/* ------------------------- The tiling picker ------------------------- */
+
+.tiling {
+  position: fixed;
+  z-index: 410;
+  transform: translate(-50%, -16px);
+  opacity: 0;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  transition:
+    transform 160ms ease-out,
+    opacity 160ms ease-out;
+}
+
+.tiling--in {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+.tiling__hint {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.tiling__presets {
+  display: flex;
+  gap: 8px;
+}
+
+.tiling__preset {
+  position: relative;
+  width: 64px;
+  height: 42px;
+  border-radius: 5px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.tiling__zone {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--raised);
+  border-radius: 5px;
+  background: var(--hover);
+  cursor: pointer;
+  outline: none;
+  transition: background var(--speed);
+}
+
+.tiling__zone--on {
+  background: color-mix(in srgb, var(--split-drop) 60%, transparent);
+  box-shadow: inset 0 0 0 2px var(--split-drop);
+}
+
+.tiling__zone:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tiling,
+  .split-drop {
+    transition: none;
+  }
+}

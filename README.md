@@ -168,6 +168,21 @@ before there is anything to save.
   live under the source (in the app's light or dark theme), shows syntax
   errors quietly while keeping the last good drawing, can hide its
   source, and prints and saves as the picture.
+- **PlantUML.** A code block in the `plantuml` (`puml`, `uml`) language
+  draws the same way, with the official `plantuml.jar` run by Java **on
+  this computer**: diagrams are never sent to a server. The jar (pinned,
+  checksum-verified, about 28 MB) is downloaded once from PlantUML's
+  GitHub release into `~/.cache/noter/tools` the first time a PlantUML
+  block is shown; it runs sandboxed (no `!include` of URLs or files; the
+  bundled standard library, `!include <C4/C4_Container>`, works). Needs
+  Java 11+ (`default-jre`); Graphviz is used if installed.
+- **C4 models (Structurizr DSL).** A code block in the `structurizr`
+  (`c4`) language holds a model (`workspace`, `model`, `person`,
+  `softwareSystem`, `container`, `component`, `a -> b "Uses" "HTTPS"`)
+  and its views (`systemLandscape`, `systemContext`, `container`,
+  `component`, with `include *` and `autoLayout`); each view is drawn
+  as a Mermaid C4 diagram, so HLD and LLD diagrams stay text that
+  diffs well. Both are in the block picker with a starter example.
 
 ### Diagrams, sequences and whiteboards
 
@@ -219,6 +234,22 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   **Directory**, a **Canvas**, a **Project plan** or a **Daily note**.
   `Ctrl Alt N` opens the same menu.
 - **Tabs**: several notes open at once; `Ctrl Tab` and `Ctrl 1…9` switch.
+- **Split view**: two pages side by side, or the same page twice — write
+  the LLD while reading the HLD. Drag a page from the tree, a tab, or a
+  pane's header over the document: an orange box shows where it lands
+  (the left, right, top or bottom half of the pane under the pointer, or
+  the centre to show it there instead; hold `Shift` to drop a page's
+  blocks between blocks as before). While dragging, a layout picker
+  slides in at the top (two columns, two rows, one and two, a grid of
+  four, three columns): drop on one of its zones to tile. **View › Split
+  view…** opens the same picker to click. The pane you work in has the
+  editor, and the sidebar follows it; the others show their page
+  read-only and keep up as you type, and a click makes one active. Each
+  pane has a header with its menu (maximise, swap, split, close); drag a
+  divider to resize, double-click it for half and half, or focus it and
+  use the arrow keys. `Ctrl Alt \` splits the page to the right,
+  `Ctrl Alt W` closes the pane, `Ctrl Alt ←`/`→` moves between panes. The
+  layout comes back with the session.
 - A page outline (headings and drawings) under the open page.
 
 ### Templates
@@ -258,6 +289,11 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   wikilink; every page lists its **backlinks** and **unlinked mentions**,
   with **Link it** to turn a mention into a link. (A `[[` autocomplete
   while typing is in progress.)
+- **Hover preview**: hold `Ctrl` (`Cmd`) over a `[[link]]`, an
+  `@mention` or a backlink to see the page's title, where it sits and
+  its first blocks in a popover, with **Open**; a link to another note
+  in the vault shows its file name and **Open**. `Esc`, moving away or
+  letting go of `Ctrl` closes it.
 - **Embeds**: a whole page or a single block shown live elsewhere
   (*Copy link to block*, *Embed this block on another page…*), loop-safe.
 - **Typed properties** under the page title: text, number, date, list and
@@ -422,11 +458,15 @@ Keyboard**). The planner has its own list under **Keys**. On macOS, read
 | `Ctrl Shift P` | Command palette |
 | `Ctrl ,` | Settings |
 | `Ctrl \` | Show or hide the sidebar |
+| `Ctrl Alt \` | Split view: the page again, on the right |
+| `Ctrl Alt W` | Close the active pane (`Ctrl W` closes the note) |
+| `Ctrl Alt ←`, `Ctrl Alt →` | Previous, next pane |
 | `Ctrl Alt N` | Add a page, directory, canvas, plan or daily note |
 | `Ctrl Alt D` | Today's daily note |
 | `Ctrl Shift N` | New project plan |
 | `Ctrl +`, `Ctrl −`, `Ctrl 0` | Interface zoom |
 | `Ctrl G`, `Ctrl Shift G` | Graph view, local graph |
+| `Ctrl` + hover | Preview a link: a page link, `@mention` or backlink |
 | `?`, `F1` | Shortcut list |
 
 **Search**

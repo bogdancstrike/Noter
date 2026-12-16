@@ -1,0 +1,232 @@
+/**
+ * Documentation: Pages and directories, and Page types.
+ */
+import type { DocChapter } from "../types";
+
+export const pagesChapter: DocChapter = {
+  id: "pages",
+  title: "Pages and directories",
+  icon: "lucide:files",
+  summary: "The page tree: creating, moving, renaming, selecting and deleting pages.",
+  sections: [
+    {
+      id: "tree",
+      title: "The page tree",
+      body: `The **Pages** tab of the sidebar shows the note's pages as a tree. Pages nest inside pages to any depth.
+
+- Click a page to open it. The directories above it are marked as its path.
+- Click the caret beside a page, or use \`→\` and \`←\`, to unfold or fold it. A folded page shows how many pages are inside it.
+- Type in the filter box above the tree to show only pages whose title matches. \`↓\` from the filter goes into the tree; \`Esc\` clears it.
+
+**Keyboard**, with the tree focused: \`↑\` \`↓\` move, \`Home\` \`End\` go to the first or last page, \`→\` \`←\` unfold or fold (or step in and out), \`Enter\` or \`Space\` opens, \`F2\` renames, \`Delete\` deletes (after asking), \`Ctrl A\` selects every page shown, the context-menu key opens the page menu, and \`Alt Shift ↑ ↓ → ←\` move the page up, down, in and out.`,
+    },
+    {
+      id: "directories",
+      title: "Directories and kinds",
+      body: `A **directory** is a page that holds other pages, with a *kind* you name: Project, Module, Epic, Client, Chapter… When you create one you say what kind it is, so a note reads \`Project › Module › Page\`. The kind shows as a small chip in the tree and in the breadcrumb above the page.
+
+- Kinds are free text. Noter suggests the ones already used in the note.
+- A directory can have content of its own, like any page.
+- The page menu's **More › Make it a directory…** turns a plain page into one, and **Make it a plain page** turns it back. **Rename** changes both the name and the kind.
+- Find in notes can search *This project* (the top-level directory) or *This module* (the second level). See [Find in notes](doc:search/find-in-notes).`,
+    },
+    {
+      id: "creating",
+      title: "Adding pages",
+      body: `The **+** at the top of the Pages tab (or \`Ctrl Alt N\`, or **File › Add to this note…**) asks what to add:
+
+| Choice | What you get |
+| --- | --- |
+| **Page** | A page: Blank, or filled from a template. See [New page from a template](doc:templates/new-page). |
+| **Drawing** | An Excalidraw whiteboard that fills the page. |
+| **Diagram** | A landscape page holding a diagram for the studio. |
+| **Graph** | A page holding a map of pages and their links. |
+| **Directory** | A directory with the kind you name. |
+| **From a template** | One click makes a page from a common template (ADR, HLD, LLD; more under **More templates**). See [Quick create](doc:pages/quick-create). |
+| **More › Project plan** | A landscape page with a new Gantt plan. |
+| **More › Daily note** | Today's page under *Journal*. |
+
+Each asks for a name first (Enter accepts). A new page goes after the page in front; to put it *inside* a page, use the **+** on that page's row, or **New inside** in its right-click menu. See [Page types](doc:page-types/overview) for what each kind is.`,
+    },
+    {
+      id: "quick-create",
+      title: "Quick create (right-click)",
+      body: `Right-click the empty part of the Pages tree to get the same "what to add" menu at the pointer. Right-click a directory for **New page here**, **New drawing here**, **New diagram here** and so on, plus **New from a template**, so pages land inside it straight away.
+
+The common templates (ADR, HLD, LLD, test case, meeting notes, runbook) are one click away in these menus; **More templates › All templates…** opens the full gallery. The [command palette](doc:search/palette) offers the same under *New*.`,
+    },
+    {
+      id: "moving",
+      title: "Moving pages",
+      body: `**Drag and drop** a page in the tree. A marker shows where it will land: a line *before* or *after* a page (at that page's depth), or an outline around a page to drop it *inside*. A page always moves with the pages inside it. Hold \`Ctrl\` while dropping to copy instead of move.
+
+Other ways:
+
+- The page menu's **Move ›** submenu: Up, Down, Into the page above, Out one level (also \`Alt Shift ↑ ↓ → ←\`).
+- **Move into…** (for one page or several selected pages) asks for the new parent, or *The top level*.
+- **Copy page** and **Paste after it** in the page menu's **Copy and paste ›** submenu, which also works between notes in different tabs.
+- Drag a page from the tree onto the document area to show it in a [split pane](doc:split-view/splitting); hold \`Shift\` to drop its blocks between blocks of the page instead.
+
+Every move is one undo step (\`Ctrl Z\`).`,
+    },
+    {
+      id: "renaming",
+      title: "Renaming",
+      body: `- **Double-click** a page in the tree to rename it in place: Enter keeps the new name, Esc gives up.
+- \`F2\` with the tree focused, or **Rename** in the page menu, opens a dialog with the name (and, for a directory, its kind).
+- On the page itself, click its title and type.
+
+\`F2\` outside the tree and outside any text renames the **note** (the name in the title bar), not the page. In the **Files** tab, double-click or \`F2\` renames a file or folder on disk.`,
+    },
+    {
+      id: "multi-select",
+      title: "Selecting several pages",
+      body: `- \`Ctrl\`-click pages to add them to the selection; \`Shift\`-click picks every page between.
+- Or press the **Select several pages** button in the Pages header: every row gets a checkbox, and a click ticks instead of opening.
+- \`Ctrl A\` in the tree selects every page shown (the filter narrows it first).
+
+While pages are selected, a bar at the foot of the sidebar says how many and offers **Create a graph from them**, **Export…**, **Move into…**, **Delete…** and **More actions** (Show them in the graph view, Duplicate, Clear the selection). Right-clicking a selected page gives the same menu. \`Esc\` or the **×** ends the selection.
+
+The **Files** tab selects several files the same way (\`Ctrl\`- and \`Shift\`-click) to move them together.`,
+    },
+    {
+      id: "deleting",
+      title: "Deleting",
+      body: `**Delete…** in the page menu, \`Delete\` in the tree, or Delete on the selection bar. Noter always asks first, naming what will go and warning when pages inside it go too ("This also deletes the 4 pages inside it"). **Cancel** has the focus, so Enter is safe.
+
+A delete is one undo step: \`Ctrl Z\` brings the pages back. Nothing is removed from disk until you save.`,
+    },
+    {
+      id: "page-menu",
+      title: "The page menu",
+      body: `Right-click a page in the tree, or click its **⋯**, for:
+
+- **New inside** (on a page) or **New … here** and **New from a template** (on a directory);
+- **Rename** (\`F2\`), **Duplicate** (with the pages inside);
+- **Move ›**: Up, Down, Into the page above, Out one level;
+- **Copy and paste ›**: Copy page, Paste after it;
+- **Export and import ›**: export the page and everything under it (Markdown folder, one Markdown file, a note of its own, PDF, Word), or import into it. See [A branch of the tree](doc:import-export/branch);
+- **More ›**: make it a directory or a plain page, its print role (body, front matter, cover), Landscape or Portrait, print or hide its title;
+- **Delete…**.`,
+    },
+    {
+      id: "outline",
+      title: "The outline under the open page",
+      body: `Under the page in front, the tree lists its headings and drawings, indented by level. Click one to scroll there. The **Headings under the open page** button in the Pages header hides or shows this outline; the choice is remembered. \`Ctrl R\` jumps to a heading by name from anywhere (see [Go to](doc:search/go-to)).`,
+    },
+    {
+      id: "sidebar-size",
+      title: "Sidebar width",
+      body: `Drag the sidebar's right edge to make it wider or narrower (from 180 pixels up to 45% of the window). The width is remembered. Double-click the edge to go back to the default. The edge can also be focused with Tab and moved with the arrow keys. \`Ctrl \\\` hides the sidebar altogether.`,
+    },
+    {
+      id: "files-tab",
+      title: "The Files tab",
+      body: `The **Files** tab shows the **vault folder**: \`~/Noter\` unless you choose another in [Settings › Files](doc:settings/files), for example an Obsidian vault. It lists folders, notes (\`.noter.html\`), Markdown files (\`.md\`) and canvases (\`.canvas\`).
+
+- Click a note to open it in a tab; the note in front is highlighted. A Markdown file or a canvas opens as a new, untitled note: Noter never writes over a \`.md\` or \`.canvas\` file.
+- The toolbar: **New note here**, **New folder**, **Refresh**, **Reveal in file manager**, **Change vault folder**.
+- Right-click a folder for New note, New folder, New from a template, Rename, Show in file manager, Copy the path; a file for Open, Rename, Show in file manager, Copy the path.
+- Drag files and folders onto a folder to move them on disk. Double-click or \`F2\` renames.
+- Keys: \`↑\` \`↓\` move, \`→\` opens a folder, \`←\` closes it, Enter opens.
+
+\`Ctrl Alt P\` opens any file of the vault by name, from anywhere.`,
+    },
+  ],
+};
+
+export const pageTypes: DocChapter = {
+  id: "page-types",
+  title: "Page types",
+  icon: "lucide:shapes",
+  summary: "Page, Drawing, Diagram, Graph, Directory, Project plan, Daily note and Kanban board.",
+  sections: [
+    {
+      id: "overview",
+      title: "Kinds of page",
+      body: `Every page is the same thing underneath (a title, properties and blocks), but the **+** menu starts each kind differently:
+
+| Kind | What it is | Made with |
+| --- | --- | --- |
+| [Page](doc:page-types/page) | Blocks of text, tables, code, pictures, anything | **+ › Page** |
+| [Drawing](doc:page-types/drawing) | An Excalidraw whiteboard filling the page | **+ › Drawing** |
+| [Diagram](doc:page-types/diagram) | A diagram edited in the studio, landscape | **+ › Diagram** |
+| [Graph](doc:page-types/graph) | A map of pages and their links | **+ › Graph** |
+| [Directory](doc:page-types/directory) | Holds pages; has a kind (Project, Module…) | **+ › Directory** |
+| [Project plan](doc:page-types/project-plan) | A Gantt plan, landscape | **+ › More › Project plan** |
+| [Daily note](doc:page-types/daily-note) | Today's page under *Journal* | **+ › More › Daily note**, \`Ctrl Alt D\` |
+| [Kanban board](doc:page-types/kanban) | Cards in columns | The **Kanban board** template, or the block |
+
+Because they are all pages, any of them can also hold other blocks, and any block can go on an ordinary page: a diagram, a canvas, a graph, a plan or a board is also a **block**.`,
+    },
+    {
+      id: "page",
+      title: "Page",
+      body: `The everyday page: a stack of blocks. Choose **Blank**, or one of the templates, which fill in headings, hints and properties (status, owner, date…). Everything about writing is in [Writing](doc:writing/blocks).`,
+    },
+    {
+      id: "drawing",
+      title: "Drawing (Excalidraw)",
+      body: `A **Drawing** page holds one canvas and nothing else, and fills the whole document area with no paper or margins. It is [Excalidraw](https://excalidraw.com), embedded and working offline:
+
+- tools for rectangles, diamonds, ellipses, arrows, lines, free drawing, text, images, the eraser, the laser pointer and frames (number keys pick a tool; \`?\` inside the canvas lists its keys);
+- a hand-drawn or clean look, strokes, fills and fonts from the properties panel;
+- arrows that bind to shapes and follow them, labels on arrows, elbow arrows;
+- **More tools › Mermaid to Excalidraw**: paste a flowchart, sequence or class diagram and get editable shapes;
+- charts from spreadsheet cells pasted on the canvas;
+- pictures dropped on it or pasted with \`Ctrl V\`;
+- a shape library shared by every canvas; \`.excalidrawlib\` files can be dropped on it;
+- light or dark, following the app.
+
+The canvas menu (☰) exports **PNG**, **SVG**, **HTML** or **PDF**. In the note's own file, its PDF, Word and Markdown exports, each canvas is a picture.
+
+**Undo**: inside the canvas, \`Ctrl Z\` is Excalidraw's own undo, one stroke at a time. In the note, a spell of drawing is one undo step. \`Ctrl S\` saves as usual while you draw.
+
+A **canvas block** is the same thing placed among other blocks (**/ › Canvas**). The page shows a preview; double-click it, or **Open canvas**, to draw over the document area, and **Done** to come back.`,
+    },
+    {
+      id: "diagram",
+      title: "Diagram",
+      body: `A **Diagram** page is a landscape page with one diagram block, which opens in the **diagram studio**: nodes in 21 shapes (BPMN events, gateways and subprocesses included), zones and swimlanes, ERD entities with typed fields, equipment racks, legends, and links that are straight, right-angled, curved or zigzag, with labels and arrowheads. More than 1,500 icons are built in (Cisco, network, cloud, AWS, Lucide, Material, brands). See [Diagrams](doc:writing/diagrams).
+
+Prefer text? A code block in \`mermaid\`, \`plantuml\` or \`c4\` draws its diagram from text instead. See [Mermaid](doc:writing/mermaid).`,
+    },
+    {
+      id: "graph",
+      title: "Graph",
+      body: `A **Graph** page holds a picture of pages and the links between them, saved with the note and printed with it. Its bar has **Pages…** (choose the pages, or *Every page*, so the graph keeps up as pages are added), the layout (links, tags, trees), and **Open in graph view** to explore the same pages live. Click a page's dot to go to it.
+
+Created inside a directory, it starts with the pages of that directory. You can also select pages in the tree and choose **Create a graph from them**. See [Graph pages](doc:graph/graph-pages).`,
+    },
+    {
+      id: "directory",
+      title: "Directory",
+      body: `A page that holds pages, with a kind you name (Project, Module, Epic…). See [Directories and kinds](doc:pages/directories). Right-click it to add pages straight inside it.`,
+    },
+    {
+      id: "project-plan",
+      title: "Project plan",
+      body: `A landscape page with a Microsoft Project-style plan: a task sheet and Gantt chart, links, resources, calendars and baselines. The page shows the chart as it prints; double-click it, or **Open planner**, to edit it in the full-window planner. See [Projects](doc:projects/overview).`,
+    },
+    {
+      id: "daily-note",
+      title: "Daily note",
+      body: `\`Ctrl Alt D\` (or **File › Today's daily note**, or **+ › More › Daily note**) opens today's page, titled with the date (\`2026-12-16\`), under a top-level directory called *Journal*. The first time, the *Journal* directory is made for you; if today's page already exists, it simply opens.
+
+While writing, type \`@\` to insert a date (Today, Tomorrow, Yesterday, or *Pick a date…*). See [Mentions and dates](doc:writing/mentions).`,
+    },
+    {
+      id: "kanban",
+      title: "Kanban board",
+      body: `A **Kanban board** shows tasks as cards in columns (by default *TO DO*, *IN PROGRESS* and *DONE*). Make one with the **Kanban board** template, or as a block (**/ › Kanban board**) on any page.
+
+- **Drag a card** to another column or another place in its column. **Add a card** at the foot of a column; **Add column** at the end of the board. Drag a column's head to reorder it, double-click it to rename it, and use its menu to move or delete it.
+- **Click a card** to open its details: a title, a description, a deadline, labels, subtasks of any depth (with progress), comments and attachments.
+- **Keyboard**: a card takes the focus; Enter or Space opens it, the arrow keys move between cards, \`Ctrl ←\` \`→\` moves it to the column before or after, \`Ctrl ↑\` \`↓\` within its column.
+
+A [Base](doc:writing/bases) can also be shown as a board (its **Board** layout): then the cards are **pages**, the columns are the values of a property (\`status\` unless you pick another), and moving a card changes that property on the page. The *DoD tracker* template uses this: work items as pages, each with its Definition of Done as a checklist.
+
+Printed, a board is its columns side by side.`,
+    },
+  ],
+};

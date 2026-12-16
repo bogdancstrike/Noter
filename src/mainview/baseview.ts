@@ -20,6 +20,7 @@ import { coerce, propertyKeys, propertyOf } from "../shared/properties";
 import type { BaseBlock, BaseFilter, BaseOp, BaseSort, DocPage, PropertyType } from "../shared/types";
 import { h, menu, modal, select, type MenuEntry } from "./dom";
 import { pickTarget } from "./embedview";
+import { baseBoardView, prepareBaseBoard } from "./kanban";
 import { goTo } from "./navigate";
 import { begin, commit, currentPage, edit, state } from "./state";
 
@@ -139,7 +140,11 @@ export function baseBlockView(block: BaseBlock): HTMLElement {
         text: BASE_VIEW_LABEL[view],
         class: block.view === view ? "btn--on" : "",
         "aria-pressed": String(block.view === view),
-        onClick: () => change(block.id, (entry) => (entry.view = view)),
+        onClick: () =>
+          change(block.id, (entry) => {
+            entry.view = view;
+            if (view === "board") prepareBaseBoard(entry, host.id);
+          }),
       }),
     ),
   );
@@ -190,6 +195,8 @@ export function baseBlockView(block: BaseBlock): HTMLElement {
  * ------------------------------------------------------------------ */
 
 function drawResult(block: BaseBlock, result: BaseResult, host: DocPage): HTMLElement {
+  // A board shows its columns even with no pages yet, so the first card can be added on it.
+  if (block.view === "board" && block.groupBy) return baseBoardView(block, result, host.id);
   if (!result.inScope) {
     const under = block.source.scope === "subtree";
     return h(
@@ -215,7 +222,7 @@ function drawResult(block: BaseBlock, result: BaseResult, host: DocPage): HTMLEl
     case "cards":
       return h("div.base__groups", {}, ...result.groups.map((group) => withGroupHead(block, group, cards(result.columns, group.rows))));
     case "board":
-      return board(block, result);
+      return board(block);
     default:
       return table(block, result);
   }
@@ -389,30 +396,21 @@ function cards(columns: BaseColumn[], rows: BaseRow[]): HTMLElement {
   );
 }
 
-function board(block: BaseBlock, result: BaseResult): HTMLElement {
-  if (!block.groupBy) {
-    return h(
-      "div.base__empty",
-      {},
-      h("p", { text: "A board has a column per value of a property. Pick one to group by." }),
-      h(
-        "div.base__fix",
-        {},
-        ...groupChoices(block).slice(0, 8).map((choice) =>
-          h("button.btn.btn--tiny", { text: fieldLabel(choice.key), onClick: () => change(block.id, (entry) => (entry.groupBy = choice.key)) }),
-        ),
-      ),
-    );
-  }
+/**
+ * A board with no property to make columns of (its grouping was taken
+ * off): offers some. With one, `drawResult` hands the base to the kanban
+ * board (mainview/kanban.ts) before it gets here.
+ */
+function board(block: BaseBlock): HTMLElement {
   return h(
-    "div.base__board",
+    "div.base__empty",
     {},
-    ...result.groups.map((group) =>
-      h(
-        "section.base__lane",
-        { "aria-label": `${fieldLabel(block.groupBy!)}: ${group.label}` },
-        h("h4.base__grouphead", {}, h("strong", { text: group.label }), h("span.base__groupn", { text: String(group.rows.length) })),
-        cards(result.columns, group.rows),
+    h("p", { text: "A board has a column per value of a property. Pick one to group by." }),
+    h(
+      "div.base__fix",
+      {},
+      ...groupChoices(block).slice(0, 8).map((choice) =>
+        h("button.btn.btn--tiny", { text: fieldLabel(choice.key), onClick: () => change(block.id, (entry) => (entry.groupBy = choice.key)) }),
       ),
     ),
   );

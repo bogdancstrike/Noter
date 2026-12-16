@@ -1,3 +1,4 @@
+import { DEFAULT_LOOK, normalizeLook } from "../shared/personalize";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
@@ -23,7 +24,8 @@ export const PREFS_PATH = join(ROOT_DIR, "preferences.json");
 const RECENT_LIMIT = 8;
 
 /** What a fresh install starts with; also the fallback for anything unreadable. */
-export const DEFAULT_SETTINGS: AppSettings = { theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true, reopenSession: true };
+export const DEFAULT_SETTINGS: AppSettings = {
+  look: { ...DEFAULT_LOOK }, theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true, reopenSession: true };
 
 const prefs = readPrefs();
 let recent: string[] = prefs.recent;
@@ -280,6 +282,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       typeof input.vaultFolder === "string" && isAbsolute(input.vaultFolder.trim())
         ? input.vaultFolder.trim()
         : DEFAULT_SETTINGS.vaultFolder,
+    look: normalizeLook(input.look),
   };
 }
 

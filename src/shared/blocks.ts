@@ -1,5 +1,5 @@
 import { canvasMarkup, sanitizeCanvasSvg, svgDataUri } from "./canvas";
-import { isMermaid } from "./mdinput";
+import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage } from "./mdinput";
 import { fieldLabel, runBase } from "./bases";
 import { embedTitle, pageTrail, resolveEmbed, type EmbedResolution } from "./embeds";
 import { ganttPages, renderGantt } from "./gantt";
@@ -9,9 +9,11 @@ import { escapeHtml, sanitizeHtml } from "./richtext";
 import { highlightCodeHtml } from "./codehighlight";
 import { renderSequence } from "./sequence";
 import { graphSvg } from "./graphsvg";
+import { cardDone, columnCards, subtaskProgress } from "./kanban";
 import type {
   BaseBlock,
   Block,
+  BoardBlock,
   ContentsBlock,
   GraphBlock,
   EmbedBlock,
@@ -394,13 +396,14 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
         `</blockquote>`
       );
     case "code":
-      // Mermaid: the picture the editor cached (the source rides in the JSON).
-      if (isMermaid(block.language) && block.svg) {
+      // Mermaid, PlantUML, C4: the picture the editor cached (the source rides in the JSON).
+      const diagram = diagramLanguage(block.language);
+      if (diagram && block.svg) {
         const svg = sanitizeCanvasSvg(block.svg);
         if (svg) {
           return (
             `<figure class="noter-figure noter-canvas-figure" id="${escapeHtml(block.id)}">` +
-            `<img class="noter-canvas-img" alt="Mermaid diagram" src="${svgDataUri(svg)}" /></figure>`
+            `<img class="noter-canvas-img" alt="${DIAGRAM_LANGUAGE_LABEL[diagram]} diagram" src="${svgDataUri(svg)}" /></figure>`
           );
         }
       }
@@ -442,7 +445,45 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return canvasMarkup(block);
     case "graph":
       return graphMarkup(block, context);
+    case "board":
+      return boardMarkup(block);
   }
+}
+
+/**
+ * A kanban board on paper: its columns side by side (a fixed table
+ * layout, which WeasyPrint keeps across a page better than flex), each
+ * a heading with its count over the card titles. A card adds its
+ * deadline and subtask progress in small type; a card in the last
+ * column is struck through as done.
+ */
+export function boardMarkup(block: BoardBlock): string {
+  const title = block.title ? `<p class="noter-board__title">${escapeHtml(block.title)}</p>` : "";
+  const columns = block.columns
+    .map((column) => {
+      const cards = columnCards(block, column.id);
+      const items = cards
+        .map((card) => {
+          const progress = subtaskProgress(card.subtasks);
+          const facts = [card.deadline ? `due ${card.deadline}` : "", progress.total ? `${progress.done}/${progress.total}` : ""]
+            .filter(Boolean)
+            .join(" · ");
+          const name = escapeHtml(card.title || "Untitled task");
+          return (
+            `<li class="noter-board__card">${cardDone(block, card) ? `<s>${name}</s>` : name}` +
+            (facts ? `<span class="noter-board__facts">${escapeHtml(facts)}</span>` : "") +
+            `</li>`
+          );
+        })
+        .join("");
+      return (
+        `<div class="noter-board__col"><p class="noter-board__head">${escapeHtml(column.title)} <span>${cards.length}</span></p>` +
+        (items ? `<ul>${items}</ul>` : `<p class="noter-board__none">No cards</p>`) +
+        `</div>`
+      );
+    })
+    .join("");
+  return `<div class="noter-board" id="${escapeHtml(block.id)}">${title}<div class="noter-board__cols">${columns}</div></div>`;
 }
 
 /**

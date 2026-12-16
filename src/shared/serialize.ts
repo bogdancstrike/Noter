@@ -1,5 +1,6 @@
 import { documentMarkup } from "./blocks";
 import { normalizeBase } from "./bases";
+import { normalizeBoard, normalizeComments } from "./kanban";
 import { normalizeEmbed } from "./embeds";
 import { CANVAS_PRINT_CSS, normalizeCanvasScene, sanitizeCanvasSvg } from "./canvas";
 import {
@@ -26,7 +27,7 @@ import { makeRack, rackHeightFor } from "./rack";
 import { assignUids, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import { codeTokenCss } from "./codehighlight";
-import { isMermaid } from "./mdinput";
+import { isDiagramCode } from "./mdinput";
 import {
   blankSequence,
   makeActor,
@@ -370,6 +371,18 @@ function pageCss(print: PrintSetup): string {
   .noter-base__group span { margin-left: 4px; }
   .noter-base__empty { font-size: 0.85em; color: var(--dim); font-style: italic; }
   .noter-base td a { color: inherit; }
+
+  /* Kanban boards (shared/kanban.ts): columns side by side. */
+  .noter-board { margin: 1em 0; break-inside: avoid; }
+  .noter-board__title { font-weight: 600; margin: 0 0 0.4em; }
+  .noter-board__cols { display: table; table-layout: fixed; width: 100%; border-spacing: 6px 0; }
+  .noter-board__col { display: table-cell; vertical-align: top; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+  .noter-board__head { font-size: 0.75em; font-weight: 600; letter-spacing: 0.04em; margin: 0 0 0.3em; }
+  .noter-board__head span { color: var(--dim); font-weight: 400; margin-left: 3px; }
+  .noter-board__col ul { list-style: none; margin: 0; padding: 0; }
+  .noter-board__card { font-size: 0.85em; border-top: 1px solid var(--line); padding: 3px 0; }
+  .noter-board__facts { display: block; font-size: 0.8em; color: var(--dim); }
+  .noter-board__none { font-size: 0.8em; color: var(--dim); font-style: italic; margin: 0; }
 
   /* Canvases (shared/canvas.ts) ---------------------------------- */
   ${CANVAS_PRINT_CSS}
@@ -1178,15 +1191,15 @@ function normalizeBlock(raw: unknown): Block | null {
       return { kind: "quote", id, html: sanitizeHtml(str(block.html)), cite: str(block.cite) };
     case "code": {
       const language = str(block.language);
-      const svg = isMermaid(language) ? sanitizeCanvasSvg(block.svg) : "";
+      const svg = isDiagramCode(language) ? sanitizeCanvasSvg(block.svg) : "";
       return {
         kind: "code",
         id,
         text: str(block.text),
         language,
-        // A Mermaid block's cached picture and its source toggle (mdinput.ts).
+        // A diagram block's (Mermaid, PlantUML, C4) cached picture and its source toggle (mdinput.ts).
         ...(svg ? { svg } : {}),
-        ...(isMermaid(language) && block.hideSource === true ? { hideSource: true } : {}),
+        ...(isDiagramCode(language) && block.hideSource === true ? { hideSource: true } : {}),
       };
     }
     case "divider":
@@ -1300,6 +1313,8 @@ function normalizeBlock(raw: unknown): Block | null {
       return normalizeEmbed(block, id);
     case "base":
       return normalizeBase(block, id);
+    case "board":
+      return normalizeBoard(block, id);
     // The scene is Excalidraw's own JSON: see shared/canvas.ts.
     case "canvas":
       return {
@@ -1330,7 +1345,10 @@ function normalizePage(raw: unknown, fallbackTitle: string): DocPage {
   const blocksIn = Array.isArray(page.blocks) ? page.blocks : [];
   const blocks = blocksIn.map(normalizeBlock).filter((block): block is Block => block !== null);
   const role = oneOf(page.role, PAGE_ROLES, "content");
+  // Comments only where a page has some (added on a base board's card).
+  const comments = normalizeComments(page.comments);
   return {
+    ...(comments.length ? { comments } : {}),
     id: str(page.id) || newId("pg"),
     title: str(page.title, fallbackTitle) || fallbackTitle,
     // Notes written before pages had a role showed every title, and

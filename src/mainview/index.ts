@@ -90,7 +90,9 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
-import { mountResizeGrips, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
+import { applyCachedLook, initLook } from "./personalize";
+import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
+import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
 import { restoreSession, startSession } from "./session";
 import { paintVault } from "./vaultview";
@@ -102,6 +104,7 @@ import { startPlugins } from "./plugins/host";
 import { uiIcon } from "./uiicons";
 import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
+import { attachHoverPreview } from "./hoverpreview";
 
 const titlebar = document.getElementById("titlebar")!;
 const tabbar = document.getElementById("tabs")!;
@@ -175,6 +178,7 @@ function fileEntries(): MenuEntry[] {
     },
     { separator: true },
     { label: "Close note", shortcut: `${modKey} W`, run: () => void file.close() },
+    { label: "Close all notes", hint: "Asks to save each unsaved one", run: () => void closeAll() },
     ...(tabs.list().length > 1
       ? [
           {
@@ -428,6 +432,9 @@ function viewEntries(): MenuEntry[] {
     { label: "Actual size", disabled: !studioOpen(), run: () => setZoom(1) },
     { label: "Fit diagram to window", disabled: !studioOpen(), run: zoomToFit },
     { separator: true },
+    { group: "Split view" },
+    ...splitViewEntries(),
+    { separator: true },
     { label: "Graph view", shortcut: `${modKey}+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
     { label: "Local graph", shortcut: `${modKey}+\u21e7+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
     { separator: true },
@@ -537,6 +544,17 @@ async function closeOthers(): Promise<void> {
   tabs.select(keep);
 }
 
+/**
+ * Closes every open note, like Sublime: each one with unsaved changes is
+ * shown in turn and asks Save / Don't save / Cancel. Cancel stops there
+ * and leaves the rest open. One empty note is left when all are closed.
+ */
+async function closeAll(): Promise<void> {
+  for (const note of [...tabs.list()]) {
+    if (!(await tabs.close(note.id))) return;
+  }
+}
+
 /** A tab's right-click menu. */
 function tabMenuEntries(id: string, path: string | null): MenuEntry[] {
   const notes = tabs.list();
@@ -550,6 +568,11 @@ function tabMenuEntries(id: string, path: string | null): MenuEntry[] {
     { separator: true },
     { label: "Close", shortcut: `${modKey} W`, run: () => void tabs.close(id) },
     { label: "Close the others", disabled: notes.length < 2, run: () => { tabs.select(id); void closeOthers(); } },
+    {
+      label: "Close all",
+      hint: notes.some((note) => note.dirty) ? "Asks to save each unsaved note" : undefined,
+      run: () => void closeAll(),
+    },
     {
       label: "Close the ones to the right",
       disabled: at === notes.length - 1,
@@ -581,6 +604,9 @@ function paintTabs(): void {
         {
           class: on ? "tab--on" : "",
           title: note.path ?? "Not saved yet",
+          // Dragged onto the document area, it opens beside the page (splitview.ts).
+          draggable: "true",
+          onDragstart: (event: DragEvent) => startTabDrag(event, note.id),
           onClick: () => tabs.select(note.id),
           onContextmenu: (event: MouseEvent) => {
             event.preventDefault();
@@ -1416,11 +1442,16 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       ["F3 / ⇧ F3", "Next or previous match"],
       [`${modKey} ⇧ F`, "Find in notes: everywhere, a note, a project, a module, a page"],
       [`${modKey} \\`, "Show or hide the sidebar"],
+      [`${modKey} Alt \\`, "Split view: the page again, on the right"],
+      [`${modKey} Alt W`, `Close the active pane (${modKey} W closes the note)`],
+      [`${modKey} Alt ← / →`, "Previous or next pane"],
+      ["Drag a page or tab onto the page", "Split view: drop on an edge, the centre, or a layout at the top"],
       [`${modKey} + / ${modKey} − / ${modKey} 0`, "Bigger, smaller, or 100% interface"],
       [`${modKey} Alt N`, "Add to this note: page, directory, canvas, plan, daily note"],
       [`${modKey} Alt T`, "New note from a template"],
       [`${modKey} Alt D`, "Today's daily note"],
       [`${modKey} G / ${modKey} ⇧ G`, "Graph view, or this page's local graph"],
+      [`${modKey} + hover`, "Preview a link: a page link, @mention or backlink (Esc closes)"],
       ["/ on an empty line", "Pick a block to put there"],
       ["Alt ⇧ ← → ↑ ↓ (page tree)", "Outdent, indent, move a page"],
     ],
@@ -1430,7 +1461,7 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
     rows: [
       ["# / ## / ### then space", "Heading 1, 2, 3 (in a heading: change its level)"],
       ["- / 1. / [ ] / > then space", "Bulleted, numbered or to-do list, quote"],
-      ["``` or ```lang, then Enter", "Code block (```mermaid draws a diagram)"],
+      ["``` or ```lang, then Enter", "Code block (```mermaid, ```plantuml or ```c4 draws a diagram)"],
       ["--- / | a | b |, then Enter", "Divider, or a table with that header"],
       ["**b** *i* `c` ~~s~~ ==h==", "Bold, italic, code, strike, highlight"],
       ["[text](https://…)", "A link"],
@@ -2120,10 +2151,12 @@ window.addEventListener("drop", (event) => {
  * ------------------------------------------------------------------ */
 
 applyCachedTheme();
+applyCachedLook();
 restoreSidebar();
 trackOverlayFrame(docHost);
 mountEditor(docHost);
 mountDnd(docHost, sidebar);
+mountSplitView(docHost);
 mountPalette(document.getElementById("palette")!);
 mountCanvas(document.getElementById("canvas")!);
 mountInspector(document.getElementById("inspector")!);
@@ -2145,6 +2178,7 @@ setPlannerExport((format, blockId) => {
 setPainter("chrome", paintChrome);
 setPainter("sidebar", paintSidebar);
 setPainter("doc", () => {
+  renderPanes(); // first, so #doc is in the active pane when the editor draws
   paintDoc();
   paintStudio();
 });
@@ -2203,6 +2237,8 @@ setLoadedHook(() => {
 
 // The frameless window's edges and corners resize it (layout.ts).
 mountResizeGrips();
+mountSidebarResizer(document.getElementById("sidebar")!);
+attachHoverPreview(); // Ctrl + hover over a link previews its page (hoverpreview.ts).
 paint();
 
 // First run gets the sample note so the app opens with something to
@@ -2211,6 +2247,7 @@ void (async () => {
   try {
     const system = await loadSettings();
     initTheme(settings().theme, system);
+    initLook();
     applySettings(settings(), null);
   } catch (error) {
     console.error("Settings could not be read", error);

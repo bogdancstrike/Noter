@@ -1,0 +1,676 @@
+/* ===================================================================
+   Kanban boards (mainview/kanban.ts): the board block, a base in its
+   board layout, and the card details dialog.
+
+   The board sits on the sheet, which is paper in both themes, so it
+   takes the paper's variables (--paper, --ink, --ink-dim, --ink-line).
+   The details dialog is chrome, so it takes the theme's (--panel,
+   --text, --line …) and follows light and dark.
+   =================================================================== */
+
+/* ------------------------- The block's frame ------------------------ */
+
+.kb {
+  margin: 8px 0;
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  color: var(--ink);
+}
+
+.kb__bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ink-line);
+  background: color-mix(in srgb, var(--ink) 3%, var(--paper));
+  color: var(--ink-dim);
+}
+
+.kb__ico {
+  display: inline-flex;
+  flex: none;
+}
+
+.kb__name {
+  flex: 0 1 260px;
+  min-width: 120px;
+  height: calc(var(--control-h) - 4px);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 0 6px;
+}
+
+.kb__name:hover {
+  border-color: var(--ink-line);
+}
+
+.kb__name:focus {
+  border-color: var(--accent);
+  background: var(--paper);
+}
+
+.kb__total {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+/* Only for screen readers. */
+.kb__sr,
+.kb__news {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------ The board --------------------------- */
+
+.kb__board {
+  padding: 8px;
+}
+
+.base .kb__board {
+  padding: 8px 0 0;
+}
+
+.kb__extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.kb__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kb__field select {
+  width: auto;
+  background: var(--paper);
+  border-color: var(--ink-line);
+  color: var(--ink);
+  padding: 2px 6px;
+}
+
+.kb__cols {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  align-items: flex-start;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink-line) transparent;
+}
+
+.kb-col {
+  flex: 1 0 180px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  border: 1px solid transparent;
+  outline: none;
+}
+
+.kb-col--fixed {
+  background: none;
+  border: 1px dashed var(--ink-line);
+}
+
+.kb-col--lifted {
+  opacity: 0.55;
+}
+
+.kb-col--before {
+  box-shadow: -3px 0 0 var(--accent);
+}
+
+.kb-col--after {
+  box-shadow: 3px 0 0 var(--accent);
+}
+
+.kb-col__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 5px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  cursor: grab;
+  user-select: none;
+}
+
+.kb-col--fixed .kb-col__head {
+  cursor: default;
+}
+
+.kb-col__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* inlineRename's box, in a column head. */
+.kb-col__head input {
+  height: 22px;
+  padding: 0 4px;
+  background: var(--paper);
+  border-color: var(--accent);
+  color: var(--ink);
+  text-transform: none;
+}
+
+.kb-col__count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 9%, var(--paper));
+  text-align: center;
+  font-weight: 500;
+}
+
+.kb-col__menu {
+  margin-left: auto;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-dim);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.kb-col__menu:hover,
+.kb-col__menu:focus-visible {
+  background: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  opacity: 1;
+}
+
+.kb-col__cards {
+  list-style: none;
+  margin: 0;
+  padding: 2px 6px 6px;
+  display: grid;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.kb-col__empty {
+  padding: 8px 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--ink-dim);
+  border: 1px dashed var(--ink-line);
+  border-radius: var(--radius);
+  opacity: 0.8;
+}
+
+.kb__board--dragging .kb-col__empty {
+  display: none;
+}
+
+/* ------------------------------ A card ------------------------------- */
+
+.kb-card {
+  padding: 7px 9px;
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.kb-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--ink-line));
+}
+
+.kb-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.kb-card--lifted {
+  opacity: 0.35;
+}
+
+.kb-card--ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 300;
+  pointer-events: none;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  cursor: grabbing;
+}
+
+.kb-marker {
+  height: 3px;
+  margin: -2px 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.kb-card__title {
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.kb-card__labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.kb-card__label {
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  line-height: 16px;
+  background: color-mix(in srgb, var(--accent) 13%, var(--paper));
+  color: color-mix(in srgb, var(--accent) 70%, var(--ink));
+}
+
+.kb-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.kb-card__meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.kb-card__due--late {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.kb-card__progress--done {
+  color: var(--ok);
+}
+
+/* --------------------------- Adding things --------------------------- */
+
+.kb-col__add {
+  padding: 0 6px 6px;
+}
+
+.kb-col__addbtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: default;
+}
+
+.kb-col__addbtn:hover,
+.kb-col__addbtn:focus-visible {
+  background: color-mix(in srgb, var(--ink) 7%, var(--paper));
+  color: var(--ink);
+}
+
+.kb-col__addinput {
+  background: var(--paper);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.kb__addcol {
+  flex: none;
+}
+
+.kb__addcol .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* ----------------------- Dialogs (chrome colours) --------------------- */
+
+.kb-confirm {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.modal.kbd__modal {
+  width: min(680px, 94vw);
+}
+
+.kbd__modal .modal__body {
+  max-height: 74vh;
+}
+
+.kbd {
+  display: grid;
+  gap: 14px;
+}
+
+.kbd--over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+}
+
+.kbd__titlerow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.kbd__titlerow .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kbd__title {
+  font-size: 17px;
+  font-weight: 600;
+  padding: 6px 8px;
+}
+
+.kbd__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.kbd__field {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.kbd__late {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.kbd__section {
+  display: grid;
+  gap: 6px;
+}
+
+.kbd__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.kbd__desc {
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  line-height: 1.45;
+  outline: none;
+}
+
+.kbd__desc:focus {
+  border-color: var(--accent);
+}
+
+.kbd__desc:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+}
+
+.kbd__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kbd__row .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kbd__hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Subtasks: a tree, each level indented by its depth. */
+.kbd__progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.kbd__progressfill {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transition: width var(--speed);
+}
+
+.kbd__subs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.kbd__sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: calc(var(--depth, 0) * 22px);
+}
+
+.kbd__check {
+  width: auto;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.kbd__subtitle {
+  padding: 3px 6px;
+  border-color: transparent;
+  background: none;
+}
+
+.kbd__subtitle:hover {
+  border-color: var(--line);
+}
+
+.kbd__subtitle:focus {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+
+.kbd__sub--done .kbd__subtitle {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.kbd__mini {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: default;
+}
+
+.kbd__mini:hover:not(:disabled),
+.kbd__mini:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.kbd__mini:disabled {
+  opacity: 0.3;
+}
+
+/* Comments */
+.kbd__comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.kbd__commentrow {
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  border: 1px solid var(--line-soft);
+}
+
+.kbd__commenthead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.kbd__commenthead .kbd__mini {
+  margin-left: auto;
+}
+
+.kbd__commenttext {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Attachments: thumbnails; a click shows one large. */
+.kbd__files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+.kbd__file {
+  position: relative;
+  display: grid;
+  gap: 3px;
+}
+
+.kbd__thumb {
+  display: block;
+  padding: 0;
+  height: 78px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.kbd__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.kbd__filename {
+  display: grid;
+  place-items: center;
+  height: 78px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 11px;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+
+.kbd__filecaption {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kbd__fileremove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.kbd__danger {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.kbd__danger .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.modal.kbd__viewermodal {
+  width: min(1000px, 94vw);
+}
+
+.kbd__viewer {
+  display: grid;
+  place-items: center;
+  max-height: 80vh;
+  background: var(--bg);
+}
+
+.kbd__viewer img {
+  max-width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+}

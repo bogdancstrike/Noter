@@ -28,6 +28,8 @@ lines matter: `bun run typecheck 2>&1 | grep '^src/'`.
 
 ## Architecture
 
+> **Read [docs/PLATFORM.md](docs/PLATFORM.md) first (P0).** Every feature builds on the shared services there: ItemRef, Selection, Actions, Reveal, the workspace index and the one explorer.
+
 Electrobun app: a **Bun process** and a **webview**, with a typed RPC channel
 between them.
 
@@ -62,6 +64,7 @@ handlers in `index.ts`)
 | `plugins.ts` | Reads user plugins (`~/Noter/plugins/<id>/plugin.js`); the view runs them. |
 | `usertemplates.ts` | Templates people save: ordinary notes in `~/Noter/templates`. |
 | `library.ts` | Find in Notes over notes on disk that are not open: an index per file (`shared/search.ts`), rebuilt only when its modification time or size changes; a bounded walk of `~/Noter` and the recent list. |
+| `plantuml.ts` | PlantUML code blocks drawn locally: the pinned `plantuml.jar` (downloaded once to `~/.cache/noter/tools`, SHA-256 checked) run by Java, sandboxed, `--svg --pipe`, one at a time with a timeout, cached by hash (`renderPlantUml`). |
 | `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
 | `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
 | `projectfiles.ts`, `pdf.ts`, `docx.ts`, `xlsx.ts`, `zip.ts` | Project files through MPXJ, the PDF export through WeasyPrint, the Word and Excel exports, and the zip they are written with. |
@@ -90,9 +93,12 @@ boots and wires everything)
 | `findbar.ts` | Find and replace in the page in front (Ctrl F, Ctrl H): matches painted with the CSS Custom Highlight API; replacing changes the model through `shared/replace.ts`, one undo step. |
 | `findinnotes.ts` | Find in Notes (Ctrl Shift F): scopes, masks (`shared/glob.ts`), results grouped by note and page path; open notes searched here from a cached index, notes on disk by `bun/library.ts`; replace in open notes. |
 | `canvaspage.ts` | Canvas pages and canvas blocks: Excalidraw (`src/canvasview/`) in one long-lived iframe laid over a placeholder; one undo step per spell of drawing. See docs/CANVAS.md. |
+| `hoverpreview.ts` | Ctrl (Cmd) + hover over a page link, `@mention`, backlink or vault-file link: a popover with the page's title, trail and first blocks (embed markup), Open, and a `setOpenToSide` hook for split view. |
+| `mermaidview.ts` | Diagrams as code under a code block's source: Mermaid in the view, C4 through `shared/structurizr.ts` then Mermaid, PlantUML through `renderPlantUml`; the light SVG cached on the block. |
 | `embedview.ts` | The embed block's view (drawn with the saved file's markup, never editable in place) and the pickers that point an embed at a page or block. |
 | `baseview.ts` | The base block's editor: a toolbar over a live table, cards or board computed by `runBase` on every paint. |
 | `graphview.ts` | The graph view: an overlay drawing `linkGraph()` with a small force simulation; local graph, tree edges, and a plain list for the keyboard and screen readers. |
+| `splitview.ts` | Split view: the document area as panes (`shared/panes.ts`). The active pane holds `#doc`, the one editor; the others draw their page read-only from the printed markup and redraw on every change to their note. Drag to split with an orange preview, the tiling picker, splitters, pane headers, `Ctrl Alt \ / W / ← →`; the layout is saved with the session. |
 | `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
 | `uiicons.ts` | The chrome's own Lucide glyphs, kept apart from the generated `shared/icons.ts`. |
 
@@ -107,9 +113,11 @@ block editors are described in their sections below.
 | `types.ts` | The whole model and the `AppRPC` contract. |
 | `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
 | `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |
+| `panes.ts` | The split view's layout: a binary tree of splits whose leaves are panes (a note and a page); split, close, resize, move, swap, maximise, the tiling presets, and the saved form (tabs by index). |
 | `links.ts` | Page links (`<a href="#pg…">`), outgoing links, backlinks, unlinked mentions and linking one in place, `[[Title]]` resolution, the link graph and orphans. |
 | `properties.ts` | Typed page properties (text, number, date, list, checkbox): `coerce` between types, `normalizeProperties` for what is read from disk, lookups. |
 | `bases.ts` | The Bases engine: `runBase` filters, sorts, groups and lays out pages by their properties. |
+| `structurizr.ts` | A subset of the Structurizr DSL (C4 model and its views) read and turned into Mermaid C4 diagrams, one per view, implied relationships included. |
 | `embeds.ts` | Resolving an embed's page or block reference, with unset, missing and loop states rather than exceptions. |
 | `markdown.ts`, `jsoncanvas.ts` | Obsidian-flavoured Markdown and JSON Canvas 1.0, both ways. |
 | `canvas.ts` | The canvas block: Excalidraw's scene carried opaquely, its normaliser, printed markup and the view messages. |

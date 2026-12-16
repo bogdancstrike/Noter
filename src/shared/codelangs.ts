@@ -280,3 +280,10 @@ builtin("perl", "Perl", ["pl", "pm"], [".pl", ".pm"], stream(perl));
 builtin("r", "R", ["rlang", "rscript"], [".r", ".rmd"], stream(r));
 builtin("swift", "Swift", [], [".swift"], stream(swift));
 builtin("cmake", "CMake", [], [".cmake"], stream(cmake), ["CMakeLists.txt"]);
+// Diagrams as code: no grammar (plain text), but known names, so the
+// picker offers them and they are not flagged as unknown. Drawn under
+// the source by mainview/mermaidview.ts.
+// The aliases are the names `diagramLanguage` (shared/mdinput.ts) draws.
+builtin("mermaid", "Mermaid diagram", [], [".mmd", ".mermaid"], null);
+builtin("plantuml", "PlantUML diagram", ["puml", "uml"], [".puml", ".plantuml"], null);
+builtin("structurizr", "C4 model (Structurizr DSL)", ["c4"], [".dsl"], null);

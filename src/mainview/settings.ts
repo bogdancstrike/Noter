@@ -9,6 +9,7 @@
  */
 import type { AppSettings, ColorScheme } from "../shared/types";
 import { rpc } from "./state";
+import { DEFAULT_LOOK } from "../shared/personalize";
 
 /** Used until the Bun process answers (and in tests without one). */
 const FALLBACK: AppSettings = {
@@ -21,6 +22,7 @@ const FALLBACK: AppSettings = {
   uiZoom: 1,
   pageWidth: "full",
   vaultFolder: "",
+  look: { ...DEFAULT_LOOK },
 };
 
 let current: AppSettings = { ...FALLBACK };
