@@ -11,8 +11,39 @@
 import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../../shared/types";
 import type { NoteTemplate } from "../../shared/templatekit";
 import type { CodeLanguage, CodeLanguageSpec } from "../codelangs";
+import type { ItemRef, NoteKey, TextRange } from "../../shared/itemref";
+import type { ActionContext, ActionGroup } from "../actions";
 
-export type { CodeLanguage, CodeLanguageSpec, NoteTemplate };
+export type { ActionContext, ActionGroup, CodeLanguage, CodeLanguageSpec, ItemRef, NoteKey, NoteTemplate, TextRange };
+
+/**
+ * Something to do with picked things (docs/PLATFORM.md, Actions). It
+ * shows up at once in every surface: the explorer's right-click menus
+ * and selection bar, the command palette's "Selection" group, the graph.
+ */
+export interface PluginAction {
+  /** Unique within the plugin. The full id is "<plugin id>.<id>". */
+  id: string;
+  title: string | ((ctx: ActionContext) => string);
+  /** "open" | "create" | "view" | "organise" | "share" | "danger": where it sits in menus. */
+  group: ActionGroup;
+  /** Whether it is offered for `ctx.selection` (ItemRefs). Keep it cheap and pure. */
+  appliesTo(ctx: ActionContext): boolean;
+  run(ctx: ActionContext): void | Promise<void>;
+  /** SVG markup, or an icon id from shared/icons.ts such as "lucide:hash". */
+  icon?: string;
+  /** A quieter second line. */
+  hint?: string | ((ctx: ActionContext) => string | undefined);
+  /** Shown beside the entry. Display only. */
+  shortcut?: string;
+  keywords?: string;
+  /** A place in the selection bar (lower first); left out, menus only. */
+  primary?: number;
+  /** Drawn in the danger colour. A danger action must confirm before it changes anything. */
+  danger?: boolean;
+  /** Order inside its group (default 0). */
+  order?: number;
+}
 
 /** Undoes a registration. Everything a plugin registers is undone for it when it is turned off. */
 export type Disposer = () => void;
@@ -125,6 +156,12 @@ export interface PluginAPI {
   readonly pluginId: string;
   /** Adds a palette command. Its id is prefixed with the plugin id. */
   registerCommand(command: PluginCommand): Disposer;
+  /**
+   * Adds an action over picked things (ItemRefs): offered in every
+   * right-click menu, the selection bar and the palette's "Selection"
+   * group while `appliesTo` says so. Its id is prefixed with the plugin id.
+   */
+  registerAction(action: PluginAction): Disposer;
   /**
    * Adds (or replaces) a code-block language: `{ id, label, aliases?,
    * extensions?, filenames?, load? }`, where `load` returns a CodeMirror

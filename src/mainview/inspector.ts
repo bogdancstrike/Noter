@@ -12,6 +12,7 @@ import {
 } from "../shared/diagram";
 import { ICONS, iconSvg } from "../shared/icons";
 import { LAYOUTS } from "../shared/layout";
+import type { AlignHow } from "../shared/studiogeom";
 import { renumberPorts, swapEnds } from "../shared/network";
 import {
   ARROWS,
@@ -46,9 +47,11 @@ import { fitToContent, zoomToFit } from "./canvas";
 import { cablePanels, cablesUsedPanel, devicePanels, securityZonePanel } from "./networkpanels";
 import { rackPanels } from "./rackpanels";
 import {
+  alignSelected,
   change,
   deleteSelected,
   diagram,
+  distributeSelected,
   duplicateSelected,
   fitNow,
   groupSelected,
@@ -1272,49 +1275,11 @@ function placementPanel(element: DiagramElement): HTMLElement {
  * ------------------------------------------------------------------ */
 
 function multiSection(picked: DiagramElement[]): HTMLElement {
-  const d = diagram()!;
   const boxes = picked.filter(isBox);
-  const align = (how: "left" | "centre" | "right" | "top" | "middle" | "bottom") => () =>
-    change(() => {
-      if (boxes.length < 2) return;
-      const rects = boxes.map((element) => rectOf(element, d));
-      const left = Math.min(...rects.map((rect) => rect.x));
-      const right = Math.max(...rects.map((rect) => rect.x + rect.w));
-      const top = Math.min(...rects.map((rect) => rect.y));
-      const bottom = Math.max(...rects.map((rect) => rect.y + rect.h));
-      for (const element of boxes) {
-        if (how === "left") element.x = left;
-        if (how === "right") element.x = right - element.w;
-        if (how === "centre") element.x = (left + right) / 2 - element.w / 2;
-        if (how === "top") element.y = top;
-        if (how === "bottom") element.y = bottom - element.h;
-        if (how === "middle") element.y = (top + bottom) / 2 - element.h / 2;
-      }
-    });
-
-  const spread = (axis: "x" | "y") => () =>
-    change(() => {
-      if (boxes.length < 3) return;
-      const sorted = [...boxes].sort((a, b) => (axis === "x" ? a.x - b.x : a.y - b.y));
-      const first = sorted[0]!;
-      const last = sorted[sorted.length - 1]!;
-      const span = axis === "x" ? last.x + last.w - first.x : last.y + last.h - first.y;
-      const used = sorted.reduce(
-        (total, element) => total + (axis === "x" ? element.w : element.h),
-        0,
-      );
-      const gap = (span - used) / (sorted.length - 1);
-      let cursor = axis === "x" ? first.x : first.y;
-      for (const element of sorted) {
-        if (axis === "x") {
-          element.x = Math.round(cursor);
-          cursor += element.w + gap;
-        } else {
-          element.y = Math.round(cursor);
-          cursor += element.h + gap;
-        }
-      }
-    });
+  // The same operations as the canvas's right-click Align and Distribute
+  // (shared/studiogeom.ts): locked boxes stay put.
+  const align = (how: AlignHow) => () => alignSelected(how);
+  const spread = (axis: "x" | "y") => () => distributeSelected(axis);
 
   /** Everything takes the size of the widest, or the tallest. */
   const match = (axis: "w" | "h") => () =>

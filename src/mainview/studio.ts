@@ -4,6 +4,8 @@ import { setZoom, zoomBy, zoomToFit } from "./canvas";
 import { diagram } from "./diagramops";
 import { clear, h } from "./dom";
 import { state, studio } from "./state";
+import { mountStudioDrag } from "./studiodrag";
+import { mountStudioMenus } from "./studiomenus";
 
 /**
  * The diagram studio: the canvas, its panels and the bar across the
@@ -20,6 +22,9 @@ let bar: HTMLElement;
 export function mountStudio(root: HTMLElement, barHost: HTMLElement): void {
   shell = root;
   bar = barHost;
+  // Dragging palette items onto the canvas, and the right-click menus.
+  mountStudioDrag();
+  mountStudioMenus(root);
 }
 
 export function paintStudio(): void {

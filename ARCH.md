@@ -63,7 +63,9 @@ handlers in `index.ts`)
 | `drafts.ts` | Hot exit: each unsaved note kept as `~/Noter/drafts/<key>.json`, written atomically, listed oldest first at start-up, removed when the note is saved, closed or undone back to the file. |
 | `plugins.ts` | Reads user plugins (`~/Noter/plugins/<id>/plugin.js`); the view runs them. |
 | `usertemplates.ts` | Templates people save: ordinary notes in `~/Noter/templates`. |
-| `library.ts` | Find in Notes over notes on disk that are not open: an index per file (`shared/search.ts`), rebuilt only when its modification time or size changes; a bounded walk of `~/Noter` and the recent list. |
+| `library.ts` | The app's one `WorkspaceStore`, rooted at the vault folder, `~/Noter` and the recent list (templates left out), and Find in Notes over the notes on disk that are not open, from its per-file search indexes. |
+| `workspace.ts` | The workspace store (docs/PLATFORM.md service 5): one bounded walk keeps, per `.noter.html` or Markdown file, its search index and its workspace entry (`shared/workspaceindex.ts`), re-read only when its mtime or size changes; open notes' live copies (pushed by the view) stand in for their files; the resolved workspace is cached until something changes. |
+| `workspacerpc.ts` | The `workspaceUpdate`, `workspaceGraph`, `workspaceStats`, `workspaceActivity` and `workspaceOccurrences` handlers, spread into `index.ts`. |
 | `plantuml.ts` | PlantUML code blocks drawn locally: the pinned `plantuml.jar` (downloaded once to `~/.cache/noter/tools`, SHA-256 checked) run by Java, sandboxed, `--svg --pipe`, one at a time with a timeout, cached by hash (`renderPlantUml`). |
 | `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
 | `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
@@ -92,12 +94,13 @@ boots and wires everything)
 | `plugins/` | `api.ts` the contract (`NoterPlugin`, `PluginAPI`, types only), `context.ts` the parts shared by every plugin (the focused field of any kind, the document, dialogs), `host.ts` loads the built-in plugins (`src/plugins/`) and the user's, and undoes a plugin's registrations when it is turned off or reloaded. See docs/PLUGINS.md. |
 | `findbar.ts` | Find and replace in the page in front (Ctrl F, Ctrl H): matches painted with the CSS Custom Highlight API; replacing changes the model through `shared/replace.ts`, one undo step. |
 | `findinnotes.ts` | Find in Notes (Ctrl Shift F): scopes, masks (`shared/glob.ts`), results grouped by note and page path; open notes searched here from a cached index, notes on disk by `bun/library.ts`; replace in open notes. |
+| `workspace.ts` | The view's side of the workspace index: typed wrappers over the `workspace*` RPCs, and `startWorkspaceSync()`, which pushes each open note's live document (debounced on `onNoteChange`); every query flushes first, so it answers for what is on screen. |
 | `canvaspage.ts` | Canvas pages and canvas blocks: Excalidraw (`src/canvasview/`) in one long-lived iframe laid over a placeholder; one undo step per spell of drawing. See docs/CANVAS.md. |
 | `hoverpreview.ts` | Ctrl (Cmd) + hover over a page link, `@mention`, backlink or vault-file link: a popover with the page's title, trail and first blocks (embed markup), Open, and a `setOpenToSide` hook for split view. |
 | `mermaidview.ts` | Diagrams as code under a code block's source: Mermaid in the view, C4 through `shared/structurizr.ts` then Mermaid, PlantUML through `renderPlantUml`; the light SVG cached on the block. |
 | `embedview.ts` | The embed block's view (drawn with the saved file's markup, never editable in place) and the pickers that point an embed at a page or block. |
 | `baseview.ts` | The base block's editor: a toolbar over a live table, cards or board computed by `runBase` on every paint. |
-| `graphview.ts` | The graph view: an overlay drawing `linkGraph()` with a small force simulation; local graph, tree edges, and a plain list for the keyboard and screen readers. |
+| `graphview.ts` | The graph view: an overlay drawing `linkGraph()` on a canvas with live physics (`shared/forcesim.ts`), colour groups (`shared/graphgroups.ts`), Forces/Display panels, node menus, keyboard navigation, Animate, local graph, and a plain list for screen readers. |
 | `splitview.ts` | Split view: the document area as panes (`shared/panes.ts`). The active pane holds `#doc`, the one editor; the others draw their page read-only from the printed markup and redraw on every change to their note. Drag to split with an orange preview, the tiling picker, splitters, pane headers, `Ctrl Alt \ / W / ← →`; the layout is saved with the session. |
 | `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
 | `uiicons.ts` | The chrome's own Lucide glyphs, kept apart from the generated `shared/icons.ts`. |
@@ -115,6 +118,9 @@ block editors are described in their sections below.
 | `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |
 | `panes.ts` | The split view's layout: a binary tree of splits whose leaves are panes (a note and a page); split, close, resize, move, swap, maximise, the tiling presets, and the saved form (tabs by index). |
 | `links.ts` | Page links (`<a href="#pg…">`), outgoing links, backlinks, unlinked mentions and linking one in place, `[[Title]]` resolution, the link graph and orphans. |
+| `workspaceindex.ts` | The workspace index's shapes and pure functions: `indexNote` (per page: trail, tags, properties, headings, links, mentions and embeds with their targets as written, words, created and updated days), `buildWorkspace` (links resolved across notes: same-note ids, `file:` and relative note paths, `[[Note#Page]]`), `scopePages` (refs → pages), `workspaceGraph` (nodes and edges shaped for the graph view), `workspaceStats`, `workspaceActivity` and `occurrences` (where a page is linked or mentioned, for Reveal). |
+| `forcesim.ts` | The graph's physics: a d3-force–style simulation on typed arrays with Barnes-Hut repulsion; seeded, so a run repeats. |
+| `graphgroups.ts` | The graph's colour groups: `tag:`, `path:`, `title:` and plain-text queries → colour. |
 | `properties.ts` | Typed page properties (text, number, date, list, checkbox): `coerce` between types, `normalizeProperties` for what is read from disk, lookups. |
 | `bases.ts` | The Bases engine: `runBase` filters, sorts, groups and lays out pages by their properties. |
 | `structurizr.ts` | A subset of the Structurizr DSL (C4 model and its views) read and turned into Mermaid C4 diagrams, one per view, implied relationships included. |
@@ -384,9 +390,15 @@ A mode over the document, not a separate window (`#studio` in `index.html`).
 stack as the words around it; closing re-fits an auto-fitting canvas.
 `mainview/diagramops.ts` holds the operations, `palette.ts` and `inspector.ts`
 the side panels (`networkpanels.ts` is the inspector's device, cable, marker
-and zone panels), `templates.ts` the starter diagrams. The palette's icons
-can be dragged onto the canvas (`application/x-noter-icon`, handled in
-`canvas.ts`), and an icon with a `role` drops a device rather than a box.
+and zone panels), `templates.ts` the starter diagrams. The palette's shapes,
+icons and placing tools are dragged onto the canvas with pointer events, not
+HTML5 drag and drop (`studiodrag.ts`: a ghost follows the pointer and the
+canvas outlines where it lands); a click with nothing selected adds one at
+the middle of the view, and an icon with a `role` drops a device rather than
+a box. `studiomenus.ts` holds the right-click menus (shape, connector, empty
+canvas, palette; the ContextMenu key and Shift F10 open the selection's).
+The geometry behind them (client point to drawing point, drop spot, nudge
+step, align and distribute) is `shared/studiogeom.ts`, with tests.
 
 ### Project plans
 

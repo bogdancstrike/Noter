@@ -38,7 +38,9 @@ import {
 } from "../shared/search";
 import type { NoterDoc } from "../shared/types";
 import { clear, h, modal, toast } from "./dom";
-import { findMatches, paintHighlights, primeFindBar, scrollToMatch, selectMatch, selectedQuery, canHighlight, clearHighlights } from "./findbar";
+import type { ItemRef } from "../shared/itemref";
+import { primeFindBar, selectedQuery } from "./findbar";
+import { reveal } from "./reveal";
 import { activeNote, allNotes, edit, file, noteLabel, pages, rpc, tabs, type Session } from "./state";
 
 /** Results kept and drawn, open notes and disk together. */
@@ -142,57 +144,19 @@ function save(saved: Saved): void {
  * Going to a result
  * ------------------------------------------------------------------ */
 
-function sameFile(a: string | null, b: string | null): boolean {
-  return !!a && !!b && a.replace(/\\/g, "/") === b.replace(/\\/g, "/");
-}
-
-/** Opens the note a row is in (from disk if need be) and goes to the match. */
-async function goTo(row: SearchRow, text: string, options: SearchOptions, focus: boolean): Promise<void> {
-  let note = allNotes().find((entry) => entry.id === row.source) ?? allNotes().find((entry) => sameFile(entry.path, row.path));
-  if (!note && row.path) {
-    await file.open(row.path);
-    note = allNotes().find((entry) => sameFile(entry.path, row.path));
-  }
-  if (!note) {
-    toast("That note is no longer open.", "error");
-    return;
-  }
-  tabs.select(note.id);
-  if (!note.doc.pages.some((page) => page.id === row.pageId)) {
-    toast("That page is gone; search again.", "error");
-    return;
-  }
-  pages.select(row.pageId);
-  primeFindBar(text, options);
-  // The sheet is drawn by now; wait a frame so it has its layout.
-  requestAnimationFrame(() => reveal(row, text, options, focus));
-}
-
-function reveal(row: SearchRow, text: string, options: SearchOptions, focus: boolean): void {
-  const host = document.getElementById("doc");
-  if (!host) return;
-  const target = row.blockId
-    ? host.querySelector<HTMLElement>(`[data-block="${CSS.escape(row.blockId)}"]`)
-    : host.querySelector<HTMLElement>(".sheet__head");
-  if (!target) return;
-  target.scrollIntoView({ block: "center" });
-  target.classList.remove("find-flash");
-  void target.offsetWidth; // restart the animation
-  target.classList.add("find-flash");
-  window.setTimeout(() => target.classList.remove("find-flash"), 1400);
-
-  const found = findMatches(target, text, options);
-  const match = Array.isArray(found) ? found[0] : undefined;
-  if (!match) return;
-  scrollToMatch(match);
-  if (focus) {
-    clearHighlights();
-    selectMatch(match, true);
-  } else if (canHighlight && match.range) {
-    // The dialog keeps the caret: mark the match instead of selecting it.
-    paintHighlights([], match.range);
-    window.setTimeout(clearHighlights, 2500);
-  }
+/**
+ * Opens the note a row is in (from disk if need be) and goes to the
+ * match, through Reveal: the block flashes and the matched text is
+ * highlighted, with the "1 of N" chip when the page holds it more than
+ * once. The Find bar is primed too, so F3 carries on from there.
+ */
+async function goTo(row: SearchRow, text: string, options: SearchOptions): Promise<void> {
+  const open = allNotes().find((entry) => entry.id === row.source);
+  const note = { path: open?.path ?? row.path, noteId: open?.id ?? "" };
+  // The text the query matched (a regex or whole-word query matches more than its letters).
+  const highlight = row.snippet.match || text;
+  const ref: ItemRef = row.blockId ? { kind: "block", note, pageId: row.pageId, blockId: row.blockId } : { kind: "page", note, pageId: row.pageId };
+  if (await reveal(ref, { highlight })) primeFindBar(text, options);
 }
 
 /* ------------------------------------------------------------------ *
@@ -547,7 +511,7 @@ export function openFindInNotes(initialQuery?: string): void {
       closeDialog();
       finish();
     }
-    void goTo(row, text, chosenOptions, !keep);
+    void goTo(row, text, chosenOptions);
   };
 
   const replaceAll = () => {

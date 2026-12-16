@@ -1,28 +1,49 @@
 /**
- * The Files explorer: the vault folder (Settings' `vaultFolder`, ~/Noter
- * unless changed — an Obsidian vault works as well) as a tree of
- * folders and the notes Noter opens: `.noter.html`, `.md` and
- * `.canvas`.
+ * The explorer: one tree for everything (docs/PLATFORM.md, service 6).
+ *
+ *   Open notes                       notes open from outside the vault, and unsaved ones
+ *     Note › its pages and directories
+ *   vault folders › notes            the vault folder (Settings' `vaultFolder`, ~/Noter
+ *     the open note › its pages      unless changed; an Obsidian vault works as well)
+ *
+ * The note in front expands into its pages and directories: the page
+ * tree of sidebar.ts with all its features (drag and drop with the drop
+ * marker, rename in place, select mode, "+" menus, right-click, the
+ * outline of the open page). Its folders open by themselves so it is
+ * always in sight. The head shows the vault's name, "+" (a page, a
+ * directory, a note file, a folder), select mode, fold, headings and
+ * the vault's own commands; one filter box narrows files and pages.
+ *
+ * Every row is an ItemRef: Ctrl/Shift-click and select mode write to the
+ * app-wide Selection (selection.ts), so pages and files can be picked
+ * together; the selection bar at the foot and every right-click menu
+ * come from the action registry (actions.ts, platform.ts).
  *
  * `paintVault(host)` is all the shell calls. It draws what it last
  * fetched at once and asks the Bun process (`listVault`) again when that
  * is more than a few seconds old, repainting the same host when the
  * answer comes; so it is safe to call on every sidebar paint. Clicking a
- * note opens it through `file.open` — a Markdown file or a canvas comes
- * in as a new untitled note (see `bun/vault.ts`) and the file itself is
- * never written over. The note in front is marked.
+ * note opens it through `file.open` (or brings its tab to the front) —
+ * a Markdown file or a canvas comes in as a new untitled note (see
+ * `bun/vault.ts`) and the file itself is never written over.
  *
- * Keyboard: the tree is a `role="tree"` of `treeitem` buttons; ↑/↓ move,
+ * Keyboard: the tree is a `role="tree"` of `treeitem` rows; ↑/↓ move,
  * → opens a folder (or steps into it), ← closes it (or goes to its
- * folder), Enter/Space opens. Colours are the theme's variables only
- * (vault.css).
+ * folder), Enter/Space opens; the pages' own tree takes the keys while
+ * it has the focus. Colours are the theme's variables only (vault.css).
  */
 import type { VaultListing, VaultNode } from "../shared/types";
 import { iconSvg } from "../shared/icons";
+import type { ItemRef } from "../shared/itemref";
 import { templateById } from "../shared/notetemplates";
-import { clear, h, inlineRename, isSecondClick, menuAt, modal, toast, type MenuEntry } from "./dom";
-import { file, rpc, state } from "./state";
-import { QUICK_TEMPLATES } from "./sidebar";
+import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
+import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from "./state";
+import { addMenuEntries, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, setPageFilter } from "./sidebar";
+import { clearSelection, isSelected, select, selection, selectionAnchor, setSelectionAnchor } from "./selection";
+import { fileRef, itemActionEntries, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
+import { closeSettings } from "./settingsview";
+import { closeDocs } from "./docsview";
+import { closeGraph } from "./graphview";
 import { quickPick } from "./commandpalette";
 import { docFor, templateGallery, type TemplateChoice } from "./templategallery";
 
@@ -37,10 +58,24 @@ let failure = "";
 /** The folder "New note here" and "New folder" use: the last one picked, or the root. */
 let targetFolder: string | null = null;
 let focusPath: string | null = null;
-/** Files and folders picked with Ctrl/Shift-click. */
-const picked = new Set<string>();
-let pickAnchor: string | null = null;
 const hosts = new Set<HTMLElement>();
+/** The explorer's filter: narrows files and the open note's pages. */
+let filter = "";
+/** Open notes whose pages are folded away under their row (by session id). */
+const foldedNotes = new Set<string>();
+/** The open note's path the folders were last opened for, so they open once and can then be closed. */
+let revealedPath: string | null = null;
+
+export interface ExplorerHooks {
+  /** Buttons at the right of the head (the shell's "hide the sidebar"). */
+  headExtras?: () => HTMLElement[];
+}
+
+let explorerHooks: ExplorerHooks = {};
+
+export function setExplorerHooks(next: ExplorerHooks): void {
+  explorerHooks = next;
+}
 
 const open = new Set<string>(readOpen());
 
@@ -108,11 +143,6 @@ const ICON = {
   note: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3 M5.5 8h5 M5.5 10.5h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
   markdown: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1" y="3.5" width="14" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 10V6l2 2.2L7.5 6v4 M11 6v4 M9.5 8.6L11 10l1.5-1.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/></svg>`,
   canvas: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2" width="5" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9.5" y="10" width="5" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 6v3.5a2 2 0 0 0 2 2h3.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`,
-  newNote: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8.5 1.5h-5v13h9v-6 M10 1.5l4.5 4.5 M12.5 1v4 M10.5 3h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`,
-  newFolder: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.4 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z M8 7.5v4 M6 9.5h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`,
-  refresh: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9 M13.5 2v3.5H10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  reveal: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9 2.5h4.5V7 M13.5 2.5L7.5 8.5 M12 9.5v4h-9.5v-9.5h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  change: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 5h10l-2.5-2.5 M14 11H4l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
 const KIND_LABEL: Record<VaultNode["kind"], string> = {
@@ -138,97 +168,293 @@ function when(mtime: number): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
 }
 
-function toolButton(icon: string, label: string, run: () => void, disabled = false): HTMLElement {
-  return h("button.vault__tool", { html: icon, title: label, "aria-label": label, disabled, onClick: run });
+/** The vault's top folder, or null while there is none to show. */
+function vaultRoot(): string | null {
+  return listing?.exists ? listing.root : null;
+}
+
+function insideVault(path: string | null): boolean {
+  const root = vaultRoot();
+  return !!path && !!root && (path.startsWith(`${root}/`) || path.startsWith(`${root}\\`));
+}
+
+/** Notes open from outside the vault, and unsaved ones: listed above the vault. */
+function outsideNotes(): Session[] {
+  return allNotes().filter((note) => !insideVault(note.path));
+}
+
+/** The note in front, if it lives in the vault: its folders open by themselves (once per note). */
+function openFoldersFor(path: string | null): void {
+  if (!path || path === revealedPath || !insideVault(path) || !listing) return;
+  revealedPath = path;
+  let dir = parentOf(path);
+  while (dir && dir !== listing.root && dir.length > listing.root.length) {
+    open.add(dir);
+    dir = parentOf(dir);
+  }
+  saveOpen();
+}
+
+/** Whether a name passes the filter (every word, any case). */
+function nameMatches(name: string): boolean {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = name.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+/** Whether a node, or anything inside it, passes the filter (the open note also by its pages). */
+function nodeMatches(node: VaultNode): boolean {
+  if (!filter.trim()) return true;
+  if (node.kind === "folder") return nameMatches(node.name) || (node.children ?? []).some(nodeMatches);
+  if (state.path === node.path && pagesMatchFilter()) return true;
+  return nameMatches(shownName(node));
 }
 
 function render(host: HTMLElement): void {
+  const hadPagesFocus = host.querySelector(".tree.pages")?.contains(document.activeElement) ?? false;
+  const filterFocus = document.activeElement?.classList.contains("explorer__filter") ?? false;
   clear(host);
-  host.classList.add("vault");
-  // Right-click: a row's own menu, or the vault root's anywhere else.
+  host.classList.add("vault", "explorer");
+  openFoldersFor(state.path);
+  pruneGone();
+  setPageFilter(filter);
+  // Right-click: a row's own menu (or the selection's, on a picked row), or the vault root's anywhere else.
   host.oncontextmenu = (event: MouseEvent) => {
-    if (!listing?.exists) return;
+    const target = event.target as HTMLElement;
+    if (target.closest(".tree.pages, .selbar, .vault__head, .side__search")) return;
+    const row = target.closest<HTMLElement>(".vault__row");
+    const ref = row ? rowRef(row) : null;
+    if (!row && !listing?.exists) return;
     event.preventDefault();
-    const row = (event.target as HTMLElement).closest<HTMLElement>(".vault__row");
-    const node = row ? findNode(row.dataset.path!) : null;
-    if (node && picked.size > 1 && picked.has(node.path)) {
-      menuAt(event.clientX, event.clientY, pickedMenu());
+    if (ref && selection().length > 1 && isSelected(ref)) {
+      menuAt(event.clientX, event.clientY, selectionMenu("files"));
       return;
     }
-    if (picked.size) clearPicked();
-    menuAt(event.clientX, event.clientY, node ? nodeMenu(node) : folderMenu(listing.root));
+    if (selection().length) clearSelection("files");
+    if (row?.dataset.session) {
+      const note = allNotes().find((entry) => entry.id === row.dataset.session);
+      if (note) menuAt(event.clientX, event.clientY, sessionMenu(note));
+      return;
+    }
+    const node = row ? findNode(row.dataset.path!) : null;
+    menuAt(event.clientX, event.clientY, node ? nodeMenu(node) : folderMenu(listing!.root));
   };
   const root = listing?.root ?? "";
+
+  const filterInput = h("input.side__filter.explorer__filter", {
+    type: "search",
+    value: filter,
+    placeholder: "Filter notes and pages",
+    "aria-label": "Filter notes and pages",
+  }) as HTMLInputElement;
+  filterInput.addEventListener("input", () => {
+    filter = filterInput.value;
+    paint("sidebar");
+  });
+  filterInput.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      host.querySelector<HTMLElement>(".vault__row, .tree.pages")?.focus();
+    } else if (event.key === "Escape" && filter) {
+      event.stopPropagation();
+      filter = "";
+      paint("sidebar");
+    }
+  });
+
   host.append(
     h(
-      "div.vault__head",
+      "div.vault__head.side__head",
       {},
-      h("span.vault__name", { text: root ? baseName(root) : "Files", title: root }),
+      h("span.vault__name", { text: root ? baseName(root) : "Notes", title: root || "No vault folder" }),
       h(
         "span.vault__tools",
-        { role: "toolbar", "aria-label": "Files" },
-        toolButton(ICON.newNote, "New note here", () => void newEntry("note"), !listing?.exists),
-        toolButton(ICON.newFolder, "New folder", () => void newEntry("folder"), !listing?.exists),
-        toolButton(ICON.refresh, "Refresh", () => void refreshVault()),
-        toolButton(ICON.reveal, "Reveal in file manager", () => root && void rpc.reveal({ path: targetFolder ?? root }), !root),
-        toolButton(ICON.change, "Change vault folder…", () => void changeFolder()),
+        { role: "toolbar", "aria-label": "Explorer" },
+        h("button.side__btn", {
+          html: iconSvg("lucide:plus", 14),
+          title: "Add a page, directory, canvas, note file or folder…",
+          "aria-label": "Add",
+          onClick: (event: MouseEvent) => menu(event.currentTarget as HTMLElement, headAddEntries()),
+        }),
+        ...pageTreeButtons(),
+        h("button.side__btn", {
+          html: iconSvg("lucide:ellipsis", 14),
+          title: "The vault: refresh, reveal, change folder",
+          "aria-label": "Vault commands",
+          onClick: (event: MouseEvent) => menu(event.currentTarget as HTMLElement, vaultCommandEntries()),
+        }),
+        ...(explorerHooks.headExtras?.() ?? []),
       ),
     ),
+    h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput),
   );
 
-  if (failure) {
-    host.append(h("p.vault__empty", { text: `Could not list the folder: ${failure}` }));
-    return;
+  const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
+
+  // Open notes that are not in the vault come first, each expandable like a vault note.
+  const outside = outsideNotes().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
+  if (outside.length) {
+    tree.append(h("div.explorer__group", { text: "Open notes", role: "presentation" }));
+    for (const note of outside) addSessionRow(tree, note, hadPagesFocus);
   }
-  if (!listing) {
-    host.append(h("p.vault__empty", { text: "Reading the folder…" }));
-    return;
-  }
-  if (!listing.exists) {
-    host.append(
+
+  if (failure) tree.append(h("p.vault__empty", { text: `Could not list the vault folder: ${failure}` }));
+  else if (!listing) tree.append(h("p.vault__empty", { text: "Reading the folder…" }));
+  else if (!listing.exists) {
+    tree.append(
       h("p.vault__empty", { text: `${listing.root} does not exist.` }),
       h("button.btn.btn--quiet.vault__pick", { text: "Choose a folder…", onClick: () => void changeFolder() }),
     );
-    return;
+  } else if (!listing.tree.length) {
+    tree.append(h("p.vault__empty", { text: "No notes here yet. Save a note into this folder, or make one with +." }));
+  } else {
+    if (outside.length) tree.append(h("div.explorer__group", { text: baseName(listing.root), role: "presentation", title: listing.root }));
+    // Below the last row: back to the vault's top folder.
+    const top = listing.root;
+    tree.addEventListener("dragover", (event) => {
+      if (!dragging || !canDrop(dragging, top)) return;
+      event.preventDefault();
+      clearDropMarks();
+      tree.classList.add("drop-inside");
+    });
+    tree.addEventListener("dragleave", (event) => {
+      if (!tree.contains(event.relatedTarget as Node | null)) tree.classList.remove("drop-inside");
+    });
+    tree.addEventListener("drop", (event) => {
+      if (!dragging) return;
+      event.preventDefault();
+      void moveTo(dragging, top);
+    });
+    const shown = listing.tree.filter(nodeMatches);
+    for (const node of shown) addRow(tree, node, 1, hadPagesFocus);
+    if (!shown.length && filter.trim()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
+    if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
-  if (!listing.tree.length) {
-    host.append(h("p.vault__empty", { text: "No notes here yet. Save a note into this folder, or make one with New note." }));
-    return;
-  }
-
-  const tree = h("div.vault__tree", { role: "tree", "aria-label": `Notes in ${baseName(listing.root)}`, onKeydown: onTreeKey });
-  // Below the last row: back to the vault's top folder.
-  const vaultRoot = listing.root;
-  tree.addEventListener("dragover", (event) => {
-    if (!dragging || !canDrop(dragging, vaultRoot)) return;
-    event.preventDefault();
-    clearDropMarks();
-    tree.classList.add("drop-inside");
-  });
-  tree.addEventListener("dragleave", (event) => {
-    if (!tree.contains(event.relatedTarget as Node | null)) tree.classList.remove("drop-inside");
-  });
-  tree.addEventListener("drop", (event) => {
-    if (!dragging) return;
-    event.preventDefault();
-    void moveTo(dragging, vaultRoot);
-  });
-
-  for (const node of listing.tree) addRow(tree, node, 1);
   host.append(tree);
-  if (listing.truncated) host.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
+  const bar = selectionBar("files");
+  if (bar) host.append(bar);
 
   // Keep the keyboard where it was across a repaint.
-  if (focusPath) {
+  if (filterFocus) {
+    filterInput.focus();
+    filterInput.setSelectionRange(filter.length, filter.length);
+  } else if (hadPagesFocus) {
+    host.querySelector<HTMLElement>(".tree.pages")?.focus();
+  } else if (focusPath) {
     const again = [...tree.querySelectorAll<HTMLElement>(".vault__row")].find((row) => row.dataset.path === focusPath);
     if (again && host.contains(document.activeElement) === false && document.activeElement === document.body) again.focus();
   }
 }
 
-function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
+/** What "+" in the head offers: the pages of the open note, then files in the vault. */
+function headAddEntries(): MenuEntry[] {
+  const ic = (name: string) => iconSvg(name, 14);
+  const vault: MenuEntry[] = listing?.exists
+    ? [
+        { separator: true },
+        { group: `In ${baseName(listing.root)}` },
+        { label: "New note file", icon: ic("lucide:file-text"), hint: "A .noter.html in the vault", run: () => void newEntry("note") },
+        { label: "New folder", icon: ic("lucide:folder"), run: () => void newEntry("folder") },
+      ]
+    : [];
+  return [...addMenuEntries(null), ...vault];
+}
+
+/** The vault's own commands (the head's "⋯"). */
+function vaultCommandEntries(): MenuEntry[] {
+  const root = listing?.root ?? "";
+  const ic = (name: string) => iconSvg(name, 14);
+  return [
+    { label: "Refresh", icon: ic("lucide:refresh-cw"), run: () => void refreshVault() },
+    { label: "Reveal in file manager", icon: ic("lucide:folder-open"), disabled: !root, run: () => void rpc.reveal({ path: targetFolder ?? root }) },
+    { label: "Change vault folder…", icon: ic("lucide:folder-cog"), run: () => void changeFolder() },
+  ];
+}
+
+/** The ref a drawn row stands for. */
+function rowRef(row: HTMLElement): ItemRef | null {
+  if (row.dataset.session) {
+    const note = allNotes().find((entry) => entry.id === row.dataset.session);
+    return note ? { kind: "note", note: noteKeyOf(note) } : null;
+  }
+  return row.dataset.path ? fileRef(row.dataset.path, row.dataset.kind === "folder") : null;
+}
+
+/** The open note's pages, under its row and indented to it. */
+function pagesUnder(tree: HTMLElement, level: number, hadFocus: boolean): void {
+  const wrap = h("div.explorer__pages", { style: { "--base": String(level) } });
+  wrap.append(pageTree(hadFocus));
+  tree.append(wrap);
+}
+
+/** The twisty of a note row: open (its pages shown), shut, or none (a note that is not in front). */
+function noteTwisty(note: Session | undefined): HTMLElement {
+  const front = !!note && note.id === tabs.activeId();
+  const shut = !!note && foldedNotes.has(note.id);
+  return h("span.vault__twisty", {
+    html: front ? ICON.chevron : "",
+    class: front && !shut ? "is-open" : "",
+    title: front ? (shut ? "Show its pages" : "Hide its pages") : "",
+    onClick: (event: MouseEvent) => {
+      if (!front || !note) return;
+      event.stopPropagation();
+      if (foldedNotes.has(note.id)) foldedNotes.delete(note.id);
+      else foldedNotes.add(note.id);
+      paint("sidebar");
+    },
+  });
+}
+
+/** Opens (or brings to the front) an open note, leaving whatever covered the page. */
+function frontNote(note: Session): void {
+  closeSettings();
+  closeDocs();
+  closeGraph();
+  if (note.id !== tabs.activeId()) tabs.select(note.id);
+}
+
+/** A row for an open note that is not in the vault ("Open notes"). */
+function addSessionRow(tree: HTMLElement, note: Session, hadFocus: boolean): void {
+  const front = note.id === tabs.activeId();
+  const ref: ItemRef = { kind: "note", note: noteKeyOf(note) };
+  const row = h(
+    "button.vault__row.vault__row--note",
+    {
+      role: "treeitem",
+      "aria-level": "1",
+      "aria-current": front ? "page" : null,
+      "aria-expanded": front ? String(!foldedNotes.has(note.id)) : null,
+      "aria-selected": String(front || isSelected(ref)),
+      class: [front ? "vault__row--on" : "", isSelected(ref) ? "is-selected" : "", note.dirty ? "is-dirty" : ""].filter(Boolean).join(" "),
+      title: note.path ?? "Not saved yet",
+      dataset: { session: note.id, kind: "note" },
+      style: { "--depth": "0" },
+      onClick: (event: MouseEvent) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+          select([ref], { from: "files", mode: event.shiftKey ? "add" : "toggle" });
+          return;
+        }
+        if (selection().length) clearSelection("files");
+        setSelectionAnchor(ref);
+        frontNote(note);
+      },
+    },
+    noteTwisty(note),
+    h("span.vault__icon", { html: ICON.note }),
+    h("span.vault__label", { text: `${noteLabel(note)}${note.dirty ? " •" : ""}` }),
+  );
+  tree.append(row);
+  if (front && !foldedNotes.has(note.id)) pagesUnder(tree, 1, hadFocus);
+}
+
+function addRow(tree: HTMLElement, node: VaultNode, level: number, hadFocus = false): void {
   const isFolder = node.kind === "folder";
-  const expanded = isFolder && open.has(node.path);
+  const filtering = !!filter.trim();
+  const expanded = isFolder && (open.has(node.path) || filtering);
   const current = !isFolder && state.path === node.path;
+  const session = isFolder ? undefined : allNotes().find((note) => note.path === node.path);
+  const ref = fileRef(node.path, isFolder);
+  const picked = isSelected(ref);
   // A folder holding the open note is on its path; the "new here" target
   // is only marked when it is not, so two unrelated rows are never lit.
   const onPath = isFolder && !!state.path && state.path.startsWith(`${node.path}/`);
@@ -237,14 +463,15 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     {
       role: "treeitem",
       "aria-level": String(level),
-      "aria-expanded": isFolder ? String(expanded) : null,
+      "aria-expanded": isFolder ? String(expanded) : current ? String(!foldedNotes.has(session?.id ?? "")) : null,
       "aria-current": current ? "page" : null,
-      "aria-selected": String(isFolder ? targetFolder === node.path : current),
+      "aria-selected": String(picked || (isFolder ? targetFolder === node.path : current)),
       class: [
         isFolder ? "vault__row--folder" : `vault__row--${node.kind}`,
         current ? "vault__row--on" : "",
+        session && !current ? "is-open-note" : "",
         onPath ? "is-path" : "",
-        picked.has(node.path) ? "is-selected" : "",
+        picked ? "is-selected" : "",
         isFolder && targetFolder === node.path && !state.path?.startsWith(`${node.path}/`) && !pathOpen() ? "vault__row--target" : "",
       ]
         .filter(Boolean)
@@ -256,11 +483,11 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       onClick: (event: MouseEvent) => {
         // Ctrl-click picks several; Shift-click a run of rows.
         if (event.ctrlKey || event.metaKey || event.shiftKey) {
-          pickPath(node.path, event.shiftKey);
+          pickPath(node, event.shiftKey);
           return;
         }
-        if (picked.size) clearPicked();
-        pickAnchor = node.path;
+        if (selection().length) clearSelection("files");
+        setSelectionAnchor(ref);
         // Double-click renames in place.
         if (isSecondClick(`file:${node.path}`)) {
           // Undo what the first click did to a folder (it opened or closed it).
@@ -273,7 +500,7 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       onDragstart: (event: DragEvent) => {
         dragging = node.path;
         // Dragging one of several picked rows moves them all.
-        draggingMany = picked.size > 1 && picked.has(node.path) ? [...picked] : [];
+        draggingMany = selection().length > 1 && picked ? pickedPaths() : [];
         for (const path of draggingMany) rowFor(path)?.classList.add("vault__row--dragging");
         event.dataTransfer?.setData("text/plain", node.path);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
@@ -287,14 +514,14 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
         focusPath = node.path;
       },
     },
-    h("span.vault__twisty", { html: isFolder ? ICON.chevron : "" }),
+    isFolder ? h("span.vault__twisty", { html: ICON.chevron }) : noteTwisty(current ? session : undefined),
     h("span.vault__icon", { html: ICON[node.kind] }),
     h("span.vault__label", { text: shownName(node) }),
   );
   row.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && picked.size) {
+    if (event.key === "Escape" && selection().length) {
       event.preventDefault();
-      clearPicked();
+      clearSelection("files");
       return;
     }
     if (event.key === "F2") {
@@ -320,7 +547,8 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     else void moveTo(dragging, into);
   });
   tree.append(row);
-  if (expanded) for (const child of node.children ?? []) addRow(tree, child, level + 1);
+  if (current && session && !foldedNotes.has(session.id)) pagesUnder(tree, level, hadFocus);
+  if (expanded) for (const child of (node.children ?? []).filter(nodeMatches)) addRow(tree, child, level + 1, hadFocus);
 }
 
 function activate(node: VaultNode): void {
@@ -334,6 +562,14 @@ function activate(node: VaultNode): void {
   }
   // Opening a note makes its folder the one "New note here" uses.
   targetFolder = parentOf(node.path);
+  const already = allNotes().find((note) => note.path === node.path);
+  if (already) {
+    frontNote(already);
+    return;
+  }
+  closeSettings();
+  closeDocs();
+  closeGraph();
   void file.open(node.path);
 }
 
@@ -481,29 +717,29 @@ function rowFor(path: string): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>(".vault__row")].find((row) => row.dataset.path === path);
 }
 
-/** Marks the picked rows in place: no repaint, so focus and scrolling stay. */
-function markPicked(): void {
-  for (const row of document.querySelectorAll<HTMLElement>(".vault__row")) {
-    const on = picked.has(row.dataset.path!);
-    row.classList.toggle("is-selected", on);
+/** The vault paths picked (files and folders), in the order picked. */
+function pickedPaths(): string[] {
+  return selection()
+    .map((ref) => (ref.kind === "folder" ? ref.path : ref.kind === "note" ? ref.note.path : null))
+    .filter((path): path is string => !!path && insideVault(path));
+}
+
+/** Ctrl-click adds or removes a row; Shift-click takes every row from the anchor. */
+function pickPath(node: VaultNode, range: boolean): void {
+  const anchor = selectionAnchor();
+  const anchorPath = anchor?.kind === "folder" ? anchor.path : anchor?.kind === "note" ? anchor.note.path : null;
+  if (range && anchorPath) {
+    const rows = [...(rowFor(node.path)?.closest(".vault__tree")?.querySelectorAll<HTMLElement>(".vault__row[data-path]") ?? [])];
+    const paths = rows.map((row) => row.dataset.path!);
+    const from = paths.indexOf(anchorPath);
+    const to = paths.indexOf(node.path);
+    if (from !== -1 && to !== -1) {
+      const run = rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((row) => fileRef(row.dataset.path!, row.dataset.kind === "folder"));
+      select(run, { from: "files", mode: "range" });
+      return;
+    }
   }
-}
-
-function clearPicked(): void {
-  picked.clear();
-  markPicked();
-}
-
-function pickPath(path: string, range: boolean): void {
-  if (range && pickAnchor) {
-    const rows = [...(rowFor(path)?.closest(".vault__tree")?.querySelectorAll<HTMLElement>(".vault__row") ?? [])].map((row) => row.dataset.path!);
-    const from = rows.indexOf(pickAnchor);
-    const to = rows.indexOf(path);
-    if (from !== -1 && to !== -1) for (let at = Math.min(from, to); at <= Math.max(from, to); at += 1) picked.add(rows[at]!);
-  } else if (picked.has(path)) picked.delete(path);
-  else picked.add(path);
-  if (!range) pickAnchor = path;
-  markPicked();
+  select([fileRef(node.path, node.kind === "folder")], { from: "files", mode: "toggle" });
 }
 
 /** Every folder of the vault, for "Move into…". */
@@ -539,52 +775,43 @@ async function moveMany(paths: string[], folder: string): Promise<void> {
   }
   if (listing && folder !== listing.root) open.add(folder);
   saveOpen();
-  picked.clear();
+  clearSelection("files");
   toast(moved ? `Moved ${moved} item${moved === 1 ? "" : "s"} to ${baseName(folder)}` : "Nothing could be moved there", moved ? "ok" : "error");
   await refreshVault();
 }
 
-/** The right-click menu for several picked files. */
-function pickedMenu(): MenuEntry[] {
-  const paths = [...picked];
-  const notes = paths.map((path) => findNode(path)).filter((node): node is VaultNode => !!node && node.kind !== "folder");
-  const ic = (name: string) => iconSvg(name, 14);
-  return [
-    { group: `${paths.length} selected` },
-    {
-      label: notes.length === 1 ? "Open" : `Open ${notes.length} notes`,
-      icon: ic("lucide:file-text"),
-      disabled: !notes.length,
-      run: async () => {
-        for (const node of notes) await file.open(node.path);
-      },
-    },
-    {
-      label: "Move into…",
-      icon: ic("lucide:move"),
-      run: async () => {
-        const root = listing?.root ?? "";
-        const choice = await quickPick(
-          `Move ${paths.length} items into`,
-          allFolders().map((folder) => ({
-            value: folder,
-            label: folder === root ? `${baseName(root)} (the vault's top folder)` : baseName(folder),
-            hint: folder === root ? "" : folder.slice(root.length + 1),
-            icon: "lucide:folder",
-          })),
-          { placeholder: "Which folder?" },
-        );
-        if (choice) await moveMany(paths, choice);
-      },
-    },
-    {
-      label: "Copy the paths",
-      icon: ic("lucide:copy"),
-      run: () => void navigator.clipboard.writeText(paths.join("\n")).then(() => toast("Paths copied", "ok")),
-    },
-    { separator: true },
-    { label: "Clear the selection", shortcut: "Esc", run: () => clearPicked() },
-  ];
+/** Moves several vault files and folders into a folder picked from a list ("Move into…"). */
+export async function movePathsInto(paths: string[]): Promise<void> {
+  const root = listing?.root ?? "";
+  const choice = await quickPick(
+    `Move ${paths.length} item${paths.length === 1 ? "" : "s"} into`,
+    allFolders().map((folder) => ({
+      value: folder,
+      label: folder === root ? `${baseName(root)} (the vault's top folder)` : baseName(folder),
+      hint: folder === root ? "" : folder.slice(root.length + 1),
+      icon: "lucide:folder",
+    })),
+    { placeholder: "Which folder?" },
+  );
+  if (choice) await moveMany(paths, choice);
+}
+
+/**
+ * Moves vault files and folders to the Trash (after the confirmation the
+ * Delete action asks). A note open in a tab stays open, unsaved.
+ */
+export async function trashPaths(paths: string[]): Promise<void> {
+  const tops = paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`)));
+  let gone = 0;
+  let failed = "";
+  for (const path of tops) {
+    const result = await rpc.vaultTrash({ path });
+    if (result.ok) gone += 1;
+    else failed = result.message;
+  }
+  if (gone) toast(`Moved ${gone} item${gone === 1 ? "" : "s"} to the Trash`, "ok");
+  if (failed) toast(failed, "error");
+  await refreshVault();
 }
 
 /* ------------------------------------------------------------------ *
@@ -689,6 +916,8 @@ function folderMenu(folder: string): MenuEntry[] {
         ...(isRoot ? [{ label: "Change vault folder…", run: () => void changeFolder() }] : []),
       ],
     },
+    // The shared actions for this one folder (actions.ts): Move into…, Delete…
+    ...(isRoot ? [] : itemActionEntries(fileRef(folder, true), "files", ["core.copy"])),
   ];
 }
 
@@ -700,6 +929,18 @@ function nodeMenu(node: VaultNode): MenuEntry[] {
     { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startRename(node) },
     { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
     { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(node.path) },
+    // The shared actions for this one file (actions.ts): Open to the side, Move into…, Delete…
+    ...itemActionEntries(fileRef(node.path, false), "files", ["core.open", "core.copy"]),
+  ];
+}
+
+/** The menu of an open note that is not in the vault. */
+function sessionMenu(note: Session): MenuEntry[] {
+  const ic = (name: string) => iconSvg(name, 14);
+  return [
+    { label: "Open", icon: ic("lucide:file-text"), run: () => frontNote(note) },
+    ...(note.path ? [{ label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(note.path!) }] : []),
+    ...itemActionEntries({ kind: "note", note: noteKeyOf(note) }, "files", ["core.open", "core.copy"]),
   ];
 }
 

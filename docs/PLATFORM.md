@@ -87,7 +87,7 @@ interface Action {
 - **Where:** `src/bun/library.ts` grows into it; the shared shapes go in `src/shared/workspaceindex.ts`.
 - **What it holds:** for every note in the vault (and every open note, from the view's live copy), per page: title, directory path, tags, properties, headings, outgoing links, mentions and embeds, word count, and created and updated dates. Per file, it also holds the mtime. It is the existing search index, grown sideways.
 - **Updates:** incremental, keyed by path, mtime and size. Open notes push their live state on change, debounced.
-- **RPCs:** `workspaceGraph({ refs, mode, depth })`, `workspaceStats({ refs, range })` and `workspaceActivity({ from, to })`, plus search, which already exists.
+- **RPCs:** `workspaceGraph({ refs, mode, depth, tags?, tree?, maxNodes? })`, `workspaceStats({ refs, from?, to?, top? })`, `workspaceActivity({ from?, to?, refs? })`, `workspaceOccurrences({ target, scope?, text?, limit? })` and `workspaceUpdate({ note, doc, open? })` (the view's push), plus search, which already exists. Dates: a page's `created`/`updated` (or `date`, `modified`…) property, else the file's mtime (`createdFrom`/`updatedFrom` say which).
 - **Consumers:** search, the graph (every note, not just the open one), backlinks across notes, analytics, the hover preview and the explorer's counts.
 
 ### 6. One explorer (`src/mainview/explorer.ts`, replaces the Pages/Files tabs)
@@ -122,6 +122,6 @@ interface Action {
 | Phase | Scope | Done when |
 | --- | --- | --- |
 | P0-1 | ItemRef, Selection, Actions, Reveal (with highlight). Migrate sidebar and Files multi-select, graph node click, search results, backlinks, outline click, board cards | Every right-click menu and the selection bar come from `actionsFor`; every "open" goes through `reveal`; tests pass |
-| P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index |
+| P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index. **Index built** (`shared/workspaceindex.ts`, `bun/workspace.ts`, `bun/workspacerpc.ts`, `mainview/workspace.ts`; tests pass; 500 notes: about 300 ms cold, under 1 ms warm, a graph 3–50 ms). Search reads it; the graph view, backlinks across notes and `startWorkspaceSync()` at start-up are wired in P0-4 |
 | P0-3 | One explorer (Pages + Files merged) | One tree, no tabs; every row an ItemRef; drag and drop between notes |
 | P0-4 | The flagship flow end to end, plus Analytics on the same services | The six steps above pass in the preview and the app |

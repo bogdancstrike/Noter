@@ -76,6 +76,7 @@ import {
   windowChrome,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
+import { arrowDelta, nudgeStep } from "../shared/studiogeom";
 import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../shared/pictures";
 import { svgToPng } from "./raster";
@@ -84,7 +85,8 @@ import { insertEmbed } from "./embedview";
 import { openGraph } from "./graphview";
 import { exportCanvasDialog, exportMarkdownFile, exportMarkdownVault, isVaultFileName, openCanvasFile, openDroppedFile, openMarkdownFile, openMarkdownFolder } from "./vaultops";
 import type { SequenceTemplateKind, TemplateKind } from "./templates";
-import { addMenu, newFolderDialog, newPageDialog, openDailyNote, paintSidebar as paintPageTree, registerPageKind, setSidebarHooks } from "./sidebar";
+import { addMenu, newFolderDialog, newPageDialog, openDailyNote, registerPageKind, setSidebarHooks } from "./sidebar";
+import { installPlatform } from "./platform";
 import { newCanvasPage } from "../shared/document";
 import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
@@ -96,7 +98,7 @@ import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, t
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
 import { restoreSession, startSession } from "./session";
-import { paintVault } from "./vaultview";
+import { paintVault, setExplorerHooks } from "./vaultview";
 import { exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerShellCommands } from "./commands";
@@ -783,48 +785,19 @@ function paintStatus(): void {
 }
 
 /* ------------------------------------------------------------------ *
- * Sidebar: Pages (the note's tree, sidebar.ts) and Files (vaultview.ts)
+ * Sidebar: the explorer (vaultview.ts): vault folders › notes › pages
  * ------------------------------------------------------------------ */
 
-type SideTab = "pages" | "files";
-let sideTab: SideTab = (localStorage.getItem("noter.sideTab") as SideTab) === "files" ? "files" : "pages";
-
-function setSideTab(tab: SideTab): void {
-  sideTab = tab;
-  localStorage.setItem("noter.sideTab", tab);
-  paint("sidebar");
-}
-
 function paintSidebar(): void {
+  // The body is kept across paints, so the explorer can see what had the focus (the filter, the pages) and keep it.
+  const kept = sidebar.querySelector<HTMLElement>(":scope > .side__body");
+  if (kept) {
+    paintVault(kept);
+    return;
+  }
   clear(sidebar);
-  const tab = (id: SideTab, label: string, icon: string, hint: string) =>
-    h(
-      "button.side__tab",
-      {
-        role: "tab",
-        "aria-selected": sideTab === id ? "true" : "false",
-        class: sideTab === id ? "is-on" : "",
-        title: hint,
-        onClick: () => setSideTab(id),
-      },
-      h("span", { html: iconSvg(icon, 14), "aria-hidden": "true" }),
-      label,
-    );
-  const body = h("div.side__body", { role: "tabpanel" });
+  const body = h("div.side__body");
   sidebar.append(
-    h(
-      "div.side__tabs",
-      { role: "tablist", "aria-label": "Sidebar" },
-      tab("pages", "Pages", "lucide:files", "The pages of this note"),
-      tab("files", "Files", "lucide:folder-tree", "Notes and Markdown files on disk (the vault)"),
-      h("span.spacer"),
-      h("button.side__btn", {
-        html: uiIcon("panel-left", 14),
-        title: `Hide the sidebar (${modKey} \\)`,
-        "aria-label": "Hide the sidebar",
-        onClick: () => toggleSidebar(true),
-      }),
-    ),
     body,
     // Shown only while the sidebar is hidden (CSS): a slim strip where it
     // was, with the way back to it.
@@ -837,28 +810,9 @@ function paintSidebar(): void {
         "aria-label": "Show the sidebar",
         onClick: () => toggleSidebar(false),
       }),
-      h("button.side__btn", {
-        html: iconSvg("lucide:files", 15),
-        title: "Pages",
-        "aria-label": "Show the pages",
-        onClick: () => {
-          toggleSidebar(false);
-          setSideTab("pages");
-        },
-      }),
-      h("button.side__btn", {
-        html: iconSvg("lucide:folder-tree", 15),
-        title: "Files",
-        "aria-label": "Show the files",
-        onClick: () => {
-          toggleSidebar(false);
-          setSideTab("files");
-        },
-      }),
     ),
   );
-  if (sideTab === "files") paintVault(body);
-  else paintPageTree(body);
+  paintVault(body);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1498,6 +1452,9 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       ["Home / End", "Pick the first or last task"],
       [`${modKey} click / ⇧ click`, "Add a task to the pick, or pick a run"],
       [`${modKey} A`, "Pick every task on show"],
+      [`${modKey} D`, "Duplicate the picked tasks, subtasks and all"],
+      [`${modKey} C / ${modKey} X / ${modKey} V`, "Copy, cut, paste tasks after the pick"],
+      ["Menu key / ⇧ F10", "The picked task's menu"],
       ["Esc", "Disarm Split, drop the pick, then close the planner"],
     ],
   },
@@ -1511,8 +1468,8 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       ["Alt ⇧ −", "Fold the picked summaries"],
       ["Alt ⇧ =", "Unfold the picked summaries, all levels"],
       ["Alt ⇧ *", "Unfold everything"],
-      ["Drag a row", "Move it; further right puts it under the row above"],
-      ["Pick rows, then drag", "Move them together, in order"],
+      ["Drag a row", "Move it before or after a task, or onto one to put it inside"],
+      ["Pick rows, then drag", "Move them together, in order; Esc gives up"],
     ],
   },
   {
@@ -1545,11 +1502,11 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
     planner: true,
     rows: [
       ["Drag a bar", "Move the task (an auto task gets start no earlier than)"],
-      ["Drag a bar's right end", "Change its duration"],
+      ["Drag a bar's right or left end", "Change its finish or its start, and so its duration"],
       ["Drag the handle at a bar's foot", "Set its % complete"],
       ["Split, then click a bar", "Pause the task there"],
       ["Double-click a bar", "Open its details"],
-      ["Right-click a row or a bar", "The task menu"],
+      ["Right-click a row or a bar", "The task menu (a link, a heading or empty space have their own)"],
       ["Click the Timeline strip", "Scroll the chart there"],
     ],
   },
@@ -1891,12 +1848,10 @@ function studioPlainKey(event: KeyboardEvent): boolean {
 
   if (event.key.startsWith("Arrow") && state.dia.selection.size) {
     const d = diagram();
-    const grid = d && d.canvas.snap && d.canvas.grid > 0 ? d.canvas.grid : 10;
-    const step = event.altKey ? 1 : event.shiftKey ? grid * 5 : grid;
-    nudge(
-      event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0,
-      event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0,
-    );
+    if (!d) return false;
+    // A grid step (Shift: five) while snapping, else 1 px (Shift: 10); Alt 1 px.
+    const delta = arrowDelta(event.key, nudgeStep({ shift: event.shiftKey, alt: event.altKey }, d.canvas));
+    if (delta) nudge(delta.x, delta.y);
     return true;
   }
 
@@ -2207,8 +2162,20 @@ setPainter("palette", paintPalette);
 setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 
+// The shared services' app side (platform.ts): core actions, the palette's "Selection" group.
+installPlatform({ exportPages: (ids) => exportSubtreeDialog(ids) });
+// The explorer's head ends with the way to hide the sidebar.
+setExplorerHooks({
+  headExtras: () => [
+    h("button.side__btn", {
+      html: uiIcon("panel-left", 14),
+      title: `Hide the sidebar (${modKey} \\)`,
+      "aria-label": "Hide the sidebar",
+      onClick: () => toggleSidebar(true),
+    }),
+  ],
+});
 setSidebarHooks({
-  exportPages: (ids) => exportSubtreeDialog(ids),
   pageEntries: (page) => [
     { group: "Export and import" },
     {
@@ -2241,9 +2208,10 @@ registerDocsCommands();
 // Every menu entry is a command in the palette (Ctrl Shift P).
 registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
 registerWorkspaceCommands({
-  showSidebarTab: (tab) => {
+  showExplorer: () => {
     toggleSidebar(false);
-    setSideTab(tab);
+    paint("sidebar");
+    document.querySelector<HTMLElement>("#sidebar .explorer__filter")?.focus();
   },
 });
 onSystemScheme(setDesktopScheme);

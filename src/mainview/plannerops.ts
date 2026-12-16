@@ -28,7 +28,9 @@ import {
   subtreeIds,
   insertRecurring,
   regenerateRecurring,
+  clampPriority,
 } from "../shared/project";
+import { copyTasks, insertCopies, placeTask, refreshCopies, rootIndexes, sameOutline, sortSiblings, type TaskPlacement } from "../shared/projecttree";
 import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../shared/types";
 import { toast } from "./dom";
 import { activeProject, edit, paint, state } from "./state";
@@ -163,6 +165,206 @@ export function move(delta: -1 | 1): void {
 /** Dragged rows let go before another (null: at the end), at a level. */
 export function dropRows(ids: string[], beforeId: string | null, level: number): void {
   change((project) => (moveTasksTo(project, ids, beforeId, level) ? undefined : "Tasks cannot go inside themselves."));
+}
+
+/**
+ * Dragged rows let go on a task: before or after it as its siblings, or
+ * inside it as its last subtasks (see `placeTask`). One undo step; the
+ * reschedule inside `change()` keeps links, dates and roll-ups right.
+ * A summary dropped into stays open, so what was dropped is seen landing.
+ * Returns false when refused (into itself) or when nothing would change.
+ */
+export function placeRows(ids: string[], targetId: string, placement: TaskPlacement): boolean {
+  const project = plan();
+  if (!project) return false;
+  const next = placeTask(project.tasks, ids, targetId, placement);
+  if (!next) {
+    toast("A task cannot go inside itself.", "error");
+    return false;
+  }
+  if (sameOutline(next, project.tasks)) return false;
+  return change((p) => {
+    const moved = placeTask(p.tasks, ids, targetId, placement);
+    if (!moved) return "A task cannot go inside itself.";
+    p.tasks = moved;
+    if (placement === "inside") p.view.collapsed = p.view.collapsed.filter((id) => id !== targetId);
+    return undefined;
+  });
+}
+
+/**
+ * Unfolds a summary for a moment, while something is held over it in a
+ * drag, so it can be dropped deeper. View state, like the sidebar's
+ * folds: no undo step of its own (the drop that follows makes one).
+ */
+export function peekOpen(id: string): void {
+  const project = plan();
+  if (!project || !project.view.collapsed.includes(id)) return;
+  project.view.collapsed = project.view.collapsed.filter((entry) => entry !== id);
+  paint("planner");
+}
+
+/** A new task as the last subtask of `parentId`, picked in its place. */
+export function addSubtask(parentId: string): string | null {
+  let made: string | null = null;
+  change((project) => {
+    const parent = project.tasks.find((task) => task.id === parentId);
+    if (!parent) return "That task is gone.";
+    const task = insertTask(project, parentId, { name: "New task", duration: 1 });
+    if (made) task.id = made;
+    else made = task.id;
+    const placed = placeTask(project.tasks, [task.id], parentId, "inside");
+    if (placed) project.tasks = placed;
+    project.view.collapsed = project.view.collapsed.filter((id) => id !== parentId);
+    return undefined;
+  });
+  if (made) {
+    state.plan.selection = [made];
+    paint("planner");
+  }
+  return made;
+}
+
+/* ------------------------------------------------------------------ *
+ * Duplicate, copy, cut and paste
+ * ------------------------------------------------------------------ */
+
+/**
+ * The planner's clipboard: copies of tasks with their subtasks, kept in
+ * the view so a paste can cross from one open plan to another. Fresh ids
+ * are made for every paste.
+ */
+let clipboard: ProjectTask[] = [];
+
+export function canPaste(): boolean {
+  return clipboard.length > 0;
+}
+
+/** Puts copies in after `afterId` (or at the end); their top tasks become the pick. */
+function putCopies(afterId: string | null, copies: ProjectTask[]): number {
+  if (!copies.length) return 0;
+  const tops = copies.filter((task) => task.level === 1).map((task) => task.id);
+  const ok = change((project) => {
+    const known = new Set(project.resources.map((res) => res.id));
+    const fitted = copies.map((task) => ({
+      ...JSON.parse(JSON.stringify(task)),
+      // Resources of another plan do not come along.
+      assignments: task.assignments.filter((entry) => known.has(entry.resourceId)),
+    })) as ProjectTask[];
+    project.tasks = insertCopies(project.tasks, afterId, fitted);
+    assignUids(project);
+  });
+  if (!ok) return 0;
+  state.plan.selection = tops;
+  paint("planner");
+  return copies.length;
+}
+
+/** The last of the picked tasks (in outline order), after which copies land. */
+function lastPicked(project: Project, ids: string[]): string | null {
+  const roots = rootIndexes(project.tasks, ids);
+  return roots.length ? project.tasks[roots[roots.length - 1]!]!.id : null;
+}
+
+/** Ctrl D: copies of the picked tasks (and their subtasks) right after them. */
+export function duplicateSelected(): void {
+  const project = plan();
+  const ids = [...state.plan.selection];
+  if (!project || !ids.length) return;
+  const count = putCopies(lastPicked(project, ids), copyTasks(project.tasks, ids));
+  if (count) toast(`Duplicated ${count} task${count === 1 ? "" : "s"}`, "ok");
+}
+
+export function copySelected(): void {
+  const project = plan();
+  const ids = [...state.plan.selection];
+  if (!project || !ids.length) return;
+  clipboard = copyTasks(project.tasks, ids);
+  toast(`Copied ${clipboard.length} task${clipboard.length === 1 ? "" : "s"}`, "info");
+}
+
+export function cutSelected(): void {
+  const project = plan();
+  const ids = [...state.plan.selection];
+  if (!project || !ids.length) return;
+  clipboard = copyTasks(project.tasks, ids);
+  change((p) => {
+    removeTasks(p, ids);
+  });
+  state.plan.selection = [];
+  paint("planner");
+}
+
+/** Ctrl V: what was copied, after the picked task (or at the end of the plan). */
+export function pasteTasks(): void {
+  const project = plan();
+  if (!project || !clipboard.length) return;
+  const after = state.plan.selection.length ? lastPicked(project, state.plan.selection) : null;
+  putCopies(after, refreshCopies(clipboard));
+}
+
+/* ------------------------------------------------------------------ *
+ * Many tasks at once: what the row menu sets on the whole pick
+ * ------------------------------------------------------------------ */
+
+/** Sets something on every picked task; summaries can be left out. */
+function eachPicked(ids: string[], set: (task: ProjectTask) => void, skipSummaries = false): boolean {
+  return change((project) => {
+    const { summary } = outline(project.tasks);
+    let touched = 0;
+    project.tasks.forEach((task, i) => {
+      if (!ids.includes(task.id) || (skipSummaries && summary[i])) return;
+      set(task);
+      touched += 1;
+    });
+    return touched ? undefined : skipSummaries ? "A summary's progress comes from its tasks." : "Nothing to change.";
+  });
+}
+
+export function setPercent(ids: string[], percent: number): void {
+  eachPicked(ids, (task) => void (task.percent = Math.max(0, Math.min(100, Math.round(percent)))), true);
+}
+
+export function setPriority(ids: string[], priority: number): void {
+  eachPicked(ids, (task) => void (task.priority = clampPriority(priority)));
+}
+
+/** A bar colour; "" goes back to the phase's. */
+export function setColour(ids: string[], colour: string): void {
+  eachPicked(ids, (task) => void (task.color = colour));
+}
+
+/**
+ * Assigns a resource to every picked task, or takes it off them all when
+ * every one already has it: one menu entry that toggles, as a tick shows.
+ */
+export function toggleAssignment(ids: string[], resourceId: string): void {
+  const project = plan();
+  if (!project) return;
+  const picked = project.tasks.filter((task) => ids.includes(task.id));
+  const all = picked.length > 0 && picked.every((task) => task.assignments.some((entry) => entry.resourceId === resourceId));
+  eachPicked(ids, (task) => {
+    task.assignments = all
+      ? task.assignments.filter((entry) => entry.resourceId !== resourceId)
+      : task.assignments.some((entry) => entry.resourceId === resourceId)
+        ? task.assignments
+        : [...task.assignments, { resourceId, units: 1 }];
+  }, true);
+}
+
+/** Milestone on, or back to a one-day task; summaries are left alone. */
+export function setMilestone(ids: string[], on: boolean): void {
+  eachPicked(ids, (task) => {
+    task.milestone = on;
+    task.duration = on ? 0 : Math.max(1, task.duration);
+  }, true);
+}
+
+/** Sorts every group of siblings by a column, keeping the outline (one undo step). */
+export function sortBy(key: (task: ProjectTask, project: Project) => string | number, descending: boolean): void {
+  change((project) => {
+    project.tasks = sortSiblings(project.tasks, (task) => key(task, project), descending);
+  });
 }
 
 /** A new task just above another, picked in its place. */
@@ -452,6 +654,27 @@ export function setSplit(taskId: string, index: number, patch: { at?: number; ga
 export function dragStart(taskId: string, iso: string): void {
   change((project) => {
     moveTaskStart(project, taskId, iso);
+  });
+}
+
+/**
+ * A bar's left end dragged: a new start with the finish kept, so the
+ * duration changes. An auto task is held at the new start by a "start
+ * no earlier than" constraint, as a whole-bar drag does.
+ */
+export function dragBegin(taskId: string, iso: string): void {
+  change((project) => {
+    const task = project.tasks.find((entry) => entry.id === taskId);
+    if (!task) return "That task is gone.";
+    if (iso > task.finish) return "A task cannot start after it finishes.";
+    const finish = task.finish;
+    moveTaskStart(project, taskId, iso);
+    if (task.mode !== "manual" && task.constraint.date) {
+      task.start = task.constraint.date;
+      task.startOffset = 0;
+    }
+    setFinish(project, taskId, finish);
+    return undefined;
   });
 }
 

@@ -96,9 +96,20 @@ export function userPluginSource(name: string, id: string): string {
  * @property {() => any | Promise<any>} [load]  a CodeMirror LanguageSupport,
  *   Language or StreamLanguage; omit for plain text
  *
+ * @typedef {object} Action  something to do with picked things (ItemRefs; see docs/PLATFORM.md)
+ * @property {string} id
+ * @property {string | ((ctx: any) => string)} title
+ * @property {"open" | "create" | "view" | "organise" | "share" | "danger"} group
+ * @property {(ctx: {selection: any[], focus: any, surface: string}) => boolean} appliesTo
+ * @property {(ctx: {selection: any[], focus: any, surface: string}) => void | Promise<void>} run
+ * @property {string} [icon]
+ * @property {string} [hint]
+ * @property {number} [primary]  a place in the selection bar
+ *
  * @typedef {object} PluginAPI
  * @property {string} pluginId
  * @property {(command: Command) => () => void} registerCommand
+ * @property {(action: Action) => () => void} registerAction
  * @property {(language: Language) => () => void} registerLanguage
  * @property {() => {id: string, label: string, aliases: string[]}[]} languages
  * @property {(template: any) => () => void} registerTemplate

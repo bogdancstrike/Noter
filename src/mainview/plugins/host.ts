@@ -15,11 +15,12 @@ import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { h, modal, toast } from "../dom";
 import { rpc } from "../state";
 import { allCommands, registerCommand, runCommand } from "../commands";
+import { registerAction } from "../actions";
 import { languages, registerLanguage } from "../codelangs";
 import { registerNoteTemplate } from "../../shared/notetemplates";
 import { BUILTIN_PLUGINS } from "../../plugins";
 import { documentApi, editorApi, uiApi } from "./context";
-import type { CodeLanguageSpec, Disposer, NoterPlugin, PluginAPI, PluginCommand, SettingsAPI } from "./api";
+import type { CodeLanguageSpec, Disposer, NoterPlugin, PluginAction, PluginAPI, PluginCommand, SettingsAPI } from "./api";
 
 export type PluginOrigin = "builtin" | "user";
 
@@ -115,6 +116,10 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     registerCommand(command: PluginCommand): Disposer {
       const id = command.id.startsWith(`${plugin.id}.`) ? command.id : `${plugin.id}.${command.id}`;
       return keep(registerCommand({ ...command, id, category: command.category ?? plugin.name }));
+    },
+    registerAction(action: PluginAction): Disposer {
+      const id = action.id.startsWith(`${plugin.id}.`) ? action.id : `${plugin.id}.${action.id}`;
+      return keep(registerAction({ ...action, id }));
     },
     registerLanguage: (spec) => keep(registerLanguage(withStreamParsers(spec))),
     languages: () => languages(),

@@ -1,4 +1,4 @@
-import { findBlock, pageById } from "../shared/document";
+import { findBlock, newGraphPage, pageById } from "../shared/document";
 import { DEFAULT_FORCES, FORCE_LIMITS, ForceSim, normalizeForces, type ForceParams, type SimLink } from "../shared/forcesim";
 import { groupMatcher, normalizeGroups, type GraphGroup, type GroupSubject } from "../shared/graphgroups";
 import { directoryTreeItems, pageLinkKinds, tagLabel, tagNodeId, tagTreeItems, UNTAGGED_ID } from "../shared/graphmodel";
@@ -10,7 +10,8 @@ import { tidyTree, type TreeItem } from "../shared/treelayout";
 import { iconSvg } from "../shared/icons";
 import { h, menuAt, menuIsOpen, toast, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
-import { pages as pageOps, state } from "./state";
+import { splitWith } from "./splitview";
+import { activeNote, pages as pageOps, state } from "./state";
 import type { GraphMode } from "../shared/types";
 
 /**
@@ -252,6 +253,10 @@ let overlay: HTMLElement | null = null;
 let chosen: Set<string> | null = null;
 /** The page a local graph centres on, when it is not the open page. */
 let localCentre: string | null = null;
+/** Nodes put away with "Hide this node", for this session (Display › Show hidden brings them back). */
+const hiddenIds = new Set<string>();
+/** Nodes pinned in place with "Pin position", for this session: id → where. */
+const pinned = new Map<string, { x: number; y: number }>();
 
 export function graphOpen(): boolean {
   return overlay !== null;
@@ -373,6 +378,7 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
   const matches = (title: string) => words.every((word) => title.toLowerCase().includes(word));
   let pages = graph.nodes.filter((node) => {
     if (pageIds && !pageIds.has(node.id)) return false;
+    if (hiddenIds.has(node.id)) return false;
     if (settings.orphans === "only" && !isOrphan(node.id)) return false;
     if (settings.orphans === "hide" && isOrphan(node.id)) return false;
     return true;
@@ -392,10 +398,11 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
   if (tags) {
     for (const tag of tags.tags) {
       const reaches = [...(under.get(tag.key) ?? [])].some((id) => pageKeep.has(id));
+      if (hiddenIds.has(tagNodeId(tag.key))) continue;
       if (reaches || (words.length && settings.orphans !== "only" && matches(tag.name))) tagKeep.add(tag.key);
     }
     // A tag kept for its name keeps its parents too, so the tree holds together.
-    for (const key of [...tagKeep]) for (const ancestor of tagAncestors(key)) tagKeep.add(ancestor);
+    for (const key of [...tagKeep]) for (const ancestor of tagAncestors(key)) if (!hiddenIds.has(tagNodeId(ancestor))) tagKeep.add(ancestor);
   }
 
   // The edges this mode draws.
@@ -549,7 +556,7 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
   const nodes: SimNode[] = [];
   for (const node of all.values()) {
     if (!keep.has(node.id)) continue;
-    const before = isTree(mode) ? undefined : previous.get(node.id);
+    const before = isTree(mode) ? undefined : (pinned.get(node.id) ?? previous.get(node.id));
     // A phyllotaxis spiral: an even, repeatable start with no randomness.
     const index = nodes.length;
     const radius = 14 * Math.sqrt(0.5 + index);
@@ -606,6 +613,21 @@ function applyGroups(data: GraphData): number[] {
     if (at >= 0 && !used.includes(at)) used.push(at);
   }
   return used.sort((a, b) => a - b);
+}
+
+/**
+ * Export (Markdown, a note, PDF or Word) through the shared actions
+ * (`actions.ts` `exportPages`), fetched when used: that module is the
+ * platform's, and may not offer it yet.
+ */
+function exportPagesLater(pageIds: string[]): void {
+  void import("./actions")
+    .then((actions) => {
+      const run = (actions as unknown as { exportPages?: (ids: string[]) => void }).exportPages;
+      if (typeof run === "function") run(pageIds);
+      else toast("Export is not available here yet", "info");
+    })
+    .catch(() => toast("Export is not available here yet", "info"));
 }
 
 /* ------------------------------------------------------------------ *
@@ -690,6 +712,11 @@ export function openGraph(options: GraphOptions = {}): void {
    * focus are drawing state, not picks.
    */
   let selected: string | null = null;
+  /**
+   * The picked nodes (click, Shift-click, Space, "Select neighbours"):
+   * written only through `pick()`, the seam for the shared Selection.
+   */
+  let picked = new Set<string>();
   let findMatches: SimNode[] = [];
   let findAt = -1;
   let findSet = new Set<number>();
@@ -1154,6 +1181,9 @@ export function openGraph(options: GraphOptions = {}): void {
       y: simNodes.map((i) => data.nodes[i]!.y),
     });
     sim.alpha = alpha;
+    simNodes.forEach((nodeIndex, i) => {
+      if (pinned.has(data.nodes[nodeIndex]!.id)) sim!.fixed[i] = 1;
+    });
     if (before && dragging >= 0 && simIndexOf[dragging]! >= 0) {
       sim.fixed[simIndexOf[dragging]!] = 1;
       sim.alphaTarget = 0.3;
@@ -1313,6 +1343,17 @@ export function openGraph(options: GraphOptions = {}): void {
       lit = selectedSet();
       litFrom = -1;
       fadeTarget = lit ? 1 : 0;
+    } else if (picked.size) {
+      // The picks and their neighbours stand out.
+      const set = new Set<number>();
+      for (const node of data.nodes) {
+        if (!picked.has(node.id)) continue;
+        set.add(node.index);
+        for (const other of adjacent[node.index] ?? []) set.add(other);
+      }
+      lit = set;
+      litFrom = -1;
+      fadeTarget = 1;
     } else {
       // Keep the last set while it fades out.
       litFrom = -1;
@@ -1325,6 +1366,51 @@ export function openGraph(options: GraphOptions = {}): void {
   const titleOf = (id: string) => data.nodes.find((node) => node.id === id)?.title ?? "";
   const pageButton = (id: string, main = false) =>
     h(main ? "button.graph__pagebtn.graph__pagebtn--main" : "button.graph__pagebtn", { text: titleOf(id) || pageById(state.doc, id)?.title || "Untitled page", onClick: () => openNode(id) });
+
+  /**
+   * Changes the picked nodes: the one place picks are written, so they
+   * can be routed to the shared Selection service later
+   * (docs/PLATFORM.md, P0-1).
+   */
+  function pick(ids: string[], mode: "replace" | "add" | "toggle" | "clear"): void {
+    if (mode === "clear") picked = new Set();
+    else if (mode === "replace") picked = new Set(ids);
+    else for (const id of ids) {
+      if (mode === "toggle" && picked.has(id)) picked.delete(id);
+      else picked.add(id);
+    }
+    if (mode !== "clear" || ids.length) live.textContent = picked.size ? `${picked.size} selected` : "Nothing selected";
+    relight();
+  }
+
+  function showLocal(id: string): void {
+    settings.local = true;
+    localCentre = id;
+    userMoved = false;
+    rebuild(true);
+  }
+
+  function setPinned(node: SimNode, on: boolean): void {
+    const si = simIndexOf[node.index] ?? -1;
+    if (on) pinned.set(node.id, { x: node.x, y: node.y });
+    else pinned.delete(node.id);
+    if (sim && si >= 0) {
+      sim.fixed[si] = on ? 1 : 0;
+      if (!on) {
+        sim.reheat(0.2);
+        kick();
+      }
+    }
+    kick();
+  }
+
+  function hideNodes(ids: string[]): void {
+    for (const id of ids) hiddenIds.add(id);
+    pick(ids, "clear");
+    picked = new Set([...picked].filter((id) => !hiddenIds.has(id)));
+    rebuild(false);
+    live.textContent = `${ids.length} hidden. Right-click the background to show hidden nodes.`;
+  }
 
   function selectTag(node: SimNode | null): void {
     selected = node?.id ?? null;
@@ -1388,6 +1474,11 @@ export function openGraph(options: GraphOptions = {}): void {
 
   function draw(): void {
     if (!width || !height || stage.hidden) return;
+    // Moved to another screen, or the zoom changed: redo the backing store.
+    if ((window.devicePixelRatio || 1) !== dpr) {
+      resize();
+      return;
+    }
     const { k } = view;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
@@ -1503,6 +1594,15 @@ export function openGraph(options: GraphOptions = {}): void {
       if (findSet.has(node.index)) ring(node, ink.accent, 2.5, 2);
       if (node.id === data.centre) ring(node, ink.accent, 2.5, 2.5);
       if (node.id === state.pageId) ring(node, ink.text, 2, 3);
+      if (picked.has(node.id)) ring(node, ink.accent, 3.5, node.id === state.pageId ? 6.5 : 3);
+      if (pinned.has(node.id)) {
+        // A pin: a small dot on the rim.
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = ink.text;
+        ctx.beginPath();
+        ctx.arc(node.x + node.r * 0.75, node.y - node.r * 0.75, 2.2 / k, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     if (focused >= 0 && keyFocus() && data.nodes[focused] && isShown(focused)) {
       const node = data.nodes[focused]!;
@@ -1666,9 +1766,11 @@ export function openGraph(options: GraphOptions = {}): void {
   function endDrag(): void {
     if (dragging < 0) return;
     const si = simIndexOf[dragging] ?? -1;
+    const node = data.nodes[dragging];
+    if (node && pinned.has(node.id)) pinned.set(node.id, { x: node.x, y: node.y });
     if (sim && si >= 0) {
-      // Let go: it floats again and the whole settles.
-      sim.fixed[si] = 0;
+      // Let go: it floats again (unless pinned) and the whole settles.
+      sim.fixed[si] = node && pinned.has(node.id) ? 1 : 0;
       sim.alphaTarget = lapse ? 0.1 : 0;
     }
     dragging = -1;
@@ -1687,16 +1789,52 @@ export function openGraph(options: GraphOptions = {}): void {
     endDrag();
     if (!done || done.moved || event.type === "pointercancel") return;
     if (done.kind === "pan") {
-      // A click on the background lets go of a picked tag.
+      // A click on the background lets go of a shown tag and of the picks.
       if (selected) selectTag(null);
+      if (picked.size && !event.shiftKey) pick([], "clear");
       return;
     }
     const node = data.nodes[done.index];
     if (!node) return;
     focused = done.index;
-    if (node.kind === "tag") selectTag(selected === node.id ? null : node);
-    else openNode(node.id, event.ctrlKey || event.metaKey);
+    clickNode(node, event);
   };
+
+  /**
+   * A click on a node: Shift adds it to (or takes it from) the picks;
+   * otherwise it is picked and, unless a second click follows (a
+   * double-click shows its local graph), opened: Ctrl keeps the graph.
+   */
+  let pendingClick: { id: string; at: number; timer: number } | null = null;
+  function clickNode(node: SimNode, event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): void {
+    if (event.shiftKey) {
+      pick([node.id], "toggle");
+      return;
+    }
+    const now = performance.now();
+    if (pendingClick && pendingClick.id === node.id && now - pendingClick.at < 350) {
+      clearTimeout(pendingClick.timer);
+      pendingClick = null;
+      if (node.kind === "page") showLocal(node.id);
+      return;
+    }
+    if (pendingClick) clearTimeout(pendingClick.timer);
+    pick([node.id], "replace");
+    if (node.kind === "tag") {
+      selectTag(selected === node.id ? null : node);
+      pendingClick = null;
+      return;
+    }
+    const keep = event.ctrlKey || event.metaKey;
+    pendingClick = {
+      id: node.id,
+      at: now,
+      timer: window.setTimeout(() => {
+        pendingClick = null;
+        openNode(node.id, keep ? "keep" : "close");
+      }, 260),
+    };
+  }
   canvas.addEventListener("pointerup", pointerUp);
   canvas.addEventListener("pointercancel", pointerUp);
   canvas.addEventListener("pointerleave", () => {
@@ -1722,7 +1860,10 @@ export function openGraph(options: GraphOptions = {}): void {
   canvas.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     const index = hit(event.clientX, event.clientY);
-    if (index < 0) return;
+    if (index < 0) {
+      menuAt(event.clientX, event.clientY, canvasMenuEntries());
+      return;
+    }
     focused = index;
     nodeMenu(index, event.clientX, event.clientY);
   });
@@ -1802,7 +1943,10 @@ export function openGraph(options: GraphOptions = {}): void {
     } else if (event.key === "Enter" && node) {
       event.preventDefault();
       if (node.kind === "tag") selectTag(selected === node.id ? null : node);
-      else openNode(node.id, event.ctrlKey || event.metaKey);
+      else openNode(node.id, event.ctrlKey || event.metaKey ? "keep" : "close");
+    } else if (event.key === " " && node) {
+      event.preventDefault();
+      pick([node.id], "toggle");
     } else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && node) {
       event.preventDefault();
       const box = canvas.getBoundingClientRect();
@@ -1817,18 +1961,67 @@ export function openGraph(options: GraphOptions = {}): void {
     }
   }
 
-  /** A dot's right-click menu. */
+  /**
+   * A node's right-click menu. The entries are built in one place,
+   * `nodeMenuEntries`, so the shared `actionsFor()` can take over later
+   * (docs/PLATFORM.md, P0-1).
+   */
   function nodeMenu(index: number, x: number, y: number): void {
     const node = data.nodes[index];
     if (!node) return;
-    let entries: MenuEntry[];
+    // Right-clicking outside the picks makes this node the pick.
+    if (!picked.has(node.id)) pick([node.id], "replace");
+    menuAt(x, y, nodeMenuEntries(node));
+  }
+
+  function nodeMenuEntries(node: SimNode): MenuEntry[] {
+    const ic = (name: string) => iconSvg(name, 14);
+    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    if (picked.size > 1 && picked.has(node.id)) {
+      const ids = data.nodes.filter((entry) => picked.has(entry.id)).map((entry) => entry.id);
+      const pageIds = ids.filter((id) => !id.startsWith("tag:"));
+      return [
+        { group: `${plural(ids.length, "node")} selected` },
+        {
+          label: "Create a graph page from them",
+          icon: ic("lucide:share-2"),
+          disabled: !pageIds.length,
+          run: () => {
+            const page = newGraphPage(`Graph of ${plural(pageIds.length, "page")}`, pageIds);
+            close();
+            pageOps.insert([page]);
+            goTo(page.id);
+          },
+        },
+        {
+          label: "Show only these",
+          icon: ic("lucide:scan-eye"),
+          disabled: !pageIds.length,
+          run: () => {
+            chosen = new Set(pageIds);
+            userMoved = false;
+            rebuild(true);
+          },
+        },
+        { label: "Export…", icon: ic("lucide:external-link"), hint: "Markdown, a note, PDF or Word", disabled: !pageIds.length, run: () => exportPagesLater(pageIds) },
+        { separator: true },
+        { label: "Hide them", icon: ic("lucide:eye-off"), run: () => hideNodes(ids) },
+        { label: "Clear selection", shortcut: "Esc", run: () => pick([], "clear") },
+      ];
+    }
+    const pin: MenuEntry = pinned.has(node.id)
+      ? { label: "Unpin position", icon: ic("lucide:lock-open"), run: () => setPinned(node, false) }
+      : { label: "Pin position", icon: ic("lucide:lock"), hint: "Stays where it is; drag it to move the pin", disabled: isTree(settings.mode), run: () => setPinned(node, true) };
+    const hide: MenuEntry = { label: "Hide this node", icon: ic("lucide:eye-off"), run: () => hideNodes([node.id]) };
     if (node.kind === "tag") {
       const query = node.id === UNTAGGED_ID ? "" : `tag:${node.tagName}`;
-      entries = [
-        { label: selected === node.id ? "Stop highlighting its pages" : "List its pages", icon: iconSvg("lucide:list", 14), run: () => selectTag(selected === node.id ? null : node) },
+      return [
+        { group: node.tagName },
+        { label: selected === node.id ? "Stop showing its pages" : "Show pages with this tag", icon: ic("lucide:list"), run: () => selectTag(selected === node.id ? null : node) },
+        { label: "Select them", icon: ic("lucide:check-check"), hint: plural(node.pages.length, "page"), run: () => pick([node.id, ...node.pages], "replace") },
         {
           label: "Colour its pages (new group)",
-          icon: iconSvg("lucide:palette", 14),
+          icon: ic("lucide:palette"),
           disabled: !query,
           run: () => {
             settings.groups.push({ query, color: PALETTE[(settings.groups.length + 3) % PALETTE.length]! });
@@ -1836,27 +2029,108 @@ export function openGraph(options: GraphOptions = {}): void {
             groupsChanged(true);
           },
         },
-      ];
-    } else {
-      entries = [
-        { label: "Open", icon: iconSvg("lucide:file-text", 14), run: () => openNode(node.id) },
-        { label: "Open, keep the graph", shortcut: "Ctrl+click", icon: iconSvg("lucide:external-link", 14), run: () => openNode(node.id, true) },
-        {
-          label: "Show local graph",
-          icon: iconSvg("lucide:share-2", 14),
-          run: () => {
-            settings.local = true;
-            localCentre = node.id;
-            userMoved = false;
-            rebuild(true);
-          },
-        },
         { separator: true },
-        { label: "Copy link", icon: iconSvg("lucide:link", 14), run: () => copyLink(node.id) },
-        { label: "Reveal in sidebar", icon: iconSvg("lucide:list-tree", 14), run: () => revealInSidebar(node.id) },
+        pin,
+        hide,
       ];
     }
-    menuAt(x, y, entries);
+    return [
+      { label: "Open", icon: ic("lucide:file-text"), shortcut: "Click", run: () => openNode(node.id) },
+      { label: "Open to the side", icon: ic("lucide:columns-3"), hint: "In a split pane", run: () => openNode(node.id, "side") },
+      { label: "Open, keep the graph", icon: ic("lucide:external-link"), shortcut: "Ctrl+click", run: () => openNode(node.id, "keep") },
+      { label: "Show local graph", icon: ic("lucide:share-2"), shortcut: "Double-click", run: () => showLocal(node.id) },
+      { separator: true },
+      {
+        label: "Select neighbours",
+        icon: ic("lucide:check-check"),
+        hint: plural(adjacent[node.index]?.length ?? 0, "node"),
+        run: () => pick([node.id, ...(adjacent[node.index] ?? []).map((other) => data.nodes[other]!.id)], "replace"),
+      },
+      pin,
+      hide,
+      { separator: true },
+      { label: "Copy link", icon: ic("lucide:link"), run: () => copyLink(node.id) },
+      { label: "Reveal in sidebar", icon: ic("lucide:list-tree"), run: () => revealInSidebar(node.id) },
+    ];
+  }
+
+  /** The background's right-click menu. */
+  function canvasMenuEntries(): MenuEntry[] {
+    const ic = (name: string) => iconSvg(name, 14);
+    return [
+      {
+        label: "Fit",
+        icon: ic("lucide:maximize"),
+        run: () => {
+          userMoved = false;
+          fit();
+          kick();
+        },
+      },
+      {
+        label: "Reset zoom",
+        icon: ic("lucide:zoom-in"),
+        hint: "100 %",
+        run: () => {
+          const at = toWorld(canvas.getBoundingClientRect().left + width / 2, canvas.getBoundingClientRect().top + height / 2);
+          view = { k: 1, x: width / 2 - at.x, y: height / 2 - at.y };
+          userMoved = true;
+          kick();
+        },
+      },
+      {
+        label: "Layout",
+        icon: ic("lucide:share-2"),
+        submenu: () =>
+          MODES.map((mode) => ({
+            label: mode.label,
+            hint: mode.hint,
+            className: settings.mode === mode.id ? "on" : "",
+            run: () => modeButtons[MODES.indexOf(mode)]!.click(),
+          })),
+      },
+      {
+        label: "Display",
+        icon: ic("lucide:sliders-horizontal"),
+        submenu: () => [
+          {
+            label: "Open the Display panel",
+            run: () => {
+              if (displayPanel.hidden) displayButton.click();
+            },
+          },
+          { separator: true },
+          { label: "Arrows", className: settings.arrows ? "on" : "", run: () => (arrowsBox.querySelector("input") as HTMLInputElement).click() },
+          ...(settings.mode === "links" ? [{ label: "Tags", className: settings.tags ? "on" : "", run: () => (tagsBox.querySelector("input") as HTMLInputElement).click() }] : []),
+          { label: "Animate", run: () => startLapse() },
+          { label: "List", run: () => listToggle.click() },
+        ],
+      },
+      { separator: true },
+      {
+        label: hiddenIds.size ? `Show hidden nodes (${hiddenIds.size})` : "Show hidden nodes",
+        icon: ic("lucide:eye"),
+        disabled: !hiddenIds.size,
+        run: () => {
+          hiddenIds.clear();
+          rebuild(true);
+        },
+      },
+      {
+        label: "Unpin all",
+        icon: ic("lucide:lock-open"),
+        disabled: !pinned.size,
+        run: () => {
+          pinned.clear();
+          if (sim) {
+            sim.fixed.fill(0);
+            sim.reheat(0.3);
+          }
+          kick();
+        },
+      },
+      { label: "Clear selection", shortcut: "Esc", disabled: !picked.size, run: () => pick([], "clear") },
+    ];
   }
 
   /* ---- the list alternative ---- */
@@ -1948,6 +2222,7 @@ export function openGraph(options: GraphOptions = {}): void {
     lit = null;
     litFrom = -1;
     fade = fadeTarget = 0;
+    picked = new Set([...picked].filter((id) => data.nodes.some((node) => node.id === id)));
     if (selected && !data.nodes.some((node) => node.id === selected)) {
       selected = null;
       tagPanel.hidden = true;
@@ -2027,6 +2302,7 @@ export function openGraph(options: GraphOptions = {}): void {
         displayButton.focus();
       } else if (lapse) stopLapse();
       else if (selected) selectTag(null);
+      else if (picked.size) pick([], "clear");
       else close();
     } else if (event.key === "Tab") {
       // Keep the focus inside the graph.
@@ -2065,11 +2341,19 @@ export function openGraph(options: GraphOptions = {}): void {
    * Opening a page from the graph: a click, Enter, the menu, the list.
    * The one place that navigates, so it can move to the shared
    * `reveal()` (with the linking text highlighted) later
-   * (docs/PLATFORM.md, P0-1). `keepGraph` (Ctrl-click, Ctrl+Enter)
-   * opens the page behind and leaves the graph open.
+   * (docs/PLATFORM.md, P0-1).
+   *
+   *   close  open it and close the graph (a click, Enter)
+   *   keep   open it behind and leave the graph open (Ctrl-click, Ctrl+Enter)
+   *   side   close the graph and open it in a split pane beside this one
    */
-  function openNode(id: string, keepGraph = false): void {
-    if (!keepGraph) {
+  function openNode(id: string, how: "close" | "keep" | "side" = "close"): void {
+    if (how === "side") {
+      close();
+      splitWith({ noteId: activeNote().id, pageId: id }, "right");
+      return;
+    }
+    if (how === "close") {
       close();
       goTo(id);
       return;

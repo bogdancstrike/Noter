@@ -26,7 +26,8 @@
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="#development">Development</a>
+  <a href="#development">Development</a> ·
+  <a href="https://github.com/bogdancstrike/Noter">GitHub</a>
 </p>
 
 ---
@@ -72,6 +73,7 @@ entry, the icon and file associations (`.noter.html`, `.mpp`, `.mpt`,
 ### From source
 
 ```bash
+git clone https://github.com/bogdancstrike/Noter.git && cd Noter
 bun install
 bun run dev          # build and launch the app
 bun test             # the test suite
@@ -101,6 +103,7 @@ before there is anything to save.
 
 ## Features
 
+- [One platform, not separate tools](#one-platform-not-separate-tools)
 - [Writing](#writing)
 - [Diagrams, sequences and whiteboards](#diagrams-sequences-and-whiteboards)
 - [Organising pages](#organising-pages)
@@ -109,9 +112,33 @@ before there is anything to save.
 - [Search](#search)
 - [Sublime-style editing](#sublime-style-editing)
 - [Plugins](#plugins)
+- [Boards (Kanban)](#boards-kanban)
 - [Project planning (Microsoft Project)](#project-planning-microsoft-project)
 - [Printing, export and import](#printing-export-and-import)
 - [Appearance and the app](#appearance-and-the-app)
+- [Built-in documentation](#built-in-documentation)
+
+### One platform, not separate tools
+
+Everything in Noter works on the same things in the same way
+([`docs/PLATFORM.md`](docs/PLATFORM.md)): pick some files or pages
+anywhere — the sidebar, the graph, search results, a board — and the
+same actions are there (graph them, export, move, delete…), in the
+right-click menu, the selection bar and the command palette. Opening
+anything takes you to the exact place, with the text highlighted.
+
+- **Select several** pages or directories: `Ctrl`-click, `Shift`-click,
+  `Ctrl A`, or the **Select** button (checkboxes). A bar at the foot of
+  the sidebar offers **Create a graph from them**, **Export…**, **Move
+  into…**, **Delete…** and more; right-click shows the same.
+- **Graph pages**: "+" › **Graph**, or **Create a graph from them** on a
+  selection — a page holding a picture of those pages and their links
+  (links, tags, tree by tags, tree by directories) that prints and
+  exports too.
+- Being finished now: one explorer tree (vault folders › notes › pages ›
+  headings, instead of separate lists), a vault-wide index so graphs,
+  backlinks and search span every note, and "click a graph node → the
+  note opens with the linking text highlighted".
 
 ### Writing
 
@@ -250,7 +277,23 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   use the arrow keys. `Ctrl Alt \` splits the page to the right,
   `Ctrl Alt W` closes the pane, `Ctrl Alt ←`/`→` moves between panes. The
   layout comes back with the session.
-- A page outline (headings and drawings) under the open page.
+- A page outline (headings and drawings) under the open page — click a
+  heading to jump to it (it flashes); a button in the sidebar header
+  shows or hides the outline.
+- **Drag and drop with a preview**: an accent line glides to where the
+  page will land, indented to the depth it will take, with a label
+  (*Before “Payments”*, *After “Alpha”*); dropping **into** a page
+  outlines it, and holding over a folded directory opens it. A place a
+  page cannot go (into itself) shows red: *Can't go here*.
+- **Rename** by double-click or `F2`; **delete always asks first**,
+  naming what goes and what is inside it (and `Ctrl Z` brings it back).
+- **Resize the sidebar** by dragging its edge (remembered; double-click
+  resets). Hidden (`Ctrl \`), it leaves a slim bar to bring it back.
+- **Right-click everywhere**: on a page, a directory, empty space in the
+  sidebar, a tab, selected text, a table cell, a graph node.
+- **Tabs**: right-click for Save, Copy the path, Reveal, Close, Close the
+  others, Close the ones to the right and **Close all** — each unsaved
+  note asks *Save / Don't save / Cancel*, like Sublime.
 
 ### Templates
 
@@ -301,9 +344,20 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 - **Bases**: a block that queries pages by their properties, as a
   **table**, **cards** or a **board**, with filters, multi-key sorts,
   group-by, search, chosen columns and in-place editing.
-- **Graph view**: the whole note (`Ctrl G`) or the pages around this one
-  (`Ctrl Shift G`, depth 1–3), with link and tree edges, an orphans filter,
-  and an accessible list view.
+- **Graph view** (Obsidian-style knowledge graph): the whole note
+  (`Ctrl G`) or the pages around one page (`Ctrl Shift G`, or **Open local
+  graph** in a page's menu; depth 1–5).
+  - Live physics on a canvas, smooth at 1,000 pages: drag a dot and its
+    neighbours follow; pan, zoom toward the cursor, pinch.
+  - **Forces** sliders (centre, repel, link force, link distance), dots
+    sized by their links, line thickness, arrows, labels that fade in as
+    you zoom.
+  - Colour **groups** (`tag:#x`, `path:Project/Module`, `title:…`).
+  - Hover lights up a page's neighbours. Click opens it, double-click
+    shows its local graph, Shift-click picks several. Right-click for
+    Open to the side, Pin, Hide, Copy link and Reveal in sidebar.
+  - **Animate** shows the pages appearing in order.
+  - Full keyboard use (arrow keys go from dot to dot), and a list view.
 - **JSON Canvas**: import `.canvas` files as diagrams, export a diagram as
   `.canvas`.
 - **Daily notes**: today's page under a *Journal* directory (`Ctrl Alt D`,
@@ -333,7 +387,12 @@ Details: [`docs/SEARCH.md`](docs/SEARCH.md).
 ### Sublime-style editing
 
 - **Command palette** (`Ctrl Shift P`): fuzzy search over every menu
-  command and every plugin command; recent commands first.
+  command and every plugin command; recent commands first. Type a block's
+  name (*table*, *list*, *code*, *diagram*…) to **insert it at the
+  caret**, or *new page*, *new drawing*, *new graph*… to create one.
+  **Highlight as** a language works on the selection, the code block, or
+  every code block on the page. `Ctrl P` goes to a page, `Ctrl R` to a
+  heading, `Ctrl Alt P` to a file.
 - **Multiple cursors** in code blocks: `Ctrl D` next occurrence, `Alt F3`
   all occurrences, `Ctrl Shift L` split into lines, `Ctrl` click,
   `Alt` drag column selection, plus line moves, duplicate, comment and
@@ -368,6 +427,21 @@ Details: [`docs/SEARCH.md`](docs/SEARCH.md).
   (`--builtin` for a bundled plugin in a checkout).
 
 Details: [`docs/PLUGINS.md`](docs/PLUGINS.md).
+
+### Boards (Kanban)
+
+- A **Base** can be shown as a **Table**, **Cards** or a **Board**: its
+  pages in columns by a property (`status` by default — *TO DO*, *IN
+  PROGRESS*, *DONE*). Drag a card to another column and the page's
+  property changes; rename, add, reorder or remove columns.
+- A standalone **Kanban board** block (from `/`) for tasks that are not
+  pages.
+- Click a card for its details: a description, **subtasks nested as deep
+  as you like** (Enter, Tab, Shift Tab), timestamped **comments**,
+  **pictures** (pick, drop or paste), a **deadline** (red when overdue)
+  and labels.
+- Keyboard: `Ctrl ←`/`→` moves a card between columns.
+- Templates: **Kanban board** and **DoD tracker**.
 
 ### Project planning (Microsoft Project)
 
@@ -428,22 +502,40 @@ here?** checks Java and the reader. The full guide is
 - **Interface zoom** (`Ctrl +`, `Ctrl −`, `Ctrl 0`).
 - **Full-width or Paper** page: the page fills the document area, or
   shows at its printed width.
-- **Settings** (`Ctrl ,`): General (new notes and pages, drafts),
-  Appearance, Templates, Files (vault folder), Plugins, Keyboard.
+- **Personalization** (Settings › Personalization, with a live
+  preview): accent colour (presets or any colour, kept readable), colour
+  schemes (Default, Graphite, Nord, Solarized, Forest, Rosé), highlight
+  colour, interface and page fonts, page text size and line height,
+  corners, density, and a white or dark page in the dark theme.
+- **Settings** (its own item in the menu bar, `Ctrl ,`): General (new
+  notes and pages, drafts, reopening the last session), Appearance,
+  Personalization, Templates, Files (vault folder), Plugins, Keyboard.
 - **Responsive window**: a narrow-window layout, a sticky title bar,
   tabs and sidebar, and a sidebar that hides with `Ctrl \`. The title
   bar is drawn by the app and holds the File, Edit, Insert, Project and
-  View menus. Resizing from the window edges is in progress.
+  View menus, then Documentation and Settings. Resize the window from its
+  edges and corners; it opens at most of the screen, centred.
 - **Keyboard and screen readers**: menus are keyboard-driven with ARIA
   roles; the planner's task sheet is a treegrid; the graph has a list
   view.
+
+### Built-in documentation
+
+**Documentation** in the menu bar (`F1`) is the full manual inside the
+app: getting started, where everything is, every page type, writing and
+Markdown, templates, search and the command palette, the graph, boards
+and plans, import and export, split view, **every setting**,
+personalization, the keyboard shortcuts (read live from the app),
+writing a plugin (`noter generate plugin`), terminal commands, where
+your files live, and troubleshooting. It has its own search, and each
+Settings section links to its chapter.
 
 ---
 
 ## Keyboard shortcuts
 
-`?` or `F1` shows the full list in the app (also **Settings ›
-Keyboard**). The planner has its own list under **Keys**. On macOS, read
+`?` shows the full list in the app (also **Settings ›
+Keyboard**); `F1` opens the in-app **Documentation**, which has it too. The planner has its own list under **Keys**. On macOS, read
 `Cmd` for `Ctrl`.
 
 **Notes and the app**
@@ -467,7 +559,8 @@ Keyboard**). The planner has its own list under **Keys**. On macOS, read
 | `Ctrl +`, `Ctrl −`, `Ctrl 0` | Interface zoom |
 | `Ctrl G`, `Ctrl Shift G` | Graph view, local graph |
 | `Ctrl` + hover | Preview a link: a page link, `@mention` or backlink |
-| `?`, `F1` | Shortcut list |
+| `?` | Shortcut list |
+| `F1` | Documentation (searchable, every feature and setting) |
 
 **Search**
 

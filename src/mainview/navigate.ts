@@ -1,27 +1,19 @@
-import { findBlock, pageById } from "../shared/document";
+import { findBlock } from "../shared/document";
 import { pageIdOfHref } from "../shared/links";
-import { pages, paint, state } from "./state";
+import { activeNoteKey } from "./platform";
+import { reveal } from "./reveal";
+import { state } from "./state";
 
 /**
- * Going to a page, or to one block of it, from somewhere that is not
- * the sidebar: an embed's header, a row of a base, a dot in the graph.
- * The same moves the sidebar's outline makes — pick the page, mark the
- * block, scroll it into the middle.
+ * Going to a page, or to one block of it, of the note in front: an
+ * embed's header, a row of a base, a card of a board. A thin wrapper of
+ * `reveal` (reveal.ts), which picks the page, scrolls the block into the
+ * middle and flashes it.
  */
 export function goTo(pageId: string | null, blockId: string | null = null): void {
-  // A block may have moved since the reference was made; its page now is the one to open.
-  const site = blockId ? findBlock(state.doc, blockId) : null;
-  const target = site?.page.id ?? pageId;
-  if (!target || !pageById(state.doc, target)) return;
-  pages.select(target);
-  if (!site) return;
-  state.blockId = site.block.id;
-  paint("doc");
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  requestAnimationFrame(() => {
-    const el = document.querySelector(`[data-block="${CSS.escape(site.block.id)}"]`);
-    el?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-  });
+  if (!pageId && !blockId) return;
+  const note = activeNoteKey();
+  void reveal(blockId ? { kind: "block", note, pageId: pageId ?? "", blockId } : { kind: "page", note, pageId: pageId! });
 }
 
 /**

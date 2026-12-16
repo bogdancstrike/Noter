@@ -17,6 +17,8 @@ import { PROPERTY_TYPES, PROPERTY_TYPE_LABEL, type DocPage, type PageProperty, t
 import { iconSvg } from "../shared/icons";
 import { h, menu, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
+import { activeNoteKey } from "./platform";
+import { reveal } from "./reveal";
 import { edit, pages, state } from "./state";
 
 const TYPE_ICON: Record<PropertyType, string> = {
@@ -230,6 +232,11 @@ function snippet(text: string): string {
   return text.length > 140 ? `${text.slice(0, 140)}…` : text;
 }
 
+/** Goes to a block of the note in front with `text` (the linked page's title) highlighted. */
+function revealIn(pageId: string, blockId: string, text: string): void {
+  void reveal({ kind: "block", note: activeNoteKey(), pageId, blockId }, text.trim() ? { highlight: text } : {});
+}
+
 export function linksPanel(page: DocPage): HTMLElement | null {
   const linked = backlinks(state.doc, page.id);
   const mentions = unlinkedMentions(state.doc, page.id);
@@ -242,7 +249,8 @@ export function linksPanel(page: DocPage): HTMLElement | null {
         h(
           "button.links__row",
           // Ctrl + hover previews the page (hoverpreview.ts).
-          { onClick: () => goTo(entry.page.id, entry.block.id), dataset: { previewPage: entry.page.id } },
+          // Reveal: the block that links here, with the link's text highlighted.
+          { onClick: () => revealIn(entry.page.id, entry.block.id, page.title), dataset: { previewPage: entry.page.id } },
           h("span.links__page", { text: entry.page.title || "Untitled" }),
           h("span.links__text", { text: snippet(entry.text) }),
         ),
@@ -259,7 +267,7 @@ export function linksPanel(page: DocPage): HTMLElement | null {
           {},
           h(
             "button.links__go",
-            { onClick: () => goTo(entry.page.id, entry.block.id), dataset: { previewPage: entry.page.id } },
+            { onClick: () => revealIn(entry.page.id, entry.block.id, page.title), dataset: { previewPage: entry.page.id } },
             h("span.links__page", { text: entry.page.title || "Untitled" }),
             h("span.links__text", { text: snippet(entry.text) }),
           ),

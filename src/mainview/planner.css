@@ -965,28 +965,40 @@ body.pl-dragging * {
   box-shadow: var(--pl-shadow-sm);
 }
 
-.pl-dropline {
-  position: absolute;
-  right: 0;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--pl-teal);
-  pointer-events: none;
+.pl-sheet {
+  position: relative;
 }
 
-.pl-dropline::before {
-  content: "";
-  position: absolute;
-  left: -5px;
-  top: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: inherit;
+/* Rows being dragged fade, as pages do in the sidebar's tree. */
+.pl-row--dragged {
+  opacity: 0.4;
 }
 
-.pl-dropline--blocked {
-  background: var(--pl-critical);
+/*
+ * Where dragged rows will land: the sidebar tree's marker (`.tree-drop`
+ * in shell.css: a line for before and after, a box for into, red where
+ * they cannot go), sized by plannerdrag.ts to the part of the sheet in
+ * view, so its pill is never scrolled out of sight.
+ */
+.pl-sheet > .pl-drop {
+  right: auto;
+  z-index: 4;
+}
+
+/* A bar's left end drags its start. */
+.pl-chart--begin,
+.pl-chart--begin * {
+  cursor: ew-resize;
+}
+
+/* A colour's swatch in a menu. */
+.pl-swatchdot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  vertical-align: -2px;
 }
 
 /* ------------------------------------------------------------------

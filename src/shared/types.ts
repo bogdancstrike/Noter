@@ -2,6 +2,16 @@ import type { Look } from "./personalize";
 import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
+import type { ItemRef, NoteKey } from "./itemref";
+import type {
+  ActivityOptions,
+  LinkOccurrence,
+  WorkspaceActivity,
+  WorkspaceGraph,
+  WorkspaceGraphOptions,
+  WorkspaceStats,
+  WorkspaceStatsOptions,
+} from "./workspaceindex";
 import type { SavedPaneLayout } from "./panes";
 
 /* ------------------------------------------------------------------ *
@@ -214,6 +224,11 @@ interface BoxBase {
   h: number;
   /** Group this element belongs to, if any. Groups move as one. */
   group: string | null;
+  /**
+   * Pinned in place: the studio will not move, resize, nudge or delete
+   * it until it is unlocked. Absent means unlocked.
+   */
+  locked?: boolean;
 }
 
 /**
@@ -1193,6 +1208,12 @@ export interface ProjectTask {
    * has negative slack and turns critical, as in Project.
    */
   deadline: string | null;
+  /**
+   * Project's Priority, 0 to 1000; 500 is the default. It does not move
+   * anything here (there is no levelling); it is kept, shown and written
+   * back so a plan round-trips through Project.
+   */
+  priority: number;
   /** Bar colour; empty takes the colour of the top-level phase. */
   color: string;
   /** On a recurring task's summary: the rule its occurrences come from. */
@@ -1839,6 +1860,32 @@ export interface SessionRecord {
  * RPC
  * ------------------------------------------------------------------ */
 
+/** `workspaceUpdate`: an open note's live copy for the workspace index. */
+export interface WorkspaceUpdateParams {
+  /** Its session id (required) and file. */
+  note: NoteKey;
+  /** Null: the note was closed. */
+  doc: NoterDoc | null;
+  /** Every open note's session id; copies of notes not listed are let go. */
+  open?: string[];
+}
+
+/** `workspaceOccurrences`: where a page appears. */
+export interface WorkspaceOccurrencesParams {
+  target: { note: NoteKey; pageId: string };
+  /** Only places inside these (folders, notes, pages, tags); empty: the whole workspace. */
+  scope?: ItemRef[];
+  /** Also the title in plain words (unlinked mentions). Default false. */
+  text?: boolean;
+  /** At most this many. Default 500. */
+  limit?: number;
+}
+
+export interface WorkspaceOccurrence extends LinkOccurrence {
+  noteTitle: string;
+  pageTitle: string;
+}
+
 export type AppRPC = {
   bun: RPCSchema<{
     requests: {
@@ -1968,6 +2015,18 @@ export type AppRPC = {
         response: LibrarySearchResult;
       };
 
+      /* The workspace index (docs/PLATFORM.md service 5; bun/workspacerpc.ts) */
+      /** An open note's live state (doc null: closed); `open` lists every open note's id so closed ones are let go. */
+      workspaceUpdate: { params: WorkspaceUpdateParams; response: { ok: boolean } };
+      /** The graph across notes for a set of refs (empty: the whole workspace). */
+      workspaceGraph: { params: WorkspaceGraphOptions; response: WorkspaceGraph };
+      /** Counts, top tags, most linked pages and activity for a set of refs. */
+      workspaceStats: { params: WorkspaceStatsOptions; response: WorkspaceStats };
+      /** Pages created and updated per day, every day of the range: a calendar heatmap. */
+      workspaceActivity: { params: ActivityOptions; response: WorkspaceActivity };
+      /** Where a page is linked, mentioned or embedded across the workspace, for Reveal. */
+      workspaceOccurrences: { params: WorkspaceOccurrencesParams; response: { occurrences: WorkspaceOccurrence[]; truncated: boolean } };
+
       /* Markdown vaults and JSON Canvas (see bun/vault.ts, docs/VAULT.md).
        * A .md, a .canvas or a folder also opens through openFile. */
       /** A native panel for one kind of vault source; null when cancelled. */
@@ -2000,6 +2059,11 @@ export type AppRPC = {
       vaultRename: {
         params: { path: string; name: string };
         response: { path: string | null; message: string };
+      };
+      /** Moves a vault file or folder to the desktop's Trash (never deletes outright). */
+      vaultTrash: {
+        params: { path: string };
+        response: { ok: boolean; message: string };
       };
     };
     messages: {

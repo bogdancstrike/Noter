@@ -1925,6 +1925,60 @@ body.dragging .blk__gutter {
   background: var(--accent-dim);
 }
 
+/* Palette items drag onto the canvas with pointer events (studiodrag.ts):
+   no text selection or touch scrolling may steal the press. */
+#palette .shape,
+#palette .icon,
+#palette .tool {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.studio-dragging,
+body.studio-dragging * {
+  cursor: grabbing !important;
+}
+
+/* The card that follows the pointer while a palette item is dragged. */
+.studio-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.studio-ghost--over {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+.studio-ghost__art {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  color: var(--accent);
+}
+
+.studio-ghost__art svg,
+.studio-ghost__art img {
+  max-width: 28px;
+  max-height: 26px;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

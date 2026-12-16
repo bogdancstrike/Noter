@@ -1,0 +1,62 @@
+/**
+ * The workspace index's RPC handlers (docs/PLATFORM.md, service 5), kept
+ * beside `workspace.ts` so `index.ts` only spreads them in. Each is one of
+ * the `workspace*` requests declared in `AppRPC` (`shared/types.ts`).
+ *
+ * Every query first brings the library up to date (`refresh`, reused for
+ * `FRESH_MS` so a burst of calls walks the disk once), then answers from
+ * the cached, resolved workspace.
+ */
+import { occurrences, pageNodeId, scopePages, workspaceActivity, workspaceGraph, workspaceStats, type NoteEntry } from "../shared/workspaceindex";
+import type {
+  WorkspaceOccurrence,
+  WorkspaceOccurrencesParams,
+  WorkspaceUpdateParams,
+} from "../shared/types";
+import type { ActivityOptions, WorkspaceGraphOptions, WorkspaceStatsOptions } from "../shared/workspaceindex";
+import { library } from "./library";
+
+/** How long a walk of the disk is good for, between queries. */
+const FRESH_MS = 1500;
+const DEFAULT_OCCURRENCES = 500;
+
+function current() {
+  library.refresh(FRESH_MS);
+  return library.workspace();
+}
+
+export const workspaceHandlers = {
+  workspaceUpdate: ({ note, doc, open }: WorkspaceUpdateParams): { ok: boolean } => {
+    if (open) library.keepOpen(open);
+    library.setOpen(note, doc);
+    return { ok: true };
+  },
+
+  workspaceGraph: (options: WorkspaceGraphOptions) => workspaceGraph(current(), options),
+
+  workspaceStats: (options: WorkspaceStatsOptions) => workspaceStats(current(), options),
+
+  workspaceActivity: (options: ActivityOptions) => workspaceActivity(current(), options),
+
+  workspaceOccurrences: ({ target, scope, text = false, limit = DEFAULT_OCCURRENCES }: WorkspaceOccurrencesParams) => {
+    const ws = current();
+    const targetId = pageNodeId(target.note, target.pageId);
+    const title = ws.pages.get(targetId)?.page.title;
+    const allowed = scope?.length ? scopePages(ws, scope) : null;
+    // Without plain-text matches, only notes with a link to the page can hold an occurrence.
+    const linking = new Set<NoteEntry>();
+    for (const edge of ws.edges) if (edge.to === targetId) linking.add(ws.pages.get(edge.from)!.entry);
+    const out: WorkspaceOccurrence[] = [];
+    for (const entry of ws.entries) {
+      if (!text && !linking.has(entry)) continue;
+      const units = text ? library.note(entry.note)?.units : undefined;
+      for (const item of occurrences(entry, { ...target, title }, { workspace: ws, units })) {
+        if (allowed && !allowed.has(pageNodeId(entry.note, item.pageId))) continue;
+        if (out.length >= limit) return { occurrences: out, truncated: true };
+        const page = entry.pages.find((candidate) => candidate.pageId === item.pageId);
+        out.push({ ...item, noteTitle: entry.title, pageTitle: page?.title ?? "" });
+      }
+    }
+    return { occurrences: out, truncated: false };
+  },
+};

@@ -24,7 +24,7 @@ import { normalizeLevels } from "./pagetree";
 import { normalizeProperties } from "./properties";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
-import { assignUids, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
+import { assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import { codeTokenCss } from "./codehighlight";
 import { isDiagramCode } from "./mdinput";
@@ -872,6 +872,9 @@ export function normalizeDiagram(raw: unknown): Diagram {
       default:
         break;
     }
+    // A box pinned in the studio stays pinned (links have no `locked`).
+    const added = diagram.elements[diagram.elements.length - 1];
+    if (element.locked === true && added && added.id === id && added.kind !== "link") added.locked = true;
   }
 
   return diagram;
@@ -1092,6 +1095,7 @@ export function normalizeProject(raw: unknown): Project {
         .filter((assignment) => resourceIds.has(assignment.resourceId)),
       notes: str(task.notes),
       deadline: isIsoDate(task.deadline) ? task.deadline : null,
+      priority: clampPriority(num(task.priority, DEFAULT_PRIORITY)),
       recurrence: normalizeRecurrence(task.recurrence),
       color: /^#[0-9a-f]{6}$/i.test(str(task.color)) ? str(task.color) : "",
       baseline:

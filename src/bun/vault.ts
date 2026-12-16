@@ -627,3 +627,25 @@ export function renameInVault(root: string, path: string, name: string): string 
   renameSync(from, target);
   return target;
 }
+
+/**
+ * The explorer's Delete (after its confirmation): moves a file or folder
+ * of the vault to the desktop's Trash with `gio trash`, so it can be
+ * brought back. Nothing is ever deleted outright: without a Trash the
+ * request is refused.
+ */
+export function trashInVault(root: string, path: string): void {
+  const target = resolve(path);
+  if (!inside(root, target) || target === resolve(root)) throw new Error("Only files inside the vault can be deleted.");
+  if (!existsSync(target)) throw new Error(`${basename(target)} is no longer there.`);
+  let result: { exitCode: number | null; stderr: { toString(): string } };
+  try {
+    result = Bun.spawnSync(["gio", "trash", "--", target], { stdout: "ignore", stderr: "pipe" });
+  } catch {
+    throw new Error("No Trash is available here (gio was not found), so nothing was deleted.");
+  }
+  if (result.exitCode !== 0) {
+    const detail = result.stderr.toString().trim();
+    throw new Error(`Could not move ${basename(target)} to the Trash${detail ? `: ${detail}` : ""}.`);
+  }
+}

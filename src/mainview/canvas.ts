@@ -26,6 +26,7 @@ import {
 } from "../shared/diagram";
 import { FONT_STACK, esc, gridFill, sceneBody, sceneDefs } from "../shared/render";
 import { nextPort } from "../shared/network";
+import { clientToDiagram, diagramToClient, nearestBox, type View } from "../shared/studiogeom";
 import {
   keepRackPitch,
   rackFits,
@@ -46,14 +47,15 @@ import type {
 } from "../shared/types";
 import {
   addCaption,
-  addDevice,
   addEntity,
   addLink,
   addNode,
+  addPaletteItem,
   addRack,
   addToSelection,
   addZone,
   diagram,
+  isLocked,
   selectOnly,
   selected,
   toggleSelected,
@@ -67,9 +69,6 @@ import { begin, commit, live, paint, state } from "./state";
  * picture the file gets. This module adds what only makes sense while
  * editing: selection handles, ports, rubber bands and in-place text.
  */
-
-/** The MIME type the palette drags an icon with. */
-export const ICON_DRAG = "application/x-noter-icon";
 
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
 type Handle = (typeof HANDLES)[number];
@@ -118,6 +117,66 @@ let freeDrag = false;
 /** Last place the pointer was over the page, so a paste lands there. */
 let hover: Point | null = null;
 
+/**
+ * The shape the pointer is near, whose connection handles are showing
+ * though it is not selected: hover a box and drag from a dot to link it.
+ */
+let near: string | null = null;
+
+/** Where a palette item being dragged in would land (see studiodrag.ts). */
+let dropPreview: Rect | null = null;
+
+/** Shows (or, with null, clears) the outline of where a drop would land. */
+export function setDropPreview(rect: Rect | null): void {
+  const same =
+    rect === dropPreview ||
+    (rect && dropPreview && rect.x === dropPreview.x && rect.y === dropPreview.y && rect.w === dropPreview.w && rect.h === dropPreview.h);
+  if (same) return;
+  dropPreview = rect;
+  paint("canvas");
+}
+
+/** The drawing's on-screen origin and zoom, for converting client points. */
+function view(): View {
+  const box = svg.getBoundingClientRect();
+  return { left: box.left, top: box.top, zoom: state.dia.zoom };
+}
+
+/**
+ * A client point as a drawing point, or null when it is not over the
+ * visible part of the canvas (a drop there would land out of sight).
+ */
+export function canvasPointAt(clientX: number, clientY: number): Point | null {
+  if (!scroller || !diagram()) return null;
+  const frame = scroller.getBoundingClientRect();
+  if (clientX < frame.left || clientX > frame.right || clientY < frame.top || clientY > frame.bottom) return null;
+  return clientToDiagram(clientX, clientY, view());
+}
+
+/** The middle of what is on screen, in drawing coordinates: where a click-to-add lands. */
+export function viewCentre(): Point {
+  const d = diagram();
+  if (!scroller || !d) return { x: 120, y: 90 };
+  const frame = scroller.getBoundingClientRect();
+  const point = clientToDiagram(frame.left + frame.width / 2, frame.top + frame.height / 2, view());
+  // A canvas smaller than the window: its own middle, not the window's.
+  return {
+    x: Math.max(0, Math.min(point.x, d.canvas.width)),
+    y: Math.max(0, Math.min(point.y, d.canvas.height)),
+  };
+}
+
+/** Where a drawing point is in the window: for a menu opened from the keyboard. */
+export function clientPointOf(point: Point): Point {
+  return diagramToClient(point, view());
+}
+
+/** The element a DOM event happened on, if any. */
+export function elementOfEvent(event: Event): DiagramElement | null {
+  const d = diagram();
+  return d ? elementAt(d, event as MouseEvent) : null;
+}
+
 /** Where a pasted copy should go, in diagram coordinates. */
 export function pasteAnchor(): Point | null {
   const d = diagram();
@@ -144,34 +203,17 @@ export function mountCanvas(host: HTMLElement): void {
   svg.addEventListener("dblclick", onDoubleClick);
   svg.addEventListener("mousemove", (event) => {
     hover = pagePoint(event);
+    trackNear(hover);
   });
   svg.addEventListener("mouseleave", () => {
     hover = null;
+    trackNear(null);
   });
   scroller.addEventListener("wheel", onWheel, { passive: false });
 
-  // Icons dragged in from the palette. Only the palette's own drags are
-  // taken: a file dropped on the window, or a block being dragged about
-  // the document, is somebody else's business.
-  svg.addEventListener("dragover", (event) => {
-    if (!event.dataTransfer?.types.includes(ICON_DRAG)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  });
-  svg.addEventListener("drop", (event) => {
-    const id = event.dataTransfer?.getData(ICON_DRAG);
-    if (!id) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const d = diagram();
-    if (!d) return;
-    const point = pagePoint(event);
-    // The pointer lands on the middle of the icon, not on the corner of
-    // the node's box.
-    const at = snapPoint(d, { x: point.x - 60, y: point.y - 34 });
-    const placed = addDevice(id, at.x, at.y) ?? null;
-    if (placed) paint("palette", "canvas", "inspector");
-  });
+  // Palette items are dragged in with pointer events (studiodrag.ts), not
+  // HTML5 drag and drop: WebKitGTK hands a custom MIME type to dragover
+  // unreliably, and a shape button was never a drag source at all.
   window.addEventListener("mousemove", onMouseMove);
   window.addEventListener("mouseup", onMouseUp);
   window.addEventListener("keydown", (event) => {
@@ -195,6 +237,23 @@ export function mountCanvas(host: HTMLElement): void {
     }
     event.stopPropagation();
   });
+}
+
+/**
+ * Notes which shape the pointer is near, and repaints when that changes
+ * so its connection dots come and go. Only while nothing is being
+ * dragged, and only with the tools that draw links from a dot.
+ */
+function trackNear(point: Point | null): void {
+  const d = diagram();
+  let next: string | null = null;
+  if (d && point && !drag && (state.dia.tool === "select" || state.dia.tool === "link")) {
+    const boxes = d.elements.filter((element): element is LinkableElement => isLinkable(element));
+    next = nearestBox(boxes, point, 22 / state.dia.zoom)?.id ?? null;
+  }
+  if (next === near) return;
+  near = next;
+  paint("canvas");
 }
 
 function typingSomewhere(): boolean {
@@ -277,10 +336,25 @@ function overlay(d: Diagram): string {
         `height="${round(box.h + 4 * scale)}" fill="none" stroke="#3b82f6" stroke-width="${round(1.4 * scale)}" ` +
         `stroke-dasharray="${round(5 * scale)} ${round(3 * scale)}" pointer-events="none" />`,
     );
+    if (isLocked(element)) parts.push(lockMark(box, scale));
     if (picked.length === 1) {
-      for (const handle of HANDLES) parts.push(handleMark(element.id, handle, box, scale));
+      if (!isLocked(element)) for (const handle of HANDLES) parts.push(handleMark(element.id, handle, box, scale));
       if (isLinkable(element)) parts.push(ports(element, scale));
     }
+  }
+
+  // The shape under the pointer offers its dots too, so a link can be
+  // started without selecting the shape first.
+  const nearby = near && !state.dia.selection.has(near) && !drag ? linkableById(d, near) : undefined;
+  if (nearby) parts.push(ports(nearby, scale, true));
+
+  if (dropPreview) {
+    const box = dropPreview;
+    parts.push(
+      `<rect x="${round(box.x)}" y="${round(box.y)}" width="${round(box.w)}" height="${round(box.h)}" ` +
+        `rx="${round(6 * scale)}" fill="#3b82f6" fill-opacity="0.08" stroke="#3b82f6" ` +
+        `stroke-width="${round(1.6 * scale)}" stroke-dasharray="${round(6 * scale)} ${round(4 * scale)}" />`,
+    );
   }
 
   if (drag?.kind === "marquee") {
@@ -407,7 +481,21 @@ function landingMarks(target: LinkableElement, point: Point, scale: number): str
   return "";
 }
 
-function ports(node: LinkableElement, scale: number): string {
+/** A small padlock at a locked box's top-right corner. */
+function lockMark(box: Rect, scale: number): string {
+  const size = 14 * scale;
+  const x = box.x + box.w - size / 2;
+  const y = box.y - size / 2;
+  return (
+    `<g transform="translate(${round(x)} ${round(y)}) scale(${round(scale)})">` +
+    `<circle cx="7" cy="7" r="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.2" />` +
+    `<rect x="3.5" y="6.5" width="7" height="5" rx="1" fill="#3b82f6" />` +
+    `<path d="M5 6.5V5a2 2 0 0 1 4 0v1.5" fill="none" stroke="#3b82f6" stroke-width="1.3" />` +
+    `</g>`
+  );
+}
+
+function ports(node: LinkableElement, scale: number, faint = false): string {
   // The dots stand just off the edge: on it they would sit over the
   // edge's resize handle and take every press meant for it.
   const out = 14 * scale;
@@ -422,7 +510,7 @@ function ports(node: LinkableElement, scale: number): string {
       ([port, point]) =>
         `<circle data-port="${port}" data-node="${node.id}" cx="${round(point.x)}" cy="${round(point.y)}" ` +
         `r="${round(4.5 * scale)}" fill="#3b82f6" stroke="#ffffff" stroke-width="${round(1.5 * scale)}" ` +
-        `pointer-events="all" class="port" />`,
+        `${faint ? 'fill-opacity="0.6" ' : ""}pointer-events="all" class="port" />`,
     )
     .join("");
 }
@@ -482,11 +570,7 @@ function normalized(a: Point, b: Point): Rect {
  * ------------------------------------------------------------------ */
 
 function pagePoint(event: MouseEvent): Point {
-  const box = svg.getBoundingClientRect();
-  return {
-    x: (event.clientX - box.left) / state.dia.zoom,
-    y: (event.clientY - box.top) / state.dia.zoom,
-  };
+  return clientToDiagram(event.clientX, event.clientY, view());
 }
 
 function snapPoint(d: Diagram, point: Point): Point {
@@ -630,7 +714,7 @@ function onMouseDown(event: MouseEvent): void {
 
   if (target.dataset?.handle) {
     const element = d.elements.find((item) => item.id === target.dataset.for);
-    if (element && isBox(element)) {
+    if (element && isBox(element) && !isLocked(element)) {
       begin();
       drag = {
         kind: "resize",
@@ -780,6 +864,8 @@ function onMouseDown(event: MouseEvent): void {
   const origin = new Map<string, Point>();
   const ends = new Map<string, { from: Point; to: Point; points: Point[] }>();
   for (const element of selected()) {
+    // A locked box is picked like any other but stays where it is.
+    if (isLocked(element)) continue;
     if (isBox(element)) {
       origin.set(element.id, { x: element.x, y: element.y });
       continue;
@@ -1260,7 +1346,13 @@ function onDoubleClick(event: MouseEvent): void {
   const d = diagram();
   if (!d) return;
   const hit = elementAt(d, event);
-  if (!hit) return;
+  if (!hit) {
+    // Empty page: a box of the armed shape, named on the spot.
+    if (state.dia.tool !== "select") return;
+    const id = addPaletteItem({ kind: "tool", tool: "node" }, pagePoint(event));
+    if (id) startEditing(id);
+    return;
+  }
   selectOnly(hit.id);
   // In a rack, the device double-clicked is the one being named.
   const device = (event.target as Element).closest?.("[data-rack-item]") as HTMLElement | null;

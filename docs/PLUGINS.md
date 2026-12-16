@@ -79,6 +79,7 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | --- | --- |
 | `api.pluginId` | The plugin's id. |
 | `api.registerCommand(cmd)` | Adds a palette command. `cmd` is `{ id, title, category?, keywords?, shortcut?, icon?, hint?, when?, run }`. The id is prefixed with `"<plugin id>."`. `category` defaults to the plugin's name. `when()` hides the command while it returns false. `shortcut` is display only: it does not bind the keys. `icon` is SVG markup or an icon id such as `"lucide:hash"`. Returns a disposer. |
+| `api.registerAction(action)` | Adds an action over picked things (docs/PLATFORM.md, Actions): `{ id, title, group, appliesTo(ctx), run(ctx), icon?, hint?, shortcut?, keywords?, primary?, danger?, order? }`. `ctx` is `{ selection, focus, surface }`: `selection` is the picked items as ItemRefs (`{ kind: "page", note, pageId }`, `{ kind: "note", note: { path, noteId } }`, `{ kind: "folder", path }`, … see `src/shared/itemref.ts`), `focus` the open page, `surface` who asks (`"pages"`, `"files"`, `"palette"`, `"graph"`). `group` is one of `open`, `create`, `view`, `organise`, `share`, `danger` and decides where it sits; `appliesTo` decides whether it is offered and should be cheap. The action shows up at once in every right-click menu over picked things, in a single row's menu, in the command palette's **Selection** group and, with a `primary` rank, in the selection bar. A `danger` action must ask before it changes anything. The id is prefixed with `"<plugin id>."`. Returns a disposer. |
 | `api.registerLanguage(spec)` | Adds a code-block language: `{ id, label, aliases?, extensions?, filenames?, load? }`. `load()` returns a CodeMirror `LanguageSupport`, `Language` or `StreamLanguage`. A plain JS plugin can return a bare **stream parser** instead (`{ name, token(stream, state), startState? }`), and Noter wraps it. `load` runs once, the first time a block uses the language. Without `load`, the language is plain text with a name. Returns a disposer. |
 | `api.languages()` | The known languages: `{ id, label, aliases, extensions, filenames }[]`. |
 | `api.registerTemplate(t)` | Adds a note template to the gallery (`NoteTemplate` in `shared/templatekit.ts`: `{ id, name, description, icon, category, keywords?, build(ctx) → { title, pages } }`). Returns a disposer. |
@@ -102,6 +103,19 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | `api.settings.get(key, fallback)` / `set(key, value)` / `remove(key)` / `keys()` | Per-plugin settings, stored as JSON under `noter.plugin.<id>.`. |
 | `api.commands.run(id)` / `list()` | Runs or lists any command, including menu commands (`menu.file.save`, …) and other plugins' commands. |
 | `api.log(...)` | `console.log`, tagged with the plugin id. |
+
+An action, offered wherever pages are picked (the explorer's menus and
+selection bar, the palette's **Selection** group):
+
+```js
+api.registerAction({
+  id: "count-pages",
+  title: (ctx) => `Count ${ctx.selection.length} pages`,
+  group: "view",
+  appliesTo: (ctx) => ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === "page"),
+  run: (ctx) => api.ui.toast(`${ctx.selection.length} pages picked`),
+});
+```
 
 The types are in `src/mainview/plugins/api.ts`. The generated `plugin.js`
 carries the same contract as JSDoc, so `// @ts-check` in an editor

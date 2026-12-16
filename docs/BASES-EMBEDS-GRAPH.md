@@ -73,41 +73,134 @@ group.
 
 ### Graph view
 
-**View › Graph view** (Ctrl+G) or **View › Local graph** (Ctrl+Shift+G).
-These shortcuts work when neither the diagram studio nor the planner is
-open; in the studio, Ctrl+G groups.
+Open it with **View › Graph view** (Ctrl+G), or **View › Local graph**
+(Ctrl+Shift+G) for the pages around the open page. **Open local graph**
+in a page's menu (right-click the page in the sidebar, or its title)
+shows the pages around that one instead. The shortcuts work when neither
+the diagram studio nor the planner is open; in the studio, Ctrl+G
+groups.
 
-- Each page is a dot. Its size grows with the number of links, and its
-  colour comes from the top-level page it sits under (see the legend).
-- Links (wikilinks and embeds) are solid lines. Tree edges (parent to
-  child) are faint dashes; turn them off with **Tree edges**.
-- **Local** shows the current page and what lies within 1–3 links of it
-  (set with the **Depth** slider). **Whole note** shows every page.
-- **Orphans only** lists pages that no link touches. **Filter** narrows
-  the dots by title.
-- Hover a dot to highlight its neighbours. Click it to go to the page
-  (the graph closes). Drag a dot to move it. Use the wheel to zoom, drag
-  the background to pan, and **Fit** to frame everything.
-- **List** shows the same pages with "Links to / Linked from" as
-  buttons. This is the keyboard and screen-reader way through the graph.
-- **Layout** switches between **Links** (the force graph above),
-  **Tags** (tags as squares, tied to the pages that carry them),
-  **Tree by tags** (a left-to-right tree: tags are the branches, `a`
-  above `a/b`, pages the leaves; a page with several tags hangs from its
-  most nested one and is tied to the others by a dotted line; untagged
-  pages hang from "Untagged") and **Tree by directories** (the page
-  tree, Project › Module › Page). The choice is remembered.
-- A page's tags are its `tags` property plus the tags in its text (tag
-  chips and plain `#words`). In Links mode, **Tags** adds them.
-- **Links** and **Mentions** show or hide those lines; an @-mention is
-  drawn dashed. **Orphans** shows, hides, or shows only the pages no link
-  touches (in the tag modes: the pages with no tag).
-- **Find** lights up matching pages and tags; Enter (Shift+Enter) moves
-  to the next (previous) one. Click a tag to list its pages in a panel
-  and light them up; click the background or press Esc to let go.
-- Esc closes the graph, or clears the filter first if the filter has
-  focus. If your system asks for reduced motion, the layout settles
-  before it is shown.
+The graph floats, as Obsidian's does. Each page is a dot that settles
+among the others:
+
+- Drag a dot and its neighbours follow it. Let go and the graph settles.
+- Drag the background to pan. The wheel zooms toward the pointer, and on
+  a touch screen or trackpad you can pinch.
+- **Fit** frames everything.
+
+**The bar** holds the layout, Whole note or Local, **Find**, the count,
+**Display**, **Fit**, **List** and Close. Everything else is in the
+**Display** panel, in four sections that fold away (which are open is
+remembered):
+
+- **Filters**:
+  - a title filter;
+  - **Depth** (1–5, for Local);
+  - **Links** and **Mentions** (an @-mention is drawn dashed);
+  - **Tags**, which shows tags as squares (Links layout);
+  - **Tree edges**, a faint dashed parent → child line (Links layout);
+  - **Orphans**: show, hide, or only the pages no link touches. In the
+    tag layouts, an orphan is a page with no tag.
+- **Groups**: rows of *query → colour*. A page takes the colour of the
+  first group it matches. Pages no group matches keep the colour of their
+  top-level page. The legend lists the groups in use. A query is one or
+  more terms, and a page must match all of them:
+  - `tag:#area/work`: the page has the tag, or a tag nested under it.
+  - `path:Payments/API`: its directories' titles, then its own, start
+    with this.
+  - `title:retro`, or plain `retro`: the title contains this.
+  - `-tag:#draft`: a leading `-` excludes.
+  - `"two words"`: quotes keep the spaces in a term.
+- **Display**:
+  - **Arrows** shows which way each link points.
+  - **Text fade threshold**: labels fade in as you zoom in. Lower shows
+    them sooner. The labels of the hovered, focused, picked or found dots
+    and their neighbours always show.
+  - **Node size**: a dot grows with the log of its link count; this scales
+    them all.
+  - **Line thickness**.
+  - **Animate**: the pages appear one after another, in note order, or by
+    a `created` / `date` property when pages have one. Stop or Esc ends it.
+- **Forces**: **Centre force**, **Repel force**, **Link force** and **Link
+  distance** act at once. **Reset** puts them back.
+
+These settings, the mode and the groups are kept between sessions.
+
+**What the dots show:**
+
+- A dot's colour comes from its group, or else from its top-level page.
+- Orphans are dimmer.
+- The open page has a ring. A Local graph's centre has an accent ring.
+- A dot pinned in place has a small mark on its rim.
+- The colours follow the theme, light or dark.
+
+**Pointing:**
+
+- **Hover** a dot: it, its lines and its neighbours stand out, and the
+  rest fades.
+- **Click** a dot: it is picked and the page opens (the graph closes).
+  **Ctrl-click** opens it behind and keeps the graph.
+- **Double-click** a dot to show its local graph.
+- **Shift-click** adds a dot to the picks, or takes it out. The picks and
+  their neighbours stand out. Click the background or press Esc to clear
+  them.
+- Click a **tag** to list its pages in a panel and light them up.
+- **Right-click a page** for: Open, Open to the side (a split pane), Open
+  and keep the graph, Show local graph, Select neighbours, Pin or Unpin
+  position, Hide this node, Copy link (`[[Title]]` as text, a link as
+  HTML) and Reveal in sidebar.
+- **Right-click with several picked** for: Create a graph page from them,
+  Show only these, Export…, Hide them, Clear selection.
+- **Right-click a tag** for: Show pages with this tag, Select them, Colour
+  its pages (adds a group), Pin, Hide.
+- **Right-click the background** for: Fit, Reset zoom, Layout ›,
+  Display ›, Show hidden nodes, Unpin all, Clear selection.
+
+Hidden and pinned nodes last for the session.
+
+**Keyboard:** Tab to the graph.
+
+| Key | Does |
+| --- | --- |
+| Arrow keys | Go to the nearest dot that way |
+| Enter | Open the page (Ctrl+Enter keeps the graph) |
+| Space | Pick the dot, or unpick it |
+| Home | Go to the open page |
+| `+` / `-` | Zoom |
+| Shift+F10, or the Menu key | Open the dot's menu |
+
+A live region reads out the focused page and how many links it has.
+**List** shows the same pages with "Links to / Linked from" as buttons,
+for reading the graph without the drawing.
+
+**Layout** switches between:
+
+- **Links**: the force graph above.
+- **Tags**: tags and the pages that carry them.
+- **Tree by tags**: a left-to-right tree. Tags are the branches (`a` above
+  `a/b`) and pages the leaves. A page with several tags hangs from its
+  most nested one, with a dotted line to each of the others. Untagged
+  pages hang from "Untagged".
+- **Tree by directories**: the page tree, Project › Module › Page.
+
+A page's tags are its `tags` property plus the tags in its text (tag
+chips and plain `#words`).
+
+**Find** lights up matching pages and tags. Enter (Shift+Enter) goes to
+the next (previous) one.
+
+**Esc**, in order:
+
+1. clears the filter or Find, when one has the focus;
+2. closes the Display panel;
+3. stops Animate;
+4. lets go of a tag;
+5. clears the picks;
+6. closes the graph.
+
+**Reduced motion:** if your system asks for it, the layout settles before
+it is shown, fades are instant, and a dragged dot moves alone. Animate
+then shows the pages in place, without movement.
 
 ## For developers
 
@@ -144,7 +237,9 @@ its source.
 | `shared/blocks.ts` | `MarkupContext {doc, host, trail}` is threaded through `blockMarkup(block, orientation, context?)` and `pageMarkup(page, doc?)`, plus `embedMarkup`, `embeddedMarkup` and `baseMarkup`. Without a context (a lone block copied to the clipboard), each falls back to a line of text. |
 | `mainview/embedview.ts` | the embed view, the page/block picker (`pickTarget`), `insertEmbed`, `repoint`, `embedElsewhere`, `copyBlockLink`, `copyPageLink` |
 | `mainview/baseview.ts` | the toolbar, table/cards/board, the filter/sort/columns dialogs, inline cell editing, `insertBase` |
-| `mainview/graphview.ts` | `openGraph({local})`, `closeGraph`, `graphOpen`: a force layout drawn as SVG, plus the list alternative |
+| `mainview/graphview.ts` | `openGraph({local, centre, pageIds, mode})`, `closeGraph`, `graphOpen`: the canvas renderer, hit test, panels, menus, keyboard, Animate, and the list alternative |
+| `shared/forcesim.ts` | `ForceSim`: a d3-force–style simulation on typed arrays, with Barnes-Hut repulsion (`repulsion`), `ForceParams` / `DEFAULT_FORCES` / `normalizeForces`, `seededRandom` |
+| `shared/graphgroups.ts` | colour groups: `parseGroupQuery`, `matchesQuery`, `groupColour`, `groupMatcher`, `normalizeGroups` |
 | `shared/tags.ts`, `shared/graphmodel.ts`, `shared/treelayout.ts` | `pageTags`, `tagIndex` (tags and nesting); `pageLinkKinds` (link vs @-mention), `tagTreeItems`, `directoryTreeItems`; `tidyTree(items, {direction, breadth, depthGap})`, a pure tree layout |
 | `mainview/navigate.ts` | `goTo(pageId, blockId)` and `followHref(href)`, the sidebar outline's "go there" for everyone else |
 | `mainview/embed-base.css`, `mainview/graph.css` | styles. These use only theme variables, plus `color-mix` of them. |
@@ -154,6 +249,7 @@ grouping including list properties, search, columns, the normaliser, the
 round trip and printed markup. `shared/embeds.test.ts` covers
 resolution, moved blocks, the broken states, self and mutual loops,
 anchors in print, copying and the round trip.
+`shared/forcesim.test.ts` covers determinism with a seed, falling energy and settling, rest lengths, pinned nodes, and Barnes-Hut against the exact sum (under 5 % mean error at θ 0.9, exact at θ 0) plus a speed check at 1,000 nodes and 3,000 links. `shared/graphgroups.test.ts` covers parsing, each query field, negation, first-match order and the normaliser.
 
 ### Why an embed draws the printed markup
 
@@ -197,8 +293,22 @@ itself). `MAX_EMBED_DEPTH` (4) caps chains that aren't loops.
   broken.
 - The board has no drag between columns, and cards are not editable in
   place. Only table cells are.
-- The graph's layout is O(n²) per tick. That is fine for a few hundred
-  pages; past that it gets slow.
-- Dragged positions in the graph last only while it is open.
-- Graph settings (scope, depth, toggles, filter, list) are remembered
-  for the session, not saved; only the layout mode is kept in localStorage.
+- The graph's physics is `shared/forcesim.ts`: Barnes-Hut repulsion,
+  O(n log n) a tick. Measured in Chrome with 1,000 pages and 3,083 links:
+  about 0.5 ms a tick in Bun. In the page, a frame's script took 1.1 ms
+  (median) and 3.2 ms at most, and frames came every 16.9 ms (60 fps)
+  while it settled and while a dot was dragged. WebKitGTK has not been
+  measured.
+- Hidden and pinned nodes, and dragged positions, last only for the
+  session.
+- **Seams for the platform services** (docs/PLATFORM.md):
+  - `gather(previous, pageIds)` builds the graph from a set of page ids,
+    ready for a vault-wide index.
+  - `pick()` is the only writer of the picked nodes, ready for the shared
+    Selection.
+  - `openNode(id, how)` is the only place that navigates, ready for
+    `reveal()`.
+  - `nodeMenuEntries()` and `canvasMenuEntries()` build the menus, ready
+    for `actionsFor()`.
+  - Export goes through `actions.ts` `exportPages`, loaded when it is
+    used.

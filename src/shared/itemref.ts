@@ -177,7 +177,7 @@ export function parseRef(text: string): ItemRef | null {
   }
   const note = (): NoteKey | null => {
     const [path, noteId] = parts;
-    if (noteId === null || noteId === undefined || (path === undefined)) return null;
+    if (noteId === null || noteId === undefined || path === undefined) return null;
     if (!noteId && !path) return null;
     return { path: path ?? null, noteId };
   };
@@ -263,9 +263,9 @@ export function refIcon(ref: ItemRef): string {
     case "page":
       return "lucide:file";
     case "heading":
-      return "lucide:heading";
+      return "lucide:hash";
     case "block":
-      return "lucide:text";
+      return "lucide:type";
   }
 }
 

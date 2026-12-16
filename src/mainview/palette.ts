@@ -1,7 +1,7 @@
 import { CABLE_ART, GROUP_LABEL, ICON_LIST, ICON_SETS, ICONS, iconSvg, iconsIn } from "../shared/icons";
 import { CABLE_LABEL, NODE_SHAPES, SHAPE_LABEL, type Cable, type NodeShape } from "../shared/types";
-import { ICON_DRAG } from "./canvas";
-import { change, diagram, selected } from "./diagramops";
+import { change, diagram, selected, type PaletteItem } from "./diagramops";
+import { addAtViewCentre, makeDraggable, selectionIsJustAdded } from "./studiodrag";
 import { paint, state, type Tool } from "./state";
 import { h, clear, panel } from "./dom";
 
@@ -9,12 +9,15 @@ import { h, clear, panel } from "./dom";
  * The studio's left panel: what you are about to draw.
  *
  * Top to bottom it goes tool, shape, icon — the order you make a node
- * in. Picking a shape or an icon while something is selected changes
- * that element; picking one with nothing selected arms the node tool,
- * so the next click on the canvas drops a node wearing it.
+ * in. Picking a shape or an icon while nodes are selected changes them;
+ * picking one with none selected adds one in the middle of the view
+ * (and keeps the shape armed for the node tool).
  *
  * The icon library is large enough that browsing it needs two steps:
  * a set, then a group inside that set. Search cuts across both.
+ *
+ * Shapes, icons and the placing tools can also be dragged straight onto
+ * the canvas (studiodrag.ts), or right-clicked and added (studiomenus.ts).
  */
 
 const TOOLS: { id: Tool; label: string; key: string; icon: string }[] = [
@@ -28,8 +31,12 @@ const TOOLS: { id: Tool; label: string; key: string; icon: string }[] = [
   { id: "pan", label: "Pan", key: "H", icon: "lucide:maximize" },
 ];
 
+/** The tools that drop one element, so they can be dragged onto the canvas too. */
+type PlacingTool = Extract<PaletteItem, { kind: "tool" }>["tool"];
+const PLACING = new Set<Tool>(["node", "entity", "rack", "text", "zone"]);
+
 /** Little previews so the shape list reads as shapes, not words. */
-function shapePreview(shape: NodeShape): string {
+export function shapePreview(shape: NodeShape): string {
   const stroke = `fill="none" stroke="currentColor" stroke-width="1.6"`;
   const body = (() => {
     switch (shape) {
@@ -137,12 +144,12 @@ function toolsPanel(): HTMLElement {
     h(
       "div.tools",
       {},
-      ...TOOLS.map((tool) =>
-        h(
+      ...TOOLS.map((tool) => {
+        const button = h(
           "button.tool",
           {
             class: state.dia.tool === tool.id ? "tool--on" : "",
-            title: `${tool.label} (${tool.key})`,
+            title: PLACING.has(tool.id) ? `${tool.label} (${tool.key}) — click, then click the canvas; or drag it there` : `${tool.label} (${tool.key})`,
             onClick: () => {
               state.dia.tool = tool.id;
               paint("palette", "canvas");
@@ -150,8 +157,10 @@ function toolsPanel(): HTMLElement {
           },
           h("span.tool__icon", { html: iconSvg(tool.icon, 17) }),
           h("span.tool__label", { text: tool.label }),
-        ),
-      ),
+        );
+        if (PLACING.has(tool.id)) makeDraggable(button, { kind: "tool", tool: tool.id as PlacingTool });
+        return button;
+      }),
     ),
     state.dia.tool === "link"
       ? h("p.hint", {
@@ -168,14 +177,17 @@ function shapePanel(): HTMLElement {
     h(
       "div.shapes",
       {},
-      ...NODE_SHAPES.map((shape) =>
-        h("button.shape", {
+      ...NODE_SHAPES.map((shape) => {
+        const button = h("button.shape", {
           class: state.dia.shape === shape ? "shape--on" : "",
-          title: SHAPE_LABEL[shape],
+          title: `${SHAPE_LABEL[shape]} — drag onto the canvas, or click to use it`,
+          "aria-label": SHAPE_LABEL[shape],
           html: shapePreview(shape),
           onClick: () => applyShape(shape),
-        }),
-      ),
+        });
+        makeDraggable(button, { kind: "shape", shape });
+        return button;
+      }),
     ),
   );
 }
@@ -302,18 +314,14 @@ function iconButton(id: string, title: string): HTMLElement {
   const button = h("button.icon", {
     class: state.dia.icon === id ? "icon--on" : "",
     title,
+    "aria-label": title,
     html: iconSvg(id, 20),
     onClick: () => applyIcon(id),
-    draggable: "true",
   });
-  // Dragging an icon onto the canvas drops a device there, without
-  // arming the node tool first.
-  button.addEventListener("dragstart", (event) => {
-    if (!event.dataTransfer) return;
-    event.dataTransfer.setData(ICON_DRAG, id);
-    event.dataTransfer.effectAllowed = "copy";
-    remember(id);
-  });
+  // Dragging an icon onto the canvas drops it there (a device, for a
+  // network icon), without arming the node tool first.
+  makeDraggable(button, { kind: "icon", icon: id });
+  button.addEventListener("pointerdown", () => remember(id));
   return button;
 }
 
@@ -376,13 +384,14 @@ function cablePanel(): HTMLElement {
 /** Applies to the selection when there is one, otherwise arms the tool. */
 function applyShape(shape: NodeShape): void {
   state.dia.shape = shape;
-  const nodes = selected().filter((element) => element.kind === "node");
+  const nodes = selectionIsJustAdded() ? [] : selected().filter((element) => element.kind === "node");
   if (nodes.length) {
     change(() => {
       for (const node of nodes) if (node.kind === "node") node.shape = shape;
     });
   } else {
-    state.dia.tool = "node";
+    // Nothing to change: the click adds one, in the middle of the view.
+    addAtViewCentre({ kind: "shape", shape });
   }
   paint("palette", "canvas", "inspector");
 }
@@ -390,13 +399,13 @@ function applyShape(shape: NodeShape): void {
 function applyIcon(icon: string | null): void {
   state.dia.icon = icon;
   if (icon) remember(icon);
-  const nodes = selected().filter((element) => element.kind === "node");
+  const nodes = icon && selectionIsJustAdded() ? [] : selected().filter((element) => element.kind === "node");
   if (nodes.length) {
     change(() => {
       for (const node of nodes) if (node.kind === "node") node.icon = icon;
     });
   } else if (icon) {
-    state.dia.tool = "node";
+    addAtViewCentre({ kind: "icon", icon });
   }
   paint("palette", "canvas", "inspector");
 }

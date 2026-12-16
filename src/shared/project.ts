@@ -202,10 +202,19 @@ export function makeTask(fields: Partial<ProjectTask> = {}): ProjectTask {
     assignments: fields.assignments ?? [],
     notes: fields.notes ?? "",
     deadline: fields.deadline ?? null,
+    priority: clampPriority(fields.priority ?? DEFAULT_PRIORITY),
     recurrence: fields.recurrence ?? null,
     color: fields.color ?? "",
     baseline: fields.baseline ?? null,
   };
+}
+
+/** Project's default task priority, the middle of its 0–1000 scale. */
+export const DEFAULT_PRIORITY = 500;
+
+/** A priority as Project holds one: a whole number from 0 to 1000. */
+export function clampPriority(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1000, Math.round(value))) : DEFAULT_PRIORITY;
 }
 
 export function makeResource(fields: Partial<ProjectResource> = {}): ProjectResource {

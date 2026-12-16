@@ -9,6 +9,7 @@ import {
   workStretches,
   dayNumber,
   defaultCalendar,
+  DEFAULT_PRIORITY,
   minutesToOffset,
   offsetToMinutes,
   roundMinutes,
@@ -274,6 +275,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
       },
       notes: textOf(entry, "Notes"),
       deadline: datePart(textOf(entry, "Deadline")),
+      priority: numberOf(entry, "Priority", DEFAULT_PRIORITY),
       baseline: baseStart && baseFinish ? { start: baseStart, finish: baseFinish } : null,
     });
     if (task.constraint.type === "asap" || task.constraint.type === "alap") task.constraint.date = null;
@@ -566,7 +568,7 @@ export function toMspdi(project: Project, source = "project.xml"): string {
         field("WBS", out.wbs[i]),
         field("OutlineNumber", out.wbs[i]),
         field("OutlineLevel", task.level),
-        field("Priority", 500),
+        field("Priority", task.priority),
         field("Start", start),
         field("Finish", finish),
         field("Duration", hoursText(hours)),

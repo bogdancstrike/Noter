@@ -185,6 +185,25 @@ export function splitWith(content: PaneContent, edge: DropEdge, targetId?: strin
   adopt(splitPane(now, targetId ?? now.active, edge, content).layout);
 }
 
+/**
+ * Shows `content` beside the active pane (Reveal's `pane: "side"`): in
+ * the next pane when the area is split already, in a new right half
+ * otherwise. The pane it lands in becomes active. False while splitting
+ * is not available (Settings, the studio or the planner covers the
+ * document).
+ */
+export function openBeside(content: PaneContent): boolean {
+  if (!available()) return false;
+  const now = sync();
+  if (!isSplit(now)) {
+    splitWith(content, "right");
+    return true;
+  }
+  const other = stepPane(now, 1).active;
+  adopt(setActive(setPaneContent(now, other, content), other));
+  return true;
+}
+
 /** The active page again, beside itself (Ctrl Alt \). */
 export function splitActivePage(edge: DropEdge = "right"): void {
   splitWith(current(), edge);

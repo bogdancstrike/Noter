@@ -2,7 +2,7 @@
  * App-wide palette commands that are not on a menu: Sublime's "Goto
  * Anything" family (pages, headings, vault files, open tabs), quick
  * create (ADR, HLD, …), what the page menu offers for the page in front,
- * the Settings sections and the sidebar tabs.
+ * the Settings sections and the explorer.
  *
  * `registerWorkspaceCommands(hooks)` is called once at start. The menus
  * (File, Edit, Insert, Project, View) are exposed separately, by
@@ -26,8 +26,8 @@ import { insertHereEntries } from "./editor";
 import { currentPage, file, pages, rpc, state, tabs } from "./state";
 
 export interface WorkspaceHooks {
-  /** Shows the sidebar on the given tab. */
-  showSidebarTab: (tab: "pages" | "files") => void;
+  /** Shows the sidebar's explorer (vault folders › notes › pages) and puts the keys in its filter. */
+  showExplorer: () => void;
 }
 
 const SETTINGS_SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Plugins", "Keyboard"] as const;
@@ -133,8 +133,7 @@ export function registerWorkspaceCommands(hooks: WorkspaceHooks): void {
   registerCommand({ id: "go.tab", category: "Go to", title: "Tab…", icon: ic("lucide:file-text"), keywords: "switch note open", when: several, run: switchTab });
   registerCommand({ id: "tabs.next", category: "Tabs", title: "Next tab", shortcut: "Ctrl Tab", when: several, run: () => tabs.step(1) });
   registerCommand({ id: "tabs.previous", category: "Tabs", title: "Previous tab", shortcut: "Ctrl ⇧ Tab", when: several, run: () => tabs.step(-1) });
-  registerCommand({ id: "sidebar.pages", category: "Sidebar", title: "Show the pages", icon: ic("lucide:files"), run: () => hooks.showSidebarTab("pages") });
-  registerCommand({ id: "sidebar.files", category: "Sidebar", title: "Show the files (vault)", icon: ic("lucide:folder-tree"), run: () => hooks.showSidebarTab("files") });
+  registerCommand({ id: "sidebar.explorer", category: "Sidebar", title: "Show the explorer", icon: ic("lucide:folder-tree"), keywords: "pages files vault tree notes sidebar", run: () => hooks.showExplorer() });
   for (const section of SETTINGS_SECTIONS) {
     registerCommand({
       id: `settings.${section.toLowerCase()}`,

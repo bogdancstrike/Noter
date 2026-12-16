@@ -192,3 +192,44 @@
   font-size: 11.5px;
   color: var(--muted);
 }
+
+/* ------------------------------------------------------------------
+   The one explorer: the open note's pages under its row, and the
+   "Open notes" group above the vault (vaultview.ts).
+   ------------------------------------------------------------------ */
+
+.explorer .vault__head .vault__tools {
+  align-items: center;
+}
+
+.explorer__group {
+  padding: 8px 8px 2px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The page tree sits under its note's row, one step in from it. */
+.explorer__pages {
+  margin-left: calc(var(--base, 0) * 14px + 8px);
+  border-left: 1px solid var(--line);
+  padding-left: 2px;
+}
+
+.explorer__pages > .tree {
+  padding: 0;
+}
+
+.vault__row.is-open-note .vault__label {
+  font-weight: 550;
+}
+
+.vault__row.is-selected {
+  background: var(--accent-soft, var(--hover));
+}
+
+.vault__row.is-dirty .vault__label {
+  font-style: italic;
+}

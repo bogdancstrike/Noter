@@ -58,13 +58,16 @@ import { clear, closeMenu, h, menu, menuAt, modal, select, toast, type MenuEntry
 import {
   addResource,
   addTask,
-  addTaskAbove,
-  dropRows,
+  canPaste,
+  copySelected,
+  cutSelected,
+  dragBegin,
   dragFinish,
+  duplicateSelected,
+  pasteTasks,
   dragProgress,
   dragStart,
   dropBaseline,
-  dropRow,
   foldAll,
   foldEverything,
   foldSelected,
@@ -100,6 +103,8 @@ import {
   type TaskField,
 } from "./plannerops";
 import { canRedo, canUndo, file, paint, planner, redo, state, undo, type PlannerTab } from "./state";
+import { startRowDrag } from "./plannerdrag";
+import { columnMenu, confirmRemove, emptyMenu, linkMenu, menuForPick, taskMenu } from "./plannermenus";
 
 /**
  * The planner: a project block opened over the whole window, the way the
@@ -595,14 +600,14 @@ function helpButton(): HTMLElement {
  * Gantt chart view
  * ------------------------------------------------------------------ */
 
-interface Column {
+export interface Column {
   field: TaskField | "id" | "mode" | "wbs";
   label: string;
   width: number;
   align?: "right";
 }
 
-const COLUMNS: Column[] = [
+export const COLUMNS: Column[] = [
   { field: "id", label: "", width: 36, align: "right" },
   { field: "mode", label: "", width: 24 },
   { field: "name", label: "Task Name", width: 250 },
@@ -614,7 +619,55 @@ const COLUMNS: Column[] = [
   { field: "percent", label: "% Done", width: 62, align: "right" },
 ];
 
-const SHEET_WIDTH = COLUMNS.reduce((total, column) => total + column.width, 0);
+/**
+ * Columns hidden from the task sheet (from a heading's right-click menu).
+ * A preference of the person, not of the plan, so it is kept in the
+ * view's storage rather than the file; Task Name always shows.
+ */
+const HIDDEN_KEY = "noter.planner.hiddenColumns";
+let hiddenColumns: Set<string> = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((entry): entry is string => typeof entry === "string" && entry !== "name") : []);
+  } catch {
+    return new Set<string>();
+  }
+})();
+
+export function columnShown(field: Column["field"]): boolean {
+  return !hiddenColumns.has(field);
+}
+
+function saveHidden(): void {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenColumns]));
+  } catch {
+    // Storage full or off: the choice lasts until the window closes.
+  }
+  paint("planner");
+}
+
+/** Shows or hides a column of the task sheet; Task Name stays. */
+export function toggleColumn(field: Column["field"]): void {
+  if (field === "name") return;
+  if (hiddenColumns.has(field)) hiddenColumns.delete(field);
+  else hiddenColumns.add(field);
+  saveHidden();
+}
+
+export function showAllColumns(): void {
+  hiddenColumns = new Set();
+  saveHidden();
+}
+
+/** The columns the sheet shows, in order. */
+function shownColumns(): Column[] {
+  return COLUMNS.filter((column) => columnShown(column.field));
+}
+
+function sheetWidth(): number {
+  return shownColumns().reduce((total, column) => total + column.width, 0);
+}
 
 function statusDay(project: Project): number {
   return dayNumber(project.statusDate && isIsoDate(project.statusDate) ? project.statusDate : todayIso());
@@ -658,6 +711,11 @@ function ganttView(project: Project): HTMLElement {
     ghead.scrollLeft = gbody.scrollLeft;
   });
   splitter.addEventListener("mousedown", (event) => startSplit(event, splitter));
+  // Below the last row: the empty sheet's menu (rows have their own).
+  gbody.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    emptyMenu(event.clientX, event.clientY);
+  });
   wireChart(cbody, project, chart.geometry);
   highlightLink(cbody);
 
@@ -776,7 +834,7 @@ function syncScroll(cbody: HTMLElement): void {
 }
 
 /** The outline's fold and unfold commands, shared by the toolbar and the row menu. */
-function outlineEntries(project: Project): MenuEntry[] {
+export function outlineEntries(project: Project): MenuEntry[] {
   const { summary } = outline(project.tasks);
   const depth = Math.max(1, ...project.tasks.filter((_, i) => summary[i]).map((task) => task.level + 1));
   const picked = state.plan.selection.length > 0;
@@ -945,7 +1003,7 @@ function tools(project: Project): HTMLElement {
         keys: "Del",
         variant: "danger",
         disabled: none,
-        run: () => removeSelected(),
+        run: () => confirmRemove(),
       }),
     ),
     h("span.pl-tools__fill", {}),
@@ -978,15 +1036,22 @@ const COLUMN_NAME: Partial<Record<Column["field"], string>> = { id: "Row", mode:
 function sheetHead(): HTMLElement {
   return h(
     "div.pl-row.pl-row--head",
-    { role: "row", "aria-rowindex": "1", style: { width: `${SHEET_WIDTH}px` } },
-    ...COLUMNS.map((column) =>
-      h("div.pl-cell", {
+    { role: "row", "aria-rowindex": "1", style: { width: `${sheetWidth()}px` } },
+    ...shownColumns().map((column) => {
+      const cell = h("div.pl-cell", {
         role: "columnheader",
         text: column.label,
+        title: "Right-click to sort, hide or choose columns",
         "aria-label": column.label ? null : COLUMN_NAME[column.field] ?? null,
         style: { width: `${column.width}px`, textAlign: column.align ?? "left" },
-      }),
-    ),
+        dataset: { field: column.field },
+      });
+      cell.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        columnMenu(event.clientX, event.clientY, column.field);
+      });
+      return cell;
+    }),
   );
 }
 
@@ -1094,7 +1159,7 @@ function nameCell(cell: HTMLElement, project: Project, task: ProjectTask, entry:
 }
 
 function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElement {
-  const holder = h("div.pl-sheet", { role: "none", style: { width: `${SHEET_WIDTH}px` } });
+  const holder = h("div.pl-sheet", { role: "none", style: { width: `${sheetWidth()}px` } });
   const overbooked = overallocatedTasks(project);
   const first = state.plan.selection[0];
   const relatives = first ? relatedTasks(project, first) : null;
@@ -1119,7 +1184,7 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
       ].filter(Boolean).join(" "),
       dataset: { task: task.id },
     });
-    for (const column of COLUMNS) {
+    for (const column of shownColumns()) {
       const cell = h("div.pl-cell", {
         role: "gridcell",
         style: { width: `${column.width}px`, textAlign: column.align ?? "left" },
@@ -1141,20 +1206,25 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
       } else if (column.field === "id") {
         cell.append(h("span.pl-grip", { text: "⠿", "aria-hidden": "true" }), h("span", { text: String(i + 1) }));
         cell.classList.add("pl-cell--id");
-        cell.title = "Drag to move the task (and its subtasks); further right puts it under the row above";
+        cell.title = "Drag to move the task and its subtasks: before, after, or onto another task to put it inside";
       } else {
         cell.textContent = cellText(project, task, column.field, i, entry);
       }
       row.appendChild(cell);
     }
-    // A press picks the row when let go where it was, and drags it once moved.
-    row.addEventListener("mousedown", (event) => {
+    // A press picks the row when let go where it was, and drags it once
+    // moved: before, after or into another task (plannerdrag.ts).
+    row.addEventListener("pointerdown", (event) => {
       const target = event.target as HTMLElement;
-      if (target.closest(".pl-cell__edit, .pl-caret")) return;
+      if (target.closest(".pl-cell__edit, .pl-caret") || editing) return;
       if (event.detail > 1) return;
-      startRowDrag(event, task.id, project);
+      startRowDrag(event, task.id, !!target.closest(".pl-grip"));
     });
-    row.addEventListener("contextmenu", (event) => rowMenu(event, project, task.id));
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      taskMenu(event.clientX, event.clientY, task.id);
+    });
     row.addEventListener("dblclick", (event) => {
       const field = (event.target as HTMLElement).closest<HTMLElement>("[data-field]")?.dataset.field as Column["field"] | undefined;
       if (!field || field === "id" || field === "mode" || field === "wbs") return;
@@ -1279,177 +1349,6 @@ function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInp
   return input;
 }
 
-/* --------------------------- dragging rows --------------------------- */
-
-/**
- * Rows drag to reorder the outline, from anywhere on the row: a ghost
- * says what is moving, the drop line where it lands and how deep —
- * further right puts it under the row above. A picked run of rows moves
- * together. The sheet scrolls itself near its edges.
- */
-function startRowDrag(event: MouseEvent, id: string, project: Project): void {
-  if (event.button !== 0 || editing) return;
-  const gbody = (event.currentTarget as HTMLElement).closest<HTMLElement>(".pl-gbody");
-  const cbody = body.querySelector<HTMLElement>(".pl-cbody");
-  if (!gbody || !cbody) return;
-  const startX = event.clientX;
-  const startY = event.clientY;
-  let live = false;
-  let line: HTMLElement | null = null;
-  let ghost: HTMLElement | null = null;
-  let target: { beforeId: string | null; level: number } | null = null;
-  let pointer = { x: startX, y: startY };
-  let scroller = 0;
-  const rows = visibleTasks(project, { filter: state.plan.filter });
-  const ids = rows.map((i) => project.tasks[i]!.id);
-  // Dragging a picked row takes the whole pick; any other row goes alone.
-  const moving = state.plan.selection.includes(id) && state.plan.selection.length > 1 ? [...state.plan.selection] : [id];
-  const { end } = outline(project.tasks);
-  const inside = new Set<string>();
-  for (const movingId of moving) {
-    const at = project.tasks.findIndex((task) => task.id === movingId);
-    for (let i = at; i >= 0 && i < end[at]!; i += 1) inside.add(project.tasks[i]!.id);
-  }
-  const nameLeft = COLUMNS[0]!.width + COLUMNS[1]!.width;
-
-  const place = () => {
-    const box = gbody.getBoundingClientRect();
-    const y = pointer.y - box.top + gbody.scrollTop;
-    const at = Math.max(0, Math.min(rows.length, Math.round(y / ROW)));
-    const above = at > 0 ? project.tasks[rows[at - 1]!]! : null;
-    const x = pointer.x - box.left + gbody.scrollLeft;
-    const wanted = Math.max(1, Math.round((x - nameLeft - 18) / 14) + 1);
-    const level = Math.min(above ? above.level + 1 : 1, wanted);
-    const beforeId = at < rows.length ? ids[at]! : null;
-    const blocked = beforeId !== null && inside.has(beforeId) && !moving.includes(beforeId);
-    target = blocked ? null : { beforeId, level };
-    line ??= gbody.appendChild(h("div.pl-dropline", {}));
-    line.classList.toggle("pl-dropline--blocked", blocked);
-    line.style.top = `${at * ROW - 1}px`;
-    line.style.left = `${nameLeft + (level - 1) * 14}px`;
-    if (ghost) {
-      ghost.style.left = `${pointer.x + 14}px`;
-      ghost.style.top = `${pointer.y + 10}px`;
-    }
-  };
-
-  // Near the top or bottom edge the sheet (and the chart with it) scrolls.
-  const tick = () => {
-    const box = gbody.getBoundingClientRect();
-    const edge = 28;
-    const speed = pointer.y < box.top + edge ? -(box.top + edge - pointer.y) : pointer.y > box.bottom - edge ? pointer.y - (box.bottom - edge) : 0;
-    if (speed) {
-      cbody.scrollTop += Math.max(-24, Math.min(24, speed / 2));
-      place();
-    }
-    scroller = requestAnimationFrame(tick);
-  };
-
-  const move = (moveEvent: MouseEvent) => {
-    pointer = { x: moveEvent.clientX, y: moveEvent.clientY };
-    if (!live) {
-      if (Math.abs(moveEvent.clientY - startY) + Math.abs(moveEvent.clientX - startX) < 5) return;
-      live = true;
-      document.body.classList.add("pl-dragging");
-      const first = project.tasks.find((task) => task.id === moving[0])!;
-      const extra = inside.size - 1;
-      ghost = document.body.appendChild(
-        h("div.pl-ghost", {
-          text: `\u2195 ${first.name || "(unnamed)"}${extra > 0 ? `  + ${extra} more` : ""}`,
-        }),
-      );
-      scroller = requestAnimationFrame(tick);
-    }
-    place();
-  };
-  const up = (upEvent: MouseEvent) => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
-    cancelAnimationFrame(scroller);
-    document.body.classList.remove("pl-dragging");
-    line?.remove();
-    ghost?.remove();
-    if (!live) {
-      if (upEvent.shiftKey) selectRange(id, ids);
-      else pick(id, upEvent.ctrlKey || upEvent.metaKey);
-      return;
-    }
-    const drop = target as { beforeId: string | null; level: number } | null;
-    if (drop) dropRows(moving, drop.beforeId, drop.level);
-    else toast("A task cannot go inside itself.", "error");
-  };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
-}
-
-/* ---------------------------- context menu ---------------------------- */
-
-/** What a right-click on a row or a bar offers: Project's own task menu. */
-function rowMenu(event: MouseEvent, project: Project, taskId: string): void {
-  event.preventDefault();
-  if (!state.plan.selection.includes(taskId)) {
-    state.plan.selection = [taskId];
-    paint("planner");
-  }
-  const task = project.tasks.find((entry) => entry.id === taskId);
-  if (!task) return;
-  const index = project.tasks.indexOf(task);
-  const { summary } = outline(project.tasks);
-  const isSummary = summary[index]!;
-  const picked = state.plan.selection.length;
-  const shut = project.view.collapsed.includes(taskId);
-  menuAt(event.clientX, event.clientY, [
-    { label: "Task details", run: () => {
-      state.plan.details = true;
-      paint("planner");
-      document.getElementById("pl-d-name")?.focus();
-    } },
-    { label: "Rename", shortcut: "F2", run: () => startEdit(taskId, "name") },
-    { separator: true },
-    { label: "Insert task above", run: () => addTaskAbove(taskId) },
-    { label: "Insert task below", shortcut: "Insert", run: () => addTask(false) },
-    { label: "Insert milestone below", shortcut: "Shift Insert", run: () => addTask(true) },
-    { label: "Insert recurring task below …", run: () => recurrenceDialog(project, null) },
-    { separator: true },
-    { label: "Indent", shortcut: "Alt Shift \u2192", run: () => indent() },
-    { label: "Outdent", shortcut: "Alt Shift \u2190", disabled: task.level <= 1, run: () => outdent() },
-    { label: "Move up", shortcut: "Alt Shift \u2191", run: () => move(-1) },
-    { label: "Move down", shortcut: "Alt Shift \u2193", run: () => move(1) },
-    { separator: true },
-    ...(isSummary
-      ? ([{ label: shut ? "Show its tasks" : "Fold its tasks", shortcut: shut ? "Alt \u2192" : "Alt \u2190", run: () => toggleCollapse(taskId) }] as MenuEntry[])
-      : []),
-    ...outlineEntries(project),
-    { separator: true },
-    { label: "Link the picked tasks", shortcut: `${MOD} F2`, disabled: picked < 2, run: () => linkSelected() },
-    { label: "Unlink", shortcut: `${MOD} Shift F2`, run: () => unlinkSelected() },
-    ...(!isSummary
-      ? ([
-          { separator: true },
-          {
-            label: task.milestone ? "Make it a task (1 day)" : "Make it a milestone",
-            run: () =>
-              patchTask(taskId, (t) => {
-                t.milestone = !t.milestone;
-                t.duration = t.milestone ? 0 : Math.max(1, t.duration);
-              }),
-          },
-          {
-            label: task.mode === "manual" ? "Auto schedule" : "Manually schedule",
-            run: () => patchTask(taskId, (t) => void (t.mode = t.mode === "manual" ? "auto" : "manual")),
-          },
-          {
-            label: "Split in the middle",
-            disabled: task.milestone || task.duration <= 0,
-            run: () => split(taskId, Math.max(1 / project.calendar.hoursPerDay, Math.round((task.duration / 2) * project.calendar.hoursPerDay) / project.calendar.hoursPerDay), 1),
-          },
-        ] as MenuEntry[])
-      : []),
-    { separator: true },
-    { label: picked > 1 ? `Delete ${picked} tasks` : "Delete task", shortcut: "Del", className: "danger", run: () => removeSelected() },
-  ]);
-}
-
 /**
  * The sheet's width beside the chart: what the splitter was dragged to,
  * but never more than two thirds of the planner, so a narrow planner
@@ -1466,7 +1365,7 @@ function startSplit(event: MouseEvent, splitter: HTMLElement): void {
   // From the width as shown, which the cap in `sheetColumns` may have narrowed.
   const startW = main.querySelector<HTMLElement>(".pl-gbody")?.getBoundingClientRect().width ?? state.plan.gridWidth;
   const move = (moveEvent: MouseEvent) => {
-    state.plan.gridWidth = Math.max(140, Math.min(SHEET_WIDTH + 2, startW + moveEvent.clientX - startX));
+    state.plan.gridWidth = Math.max(140, Math.min(sheetWidth() + 2, startW + moveEvent.clientX - startX));
     main.style.gridTemplateColumns = sheetColumns();
   };
   const up = () => {
@@ -1526,6 +1425,9 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
     const firstRect = barRects[0] ?? null;
     const startDay = dayNumber(task.start);
     const finishDay = dayNumber(task.finish);
+    // The first few pixels of a task's bar are its left end: dragging
+    // them moves the start and keeps the finish.
+    const begin = part === "bar" && !!firstRect && !task.milestone && atLeftEnd(firstRect, start.x);
     let live = false;
     let days = 0;
     let percent = task.percent;
@@ -1536,15 +1438,23 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
       if (!live && Math.abs(now.x - start.x) + Math.abs(now.y - start.y) < DRAG_THRESHOLD) return;
       live = true;
       days = Math.round((now.x - start.x) / geo.ppd);
-      if (part === "bar" || part === "summary") {
+      if (begin && firstRect) {
+        const x = parseFloat(firstRect.getAttribute("x")!);
+        const right = x + parseFloat(firstRect.getAttribute("width")!);
+        const left = Math.min(right - geo.ppd / 4, geo.x0 + (Math.min(startDay + days, finishDay) - geo.d0) * geo.ppd);
+        firstRect.setAttribute("x", String(left));
+        firstRect.setAttribute("width", String(right - left));
+        const from = Math.min(startDay + days, finishDay);
+        tip(moveEvent, `${task.name || "Task"}\nStart ${formatDate(isoDate(from), true)}\nFinish ${formatDate(task.finish, true)} (kept)`);
+      } else if (part === "bar" || part === "summary") {
         if (part === "summary") return;
         for (const piece of pieces) piece.setAttribute("transform", `translate(${days * geo.ppd} 0)`);
-        tip(moveEvent, `${task.name || "Task"}\nStart ${formatDate(isoDate(startDay + days), true)}`);
+        tip(moveEvent, `${task.name || "Task"}\nStart ${formatDate(isoDate(startDay + days), true)}\nFinish about ${formatDate(isoDate(finishDay + days), true)}`);
       } else if (part === "end" && barRect) {
         const x = parseFloat(barRect.getAttribute("x")!);
         const right = geo.x0 + (finishDay + 1 + days - geo.d0) * geo.ppd;
         barRect.setAttribute("width", String(Math.max(geo.ppd / 4, right - x)));
-        tip(moveEvent, `${task.name || "Task"}\nFinish ${formatDate(isoDate(Math.max(startDay, finishDay + days)), true)}`);
+        tip(moveEvent, `${task.name || "Task"}\nStart ${formatDate(task.start, true)} (kept)\nFinish ${formatDate(isoDate(Math.max(startDay, finishDay + days)), true)}`);
       } else if (part === "progress" && barRect && firstRect) {
         const x0 = parseFloat(firstRect.getAttribute("x")!);
         const w = parseFloat(barRect.getAttribute("x")!) + parseFloat(barRect.getAttribute("width")!) - x0;
@@ -1576,7 +1486,8 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
         pick(taskId, upEvent.ctrlKey || upEvent.metaKey);
         return;
       }
-      if (part === "bar" && days) dragStart(taskId, isoDate(startDay + days));
+      if (begin && days) dragBegin(taskId, isoDate(Math.min(startDay + days, finishDay)));
+      else if (part === "bar" && days) dragStart(taskId, isoDate(startDay + days));
       else if (part === "end" && days) dragFinish(taskId, isoDate(Math.max(startDay, finishDay + days)));
       else if (part === "progress" && percent !== task.percent) dragProgress(taskId, percent);
       else if (part === "link") {
@@ -1591,10 +1502,18 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
     window.addEventListener("mouseup", up);
   });
 
+  // Right-click: a link's menu, a bar's (the task's, plus its links to
+  // remove), a row's where it has no bar under the pointer, or the empty
+  // chart's below the last row.
   chart.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
     const target = event.target as Element;
-    const taskId = target.closest("[data-task]")?.getAttribute("data-task") ?? rowAt(geo, local(event).y);
-    if (taskId) rowMenu(event, project, taskId);
+    const linkKey = target.closest("[data-link]")?.getAttribute("data-link");
+    if (linkKey) return linkMenu(event.clientX, event.clientY, linkKey);
+    const onBar = target.closest("[data-task]")?.getAttribute("data-task");
+    const taskId = onBar ?? rowAt(geo, local(event).y);
+    if (taskId) taskMenu(event.clientX, event.clientY, taskId, !!onBar);
+    else emptyMenu(event.clientX, event.clientY);
   });
 
   chart.addEventListener("dblclick", (event) => {
@@ -1616,6 +1535,9 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
     if (event.buttons) return;
     const target = event.target as Element;
     const taskId = target.getAttribute("data-task");
+    // A resize cursor over a bar's left end, which drags the start.
+    const first = taskId && target.getAttribute("data-part") === "bar" ? svg.querySelector<SVGRectElement>(`.ng-bar[data-task="${taskId}"]`) : null;
+    chart.classList.toggle("pl-chart--begin", !!first && atLeftEnd(first, local(event).x));
     const linkKey = target.closest("[data-link]")?.getAttribute("data-link");
     if (linkKey) {
       const [from, to] = linkKey.split(">");
@@ -1650,6 +1572,13 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
   chart.addEventListener("mouseleave", () => hideTip());
 }
 
+/** Whether `x` (in the chart's SVG) is on the left end of a bar drawn by `rect`. */
+function atLeftEnd(rect: SVGRectElement, x: number): boolean {
+  const left = parseFloat(rect.getAttribute("x") ?? "0");
+  const width = parseFloat(rect.getAttribute("width") ?? "0");
+  return width >= 14 && x >= left - 2 && x <= left + 5;
+}
+
 function highlightLink(cbody: HTMLElement): void {
   const key = state.plan.link;
   if (!key) return;
@@ -1661,7 +1590,7 @@ function highlightLink(cbody: HTMLElement): void {
   }
 }
 
-function linkDialog(key: string): void {
+export function linkDialog(key: string): void {
   const project = plan();
   if (!project) return;
   const [from, to] = key.split(">") as [string, string];
@@ -1794,6 +1723,20 @@ function paintWindow(cbody: HTMLElement): void {
   const right = Math.min(100, ((last - start) / total) * 100);
   frame.style.left = `${left}%`;
   frame.style.width = `${Math.max(0, right - left)}%`;
+}
+
+/** Scrolls the chart to today (the plan's status date, when it has one). */
+export function scrollToToday(): void {
+  const project = plan();
+  if (project) scrollToDay(statusDay(project));
+}
+
+/** Shows the task form under the chart for one task, and puts the focus in its name. */
+export function openDetails(taskId: string): void {
+  state.plan.details = true;
+  state.plan.selection = [taskId];
+  paint("planner");
+  document.getElementById("pl-d-name")?.focus();
 }
 
 function scrollToDay(day: number): void {
@@ -2217,7 +2160,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
 }
 
 /** The swatches a bar can be given, with names a screen reader can say. */
-const SWATCHES: [string, string][] = [
+export const SWATCHES: [string, string][] = [
   ["#3b6ea8", "Blue"],
   ["#b4532a", "Rust"],
   ["#2b8a6c", "Green"],
@@ -2714,6 +2657,26 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
       else linkSelected();
       return true;
     }
+    // Duplicate, copy, cut and paste tasks, on the sheet (a field's own
+    // copy and paste are left alone: `inText` returned above).
+    if (onSheet && state.plan.tab === "gantt" && !event.shiftKey && !event.altKey) {
+      if (lower === "d" && state.plan.selection.length) {
+        duplicateSelected();
+        return true;
+      }
+      if (lower === "c" && state.plan.selection.length && !window.getSelection()?.toString()) {
+        copySelected();
+        return true;
+      }
+      if (lower === "x" && state.plan.selection.length) {
+        cutSelected();
+        return true;
+      }
+      if (lower === "v" && canPaste()) {
+        pasteTasks();
+        return true;
+      }
+    }
     if (key === "=" || key === "+" || key === "-") {
       const order = GANTT_SCALES;
       const at = order.indexOf(project.view.scale) + (key === "-" ? 1 : -1);
@@ -2752,6 +2715,12 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
     return true;
   }
 
+  // The menu key, or Shift F10: the picked row's right-click menu.
+  if ((key === "ContextMenu" || (key === "F10" && event.shiftKey)) && state.plan.tab === "gantt") {
+    menuForPick();
+    return true;
+  }
+
   switch (key) {
     case "Insert":
       addTask(event.shiftKey);
@@ -2760,7 +2729,7 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
     case "Backspace":
       if (key === "Backspace" && !onSheet) return false;
       if (state.plan.link) unlink(state.plan.link);
-      else if (state.plan.selection.length) removeSelected();
+      else if (state.plan.selection.length) confirmRemove();
       else return false;
       return true;
     case "ArrowDown":
@@ -2817,7 +2786,7 @@ function revealRow(id: string): void {
  * ------------------------------------------------------------------ */
 
 /** Project's Recurring Task Information: a new one, or the rule of an existing one. */
-function recurrenceDialog(project: Project, summary: ProjectTask | null): void {
+export function recurrenceDialog(project: Project, summary: ProjectTask | null): void {
   const hpd = project.calendar.hoursPerDay;
   const rule: Recurrence = summary?.recurrence
     ? { ...summary.recurrence, weekdays: [...summary.recurrence.weekdays] }

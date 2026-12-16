@@ -38,6 +38,7 @@ import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DI
 import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
 import { vaultHandlers } from "./vaultrpc";
+import { workspaceHandlers } from "./workspacerpc";
 import { renderPlantUml } from "./plantuml";
 import type {
   AppRPC,
@@ -609,6 +610,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       /* Markdown vaults and JSON Canvas */
       ...vaultHandlers,
+
+      /* The workspace index */
+      ...workspaceHandlers,
     },
     messages: {
       logToBun: ({ msg }: { msg: string }) => {

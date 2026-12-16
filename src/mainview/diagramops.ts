@@ -18,8 +18,17 @@ import {
   nodeById,
   rectOf,
   withGroups,
+  type BoxElement,
+  type Rect,
 } from "../shared/diagram";
 import { autoLayout, type LayoutKind } from "../shared/layout";
+import {
+  alignRects,
+  defaultNodeSize,
+  distributeRects,
+  dropTopLeft,
+  type AlignHow,
+} from "../shared/studiogeom";
 import { ICONS } from "../shared/icons";
 import { baseName, resolveCable, uniqueName, wiredLink } from "../shared/network";
 import { entityWidth } from "../shared/render";
@@ -30,7 +39,9 @@ import {
   type Endpoint,
   type EntityElement,
   type LegendEntry,
+  type LinkElement,
   type NodeElement,
+  type NodeShape,
 } from "../shared/types";
 import { toast } from "./dom";
 import { activeDiagram, begin, commit, edit, paint, state } from "./state";
@@ -112,21 +123,28 @@ export function change(mutate: (diagram: Diagram) => void, ...panes: Parameters<
   commit(...(panes.length ? panes : (["canvas", "inspector"] as const)));
 }
 
-export function addNode(x: number, y: number): string | null {
+/**
+ * Drops a node with its top-left corner at `x`, `y`. The shape and icon
+ * default to what the palette has armed.
+ */
+export function addNode(
+  x: number,
+  y: number,
+  shape: NodeShape = state.dia.shape,
+  icon: string | null = state.dia.icon,
+): string | null {
   const current = diagram();
   if (!current) return null;
   // A network device's icon makes a device rather than a box with an
   // icon in it: see `addDevice`.
-  if (state.dia.icon && ICONS[state.dia.icon]?.role) return addDevice(state.dia.icon, x, y);
-  const round = state.dia.shape === "circle";
+  if (icon && ICONS[icon]?.role) return addDevice(icon, x, y);
   const node = makeNode({
     x,
     y,
-    shape: state.dia.shape,
-    icon: state.dia.icon,
+    shape,
+    icon,
     label: "Node",
-    w: round ? 120 : 180,
-    h: round ? 120 : 90,
+    ...defaultNodeSize(shape),
   });
   change((d) => {
     d.elements.push(node);
@@ -316,6 +334,17 @@ export function connect(fromId: string, toId: string): void {
 
 export function deleteSelected(): void {
   if (!state.dia.selection.size) return;
+  const current = diagram();
+  // A locked box stays, and stays picked, so it is clear what was kept.
+  const kept = current ? current.elements.filter((element) => isLocked(element) && state.dia.selection.has(element.id)) : [];
+  if (kept.length) {
+    for (const element of kept) state.dia.selection.delete(element.id);
+    toast(`${kept.length} locked element${kept.length === 1 ? " was" : "s were"} kept`, "info");
+    if (!state.dia.selection.size) {
+      state.dia.selection = new Set(kept.map((element) => element.id));
+      return;
+    }
+  }
   change((d) => {
     const gone = state.dia.selection;
     d.elements = d.elements.filter((element) => {
@@ -330,6 +359,7 @@ export function deleteSelected(): void {
       return true;
     });
     gone.clear();
+    for (const element of kept) state.dia.selection.add(element.id);
   });
 }
 
@@ -577,7 +607,7 @@ export function nudge(dx: number, dy: number): void {
   if (!state.dia.selection.size) return;
   change((d) => {
     for (const element of d.elements) {
-      if (!state.dia.selection.has(element.id)) continue;
+      if (!state.dia.selection.has(element.id) || isLocked(element)) continue;
       if (isBox(element)) {
         element.x += dx;
         element.y += dy;
@@ -611,4 +641,184 @@ export function boundsOfSelection(): ReturnType<typeof rectOf> | null {
     w: Math.max(...rects.map((rect) => rect.x + rect.w)) - x,
     h: Math.max(...rects.map((rect) => rect.y + rect.h)) - y,
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * Locking
+ * ------------------------------------------------------------------ */
+
+/** A locked box is not moved, resized, nudged or deleted by the studio. */
+export function isLocked(element: DiagramElement): boolean {
+  return element.kind !== "link" && element.locked === true;
+}
+
+/** Locks every picked box, or unlocks them all when they all are. */
+export function toggleLockSelected(): void {
+  const boxes = selected().filter(isBox);
+  if (!boxes.length) return;
+  const lock = !boxes.every(isLocked);
+  change((d) => {
+    for (const element of d.elements) {
+      if (!state.dia.selection.has(element.id) || !isBox(element)) continue;
+      if (lock) element.locked = true;
+      else delete element.locked;
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Aligning and spreading the selection
+ * ------------------------------------------------------------------ */
+
+/** The picked boxes that are free to move, with the rects they are drawn in. */
+function movableBoxes(): { element: BoxElement; rect: Rect }[] {
+  const current = diagram();
+  if (!current) return [];
+  return selected()
+    .filter((element): element is BoxElement => isBox(element) && !isLocked(element))
+    .map((element) => ({ element, rect: rectOf(element, current) }));
+}
+
+export function alignSelected(how: AlignHow): void {
+  const boxes = movableBoxes();
+  if (boxes.length < 2) return;
+  const spots = alignRects(boxes.map((box) => box.rect), how);
+  change(() => moveBy(boxes, spots));
+}
+
+export function distributeSelected(axis: "x" | "y"): void {
+  const boxes = movableBoxes();
+  if (boxes.length < 3) return;
+  const spots = distributeRects(boxes.map((box) => box.rect), axis);
+  change(() => moveBy(boxes, spots));
+}
+
+/** Moves each box so its drawn rect's corner lands on its spot. */
+function moveBy(boxes: { element: BoxElement; rect: Rect }[], spots: { x: number; y: number }[]): void {
+  boxes.forEach((box, index) => {
+    const spot = spots[index]!;
+    box.element.x += spot.x - box.rect.x;
+    box.element.y += spot.y - box.rect.y;
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Restyling from the context menu
+ * ------------------------------------------------------------------ */
+
+/** Gives every picked node another outline shape. */
+export function setShapeSelected(shape: NodeShape): void {
+  state.dia.shape = shape;
+  if (!selected().some((element) => element.kind === "node")) return;
+  change((d) => {
+    for (const element of d.elements) {
+      if (state.dia.selection.has(element.id) && element.kind === "node") element.shape = shape;
+    }
+  }, "canvas", "inspector", "palette");
+}
+
+/**
+ * Colours the selection from one hue: a pale wash inside, the strong
+ * ink on the line. Each kind takes the hue where it has room for it.
+ */
+export function colourSelected(hue: { wash: string; ink: string }): void {
+  if (!state.dia.selection.size) return;
+  change((d) => {
+    for (const element of d.elements) {
+      if (!state.dia.selection.has(element.id)) continue;
+      switch (element.kind) {
+        case "node":
+          element.fill = hue.wash;
+          element.stroke = hue.ink;
+          break;
+        case "zone":
+          element.fill = hue.ink;
+          element.stroke = hue.ink;
+          element.labelColor = hue.ink;
+          break;
+        case "text":
+          element.color = hue.ink;
+          break;
+        case "link":
+          element.stroke = hue.ink;
+          break;
+        default:
+          break;
+      }
+    }
+  });
+}
+
+/** Sets the same fields on every picked link. */
+export function restyleLinks(patch: Partial<Pick<LinkElement, "router" | "arrowStart" | "arrowEnd" | "dash" | "strokeWidth" | "label">>): void {
+  if (!selected().some((element) => element.kind === "link")) return;
+  change((d) => {
+    for (const element of d.elements) {
+      if (state.dia.selection.has(element.id) && element.kind === "link") Object.assign(element, patch);
+    }
+  });
+}
+
+/**
+ * Turns the picked links round: the ends swap, the midpoints run the
+ * other way, and so the arrowhead now points back where it came from.
+ */
+export function reverseLinks(): void {
+  if (!selected().some((element) => element.kind === "link")) return;
+  change((d) => {
+    for (const element of d.elements) {
+      if (!state.dia.selection.has(element.id) || element.kind !== "link") continue;
+      [element.from, element.to] = [element.to, element.from];
+      [element.fromPort, element.toPort] = [element.toPort, element.fromPort];
+      element.points.reverse();
+      element.dce = element.dce === "from" ? "to" : "from";
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Adding what the palette offers
+ * ------------------------------------------------------------------ */
+
+/** Something on the palette that can be put on the canvas. */
+export type PaletteItem =
+  | { kind: "shape"; shape: NodeShape }
+  | { kind: "icon"; icon: string }
+  | { kind: "tool"; tool: "node" | "text" | "zone" | "entity" | "rack" | "legend" };
+
+/**
+ * Puts a palette item on the canvas with its middle at `centre` (in
+ * drawing coordinates), selects it, and returns its id. One undo step.
+ */
+export function addPaletteItem(item: PaletteItem, centre: { x: number; y: number }): string | null {
+  const current = diagram();
+  if (!current) return null;
+  const x = Math.round(centre.x);
+  const y = Math.round(centre.y);
+  let id: string | null = null;
+  if (item.kind === "shape") id = addNode(x, y, item.shape, null);
+  else if (item.kind === "icon") id = ICONS[item.icon]?.role ? addDevice(item.icon, x, y) : addNode(x, y, state.dia.shape, item.icon);
+  else if (item.tool === "node") id = addNode(x, y);
+  else if (item.tool === "text") id = addCaption(x, y);
+  else if (item.tool === "zone") id = addZone(x, y);
+  else if (item.tool === "entity") id = addEntity(x, y);
+  else if (item.tool === "rack") id = addRack(x, y);
+  else id = addLegend(x, y);
+  if (id) centreOn(id, centre);
+  return id;
+}
+
+/**
+ * Moves a freshly added element so its middle sits on `centre`. The
+ * add already took the undo step, so this only touches the document.
+ */
+function centreOn(id: string, centre: { x: number; y: number }): void {
+  const current = diagram();
+  const element = current?.elements.find((entry) => entry.id === id);
+  if (!current || !element || !isBox(element)) return;
+  const spot = dropTopLeft(centre, { w: element.w, h: element.h }, current.canvas);
+  element.x = spot.x;
+  element.y = spot.y;
+  if (current.canvas.autoFit) growCanvas(current);
+  commit("canvas", "inspector", "palette", "doc");
 }
