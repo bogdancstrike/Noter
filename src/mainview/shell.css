@@ -319,9 +319,28 @@ body:not(.page-paper) #doc .sheet {
   background: var(--accent-soft);
 }
 
-/* Hidden sidebar: a slim strip to bring it back. */
+/* Hidden sidebar: a slim strip stays where it was, to bring it back. */
 body.sidebar-hidden #body {
-  grid-template-columns: 0 1fr;
+  grid-template-columns: 40px 1fr;
+}
+
+body.sidebar-hidden #sidebar {
+  visibility: visible;
+  overflow: hidden;
+}
+
+body.sidebar-hidden #sidebar > :not(.side__rail),
+body:not(.sidebar-hidden) .side__rail {
+  display: none !important;
+}
+
+.side__rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  height: 100%;
 }
 
 /* ------------------------------------------------------------------
@@ -1592,4 +1611,19 @@ input[type="search"] {
 
 .vault__tree.drop-inside {
   border-radius: 6px;
+}
+
+/* Renaming in place, in either sidebar tree. */
+.inline-rename {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 1px 6px;
+  margin: -2px 0;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg, var(--panel));
+  color: var(--text);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
 }

@@ -44,7 +44,7 @@ import {
 } from "../shared/pagetree";
 import { plainText } from "../shared/richtext";
 import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
-import { clear, h, menu, menuAt, modal, type MenuEntry } from "./dom";
+import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
 import { clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
 import { pagesFor, templateGallery } from "./templategallery";
@@ -567,12 +567,17 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
       draggable: "true",
       dataset: { page: page.id },
       title: folder ? `${page.folderKind} · drag to move, or drop pages onto it` : "Drag to move: drop on a page to put it inside, near its edge to put it beside",
-      onClick: () => {
+      onClick: (event: MouseEvent) => {
+        // Double-click renames in place (the caret folds and unfolds).
+        if (isSecondClick(`page:${page.id}`) && !(event.target as HTMLElement).closest(".tree__caret, .tree__acts")) {
+          const fresh = document.querySelector<HTMLElement>(`#tree-${page.id} .tree__title`);
+          if (fresh) inlineRename(fresh, page.title, (name) => pages.rename(page.id, name));
+          return;
+        }
         cursorId = page.id;
         closeSettings();
         pages.select(page.id);
       },
-      onDblclick: () => parent && pages.toggleCollapsed(page.id),
     },
     caret,
     h("span.tree__icon", {

@@ -511,3 +511,54 @@ export function modal(
     target?.focus();
   });
 }
+
+/**
+ * Renames in place: swaps `label` for a text box holding `current`, all
+ * selected. Enter or leaving the box keeps the new name (when it is not
+ * empty and differs), Esc puts the label back unchanged. Keys and clicks
+ * stay in the box, so the tree around it does not react to them.
+ */
+export function inlineRename(label: HTMLElement, current: string, commit: (name: string) => void): void {
+  const row = label.closest<HTMLElement>("[draggable]");
+  const input = h("input.inline-rename", { value: current, "aria-label": "New name", spellcheck: "false" }) as HTMLInputElement;
+  let done = false;
+  const finish = (keep: boolean) => {
+    if (done) return;
+    done = true;
+    if (row) row.draggable = true;
+    const name = input.value.trim();
+    input.replaceWith(label);
+    if (keep && name && name !== current) commit(name);
+    else (row ?? label).focus?.();
+  };
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  for (const type of ["click", "dblclick", "mousedown", "contextmenu"]) input.addEventListener(type, (event) => event.stopPropagation());
+  input.addEventListener("blur", () => finish(true));
+  if (row) row.draggable = false;
+  label.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+let lastClick = { key: "", at: 0 };
+
+/**
+ * Whether this click is the second of a double-click on the same thing
+ * (`key`). The browser's own dblclick is lost when the first click
+ * repaints the row, as the sidebar trees do, so they count for themselves.
+ */
+export function isSecondClick(key: string, within = 450): boolean {
+  const now = Date.now();
+  const second = lastClick.key === key && now - lastClick.at < within;
+  lastClick = second ? { key: "", at: 0 } : { key, at: now };
+  return second;
+}

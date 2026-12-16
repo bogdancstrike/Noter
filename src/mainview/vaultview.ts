@@ -20,7 +20,7 @@
 import type { VaultListing, VaultNode } from "../shared/types";
 import { iconSvg } from "../shared/icons";
 import { templateById } from "../shared/notetemplates";
-import { clear, h, menuAt, modal, toast, type MenuEntry } from "./dom";
+import { clear, h, inlineRename, isSecondClick, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { file, rpc, state } from "./state";
 import { QUICK_TEMPLATES } from "./sidebar";
 import { docFor, templateGallery, type TemplateChoice } from "./templategallery";
@@ -239,7 +239,16 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       dataset: { path: node.path, kind: node.kind },
       style: { "--depth": String(level - 1) },
       draggable: "true",
-      onClick: () => activate(node),
+      onClick: () => {
+        // Double-click renames in place.
+        if (isSecondClick(`file:${node.path}`)) {
+          // Undo what the first click did to a folder (it opened or closed it).
+          if (node.kind === "folder") activate(node);
+          startRename(node);
+          return;
+        }
+        activate(node);
+      },
       onDragstart: (event: DragEvent) => {
         dragging = node.path;
         event.dataTransfer?.setData("text/plain", node.path);
@@ -258,6 +267,12 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     h("span.vault__icon", { html: ICON[node.kind] }),
     h("span.vault__label", { text: shownName(node) }),
   );
+  row.addEventListener("keydown", (event) => {
+    if (event.key === "F2") {
+      event.preventDefault();
+      startRename(node);
+    }
+  });
   row.addEventListener("dragover", (event) => {
     const into = dropFolder(node);
     if (!dragging || !into || !canDrop(dragging, into)) return;
@@ -377,6 +392,30 @@ function clearDropMarks(): void {
   document.querySelectorAll(".vault .drop-inside, .vault__row--dragging").forEach((el) => el.classList.remove("drop-inside", "vault__row--dragging"));
 }
 
+/** Renames a row in place (double-click, F2 or the menu), on disk. */
+function startRename(node: VaultNode): void {
+  const label = [...document.querySelectorAll<HTMLElement>(".vault__row")]
+    .find((row) => row.dataset.path === node.path)
+    ?.querySelector<HTMLElement>(".vault__label");
+  if (!label) return;
+  inlineRename(label, shownName(node), (name) => void renameTo(node.path, name));
+}
+
+async function renameTo(path: string, name: string): Promise<void> {
+  const result = await rpc.vaultRename({ path, name });
+  if (!result.path) {
+    toast(result.message || "Could not rename it", "error");
+    return;
+  }
+  if (state.path === path) state.path = result.path;
+  else if (state.path?.startsWith(`${path}/`)) state.path = result.path + state.path.slice(path.length);
+  if (open.delete(path)) open.add(result.path);
+  if (targetFolder === path) targetFolder = result.path;
+  focusPath = result.path;
+  saveOpen();
+  await refreshVault();
+}
+
 async function moveTo(path: string, folder: string): Promise<void> {
   dragging = null;
   clearDropMarks();
@@ -479,6 +518,9 @@ function folderMenu(folder: string): MenuEntry[] {
     },
     { label: "Folder…", icon: ic("lucide:folder"), run: at(() => void newEntry("folder")) },
     { group: "Folder" },
+    ...(folder !== listing?.root
+      ? [{ label: "Rename…", shortcut: "F2", run: () => { const node = findNode(folder); if (node) startRename(node); } }]
+      : []),
     { label: "Reveal in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: folder }) },
     { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(folder) },
     { label: "Refresh", run: () => void refreshVault() },
@@ -492,6 +534,7 @@ function nodeMenu(node: VaultNode): MenuEntry[] {
   return [
     { group: shownName(node) },
     { label: "Open", icon: ic("lucide:file-text"), run: () => void file.open(node.path) },
+    { label: "Rename…", shortcut: "F2", run: () => startRename(node) },
     { label: "Reveal in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
     { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(node.path) },
   ];

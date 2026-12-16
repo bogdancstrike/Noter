@@ -17,6 +17,7 @@ import {
   writeMarkdownFile,
   writeMarkdownVault,
   moveInVault,
+  renameInVault,
 } from "./vault";
 import type { NoterDoc, SaveResult, VaultListing, VaultPick } from "../shared/types";
 
@@ -136,6 +137,15 @@ export const vaultHandlers = {
     try {
       const moved = moveInVault(getSettings().vaultFolder, path, folder);
       return { path: moved, message: `Moved ${basename(moved)} to ${basename(folder)}` };
+    } catch (error) {
+      return { path: null, message: errorText(error) };
+    }
+  },
+
+  vaultRename: ({ path, name }: { path: string; name: string }): { path: string | null; message: string } => {
+    try {
+      const renamed = renameInVault(getSettings().vaultFolder, path, name);
+      return { path: renamed, message: `Renamed to ${basename(renamed)}` };
     } catch (error) {
       return { path: null, message: errorText(error) };
     }

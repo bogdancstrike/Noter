@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInVault, listVault, moveInVault, readMarkdownFile, readVaultFolder, writeCanvasFile, writeMarkdownVault } from "./vault";
+import { createInVault, listVault, moveInVault, renameInVault, readMarkdownFile, readVaultFolder, writeCanvasFile, writeMarkdownVault } from "./vault";
 import { diagramBlock, emptyDoc, newFolder, newPage, paragraph } from "../shared/document";
 import { emptyDiagram, makeNode } from "../shared/diagram";
 
@@ -154,5 +154,23 @@ describe("moving within the vault", () => {
     // Nothing outside the vault, and not the vault itself.
     expect(() => moveInVault(root, join(root, "note.md"), tmpdir())).toThrow();
     expect(() => moveInVault(root, root, join(root, "b"))).toThrow();
+  });
+});
+
+describe("renaming within the vault", () => {
+  test("keeps the file's kind, never overwrites, stays inside", () => {
+    const root = scratch();
+    mkdirSync(join(root, "docs"));
+    writeFileSync(join(root, "a.noter.html"), "x");
+    writeFileSync(join(root, "b.noter.html"), "y");
+    writeFileSync(join(root, "c.md"), "# C");
+
+    expect(renameInVault(root, join(root, "a.noter.html"), "Plan")).toBe(join(root, "Plan.noter.html"));
+    expect(renameInVault(root, join(root, "c.md"), "Notes")).toBe(join(root, "Notes.md"));
+    expect(renameInVault(root, join(root, "docs"), "Design docs")).toBe(join(root, "Design docs"));
+    expect(() => renameInVault(root, join(root, "Plan.noter.html"), "b")).toThrow(/already exists/);
+    expect(readFileSync(join(root, "b.noter.html"), "utf8")).toBe("y");
+    expect(() => renameInVault(root, join(root, "Plan.noter.html"), "  ")).toThrow();
+    expect(() => renameInVault(root, root, "x")).toThrow();
   });
 });

@@ -605,3 +605,25 @@ export function moveInVault(root: string, path: string, folder: string): string 
   renameSync(from, target);
   return target;
 }
+
+/**
+ * The explorer's rename: a new name for a file or folder of the vault,
+ * in the same folder. A note keeps its `.noter.html` (Markdown its `.md`,
+ * a canvas its `.canvas`) when the new name leaves it out. Never writes
+ * over anything.
+ */
+export function renameInVault(root: string, path: string, name: string): string {
+  const from = resolve(path);
+  if (!inside(root, from) || from === resolve(root)) throw new Error("Only files inside the vault can be renamed.");
+  if (!existsSync(from)) throw new Error(`${basename(from)} is no longer there.`);
+  const ending = statSync(from).isDirectory() ? "" : (/\.noter\.(html|json)$|\.(md|markdown|canvas)$/i.exec(basename(from))?.[0] ?? "");
+  let clean = safeFileName(name.trim());
+  if (!clean) throw new Error("The name cannot be empty.");
+  if (ending && !clean.toLowerCase().endsWith(ending.toLowerCase())) clean += ending;
+  const target = join(dirname(from), clean);
+  if (target === from) return from;
+  // A change of case only is fine on a case-insensitive disk.
+  if (existsSync(target) && target.toLowerCase() !== from.toLowerCase()) throw new Error(`${clean} already exists there.`);
+  renameSync(from, target);
+  return target;
+}

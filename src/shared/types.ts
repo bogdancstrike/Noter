@@ -1831,6 +1831,11 @@ export type AppRPC = {
         params: { path: string; folder: string };
         response: { path: string | null; message: string };
       };
+      /** Renames a vault file or folder in place (never overwrites). */
+      vaultRename: {
+        params: { path: string; name: string };
+        response: { path: string | null; message: string };
+      };
     };
     messages: {
       logToBun: { msg: string };

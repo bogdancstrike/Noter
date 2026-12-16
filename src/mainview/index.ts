@@ -785,6 +785,36 @@ function paintSidebar(): void {
       }),
     ),
     body,
+    // Shown only while the sidebar is hidden (CSS): a slim strip where it
+    // was, with the way back to it.
+    h(
+      "div.side__rail",
+      {},
+      h("button.side__btn", {
+        html: uiIcon("panel-left", 15),
+        title: `Show the sidebar (${modKey} \\)`,
+        "aria-label": "Show the sidebar",
+        onClick: () => toggleSidebar(false),
+      }),
+      h("button.side__btn", {
+        html: iconSvg("lucide:files", 15),
+        title: "Pages",
+        "aria-label": "Show the pages",
+        onClick: () => {
+          toggleSidebar(false);
+          setSideTab("pages");
+        },
+      }),
+      h("button.side__btn", {
+        html: iconSvg("lucide:folder-tree", 15),
+        title: "Files",
+        "aria-label": "Show the files",
+        onClick: () => {
+          toggleSidebar(false);
+          setSideTab("files");
+        },
+      }),
+    ),
   );
   if (sideTab === "files") paintVault(body);
   else paintPageTree(body);
