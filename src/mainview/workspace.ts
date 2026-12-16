@@ -19,7 +19,8 @@
  * Reveal.
  */
 import type { ItemRef, NoteKey } from "../shared/itemref";
-import type { WorkspaceOccurrence } from "../shared/types";
+import type { WorkspaceOccurrence, WorkspaceSearchParams } from "../shared/types";
+import type { PageFact, TextHit } from "../shared/workspacequery";
 import type {
   ActivityOptions,
   WorkspaceActivity,
@@ -111,4 +112,16 @@ export async function workspaceOccurrences(
 ): Promise<{ occurrences: WorkspaceOccurrence[]; truncated: boolean }> {
   await flushWorkspace();
   return rpc.workspaceOccurrences({ target, ...options });
+}
+
+/** One flat record per page in scope (empty refs: every page), for Analytics and the health checks. */
+export async function workspacePages(refs: ItemRef[]): Promise<PageFact[]> {
+  await flushWorkspace();
+  return (await rpc.workspacePages({ refs })).pages;
+}
+
+/** Pages whose text holds every word of `query`, with a snippet of the first match (the graph's Find). */
+export async function workspaceSearch(params: WorkspaceSearchParams): Promise<{ hits: TextHit[]; truncated: boolean }> {
+  await flushWorkspace();
+  return rpc.workspaceSearch(params);
 }

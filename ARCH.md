@@ -70,6 +70,8 @@ handlers in `index.ts`)
 | `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
 | `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
 | `projectfiles.ts`, `pdf.ts`, `docx.ts`, `xlsx.ts`, `zip.ts` | Project files through MPXJ, the PDF export through WeasyPrint, the Word and Excel exports, and the zip they are written with. |
+| `presetexport.ts` | Exporting with an export preset: the themed PDF (`presetHtml` through `writeHtmlPdf`), Word (`applyPreset` plus `DocxStyle`: heading font and colour, three-slot header/footer with PAGE/NUMPAGES fields), the themed HTML note. |
+| `publish.ts`, `publishrpc.ts` | "Publish as a static site": `writeSite` writes the built files into a folder (safe relative paths only; a non-empty folder without a Noter `site.json` needs confirming; files the previous build listed and this one dropped are removed); the `publishSite` handler, spread into `index.ts`. |
 
 **`src/mainview/`** (the webview; no framework, `dom.ts` provides `h()`,
 menus, modals and toasts; `state.ts` the store, sessions and undo; `index.ts`
@@ -78,6 +80,7 @@ boots and wires everything)
 | Module | What it does |
 | --- | --- |
 | `editor.ts` | The sheet: every block's view (`blockView`) and the editing around it. |
+| `commentsview.ts` | Review comments, Word-style: the margin beside the sheet (`withComments`; cards aligned to their words by `stackCards`, a connector to the active one, a slide-over when narrow), add / reply / edit / delete / resolve (one undo step each), highlights as a stylesheet keyed by thread id (never written into the text), `Ctrl Alt M`, `Ctrl Alt ↓ ↑`, `F6`, View › Comments and the palette's "Comments" group; "Go to a comment…" opens through `reveal`. |
 | `sidebar.ts` | The open note's page tree, drawn inside the explorer under the note's row (`pageTree`, `pageTreeButtons`): the note's pages as a tree of directories (pages with a named kind) and pages, read through `shared/pagetree.ts`; fold, drag (before, after, inside), keyboard, filter, rename in place, right-click quick create; the outline of the page in front. Every change goes through `pages` in `state.ts`. |
 | `vaultview.ts` | The explorer, the sidebar's one tree (docs/PLATFORM.md §6): "Open notes" (outside the vault, unsaved), then the vault folder (`vaultFolder` setting, `~/Noter` by default) as folders › notes (`.noter.html`, `.md`, `.canvas`), the note in front unfolding into its pages (`sidebar.ts`); one filter for files and pages; every row an ItemRef in the Selection. `paintVault(host)` redraws from a cached listing and refreshes it from `listVault`; `movePathsInto`, `trashPaths` serve the core actions. |
 | `selection.ts` | The Selection (PLATFORM §2): one app-wide list of picked ItemRefs, whatever surface picked them: `select(refs, { from, mode })` (replace, add, toggle, range), `selection()`, `onSelection`, `clearSelection`, the range anchor and select mode. DOM-free. |
@@ -86,10 +89,12 @@ boots and wires everything)
 | `platform.ts` | The app side of the platform services: refs for what is open (`pageRef`, `fileRef`, `activeNoteKey`, `sessionFor`), `currentContext`, the selection bar, the selection menu and a row menu's shared entries, the delete confirmation, and `installPlatform` (core actions over the app, the palette's "Selection" group). |
 | `navigate.ts` | `goTo(pageId, blockId)` and `followHref(href)` for read-only markup: thin wrappers of `reveal`. |
 | `kanban.ts` | Kanban boards in the editor: the board block (cards are its own tasks, `shared/kanban.ts`) and a base in its board layout (cards are pages), with drag between columns and the card details dialog; styles in `kanban.css`. |
-| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch, importing into the open note. |
+| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch or the note with a preset (`exportSubtreeDialog`, `exportNoteDialog`), importing into the open note; re-exports `publishSiteDialog`. |
+| `exportsettings.ts` | Settings › Export: the export presets (add, duplicate, rename, delete, default) and an editor in groups, with a live preview of the cover and a sample page in an iframe; the export dialogs' Preset select, the last used preset. |
+| `publishsite.ts`, `publishactions.ts` | The "Publish as a static site" dialog (title, theme, subpages, folder, progress) over `shared/sitebuilder.ts` and the `publishSite` RPC; the platform action and the palette commands for it, export with a preset and Settings › Export. |
 | `templategallery.ts` | One dialog for New note (Ctrl N) and New page: Blank (the default for pages) or a template from the registry, plugins or `~/Noter/templates`; filter, keyboard, a preview of pages, headings and properties. |
 | `settings.ts` | The view's copy of the settings the Bun process owns: `settings()`, `changeSettings`, `onSettingsChange`. |
-| `settingsview.ts` | The Settings dialog (Ctrl ,): General, Appearance, Templates, Files, Plugins, Keyboard; every control saves at once. Customising a built-in template writes an editable copy to `~/Noter/templates/builtin-<id>.noter.html`. |
+| `settingsview.ts` | The Settings dialog (Ctrl ,): General, Appearance, Templates, Files, Export, Plugins, Keyboard; every control saves at once. Customising a built-in template writes an editable copy to `~/Noter/templates/builtin-<id>.noter.html`. |
 | `theme.ts` | Light, Dark or System (the default): one `data-theme` attribute on `<html>`; System is dark when the desktop (`bun/appearance.ts`) or the engine's `prefers-color-scheme` says so (`resolveTheme`); the last theme is cached so the first paint is right. |
 | `layout.ts` | The window's frame: the studio and planner laid over the document area only (`trackOverlayFrame`), the sidebar shown or collapsed. |
 | `pageheader.ts` | Around a page's blocks: the breadcrumb, the typed properties editor, and at the foot backlinks and unlinked mentions ("Link it"). |
@@ -121,6 +126,8 @@ block editors are described in their sections below.
 | --- | --- |
 | `types.ts` | The whole model and the `AppRPC` contract. |
 | `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
+| `exportpresets.ts`, `exportthemes.ts` | Export presets (`AppSettings.exportPresets`): the model, normalising, header/footer tokens, `applyPreset` (print setup, cover and contents pages); the five themes as CSS for paged media (`@page` margin boxes, cover page), `presetHtml` for the PDF and `previewHtml` for Settings. |
+| `sitebuilder.ts` | The static site: notes in, files out (`index.html`, a page per page in folders by the tree, navigation, "On this page", breadcrumbs, prev/next, search index and script, light/dark, Docs/Book/Minimal themes, media files, `site.json`). Pure. |
 | `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |
 | `panes.ts` | The split view's layout: a binary tree of splits whose leaves are panes (a note and a page); split, close, resize, move, swap, maximise, the tiling presets, and the saved form (tabs by index). |
 | `itemref.ts` | ItemRef (PLATFORM §1): one way to point at a folder, note, page, block, heading or tag; `NoteKey`, `TextRange`; `refToString`/`parseRef` (round-trip safe), `sameRef`, `refKey`, `refLabel`, `refIcon`, `refParent`, `describeRefs`. |
@@ -134,6 +141,7 @@ block editors are described in their sections below.
 | `structurizr.ts` | A subset of the Structurizr DSL (C4 model and its views) read and turned into Mermaid C4 diagrams, one per view, implied relationships included. |
 | `embeds.ts` | Resolving an embed's page or block reference, with unset, missing and loop states rather than exceptions. |
 | `markdown.ts`, `jsoncanvas.ts` | Obsidian-flavoured Markdown and JSON Canvas 1.0, both ways. |
+| `comments.ts` | Review comments' model (`DocPage.threads`): the anchor span `<span class="cmt" data-c="id">` in a block's rich text (the sanitizer keeps exactly that), `syncAnchors` (anchors follow their spans; a lost span is re-found by its quote in its block, then the page, else the thread is `orphaned`; stray and copied spans unwrapped, split pieces merged), the pure thread operations, `stackCards` for the margin, the Markdown forms (a `<!-- comments … -->` block per page, read back on import; a review summary) and the printed form (`toHtml(doc, at, { comments })`: numbered notes at the foot of each page, for Settings › General › Include comments when printing). |
 | `canvas.ts` | The canvas block: Excalidraw's scene carried opaquely, its normaliser, printed markup and the view messages. |
 | `search.ts`, `replace.ts`, `glob.ts`, `fuzzy.ts` | The search index and queries, replace in rich text without touching tags, file masks, and the palette's fuzzy match. |
 | `notetemplates.ts`, `archtemplates.ts`, `templatekit.ts` | The note template registry (built-ins, then plugins' via `registerNoteTemplate`), the architecture documents, and the template contract and helpers; saved-template placeholders (`{{date}}`). |

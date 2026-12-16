@@ -52,6 +52,8 @@ import { goTo } from "./navigate";
 import { attachAutocomplete } from "./autocomplete";
 import { attachMarkdown } from "./markdowninput";
 import { mermaidView } from "./mermaidview";
+import { addComment, commentsButton, installComments, prepareComments, withComments } from "./commentsview";
+import { stripCommentSpans } from "../shared/comments";
 import {
   clearColours,
   installRichTextCss,
@@ -109,6 +111,7 @@ let typingIn: string | null = null;
 export function mountEditor(element: HTMLElement): void {
   host = element;
   installRichTextCss();
+  installComments(); // the comments margin's keys, clicks and palette group
   // Pointer presses also select non-editable blocks. Keyboard navigation
   // and programmatic focus after insertion use the same active marker.
   const activate = (block: HTMLElement | null) => {
@@ -373,7 +376,8 @@ function editable(options: EditableOptions): HTMLElement {
     if (options.onPaste?.(event as ClipboardEvent, el)) return;
     const html = clipboard.getData("text/html");
     const text = clipboard.getData("text/plain");
-    const fragment = html ? sanitizeHtml(html) : escapeText(text);
+    // A pasted comment anchor would copy someone's thread: the words come without it.
+    const fragment = html ? stripCommentSpans(sanitizeHtml(html)) : escapeText(text);
     document.execCommand("insertHTML", false, options.multiline ? fragment : fragment.replace(/<br>/g, " "));
   });
   el.addEventListener("keydown", (event) => {
@@ -532,6 +536,15 @@ function buildToolbar(): HTMLElement {
       trayButton("highlight", iconSvg("lucide:highlighter", 13), "Highlight"),
       trayButton("tag", `<span class="fmt__tag">tag</span>`, "Make a tag"),
       h("span.fmt__sep", {}),
+      h("button.fmt__btn", {
+        html: iconSvg("lucide:message-square", 13),
+        title: `Add comment (${modKey} Alt M)`,
+        onMouseDown: (event: MouseEvent) => {
+          event.preventDefault();
+          hideToolbar();
+          addComment();
+        },
+      }),
       h("button.fmt__btn", {
         html: iconSvg("lucide:x", 13),
         title: "Clear formatting",
@@ -861,6 +874,21 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
           { separator: true },
           { label: "Clear formatting", icon: ic("lucide:eraser"), run: () => runFormat("removeFormat") },
         ],
+      },
+      { separator: true },
+      {
+        label: "Add comment",
+        icon: ic("lucide:message-square"),
+        shortcut: `${modKey}+Alt+M`,
+        run: () => {
+          // The menu may have taken the selection: put it back first.
+          if (range) {
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+          }
+          addComment();
+        },
       },
       { separator: true },
     );
@@ -2337,6 +2365,8 @@ export function paintDoc(): void {
     return;
   }
   const index = state.doc.pages.findIndex((entry) => entry.id === page.id);
+  // Review comments: lost anchors found again before the blocks are drawn (commentsview.ts).
+  prepareComments(page);
   clear(host);
 
   const title = editable({
@@ -2375,6 +2405,7 @@ export function paintDoc(): void {
         {},
         `Page ${index + 1} of ${state.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`,
         addPropertyButton(page),
+        commentsButton(page),
       ),
       propertiesPanel(page),
     ),
@@ -2385,7 +2416,8 @@ export function paintDoc(): void {
   // Who links here, and who mentions this page without a link.
   const links = linksPanel(page);
   if (links) sheet.appendChild(links);
-  host.appendChild(sheet);
+  // The comments margin beside the sheet, when the page has any.
+  host.appendChild(withComments(sheet, page));
   applyFocus();
 }
 

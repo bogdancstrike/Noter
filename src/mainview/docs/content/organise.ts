@@ -385,8 +385,41 @@ You can also point the **Files** tab at an Obsidian vault ([Settings › Files](
       title: "A branch of the tree",
       body: `From a page's menu in the sidebar (**Export and import ›**), or **Export…** with several pages selected:
 
-- **Export this page and everything under it**: as a Markdown folder, one Markdown file, a note of its own (\`.noter.html\`, with this page at the top), a PDF or a Word document. This is how to export a directory recursively.
+- **Export this page and everything under it**: as a Markdown folder, one Markdown file, a note of its own (\`.noter.html\`, with this page at the top), a PDF or a Word document, with an [export preset](doc:import-export/presets). This is how to export a directory recursively.
+- **Publish as a static site…**: the pages as a documentation website. See [Publish as a static site](doc:import-export/static-site).
 - **Import into it…**: a folder of Markdown (it becomes a directory under the page), a Markdown file, another Noter note (all its pages, in their tree) or a JSON Canvas. The pages land under the page you chose, as one undo step.`,
+    },
+    {
+      id: "presets",
+      title: "Export presets",
+      body: `An **export preset** is a saved export profile: a theme, the page, a cover, the header and footer. Make them in [Settings › Export](doc:settings/export); every export dialog then has a **Preset** select (the default first, or the one you used last) and **Manage presets…**. The format the preset suggests is marked; any format can still be chosen.
+
+| Theme | Look |
+| --- | --- |
+| **Clean** | Noter's own: quiet sans, thin rules, numbers at the foot |
+| **Corporate** | An accent bar on every sheet, bold sans headings, a coloured cover with your logo |
+| **Academic** | Serif, justified text, numbered headings, centred running heads |
+| **Technical** | For architecture docs: monospace headings, numbered sections, a grid on the cover |
+| **Minimal** | Nothing but the text, generous margins |
+
+- **Header and footer**: three slots each (left, centre, right) with tokens \`{title}\` \`{page}\` \`{pages}\` \`{date}\` \`{author}\` \`{project}\`. *{project}* is the note an exported branch came from. The cover has neither.
+- **PDF** gets everything. **Word** gets the page, fonts, colours, the cover text, a contents page and the header and footer (page numbers as Word fields); the logo, watermark, numbered headings and the theme's decorations are PDF and HTML only. **Markdown** ignores the theme.
+- *File › Export with a preset…* (also in the palette) exports the whole note this way.`,
+    },
+    {
+      id: "static-site",
+      title: "Publish as a static site",
+      body: `Turn notes into a documentation website, much like MkDocs. Select pages (each comes with everything under it) or notes, right-click, **Publish as a static site…**; or run *File: Publish this note as a static site…* in the palette.
+
+The dialog asks for the site title, the theme (**Docs**, **Book**, **Minimal**, or the look of an export preset), whether to include subpages, and the output folder. **Publish** writes:
+
+- \`index.html\`, a home page with the contents, and one page per page as \`<folder>/<page>/index.html\`, the page tree as folders;
+- on every page: the navigation tree on the left, *On this page* (its headings) on the right, breadcrumbs, previous and next;
+- a search box (press \`/\`), light and dark (follows the system, with a toggle);
+- links between pages as links between the site's pages; pictures and the cached pictures of Mermaid, PlantUML, C4 and Excalidraw drawings as files under \`assets/media\`;
+- \`site.json\`, the list of what was written.
+
+The site is self-contained: no web fonts, no CDN, no trackers; it works offline and opened straight from disk. Publishing again into the same folder updates it and removes pages that are gone. A folder that has other files is only written to after you confirm. When it is done, **Open in browser** shows it.`,
     },
     {
       id: "json-canvas",

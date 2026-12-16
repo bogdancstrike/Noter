@@ -1,0 +1,229 @@
+/**
+ * "Publish as a static site…": the dialog (site title, theme, include
+ * subpages, output folder, Publish with progress) over
+ * `shared/sitebuilder.ts`, which builds the files, and the `publishSite`
+ * RPC (`bun/publish.ts`), which writes them.
+ *
+ * What it publishes:
+ * - page ids: pages of the note in front, each with everything under it
+ *   (or only those pages, with "Include subpages" off);
+ * - note keys: whole notes, from their open tab when they are open (the
+ *   live copy, unsaved changes included), else read from disk. Several
+ *   notes make one site with a section per note.
+ *
+ * vaultops.ts re-exports `publishSiteDialog`; publishactions.ts offers it
+ * as an action and in the palette.
+ */
+import { siteOptionsFromPreset, buildSite, SITE_THEMES, SITE_THEME_LABEL, type SiteNote, type SiteOptions, type SiteThemeId } from "../shared/sitebuilder";
+import { findPreset } from "../shared/exportpresets";
+import type { NoteKey } from "../shared/itemref";
+import { subtree } from "../shared/pagetree";
+import { normalizeDoc } from "../shared/serialize";
+import type { DocPage, NoterDoc } from "../shared/types";
+import { h, modal, toast } from "./dom";
+import { currentPresets, ensureExportStyle } from "./exportsettings";
+import { rpc, state, tabs } from "./state";
+
+const FOLDER_KEY = "noter.publish.folder";
+
+function stored(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* not remembered: fine */
+  }
+}
+
+function copyOf(doc: NoterDoc): NoterDoc {
+  return normalizeDoc(JSON.parse(JSON.stringify(doc))) ?? doc;
+}
+
+/** Pages of the note in front: each with its subtree, or alone; levels re-based. */
+function pagesDoc(ids: string[], withSubpages: boolean): NoterDoc | null {
+  const pages: DocPage[] = [];
+  for (const id of ids) {
+    const run = withSubpages ? subtree(state.doc.pages, id) : state.doc.pages.filter((page) => page.id === id);
+    if (!run.length) continue;
+    const base = run[0]!.level ?? 0;
+    pages.push(...run.map((page) => ({ ...page, level: withSubpages ? (page.level ?? 0) - base : 0 })));
+  }
+  if (!pages.length) return null;
+  return copyOf({ ...state.doc, pages });
+}
+
+/** A note by key: its open tab's live copy, else the file. */
+async function noteDoc(key: NoteKey): Promise<NoterDoc | null> {
+  const open = tabs.list().find((session) => (key.noteId && session.id === key.noteId) || (key.path && session.path === key.path));
+  if (open) return copyOf(open.doc);
+  if (!key.path) return null;
+  const read = await rpc.readForImport({ path: key.path });
+  if (!read.doc) toast(read.message || `Could not read ${key.path}`, "error");
+  return read.doc;
+}
+
+function isPageIds(target: string[] | NoteKey[]): target is string[] {
+  return target.every((entry) => typeof entry === "string");
+}
+
+/** Waits for the next frame, so the progress shows between steps. */
+const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
+
+/**
+ * The dialog. `target`: page ids of the note in front, or note keys.
+ */
+export function publishSiteDialog(target: string[] | NoteKey[]): void {
+  if (!target.length) return;
+  ensureExportStyle();
+  const pageMode = isPageIds(target);
+  const firstPage = pageMode ? state.doc.pages.find((page) => page.id === target[0]) : undefined;
+  const suggested = pageMode
+    ? target.length === 1
+      ? firstPage?.title || state.doc.title
+      : state.doc.title
+    : target.length === 1
+      ? (target[0]!.path?.split(/[\\/]/).pop() ?? "").replace(/\.(noter\.html|md)$/i, "") || state.doc.title
+      : "Documentation";
+
+  modal("Publish as a static site", (close) => {
+    const title = h("input#publish-title", { type: "text", value: suggested || "Documentation" }) as HTMLInputElement;
+    const presets = currentPresets();
+    const theme = h(
+      "select#publish-theme",
+      {},
+      ...SITE_THEMES.map((id) => h("option", { value: `site:${id}`, text: SITE_THEME_LABEL[id] })),
+      h("optgroup", { label: "From an export preset" }, ...presets.map((preset) => h("option", { value: `preset:${preset.id}`, text: preset.name }))),
+    ) as HTMLSelectElement;
+    const subpages = h("input#publish-subpages.switch", { type: "checkbox", role: "switch", checked: true }) as HTMLInputElement;
+    let folder = stored(FOLDER_KEY);
+    const folderText = h("code", { text: folder || "Not chosen yet" });
+    const progress = h("span", {});
+    const bar = h("div.xp-progress", { role: "progressbar", "aria-label": "Publishing", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0", hidden: true }, progress);
+    const status = h("p.vault-dialog__note", { role: "status", "aria-live": "polite" });
+    const after = h("div.set__actions", {});
+    const publish = h("button.btn.btn--primary", { text: "Publish" }) as HTMLButtonElement;
+
+    const step = async (percent: number, text: string) => {
+      bar.hidden = false;
+      progress.style.width = `${percent}%`;
+      bar.setAttribute("aria-valuenow", String(percent));
+      status.textContent = text;
+      await frame();
+    };
+
+    const chooseFolder = async () => {
+      const picked = await rpc.pickFolder({});
+      if (!picked.path) return false;
+      folder = picked.path;
+      folderText.textContent = folder;
+      store(FOLDER_KEY, folder);
+      return true;
+    };
+
+    const options = (): SiteOptions => {
+      const [kind, id] = theme.value.split(":") as [string, string];
+      const base: SiteOptions = { title: title.value.trim() || "Documentation", builtAt: new Date() };
+      if (kind === "preset") return { ...base, ...siteOptionsFromPreset(findPreset(presets, id)) };
+      return { ...base, theme: id as SiteThemeId };
+    };
+
+    const run = async () => {
+      if (!folder && !(await chooseFolder())) return;
+      publish.disabled = true;
+      after.replaceChildren();
+      try {
+        await step(10, "Reading the notes…");
+        const notes: SiteNote[] = [];
+        if (pageMode) {
+          const doc = pagesDoc(target, subpages.checked);
+          if (doc) notes.push({ title: title.value, doc });
+        } else {
+          for (const [index, key] of target.entries()) {
+            await step(10 + Math.round((30 * index) / target.length), `Reading note ${index + 1} of ${target.length}…`);
+            const doc = await noteDoc(key);
+            if (doc) notes.push({ title: doc.title, doc });
+          }
+        }
+        if (!notes.length) {
+          status.textContent = "There is nothing to publish.";
+          return;
+        }
+        await step(45, "Building the pages…");
+        const site = buildSite(notes, options());
+        await step(70, `Writing ${site.files.length} files…`);
+        let result = await rpc.publishSite({ files: site.files, folder });
+        if (result.needsConfirm) {
+          const yes = await confirmOverwrite(folder);
+          if (!yes) {
+            status.textContent = "Not published: choose an empty folder, or confirm.";
+            bar.hidden = true;
+            return;
+          }
+          result = await rpc.publishSite({ files: site.files, folder, overwrite: true });
+        }
+        if (result.cancelled) {
+          status.textContent = result.message || "Not published.";
+          bar.hidden = true;
+          if (result.message) toast(result.message, "error");
+          return;
+        }
+        await step(100, `${result.message}: ${site.manifest.pages.length} page${site.manifest.pages.length === 1 ? "" : "s"}.`);
+        toast(result.message, "ok");
+        const where = result.folder ?? folder;
+        after.append(
+          h("button.btn", { text: "Open in browser", onClick: () => void rpc.reveal({ path: `${where}/index.html` }) }),
+          h("button.btn.btn--quiet", { text: "Reveal in file manager", onClick: () => void rpc.reveal({ path: where }) }),
+        );
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : String(error);
+        toast(status.textContent, "error");
+      } finally {
+        publish.disabled = false;
+      }
+    };
+    publish.addEventListener("click", () => void run());
+
+    return [
+      h(
+        "div.modal__body.xp-publish",
+        {},
+        h("div.field", {}, h("label", { for: "publish-title", text: "Site title" }), title),
+        h("div.field", {}, h("label", { for: "publish-theme", text: "Theme" }), theme),
+        pageMode
+          ? h("div.field.field--inline", {}, subpages, h("label", { for: "publish-subpages", text: "Include subpages" }))
+          : h("p.vault-dialog__note", { text: target.length === 1 ? "The whole note, every page in its tree." : `${target.length} notes, a section each.` }),
+        h("div.field", {}, h("span", { text: "Output folder" }), h("div.xp-publish__folder", {}, folderText, h("button.btn.btn--small", { text: "Choose…", onClick: () => void chooseFolder() }))),
+        h("p.vault-dialog__note", { text: "One HTML page per page, folders as in the page tree, navigation, search, light and dark. Self-contained: it works offline and opened from disk." }),
+        bar,
+        status,
+        after,
+      ),
+      h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Close", onClick: close }), publish),
+    ];
+  });
+}
+
+function confirmOverwrite(folder: string): Promise<boolean> {
+  return new Promise((answer) => {
+    modal(
+      "Write into a folder that has files?",
+      (close) => [
+        h("div.modal__body", {}, h("p", { text: `${folder} has files and was not published by Noter. Pages with the same names will be written over; nothing else is deleted.` })),
+        h(
+          "div.modal__foot",
+          {},
+          h("button.btn.btn--quiet", { text: "Cancel", onClick: () => { close(); answer(false); } }),
+          h("button.btn.btn--danger", { text: "Publish anyway", onClick: () => { close(); answer(true); } }),
+        ),
+      ],
+      () => answer(false),
+    );
+  });
+}

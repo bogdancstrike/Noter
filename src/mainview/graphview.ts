@@ -2,17 +2,36 @@ import { findBlock, newGraphPage, pageById } from "../shared/document";
 import { DEFAULT_FORCES, FORCE_LIMITS, ForceSim, normalizeForces, type ForceParams, type SimLink } from "../shared/forcesim";
 import { groupMatcher, normalizeGroups, type GraphGroup, type GroupSubject } from "../shared/graphgroups";
 import { directoryTreeItems, pageLinkKinds, tagLabel, tagNodeId, tagTreeItems, UNTAGGED_ID } from "../shared/graphmodel";
-import { linkGraph, type GraphNode } from "../shared/links";
+import { linkGraph } from "../shared/links";
 import { ancestors, levelOf } from "../shared/pagetree";
 import { propertyOf } from "../shared/properties";
 import { pageTags, tagAncestors, tagIndex } from "../shared/tags";
-import { tidyTree, type TreeItem } from "../shared/treelayout";
+import type { TreeItem } from "../shared/treelayout";
 import { iconSvg } from "../shared/icons";
+import {
+  finishGraph,
+  GRAPH_PALETTE as PALETTE,
+  indexedGraphData,
+  pageRadius,
+  tagRadius,
+  type EdgeKind,
+  type GraphData,
+  type RawEdge,
+  type SimEdge,
+  type SimNode,
+} from "../shared/graphinput";
+import { refKey, sameNote, type ItemRef } from "../shared/itemref";
+import type { Snippet } from "../shared/search";
+import type { GraphMode, WorkspaceOccurrence } from "../shared/types";
+import type { WorkspaceGraph } from "../shared/workspaceindex";
+import type { TextHit } from "../shared/workspacequery";
+import { actionsFor, type ActionContext } from "./actions";
 import { h, menuAt, menuIsOpen, toast, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
-import { splitWith } from "./splitview";
+import { reveal } from "./reveal";
+import { clearSelection, select, selectionSource } from "./selection";
 import { activeNote, pages as pageOps, state } from "./state";
-import type { GraphMode } from "../shared/types";
+import { noteKeyOf, workspaceGraph, workspaceOccurrences, workspaceSearch } from "./workspace";
 
 /**
  * The graph view (Obsidian's graph): the note's pages as dots, the
@@ -53,6 +72,22 @@ import type { GraphMode } from "../shared/types";
  * Filters, Groups, Display (sizes, arrows, label fade, Animate) and
  * Forces. Those settings are kept in localStorage.
  *
+ * Scope (docs/PLATFORM.md, the flagship flow): "This note" draws the
+ * open note (`gather`); "Vault" and "Chosen" (`openGraph({ refs })`, the
+ * "Knowledge graph from these" action) draw the workspace index's graph
+ * across notes (`workspaceGraph`, mapped by `shared/graphinput.ts`),
+ * fetched once per scope, layout and reach and cached. Pages brought in
+ * by Reach (outside the chosen refs) are drawn dimmer.
+ *
+ * Find matches titles, and page text through the index
+ * (`workspaceSearch`); the rest dims and Enter steps through the
+ * matches. A click on a page docks the graph to the left half, reveals
+ * the page in the pane beside it with the Find term (else its title)
+ * highlighted, and lists "Where it's mentioned" (`workspaceOccurrences`)
+ * with snippets; each entry reveals its block. Every open goes through
+ * `revealNode`. Picks go to the shared Selection; the node menus end in
+ * the shared actions (`actionsFor`).
+ *
  * With `prefers-reduced-motion` the layout settles before it is shown,
  * hover fades are instant, dragging a dot moves only that dot, and
  * Animate shows the pages in order without moving them.
@@ -70,10 +105,18 @@ export interface GraphOptions {
   pageIds?: string[];
   /** Open in this layout, for this time only (the stored choice is kept). */
   mode?: GraphMode;
+  /**
+   * Graph these, across notes, from the workspace index (the "Chosen"
+   * scope): folders, notes, pages, headings, tags.
+   */
+  refs?: ItemRef[];
+  /** Start in this scope: the open note, or the whole vault. Default: "chosen" with refs, else the note. */
+  scope?: "note" | "vault";
+  /** With refs: how many link steps out of them to follow too (0–3; default: as last set, 1 at first). */
+  reach?: number;
+  /** Colour the pages by these groups (node ids), with a legend: the Network tab's communities. */
+  communities?: { label: string; color: string; ids: string[] }[];
 }
-
-/** Categorical colours for the projects; mid-tone so they read on light and dark alike. */
-const PALETTE = ["#5b8def", "#e5813e", "#3fb37f", "#d65db1", "#c9a227", "#8a6be0", "#2bb3c0", "#e05d5d", "#7d9a3a", "#b07d56"];
 
 type Mode = GraphMode;
 const MODES: { id: Mode; label: string; hint: string }[] = [
@@ -84,43 +127,6 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 ];
 const MODE_KEY = "noter.graph.mode";
 const PREFS_KEY = "noter.graph.prefs";
-
-type EdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "also";
-
-interface SimNode extends GraphNode {
-  /** Position in `data.nodes`. */
-  index: number;
-  kind: "page" | "tag";
-  x: number;
-  y: number;
-  /** The radius before the "Node size" slider. */
-  baseR: number;
-  r: number;
-  color: string;
-  /** The project's colour, used when no group matches. */
-  baseColor: string;
-  project: string;
-  /** For a page: what colour-group queries look at. */
-  subject: GroupSubject | null;
-  /** A page that no link touches (in the tag modes: that has no tag). */
-  orphan: boolean;
-  /** Sort key for Animate: a created date if the page has one, else note order. */
-  order: number;
-  /** For a tag: the pages that carry it or a tag nested under it. */
-  pages: string[];
-  /** For a tag: how it is shown in full, `#area/work` (or "Untagged"). */
-  tagName: string;
-  /** In a tree: whether the node has children (its label goes on the other side). */
-  branch: boolean;
-}
-
-interface SimEdge {
-  from: string;
-  to: string;
-  kind: EdgeKind;
-  s: number;
-  t: number;
-}
 
 type Orphans = "show" | "hide" | "only";
 
@@ -167,6 +173,7 @@ const DEFAULT_PREFS: Prefs = {
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function storedMode(): Mode {
   try {
@@ -258,6 +265,33 @@ const hiddenIds = new Set<string>();
 /** Nodes pinned in place with "Pin position", for this session: id → where. */
 const pinned = new Map<string, { x: number; y: number }>();
 
+/**
+ * Where the pages come from: the open note, the whole vault, or the refs
+ * `openGraph({ refs })` was given (each from the workspace index).
+ */
+type Source = "note" | "vault" | "chosen";
+let source: Source = "note";
+let chosenRefs: ItemRef[] = [];
+/** With "Chosen": how many link steps out of the chosen refs to follow (pages so reached are dimmer). */
+let reach = 1;
+/** The workspace graph for the current scope (null: not fetched yet), and the query it answers. */
+let indexed: { key: string; graph: WorkspaceGraph } | null = null;
+/** Colours by community (`openGraph({ communities })`): node id → group, and the groups. */
+let communities: { of: Map<string, number>; groups: { label: string; color: string }[] } | null = null;
+
+/** The node id of a page of the open note, in the current scope. */
+function openPageNodeId(pageId: string | null = state.pageId): string | null {
+  if (!pageId) return null;
+  return source === "note" ? pageId : refKey({ kind: "page", note: noteKeyOf(activeNote()), pageId });
+}
+
+/** What the workspace query for the current scope is, as a cache key. */
+function indexQuery(): { key: string; refs: ItemRef[]; depth: number } {
+  const refs = source === "chosen" ? chosenRefs : [];
+  const depth = source === "chosen" ? reach : 0;
+  return { key: JSON.stringify([source, refs.map(refKey), depth, settings.mode]), refs, depth };
+}
+
 export function graphOpen(): boolean {
   return overlay !== null;
 }
@@ -270,15 +304,6 @@ export function closeGraph(): void {
  * What to show
  * ------------------------------------------------------------------ */
 
-interface GraphData {
-  nodes: SimNode[];
-  edges: SimEdge[];
-  centre: string | null;
-  projects: { id: string; title: string; color: string }[];
-  pageCount: number;
-  tagCount: number;
-}
-
 /** How long and how hard each kind of line pulls, relative to the Forces sliders. */
 const REST: Record<EdgeKind, [number, number]> = {
   link: [1, 1],
@@ -289,8 +314,6 @@ const REST: Record<EdgeKind, [number, number]> = {
   also: [0.9, 0.25],
 };
 
-const pageRadius = (degree: number) => 3.5 + 2.4 * Math.log2(1 + degree);
-const tagRadius = (pages: number) => 4.5 + 2 * Math.log2(1 + pages);
 
 /** A date property (created, date) as a number, or NaN. */
 function createdOf(page: Parameters<typeof propertyOf>[0]): number {
@@ -310,12 +333,31 @@ function createdOf(page: Parameters<typeof propertyOf>[0]): number {
  * vault-wide index can later feed it other pages (docs/PLATFORM.md, P0-2).
  */
 function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | null): GraphData {
+  if (source !== "note") {
+    if (!indexed) return { nodes: [], edges: [], centre: null, projects: [], pageCount: 0, tagCount: 0 };
+    const centre = settings.local ? (localCentre ?? openPageNodeId()) : null;
+    return indexedGraphData(indexed.graph, {
+      mode: settings.mode,
+      links: settings.links,
+      mentions: settings.mentions,
+      tree: settings.tree,
+      tags: settings.tags,
+      orphans: settings.orphans,
+      filter: settings.filter,
+      hidden: hiddenIds,
+      centre,
+      depth: settings.depth,
+      nodeSize: settings.nodeSize,
+      previous,
+      pinned,
+      communities,
+    });
+  }
   const doc = state.doc;
   const mode = settings.mode;
   const graph = linkGraph(doc, true);
 
   // Page → page edges: links, @-mentions, and embeds (a link too, as in Obsidian).
-  type RawEdge = { from: string; to: string; kind: EdgeKind };
   const pageEdges: RawEdge[] = [];
   const seen = new Set<string>();
   const kindsOf = new Map(doc.pages.map((page) => [page.id, pageLinkKinds(page)]));
@@ -475,6 +517,8 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
       orphan: isOrphan(node.id),
       subject: page ? { title: page.title || "Untitled page", path: pathOf.get(node.id) ?? [page.title], tags: [] } : null,
       pages: [],
+      ref: { kind: "page", note: noteKeyOf(activeNote()), pageId: node.id },
+      seed: true,
     });
   }
   if (tags) {
@@ -519,69 +563,7 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
     }
   }
 
-  // Local: what lies within `depth` steps of the centre page, over the edges drawn.
-  let keep = new Set(all.keys());
-  const centre = centreId && all.has(centreId) ? centreId : null;
-  if (centre) {
-    const reach = new Set([centre]);
-    let frontier = new Set([centre]);
-    for (let step = 0; step < settings.depth; step += 1) {
-      const next = new Set<string>();
-      for (const edge of edges) {
-        for (const [a, b] of [
-          [edge.from, edge.to],
-          [edge.to, edge.from],
-        ] as const) {
-          if (frontier.has(a) && !reach.has(b)) {
-            reach.add(b);
-            next.add(b);
-          }
-        }
-      }
-      frontier = next;
-    }
-    // In a tree, the branches above what is in reach stay, so it still reads as a tree.
-    if (treeItems) {
-      for (const id of [...reach]) {
-        let up = parentOf.get(id);
-        while (up && !reach.has(up)) {
-          reach.add(up);
-          up = parentOf.get(up);
-        }
-      }
-    }
-    keep = new Set([...keep].filter((id) => reach.has(id)));
-  }
-
-  const nodes: SimNode[] = [];
-  for (const node of all.values()) {
-    if (!keep.has(node.id)) continue;
-    const before = isTree(mode) ? undefined : (pinned.get(node.id) ?? previous.get(node.id));
-    // A phyllotaxis spiral: an even, repeatable start with no randomness.
-    const index = nodes.length;
-    const radius = 14 * Math.sqrt(0.5 + index);
-    const angle = index * Math.PI * (3 - Math.sqrt(5));
-    node.x = before?.x ?? radius * Math.cos(angle);
-    node.y = before?.y ?? radius * Math.sin(angle);
-    node.index = index;
-    nodes.push(node);
-  }
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const drawn = edges.filter((edge) => byId.has(edge.from) && byId.has(edge.to) && edge.from !== edge.to);
-
-  // The tree modes are laid out once, from the data; no simulation.
-  if (treeItems) {
-    const items = treeItems.filter((item) => byId.has(item.id)).map((item) => ({ id: item.id, parent: item.parent && byId.has(item.parent) ? item.parent : null }));
-    const at = tidyTree(items, { direction: "right", breadth: 24, depthGap: 190 });
-    for (const item of items) if (item.parent) byId.get(item.parent)!.branch = true;
-    for (const node of nodes) {
-      const point = at.get(node.id);
-      if (point) {
-        node.x = point.x;
-        node.y = point.y;
-      }
-    }
-  }
+  const { nodes, edges: drawn, centre } = finishGraph(all, edges, { mode, centre: centreId, depth: settings.depth, treeItems, parentOf, previous, pinned });
 
   // Groups read the tags too; collected only when some group exists.
   if (settings.groups.length) {
@@ -594,7 +576,7 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
 
   return {
     nodes,
-    edges: drawn.map((edge) => ({ ...edge, s: byId.get(edge.from)!.index, t: byId.get(edge.to)!.index })),
+    edges: drawn,
     centre,
     projects: projects.filter((project) => nodes.some((node) => node.project === project.id)),
     pageCount: nodes.filter((node) => node.kind === "page").length,
@@ -615,32 +597,23 @@ function applyGroups(data: GraphData): number[] {
   return used.sort((a, b) => a - b);
 }
 
-/**
- * Export (Markdown, a note, PDF or Word) through the shared actions
- * (`actions.ts` `exportPages`), fetched when used: that module is the
- * platform's, and may not offer it yet.
- */
-function exportPagesLater(pageIds: string[]): void {
-  void import("./actions")
-    .then((actions) => {
-      const run = (actions as unknown as { exportPages?: (ids: string[]) => void }).exportPages;
-      if (typeof run === "function") run(pageIds);
-      else toast("Export is not available here yet", "info");
-    })
-    .catch(() => toast("Export is not available here yet", "info"));
-}
-
 /* ------------------------------------------------------------------ *
  * Copy link and Reveal in sidebar, from a dot's menu
  * ------------------------------------------------------------------ */
 
-/** Puts a link to the page on the system clipboard: HTML for the editor, `[[Title]]` as text. */
-function copyLink(id: string): void {
-  const page = pageById(state.doc, id);
-  if (!page) return;
-  const title = page.title || "Untitled page";
-  const html = `<a href="#${page.id}">${title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</a>`;
-  const text = `[[${title}]]`;
+/**
+ * Puts a link to the page on the system clipboard: HTML for the editor
+ * (a page link within the open note), `[[Title]]` as text
+ * (`[[Note#Title]]` for a page of another note).
+ */
+function copyLink(node: SimNode): void {
+  const ref = node.ref;
+  if (!ref || ref.kind !== "page") return;
+  const here = sameNote(ref.note, noteKeyOf(activeNote()));
+  const page = here ? pageById(state.doc, ref.pageId) : null;
+  const title = (page ? page.title : node.title) || "Untitled page";
+  const text = here || !node.noteTitle ? `[[${title}]]` : `[[${node.noteTitle}#${title}]]`;
+  const html = page ? `<a href="#${page.id}">${title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</a>` : text;
   let written = false;
   const onCopy = (event: ClipboardEvent) => {
     if (!event.clipboardData) return;
@@ -690,6 +663,18 @@ export function openGraph(options: GraphOptions = {}): void {
   localCentre = options.local && options.centre ? options.centre : null;
   if (options.mode && MODES.some((mode) => mode.id === options.mode)) settings.mode = options.mode;
   chosen = options.pageIds ? new Set(options.pageIds.filter((id) => pageById(state.doc, id))) : null;
+  if (options.refs?.length) {
+    source = "chosen";
+    chosenRefs = [...options.refs];
+  } else if (options.scope) source = options.scope;
+  else if (options.pageIds || options.local) source = "note";
+  if (source === "chosen" && !chosenRefs.length) source = "note";
+  if (options.reach !== undefined) reach = clamp(Math.round(options.reach), 0, 3);
+  if (options.communities?.length) {
+    const of = new Map<string, number>();
+    options.communities.forEach((group, at) => group.ids.forEach((id) => of.set(id, at)));
+    communities = { of, groups: options.communities.map(({ label, color }) => ({ label, color })) };
+  } else communities = null;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const returnFocus = document.activeElement as HTMLElement | null;
 
@@ -720,6 +705,14 @@ export function openGraph(options: GraphOptions = {}): void {
   let findMatches: SimNode[] = [];
   let findAt = -1;
   let findSet = new Set<number>();
+  /** Pages whose text matched the Find words (through the index): node id → the hit, with its snippet. */
+  let textHits = new Map<string, TextHit>();
+  let textQuery = "";
+  let textTimer = 0;
+  /** The graph is docked to the left half, with the revealed page beside it. */
+  let docked = false;
+  /** The fetch of the workspace graph in flight, by its key. */
+  let loading: string | null = null;
   let hovered = -1;
   let focused = -1;
   let dragging = -1;
@@ -750,10 +743,33 @@ export function openGraph(options: GraphOptions = {}): void {
       },
     }),
   );
+  const SOURCES: { id: Source; label: string; hint: string }[] = [
+    { id: "note", label: "This note", hint: "The pages of the open note" },
+    { id: "vault", label: "Vault", hint: "Every note in the vault, from the workspace index" },
+    { id: "chosen", label: "Chosen", hint: "The notes, folders and pages the graph was made from" },
+  ];
+  const sourceButtons = SOURCES.map((entry) =>
+    h("button.btn.btn--tiny", {
+      text: entry.label,
+      title: entry.hint,
+      onClick: () => {
+        if (source === entry.id) return;
+        source = entry.id;
+        communities = null;
+        localCentre = null;
+        chosen = null;
+        chosenChip.hidden = true;
+        selected = null;
+        userMoved = false;
+        closeMentions();
+        rebuild(true);
+      },
+    }),
+  );
   const scopeButtons = (["note", "local"] as const).map((scope) =>
     h("button.btn.btn--tiny", {
-      text: scope === "note" ? "Whole note" : "Local",
-      title: scope === "note" ? "Every page of the note" : "This page and what is near it",
+      text: scope === "note" ? "All" : "Local",
+      title: scope === "note" ? "Every page in scope" : "This page and what is near it",
       onClick: () => {
         settings.local = scope === "local";
         localCentre = null;
@@ -786,6 +802,10 @@ export function openGraph(options: GraphOptions = {}): void {
     rebuild(true);
   });
   const depthWrap = depth.el;
+  const reachSlider = slider("Reach", "With Chosen: also the pages this many links away from what was chosen (drawn dimmer)", 0, 3, 1, () => reach, (value) => {
+    reach = value;
+    rebuild(true);
+  });
 
   const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions" | "arrows", hint: string, relayout = true) => {
     const input = h("input", { type: "checkbox" }) as HTMLInputElement;
@@ -831,13 +851,17 @@ export function openGraph(options: GraphOptions = {}): void {
     "aria-label": "Find a page or tag: Enter goes to the next match",
   }) as HTMLInputElement;
   const findOut = h("span.graph__count", { "aria-live": "polite" });
-  find.addEventListener("input", () => runFind());
+  find.addEventListener("input", () => {
+    runFind();
+    searchText();
+  });
   const findKey = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !findMatches.length) return;
     event.preventDefault();
     findAt = (findAt + (event.shiftKey ? -1 : 1) + findMatches.length) % findMatches.length;
     const node = findMatches[findAt]!;
     centreOn(node);
+    focused = node.index;
     findOut.textContent = `${findAt + 1} of ${findMatches.length}: ${node.title}`;
   };
 
@@ -976,6 +1000,12 @@ export function openGraph(options: GraphOptions = {}): void {
       kick();
     },
   });
+  const undockButton = h("button.btn.btn--tiny", {
+    text: "Full width",
+    title: "Give the graph the whole document area again",
+    hidden: true,
+    onClick: () => undock(),
+  });
   const closeButton = h("button.graph__close", { title: "Close (Esc)", "aria-label": "Close the graph", html: iconSvg("lucide:x", 16), onClick: () => close() });
   const count = h("span.graph__count", { "aria-live": "polite" });
   // Limited to some pages: say so, and offer the way back to all of them.
@@ -1014,6 +1044,7 @@ export function openGraph(options: GraphOptions = {}): void {
       "Filters",
       filter,
       depthWrap,
+      reachSlider.el,
       h("div.graph__panelrow", {}, linksBox, mentionsBox),
       h("div.graph__panelrow", {}, tagsBox, treeBox),
       orphanWrap,
@@ -1044,12 +1075,14 @@ export function openGraph(options: GraphOptions = {}): void {
     {},
     h("h2.graph__title", { id: "graph-title" }, h("span", { html: iconSvg("lucide:share-2", 15), "aria-hidden": "true" }), "Graph"),
     h("div.graph__seg", { role: "group", "aria-label": "Layout" }, ...modeButtons),
+    h("div.graph__seg", { role: "group", "aria-label": "Scope" }, ...sourceButtons),
     h("div.graph__seg", { role: "group", "aria-label": "Which pages" }, ...scopeButtons),
     chosenChip,
     find,
     findOut,
     h("span.graph__spacer"),
     count,
+    undockButton,
     displayButton,
     fitButton,
     listToggle,
@@ -1065,11 +1098,12 @@ export function openGraph(options: GraphOptions = {}): void {
     "aria-describedby": "graph-keys",
   }) as HTMLCanvasElement;
   const ctx = canvas.getContext("2d")!;
-  const keysHelp = h("p.graph__sr", { id: "graph-keys", text: "Arrow keys go to the nearest page that way, Enter opens it, Control+Enter opens it and keeps the graph, Shift+F10 opens its menu, Home goes to the open page." });
+  const keysHelp = h("p.graph__sr", { id: "graph-keys", text: "Arrow keys go to the nearest page that way, Enter shows it beside the graph with where it is mentioned, Control+Enter opens it and keeps the graph, Shift+F10 opens its menu, Home goes to the open page." });
   const live = h("p.graph__sr", { "aria-live": "polite", role: "status" });
   const legend = h("ul.graph__legend", { "aria-label": "Key" });
   const tagPanel = h("section.graph__tagpanel", { "aria-label": "Pages with this tag", hidden: true });
-  const stage = h("div.graph__stage", {}, canvas, legend, tagPanel, keysHelp, live);
+  const mentionsPanel = h("section.graph__tagpanel.graph__mentions", { "aria-label": "Where it's mentioned", hidden: true });
+  const stage = h("div.graph__stage", {}, canvas, legend, tagPanel, mentionsPanel, keysHelp, live);
   const list = h("div.graph__list");
   const empty = h("p.graph__empty");
   // Reads the theme's colours for the canvas (it cannot use CSS variables).
@@ -1364,8 +1398,31 @@ export function openGraph(options: GraphOptions = {}): void {
   };
 
   const titleOf = (id: string) => data.nodes.find((node) => node.id === id)?.title ?? "";
+  const nodeById = (id: string) => data.nodes.find((node) => node.id === id) ?? null;
   const pageButton = (id: string, main = false) =>
-    h(main ? "button.graph__pagebtn.graph__pagebtn--main" : "button.graph__pagebtn", { text: titleOf(id) || pageById(state.doc, id)?.title || "Untitled page", onClick: () => openNode(id) });
+    h(main ? "button.graph__pagebtn.graph__pagebtn--main" : "button.graph__pagebtn", {
+      text: titleOf(id) || (source === "note" ? pageById(state.doc, id)?.title : "") || "Untitled page",
+      onClick: () => {
+        const node = nodeById(id);
+        if (node) showNode(node);
+      },
+    });
+  /** The refs of some nodes (pages and tags that carry one). */
+  const refsOf = (ids: Iterable<string>): ItemRef[] => [...ids].flatMap((id) => {
+    const ref = nodeById(id)?.ref;
+    return ref ? [ref] : [];
+  });
+  /** The page ids of the open note among some nodes (what note-only operations take). */
+  const openNotePages = (ids: Iterable<string>): string[] => {
+    const key = noteKeyOf(activeNote());
+    return refsOf(ids).flatMap((ref) => (ref.kind === "page" && sameNote(ref.note, key) && pageById(state.doc, ref.pageId) ? [ref.pageId] : []));
+  };
+  const isOpenPage = (node: SimNode) => node.id === openPageNodeId();
+  const actionContext = (refs: ItemRef[]): ActionContext => ({
+    selection: refs,
+    focus: state.pageId ? { kind: "page", note: noteKeyOf(activeNote()), pageId: state.pageId } : null,
+    surface: "graph",
+  });
 
   /**
    * Changes the picked nodes: the one place picks are written, so they
@@ -1380,6 +1437,10 @@ export function openGraph(options: GraphOptions = {}): void {
       else picked.add(id);
     }
     if (mode !== "clear" || ids.length) live.textContent = picked.size ? `${picked.size} selected` : "Nothing selected";
+    // The shared Selection follows the graph's picks (docs/PLATFORM.md, service 2).
+    const refs = refsOf(picked);
+    if (refs.length) select(refs, { from: "graph", mode: "replace" });
+    else if (selectionSource() === "graph") clearSelection("graph");
     relight();
   }
 
@@ -1414,6 +1475,7 @@ export function openGraph(options: GraphOptions = {}): void {
 
   function selectTag(node: SimNode | null): void {
     selected = node?.id ?? null;
+    if (node) closeMentions();
     if (!node) {
       tagPanel.hidden = true;
       tagPanel.replaceChildren();
@@ -1436,19 +1498,57 @@ export function openGraph(options: GraphOptions = {}): void {
     relight();
   }
 
+  /** Find: titles first, then pages whose text matched (from the index, see `searchText`). */
   function runFind(): void {
     const wanted = find.value.trim().toLowerCase();
-    findMatches = wanted ? data.nodes.filter((node) => node.title.toLowerCase().includes(wanted)) : [];
+    const inTitle = wanted ? data.nodes.filter((node) => node.title.toLowerCase().includes(wanted)) : [];
+    const titled = new Set(inTitle.map((node) => node.id));
+    const inText = wanted && textQuery === wanted ? data.nodes.filter((node) => !titled.has(node.id) && textHits.has(node.id)) : [];
+    findMatches = [...inTitle, ...inText];
     findAt = -1;
     findSet = new Set(findMatches.map((node) => node.index));
-    findOut.textContent = wanted ? (findMatches.length ? `${findMatches.length} found` : "None found") : "";
+    findOut.textContent = wanted
+      ? findMatches.length
+        ? `${findMatches.length} found${inText.length ? ` (${inText.length} in the text)` : ""}`
+        : textQuery === wanted
+          ? "None found"
+          : "Searching…"
+      : "";
+    if (wanted && !findMatches.length && textQuery !== wanted) findOut.textContent = "";
     kick();
+  }
+
+  /** Looks the Find words up in the pages' text through the workspace index (debounced). */
+  function searchText(): void {
+    window.clearTimeout(textTimer);
+    const wanted = find.value.trim().toLowerCase();
+    if (wanted.length < 2) {
+      textHits = new Map();
+      textQuery = "";
+      return;
+    }
+    textTimer = window.setTimeout(async () => {
+      // "Chosen" with Reach draws pages outside the refs too: search everything, keep what is drawn.
+      const refs: ItemRef[] = source === "note" ? [{ kind: "note", note: noteKeyOf(activeNote()) }] : source === "chosen" && reach === 0 ? chosenRefs : [];
+      try {
+        const { hits } = await workspaceSearch({ query: wanted, refs, limit: 2000 });
+        if (find.value.trim().toLowerCase() !== wanted || !overlay) return;
+        // In "This note" the nodes are page ids; elsewhere, refKeys.
+        textHits = new Map(hits.map((hit) => [source === "note" ? hit.ref.pageId : hit.id, hit]));
+        textQuery = wanted;
+        runFind();
+      } catch {
+        // No index (a test page, say): titles only.
+      }
+    }, 220);
   }
 
   const describe = (node: SimNode) => {
     if (node.kind === "tag") return `Tag ${node.tagName}, ${node.pages.length} page${node.pages.length === 1 ? "" : "s"}`;
     const parts = [`${node.title || "Untitled page"}, ${node.degree} link${node.degree === 1 ? "" : "s"}`];
-    if (node.id === state.pageId) parts.push("the open page");
+    if (node.noteTitle && source !== "note") parts.push(`in ${node.noteTitle}`);
+    if (isOpenPage(node)) parts.push("the open page");
+    if (node.seed === false) parts.push("outside the chosen scope");
     if (node.orphan) parts.push("orphan");
     return parts.join(", ");
   };
@@ -1553,7 +1653,8 @@ export function openGraph(options: GraphOptions = {}): void {
     // Dots and squares.
     const nodeAlpha = (node: SimNode) => {
       let alpha = node.orphan && node.kind === "page" ? 0.45 : 1;
-      if (finding && !findSet.has(node.index)) alpha *= 0.4;
+      if (node.seed === false && node.kind === "page") alpha *= 0.45;
+      if (finding && !findSet.has(node.index)) alpha *= 0.25;
       if (focusing && !lit!.has(node.index)) alpha *= dimmed;
       return alpha;
     };
@@ -1593,8 +1694,9 @@ export function openGraph(options: GraphOptions = {}): void {
       if (!isShown(node.index)) continue;
       if (findSet.has(node.index)) ring(node, ink.accent, 2.5, 2);
       if (node.id === data.centre) ring(node, ink.accent, 2.5, 2.5);
-      if (node.id === state.pageId) ring(node, ink.text, 2, 3);
-      if (picked.has(node.id)) ring(node, ink.accent, 3.5, node.id === state.pageId ? 6.5 : 3);
+      const open = isOpenPage(node);
+      if (open) ring(node, ink.text, 2, 3);
+      if (picked.has(node.id)) ring(node, ink.accent, 3.5, open ? 6.5 : 3);
       if (pinned.has(node.id)) {
         // A pin: a small dot on the rim.
         ctx.globalAlpha = 1;
@@ -1803,7 +1905,8 @@ export function openGraph(options: GraphOptions = {}): void {
   /**
    * A click on a node: Shift adds it to (or takes it from) the picks;
    * otherwise it is picked and, unless a second click follows (a
-   * double-click shows its local graph), opened: Ctrl keeps the graph.
+   * double-click shows its local graph), shown beside the graph with
+   * where it is mentioned (`showNode`); Ctrl opens it behind the graph.
    */
   let pendingClick: { id: string; at: number; timer: number } | null = null;
   function clickNode(node: SimNode, event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): void {
@@ -1831,7 +1934,8 @@ export function openGraph(options: GraphOptions = {}): void {
       at: now,
       timer: window.setTimeout(() => {
         pendingClick = null;
-        openNode(node.id, keep ? "keep" : "close");
+        if (keep) revealNode(node, "keep");
+        else showNode(node);
       }, 260),
     };
   }
@@ -1876,7 +1980,7 @@ export function openGraph(options: GraphOptions = {}): void {
     pointerFocus = false;
     if (!keyMode) return;
     if (focused < 0 || !data.nodes[focused]) {
-      const current = data.nodes.find((node) => node.id === (data.centre ?? state.pageId));
+      const current = data.nodes.find((node) => node.id === (data.centre ?? openPageNodeId()));
       focused = current?.index ?? nearestToMiddle();
     }
     if (focused >= 0) focusNode(focused);
@@ -1925,7 +2029,7 @@ export function openGraph(options: GraphOptions = {}): void {
     if (!keyMode && /^(Arrow|Enter|Home|F10|ContextMenu)/.test(event.key)) {
       // Keys after a click: from here on the keyboard drives.
       keyMode = true;
-      if (focused < 0 || !data.nodes[focused]) focused = data.nodes.find((node) => node.id === (data.centre ?? state.pageId))?.index ?? nearestToMiddle();
+      if (focused < 0 || !data.nodes[focused]) focused = data.nodes.find((node) => node.id === (data.centre ?? openPageNodeId()))?.index ?? nearestToMiddle();
       if (event.key.startsWith("Arrow") && focused >= 0) {
         event.preventDefault();
         focusNode(focused);
@@ -1943,7 +2047,8 @@ export function openGraph(options: GraphOptions = {}): void {
     } else if (event.key === "Enter" && node) {
       event.preventDefault();
       if (node.kind === "tag") selectTag(selected === node.id ? null : node);
-      else openNode(node.id, event.ctrlKey || event.metaKey ? "keep" : "close");
+      else if (event.ctrlKey || event.metaKey) revealNode(node, "keep");
+      else showNode(node);
     } else if (event.key === " " && node) {
       event.preventDefault();
       pick([node.id], "toggle");
@@ -1953,7 +2058,7 @@ export function openGraph(options: GraphOptions = {}): void {
       nodeMenu(focused, box.left + view.x + node.x * view.k, box.top + view.y + node.y * view.k);
     } else if (event.key === "Home") {
       event.preventDefault();
-      const current = data.nodes.find((entry) => entry.id === state.pageId);
+      const current = data.nodes.find((entry) => isOpenPage(entry));
       if (current) focusNode(current.index);
     } else if (event.key === "+" || event.key === "=" || event.key === "-") {
       event.preventDefault();
@@ -1976,18 +2081,20 @@ export function openGraph(options: GraphOptions = {}): void {
 
   function nodeMenuEntries(node: SimNode): MenuEntry[] {
     const ic = (name: string) => iconSvg(name, 14);
-    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
     if (picked.size > 1 && picked.has(node.id)) {
       const ids = data.nodes.filter((entry) => picked.has(entry.id)).map((entry) => entry.id);
-      const pageIds = ids.filter((id) => !id.startsWith("tag:"));
+      const pageIds = ids.filter((id) => nodeById(id)?.kind === "page");
+      const here = openNotePages(pageIds);
+      const refs = refsOf(ids);
       return [
         { group: `${plural(ids.length, "node")} selected` },
         {
           label: "Create a graph page from them",
           icon: ic("lucide:share-2"),
-          disabled: !pageIds.length,
+          hint: here.length < pageIds.length ? "The pages of the open note" : undefined,
+          disabled: !here.length,
           run: () => {
-            const page = newGraphPage(`Graph of ${plural(pageIds.length, "page")}`, pageIds);
+            const page = newGraphPage(`Graph of ${plural(here.length, "page")}`, here);
             close();
             pageOps.insert([page]);
             goTo(page.id);
@@ -1998,15 +2105,21 @@ export function openGraph(options: GraphOptions = {}): void {
           icon: ic("lucide:scan-eye"),
           disabled: !pageIds.length,
           run: () => {
-            chosen = new Set(pageIds);
+            if (source === "note") chosen = new Set(pageIds);
+            else {
+              source = "chosen";
+              chosenRefs = refsOf(pageIds);
+              reach = 0;
+              reachSlider.sync();
+            }
             userMoved = false;
             rebuild(true);
           },
         },
-        { label: "Export…", icon: ic("lucide:external-link"), hint: "Markdown, a note, PDF or Word", disabled: !pageIds.length, run: () => exportPagesLater(pageIds) },
         { separator: true },
         { label: "Hide them", icon: ic("lucide:eye-off"), run: () => hideNodes(ids) },
         { label: "Clear selection", shortcut: "Esc", run: () => pick([], "clear") },
+        ...sharedActions(refs),
       ];
     }
     const pin: MenuEntry = pinned.has(node.id)
@@ -2034,10 +2147,12 @@ export function openGraph(options: GraphOptions = {}): void {
         hide,
       ];
     }
+    const inOpenNote = openNotePages([node.id]).length > 0;
     return [
-      { label: "Open", icon: ic("lucide:file-text"), shortcut: "Click", run: () => openNode(node.id) },
-      { label: "Open to the side", icon: ic("lucide:columns-3"), hint: "In a split pane", run: () => openNode(node.id, "side") },
-      { label: "Open, keep the graph", icon: ic("lucide:external-link"), shortcut: "Ctrl+click", run: () => openNode(node.id, "keep") },
+      { label: "Show beside the graph", icon: ic("lucide:columns-3"), shortcut: "Click", hint: "With where it is mentioned", run: () => showNode(node) },
+      { label: "Open", icon: ic("lucide:file-text"), hint: "Closes the graph", run: () => revealNode(node, "close") },
+      { label: "Open, keep the graph", icon: ic("lucide:external-link"), shortcut: "Ctrl+click", run: () => revealNode(node, "keep") },
+      { label: "Where it's mentioned", icon: ic("lucide:list"), run: () => void showMentions(node) },
       { label: "Show local graph", icon: ic("lucide:share-2"), shortcut: "Double-click", run: () => showLocal(node.id) },
       { separator: true },
       {
@@ -2049,9 +2164,17 @@ export function openGraph(options: GraphOptions = {}): void {
       pin,
       hide,
       { separator: true },
-      { label: "Copy link", icon: ic("lucide:link"), run: () => copyLink(node.id) },
-      { label: "Reveal in sidebar", icon: ic("lucide:list-tree"), run: () => revealInSidebar(node.id) },
+      { label: "Copy link", icon: ic("lucide:link"), run: () => copyLink(node) },
+      ...(inOpenNote ? [{ label: "Reveal in sidebar", icon: ic("lucide:list-tree"), run: () => revealInSidebar(openNotePages([node.id])[0]!) }] : []),
+      ...sharedActions(refsOf([node.id]), ["core.open", "core.open-side", "core.copy", "core.show-in-graph"]),
     ];
+  }
+
+  /** The shared actions for some refs (docs/PLATFORM.md, service 3), as a "More" submenu. */
+  function sharedActions(refs: ItemRef[], exclude: string[] = []): MenuEntry[] {
+    if (!refs.length) return [];
+    const entries = actionsFor(actionContext(refs), { exclude: ["core.clear", ...exclude] });
+    return entries.length ? [{ separator: true }, { label: "More actions", icon: iconSvg("lucide:ellipsis", 14), submenu: () => entries }] : [];
   }
 
   /** The background's right-click menu. */
@@ -2199,12 +2322,36 @@ export function openGraph(options: GraphOptions = {}): void {
     );
   }
 
+  /** Fetches the workspace graph for the scope, caches it, and draws it. */
+  async function loadIndexed(query: ReturnType<typeof indexQuery>, relayout: boolean): Promise<void> {
+    loading = query.key;
+    try {
+      const graph = await workspaceGraph({ refs: query.refs, depth: query.depth, mode: settings.mode, tags: true, tree: true });
+      if (!overlay || loading !== query.key) return;
+      indexed = { key: query.key, graph };
+      loading = null;
+      if (graph.truncated) toast(`The graph shows the first ${graph.pageCount} pages (${graph.truncated} more left out)`, "info");
+      rebuild(relayout);
+      if (find.value.trim()) searchText();
+    } catch (error) {
+      if (loading !== query.key) return;
+      loading = null;
+      empty.textContent = `The workspace could not be read: ${error instanceof Error ? error.message : String(error)}`;
+      empty.hidden = false;
+    }
+  }
+
   function rebuild(relayout: boolean): void {
     if (lapse) {
       lapse = null;
       revealed = null;
       animateButton.textContent = "Animate";
       animateButton.setAttribute("aria-pressed", "false");
+    }
+    // Vault and Chosen read the workspace index: fetch (once per query), then rebuild.
+    if (source !== "note") {
+      const query = indexQuery();
+      if (indexed?.key !== query.key && loading !== query.key) void loadIndexed(query, relayout);
     }
     const modeChanged = lastMode !== settings.mode;
     lastMode = settings.mode;
@@ -2233,6 +2380,9 @@ export function openGraph(options: GraphOptions = {}): void {
     };
     modeButtons.forEach((button, index) => press(button, MODES[index]!.id === settings.mode));
     scopeButtons.forEach((button, index) => press(button, (index === 1) === settings.local));
+    sourceButtons.forEach((button, index) => press(button, SOURCES[index]!.id === source));
+    sourceButtons[2]!.hidden = !chosenRefs.length;
+    reachSlider.el.hidden = source !== "chosen";
     press(listToggle, settings.list);
     depthWrap.hidden = !settings.local;
     tagsBox.hidden = settings.mode !== "links";
@@ -2242,17 +2392,22 @@ export function openGraph(options: GraphOptions = {}): void {
 
     const links = data.edges.filter((edge) => edge.kind === "link").length;
     const mentions = data.edges.filter((edge) => edge.kind === "mention").length;
-    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const noteCount = source === "note" ? 0 : new Set(data.nodes.map((node) => node.project).filter(Boolean)).size;
     count.textContent = [
+      ...(noteCount > 1 && !communities ? [plural(noteCount, "note")] : []),
       plural(data.pageCount, "page"),
       ...(data.tagCount ? [plural(data.tagCount, "tag")] : []),
       plural(links, "link"),
       ...(mentions ? [plural(mentions, "mention")] : []),
     ].join(" · ");
     canvas.setAttribute("aria-label", `A ${MODES.find((mode) => mode.id === settings.mode)!.label.toLowerCase()} graph of ${count.textContent}. The List button shows it as a list.`);
+    const waiting = source !== "note" && indexed?.key !== indexQuery().key;
+    if (waiting && !data.nodes.length) count.textContent = "Loading…";
     empty.textContent = data.nodes.length
       ? ""
-      : settings.orphans === "only"
+      : waiting
+        ? "Reading the workspace…"
+        : settings.orphans === "only"
         ? settings.mode === "tags" || settings.mode === "tagtree"
           ? "No orphan pages: every page has a tag."
           : "No orphan pages: every page has a link."
@@ -2287,6 +2442,8 @@ export function openGraph(options: GraphOptions = {}): void {
   const onKey = (event: KeyboardEvent) => {
     // A menu open over the graph has the keys.
     if (menuIsOpen()) return;
+    // Docked: the page beside the graph is live, and its keys are its own.
+    if (docked && !root.contains(event.target as Node)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (document.activeElement === filter && filter.value) {
@@ -2301,11 +2458,13 @@ export function openGraph(options: GraphOptions = {}): void {
         displayButton.setAttribute("aria-expanded", "false");
         displayButton.focus();
       } else if (lapse) stopLapse();
+      else if (!mentionsPanel.hidden) closeMentions();
       else if (selected) selectTag(null);
       else if (picked.size) pick([], "clear");
+      else if (docked) undock();
       else close();
-    } else if (event.key === "Tab") {
-      // Keep the focus inside the graph.
+    } else if (event.key === "Tab" && !docked) {
+      // Keep the focus inside the graph (docked, Tab may leave for the page beside).
       const focusable = [...root.querySelectorAll<HTMLElement>("button, input, select, summary, canvas")].filter((el) => !el.closest("[hidden]") && !el.hasAttribute("disabled"));
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -2338,31 +2497,159 @@ export function openGraph(options: GraphOptions = {}): void {
   root.addEventListener("graph-close", () => close());
 
   /**
-   * Opening a page from the graph: a click, Enter, the menu, the list.
-   * The one place that navigates, so it can move to the shared
-   * `reveal()` (with the linking text highlighted) later
-   * (docs/PLATFORM.md, P0-1).
+   * Opening a page from the graph: the click, Enter, the menus, the list
+   * and "Where it's mentioned" all come here. The one place that
+   * navigates, through the shared `reveal()` (docs/PLATFORM.md, service
+   * 4), which opens the note when it is only on disk and marks
+   * `highlight` on the page.
    *
-   *   close  open it and close the graph (a click, Enter)
-   *   keep   open it behind and leave the graph open (Ctrl-click, Ctrl+Enter)
-   *   side   close the graph and open it in a split pane beside this one
+   *   side   dock the graph to the left half and reveal it in the pane
+   *          beside (a click, Enter)
+   *   keep   reveal it behind and leave the graph as it is (Ctrl-click)
+   *   close  close the graph and reveal it (the menu's Open)
+   *
+   * The highlight is the Find words when Find is in use, else the node's
+   * title (or what `target` says: an occurrence's text).
    */
-  function openNode(id: string, how: "close" | "keep" | "side" = "close"): void {
-    if (how === "side") {
-      close();
-      splitWith({ noteId: activeNote().id, pageId: id }, "right");
+  function revealNode(node: SimNode, how: "close" | "keep" | "side", target?: { ref: ItemRef; highlight: string }): void {
+    const ref = target?.ref ?? node.ref;
+    if (!ref) return;
+    const highlight = target?.highlight ?? (find.value.trim() || node.title);
+    if (how === "close") close();
+    else if (how === "side") dock();
+    void reveal(ref, { pane: how === "side" ? "side" : "active", highlight }).then((ok) => {
+      if (!overlay || how === "close") return;
+      // A local graph of the open page follows it.
+      if (ok && settings.local && !localCentre) rebuild(true);
+      else kick();
+      live.textContent = ok ? `Opened ${node.title || "the page"}` : `Could not open ${node.title || "the page"}`;
+    });
+  }
+
+  /** A click on a page: it opens beside the docked graph, and the places it is mentioned are listed. */
+  function showNode(node: SimNode): void {
+    if (node.kind !== "page") return;
+    revealNode(node, "side");
+    void showMentions(node);
+  }
+
+  /** The graph takes the left half of the document area; the revealed page shows beside it. */
+  function dock(): void {
+    if (docked) return;
+    docked = true;
+    root.classList.add("graph--docked");
+    undockButton.hidden = false;
+  }
+
+  function undock(): void {
+    if (!docked) return;
+    docked = false;
+    root.classList.remove("graph--docked");
+    undockButton.hidden = true;
+    root.focus();
+  }
+
+  function closeMentions(): void {
+    mentionsPanel.hidden = true;
+    mentionsPanel.replaceChildren();
+  }
+
+  /** A snippet with its match marked. */
+  const snippetEl = (snippet: Snippet) => h("span.graph__snippet", {}, snippet.before, h("mark", { text: snippet.match }), snippet.after);
+
+  let mentionsSeq = 0;
+  /**
+   * "Where it's mentioned": every link, @-mention, embed and plain-text
+   * mention of the page across the scope (`workspaceOccurrences`),
+   * grouped by note › page, each with its snippet; a click reveals that
+   * block with the text highlighted. With Find in use, the page's own
+   * text match comes first.
+   */
+  async function showMentions(node: SimNode): Promise<void> {
+    const ref = node.ref;
+    if (!ref || ref.kind !== "page") return;
+    if (selected) selectTag(null);
+    const seq = ++mentionsSeq;
+    const head = h(
+      "div.graph__tagpanelhead",
+      {},
+      h("h3", { text: "Where it's mentioned" }),
+      h("button.graph__close", { title: "Close", "aria-label": "Close the list of mentions", html: iconSvg("lucide:x", 14), onClick: () => closeMentions() }),
+    );
+    const own = h("button.graph__pagebtn.graph__pagebtn--main", { text: node.title || "Untitled page", title: "Show this page beside the graph", onClick: () => revealNode(node, "side") });
+    const body = h("div.graph__mentionsbody", { "aria-busy": "true" }, h("p.graph__deg", { text: "Looking…" }));
+    const hit = textHits.get(node.id);
+    const found =
+      hit && find.value.trim()
+        ? h(
+            "div.graph__mentionhit",
+            {},
+            h("span.graph__deg", { text: `Contains “${find.value.trim()}”` }),
+            h("button.graph__mention", { onClick: () => revealNode(node, "side", { ref: hit.blockId ? { kind: "block", note: hit.ref.note, pageId: hit.ref.pageId, blockId: hit.blockId } : hit.ref, highlight: find.value.trim() }) }, snippetEl(hit.snippet)),
+          )
+        : null;
+    mentionsPanel.replaceChildren(head, h("p.graph__mentionof", {}, own, node.noteTitle ? h("span.graph__deg", { text: ` in ${node.noteTitle}` }) : null), found ?? "", body);
+    mentionsPanel.hidden = false;
+    let result: { occurrences: WorkspaceOccurrence[]; truncated: boolean };
+    try {
+      result = await workspaceOccurrences({ note: ref.note, pageId: ref.pageId }, { text: true, limit: 300, ...(source === "chosen" && reach === 0 ? { scope: chosenRefs } : {}) });
+    } catch {
+      result = { occurrences: [], truncated: false };
+    }
+    if (seq !== mentionsSeq || !overlay) return;
+    body.removeAttribute("aria-busy");
+    if (!result.occurrences.length) {
+      body.replaceChildren(h("p.graph__deg", { text: "No other page links to it or mentions it." }));
       return;
     }
-    if (how === "close") {
-      close();
-      goTo(id);
-      return;
+    // Grouped by note, then page, in reading order.
+    const notes = new Map<string, { title: string; pages: Map<string, { title: string; items: WorkspaceOccurrence[] }> }>();
+    for (const item of result.occurrences) {
+      const noteId = refKey({ kind: "note", note: item.note });
+      const group = notes.get(noteId) ?? { title: item.noteTitle, pages: new Map() };
+      notes.set(noteId, group);
+      const page = group.pages.get(item.pageId) ?? { title: item.pageTitle, items: [] };
+      group.pages.set(item.pageId, page);
+      page.items.push(item);
     }
-    goTo(id);
-    // A local graph of the open page follows it.
-    if (settings.local && !localCentre) rebuild(true);
-    else kick();
-    live.textContent = `Opened ${titleOf(id) || "the page"}`;
+    const KIND: Record<WorkspaceOccurrence["kind"], string> = { link: "Link", mention: "@-mention", embed: "Embed", text: "Mentioned" };
+    body.replaceChildren(
+      h("p.graph__deg", { text: `${plural(result.occurrences.length, "place")}${result.truncated ? " (the first ones)" : ""}` }),
+      ...[...notes.values()].map((group) =>
+        h(
+          "section.graph__mentionnote",
+          {},
+          h("h4", { text: group.title }),
+          ...[...group.pages.values()].map((page) =>
+            h(
+              "div.graph__mentionpage",
+              {},
+              h("h5", { text: page.title || "Untitled page" }),
+              h(
+                "ul.graph__tagpages",
+                {},
+                ...page.items.map((item) =>
+                  h(
+                    "li",
+                    {},
+                    h(
+                      "button.graph__mention",
+                      {
+                        title: `${KIND[item.kind]}: show it beside the graph, highlighted`,
+                        onClick: () =>
+                          revealNode(node, "side", { ref: { kind: "block", note: item.note, pageId: item.pageId, blockId: item.blockId }, highlight: item.text || node.title }),
+                      },
+                      h("span.graph__mentionkind", { text: KIND[item.kind] }),
+                      item.snippet ? snippetEl(item.snippet) : h("span.graph__snippet", { text: item.text || page.title }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   document.body.appendChild(root);

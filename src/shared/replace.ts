@@ -162,26 +162,44 @@ function escapeText(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
 }
 
-/**
- * Replaces in rich text, in its text only. The text is read as the
- * screen shows it (the runs between tags, joined, entities decoded), so
- * `which` counts matches the same way a find over the rendered field
- * does. Returns the new HTML and how many matches were replaced.
- */
-export function replaceInHtml(html: string, replacer: Replacer, replacement: string, which?: number): Replaced<string> {
+/** A match in rich text, in the coordinates of its visible text (`HtmlText.text`). */
+export interface HtmlMatch {
+  start: number;
+  end: number;
+  /** What the match becomes. */
+  text: string;
+}
+
+/** Rich text cut into its tags and its visible text. */
+export interface HtmlText {
+  tokens: string[];
+  pieces: Piece[];
+  /** The text as the screen shows it: the runs between tags, joined, entities decoded. */
+  text: string;
+}
+
+/** Reads rich text as the screen shows it (see `replaceInHtml`). */
+export function htmlText(html: string): HtmlText {
   const tokens = html.split(/(<!--[\s\S]*?-->|<[^>]*>)/);
   const pieces: Piece[] = [];
   tokens.forEach((token, index) => {
     if (index % 2 === 1 || !token) return; // a tag or comment, or nothing
     pieces.push(decodePiece(token, index));
   });
-  const text = pieces.map((piece) => piece.chars).join("");
-  const chosen = pick(findAll(text, replacer, replacement), which);
-  if (!chosen.length) return { value: html, count: 0 };
+  return { tokens, pieces, text: pieces.map((piece) => piece.chars).join("") };
+}
 
-  // Per piece, the edits in its own decoded coordinates.
+/**
+ * Applies matches (in the visible text's coordinates, in order, not
+ * overlapping) to rich text, touching its text only: each replacement
+ * lands where its match starts, and the rest of the match is taken out
+ * of whichever runs it reached into, so every tag stays.
+ */
+export function applyInHtml(source: HtmlText, chosen: readonly HtmlMatch[]): string {
+  const tokens = [...source.tokens];
+  if (!chosen.length) return tokens.join("");
   let offset = 0;
-  for (const piece of pieces) {
+  for (const piece of source.pieces) {
     const from = offset;
     const to = offset + piece.chars.length;
     offset = to;
@@ -210,7 +228,25 @@ export function replaceInHtml(html: string, replacer: Replacer, replacement: str
     }
     tokens[piece.token] = out + raw.slice(at);
   }
-  return { value: tokens.join(""), count: chosen.length };
+  return tokens.join("");
+}
+
+/** Every match of the replacer in plain text, with what each becomes (empty matches skipped). */
+export function findMatches(text: string, replacer: Replacer, replacement: string): HtmlMatch[] {
+  return findAll(text, replacer, replacement);
+}
+
+/**
+ * Replaces in rich text, in its text only. The text is read as the
+ * screen shows it (the runs between tags, joined, entities decoded), so
+ * `which` counts matches the same way a find over the rendered field
+ * does. Returns the new HTML and how many matches were replaced.
+ */
+export function replaceInHtml(html: string, replacer: Replacer, replacement: string, which?: number): Replaced<string> {
+  const source = htmlText(html);
+  const chosen = pick(findAll(source.text, replacer, replacement), which);
+  if (!chosen.length) return { value: html, count: 0 };
+  return { value: applyInHtml(source, chosen), count: chosen.length };
 }
 
 /* ------------------------------------------------------------------ *

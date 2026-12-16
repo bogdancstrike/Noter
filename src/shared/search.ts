@@ -54,41 +54,59 @@ export const DEFAULT_OPTIONS: SearchOptions = { caseSensitive: false, wholeWord:
  * Where Find in Notes looks, widest first. The tree scopes (project,
  * module) are the current page's ancestors at that depth.
  */
-export type SearchScope = "everywhere" | "open" | "note" | "project" | "module" | "page";
+export type SearchScope = "everywhere" | "folder" | "open" | "note" | "project" | "module" | "dir" | "page" | "refs";
 
-export const SEARCH_SCOPES: SearchScope[] = ["everywhere", "open", "note", "project", "module", "page"];
+/**
+ * The scopes the dialog offers, widest first. "refs" (the things picked
+ * in the explorer, "Find in these…") is offered only while it is set.
+ */
+export const SEARCH_SCOPES: SearchScope[] = ["everywhere", "folder", "open", "note", "project", "module", "dir", "page"];
 
 export const SCOPE_LABEL: Record<SearchScope, string> = {
   everywhere: "Everywhere",
+  folder: "Folder",
   open: "Open notes",
   note: "This note",
   project: "This project",
   module: "This module",
+  dir: "This directory",
   page: "This page",
+  refs: "These items",
 };
 
 export const SCOPE_HINT: Record<SearchScope, string> = {
   everywhere: "Open notes, and every note saved in your Noter folder or opened recently",
+  folder: "The notes saved in a folder (the vault folder, or one you pick) and everything under it",
   open: "Every note open in a tab",
   note: "Every page of the note in front",
   project: "The top-level page you are in, and everything under it",
   module: "The page one level below the project, and everything under it",
+  dir: "The directory the page is in (or the page, when it is one), and everything under it",
   page: "Only the page in front",
+  refs: "The folders, notes and pages picked in the explorer",
 };
 
 /**
  * The pages a scope covers in a note, around the page in front, or null
  * for every page. Project is the current page's top-level ancestor and
  * everything under it; module is the ancestor one level down and
- * everything under it (the project, when the page is itself at the top).
+ * everything under it (the project, when the page is itself at the top);
+ * dir is the nearest directory (the page itself, or one above it) and
+ * everything under it, else the project. Folder and refs are not about
+ * one note's pages (null here; the caller narrows by refs).
  */
 export function scopePageIds(pages: DocPage[], pageId: string, scope: SearchScope): Set<string> | null {
-  if (scope === "everywhere" || scope === "open" || scope === "note") return null;
+  if (scope === "everywhere" || scope === "open" || scope === "note" || scope === "folder" || scope === "refs") return null;
   const page = pages.find((entry) => entry.id === pageId);
   if (!page) return null;
   if (scope === "page") return new Set([page.id]);
   const chain = [...ancestors(pages, page.id), page];
-  const head = scope === "project" ? chain[0]! : (chain.find((entry) => levelOf(entry) === 1) ?? chain[0]!);
+  const head =
+    scope === "project"
+      ? chain[0]!
+      : scope === "dir"
+        ? ([...chain].reverse().find((entry) => !!entry.folderKind) ?? chain[0]!)
+        : (chain.find((entry) => levelOf(entry) === 1) ?? chain[0]!);
   return new Set(subtree(pages, head.id).map((entry) => entry.id));
 }
 

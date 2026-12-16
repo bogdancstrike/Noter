@@ -241,6 +241,43 @@ for more actions. The **+** beside the handle inserts a block below it.
   as a Mermaid C4 diagram, so HLD and LLD diagrams stay text that
   diffs well. Both are in the block picker with a starter example.
 
+### Review and comments
+
+Comment on a BRD or a design the way you would in Word, then share the
+file (or commit it to git) for others to answer.
+
+- **Add a comment:** select some words, right-click › **Add comment**,
+  press `Ctrl Alt M`, or use the speech-bubble button on the format
+  toolbar. A card opens in the **comments margin** on the right of the
+  page; type and press `Ctrl Enter` (`Esc` cancels; an empty card is
+  dropped when you leave it).
+- **The margin:** each thread is a card beside its words (cards stack
+  without overlapping); the words get a soft highlight, and hovering or
+  focusing a card draws a thin line to them. Clicking highlighted words
+  brings their card forward; clicking a card scrolls to the words and
+  flashes them. In a narrow window the margin is a slide-over panel,
+  opened from **Comments (n)** in the page header.
+- **On a card:** Reply, Resolve ✓, and a **…** menu per comment (Edit,
+  Delete, Copy link). Resolved threads fold into **Resolved (n)** at the
+  foot of the margin and lose their highlight; Reopen brings one back.
+- **Keyboard:** `Ctrl Alt ↓` / `↑` step through the comments, `F6` moves
+  between the page and the margin. View › Comments and the palette's
+  **Comments** group (Add, Next/Previous, Show resolved, Resolve all on
+  this page, Go to a comment…, Export or copy as Markdown) do the rest.
+- **Robust anchors:** the anchor is a span in the text, so it moves with
+  the words as you edit around them. If its words are deleted the thread
+  is kept, marked "text removed", at the top of the margin; if they come
+  back (undo, a Markdown round trip) it re-attaches by its quoted words.
+- **In files:** threads are saved with the page (stable ids, sorted by
+  position, one JSON object per thread, so git merges stay readable).
+  Markdown export writes them as one `<!-- comments … -->` block at the
+  end of each page, invisible when rendered and read back on import.
+  The saved `.noter.html` draws anchors as plain text; Settings › General
+  › **Include comments when printing** numbers them in the PDF with the
+  notes at the foot of each page. Comments are signed with **Your name**
+  (Settings › General; your OS user name by default), which never leaves
+  your files.
+
 ### Diagrams, sequences and whiteboards
 
 **Diagram studio** (open a diagram block with a double-click):
@@ -531,6 +568,25 @@ here?** checks Java and the reader. The full guide is
   contents and Gantt tables are recognised), Markdown files and vaults,
   JSON Canvas, other Noter notes, and project files. Drop files on the
   window to open them.
+
+#### Export presets and publishing
+
+- **Export presets** (Settings › Export): saved profiles with a theme
+  (Clean, Corporate, Academic, Technical, Minimal), paper, margins and
+  orientation, heading and body fonts, accent colour, a cover (title,
+  subtitle, author, date, logo), a three-slot header and footer with
+  tokens (`{title}` `{page}` `{pages}` `{date}` `{author}` `{project}`),
+  a contents page, numbered headings and a watermark. A live preview
+  shows the cover and a sample page. Every export dialog has a Preset
+  select; the default is chosen first, then the last one used. PDF gets
+  it all (WeasyPrint `@page` margin boxes); Word gets the page, fonts,
+  colours, cover text, contents and header/footer fields.
+- **Publish as a static site** (right-click pages or notes, or the
+  palette): an MkDocs-like documentation site in a folder: one page per
+  page with the tree as folders, a navigation tree, "On this page",
+  breadcrumbs, previous/next, client-side search, light and dark, the
+  Docs, Book or Minimal theme (or a preset's look). Self-contained: no
+  CDN or trackers, works offline and from `file://`.
 
 ### Appearance and the app
 

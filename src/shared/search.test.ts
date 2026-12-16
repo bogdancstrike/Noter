@@ -111,6 +111,20 @@ describe("search scopes", () => {
     expect(ids(scopePageIds(pages, "a1x", "project"))).toEqual(["a", "a1", "a1x", "a2"]);
     expect(ids(scopePageIds(pages, "a1x", "module"))).toEqual(["a1", "a1x"]);
     expect(ids(scopePageIds(pages, "a1x", "page"))).toEqual(["a1x"]);
+    expect(scopePageIds(pages, "a1x", "folder")).toBeNull();
+    expect(scopePageIds(pages, "a1x", "refs")).toBeNull();
+  });
+
+  test("dir is the nearest directory and what is under it, else the project", () => {
+    const tree = [
+      { ...newPage("Project A"), id: "a", level: 0 },
+      { ...newPage("Service"), id: "s", level: 1, folderKind: "Service" },
+      { ...newPage("Spec"), id: "s1", level: 2 },
+      { ...newPage("Loose"), id: "l", level: 1 },
+    ];
+    expect(ids(scopePageIds(tree, "s1", "dir"))).toEqual(["s", "s1"]);
+    expect(ids(scopePageIds(tree, "s", "dir"))).toEqual(["s", "s1"]);
+    expect(ids(scopePageIds(tree, "l", "dir"))).toEqual(["a", "s", "s1", "l"]);
   });
 
   test("module falls back to the project at the top level", () => {

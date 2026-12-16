@@ -10,6 +10,7 @@
 import type { AppSettings, ColorScheme } from "../shared/types";
 import { rpc } from "./state";
 import { DEFAULT_LOOK } from "../shared/personalize";
+import { BUILTIN_PRESETS, DEFAULT_PRESET_ID } from "../shared/exportpresets";
 
 /** Used until the Bun process answers (and in tests without one). */
 const FALLBACK: AppSettings = {
@@ -23,6 +24,10 @@ const FALLBACK: AppSettings = {
   pageWidth: "full",
   vaultFolder: "",
   look: { ...DEFAULT_LOOK },
+  authorName: "Me",
+  printComments: false,
+  exportPresets: BUILTIN_PRESETS,
+  defaultPreset: DEFAULT_PRESET_ID,
 };
 
 let current: AppSettings = { ...FALLBACK };

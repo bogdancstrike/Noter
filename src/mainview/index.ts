@@ -40,6 +40,7 @@ import {
 } from "./diagramops";
 import { clear, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
 import { focusBlock, mountEditor, paintDoc } from "./editor";
+import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
 import { mountPalette, paintPalette } from "./palette";
@@ -438,6 +439,8 @@ function viewEntries(): MenuEntry[] {
     { separator: true },
     { group: "Split view" },
     ...splitViewEntries(),
+    { separator: true },
+    ...commentsViewEntries(),
     { separator: true },
     { label: "Graph view", shortcut: `${modKey}+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
     { label: "Local graph", shortcut: `${modKey}+\u21e7+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
@@ -1401,6 +1404,7 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       [`${modKey} Alt T`, "New note from a template"],
       [`${modKey} Alt D`, "Today's daily note"],
       [`${modKey} G / ${modKey} ⇧ G`, "Graph view, or this page's local graph"],
+      [`${modKey} Alt M / ${modKey} Alt ↓ ↑ / F6`, "Add a comment on the selection; next or previous comment; page ↔ comments"],
       [`${modKey} + hover`, "Preview a link: a page link, @mention or backlink (Esc closes)"],
       ["F1", "Documentation: how everything works, searchable"],
       ["/ on an empty line", "Pick a block to put there"],

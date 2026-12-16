@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { toHtml } from "../shared/serialize";
+import { toHtml, type HtmlOptions } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { spawnEnv, uvProject } from "./uvproject";
 
@@ -90,13 +90,36 @@ async function run(command: string[], env: Record<string, string> = {}): Promise
  * resolves whatever a document refers to against the file it was given,
  * and a note that came in through the importer can still carry a link.
  */
-export async function writePdf(doc: NoterDoc, path: string): Promise<string> {
+export async function writePdf(doc: NoterDoc, path: string, options: HtmlOptions = {}): Promise<string> {
   const target = resolve(path);
   mkdirSync(dirname(target), { recursive: true });
 
   const scratch = join(tmpdir(), `noter-${Date.now().toString(36)}.html`);
-  writeFileSync(scratch, toHtml(doc), "utf8");
+  writeFileSync(scratch, toHtml(doc, new Date(), options), "utf8");
 
+  try {
+    const attempts = recipes(scratch, target);
+    let last = "";
+    for (const attempt of attempts) {
+      const result = await run(attempt.command, attempt.env);
+      if (result.ok) return target;
+      last = result.message || attempt.hint;
+    }
+    throw new Error(`Could not write the PDF. ${last || attempts[attempts.length - 1]!.hint}`);
+  } finally {
+    rmSync(scratch, { force: true });
+  }
+}
+
+/**
+ * Prints ready-made HTML (an export preset's themed document, see
+ * `shared/exportthemes.ts`) through the same WeasyPrint recipes.
+ */
+export async function writeHtmlPdf(html: string, path: string): Promise<string> {
+  const target = resolve(path);
+  mkdirSync(dirname(target), { recursive: true });
+  const scratch = join(tmpdir(), `noter-${Date.now().toString(36)}-preset.html`);
+  writeFileSync(scratch, html, "utf8");
   try {
     const attempts = recipes(scratch, target);
     let last = "";

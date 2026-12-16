@@ -48,6 +48,22 @@ export interface DocxOptions {
    * AVIF). The view draws these, since it is the side with a canvas.
    */
   rasters?: Record<string, string>;
+  /** An export preset's look, as far as Word styles carry it (see exportPresetDocxStyle). */
+  style?: DocxStyle;
+}
+
+/**
+ * What an export preset changes in a Word file beyond the print setup:
+ * the heading font and colour, and three-slot running heads and footers
+ * whose {page} and {pages} become Word's PAGE and NUMPAGES fields. The
+ * static tokens ({title}, {date}…) arrive already filled in.
+ */
+export interface DocxStyle {
+  headingFont?: string;
+  /** #rrggbb */
+  headingColor?: string;
+  header?: { left: string; centre: string; right: string };
+  footer?: { left: string; centre: string; right: string };
 }
 
 /* ------------------------------------------------------------------ *
@@ -366,11 +382,32 @@ interface Section {
   textHeight: number;
 }
 
+/** A header or footer slot: text runs, with {page} and {pages} as PAGE and NUMPAGES fields. */
+function slotRuns(template: string, style: RunStyle): string {
+  const grey = runProps(style);
+  return template
+    .split(/(\{page\}|\{pages\})/)
+    .filter(Boolean)
+    .map((piece) => {
+      if (piece !== "{page}" && piece !== "{pages}") return textRun(piece, style);
+      const field = piece === "{page}" ? "PAGE" : "NUMPAGES";
+      return (
+        `<w:r>${grey}<w:fldChar w:fldCharType="begin"/></w:r>` +
+        `<w:r>${grey}<w:instrText xml:space="preserve"> ${field} </w:instrText></w:r>` +
+        `<w:r>${grey}<w:fldChar w:fldCharType="separate"/></w:r>` +
+        `<w:r>${grey}<w:t>1</w:t></w:r>` +
+        `<w:r>${grey}<w:fldChar w:fldCharType="end"/></w:r>`
+      );
+    })
+    .join("");
+}
+
 class DocxWriter {
   private readonly print: PrintSetup;
   private readonly base: number;
   private readonly accent: string;
   private readonly rasters: Record<string, string>;
+  private readonly style: DocxStyle;
 
   private readonly rels: string[] = [];
   private readonly media: ZipEntry[] = [];
@@ -389,6 +426,7 @@ class DocxWriter {
     this.base = doc.print.fontSize || 11;
     this.accent = hex(doc.print.accent, "2563EB");
     this.rasters = options.rasters ?? {};
+    this.style = options.style ?? {};
     // Every page and heading can be pointed at, so bookmarks exist up
     // front: a contents entry may refer forward to a page not yet written.
     for (const page of doc.pages) {
@@ -1188,6 +1226,24 @@ class DocxWriter {
     const { headerLeft, headerRight, pageNumbers } = this.print;
     const emptyHeader = add("header", "header2.xml", `<w:p/>`);
     const emptyFooter = add("footer", "footer2.xml", `<w:p/>`);
+    if (this.style.header || this.style.footer) {
+      const slots = (row: { left: string; centre: string; right: string } | undefined) => {
+        if (!row || !(row.left || row.centre || row.right)) return "";
+        const tab = (alignment: string) => `<w:r>${grey}<w:ptab w:relativeTo="margin" w:alignment="${alignment}" w:leader="none"/></w:r>`;
+        return `<w:p>${pPr({ after: 0 })}${slotRuns(row.left, small)}${tab("center")}${slotRuns(row.centre, small)}${tab("right")}${slotRuns(row.right, small)}</w:p>`;
+      };
+      const head = slots(this.style.header);
+      const foot = slots(this.style.footer);
+      return {
+        parts: {
+          header: head ? add("header", "header1.xml", head) : emptyHeader,
+          footer: foot ? add("footer", "footer1.xml", foot) : emptyFooter,
+          emptyHeader,
+          emptyFooter,
+        },
+        files,
+      };
+    }
     const header =
       headerLeft || headerRight
         ? add(
@@ -1323,12 +1379,15 @@ class DocxWriter {
     const ink = hex(this.print.ink, "111111");
     const base = this.base;
     const tw = (em: number) => Math.round(base * em * 20);
+    const headingFace = this.style.headingFont ? xml(firstFont(this.style.headingFont)) : "";
+    const headingFont = headingFace ? `<w:rFonts w:ascii="${headingFace}" w:hAnsi="${headingFace}" w:cs="${headingFace}"/>` : "";
+    const headingInk = this.style.headingColor ? hex(this.style.headingColor, ink) : ink;
     const heading = (id: number, name: string, em: number, extra = "") =>
       `<w:style w:type="paragraph" w:styleId="Heading${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/>` +
       `<w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>` +
       `<w:pPr><w:keepNext/><w:keepLines/>${extra}<w:spacing w:before="${id === 1 ? 0 : tw(0.9 * em)}" w:after="${tw((id === 1 ? 0.7 : 0.3) * em)}" w:line="${id === 1 ? 300 : 312}" w:lineRule="auto"/>` +
       `<w:outlineLvl w:val="${id - 1}"/></w:pPr>` +
-      `<w:rPr><w:b/><w:bCs/><w:color w:val="${ink}"/><w:sz w:val="${halfPoints(base * em)}"/><w:szCs w:val="${halfPoints(base * em)}"/></w:rPr></w:style>`;
+      `<w:rPr>${headingFont}<w:b/><w:bCs/><w:color w:val="${id === 1 ? ink : headingInk}"/><w:sz w:val="${halfPoints(base * em)}"/><w:szCs w:val="${halfPoints(base * em)}"/></w:rPr></w:style>`;
     const toc = (level: number) =>
       `<w:style w:type="paragraph" w:styleId="TOC${level}"><w:name w:val="toc ${level}"/><w:basedOn w:val="Normal"/>` +
       `<w:next w:val="Normal"/><w:uiPriority w:val="39"/>` +

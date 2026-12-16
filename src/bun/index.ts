@@ -39,6 +39,9 @@ import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
 import { vaultHandlers } from "./vaultrpc";
 import { workspaceHandlers } from "./workspacerpc";
+import { replaceHandlers } from "./replacerpc";
+import { publishHandlers } from "./publishrpc";
+import { normalizePreset, type ExportPreset } from "../shared/exportpresets";
 import { renderPlantUml } from "./plantuml";
 import type {
   AppRPC,
@@ -344,6 +347,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         filename,
         diagramId,
         rasters,
+        preset,
+        project,
       }: {
         doc: NoterDoc;
         format: ExportFormat;
@@ -351,6 +356,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         filename?: string;
         diagramId?: string;
         rasters?: Record<string, string>;
+        preset?: ExportPreset;
+        project?: string;
       }): Promise<SaveResult> => {
         const folder = directory ?? (await pickFolder());
         if (!folder) return { cancelled: true, path: null, message: "" };
@@ -370,7 +377,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         };
         const suffix = SUFFIX[format];
         try {
-          const written = await writeExport(doc, join(folder, `${stem}${suffix}`), format, diagramId, rasters);
+          // A preset from the view is checked like one read from disk.
+          const checked = preset ? normalizePreset(preset, preset.id) : undefined;
+          const written = await writeExport(doc, join(folder, `${stem}${suffix}`), format, diagramId, rasters, checked, project);
           return { cancelled: false, path: null, message: `Exported ${basename(written)}` };
         } catch (error) {
           return failed(error instanceof Error ? error.message : String(error));
@@ -594,13 +603,19 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       },
 
       /* Find in Notes, over the notes saved on disk */
-      searchLibrary: ({ query, options, exclude, limit, mask }) => searchLibrary(query, options, exclude, limit, mask),
+      searchLibrary: ({ query, options, exclude, limit, mask, refs }) => searchLibrary(query, options, exclude, limit, mask, refs),
 
       /* Markdown vaults and JSON Canvas */
       ...vaultHandlers,
 
       /* The workspace index */
       ...workspaceHandlers,
+
+      /* Replace across notes and link-safe rename, on disk */
+      ...replaceHandlers,
+
+      /* Publish as a static site (bun/publish.ts) */
+      ...publishHandlers,
     },
     messages: {
       logToBun: ({ msg }: { msg: string }) => {

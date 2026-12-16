@@ -309,6 +309,18 @@ Click a title to open the page. Double-click a cell to edit the property in plac
 Tags can nest with a slash (\`#area/network\`). The [graph view](doc:graph/modes) can show pages by tag, or as a tree of tags. In Markdown imports and exports, tags in the text and the \`tags\` front matter are kept.`,
     },
     {
+      id: "comments",
+      title: "Review and comments",
+      body: `Comment on a page the way you would in Word, then share the file (or commit it) for others to answer.
+
+- **Add:** select words, right-click › **Add comment**, \`Ctrl Alt M\`, or the speech-bubble button on the format toolbar. Type in the card that opens on the right, then \`Ctrl Enter\` (\`Esc\` cancels; an empty card goes when you leave it).
+- **The margin** shows each thread beside its words; hover or focus a card for a line to them. Click highlighted words to bring their card forward, or a card to scroll to its words. In a narrow window it slides over from the right: open it with **Comments (n)** in the page header.
+- **On a card:** Reply, Resolve ✓, and **…** (Edit, Delete, Copy link). Resolved threads fold into **Resolved (n)**; Reopen brings one back.
+- **Keys:** \`Ctrl Alt ↓\` / \`↑\` step through comments, \`F6\` moves between the page and the margin.
+- If the commented words are deleted, the thread stays, marked "text removed"; it re-attaches when the words come back.
+- Markdown export keeps comments as one \`<!-- comments … -->\` block per page (read back on import). To print them, turn on Settings › General › **Include comments when printing**. Comments are signed with **Your name** from Settings › General.`,
+    },
+    {
       id: "moving-blocks",
       title: "Moving and copying blocks",
       body: `- **Drag** a block by its grip **⠿** to move it; drop it on a page in the sidebar to send it there. Hold \`Ctrl\` to copy instead.

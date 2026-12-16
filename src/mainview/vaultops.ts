@@ -20,6 +20,10 @@ import { normalizeDoc } from "../shared/serialize";
 import type { DiagramBlock, DocPage, NoterDoc, VaultPick } from "../shared/types";
 import { h, modal, toast } from "./dom";
 import { docxRasters } from "./raster";
+import { ensureExportStyle, presetPicker, rememberPreset } from "./exportsettings";
+// Registers "Publish as a static site…" (an action) and the export commands.
+import "./publishactions";
+import type { ExportPreset } from "../shared/exportpresets";
 import { edit, file, paint, rpc, state } from "./state";
 
 /** The note in front, as it would be saved (fields written back, tidied). */
@@ -173,20 +177,80 @@ const BRANCH_FORMATS: { value: BranchFormat; label: string; hint: string }[] = [
   { value: "docx", label: "Word document", hint: "" },
 ];
 
-/** Exports a branch in one format; the folder is asked for by the native panel. */
-export async function exportSubtree(pageId: string | string[], format: BranchFormat): Promise<void> {
+/** The dialog's choice a preset's own format stands for. */
+const PRESET_CHOICE: Record<ExportPreset["format"], BranchFormat> = { pdf: "pdf", docx: "docx", html: "noter", md: "markdown-file" };
+
+/**
+ * Exports a branch in one format; the folder is asked for by the native
+ * panel. With a preset (shared/exportpresets.ts), PDF, Word and the
+ * note are themed by it; Markdown ignores it.
+ */
+export async function exportSubtree(pageId: string | string[], format: BranchFormat, preset?: ExportPreset): Promise<void> {
   const doc = subtreeDoc(pageId);
   if (!doc) return;
+  return exportDocAs(doc, format, preset);
+}
+
+/** Writes `doc` in one of the dialog's formats, themed by `preset` where that applies. */
+async function exportDocAs(doc: NoterDoc, format: BranchFormat, preset?: ExportPreset): Promise<void> {
   if (format === "markdown") return exportMarkdownVault(doc);
   if (format === "markdown-file") return exportMarkdownFile(doc);
   if (format === "pdf") toast("Rendering the PDF…", "info");
   const rasters = format === "docx" ? await docxRasters(doc) : undefined;
-  const result = await rpc.exportFile({ doc, format: format === "noter" ? "html" : format, filename: doc.title, rasters });
+  const project = state.doc.title;
+  const result = await rpc.exportFile({ doc, format: format === "noter" ? "html" : format, filename: doc.title, rasters, preset, project });
   toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
 }
 
 /**
- * "Export this page and everything under it…": a choice of format,
+ * The export dialog's body: the Preset select ("Manage presets…" beside
+ * it; the default, or the last used, selected), then the formats, the
+ * preset's own format marked. Choosing a format remembers the preset.
+ */
+function exportChoices(close: () => void, run: (format: BranchFormat, preset: ExportPreset) => void, note: string): HTMLElement[] {
+  ensureExportStyle();
+  const buttons = BRANCH_FORMATS.map((option) => {
+    const button = h(
+      "button.vault-dialog__choice",
+      {
+        onClick: () => {
+          close();
+          const preset = picker.preset();
+          rememberPreset(preset.id);
+          run(option.value, preset);
+        },
+      },
+      h("span.vault-dialog__label", { text: option.label }),
+      option.hint ? h("span.vault-dialog__hint", { text: option.hint }) : null,
+    );
+    button.dataset.format = option.value;
+    return button;
+  });
+  const mark = (preset: ExportPreset) => {
+    for (const button of buttons) button.classList.toggle("is-preset-format", button.dataset.format === PRESET_CHOICE[preset.format]);
+  };
+  const picker = presetPicker(mark, close);
+  mark(picker.preset());
+  return [
+    h("div.modal__body", {}, h("p.vault-dialog__note", { text: note }), picker.element, ...buttons),
+    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
+  ];
+}
+
+/**
+ * File › Export with a preset…: the whole note in front, through the
+ * same dialog as a branch (the coordinator wires the menu line).
+ */
+export function exportNoteDialog(): void {
+  modal(`Export “${state.doc.title || "Note"}”`, (close) =>
+    exportChoices(close, (format, preset) => void exportDocAs(snapshot(), format, preset), `The whole note: ${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"}.`),
+  );
+}
+
+export { publishSiteDialog } from "./publishsite";
+
+/**
+ * "Export this page and everything under it…": a preset and a format,
  * then the folder. For the sidebar's page menu.
  */
 export function exportSubtreeDialog(pageId: string | string[]): void {
@@ -196,29 +260,8 @@ export function exportSubtreeDialog(pageId: string | string[]): void {
   const count = runs.reduce((sum, run) => sum + run.length - 1, 0);
   const title = runs.length === 1 ? `Export “${runs[0]![0]!.title || "Untitled page"}”` : `Export ${runs.length} pages`;
   const what = runs.length === 1 ? "This page" : `These ${runs.length} pages`;
-  modal(title, (close) => [
-    h(
-      "div.modal__body",
-      {},
-      h("p.vault-dialog__note", {
-        text: count ? `${what} and the ${count} page${count === 1 ? "" : "s"} under ${runs.length === 1 ? "it" : "them"}.` : `${what}.`,
-      }),
-      ...BRANCH_FORMATS.map((option) =>
-        h(
-          "button.vault-dialog__choice",
-          {
-            onClick: () => {
-              close();
-              void exportSubtree(pageId, option.value);
-            },
-          },
-          h("span.vault-dialog__label", { text: option.label }),
-          option.hint ? h("span.vault-dialog__hint", { text: option.hint }) : null,
-        ),
-      ),
-    ),
-    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
-  ]);
+  const note = count ? `${what} and the ${count} page${count === 1 ? "" : "s"} under ${runs.length === 1 ? "it" : "them"}.` : `${what}.`;
+  modal(title, (close) => exportChoices(close, (format, preset) => void exportSubtree(pageId, format, preset), note));
 }
 
 /* ------------------------------------------------------------------ *

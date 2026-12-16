@@ -1,4 +1,6 @@
 import type { Look } from "./personalize";
+import type { ExportPreset } from "./exportpresets";
+import type { SiteFile } from "./sitebuilder";
 import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
@@ -13,6 +15,7 @@ import type {
   WorkspaceStatsOptions,
 } from "./workspaceindex";
 import type { SavedPaneLayout } from "./panes";
+import type { PageFact, TextHit } from "./workspacequery";
 
 /* ------------------------------------------------------------------ *
  * A note is a document: pages of blocks.
@@ -1444,6 +1447,44 @@ export interface CardComment {
 }
 
 /**
+ * Review comments (shared/comments.ts): a thread on a span of a page's
+ * text. The span is marked in the block's rich text as
+ * `<span class="cmt" data-c="threadId">`; the anchor keeps where it was
+ * last seen and the words it covered, so a thread whose span is lost (a
+ * Markdown round trip, the words retyped) can find its place again.
+ */
+export interface CommentAnchor {
+  blockId: string;
+  /** Which rich-text field of the block (in reading order: the text, a list item, a table cell). */
+  field: number;
+  /** Offsets into that field's plain text (`<br>` counts as one character). */
+  start: number;
+  end: number;
+  /** The words the span covered when last seen. */
+  quote: string;
+}
+
+/** One remark in a thread. `text` is plain text with a little Markdown (**b**, *i*, `code`). */
+export interface ThreadComment {
+  id: string;
+  author: string;
+  /** ISO timestamp. */
+  at: string;
+  text: string;
+  /** ISO timestamp of the last edit. */
+  edited?: string;
+}
+
+export interface CommentThread {
+  id: string;
+  anchor: CommentAnchor;
+  comments: ThreadComment[];
+  resolved?: { by: string; at: string };
+  /** Its text is gone and its words were not found on the page: shown at the top of the margin. */
+  orphaned?: boolean;
+}
+
+/**
  * A file on a card. `src` is a data URI (the note carries it, as the
  * picture block does) or a path in the vault; `mime` says what it is.
  */
@@ -1593,6 +1634,11 @@ export interface DocPage {
    * Absent on most pages (and then not written out).
    */
   comments?: CardComment[];
+  /**
+   * Review comments on the page's text (shared/comments.ts), sorted by
+   * position. Absent on most pages (and then not written out).
+   */
+  threads?: CommentThread[];
   blocks: Block[];
 }
 
@@ -1795,6 +1841,28 @@ export interface AppSettings {
   vaultFolder: string;
   /** Personalization: accent, colour scheme, fonts, sizes (see shared/personalize.ts). */
   look: Look;
+  /** The name review comments are signed with (Settings › General); the OS user name by default. Never sent anywhere. */
+  authorName: string;
+  /** Print and PDF: review comments as numbered notes at the foot of each page (off by default). */
+  printComments: boolean;
+  /** Saved export profiles (Settings › Export; see shared/exportpresets.ts). Never empty. */
+  exportPresets: ExportPreset[];
+  /** The preset the export dialog selects first: an id in `exportPresets`. */
+  defaultPreset: string;
+}
+
+/** What publishing a static site did (see `bun/publish.ts`). */
+export interface PublishResult {
+  cancelled: boolean;
+  /** The folder written to (or the one that needs confirming). */
+  folder: string | null;
+  /** The folder has files and no site.json: ask before writing over it. */
+  needsConfirm?: boolean;
+  files: number;
+  bytes: number;
+  /** Files of the previous build this one no longer has, removed. */
+  removed: number;
+  message: string;
 }
 
 /** One entry of the Files explorer: a folder, or a note it can open. */
@@ -1884,6 +1952,17 @@ export interface WorkspaceOccurrencesParams {
 export interface WorkspaceOccurrence extends LinkOccurrence {
   noteTitle: string;
   pageTitle: string;
+  /** The words around the highlighted text in its block (shared/search.ts `Snippet`), for a "where it appears" list. */
+  snippet?: { before: string; match: string; after: string };
+}
+
+/** `workspaceSearch`: pages whose text holds every word (the graph's Find). */
+export interface WorkspaceSearchParams {
+  query: string;
+  /** Only pages inside these; empty: the whole workspace. */
+  refs?: ItemRef[];
+  /** At most this many pages. Default 500. */
+  limit?: number;
 }
 
 export type AppRPC = {
@@ -1924,8 +2003,22 @@ export type AppRPC = {
           diagramId?: string;
           /** PNG data URIs by block id, drawn by the view for the Word export. */
           rasters?: Record<string, string>;
+          /** An export preset (PDF, Word, HTML): theme, page, cover, header and footer. */
+          preset?: ExportPreset;
+          /** The note a branch came from, for a preset's {project} token. */
+          project?: string;
         };
         response: SaveResult;
+      };
+      /**
+       * Writes a built static site (shared/sitebuilder.ts) into a folder
+       * (asked for when absent). A non-empty folder without a site.json
+       * from an earlier publish is refused with `needsConfirm` unless
+       * `overwrite` is set (bun/publish.ts).
+       */
+      publishSite: {
+        params: { files: SiteFile[]; folder?: string; overwrite?: boolean };
+        response: PublishResult;
       };
       /**
        * A picture the view made of a plan: SVG as text, PNG as a data URI
@@ -2006,7 +2099,7 @@ export type AppRPC = {
       /* Find in Notes over the notes saved on disk */
       searchLibrary: {
         /** `exclude`: open notes' paths, searched by the view. `mask`: the File mask globs. */
-        params: { query: string; options: SearchOptions; exclude: string[]; limit?: number; mask?: PathMask };
+        params: { query: string; options: SearchOptions; exclude: string[]; limit?: number; mask?: PathMask; refs?: ItemRef[] };
         response: LibrarySearchResult;
       };
 
@@ -2021,6 +2114,10 @@ export type AppRPC = {
       workspaceActivity: { params: ActivityOptions; response: WorkspaceActivity };
       /** Where a page is linked, mentioned or embedded across the workspace, for Reveal. */
       workspaceOccurrences: { params: WorkspaceOccurrencesParams; response: { occurrences: WorkspaceOccurrence[]; truncated: boolean } };
+      /** One flat record per page in scope (shared/workspacequery.ts), for Analytics and the health checks. */
+      workspacePages: { params: { refs: ItemRef[] }; response: { pages: PageFact[] } };
+      /** Pages whose text holds every word of a query, with a snippet: the graph's Find over page text. */
+      workspaceSearch: { params: WorkspaceSearchParams; response: { hits: TextHit[]; truncated: boolean } };
 
       /* Markdown vaults and JSON Canvas (see bun/vault.ts, docs/VAULT.md).
        * A .md, a .canvas or a folder also opens through openFile. */
@@ -2060,6 +2157,18 @@ export type AppRPC = {
         params: { path: string };
         response: { ok: boolean; message: string };
       };
+
+      /* Replace across notes and link-safe rename, for notes on disk (bun/replacerpc.ts, bun/replacefiles.ts) */
+      /** The preview's matches in the saved notes in scope (open notes' paths excluded: the view plans those). */
+      planReplaceInFiles: { params: import("./replaceplan").PlanReplaceParams; response: import("./replaceplan").PlanReplaceResult };
+      /** Writes the chosen edits atomically, a backup of each file first; a file changed since the preview is refused. */
+      replaceInFiles: { params: { edits: import("./replaceplan").NoteEdit[]; label?: string }; response: import("./replaceplan").ReplaceFilesResult };
+      /** Puts back the files of a replace (the newest when no id), each only if unchanged since. */
+      undoReplace: { params: { id?: string | null }; response: import("./replaceplan").UndoReplaceResult };
+      /** The newest replace that can still be undone. */
+      lastReplace: { params: Record<string, never>; response: { id: string | null } };
+      /** The link edits a page rename or a file move needs in the saved notes that are not open. */
+      planRenameInFiles: { params: import("./replaceplan").PlanRenameParams; response: { edits: import("./replaceplan").NoteEdit[] } };
     };
     messages: {
       logToBun: { msg: string };

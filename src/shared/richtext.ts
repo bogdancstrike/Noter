@@ -159,6 +159,20 @@ function attribute(attrs: string, name: string): string | null {
   return match[2] ?? match[3] ?? match[4] ?? null;
 }
 
+/** A thread id as an anchor may carry it: short, and nothing to escape. */
+const THREAD_ID = /^[A-Za-z0-9_-]{1,48}$/;
+
+/**
+ * The thread id of a review comment's anchor (`<span class="cmt"
+ * data-c="…">`), from a tag's attributes; null for any other span.
+ */
+export function commentAnchorId(attrs: string): string | null {
+  const classes = (attribute(attrs, "class") ?? "").split(/\s+/);
+  if (!classes.includes("cmt")) return null;
+  const id = attribute(attrs, "data-c") ?? "";
+  return THREAD_ID.test(id) ? id : null;
+}
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -242,6 +256,16 @@ export function sanitizeHtml(input: string): string {
             .split(/\s+/)
             .filter((entry) => allowed.has(entry))
         : [];
+      // A review comment's anchor (shared/comments.ts): `class="cmt"`
+      // with the thread's id, and nothing else, so it nests cleanly.
+      if (name === "span") {
+        const thread = commentAnchorId(match[2] ?? "");
+        if (thread) {
+          out.push(`<span class="cmt" data-c="${thread}">`);
+          open.push(name);
+          continue;
+        }
+      }
       // A bare <span> carries nothing, so it is only worth keeping when
       // one of the document's own classes came with it.
       if (name === "span" && !kept.length) continue;

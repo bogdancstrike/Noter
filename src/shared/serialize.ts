@@ -1,6 +1,7 @@
-import { documentMarkup } from "./blocks";
+import { documentMarkup, pageMarkup } from "./blocks";
 import { normalizeBase } from "./bases";
 import { normalizeBoard, normalizeComments } from "./kanban";
+import { normalizeThreads, printedComments, PRINTED_COMMENTS_CSS } from "./comments";
 import { normalizeEmbed } from "./embeds";
 import { CANVAS_PRINT_CSS, normalizeCanvasScene, sanitizeCanvasSvg } from "./canvas";
 import {
@@ -456,7 +457,29 @@ export function printCss(print: PrintSetup): string {
   return pageCss(print);
 }
 
-export function toHtml(doc: NoterDoc, savedAt = new Date()): string {
+export interface HtmlOptions {
+  /**
+   * Print the review comments (Settings › General): each thread's words
+   * marked and numbered, its notes at the foot of the page. Off, an
+   * anchor is a plain span that draws nothing.
+   */
+  comments?: boolean;
+}
+
+/** The document's printed markup, with its comments when asked for. */
+function bodyMarkup(doc: NoterDoc, options: HtmlOptions): string {
+  if (!options.comments || !doc.pages.some((page) => page.threads?.length)) return documentMarkup(doc);
+  const printed = printedComments(doc);
+  return printed.doc.pages
+    .map((page) => {
+      const markup = pageMarkup(page, printed.doc);
+      const notes = printed.notes.get(page.id);
+      return notes ? markup.replace(/<\/section>$/, `${notes}</section>`) : markup;
+    })
+    .join("\n");
+}
+
+export function toHtml(doc: NoterDoc, savedAt = new Date(), options: HtmlOptions = {}): string {
   const stamp = savedAt.toISOString().slice(0, 16).replace("T", " ");
   return `<!doctype html>
 <html lang="en">
@@ -465,11 +488,11 @@ export function toHtml(doc: NoterDoc, savedAt = new Date()): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="generator" content="${GENERATOR}" />
 <title>${escapeHtml(doc.title || "Note")}</title>
-<style>${pageCss(doc.print)}</style>
+<style>${pageCss(doc.print)}${options.comments ? `\n${PRINTED_COMMENTS_CSS}` : ""}</style>
 </head>
 <body>
 <article class="noter-doc">
-${withHead(documentMarkup(doc), headMarkup(doc, stamp))}
+${withHead(bodyMarkup(doc, options), headMarkup(doc, stamp))}
 </article>
 <script type="application/json" id="${DOC_SCRIPT_ID}">
 ${embed(doc)}
@@ -1351,8 +1374,11 @@ function normalizePage(raw: unknown, fallbackTitle: string): DocPage {
   const role = oneOf(page.role, PAGE_ROLES, "content");
   // Comments only where a page has some (added on a base board's card).
   const comments = normalizeComments(page.comments);
+  // Review threads (shared/comments.ts), likewise only where there are some.
+  const threads = normalizeThreads(page.threads);
   return {
     ...(comments.length ? { comments } : {}),
+    ...(threads.length ? { threads } : {}),
     id: str(page.id) || newId("pg"),
     title: str(page.title, fallbackTitle) || fallbackTitle,
     // Notes written before pages had a role showed every title, and

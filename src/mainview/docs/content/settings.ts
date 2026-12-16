@@ -104,6 +104,17 @@ See [Templates](doc:templates/overview).`,
 Find in notes' *Everywhere* scope searches \`~/Noter\` and the recent list.`,
     },
     {
+      id: "export",
+      title: "Export",
+      body: `Your **export presets**: saved profiles for PDF, Word and HTML exports. See [Export presets](doc:import-export/presets).
+
+- **The list**: *New preset…* (starting from a theme), **Duplicate**, **Rename**, **Set as default** (selected first in every export dialog) and **Delete…** (asks first; one preset always stays). \`↑\` \`↓\` move through the list.
+- **The editor**, in groups: *Format & theme* (name, the format suggested first, theme, accent colour, heading and body fonts, text size), *Page* (A4 or Letter, orientation, margins in millimetres, where pages break), *Cover* (on or off, title, subtitle, author, date, logo), *Header & footer* (three slots each, with tokens), *Contents* (a contents page, numbered headings, page comments, a watermark).
+- **The preview** on the right shows the cover and a sample page in the preset, as you type. **Export a sample PDF…** prints that sample through WeasyPrint.
+
+A fresh install has one preset per theme; Clean is the default. Changes are saved as you make them, in \`preferences.json\`.`,
+    },
+    {
       id: "plugins",
       title: "Plugins",
       body: `Every plugin, built in or yours, with its name, description and a switch to turn it on or off. A plugin that failed to load shows its error here. **Reload plugins** reads \`~/Noter/plugins\` again (as does *Plugins: Reload* in the palette).

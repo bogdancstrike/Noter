@@ -25,6 +25,7 @@
  * DOM-free and dependency-free: the Bun process reads vaults with it,
  * the view reads a dropped file with it, and the tests run it.
  */
+import { parseThreadsMarkdown, syncAnchors, THREADS_MARKDOWN, threadsMarkdown } from "./comments";
 import { copyBlocks, gatherContents, BLOCK_LABEL, blockSummary, code as codeBlock, divider, heading, image, imageSource, listItem, newPage, paragraph, quote, tableRow } from "./document";
 import { newId } from "./diagram";
 import { renderDiagram } from "./render";
@@ -89,7 +90,8 @@ export function pageToMarkdown(doc: NoterDoc, page: DocPage, options: MarkdownWr
     const yaml = frontMatter(page.properties, options.extraFrontMatter);
     if (yaml) parts.push(yaml);
   }
-  const body = blocksToMarkdown(page.blocks, ctx);
+  // Review comments ride along as one HTML comment at the end (shared/comments.ts).
+  const body = [blocksToMarkdown(page.blocks, ctx), threadsMarkdown(page)].filter(Boolean).join("\n\n");
   if (body) parts.push(body);
   // Obsidian writes the body straight under the closing `---`.
   return { markdown: parts.join("") + (body ? "\n" : ""), attachments: ctx.attachments };
@@ -118,6 +120,8 @@ export function noteToMarkdown(doc: NoterDoc, options: MarkdownWriteOptions = {}
     if (fields.length) parts.push(fields.join("\n"));
     const body = blocksToMarkdown(page.blocks, ctx);
     if (body) parts.push(body);
+    const review = threadsMarkdown(page);
+    if (review) parts.push(review);
   }
   return { markdown: parts.join("\n\n").replace(/\n{3,}/g, "\n\n") + "\n", attachments: ctx.attachments };
 }
@@ -737,7 +741,10 @@ export function propertiesOf(data: { key: string; value: unknown; quoted: boolea
  * of the import afterwards (`markdownToDoc` does both).
  */
 export function markdownToPages(source: string, title: string, options: MarkdownReadOptions = {}): DocPage[] {
-  const { data, body } = parseFrontMatter(source);
+  const { data, body: text } = parseFrontMatter(source);
+  // A review exported with the page (`threadsMarkdown`) comes back as its threads.
+  const review = THREADS_MARKDOWN.exec(text);
+  const body = review ? text.replace(THREADS_MARKDOWN, "") : text;
   const blocks = parseBlocks(body.split("\n"), options);
   const first = blocks[0];
   if (first?.kind === "heading" && first.level === 1 && plainText(first.html).toLowerCase() === title.trim().toLowerCase()) {
@@ -745,6 +752,13 @@ export function markdownToPages(source: string, title: string, options: Markdown
   }
   const page = newPage(title || "Untitled page", blocks.length ? blocks : [paragraph()]);
   page.properties = propertiesOf(data);
+  if (review) {
+    const threads = parseThreadsMarkdown(review[1]!, newId);
+    if (threads.length) {
+      page.threads = threads;
+      syncAnchors(page, { rewrap: true });
+    }
+  }
   return [page];
 }
 

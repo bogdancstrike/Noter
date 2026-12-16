@@ -8,6 +8,8 @@
  *   Templates    customise, hide or restore the built-ins; your own
  *                templates: new, edit, delete
  *   Files        the folder the Files tab shows (the vault)
+ *   Export       export presets: theme, page, cover, header and footer,
+ *                with a live preview (exportsettings.ts)
  *   Plugins      turn plugins on and off, reload them
  *   Keyboard     the shortcut list
  *
@@ -29,6 +31,7 @@ import { clear, h, modal, toast } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { changeSettings, settings } from "./settings";
+import { paintExport } from "./exportsettings";
 import {
   ACCENT_PRESETS,
   DEFAULT_LOOK,
@@ -44,7 +47,7 @@ import {
 } from "../shared/personalize";
 import { file, rpc } from "./state";
 
-const SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Plugins", "Keyboard"] as const;
+const SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Export", "Plugins", "Keyboard"] as const;
 type Section = (typeof SECTIONS)[number];
 
 const SECTION_ICON: Record<Section, string> = {
@@ -53,6 +56,7 @@ const SECTION_ICON: Record<Section, string> = {
   Personalization: "lucide:paintbrush",
   Templates: "lucide:layout-grid",
   Files: "lucide:folder-open",
+  Export: "lucide:download",
   Plugins: "lucide:plug",
   Keyboard: "lucide:keyboard",
 };
@@ -306,7 +310,24 @@ function paintGeneral(body: HTMLElement): void {
       "At start, the notes that were open last time come back in their tabs, on the page they were on. Unsaved ones come back from their drafts.",
       toggle(settings().reopenSession, (on) => void changeSettings({ reopenSession: on }), "Reopen last session's tabs"),
     ),
+    row("Your name", "Review comments are signed with it. It stays in your notes; Noter never sends it anywhere.", authorField()),
+    row(
+      "Include comments when printing",
+      "PDF export: each open comment numbered beside its words, its text at the foot of the page.",
+      toggle(settings().printComments, (on) => void changeSettings({ printComments: on }), "Include comments when printing"),
+    ),
   );
+}
+
+/** The author name for comments: saved when it changes, never left empty. */
+function authorField(): HTMLElement {
+  const input = h("input", { type: "text", value: settings().authorName, maxlength: "80", placeholder: "Your name", spellcheck: "false" }) as HTMLInputElement;
+  input.addEventListener("change", () => {
+    const name = input.value.trim();
+    if (name) void changeSettings({ authorName: name });
+    else input.value = settings().authorName;
+  });
+  return input;
 }
 
 function paintAppearance(body: HTMLElement): void {
@@ -618,6 +639,7 @@ export function openSettings(section: Section = lastSection): void {
     else if (lastSection === "Personalization") paintPersonalization(inner, paintSection);
     else if (lastSection === "Templates") void paintTemplates(inner, close, paintSection);
     else if (lastSection === "Files") paintFiles(inner, paintSection);
+    else if (lastSection === "Export") paintExport(inner, paintSection);
     else if (lastSection === "Plugins") paintPlugins(inner, paintSection);
     else paintKeyboard(inner, close);
   };

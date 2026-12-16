@@ -1,6 +1,8 @@
 import { DEFAULT_LOOK, normalizeLook } from "../shared/personalize";
+import { BUILTIN_PRESETS, DEFAULT_PRESET_ID, normalizeDefaultPreset, normalizePresets, type ExportPreset } from "../shared/exportpresets";
+import { presetApplies, writePresetExport } from "./presetexport";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   FILE_EXT,
@@ -25,7 +27,16 @@ const RECENT_LIMIT = 8;
 
 /** What a fresh install starts with; also the fallback for anything unreadable. */
 export const DEFAULT_SETTINGS: AppSettings = {
-  look: { ...DEFAULT_LOOK }, theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true, reopenSession: true };
+  look: { ...DEFAULT_LOOK }, theme: "system", defaultTemplate: "blank", uiZoom: 1, pageWidth: "full", vaultFolder: ROOT_DIR, defaultPageTemplate: "blank", hiddenTemplates: [], drafts: true, reopenSession: true, authorName: osUserName(), printComments: false, exportPresets: structuredClone(BUILTIN_PRESETS), defaultPreset: DEFAULT_PRESET_ID };
+
+/** The OS user's name: what review comments are signed with until Settings › General says otherwise. */
+function osUserName(): string {
+  try {
+    return userInfo().username || "Me";
+  } catch {
+    return "Me";
+  }
+}
 
 const prefs = readPrefs();
 let recent: string[] = prefs.recent;
@@ -137,10 +148,13 @@ export async function writeExport(
   format: ExportFormat,
   diagramId?: string,
   rasters?: Record<string, string>,
+  preset?: ExportPreset,
+  project?: string,
 ): Promise<string> {
   const full = resolve(path);
   mkdirSync(dirname(full), { recursive: true });
-  if (format === "pdf") return writePdf(doc, full);
+  if (preset && presetApplies(format)) return writePresetExport(doc, full, format as "pdf" | "docx" | "html", preset, project, rasters);
+  if (format === "pdf") return writePdf(doc, full, { comments: settings.printComments });
   if (format === "mspdi" || format === "xlsx" || format === "csv") return writeProject(doc, full, format, diagramId);
   if (format === "docx") {
     writeFileSync(full, toDocx(doc, { rasters }));
@@ -283,7 +297,19 @@ export function normalizeSettings(raw: unknown): AppSettings {
         ? input.vaultFolder.trim()
         : DEFAULT_SETTINGS.vaultFolder,
     look: normalizeLook(input.look),
+    authorName:
+      typeof input.authorName === "string" && input.authorName.trim()
+        ? input.authorName.trim().slice(0, 80)
+        : DEFAULT_SETTINGS.authorName,
+    printComments: input.printComments === true,
+    // Export presets (shared/exportpresets.ts): never empty, the default always one of them.
+    ...presetSettings(input.exportPresets, input.defaultPreset),
   };
+}
+
+function presetSettings(rawPresets: unknown, rawDefault: unknown): Pick<AppSettings, "exportPresets" | "defaultPreset"> {
+  const exportPresets = normalizePresets(rawPresets);
+  return { exportPresets, defaultPreset: normalizeDefaultPreset(rawDefault, exportPresets) };
 }
 
 function readPrefs(): { recent: string[]; seen: boolean; settings: AppSettings } {
