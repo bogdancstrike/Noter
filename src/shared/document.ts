@@ -4,7 +4,7 @@ import { canvasText, emptyScene } from "./canvas";
 import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
 import { renameProject, starterProject } from "./project";
-import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
+import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type GraphBlock, type GraphMode, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
 
 /* ------------------------------------------------------------------ *
  * Building documents
@@ -28,6 +28,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   embed: "Embed",
   base: "Base",
   canvas: "Canvas",
+  graph: "Graph",
 };
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
@@ -241,6 +242,25 @@ export function newCanvasPage(title = "Canvas", level = 0): DocPage {
   return page;
 }
 
+/**
+ * A graph of some pages (`null`: every page of the note) and the links
+ * between them, drawn by `shared/graphsvg.ts`. Repeated ids are dropped.
+ */
+export function graphBlock(pageIds: string[] | null, mode: GraphMode = "links"): GraphBlock {
+  return { kind: "graph", id: newId("gph"), pageIds: pageIds ? [...new Set(pageIds)] : null, mode, caption: "" };
+}
+
+/**
+ * A graph page: one graph block on a landscape sheet, since a graph is
+ * wider than it is tall. What "Create graph" from the page list makes,
+ * of the pages picked there (or of the whole note, given `null`).
+ */
+export function newGraphPage(title: string, pageIds: string[] | null, level = 0): DocPage {
+  const page = newPage(title || "Graph", [graphBlock(pageIds)], "content", level);
+  page.orientation = "landscape";
+  return page;
+}
+
 export function newBlock(kind: BlockKind): Block {
   switch (kind) {
     case "heading":
@@ -275,6 +295,8 @@ export function newBlock(kind: BlockKind): Block {
       return baseBlock();
     case "canvas":
       return canvasBlock();
+    case "graph":
+      return graphBlock(null);
     default:
       return paragraph();
   }
@@ -354,8 +376,8 @@ export function copyBlocks(blocks: Block[]): Block[] {
     if (block.kind === "diagram") renameDiagram(block.diagram);
     if (block.kind === "sequence") renameSequence(block.sequence);
     if (block.kind === "project") renameProject(block.project);
-    // An embed and a base point at other pages and blocks, not at parts
-    // of themselves, so their references are kept as they are.
+    // An embed, a base and a graph point at other pages and blocks, not
+    // at parts of themselves, so their references are kept as they are.
   }
   return copies;
 }
@@ -456,7 +478,8 @@ export function textBlocks(page: DocPage): Block[] {
       block.kind !== "project" &&
       block.kind !== "embed" &&
       block.kind !== "base" &&
-      block.kind !== "canvas",
+      block.kind !== "canvas" &&
+      block.kind !== "graph",
   );
 }
 
@@ -512,6 +535,8 @@ export function blockSummary(block: Block): string {
       return block.title;
     case "canvas":
       return block.caption || canvasText(block).slice(0, 12).join(", ");
+    case "graph":
+      return block.caption;
     // An embed's words belong to the page it shows; counting them here
     // would count them twice.
     case "embed":

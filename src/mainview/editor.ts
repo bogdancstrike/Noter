@@ -40,11 +40,14 @@ import { sequenceBlockView } from "./sequenceview";
 import { exportPlanPicture } from "./planner";
 import { timelineBlockView } from "./timelineview";
 import { baseBlockView } from "./baseview";
+import { graphBlockView } from "./graphblock";
 import { canvasBlockView, mountCanvasPage } from "./canvaspage";
 import { isCanvasPage } from "../shared/canvas";
 import { copyBlockLink, embedBlockView, embedElsewhere, insertEmbed, repoint } from "./embedview";
 import { goTo } from "./navigate";
 import { attachAutocomplete } from "./autocomplete";
+import { attachMarkdown } from "./markdowninput";
+import { mermaidView } from "./mermaidview";
 import {
   clearColours,
   installRichTextCss,
@@ -135,10 +138,10 @@ export function mountEditor(element: HTMLElement): void {
     if (was.ranging) paint("doc", "chrome");
   });
   host.addEventListener("contextmenu", onContextMenu);
-  document.addEventListener("selectionchange", () => {
-    if (!document.hasFocus()) return;
-    positionToolbar();
-  });
+  document.addEventListener("selectionchange", () => positionToolbar());
+  // Leaving the page (another page, the planner, Settings) takes it away.
+  window.addEventListener("blur", () => hideToolbar());
+  document.addEventListener("focusout", () => setTimeout(positionToolbar, 0));
 }
 
 /* ------------------------------------------------------------------ *
@@ -321,6 +324,9 @@ function editable(options: EditableOptions): HTMLElement {
   if (options.placeholder) el.dataset.placeholder = options.placeholder;
   // `@` mentions and `[[` links; first, so its list gets Enter and the arrows.
   attachAutocomplete(el);
+  // Markdown as you type, and Markdown paste (markdowninput.ts); before the
+  // field's own handlers, so a conversion replaces their Enter or Backspace.
+  attachMarkdown(el, { write: options.onWrite, focus: focusBlock, multiline: !!options.multiline });
 
   el.addEventListener("beforeinput", () => {
     // The first edit after arriving in a field is the undo point.
@@ -416,15 +422,22 @@ function applyFocus(): void {
 
 let toolbar: HTMLElement | null = null;
 
+/** Removes the floating format toolbar, if it is up. */
+export function hideToolbar(): void {
+  toolbar?.remove();
+  toolbar = null;
+}
+
 function positionToolbar(): void {
   const selection = window.getSelection();
   const inEditor =
     selection?.anchorNode &&
     (selection.anchorNode.parentElement?.closest(".rt") ?? null) !== null &&
-    host.contains(selection.anchorNode.parentElement);
+    host.contains(selection.anchorNode.parentElement) &&
+    host.isConnected &&
+    host.offsetParent !== null;
   if (!selection || selection.isCollapsed || !inEditor) {
-    toolbar?.remove();
-    toolbar = null;
+    hideToolbar();
     return;
   }
   const rect = selection.getRangeAt(0).getBoundingClientRect();
@@ -668,6 +681,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   embed: "lucide:corner-down-right",
   base: "lucide:database",
   canvas: "lucide:pen-line",
+  graph: "lucide:share-2",
 };
 
 /** Once a picked block is down: drawings and plans open in their editor, the rest take the caret. */
@@ -1581,6 +1595,8 @@ function codeBlock(block: CodeBlock): HTMLElement {
   // CodeMirror (codeeditor.ts): its own history while focused; one app
   // undo step per visit, taken just before the first change.
   const body = h("div.code__body");
+  // A Mermaid block also draws its diagram (mermaidview.ts).
+  const mermaid = mermaidView(block, body);
   const editor = mountCodeEditor(body, {
     text: block.text,
     language: block.language,
@@ -1588,6 +1604,7 @@ function codeBlock(block: CodeBlock): HTMLElement {
       if (first) begin();
       block.text = text;
       typed();
+      mermaid.update();
     },
   });
 
@@ -1608,9 +1625,10 @@ function codeBlock(block: CodeBlock): HTMLElement {
     block.language = language.value.trim();
     commit("chrome");
     void editor.setLanguage(block.language);
+    mermaid.update();
   });
 
-  return h("div.code", {}, h("div.code__head", {}, language), body);
+  return h("div.code", {}, h("div.code__head", {}, language, mermaid.toggle), body, mermaid.view);
 }
 
 /** One shared <datalist> of the registered languages, for every picker. */
@@ -2239,6 +2257,8 @@ function blockView(block: Block): HTMLElement {
       return blockShell(block, baseBlockView(block));
     case "canvas":
       return blockShell(block, canvasBlockView(block));
+    case "graph":
+      return blockShell(block, graphBlockView(block));
   }
 }
 

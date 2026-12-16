@@ -1,4 +1,5 @@
-import { canvasMarkup } from "./canvas";
+import { canvasMarkup, sanitizeCanvasSvg, svgDataUri } from "./canvas";
+import { isMermaid } from "./mdinput";
 import { fieldLabel, runBase } from "./bases";
 import { embedTitle, pageTrail, resolveEmbed, type EmbedResolution } from "./embeds";
 import { ganttPages, renderGantt } from "./gantt";
@@ -7,10 +8,12 @@ import { renderDiagram } from "./render";
 import { escapeHtml, sanitizeHtml } from "./richtext";
 import { highlightCodeHtml } from "./codehighlight";
 import { renderSequence } from "./sequence";
+import { graphSvg } from "./graphsvg";
 import type {
   BaseBlock,
   Block,
   ContentsBlock,
+  GraphBlock,
   EmbedBlock,
   CoverBlock,
   DocPage,
@@ -391,6 +394,16 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
         `</blockquote>`
       );
     case "code":
+      // Mermaid: the picture the editor cached (the source rides in the JSON).
+      if (isMermaid(block.language) && block.svg) {
+        const svg = sanitizeCanvasSvg(block.svg);
+        if (svg) {
+          return (
+            `<figure class="noter-figure noter-canvas-figure" id="${escapeHtml(block.id)}">` +
+            `<img class="noter-canvas-img" alt="Mermaid diagram" src="${svgDataUri(svg)}" /></figure>`
+          );
+        }
+      }
       return (
         `<pre${block.language ? ` data-lang="${escapeHtml(block.language)}"` : ""}>` +
         `<code>${highlightCodeHtml(block.text, block.language)}</code></pre>`
@@ -427,7 +440,23 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return baseMarkup(block, context);
     case "canvas":
       return canvasMarkup(block);
+    case "graph":
+      return graphMarkup(block, context);
   }
+}
+
+/**
+ * A graph block: the same static SVG the editor shows (shared/graphsvg.ts),
+ * inline, so its dots stay links to the pages. It is drawn from the
+ * note, so without one (a block marked up on its own) only the caption
+ * is left.
+ */
+export function graphMarkup(block: GraphBlock, context?: MarkupContext): string {
+  const caption = block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "";
+  const picture = context
+    ? `<div class="noter-canvas">${graphSvg(context.doc, block.pageIds, block.mode, { title: block.caption })}</div>`
+    : `<p>${escapeHtml(block.caption || "Graph")}</p>`;
+  return `<figure class="noter-figure noter-graph" id="${escapeHtml(block.id)}">${picture}${caption}</figure>`;
 }
 
 /**

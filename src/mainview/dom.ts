@@ -508,13 +508,20 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false): 
 
 function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[], heads: HTMLElement[]): void {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  // The highlighted entry is the first whose label starts with what was
+  // typed ("tab" → Table), else the first that matches at all.
   let first = -1;
+  let best = -1;
   menu.items.forEach((item, index) => {
-    const haystack = `${item.entry.label ?? ""} ${item.entry.keywords ?? ""} ${item.entry.hint ?? ""}`.toLowerCase();
+    const label = (item.entry.label ?? "").toLowerCase();
+    const haystack = `${label} ${item.entry.keywords ?? ""} ${item.entry.hint ?? ""}`.toLowerCase();
     const shown = words.every((word) => haystack.includes(word));
     item.el.hidden = !shown;
-    if (shown && first === -1 && !item.entry.disabled) first = index;
+    if (!shown || item.entry.disabled) return;
+    if (first === -1) first = index;
+    if (best === -1 && words.length && label.split(/\s+/).some((part) => part.startsWith(words[0]!))) best = index;
   });
+  if (best !== -1) first = best;
   // Rules and group headings only make sense over the whole list.
   for (const rule of rules) rule.el.hidden = words.length > 0;
   for (const head of heads) head.hidden = words.length > 0;

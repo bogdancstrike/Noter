@@ -30,6 +30,7 @@ import { newId } from "./diagram";
 import { renderDiagram } from "./render";
 import { renderSequence } from "./sequence";
 import { renderGantt } from "./gantt";
+import { graphPages, graphSvg } from "./graphsvg";
 import { coerce, inferType } from "./properties";
 import { escapeHtml, plainText, sanitizeHtml } from "./richtext";
 import { pageIdOfHref } from "./links";
@@ -239,6 +240,16 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
     case "canvas":
       if (block.svg) return drawing(block.svg, block.caption || "Canvas", ctx);
       return `> [!info] Canvas${block.caption ? `: ${escapeMd(block.caption)}` : ""}`;
+    // A graph is written as its picture and a list of the pages in it,
+    // as [[links]], so it still connects them in Obsidian's own graph.
+    case "graph": {
+      const name = block.caption || "Graph";
+      const links = graphPages(ctx.doc, block.pageIds)
+        .map((page) => ctx.linkName(page.id))
+        .filter((target): target is string => !!target)
+        .map((target) => `- ${wikiLink(target, "")}`);
+      return [drawing(graphSvg(ctx.doc, block.pageIds, block.mode, { title: block.caption }), name, ctx), ...(links.length ? ["", ...links] : [])].join("\n");
+    }
     case "project": {
       const project = block.project;
       const name = block.caption || project.name || "Project plan";

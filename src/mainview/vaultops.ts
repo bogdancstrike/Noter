@@ -145,12 +145,22 @@ export async function exportCanvasDialog(blockId?: string): Promise<void> {
  * so the page is at the top, titled after it. Links to pages outside
  * the branch stay in the markup but lead nowhere in the copy.
  */
-export function subtreeDoc(pageId: string, doc: NoterDoc = state.doc): NoterDoc | null {
-  const run = subtree(doc.pages, pageId);
-  if (!run.length) return null;
-  const base = run[0]!.level ?? 0;
-  const copy = snapshot({ ...doc, title: run[0]!.title || doc.title, pages: run.map((page) => ({ ...page, level: (page.level ?? 0) - base })) });
-  return copy;
+/**
+ * A note of its own holding one branch, or several (each with everything
+ * under it, each moved to the top level), for exporting.
+ */
+export function subtreeDoc(pageIds: string | string[], doc: NoterDoc = state.doc): NoterDoc | null {
+  const ids = Array.isArray(pageIds) ? pageIds : [pageIds];
+  const pages: DocPage[] = [];
+  for (const id of ids) {
+    const run = subtree(doc.pages, id);
+    if (!run.length) continue;
+    const base = run[0]!.level ?? 0;
+    pages.push(...run.map((page) => ({ ...page, level: (page.level ?? 0) - base })));
+  }
+  if (!pages.length) return null;
+  const title = ids.length === 1 ? pages[0]!.title || doc.title : `${doc.title || "Note"} (${ids.length} pages)`;
+  return snapshot({ ...doc, title, pages });
 }
 
 type BranchFormat = "markdown" | "markdown-file" | "noter" | "pdf" | "docx";
@@ -164,7 +174,7 @@ const BRANCH_FORMATS: { value: BranchFormat; label: string; hint: string }[] = [
 ];
 
 /** Exports a branch in one format; the folder is asked for by the native panel. */
-export async function exportSubtree(pageId: string, format: BranchFormat): Promise<void> {
+export async function exportSubtree(pageId: string | string[], format: BranchFormat): Promise<void> {
   const doc = subtreeDoc(pageId);
   if (!doc) return;
   if (format === "markdown") return exportMarkdownVault(doc);
@@ -179,16 +189,19 @@ export async function exportSubtree(pageId: string, format: BranchFormat): Promi
  * "Export this page and everything under it…": a choice of format,
  * then the folder. For the sidebar's page menu.
  */
-export function exportSubtreeDialog(pageId: string): void {
-  const run = subtree(state.doc.pages, pageId);
-  if (!run.length) return;
-  const count = run.length - 1;
-  modal(`Export “${run[0]!.title || "Untitled page"}”`, (close) => [
+export function exportSubtreeDialog(pageId: string | string[]): void {
+  const ids = Array.isArray(pageId) ? pageId : [pageId];
+  const runs = ids.map((id) => subtree(state.doc.pages, id)).filter((run) => run.length);
+  if (!runs.length) return;
+  const count = runs.reduce((sum, run) => sum + run.length - 1, 0);
+  const title = runs.length === 1 ? `Export “${runs[0]![0]!.title || "Untitled page"}”` : `Export ${runs.length} pages`;
+  const what = runs.length === 1 ? "This page" : `These ${runs.length} pages`;
+  modal(title, (close) => [
     h(
       "div.modal__body",
       {},
       h("p.vault-dialog__note", {
-        text: count ? `This page and the ${count} page${count === 1 ? "" : "s"} under it.` : "This page.",
+        text: count ? `${what} and the ${count} page${count === 1 ? "" : "s"} under ${runs.length === 1 ? "it" : "them"}.` : `${what}.`,
       }),
       ...BRANCH_FORMATS.map((option) =>
         h(

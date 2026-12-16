@@ -6,6 +6,7 @@ import { formatDate, formatPredecessors, formatResources, outline } from "../sha
 import { renderDiagram } from "../shared/render";
 import { sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { renderSequence } from "../shared/sequence";
+import { graphSvg } from "../shared/graphsvg";
 import type {
   Block,
   ContentsBlock,
@@ -1070,6 +1071,10 @@ class DocxWriter {
         return block.svg
           ? this.figure(block.id, block.svg, block.caption, section)
           : this.p(textRun(block.caption || "Canvas", { size: this.base * 0.85, color: DIM }));
+      // A graph goes in as the picture the editor and the print show.
+      case "graph":
+        this.pendingBookmarks.push(block.id);
+        return this.figure(block.id, graphSvg(this.doc, block.pageIds, block.mode, { title: block.caption }), block.caption, section);
     }
   }
 

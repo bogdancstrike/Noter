@@ -42,6 +42,9 @@ export default {
       "src/mainview/shell.css": "views/mainview/shell.css",
       "src/mainview/commandpalette.css": "views/mainview/commandpalette.css",
       "src/mainview/icon.png": "views/mainview/icon.png",
+      // Mermaid's own prebuilt bundle, loaded only when a Mermaid code
+      // block is shown (mermaidview.ts), so the main bundle stays small.
+      "node_modules/mermaid/dist/mermaid.min.js": "views/mainview/mermaid.min.js",
       // The `noter` CLI (one dependency-free file), run by /usr/bin/noter on the bundled bun.
       "src/cli/noter.ts": "cli/noter.ts",
       "src/canvasview/index.html": "views/canvasview/index.html",

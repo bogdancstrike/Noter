@@ -1,6 +1,7 @@
 import { ganttPages, projectRasterId, renderGantt } from "../shared/gantt";
 import { renderDiagram } from "../shared/render";
 import { renderSequence } from "../shared/sequence";
+import { graphSvg } from "../shared/graphsvg";
 import type { NoterDoc } from "../shared/types";
 
 /**
@@ -83,6 +84,10 @@ export async function docxRasters(doc: NoterDoc): Promise<Record<string, string>
           const { width, height } = svgSize(svg);
           queue(projectRasterId(block.id, run), toPng(svgSource(svg), width, height, SCALE));
         });
+      } else if (block.kind === "graph") {
+        const svg = graphSvg(doc, block.pageIds, block.mode, { title: block.caption });
+        const { width, height } = svgSize(svg);
+        queue(block.id, toPng(svgSource(svg), width, height, SCALE));
       } else if (block.kind === "canvas" && block.svg) {
         const { width, height } = svgSize(block.svg);
         queue(block.id, toPng(svgSource(block.svg), width, height, SCALE));

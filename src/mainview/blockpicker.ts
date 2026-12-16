@@ -95,6 +95,7 @@ const CHOICES: Choice[] = [
   { label: "Diagram", group: "Visuals", icon: "lucide:workflow", hint: "Boxes and arrows, opens the drawing studio", keywords: "flowchart architecture drawing c4 network", make: () => newBlock("diagram") },
   { label: "Sequence diagram", group: "Visuals", icon: "lucide:git-compare", hint: "Who talks to whom, in order", keywords: "uml messages interaction", make: () => newBlock("sequence") },
   { label: "Canvas", group: "Visuals", icon: "lucide:pen-line", hint: "Freehand whiteboard, hand-drawn style", keywords: "excalidraw sketch whiteboard draw", make: () => newBlock("canvas") },
+  { label: "Graph", group: "Visuals", icon: "lucide:share-2", hint: "The pages of the note and the links between them", keywords: "graph network map links tags tree mindmap", make: () => newBlock("graph") },
   { label: "Image", group: "Visuals", icon: "lucide:image", hint: "A picture from a file or the clipboard", keywords: "picture photo screenshot png", make: () => newBlock("image") },
   { label: "Timeline", group: "Visuals", icon: "lucide:milestone", hint: "Milestones along a line", keywords: "roadmap milestones history", make: () => newBlock("timeline") },
 
@@ -173,7 +174,7 @@ export function blockPickerEntries(target: PickerTarget): MenuEntry[] {
         label: choice.label,
         hint: choice.hint,
         icon: icon(choice.icon),
-        keywords: `${choice.keywords} ${choice.group}`,
+        keywords: choice.keywords,
         shortcut: choice.markdown,
         preview: preview(choice),
         run: () => {

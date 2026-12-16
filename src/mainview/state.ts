@@ -663,6 +663,25 @@ export const pages = {
   },
 
   /** Deletes a page and everything under it (one undo step brings them all back). */
+  /** Deletes several pages, each with what is inside it, as one undo step. */
+  removeMany(ids: string[]): void {
+    const gone = new Set(ids.flatMap((id) => subtree(state.doc.pages, id)).map((page) => page.id));
+    if (!gone.size) return;
+    if (gone.size >= state.doc.pages.length) {
+      toast("A note keeps at least one page", "error");
+      return;
+    }
+    const at = state.doc.pages.findIndex((page) => gone.has(page.id));
+    edit((doc) => {
+      doc.pages = doc.pages.filter((page) => !gone.has(page.id));
+    });
+    if (gone.has(state.pageId)) {
+      state.pageId = state.doc.pages[Math.max(0, Math.min(at, state.doc.pages.length) - 1)]!.id;
+      state.blockId = null;
+    }
+    paint();
+  },
+
   remove(id: string): void {
     const gone = subtree(state.doc.pages, id);
     if (gone.length >= state.doc.pages.length) {

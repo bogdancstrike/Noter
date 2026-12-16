@@ -1426,6 +1426,20 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
     ],
   },
   {
+    group: "Markdown",
+    rows: [
+      ["# / ## / ### then space", "Heading 1, 2, 3 (in a heading: change its level)"],
+      ["- / 1. / [ ] / > then space", "Bulleted, numbered or to-do list, quote"],
+      ["``` or ```lang, then Enter", "Code block (```mermaid draws a diagram)"],
+      ["--- / | a | b |, then Enter", "Divider, or a table with that header"],
+      ["**b** *i* `c` ~~s~~ ==h==", "Bold, italic, code, strike, highlight"],
+      ["[text](https://…)", "A link"],
+      [`${modKey} Z right after`, "Back to the typed characters"],
+      ["Backspace at the start", "A heading, quote or list item back to text"],
+      [`${modKey} ⇧ V`, "Paste as plain text"],
+    ],
+  },
+  {
     group: "Planner: tasks",
     planner: true,
     rows: [
@@ -2143,6 +2157,7 @@ setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 
 setSidebarHooks({
+  exportPages: (ids) => exportSubtreeDialog(ids),
   pageEntries: (page) => [
     { group: "Export and import" },
     {

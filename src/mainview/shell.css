@@ -1802,3 +1802,82 @@ body.window-resizing * {
 .vault__row.is-path {
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
+
+/* Pages picked with Ctrl/Shift-click. */
+.tree__row.is-selected {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* The delete confirmation. */
+.confirm__list {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.confirm__more,
+.confirm__hint {
+  color: var(--text-dim);
+}
+
+.confirm__warn {
+  color: var(--danger, #e05d5d);
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------------ *
+ * Mermaid diagrams under a code block's source (mermaidview.ts).
+ * The diagram follows the app theme, as Mermaid's own theme does; the
+ * source panel stays dark, as every code block does (code.css).
+ * ------------------------------------------------------------------ */
+
+/* `hidden` wins over the display these get from .btn and friends. */
+.code__head .mmd__toggle[hidden],
+.code__body[hidden],
+.mmd[hidden] {
+  display: none;
+}
+
+.mmd {
+  background: var(--raised);
+  color: var(--text);
+  border-top: 1px solid var(--line);
+  padding: 14px 12px;
+  overflow-x: auto;
+}
+
+.mmd--busy .mmd__out {
+  opacity: 0.7;
+}
+
+.mmd__out svg {
+  display: block;
+  margin: 0 auto;
+  height: auto;
+}
+
+.mmd__empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* A syntax error: quiet, under the last good drawing. */
+.mmd__error {
+  margin-top: 8px;
+  color: var(--danger);
+  font: 12px/1.4 var(--mono);
+  white-space: pre-wrap;
+}
+
+.mmd__out:empty + .mmd__error {
+  margin-top: 0;
+}
+
+/* A filtered-out menu entry: [hidden] must win over `.pop button { display: flex }`. */
+.pop [hidden] {
+  display: none !important;
+}

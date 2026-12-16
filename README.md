@@ -150,6 +150,24 @@ before there is anything to save.
   land. Every drop or paste is one undo step.
 - **Clean paste.** Anything pasted is reduced to the same small set of
   tags the editor writes, so a note never carries markup it cannot show.
+- **Markdown as you type.** At the start of a line, `#`, `##`, `###`
+  then a space make a heading (in a heading, they change its level);
+  `-`, `*`, `+` a bulleted list, `1.` or `1)` a numbered one, `[ ]` or
+  `[x]` a to-do, `>` a quote. Press Enter on a line that is
+  ```` ``` ```` or ```` ```lang ```` for a code block, `---` for a
+  divider, `| a | b |` for a table with that header. While writing,
+  `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`
+  and `[text](https://…)` format themselves as the closing marker is
+  typed. `Ctrl Z` right after gives the typed characters back;
+  Backspace at the start of a heading, quote or list item makes it
+  text again.
+- **Markdown paste.** Plain text with Markdown in it (headings, lists,
+  fences, tables, rules) comes in as real blocks; a single line keeps
+  its inline formatting. `Ctrl Shift V` pastes the literal text.
+- **Mermaid.** A code block in the `mermaid` language draws its diagram
+  live under the source (in the app's light or dark theme), shows syntax
+  errors quietly while keeping the last good drawing, can hide its
+  source, and prints and saves as the picture.
 
 ### Diagrams, sequences and whiteboards
 

@@ -8,6 +8,7 @@ import { iconSvg } from "../shared/icons";
 import { h } from "./dom";
 import { goTo } from "./navigate";
 import { state } from "./state";
+import type { GraphMode } from "../shared/types";
 
 /**
  * The graph view (Obsidian's graph): the note's pages as dots, the
@@ -44,12 +45,20 @@ import { state } from "./state";
 
 export interface GraphOptions {
   local?: boolean;
+  /**
+   * Show only these pages (and the tags and links among them), with a
+   * chip in the bar to go back to every page. Ids that name no page are
+   * ignored. Left out, the whole note is shown.
+   */
+  pageIds?: string[];
+  /** Open in this layout, for this time only (the stored choice is kept). */
+  mode?: GraphMode;
 }
 
 /** Categorical colours for the projects; mid-tone so they read on light and dark alike. */
 const PALETTE = ["#5b8def", "#e5813e", "#3fb37f", "#d65db1", "#c9a227", "#8a6be0", "#2bb3c0", "#e05d5d", "#7d9a3a", "#b07d56"];
 
-type Mode = "links" | "tags" | "tagtree" | "dirtree";
+type Mode = GraphMode;
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "links", label: "Links", hint: "Pages and the links between them" },
   { id: "tags", label: "Tags", hint: "Tags and the pages that carry them" },
@@ -138,6 +147,9 @@ const isTree = (mode: Mode) => mode === "tagtree" || mode === "dirtree";
 const showsTags = () => settings.mode === "tags" || settings.mode === "tagtree" || (settings.mode === "links" && settings.tags);
 
 let overlay: HTMLElement | null = null;
+
+/** The pages the open graph is limited to (`openGraph({ pageIds })`), or null for all. */
+let chosen: Set<string> | null = null;
 
 export function graphOpen(): boolean {
   return overlay !== null;
@@ -229,6 +241,7 @@ function gather(previous: Map<string, SimNode>): GraphData {
   const words = settings.filter.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (title: string) => words.every((word) => title.toLowerCase().includes(word));
   let pages = graph.nodes.filter((node) => {
+    if (chosen && !chosen.has(node.id)) return false;
     if (settings.orphans === "only" && !isOrphan(node.id)) return false;
     if (settings.orphans === "hide" && isOrphan(node.id)) return false;
     return true;
@@ -486,6 +499,8 @@ export function openGraph(options: GraphOptions = {}): void {
     closeGraph();
   }
   if (options.local !== undefined) settings.local = options.local;
+  if (options.mode && MODES.some((mode) => mode.id === options.mode)) settings.mode = options.mode;
+  chosen = options.pageIds ? new Set(options.pageIds.filter((id) => pageById(state.doc, id))) : null;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const returnFocus = document.activeElement as HTMLElement | null;
 
@@ -596,6 +611,22 @@ export function openGraph(options: GraphOptions = {}): void {
   const fitButton = h("button.btn.btn--tiny", { text: "Fit", title: "Fit the graph to the window", onClick: () => fit() });
   const closeButton = h("button.graph__close", { title: "Close (Esc)", "aria-label": "Close the graph", html: iconSvg("lucide:x", 16), onClick: () => close() });
   const count = h("span.graph__count", { "aria-live": "polite" });
+  // Limited to some pages: say so, and offer the way back to all of them.
+  const chosenChip = h("button.graph__chip", {
+    title: "Show every page of the note",
+    hidden: !chosen,
+    onClick: () => {
+      chosen = null;
+      chosenChip.hidden = true;
+      userMoved = false;
+      rebuild(true);
+    },
+  });
+  if (chosen) {
+    const n = chosen.size;
+    chosenChip.append(`Showing ${n} chosen page${n === 1 ? "" : "s"}`, h("span.graph__chipx", { html: iconSvg("lucide:x", 12), "aria-hidden": "true" }));
+    chosenChip.setAttribute("aria-label", `Showing ${n} chosen page${n === 1 ? "" : "s"}: show every page instead`);
+  }
 
   // What is drawn, and which pages: in a panel under "Display", so the
   // bar keeps to the few things used all the time.
@@ -625,6 +656,7 @@ export function openGraph(options: GraphOptions = {}): void {
     h("h2.graph__title", { id: "graph-title" }, h("span", { html: iconSvg("lucide:share-2", 15), "aria-hidden": "true" }), "Graph"),
     h("div.graph__seg", { role: "group", "aria-label": "Layout" }, ...modeButtons),
     h("div.graph__seg", { role: "group", "aria-label": "Which pages" }, ...scopeButtons),
+    chosenChip,
     find,
     findOut,
     h("span.graph__spacer"),

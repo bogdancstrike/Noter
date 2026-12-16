@@ -26,6 +26,7 @@ import { makeRack, rackHeightFor } from "./rack";
 import { assignUids, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import { codeTokenCss } from "./codehighlight";
+import { isMermaid } from "./mdinput";
 import {
   blankSequence,
   makeActor,
@@ -58,6 +59,7 @@ import {
   type LinkMark,
   FIELD_KEYS,
   FRAGMENT_KINDS,
+  GRAPH_MODES,
   LINK_DASHES,
   LIST_STYLES,
   MESSAGE_KINDS,
@@ -1174,8 +1176,19 @@ function normalizeBlock(raw: unknown): Block | null {
     }
     case "quote":
       return { kind: "quote", id, html: sanitizeHtml(str(block.html)), cite: str(block.cite) };
-    case "code":
-      return { kind: "code", id, text: str(block.text), language: str(block.language) };
+    case "code": {
+      const language = str(block.language);
+      const svg = isMermaid(language) ? sanitizeCanvasSvg(block.svg) : "";
+      return {
+        kind: "code",
+        id,
+        text: str(block.text),
+        language,
+        // A Mermaid block's cached picture and its source toggle (mdinput.ts).
+        ...(svg ? { svg } : {}),
+        ...(isMermaid(language) && block.hideSource === true ? { hideSource: true } : {}),
+      };
+    }
     case "divider":
       return { kind: "divider", id };
     case "diagram":
@@ -1296,6 +1309,17 @@ function normalizeBlock(raw: unknown): Block | null {
         scene: normalizeCanvasScene(block.scene),
         svg: sanitizeCanvasSvg(block.svg),
       };
+    // Which pages are checked against the note once every page is read (`pruneGraphs`).
+    case "graph":
+      return {
+        kind: "graph",
+        id,
+        pageIds: Array.isArray(block.pageIds)
+          ? [...new Set(block.pageIds.filter((entry): entry is string => typeof entry === "string" && entry !== ""))]
+          : null,
+        mode: oneOf(block.mode, GRAPH_MODES, "links"),
+        caption: str(block.caption),
+      };
     default:
       return null;
   }
@@ -1321,6 +1345,21 @@ function normalizePage(raw: unknown, fallbackTitle: string): DocPage {
     properties: normalizeProperties(page.properties),
     blocks: blocks.length ? blocks : [paragraph()],
   };
+}
+
+/**
+ * Drops from every graph block the page ids that name no page of the
+ * note (pages deleted, or a block pasted in from another note). A graph
+ * of every page (`null`) is left as it is.
+ */
+export function pruneGraphs(pages: DocPage[]): DocPage[] {
+  const known = new Set(pages.map((page) => page.id));
+  for (const page of pages) {
+    for (const block of page.blocks) {
+      if (block.kind === "graph" && block.pageIds) block.pageIds = block.pageIds.filter((id) => known.has(id));
+    }
+  }
+  return pages;
 }
 
 function normalizeMargins(raw: unknown, fallback: Margins): Margins {
@@ -1377,7 +1416,7 @@ export function normalizeDoc(raw: unknown): NoterDoc | null {
     version: DOC_VERSION,
     title,
     print: normalizePrint(input.print),
-    pages: pages.length ? normalizeLevels(pages) : [newPage("Page 1")],
+    pages: pages.length ? pruneGraphs(normalizeLevels(pages)) : [newPage("Page 1")],
   };
 }
 

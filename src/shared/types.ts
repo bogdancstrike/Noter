@@ -728,7 +728,8 @@ export type BlockKind =
   | "project"
   | "embed"
   | "base"
-  | "canvas";
+  | "canvas"
+  | "graph";
 
 export interface HeadingBlock {
   kind: "heading";
@@ -810,6 +811,14 @@ export interface CodeBlock {
   id: string;
   text: string;
   language: string;
+  /**
+   * Mermaid only (`language` "mermaid"): the last good render, light
+   * theme, cached by the editor so the saved file and print show the
+   * diagram without running Mermaid. Kept only if it is a clean SVG.
+   */
+  svg?: string;
+  /** Mermaid only: show the diagram without its source. */
+  hideSource?: boolean;
 }
 
 export interface DividerBlock {
@@ -1312,7 +1321,8 @@ export type Block =
   | ProjectBlock
   | EmbedBlock
   | BaseBlock
-  | CanvasBlock;
+  | CanvasBlock
+  | GraphBlock;
 
 /** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
 export interface CanvasFile {
@@ -1360,6 +1370,33 @@ export interface EmbedBlock {
   id: string;
   pageId: string | null;
   blockId: string | null;
+}
+
+/** How a graph block lays out its pages: the graph view's four modes. */
+export type GraphMode = "links" | "tags" | "tagtree" | "dirtree";
+
+export const GRAPH_MODES: GraphMode[] = ["links", "tags", "tagtree", "dirtree"];
+
+export const GRAPH_MODE_LABEL: Record<GraphMode, string> = {
+  links: "Links",
+  tags: "Tags",
+  tagtree: "Tree by tags",
+  dirtree: "Tree by directories",
+};
+
+/**
+ * A picture of some pages and how they connect, drawn in place (and
+ * printed) as a static SVG by `shared/graphsvg.ts`. It stores only the
+ * choice: which pages (`null` for every page of the note, so pages
+ * added later join in) and how to lay them out. Links, tags and titles
+ * are read from the note every time it is drawn.
+ */
+export interface GraphBlock {
+  kind: "graph";
+  id: string;
+  pageIds: string[] | null;
+  mode: GraphMode;
+  caption: string;
 }
 
 export type BaseScope = "note" | "subtree";
