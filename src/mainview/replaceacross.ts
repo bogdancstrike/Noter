@@ -300,7 +300,7 @@ export async function undoLastReplace(): Promise<void> {
     }
   }
   if (problems.length) toast(`Undid ${restored} note${restored === 1 ? "" : "s"}. Not undone: ${problems.slice(0, 3).join(" · ")}`, "error");
-  else toast(`Undid ${done ? done.summary.charAt(0).toLowerCase() + done.summary.slice(1) : "the last replace"}`, "ok");
+  else toast(done ? `Undone: ${done.summary}` : `Undone: restored ${restored} file${restored === 1 ? "" : "s"}`, "ok");
 }
 
 /* ------------------------------------------------------------------ *

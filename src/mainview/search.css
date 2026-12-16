@@ -552,12 +552,18 @@ mark.reveal-mark {
   cursor: pointer;
 }
 
-.rep__note input,
-.rep__page input,
-.rep__row input {
+.rep__note input[type="checkbox"],
+.rep__page input[type="checkbox"],
+.rep__row input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  min-width: 0;
   margin: 0;
+  padding: 0;
   flex: none;
   accent-color: var(--accent);
+  align-self: center;
 }
 
 .rep__old {

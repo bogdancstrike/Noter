@@ -40,6 +40,7 @@ import { findBlock } from "../shared/document";
 import { hasNote, type ItemRef, type TextRange } from "../shared/itemref";
 import { findOccurrences, needleOf, textAtRange, type Occurrence } from "../shared/occurrences";
 import { DEFAULT_OPTIONS } from "../shared/search";
+import { closeAnalytics } from "./analyticsview";
 import { closeDocs } from "./docsview";
 import { h, toast } from "./dom";
 import { canHighlight, findMatches } from "./findbar";
@@ -142,6 +143,7 @@ export async function reveal(ref: ItemRef, options: RevealOptions = {}): Promise
   }
   closeSettings();
   closeDocs();
+  closeAnalytics();
 
   let placed = false;
   if (options.pane === "side") {

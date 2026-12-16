@@ -179,7 +179,8 @@ export const graph: DocChapter = {
 
 Each page is a dot, sized by how many links touch it and coloured by its top-level directory (or by a colour group you define). Links (wikilinks, mentions and embeds) are lines; a mention is dashed; the page tree's parent-to-child edges are faint.
 
-- Hover a dot to light up its neighbours. Click it to go to the page (the graph closes). Drag a dot to move it.
+- **Scope**: **This note**, the whole **Vault**, or **Chosen**: select notes, folders or pages in the explorer and choose **Knowledge graph from these**. **Reach** (in Display › Filters) adds the pages 1 to 3 links away; they are drawn dimmer.
+- Hover a dot to light up its neighbours. Click it to show the page beside the graph, highlighted, with a **Where it's mentioned** panel listing every place that links to or mentions it (click one to go there). **Open** in its right-click menu goes to the page and closes the graph. Drag a dot to move it.
 - The wheel zooms, dragging the background pans, **Fit** frames everything.
 - The keyboard: the arrow keys go to the nearest dot that way, Enter opens it.
 - **List** shows the same pages as buttons with *Links to* and *Linked from*: the screen-reader way through the graph.
@@ -199,7 +200,7 @@ Each page is a dot, sized by how many links touch it and coloured by its top-lev
 | **Tree by tags** | A left-to-right tree: tags are branches (\`a\` above \`a/b\`), pages the leaves; untagged pages hang from *Untagged* |
 | **Tree by directories** | The page tree: Project › Module › Page |
 
-Click a tag to list its pages and light them up. **Find** lights up matching pages and tags; Enter and \`Shift Enter\` step through them. The chosen layout is remembered. See [Tags](doc:writing/tags) for where tags come from.`,
+Click a tag to list its pages and light them up. **Find** lights up matching pages and tags, then pages whose text contains the words; the rest dims. Enter and \`Shift Enter\` step through them. The chosen layout is remembered. See [Tags](doc:writing/tags) for where tags come from.`,
     },
     {
       id: "display",
@@ -222,6 +223,20 @@ These settings are remembered. If your system asks for reduced motion, the layou
 - The layout options match the graph view's.
 - Click a dot to go to that page; **Open in graph view** shows the same pages in the live graph.
 - Selecting pages in the sidebar and choosing **Create a graph from them** makes a graph page of them and their sub-pages.`,
+    },
+    {
+      id: "analytics",
+      title: "Analytics",
+      body: `**View › Analytics**, the palette (*Analytics*, *Activity map*, *Network insights*, *Vault health*), or **Analytics for these** on a selection opens a dashboard over the document area. A chip shows its scope: the whole vault or what you chose.
+
+| Tab | Shows |
+| --- | --- |
+| **Overview** | Notes, pages, words, links, tags and orphans with their trend; words over time; pages created and updated per week; top tags; the most linked pages |
+| **Activity** | A calendar of the last year, darker on busier days; streaks and the busiest day |
+| **Network** | Clusters of pages that link to each other, gaps between clusters (ideas to connect), hubs and bridges |
+| **Health** | A score out of 100 and lists: orphans, broken links, untagged, empty, stale (not updated for a number of days you choose) and duplicate titles |
+
+Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or **Close** returns to the note. Everything is computed on this computer.`,
     },
   ],
 };

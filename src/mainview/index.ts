@@ -101,6 +101,8 @@ import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./s
 import { restoreDrafts, startDrafts } from "./drafts";
 import { restoreSession, startSession } from "./session";
 import { paintVault, setExplorerHooks } from "./vaultview";
+import "./analyticsactions";
+import { openAnalytics } from "./analyticsview";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerShellCommands } from "./commands";
@@ -449,6 +451,7 @@ function viewEntries(): MenuEntry[] {
     ...commentsViewEntries(),
     { separator: true },
     { label: "Graph view", shortcut: `${modKey}+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
+    { label: "Analytics", run: () => openAnalytics() },
     { label: "Local graph", shortcut: `${modKey}+\u21e7+G`, disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
     { separator: true },
     { group: "Theme" },

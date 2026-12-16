@@ -420,11 +420,29 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
     sized by their links, line thickness, arrows, labels that fade in as
     you zoom.
   - Colour **groups** (`tag:#x`, `path:Project/Module`, `title:…`).
-  - Hover lights up a page's neighbours. Click opens it, double-click
+  - **Scope**: this note, the whole **vault**, or the notes and pages you
+    chose (**Knowledge graph from these** on a selection), with a Reach of
+    0–3 links around them.
+  - **Find** matches titles and page text; the rest dims, Enter steps
+    through the matches.
+  - Hover lights up a page's neighbours. Click shows the page beside the
+    graph with the Find term highlighted, and a **Where it's mentioned**
+    panel lists every place that links to or mentions it; double-click
     shows its local graph, Shift-click picks several. Right-click for
-    Open to the side, Pin, Hide, Copy link and Reveal in sidebar.
+    Open, Pin, Hide, Copy link, Reveal in sidebar and every shared action.
   - **Animate** shows the pages appearing in order.
   - Full keyboard use (arrow keys go from dot to dot), and a list view.
+- **Analytics** (View › Analytics, the palette, or **Analytics for these**
+  on a selection), for the vault or the chosen notes:
+  - **Overview**: notes, pages, words, links, tags and orphans with their
+    trend; words over time, pages per week, top tags, most linked pages.
+  - **Activity**: a calendar heatmap of the last year, streaks; click a
+    day for its pages.
+  - **Network**: clusters, gaps between them (ideas to connect), hubs and
+    bridges, each shown in the graph with a click.
+  - **Health**: a score out of 100 from orphans, broken links, untagged,
+    empty, stale and duplicate pages, each a list you can open or select.
+  - Hand-drawn SVG charts, each with a "View as table" toggle; all local.
 - **JSON Canvas**: import `.canvas` files as diagrams, export a diagram as
   `.canvas`.
 - **Daily notes**: today's page under a *Journal* directory (`Ctrl Alt D`,
