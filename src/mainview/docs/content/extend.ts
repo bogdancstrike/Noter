@@ -1,0 +1,386 @@
+/**
+ * Documentation: Plugins, Terminal commands, Files and data, and
+ * Troubleshooting. The CLI is src/cli/noter.ts and packaging/linux/noter;
+ * the installer install.sh; the storage paths src/bun/files.ts,
+ * drafts.ts, session.ts, plugins.ts, usertemplates.ts, openqueue.ts and
+ * uvproject.ts.
+ */
+import type { DocChapter } from "../types";
+
+export const plugins: DocChapter = {
+  id: "plugins",
+  title: "Plugins",
+  icon: "lucide:plug",
+  summary: "Built-in plugins, writing your own palette commands, and the plugin API.",
+  sections: [
+    {
+      id: "overview",
+      title: "What plugins are",
+      body: `A **plugin** adds commands to the [command palette](doc:search/palette), languages to code blocks, and templates to the gallery. Some ship with Noter; you can write your own, each one JavaScript file.
+
+- Plugins are turned on and off in [Settings › Plugins](doc:settings/plugins), or with *Plugins: List installed* in the palette.
+- Your own live in \`~/Noter/plugins/<id>/plugin.js\`. *Plugins: Reload* reads them again after you change them; *Plugins: Open plugins folder* shows the folder.
+- **A plugin runs with Noter's rights**: it can do anything the app can. Only install plugins you trust.`,
+    },
+    {
+      id: "built-in",
+      title: "The built-in plugins",
+      body: `These are loaded now (the list is the app's own):`,
+      generated: "plugins",
+    },
+    {
+      id: "built-in-commands",
+      title: "What the built-in plugins do",
+      body: `| Plugin | Commands |
+| --- | --- |
+| **Syntax highlighting** | *Highlight as* any language, *Highlight as…* (a picker), *Remove highlighting*, *Detect language and highlight*, *Code: Insert code block…*. They act on the selection (selected text becomes a code block), else the code block you are in, else every code block on the page. Adds about 30 languages: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
+| **Text tools** | Sort lines (A→Z, Z→A, natural), unique, reverse lines or characters, trim, remove blank lines; UPPER, lower, Title, Sentence, camelCase, PascalCase, snake case, CONSTANT case, kebab-case; slugify. |
+| **Insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum. |
+| **CSV tools** | *CSV: Convert CSV to table* (the delimiter is detected); *Table: Export as CSV / TSV / Markdown table / SQL INSERT statements*. |
+| **JSON tools** | Format, minify, sort keys, validate; an array of objects to a table. |
+| **Encode** | Base64, URL and HTML encode and decode; SHA-1, SHA-256 and SHA-512 of the selection. |
+| **Word count** | Words, characters, lines, paragraphs, reading and speaking time of the selection, the page or the note. |`,
+    },
+    {
+      id: "generate",
+      title: "Making a plugin: noter generate plugin",
+      body: `The quickest start is the generator, from a terminal:
+
+\`\`\`sh
+noter generate plugin "My tools"            # installed app
+bun run noter generate plugin "My tools"    # in a source checkout
+\`\`\`
+
+It prints what it made:
+
+\`\`\`text
+Created plugin "my-tools":
+  ~/Noter/plugins/my-tools/plugin.js
+  ~/Noter/plugins/my-tools/README.md
+In Noter: Ctrl+Shift+P → "Plugins: Reload", then type its name.
+\`\`\`
+
+Then:
+
+1. In Noter, press \`Ctrl Shift P\` and run **Plugins: Reload**.
+2. Type *My tools* in the palette: the example commands are there (*Shout the selection*, *Insert a greeting…*, *Count lines in this code block*), and an example code language.
+3. Open \`plugin.js\` in any editor, change it, and run **Plugins: Reload** again.
+
+The id is made from the name (\`My tools\` → \`my-tools\`); \`--id\` picks another. \`--force\` overwrites existing files. Every option is in [Terminal commands](doc:cli/plugins). The palette command *Plugins: How to write a plugin* shows a short version of this.`,
+    },
+    {
+      id: "example",
+      title: "Worked example: a palette command",
+      body: `A plugin is one ES module whose default export has an \`id\`, a \`name\`, a \`version\` and an \`activate(api)\` function. Here is a whole plugin with two commands. Save it as \`~/Noter/plugins/team-notes/plugin.js\`:
+
+\`\`\`js
+// @ts-check
+export default {
+  id: "team-notes",           // lower-case letters, digits, . _ -
+  name: "Team notes",         // the palette shows "Team notes: …"
+  version: "1.0.0",
+  description: "Sign-offs and a word counter.",
+
+  activate(api) {
+    // 1. Insert a sign-off at the caret; asks for the name once.
+    api.registerCommand({
+      id: "sign-off",          // full id: team-notes.sign-off
+      title: "Insert my sign-off",
+      keywords: "signature name",
+      run: async () => {
+        let name = api.settings.get("name", "");
+        if (!name) {
+          name = await api.ui.prompt({ title: "Sign-off", label: "Your name" });
+          if (!name) return;
+          api.settings.set("name", name);
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        api.editor.insertText("— " + name + ", " + today);
+      },
+    });
+
+    // 2. Count the words selected; offered only while text is selected.
+    api.registerCommand({
+      id: "count-words",
+      title: "Count the selected words",
+      when: () => api.editor.selection() !== "",
+      run: () => {
+        const words = api.editor.selection().trim().split(/\\s+/).length;
+        api.ui.toast(words + " words", "info");
+      },
+    });
+  },
+};
+\`\`\`
+
+Run **Plugins: Reload**, then type *team* in the palette: *Team notes: Insert my sign-off* and (with words selected) *Team notes: Count the selected words*.
+
+Things to know:
+
+- A user plugin must be **one file**: it cannot import other files or npm packages. Everything comes through \`api\`.
+- \`shortcut\` on a command is shown in the palette but does not bind keys.
+- \`api.document.edit(mutate)\` changes the note as **one undo step**.
+- Plugin settings (\`api.settings\`) are kept per plugin and survive restarts.
+- A plugin that throws gets an error toast and shows its error in Settings › Plugins; the rest of Noter carries on.`,
+    },
+    {
+      id: "api",
+      title: "The plugin API",
+      body: `\`activate(api)\` receives:
+
+| Member | What it does |
+| --- | --- |
+| \`api.pluginId\` | The plugin's id. |
+| \`api.registerCommand(cmd)\` | Adds a palette command: \`{ id, title, category?, keywords?, shortcut?, icon?, hint?, when?, run }\`. The id gets the plugin's id in front. \`when()\` hides it while false. \`icon\` is SVG or an icon id such as \`lucide:hash\`. Returns a function that removes it. |
+| \`api.registerLanguage(spec)\` | Adds a code-block language: \`{ id, label, aliases?, extensions?, filenames?, load? }\`. \`load()\` returns a CodeMirror language, or a plain stream parser (\`{ name, token(stream, state), startState? }\`). |
+| \`api.languages()\` | The known languages. |
+| \`api.registerTemplate(t)\` | Adds a note template: \`{ id, name, description, icon, category, keywords?, build(ctx) }\` returning \`{ title, pages }\`. |
+| \`api.editor.field()\` | The kind of field with the focus: \`"input"\`, \`"code"\`, \`"rich"\` or \`null\`. |
+| \`api.editor.selection()\`, \`fieldText()\` | The selected text; the whole field's text. |
+| \`api.editor.replaceSelection(text)\`, \`insertText(text)\` | Replace the selection; insert at the caret. |
+| \`api.editor.transformSelection(fn)\` | Runs \`fn(text)\` over the selection (or the whole field, or the last code block). If \`fn\` throws, nothing changes and the message is shown. |
+| \`api.document.doc()\`, \`page()\`, \`block()\` | The open note, page and block (read-only views). |
+| \`api.document.codeBlock()\`, \`tableBlock()\` | The current block if it is code or a table, else \`null\`. |
+| \`api.document.edit(mutate)\` | Changes the note as one undo step, then repaints. |
+| \`api.document.findBlock(id)\`, \`insertBlocks(blocks, afterId?)\`, \`replaceBlock(id, blocks)\` | Find, insert and replace blocks. |
+| \`api.ui.toast(message, kind?)\` | A message: \`"info"\`, \`"ok"\` or \`"error"\`. |
+| \`api.ui.prompt(options)\` | Asks for text: \`{ title, label?, value?, placeholder?, ok?, multiline? }\`; \`null\` if cancelled. |
+| \`api.ui.pick(title, items)\` | A quick pick like the palette over \`{ value, label, hint? }\`; the chosen value or \`null\`. |
+| \`api.ui.show(title, textOrElement)\`, \`api.ui.copy(text)\` | A dialog; copy to the clipboard. |
+| \`api.settings.get(key, fallback)\`, \`set\`, \`remove\`, \`keys\` | Settings kept for this plugin. |
+| \`api.commands.run(id)\`, \`list()\` | Run or list any command, menu commands and other plugins' included. |
+| \`api.log(...)\` | Logs to the console, tagged with the plugin's id. |
+
+**Lifecycle**: at start Noter activates the built-in plugins, then reads \`~/Noter/plugins/*/plugin.js\` (or \`plugin.mjs\`, at most 2 MB each). Turning a plugin off calls its \`deactivate()\` and removes everything it registered. *Plugins: Reload* deactivates all of them and loads them again.`,
+    },
+    {
+      id: "builtin-dev",
+      title: "Built-in plugins (in a source checkout)",
+      body: `To add a plugin that ships with Noter:
+
+\`\`\`sh
+bun run noter generate plugin "My tool" --builtin
+\`\`\`
+
+This writes \`src/plugins/my-tool/index.ts\` and adds it to \`src/plugins/index.ts\`, before the file's \`// noter-cli:\` markers (keep them). A built-in plugin is bundled with the app and can import anything the app can. Restart \`bun run dev\` to load it. Put the logic in a DOM-free file beside it and test it with \`bun test\`.`,
+    },
+  ],
+};
+
+export const cli: DocChapter = {
+  id: "cli",
+  title: "Terminal commands",
+  icon: "lucide:terminal",
+  summary: "The noter command, install.sh, and the commands for working on Noter itself.",
+  sections: [
+    {
+      id: "open",
+      title: "noter: start Noter and open files",
+      body: `Once Noter is installed, the \`noter\` command starts it and opens files in it:
+
+| Command | Does |
+| --- | --- |
+| \`noter\` | Starts Noter (does nothing if it is already running) |
+| \`noter note.noter.html plan.mpp …\` | Opens these files, each in a tab: in the running window, or starting Noter |
+| \`noter -h\`, \`noter --help\` | Shows this help |
+
+The files are not passed straight to the app: their full paths are added to \`~/Noter/open.queue\`, which a running Noter watches, and a new Noter reads as soon as its window is ready.
+
+Environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| \`NOTER_NO_LAUNCH=1\` | Only queue the files; never start Noter |
+| \`NOTER_PREFIX=dir\` | Where the app is installed (default \`/opt/noter\`), for trying an unpacked package |`,
+    },
+    {
+      id: "plugins",
+      title: "noter generate plugin and noter plugin",
+      body: `| Command | Does |
+| --- | --- |
+| \`noter generate plugin <name>\` | Makes \`~/Noter/plugins/<id>/plugin.js\` and a README (\`noter g plugin\` is short for it) |
+| \`noter plugin new <name>\` | The same |
+| \`noter plugin list\` | Your plugins: id, version, name and file (\`ls\` works too) |
+| \`noter plugin path\` | Prints the plugins folder |
+| \`noter --help-cli\` | Help for these commands |
+
+Options for \`generate plugin\`:
+
+| Option | Effect |
+| --- | --- |
+| \`--id <id>\` | The plugin's id (default: made from the name) |
+| \`--dir <folder>\` | Where user plugins live (default \`~/Noter/plugins\`, or \`$NOTER_PLUGINS_DIR\`); also for \`plugin list\` and \`plugin path\` |
+| \`--force\` | Overwrite files that exist |
+| \`--builtin\` | Make a built-in plugin in a source checkout (\`src/plugins/<id>/index.ts\`, listed in \`src/plugins/index.ts\`) |
+| \`--repo <folder>\` | The source checkout for \`--builtin\` (default: found from the current folder upwards) |
+
+In a source checkout, put \`bun run\` in front: \`bun run noter generate plugin "My tools"\`. A walkthrough is in [Making a plugin](doc:plugins/generate).`,
+    },
+    {
+      id: "install",
+      title: "install.sh: installing and updating",
+      body: `In a copy of Noter's source, on Debian or Ubuntu:
+
+| Command | Does |
+| --- | --- |
+| \`./install.sh\` | Builds the \`.deb\` package into \`build/\`, then installs it with apt (asks for sudo) |
+| \`./install.sh --user\` | Installs (or updates) for you only, under \`~/.local\`, with no root; safe to re-run to update |
+| \`./install.sh --skip-build\` | Reinstalls the last build without building again (works with \`--user\`) |
+| \`./install.sh --build-only\` | Only builds \`build/noter_<version>_<arch>.deb\` |
+| \`./install.sh --uninstall\` | Removes the installed package (\`--user --uninstall\` removes the per-user install) |
+| \`./install.sh --help\` | Shows the options |
+
+The package puts the app in \`/opt/noter\` (or \`~/.local/opt/noter\`), the \`noter\` command, a menu entry with the icon, and makes \`.noter.html\`, \`.mpp\`, \`.mpt\` and \`.mpx\` files open in Noter. Building needs \`bun\`, \`dpkg-deb\` and \`tar\`.`,
+    },
+    {
+      id: "desktop",
+      title: "Desktop integration for a source checkout",
+      body: `| Command | Does |
+| --- | --- |
+| \`scripts/install-desktop.sh\` | Adds the checkout's build to the applications menu and makes \`.mpp\`, \`.mpt\`, \`.mpx\` and \`.noter.html\` open in it with a double-click (also *Open with* for \`.xer\`, \`.pod\`, \`.gan\` and Markdown). No root. |
+| \`scripts/install-desktop.sh --remove\` | Takes that out again |
+| \`scripts/noter-open file …\` | What the desktop runs for those files: queues them and starts the newest build if needed |`,
+    },
+    {
+      id: "development",
+      title: "Working on Noter",
+      body: `In a source checkout:
+
+| Command | Does |
+| --- | --- |
+| \`bun install\` | Installs the dependencies |
+| \`bun run dev\` | Builds and starts the app |
+| \`bun run build\` | Packages the app into \`build/\` |
+| \`bun test\` | Runs the tests (\`bun test -t "name"\` runs one by name) |
+| \`bun run typecheck\` | Type-checks (errors from \`node_modules/electrobun\` are known and can be ignored) |
+| \`bun run icons\` | Regenerates the icon sets |
+| \`bun run sample\` | Regenerates the sample note |
+| \`bun run noter …\` | The \`noter\` command-line tools, from the source |
+| \`cd tools/pdf && uv sync\` | Sets up the PDF exporter (WeasyPrint) |
+| \`cd tools/mpp && uv sync\` | Sets up the \`.mpp\` reader (MPXJ; needs Java 11+) |`,
+    },
+  ],
+};
+
+export const files: DocChapter = {
+  id: "files",
+  title: "Files and data",
+  icon: "lucide:hard-drive",
+  summary: "Where Noter keeps notes, settings, drafts, templates and plugins, and the file format.",
+  sections: [
+    {
+      id: "storage",
+      title: "Where things are stored",
+      body: `Your notes are wherever you save them. Everything else Noter keeps is here:
+
+| Path | What it holds |
+| --- | --- |
+| \`~/Noter\` | The default vault folder and save location; Find in notes searches it |
+| \`~/Noter/preferences.json\` | Your settings, the recent notes list, and whether Noter has run before |
+| \`~/Noter/drafts/\` | Drafts of unsaved notes, one \`.json\` each (see [Saving and drafts](doc:getting-started/saving)) |
+| \`~/Noter/session.json\` | The tabs, pages and split layout to reopen at the next start |
+| \`~/Noter/templates/\` | Your templates and customised built-ins, as ordinary notes |
+| \`~/Noter/plugins/<id>/plugin.js\` | Your plugins |
+| \`~/Noter/open.queue\` | Files waiting to be opened by the running window |
+| \`~/.cache/noter/\` | Helper environments for PDF export and \`.mpp\` reading, and \`tools/plantuml.jar\` (\`$XDG_CACHE_HOME/noter\` if that is set) |
+
+A few view preferences are kept in the app's own storage rather than in a file: the sidebar's width, whether it is hidden, the Pages or Files tab, the outline switch, which plugins are off, plugin settings, recently run commands, and the graph's layout and Display panel.`,
+    },
+    {
+      id: "format",
+      title: "The file format",
+      body: `A note is one \`.noter.html\` file: a normal web page with one \`<section>\` per page, blocks as the HTML they mean (headings, lists, tables), diagrams as SVG drawn by the same code as the editor, pictures inlined, and a print stylesheet built from the note's page setup. At the end, the whole note is stored as JSON in a \`<script type="application/json" id="noter-document">\` tag. Noter reads only that.
+
+So a note:
+
+- opens in any browser, and prints as it looks;
+- needs no other files: icons, pictures, drawings and styles are inside it;
+- can be diffed and kept in version control, though the JSON is on one line.
+
+Older notes are brought up to date when they are opened. **File › Export JSON** writes just the data, as \`.noter.json\`, which opens like any note.`,
+    },
+    {
+      id: "privacy",
+      title: "Privacy and the network",
+      body: `Noter has no accounts, no telemetry and no update checks. A saved note never reaches the network. The network is used only when you ask for something that needs it:
+
+- the first PDF export or \`.mpp\` open sets up its environment with \`uv\`, which downloads packages once;
+- the first PlantUML block downloads \`plantuml.jar\` once (diagrams are drawn on your computer, never sent anywhere);
+- web embeds you put on a canvas (YouTube, Figma…) load from their sites.
+
+Plugins you install run with the app's rights.`,
+    },
+    {
+      id: "backup",
+      title: "Backups and moving to another computer",
+      body: `- Your notes are ordinary files: back them up like any other files (\`~/Noter\` if you keep them there).
+- To take your setup along, copy \`~/Noter/preferences.json\`, \`~/Noter/templates\` and \`~/Noter/plugins\`.
+- To start over with default settings, close Noter and delete \`~/Noter/preferences.json\` (your notes are not in it).`,
+    },
+  ],
+};
+
+export const troubleshooting: DocChapter = {
+  id: "troubleshooting",
+  title: "Troubleshooting and FAQ",
+  icon: "lucide:life-buoy",
+  summary: "When something does not work, and common questions.",
+  sections: [
+    {
+      id: "pdf",
+      title: "PDF export fails",
+      body: `PDF export runs WeasyPrint through \`uv\`. The first export sets it up, which needs the network once.
+
+- Install \`uv\` if it is missing (see docs.astral.sh/uv).
+- In a source checkout, run \`cd tools/pdf && uv sync\`.
+- A \`weasyprint\` on your \`PATH\` is used as a last resort.
+
+The error message shows the last lines WeasyPrint printed. Meanwhile you can open the saved \`.noter.html\` in a browser and print it to PDF, or export to Word.`,
+    },
+    {
+      id: "mpp",
+      title: ".mpp files do not open",
+      body: `Run **Project › Can Noter open .mpp files here?**. It checks Java (11 or newer: \`sudo apt install default-jre\`) and the reader (\`cd tools/mpp && uv sync\` in a checkout). MS Project XML, Excel and CSV plans open without either.`,
+    },
+    {
+      id: "plantuml",
+      title: "PlantUML shows an error",
+      body: `- *Java is missing*: install Java 11 or newer.
+- *The download failed*: the first PlantUML block needs the network once, to fetch \`plantuml.jar\` into \`~/.cache/noter/tools\`.
+- An \`!include\` of a file or web address is refused on purpose; the standard library (\`!include <C4/C4_Container>\`) works.
+- Graphviz (\`sudo apt install graphviz\`) is needed by some diagram kinds.`,
+    },
+    {
+      id: "plugins",
+      title: "A plugin does not load",
+      body: `Open [Settings › Plugins](doc:settings/plugins) or run *Plugins: List installed*: a plugin that failed shows its error. Common causes: a syntax error, a missing \`id\` or \`activate\`, an id another plugin already uses, an \`import\` of another file (a user plugin must be one file), or a file over 2 MB. Fix it and run *Plugins: Reload*.`,
+    },
+    {
+      id: "keys",
+      title: "A shortcut does nothing",
+      body: `- The desktop may take some keys first: on Linux, \`Alt\` drag (moving windows) and \`Ctrl Alt ↑ ↓\` (workspaces) often never reach Noter.
+- Many keys depend on where the focus is: \`Ctrl G\` groups in the diagram studio but opens the graph elsewhere; \`Ctrl D\` in a code block selects the next occurrence instead of duplicating the block; \`?\` does nothing while you type.
+- The planner has its own keys: \`F1\` there shows them.`,
+    },
+    {
+      id: "lost-work",
+      title: "Did I lose my work?",
+      body: `Probably not. With drafts on (the default), unsaved notes come back as unsaved tabs at the next start. Their drafts are in \`~/Noter/drafts\`. Undo (\`Ctrl Z\`) also brings back deleted pages and blocks until you close the note. If the note was saved, it is where you saved it: **File** lists recent notes, and \`Ctrl Shift F\` finds text in every note under \`~/Noter\`.`,
+    },
+    {
+      id: "faq",
+      title: "Questions people ask",
+      body: `**Can I edit a note in another program?** The \`.noter.html\` is for reading anywhere and editing in Noter. To work elsewhere, export Markdown (or a vault), Word or JSON Canvas.
+
+**Can Noter open my Obsidian vault?** Yes: **File › Open a folder of Markdown**, or point the Files tab at it in Settings › Files. Noter never writes over \`.md\` files; saving makes a \`.noter.html\`.
+
+**Can it save \`.mpp\`?** No open tool can. Save as MS Project XML, which Microsoft Project opens without loss.
+
+**Where are my settings?** In \`~/Noter/preferences.json\`. See [Where things are stored](doc:files/storage).
+
+**How do I change a shortcut?** Not possible yet; the palette runs any command by name.
+
+**Is there a mobile or web version?** No: Noter is a desktop app. Its saved notes open in any browser, read-only.`,
+    },
+  ],
+};

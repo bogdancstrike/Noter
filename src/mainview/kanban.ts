@@ -838,7 +838,7 @@ function restoreFocus(body: HTMLElement): void {
   detailFocus = null;
   if (!target) return;
   target.focus();
-  if (target instanceof HTMLInputElement) target.setSelectionRange(target.value.length, target.value.length);
+  if (target instanceof HTMLInputElement && target.type === "text") target.setSelectionRange(target.value.length, target.value.length);
 }
 
 function section(title: string, iconName: string, ...children: (HTMLElement | null)[]): HTMLElement {

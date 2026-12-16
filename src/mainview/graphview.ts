@@ -248,7 +248,7 @@ const showsTags = () => settings.mode === "tags" || settings.mode === "tagtree" 
 
 let overlay: HTMLElement | null = null;
 
-/** The pages the open graph is limited to (`openGraph({ pageIds })`), or null for all. */
+/** The pages the open graph is limited to (`openGraph({ pageIds })`), or null for all. Fed to `gather`. */
 let chosen: Set<string> | null = null;
 /** The page a local graph centres on, when it is not the open page. */
 let localCentre: string | null = null;
@@ -299,7 +299,12 @@ function createdOf(page: Parameters<typeof propertyOf>[0]): number {
   return Number.NaN;
 }
 
-function gather(previous: Map<string, SimNode>): GraphData {
+/**
+ * Builds what the graph shows from a list of page ids (null: every page
+ * of the note), plus the settings. This is the one data seam: a
+ * vault-wide index can later feed it other pages (docs/PLATFORM.md, P0-2).
+ */
+function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | null): GraphData {
   const doc = state.doc;
   const mode = settings.mode;
   const graph = linkGraph(doc, true);
@@ -367,7 +372,7 @@ function gather(previous: Map<string, SimNode>): GraphData {
   const words = settings.filter.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (title: string) => words.every((word) => title.toLowerCase().includes(word));
   let pages = graph.nodes.filter((node) => {
-    if (chosen && !chosen.has(node.id)) return false;
+    if (pageIds && !pageIds.has(node.id)) return false;
     if (settings.orphans === "only" && !isOrphan(node.id)) return false;
     if (settings.orphans === "hide" && isOrphan(node.id)) return false;
     return true;
@@ -677,7 +682,13 @@ export function openGraph(options: GraphOptions = {}): void {
   let view = { x: 0, y: 0, k: 1 };
   let userMoved = false;
   let lastMode: Mode | null = null;
-  /** The tag whose pages are pinned lit (clicked), if any. */
+  /**
+   * The node picked by a click (today: a tag, whose pages are lit). The
+   * one place a pick lives, written only by `selectTag` (and cleared
+   * when it leaves the graph), so it can be routed to the shared
+   * Selection service later (docs/PLATFORM.md, P0-1). Hover and keyboard
+   * focus are drawing state, not picks.
+   */
   let selected: string | null = null;
   let findMatches: SimNode[] = [];
   let findAt = -1;
@@ -987,7 +998,7 @@ export function openGraph(options: GraphOptions = {}): void {
       h("div.graph__panelrow", {}, addGroup),
       h("p.graph__hint", { text: "A page takes the first group it matches. Queries: tag:#x, path:Project/Module, title:text, or plain text; -term to exclude." }),
     ),
-    section("display", "Display", arrowsBox, textFade.el, nodeSize.el, lineWidth.el, h("div.graph__panelrow", {}, animateButton)),
+    section("display", "Display", h("div.graph__panelrow", {}, arrowsBox), textFade.el, nodeSize.el, lineWidth.el, h("div.graph__panelrow", {}, animateButton)),
     section("forces", "Forces", ...forces.map((entry) => entry.el), h("div.graph__panelrow", {}, resetForces)),
   );
   const displayButton = h("button.btn.btn--tiny", {
@@ -1313,7 +1324,7 @@ export function openGraph(options: GraphOptions = {}): void {
 
   const titleOf = (id: string) => data.nodes.find((node) => node.id === id)?.title ?? "";
   const pageButton = (id: string, main = false) =>
-    h(main ? "button.graph__pagebtn.graph__pagebtn--main" : "button.graph__pagebtn", { text: titleOf(id) || pageById(state.doc, id)?.title || "Untitled page", onClick: () => go(id) });
+    h(main ? "button.graph__pagebtn.graph__pagebtn--main" : "button.graph__pagebtn", { text: titleOf(id) || pageById(state.doc, id)?.title || "Untitled page", onClick: () => openNode(id) });
 
   function selectTag(node: SimNode | null): void {
     selected = node?.id ?? null;
@@ -1684,8 +1695,7 @@ export function openGraph(options: GraphOptions = {}): void {
     if (!node) return;
     focused = done.index;
     if (node.kind === "tag") selectTag(selected === node.id ? null : node);
-    else if (event.ctrlKey || event.metaKey) openKeeping(node.id);
-    else go(node.id);
+    else openNode(node.id, event.ctrlKey || event.metaKey);
   };
   canvas.addEventListener("pointerup", pointerUp);
   canvas.addEventListener("pointercancel", pointerUp);
@@ -1792,8 +1802,7 @@ export function openGraph(options: GraphOptions = {}): void {
     } else if (event.key === "Enter" && node) {
       event.preventDefault();
       if (node.kind === "tag") selectTag(selected === node.id ? null : node);
-      else if (event.ctrlKey || event.metaKey) openKeeping(node.id);
-      else go(node.id);
+      else openNode(node.id, event.ctrlKey || event.metaKey);
     } else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && node) {
       event.preventDefault();
       const box = canvas.getBoundingClientRect();
@@ -1830,8 +1839,8 @@ export function openGraph(options: GraphOptions = {}): void {
       ];
     } else {
       entries = [
-        { label: "Open", icon: iconSvg("lucide:file-text", 14), run: () => go(node.id) },
-        { label: "Open, keep the graph", shortcut: "Ctrl+click", icon: iconSvg("lucide:external-link", 14), run: () => openKeeping(node.id) },
+        { label: "Open", icon: iconSvg("lucide:file-text", 14), run: () => openNode(node.id) },
+        { label: "Open, keep the graph", shortcut: "Ctrl+click", icon: iconSvg("lucide:external-link", 14), run: () => openNode(node.id, true) },
         {
           label: "Show local graph",
           icon: iconSvg("lucide:share-2", 14),
@@ -1927,7 +1936,7 @@ export function openGraph(options: GraphOptions = {}): void {
     lastMode = settings.mode;
     const previous = modeChanged ? new Map<string, SimNode>() : new Map(data.nodes.map((node) => [node.id, node]));
     const keptFocus = data.nodes[focused]?.id;
-    data = gather(previous);
+    data = gather(previous, chosen);
     adjacent = data.nodes.map(() => []);
     for (const edge of data.edges) {
       adjacent[edge.s]!.push(edge.t);
@@ -2052,13 +2061,19 @@ export function openGraph(options: GraphOptions = {}): void {
   }
   root.addEventListener("graph-close", () => close());
 
-  function go(id: string): void {
-    close();
-    goTo(id);
-  }
-
-  /** Opens a page behind the graph and keeps the graph (Ctrl-click). */
-  function openKeeping(id: string): void {
+  /**
+   * Opening a page from the graph: a click, Enter, the menu, the list.
+   * The one place that navigates, so it can move to the shared
+   * `reveal()` (with the linking text highlighted) later
+   * (docs/PLATFORM.md, P0-1). `keepGraph` (Ctrl-click, Ctrl+Enter)
+   * opens the page behind and leaves the graph open.
+   */
+  function openNode(id: string, keepGraph = false): void {
+    if (!keepGraph) {
+      close();
+      goTo(id);
+      return;
+    }
     goTo(id);
     // A local graph of the open page follows it.
     if (settings.local && !localCentre) rebuild(true);

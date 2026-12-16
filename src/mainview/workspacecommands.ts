@@ -20,6 +20,7 @@ import { quickPick, type QuickPickItem } from "./commandpalette";
 import { toast } from "./dom";
 import { goTo } from "./navigate";
 import { closeSettings, openSettings } from "./settingsview";
+import { closeDocs } from "./docsview";
 import { kindEntries, pageMenuEntries, quickCreateEntries } from "./sidebar";
 import { insertHereEntries } from "./editor";
 import { currentPage, file, pages, rpc, state, tabs } from "./state";
@@ -50,6 +51,7 @@ export async function goToPage(): Promise<void> {
   const id = await quickPick("Go to page", items, { placeholder: "Go to page…", first: state.pageId });
   if (id) {
     closeSettings();
+    closeDocs();
     pages.select(id);
   }
 }

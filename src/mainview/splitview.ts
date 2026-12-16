@@ -639,7 +639,7 @@ function payloadNow(): SplitPayload | null {
 
 /** Splitting is about the document: not while Settings, the studio or the planner covers it. */
 function available(): boolean {
-  return !document.body.classList.contains("settings-open") && !studioOpen() && !plannerOpen();
+  return !document.body.classList.contains("settings-open") && !document.body.classList.contains("docs-open") && !studioOpen() && !plannerOpen();
 }
 
 /** The document area's box: all the panes, or `#doc` alone. */

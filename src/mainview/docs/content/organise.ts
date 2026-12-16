@@ -414,7 +414,7 @@ A file opened this way joins the running window as a new tab, or starts Noter if
 export const splitView: DocChapter = {
   id: "split-view",
   title: "Split view",
-  icon: "lucide:columns-2",
+  icon: "lucide:split",
   summary: "Two or more pages side by side: drag to split, tiling layouts, panes.",
   sections: [
     {

@@ -88,6 +88,7 @@ import { addMenu, newFolderDialog, newPageDialog, openDailyNote, paintSidebar as
 import { newCanvasPage } from "../shared/document";
 import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
+import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
@@ -663,7 +664,19 @@ function paintChrome(): void {
     });
     menuBar.appendChild(button);
   }
-  // Settings is a page of its own, not a menu: one click opens it.
+  // Documentation and Settings are pages of their own, not menus: one click opens one (docsview.ts, settingsview.ts).
+  menuBar.appendChild(
+    h("button.tb__item", {
+      text: "Documentation",
+      title: "Documentation: everything Noter does (F1)",
+      class: docsOpen() ? "is-on" : "",
+      onClick: (event: MouseEvent) => {
+        event.stopPropagation();
+        if (docsOpen()) closeDocs();
+        else openDocs();
+      },
+    }),
+  );
   menuBar.appendChild(
     h("button.tb__item", {
       text: "Settings",
@@ -1452,6 +1465,7 @@ const SHORTCUTS: { group: string; rows: [string, string][]; planner?: boolean }[
       [`${modKey} Alt D`, "Today's daily note"],
       [`${modKey} G / ${modKey} ⇧ G`, "Graph view, or this page's local graph"],
       [`${modKey} + hover`, "Preview a link: a page link, @mention or backlink (Esc closes)"],
+      ["F1", "Documentation: how everything works, searchable"],
       ["/ on an empty line", "Pick a block to put there"],
       ["Alt ⇧ ← → ↑ ↓ (page tree)", "Outdent, indent, move a page"],
     ],
@@ -2047,9 +2061,12 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  // F1 is help: the documentation (the shortcut sheet is ? and View › Keyboard shortcuts;
+  // in the planner, F1 is its own key list, handled above).
   if (event.key === "F1") {
     event.preventDefault();
-    shortcutSheet();
+    if (docsOpen()) closeDocs();
+    else openDocs();
     return;
   }
 
@@ -2210,7 +2227,17 @@ registerPageKind({
   icon: iconSvg("lucide:pen-line", 15),
   make: () => [newCanvasPage("Drawing", 0)],
 });
-setSettingsHooks({ shortcuts: () => shortcutSheet(), saveAsTemplate: () => saveAsTemplateDialog(), changed: () => paint("chrome") });
+setSettingsHooks({
+  shortcuts: () => shortcutSheet(),
+  saveAsTemplate: () => saveAsTemplateDialog(),
+  // Settings and Documentation take the same place: one opening closes the other.
+  changed: () => {
+    if (settingsOpen()) closeDocs();
+    paint("chrome");
+  },
+});
+setDocsHooks({ shortcuts: () => SHORTCUTS, beforeOpen: () => closeSettings(), changed: () => paint("chrome") });
+registerDocsCommands();
 // Every menu entry is a command in the palette (Ctrl Shift P).
 registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
 registerWorkspaceCommands({

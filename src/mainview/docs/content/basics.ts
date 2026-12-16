@@ -7,7 +7,7 @@ import type { DocChapter } from "../types";
 export const gettingStarted: DocChapter = {
   id: "getting-started",
   title: "Getting started",
-  icon: "lucide:rocket",
+  icon: "lucide:compass",
   summary: "What Noter is, how notes are kept, and your first note.",
   sections: [
     {

@@ -443,6 +443,12 @@
   width: 100%;
 }
 
+/* Checkbox rows: box then words, whatever the global label styles say. */
+.graph__panel .graph__field {
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+
 .graph__slider {
   display: grid;
   grid-template-columns: 1fr auto;

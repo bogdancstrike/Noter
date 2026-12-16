@@ -33,9 +33,3 @@ export interface DocChapter {
   summary: string;
   sections: DocSection[];
 }
-
-/** "settings/appearance" → ["settings", "appearance"]; "settings" → ["settings", null]. */
-export function splitDocLink(link: string): [string, string | null] {
-  const [chapter, section] = link.split("/", 2) as [string, string | undefined];
-  return [chapter, section || null];
-}

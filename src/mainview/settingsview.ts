@@ -26,6 +26,7 @@ import { iconSvg } from "../shared/icons";
 import { allTemplates, TEMPLATE_CATEGORIES, templateSource, type NoteTemplate } from "../shared/notetemplates";
 import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "../shared/types";
 import { clear, h, modal, toast } from "./dom";
+import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { changeSettings, settings } from "./settings";
 import {
@@ -611,6 +612,7 @@ export function openSettings(section: Section = lastSection): void {
     }
     const inner = h("div.set__inner", {});
     body.appendChild(inner);
+    inner.appendChild(h("button.btn.btn--small.btn--quiet.set__docs", { text: "Docs", title: `How ${lastSection} works, in the documentation`, onClick: () => openDocs(`settings/${lastSection.toLowerCase()}`) }));
     if (lastSection === "General") paintGeneral(inner);
     else if (lastSection === "Appearance") paintAppearance(inner);
     else if (lastSection === "Personalization") paintPersonalization(inner, paintSection);

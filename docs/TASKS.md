@@ -77,10 +77,10 @@ Updated after every task.
 | 62 | Select several pages/directories (Ctrl-click, Shift-click) → bulk menu: move, duplicate, export, delete, create graph from them | IN PROGRESS | Built incl. Create a graph from them / Show in graph view; checked in a browser preview |
 | 63 | Every page/directory delete asks for confirmation (two steps), naming what goes and what's inside; Cancel focused | IN PROGRESS | Built; checked in a browser preview |
 
-| 64 | Kanban boards: a Base as columns by a property (default TO DO / IN PROGRESS / DONE), drag cards to move; card detail with comments, nested subtasks, attachments (photos), deadline | IN PROGRESS | Agent building it |
-| 65 | Diagrams as code beyond Mermaid: PlantUML and C4 (Structurizr DSL), rendered like Mermaid | IN PROGRESS | Agent building it |
-| 66 | Ctrl-hover preview of a `[[link]]` or `@mention`: the target page in a popover | IN PROGRESS | Agent building it (with 65) |
-| 67 | Split view: several panes; drag a tab to an edge with an orange drop preview; tiling layout picker at the top (Tiling Shell style) | IN PROGRESS | Agent building it |
+| 64 | Kanban boards: a Base as columns by a property (default TO DO / IN PROGRESS / DONE), drag cards to move; card detail with comments, nested subtasks, attachments (photos), deadline | IN PROGRESS | Built: Base Table/Cards/Board, standalone Kanban block, card detail (nested subtasks, comments, pictures, deadline), export, templates; 22 tests; checked in a browser preview; to try in the app |
+| 65 | Diagrams as code beyond Mermaid: PlantUML and C4 (Structurizr DSL), rendered like Mermaid | IN PROGRESS | PlantUML (local Java, jar checksum-verified, sandboxed) and C4/Structurizr→Mermaid built with tests; real render checked on the Bun side; to try in the app |
+| 66 | Ctrl-hover preview of a `[[link]]` or `@mention`: the target page in a popover | IN PROGRESS | Ctrl-hover popover for links, mentions, wiki links, vault files, backlinks; checked in a browser preview |
+| 67 | Split view: several panes; drag a tab to an edge with an orange drop preview; tiling layout picker at the top (Tiling Shell style) | IN PROGRESS | Split view built with tests; checked in a browser preview; to try in the app |
 | 68 | Find and replace across notes (page, directory, everywhere), preview of every change, one-click undo (Sublime style) | TO DO | Next agent batch |
 | 69 | Backlink-safe rename: renaming a page or vault file updates every `[[link]]` and mention, with a count shown first | TO DO | Next agent batch (with 68) |
 | 72 | Obsidian-style knowledge graph: live physics (drag nodes, forces sliders), node size by links, colour groups by query, labels fade with zoom, hover highlights neighbours, local graph with depth, arrows, timelapse | IN PROGRESS | Agent building it |
@@ -100,9 +100,9 @@ Updated after every task.
 | 82 | Sidebar outline: clicking a heading goes to it on the page | IN PROGRESS | Uses goTo (repaint, then scroll), flashes the block, caret at its start |
 | 83 | Command palette: insert any block (table, list…) at the caret; New page / drawing / diagram / graph / directory | IN PROGRESS | Built (palette groups "Insert" and "New") |
 | 84 | Merge Pages and Files into one explorer tree (Pages part of Files; no tabs) | TO DO | P0-3 in docs/PLATFORM.md |
-| 85 | **P0 — Integrated platform** (docs/PLATFORM.md): ItemRef, one Selection, one Action registry, Reveal with text highlight, vault-wide workspace index, one explorer. Flagship: select files → knowledge graph → search it → click a node → the file opens with the text highlighted | TO DO | P0-1 next agent; P0-2, P0-3, P0-4 follow |
+| 85 | **P0 — Integrated platform** (docs/PLATFORM.md): ItemRef, one Selection, one Action registry, Reveal with text highlight, vault-wide workspace index, one explorer. Flagship: select files → knowledge graph → search it → click a node → the file opens with the text highlighted | IN PROGRESS | P0-1 (ItemRef, Selection, Actions, Reveal) agent running; P0-2, P0-3, P0-4 follow |
 | 86 | Analytics (Obsidian Analytics style): vault dashboard (notes, words, links, tags over time), activity map (GitHub-style calendar), network insights (centrality, clusters, bridges, orphans), 3D graph, health dashboard; built on the workspace index and the shared actions | TO DO | P0-4; depends on P0-2 |
-| 87 | Diagram studio: drag and drop of shapes onto the canvas doesn't work; more right-click menus and polish | TO DO | Next agent batch |
+| 87 | Diagram studio: drag and drop of shapes onto the canvas doesn't work; more right-click menus and polish | IN PROGRESS | Agent fixing palette→canvas drag and drop and adding right-click menus |
 
 ## Audit — 2026-12-16
 

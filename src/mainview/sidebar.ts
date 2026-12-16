@@ -30,6 +30,7 @@ import { blankProject } from "../shared/project";
 import { iconSvg } from "../shared/icons";
 import { uiIcon } from "./uiicons";
 import { closeSettings } from "./settingsview";
+import { closeDocs } from "./docsview";
 import { closeGraph, openGraph } from "./graphview";
 import { goTo } from "./navigate";
 import { quickPick } from "./commandpalette";
@@ -741,6 +742,7 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
         },
       ],
     },
+    { label: "Open local graph", icon: ic("lucide:share-2"), hint: "This page and what links to it", run: () => openGraph({ local: true, centre: page.id }) },
     ...(extra.some((entry) => entry.run)
       ? [{ label: "Export and import", icon: ic("lucide:external-link"), submenu: () => extra.filter((entry) => !entry.group) } as MenuEntry]
       : []),
@@ -937,6 +939,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[]): HTMLElement {
         }
         cursorId = page.id;
         closeSettings();
+        closeDocs();
         closeGraph();
         pages.select(page.id);
       },

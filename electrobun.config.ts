@@ -43,6 +43,7 @@ export default {
       "src/mainview/shell.css": "views/mainview/shell.css",
       "src/mainview/splitview.css": "views/mainview/splitview.css",
       "src/mainview/commandpalette.css": "views/mainview/commandpalette.css",
+      "src/mainview/docs.css": "views/mainview/docs.css",
       "src/mainview/icon.png": "views/mainview/icon.png",
       // Mermaid's own prebuilt bundle, loaded only when a Mermaid code
       // block is shown (mermaidview.ts), so the main bundle stays small.
