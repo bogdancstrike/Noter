@@ -167,6 +167,8 @@ const TEXT_KEYS = new Set([
   "message",
   "headerText",
   "alt",
+  // A board card's rich-text description.
+  "description",
 ]);
 
 /** Block kinds whose text is generated from other blocks, so would only duplicate hits. */
@@ -202,7 +204,20 @@ export function blockTexts(block: Block): string[] {
   return out;
 }
 
-/** A note cut into units, in reading order. */
+/** Every piece of searchable text in any value (an item of a block: a card, a task), as `blockTexts` reads a block. */
+export function valueTexts(value: unknown): string[] {
+  const out: string[] = [];
+  collectText(value, null, out, 0);
+  return out;
+}
+
+/**
+ * A note cut into units, in reading order. After a page's blocks come
+ * its review comments (kind "comment"): each remark of a thread is a
+ * unit on the block the thread is anchored to, so Find in notes, the
+ * graph's Find and the index's `[[links]]` see them; a page's card
+ * comments (a base board's) are units on the page itself.
+ */
 export function docUnits(doc: NoterDoc): SearchUnit[] {
   const units: SearchUnit[] = [];
   for (const page of doc.pages) {
@@ -212,8 +227,23 @@ export function docUnits(doc: NoterDoc): SearchUnit[] {
         units.push({ pageId: page.id, blockId: block.id, kind: block.kind, text });
       }
     }
+    for (const thread of page.threads ?? []) {
+      for (const comment of thread.comments) {
+        const text = comment.text.trim();
+        if (text) units.push({ pageId: page.id, blockId: thread.anchor.blockId || null, kind: "comment", text });
+      }
+    }
+    for (const comment of page.comments ?? []) {
+      const text = comment.text.trim();
+      if (text) units.push({ pageId: page.id, blockId: null, kind: "comment", text });
+    }
   }
   return units;
+}
+
+/** Whether a unit is a remark about the text rather than the text (not counted as the page's words). */
+export function isCommentUnit(unit: Pick<SearchUnit, "kind">): boolean {
+  return unit.kind === "comment";
 }
 
 /* ------------------------------------------------------------------ *

@@ -116,6 +116,94 @@ interface Action {
 - **Step 5.** Node picks go to the Selection (`from: "graph"`); a node's or the picks' right-click menu ends with `actionsFor` (**More actions**), so Export, Analytics for these and the rest are there.
 - **Step 6.** `src/mainview/analyticsview.ts`: Overview, Activity, Network and Health for the vault or the chosen refs (a chip says which). Every list item reveals its page, a week's bar lists its pages, a tag filters the dashboard, Health's **Select all** fills the Selection, and Network's **Show in graph** opens the graph with those pages coloured by cluster.
 
+## Integration matrix
+
+What each feature does with the shared services. **Yes** means it is wired
+to the service; **Partly** means some of it is; **No** means it is an
+island there; **n/a** means the column does not apply. Columns:
+
+- **(a) Selection:** what you pick goes into the one Selection.
+- **(b) Actions:** its right-click menu offers `actionsFor()`.
+- **(c) Reveal:** it opens things through `reveal()`, at the exact place and highlighted.
+- **(d) Index:** its content is in the workspace index, so search, the graph, backlinks and analytics see it.
+- **(e) Links:** `[[links]]`, @mentions and embeds work to it and from it.
+- **(f) Palette:** its main actions are in the command palette.
+
+Each cell gives the state before the integration pass (TASKS row 90), then
+the state after it, joined by **→**.
+
+| Feature | (a) Selection | (b) Actions | (c) Reveal | (d) Index | (e) Links | (f) Palette |
+| --- | --- | --- | --- | --- | --- | --- |
+| Explorer (the reference) | Yes | Yes | Yes | Yes | n/a | Yes |
+| Board cards (`board` block, `kanban.ts`) | No → **Yes**: Ctrl or Shift click; a card is a block ref with an `item` | No → **Yes**: the card menu, then the open verbs inline, then **More actions** | Partly → **Yes**: Reveal scrolls to the card and flashes it (`data-item`) | Partly → **Yes**: descriptions are searchable, and links are filed under their card | Partly → **Yes**: `[[links]]` and @mentions in cards are page links; **Open linked page** | Partly → **Yes**: **Go to a card or task…**, Insert › Board |
+| Bases (table, cards, board views) | No → **Yes**: rows and cards are page refs | No → **Yes**: shared actions on right-click | Yes (`goTo` → reveal) | Yes (pages) | n/a | Partly (Insert) → **Go to a board, plan or drawing…** |
+| Planner / Projects (`planner*.ts`) | No (its own row pick) → **Partly**: tasks are refs for menus and the palette; the planner's pick is not copied into the Selection | No → **Yes**: **More actions** in the task menus | No → **Yes**: Reveal on a task opens the planner at that task (`registerItemReveal("project")`) | Partly → **Yes**: names and notes are searchable, and links are filed under their task | Partly: `[[links]]` in names and notes count (names are plain text, with no @mention picker); **Open linked page** | Yes (`plan.new`, the Project menu) → plus **Go to a card or task…** |
+| Diagram studio (`studio*.ts`) | No: its selection is shapes, kept local by design | No: its own shape, connector and canvas menus | n/a → **Partly**: **Go to a board, plan or drawing…** reveals the diagram block | Partly: labels are searchable, and `[[…]]` in a label counts as a link of its page | Partly: no clickable links on shapes | Partly: Insert, Export › SVG |
+| Drawing / Excalidraw canvas pages | No | No | Partly: the page opens | Partly: text elements are searchable; links on elements are not indexed | No | Partly: a new page of that kind, Insert → **Go to…** |
+| Knowledge graph (`graphview.ts`) | Yes | Yes (**More actions**) | Yes (side pane, highlight) | Yes | Yes: tag nodes, links and mentions; links from cards and tasks now too | Yes |
+| Analytics (`analyticsview.ts`) | Yes (Health › Select all) | Partly: the lists are not right-clickable | Yes | Yes → plus open comment threads per page | n/a | Yes |
+| Review comments (`commentsview.ts`) | No: a thread is a block ref with a range | Its own thread menu (right for it) | Yes (**Go to a comment…**) → plus a Find in notes hit or an Analytics row opens the thread (`showThreadsAt`) | No → **Yes**: remarks are search units (`kind: "comment"`), `threads` counts are in the index, and Analytics shows **Open comments** | No → **Partly**: `[[links]]` in remarks count, on the anchored block | Yes |
+| Find in notes and Replace (`findinnotes.ts`, `replaceacross.ts`) | No: you cannot pick a result | No | Yes | Yes → also finds comments and card descriptions; Replace does not edit comments | n/a | Yes |
+| Backlinks and mentions (`pageheader.ts`) | No → **Yes** for rows from other notes | No → **Yes** for rows from other notes | Yes → a link in a card reveals that card | This note only → **plus "Linked from … in other notes"** from the index (`workspaceOccurrences`) | Yes | n/a |
+| Split view (`splitview.ts`) | n/a | Its own tab menu; **Open to the side** is a core action, now offered on cards, tasks, base rows and backlinks too | Yes (`pane: "side"`) | n/a | n/a | Yes (`split.right`, View › Split view) |
+| Export presets and publishing | n/a | Yes (`core.export`, `export.publish-site`) | n/a | n/a | n/a | Yes |
+| Templates | n/a | No ("apply to these" is missing) | n/a | n/a | n/a | Yes (`note.template`) |
+| Command palette | Yes (the "Selection" group) | Yes | Yes (`go.*`) | Yes | n/a | n/a |
+| Hover preview | No | No: Open and Open to the side only | Yes | n/a | Yes | n/a |
+
+### What the integration pass added
+
+- **Items** (`shared/blockitems.ts`, `ItemRef` `block.item`):
+  - A board's cards and a plan's tasks are things of the platform.
+  - A ref to one serialises as 5 or 8 parts, and it round-trips.
+  - `sameRef` tells two cards of one board apart, and `describeRefs` says "2 items".
+  - The Selection drops a card or task once it has been deleted.
+- **The index sees inside items** (`workspaceindex.ts`):
+  - `PageLink.item` names the card or task that holds a link.
+  - `itemLinks()` gives one item's links.
+  - `occurrences()` carries `item`, so a backlink from a card reveals the card.
+  - `[[links]]` in comments count, and `threads: { open, resolved }` is counted per page and appears in `PageFact`.
+  - Comments are not counted in the page's words.
+- **Search** (`search.ts`):
+  - Comments are units: `kind: "comment"`, on the thread's block.
+  - A base card's page comments are units on the page.
+  - A card's `description` is searchable.
+  - `valueTexts()` reads an item's text.
+- **Shared item actions** (`mainview/itemactions.ts`, installed from `installPlatform`):
+  - **Open linked page**, **Open linked page to the side**, **Show linked pages in the graph** and **Copy link to the card/task**.
+  - The planner's item revealer.
+  - Palette commands: **Go to a card or task…**, **Go to a board, plan or drawing…** and **Show the links of this page's cards and tasks in the graph**.
+- **Menu helpers** (`mainview/itemactions.ts`):
+  - `moreActionsEntries()` gives the shared actions as one **More actions** submenu, the same as the graph's.
+  - `sharedMenuEntries()` lists the open verbs inline and puts the rest under **More actions**.
+  - `wirePick()` makes an element behave like an explorer row: a click opens it, Ctrl or Shift click picks it, right-click shows the shared actions, and `is-picked` follows the Selection.
+- **Reveal** (`reveal.ts`):
+  - `registerItemReveal(kind, fn)` lets a feature show its own item.
+  - Otherwise Reveal flashes `[data-item]` inside the block.
+- **Wired in:**
+  - Board cards and base board cards (`kanban.ts`).
+  - Base table rows and cards (`baseview.ts`).
+  - The planner's task menus (`plannermenus.ts`).
+  - Comment hits in Find in notes (`findinnotes.ts`).
+  - **Open comments** in Analytics › Overview (`analyticsview.ts`).
+  - Backlinks from other notes (`pageheader.ts`).
+- **Tests:**
+  - `src/shared/integration.test.ts`: item refs, `blockItems`, links in cards, tasks and comments, thread counts, occurrences with items, and comment and description search.
+  - `src/mainview/actions.test.ts`: which actions apply to cards and tasks.
+
+### What remains
+
+- **The planner's row pick** is not copied into the Selection. Tasks reach the shared actions through the menus and the palette only.
+- **Diagram shapes and Excalidraw elements are not items yet.** Nothing can pick them, right-click them for shared actions or link from them.
+- **Find in notes results** cannot be picked, and their rows have no right-click menu.
+- **Analytics lists** have no right-click menu.
+- **Hover preview** offers only Open and Open to the side, not the shared actions.
+- **Replace across notes** does not edit comments, though search finds them.
+- **Boards and plans are not graph nodes.** Tags are.
+- **@mentions in plain-text fields** (task names, card titles) are not recognised. Only `[[links]]` are.
+- **Templates** have no "apply to these pages" action.
+- **Export** works on pages of the note in front only, not on items or on pages of other notes.
+
 ## Rules for new features
 
 - **Use the shared services:** take refs, not ids private to the feature; offer actions through `registerAction`; navigate through `reveal`; read vault-wide data from the workspace index.
@@ -134,3 +222,4 @@ interface Action {
 | P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index. **Index built** (`shared/workspaceindex.ts`, `bun/workspace.ts`, `bun/workspacerpc.ts`, `mainview/workspace.ts`; tests pass; 500 notes: about 300 ms cold, under 1 ms warm, a graph 3–50 ms). Search reads it; the graph view, backlinks across notes and `startWorkspaceSync()` at start-up are wired in P0-4 |
 | P0-3 | One explorer (Pages + Files merged) | One tree, no tabs; every row an ItemRef; drag and drop between notes. **Built in `vaultview.ts`** (one tree, no tabs, "Open notes", the open note's page tree under its row, one filter, rows as ItemRefs). Left: pages of notes not in front (needs P0-2's index), dropping a page onto another note |
 | P0-4 | The flagship flow end to end, plus Analytics on the same services | The six steps above pass in the preview and the app. **Built** (see "As implemented" above; `graphview.ts`, `analyticsview.ts`, `analyticscharts.ts`, `analyticsactions.ts`; pure and tested: `shared/graphinput.ts`, `shared/netinsights.ts`, `shared/chartgeom.ts`, `shared/vaulthealth.ts`, `shared/workspacequery.ts`; RPCs `workspacePages` and `workspaceSearch`). Checked in the browser preview; not yet in the packaged app. No 3D view |
+| P0-5 | Integration pass (TASKS row 90): cards, tasks and comments become platform content | See "Integration matrix" above. **In progress** |

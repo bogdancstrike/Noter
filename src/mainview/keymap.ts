@@ -16,6 +16,19 @@
  *
  * DOM-free apart from reading `navigator` and `localStorage` when they
  * exist, so the conflict checks run as plain unit tests.
+ *
+ * Every shortcut is a button too. Nobody should need to know a key, so
+ * each command names, in `button`, the visible control that does the
+ * same thing: a menu entry ("View › Go to › Page…"), a toolbar button,
+ * a right-click entry. That control shows the key by reading it from
+ * here, `keyLabel(id)` for a menu entry's `shortcut` and
+ * `withKey(label, id)` for a tooltip (or a find-bar style
+ * `…Button(…, "id")`), and keymap.test.ts fails when a command has no
+ * `button`, or when no source file shows its key that way. The keys a
+ * single surface answers on its own (the planner, the diagram studio,
+ * the explorer…) are listed in surfacekeys.ts, each with the button
+ * that does the same or the reason it needs none; docs/SHORTCUTS.md is
+ * the whole table. Adding a key: add its button in the same change.
  */
 
 export interface KeyCommand {
@@ -35,71 +48,77 @@ export interface KeyCommand {
   scope?: "app" | "findbar";
   /** Handled by code of its own: listed and checked, but not rebindable. */
   fixed?: boolean;
+  /**
+   * Where the same command is a visible button or menu entry, for people
+   * who do not know the key ("Edit › Find on this page"). That control
+   * shows the key through `keyLabel` or `withKey` (see the top of the file).
+   */
+  button: string;
 }
 
 /** The app's commands and their default keys. */
 export const KEY_COMMANDS: readonly KeyCommand[] = [
   // Anywhere
-  { id: "palette", title: "Command palette", group: "Anywhere", keys: "Mod+Shift+P" },
-  { id: "go.page", title: "Go to a page", group: "Anywhere", keys: "Mod+P" },
-  { id: "go.heading", title: "Go to a heading on this page", group: "Anywhere", keys: "Mod+R" },
-  { id: "go.file", title: "Open a file from the vault", group: "Anywhere", keys: "Mod+Alt+P" },
-  { id: "settings", title: "Settings", group: "Anywhere", keys: "Mod+," },
-  { id: "shortcuts", title: "Keyboard shortcuts", group: "Anywhere", keys: "F1" },
-  { id: "docs.open", title: "Documentation", group: "Anywhere", keys: "Shift+F1" },
-  { id: "sidebar", title: "Show or hide the sidebar", group: "Anywhere", keys: "Mod+\\" },
-  { id: "graph", title: "Graph view", group: "Anywhere", keys: "Mod+G" },
-  { id: "graph.local", title: "This page's local graph", group: "Anywhere", keys: "Mod+Shift+G" },
-  { id: "zoom.in", title: "Bigger interface", group: "Anywhere", keys: "Mod+=", fixed: true },
-  { id: "zoom.out", title: "Smaller interface", group: "Anywhere", keys: "Mod+-", fixed: true },
-  { id: "zoom.reset", title: "Interface at 100%", group: "Anywhere", keys: "Mod+0", fixed: true },
+  { id: "palette", title: "Command palette", group: "Anywhere", keys: "Mod+Shift+P", button: "View › Command palette" },
+  { id: "go.page", title: "Go to a page", group: "Anywhere", keys: "Mod+P", button: "View › Go to › Page…" },
+  { id: "go.heading", title: "Go to a heading on this page", group: "Anywhere", keys: "Mod+R", button: "View › Go to › Heading on this page…" },
+  { id: "go.file", title: "Open a file from the vault", group: "Anywhere", keys: "Mod+Alt+P", button: "View › Go to › File in the vault…" },
+  { id: "settings", title: "Settings", group: "Anywhere", keys: "Mod+,", button: "Settings in the menu bar (and the compact Menu)" },
+  { id: "shortcuts", title: "Keyboard shortcuts", group: "Anywhere", keys: "F1", button: "View › Keyboard shortcuts" },
+  { id: "docs.open", title: "Documentation", group: "Anywhere", keys: "Shift+F1", button: "Documentation in the menu bar (and the compact Menu)" },
+  { id: "sidebar", title: "Show or hide the sidebar", group: "Anywhere", keys: "Mod+\\", button: "View › Show or hide the sidebar; the sidebar's hide button; the show-sidebar button" },
+  { id: "graph", title: "Graph view", group: "Anywhere", keys: "Mod+G", button: "View › Graph view" },
+  { id: "graph.local", title: "This page's local graph", group: "Anywhere", keys: "Mod+Shift+G", button: "View › Local graph" },
+  { id: "zoom.in", title: "Bigger interface", group: "Anywhere", keys: "Mod+=", fixed: true, button: "View › Interface size › Bigger" },
+  { id: "zoom.out", title: "Smaller interface", group: "Anywhere", keys: "Mod+-", fixed: true, button: "View › Interface size › Smaller" },
+  { id: "zoom.reset", title: "Interface at 100%", group: "Anywhere", keys: "Mod+0", fixed: true, button: "View › Interface size › 100%" },
   // Notes
-  { id: "note.new", title: "New note", group: "Notes", keys: "Mod+N" },
+  { id: "note.new", title: "New note", group: "Notes", keys: "Mod+N", button: "File › New note" },
   // Ctrl Alt T opens a terminal on Ubuntu and GNOME, so the app never sees it.
-  { id: "note.template", title: "New note from a template", group: "Notes", keys: "Mod+Shift+T" },
-  { id: "note.add", title: "Add to this note: page, directory, canvas, plan, daily note", group: "Notes", keys: "Mod+Alt+N" },
-  { id: "note.daily", title: "Today's daily note", group: "Notes", keys: "Mod+Alt+D" },
-  { id: "plan.new", title: "New project plan", group: "Notes", keys: "Mod+Shift+N" },
-  { id: "note.open", title: "Open a note", group: "Notes", keys: "Mod+O" },
-  { id: "note.save", title: "Save", group: "Notes", keys: "Mod+S" },
-  { id: "note.saveAs", title: "Save as", group: "Notes", keys: "Mod+Shift+S" },
-  { id: "note.close", title: "Close the note", group: "Notes", keys: "Mod+W" },
-  { id: "note.rename", title: "Rename the note", group: "Notes", keys: "F2" },
-  { id: "tabs.next", title: "Next note", group: "Notes", keys: "Mod+Tab", fixed: true },
-  { id: "tabs.previous", title: "Previous note", group: "Notes", keys: "Mod+Shift+Tab", fixed: true },
-  { id: "undo", title: "Undo", group: "Notes", keys: "Mod+Z", fixed: true },
-  { id: "redo", title: "Redo", group: "Notes", keys: "Mod+Shift+Z", fixed: true },
+  { id: "note.template", title: "New note from a template", group: "Notes", keys: "Mod+Shift+T", button: "File › New note from a template…" },
+  { id: "note.add", title: "Add to this note: page, directory, canvas, plan, daily note", group: "Notes", keys: "Mod+Alt+N", button: "File › New › Page or directory in this note…" },
+  { id: "note.daily", title: "Today's daily note", group: "Notes", keys: "Mod+Alt+D", button: "File › New › Today's daily note" },
+  { id: "plan.new", title: "New project plan", group: "Notes", keys: "Mod+Shift+N", button: "File › New › Project plan; Project › New project plan" },
+  { id: "note.open", title: "Open a note", group: "Notes", keys: "Mod+O", button: "File › Open note…" },
+  { id: "note.save", title: "Save", group: "Notes", keys: "Mod+S", button: "File › Save; a tab's right-click menu › Save" },
+  { id: "note.saveAs", title: "Save as", group: "Notes", keys: "Mod+Shift+S", button: "File › Save as…" },
+  { id: "note.close", title: "Close the note", group: "Notes", keys: "Mod+W", button: "File › Close note; a tab's right-click menu › Close" },
+  { id: "note.rename", title: "Rename the note", group: "Notes", keys: "F2", button: "File › This note › Rename…; the note's title in the title bar" },
+  { id: "tabs.next", title: "Next note", group: "Notes", keys: "Mod+Tab", fixed: true, button: "View › Next note (with two or more notes open)" },
+  { id: "tabs.previous", title: "Previous note", group: "Notes", keys: "Mod+Shift+Tab", fixed: true, button: "View › Previous note (with two or more notes open)" },
+  { id: "undo", title: "Undo", group: "Notes", keys: "Mod+Z", fixed: true, button: "Edit › Undo" },
+  { id: "redo", title: "Redo", group: "Notes", keys: "Mod+Shift+Z", fixed: true, button: "Edit › Redo" },
   // Find
-  { id: "find", title: "Find on this page", group: "Find", keys: "Mod+F" },
-  { id: "replace", title: "Replace on this page", group: "Find", keys: "Mod+H" },
-  { id: "find.next", title: "Next match", group: "Find", keys: "F3" },
-  { id: "find.previous", title: "Previous match", group: "Find", keys: "Shift+F3" },
-  { id: "find.notes", title: "Find in notes", group: "Find", keys: "Mod+Shift+F" },
-  { id: "replace.notes", title: "Replace across notes", group: "Find", keys: "Mod+Shift+H" },
-  { id: "findbar.case", title: "Find bar: match case", group: "Find", keys: "Alt+C", scope: "findbar", fixed: true },
-  { id: "findbar.words", title: "Find bar: whole words", group: "Find", keys: "Alt+W", scope: "findbar", fixed: true },
-  { id: "findbar.regex", title: "Find bar: regular expression", group: "Find", keys: "Alt+X", scope: "findbar", fixed: true },
-  { id: "findbar.next", title: "Find bar: next match", group: "Find", keys: "Enter", scope: "findbar", fixed: true },
-  { id: "findbar.previous", title: "Find bar: previous match", group: "Find", keys: "Shift+Enter", scope: "findbar", fixed: true },
-  { id: "findbar.replaceAll", title: "Find bar: replace all", group: "Find", keys: "Mod+Alt+Enter", scope: "findbar", fixed: true },
-  { id: "findbar.close", title: "Find bar: close", group: "Find", keys: "Escape", scope: "findbar", fixed: true },
+  { id: "find", title: "Find on this page", group: "Find", keys: "Mod+F", button: "Edit › Find on this page" },
+  { id: "replace", title: "Replace on this page", group: "Find", keys: "Mod+H", button: "Edit › Replace on this page; the find bar's ⇄ button" },
+  { id: "find.next", title: "Next match", group: "Find", keys: "F3", button: "The find bar's ↓ button" },
+  { id: "find.previous", title: "Previous match", group: "Find", keys: "Shift+F3", button: "The find bar's ↑ button" },
+  { id: "find.notes", title: "Find in notes", group: "Find", keys: "Mod+Shift+F", button: "Edit › Find in notes…" },
+  { id: "replace.notes", title: "Replace across notes", group: "Find", keys: "Mod+Shift+H", button: "Edit › Replace across notes…" },
+  { id: "findbar.case", title: "Find bar: match case", group: "Find", keys: "Alt+C", scope: "findbar", fixed: true, button: "The find bar's Cc button" },
+  { id: "findbar.words", title: "Find bar: whole words", group: "Find", keys: "Alt+W", scope: "findbar", fixed: true, button: "The find bar's W button" },
+  { id: "findbar.regex", title: "Find bar: regular expression", group: "Find", keys: "Alt+X", scope: "findbar", fixed: true, button: "The find bar's .* button" },
+  { id: "findbar.next", title: "Find bar: next match", group: "Find", keys: "Enter", scope: "findbar", fixed: true, button: "The find bar's ↓ button" },
+  { id: "findbar.previous", title: "Find bar: previous match", group: "Find", keys: "Shift+Enter", scope: "findbar", fixed: true, button: "The find bar's ↑ button" },
+  { id: "findbar.replaceAll", title: "Find bar: replace all", group: "Find", keys: "Mod+Alt+Enter", scope: "findbar", fixed: true, button: "The find bar's Replace all button" },
+  { id: "findbar.close", title: "Find bar: close", group: "Find", keys: "Escape", scope: "findbar", fixed: true, button: "The find bar's × button" },
   // Panes and comments (splitview.ts and commentsview.ts answer these)
-  { id: "split.right", title: "Split view: the page again, on the right", group: "Panes and comments", keys: "Mod+Alt+\\", fixed: true },
-  { id: "pane.close", title: "Close the active pane", group: "Panes and comments", keys: "Mod+Alt+W", fixed: true },
-  { id: "pane.next", title: "Next pane", group: "Panes and comments", keys: "Mod+Alt+ArrowRight", fixed: true },
-  { id: "pane.previous", title: "Previous pane", group: "Panes and comments", keys: "Mod+Alt+ArrowLeft", fixed: true },
-  { id: "comments.add", title: "Add a comment on the selection", group: "Panes and comments", keys: "Mod+Alt+M", fixed: true },
-  { id: "comments.next", title: "Next comment", group: "Panes and comments", keys: "Mod+Alt+ArrowDown", fixed: true },
-  { id: "comments.previous", title: "Previous comment", group: "Panes and comments", keys: "Mod+Alt+ArrowUp", fixed: true },
+  { id: "split.right", title: "Split view: the page again, on the right", group: "Panes and comments", keys: "Mod+Alt+\\", fixed: true, button: "View › Split view › Split right" },
+  { id: "pane.close", title: "Close the active pane", group: "Panes and comments", keys: "Mod+Alt+W", fixed: true, button: "View › Split view › Close pane" },
+  { id: "pane.next", title: "Next pane", group: "Panes and comments", keys: "Mod+Alt+ArrowRight", fixed: true, button: "View › Split view › Next pane" },
+  { id: "pane.previous", title: "Previous pane", group: "Panes and comments", keys: "Mod+Alt+ArrowLeft", fixed: true, button: "View › Split view › Previous pane" },
+  { id: "comments.add", title: "Add a comment on the selection", group: "Panes and comments", keys: "Mod+Alt+M", fixed: true, button: "The selection toolbar's comment button; right-click on selected words › Add comment" },
+  { id: "comments.next", title: "Next comment", group: "Panes and comments", keys: "Mod+Alt+ArrowDown", fixed: true, button: "View › Comments › Next comment" },
+  { id: "comments.previous", title: "Previous comment", group: "Panes and comments", keys: "Mod+Alt+ArrowUp", fixed: true, button: "View › Comments › Previous comment" },
   // Text (the editor answers these)
-  { id: "text.bold", title: "Bold", group: "Text", keys: "Mod+B", fixed: true },
-  { id: "text.italic", title: "Italic", group: "Text", keys: "Mod+I", fixed: true },
-  { id: "text.underline", title: "Underline", group: "Text", keys: "Mod+U", fixed: true },
-  { id: "edit.copy", title: "Copy (the words, or the block)", group: "Text", keys: "Mod+C", fixed: true },
-  { id: "edit.cut", title: "Cut (the words, or the block)", group: "Text", keys: "Mod+X", fixed: true },
-  { id: "edit.paste", title: "Paste", group: "Text", keys: "Mod+V", fixed: true },
-  { id: "edit.duplicate", title: "Duplicate the block", group: "Text", keys: "Mod+D", fixed: true },
-  { id: "edit.selectAll", title: "Select all, then every block", group: "Text", keys: "Mod+A", fixed: true },
+  { id: "text.bold", title: "Bold", group: "Text", keys: "Mod+B", fixed: true, button: "The selection toolbar's B; right-click on selected words › Bold" },
+  { id: "text.italic", title: "Italic", group: "Text", keys: "Mod+I", fixed: true, button: "The selection toolbar's I; right-click on selected words › Italic" },
+  { id: "text.underline", title: "Underline", group: "Text", keys: "Mod+U", fixed: true, button: "The selection toolbar's U; right-click on selected words › Format › Underline" },
+  { id: "edit.copy", title: "Copy (the words, or the block)", group: "Text", keys: "Mod+C", fixed: true, button: "Edit › Copy block (Copy in the diagram studio); right-click › Copy" },
+  { id: "edit.cut", title: "Cut (the words, or the block)", group: "Text", keys: "Mod+X", fixed: true, button: "Edit › Cut block (Cut in the diagram studio); right-click › Cut" },
+  { id: "edit.paste", title: "Paste", group: "Text", keys: "Mod+V", fixed: true, button: "Edit › Paste block (Paste in the diagram studio); right-click › Paste" },
+  { id: "edit.duplicate", title: "Duplicate the block", group: "Text", keys: "Mod+D", fixed: true, button: "Edit › Duplicate block (Duplicate in the diagram studio)" },
+  { id: "edit.selectAll", title: "Select all, then every block", group: "Text", keys: "Mod+A", fixed: true, button: "Right-click on the page › Select every block; Edit › Select all in the diagram studio" },
 ];
 
 /**
@@ -264,13 +283,20 @@ export function formatShortcut(text: string | undefined | null, mac = onMac()): 
     if (chord) return formatChord(chord, mac);
   }
   // Words with a chord inside: only the "+" joins and the "Mod" go.
-  return text
-    // "Ctrl+B" joins; "Ctrl + / Ctrl −" (a "+" key, spaced) is already in the one notation.
-    .replace(/(^|[^\w])(Mod|Ctrl|Cmd|Control|Alt|Option|Shift|⇧)\+(?=\S)/gi, (_all, before: string, name: string) => {
+  // "Ctrl+B" joins; "Ctrl + / Ctrl −" (a "+" key, spaced) is already in
+  // the one notation. Again until nothing changes, for chained
+  // modifiers ("Mod+Alt+↑"), whose matches would otherwise overlap.
+  const join = /(^|[^\w])(Mod|Ctrl|Cmd|Control|Alt|Option|Shift|⇧)\+(?=\S)/gi;
+  let out = text;
+  for (let before = ""; before !== out; ) {
+    before = out;
+    out = out.replace(join, (_all, lead: string, name: string) => {
       const modifier = MODIFIER_NAMES[name.toLowerCase()]!;
       const shown = modifier === "Mod" ? (/^mod$/i.test(name) ? (mac ? "Cmd" : "Ctrl") : name) : modifier === "Shift" ? "⇧" : "Alt";
-      return `${before}${shown} `;
+      return `${lead}${shown} `;
     });
+  }
+  return out;
 }
 
 /* ---------- Events ---------- */
@@ -366,10 +392,13 @@ export function keyLabel(id: string): string | undefined {
   return keys ? formatShortcut(keys) : undefined;
 }
 
-/** "Label (Ctrl H)", or just the label when the command has no key: for tooltips. */
-export function withKey(label: string, id: string): string {
-  const keys = keyLabel(id);
-  return keys ? `${label} (${keys})` : label;
+/**
+ * "Label (Ctrl H)", or just the label when the command has no key: for
+ * tooltips. With several commands, every key that has one: "Next match (Enter, F3)".
+ */
+export function withKey(label: string, ...ids: string[]): string {
+  const keys = ids.map(keyLabel).filter((key): key is string => !!key);
+  return keys.length ? `${label} (${keys.join(", ")})` : label;
 }
 
 /** Whether the person changed this command's key. */

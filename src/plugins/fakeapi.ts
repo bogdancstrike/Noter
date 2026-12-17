@@ -1,0 +1,378 @@
+/**
+ * A stand-in `PluginAPI` for `bun test`: a pretend text field (with a
+ * selection, or several in a code block), a real note in memory, and
+ * dialogs that answer from a queue. Lets a plugin's commands be run
+ * end to end without a webview:
+ *
+ *   const api = fakeApi({ field: { text: "b\na", from: 0, to: 3 } });
+ *   await activateAll(api, myPlugin);
+ *   await api.run("my-plugin.sort");
+ *   expect(api.field!.text).toBe("a\nb");
+ *
+ * Not shipped: only tests import it.
+ */
+import { emptyDoc, findBlock, newPage } from "../shared/document";
+import { transformBlockText } from "../shared/htmltext";
+import { plainText } from "../shared/richtext";
+import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
+import type {
+  Caret,
+  CodeLanguage,
+  Disposer,
+  FieldKind,
+  NoterPlugin,
+  PageBadge,
+  PluginAction,
+  PluginAPI,
+  PluginCommand,
+  PromptOptions,
+} from "../mainview/plugins/api";
+
+export interface FakeField {
+  kind: FieldKind;
+  text: string;
+  /** The selection; `from === to` is a caret. */
+  from: number;
+  to: number;
+  /** Extra cursors (code fields only), after the main one in `from`/`to`. */
+  more?: { from: number; to: number }[];
+}
+
+export interface FakeOptions {
+  field?: FakeField | null;
+  doc?: NoterDoc;
+  /** The page in front (default: the first). */
+  pageId?: string;
+  caret?: Partial<Caret>;
+  /** Answers for `ui.prompt`, in order; when it runs out, the prompt's own `value` is taken (as if OK was pressed). */
+  answers?: (string | null)[];
+  /** Answers for `ui.pick`, in order; when it runs out, the first option is taken. */
+  picks?: (string | null)[];
+  clipboard?: string;
+  recent?: string[];
+  vault?: { path: string; name: string; kind: string }[];
+  now?: Date;
+  /** The code-block languages known (default: a handful); `registerLanguage` adds to them. */
+  languages?: CodeLanguage[];
+}
+
+const lang = (id: string, label: string, extensions: string[] = [], aliases: string[] = []): CodeLanguage => ({ id, label, aliases, extensions, filenames: [] });
+
+/** A few languages, as `api.languages()` lists them in the app. */
+export const FAKE_LANGUAGES: CodeLanguage[] = [
+  lang("text", "Plain text", [".txt"], ["plain"]),
+  lang("json", "JSON", [".json"]),
+  lang("python", "Python", [".py"], ["py"]),
+  lang("bash", "Bash", [".sh"], ["sh", "shell"]),
+  lang("javascript", "JavaScript", [".js"], ["js"]),
+];
+
+export interface FakeAPI extends PluginAPI {
+  field: FakeField | null;
+  docState: NoterDoc;
+  pageId: string;
+  caretState: Caret;
+  toasts: { message: string; kind: string }[];
+  shown: { title: string; content: string }[];
+  prompts: PromptOptions[];
+  pickTitles: string[];
+  clipboard: string;
+  commandsById: Map<string, PluginCommand>;
+  actions: PluginAction[];
+  badges: PageBadge[];
+  /** Calls of `document.edit` (each one undo step). */
+  edits: number;
+  visited: { pageId: string; blockId: string | null }[];
+  opened: string[];
+  replaced: { spec: { query: string; replacement: string; regex?: boolean }; scope: string }[];
+  focused: { blockId: string; itemId?: string }[];
+  /** Runs a command by full id ("plugin.command"). Throws if there is none. */
+  run(id: string): Promise<void>;
+  /** The selected text of the fake field. */
+  selected(): string;
+}
+
+/** A field with the whole of `text` selected (or a caret at `at`). */
+export function fieldOf(text: string, kind: FieldKind = "code", at?: number): FakeField {
+  return at === undefined ? { kind, text, from: 0, to: text.length } : { kind, text, from: at, to: at };
+}
+
+export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
+  const doc = options.doc ?? emptyDoc("Test note");
+  const answers = [...(options.answers ?? [])];
+  const picks = [...(options.picks ?? [])];
+  const settings = new Map<string, unknown>();
+  const languages = [...(options.languages ?? FAKE_LANGUAGES)];
+  const api: FakeAPI = {
+    pluginId,
+    field: options.field ?? null,
+    docState: doc,
+    pageId: options.pageId ?? doc.pages[0]!.id,
+    caretState: { blockId: null, itemId: null, cellId: null, ...options.caret },
+    toasts: [],
+    shown: [],
+    prompts: [],
+    pickTitles: [],
+    clipboard: options.clipboard ?? "",
+    commandsById: new Map(),
+    actions: [],
+    badges: [],
+    edits: 0,
+    visited: [],
+    opened: [],
+    replaced: [],
+    focused: [],
+
+    async run(id: string): Promise<void> {
+      const command = api.commandsById.get(id);
+      if (!command) throw new Error(`no command ${id}`);
+      await command.run();
+    },
+    selected(): string {
+      return api.field ? api.field.text.slice(api.field.from, api.field.to) : "";
+    },
+
+    registerCommand(command: PluginCommand): Disposer {
+      const id = command.id.startsWith(`${api.pluginId}.`) ? command.id : `${api.pluginId}.${command.id}`;
+      if (api.commandsById.has(id)) throw new Error(`command ${id} registered twice`);
+      api.commandsById.set(id, command);
+      return () => api.commandsById.delete(id);
+    },
+    registerAction(action: PluginAction): Disposer {
+      api.actions.push(action);
+      return () => api.actions.splice(api.actions.indexOf(action), 1);
+    },
+    registerLanguage(spec) {
+      const entry: CodeLanguage = { ...lang(spec.id, spec.label, spec.extensions ?? [], spec.aliases ?? []), load: spec.load };
+      languages.push(entry);
+      return () => languages.splice(languages.indexOf(entry), 1);
+    },
+    languages: () => [...languages],
+    registerTemplate: () => () => {},
+    registerPageBadge(badge: PageBadge): Disposer {
+      api.badges.push(badge);
+      return () => api.badges.splice(api.badges.indexOf(badge), 1);
+    },
+
+    editor: {
+      field: () => api.field?.kind ?? null,
+      selection: () => api.selected(),
+      fieldText: () => api.field?.text ?? null,
+      replaceSelection(text: string): boolean {
+        const field = api.field;
+        if (!field) return false;
+        field.text = field.text.slice(0, field.from) + text + field.text.slice(field.to);
+        field.to = field.from + text.length;
+        return true;
+      },
+      insertText(text: string): boolean {
+        const field = api.field;
+        if (!field) return false;
+        field.text = field.text.slice(0, field.from) + text + field.text.slice(field.to);
+        field.from += text.length;
+        field.to = field.from;
+        return true;
+      },
+      transformSelection(transform: (text: string) => string): boolean {
+        const field = api.field;
+        if (field) {
+          if (field.from === field.to) {
+            field.from = 0;
+            field.to = field.text.length;
+          }
+          const input = api.selected();
+          let output: string;
+          try {
+            output = transform(input);
+          } catch (error) {
+            api.ui.toast(error instanceof Error ? error.message : String(error), "error");
+            return true;
+          }
+          api.editor.replaceSelection(output);
+          return true;
+        }
+        const block = api.document.codeBlock();
+        if (!block) return false;
+        let output: string;
+        try {
+          output = transform(block.text);
+        } catch (error) {
+          api.ui.toast(error instanceof Error ? error.message : String(error), "error");
+          return true;
+        }
+        if (output !== block.text) api.document.edit(() => (block.text = output));
+        return true;
+      },
+      transformSelections(transform: (text: string, index: number, count: number) => string): boolean {
+        const field = api.field;
+        if (!field) return false;
+        const ranges = [{ from: field.from, to: field.to }, ...(field.kind === "code" ? (field.more ?? []) : [])].sort((a, b) => a.from - b.from);
+        let outputs: string[];
+        try {
+          outputs = ranges.map((range, index) => transform(field.text.slice(range.from, range.to), index, ranges.length));
+        } catch (error) {
+          api.ui.toast(error instanceof Error ? error.message : String(error), "error");
+          return true;
+        }
+        let text = field.text;
+        for (let i = ranges.length - 1; i >= 0; i--) text = text.slice(0, ranges[i]!.from) + outputs[i] + text.slice(ranges[i]!.to);
+        field.text = text;
+        return true;
+      },
+      insertHtml(html: string): boolean {
+        return api.editor.insertText(api.field?.kind === "rich" ? html : plainText(html));
+      },
+      caret: () => ({ ...api.caretState }),
+    },
+
+    document: {
+      doc: () => api.docState,
+      page(): DocPage {
+        return api.docState.pages.find((page) => page.id === api.pageId) ?? api.docState.pages[0]!;
+      },
+      block(): Block | null {
+        return findBlock(api.docState, api.caretState.blockId)?.block ?? null;
+      },
+      codeBlock(): CodeBlock | null {
+        const block = api.document.block();
+        return block?.kind === "code" ? block : null;
+      },
+      tableBlock(): TableBlock | null {
+        const block = api.document.block();
+        return block?.kind === "table" ? block : null;
+      },
+      edit(mutate: (doc: NoterDoc) => void): void {
+        api.edits += 1;
+        mutate(api.docState);
+      },
+      findBlock: (id: string) => findBlock(api.docState, id),
+      insertBlocks(blocks: Block[], afterId?: string | null): void {
+        if (!blocks.length) return;
+        const after = afterId === undefined ? api.caretState.blockId : afterId;
+        api.document.edit(() => {
+          const page = api.document.page();
+          const at = after ? page.blocks.findIndex((block) => block.id === after) : -1;
+          if (at === -1) page.blocks.push(...blocks);
+          else page.blocks.splice(at + 1, 0, ...blocks);
+        });
+        api.caretState.blockId = blocks[blocks.length - 1]!.id;
+      },
+      replaceBlock(id: string, blocks: Block[]): void {
+        api.document.edit((doc) => {
+          const site = findBlock(doc, id);
+          if (site) site.page.blocks.splice(site.index, 1, ...blocks);
+        });
+        if (blocks.length && api.caretState.blockId === id) api.caretState.blockId = blocks[0]!.id;
+      },
+      transformPageText(transform: (text: string) => string, pageOptions: { code?: boolean } = {}): number {
+        let count = 0;
+        for (const block of structuredClone(api.document.page().blocks)) if (transformBlockText(block, transform, pageOptions)) count += 1;
+        if (!count) return 0;
+        api.document.edit(() => {
+          for (const block of api.document.page().blocks) transformBlockText(block, transform, pageOptions);
+        });
+        return count;
+      },
+      focus(blockId: string, focusOptions: { itemId?: string; at?: "start" | "end" } = {}): void {
+        // As in the editor, the id may name a list item or a table cell.
+        const block = findBlock(api.docState, blockId)?.block;
+        const isCell = block?.kind === "table" && block.rows.some((row) => row.cells.some((cell) => cell.id === focusOptions.itemId));
+        api.caretState = { blockId, itemId: isCell ? null : (focusOptions.itemId ?? null), cellId: isCell ? focusOptions.itemId! : null };
+        api.focused.push({ blockId, itemId: focusOptions.itemId });
+      },
+    },
+
+    ui: {
+      toast(message: string, kind = "info"): void {
+        api.toasts.push({ message, kind });
+      },
+      async prompt(prompt: PromptOptions): Promise<string | null> {
+        api.prompts.push(prompt);
+        return answers.length ? answers.shift()! : (prompt.value ?? "");
+      },
+      async pick(title: string, choices: { value: string; label: string; hint?: string }[]): Promise<string | null> {
+        api.pickTitles.push(title);
+        if (picks.length) return picks.shift()!;
+        return choices[0]?.value ?? null;
+      },
+      show(title: string, content: string | HTMLElement): void {
+        api.shown.push({ title, content: typeof content === "string" ? content : String(content) });
+      },
+      showHtml(title: string, html: string): void {
+        api.shown.push({ title, content: html });
+      },
+      async copy(text: string): Promise<boolean> {
+        api.clipboard = text;
+        return true;
+      },
+      async readClipboard(): Promise<string> {
+        return api.clipboard;
+      },
+    },
+
+    workspace: {
+      goTo(pageId: string, blockId: string | null = null): void {
+        api.pageId = pageId;
+        api.visited.push({ pageId, blockId });
+      },
+      addPages(pages: DocPage[], where: { parentId?: string | null; afterId?: string | null; atEnd?: boolean } = {}): void {
+        api.document.edit((doc) => {
+          // Simplified: right after the anchor page (no subtree or level handling), or at the end.
+          const anchor = where.atEnd ? null : (where.parentId ?? where.afterId ?? api.pageId);
+          const at = doc.pages.findIndex((page) => page.id === anchor);
+          doc.pages.splice(at === -1 ? doc.pages.length : at + 1, 0, ...pages);
+        });
+        if (pages[0]) api.pageId = pages[0].id;
+      },
+      recentFiles: () => [...(options.recent ?? [])],
+      vaultFiles: async () => [...(options.vault ?? [])],
+      async openFile(path: string): Promise<void> {
+        api.opened.push(path);
+      },
+      async replaceAcross(spec, scope = "everywhere"): Promise<void> {
+        api.replaced.push({ spec, scope });
+      },
+    },
+
+    settings: {
+      get<T>(key: string, fallback: T): T {
+        return settings.has(key) ? (settings.get(key) as T) : fallback;
+      },
+      set(key: string, value: unknown): void {
+        settings.set(key, value);
+      },
+      remove(key: string): void {
+        settings.delete(key);
+      },
+      keys: () => [...settings.keys()],
+    },
+    commands: {
+      async run(id: string): Promise<boolean> {
+        const command = api.commandsById.get(id);
+        if (!command) return false;
+        await command.run();
+        return true;
+      },
+      list: () => [...api.commandsById.entries()].map(([id, command]) => ({ id, title: command.title, category: command.category })),
+    },
+    log: () => {},
+  };
+  return api;
+}
+
+/** Activates plugins against one fake api, each under its own id. */
+export async function activateAll(api: FakeAPI, ...plugins: NoterPlugin[]): Promise<FakeAPI> {
+  for (const plugin of plugins) {
+    (api as { pluginId: string }).pluginId = plugin.id;
+    await plugin.activate(api);
+  }
+  return api;
+}
+
+/** A note with one page of the given blocks, and the api pointed at it (caret in the first block). */
+export function docWith(blocks: Block[], title = "Page"): { doc: NoterDoc; page: DocPage } {
+  const doc = emptyDoc("Test note");
+  const page = newPage(title, blocks);
+  doc.pages = [page];
+  return { doc, page };
+}

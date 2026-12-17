@@ -18,7 +18,7 @@ export const pagesChapter: DocChapter = {
 - Click the caret beside a page, or use \`→\` and \`←\`, to unfold or fold it. A folded page shows how many pages are inside it.
 - Type in the filter box above the tree to show only pages whose title matches. \`↓\` from the filter goes into the tree; \`Esc\` clears it.
 
-**Keyboard**, with the tree focused: \`↑\` \`↓\` move, \`Home\` \`End\` go to the first or last page, \`→\` \`←\` unfold or fold (or step in and out), \`Enter\` or \`Space\` opens, \`F2\` renames, \`Delete\` deletes (after asking), \`Ctrl A\` selects every page shown, the context-menu key opens the page menu, and \`Alt Shift ↑ ↓ → ←\` move the page up, down, in and out.`,
+**Keyboard**, with the tree focused: \`↑\` \`↓\` move, \`Home\` \`End\` go to the first or last page, \`→\` \`←\` unfold or fold (or step in and out), \`Enter\` or \`Space\` opens, \`F2\` renames, \`Delete\` deletes (after asking), \`Ctrl A\` selects every page shown, the context-menu key opens the page menu, and \`Alt Shift ↑ ↓ → ←\` move the page up, down, in and out. With the mouse: the page's right-click menu has **Rename**, **Move** and **Delete**, and in select mode the bar at the foot has **Select every page**.`,
     },
     {
       id: "directories",
@@ -223,7 +223,7 @@ While writing, type \`@\` to insert a date (Today, Tomorrow, Yesterday, or *Pick
 
 - **Drag a card** to another column or another place in its column. **Add a card** at the foot of a column; **Add column** at the end of the board. Drag a column's head to reorder it, double-click it to rename it, and use its menu to move or delete it.
 - **Click a card** to open its details: a title, a description, a deadline, labels, subtasks of any depth (with progress), comments and attachments.
-- **Keyboard**: a card takes the focus; Enter or Space opens it, the arrow keys move between cards, \`Ctrl ←\` \`→\` moves it to the column before or after, \`Ctrl ↑\` \`↓\` within its column.
+- **Keyboard**: a card takes the focus; Enter or Space opens it, the arrow keys move between cards, \`Ctrl ←\` \`→\` moves it to the column before or after, \`Ctrl ↑\` \`↓\` within its column. The same moves are in a card's right-click menu.
 
 A [Base](doc:writing/bases) can also be shown as a board (its **Board** layout): then the cards are **pages**, the columns are the values of a property (\`status\` unless you pick another), and moving a card changes that property on the page. The *DoD tracker* template uses this: work items as pages, each with its Definition of Done as a checklist.
 

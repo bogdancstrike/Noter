@@ -16,5 +16,5 @@
     "esModuleInterop": true,
     "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "electrobun.config.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/coverage.ts", "electrobun.config.ts"]
 }

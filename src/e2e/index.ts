@@ -1,0 +1,13 @@
+/**
+ * The scenario bundle's entry: registers every scenario file, then runs
+ * them. scripts/e2e.ts builds this with `Bun.build` and passes the
+ * result to the app through NOTER_E2E.
+ */
+import { runAll } from "./harness";
+import "./scenarios/smoke";
+import "./scenarios/markdown";
+import "./scenarios/uitour";
+
+declare const NOTER_E2E_ONLY: string;
+
+void runAll(typeof NOTER_E2E_ONLY === "string" ? NOTER_E2E_ONLY : "");

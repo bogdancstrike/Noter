@@ -89,17 +89,31 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | `api.editor.replaceSelection(text)` | Replaces the selection and leaves the new text selected. Returns false when no field has the focus. |
 | `api.editor.insertText(text)` | Inserts at the caret. |
 | `api.editor.transformSelection(fn)` | Runs `fn(text) → text` over the selection. With nothing selected it takes the whole field. With no field focused it takes the code block the caret was last in. If `fn` throws, nothing changes and the message is shown. Returns false when there was nothing to work on. |
+| `api.editor.transformSelections(fn)` | Runs `fn(text, index, count) → text` over every selection range as it is, empty ones included: each cursor of a code block's multi-cursor selection (Sublime's Ctrl+D, Alt+drag), one range elsewhere. One undo step. Returns false when no field has the focus. Used for "insert 1, 2, 3 at each cursor". |
+| `api.editor.insertHtml(html)` | Puts markup where the selection is: formatted in a text block, as its plain text in a code block or input. The markup is the plugin's own: escape anything from outside with `escapeHtml`. |
+| `api.editor.caret()` | Where the caret is: `{ blockId, itemId, cellId }`, the list item or table cell ids when it is in one (otherwise `null`). |
 | `api.document.doc()` / `page()` / `block()` | The open note, the current page, and the current block (read-only views). |
 | `api.document.codeBlock()` / `tableBlock()` | The current block if it is a code block or a table, otherwise `null`. |
 | `api.document.edit(mutate)` | Changes the note as **one undo step** and repaints. Inside `mutate`, look blocks up again by id. |
 | `api.document.findBlock(id)` | `{ page, block, index }` or `null`. |
 | `api.document.insertBlocks(blocks, afterId?)` | Inserts blocks after the current block (or after `afterId`) as one undo step. Build blocks with the factories in `shared/document.ts` (built-in plugins), or as plain objects shaped like `shared/types.ts`. |
 | `api.document.replaceBlock(id, blocks)` | Swaps one block for others. |
+| `api.document.transformPageText(fn, { code? })` | Runs `fn(text) → text` over the words of every text on the current page (paragraphs, headings, quotes, list items, table cells; code blocks only with `code: true`) as **one undo step**, keeping formatting, links and inline code. For character-level changes (quotes, dashes, accents), not line-based ones. Returns how many blocks changed. |
+| `api.document.focus(blockId, { itemId?, at? })` | Puts the caret in a block, or in one of its list items or cells, at its `"start"` or `"end"`. |
+| `api.workspace.goTo(pageId, blockId?)` | Opens a page of the note in front, scrolled to a block if given. |
+| `api.workspace.addPages(pages, { parentId?, afterId?, atEnd? })` | Adds pages (one undo step) inside a page, after one, at the top level's end, or else beside the current page, and opens the first. Levels are made relative to where they land. |
+| `api.workspace.recentFiles()` | Recently opened notes, newest first (paths). |
+| `api.workspace.vaultFiles()` | Every note, Markdown file and canvas in the vault folder: `{ path, name, kind }[]`. |
+| `api.workspace.openFile(path)` | Opens a note from disk (or switches to it). |
+| `api.workspace.replaceAcross({ query, replacement, regex?, caseSensitive?, wholeWord? }, scope?)` | Replace across notes with Find in Notes' preview: every change can be checked before it is applied, and undone after. `scope` is `"everywhere"` (default), `"open"`, `"note"` or `"page"`. |
+| `api.registerPageBadge((page, doc) => label \| null)` | Adds a short label to every page header's meta line, after the word count ("4 min read"); refreshed as you type. Returns a disposer. |
 | `api.ui.toast(message, kind?)` | Shows a message: `"info"`, `"ok"` or `"error"`. |
 | `api.ui.prompt({ title, label?, value?, placeholder?, ok?, multiline? })` | Asks for text. Resolves to `null` when cancelled. |
 | `api.ui.pick(title, [{ value, label, hint? }])` | Asks for one choice in a quick pick: the command palette's look, with the list narrowed by fuzzy matching as you type (↑ ↓ to move, Enter to choose). Resolves to the chosen `value`, or `null` when cancelled (Escape). The focus and selection it took are given back before it resolves. |
 | `api.ui.show(title, textOrElement)` | Shows a dialog with a Close button. |
 | `api.ui.copy(text)` | Copies text to the clipboard. Resolves to whether it worked. |
+| `api.ui.readClipboard()` | The clipboard's text (`""` when it cannot be read). |
+| `api.ui.showHtml(title, html)` | Shows markup (a report, a table, a diff) in a dialog. Escape anything from the note or the user with `escapeHtml`. |
 | `api.settings.get(key, fallback)` / `set(key, value)` / `remove(key)` / `keys()` | Per-plugin settings, stored as JSON under `noter.plugin.<id>.`. |
 | `api.commands.run(id)` / `list()` | Runs or lists any command, including menu commands (`menu.file.save`, …) and other plugins' commands. |
 | `api.log(...)` | `console.log`, tagged with the plugin id. |
@@ -136,6 +150,25 @@ the app can (CodeMirror grammars, `shared/` helpers).
 Put the logic in a DOM-free file beside `index.ts` and test it with
 `bun test`, as the plugins listed below do (`transforms.ts`, `csv.ts`, …).
 
+`src/plugins/common.ts` has the helpers the built-ins share:
+`transformText(api, fn, { page? })` (the selection, else the field, else
+the last code block, else, with `page`, every text on the page),
+`sourceText(api)`, `insertText(api, text)` and `askNumber(api, …)`.
+`src/plugins/fakeapi.ts` is a stand-in `PluginAPI` for tests: a pretend
+field with a selection (several, for a code block), a note in memory, and
+prompts and picks that answer from a queue. A plugin's `plugin.test.ts`
+activates it there and runs every command:
+
+```ts
+const api = await activateAll(fakeApi({ field: fieldOf("b\na") }), myPlugin);
+await api.run("my-plugin.sort");
+expect(api.field!.text).toBe("a\nb");
+expect(api.edits).toBe(0); // document edits, each one undo step
+```
+
+`src/plugins/registry.test.ts` activates every built-in plugin and checks
+that ids are well formed and every palette entry is unique.
+
 ## The CLI
 
 ```
@@ -154,6 +187,15 @@ use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 
 ## Built-in plugins
 
+There are 36. Each is one switch in **Settings › Plugins** (with a filter
+and each plugin's number of commands) and one group in the palette: type
+its name ("Lines", "Outliner", "Colors" …) to see all it offers. Text
+commands work on the selection, else the whole block or field the caret
+is in, else the code block the caret was last in, and each change is one
+undo step. Commands for a list or a table are offered only when the caret
+is in one. Inspired by Sublime Text packages and Obsidian community
+plugins (named after each).
+
 | Plugin | Commands |
 | --- | --- |
 | **syntax-highlighting** | Category *Syntax*: `Highlight as <language>` for every known language (Bash, Python, Java, Dockerfile, Go, Rust, SQL, YAML, …), `Choose highlighting language…` (a quick pick), `Remove highlighting (plain text)`, `Detect language and highlight` (shebang and telltale lines). Each acts on what you are on, like Sublime's Set Syntax: the **selection** (selected text in a paragraph, heading or quote becomes a code block in that language), else the **code block** the caret is in, else **every code block on the page** (on a page without code, the text block the caret is in becomes code). Also `Code: Insert code block…`. Registers extra languages from `@codemirror/legacy-modes`: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
@@ -163,18 +205,42 @@ use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 | **json-tools** | Format, minify, sort keys, validate; convert an array of objects to a table. |
 | **encode** | Base64, URL and HTML encode/decode; SHA-1, SHA-256 and SHA-512 of the selection. |
 | **word-count** | Words, characters, lines, paragraphs, reading and speaking time of the selection, the page or the whole note. |
+| **Lines** (Sublime's Sort Lines, Filter Lines) | Shuffle, join (with a space or any separator), split on a separator, sort by length or numerically, unique ignoring case, remove adjacent duplicates, trim trailing whitespace, collapse blank lines, number lines and take numbers or bullets off, add a prefix or suffix, keep or remove lines matching text or a /regex/, duplicate lines. |
+| **Wrap** (Sublime's Wrap Plus) | Hard-wrap at 72, 80, 100 or any column, keeping list markers, quote marks and indentation; unwrap paragraphs. |
+| **Typography** (SmartyPants) | Straight to smart quotes and back, dashes and ellipses (and back to ASCII), normalize spaces, fix all. With nothing selected and no field, the whole page (code blocks left alone). |
+| **Unicode** | Strip accents, normalize (NFC, NFD, NFKC), remove invisible characters, transliterate to ASCII, \uXXXX escape and unescape, show code points. |
+| **Indentation** | Tabs to spaces and back (width remembered), reindent 2 to 4 and 4 to 2, remove common indentation, indent and outdent lines. |
+| **Align** (Sublime's Alignment) | Line up the selected lines on =, :, commas, pipes, any text, or every occurrence of it. |
+| **Markdown** (Markdown Table Formatter) | Format a Markdown table, sort a list with its sub-items, toggle task boxes, bullets to numbers and back, renumber, heading level up or down, remove Markdown formatting. |
+| **Outliner** (Obsidian Outliner) | In a list: move an item up or down with its children, indent and outdent, sort, toggle done, check or uncheck all, remove done items or move them to the bottom, convert the list's style, copy it as Markdown. |
+| **Table tools** (Obsidian Advanced Tables) | In a table: insert, delete and move rows and columns, sort by the column, transpose, remove duplicate or empty rows, trim cells, fill down, toggle the header row, sum the column. |
+| **Linter** (Obsidian Linter) | Lint the page or the note (skipped heading levels, stray spaces, empty paragraphs, items and rows, code without a language, very long paragraphs); fix them as one undo step. |
+| **Note refactor** (Obsidian Note Refactor) | Extract the selection or the block to a new linked page, split a page at its headings, merge the next page in. |
+| **Copy as** | The page, the note, the block or the selection as Markdown, HTML or plain text; a [[link]] to the page. |
+| **Links** | Paste a URL over the selection as a link, link the selection, bare URLs to Markdown links and back, list the page's links, remove links. |
+| **Daily notes** (Obsidian Daily Notes) | Previous and next daily note, open or make the daily note for any day ("yesterday", "+3", a date), tomorrow's, insert a link to one. |
+| **Random** (Obsidian Random Note) | Open a random page, a random page with a tag, or a random note from the vault. |
+| **Tags** (Obsidian Tag Wrangler) | Rename or merge a tag (nested tags follow) in this note as one undo step, or in every note through Replace across notes' preview; list tags; add or remove a page's tag. |
+| **Statistics** (Vault Statistics, Reading Time) | Note and page statistics (words, reading time, blocks, links, tags, to-dos, code languages); the reading time (on) and to-do progress (off) in the page header. |
+| **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. |
+| **Regex** (RegReplace) | A regex tester over the selection (matches and groups highlighted), replace with a regex, extract or count matches, escape text for a regex. |
+| **Compare** (Sublimerge, Compare Side-By-Side) | Compare the selection with the clipboard, this block or page with another, or two texts: a line diff with the changed words marked; copy it as a unified diff. |
+| **Data formats** (Pretty JSON, Indent XML) | Format or minify XML and HTML, JSON to YAML and back (a documented subset of YAML), JSON to TypeScript interfaces, query strings to JSON and back, wrap or unwrap a JSON string. |
+| **Escape & hash** | MD5, CRC-32 and Adler-32 (shown and copied); hex, binary, ROT13, ROT47; JavaScript and C string escapes, backslash-escape quotes, shell and SQL quoting. |
+| **Numbers** (Sublime's Increment Selection, Text Pastry) | Increment or decrement numbers (by any step, keeping leading zeros), insert 1, 2, 3 at every cursor or number the lines, sum, average, min and max, thousands separators on and off, round. |
+| **Calculator** (Sublime Calculate, Obsidian Numerals) | Evaluate the selection, append "= result", evaluate each line (with variables and a sum line), or calculate in a prompt. Its own parser: no code is run. |
+| **Natural dates** (Obsidian Natural Language Dates) | "tomorrow", "next friday", "in 3 days", "dec 25 at 3pm" to dates: convert the selection, insert from words, or convert every @date in the text. |
+| **Date format** (Templater) | Insert the date in any moment-style format (formats remembered), the ISO week, the start or end of the week; reformat the ISO dates in the selection; set the default format. |
+| **Timestamps** (Epoch Converter) | Unix to ISO 8601 and back (seconds or milliseconds), show a moment every way (local, UTC, relative), insert now in any form. |
+| **Colors** (ColorHelper) | Convert colours between hex, rgb() and hsl(), cycle the format, lighten, darken, invert, mix two, WCAG contrast with swatches, a random colour. |
+| **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
 
 ## More plugin ideas
 
 - **Snippets**: named text snippets with `{{date}}`-style fields, inserted from the palette.
 - **Markdown paste**: turn pasted Markdown into blocks, using `shared/markdown.ts`.
-- **Regex replace**: a prompt for a pattern and a replacement over the selection or the page.
-- **Number tools**: sum, average and min/max of the numbers in the selection or a table column; increment numbers in a column.
-- **Table tools**: transpose, sort a table by a column, de-duplicate rows.
 - **Diagram helpers**: auto-layout, align, or recolour the selected nodes (for built-in plugins that import `diagramops.ts`).
 - **Language packs**: Terraform/HCL, Nix, Zig or Elixir grammars as stream parsers.
-- **Daily note**: open or create today's page with a template.
-- **Timestamps**: convert epoch ↔ ISO, and convert between time zones.
-- **Hash and ID**: ULID, nanoid, and short random passwords.
-- **Export helpers**: copy the page as Markdown or plain text, or copy a table as HTML.
-- **Unicode**: normalise quotes, strip diacritics, show the code points of a character.
+- **Time zones**: convert a time between zones.
+- **Spaced repetition**: flashcards from `question :: answer` lines.
+- **Kanban from a list**: turn a list with headings into a board.

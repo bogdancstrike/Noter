@@ -1,0 +1,127 @@
+import { describe, expect, test } from "bun:test";
+import { code, heading, list, paragraph, quote, table, tableRow, divider } from "../../shared/document";
+import { newPage } from "../../shared/document";
+import { blockLabel, blockText, diffArrays, diffHtml, diffLines, diffStats, pageText, splitLines, statsLabel, unifiedDiff, words } from "./diff";
+
+const apply = (ops: { kind: string; value: string }[]) => ({
+  a: ops.filter((op) => op.kind !== "add").map((op) => op.value),
+  b: ops.filter((op) => op.kind !== "del").map((op) => op.value),
+});
+
+describe("diffArrays", () => {
+  test("empty sides", () => {
+    expect(diffArrays([], [])).toEqual([]);
+    expect(diffArrays(["a"], [])).toEqual([{ kind: "del", value: "a" }]);
+    expect(diffArrays([], ["b"])).toEqual([{ kind: "add", value: "b" }]);
+  });
+  test("is a minimal, valid edit script", () => {
+    const a = "ABCABBA".split("");
+    const b = "CBABAC".split("");
+    const ops = diffArrays(a, b);
+    expect(apply(ops)).toEqual({ a, b });
+    expect(diffStats(ops).added + diffStats(ops).removed).toBe(5);
+  });
+  test("random cases round-trip", () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 4);
+    for (let n = 0; n < 200; n++) {
+      const a = Array.from({ length: rand() * 3 }, () => "abcd"[rand()]!);
+      const b = Array.from({ length: rand() * 3 }, () => "abcd"[rand()]!);
+      expect(apply(diffArrays(a, b))).toEqual({ a, b });
+    }
+  });
+  test("deletions come before insertions in a change", () => {
+    expect(diffArrays(["x", "a", "y"], ["x", "b", "y"]).map((op) => op.kind)).toEqual(["same", "del", "add", "same"]);
+  });
+  test("custom equality", () => {
+    expect(diffArrays(["A"], ["a"], (x, y) => x.toLowerCase() === y.toLowerCase())).toEqual([{ kind: "same", value: "A" }]);
+  });
+});
+
+describe("lines and words", () => {
+  test("splitLines handles CRLF and a final newline", () => {
+    expect(splitLines("")).toEqual([]);
+    expect(splitLines("a\r\nb\rc\n")).toEqual(["a", "b", "c"]);
+  });
+  test("words keeps spaces and punctuation as tokens", () => {
+    expect(words("Hi, you  there")).toEqual(["Hi", ",", " ", "you", "  ", "there"]);
+    expect(words("")).toEqual([]);
+  });
+  test("stats label", () => {
+    expect(statsLabel(diffLines("a\nb\nc", "a\nB\nc\nd"))).toBe("+2 −1");
+  });
+});
+
+describe("unifiedDiff", () => {
+  test("same text gives nothing", () => {
+    expect(unifiedDiff("a\nb", "a\nb")).toBe("");
+  });
+  test("one change in the middle, as diff -u writes it", () => {
+    const a = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+    const b = "1\n2\n3\n4\n5\nsix\n7\n8\n9\n10\n";
+    expect(unifiedDiff(a, b, { aName: "old", bName: "new" })).toBe(
+      ["--- old", "+++ new", "@@ -3,7 +3,7 @@", " 3", " 4", " 5", "-6", "+six", " 7", " 8", " 9", ""].join("\n"),
+    );
+  });
+  test("separate hunks and merged ones", () => {
+    const a = Array.from({ length: 20 }, (_, i) => String(i + 1)).join("\n");
+    const b = a.replace(/^2$/m, "two").replace(/^18$/m, "eighteen");
+    const out = unifiedDiff(a, b);
+    expect(out.match(/^@@/gm)).toHaveLength(2);
+    expect(out).toContain("@@ -1,5 +1,5 @@");
+    expect(out).toContain("@@ -15,6 +15,6 @@");
+    const merged = unifiedDiff(a, a.replace(/^5$/m, "five").replace(/^9$/m, "nine"));
+    expect(merged.match(/^@@/gm)).toHaveLength(1);
+  });
+  test("additions to an empty file, deleting all, single lines", () => {
+    expect(unifiedDiff("", "a\nb")).toBe("--- a\n+++ b\n@@ -0,0 +1,2 @@\n+a\n+b\n");
+    expect(unifiedDiff("a", "")).toBe("--- a\n+++ b\n@@ -1 +0,0 @@\n-a\n");
+    expect(unifiedDiff("a", "b", { context: 0 })).toBe("--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n");
+  });
+  test("pure insertion with no context", () => {
+    expect(unifiedDiff("a\nc", "a\nb\nc", { context: 0 })).toBe("--- a\n+++ b\n@@ -1,0 +2 @@\n+b\n");
+  });
+});
+
+describe("diffHtml", () => {
+  test("rows, signs, escaped text and word marks", () => {
+    const html = diffHtml(diffLines("keep\nold <x> word\ngone", "keep\nnew <x> word\nadded\nmore"), { a: "A<1>", b: "B" });
+    expect(html).toContain("+3 −2");
+    expect(html).toContain("A&lt;1&gt;");
+    expect(html).toContain("&lt;x&gt;");
+    expect(html).not.toContain("<x>");
+    expect(html).toMatch(/<span style="[^"]*">old<\/span>/);
+    expect(html).toMatch(/<span style="[^"]*">new<\/span>/);
+    expect(html).toContain(">added<");
+    expect((html.match(/<tr/g) ?? []).length).toBe(6);
+  });
+  test("no names, deletions only", () => {
+    const html = diffHtml(diffLines("a\nb", "a"));
+    expect(html).toContain("+0 −1");
+    expect(html).not.toContain("→");
+  });
+});
+
+describe("block and page text", () => {
+  test("each kind", () => {
+    expect(blockText(code("x = 1", "py"))).toBe("x = 1");
+    expect(blockText(paragraph("one<br>two &amp; <b>three</b>"))).toBe("one\ntwo & three");
+    expect(blockText(heading("Title", 1))).toBe("Title");
+    expect(blockText(quote("Words", "Ann"))).toBe("Words\n— Ann");
+    expect(blockText(quote("Words"))).toBe("Words");
+    const todo = list("todo", ["a", "b"]);
+    todo.items[1]!.done = true;
+    todo.items[1]!.indent = 1;
+    expect(blockText(todo)).toBe("[ ] a\n  [x] b");
+    expect(blockText(list("bullet", ["a"]))).toBe("a");
+    const grid = table(0, 0);
+    grid.rows = [tableRow(["a", "b"]), tableRow(["c", "d"])];
+    expect(blockText(grid)).toBe("a\tb\nc\td");
+    expect(blockText(divider())).toBe("");
+  });
+  test("page text skips empty blocks; labels are cut", () => {
+    expect(pageText(newPage("P", [heading("H"), divider(), paragraph("p")]))).toBe("H\n\np");
+    expect(blockLabel(paragraph("x".repeat(100)), 10)).toBe(`${"x".repeat(9)}…`);
+    expect(blockLabel(paragraph("first<br>second"))).toBe("first");
+  });
+});

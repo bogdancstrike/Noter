@@ -46,6 +46,8 @@ export interface PageFact {
   orphan: boolean;
   /** Links, mentions and embeds whose target was not found. */
   broken: { blockId: string; text: string }[];
+  /** Review comment threads on it, open and resolved. */
+  threads: { open: number; resolved: number };
 }
 
 /** The pages a set of refs covers (empty: every page), as flat facts, in reading order. */
@@ -78,6 +80,7 @@ export function pageFacts(ws: Workspace, refs: readonly ItemRef[]): PageFact[] {
       inbound: ws.inbound.get(site.id) ?? 0,
       orphan: !ws.neighbours.has(site.id),
       broken,
+      threads: page.threads ?? { open: 0, resolved: 0 },
     });
   }
   return out;

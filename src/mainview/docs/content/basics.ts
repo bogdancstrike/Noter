@@ -102,7 +102,7 @@ export const theWindow: DocChapter = {
 | **Edit** | Undo and redo, find and replace on the page, Find in notes, and the block commands: cut, copy, paste, duplicate, delete, move up and down. In the diagram studio it acts on the drawing. |
 | **Insert** | Every kind of block, the diagram and sequence starters (network, campus, flow, cloud, ERD, BPMN, racks; sign-in, write path, retry), a plan from a file, an embed, a base, and a new page. |
 | **Project** | Project plans: new plan, open a Microsoft Project file, open the planner for a plan in this note, the plan exports, and a check of whether \`.mpp\` files can be opened here. |
-| **View** | Next and previous page or note, diagram zoom, split view, the graph view, the theme, the command palette, the sidebar, interface size, and the shortcut lists. |
+| **View** | **Go to** (a page, a heading, a file in the vault; the next and previous page), the next and previous note, diagram zoom, split view, the graph view, the theme, the command palette, the sidebar, interface size, and the shortcut lists. |
 | **Documentation** | This page (\`Shift F1\`). |
 | **Settings** | The settings page (\`Ctrl ,\`). See [Settings](doc:settings/overview). |
 

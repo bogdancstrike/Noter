@@ -202,19 +202,20 @@ export const keyboard: DocChapter = {
 - **\`Shift F1\` opens this documentation.**
 - The command palette (\`Ctrl Shift P\`) shows each command's shortcut beside it, so it is a good way to learn them.
 - Change a shortcut in **Settings › Keyboard**.
+- **Every shortcut is a button too.** You never need to know a key: each one has a menu entry, a toolbar button or a right-click entry that does the same, and that entry shows the key beside it. The list below names it in its last column. The only keys without one move the caret or the keyboard focus (arrows, \`Home\`, \`Tab\`), answer a dialog (\`Enter\`, \`Esc\`), or change a mouse drag while it happens.
 
 Typing in a text field has priority: keys such as \`Ctrl D\` act on the field (a code block's next occurrence) rather than the page.`,
     },
     {
       id: "all",
       title: "Every shortcut",
-      body: `This list is the app's own, the same one the shortcut dialog shows. Use the search box above the contents to find a key or an action.`,
+      body: `This list is the app's own, the same one the shortcut dialog shows. **Button or menu** says where the same thing is for the mouse (a dash: a key that moves the caret or the focus, answers a dialog, or a mouse gesture itself). Use the search box above the contents to find a key or an action.`,
       generated: "shortcuts",
     },
     {
       id: "code-keys",
       title: "Code blocks",
-      body: `The code editor's keys (multiple cursors, line moves, comments) are listed in [Multiple cursors](doc:writing/multiple-cursors).`,
+      body: `The code editor's keys (multiple cursors, line moves, comments) are listed in [Multiple cursors](doc:writing/multiple-cursors); the code block's **Selection** button (top right of the block) has them as a menu.`,
     },
     {
       id: "canvas-keys",

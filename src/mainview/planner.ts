@@ -94,6 +94,7 @@ import {
   selectLink,
   selectRange,
   selectedTask,
+  syncPlanPick,
   setField,
   setLink,
   setScale,
@@ -462,6 +463,8 @@ export function paintPlanner(): void {
   // Drop picks of tasks that are gone (an undo can take them away).
   const ids = new Set(project.tasks.map((task) => task.id));
   state.plan.selection = state.plan.selection.filter((id) => ids.has(id));
+  // Two picked tasks or more are the app's Selection too (the selection bar, the shared actions).
+  syncPlanPick();
 
   paintBar(project);
   clear(body);

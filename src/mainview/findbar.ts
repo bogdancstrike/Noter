@@ -312,12 +312,16 @@ function sheet(): HTMLElement | null {
   return docHost()?.querySelector<HTMLElement>(".sheet") ?? null;
 }
 
-/** A small button whose tooltip shows its key from the keymap (`keyId`), kept current if the key is rebound. */
-function iconButton(label: string, glyph: string, onClick: () => void, keyId?: string): HTMLButtonElement {
+/**
+ * A small button whose tooltip shows its keys from the keymap (`keyIds`:
+ * one command, or several that do the same), kept current if a key is rebound.
+ */
+function iconButton(label: string, glyph: string, onClick: () => void, keyIds?: string | string[]): HTMLButtonElement {
+  const ids = keyIds === undefined ? [] : Array.isArray(keyIds) ? keyIds : [keyIds];
   return h("button.findbar__btn", {
     type: "button",
-    title: keyId ? withKey(label, keyId) : label,
-    dataset: keyId ? { keyCommand: keyId, keyLabel: label } : undefined,
+    title: withKey(label, ...ids),
+    dataset: ids.length ? { keyCommand: ids.join(","), keyLabel: label } : undefined,
     "aria-label": label,
     text: glyph,
     onClick,
@@ -393,8 +397,8 @@ function build(): HTMLElement {
       replaceToggle,
       h("div.findbar__field", {}, findInput, toggles.caseSensitive, toggles.wholeWord, toggles.regex),
       countEl,
-      iconButton("Previous match", "↑", () => step(-1), "findbar.previous"),
-      iconButton("Next match", "↓", () => step(1), "findbar.next"),
+      iconButton("Previous match", "↑", () => step(-1), ["findbar.previous", "find.previous"]),
+      iconButton("Next match", "↓", () => step(1), ["findbar.next", "find.next"]),
       h("span.findbar__spacer"),
       iconButton("Close", "×", () => closeFindBar(), "findbar.close"),
     ),

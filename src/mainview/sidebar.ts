@@ -44,7 +44,8 @@ import { reveal } from "./reveal";
 import { exportPages } from "./actions";
 import { renamePageWithLinks } from "./renamelinks";
 import { clearSelection, isSelected, onSelection, pruneSelection, select, selection, selectionAnchor, selectModeOn, setSelectionAnchor, setSelectMode } from "./selection";
-import { activeNoteKey, confirmDeleteDialog, itemActionEntries, pageRef, pruneGone, selectionMenu } from "./platform";
+import { activeNoteKey, confirmDeleteDialog, pageRef, pruneGone, selectionMenu } from "./platform";
+import { platformMenu } from "./itemactions";
 import { quickPick } from "./commandpalette";
 import {
   ancestors,
@@ -646,8 +647,10 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
   const under = descendantCount(list, page.id);
   const ic = (name: string) => iconSvg(name, 14);
   const extra = hooks.pageEntries?.(page) ?? [];
-  return [
-    // Creating comes first: on a directory it is what you came for.
+  // The shared verbs first (Open, Open to the side, Show in graph, Copy link…), then the page's own entries, then Delete
+  // (docs/PLATFORM.md, "Menus").
+  const own: MenuEntry[] = [
+    // Creating comes first among its own: on a directory it is what you came for.
     ...(folder ? kindEntries(page.id, false).map((entry) => ({ ...entry, label: `New ${entry.label!.toLowerCase()} here` })) : []),
     {
       label: folder ? "New from a template" : "New inside",
@@ -707,17 +710,20 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
         { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
       ],
     },
-    // The shared actions for this one page (actions.ts), as the menu over several offers them.
-    ...itemActionEntries(pageRef(page.id), "pages", ["core.duplicate", "core.delete"]),
-    { separator: true },
-    {
-      label: under ? `Delete, with the ${under} inside…` : "Delete…",
-      icon: ic("lucide:trash-2"),
-      shortcut: "Del",
-      className: "danger",
-      run: () => confirmDelete([page.id]),
-    },
   ];
+  return platformMenu([pageRef(page.id)], "pages", {
+    own,
+    exclude: ["core.duplicate"],
+    danger: [
+      {
+        label: under ? `Delete, with the ${under} inside…` : "Delete…",
+        icon: ic("lucide:trash-2"),
+        shortcut: "Del",
+        className: "danger",
+        run: () => confirmDelete([page.id]),
+      },
+    ],
+  });
 }
 
 /** Turns a page into a directory, asking for its kind. */
@@ -1047,6 +1053,11 @@ export function foldPage(pageId: string, folded: boolean): boolean {
  * drops the pick, and the Menu key or Shift F10 opens its menu. Returns
  * whether the key was one of them (the event is then handled).
  */
+/** Ctrl A on a page row, and the selection bar's "Select every page": every page the filter shows. */
+export function selectAllPages(): void {
+  select(filtered(state.doc.pages).map((entry) => pageRef(entry.id)), { from: "pages", mode: "add" });
+}
+
 export function pageRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
   const page = state.doc.pages.find((entry) => entry.id === row.dataset.page);
   if (!page) return false;
@@ -1089,7 +1100,7 @@ export function pageRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
     case "a":
     case "A":
       if (!(event.ctrlKey || event.metaKey)) return false;
-      select(filtered(state.doc.pages).map((entry) => pageRef(entry.id)), { from: "pages", mode: "add" });
+      selectAllPages();
       break;
     case "F10":
       if (!event.shiftKey) return false;

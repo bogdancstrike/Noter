@@ -9,13 +9,19 @@
  * (input events, CodeMirror transactions, `insertText`), so each field's
  * own listeners carry the change into the model and onto the undo stack.
  */
+import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { h, modal, toast } from "../dom";
-import { quickPick } from "../commandpalette";
-import { currentPage, edit, state } from "../state";
+import { captureFocus, quickPick, restoreFocus } from "../commandpalette";
+import { focusBlock } from "../editor";
+import { goTo } from "../navigate";
+import { previewReplace } from "../replaceacross";
+import { currentPage, edit, file, pages, rpc, state } from "../state";
 import { findBlock } from "../../shared/document";
-import type { Block, CodeBlock, NoterDoc, TableBlock } from "../../shared/types";
-import type { DocumentAPI, EditorAPI, FieldKind, PromptOptions, UIAPI } from "./api";
+import { transformBlockText } from "../../shared/htmltext";
+import { plainText } from "../../shared/richtext";
+import type { Block, CodeBlock, NoterDoc, TableBlock, VaultNode } from "../../shared/types";
+import type { Caret, DocumentAPI, EditorAPI, FieldKind, PromptOptions, UIAPI, WorkspaceAPI } from "./api";
 
 type Field =
   | { kind: "input"; el: HTMLInputElement | HTMLTextAreaElement }
@@ -95,6 +101,31 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Runs `transform` over every range of the field's selection, as one change. */
+function transformRanges(field: Field, transform: (text: string, index: number, count: number) => string): void {
+  if (field.kind === "code") {
+    const { view } = field;
+    const ranges = view.state.selection.ranges;
+    const outputs = ranges.map((range, index) => transform(view.state.sliceDoc(range.from, range.to), index, ranges.length));
+    let shift = 0;
+    const changes = ranges.map((range, index) => ({ from: range.from, to: range.to, insert: outputs[index]! }));
+    const selection = EditorSelection.create(
+      ranges.map((range, index) => {
+        const from = range.from + shift;
+        const length = outputs[index]!.length;
+        shift += length - (range.to - range.from);
+        return range.empty ? EditorSelection.cursor(from + length) : EditorSelection.range(from, from + length);
+      }),
+      view.state.selection.mainIndex,
+    );
+    view.dispatch({ changes, selection, scrollIntoView: true, userEvent: "input.plugin" });
+    return;
+  }
+  const input = selectionOf(field);
+  const output = transform(input, 0, 1);
+  if (output !== input) put(field, output, input.length > 0);
+}
+
 export const editorApi: EditorAPI = {
   field(): FieldKind | null {
     return focusedField()?.kind ?? null;
@@ -155,6 +186,30 @@ export const editorApi: EditorAPI = {
     }
     return true;
   },
+  transformSelections(transform: (text: string, index: number, count: number) => string): boolean {
+    const field = focusedField();
+    if (!field) return false;
+    try {
+      transformRanges(field, transform);
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+    return true;
+  },
+  insertHtml(html: string): boolean {
+    const field = focusedField();
+    if (!field) return false;
+    if (field.kind === "rich") document.execCommand("insertHTML", false, html);
+    else put(field, plainText(html), false);
+    return true;
+  },
+  caret(): Caret {
+    const el = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const item = el?.closest<HTMLElement>("[data-item]")?.dataset.item ?? null;
+    const cell = el?.closest<HTMLElement>("[data-cell]")?.dataset.cell ?? null;
+    const host = el?.closest<HTMLElement>("[data-block]")?.dataset.block ?? null;
+    return { blockId: host ?? state.blockId ?? null, itemId: item, cellId: cell };
+  },
 };
 
 /**
@@ -208,15 +263,80 @@ export const documentApi: DocumentAPI = {
     });
     if (blocks.length && state.blockId === id) state.blockId = blocks[0]!.id;
   },
+  transformPageText(transform: (text: string) => string, options: { code?: boolean } = {}): number {
+    settleFocus();
+    const pageId = currentPage().id;
+    // Try on a copy first, so a transform that throws or changes nothing leaves no undo step.
+    let count = 0;
+    for (const block of structuredClone(currentPage().blocks)) if (transformBlockText(block, transform, options)) count += 1;
+    if (!count) return 0;
+    documentApi.edit((doc) => {
+      const page = doc.pages.find((entry) => entry.id === pageId);
+      for (const block of page?.blocks ?? []) transformBlockText(block, transform, options);
+    });
+    return count;
+  },
+  focus(blockId: string, options: { itemId?: string; at?: "start" | "end" } = {}): void {
+    state.blockId = blockId;
+    focusBlock(blockId, options.at ?? "end", options.itemId);
+  },
+};
+
+function flattenVault(nodes: VaultNode[], into: VaultNode[] = []): VaultNode[] {
+  for (const node of nodes) {
+    if (node.kind === "folder") flattenVault(node.children ?? [], into);
+    else into.push(node);
+  }
+  return into;
+}
+
+export const workspaceApi: WorkspaceAPI = {
+  goTo(pageId: string, blockId: string | null = null): void {
+    if (blockId) goTo(pageId, blockId);
+    else pages.select(pageId);
+  },
+  addPages(added, where = {}): void {
+    settleFocus();
+    if (where.parentId) pages.insert(added, { parentId: where.parentId });
+    else if (where.afterId) pages.insert(added, { afterId: where.afterId });
+    else if (where.atEnd) pages.insert(added, {});
+    else pages.insert(added, { afterId: state.pageId });
+  },
+  recentFiles: () => [...state.recent],
+  async vaultFiles() {
+    const listing = await rpc.listVault({});
+    if (!listing.exists) return [];
+    return flattenVault(listing.tree).map((node) => ({ path: node.path, name: node.name, kind: node.kind }));
+  },
+  async openFile(path: string): Promise<void> {
+    await file.open(path);
+  },
+  async replaceAcross(spec, scope = "everywhere"): Promise<void> {
+    await previewReplace(
+      {
+        query: spec.query,
+        replacement: spec.replacement,
+        options: { regex: !!spec.regex, caseSensitive: !!spec.caseSensitive, wholeWord: !!spec.wholeWord },
+      },
+      { scope },
+      null,
+    );
+  },
 };
 
 function prompt(options: PromptOptions): Promise<string | null> {
+  // The field and its selection, given back before the answer, so a command can still act on what was selected.
+  const before = captureFocus();
   return new Promise((resolve) => {
     let answered = false;
     const finish = (value: string | null) => {
       if (answered) return;
       answered = true;
-      resolve(value);
+      // After the dialog has closed and given the focus back, put the selection back too.
+      setTimeout(() => {
+        restoreFocus(before);
+        resolve(value);
+      }, 0);
     };
     modal(
       options.title,
@@ -297,4 +417,18 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-export const uiApi: UIAPI = { toast, prompt, pick, show, copy };
+async function readClipboard(): Promise<string> {
+  try {
+    return await navigator.clipboard.readText();
+  } catch {
+    return "";
+  }
+}
+
+function showHtml(title: string, html: string): void {
+  const box = h("div.plugin-html", { style: { maxHeight: "60vh", overflow: "auto", userSelect: "text" } });
+  box.innerHTML = html;
+  show(title, box);
+}
+
+export const uiApi: UIAPI = { toast, prompt, pick, show, copy, readClipboard, showHtml };

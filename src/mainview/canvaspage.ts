@@ -1,8 +1,13 @@
-import { canvasText, CANVAS_TAG, svgDataUri, type CanvasMenuAction, type FromCanvas, type ToCanvas } from "../shared/canvas";
+import { blockItems } from "../shared/blockitems";
+import { canvasText, CANVAS_TAG, isCanvasPage, svgDataUri, type CanvasMenuAction, type FromCanvas, type ToCanvas } from "../shared/canvas";
+import type { ItemRef } from "../shared/itemref";
 import { findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import type { CanvasBlock, CanvasScene, DocPage, NoterDoc } from "../shared/types";
-import { h, toast } from "./dom";
+import { h, menuAt, toast } from "./dom";
+import { platformMenu } from "./itemactions";
+import { registerItemReveal } from "./reveal";
+import { clearSelection, select, selectionSource } from "./selection";
 import { svgToPng } from "./raster";
 import { activeNote, begin, edit, paint, rpc, state, typed, type Session } from "./state";
 import { currentTheme, onThemeChange } from "./theme";
@@ -228,6 +233,9 @@ function onMessage(event: MessageEvent): void {
     case "menu":
       if (current) void menuAction(current.blockId, message.action);
       return;
+    case "pick":
+      if (ticket) onPick(ticket, message.ids);
+      return;
   }
 }
 
@@ -445,9 +453,81 @@ export async function exportCanvas(blockId: string, format: CanvasExport): Promi
 }
 
 async function menuAction(blockId: string, action: CanvasMenuAction): Promise<void> {
+  if (action === "actions") {
+    pickMenu(blockId);
+    return;
+  }
   if (action === "close") {
     overlay?.querySelector<HTMLButtonElement>(".canvas-overlay__bar .btn--primary")?.click();
     return;
   }
   await exportCanvas(blockId, action.slice("export-".length) as CanvasExport);
+}
+
+/* ------------------------------------------------------------------ *
+ * A drawing's elements as things of the platform (docs/PLATFORM.md)
+ * ------------------------------------------------------------------ *
+ *
+ * A drawing's texts, frames and linked shapes are items (shared/
+ * blockitems.ts): the frame tells which are picked ("pick"), two or more
+ * go into the app's one Selection, the canvas menu's "Actions for the
+ * selection…" offers the shared actions for them (or for the drawing),
+ * and Reveal at an element opens the drawing with it picked and in view.
+ */
+
+/** The elements picked in the drawing showing now. */
+let picked: { ticket: Ticket; ids: string[] } | null = null;
+/** What was last copied into the Selection, so an unchanged pick is not copied again. */
+let mirrored = "";
+
+/** Refs to the picked elements that are items (strokes and plain shapes are drawing, not things). */
+function elementRefs(ticket: Ticket, ids: readonly string[]): ItemRef[] {
+  const site = findBlock(ticket.note.doc, ticket.blockId);
+  if (!site || site.block.kind !== "canvas") return [];
+  const items = new Set(blockItems(site.block).map((item) => item.id));
+  const note = { path: ticket.note.path, noteId: ticket.note.id };
+  return ids.filter((id) => items.has(id)).map((item) => ({ kind: "block", note, pageId: site.page.id, blockId: ticket.blockId, item }));
+}
+
+function onPick(ticket: Ticket, ids: string[]): void {
+  picked = { ticket, ids };
+  const refs = elementRefs(ticket, ids);
+  const key = refs.length > 1 ? `${ticket.key}|${ids.join(",")}` : "";
+  if (key === mirrored) return;
+  mirrored = key;
+  if (key) select(refs, { from: "drawing", mode: "replace" });
+  else if (selectionSource() === "drawing") clearSelection("drawing");
+}
+
+/** "Actions for the selection…": the shared actions for the picked elements, or for the drawing itself. */
+function pickMenu(blockId: string): void {
+  const ticket = current;
+  if (!ticket || ticket.blockId !== blockId) return;
+  const site = findBlock(ticket.note.doc, blockId);
+  if (!site) return;
+  const refs = picked?.ticket === ticket ? elementRefs(ticket, picked.ids) : [];
+  const target: ItemRef[] = refs.length ? refs : [{ kind: "block", note: { path: ticket.note.path, noteId: ticket.note.id }, pageId: site.page.id, blockId }];
+  const entries = platformMenu(target, "drawing", { exclude: ["core.open"], heading: refs.length ? (refs.length > 1 ? `${refs.length} elements` : "This element") : "This drawing" });
+  const box = (placeholder ?? frame)?.getBoundingClientRect();
+  menuAt(box ? box.left + box.width / 2 - 120 : 200, box ? box.top + 56 : 120, entries);
+}
+
+/** Reveal at an element: the drawing opens (a canvas page is in front already), then the frame picks it and scrolls to it. */
+function revealElement(blockId: string, item: string): boolean {
+  const site = findBlock(state.doc, blockId);
+  if (!site || site.block.kind !== "canvas") return false;
+  if (!site.block.scene.elements.some((element) => !!element && typeof element === "object" && (element as { id?: unknown }).id === item)) return false;
+  if (!isCanvasPage(site.page)) openCanvas(blockId);
+  // After the load the page's paint sends: the frame waits for the scene before it looks for the element.
+  requestAnimationFrame(() => send({ type: "reveal", id: item }));
+  return true;
+}
+
+let itemsInstalled = false;
+
+/** Once, from `installItemActions`: Reveal at a drawing's element. */
+export function installCanvasItems(): void {
+  if (itemsInstalled) return;
+  itemsInstalled = true;
+  registerItemReveal("canvas", revealElement);
 }

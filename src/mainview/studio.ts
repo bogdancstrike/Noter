@@ -3,9 +3,11 @@ import { iconSvg } from "../shared/icons";
 import { setZoom, zoomBy, zoomToFit } from "./canvas";
 import { diagram } from "./diagramops";
 import { clear, h } from "./dom";
+import { formatShortcut } from "./keymap";
 import { state, studio } from "./state";
 import { mountStudioDrag } from "./studiodrag";
 import { mountStudioMenus } from "./studiomenus";
+import { installStudioItems, syncStudioPick } from "./studioitems";
 
 /**
  * The diagram studio: the canvas, its panels and the bar across the
@@ -25,11 +27,14 @@ export function mountStudio(root: HTMLElement, barHost: HTMLElement): void {
   // Dragging palette items onto the canvas, and the right-click menus.
   mountStudioDrag();
   mountStudioMenus(root);
+  // Shapes as platform items: Reveal at a shape, picks into the one Selection.
+  installStudioItems();
 }
 
 export function paintStudio(): void {
   if (!shell) return;
   const open = state.dia.blockId !== null;
+  syncStudioPick();
   shell.hidden = !open;
   document.body.classList.toggle("studio-open", open);
   if (!open) {
@@ -56,14 +61,15 @@ export function paintStudio(): void {
     h(
       "div.studio__right",
       {},
-      h("button.btn.btn--tiny", { text: "−", title: "Zoom out", onClick: () => zoomBy(1 / 1.1) }),
+      h("button.btn.btn--tiny", { text: "−", title: `Zoom out (${formatShortcut("Mod+-")})`, onClick: () => zoomBy(1 / 1.1) }),
       h("button.btn.btn--tiny", {
         text: `${Math.round(state.dia.zoom * 100)}%`,
+        title: `Actual size (${formatShortcut("Mod+0")})`,
         onClick: () => setZoom(1),
       }),
-      h("button.btn.btn--tiny", { text: "+", title: "Zoom in", onClick: () => zoomBy(1.1) }),
-      h("button.btn.btn--tiny", { text: "Fit view", onClick: zoomToFit }),
-      h("button.btn.btn--primary", { text: "Done", onClick: () => studio.close() }),
+      h("button.btn.btn--tiny", { text: "+", title: `Zoom in (${formatShortcut("Mod+=")})`, onClick: () => zoomBy(1.1) }),
+      h("button.btn.btn--tiny", { text: "Fit view", title: `Fit the diagram to the window (${formatShortcut("Mod+1")})`, onClick: zoomToFit }),
+      h("button.btn.btn--primary", { text: "Done", title: "Back to the page (Esc)", onClick: () => studio.close() }),
     ),
   );
 }

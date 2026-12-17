@@ -35,6 +35,8 @@ import {
 import { classHighlighter } from "@lezer/highlight";
 import { codeTokenCss } from "../shared/codehighlight";
 import { languageNow, loadLanguage } from "./codelangs";
+import type { MenuEntry } from "./dom";
+import { formatShortcut } from "./keymap";
 
 /**
  * The code block's editor: CodeMirror 6 with a Sublime Text keymap.
@@ -64,6 +66,8 @@ export interface CodeEditorOptions {
 
 export interface CodeEditor {
   readonly view: EditorView;
+  /** The Selection menu: `CODE_COMMANDS`, each run on this editor, with its key. */
+  commandEntries(): MenuEntry[];
   setLanguage(language: string): Promise<void>;
   setText(text: string): void;
   focus(): void;
@@ -117,22 +121,39 @@ const tabKey: StateCommand = ({ state, dispatch }) => {
   return true;
 };
 
+/**
+ * The Sublime keys, named: the keymap below is made from this list, and
+ * so is the code block's Selection menu (the button in its head), so
+ * every one of them can be had with the mouse too. Keys are written as
+ * keymap.ts writes them ("Mod+Shift+L").
+ */
+export const CODE_COMMANDS: readonly { label: string; keys: string; run: Command | StateCommand; group: "select" | "lines" }[] = [
+  { label: "Select the next occurrence", keys: "Mod+D", run: selectNextOccurrence, group: "select" },
+  { label: "Select every occurrence", keys: "Alt+F3", run: selectAllOccurrences, group: "select" },
+  { label: "A caret on every selected line", keys: "Mod+Shift+L", run: splitSelectionIntoLines, group: "select" },
+  { label: "Add a caret above", keys: "Mod+Alt+ArrowUp", run: addCursorAbove, group: "select" },
+  { label: "Add a caret below", keys: "Mod+Alt+ArrowDown", run: addCursorBelow, group: "select" },
+  { label: "Select the line", keys: "Mod+L", run: selectLine, group: "select" },
+  { label: "Comment or uncomment", keys: "Mod+/", run: toggleComment, group: "lines" },
+  { label: "Move the line up", keys: "Mod+Shift+ArrowUp", run: moveLineUp, group: "lines" },
+  { label: "Move the line down", keys: "Mod+Shift+ArrowDown", run: moveLineDown, group: "lines" },
+  { label: "Copy the line down", keys: "Mod+Shift+D", run: copyLineDown, group: "lines" },
+  { label: "Delete the line", keys: "Mod+Shift+K", run: deleteLine, group: "lines" },
+  { label: "Indent", keys: "Mod+]", run: indentMore, group: "lines" },
+  { label: "Outdent", keys: "Mod+[", run: indentLess, group: "lines" },
+];
+
+/** "Mod+Shift+L" as CodeMirror writes it: "Mod-Shift-l". */
+export function codeMirrorKey(accelerator: string): string {
+  const parts = accelerator.split("+");
+  const key = parts.pop()!;
+  return [...parts, key.length === 1 ? key.toLowerCase() : key].join("-");
+}
+
 /** Ahead of CodeMirror's defaults, so these win where both bind a key. */
 const sublimeKeymap: KeyBinding[] = [
-  { key: "Mod-d", run: selectNextOccurrence, preventDefault: true },
-  { key: "Alt-F3", run: selectAllOccurrences, preventDefault: true },
-  { key: "Shift-Mod-l", run: splitSelectionIntoLines, preventDefault: true },
-  { key: "Mod-Alt-ArrowUp", run: addCursorAbove, preventDefault: true },
-  { key: "Mod-Alt-ArrowDown", run: addCursorBelow, preventDefault: true },
+  ...CODE_COMMANDS.map((command) => ({ key: codeMirrorKey(command.keys), run: command.run as Command, preventDefault: true })),
   { key: "Escape", run: simplifySelection },
-  { key: "Mod-/", run: toggleComment, preventDefault: true },
-  { key: "Shift-Mod-k", run: deleteLine, preventDefault: true },
-  { key: "Shift-Mod-ArrowUp", run: moveLineUp, preventDefault: true },
-  { key: "Shift-Mod-ArrowDown", run: moveLineDown, preventDefault: true },
-  { key: "Shift-Mod-d", run: copyLineDown, preventDefault: true },
-  { key: "Mod-l", run: selectLine, preventDefault: true },
-  { key: "Mod-]", run: indentMore, preventDefault: true },
-  { key: "Mod-[", run: indentLess, preventDefault: true },
   { key: "Tab", run: tabKey, preventDefault: true },
   { key: "Shift-Tab", run: indentLess, preventDefault: true },
 ];
@@ -284,6 +305,22 @@ export function mountCodeEditor(host: HTMLElement, options: CodeEditorOptions): 
 
   return {
     view,
+    commandEntries() {
+      const entry = (command: (typeof CODE_COMMANDS)[number]): MenuEntry => ({
+        label: command.label,
+        shortcut: formatShortcut(command.keys),
+        run: () => {
+          (command.run as Command)(view);
+          view.focus();
+        },
+      });
+      return [
+        { group: "Selection" },
+        ...CODE_COMMANDS.filter((command) => command.group === "select").map(entry),
+        { group: "Lines" },
+        ...CODE_COMMANDS.filter((command) => command.group === "lines").map(entry),
+      ];
+    },
     setLanguage,
     setText(text: string) {
       if (text === view.state.doc.toString()) return;

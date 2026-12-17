@@ -18,6 +18,7 @@ import {
   usableEverywhere,
   withKey,
 } from "./keymap";
+import { SURFACE_KEYS } from "./surfacekeys";
 
 afterEach(() => resetBinding());
 
@@ -47,6 +48,9 @@ test("one notation: accelerators and the older styles all read the same", () => 
   expect(formatShortcut("", false)).toBe("");
   expect(formatShortcut("Ctrl + / Ctrl −", false)).toBe("Ctrl + / Ctrl −");
   expect(formatShortcut("Mod+=", false)).toBe("Ctrl +");
+  // Chained modifiers inside words.
+  expect(formatShortcut("Mod+Alt+↑ / Mod+Alt+↓", false)).toBe("Ctrl Alt ↑ / Ctrl Alt ↓");
+  expect(formatShortcut("Alt+Shift+← → (page tree)", false)).toBe("Alt ⇧ ← → (page tree)");
 });
 
 test("accelerators parse whatever way they were written", () => {
@@ -147,4 +151,77 @@ test("the shell's menus write no key by hand", () => {
   const text = readFileSync(join(import.meta.dir, "index.ts"), "utf8");
   const literal = text.split("\n").filter((line) => /shortcut:\s*(`\$\{modKey\}|"(Ctrl|Cmd|F\d|\?))/.test(line));
   expect(literal).toEqual([]);
+});
+
+/* ---------- Every shortcut is a button too ---------- */
+
+const SOURCE_DIR = import.meta.dir;
+
+/** Every source file of the window, but the keymap itself and the tests. */
+function sourceFiles(): { name: string; text: string }[] {
+  const out: { name: string; text: string }[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(join(dir, entry.name), `${prefix}${entry.name}/`);
+      else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") && entry.name !== "keymap.ts") {
+        out.push({ name: `${prefix}${entry.name}`, text: readFileSync(join(dir, entry.name), "utf8") });
+      }
+    }
+  };
+  walk(SOURCE_DIR, "");
+  return out;
+}
+
+test("every keymap command names the button or menu entry that does the same", () => {
+  const missing = KEY_COMMANDS.filter((command) => !command.button?.trim()).map((command) => command.id);
+  expect(missing).toEqual([]);
+});
+
+/**
+ * The control a command names shows the command's key from the keymap:
+ * a menu entry's `shortcut: keyLabel("id")`, a tooltip's
+ * `withKey(label, "id")`, or a find-bar style `…Button(…, "id")`. A
+ * command no control reads this way has no button, whatever `button` says.
+ */
+test("a visible control shows every keymap command's key", () => {
+  const files = sourceFiles();
+  const unshown = KEY_COMMANDS.filter((command) => {
+    const id = command.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const shown = new RegExp(`(keyLabel\\(|withKey\\([^\\n]*|Button\\([^\\n]*)"${id}"`);
+    return !files.some((file) => shown.test(file.text));
+  }).map((command) => command.id);
+  expect(unshown).toEqual([]);
+});
+
+test("every key a surface answers names its button, or why it needs none", () => {
+  const bad: string[] = [];
+  for (const group of SURFACE_KEYS) {
+    for (const row of group.rows) {
+      const button = row.button?.trim() ?? "";
+      const exempt = row.exempt?.trim() ?? "";
+      if (!row.keys.trim() || !row.what.trim() || !!button === !!exempt) bad.push(`${group.group}: ${row.keys}`);
+    }
+  }
+  expect(bad).toEqual([]);
+});
+
+/** The code block's Sublime keys are one list (codeeditor.ts CODE_COMMANDS); each is on the sheet with its button. */
+test("every code-block key is on the sheet, with the Selection menu as its button", () => {
+  const text = readFileSync(join(SOURCE_DIR, "codeeditor.ts"), "utf8");
+  const block = text.slice(text.indexOf("export const CODE_COMMANDS"), text.indexOf("];", text.indexOf("export const CODE_COMMANDS")));
+  const keys = [...block.matchAll(/keys: "([^"]+)"/g)].map((match) => match[1]!);
+  expect(keys.length).toBeGreaterThan(5);
+  const code = SURFACE_KEYS.find((group) => group.group === "Code blocks")!;
+  const listed = new Map<string, string | undefined>();
+  for (const row of code.rows) for (const key of formatShortcut(row.keys, false).split(" / ")) listed.set(key, row.button);
+  const missing = keys.filter((key) => !listed.get(formatShortcut(key, false))?.includes("Selection menu"));
+  expect(missing).toEqual([]);
+});
+
+/** docs/SHORTCUTS.md is the whole table: every keymap command by id, every surface by its heading. */
+test("docs/SHORTCUTS.md lists every shortcut", () => {
+  const doc = readFileSync(join(SOURCE_DIR, "../../docs/SHORTCUTS.md"), "utf8");
+  const ids = KEY_COMMANDS.filter((command) => !doc.includes(`\`${command.id}\``)).map((command) => command.id);
+  const groups = SURFACE_KEYS.filter((group) => !new RegExp(`^#+ .*${group.group.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "m").test(doc)).map((group) => group.group);
+  expect({ ids, groups }).toEqual({ ids: [], groups: [] });
 });

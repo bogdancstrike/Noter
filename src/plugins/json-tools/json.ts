@@ -9,7 +9,8 @@ export interface JsonCheck {
 }
 
 /** Where a parse error is, from the engine's message (V8: "at position 12"; JSC says less). */
-function errorPlace(text: string, message: string): { line: number; column: number } | null {
+/** Where a JSON.parse message says the error is (engines word it differently). Exported for the tests. */
+export function errorPlace(text: string, message: string): { line: number; column: number } | null {
   const lineCol = /line (\d+) column (\d+)/i.exec(message);
   if (lineCol) return { line: Number(lineCol[1]), column: Number(lineCol[2]) };
   const position = /position (\d+)/i.exec(message);

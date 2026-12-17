@@ -148,6 +148,8 @@ The languages Noter knows:`,
 | \`Ctrl ]\` / \`Ctrl [\` | Indent, outdent |
 | \`Tab\` / \`Shift Tab\` | Indent the selection, or four spaces / outdent |
 
+Every one of these but the caret and \`Tab\` keys is also in the code block's **Selection** menu: the button beside the language field at the top of the block. Pick the words first, then the entry.
+
 While the caret is in a code block, the app keys still work for saving, opening, closing, tabs, the palette and Find; \`Ctrl D\` and \`Ctrl B\` belong to the editor there. On Linux, the desktop may take \`Alt\` drag and \`Ctrl Alt ↑ ↓\` for itself.`,
     },
     {

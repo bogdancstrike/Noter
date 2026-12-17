@@ -200,3 +200,37 @@ describe("the selection", () => {
     expect(selection()).toEqual([]);
   });
 });
+
+describe("actionsFor: cards and tasks (block refs with an item)", () => {
+  const card = (item: string): ItemRef => ({ kind: "block", note: NOTE, pageId: "p1", blockId: "kb1", item });
+
+  test("one card: Open and Open to the side, no page-only actions", () => {
+    const got = ids([card("a")]);
+    expect(got.slice(0, 2)).toEqual(["core.open", "core.open-side"]);
+    for (const pageOnly of ["core.graph-from", "core.show-in-graph", "core.move-pages", "core.duplicate", "core.export", "core.copy", "core.delete"]) {
+      expect(got).not.toContain(pageOnly);
+    }
+  });
+
+  test("several cards: no single-item open; a card with pages is not a page selection", () => {
+    expect(ids([card("a"), card("b")])).not.toContain("core.open");
+    expect(ids([card("a"), page("x")])).not.toContain("core.export");
+  });
+
+  test("a feature's item action joins the same menu, in its group's place", () => {
+    const off = registerAction({
+      id: "test.item-linked",
+      group: "open",
+      order: 1,
+      title: "Open linked page",
+      appliesTo: (c) => c.selection.length === 1 && c.selection[0]!.kind === "block" && !!(c.selection[0] as { item?: string }).item,
+      run: () => {},
+    });
+    try {
+      expect(ids([card("a")]).slice(0, 3)).toEqual(["core.open", "core.open-side", "test.item-linked"]);
+      expect(ids([page("a")])).not.toContain("test.item-linked");
+    } finally {
+      off();
+    }
+  });
+});

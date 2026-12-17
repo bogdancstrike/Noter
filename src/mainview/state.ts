@@ -121,6 +121,9 @@ export function log(msg: string): void {
   electroview.rpc?.send.logToBun({ msg });
 }
 
+// The end-to-end bridge (bun/e2e.ts) talks through this; harmless otherwise.
+(globalThis as { __noterLog?: (msg: string) => void }).__noterLog = log;
+
 /* ------------------------------------------------------------------ *
  * State
  * ------------------------------------------------------------------ */
@@ -467,7 +470,16 @@ export function live(mutate: (doc: NoterDoc) => void): void {
 export function typed(): void {
   touch();
   paint("chrome");
+  // The explorer shows the page's headings: redraw it once typing pauses,
+  // so a heading's new words appear there (it showed "Heading" before).
+  if (sidebarTimer) clearTimeout(sidebarTimer);
+  sidebarTimer = setTimeout(() => {
+    sidebarTimer = null;
+    paint("sidebar");
+  }, 350);
 }
+
+let sidebarTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function canUndo(): boolean {
   return activeNote().past.length > 0;

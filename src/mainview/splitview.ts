@@ -68,10 +68,9 @@ import {
 import type { DocPage } from "../shared/types";
 import { dragging } from "./dnd";
 import { clear, h, menu, type MenuEntry } from "./dom";
+import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
 import { noteLabel, onNoteChange, paint, plannerOpen, state, studioOpen, tabs, type Session } from "./state";
-
-const modKey = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl";
 
 /** What a drag that can split carries. */
 type SplitPayload = { kind: "content"; content: PaneContent } | { kind: "pane"; paneId: string };
@@ -253,11 +252,11 @@ export function splitViewEntries(): MenuEntry[] {
   const split = splitActive();
   return [
     { label: "Split view…", hint: "Pick a layout, then a zone for this page", run: () => openTilingPicker() },
-    { label: "Split right", shortcut: `${modKey} Alt \\`, run: () => splitActivePage("right") },
+    { label: "Split right", shortcut: keyLabel("split.right"), run: () => splitActivePage("right") },
     { label: "Split down", run: () => splitActivePage("bottom") },
-    { label: "Close pane", shortcut: `${modKey} Alt W`, disabled: !split, run: () => void closeActivePane() },
-    { label: "Next pane", shortcut: `${modKey} Alt →`, disabled: !split, run: () => focusPane(1) },
-    { label: "Previous pane", shortcut: `${modKey} Alt ←`, disabled: !split, run: () => focusPane(-1) },
+    { label: "Close pane", shortcut: keyLabel("pane.close"), disabled: !split, run: () => void closeActivePane() },
+    { label: "Next pane", shortcut: keyLabel("pane.next"), disabled: !split, run: () => focusPane(1) },
+    { label: "Previous pane", shortcut: keyLabel("pane.previous"), disabled: !split, run: () => focusPane(-1) },
   ];
 }
 
@@ -400,7 +399,7 @@ function paneView(pane: PaneLeaf, now: PaneLayout): HTMLElement {
     }),
     h("button.pane__btn.pane__close", {
       html: iconSvg("lucide:x", 14),
-      title: `Close this pane (${modKey} Alt W)`,
+      title: withKey("Close this pane", "pane.close"),
       "aria-label": "Close this pane",
       onClick: (event: MouseEvent) => {
         event.stopPropagation();
@@ -548,7 +547,7 @@ function paneMenu(id: string): MenuEntry[] {
     { label: "Split down", run: () => splitWith(findPane(sync(), id)!, "bottom", id) },
     { label: "Layouts…", run: () => openTilingPicker() },
     { separator: true },
-    { label: "Close pane", icon: iconSvg("lucide:x", 14), shortcut: `${modKey} Alt W`, run: () => void closeActivePane(id) },
+    { label: "Close pane", icon: iconSvg("lucide:x", 14), shortcut: keyLabel("pane.close"), run: () => void closeActivePane(id) },
   ];
 }
 

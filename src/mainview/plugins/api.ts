@@ -93,6 +93,31 @@ export interface EditorAPI {
    * `transform` cancels the change and shows the message.
    */
   transformSelection(transform: (text: string) => string): boolean;
+  /**
+   * Runs `transform` over every selection range as it is, empty ones
+   * included (a code block's multiple cursors; one range elsewhere), as
+   * one undo step. `index` counts the ranges from the top. Returns false
+   * when no field has the focus. Throwing cancels the change.
+   */
+  transformSelections(transform: (text: string, index: number, count: number) => string): boolean;
+  /**
+   * Puts markup where the selection is: as formatted text in a text
+   * block, as its plain text in a code block or input. False when no
+   * field has the focus. The markup is the plugin's own: escape
+   * anything that came from outside (`escapeHtml`).
+   */
+  insertHtml(html: string): boolean;
+  /** Where the caret is: its block, and the list item or table cell inside it, if any. */
+  caret(): Caret;
+}
+
+/** Where the caret is. Every part is null when it is not in such a thing. */
+export interface Caret {
+  blockId: string | null;
+  /** A list item's id, when the caret is in one. */
+  itemId: string | null;
+  /** A table cell's id, when the caret is in one. */
+  cellId: string | null;
 }
 
 export interface DocumentAPI {
@@ -118,7 +143,51 @@ export interface DocumentAPI {
   insertBlocks(blocks: Block[], afterId?: string | null): void;
   /** Swaps one block for others in place; one undo step. */
   replaceBlock(id: string, blocks: Block[]): void;
+  /**
+   * Runs `transform` over the words of every text on the current page
+   * (paragraphs, headings, quotes, list items, table cells; code blocks
+   * only with `{ code: true }`) as one undo step. Formatting and links
+   * are kept: `transform` sees the text between tags (inline code is
+   * left alone). Meant for character-level changes (quotes, dashes,
+   * accents), not for line-based ones. Returns how many blocks changed.
+   */
+  transformPageText(transform: (text: string) => string, options?: { code?: boolean }): number;
+  /** Puts the caret in a block (or one of its list items or cells), at its start or end. */
+  focus(blockId: string, options?: { itemId?: string; at?: "start" | "end" }): void;
 }
+
+/** Pages, notes and files beyond the page in front. */
+export interface WorkspaceAPI {
+  /** Opens a page of the note in front, and scrolls to a block of it if given. */
+  goTo(pageId: string, blockId?: string | null): void;
+  /**
+   * Adds pages to the note in front as one undo step, and opens the
+   * first: inside `parentId`, after `afterId` (as its sibling), at the
+   * top level's end with `atEnd`, or else beside the current page.
+   * Levels are made relative to where they land. Build them with
+   * `newPage` (shared/document.ts) or shaped like `DocPage`.
+   */
+  addPages(pages: DocPage[], where?: { parentId?: string | null; afterId?: string | null; atEnd?: boolean }): void;
+  /** The notes opened lately, newest first (file paths). */
+  recentFiles(): string[];
+  /** Every note, Markdown file and canvas in the vault folder. Empty when there is none. */
+  vaultFiles(): Promise<{ path: string; name: string; kind: string }[]>;
+  /** Opens a note from disk (or switches to it if it is open). */
+  openFile(path: string): Promise<void>;
+  /**
+   * Replace across notes with a preview: the same dialog as Find in
+   * Notes' Replace, where every change can be checked before it is
+   * applied, and undone after. `scope` defaults to "everywhere" (the
+   * open notes and the vault).
+   */
+  replaceAcross(
+    spec: { query: string; replacement: string; regex?: boolean; caseSensitive?: boolean; wholeWord?: boolean },
+    scope?: "everywhere" | "open" | "note" | "page",
+  ): Promise<void>;
+}
+
+/** A short label in the page header's meta line ("4 min read"); null shows nothing for that page. */
+export type PageBadge = (page: DocPage, doc: NoterDoc) => string | null;
 
 export interface PromptOptions {
   title: string;
@@ -141,6 +210,14 @@ export interface UIAPI {
   show(title: string, content: string | HTMLElement): void;
   /** Puts text on the system clipboard. */
   copy(text: string): Promise<boolean>;
+  /** The text on the system clipboard ("" when it cannot be read). */
+  readClipboard(): Promise<string>;
+  /**
+   * Shows markup in a dialog with a Close button (a diff, a table of
+   * results). The markup is the plugin's own: escape anything that came
+   * from the note or the user with `escapeHtml`.
+   */
+  showHtml(title: string, html: string): void;
 }
 
 /** Per-plugin settings, kept in localStorage under "noter.plugin.<id>.". Values are JSON. */
@@ -175,9 +252,12 @@ export interface PluginAPI {
   languages(): CodeLanguage[];
   /** Adds a note template to the template gallery. */
   registerTemplate(template: NoteTemplate): Disposer;
+  /** Adds a label to every page header's meta line (after the word count), worked out per page. */
+  registerPageBadge(badge: PageBadge): Disposer;
   editor: EditorAPI;
   document: DocumentAPI;
   ui: UIAPI;
+  workspace: WorkspaceAPI;
   settings: SettingsAPI;
   commands: {
     /** Runs any command by full id (yours, another plugin's, or a menu's). */

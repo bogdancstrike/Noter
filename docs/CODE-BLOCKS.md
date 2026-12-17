@@ -13,7 +13,10 @@ dashed border and the code appears as plain text.
 
 ### Shortcuts
 
-On macOS, use Cmd wherever the table says Ctrl.
+On macOS, use Cmd wherever the table says Ctrl. Every key below but the
+caret and mouse ones is also an entry in the block's **Selection** menu
+(the button beside the language field), made from the same list
+(`CODE_COMMANDS` in `src/mainview/codeeditor.ts`).
 
 | Keys | What it does |
 | --- | --- |

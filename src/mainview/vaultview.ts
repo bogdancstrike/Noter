@@ -50,11 +50,12 @@ import type { ItemRef } from "../shared/itemref";
 import { templateById } from "../shared/notetemplates";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from "./state";
-import { addMenuEntries, focusNewPage, foldPage, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, setPageFilter } from "./sidebar";
+import { addMenuEntries, focusNewPage, foldPage, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, selectAllPages, setPageFilter } from "./sidebar";
 import { treeMove } from "./keynav";
 import { markContextRow, openRowMenu } from "./rowmenu";
 import { clearSelection, isSelected, select, selection, selectionAnchor, setSelectionAnchor } from "./selection";
-import { fileRef, itemActionEntries, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
+import { fileRef, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
+import { platformMenu } from "./itemactions";
 import { closeSettings } from "./settingsview";
 import { closeDocs } from "./docsview";
 import { closeGraph } from "./graphview";
@@ -349,7 +350,7 @@ function render(host: HTMLElement): void {
     if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
   host.append(tree);
-  const bar = selectionBar("files");
+  const bar = selectionBar("files", selectAllPages);
   if (bar) host.append(bar);
 
   // One tab stop for the whole tree, and the keyboard kept where it was across a repaint.
@@ -1047,7 +1048,7 @@ function folderMenu(folder: string): MenuEntry[] {
       }),
     );
   const isRoot = folder === listing?.root;
-  return [
+  const own: MenuEntry[] = [
     { label: "New note", icon: ic("lucide:file-text"), run: at(() => void newEntry("note")) },
     { label: "New folder", icon: ic("lucide:folder"), run: at(() => void newEntry("folder")) },
     {
@@ -1071,37 +1072,46 @@ function folderMenu(folder: string): MenuEntry[] {
       label: "More",
       icon: ic("lucide:ellipsis"),
       submenu: () => [
-        { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(folder) },
         { label: "Refresh", run: () => void refreshVault() },
         ...(isRoot ? [{ label: "Change vault folder…", run: () => void changeFolder() }] : []),
       ],
     },
-    // The shared actions for this one folder (actions.ts): Move into…, Delete…
-    ...(isRoot ? [] : itemActionEntries(fileRef(folder, true), "files", ["core.copy"])),
   ];
+  // The shared verbs first (Knowledge graph from these, Move into…), then the folder's own entries, then Delete
+  // (docs/PLATFORM.md, "Menus"). The vault's top folder is not moved or deleted from here.
+  return platformMenu(isRoot ? [] : [fileRef(folder, true)], "files", {
+    own,
+    verbs: { copy: { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(folder) } },
+  });
 }
 
 function nodeMenu(node: VaultNode): MenuEntry[] {
   if (node.kind === "folder") return folderMenu(node.path);
   const ic = (name: string) => iconSvg(name, 14);
-  return [
-    { label: "Open", icon: ic("lucide:file-text"), run: () => void file.open(node.path) },
-    { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startRename(node) },
-    { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
-    { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(node.path) },
-    // The shared actions for this one file (actions.ts): Open to the side, Move into…, Delete…
-    ...itemActionEntries(fileRef(node.path, false), "files", ["core.open", "core.copy"]),
-  ];
+  // The platform's order (docs/PLATFORM.md, "Menus"): Open, Open to the side, Copy the path, the shared
+  // actions (Knowledge graph from these, Move into…), the file's own entries, Delete.
+  return platformMenu([fileRef(node.path, false)], "files", {
+    verbs: {
+      open: { label: "Open", icon: ic("lucide:file-text"), run: () => void file.open(node.path) },
+      copy: { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(node.path) },
+    },
+    own: [
+      { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startRename(node) },
+      { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
+    ],
+  });
 }
 
 /** The menu of an open note that is not in the vault. */
 function sessionMenu(note: Session): MenuEntry[] {
   const ic = (name: string) => iconSvg(name, 14);
-  return [
-    { label: "Open", icon: ic("lucide:file-text"), run: () => frontNote(note) },
-    ...(note.path ? [{ label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(note.path!) }] : []),
-    ...itemActionEntries({ kind: "note", note: noteKeyOf(note) }, "files", ["core.open", "core.copy"]),
-  ];
+  return platformMenu([{ kind: "note", note: noteKeyOf(note) }], "files", {
+    verbs: {
+      open: { label: "Open", icon: ic("lucide:file-text"), run: () => frontNote(note) },
+      ...(note.path ? { copy: { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(note.path!) } } : {}),
+    },
+    exclude: ["core.copy"],
+  });
 }
 
 async function copyPath(path: string): Promise<void> {

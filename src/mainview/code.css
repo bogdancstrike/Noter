@@ -22,6 +22,30 @@
   border-color: var(--accent);
 }
 
+/* The Selection menu's button: the Sublime keys, for the mouse. */
+.code__tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.code__tools:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.code__tools:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* A language the registry does not know: kept, but drawn as plain text. */
 .code__lang--unknown {
   border-style: dashed;

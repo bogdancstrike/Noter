@@ -4,3 +4,4 @@ build/
 tools/pdf/.venv/
 tools/mpp/.venv/
 .idea/
+coverage/

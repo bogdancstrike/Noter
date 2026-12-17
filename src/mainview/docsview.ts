@@ -38,7 +38,8 @@ import { uiIcon } from "./uiicons";
 /** One group of the shortcut list, as index.ts keeps it. */
 export interface ShortcutGroup {
   group: string;
-  rows: [string, string][];
+  /** Keys, what they do, and the button or menu entry that does the same (none for a text or focus key). */
+  rows: [string, string, string?][];
   planner?: boolean;
 }
 
@@ -79,8 +80,8 @@ function shortcutsHtml(): string {
       (group) =>
         `<h3 id="doc-keyboard-all-${escapeHtml(group.group.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}">${escapeHtml(group.group)}</h3>` +
         table(
-          ["Keys", "Does"],
-          group.rows.map(([keys, what]) => [`<kbd>${escapeHtml(keys)}</kbd>`, escapeHtml(what)]),
+          ["Keys", "Does", "Button or menu"],
+          group.rows.map(([keys, what, where]) => [`<kbd>${escapeHtml(keys)}</kbd>`, escapeHtml(what), where ? escapeHtml(where) : "—"]),
         ),
     )
     .join("");

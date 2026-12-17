@@ -35,7 +35,7 @@ export function takeOpenRequests(includeArgs = false): string[] {
       /* someone else has it this instant; the watcher will be back */
     }
   }
-  if (includeArgs) paths.push(...process.argv.slice(1).filter((arg) => !arg.startsWith("-") && /\.[a-z]{2,6}$/i.test(arg)));
+  if (includeArgs) paths.push(...fileArgs(process.argv));
   return [...new Set(paths.map((path) => resolve(path)))].filter(existingFile);
 }
 
@@ -57,4 +57,14 @@ export function watchOpenRequests(onFiles: (paths: string[]) => void): void {
   } catch {
     /* without a watcher, files still open at the next start */
   }
+}
+
+/**
+ * The files named on a command line. Bun's argv is `[bun, script, …args]`:
+ * the script is the app's own `index.js`, never a note to open (reading
+ * from index 1 once showed "index.js does not carry a Noter document" at
+ * every start).
+ */
+export function fileArgs(argv: readonly string[]): string[] {
+  return argv.slice(2).filter((arg) => !arg.startsWith("-") && /\.[a-z]{2,6}$/i.test(arg) && !/\.(?:js|mjs|cjs|ts)$/i.test(arg));
 }

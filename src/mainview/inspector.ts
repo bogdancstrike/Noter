@@ -1256,10 +1256,10 @@ function placementPanel(element: DiagramElement): HTMLElement {
         )
       : null,
     buttonRow(
-      h("button.btn.btn--quiet", { text: "Front", onClick: () => reorder("front") }),
-      h("button.btn.btn--quiet", { text: "Back", onClick: () => reorder("back") }),
+      h("button.btn.btn--quiet", { text: "Front", title: "Bring to front (])", onClick: () => reorder("front") }),
+      h("button.btn.btn--quiet", { text: "Back", title: "Send to back ([)", onClick: () => reorder("back") }),
       h("button.btn.btn--quiet", { text: "Duplicate", onClick: () => duplicateSelected() }),
-      h("button.btn.btn--danger", { text: "Delete", onClick: () => deleteSelected() }),
+      h("button.btn.btn--danger", { text: "Delete", title: "Delete (Del)", onClick: () => deleteSelected() }),
     ),
     element.group
       ? buttonRow(
@@ -1402,10 +1402,10 @@ function multiSection(picked: DiagramElement[]): HTMLElement {
       "multi-order",
       "Order",
       buttonRow(
-        h("button.btn.btn--quiet", { text: "Front", onClick: () => reorder("front") }),
-        h("button.btn.btn--quiet", { text: "Back", onClick: () => reorder("back") }),
+        h("button.btn.btn--quiet", { text: "Front", title: "Bring to front (])", onClick: () => reorder("front") }),
+        h("button.btn.btn--quiet", { text: "Back", title: "Send to back ([)", onClick: () => reorder("back") }),
         h("button.btn.btn--quiet", { text: "Duplicate", onClick: () => duplicateSelected() }),
-        h("button.btn.btn--danger", { text: "Delete", onClick: () => deleteSelected() }),
+        h("button.btn.btn--danger", { text: "Delete", title: "Delete (Del)", onClick: () => deleteSelected() }),
       ),
     ),
     arrangePanel(),

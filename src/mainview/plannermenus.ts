@@ -51,6 +51,7 @@ import {
   unlinkSelected,
 } from "./plannerops";
 import { paint, state, type PlannerTab } from "./state";
+import { itemRefOf, platformMenu } from "./itemactions";
 
 /**
  * The planner's right-click menus: a task (or several), a bar, a link,
@@ -272,8 +273,8 @@ export function taskMenu(x: number, y: number, taskId: string, onBar = false): v
   const isSummary = summary[index]!;
   const unlinkEntry = onBar ? removeLinkMenu(project, task) : null;
   const hpd = project.calendar.hoursPerDay;
-  menuAt(x, y, [
-    { label: "Open details", icon: ic("lucide:table-properties"), run: () => openDetails(taskId) },
+  // The shared verbs lead (docs/PLATFORM.md, "Menus"); the task's details stand for Open.
+  menuAt(x, y, taskMenuOf([taskId], { label: "Open details", icon: ic("lucide:table-properties"), run: () => openDetails(taskId) }, [
     { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startEdit(taskId, "name") },
     { separator: true },
     { label: "Insert task above", icon: ic("lucide:arrow-up"), run: () => addTaskAbove(taskId) },
@@ -327,7 +328,7 @@ export function taskMenu(x: number, y: number, taskId: string, onBar = false): v
     },
     { separator: true },
     ...clipboardEntries(),
-    { separator: true },
+  ], [
     {
       label: isSummary ? "Delete with its subtasks…" : "Delete",
       icon: ic("lucide:trash-2"),
@@ -335,7 +336,20 @@ export function taskMenu(x: number, y: number, taskId: string, onBar = false): v
       className: "danger",
       run: () => confirmRemove(),
     },
-  ]);
+  ]));
+}
+
+/**
+ * A task menu in the platform's order (docs/PLATFORM.md, "Menus"): the
+ * shared verbs first (Open to the side, Open linked page, Show linked
+ * pages in the graph, Copy link to the task…), then the planner's own
+ * entries, then Delete. The planner is where a task opens, so `open`
+ * (its details) stands for the shared Open.
+ */
+function taskMenuOf(ids: string[], open: MenuEntry | undefined, own: MenuEntry[], danger: MenuEntry[], heading?: string): MenuEntry[] {
+  const blockId = state.plan.blockId;
+  const refs = blockId ? ids.map((id) => itemRefOf(blockId, id)).filter((ref) => !!ref) : [];
+  return platformMenu(refs, "planner", { heading, verbs: open ? { open } : {}, own, danger, exclude: ["core.open"] });
 }
 
 /** The bulk menu, for a pick of several rows. */
@@ -343,8 +357,7 @@ function manyMenu(x: number, y: number, project: Project, ids: string[]): void {
   const count = ids.length;
   const { summary } = outline(project.tasks);
   const anyTask = project.tasks.some((task, i) => ids.includes(task.id) && !summary[i]);
-  menuAt(x, y, [
-    { group: `${count} tasks` },
+  menuAt(x, y, taskMenuOf(ids, undefined, [
     { label: "Indent", icon: ic("lucide:arrow-right"), shortcut: "Alt Shift →", run: () => indent() },
     { label: "Outdent", icon: ic("lucide:arrow-left"), shortcut: "Alt Shift ←", run: () => outdent() },
     { separator: true },
@@ -365,9 +378,7 @@ function manyMenu(x: number, y: number, project: Project, ids: string[]): void {
     { label: "Unlink them", icon: ic("lucide:unlink"), shortcut: `${MOD} Shift F2`, run: () => unlinkSelected() },
     { separator: true },
     ...clipboardEntries(),
-    { separator: true },
-    { label: `Delete ${count} tasks…`, icon: ic("lucide:trash-2"), shortcut: "Del", className: "danger", run: () => confirmRemove() },
-  ]);
+  ], [{ label: `Delete ${count} tasks…`, icon: ic("lucide:trash-2"), shortcut: "Del", className: "danger", run: () => confirmRemove() }], `${count} tasks`));
 }
 
 /** A dependency arrow: its type, its lag, or away with it. */
@@ -432,11 +443,30 @@ export function emptyMenu(x: number, y: number): void {
         pasteTasks();
       },
     },
+    {
+      label: "Select every task",
+      icon: ic("lucide:list-checks"),
+      shortcut: `${MOD} A`,
+      disabled: !project.tasks.length,
+      run: () => {
+        state.plan.selection = visibleTasks(project, { filter: state.plan.filter }).map((i) => project.tasks[i]!.id);
+        paint("planner");
+      },
+    },
     { separator: true },
     {
       label: "Zoom",
       icon: ic("lucide:zoom-in"),
-      submenu: () => GANTT_SCALES.map((scale) => ({ label: scale[0]!.toUpperCase() + scale.slice(1), className: view.scale === scale ? "on" : "", run: () => setScale(scale) })),
+      submenu: () => {
+        const at = GANTT_SCALES.indexOf(view.scale);
+        return [
+          // Ctrl + and Ctrl − step through the scales, as these do.
+          { label: "Zoom in", shortcut: `${MOD} +`, disabled: at <= 0, run: () => setScale(GANTT_SCALES[at - 1]!) },
+          { label: "Zoom out", shortcut: `${MOD} \u2212`, disabled: at >= GANTT_SCALES.length - 1, run: () => setScale(GANTT_SCALES[at + 1]!) },
+          { separator: true },
+          ...GANTT_SCALES.map((scale) => ({ label: scale[0]!.toUpperCase() + scale.slice(1), className: view.scale === scale ? "on" : "", run: () => setScale(scale) })),
+        ];
+      },
     },
     { label: "Scroll to today", icon: ic("lucide:locate-fixed"), run: () => scrollToToday() },
     {

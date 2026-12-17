@@ -229,3 +229,53 @@
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+
+/* What a plugin shows with api.ui.showHtml: reports, tables, diffs. */
+.plugin-html {
+  min-width: min(520px, 80vw);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.plugin-html table {
+  border-collapse: collapse;
+  margin: 0 0 10px;
+}
+
+.plugin-html th,
+.plugin-html td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-soft, var(--line));
+}
+
+.plugin-html th {
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.plugin-html h4 {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.plugin-html pre,
+.plugin-html code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.plugin-html pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.plugin-html mark {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}

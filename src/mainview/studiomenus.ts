@@ -1,4 +1,5 @@
 import { PALETTE, isBox, isLinkable, linkGeometry, type Hue } from "../shared/diagram";
+import { diagramElementName } from "../shared/blockitems";
 import { findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import { LAYOUTS } from "../shared/layout";
@@ -62,6 +63,8 @@ import { shapePreview } from "./palette";
 import { svgToPng } from "./raster";
 import { paint, rpc, state, studioOpen } from "./state";
 import { addAtViewCentre, itemLabel, paletteItemAt } from "./studiodrag";
+import { platformMenu } from "./itemactions";
+import { shapeRefs } from "./studioitems";
 
 /**
  * The studio's right-click menus: on a shape, on a connector, on the
@@ -204,25 +207,8 @@ function connectEntry(from: DiagramElement): MenuEntry | null {
   };
 }
 
-/** What a shape is called on screen, for "Connect to" and the label dialog. */
-function elementName(element: DiagramElement): string {
-  switch (element.kind) {
-    case "node":
-      return element.label.trim() || element.text.trim();
-    case "entity":
-      return element.name.trim();
-    case "zone":
-      return element.label.trim();
-    case "rack":
-      return element.title.trim();
-    case "text":
-      return element.text.trim().split("\n")[0] ?? "";
-    case "link":
-      return element.label.trim();
-    default:
-      return "";
-  }
-}
+/** What a shape is called on screen, for "Connect to" (shared with the platform's item labels). */
+const elementName = diagramElementName;
 
 function deleteEntry(): MenuEntry {
   return { label: "Delete", shortcut: "Del", className: "danger", run: () => deleteSelected() };
@@ -240,7 +226,9 @@ function shapeMenu(at: { x: number; y: number } | null): MenuEntry[] {
   const boxes = picked.filter(isBox);
   const allLocked = boxes.length > 0 && boxes.every(isLocked);
   const connectTo = only ? connectEntry(only) : null;
-  return [
+  // The platform's order (docs/PLATFORM.md, "Menus"): the shared verbs for the picked shapes (Open to the side,
+  // Open linked page, Show linked pages in the graph, Copy link to the shape…), the studio's own entries, Delete.
+  return platformMenu(shapeRefs(picked.map((element) => element.id)), "studio", { exclude: ["core.open"], danger: [deleteEntry()], own: [
     ...(only && only.kind !== "link" && only.kind !== "legend"
       ? [{ label: "Edit text", shortcut: "Enter", icon: iconSvg("lucide:type", 15), run: () => startEditing(only.id) }]
       : []),
@@ -277,9 +265,7 @@ function shapeMenu(at: { x: number; y: number } | null): MenuEntry[] {
           },
         ]
       : []),
-    { separator: true },
-    deleteEntry(),
-  ];
+  ] });
 }
 
 const ROUTES: { router: Router; label: string }[] = [
@@ -312,7 +298,7 @@ function arrowStyles(end: "arrowStart" | "arrowEnd", current: Arrow): MenuEntry[
 /** On one or more connectors. */
 function linkMenu(link: LinkElement): MenuEntry[] {
   const several = selected().filter((element) => element.kind === "link").length > 1;
-  return [
+  return platformMenu(shapeRefs(selected().map((element) => element.id)), "studio", { exclude: ["core.open"], danger: [deleteEntry()], own: [
     {
       label: "Edit label…",
       icon: iconSvg("lucide:type", 15),
@@ -366,9 +352,7 @@ function linkMenu(link: LinkElement): MenuEntry[] {
     { separator: true },
     { label: "Cut", shortcut: `${mod} X`, run: () => cutSelection() },
     { label: "Copy", shortcut: `${mod} C`, run: () => copySelection() },
-    { separator: true },
-    deleteEntry(),
-  ];
+  ] });
 }
 
 /** On the empty canvas, at drawing point `at`. */

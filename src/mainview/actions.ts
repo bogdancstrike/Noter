@@ -194,17 +194,22 @@ export function actionsFor(ctx: ActionContext, query: MenuQuery = {}): MenuEntry
   for (const action of applicableActions(ctx, query)) {
     if (group !== null && action.group !== group) out.push({ separator: true });
     group = action.group;
-    out.push({
-      label: actionTitle(action, ctx),
-      icon: iconMarkup(action.icon, 14),
-      hint: actionHint(action, ctx),
-      shortcut: action.shortcut,
-      keywords: action.keywords,
-      className: action.danger ? "danger" : undefined,
-      run: () => runAction(action, ctx),
-    });
+    out.push(actionEntry(action, ctx));
   }
   return out;
+}
+
+/** One action as a menu entry for `ctx` (no applicability check: the caller picked it from `applicableActions`). */
+export function actionEntry(action: Action, ctx: ActionContext): MenuEntry {
+  return {
+    label: actionTitle(action, ctx),
+    icon: iconMarkup(action.icon, 14),
+    hint: actionHint(action, ctx),
+    shortcut: action.shortcut,
+    keywords: action.keywords,
+    className: action.danger ? "danger" : undefined,
+    run: () => runAction(action, ctx),
+  };
 }
 
 /** How many non-danger buttons the bar shows (the danger one comes on top). */
@@ -479,4 +484,66 @@ export function registerCoreActions(ops: CoreOps): () => void {
   installedOps = ops;
   const disposers = coreActions(ops).map((action) => registerAction(action));
   return () => disposers.forEach((dispose) => dispose());
+}
+
+/* ------------------------------------------------------------------ *
+ * One order for every right-click menu
+ * ------------------------------------------------------------------ */
+
+/** Where a shared verb sits in a menu's lead: Open, Open to the side, an item's linked page, Show in graph, Copy link. */
+export type LeadSlot = "open" | "side" | "linked" | "graph" | "copy";
+
+export const LEAD_SLOTS: readonly LeadSlot[] = ["open", "side", "linked", "graph", "copy"];
+
+/**
+ * The shared verbs every right-click menu starts with, by slot, in this
+ * order (docs/PLATFORM.md, "Menus"). Any other "open" action (a
+ * plugin's) goes in the "linked" slot.
+ */
+export const LEAD_VERBS: Readonly<Record<LeadSlot, readonly string[]>> = {
+  open: ["core.open"],
+  side: ["core.open-side"],
+  linked: ["item.open-linked", "item.open-linked-side"],
+  graph: ["core.show-in-graph", "item.graph-linked"],
+  copy: ["core.copy", "item.copy-link"],
+};
+
+/** The lead slot of an action, or null when it is not a lead verb. */
+export function leadSlot(action: Pick<Action, "id" | "group">): LeadSlot | null {
+  for (const slot of LEAD_SLOTS) if (LEAD_VERBS[slot].includes(action.id)) return slot;
+  return action.group === "open" ? "linked" : null;
+}
+
+/** The applicable shared actions for one menu, cut into its parts. */
+export interface MenuPlan {
+  /** Open, Open to the side, Open linked page, Show in graph, Copy link, in that order: the top of the menu. */
+  lead: Action[];
+  /** The other shared actions with a selection-bar rank (Knowledge graph from these, Export…, Move into…), inline. */
+  inline: Action[];
+  /** The rest of the shared actions, in a "More actions" submenu. */
+  more: Action[];
+  /** The shared destructive actions (Delete…), last; left out when the feature has its own. */
+  danger: Action[];
+}
+
+/**
+ * Cuts `actions` (from `applicableActions`, so already in group order)
+ * into a menu's parts; the lead is in slot order, and in `LEAD_VERBS`'
+ * order inside a slot (a plugin's open actions after the core ones).
+ */
+export function planMenu(actions: readonly Action[]): MenuPlan {
+  const plan: MenuPlan = { lead: [], inline: [], more: [], danger: [] };
+  const rank = (action: Action) => {
+    const slot = leadSlot(action)!;
+    const at = LEAD_VERBS[slot].indexOf(action.id);
+    return LEAD_SLOTS.indexOf(slot) * 100 + (at >= 0 ? at : 50);
+  };
+  for (const action of actions) {
+    if (action.danger || action.group === "danger") plan.danger.push(action);
+    else if (leadSlot(action)) plan.lead.push(action);
+    else if (action.primary !== undefined) plan.inline.push(action);
+    else plan.more.push(action);
+  }
+  plan.lead.sort((a, b) => rank(a) - rank(b));
+  return plan;
 }

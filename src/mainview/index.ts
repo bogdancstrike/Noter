@@ -116,14 +116,13 @@ import { canUndoReplace, undoLastReplace } from "./replaceacross";
 import { registerReplaceActions } from "./replaceactions";
 import { attachHoverPreview } from "./hoverpreview";
 import { KEY_COMMANDS, commandForEvent, formatShortcut, keyLabel, normalizeAccelerator, onKeymapChange, withKey } from "./keymap";
+import { SURFACE_KEYS } from "./surfacekeys";
 
 const titlebar = document.getElementById("titlebar")!;
 const tabbar = document.getElementById("tabs")!;
 const sidebar = document.getElementById("sidebar")!;
 const docHost = document.getElementById("doc")!;
 const statusbar = document.getElementById("statusbar")!;
-
-const modKey = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl";
 
 /* ------------------------------------------------------------------ *
  * Menus
@@ -472,8 +471,7 @@ async function projectToolsDialog(): Promise<void> {
 function viewEntries(): MenuEntry[] {
   const notes = tabs.list();
   return [
-    { label: "Next page", run: () => stepPage(1) },
-    { label: "Previous page", run: () => stepPage(-1) },
+    { label: "Go to", submenu: goToEntries },
     ...(notes.length > 1
       ? ([
           { separator: true },
@@ -491,10 +489,10 @@ function viewEntries(): MenuEntry[] {
       label: "Diagram zoom",
       disabled: !studioOpen(),
       submenu: () => [
-        { label: "Zoom in", run: () => zoomBy(1.1) },
-        { label: "Zoom out", run: () => zoomBy(1 / 1.1) },
-        { label: "Actual size", run: () => setZoom(1) },
-        { label: "Fit diagram to window", run: zoomToFit },
+        { label: "Zoom in", shortcut: formatShortcut("Mod+="), run: () => zoomBy(1.1) },
+        { label: "Zoom out", shortcut: formatShortcut("Mod+-"), run: () => zoomBy(1 / 1.1) },
+        { label: "Actual size", shortcut: formatShortcut("Mod+0"), run: () => setZoom(1) },
+        { label: "Fit diagram to window", shortcut: formatShortcut("Mod+1"), run: zoomToFit },
       ],
     },
     { separator: true },
@@ -522,6 +520,18 @@ function viewEntries(): MenuEntry[] {
     { separator: true },
     { label: "Keyboard shortcuts", shortcut: keyLabel("shortcuts"), run: () => shortcutSheet() },
     { label: "Planner keyboard shortcuts", hint: `${keyLabel("shortcuts") ?? "F1"} inside the planner`, run: () => shortcutSheet(true) },
+  ];
+}
+
+/** View › Go to: the quick pickers (the palette's "Go to" commands), then a page at a time. */
+function goToEntries(): MenuEntry[] {
+  return [
+    { label: "Page\u2026", shortcut: keyLabel("go.page"), run: () => void goToPage() },
+    { label: "Heading on this page\u2026", shortcut: keyLabel("go.heading"), disabled: studioOpen() || plannerOpen(), run: () => void goToHeading() },
+    { label: "File in the vault\u2026", shortcut: keyLabel("go.file"), run: () => void openVaultFile() },
+    { separator: true },
+    { label: "Next page", run: () => stepPage(1) },
+    { label: "Previous page", run: () => stepPage(-1) },
   ];
 }
 
@@ -1518,16 +1528,18 @@ function typing(): boolean {
   );
 }
 
-type SheetGroup = { group: string; rows: [string, string][]; planner?: boolean };
+/** Keys as shown, what they do, and the button or menu entry that does the same (none: exempt). */
+type SheetRow = [string, string, string?];
+type SheetGroup = { group: string; rows: SheetRow[]; planner?: boolean };
 
 /** The keymap's commands, grouped, with the keys they have now (rebound ones included). */
 function keymapGroups(): SheetGroup[] {
-  const groups = new Map<string, [string, string][]>();
+  const groups = new Map<string, SheetRow[]>();
   for (const command of KEY_COMMANDS) {
     const keys = keyLabel(command.id);
     if (!keys) continue;
     if (!groups.has(command.group)) groups.set(command.group, []);
-    groups.get(command.group)!.push([keys, command.title]);
+    groups.get(command.group)!.push([keys, command.title, command.button]);
   }
   return [...groups].map(([group, rows]) => ({ group, rows }));
 }
@@ -1537,212 +1549,12 @@ function shortcutGroups(): SheetGroup[] {
   return [...keymapGroups(), ...SHORTCUTS];
 }
 
-/** Keys that belong to one surface or gesture, beside the keymap's commands. */
-const SHORTCUTS: SheetGroup[] = [
-  {
-    group: "Getting about",
-    rows: [
-      ["?", "Keyboard shortcuts (outside a text field)"],
-      [`${modKey} 1 … 9`, "Jump to a note by number"],
-      ["F6", "Between the page and its comments"],
-      ["Drag a page or tab onto the page", "Split view: drop on an edge, the centre, or a layout at the top"],
-      [`${modKey} hover`, "Preview a link: a page link, @mention or backlink (Esc closes)"],
-      ["/ on an empty line", "Pick a block to put there"],
-      ["Alt ⇧ ← → ↑ ↓ (page tree)", "Outdent, indent, move a page"],
-      ["↓, Enter or Space on a menu button", "Open its menu; the arrows move, Esc closes"],
-    ],
-  },
-  {
-    group: "Markdown",
-    rows: [
-      ["# / ## / ### then space", "Heading 1, 2, 3 (in a heading: change its level)"],
-      ["- / 1. / [ ] / > then space", "Bulleted, numbered or to-do list, quote"],
-      ["``` or ```lang, then Enter", "Code block (```mermaid, ```plantuml or ```c4 draws a diagram)"],
-      ["--- / | a | b |, then Enter", "Divider, or a table with that header"],
-      ["**b** *i* `c` ~~s~~ ==h==", "Bold, italic, code, strike, highlight"],
-      ["[text](https://…)", "A link"],
-      [`${modKey} Z right after`, "Back to the typed characters"],
-      ["Backspace at the start", "A heading, quote or list item back to text"],
-      [`${modKey} ⇧ V`, "Paste as plain text"],
-    ],
-  },
-  {
-    group: "Planner: tasks",
-    planner: true,
-    rows: [
-      ["Insert", "New task below the picked one"],
-      ["⇧ Insert", "New milestone below the picked one"],
-      ["Del / Backspace", "Delete the picked tasks (with their subtasks), or the picked link"],
-      ["F2, Enter, or just type", "Edit the picked task's name"],
-      ["Double-click a cell", "Edit that cell; dates drop a calendar down"],
-      ["↑ / ↓", "Pick the task above or below"],
-      ["⇧ ↑ / ⇧ ↓", "Extend the pick"],
-      ["Home / End", "Pick the first or last task"],
-      [`${modKey} click / ⇧ click`, "Add a task to the pick, or pick a run"],
-      [`${modKey} A`, "Pick every task on show"],
-      [`${modKey} D`, "Duplicate the picked tasks, subtasks and all"],
-      [`${modKey} C / ${modKey} X / ${modKey} V`, "Copy, cut, paste tasks after the pick"],
-      ["Menu key / ⇧ F10", "The picked task's menu"],
-      ["Esc", "Disarm Split, drop the pick, then close the planner"],
-    ],
-  },
-  {
-    group: "Planner: outline",
-    planner: true,
-    rows: [
-      ["Alt ⇧ → / Alt ⇧ ←", "Indent, outdent"],
-      ["Alt ⇧ ↑ / Alt ⇧ ↓", "Move among its siblings, subtasks and all"],
-      ["Alt → / Alt ←", "Unfold, fold the picked summary"],
-      ["Alt ⇧ −", "Fold the picked summaries"],
-      ["Alt ⇧ =", "Unfold the picked summaries, all levels"],
-      ["Alt ⇧ *", "Unfold everything"],
-      ["Drag a row", "Move it before or after a task, or onto one to put it inside"],
-      ["Pick rows, then drag", "Move them together, in order; Esc gives up"],
-    ],
-  },
-  {
-    group: "Planner: links",
-    planner: true,
-    rows: [
-      [`${modKey} F2`, "Link the picked tasks, in the order picked"],
-      [`${modKey} ⇧ F2`, "Remove their links"],
-      ["Drag a bar's dot onto a task", "Link them, finish to start"],
-      ["Click a link", "Pick it (Del removes it)"],
-      ["Double-click a link", "Set its type and lag"],
-    ],
-  },
-  {
-    group: "Planner: editing a cell",
-    planner: true,
-    rows: [
-      ["Enter / ⇧ Enter", "Save, and go to the row below or above"],
-      ["Tab / ⇧ Tab", "Save, and edit the next or previous column"],
-      ["Esc", "Leave the cell as it was"],
-      ["Alt ↓ in Start or Finish", "Into the calendar beside the cell"],
-      ["Duration", "5, 5d, 2w, 1.5d, 4h, 90m, 0 for a milestone"],
-      ["Start, Finish", "2026-10-19, 19.10.2026, 2026-10-19 13:00"],
-      ["Predecessors", "3, 5SS+2d, 7FF-4h — rows by number"],
-      ["Resource Names", "Ana, Dan[50%] — new names become resources"],
-    ],
-  },
-  {
-    group: "Planner: chart (mouse)",
-    planner: true,
-    rows: [
-      ["Drag a bar", "Move the task (an auto task gets start no earlier than)"],
-      ["Drag a bar's right or left end", "Change its finish or its start, and so its duration"],
-      ["Drag the handle at a bar's foot", "Set its % complete"],
-      ["Split, then click a bar", "Pause the task there"],
-      ["Double-click a bar", "Open its details"],
-      ["Right-click a row or a bar", "The task menu (a link, a heading or empty space have their own)"],
-      ["Click the Timeline strip", "Scroll the chart there"],
-    ],
-  },
-  {
-    group: "Planner: views and files",
-    planner: true,
-    rows: [
-      [`${modKey} + / ${modKey} −`, "Zoom in, zoom out (Day, Week, Month)"],
-      [`${modKey} F`, "Filter the tasks"],
-      [`${modKey} Z / ${modKey} ⇧ Z`, "Undo, redo"],
-      [`${modKey} S / ${modKey} ⇧ S`, "Save, save as (Noter note or MS Project XML)"],
-      [`${modKey} ⇧ N`, "New project plan"],
-      ["Date picker: arrows", "A day, or a week up and down"],
-      ["Date picker: Page Up / Page Down", "A month back or on"],
-      ["Date picker: Home / End", "Monday, Sunday of the week"],
-      ["Date picker: Enter / Esc", "Pick, close"],
-      ["? or F1", "This list"],
-      ["Tab, ← / →", "Between the toolbars, then along one; Enter or Space presses"],
-    ],
-  },
-  {
-    group: "Blocks",
-    rows: [
-      [`${modKey} C / ${modKey} X`, "Copy, cut the block the caret is in"],
-      [`${modKey} V`, "Paste blocks below it — any open note"],
-      [`${modKey} ⇧ V`, "Paste blocks while typing"],
-      [`${modKey} D`, "Duplicate the block"],
-      ["Drag ⠿", "Move a block; drop it on a page in the sidebar to send it there"],
-      [`${modKey}-drag`, "Copy instead of move — blocks, rows, columns, pages"],
-      ["Drag across blocks", "Pick every block from there to here; ⇧ click extends"],
-      [`${modKey} A`, "Pick every block (twice while typing)"],
-      [`${modKey} C / X / V / D`, "Copy, cut, paste over, duplicate the picked blocks"],
-      ["Del / Esc", "Delete the picked blocks, drop the pick"],
-      ["Right-click", "What the block, the words or the page offer"],
-    ],
-  },
-  {
-    group: "Timelines",
-    rows: [
-      ["Drag a bar", "Slide it along its row, or into another row"],
-      ["Drag a bar's end", "Stretch or shrink it"],
-      ["Drag across a row", "Draw a new bar; double-click drops a one-column one"],
-      [`${modKey}-drag a bar`, "Put down a copy"],
-      ["Drag ⠇", "Move the row"],
-      ["Esc", "Give the drag up"],
-    ],
-  },
-  {
-    group: "Table rows and columns",
-    rows: [
-      ["Click a grip", "Pick the row or column; ⇧ click extends"],
-      [`${modKey} C / ${modKey} X / ${modKey} V`, "Copy, cut, paste after the pick"],
-      [`${modKey} D / Del`, "Duplicate, delete the pick"],
-      ["Drag a grip", "Reorder, or drop into another table, a list, between blocks"],
-      [`${modKey} V in a cell`, "Copied rows land below it; spreadsheet cells fill from it"],
-    ],
-  },
-  {
-    group: "Selected words",
-    rows: [["Select words", "The toolbar: colour, highlight, tags, links"]],
-  },
-  {
-    group: "Diagram tools",
-    rows: [
-      ["V N E R T Z L H", "Select, node, entity, rack, text, zone, link, pan"],
-      ["C", "Wire with a cable: the last one picked, or automatic"],
-      ["Double-click", "Edit a heading"],
-      ["⇧ double-click", "Edit a node's body text"],
-      ["Enter", "Edit what is selected"],
-      ["Drag a blue dot", "Draw a link from that side"],
-      ["Drag with the link tool", "A line between nodes, or floating free"],
-      ["Drag a device in a picked rack", "Move it to another slot, or into another rack"],
-      ["Double-click a device", "Name it"],
-    ],
-  },
-  {
-    group: "Diagram editing",
-    rows: [
-      [`${modKey} C / ${modKey} X / ${modKey} V`, "Copy, cut, paste elements"],
-      [`${modKey} D`, "Duplicate"],
-      [`${modKey} A`, "Select everything"],
-      [`${modKey} G / ${modKey} ⇧ G`, "Group, ungroup"],
-      ["Del", "Delete"],
-      ["[ / ]", "Send to back, bring to front"],
-      ["Arrows", "Nudge by one grid step"],
-      ["⇧ arrows", "Nudge by five"],
-      ["Alt arrows", "Nudge by one unit"],
-      ["Esc", "Drop the selection, then close the diagram"],
-    ],
-  },
-  {
-    group: "While dragging",
-    rows: [
-      ["Alt", "Ignore the grid and the alignment guides"],
-      ["⇧ click", "Add to or remove from the selection"],
-    ],
-  },
-  {
-    group: "Getting around",
-    rows: [
-      ["Space-drag, middle-drag", "Pan"],
-      [`${modKey} wheel`, "Zoom"],
-      [`${modKey} 0 / ${modKey} 1`, "Actual size, fit to window"],
-      ["G", "Show or hide the grid"],
-      ["?", "This list"],
-    ],
-  },
-];
+/** Keys that belong to one surface or gesture, beside the keymap's commands (surfacekeys.ts). */
+const SHORTCUTS: SheetGroup[] = SURFACE_KEYS.map((group) => ({
+  group: group.group,
+  planner: group.planner,
+  rows: group.rows.map((row): SheetRow => [formatShortcut(row.keys), row.what, row.button]),
+}));
 
 /**
  * Words a row of the sheet is found by: its keys as shown, the same keys
@@ -2081,7 +1893,7 @@ document.addEventListener("keydown", (event) => void runBoundKey(event, true), t
 onKeymapChange(() => {
   paint("chrome");
   for (const el of document.querySelectorAll<HTMLElement>("[data-key-command]")) {
-    el.title = withKey(el.dataset.keyLabel ?? el.title, el.dataset.keyCommand!);
+    el.title = withKey(el.dataset.keyLabel ?? el.title, ...el.dataset.keyCommand!.split(","));
   }
 });
 

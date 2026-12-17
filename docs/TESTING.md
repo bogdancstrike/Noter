@@ -1,0 +1,153 @@
+# Testing
+
+Three kinds of tests, one command each:
+
+| What | Command | Where |
+| --- | --- | --- |
+| Unit and DOM tests | `bun test` | `src/**/*.test.ts` |
+| Coverage over all of `src/` | `bun run coverage` | `scripts/coverage.ts`, report in `coverage/` |
+| End-to-end, in the real app | `bun run e2e` | `src/e2e/`, `scripts/e2e.ts`, `src/bun/e2e.ts` |
+
+`bun test -t "name"` runs tests by name; `bun test src/shared` runs one folder.
+
+## How a test run is set up
+
+`bunfig.toml` preloads `test/preload.ts` before every test file. It does four
+things:
+
+0. **One fresh global per file.** The view's modules keep state and put
+   listeners on `document`, so two test files must never share a module
+   registry. `bun test --parallel` (and `--isolate`) give each file its own;
+   a plain `bun test` would not, and `bunfig.toml` has no switch for it, so
+   the preload re-runs a plain `bun test …` as `bun test --parallel …` (same
+   arguments) and exits with its code. On a 32-core machine the whole suite
+   takes about a second or two.
+1. **A scratch home folder.** `os.homedir()` and `$HOME`/`$XDG_*` point at
+   a new temporary folder, so nothing a test does can reach your real
+   `~/Noter`, `~/.config` or `~/.cache` (the Bun side builds those paths
+   from the home folder when it loads).
+2. **A DOM.** [happy-dom](https://github.com/capricorn86/happy-dom) is
+   registered globally, keeping Bun's own `fetch`, timers, `URL`, `Blob`,
+   streams and encoders. Layout is not computed (sizes and positions are
+   zero) and there is no canvas 2D context; tests that depend on geometry
+   stub it locally.
+3. **No Electrobun.** `electrobun/view` and `electrobun/bun` are replaced by
+   in-memory fakes (`test/fakes/`): no socket, window, FFI or native dialog
+   is ever opened.
+
+Tests never use the network or a GUI.
+
+## Unit tests
+
+Pure modules (`src/shared/`, most of `src/bun/`, `src/plugins/`) are tested
+directly: call them, check what comes back. Bun-side file operations run in
+temporary folders.
+
+The Bun process's RPC handlers (`src/bun/index.ts`) are tested in process:
+
+```ts
+import { realBun } from "../../test/fakes/backend";
+import { dialogs, windowCalls } from "../../test/fakes/electrobun-bun";
+
+const rpc = await realBun();                 // imports bun/index.ts with the fakes
+dialogs.open.push(["/tmp/x/plan.noter.html"]); // the next Open panel's answer
+const result = await rpc.handlers.requests.openFile({});
+```
+
+`dialogs.open` and `dialogs.message` queue the answers of the native Open
+panel and message box (an empty queue means "cancelled"); `windowCalls`
+records what was asked of the window (title, frame, zoom…).
+
+## DOM tests: the whole app in process
+
+`test/app.ts` boots the real view: it puts `src/mainview/index.html`'s body
+into the DOM and imports `src/mainview/index.ts`. Every request the view
+makes over RPC is answered by the **real** handler from `src/bun/index.ts`,
+in the same process, over the scratch home folder; a test can override any
+request instead.
+
+```ts
+import { beforeAll, expect, test } from "bun:test";
+import { backend, boot, click, key, settle, $ } from "../../../test/app";
+import { runCommand } from "../commands";
+import { state, tabs } from "../state";
+
+beforeAll(boot);
+
+test("Ctrl N opens a new note in a tab", async () => {
+  const before = tabs.list().length;
+  key("n", { ctrl: true });
+  await settle();
+  expect(tabs.list().length).toBe(before + 1);
+});
+
+test("a cancelled Open changes nothing", async () => {
+  backend.on("openFiles", () => ({ cancelled: true, opened: [], message: "" }));
+  await runCommand("menu.file.open-note");
+  expect(backend.callsTo("openFiles")).toHaveLength(1);
+});
+```
+
+- Modules a test imports after `boot()` are the same instances the app
+  uses, so a test can build a document through the state API
+  (`src/mainview/state.ts`), paint, and then drive the DOM.
+- Helpers in `test/app.ts`: `settle()` (let promises and zero-delay timers
+  run), `until(check)`, `$`, `$$`, `byText`, `click`, `contextMenu`,
+  `key(name, { ctrl, shift, alt })`, `type(input, value)`.
+- `backend.on(name, fn)` answers a request; `backend.callsTo(name)` lists
+  the params of every call; `sendToView(name, payload)` delivers a message
+  from Bun (`openPaths`, `systemScheme`, `command`).
+- Every command, including every menu entry, is in the registry
+  (`allCommands()`, `runCommand(id)` in `src/mainview/commands.ts`).
+
+A module can also be tested on its own without booting the app: import it,
+build the bit of DOM it needs, and check the result.
+
+## End-to-end tests
+
+`bun run e2e` builds the app and runs the scenarios in `src/e2e/` inside it,
+under a virtual X screen (Xvfb) with a fresh home folder. Input is real:
+keys and clicks go through X11's XTest extension, so they pass through GTK
+and WebKit as a person's would. Options: `--only "<text>"`, `--no-build`,
+`--out <dir>`. See the header of `scripts/e2e.ts`.
+
+## Coverage
+
+```sh
+bun run coverage            # run the suite with coverage, then report
+bun run coverage --report   # report on the last run (coverage/lcov.info)
+bun run coverage --min=95   # exit 1 below 95% of lines
+```
+
+`bun test --coverage` lists only the files some test loaded, so a file no
+test imports would silently drop out of the total. `scripts/coverage.ts`
+lists every `src/**/*.ts` instead and counts a file missing from the report
+as 0% (its non-blank, non-comment lines). `src/allmodules.test.ts` imports
+every module, so normally every number is Bun's own. The report prints the
+files with the most uncovered lines, the totals for lines and functions,
+and writes `coverage/summary.json`; `coverage/lcov.info` is there for
+editors and CI tools.
+
+What is not measured, and why:
+
+| Path | Why |
+| --- | --- |
+| `src/e2e/**` | The end-to-end scenarios: test code that runs inside the real app (`bun run e2e`). |
+| `src/bun/e2e.ts` | The Bun half of the end-to-end harness: real X11 input (libXtst through `bun:ffi`) and ffmpeg screenshots, which need a display. Its message bridge is still unit-tested (`src/bun/e2e.test.ts`). |
+
+The process entry points are measured like everything else: the view's
+(`src/mainview/index.ts`) through the booted app, the Bun process's
+(`src/bun/index.ts`) through `realBun()`, and the canvas view's
+(`src/canvasview/index.ts`) with Excalidraw replaced by a stand-in.
+
+## Writing tests
+
+- Test behaviour: the DOM a click produces, the document after a key, the
+  request the view sent. A loop that runs every entry of a menu and checks
+  that none fails is a useful extra, not a substitute.
+- Name a test file after its module (`foo.test.ts`, or
+  `foo.<topic>.test.ts` when it grows); whole-app tests live in
+  `src/mainview/app/`.
+- No sleeps: `await settle()` or `await until(() => …)`.
+- Keep a file under a few seconds; the suite should stay well under two
+  minutes.

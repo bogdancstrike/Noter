@@ -948,3 +948,11 @@ button.embed__link:focus-visible .embed__title {
 .hoverpreview__more {
   margin-top: 8px;
 }
+
+/* A row's page in the one Selection (Ctrl or Shift click): docs/PLATFORM.md. */
+.base__open.is-picked {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}

@@ -1,0 +1,101 @@
+import { describe, expect, test } from "bun:test";
+import { diagramBlock, emptyDoc, newPage, paragraph, projectBlock, sequenceBlock } from "./document";
+import { emptyDiagram, makeNode } from "./diagram";
+import { starterProject } from "./project";
+import { emptySequence } from "./sequence";
+import {
+  DOC_SCRIPT_ID,
+  fromHtml,
+  isNoterFile,
+  normalizeDiagram,
+  normalizeDoc,
+  normalizeProject,
+  normalizeSequence,
+  toJson,
+  toSvg,
+} from "./serialize";
+
+describe("reading saved notes, more", () => {
+  test("a document script holding broken JSON gives no note", () => {
+    const html = `<html><body><script type="application/json" id="${DOC_SCRIPT_ID}">{ not json</script></body></html>`;
+    expect(fromHtml(html)).toBeNull();
+  });
+
+  test("a diagram element of an unknown kind is dropped; known ones kept", () => {
+    const diagram = normalizeDiagram({
+      elements: [
+        { kind: "hologram", id: "h1" },
+        { kind: "node", id: "n1", label: "Web", x: 0, y: 0, w: 100, h: 50 },
+      ],
+    });
+    expect(diagram.elements.map((e) => e.kind)).toEqual(["node"]);
+  });
+
+  test("a sequence divider keeps its label and id", () => {
+    const sequence = normalizeSequence({
+      actors: [{ id: "a", name: "A" }],
+      steps: [{ kind: "divider", id: "dv1", label: "Later" }, { kind: "divider", label: "" }],
+    });
+    const [first, second] = sequence.steps;
+    expect(first).toMatchObject({ kind: "divider", id: "dv1", label: "Later" });
+    expect(second!.kind).toBe("divider");
+    expect(second!.id).not.toBe("");
+  });
+
+  test("a plan keeps a valid baseline and its labelled properties", () => {
+    const project = normalizeProject({
+      start: "2026-10-05",
+      tasks: [
+        { id: "t1", name: "A", start: "2026-10-05", duration: 1, baseline: { start: "2026-10-05", finish: "2026-10-06" } },
+        { id: "t2", name: "B", start: "2026-10-05", duration: 1, baseline: { start: "nope", finish: "2026-10-06" } },
+      ],
+      properties: [{ label: "Owner", value: "Ann" }, { label: "", value: "x" }, null, { label: "Code", value: 7 }],
+    });
+    expect(project.tasks[0]!.baseline).toEqual({ start: "2026-10-05", finish: "2026-10-06" });
+    expect(project.tasks[1]!.baseline).toBeNull();
+    expect(project.properties).toEqual([{ label: "Owner", value: "Ann" }, { label: "Code", value: "" }]);
+  });
+
+  test("a heading of an impossible level becomes level 2; unknown blocks are dropped", () => {
+    const doc = normalizeDoc({
+      title: "T",
+      pages: [{ title: "P", blocks: [{ kind: "heading", level: 7, html: "Hi" }, { kind: "spaceship" }, { kind: "paragraph", html: "x" }] }],
+    })!;
+    const blocks = doc.pages[0]!.blocks;
+    expect(blocks.map((b) => b.kind)).toEqual(["heading", "paragraph"]);
+    expect(blocks[0]!.kind === "heading" && blocks[0]!.level).toBe(2);
+  });
+});
+
+describe("side exports", () => {
+  test("toSvg draws the named plan, a sequence, or an empty diagram", () => {
+    const doc = emptyDoc();
+    const plan = projectBlock(starterProject("2026-10-05"));
+    const seq = sequenceBlock(emptySequence());
+    doc.pages = [newPage("P", [paragraph("x"), plan, seq])];
+    // No id: the first drawing, which a plan is not.
+    expect(toSvg(doc)).toContain(">request<");
+    expect(toSvg(doc, plan.id)).toContain("noter-gantt-svg");
+    expect(toSvg(doc, seq.id)).toBe(toSvg(doc));
+    const empty = emptyDoc();
+    expect(toSvg(empty)).toMatch(/^<svg/);
+    const diagram = emptyDiagram();
+    diagram.elements = [makeNode({ label: "Box" })];
+    empty.pages = [newPage("D", [diagramBlock(diagram)])];
+    expect(toSvg(empty)).toContain("Box");
+  });
+
+  test("toJson is the note, indented, and reads back", () => {
+    const doc = emptyDoc("Round");
+    const json = toJson(doc);
+    expect(json).toContain('\n  "title": "Round"');
+    expect(normalizeDoc(JSON.parse(json))!.title).toBe("Round");
+  });
+
+  test("isNoterFile knows both Noter file kinds", () => {
+    expect(isNoterFile("a.noter.html")).toBe(true);
+    expect(isNoterFile("B.NOTER.JSON")).toBe(true);
+    expect(isNoterFile("a.html")).toBe(false);
+    expect(isNoterFile("noter.md")).toBe(false);
+  });
+});

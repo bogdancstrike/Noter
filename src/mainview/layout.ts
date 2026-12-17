@@ -207,7 +207,9 @@ function startResize(edge: ResizeEdge, down: MouseEvent): void {
     } finally {
       sending = false;
     }
-    if (wanted && !done) frame ||= requestAnimationFrame(flush);
+    // Let go while this one was in flight: the last position still goes.
+    if (wanted && done) void send();
+    else if (wanted) frame ||= requestAnimationFrame(flush);
   };
   const flush = () => {
     frame = 0;

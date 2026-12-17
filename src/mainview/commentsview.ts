@@ -52,6 +52,7 @@ import type { CommentThread, DocPage } from "../shared/types";
 import { registerCommand } from "./commands";
 import { quickPick } from "./commandpalette";
 import { h, menuAt, toast, type MenuEntry } from "./dom";
+import { keyLabel } from "./keymap";
 import { activeNoteKey } from "./platform";
 import { announce } from "./plannerdrag";
 import { reveal } from "./reveal";
@@ -837,6 +838,31 @@ async function goToComment(): Promise<void> {
   }
 }
 
+/**
+ * Brings the comments margin forward at a page's threads (anchored to
+ * `blockId`, else the page's first): what Find in notes and Analytics do
+ * after Reveal has opened the page, so a hit in a comment shows the
+ * comment, not only the words it is on. `matching` picks the thread
+ * whose remarks hold that text, when given.
+ */
+export function showThreadsAt(pageId: string, blockId: string | null, matching?: string): boolean {
+  const page = state.doc.pages.find((entry) => entry.id === pageId);
+  const threads = (page?.threads ?? []).filter((thread) => thread.comments.length);
+  if (!threads.length) return false;
+  const needle = matching?.toLowerCase();
+  const holds = (thread: CommentThread) => !needle || thread.comments.some((comment) => comment.text.toLowerCase().includes(needle));
+  const thread =
+    threads.find((entry) => (!blockId || entry.anchor.blockId === blockId) && holds(entry)) ??
+    threads.find((entry) => !blockId || entry.anchor.blockId === blockId) ??
+    threads[0]!;
+  if (thread.resolved) showResolved = true;
+  hidden = false;
+  activeId = thread.id;
+  paint("doc");
+  focusCard(thread.id);
+  return true;
+}
+
 function copyMarkdown(): void {
   const markdown = reviewMarkdown(state.doc);
   void navigator.clipboard
@@ -866,6 +892,9 @@ export function commentsViewEntries(): MenuEntry[] {
     { group: "Comments" },
     { label: "Show comments", className: !hidden ? "on" : "", disabled: !hasThreads(), run: () => setHidden(!hidden) },
     { label: "Show resolved comments", className: showResolved ? "on" : "", disabled: !threadCounts(currentPage()).resolved, run: () => setShowResolved(!showResolved) },
+    { separator: true },
+    { label: "Next comment", shortcut: keyLabel("comments.next"), disabled: !hasThreads(), run: () => stepComment(1) },
+    { label: "Previous comment", shortcut: keyLabel("comments.previous"), disabled: !hasThreads(), run: () => stepComment(-1) },
   ];
 }
 

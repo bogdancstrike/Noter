@@ -33,6 +33,13 @@
  * With `caret`, the caret goes to the start of the block's text (the
  * outline uses this, so you can type at a heading at once).
  *
+ * A block ref with an `item` (a board's card, a plan's task: shared/
+ * blockitems.ts) goes one step further: a feature that registered an
+ * item revealer for the block's kind (`registerItemReveal`: the planner
+ * opens at the task) takes over once the page is shown; otherwise the
+ * element inside the block marked `data-item="<id>"` (a card) is
+ * scrolled to and flashed.
+ *
  * Returns whether it got there. Folders and tags have nothing to open
  * yet and return false.
  */
@@ -56,6 +63,25 @@ export interface RevealOptions {
   pane?: "active" | "side";
   /** Put the caret at the start of the block's text. */
   caret?: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ * Items: features that know how to show one of their entries
+ * ------------------------------------------------------------------ */
+
+type ItemRevealer = (blockId: string, item: string) => boolean | Promise<boolean>;
+const itemRevealers = new Map<string, ItemRevealer>();
+
+/**
+ * Shows an item of a `kind` block exactly (the planner opens a plan at
+ * a task). Runs in the active pane, once the item's page is in front.
+ * Returns a function that removes it.
+ */
+export function registerItemReveal(kind: string, revealer: ItemRevealer): () => void {
+  itemRevealers.set(kind, revealer);
+  return () => {
+    if (itemRevealers.get(kind) === revealer) itemRevealers.delete(kind);
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -107,6 +133,15 @@ function flash(el: HTMLElement): void {
   window.setTimeout(() => el.classList.remove(cls), 1400);
 }
 
+/** A card (or any item) glows briefly and takes the focus, so the keyboard carries on from it. */
+function flashItem(el: HTMLElement): void {
+  el.classList.remove("is-flash-item");
+  void el.offsetWidth;
+  el.classList.add("is-flash-item");
+  window.setTimeout(() => el.classList.remove("is-flash-item"), 1400);
+  if (el.tabIndex >= 0) el.focus({ preventScroll: true });
+}
+
 function caretAtStart(el: HTMLElement): void {
   const field = el.querySelector<HTMLElement>('[contenteditable="true"]');
   if (!field) return;
@@ -131,12 +166,16 @@ export async function reveal(ref: ItemRef, options: RevealOptions = {}): Promise
   }
   let pageId = ref.kind === "note" ? session.pageId : ref.pageId;
   let blockId = ref.kind === "block" || ref.kind === "heading" ? ref.blockId : null;
+  let blockKind: string | null = null;
   if (blockId) {
     // A block may have moved since the ref was made; its page now is the one to open.
     const site = findBlock(session.doc, blockId);
-    if (site) pageId = site.page.id;
-    else blockId = null;
+    if (site) {
+      pageId = site.page.id;
+      blockKind = site.block.kind;
+    } else blockId = null;
   }
+  const item = ref.kind === "block" && blockId ? (ref.item ?? null) : null;
   if (!session.doc.pages.some((page) => page.id === pageId)) {
     toast("That page is no longer there.", "error");
     return false;
@@ -162,10 +201,24 @@ export async function reveal(ref: ItemRef, options: RevealOptions = {}): Promise
     state.blockId = blockId;
     paint("doc");
   }
+  const revealer = item && blockKind && !placed ? itemRevealers.get(blockKind) : undefined;
+  if (revealer && blockId && item) {
+    try {
+      if (await revealer(blockId, item)) return true;
+    } catch (error) {
+      console.error("an item revealer failed", error);
+    }
+  }
 
   const target = await waitFor(() => (blockId ? blockEl(blockId) : (docHost()?.querySelector<HTMLElement>(".sheet__head") ?? null)));
   if (!target) return true;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const itemEl = item ? target.querySelector<HTMLElement>(`[data-item="${CSS.escape(item)}"]`) : null;
+  if (itemEl) {
+    itemEl.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center", inline: "center" });
+    flashItem(itemEl);
+    return true;
+  }
   target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
   flash(target);
   if (options.caret && blockId) caretAtStart(target);

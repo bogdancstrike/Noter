@@ -202,7 +202,8 @@ export const CANVAS_PRINT_CSS = `
 export const CANVAS_TAG = "noter-canvas";
 
 export type CanvasTheme = "light" | "dark";
-export type CanvasMenuAction = "export-png" | "export-svg" | "export-html" | "export-pdf" | "close";
+/** The canvas's own menu entries that the editor carries out; "actions" opens the platform's shared actions for the pick. */
+export type CanvasMenuAction = "export-png" | "export-svg" | "export-html" | "export-pdf" | "close" | "actions";
 
 /** From the editor to the canvas view. */
 export type ToCanvas =
@@ -216,7 +217,9 @@ export type ToCanvas =
   /** Draw the scene now; answered by `exported` with the same id. */
   | { type: "export"; id: number; format: "svg" | "png"; dark: boolean }
   /** Send any change still waiting, and the SVG; answered by `flushed`. */
-  | { type: "flush"; id: number };
+  | { type: "flush"; id: number }
+  /** Pick this element and bring it into view (Reveal at a drawing's element). */
+  | { type: "reveal"; id: string };
 
 /** From the canvas view to the editor. */
 export type FromCanvas =
@@ -231,6 +234,8 @@ export type FromCanvas =
   | { type: "blur" }
   /** A shortcut that belongs to the app (save, open, close …), passed up. */
   | { type: "key"; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; altKey: boolean }
-  | { type: "menu"; action: CanvasMenuAction };
+  | { type: "menu"; action: CanvasMenuAction }
+  /** The elements picked changed (ids, in no order): the editor mirrors them into the app's Selection. */
+  | { type: "pick"; key: string; ids: string[] };
 
 export type CanvasEnvelope<T> = T & { tag: typeof CANVAS_TAG };

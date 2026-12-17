@@ -102,6 +102,7 @@ git clone https://github.com/bogdancstrike/Noter.git && cd Noter
 bun install
 bun run dev          # build and launch the app
 bun test             # the test suite
+bun run coverage     # coverage over all of src/ (docs/TESTING.md)
 bun run typecheck    # tsc --noEmit
 bun run build        # package into build/
 ```
@@ -162,6 +163,18 @@ anything takes you to the exact place, with the text highlighted.
   exports too.
 - **Explorer.** Expand a note to see its pages and headings. Select a
   heading to jump there, or use the filter to narrow the tree.
+- **Cards and tasks.** Board cards and plan tasks work like pages:
+  - `Ctrl`-click or `Shift`-click a card (or a base row) to add it to the selection.
+  - Right-click a card or task for the shared actions: **Open to the side**, **Open linked page** (the page a `[[link]]` or @mention in it names), **Show linked pages in the graph** and **Copy link**.
+  - Revealing a task opens the planner at that task.
+- **Go to anything** from the command palette (`Ctrl Shift P`):
+  - **Go to a card or task…**
+  - **Go to a board, plan or drawing…**
+- **One index.**
+  - **Find in notes** (`Ctrl Shift F`) also finds review comments and card descriptions. Opening a comment hit shows its thread.
+  - A `[[link]]` in a card, a task or a comment counts as a link in the graph and in backlinks.
+  - A page's **Linked from** list also shows links from other notes in the vault.
+  - **Analytics › Overview** lists the pages with open review comments.
 
 ### Writing
 
@@ -494,7 +507,7 @@ priority and hides hints in narrow windows.
   caret**, or *new page*, *new drawing*, *new graph*… to create one.
   **Highlight as** a language works on the selection, the code block, or
   every code block on the page. `Ctrl P` goes to a page, `Ctrl R` to a
-  heading, `Ctrl Alt P` to a file.
+  heading, `Ctrl Alt P` to a file (also **View › Go to**).
 - **Multiple cursors** in code blocks: `Ctrl D` next occurrence, `Alt F3`
   all occurrences, `Ctrl Shift L` split into lines, `Ctrl` click,
   `Alt` drag column selection, plus line moves, duplicate, comment and
@@ -506,10 +519,15 @@ priority and hides hints in narrow windows.
 ### Plugins
 
 - A small **plugin API**: register palette commands, code-block
-  languages and note templates; read and edit the selection or the
-  document as one undo step; prompts, pickers, toasts and per-plugin
-  settings.
-- **Seven built-in plugins**:
+  languages, note templates and page-header labels; read and edit the
+  selection (every cursor of a code block too) or the document as one
+  undo step; open pages and vault files, replace across notes with a
+  preview; prompts, pickers, toasts and per-plugin settings.
+- **36 built-in plugins**, inspired by Sublime Text packages and
+  Obsidian community plugins. Each is one group in the palette (type its
+  name) and one switch in **Settings › Plugins**; text commands work on
+  the selection, else the block, else the last code block, as one undo
+  step:
 
   | Plugin | What it adds |
   | --- | --- |
@@ -520,6 +538,35 @@ priority and hides hints in narrow windows.
   | `json-tools` | Format, minify, sort keys, validate; array of objects to table |
   | `encode` | Base64, URL and HTML encode/decode; SHA-1, SHA-256, SHA-512 |
   | `word-count` | Words, characters, lines, reading and speaking time |
+  | `line-tools` | Shuffle, join, split, sort by length or number, filter lines by text or regex, number lines, prefix/suffix |
+  | `wrap` | Hard-wrap at 72/80/100/N columns keeping lists and quotes; unwrap |
+  | `typography` | Smart quotes, dashes and ellipses, tidy spaces (selection or whole page) |
+  | `unicode` | Strip accents, normalize, remove invisible characters, transliterate, code points |
+  | `indentation` | Tabs ↔ spaces, reindent 2 ↔ 4, dedent, indent, outdent |
+  | `align` | Align on `=`, `:`, commas, pipes or any text (Sublime Alignment) |
+  | `markdown-text` | Format Markdown tables, sort lists with children, toggle tasks, renumber, shift headings |
+  | `outliner` | Move, indent, sort, check off list items with their children (Obsidian Outliner) |
+  | `advanced-tables` | Insert/delete/move rows and columns, sort by column, transpose, fill down, sum (Advanced Tables) |
+  | `linter` | Lint and fix heading levels, stray spaces, empty paragraphs, items and rows |
+  | `note-refactor` | Extract the selection or a block to a linked page; split at headings; merge pages |
+  | `copy-as` | Page, note, block or selection as Markdown, HTML or plain text; a `[[link]]` |
+  | `link-tools` | Paste a URL as a link, link the selection, bare URLs ↔ Markdown links, list or remove links |
+  | `daily-notes` | Previous/next daily note, the daily note for any day, link to one |
+  | `random-note` | A random page, a random page with a tag, a random vault note |
+  | `tag-wrangler` | Rename or merge tags in the note or across notes (with a preview); add/remove a page's tag |
+  | `statistics` | Note and page statistics; reading time and to-do progress in the page header |
+  | `diagram-snippets` | Mermaid, PlantUML and C4 starters; Excalidraw, diagram and sequence blocks |
+  | `regex-tools` | Regex tester with highlighted matches and groups; replace, extract, count, escape |
+  | `diff` | Compare selection ↔ clipboard, block ↔ block, page ↔ page; copy a unified diff |
+  | `data-formats` | XML/HTML format and minify, JSON ↔ YAML, JSON → TypeScript, query strings, JSON strings |
+  | `escape-hash` | MD5, CRC-32, Adler-32; hex, binary, ROT13/47; JS, C, shell and SQL escapes |
+  | `numbers` | Increment/decrement, a sequence over multiple cursors, sum/average, thousands separators, round |
+  | `calculator` | Evaluate maths in the selection or line by line, with variables; no `eval` |
+  | `natural-dates` | "next friday", "in 3 days", `@tomorrow` → dates |
+  | `date-format` | Dates in any moment-style format (Templater), ISO week, start/end of week |
+  | `timestamps` | Unix ↔ ISO 8601, a timestamp shown every way, now in any form |
+  | `color-tools` | Hex ↔ rgb() ↔ hsl(), lighten, darken, invert, mix, WCAG contrast |
+  | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
 
 - **User plugins**: one JavaScript file each in `~/Noter/plugins/<id>/`,
   reloaded with **Plugins: Reload**, turned on and off in
@@ -659,6 +706,11 @@ directly from the app.
 **Settings › Keyboard** lists every command and lets you rebind it. `Shift F1` opens the in-app **Documentation**, which has the list too. The planner has its own list under **Keys**. On macOS, read
 `Cmd` for `Ctrl`.
 
+Every shortcut is also a button: a menu entry, a toolbar button or a
+right-click entry does the same, and shows the key beside it (a test
+keeps it so). [`docs/SHORTCUTS.md`](docs/SHORTCUTS.md) lists every key
+with where its button is.
+
 **Notes and the app**
 
 | Keys | Does |
@@ -708,7 +760,8 @@ directly from the app.
 
 **Code blocks**: `Ctrl D`, `Alt F3`, `Ctrl Shift L`, `Ctrl` click,
 `Alt` drag, `Ctrl Alt ↑ ↓`, `Ctrl /`, `Ctrl Shift K`, `Ctrl Shift ↑ ↓`,
-`Ctrl Shift D`, `Ctrl L` — see [`docs/CODE-BLOCKS.md`](docs/CODE-BLOCKS.md).
+`Ctrl Shift D`, `Ctrl L` (also the block's **Selection** menu) — see
+[`docs/CODE-BLOCKS.md`](docs/CODE-BLOCKS.md).
 
 **Diagram studio**
 
@@ -750,6 +803,7 @@ directly from the app.
 | [`docs/SEARCH.md`](docs/SEARCH.md) | Find bar, Find in notes, the index |
 | [`docs/BASES-EMBEDS-GRAPH.md`](docs/BASES-EMBEDS-GRAPH.md) | Embeds, Bases and the graph view |
 | [`docs/CODE-BLOCKS.md`](docs/CODE-BLOCKS.md) | Code blocks, languages, multiple cursors |
+| [`docs/SHORTCUTS.md`](docs/SHORTCUTS.md) | Every keyboard shortcut and the button or menu entry that does the same |
 | [`docs/PLUGINS.md`](docs/PLUGINS.md) | Command palette, plugin API, built-in plugins, CLI |
 | [`docs/CANVAS.md`](docs/CANVAS.md) | The Excalidraw canvas |
 | [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md) | Project plans: open an `.mpp`, edit, save, export |
@@ -813,7 +867,9 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | Task | How |
 | --- | --- |
 | Run the app | `bun run dev` |
-| Tests | `bun test` (one by name: `bun test -t "name"`) |
+| Tests | `bun test` (one by name: `bun test -t "name"`); the whole app runs in process under happy-dom ([TESTING.md](docs/TESTING.md)) |
+| Coverage | `bun run coverage`: lines and functions over all of `src/` ([TESTING.md](docs/TESTING.md#coverage)) |
+| End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |

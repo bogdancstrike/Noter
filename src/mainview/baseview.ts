@@ -22,6 +22,8 @@ import { h, menu, modal, select, type MenuEntry } from "./dom";
 import { pickTarget } from "./embedview";
 import { baseBoardView, prepareBaseBoard } from "./kanban";
 import { goTo } from "./navigate";
+import { wirePick } from "./itemactions";
+import { activeNoteKey } from "./platform";
 import { begin, commit, currentPage, edit, state } from "./state";
 
 /**
@@ -297,6 +299,17 @@ function table(block: BaseBlock, result: BaseResult): HTMLElement {
   return h("div.base__scroll", {}, h("table.base__table", {}, h("thead", {}, header), ...bodies));
 }
 
+/**
+ * A row's page: a click opens it; Ctrl or Shift click picks it into the
+ * one Selection, and right-click offers the shared actions (Open to the
+ * side, Show in graph, Export, Copy link…), as in the explorer.
+ */
+function pageButton(tag: string, pageId: string, title: string): HTMLElement {
+  const button = h(tag, { text: title, title: "Open this page (Ctrl click to select it)" });
+  wirePick(button, { kind: "page", note: activeNoteKey(), pageId }, "base", () => goTo(pageId));
+  return button;
+}
+
 function tableRow(columns: BaseColumn[], row: BaseRow): HTMLElement {
   return h(
     "tr",
@@ -306,11 +319,7 @@ function tableRow(columns: BaseColumn[], row: BaseRow): HTMLElement {
         return h(
           "td.base__titlecell",
           {},
-          h("button.base__open", {
-            text: row.title,
-            title: "Open this page",
-            onClick: () => goTo(row.pageId),
-          }),
+          pageButton("button.base__open", row.pageId, row.title),
         );
       }
       const cell = h("td", { text: row.cells[index] ?? "" });
@@ -382,7 +391,7 @@ function cards(columns: BaseColumn[], rows: BaseRow[]): HTMLElement {
       h(
         "li.base__card",
         {},
-        h("button.base__open.base__cardtitle", { text: row.title, title: "Open this page", onClick: () => goTo(row.pageId) }),
+        pageButton("button.base__open.base__cardtitle", row.pageId, row.title),
         h(
           "dl.base__cardfields",
           {},

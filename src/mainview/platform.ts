@@ -17,6 +17,7 @@
  * - `confirmDeleteDialog`: the one confirmation every delete of pages
  *   or files goes through (Cancel focused; Enter alone never deletes).
  */
+import { findItem } from "../shared/blockitems";
 import { newGraphPage } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import { describeRefs, hasNote, noteFileName, sameNote, type ItemRef, type NoteKey } from "../shared/itemref";
@@ -25,12 +26,14 @@ import { plainText } from "../shared/richtext";
 import { actionBarFor, actionsFor, registerCoreActions, type ActionContext, type CoreOps } from "./actions";
 import { addCommandSource } from "./commands";
 import { h, menu, modal, toast, type MenuEntry } from "./dom";
+import { formatShortcut } from "./keymap";
 import { openGraph } from "./graphview";
 import { reveal } from "./reveal";
 import { clearSelection, pruneSelection, selection, selectModeOn, setSelectMode, type Surface } from "./selection";
 import { moveSelectionInto } from "./sidebar";
 import { allNotes, pages, state, tabs, type Session } from "./state";
 import { movePathsInto, trashPaths } from "./vaultview";
+import { installItemActions, platformMenu } from "./itemactions";
 
 /* ------------------------------------------------------------------ *
  * Refs for what is open
@@ -77,6 +80,8 @@ export function refTitle(ref: ItemRef): string | null {
   if (ref.kind === "page") return page ? page.title || "Untitled page" : null;
   const block = page?.blocks.find((entry) => entry.id === ref.blockId);
   if (!block) return null;
+  // A board's card, a plan's task: its own title.
+  if (ref.kind === "block" && ref.item) return findItem(block, ref.item)?.label ?? null;
   return "html" in block && typeof block.html === "string" ? plainText(block.html).slice(0, 80) || null : null;
 }
 
@@ -89,25 +94,19 @@ export function currentContext(surface: Surface, refs: readonly ItemRef[] = sele
  * Menus and the selection bar
  * ------------------------------------------------------------------ */
 
-/** The right-click menu over picked things (and the bar's "More"). */
+/** The right-click menu over picked things (and the bar's "More"), in the order every menu uses (`platformMenu`). */
 export function selectionMenu(surface: Surface): MenuEntry[] {
-  return actionsFor(currentContext(surface), { heading: `${describeRefs(selection())} selected` });
-}
-
-/**
- * What a single row's own menu appends: the shared actions for a
- * one-item selection, minus the ids its own entries already cover.
- */
-export function itemActionEntries(ref: ItemRef, surface: Surface, exclude: string[]): MenuEntry[] {
-  const entries = actionsFor(currentContext(surface, [ref]), { exclude: ["core.clear", ...exclude] });
-  return entries.length ? [{ separator: true }, ...entries] : [];
+  return platformMenu(selection(), surface, {
+    heading: `${describeRefs(selection())} selected`,
+    own: [{ label: "Clear the selection", shortcut: "Esc", keywords: "deselect none unselect", run: () => clearSelection(surface) }],
+  });
 }
 
 /**
  * The bar at the foot of the explorer while things are picked (or in
  * select mode): how many, the primary actions, More, and Done.
  */
-export function selectionBar(surface: Surface): HTMLElement | null {
+export function selectionBar(surface: Surface, selectAll?: () => void): HTMLElement | null {
   const refs = selection();
   if (!refs.length && !selectModeOn()) return null;
   const none = !refs.length;
@@ -128,6 +127,14 @@ export function selectionBar(surface: Surface): HTMLElement | null {
         onClick: () => button.run(),
       }),
     ),
+    selectAll
+      ? h("button.selbar__btn", {
+          html: iconSvg("lucide:check-check", 14),
+          title: `Select every page (${formatShortcut("Mod+A")} on a page row)`,
+          "aria-label": "Select every page",
+          onClick: () => selectAll(),
+        })
+      : null,
     h("button.selbar__btn", {
       html: iconSvg("lucide:ellipsis", 14),
       title: "More actions",
@@ -260,6 +267,11 @@ function stillThere(ref: ItemRef): boolean {
   // still real: the workspace index knows it, and the actions that take
   // vault refs work on it. Only an unsaved note that was closed is gone.
   if (!session) return !!ref.note.path;
+  if (ref.kind === "block" && ref.item) {
+    // A card or task that was deleted is gone, though its board is still there.
+    const block = session.doc.pages.find((page) => page.id === ref.pageId)?.blocks.find((entry) => entry.id === ref.blockId);
+    return !!block && !!findItem(block, ref.item);
+  }
   return session.doc.pages.some((page) => page.id === ref.pageId);
 }
 
@@ -303,6 +315,8 @@ export function installPlatform(hooks: PlatformHooks): void {
     clearSelection: () => clearSelection("app"),
   };
   registerCoreActions(ops);
+  // Cards and tasks as platform things: their shared actions, Reveal into the planner, palette commands.
+  installItemActions();
   // The palette's "Selection" group: the same actions, while something is picked.
   addCommandSource(() => {
     pruneGone();

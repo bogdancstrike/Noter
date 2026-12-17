@@ -38,7 +38,8 @@ export function commandPaletteOpen(): boolean {
   return open !== null;
 }
 
-function captureFocus(): Restore {
+/** The focused field and its selection, to give back after a dialog (the palette, a plugin prompt). */
+export function captureFocus(): Restore {
   const element = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const restore: Restore = { element, range: null, start: null, end: null };
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -51,7 +52,8 @@ function captureFocus(): Restore {
   return restore;
 }
 
-function restoreFocus(restore: Restore): void {
+/** Gives the focus and the selection `captureFocus` took back to the field, if it is still there. */
+export function restoreFocus(restore: Restore): void {
   const { element } = restore;
   if (!element || !element.isConnected) return;
   element.focus({ preventScroll: true });

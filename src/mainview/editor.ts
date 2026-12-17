@@ -13,6 +13,7 @@ import {
 import { openFindBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
 import { addPropertyButton, breadcrumb, linksPanel, propertiesPanel } from "./pageheader";
+import { pageBadgeText, setPageBadgeRefresh } from "./pagebadges";
 import { blockPickerEntries } from "./blockpicker";
 import { pageMenuEntries } from "./sidebar";
 import { fitCanvas } from "../shared/diagram";
@@ -51,7 +52,7 @@ import { isCanvasPage } from "../shared/canvas";
 import { copyBlockLink, embedBlockView, embedElsewhere, insertEmbed, repoint } from "./embedview";
 import { goTo } from "./navigate";
 import { attachAutocomplete } from "./autocomplete";
-import { attachMarkdown } from "./markdowninput";
+import { attachMarkdown, pastePlainText } from "./markdowninput";
 import { mermaidView } from "./mermaidview";
 import { addComment, commentsButton, installComments, prepareComments, withComments } from "./commentsview";
 import { stripCommentSpans } from "../shared/comments";
@@ -64,6 +65,7 @@ import {
   setTextColour,
 } from "./format";
 import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import { formatShortcut, keyLabel, withKey } from "./keymap";
 import {
   begin,
   blockRange,
@@ -266,8 +268,8 @@ function onContextMenu(event: MouseEvent): void {
       event.preventDefault();
       const picked = !!window.getSelection()?.toString();
       menuAt(event.clientX, event.clientY, [
-        { label: "Cut", shortcut: `${modKey}+X`, disabled: !picked, run: () => document.execCommand("cut") },
-        { label: "Copy", shortcut: `${modKey}+C`, disabled: !picked, run: () => document.execCommand("copy") },
+        { label: "Cut", shortcut: keyLabel("edit.cut"), disabled: !picked, run: () => document.execCommand("cut") },
+        { label: "Copy", shortcut: keyLabel("edit.copy"), disabled: !picked, run: () => document.execCommand("copy") },
         ...pageMenuEntries(currentPage()),
       ]);
       return;
@@ -282,8 +284,8 @@ function onContextMenu(event: MouseEvent): void {
       event.clientY,
       [
         ...(clip ? [{ label: `Paste ${clipLabel(clip)}`, icon: iconSvg("lucide:clipboard", 15), run: () => blockOps.paste(last, true) }] : []),
-        { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
-        { label: "Find on this page", shortcut: `${modKey}+F`, run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })) },
+        { label: "Select every block", shortcut: keyLabel("edit.selectAll"), run: () => blockRange.all() },
+        { label: "Find on this page", shortcut: keyLabel("find"), run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })) },
         ...blockPickerEntries({ afterId: last, opened: openPicked, embed: insertEmbed }),
       ],
       { filter: true, placeholder: "Add a block…" },
@@ -473,10 +475,10 @@ function positionToolbar(): void {
 }
 
 function buildToolbar(): HTMLElement {
-  const command = (name: string, label: string, title: string) =>
+  const command = (name: string, label: string, title: string, keyId?: string) =>
     h("button.fmt__btn", {
       html: label,
-      title,
+      title: keyId ? withKey(title, keyId) : title,
       onMouseDown: (event: MouseEvent) => {
         event.preventDefault();
         document.execCommand(name);
@@ -513,9 +515,9 @@ function buildToolbar(): HTMLElement {
     h(
       "div.fmt__row",
       {},
-      command("bold", "<b>B</b>", "Bold"),
-      command("italic", "<i>I</i>", "Italic"),
-      command("underline", "<u>U</u>", "Underline"),
+      command("bold", "<b>B</b>", "Bold", "text.bold"),
+      command("italic", "<i>I</i>", "Italic", "text.italic"),
+      command("underline", "<u>U</u>", "Underline", "text.underline"),
       command("strikeThrough", "<s>S</s>", "Strike through"),
       h("button.fmt__btn", {
         html: "<code>&lt;&gt;</code>",
@@ -540,7 +542,7 @@ function buildToolbar(): HTMLElement {
       h("span.fmt__sep", {}),
       h("button.fmt__btn", {
         html: iconSvg("lucide:message-square", 13),
-        title: `Add comment (${modKey} Alt M)`,
+        title: withKey("Add comment", "comments.add"),
         onMouseDown: (event: MouseEvent) => {
           event.preventDefault();
           hideToolbar();
@@ -800,14 +802,14 @@ function blockMenuEntries(block: Block): MenuEntry[] {
     { separator: true },
     { label: "Move up", run: () => blockOps.move(block.id, -1) },
     { label: "Move down", run: () => blockOps.move(block.id, 1) },
-    { label: "Duplicate", shortcut: `${modKey}+D`, run: () => blockOps.duplicate(block.id) },
+    { label: "Duplicate", shortcut: keyLabel("edit.duplicate"), run: () => blockOps.duplicate(block.id) },
     { separator: true },
     { label: "Copy", run: () => blockOps.copy(block.id) },
     { label: "Cut", run: () => blockOps.cut(block.id) },
     ...pasteEntries(block),
     { separator: true },
     { label: "Insert a block below\u2026", run: () => insertMenuAt(block.id) },
-    { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
+    { label: "Select every block", shortcut: keyLabel("edit.selectAll"), run: () => blockRange.all() },
     { separator: true },
     { label: "Delete", className: "danger", run: () => blockOps.remove(block.id) },
   ];
@@ -818,20 +820,20 @@ function rangeMenuEntries(): MenuEntry[] {
   const count = blockRange.ids().length;
   const clip = clipboard.held();
   return [
-    { label: `Copy ${count} blocks`, shortcut: `${modKey}+C`, run: () => blockRange.copy() },
-    { label: `Cut ${count} blocks`, shortcut: `${modKey}+X`, run: () => blockRange.cut() },
+    { label: `Copy ${count} blocks`, shortcut: keyLabel("edit.copy"), run: () => blockRange.copy() },
+    { label: `Cut ${count} blocks`, shortcut: keyLabel("edit.cut"), run: () => blockRange.cut() },
     {
       label: clip ? `Paste ${clipLabel(clip)} over them` : "Paste over them",
-      shortcut: `${modKey}+V`,
+      shortcut: keyLabel("edit.paste"),
       disabled: !clip,
       run: () => blockRange.paste(),
     },
-    { label: "Duplicate them", shortcut: `${modKey}+D`, run: () => blockRange.duplicate() },
+    { label: "Duplicate them", shortcut: keyLabel("edit.duplicate"), run: () => blockRange.duplicate() },
     { separator: true },
     { label: "Move up", run: () => blockRange.move(-1) },
     { label: "Move down", run: () => blockRange.move(1) },
     { separator: true },
-    { label: "Select every block", shortcut: `${modKey}+A`, run: () => blockRange.all() },
+    { label: "Select every block", shortcut: keyLabel("edit.selectAll"), run: () => blockRange.all() },
     { label: "Clear the selection", shortcut: "Esc", run: () => blockRange.clear() },
     { separator: true },
     { label: `Delete ${count} blocks`, className: "danger", run: () => blockRange.remove() },
@@ -862,14 +864,14 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
   if (picked && rich) {
     entries.push(
       { label: "Highlight", icon: ic("lucide:highlighter"), run: () => wrapSelection("mark") },
-      { label: "Bold", icon: ic("lucide:bold"), shortcut: `${modKey}+B`, run: () => runFormat("bold") },
-      { label: "Italic", icon: ic("lucide:italic"), shortcut: `${modKey}+I`, run: () => runFormat("italic") },
+      { label: "Bold", icon: ic("lucide:bold"), shortcut: keyLabel("text.bold"), run: () => runFormat("bold") },
+      { label: "Italic", icon: ic("lucide:italic"), shortcut: keyLabel("text.italic"), run: () => runFormat("italic") },
       { label: "Link to a page\u2026", icon: ic("lucide:link-2"), run: () => linkToPage(field, range) },
       {
         label: "Format",
         icon: ic("lucide:type"),
         submenu: () => [
-          { label: "Underline", shortcut: `${modKey}+U`, run: () => runFormat("underline") },
+          { label: "Underline", shortcut: keyLabel("text.underline"), run: () => runFormat("underline") },
           { label: "Strikethrough", run: () => runFormat("strikeThrough") },
           { label: "Inline code", icon: ic("lucide:code"), run: () => wrapSelection("code") },
           { label: "Link to a web address\u2026", icon: ic("lucide:link"), run: () => askForLink() },
@@ -881,7 +883,7 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
       {
         label: "Add comment",
         icon: ic("lucide:message-square"),
-        shortcut: `${modKey}+Alt+M`,
+        shortcut: keyLabel("comments.add"),
         run: () => {
           // The menu may have taken the selection: put it back first.
           if (range) {
@@ -899,21 +901,22 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
   entries.push(
     ...(picked
       ? [
-          { label: "Cut", icon: ic("lucide:scissors"), shortcut: `${modKey}+X`, run: () => document.execCommand("cut") },
-          { label: "Copy", icon: ic("lucide:copy"), shortcut: `${modKey}+C`, run: () => document.execCommand("copy") },
+          { label: "Cut", icon: ic("lucide:scissors"), shortcut: keyLabel("edit.cut"), run: () => document.execCommand("cut") },
+          { label: "Copy", icon: ic("lucide:copy"), shortcut: keyLabel("edit.copy"), run: () => document.execCommand("copy") },
         ]
       : []),
-    { label: "Paste", icon: ic("lucide:clipboard"), shortcut: `${modKey}+V`, run: () => void pasteText(field) },
+    { label: "Paste", icon: ic("lucide:clipboard"), shortcut: keyLabel("edit.paste"), run: () => void pasteText(field) },
+    ...(rich ? [{ label: "Paste as plain text", shortcut: formatShortcut("Mod+Shift+V"), run: () => void pastePlainText(field) }] : []),
     ...(picked
       ? [{ label: "Delete", icon: ic("lucide:x"), shortcut: "Del", run: () => runFormat("delete") }]
-      : [{ label: "Select all", shortcut: `${modKey}+A`, run: () => selectAllIn(field) }]),
+      : [{ label: "Select all", shortcut: keyLabel("edit.selectAll"), run: () => selectAllIn(field) }]),
     { separator: true },
     {
       label: picked ? `Search for \u201c${quoted}\u201d` : "Search",
       icon: ic("lucide:search"),
       submenu: () => [
-        { label: "On this page", shortcut: `${modKey}+F`, run: () => openFindBar() },
-        { label: "In every note\u2026", shortcut: `${modKey}+\u21e7+F`, run: () => openFindInNotes(picked ? text : undefined) },
+        { label: "On this page", shortcut: keyLabel("find"), run: () => openFindBar() },
+        { label: "In every note\u2026", shortcut: keyLabel("find.notes"), run: () => openFindInNotes(picked ? text : undefined) },
       ],
     },
   );
@@ -1433,15 +1436,15 @@ function tableBlock(block: TableBlock): HTMLElement {
               ? `${mine.axis === "row" ? "Row" : "Column"} ${span[0]! + 1}`
               : `${mine.axis === "row" ? "Rows" : "Columns"} ${span[0]! + 1}\u2013${span[1]! + 1}`,
         }),
-        h("button.btn.btn--tiny", { text: "Copy", title: `Copy (${modKey} C)`, onClick: () => tableOps.copy() }),
-        h("button.btn.btn--tiny", { text: "Cut", title: `Cut (${modKey} X)`, onClick: () => tableOps.cut() }),
+        h("button.btn.btn--tiny", { text: "Copy", title: withKey("Copy", "edit.copy"), onClick: () => tableOps.copy() }),
+        h("button.btn.btn--tiny", { text: "Cut", title: withKey("Cut", "edit.cut"), onClick: () => tableOps.cut() }),
         h("button.btn.btn--tiny", {
           text: clipboard.has() ? `Paste ${clipboard.label()}` : "Paste",
-          title: `Paste after the pick (${modKey} V)`,
+          title: withKey("Paste after the pick", "edit.paste"),
           disabled: !clipboard.has(),
           onClick: () => tableOps.paste(),
         }),
-        h("button.btn.btn--tiny", { text: "Duplicate", title: `Duplicate (${modKey} D)`, onClick: () => tableOps.duplicate() }),
+        h("button.btn.btn--tiny", { text: "Duplicate", title: withKey("Duplicate", "edit.duplicate"), onClick: () => tableOps.duplicate() }),
         h("button.btn.btn--tiny", { text: "Delete", title: "Delete (Del)", onClick: () => tableOps.remove() }),
         h("button.btn.btn--tiny", { text: "\u00d7", title: "Drop the pick (Esc)", onClick: () => tablePick.set(null) }),
       )
@@ -1694,7 +1697,17 @@ function codeBlock(block: CodeBlock): HTMLElement {
     mermaid.update();
   });
 
-  return h("div.code", {}, h("div.code__head", {}, language, mermaid.toggle), body, mermaid.view);
+  // The Sublime keys (Ctrl D, Alt F3, Ctrl ⇧ L…) as a menu, for the mouse.
+  const tools = h("button.code__tools", {
+    type: "button",
+    title: "Selection and lines: more carets, move, comment, indent",
+    "aria-label": "Selection and lines",
+    "aria-haspopup": "menu",
+    html: iconSvg("lucide:text-cursor-input", 13),
+    onClick: (event: MouseEvent) => menu(event.currentTarget as HTMLElement, editor.commandEntries()),
+  });
+
+  return h("div.code", {}, h("div.code__head", {}, language, tools, mermaid.toggle), body, mermaid.view);
 }
 
 /** One shared <datalist> of the registered languages, for every picker. */
@@ -2482,7 +2495,14 @@ export function paintDoc(): void {
         "div.sheet__meta",
         {},
         // The word count is its own span, kept current as you type (refreshPageWords).
-        h("span", {}, `Page ${index + 1} of ${state.doc.pages.length} · `, h("span.sheet__words", { text: wordsLabel(pageWordCount(page)) })),
+        h(
+          "span",
+          {},
+          `Page ${index + 1} of ${state.doc.pages.length} · `,
+          h("span.sheet__words", { text: wordsLabel(pageWordCount(page)) }),
+          // Plugins' labels ("4 min read"), refreshed with the word count.
+          h("span.sheet__badges", { text: pageBadgeText(page, state.doc) }),
+        ),
         addPropertyButton(page),
         commentsButton(page),
       ),
@@ -2520,7 +2540,17 @@ function refreshPageWords(): void {
   if (!shown) return;
   const label = wordsLabel(pageWordCount(currentPage()));
   if (shown.textContent !== label) shown.textContent = label;
+  refreshPageBadges();
 }
+
+function refreshPageBadges(): void {
+  const shown = host?.querySelector<HTMLElement>(".sheet__badges");
+  if (!shown) return;
+  const label = pageBadgeText(currentPage(), state.doc);
+  if (shown.textContent !== label) shown.textContent = label;
+}
+
+setPageBadgeRefresh(refreshPageBadges);
 
 onNoteChange(() => {
   if (wordsTimer) clearTimeout(wordsTimer);

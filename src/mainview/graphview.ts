@@ -10,6 +10,7 @@ import { pageTags, tagAncestors, tagIndex } from "../shared/tags";
 import type { TreeItem } from "../shared/treelayout";
 import { iconSvg } from "../shared/icons";
 import {
+  addBlockNodes,
   finishGraph,
   GRAPH_PALETTE as PALETTE,
   indexedGraphData,
@@ -23,12 +24,12 @@ import {
 } from "../shared/graphinput";
 import { refKey, sameNote, type ItemRef } from "../shared/itemref";
 import type { Snippet } from "../shared/search";
-import type { GraphMode, WorkspaceOccurrence } from "../shared/types";
-import type { WorkspaceGraph } from "../shared/workspaceindex";
+import type { GraphMode, NoterDoc, WorkspaceOccurrence } from "../shared/types";
+import { indexNote, workspaceGraph as noteGraph, type WorkspaceGraph } from "../shared/workspaceindex";
 import type { TextHit } from "../shared/workspacequery";
-import { actionsFor, type ActionContext } from "./actions";
 import { h, menuAt, menuIsOpen, toast, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
+import { platformMenu } from "./itemactions";
 import { reveal } from "./reveal";
 import { clearSelection, select, selectionSource } from "./selection";
 import { activeNote, pages as pageOps, state } from "./state";
@@ -140,6 +141,8 @@ interface Prefs {
   tags: boolean;
   links: boolean;
   mentions: boolean;
+  /** Boards, plans, diagrams and drawings as nodes of their own (the Links layout). */
+  blocks: boolean;
   orphans: Orphans;
   arrows: boolean;
   /** Labels fade in from this zoom: −3 (always) … 3 (only close up). */
@@ -165,6 +168,7 @@ const DEFAULT_PREFS: Prefs = {
   tags: false,
   links: true,
   mentions: true,
+  blocks: false,
   orphans: "show",
   arrows: false,
   textFade: 0,
@@ -211,6 +215,7 @@ function storedPrefs(): Prefs {
     tags: bool("tags", DEFAULT_PREFS.tags),
     links: bool("links", DEFAULT_PREFS.links),
     mentions: bool("mentions", DEFAULT_PREFS.mentions),
+    blocks: bool("blocks", DEFAULT_PREFS.blocks),
     orphans: raw.orphans === "hide" || raw.orphans === "only" ? raw.orphans : "show",
     arrows: bool("arrows", DEFAULT_PREFS.arrows),
     textFade: num("textFade", DEFAULT_PREFS.textFade, -3, 3),
@@ -238,6 +243,7 @@ function storePrefs(): void {
     tags: settings.tags,
     links: settings.links,
     mentions: settings.mentions,
+    blocks: settings.blocks,
     orphans: settings.orphans,
     arrows: settings.arrows,
     textFade: settings.textFade,
@@ -255,6 +261,24 @@ function storePrefs(): void {
 }
 
 const isTree = (mode: Mode) => mode === "tagtree" || mode === "dirtree";
+/** A block node's kind in words, and what its items are called. */
+const BLOCK_WORDS = { board: ["Board", "card"], project: ["Plan", "task"], diagram: ["Diagram", "shape"], canvas: ["Drawing", "element"] } as const;
+const blockNoun = (node: SimNode) => BLOCK_WORDS[node.feature?.kind ?? "board"][0];
+const itemWord = (node: SimNode) => BLOCK_WORDS[node.feature?.kind ?? "board"][1];
+
+/**
+ * The open note as the workspace index sees it (one note's graph), for
+ * what the document's own links do not show: `[[links]]` and typed
+ * @mentions in cards, tasks and shapes, and (with `blocks`) the boards,
+ * plans, diagrams and drawings as nodes. Page node ids map back to page
+ * ids with `pageOf`.
+ */
+function noteIndexGraph(doc: NoterDoc, blocks: boolean): { graph: WorkspaceGraph; pageOf: (nodeId: string) => string } {
+  const graph = noteGraph([indexNote(doc, noteKeyOf(activeNote()))], { refs: [], tags: false, tree: false, blocks });
+  const ids = new Map<string, string>();
+  for (const node of graph.nodes) if (node.kind === "page" && node.ref.kind === "page") ids.set(node.id, node.ref.pageId);
+  return { graph, pageOf: (nodeId) => ids.get(nodeId) ?? nodeId };
+}
 const showsTags = () => settings.mode === "tags" || settings.mode === "tagtree" || (settings.mode === "links" && settings.tags);
 
 let overlay: HTMLElement | null = null;
@@ -292,7 +316,7 @@ function openPageNodeId(pageId: string | null = state.pageId): string | null {
 function indexQuery(): { key: string; refs: ItemRef[]; depth: number } {
   const refs = source === "chosen" ? chosenRefs : [];
   const depth = source === "chosen" ? reach : 0;
-  return { key: JSON.stringify([source, refs.map(refKey), depth, settings.mode]), refs, depth };
+  return { key: JSON.stringify([source, refs.map(refKey), depth, settings.mode, settings.blocks]), refs, depth };
 }
 
 export function graphOpen(): boolean {
@@ -315,6 +339,7 @@ const REST: Record<EdgeKind, [number, number]> = {
   tag: [0.9, 0.6],
   tagtree: [0.75, 0.8],
   also: [0.9, 0.25],
+  item: [0.6, 0.6],
 };
 
 
@@ -354,6 +379,7 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
       previous,
       pinned,
       communities,
+      blocks: settings.blocks,
     });
   }
   const doc = state.doc;
@@ -368,6 +394,16 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
     if (edge.kind !== "link") continue;
     seen.add(`${edge.from}>${edge.to}`);
     pageEdges.push({ ...edge, kind: kindsOf.get(edge.from)?.get(edge.to) === "mention" ? "mention" : "link" });
+  }
+  // Links the markup does not hold: `[[…]]` and typed @mentions in cards, tasks and shapes.
+  const fromIndex = noteIndexGraph(doc, settings.blocks && mode === "links");
+  for (const edge of fromIndex.graph.edges) {
+    if (edge.kind !== "link" && edge.kind !== "mention") continue;
+    const from = fromIndex.pageOf(edge.from);
+    const to = fromIndex.pageOf(edge.to);
+    if (from === edge.from || to === edge.to || from === to || seen.has(`${from}>${to}`)) continue;
+    seen.add(`${from}>${to}`);
+    pageEdges.push({ from, to, kind: edge.kind });
   }
   for (const page of doc.pages) {
     for (const block of page.blocks) {
@@ -564,6 +600,17 @@ function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | n
         tagName: "Untagged",
       });
     }
+  }
+
+  if (settings.blocks && mode === "links") {
+    addBlockNodes(all, edges, fromIndex.graph, {
+      idOf: fromIndex.pageOf,
+      links: settings.links,
+      mentions: settings.mentions,
+      hidden: hiddenIds,
+      nodeSize: settings.nodeSize,
+      colorOf: (page) => page.color,
+    });
   }
 
   const { nodes, edges: drawn, centre } = finishGraph(all, edges, { mode, centre: centreId, depth: settings.depth, treeItems, parentOf, previous, pinned });
@@ -810,7 +857,7 @@ export function openGraph(options: GraphOptions = {}): void {
     rebuild(true);
   });
 
-  const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions" | "arrows", hint: string, relayout = true) => {
+  const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions" | "arrows" | "blocks", hint: string, relayout = true) => {
     const input = h("input", { type: "checkbox" }) as HTMLInputElement;
     input.checked = settings[key];
     input.addEventListener("change", () => {
@@ -826,6 +873,7 @@ export function openGraph(options: GraphOptions = {}): void {
   const linksBox = checkbox("Links", "links", "Draw links between pages (solid lines)");
   const mentionsBox = checkbox("Mentions", "mentions", "Draw @-mentions between pages (dashed lines)");
   const arrowsBox = checkbox("Arrows", "arrows", "Show which way each link points", false);
+  const blocksBox = checkbox("Boards and plans", "blocks", "Show boards, plans, diagrams and drawings as diamonds, tied to their page and to the pages their cards, tasks and shapes link to (Links layout)");
 
   const orphanSelect = h(
     "select.graph__select",
@@ -1050,6 +1098,7 @@ export function openGraph(options: GraphOptions = {}): void {
       reachSlider.el,
       h("div.graph__panelrow", {}, linksBox, mentionsBox),
       h("div.graph__panelrow", {}, tagsBox, treeBox),
+      h("div.graph__panelrow", {}, blocksBox),
       orphanWrap,
     ),
     section(
@@ -1450,11 +1499,6 @@ export function openGraph(options: GraphOptions = {}): void {
     return refsOf(ids).flatMap((ref) => (ref.kind === "page" && sameNote(ref.note, key) && pageById(state.doc, ref.pageId) ? [ref.pageId] : []));
   };
   const isOpenPage = (node: SimNode) => node.id === openPageNodeId();
-  const actionContext = (refs: ItemRef[]): ActionContext => ({
-    selection: refs,
-    focus: state.pageId ? { kind: "page", note: noteKeyOf(activeNote()), pageId: state.pageId } : null,
-    surface: "graph",
-  });
 
   /**
    * Changes the picked nodes: the one place picks are written, so they
@@ -1577,6 +1621,7 @@ export function openGraph(options: GraphOptions = {}): void {
 
   const describe = (node: SimNode) => {
     if (node.kind === "tag") return `Tag ${node.tagName}, ${node.pages.length} page${node.pages.length === 1 ? "" : "s"}`;
+    if (node.kind === "block") return `${blockNoun(node)} ${node.title}, ${plural(node.feature?.items ?? 0, itemWord(node))}, links to ${plural(node.degree, "page")}`;
     const parts = [`${node.title || "Untitled page"}, ${node.degree} link${node.degree === 1 ? "" : "s"}`];
     if (node.noteTitle && source !== "note") parts.push(`in ${node.noteTitle}`);
     if (isOpenPage(node)) parts.push("the open page");
@@ -1596,7 +1641,7 @@ export function openGraph(options: GraphOptions = {}): void {
 
   /* ---- drawing ---- */
   const isShown = (index: number) => !revealed || revealed[index] === 1;
-  const DASH: Partial<Record<EdgeKind, number[]>> = { mention: [5, 3], tree: [3, 3], also: [1, 4] };
+  const DASH: Partial<Record<EdgeKind, number[]>> = { mention: [5, 3], tree: [3, 3], also: [1, 4], item: [2, 2] };
 
   /** `roundRect`, where the engine has it (older WebKitGTK does not). */
   const roundRect = (x: number, y: number, w: number, hgt: number, radius: number) => {
@@ -1640,7 +1685,7 @@ export function openGraph(options: GraphOptions = {}): void {
       }
       for (const [kind, edges] of byKind) {
         const tagLine = kind === "tag" || kind === "tagtree" || kind === "also";
-        let alpha = kind === "tree" ? 0.25 : kind === "tagtree" ? 0.6 : tagLine ? 0.4 : 0.5;
+        let alpha = kind === "tree" || kind === "item" ? 0.25 : kind === "tagtree" ? 0.6 : tagLine ? 0.4 : 0.5;
         if (finding) alpha *= 0.6;
         if (focusing) alpha = hot ? 0.95 : alpha * dimmed;
         ctx.globalAlpha = alpha;
@@ -1700,6 +1745,20 @@ export function openGraph(options: GraphOptions = {}): void {
         ctx.lineWidth = (node.id === selected ? 3 : 1.5) / k;
         ctx.beginPath();
         roundRect(node.x - side / 2, node.y - side / 2, side, side, 2.5);
+        ctx.fill();
+        ctx.stroke();
+      } else if (node.kind === "block") {
+        // A board, plan, diagram or drawing: a diamond in its page's colour.
+        const half = node.r * 1.3;
+        ctx.fillStyle = node.color;
+        ctx.strokeStyle = ink.text;
+        ctx.lineWidth = 1.2 / k;
+        ctx.beginPath();
+        ctx.moveTo(node.x, node.y - half);
+        ctx.lineTo(node.x + half, node.y);
+        ctx.lineTo(node.x, node.y + half);
+        ctx.lineTo(node.x - half, node.y);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
       } else {
@@ -2111,102 +2170,123 @@ export function openGraph(options: GraphOptions = {}): void {
     menuAt(x, y, nodeMenuEntries(node));
   }
 
+  /**
+   * A node's menu, in the platform's order (docs/PLATFORM.md, "Menus"):
+   * Open, Show beside the graph (the graph's "to the side"), Open linked
+   * page, Show local graph (the graph's "Show in graph"), Copy link, the
+   * other shared actions, then the graph's own entries.
+   */
   function nodeMenuEntries(node: SimNode): MenuEntry[] {
     const ic = (name: string) => iconSvg(name, 14);
     if (picked.size > 1 && picked.has(node.id)) {
       const ids = data.nodes.filter((entry) => picked.has(entry.id)).map((entry) => entry.id);
       const pageIds = ids.filter((id) => nodeById(id)?.kind === "page");
       const here = openNotePages(pageIds);
-      const refs = refsOf(ids);
-      return [
-        { group: `${plural(ids.length, "node")} selected` },
-        {
-          label: "Create a graph page from them",
-          icon: ic("lucide:share-2"),
-          hint: here.length < pageIds.length ? "The pages of the open note" : undefined,
-          disabled: !here.length,
-          run: () => {
-            const page = newGraphPage(`Graph of ${plural(here.length, "page")}`, here);
-            close();
-            pageOps.insert([page]);
-            goTo(page.id);
+      return platformMenu(refsOf(ids), "graph", {
+        heading: `${plural(ids.length, "node")} selected`,
+        exclude: ["core.show-in-graph"],
+        own: [
+          {
+            label: "Create a graph page from them",
+            icon: ic("lucide:share-2"),
+            hint: here.length < pageIds.length ? "The pages of the open note" : undefined,
+            disabled: !here.length,
+            run: () => {
+              const page = newGraphPage(`Graph of ${plural(here.length, "page")}`, here);
+              close();
+              pageOps.insert([page]);
+              goTo(page.id);
+            },
           },
-        },
-        {
-          label: "Show only these",
-          icon: ic("lucide:scan-eye"),
-          disabled: !pageIds.length,
-          run: () => {
-            if (source === "note") chosen = new Set(pageIds);
-            else {
-              source = "chosen";
-              chosenRefs = refsOf(pageIds);
-              reach = 0;
-              reachSlider.sync();
-            }
-            userMoved = false;
-            rebuild(true);
+          {
+            label: "Show only these",
+            icon: ic("lucide:scan-eye"),
+            disabled: !pageIds.length,
+            run: () => {
+              if (source === "note") chosen = new Set(pageIds);
+              else {
+                source = "chosen";
+                chosenRefs = refsOf(pageIds);
+                reach = 0;
+                reachSlider.sync();
+              }
+              userMoved = false;
+              rebuild(true);
+            },
           },
-        },
-        { separator: true },
-        { label: "Hide them", icon: ic("lucide:eye-off"), run: () => hideNodes(ids) },
-        { label: "Clear selection", shortcut: "Esc", run: () => pick([], "clear") },
-        ...sharedActions(refs),
-      ];
+          { separator: true },
+          { label: "Hide them", icon: ic("lucide:eye-off"), run: () => hideNodes(ids) },
+          { label: "Clear selection", shortcut: "Esc", run: () => pick([], "clear") },
+        ],
+      });
     }
     const pin: MenuEntry = pinned.has(node.id)
       ? { label: "Unpin position", icon: ic("lucide:lock-open"), run: () => setPinned(node, false) }
       : { label: "Pin position", icon: ic("lucide:lock"), hint: "Stays where it is; drag it to move the pin", disabled: isTree(settings.mode), run: () => setPinned(node, true) };
     const hide: MenuEntry = { label: "Hide this node", icon: ic("lucide:eye-off"), run: () => hideNodes([node.id]) };
+    const neighbours: MenuEntry = {
+      label: node.kind === "block" ? "Select the pages it links to" : "Select neighbours",
+      icon: ic("lucide:check-check"),
+      hint: plural(adjacent[node.index]?.length ?? 0, "node"),
+      run: () => pick([node.id, ...(adjacent[node.index] ?? []).map((other) => data.nodes[other]!.id)], "replace"),
+    };
+    const copy: MenuEntry = { label: "Copy link", icon: ic("lucide:link"), run: () => copyLink(node) };
     if (node.kind === "tag") {
       const query = node.id === UNTAGGED_ID ? "" : `tag:${node.tagName}`;
-      return [
-        { group: node.tagName },
-        { label: selected === node.id ? "Stop showing its pages" : "Show pages with this tag", icon: ic("lucide:list"), run: () => selectTag(selected === node.id ? null : node) },
-        { label: "Select them", icon: ic("lucide:check-check"), hint: plural(node.pages.length, "page"), run: () => pick([node.id, ...node.pages], "replace") },
-        {
-          label: "Colour its pages (new group)",
-          icon: ic("lucide:palette"),
-          disabled: !query,
-          run: () => {
-            settings.groups.push({ query, color: PALETTE[(settings.groups.length + 3) % PALETTE.length]! });
-            drawGroups();
-            groupsChanged(true);
+      return platformMenu(node.id === UNTAGGED_ID ? [] : refsOf([node.id]), "graph", {
+        heading: node.tagName,
+        exclude: ["core.show-in-graph"],
+        own: [
+          { label: selected === node.id ? "Stop showing its pages" : "Show pages with this tag", icon: ic("lucide:list"), run: () => selectTag(selected === node.id ? null : node) },
+          { label: "Select them", icon: ic("lucide:check-check"), hint: plural(node.pages.length, "page"), run: () => pick([node.id, ...node.pages], "replace") },
+          {
+            label: "Colour its pages (new group)",
+            icon: ic("lucide:palette"),
+            disabled: !query,
+            run: () => {
+              settings.groups.push({ query, color: PALETTE[(settings.groups.length + 3) % PALETTE.length]! });
+              drawGroups();
+              groupsChanged(true);
+            },
           },
+          { separator: true },
+          pin,
+          hide,
+        ],
+      });
+    }
+    if (node.kind === "block") {
+      const at = node.ref ? { ref: node.ref, highlight: "" } : undefined;
+      return platformMenu(refsOf([node.id]), "graph", {
+        heading: `${blockNoun(node)} · ${node.title}`,
+        exclude: ["core.show-in-graph"],
+        verbs: {
+          open: { label: "Open", icon: ic("lucide:file-text"), hint: "Closes the graph", run: () => revealNode(node, "close", at) },
+          side: { label: "Show beside the graph", icon: ic("lucide:columns-3"), shortcut: "Click", run: () => showNode(node) },
+          copy,
         },
-        { separator: true },
-        pin,
-        hide,
-      ];
+        own: [neighbours, pin, hide],
+      });
     }
     const inOpenNote = openNotePages([node.id]).length > 0;
-    return [
-      { label: "Show beside the graph", icon: ic("lucide:columns-3"), shortcut: "Click", hint: "With where it is mentioned", run: () => showNode(node) },
-      { label: "Open", icon: ic("lucide:file-text"), hint: "Closes the graph", run: () => revealNode(node, "close") },
-      { label: "Open, keep the graph", icon: ic("lucide:external-link"), shortcut: "Ctrl+click", run: () => revealNode(node, "keep") },
-      { label: "Where it's mentioned", icon: ic("lucide:list"), run: () => void showMentions(node) },
-      { label: "Show local graph", icon: ic("lucide:share-2"), shortcut: "Double-click", run: () => showLocal(node.id) },
-      { separator: true },
-      {
-        label: "Select neighbours",
-        icon: ic("lucide:check-check"),
-        hint: plural(adjacent[node.index]?.length ?? 0, "node"),
-        run: () => pick([node.id, ...(adjacent[node.index] ?? []).map((other) => data.nodes[other]!.id)], "replace"),
+    return platformMenu(refsOf([node.id]), "graph", {
+      exclude: ["core.show-in-graph"],
+      verbs: {
+        open: { label: "Open", icon: ic("lucide:file-text"), hint: "Closes the graph", run: () => revealNode(node, "close") },
+        side: { label: "Show beside the graph", icon: ic("lucide:columns-3"), shortcut: "Click", hint: "With where it is mentioned", run: () => showNode(node) },
+        graph: { label: "Show local graph", icon: ic("lucide:share-2"), shortcut: "Double-click", run: () => showLocal(node.id) },
+        copy,
       },
-      pin,
-      hide,
-      { separator: true },
-      { label: "Copy link", icon: ic("lucide:link"), run: () => copyLink(node) },
-      ...(inOpenNote ? [{ label: "Reveal in sidebar", icon: ic("lucide:list-tree"), run: () => revealInSidebar(openNotePages([node.id])[0]!) }] : []),
-      ...sharedActions(refsOf([node.id]), ["core.open", "core.open-side", "core.copy", "core.show-in-graph"]),
-    ];
-  }
-
-  /** The shared actions for some refs (docs/PLATFORM.md, service 3), as a "More" submenu. */
-  function sharedActions(refs: ItemRef[], exclude: string[] = []): MenuEntry[] {
-    if (!refs.length) return [];
-    const entries = actionsFor(actionContext(refs), { exclude: ["core.clear", ...exclude] });
-    return entries.length ? [{ separator: true }, { label: "More actions", icon: iconSvg("lucide:ellipsis", 14), submenu: () => entries }] : [];
+      own: [
+        { label: "Open, keep the graph", icon: ic("lucide:external-link"), shortcut: "Ctrl+click", run: () => revealNode(node, "keep") },
+        { label: "Where it's mentioned", icon: ic("lucide:list"), run: () => void showMentions(node) },
+        ...(inOpenNote ? [{ label: "Reveal in sidebar", icon: ic("lucide:list-tree"), run: () => revealInSidebar(openNotePages([node.id])[0]!) }] : []),
+        { separator: true },
+        neighbours,
+        pin,
+        hide,
+      ],
+    });
   }
 
   /** The background's right-click menu. */
@@ -2233,6 +2313,9 @@ export function openGraph(options: GraphOptions = {}): void {
           kick();
         },
       },
+      // What + and − do on the focused graph (the wheel zooms where it points).
+      { label: "Zoom in", icon: ic("lucide:zoom-in"), shortcut: "+", run: () => zoomAt(width / 2, height / 2, 1.25) },
+      { label: "Zoom out", icon: ic("lucide:zoom-out"), shortcut: "\u2212", run: () => zoomAt(width / 2, height / 2, 1 / 1.25) },
       {
         label: "Layout",
         icon: ic("lucide:share-2"),
@@ -2353,6 +2436,7 @@ export function openGraph(options: GraphOptions = {}): void {
     const keys: HTMLElement[] = [];
     if (data.tagCount) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--tag", { "aria-hidden": "true" }), "Tag"));
     if (data.edges.some((edge) => edge.kind === "mention")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--mention", { "aria-hidden": "true" }), "@-mention"));
+    if (data.nodes.some((node) => node.kind === "block")) keys.push(h("li", {}, h("span", { text: "◆", "aria-hidden": "true" }), " Board, plan or drawing"));
     if (data.edges.some((edge) => edge.kind === "also")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--also", { "aria-hidden": "true" }), "Also tagged"));
     if (data.nodes.some((node) => node.orphan && node.kind === "page")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--orphan", { "aria-hidden": "true" }), "Orphan (no links)"));
     legend.replaceChildren(
@@ -2383,7 +2467,7 @@ export function openGraph(options: GraphOptions = {}): void {
   async function loadIndexed(query: ReturnType<typeof indexQuery>, relayout: boolean): Promise<void> {
     loading = query.key;
     try {
-      const graph = await workspaceGraph({ refs: query.refs, depth: query.depth, mode: settings.mode, tags: true, tree: true });
+      const graph = await workspaceGraph({ refs: query.refs, depth: query.depth, mode: settings.mode, tags: true, tree: true, blocks: settings.blocks });
       if (!overlay || loading !== query.key) return;
       indexed = { key: query.key, graph };
       loading = null;
@@ -2593,6 +2677,8 @@ export function openGraph(options: GraphOptions = {}): void {
 
   /** A click on a page: it opens beside the docked graph, and the places it is mentioned are listed. */
   function showNode(node: SimNode): void {
+    // A board or plan opens beside the graph at the block (Reveal flashes it); it has no mentions of its own.
+    if (node.kind === "block" && node.ref) return revealNode(node, "side", { ref: node.ref, highlight: "" });
     if (node.kind !== "page") return;
     revealNode(node, "side");
     void showMentions(node);

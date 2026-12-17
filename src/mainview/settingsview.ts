@@ -32,6 +32,7 @@ import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "
 import { clear, h, modal, toast } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
+import { allCommands } from "./commands";
 import { changeSettings, settings } from "./settings";
 import { paintExport } from "./exportsettings";
 import { keyboardSettings } from "./keyboardsettings";
@@ -540,28 +541,64 @@ function paintFiles(body: HTMLElement, repaint: () => void): void {
   );
 }
 
+/** What the Plugins section's filter holds, kept across repaints (a toggle repaints the section). */
+let pluginFilter = "";
+
 function paintPlugins(body: HTMLElement, repaint: () => void): void {
   body.append(h("h2.set__title", { text: "Plugins" }));
+  const records = installedPlugins();
+  const commands = allCommands();
+  const commandCount = (id: string) => commands.filter((command) => command.id.startsWith(`${id}.`)).length;
+  const filter = h("input.set__filter", {
+    type: "search",
+    placeholder: `Filter ${records.length} plugins…`,
+    "aria-label": "Filter plugins by name or description",
+    value: pluginFilter,
+  }) as HTMLInputElement;
   const list = h("div.set__list", {});
-  for (const record of installedPlugins()) {
+  const empty = h("div.set__empty", { text: "No plugin matches." });
+  const rows: { el: HTMLElement; words: string }[] = [];
+  for (const record of records) {
     const plugin = record.plugin;
-    list.appendChild(
+    const count = record.active ? commandCount(record.id) : 0;
+    const el = h(
+      "div.set__item",
+      { class: record.active ? "" : "is-off" },
+      h("span.set__item-icon", { html: iconSvg("lucide:plug", 16), "aria-hidden": "true" }),
       h(
-        "div.set__item",
-        { class: record.active ? "" : "is-off" },
-        h("span.set__item-icon", { html: iconSvg("lucide:plug", 16), "aria-hidden": "true" }),
+        "div.set__item-text",
+        {},
         h(
-          "div.set__item-text",
+          "div.set__item-name",
           {},
-          h("div.set__item-name", {}, plugin?.name ?? record.id, h("span.chip.chip--quiet", { text: record.origin === "builtin" ? "built in" : "yours" })),
-          h("div.set__item-desc", { text: record.error ? `Failed: ${record.error}` : plugin?.description ?? "" }),
+          plugin?.name ?? record.id,
+          h("span.chip.chip--quiet", { text: record.origin === "builtin" ? "built in" : "yours" }),
+          count ? h("span.chip.chip--quiet", { text: `${count} command${count === 1 ? "" : "s"}` }) : null,
         ),
-        toggle(record.active, (on) => void setPluginEnabled(record.id, on).then(repaint), `Turn ${record.id} on or off`),
+        h("div.set__item-desc", { text: record.error ? `Failed: ${record.error}` : plugin?.description ?? "" }),
       ),
+      toggle(record.active, (on) => void setPluginEnabled(record.id, on).then(repaint), `Turn ${plugin?.name ?? record.id} on or off`),
     );
+    rows.push({ el, words: `${plugin?.name ?? ""} ${record.id} ${plugin?.description ?? ""}`.toLowerCase() });
+    list.appendChild(el);
   }
-  if (!list.childElementCount) list.appendChild(h("div.set__empty", { text: "No plugins are loaded." }));
+  const applyFilter = () => {
+    pluginFilter = filter.value;
+    const words = pluginFilter.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const row of rows) {
+      row.el.hidden = !words.every((word) => row.words.includes(word));
+      if (!row.el.hidden) shown += 1;
+    }
+    empty.hidden = shown > 0 || !rows.length;
+  };
+  filter.addEventListener("input", applyFilter);
+  list.appendChild(empty);
+  if (!rows.length) list.appendChild(h("div.set__empty", { text: "No plugins are loaded." }));
+  applyFilter();
   body.append(
+    h("p.set__note", { text: "Plugins add commands to the command palette (Ctrl Shift P), each listed under its plugin's name. Turn off the ones you do not use to keep the palette short." }),
+    filter,
     list,
     h(
       "div.set__actions",

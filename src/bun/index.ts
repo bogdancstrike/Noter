@@ -1,4 +1,5 @@
 import { BrowserView, BrowserWindow, Screen, Utils } from "electrobun/bun";
+import { handleE2EMessage, startE2E } from "./e2e";
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
@@ -624,6 +625,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
     },
     messages: {
       logToBun: ({ msg }: { msg: string }) => {
+        if (handleE2EMessage(msg)) return;
         console.log(`[view] ${msg}`);
       },
     },
@@ -663,6 +665,9 @@ win = new BrowserWindow({
   titleBarStyle: "hidden",
   rpc,
 });
+
+// Only in a test run (NOTER_E2E): drives the app with real input (bun/e2e.ts).
+startE2E(win);
 
 // A file double-clicked while Noter is open comes in through the queue.
 watchOpenRequests((paths) => {

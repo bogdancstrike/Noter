@@ -19,7 +19,8 @@ import { registerAction } from "../actions";
 import { languages, registerLanguage } from "../codelangs";
 import { registerNoteTemplate } from "../../shared/notetemplates";
 import { BUILTIN_PLUGINS } from "../../plugins";
-import { documentApi, editorApi, uiApi } from "./context";
+import { registerPageBadge } from "../pagebadges";
+import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
 import type { CodeLanguageSpec, Disposer, NoterPlugin, PluginAction, PluginAPI, PluginCommand, SettingsAPI } from "./api";
 
 export type PluginOrigin = "builtin" | "user";
@@ -124,9 +125,11 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     registerLanguage: (spec) => keep(registerLanguage(withStreamParsers(spec))),
     languages: () => languages(),
     registerTemplate: (template) => keep(registerNoteTemplate(template)),
+    registerPageBadge: (badge) => keep(registerPageBadge(badge)),
     editor: editorApi,
     document: documentApi,
     ui: uiApi,
+    workspace: workspaceApi,
     settings: settingsFor(plugin.id),
     commands: {
       run: (id) => runCommand(id),

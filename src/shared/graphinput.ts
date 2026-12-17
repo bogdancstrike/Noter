@@ -17,7 +17,11 @@
  *     only), the filter words on titles, links / mentions / tree edges,
  *     tags in the Links layout, the local graph around `centre`;
  *   - the four layouts: Links and Tags (live physics), Tree by tags and
- *     Tree by directories (laid out once by `tidyTree`).
+ *     Tree by directories (laid out once by `tidyTree`);
+ *   - with `blocks` (the Links layout only), the boards, plans, diagrams
+ *     and drawings on the kept pages as diamonds (`addBlockNodes`, which
+ *     the "This note" scope uses too), each tied to its page and linked
+ *     to the pages its cards, tasks or shapes link to.
  *
  * DOM-free and pure (positions come from `previous`, never from chance).
  */
@@ -33,12 +37,15 @@ import type { WorkspaceGraph } from "./workspaceindex";
 /** Categorical colours for notes (or projects, or communities); mid-tone so they read on light and dark alike. */
 export const GRAPH_PALETTE = ["#5b8def", "#e5813e", "#3fb37f", "#d65db1", "#c9a227", "#8a6be0", "#2bb3c0", "#e05d5d", "#7d9a3a", "#b07d56"];
 
-export type EdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "also";
+export type EdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "also" | "item";
 
 export interface SimNode extends GraphNode {
   /** Position in the data's `nodes`. */
   index: number;
-  kind: "page" | "tag";
+  /** A page (a dot), a tag (a square), or a board, plan, diagram or drawing on a page (a diamond: `blocks`). */
+  kind: "page" | "tag" | "block";
+  /** For a block node: which kind of block, and how many cards, tasks or shapes it holds. */
+  feature?: { kind: "board" | "project" | "diagram" | "canvas"; items: number };
   x: number;
   y: number;
   /** The radius before the "Node size" slider. */
@@ -210,6 +217,76 @@ export interface IndexedGraphOptions {
   pinned?: ReadonlyMap<string, { x: number; y: number }>;
   /** Colour by community instead of by note: node id → community, and each community's label and colour. */
   communities?: { of: ReadonlyMap<string, number>; groups: { label: string; color: string }[] } | null;
+  /** Draw boards, plans, diagrams and drawings as nodes (the graph must have been asked for them: `workspaceGraph({ blocks })`). */
+  blocks?: boolean;
+}
+
+/** A block node's radius, from how many pages its items link to. */
+export const blockRadius = (links: number) => 4 + 2 * Math.log2(1 + links);
+
+export interface BlockNodeOptions {
+  /** The view's id for a page node of `graph` (the "This note" scope keys pages by page id); identity by default. */
+  idOf?: (nodeId: string) => string;
+  links: boolean;
+  mentions: boolean;
+  hidden: ReadonlySet<string>;
+  nodeSize: number;
+  /** A colour for a block, from its page's node (it wears its page's colour). */
+  colorOf: (pageNode: SimNode) => string;
+}
+
+/**
+ * Adds `graph`'s block nodes (boards, plans, diagrams, drawings) whose
+ * page is in `all`, with an "item" edge from the page and link or
+ * mention edges to the pages (in `all`) their items link to. Returns how
+ * many it added.
+ */
+export function addBlockNodes(all: Map<string, SimNode>, edges: RawEdge[], graph: WorkspaceGraph, options: BlockNodeOptions): number {
+  const idOf = options.idOf ?? ((id: string) => id);
+  let added = 0;
+  const blocks = new Set<string>();
+  for (const node of graph.nodes) {
+    if (node.kind !== "block" || !node.parent || options.hidden.has(node.id)) continue;
+    const page = all.get(idOf(node.parent));
+    if (!page || page.kind !== "page") continue;
+    const color = options.colorOf(page);
+    all.set(node.id, {
+      index: 0,
+      x: 0,
+      y: 0,
+      branch: false,
+      id: node.id,
+      title: node.title,
+      level: node.level,
+      degree: node.degree,
+      kind: "block",
+      feature: node.feature,
+      baseR: blockRadius(node.degree),
+      r: blockRadius(node.degree) * options.nodeSize,
+      color,
+      baseColor: color,
+      project: page.project,
+      subject: null,
+      orphan: false,
+      order: page.order,
+      pages: [],
+      tagName: "",
+      ref: node.ref,
+      seed: page.seed,
+      noteTitle: page.noteTitle,
+    });
+    blocks.add(node.id);
+    edges.push({ from: page.id, to: node.id, kind: "item" });
+    added += 1;
+  }
+  for (const edge of graph.edges) {
+    if (!blocks.has(edge.from)) continue;
+    if ((edge.kind === "link" && !options.links) || (edge.kind === "mention" && !options.mentions)) continue;
+    if (edge.kind !== "link" && edge.kind !== "mention") continue;
+    const to = idOf(edge.to);
+    if (all.has(to)) edges.push({ from: edge.from, to, kind: edge.kind });
+  }
+  return added;
 }
 
 export function indexedGraphData(graph: WorkspaceGraph, options: IndexedGraphOptions): GraphData {
@@ -270,11 +347,14 @@ export function indexedGraphData(graph: WorkspaceGraph, options: IndexedGraphOpt
   const parentOf = new Map<string, string>();
   let treeItems: TreeItem[] | null = null;
   let untagged = false;
+  const isBlock = new Set(graph.nodes.filter((node) => node.kind === "block").map((node) => node.id));
   for (const edge of graph.edges) {
-    if (edge.kind === "link" && options.links) edges.push(edge);
-    else if (edge.kind === "mention" && options.mentions) edges.push(edge);
-    else if (edge.kind === "tree" && mode === "links" && options.tree) edges.push(edge);
-    else if ((edge.kind === "tag" || edge.kind === "tagtree") && showTags && (mode === "links" || mode === "tags")) edges.push(edge);
+    // A block node's edges come with it (`addBlockNodes`).
+    if (edge.kind === "item" || isBlock.has(edge.from)) continue;
+    if (edge.kind === "link" && options.links) edges.push(edge as RawEdge);
+    else if (edge.kind === "mention" && options.mentions) edges.push(edge as RawEdge);
+    else if (edge.kind === "tree" && mode === "links" && options.tree) edges.push(edge as RawEdge);
+    else if ((edge.kind === "tag" || edge.kind === "tagtree") && showTags && (mode === "links" || mode === "tags")) edges.push(edge as RawEdge);
   }
   if (mode === "tagtree") {
     const keyOf = (id: string) => id.slice(4); // "tag:" + key
@@ -382,6 +462,10 @@ export function indexedGraphData(graph: WorkspaceGraph, options: IndexedGraphOpt
       pages: pagesUnder,
       tagName: "Untagged",
     });
+  }
+
+  if (options.blocks && mode === "links") {
+    addBlockNodes(all, edges, graph, { links: options.links, mentions: options.mentions, hidden: options.hidden, nodeSize: options.nodeSize, colorOf: (page) => page.color });
   }
 
   const done = finishGraph(all, edges, { mode, centre: options.centre, depth: options.depth, treeItems, parentOf, previous: options.previous, pinned: options.pinned });

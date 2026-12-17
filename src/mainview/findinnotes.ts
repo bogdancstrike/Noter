@@ -48,10 +48,14 @@ import {
   type SearchScope,
 } from "../shared/search";
 import { clear, h, modal, toast } from "./dom";
-import { refLabel, type ItemRef } from "../shared/itemref";
+import { formatShortcut, withKey } from "./keymap";
+import { refLabel, type ItemRef, type NoteKey } from "../shared/itemref";
+import { iconSvg } from "../shared/icons";
+import { wirePick } from "./itemactions";
 import { primeFindBar, selectedQuery } from "./findbar";
 import { openNotesInScope, previewReplace, scopeReachesDisk, type ReplaceScope } from "./replaceacross";
 import { reveal } from "./reveal";
+import { showThreadsAt } from "./commentsview";
 import { settings } from "./settings";
 import { activeNote, allNotes, rpc, type Session } from "./state";
 
@@ -157,12 +161,27 @@ function save(saved: Saved): void {
  * highlighted, with the "1 of N" chip when the page holds it more than
  * once. The Find bar is primed too, so F3 carries on from there.
  */
-async function goTo(row: SearchRow, text: string, options: SearchOptions): Promise<void> {
+/** The note a result is in, as a NoteKey: its tab while it is open, else its file. */
+function rowNote(row: SearchRow): NoteKey {
   const open = allNotes().find((entry) => entry.id === row.source);
-  const note = { path: open?.path ?? row.path, noteId: open?.id ?? "" };
+  return { path: open?.path ?? row.path, noteId: open?.id ?? "" };
+}
+
+/** The page a result is on: what Ctrl or Shift click picks into the Selection, and what its right-click acts on. */
+function rowPageRef(row: SearchRow): ItemRef {
+  return { kind: "page", note: rowNote(row), pageId: row.pageId };
+}
+
+async function goTo(row: SearchRow, text: string, options: SearchOptions): Promise<void> {
+  const note = rowNote(row);
   // The text the query matched (a regex or whole-word query matches more than its letters).
   const highlight = row.snippet.match || text;
   const ref: ItemRef = row.blockId ? { kind: "block", note, pageId: row.pageId, blockId: row.blockId } : { kind: "page", note, pageId: row.pageId };
+  if (row.kind === "comment") {
+    // The words are in a review comment, not the page: open the page at the thread's words and show the thread.
+    if (await reveal(ref)) showThreadsAt(row.pageId, row.blockId, highlight);
+    return;
+  }
   if (await reveal(ref, { highlight })) primeFindBar(text, options);
 }
 
@@ -204,6 +223,11 @@ const KIND_LABEL: Record<string, string> = {
   project: "Plan",
   cover: "Cover",
   image: "Picture",
+  comment: "Comment",
+  board: "Board",
+  base: "Base",
+  canvas: "Drawing",
+  graph: "Graph",
 };
 
 /** Opens Find in notes (Ctrl Shift F), seeded with the selection or the last query. */
@@ -248,7 +272,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   const makeToggle = (key: keyof SearchOptions, label: string, glyph: string, shortcut: string) => {
     const button = h("button.findbar__btn.findbar__toggle", {
       type: "button",
-      title: `${label} (${shortcut})`,
+      title: `${label} (${formatShortcut(shortcut)})`,
       "aria-label": label,
       "aria-pressed": String(options[key]),
       text: glyph,
@@ -411,7 +435,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   const optionToggle = (label: string, glyph: string, get: () => boolean, set: (on: boolean) => void, shortcut: string) => {
     const button = h("button.findbar__btn.findbar__toggle", {
       type: "button",
-      title: `${label} (${shortcut})`,
+      title: `${label} (${formatShortcut(shortcut)})`,
       "aria-label": label,
       "aria-pressed": String(get()),
       text: glyph,
@@ -439,7 +463,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   };
   const replaceShown = h("button.findbar__btn.findbar__expand", {
     type: "button",
-    title: "Show or hide Replace (Ctrl+Shift+H)",
+    title: withKey("Show or hide Replace", "replace.notes"),
     "aria-label": "Replace",
     "aria-expanded": String(!!opts.replace),
     text: "⇄",
@@ -539,16 +563,29 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
             id: optionId(rowIndex),
             role: "option",
             "aria-selected": "false",
+            title: "Click to open · Ctrl or Shift click to select its page · right-click for more",
             onMousedown: (event: MouseEvent) => event.preventDefault(),
-            onClick: (event: MouseEvent) => {
-              setActive(rowIndex, false);
-              choose(event.ctrlKey || event.metaKey);
-            },
           },
           h("span.fin__kind", { text: KIND_LABEL[row.kind] ?? row.kind }),
           snippetView(row),
           row.count > 1 ? h("span.fin__times", { text: `×${row.count}` }) : null,
         );
+        // An explorer row's ways (docs/PLATFORM.md): a click opens, Ctrl or Shift click picks the page, right-click
+        // offers the shared actions, with "Open, keep this list" among the result's own entries.
+        wirePick(option, rowPageRef(row), "search", () => {
+          setActive(rowIndex, false);
+          choose(false);
+        }, () => [
+          {
+            label: "Open, keep this list",
+            icon: iconSvg("lucide:external-link", 14),
+            shortcut: "Ctrl Enter",
+            run: () => {
+              setActive(rowIndex, false);
+              choose(true);
+            },
+          },
+        ]);
         group.appendChild(option);
         index += 1;
       }
@@ -745,7 +782,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       const foot = h(
         "div.modal__foot.fin__foot",
         {},
-        h("span.fin__keys", { text: "↑ ↓ move · Enter open · Ctrl+Enter open and keep this · Esc close" }),
+        h("span.fin__keys", { text: "↑ ↓ move · Enter open · Ctrl+Enter open and keep this · Ctrl+click select · Esc close" }),
         h("button.btn", {
           type: "button",
           text: "Close",

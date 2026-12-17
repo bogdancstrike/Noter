@@ -106,7 +106,34 @@ let svgTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingScene: CanvasScene | null = null;
 let svgDirty = false;
 
+/** The ids picked last told to the editor, so a pick is sent once. */
+let lastPick = "";
+
+/** Tells the editor which elements are picked (it mirrors them into the app's one Selection). */
+function sendPick(appState: AppState): void {
+  const ids = Object.entries(appState.selectedElementIds ?? {})
+    .filter(([, on]) => on)
+    .map(([id]) => id)
+    .sort();
+  const key = ids.join(",");
+  if (key === lastPick) return;
+  lastPick = key;
+  post({ type: "pick", key: currentKey, ids });
+}
+
+/** Picks an element and brings it into view: Reveal at a drawing's element. Waits a little for a scene still loading. */
+function revealElement(id: string, tries = 0): void {
+  const element = api?.getSceneElements().find((entry) => entry.id === id);
+  if (!api || !element) {
+    if (tries < 40) setTimeout(() => revealElement(id, tries + 1), 100);
+    return;
+  }
+  api.updateScene({ appState: { selectedElementIds: { [id]: true } } as never, captureUpdate: CaptureUpdateAction.NEVER });
+  api.scrollToContent(element, { animate: true, duration: 300 });
+}
+
 function onChange(elements: readonly Element[], appState: AppState, files: BinaryFiles): void {
+  sendPick(appState);
   const picked = pickAppState(appState);
   const live = elements.filter((element) => !element.isDeleted);
   const wanted = Object.fromEntries(
@@ -300,6 +327,8 @@ function App() {
       MainMenu,
       null,
       closable ? menuItem("Back to the note", "close") : null,
+      menuItem("Actions for the selection…", "actions"),
+      h(MainMenu.Separator, null),
       menuItem("Export as PNG…", "export-png"),
       menuItem("Export as SVG…", "export-svg"),
       menuItem("Export as HTML…", "export-html"),
@@ -344,6 +373,7 @@ async function receive(message: ToCanvas): Promise<void> {
       );
       pendingScene = null;
       svgDirty = false;
+      lastPick = "";
       if (!setLoaded) {
         // React has not drawn yet; App starts from this one.
         queued = message;
@@ -377,6 +407,9 @@ async function receive(message: ToCanvas): Promise<void> {
     case "flush":
       await flush();
       post({ type: "flushed", id: message.id });
+      return;
+    case "reveal":
+      revealElement(message.id);
       return;
   }
 }

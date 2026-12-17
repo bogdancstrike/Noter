@@ -39,7 +39,9 @@ import { closeDocs } from "./docsview";
 import { h, menuIsOpen, toast } from "./dom";
 import { closeGraph, openGraph } from "./graphview";
 import { GRAPH_PALETTE } from "../shared/graphinput";
+import { wirePick } from "./itemactions";
 import { reveal } from "./reveal";
+import { showThreadsAt } from "./commentsview";
 import { select, selection } from "./selection";
 import { closeSettings } from "./settingsview";
 import { workspaceActivity, workspaceGraph, workspacePages } from "./workspace";
@@ -124,15 +126,22 @@ function open(ref: ItemRef, highlight?: string): void {
   void reveal(ref, highlight ? { highlight } : {});
 }
 
-/** A button naming a page, which reveals it. */
-function pageLink(fact: Pick<PageFact, "ref" | "title" | "noteTitle">, extra: string | null = null): HTMLElement {
-  return h(
+/**
+ * A button naming a page. It behaves as an explorer row does
+ * (docs/PLATFORM.md, `wirePick`): a click reveals the page (or runs
+ * `go`), Ctrl or Shift click picks it into the Selection, right-click
+ * offers the shared actions.
+ */
+function pageLink(fact: Pick<PageFact, "ref" | "title" | "noteTitle">, extra: string | null = null, go?: { run: () => void; title: string }, label?: { title: string; note: string }): HTMLElement {
+  const button = h(
     "button.an__pagelink",
-    { title: `Open “${fact.title || "Untitled page"}” in ${fact.noteTitle}`, onClick: () => open(fact.ref) },
-    h("span.an__pagetitle", { text: fact.title || "Untitled page" }),
-    h("span.an__pagenote", { text: fact.noteTitle }),
+    { title: `${go?.title ?? `Open “${fact.title || "Untitled page"}” in ${fact.noteTitle}`} · Ctrl or Shift click to select · right-click for more` },
+    h("span.an__pagetitle", { text: label?.title ?? (fact.title || "Untitled page") }),
+    h("span.an__pagenote", { text: label?.note ?? fact.noteTitle }),
     extra ? h("span.an__pagecount", { text: extra }) : null,
   );
+  wirePick(button, fact.ref, "analytics", go?.run ?? (() => open(fact.ref)));
+  return button;
 }
 
 function skeleton(kind: "tiles" | "chart" | "list" = "chart"): HTMLElement {
@@ -512,7 +521,37 @@ function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: stri
     h("div.an__cardhead", {}, h("h3", { text: "Most linked" })),
     linked.length ? h("ol.an__list", {}, ...linked.map((fact) => h("li", {}, pageLink(fact, plural(fact.inbound, "link"))))) : h("p.an__muted", { text: "No page is linked yet." }),
   );
-  panel.replaceChildren(tiles, h("div.an__grid", {}, words, perWeek, tagsCard, linkedCard));
+  // Review comments still open, per page: a click opens the page at its threads.
+  const discussed = facts
+    .filter((fact) => fact.threads?.open > 0)
+    .sort((a, b) => b.threads.open - a.threads.open)
+    .slice(0, 12);
+  const openThreads = facts.reduce((sum, fact) => sum + (fact.threads?.open ?? 0), 0);
+  const commentsCard = h(
+    "section.an__card",
+    {},
+    h("div.an__cardhead", {}, h("h3", { text: "Open comments" }), h("span.an__muted", { text: openThreads ? plural(openThreads, "thread") : "" })),
+    discussed.length
+      ? h(
+          "ol.an__list",
+          {},
+          ...discussed.map((fact) =>
+            h(
+              "li",
+              {},
+              pageLink(fact, plural(fact.threads.open, "open thread"), {
+                title: `Open “${fact.title || "Untitled page"}” at its comments`,
+                run: () => {
+                  closeAnalytics();
+                  void reveal(fact.ref).then((ok) => ok && showThreadsAt(fact.ref.pageId, null));
+                },
+              }),
+            ),
+          ),
+        )
+      : h("p.an__muted", { text: "No open review comments." }),
+  );
+  panel.replaceChildren(tiles, h("div.an__grid", {}, words, perWeek, tagsCard, linkedCard, commentsCard));
 }
 
 /* ------------------------------------------------------------------ *
@@ -876,14 +915,14 @@ function paintHealth(panel: HTMLElement, facts: PageFact[], repaint: () => void)
             h(
               "li",
               {},
-              h(
-                "button.an__pagelink",
+              pageLink(
+                item.page,
+                null,
                 {
                   title: "Show the link, highlighted",
-                  onClick: () => open({ kind: "block", note: item.page.ref.note, pageId: item.page.ref.pageId, blockId: link.blockId }, link.text.replace(/^\[\[|\]\]$/g, "") || undefined),
+                  run: () => open({ kind: "block", note: item.page.ref.note, pageId: item.page.ref.pageId, blockId: link.blockId }, link.text.replace(/^\[\[|\]\]$/g, "") || undefined),
                 },
-                h("span.an__pagetitle", { text: link.text || "(a link)" }),
-                h("span.an__pagenote", { text: `in ${item.page.title} · ${item.page.noteTitle}` }),
+                { title: link.text || "(a link)", note: `in ${item.page.title} · ${item.page.noteTitle}` },
               ),
             ),
           ),

@@ -18,6 +18,10 @@ import { iconSvg } from "../shared/icons";
 import { h, menu, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
 import { activeNoteKey } from "./platform";
+import { wirePick } from "./itemactions";
+import { workspaceOccurrences } from "./workspace";
+import { sameNote } from "../shared/itemref";
+import type { WorkspaceOccurrence } from "../shared/types";
 import { reveal } from "./reveal";
 import { edit, pages, state } from "./state";
 
@@ -237,11 +241,64 @@ function revealIn(pageId: string, blockId: string, text: string): void {
   void reveal({ kind: "block", note: activeNoteKey(), pageId, blockId }, text.trim() ? { highlight: text } : {});
 }
 
+/* Links from other notes: the workspace index (docs/PLATFORM.md, service 5), asked at most every few seconds per page. */
+const REMOTE_FRESH_MS = 8000;
+const remoteCache = new Map<string, { at: number; list: WorkspaceOccurrence[] }>();
+
+function remoteRows(list: WorkspaceOccurrence[]): HTMLElement[] {
+  if (!list.length) return [];
+  return [
+    h("h3.links__head", { text: `Linked from ${list.length} place${list.length === 1 ? "" : "s"} in other notes` }),
+    ...list.slice(0, 50).map((entry) => {
+      const row = h(
+        "button.links__row",
+        { title: `${entry.noteTitle} › ${entry.pageTitle} (Ctrl click to select it; right-click for more)` },
+        h("span.links__page", { text: `${entry.noteTitle} › ${entry.pageTitle || "Untitled"}` }),
+        h("span.links__text", { text: snippet(entry.snippet ? `${entry.snippet.before}${entry.snippet.match}${entry.snippet.after}` : entry.text) }),
+      );
+      // Reveal: the block (or the card, the task) that links here, with the link's text highlighted.
+      const target = { kind: "block" as const, note: entry.note, pageId: entry.pageId, blockId: entry.blockId, ...(entry.item ? { item: entry.item } : {}) };
+      wirePick(row, { kind: "page", note: entry.note, pageId: entry.pageId }, "backlinks", () => void reveal(target, entry.text.trim() ? { highlight: entry.text } : {}));
+      return row;
+    }),
+  ];
+}
+
+/** Fills `holder` with the links to `page` from other notes, from the cache at once and from the index when stale. */
+function fillRemote(holder: HTMLElement, page: DocPage, section: HTMLElement): void {
+  const note = activeNoteKey();
+  const key = `${note.path ?? note.noteId}|${page.id}`;
+  const cached = remoteCache.get(key);
+  const show = (list: WorkspaceOccurrence[]) => {
+    holder.replaceChildren(...remoteRows(list));
+    section.hidden = !section.querySelector(".links__row");
+  };
+  if (cached) show(cached.list);
+  if (cached && Date.now() - cached.at < REMOTE_FRESH_MS) return;
+  remoteCache.set(key, { at: Date.now(), list: cached?.list ?? [] });
+  workspaceOccurrences({ note, pageId: page.id }, { limit: 200 })
+    .then(({ occurrences }) => {
+      const list = occurrences.filter((entry) => !sameNote(entry.note, note));
+      remoteCache.set(key, { at: Date.now(), list });
+      if (holder.isConnected) show(list);
+    })
+    .catch(() => {
+      /* no index (the browser preview): links from this note only */
+    });
+}
+
 export function linksPanel(page: DocPage): HTMLElement | null {
   const linked = backlinks(state.doc, page.id);
   const mentions = unlinkedMentions(state.doc, page.id);
-  if (!linked.length && !mentions.length) return null;
   const section = h("section.links", { "aria-label": "Links to this page" });
+  const remote = h("div.links__remote");
+  if (!linked.length && !mentions.length) {
+    // Only links from other notes, if any: shown once the index answers.
+    section.hidden = true;
+    section.append(remote);
+    fillRemote(remote, page, section);
+    return section;
+  }
   if (linked.length) {
     section.append(
       h("h3.links__head", { text: `Linked from ${linked.length} place${linked.length === 1 ? "" : "s"}` }),
@@ -287,5 +344,7 @@ export function linksPanel(page: DocPage): HTMLElement | null {
     );
     section.appendChild(details);
   }
+  section.insertBefore(remote, section.querySelector("details.links__more"));
+  fillRemote(remote, page, section);
   return section;
 }

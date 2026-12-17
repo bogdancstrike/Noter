@@ -427,7 +427,13 @@ interface RawField {
   label: string;
 }
 
-/** The fields replace may change: what `replace.ts` `replaceInBlock` changes, plus page titles. */
+/**
+ * The fields replace may change: what `replace.ts` `replaceInBlock`
+ * changes, plus page titles, plus review comments (each remark of a
+ * thread, `threads[t].comments[c].text`, and a base card's comments,
+ * `comments[c].text`: plain text held by the page, labelled "Comment").
+ * Search finds those (`docUnits`), so Replace changes them too.
+ */
 export function replaceableFields(page: DocPage): RawField[] {
   const out: RawField[] = [{ loc: { pageId: page.id, blockId: null, path: ["title"] }, kind: "text", value: page.title, label: LABEL.title! }];
   const add = (block: Block, path: FieldPath, kind: "html" | "text", value: string) =>
@@ -455,6 +461,9 @@ export function replaceableFields(page: DocPage): RawField[] {
         break;
     }
   }
+  const remark = (path: FieldPath, value: string) => out.push({ loc: { pageId: page.id, blockId: null, path }, kind: "text", value, label: "Comment" });
+  (page.threads ?? []).forEach((thread, t) => thread.comments.forEach((comment, c) => remark(["threads", t, "comments", c, "text"], comment.text)));
+  (page.comments ?? []).forEach((comment, c) => remark(["comments", c, "text"], comment.text));
   return out;
 }
 

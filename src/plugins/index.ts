@@ -14,6 +14,35 @@ import csvTools from "./csv-tools";
 import jsonTools from "./json-tools";
 import encode from "./encode";
 import wordCount from "./word-count";
+import lineTools from "./line-tools";
+import wrap from "./wrap";
+import typography from "./typography";
+import unicode from "./unicode";
+import indentation from "./indentation";
+import align from "./align";
+import markdownText from "./markdown-text";
+import dailyNotes from "./daily-notes";
+import randomNote from "./random-note";
+import tagWrangler from "./tag-wrangler";
+import statistics from "./statistics";
+import diagramSnippets from "./diagram-snippets";
+import regexTools from "./regex-tools";
+import diff from "./diff";
+import dataFormats from "./data-formats";
+import escapeHash from "./escape-hash";
+import outliner from "./outliner";
+import advancedTables from "./advanced-tables";
+import linter from "./linter";
+import noteRefactor from "./note-refactor";
+import copyAs from "./copy-as";
+import linkTools from "./link-tools";
+import numbers from "./numbers";
+import calculator from "./calculator";
+import naturalDates from "./natural-dates";
+import dateFormat from "./date-format";
+import timestamps from "./timestamps";
+import colorTools from "./color-tools";
+import idGenerator from "./id-generator";
 // noter-cli: imports above
 
 export const BUILTIN_PLUGINS: NoterPlugin[] = [
@@ -24,5 +53,34 @@ export const BUILTIN_PLUGINS: NoterPlugin[] = [
   jsonTools,
   encode,
   wordCount,
+  lineTools,
+  wrap,
+  typography,
+  unicode,
+  indentation,
+  align,
+  markdownText,
+  dailyNotes,
+  randomNote,
+  tagWrangler,
+  statistics,
+  diagramSnippets,
+  regexTools,
+  diff,
+  dataFormats,
+  escapeHash,
+  outliner,
+  advancedTables,
+  linter,
+  noteRefactor,
+  copyAs,
+  linkTools,
+  numbers,
+  calculator,
+  naturalDates,
+  dateFormat,
+  timestamps,
+  colorTools,
+  idGenerator,
   // noter-cli: plugins above
 ];

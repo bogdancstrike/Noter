@@ -95,7 +95,8 @@ export class WorkspaceStore {
   private readonly files = new Map<string, FileRecord>();
   private readonly open = new Map<string, OpenRecord>();
   private built: Workspace | null = null;
-  private lastRefresh = 0;
+  /** -Infinity: never refreshed (performance.now() starts near 0, so 0 would skip the first refreshes). */
+  private lastRefresh = -Infinity;
 
   constructor(
     private readonly sources: () => StoreSources,

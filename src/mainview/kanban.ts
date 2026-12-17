@@ -81,9 +81,14 @@ import type {
   PropertyType,
   Subtask,
 } from "../shared/types";
-import { h, inlineRename, menu, modal, select, toast } from "./dom";
+import { h, inlineRename, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import { formatShortcut } from "./keymap";
 import { readPicture } from "./editor";
 import { goTo } from "./navigate";
+import { refToString, type ItemRef } from "../shared/itemref";
+import { itemRefOf, menuRefs, platformMenu, watchSelection } from "./itemactions";
+import { activeNoteKey } from "./platform";
+import { isSelected, select as selectRefs } from "./selection";
 import { begin, edit, paint, rpc, state, typed } from "./state";
 
 /* ------------------------------------------------------------------ *
@@ -129,6 +134,13 @@ export interface BoardModel {
   moveColumn(columnId: string, beforeId: string | null): void;
   /** Controls for the board's own bar (the base's "Columns by"). */
   extra?: HTMLElement;
+  /**
+   * The card as a platform ref (docs/PLATFORM.md): a page for a base's
+   * card, the board block with the card as its `item` for a board's own.
+   * Ctrl or Shift click picks it into the one Selection, and its
+   * right-click menu offers the shared actions for it.
+   */
+  refOf?(cardId: string): ItemRef | null;
 }
 
 /** What to focus, and what to announce, once the board is drawn again after a change. */
@@ -305,18 +317,32 @@ function cardView(model: BoardModel, column: ColumnFace, card: CardFace, index: 
       "aria-label": [card.title || "Untitled", ...facts].join(", "),
       "aria-roledescription": model.noun,
       "aria-describedby": "kb-keys",
-      dataset: { card: card.id, focus: `card:${card.id}` },
+      dataset: { card: card.id, item: card.id, focus: `card:${card.id}` },
     },
     h("div.kb-card__title", { text: card.title || "Untitled" }),
     card.labels.length ? h("div.kb-card__labels", {}, ...card.labels.map((label) => h("span.kb-card__label", { text: label }))) : null,
     meta.childElementCount ? meta : null,
   );
-  el.addEventListener("click", () => {
+  const ref = model.refOf?.(card.id) ?? null;
+  if (ref) {
+    // `is-pickable`: itemactions.ts keeps `is-picked` in step with the Selection.
+    el.dataset.ref = refToString(ref);
+    el.classList.add("is-pickable");
+    if (isSelected(ref)) el.classList.add("is-picked");
+    watchSelection();
+  }
+  el.addEventListener("click", (event) => {
     if (el.dataset.dragged) return void delete el.dataset.dragged;
+    // Ctrl (Cmd) click toggles the card in the one Selection, Shift click adds it: as in the explorer.
+    if (ref && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+      selectRefs([ref], { from: "board", mode: event.shiftKey ? "add" : "toggle" });
+      return;
+    }
     model.openCard(card.id, column.id);
   });
   el.addEventListener("pointerdown", (event) => dragCard(event, el, card, column, model, root));
   el.addEventListener("keydown", (event) => cardKey(event, model, column, card, index, root));
+  el.addEventListener("contextmenu", (event) => cardMenu(event, model, column, card, index));
   return el;
 }
 
@@ -342,18 +368,10 @@ function cardKey(event: KeyboardEvent, model: BoardModel, column: ColumnFace, ca
     model.openCard(card.id, column.id);
   } else if (mod && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     handled();
-    const to = neighbourColumn(model.columns, column.id, step as -1 | 1);
-    if (!to) return;
-    refocus = `card:${card.id}`;
-    news = `Moved ${card.title || "card"} to ${model.columns.find((entry) => entry.id === to)?.title ?? "the next column"}`;
-    model.moveCard(card.id, column.id, to, undefined);
+    moveAcross(model, column, card, step as -1 | 1);
   } else if (mod && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     handled();
-    if (!model.ordered) return;
-    const next = index + step;
-    if (next < 0 || next >= column.cards.length) return;
-    refocus = `card:${card.id}`;
-    model.moveCard(card.id, column.id, column.id, next);
+    moveWithin(model, column, card, index, step as -1 | 1);
   } else if (!mod && event.key.startsWith("Arrow")) {
     handled();
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -366,6 +384,52 @@ function cardKey(event: KeyboardEvent, model: BoardModel, column: ColumnFace, ca
       }
     }
   }
+}
+
+/** Ctrl ← / →: the card into the column beside its own. */
+function moveAcross(model: BoardModel, column: ColumnFace, card: CardFace, step: -1 | 1): void {
+  const to = neighbourColumn(model.columns, column.id, step);
+  if (!to) return;
+  refocus = `card:${card.id}`;
+  news = `Moved ${card.title || "card"} to ${model.columns.find((entry) => entry.id === to)?.title ?? "the next column"}`;
+  model.moveCard(card.id, column.id, to, undefined);
+}
+
+/** Ctrl ↑ / ↓: the card up or down its column, where cards keep an order. */
+function moveWithin(model: BoardModel, column: ColumnFace, card: CardFace, index: number, step: -1 | 1): void {
+  if (!model.ordered) return;
+  const next = index + step;
+  if (next < 0 || next >= column.cards.length) return;
+  refocus = `card:${card.id}`;
+  model.moveCard(card.id, column.id, column.id, next);
+}
+
+/** A card's right-click menu: what its keys do, for the mouse. */
+function cardMenu(event: MouseEvent, model: BoardModel, column: ColumnFace, card: CardFace, index: number): void {
+  event.preventDefault();
+  event.stopPropagation();
+  const before = neighbourColumn(model.columns, column.id, -1);
+  const after = neighbourColumn(model.columns, column.id, 1);
+  const name = (id: string | null) => model.columns.find((entry) => entry.id === id)?.title ?? "";
+  // The card's own Open (its details) leads, then the shared verbs, then what the card's keys do.
+  const ref = model.refOf?.(card.id);
+  menuAt(
+    event.clientX,
+    event.clientY,
+    platformMenu(ref ? menuRefs(ref) : [], "board", {
+      verbs: { open: { label: "Open", icon: iconSvg("lucide:file-text", 14), shortcut: "Enter", run: () => model.openCard(card.id, column.id) } },
+      own: [
+        { label: before ? `Move to ${name(before)}` : "Move to the previous column", shortcut: formatShortcut("Mod+ArrowLeft"), disabled: !before, run: () => moveAcross(model, column, card, -1) },
+        { label: after ? `Move to ${name(after)}` : "Move to the next column", shortcut: formatShortcut("Mod+ArrowRight"), disabled: !after, run: () => moveAcross(model, column, card, 1) },
+        ...(model.ordered
+          ? ([
+              { label: "Move up", shortcut: formatShortcut("Mod+ArrowUp"), disabled: index === 0, run: () => moveWithin(model, column, card, index, -1) },
+              { label: "Move down", shortcut: formatShortcut("Mod+ArrowDown"), disabled: index >= column.cards.length - 1, run: () => moveWithin(model, column, card, index, 1) },
+            ] as MenuEntry[])
+          : []),
+      ],
+    }),
+  );
 }
 
 function focusCard(root: HTMLElement, id: string | undefined): void {
@@ -566,6 +630,7 @@ function blockModel(block: BoardBlock): BoardModel {
     columns: block.columns.map((column) => ({ id: column.id, title: column.title, cards: columnCards(block, column.id).map(cardFace) })),
     moveCard: (cardId, _from, to, index) => changeBoard(id, (board) => void moveCard(board, cardId, to, index)),
     openCard: (cardId) => openBoardCard(id, cardId),
+    refOf: (cardId) => itemRefOf(id, cardId),
     addCard: (columnId, title) => changeBoard(id, (board) => void addCard(board, columnId, title)),
     addColumn: (title) => changeBoard(id, (board) => void addColumn(board, title)),
     renameColumn: (columnId, title) => changeBoard(id, (board) => void renameColumn(board, columnId, title)),
@@ -736,6 +801,7 @@ export function baseBoardView(base: BaseBlock, result: BaseResult, hostPageId: s
       }, "doc");
     },
     openCard: (pageId) => openPageCard(pageId, id, hostPageId),
+    refOf: (pageId) => ({ kind: "page", note: activeNoteKey(), pageId }),
     addCard: (value, title) =>
       change((entry) => {
         const page = newPage(title, [paragraph()]);

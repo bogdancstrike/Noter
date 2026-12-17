@@ -247,6 +247,25 @@
   outline-offset: 1px;
 }
 
+/* A card in the one Selection (Ctrl or Shift click): docs/PLATFORM.md. */
+.kb-card.is-picked {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 60%, var(--paper));
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* A card Reveal brought into view: a short accent glow. */
+.kb-card.is-flash-item {
+  animation: blk-flash 1.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kb-card.is-flash-item {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+}
+
 .kb-card--lifted {
   opacity: 0.35;
 }

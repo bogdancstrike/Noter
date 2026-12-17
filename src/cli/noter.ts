@@ -113,6 +113,7 @@ export function userPluginSource(name: string, id: string): string {
  * @property {(language: Language) => () => void} registerLanguage
  * @property {() => {id: string, label: string, aliases: string[]}[]} languages
  * @property {(template: any) => () => void} registerTemplate
+ * @property {(badge: (page: any, doc: any) => string | null) => () => void} registerPageBadge  a label in every page header
  * @property {{
  *   field(): "input" | "code" | "rich" | null,
  *   selection(): string,
@@ -120,6 +121,9 @@ export function userPluginSource(name: string, id: string): string {
  *   replaceSelection(text: string): boolean,
  *   insertText(text: string): boolean,
  *   transformSelection(fn: (text: string) => string): boolean,
+ *   transformSelections(fn: (text: string, index: number, count: number) => string): boolean,
+ *   insertHtml(html: string): boolean,
+ *   caret(): {blockId: string | null, itemId: string | null, cellId: string | null},
  * }} editor
  * @property {{
  *   doc(): any, page(): any, block(): any, codeBlock(): any, tableBlock(): any,
@@ -127,13 +131,25 @@ export function userPluginSource(name: string, id: string): string {
  *   findBlock(id: string): any,
  *   insertBlocks(blocks: any[], afterId?: string | null): void,
  *   replaceBlock(id: string, blocks: any[]): void,
+ *   transformPageText(fn: (text: string) => string): number,
+ *   focus(blockId: string, options?: {itemId?: string, at?: "start" | "end"}): void,
  * }} document
+ * @property {{
+ *   goTo(pageId: string, blockId?: string | null): void,
+ *   addPages(pages: any[], where?: {parentId?: string | null, afterId?: string | null, atEnd?: boolean}): void,
+ *   recentFiles(): string[],
+ *   vaultFiles(): Promise<{path: string, name: string, kind: string}[]>,
+ *   openFile(path: string): Promise<void>,
+ *   replaceAcross(spec: {query: string, replacement: string, regex?: boolean, caseSensitive?: boolean, wholeWord?: boolean}, scope?: "everywhere" | "open" | "note" | "page"): Promise<void>,
+ * }} workspace
  * @property {{
  *   toast(message: string, kind?: "info" | "ok" | "error"): void,
  *   prompt(options: {title: string, label?: string, value?: string, placeholder?: string, ok?: string, multiline?: boolean}): Promise<string | null>,
  *   pick(title: string, options: {value: string, label: string, hint?: string}[]): Promise<string | null>,
  *   show(title: string, content: string | HTMLElement): void,
  *   copy(text: string): Promise<boolean>,
+ *   readClipboard(): Promise<string>,
+ *   showHtml(title: string, html: string): void,
  * }} ui
  * @property {{ get<T>(key: string, fallback: T): T, set(key: string, value: any): void, remove(key: string): void, keys(): string[] }} settings
  * @property {{ run(id: string): Promise<boolean>, list(): {id: string, title: string, category?: string}[] }} commands

@@ -32,8 +32,11 @@ import {
 } from "../shared/project";
 import { copyTasks, insertCopies, placeTask, refreshCopies, rootIndexes, sameOutline, sortSiblings, type TaskPlacement } from "../shared/projecttree";
 import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../shared/types";
+import { findBlock } from "../shared/document";
+import type { ItemRef } from "../shared/itemref";
 import { toast } from "./dom";
-import { activeProject, edit, paint, state } from "./state";
+import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "./selection";
+import { activeProject, edit, paint, state, tabs } from "./state";
 
 /**
  * Everything the planner does to a plan.
@@ -81,6 +84,7 @@ export function selectedTask(): ProjectTask | null {
 
 /** Picks tasks. `extend` adds to (or takes from) the pick, the Ctrl-click way. */
 export function select(id: string | null, extend = false): void {
+  deliberatePick = extend && !!id;
   state.plan.link = null;
   if (!id) state.plan.selection = [];
   else if (extend) {
@@ -100,6 +104,60 @@ export function selectRange(id: string, visible: string[]): void {
   const run = visible.slice(from, to + 1);
   state.plan.selection = [anchor!, ...run.filter((entry) => entry !== anchor)];
   paint("planner");
+}
+
+/* ------------------------------------------------------------------ *
+ * The planner's pick in the app's one Selection (docs/PLATFORM.md, service 2)
+ * ------------------------------------------------------------------ */
+
+/** A Ctrl-click pick of one task counts as a pick; a plain click only moves the planner's cursor. */
+let deliberatePick = false;
+/** What was last copied into the Selection, so an unchanged pick is not copied again on every paint. */
+let mirrored = "";
+
+/** The plan's tasks as item refs (shared/blockitems.ts). */
+function taskRefs(blockId: string, ids: readonly string[]): ItemRef[] {
+  const site = findBlock(state.doc, blockId);
+  if (!site) return [];
+  const note = { path: state.path, noteId: tabs.activeId() };
+  return ids.map((item) => ({ kind: "block", note, pageId: site.page.id, blockId, item }));
+}
+
+/**
+ * Copies the planner's pick into the one Selection, so the selection
+ * bar, the palette's "Selection" group and every surface's right-click
+ * offer the shared actions for the picked tasks: two tasks or more (a
+ * Ctrl or Shift click, Select every task), or one picked with Ctrl. A
+ * plain click moves the planner's cursor and lets go of what the
+ * planner had put in the Selection. `paintPlanner` calls it.
+ */
+export function syncPlanPick(): void {
+  const blockId = state.plan.blockId;
+  const ids = blockId ? state.plan.selection : [];
+  const wanted = blockId && (ids.length > 1 || (deliberatePick && ids.length === 1));
+  const key = wanted ? `${tabs.activeId()}|${blockId}|${ids.join(",")}` : "";
+  if (key === mirrored) return;
+  mirrored = key;
+  if (wanted) selectShared(taskRefs(blockId!, ids), { from: "planner", mode: "replace" });
+  else if (selectionSource() === "planner") clearSelection("planner");
+}
+
+// The other way: the Selection emptied or taken over elsewhere (the bar's Done, a pick in the explorer)
+// leaves the planner with its cursor row only.
+onSelection((refs, from) => {
+  if (from === "planner" || !state.plan.blockId || state.plan.selection.length < 2) return;
+  const blockId = state.plan.blockId;
+  if (refs.some((ref) => ref.kind === "block" && ref.blockId === blockId && !!ref.item)) return;
+  mirrored = "";
+  deliberatePick = false;
+  state.plan.selection = state.plan.selection.slice(0, 1);
+  paint("planner");
+});
+
+/** The tasks picked in the Selection, when it holds tasks of the open plan (what a shared action works on). */
+export function sharedTaskPick(): string[] {
+  const blockId = state.plan.blockId;
+  return sharedSelection().flatMap((ref) => (ref.kind === "block" && ref.blockId === blockId && ref.item ? [ref.item] : []));
 }
 
 export function selectLink(key: string | null): void {

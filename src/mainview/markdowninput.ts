@@ -72,7 +72,22 @@ let plainPasted = false;
 
 const ZWSP = "​";
 
+/** Each field's hooks, so a menu can do what its keys do (`pastePlainText`). */
+const hooksOf = new WeakMap<HTMLElement, MarkdownHooks>();
+
+/**
+ * Paste as plain text, from a menu: what Ctrl Shift V does in the field.
+ * Returns false when the field takes no Markdown (an input, a textarea).
+ */
+export function pastePlainText(field: HTMLElement): boolean {
+  const hooks = hooksOf.get(field);
+  if (!hooks) return false;
+  field.focus();
+  return plainPasteKey(field, hooks);
+}
+
 export function attachMarkdown(field: HTMLElement, hooks: MarkdownHooks): void {
+  hooksOf.set(field, hooks);
   field.addEventListener("input", (event) => {
     const input = event as InputEvent;
     armed = null;

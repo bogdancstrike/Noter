@@ -13,7 +13,13 @@
  *   `#tags`), properties as plain values, headings (block id, text, level);
  * - outgoing links, @-mentions and embeds, each with the block they sit
  *   in and the text a reader sees (what Reveal highlights);
- * - its word count (the words search indexes: `shared/search.ts`);
+ * - links written inside a board card or a plan task carry the item's
+ *   id (`PageLink.item`, see `shared/blockitems.ts`), so a card's
+ *   `[[link]]` is a link of its page like any other, and knows its card;
+ * - `[[links]]` in review comments count, on the block the thread is
+ *   anchored to; `threads` counts the page's open and resolved threads;
+ * - its word count (the words search indexes: `shared/search.ts`;
+ *   comments are not the page's words);
  * - created and updated days (see "Dates" below).
  *
  * Link targets (`PageTarget`)
@@ -37,6 +43,14 @@
  *                                it; `[[Title]]` is a page of this note,
  *                                else a note of that name, else a page of
  *                                that title anywhere in the workspace.
+ *   `{ kind: "mention", text }`  an @mention typed as plain words in a card
+ *                                title, a task name or a shape's label
+ *                                (those fields hold no markup): `text` is
+ *                                what follows the `@`, to the end of the
+ *                                line. It is the page whose title the text
+ *                                starts with (the longest such title; this
+ *                                note first), and is dropped, not counted
+ *                                as unresolved, when no title matches.
  *
  * Dates
  * -----
@@ -63,7 +77,8 @@ import { refKey, sameNote, type ItemRef, type NoteKey } from "./itemref";
 import type { GraphNode } from "./links";
 import { levelOf } from "./pagetree";
 import { plainText } from "./richtext";
-import { docUnits, words as wordsOf, type SearchUnit } from "./search";
+import { blockItems, featureName, featureNoun, withoutItems } from "./blockitems";
+import { docUnits, isCommentUnit, valueTexts, words as wordsOf, type SearchUnit } from "./search";
 import { pageTags, tagAncestors, tagParent } from "./tags";
 import type { Block, DocPage, GraphMode, NoterDoc, PageProperty } from "./types";
 
@@ -75,7 +90,8 @@ import type { Block, DocPage, GraphMode, NoterDoc, PageProperty } from "./types"
 export type PageTarget =
   | { kind: "page"; pageId: string }
   | { kind: "file"; path: string; pageId?: string }
-  | { kind: "wiki"; note?: string; page: string };
+  | { kind: "wiki"; note?: string; page: string }
+  | { kind: "mention"; text: string };
 
 /** One outgoing link, @-mention or embed. */
 export interface PageLink {
@@ -84,6 +100,18 @@ export interface PageLink {
   blockId: string;
   /** What a reader sees: the anchor's text (`@Title` for a mention), the `[[…]]` target, an embed's target title. */
   text: string;
+  /** The card or task inside the block that holds it (shared/blockitems.ts); absent for the block's own text. */
+  item?: string;
+}
+
+/** A board, plan, diagram or drawing on a page. */
+export interface FeatureEntry {
+  blockId: string;
+  kind: "board" | "project" | "diagram" | "canvas";
+  /** Its own name, else "Board", "Plan", "Diagram", "Drawing". */
+  title: string;
+  /** How many cards, tasks, shapes or elements it holds. */
+  items: number;
 }
 
 export interface PageHeading {
@@ -117,6 +145,10 @@ export interface PageEntry {
   links: PageLink[];
   mentions: PageLink[];
   embeds: PageLink[];
+  /** Review comment threads on the page (only those with a remark): still open, and resolved. */
+  threads: { open: number; resolved: number };
+  /** Its boards, plans, diagrams and drawings (blocks with items: shared/blockitems.ts), for the graph's block nodes. */
+  features: FeatureEntry[];
   words: number;
   /** Local day, `YYYY-MM-DD`. */
   created?: string;
@@ -201,6 +233,40 @@ function dateProperty(properties: Record<string, PropertyValue>, keys: string[])
 const ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
 /** `[[target]]` or `[[target|alias]]` typed as text. */
 const WIKI_TEXT = /\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]/g;
+/** `@Title…` typed as plain words (a card title, a task name): after a space or at the start; group 2 is the rest of the line, 60 characters at most. */
+const PLAIN_MENTION = /(^|[\s(\["'])@([^\s@][^@\n]{0,59})/gu;
+/** Where a title may end inside a plain mention: before a space or a closing mark. */
+const TITLE_END = /[\s.,;:!?)\]}"'\u2026]/u;
+
+/**
+ * The titles a plain-text mention may name, longest first: `@Design doc
+ * by Friday` → "Design doc by Friday", "Design doc by", "Design doc",
+ * "Design". Resolution takes the first one some page has as its title.
+ */
+export function mentionPrefixes(text: string): string[] {
+  const clean = text.replace(/\s+/g, " ").slice(0, 60);
+  const out: string[] = [];
+  for (let end = clean.length; end > 0; end -= 1) {
+    if (end < clean.length && !TITLE_END.test(clean[end]!)) continue;
+    const prefix = clean.slice(0, end).trim();
+    if (prefix && !out.includes(prefix)) out.push(prefix);
+  }
+  return out;
+}
+
+/** The plain-text @mentions in an item's words, as links waiting for their page. */
+function plainMentions(texts: readonly string[], skip: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const text of texts) {
+    if (!text.includes("@")) continue;
+    for (const match of text.matchAll(PLAIN_MENTION)) {
+      const rest = match[2]!.trim();
+      // An @mention made with the picker (a rich-text description) is a link already.
+      if (rest && !skip.some((label) => rest.toLowerCase().startsWith(label))) out.push(rest);
+    }
+  }
+  return out;
+}
 const NOTE_FILE = /\.(noter\.html|noter\.json|md|markdown)$/i;
 
 function decode(value: string): string {
@@ -311,7 +377,7 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
   const wordCount = new Map<string, number>();
   const plainByBlock = new Map<string, string[]>();
   for (const unit of units ?? docUnits(doc)) {
-    wordCount.set(unit.pageId, (wordCount.get(unit.pageId) ?? 0) + wordsOf(unit.text).length);
+    if (!isCommentUnit(unit)) wordCount.set(unit.pageId, (wordCount.get(unit.pageId) ?? 0) + wordsOf(unit.text).length);
     if (unit.blockId && unit.text.includes("[[")) {
       const list = plainByBlock.get(unit.blockId) ?? [];
       list.push(unit.text);
@@ -347,6 +413,8 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
       links: [],
       mentions: [],
       embeds: [],
+      threads: threadCounts(page),
+      features: [],
       words: wordCount.get(page.id) ?? 0,
     };
     readBlocks(page, entry, path, pageOfBlock, plainByBlock, doc);
@@ -361,6 +429,68 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
     trail[level] = { id: page.id, title: entry.title };
   }
   return { note, title: doc.title?.trim() || stemOf(path) || "Untitled note", path, mtime, size: file?.size ?? 0, pages };
+}
+
+function threadCounts(page: DocPage): { open: number; resolved: number } {
+  const out = { open: 0, resolved: 0 };
+  for (const thread of page.threads ?? []) if (thread.comments.length) out[thread.resolved ? "resolved" : "open"] += 1;
+  return out;
+}
+
+/** The links and mentions in `value`'s markup (`<a href>`) and `[[…]]` typed in its text, for one block (and item). */
+function linksIn(
+  value: unknown,
+  texts: readonly string[],
+  ctx: { blockId: string; pageId: string; notePath: string | null; blockPage: (blockId: string) => string | null; item?: string },
+): { links: PageLink[]; mentions: PageLink[] } {
+  const out = { links: [] as PageLink[], mentions: [] as PageLink[] };
+  const extra = ctx.item ? { item: ctx.item } : {};
+  const strings: string[] = [];
+  markupStrings(value, strings);
+  for (const text of strings) {
+    for (const match of text.matchAll(ANCHOR)) {
+      const attrs = match[1] ?? "";
+      const href = /\bhref="([^"]*)"/i.exec(attrs)?.[1];
+      if (!href) continue;
+      const to = targetOfHref(unescapeAttr(href), ctx.notePath, ctx.blockPage);
+      if (!to || (to.kind === "page" && to.pageId === ctx.pageId)) continue;
+      const label = plainText(match[2] ?? "").trim();
+      const mention = /\bclass="(?:[^"]*\s)?mention(?:\s[^"]*)?"/.test(attrs) || label.startsWith("@");
+      (mention ? out.mentions : out.links).push({ to, blockId: ctx.blockId, text: label, ...extra });
+    }
+  }
+  // `[[…]]` typed as words (or left as text by an import that could not resolve it).
+  for (const text of texts) {
+    if (!text.includes("[[")) continue;
+    for (const match of text.matchAll(WIKI_TEXT)) {
+      const to = wikiTarget(match[1]!);
+      if (to) out.links.push({ to, blockId: ctx.blockId, text: match[0], ...extra });
+    }
+  }
+  // `@Title` typed in an item's plain words (a card title, a task name, a shape's label).
+  if (ctx.item) {
+    const made = out.mentions.map((link) => link.text.replace(/^@/, "").trim().toLowerCase()).filter(Boolean);
+    for (const rest of plainMentions(texts, made)) out.mentions.push({ to: { kind: "mention", text: rest }, blockId: ctx.blockId, text: `@${rest}`, ...extra });
+  }
+  return out;
+}
+
+/**
+ * The links inside one item of a block (a card, a task): what "Open
+ * linked page" offers. `blockPage` finds the page a block is on, for
+ * links to a block (`#blockId`).
+ */
+export function itemLinks(
+  block: Block,
+  itemId: string,
+  pageId: string,
+  notePath: string | null,
+  blockPage: (blockId: string) => string | null = () => null,
+): PageLink[] {
+  const item = blockItems(block).find((entry) => entry.id === itemId);
+  if (!item) return [];
+  const found = linksIn(item.value, item.texts, { blockId: block.id, pageId, notePath, blockPage, item: item.id });
+  return [...found.links, ...found.mentions];
 }
 
 /** Fills a page entry's headings, links, mentions and embeds from its blocks. */
@@ -385,26 +515,21 @@ function readBlocks(
       continue;
     }
 
-    const strings: string[] = [];
-    markupStrings(block, strings);
-    for (const text of strings) {
-      for (const match of text.matchAll(ANCHOR)) {
-        const attrs = match[1] ?? "";
-        const href = /\bhref="([^"]*)"/i.exec(attrs)?.[1];
-        if (!href) continue;
-        const to = targetOfHref(unescapeAttr(href), notePath, blockPage);
-        if (!to || (to.kind === "page" && to.pageId === page.id)) continue;
-        const label = plainText(match[2] ?? "").trim();
-        const mention = /\bclass="(?:[^"]*\s)?mention(?:\s[^"]*)?"/.test(attrs) || label.startsWith("@");
-        (mention ? entry.mentions : entry.links).push({ to, blockId: block.id, text: label });
-      }
+    const ctx = { blockId: block.id, pageId: page.id, notePath, blockPage };
+    const items = blockItems(block);
+    if (block.kind === "board" || block.kind === "project" || block.kind === "diagram" || block.kind === "canvas") {
+      entry.features.push({ blockId: block.id, kind: block.kind, title: featureName(block) || featureNoun(block)!, items: items.length });
     }
-    // `[[…]]` typed as words (or left as text by an import that could not resolve it).
-    for (const text of plainByBlock.get(block.id) ?? []) {
-      for (const match of text.matchAll(WIKI_TEXT)) {
-        const to = wikiTarget(match[1]!);
-        if (to) entry.links.push({ to, blockId: block.id, text: match[0] });
-      }
+    const found = items.length
+      ? // A board's cards, a plan's tasks, a diagram's shapes: each link is filed under the item that holds it.
+        [
+          ...items.map((item) => linksIn(item.value, item.texts, { ...ctx, item: item.id })),
+          linksIn(withoutItems(block), valueTexts(withoutItems(block)), ctx),
+        ]
+      : [linksIn(block, plainByBlock.get(block.id) ?? [], ctx)];
+    for (const part of found) {
+      entry.links.push(...part.links);
+      entry.mentions.push(...part.mentions);
     }
   }
 }
@@ -528,6 +653,15 @@ export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
         if (note) return firstPage(note);
         return byTitle.get(lower(to.page))?.find((site) => site.entry !== from) ?? null;
       }
+      case "mention": {
+        // The longest title the words start with: this note's page first, then any note's.
+        for (const prefix of mentionPrefixes(to.text)) {
+          const key = lower(prefix);
+          const found = local.get(from)?.byTitle.get(key) ?? byTitle.get(key)?.[0];
+          if (found) return found;
+        }
+        return null;
+      }
     }
   };
 
@@ -551,7 +685,8 @@ export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
       for (const link of links) {
         const target = resolve(site.entry, link.to);
         if (!target) {
-          unresolved += 1;
+          // "@5pm" in a task name is not a link that went missing.
+          if (link.to.kind !== "mention") unresolved += 1;
           continue;
         }
         if (target.id === site.id) continue;
@@ -652,7 +787,7 @@ export function scopePages(source: readonly NoteEntry[] | Workspace, refs: reado
  * ------------------------------------------------------------------ */
 
 /** The same edge kinds the graph view draws (graphview.ts `EdgeKind`, less its tree-only "also"). */
-export type WorkspaceEdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree";
+export type WorkspaceEdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "item";
 
 /**
  * A node, shaped like the graph view's `SimNode` before layout (no x, y,
@@ -660,9 +795,12 @@ export type WorkspaceEdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree";
  * degree) plus the fields `gather` fills in.
  */
 export interface WorkspaceNode extends GraphNode {
-  kind: "page" | "tag";
-  /** What a click reveals: a page ref, or a tag ref. */
+  /** A page, a tag, or (with `blocks`) a board, plan, diagram or drawing on a page. */
+  kind: "page" | "tag" | "block";
+  /** What a click reveals: a page ref, a tag ref, or a block ref. */
   ref: ItemRef;
+  /** For a block node: which kind of block, and how many cards, tasks or shapes it holds. */
+  feature?: { kind: FeatureEntry["kind"]; items: number };
   /** The colour group: the note's group id (see `projects`); "" for a tag. */
   project: string;
   /** For a page: what colour-group queries look at. */
@@ -675,7 +813,7 @@ export interface WorkspaceNode extends GraphNode {
   pages: string[];
   /** For a tag: `#area/work`. */
   tagName: string;
-  /** For a page: its parent page's node id in the page tree (for "Tree by directories"), or null. */
+  /** For a page: its parent page's node id in the page tree (for "Tree by directories"), or null. For a block: its page's. */
   parent: string | null;
   /** For a page: its tag keys (lower case), for "Tree by tags" and the colour groups. */
   tags: string[];
@@ -704,6 +842,17 @@ export interface WorkspaceGraphOptions {
   tree?: boolean;
   /** At most this many page nodes (seeds first). Default 5000. */
   maxNodes?: number;
+  /**
+   * Include a node for every board, plan, diagram and drawing on the
+   * kept pages, tied to its page ("item" edges) and linked to the pages
+   * its cards, tasks or shapes link to. Default false.
+   */
+  blocks?: boolean;
+}
+
+/** A block node's id: the `refKey` of its block ref. */
+export function blockNodeId(note: NoteKey, pageId: string, blockId: string): string {
+  return refKey({ kind: "block", note, pageId, blockId });
 }
 
 export interface WorkspaceGraph {
@@ -854,12 +1003,59 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
     }
   }
 
+  // Block nodes: boards, plans, diagrams and drawings, with the links their items hold.
+  let blockCount = 0;
+  if (options.blocks) {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    for (const id of kept) {
+      const site = ws.pages.get(id)!;
+      for (const feature of site.page.features) {
+        const nodeId = blockNodeId(site.entry.note, site.page.pageId, feature.blockId);
+        const targets = new Map<string, "link" | "mention">();
+        for (const [links, kind] of [
+          [site.page.links, "link"],
+          [site.page.mentions, "mention"],
+        ] as const) {
+          for (const link of links) {
+            if (link.blockId !== feature.blockId || !link.item) continue;
+            const target = ws.resolve(site.entry, link.to);
+            if (!target || !keep.has(target.id) || target.id === id) continue;
+            if (targets.get(target.id) !== "link") targets.set(target.id, kind);
+          }
+        }
+        const page = byId.get(id)!;
+        nodes.push({
+          id: nodeId,
+          title: feature.title,
+          level: page.level + 1,
+          degree: targets.size,
+          kind: "block",
+          ref: { kind: "block", note: site.entry.note, pageId: site.page.pageId, blockId: feature.blockId },
+          feature: { kind: feature.kind, items: feature.items },
+          project: page.project,
+          subject: null,
+          orphan: false,
+          order: page.order,
+          pages: [],
+          tagName: "",
+          parent: id,
+          tags: [],
+          seed: page.seed,
+          noteTitle: page.noteTitle,
+        });
+        blockCount += 1;
+        edges.push({ from: id, to: nodeId, kind: "item" });
+        for (const [target, kind] of targets) edges.push({ from: nodeId, to: target, kind });
+      }
+    }
+  }
+
   return {
     nodes,
     edges,
     projects: [...projects.values()],
     pageCount: kept.length,
-    tagCount: nodes.length - kept.length,
+    tagCount: nodes.length - kept.length - blockCount,
     truncated,
   };
 }
@@ -947,7 +1143,7 @@ export function workspaceStats(source: readonly NoteEntry[] | Workspace, options
       known.count += 1;
       tagCounts.set(key, known);
     }
-    for (const link of [...site.page.links, ...site.page.mentions, ...site.page.embeds]) if (!ws.resolve(site.entry, link.to)) unresolved += 1;
+    for (const link of [...site.page.links, ...site.page.mentions, ...site.page.embeds]) if (link.to.kind !== "mention" && !ws.resolve(site.entry, link.to)) unresolved += 1;
   }
   const links = ws.edges.filter((edge) => scope.has(edge.from)).length;
 
@@ -1062,6 +1258,8 @@ export interface LinkOccurrence {
   text: string;
   /** A link, an @-mention, an embed, or the title in plain words (an unlinked mention). */
   kind: "link" | "mention" | "embed" | "text";
+  /** The card or task that holds the link (shared/blockitems.ts): Reveal goes to it. */
+  item?: string;
 }
 
 /** The page an occurrence search is for. */
@@ -1110,7 +1308,17 @@ export function occurrences(entry: NoteEntry, target: OccurrenceTarget, options:
     const to = link.to;
     if (to.kind === "page") return to.pageId === localId;
     if (to.kind === "wiki") return !!wantedTitle && lower(to.page) === wantedTitle;
+    if (to.kind === "mention") return !!wantedTitle && mentionPrefixes(to.text).some((prefix) => lower(prefix) === wantedTitle);
     return false;
+  };
+  /** What to highlight: a plain-text mention's words up to the end of the title, a `[[link]]`'s target or alias, a link's text. */
+  const shownText = (link: PageLink, kind: LinkOccurrence["kind"]): string => {
+    if (kind === "embed") return "";
+    if (link.to.kind === "mention") {
+      const prefix = mentionPrefixes(link.to.text).find((entry) => lower(entry) === wantedTitle);
+      return prefix ? `@${prefix}` : link.text;
+    }
+    return link.text.replace(/^\[\[([^\]|]*)(?:\|([^\]]*))?\]\]$/, (_w, t: string, alias?: string) => alias || t);
   };
 
   // Reading order: the page's place in the note, then the block's in the page.
@@ -1131,8 +1339,8 @@ export function occurrences(entry: NoteEntry, target: OccurrenceTarget, options:
       for (const link of links) {
         if (!matches(link)) continue;
         linked.add(link.blockId);
-        const text = kind === "embed" ? "" : link.text.replace(/^\[\[([^\]|]*)(?:\|([^\]]*))?\]\]$/, (_w, t: string, alias?: string) => alias || t);
-        found.push({ note: entry.note, pageId: page.pageId, blockId: link.blockId, text, kind, at: position(page.pageId, link.blockId) });
+        const text = shownText(link, kind);
+        found.push({ note: entry.note, pageId: page.pageId, blockId: link.blockId, text, kind, at: position(page.pageId, link.blockId), ...(link.item ? { item: link.item } : {}) });
       }
     }
   }

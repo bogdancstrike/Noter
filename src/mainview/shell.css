@@ -916,6 +916,27 @@ input.switch:checked::after {
   white-space: nowrap;
 }
 
+/* The Plugins section's filter, above its list. */
+.set__filter {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.set__list > [hidden] {
+  display: none;
+}
+
+.set__filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .set__list {
   display: grid;
   gap: 1px;
@@ -1285,6 +1306,14 @@ input[type="search"] {
   display: grid;
   gap: 2px;
   user-select: none;
+}
+
+/* A row in the one Selection (Ctrl or Shift click, `wirePick`): a backlink, a Find in notes result, an Analytics list row. docs/PLATFORM.md. */
+.links__row.is-picked,
+.fin__row.is-picked,
+.an__pagelink.is-picked {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .links__head {

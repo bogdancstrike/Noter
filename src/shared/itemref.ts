@@ -23,6 +23,9 @@
  *   as `blockTexts` in search.ts cuts it, and `start`/`end` are offsets
  *   into that unit's plain text. A range is a detail of where, not part
  *   of what: `sameRef` and `refKey` ignore it.
+ * - A block ref's **item** names one entry inside the block: a card of a
+ *   board, a task of a plan (shared/blockitems.ts). Unlike a range it is
+ *   part of what: two cards of one board are two things.
  * - Refs are plain data and serialise with `refToString`, which
  *   `parseRef` reads back exactly (round-trip safe), so they travel
  *   through drag and drop, the RPC, sessions and links.
@@ -36,7 +39,7 @@ export type ItemRef =
   | { kind: "folder"; path: string }
   | { kind: "note"; note: NoteKey }
   | { kind: "page"; note: NoteKey; pageId: string }
-  | { kind: "block"; note: NoteKey; pageId: string; blockId: string; range?: TextRange }
+  | { kind: "block"; note: NoteKey; pageId: string; blockId: string; range?: TextRange; item?: string }
   | { kind: "heading"; note: NoteKey; pageId: string; blockId: string }
   | { kind: "tag"; name: string };
 
@@ -70,6 +73,14 @@ export function hasNote(ref: ItemRef): ref is NoteItemRef {
   return ref.kind === "note" || ref.kind === "page" || ref.kind === "block" || ref.kind === "heading";
 }
 
+/** A card or a task: a block ref naming one item inside its block. */
+export type ItemBlockRef = Extract<ItemRef, { kind: "block" }> & { item: string };
+
+/** Whether a ref is a card or a task (a block ref with an item). */
+export function isItemRef(ref: ItemRef): ref is ItemBlockRef {
+  return ref.kind === "block" && !!ref.item;
+}
+
 /** Whether two refs point at the same thing. A block's text range is ignored. */
 export function sameRef(a: ItemRef, b: ItemRef): boolean {
   if (a.kind !== b.kind) return false;
@@ -83,6 +94,12 @@ export function sameRef(a: ItemRef, b: ItemRef): boolean {
     case "page":
       return a.pageId === (b as typeof a).pageId && sameNote(a.note, (b as typeof a).note);
     case "block":
+      return (
+        a.blockId === (b as typeof a).blockId &&
+        (a.item ?? "") === ((b as typeof a).item ?? "") &&
+        a.pageId === (b as typeof a).pageId &&
+        sameNote(a.note, (b as typeof a).note)
+      );
     case "heading":
       return a.blockId === (b as typeof a).blockId && a.pageId === (b as typeof a).pageId && sameNote(a.note, (b as typeof a).note);
   }
@@ -108,8 +125,9 @@ export function refKey(ref: ItemRef): string {
     case "page":
       return `page|${noteKeyString(ref.note)}|${ref.pageId}`;
     case "block":
+      return `block|${noteKeyString(ref.note)}|${ref.pageId}|${ref.blockId}${ref.item ? `|${ref.item}` : ""}`;
     case "heading":
-      return `${ref.kind}|${noteKeyString(ref.note)}|${ref.pageId}|${ref.blockId}`;
+      return `heading|${noteKeyString(ref.note)}|${ref.pageId}|${ref.blockId}`;
   }
 }
 
@@ -130,7 +148,8 @@ function decodePart(value: string): string | null {
 
 /**
  * A ref as one line of text: `noter-ref:<kind>/<part>/<part>…`, each part
- * URI-encoded and `*` for a missing one. `parseRef(refToString(r))`
+ * URI-encoded and `*` for a missing one. A block's range (three parts)
+ * and item (one part, last) are optional, so a block has 4, 5, 7 or 8. `parseRef(refToString(r))`
  * gives back `r` exactly.
  */
 export function refToString(ref: ItemRef): string {
@@ -154,6 +173,7 @@ export function refToString(ref: ItemRef): string {
     case "block":
       parts.push(ref.note.path, ref.note.noteId, ref.pageId, ref.blockId);
       if (ref.range) parts.push(ref.range.field, String(ref.range.start), String(ref.range.end));
+      if (ref.item) parts.push(ref.item);
       break;
   }
   return PREFIX + parts.map((part, at) => (at === 0 ? part : encodePart(part))).join("/");
@@ -204,7 +224,12 @@ export function parseRef(text: string): ItemRef | null {
       // A block's page may be unknown (""): it is looked up from the block.
       const ref: ItemRef = { kind: "block", note: key, pageId: parts[2], blockId: parts[3] };
       if (parts.length === 4) return ref;
-      if (parts.length !== 7) return null;
+      if (parts.length === 5 || parts.length === 8) {
+        const item = parts[parts.length - 1];
+        if (!item) return null;
+        ref.item = item;
+      } else if (parts.length !== 7) return null;
+      if (parts.length === 5) return ref;
       const start = offset(parts[5] ?? null);
       const end = offset(parts[6] ?? null);
       if (start === null || end === null) return null;
@@ -247,7 +272,7 @@ export function refLabel(ref: ItemRef, resolve?: (ref: ItemRef) => string | null
     case "heading":
       return "Heading";
     case "block":
-      return "Block";
+      return ref.item ? "Item" : "Block";
   }
 }
 
@@ -265,7 +290,7 @@ export function refIcon(ref: ItemRef): string {
     case "heading":
       return "lucide:hash";
     case "block":
-      return "lucide:type";
+      return ref.item ? "lucide:square-check" : "lucide:type";
   }
 }
 
@@ -309,7 +334,11 @@ const NOUN: Record<ItemKind, string> = {
 /** "3 pages", "2 pages, 1 file", "1 folder": what a set of refs is, by kind. */
 export function describeRefs(refs: readonly ItemRef[]): string {
   const counts = new Map<string, number>();
-  for (const ref of refs) counts.set(NOUN[ref.kind], (counts.get(NOUN[ref.kind]) ?? 0) + 1);
+  for (const ref of refs) {
+    // A card or a task is an "item", not the block it sits in.
+    const noun = ref.kind === "block" && ref.item ? "item" : NOUN[ref.kind];
+    counts.set(noun, (counts.get(noun) ?? 0) + 1);
+  }
   if (!counts.size) return "Nothing";
   return [...counts].map(([noun, count]) => `${count} ${noun}${count === 1 ? "" : "s"}`).join(", ");
 }

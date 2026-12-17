@@ -1,0 +1,118 @@
+/**
+ * Link helpers for the link-tools plugin: is it a web address, a title
+ * made from one, Markdown links in and out of text, and the links in
+ * stored rich text. Pure and DOM-free, tested in links.test.ts.
+ */
+import { decodeEntities } from "../../shared/htmltext";
+import { escapeHtml, plainText } from "../../shared/richtext";
+import type { Block } from "../../shared/types";
+
+/** A web or mail address on its own: `https://…`, `http://…`, `mailto:…`. */
+export function isUrl(text: string): boolean {
+  return /^(https?:\/\/[^\s<>"]+\.[^\s<>"]*|https?:\/\/localhost[^\s<>"]*|mailto:[^\s<>"]+@[^\s<>"]+)$/i.test(text.trim());
+}
+
+const DULL = /^(index|default|home)(\.\w+)?$/i;
+
+/**
+ * Words for a link made from its address: the last meaningful part of
+ * the path, de-slugified, and the site: "Getting started — bun.sh".
+ * A mail address is itself; the site alone when the path says nothing.
+ */
+export function titleFromUrl(url: string): string {
+  const trimmed = url.trim();
+  if (/^mailto:/i.test(trimmed)) return trimmed.slice(7).split("?")[0]!;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return trimmed;
+  }
+  const host = parsed.hostname.replace(/^www\./, "");
+  const segment = parsed.pathname
+    .split("/")
+    .filter((part) => part && !DULL.test(part))
+    .pop();
+  if (!segment) return host;
+  let words: string;
+  try {
+    words = decodeURIComponent(segment);
+  } catch {
+    words = segment;
+  }
+  words = words
+    .replace(/\.(html?|php|aspx?|md)$/i, "")
+    .replace(/[-_+]+/g, " ")
+    .trim();
+  if (!words || /^\d+$/.test(words)) return host;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} — ${host}`;
+}
+
+/** `[text](url)`, with brackets in the text and spaces or parentheses in the address escaped. */
+export function markdownLink(text: string, url: string): string {
+  const label = text.replace(/([[\]\\])/g, "\\$1").replace(/\s*\n\s*/g, " ");
+  const target = url.trim().replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return `[${label}](${target})`;
+}
+
+/** A link as rich text. */
+export function anchorHtml(text: string, url: string): string {
+  return `<a href="${escapeHtml(url.trim())}">${escapeHtml(text)}</a>`;
+}
+
+/** Markdown links and `<autolinks>` (kept as they are), or a bare address (group 1). */
+const LINKISH = /!?\[[^\]]*\]\([^)]*\)|<[^>\s]+>|(https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?'"])/gi;
+
+/** Bare web addresses in text become `[title](url)`; ones already in a link are left alone. */
+export function bareUrlsToMarkdown(text: string): string {
+  return text.replace(LINKISH, (whole, bare: string | undefined) => (bare ? markdownLink(titleFromUrl(bare), bare) : whole));
+}
+
+/** `[text](url)` and `<url>` become the bare address. Pictures (`![…](…)`) are left alone. */
+export function markdownLinksToUrls(text: string): string {
+  return text.replace(/(!?)\[[^\]]*\]\(([^)\s]*)[^)]*\)|<(https?:[^>\s]+|mailto:[^>\s]+)>/gi, (whole, bang: string | undefined, url: string | undefined, auto: string | undefined) =>
+    auto ?? (bang ? whole : url!),
+  );
+}
+
+/** `[text](url)` becomes its text. */
+export function unlinkMarkdown(text: string): string {
+  return text.replace(/(?<!!)\[([^\]]*)\]\([^)]*\)/g, "$1");
+}
+
+export interface FoundLink {
+  href: string;
+  text: string;
+}
+
+/** Every `<a href>` in rich text, in order. */
+export function linksInHtml(html: string): FoundLink[] {
+  return [...html.matchAll(/<a\b[^>]*?\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)].map((match) => ({
+    href: decodeEntities(match[1]!),
+    text: plainText(match[2]!),
+  }));
+}
+
+/** Every link in the rich text of some blocks (paragraphs, headings, quotes, list items, table cells). */
+export function linksInBlocks(blocks: readonly Block[]): FoundLink[] {
+  const out: FoundLink[] = [];
+  for (const block of blocks) {
+    if (block.kind === "paragraph" || block.kind === "heading" || block.kind === "quote") out.push(...linksInHtml(block.html));
+    else if (block.kind === "list") for (const item of block.items) out.push(...linksInHtml(item.html));
+    else if (block.kind === "table") for (const row of block.rows) for (const cell of row.cells) out.push(...linksInHtml(cell.html));
+  }
+  return out;
+}
+
+/** Links as a Markdown list, without repeats. */
+export function linksMarkdownList(links: readonly FoundLink[]): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const link of links) {
+    const key = `${link.href}\n${link.text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lines.push(`- ${markdownLink(link.text || link.href, link.href)}`);
+  }
+  return lines.join("\n");
+}

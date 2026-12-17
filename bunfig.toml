@@ -1,0 +1,7 @@
+[test]
+# Scratch home folder, a DOM (happy-dom) and in-memory Electrobun fakes for
+# every test file: see test/preload.ts and docs/TESTING.md.
+preload = ["./test/preload.ts"]
+coverageReporter = ["text", "lcov"]
+coverageDir = "coverage"
+coveragePathIgnorePatterns = ["test/**", "build/**", "node_modules/**"]

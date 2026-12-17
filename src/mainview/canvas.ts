@@ -171,6 +171,14 @@ export function clientPointOf(point: Point): Point {
   return diagramToClient(point, view());
 }
 
+/** Scrolls the view so a point of the drawing sits in its middle (Reveal at a shape). */
+export function centreOnPoint(point: Point): void {
+  if (!scroller) return;
+  const at = clientPointOf(point);
+  const box = scroller.getBoundingClientRect();
+  scroller.scrollBy({ left: at.x - (box.left + box.width / 2), top: at.y - (box.top + box.height / 2) });
+}
+
 /** The element a DOM event happened on, if any. */
 export function elementOfEvent(event: Event): DiagramElement | null {
   const d = diagram();
