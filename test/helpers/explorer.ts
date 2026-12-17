@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { $$, click, key, settle, until } from "../app";
 import { menuItem } from "./blockviews";
+import { isSecondClick } from "../../src/mainview/dom";
 
 export { chooseMenu, closeAllDialogs, dialogButton, menuItem, openPageWith, openPages, toasts, topDialog } from "./blockviews";
 
@@ -119,4 +120,22 @@ export function dragEvent(type: string, init: { relatedTarget?: EventTarget | nu
   Object.defineProperty(event, "clientX", { value: 10 });
   Object.defineProperty(event, "clientY", { value: 10 });
   return event;
+}
+
+/** Opens `doc` in a tab of its own and closes every other tab (unsaved changes dropped), so the note is the only one open. */
+export async function onlyNote(doc: import("../../src/shared/types").NoterDoc, path: string | null = null): Promise<void> {
+  const { file, tabs } = await import("../../src/mainview/state");
+  file.openDoc(doc, path);
+  const keep = tabs.activeId();
+  for (const session of [...tabs.list()]) {
+    if (session.id === keep) continue;
+    session.dirty = false;
+    await tabs.close(session.id);
+  }
+  await settle();
+}
+
+/** Forgets the last click, so the next click on a row is not taken for the second of a double-click. */
+export function forgetLastClick(): void {
+  isSecondClick("\u0000");
 }

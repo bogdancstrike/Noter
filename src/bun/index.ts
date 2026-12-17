@@ -397,11 +397,13 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         format,
         directory,
         filename,
+        markdown,
       }: {
         data: string;
         format: "svg" | "png" | "html";
         directory?: string;
         filename?: string;
+        markdown?: string;
       }): Promise<SaveResult> => {
         const folder = directory ?? (await pickFolder());
         if (!folder) return { cancelled: true, path: null, message: "" };
@@ -416,6 +418,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
             const base64 = /^data:image\/png;base64,(.*)$/s.exec(data)?.[1];
             if (!base64) return failed("The picture could not be drawn.");
             writeFileSync(target, new Uint8Array(Buffer.from(base64, "base64")));
+          }
+          // The Markdown beside the picture (picked shapes and elements: their labels and links).
+          if (markdown !== undefined) {
+            const notes = join(folder, `${stem}.md`);
+            writeFileSync(notes, markdown, "utf8");
+            return { cancelled: false, path: null, message: `Exported ${basename(target)} and ${basename(notes)}` };
           }
           return { cancelled: false, path: null, message: `Exported ${basename(target)}` };
         } catch (error) {

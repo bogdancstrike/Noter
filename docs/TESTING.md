@@ -109,7 +109,22 @@ build the bit of DOM it needs, and check the result.
 under a virtual X screen (Xvfb) with a fresh home folder. Input is real:
 keys and clicks go through X11's XTest extension, so they pass through GTK
 and WebKit as a person's would. Options: `--only "<text>"`, `--no-build`,
-`--out <dir>`. See the header of `scripts/e2e.ts`.
+`--out <dir>`, `--seed demo` (start on the demo vault of
+`scripts/demo-vault.ts`: notes in `~/Notes`, settings and the session in
+`~/Noter`). See the header of `scripts/e2e.ts`.
+
+### Screenshots
+
+`bun run screenshots` retakes the README and in-app documentation pictures:
+it runs the "Screenshots:" scenarios (`src/e2e/scenarios/screenshots.ts`,
+which run only when asked for by name) with `--seed demo` into
+`/tmp/noter-screenshots/`, then copies `readme/*.png` into
+`docs/screenshots/`, quantised to a palette with ffmpeg to keep each small.
+`--no-build` reuses the last build; `--only "<text>"` retakes only the
+Screenshots scenarios whose name has the text. Each shot is the window only
+(1280×850, no pointer); the documentation's pictures (`editor`, `table`,
+`split`, `code`, `palette`, `studio`, `board`, `base`, `graph`, `planner`)
+show the practice note, because their captions describe it.
 
 ## Coverage
 
@@ -151,3 +166,9 @@ The process entry points are measured like everything else: the view's
 - No sleeps: `await settle()` or `await until(() => …)`.
 - Keep a file under a few seconds; the suite should stay well under two
   minutes.
+- happy-dom quirks met so far:
+  - its `FileReader` reads only happy-dom's own `File` and `Blob` (`import { File } from "happy-dom"`);
+  - patching `Storage.prototype` does not reach the app after boot, so put the methods on `localStorage` itself (see `breakStorage()` in test/helpers/findreplace.ts);
+  - `CSS` is a fresh object on each read, so pin one with `Object.defineProperty` before `boot()`;
+  - iframes do not load, so a canvas page's window is a stand-in (see src/mainview/canvaspage.test.ts).
+- Never let a test reach the real desktop: override `vaultTrash` (it runs `gio trash`) and anything else that leaves the scratch home.

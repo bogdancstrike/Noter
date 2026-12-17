@@ -15,6 +15,10 @@
  * properties. Right-click a card for its menu (`cardMenu`): Create from
  * it, the default, and for a template saved on disk the shared actions
  * of its file (docs/PLATFORM.md, "Menus").
+ *
+ * "Apply template…" (`applyTemplateTo`, a shared action on pages) pours a
+ * template into pages that exist: its blocks at the start or the end,
+ * its properties merged in, one undo step.
  */
 import { iconSvg } from "../shared/icons";
 import {
@@ -28,10 +32,14 @@ import {
 import { plainText } from "../shared/richtext";
 import type { DocPage, NoterDoc, UserTemplateInfo } from "../shared/types";
 import { emptyDoc } from "../shared/document";
-import type { ItemRef } from "../shared/itemref";
+import { sameNote, type ItemRef } from "../shared/itemref";
+import { applyTemplate, templateContent, type ApplyResult, type TemplatePlace } from "../shared/applytemplate";
+import { registerAction } from "./actions";
+import { quickPick } from "./commandpalette";
 import { clear, h, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { platformMenu } from "./itemactions";
-import { rpc, state } from "./state";
+import { activeNoteKey } from "./platform";
+import { edit, rpc, state } from "./state";
 import { settings } from "./settings";
 
 /** What was picked: a built-in template, or one saved on disk. */
@@ -440,4 +448,81 @@ export function templateGallery(options: GalleryOptions): void {
     undefined,
     { className: "modal--gallery" },
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * Apply template… (to pages that exist)
+ * ------------------------------------------------------------------ */
+
+/** Every template the gallery would offer, in its order: the built-ins (customised copies in their place), then yours. */
+async function everyChoice(): Promise<TemplateChoice[]> {
+  const saved = (await rpc.listTemplates({}).catch(() => ({ templates: [] as UserTemplateInfo[] }))).templates;
+  return [
+    ...builtins().filter((template) => template.id !== "blank").map((template) => choiceFor(template, saved)),
+    ...saved.filter((info) => !info.overrides).map((info): TemplateChoice => ({ kind: "saved", info })),
+  ];
+}
+
+/**
+ * Applies a template to pages of the note in front (`shared/applytemplate.ts`):
+ * its blocks at the start or the end, its properties merged in, all of
+ * it one undo step. Asks which template, then where.
+ */
+export async function applyTemplateTo(pageIds: readonly string[]): Promise<void> {
+  const targets = pageIds.filter((id) => state.doc.pages.some((page) => page.id === id));
+  if (!targets.length) return;
+  const choices = await everyChoice();
+  const picked = await quickPick(
+    targets.length === 1 ? "Apply a template to the page" : `Apply a template to ${targets.length} pages`,
+    choices.map((choice, at) => {
+      const about = describe(choice, "page");
+      return { value: String(at), label: about.name, hint: about.description, icon: about.icon };
+    }),
+    { placeholder: "Apply which template…" },
+  );
+  if (picked === null) return;
+  const choice = choices[Number(picked)]!;
+  const place = await quickPick(
+    "Where its content goes",
+    [
+      { value: "end", label: "At the end", hint: "After what the page has", icon: "lucide:arrow-down" },
+      { value: "start", label: "At the start", hint: "Before what the page has", icon: "lucide:arrow-up" },
+    ],
+    { placeholder: "Where…" },
+  );
+  if (place === null) return;
+  const made = await pagesFor(choice, state.doc);
+  const content = made ? templateContent(made.pages) : null;
+  if (!content) return;
+  const name = describe(choice, "page").name;
+  let total: ApplyResult = { blocks: 0, properties: 0 };
+  // One edit: one undo step for every page.
+  edit((doc) => {
+    for (const id of targets) {
+      const page = doc.pages.find((entry) => entry.id === id);
+      if (!page) continue;
+      const result = applyTemplate(page, content, place as TemplatePlace);
+      total = { blocks: total.blocks + result.blocks, properties: total.properties + result.properties };
+    }
+  }, "doc");
+  const what = [total.blocks ? `${total.blocks} block${total.blocks === 1 ? "" : "s"}` : "", total.properties ? `${total.properties} propert${total.properties === 1 ? "y" : "ies"}` : ""].filter(Boolean).join(" and ");
+  toast(`Applied “${name}” to ${targets.length === 1 ? "the page" : `${targets.length} pages`}${what ? `: ${what}` : ""}. Ctrl Z undoes it.`, "ok");
+}
+
+let templateActionsInstalled = false;
+
+/** Once, from `installPlatform`: "Apply template…" on pages of the note in front, one or many. */
+export function installTemplateActions(): void {
+  if (templateActionsInstalled) return;
+  templateActionsInstalled = true;
+  registerAction({
+    id: "page.apply-template",
+    group: "create",
+    icon: "lucide:stamp",
+    title: "Apply template…",
+    hint: (ctx) => (ctx.selection.length > 1 ? "Its content and properties, into each page" : "Its content and properties, into this page"),
+    keywords: "template apply insert merge properties layout restyle",
+    appliesTo: (ctx) => ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === "page" && sameNote(ref.note, activeNoteKey())),
+    run: (ctx) => applyTemplateTo(ctx.selection.flatMap((ref) => (ref.kind === "page" ? [ref.pageId] : []))),
+  });
 }

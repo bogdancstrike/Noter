@@ -139,6 +139,7 @@ The counter shows "3 of 12", and every match on the page is highlighted. The sea
 **Renaming keeps links.** When you rename a page that other pages link to by its title (\`[[Old]]\`, \`[[Note#Old]]\`, \`@Old\`, a link that reads "Old"), Noter first says how many links point to it: **Update links** (the default), **Rename only** or **Cancel**, with the list of links folded below. Renaming or moving a file or folder in the explorer does the same for links to it. Updated links can be undone like a replace.
 
 It is fast because every note has a word index, rebuilt only when the note changes (open notes in the app, saved notes keyed by their modification time).`,
+      screenshot: { name: "find-in-notes", caption: "Find in notes searched for idempotency key: results grouped by note and page, each with its kind (text, code, table, board card)." },
     },
     {
       id: "masks",
@@ -248,6 +249,7 @@ These settings are remembered. If your system asks for reduced motion, the layou
 | **Health** | A score out of 100 and lists: orphans, broken links, untagged, empty, stale (not updated for a number of days you choose) and duplicate titles |
 
 Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or the **×** at the top right returns to the note. Everything is computed on this computer.`,
+      screenshot: { name: "analytics-overview", caption: "Analytics for a whole vault: totals with their trend, words over time, pages per week, top tags and the most linked pages." },
     },
   ],
 };

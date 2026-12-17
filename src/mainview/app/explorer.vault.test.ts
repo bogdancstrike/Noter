@@ -23,6 +23,7 @@ import {
   vaultDir,
   waitMenuItem,
   waitRow,
+  forgetLastClick,
 } from "../../../test/helpers/explorer";
 import { refreshVault } from "../vaultview";
 import { allNotes, state, tabs } from "../state";
@@ -100,7 +101,7 @@ describe("the tree", () => {
     expect(localStorage.getItem("noter.vault.open")).toContain(p("Projects"));
     // The folder picked is the target for "New note here".
     expect(fileRow(p("Projects"))!.getAttribute("aria-selected")).toBe("true");
-    await new Promise((resolve) => setTimeout(resolve, 500)); // not a double-click
+    forgetLastClick(); // not a double-click
     click(fileRow(p("Projects"))!);
     await settle();
     expect(fileRow(p("Projects/plan.md"))).toBeNull();
@@ -119,7 +120,7 @@ describe("the tree", () => {
     const alphaTab = tabs.activeId();
     tabs.select(opened);
     await settle();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    forgetLastClick();
     const count = tabs.list().length;
     click(fileRow(p("Alpha.noter.html"))!);
     await settle();
@@ -152,7 +153,7 @@ describe("the tree", () => {
     backend.on("openFile", () => {
       throw new Error("disk on fire");
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    forgetLastClick();
     click(fileRow(p("board.canvas"))!);
     await until(() => toasts().some((t) => /fire|Could not/i.test(t)), 3000, "an error toast");
     await settle();
@@ -306,7 +307,7 @@ describe("the keyboard", () => {
   });
 
   test("a double-click renames a folder in place, and a rename that fails says why", async () => {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    forgetLastClick();
     const archive = fileRow(p("Archive"))!;
     doubleClick(archive);
     await settle();
@@ -565,10 +566,37 @@ describe("menus", () => {
   });
 });
 
+describe("small things", () => {
+  test("Copy the path without a clipboard shows the path instead", async () => {
+    const clip = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) }, configurable: true });
+    try {
+      contextMenu(fileRow(p("board.canvas"))!);
+      await waitMenuItem("Copy the path");
+      chooseMenu("Copy the path");
+      await until(() => toasts().includes(p("board.canvas")), 2000, "the path shown");
+    } finally {
+      Object.defineProperty(navigator, "clipboard", { value: clip, configurable: true });
+    }
+  });
+
+  test("with no vault folder, + offers the pages only", async () => {
+    backend.on("listVault", () => ({ root: "/nowhere", exists: false, tree: [], truncated: false }));
+    await refreshVault();
+    click($('.vault__head button[aria-label="Add"]'));
+    await waitMenuItem("Page");
+    expect(menuItem("New note file")).toBeNull();
+    escapeMenus();
+    backend.off("listVault");
+    await refreshVault();
+    await waitRow(p("Projects"));
+  });
+});
+
 describe("files on disk", () => {
   test("a new folder from the head lands in the folder picked last", async () => {
     // Pick Archive (the target), then + › New folder.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    forgetLastClick();
     click(fileRow(p("Archive"))!);
     await settle();
     click($('.vault__head button[aria-label="Add"]'));

@@ -202,3 +202,267 @@ describe("ui", () => {
     expect(window.getSelection()!.toString()).toBe("pick");
   });
 });
+
+describe("the three kinds of field", () => {
+  function input(value: string, kind = "text"): HTMLInputElement {
+    const el = document.createElement("input");
+    el.type = kind;
+    el.value = value;
+    document.body.appendChild(el);
+    el.focus();
+    return el;
+  }
+
+  test("a plain input: read, replace, insert, transform the selection or all of it", () => {
+    const el = input("hello world");
+    expect(editorApi.field()).toBe("input");
+    el.setSelectionRange(0, 5);
+    expect(editorApi.selection()).toBe("hello");
+    expect(editorApi.fieldText()).toBe("hello world");
+    const typed: string[] = [];
+    el.addEventListener("input", () => typed.push(el.value));
+    expect(editorApi.replaceSelection("HELLO")).toBe(true);
+    expect(el.value).toBe("HELLO world");
+    el.setSelectionRange(11, 11);
+    expect(editorApi.insertText("!")).toBe(true);
+    expect(el.value).toBe("HELLO world!");
+    expect(typed.length).toBe(2);
+    // Nothing selected: the transform takes the whole field.
+    el.setSelectionRange(3, 3);
+    expect(editorApi.transformSelection((text) => text.toLowerCase())).toBe(true);
+    expect(el.value).toBe("hello world!");
+    // Unchanged: no input event.
+    el.setSelectionRange(0, 5);
+    editorApi.transformSelection((text) => text);
+    expect(typed.length).toBe(3);
+    // A throw is shown; the field is left alone.
+    expect(editorApi.transformSelection(() => {
+      throw new Error("bad transform");
+    })).toBe(true);
+    expect($$("#toasts .toast").some((toast) => toast.textContent?.includes("bad transform"))).toBe(true);
+    el.remove();
+
+    // A textarea is a field too; a checkbox, a number box and the body are not.
+    const area = document.createElement("textarea");
+    area.value = "x";
+    document.body.appendChild(area);
+    area.focus();
+    expect(editorApi.field()).toBe("input");
+    area.remove();
+    const box = input("", "checkbox");
+    expect(editorApi.field()).toBeNull();
+    expect(editorApi.selection()).toBe("");
+    expect(editorApi.fieldText()).toBeNull();
+    expect(editorApi.replaceSelection("x")).toBe(false);
+    expect(editorApi.insertText("x")).toBe(false);
+    box.remove();
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+    expect(editorApi.field()).toBeNull();
+    button.remove();
+  });
+
+  test("a code block's editor: read, replace, insert, transform", async () => {
+    const [block] = await page(code("const answer = 42;"));
+    const view = await until(() => (document.querySelector(`#doc [data-block="${block!.id}"] .cm-editor`) ? codeView(block!.id) : null));
+    view.focus();
+    expect(editorApi.field()).toBe("code");
+    view.dispatch({ selection: { anchor: 6, head: 12 } });
+    expect(editorApi.selection()).toBe("answer");
+    expect(editorApi.fieldText()).toBe("const answer = 42;");
+    editorApi.replaceSelection("result");
+    expect(view.state.doc.toString()).toBe("const result = 42;");
+    expect(view.state.selection.main.from).toBe(6);
+    expect(view.state.selection.main.to).toBe(12);
+    view.dispatch({ selection: { anchor: 18 } });
+    editorApi.insertText(" // done");
+    expect(view.state.doc.toString()).toBe("const result = 42; // done");
+    expect(view.state.selection.main.head).toBe(26);
+    // No selection: the whole text.
+    view.dispatch({ selection: { anchor: 0 } });
+    editorApi.transformSelection((text) => text.toUpperCase());
+    expect(view.state.doc.toString()).toBe("CONST RESULT = 42; // DONE");
+    // HTML goes in as its plain text.
+    view.dispatch({ selection: { anchor: 0 } });
+    editorApi.insertHtml("<i>x</i>");
+    expect(view.state.doc.toString()).toBe("xCONST RESULT = 42; // DONE");
+  });
+
+  test("a rich text block: its words, the whole block when nothing is picked", async () => {
+    const [p] = await page(paragraph("rich words"));
+    const el = field(p!.id);
+    el.focus();
+    expect(editorApi.field()).toBe("rich");
+    selectText(el, 5, 10);
+    expect(editorApi.selection()).toBe("words");
+    expect(editorApi.fieldText()).toBe(el.innerText);
+    cmds.calls.length = 0;
+    editorApi.replaceSelection("text");
+    expect(cmds.calls).toContainEqual(["insertText", "text"]);
+    // The selection outside the field is not this field's.
+    window.getSelection()!.removeAllRanges();
+    expect(editorApi.selection()).toBe("");
+    const outside = document.createElement("p");
+    outside.textContent = "elsewhere";
+    document.body.appendChild(outside);
+    selectText(outside, 0, 4);
+    el.focus();
+    expect(editorApi.selection()).toBe("");
+    outside.remove();
+    // Nothing selected: the whole block is selected and transformed.
+    window.getSelection()!.removeAllRanges();
+    cmds.calls.length = 0;
+    editorApi.transformSelection((text) => `[${text}]`);
+    expect(cmds.calls[0]![0]).toBe("insertText");
+  });
+
+  test("with nothing focused, transformSelection works on the selected code block, or reports none", async () => {
+    const [block, p] = await page(code("lower case"), paragraph("x"));
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    state.blockId = p!.id;
+    expect(editorApi.transformSelection((text) => text.toUpperCase())).toBe(false);
+    state.blockId = block!.id;
+    expect(documentApi.codeBlock()!.id).toBe(block!.id);
+    expect(documentApi.tableBlock()).toBeNull();
+    expect(editorApi.transformSelection((text) => text.toUpperCase())).toBe(true);
+    expect((currentPage().blocks[0] as { text: string }).text).toBe("LOWER CASE");
+    // Unchanged: no edit; a throw is shown.
+    expect(editorApi.transformSelection((text) => text)).toBe(true);
+    expect(editorApi.transformSelection(() => {
+      throw "plain";
+    })).toBe(true);
+    expect($$("#toasts .toast").some((toast) => toast.textContent?.includes("plain"))).toBe(true);
+    expect(editorApi.transformSelections((text) => text)).toBe(false);
+  });
+
+  test("transformSelections reports a throw in a plain field", () => {
+    const el = input("abc");
+    el.setSelectionRange(0, 3);
+    expect(editorApi.transformSelections(() => {
+      throw new Error("ranges failed");
+    })).toBe(true);
+    expect($$("#toasts .toast").some((toast) => toast.textContent?.includes("ranges failed"))).toBe(true);
+    el.remove();
+  });
+});
+
+describe("document blocks", () => {
+  test("block, insertBlocks after the selected one or a given one, replaceBlock", async () => {
+    const grid = table(1, 1);
+    const [a, b] = await page(paragraph("a"), paragraph("b"), grid);
+    state.blockId = grid.id;
+    expect(documentApi.tableBlock()!.id).toBe(grid.id);
+    expect(documentApi.findBlock(a!.id)!.block.id).toBe(a!.id);
+    // The block of the focused field wins over the selected one.
+    field(b!.id).focus();
+    expect(documentApi.block()!.id).toBe(b!.id);
+    (document.activeElement as HTMLElement).blur();
+
+    state.blockId = a!.id;
+    const x = paragraph("x");
+    documentApi.insertBlocks([x]);
+    expect(currentPage().blocks.map((block) => block.id)).toEqual([a!.id, x.id, b!.id, grid.id]);
+    expect(state.blockId).toBe(x.id);
+    const y = paragraph("y");
+    documentApi.insertBlocks([y], grid.id);
+    expect(currentPage().blocks.at(-1)!.id).toBe(y.id);
+    const z = paragraph("z");
+    documentApi.insertBlocks([z], null);
+    expect(currentPage().blocks.at(-1)!.id).toBe(z.id);
+    documentApi.insertBlocks([]);
+
+    state.blockId = b!.id;
+    const c = paragraph("c");
+    const d = paragraph("d");
+    documentApi.replaceBlock(b!.id, [c, d]);
+    expect(currentPage().blocks.map((block) => block.id)).toEqual([a!.id, x.id, c.id, d.id, grid.id, y.id, z.id]);
+    expect(state.blockId).toBe(c.id);
+    documentApi.replaceBlock(z.id, []);
+    expect(currentPage().blocks.some((block) => block.id === z.id)).toBe(false);
+    documentApi.replaceBlock("no-such-block", [paragraph("ignored")]);
+    expect(documentApi.doc()).toBe(state.doc);
+    expect(documentApi.page()).toBe(currentPage());
+  });
+});
+
+describe("workspace files", () => {
+  test("the vault's files flattened, none when there is no vault", async () => {
+    backend.on("listVault", () => ({
+      exists: true,
+      tree: [
+        { kind: "folder", path: "/v/a", name: "a", children: [{ kind: "note", path: "/v/a/one.noter.html", name: "one" }, { kind: "folder", path: "/v/a/b", name: "b" }] },
+        { kind: "markdown", path: "/v/two.md", name: "two" },
+      ],
+    }));
+    expect(await workspaceApi.vaultFiles()).toEqual([
+      { path: "/v/a/one.noter.html", name: "one", kind: "note" },
+      { path: "/v/two.md", name: "two", kind: "markdown" },
+    ]);
+    backend.on("listVault", () => ({ exists: false, tree: [] }));
+    expect(await workspaceApi.vaultFiles()).toEqual([]);
+  });
+});
+
+describe("ui dialogs", () => {
+  test("a multiline prompt answers on Ctrl Enter; Cancel and the close button answer null", async () => {
+    const answer = uiApi.prompt({ title: "Body", multiline: true, label: "Text", placeholder: "Write", ok: "Save" });
+    await settle();
+    const area = $("#modal-root textarea") as HTMLTextAreaElement;
+    expect($("#modal-root label").textContent).toBe("Text");
+    area.value = "line one";
+    // Enter alone is a new line.
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect($$("#modal-root .modal").length).toBe(1);
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    expect(await answer).toBe("line one");
+
+    const cancelled = uiApi.prompt({ title: "Name" });
+    await settle();
+    $$("#modal-root button").find((el) => el.textContent === "Cancel")!.click();
+    expect(await cancelled).toBeNull();
+
+    const saved = uiApi.prompt({ title: "Name", value: "kept" });
+    await settle();
+    $$("#modal-root button").find((el) => el.textContent === "OK")!.click();
+    expect(await saved).toBe("kept");
+    await settle(2);
+
+    const dismissed = uiApi.prompt({ title: "Name" });
+    await settle();
+    // Escape closes the dialog: no answer.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(await dismissed).toBeNull();
+    expect($$("#modal-root .modal").length).toBe(0);
+  });
+
+  test("show text, pick from a list, copy with and without the clipboard", async () => {
+    uiApi.show("Plain", "some\ntext");
+    expect($("#modal-root pre").textContent).toBe("some\ntext");
+    $$("#modal-root button").find((el) => el.textContent === "Close")!.click();
+    await settle();
+
+    const picked = uiApi.pick("Choose", [{ value: "a", label: "Apple" }, { value: "b", label: "Banana", hint: "yellow" }]);
+    const field2 = (await until(() => document.querySelector<HTMLInputElement>(".cmdp__input"))) as HTMLInputElement;
+    field2.value = "Banana";
+    field2.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    field2.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(await picked).toBe("b");
+
+    const clip = navigator.clipboard as unknown as { writeText: (text: string) => Promise<void> };
+    const real = clip.writeText;
+    const written: string[] = [];
+    clip.writeText = async (text: string) => void written.push(text);
+    expect(await uiApi.copy("copied")).toBe(true);
+    expect(written).toEqual(["copied"]);
+    clip.writeText = async () => {
+      throw new Error("denied");
+    };
+    cmds.calls.length = 0;
+    expect(await uiApi.copy("fallback")).toBe(true);
+    expect(cmds.calls).toContainEqual(["copy", undefined]);
+    expect($$("textarea").some((el) => (el as HTMLTextAreaElement).value === "fallback")).toBe(false);
+    clip.writeText = real;
+  });
+});

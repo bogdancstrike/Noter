@@ -21,6 +21,7 @@
 </p>
 
 <p align="center">
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#guided-tour">Tour</a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
@@ -33,7 +34,7 @@
 
 ---
 
-![Launch brief in the page editor, with linked pages, a milestone table, a checklist and a quote](docs/screenshots/editor.png)
+![The Payments platform project in Noter: the explorer with vault folders, notes, pages and headings on the left; the overview page with links, @mentions, a status table with coloured tags and a milestone timeline](docs/screenshots/overview.png)
 
 ## Why Noter
 
@@ -54,13 +55,55 @@ and **Microsoft Project** (`.mpp` in, MS Project XML out).
 
 There is no account, no cloud and no telemetry.
 
+## Screenshots
+
+Every picture here is taken from the real app by `bun run screenshots`
+(the end-to-end harness drives Noter under a virtual X display with a demo
+vault: a made-up *Payments platform* project). Select one to see it full size.
+
+| Page editor: properties, C4 model, Mermaid | Explorer: folders › notes › pages › headings |
+| --- | --- |
+| [![Checkout HLD page with typed properties (type, status, owner, version, tags) and a C4 container diagram drawn from Structurizr DSL](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![The explorer tree: vault folders, the Payments platform note unfolded into its directories, pages and the open page's headings](docs/screenshots/explorer.png)](docs/screenshots/explorer.png) |
+| **Knowledge graph with "Where it's mentioned"** | **Analytics: overview** |
+| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![Analytics overview: notes, pages, words, links and tags with trends, and charts of words over time and top tags](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) |
+| **Kanban board** | **Planner: Gantt chart** |
+| [![Release 1.4 board with four columns, labelled cards, deadlines and subtask progress](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![The planner with a task sheet and Gantt chart: phases, links, progress and a milestone](docs/screenshots/planner-gantt.png)](docs/screenshots/planner-gantt.png) |
+| **Diagram studio** | **Drawing page (Excalidraw)** |
+| [![The diagram studio with tools on the left, a cloud architecture drawing and the inspector on the right](docs/screenshots/diagram-studio.png)](docs/screenshots/diagram-studio.png) | [![An Excalidraw drawing page: hand-drawn boxes, arrows and a sticky note sketching the checkout flow](docs/screenshots/drawing.png)](docs/screenshots/drawing.png) |
+| **Command palette with plugin commands** | **Replace across notes, with a preview** |
+| [![The command palette filtered to sort lines, listing commands from the text and line plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Replace across notes preview: every change grouped by note and page, each with a checkbox](docs/screenshots/replace-preview.png)](docs/screenshots/replace-preview.png) |
+| **Review comments in the margin** | **Split view** |
+| [![A requirements page with highlighted words and comment threads in the right margin, one resolved](docs/screenshots/comments.png)](docs/screenshots/comments.png) | [![Split view: the HLD and the LLD side by side, each pane with its own header](docs/screenshots/split-view.png)](docs/screenshots/split-view.png) |
+| **Template gallery** | **Settings › Personalization** |
+| [![The template gallery with categories, template cards and a live preview](docs/screenshots/template-gallery.png)](docs/screenshots/template-gallery.png) | [![Settings, Personalization: accent colour, colour schemes, fonts, text size, corners and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| **Export presets with a live preview** | **Built-in documentation** |
+| [![Settings, Export: a preset's theme, paper, fonts, cover and header with a live preview of the cover and a page](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The offline documentation: chapters on the left, a chapter with sections and pictures on the right](docs/screenshots/documentation.png)](docs/screenshots/documentation.png) |
+
+**Light and dark.** System, Light or Dark (View › Theme); the page, the
+graph, boards, Analytics, the studio and drawings all follow.
+
+| Light | Dark |
+| --- | --- |
+| [![Overview page in the light theme](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![The same overview page in the dark theme](docs/screenshots/dark-overview.png)](docs/screenshots/dark-overview.png) |
+| **Light** | **Dark** |
+| [![Kanban board in the light theme](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![Kanban board in the dark theme](docs/screenshots/dark-kanban.png)](docs/screenshots/dark-kanban.png) |
+| **Light** | **Dark** |
+| [![Knowledge graph of the note in the light theme](docs/screenshots/graph-note.png)](docs/screenshots/graph-note.png) | [![Knowledge graph in the dark theme](docs/screenshots/dark-graph.png)](docs/screenshots/dark-graph.png) |
+| **Light** | **Dark** |
+| [![Analytics overview in the light theme](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics overview in the dark theme](docs/screenshots/dark-analytics.png)](docs/screenshots/dark-analytics.png) |
+| **Light** | **Dark** |
+| [![Diagram studio in the light theme](docs/screenshots/diagram-studio.png)](docs/screenshots/diagram-studio.png) | [![Diagram studio in the dark theme](docs/screenshots/dark-studio.png)](docs/screenshots/dark-studio.png) |
+| **Light** | **Dark** |
+| [![Excalidraw drawing in the light theme](docs/screenshots/drawing.png)](docs/screenshots/drawing.png) | [![Excalidraw drawing in the dark theme](docs/screenshots/dark-drawing.png)](docs/screenshots/dark-drawing.png) |
+
 ---
 
 ## Guided tour
 
 Press `Shift F1` and choose **Hands-on tutorials → Open practice note** to try
 the project shown here. Each click opens a fresh copy of **Harbor checkout**.
-Use `Ctrl S` to keep your changes. Select any screenshot to see it full size.
+Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
+(these show the practice note; the in-app documentation uses the same pictures).
 
 1. Open **Launch brief**. Tick a task, then use **Heading** at the bottom
    to add *Pilot results*. Press `Enter` and type `[[Order API` to link a page.
@@ -146,6 +189,10 @@ before there is anything to save.
 
 ### One platform, not separate tools
 
+| 1. Pick pages (Ctrl-click): the selection bar | 2. Knowledge graph from these | 3. Find, click the dot: the page, text highlighted |
+| --- | --- | --- |
+| [![Four pages picked in the explorer with checkboxes, and the selection bar offering Knowledge graph from these, Export and more](docs/screenshots/flow-1-selection.png)](docs/screenshots/flow-1-selection.png) | [![The knowledge graph of the picked pages and the pages they link to](docs/screenshots/flow-2-graph.png)](docs/screenshots/flow-2-graph.png) | [![After Find and a click on a dot, the page opens beside the graph with the found word highlighted](docs/screenshots/flow-3-reveal.png)](docs/screenshots/flow-3-reveal.png) |
+
 Everything in Noter works on the same things in the same way
 ([`docs/PLATFORM.md`](docs/PLATFORM.md)): pick some files or pages
 anywhere — the sidebar, the graph, search results, a board — and the
@@ -174,6 +221,16 @@ anything takes you to the exact place, with the text highlighted.
     **Delete** last. In a drawing: menu › **Actions for the selection…**
   - Revealing a task opens the planner at that task; a shape opens the
     diagram with it picked; an element opens the drawing at it.
+  - **Export the card…** (or task) writes it as a page of its own —
+    Markdown first — with the page it links to under it.
+  - **Export the shapes…** (or drawing elements) writes a picture of
+    just the picked ones — SVG or PNG — with a Markdown file beside it
+    listing their labels and links.
+  - **Apply template…** on one or many pages adds a template's content
+    at the end (or the start) and merges in its properties; one
+    `Ctrl Z` takes it back.
+  - Right-click a hover preview (`Ctrl` over a link) or a template in
+    the gallery for the same menu.
 - **Go to anything** from the command palette (`Ctrl Shift P`):
   - **Go to a card, task or shape…**
   - **Go to a board, plan or drawing…**
@@ -184,11 +241,14 @@ anything takes you to the exact place, with the text highlighted.
   - A `[[link]]` in a card, a task, a shape, a drawing or a comment
     counts as a link in the graph and in backlinks — and so does an
     **@Page title** typed in a card title, a task name or a label.
+    Renaming the page rewrites those too (with the count and one undo).
   - A page's **Linked from** list shows the cards, tasks and shapes that
     link to it, and links from other notes in the vault.
   - The graph's **Display › Boards and plans** draws each board, plan,
     diagram and drawing as a ◆ joined to the pages its items link to.
-  - **Export…** works on pages of any note, open or not.
+  - **Export…**, **Show in graph** and **Copy link** work on pages of
+    any note, open or not (a link to another note's page reads
+    `[[Note#Page]]`).
   - **Analytics › Overview** lists the pages with open review comments.
 
 ### Writing
@@ -198,7 +258,14 @@ a table, code or a diagram. Hover over a block or move focus into it to
 reveal its six-dot handle. Drag the handle to move the block, or click it
 for more actions. The **+** beside the handle inserts a block below it.
 
-![A focused table with row and column grips and its editing toolbar](docs/screenshots/table.png)
+| Markdown as you type | A table with its grips and toolbar |
+| --- | --- |
+| [![A new page written in Markdown as you type: a heading, an @mention, a [[link]], bold and inline code, a bulleted list, to-dos and a quote](docs/screenshots/markdown.png)](docs/screenshots/markdown.png) | [![A test-case table with a cell focused: row and column grips and the table toolbar](docs/screenshots/table-toolbar.png)](docs/screenshots/table-toolbar.png) |
+| **"/" or "+ Add a block": the block picker with a preview** | **… and the table it inserts** |
+| [![The block picker filtered to "tab", with a live preview of a table beside the menu](docs/screenshots/block-picker.png)](docs/screenshots/block-picker.png) | [![The new empty table inserted below the text, ready to type in](docs/screenshots/block-table.png)](docs/screenshots/block-table.png) |
+| **Right-click on selected words** | **Code with highlighting (SQL)** |
+| [![The text menu on a selected word: format, link to a page, add comment, search, turn into](docs/screenshots/text-menu.png)](docs/screenshots/text-menu.png) | [![A SQL code block with syntax highlighting and a Mermaid sequence diagram below it](docs/screenshots/code-block.png)](docs/screenshots/code-block.png) |
+
 
 | Block | What it is |
 | --- | --- |
@@ -249,6 +316,10 @@ for more actions. The **+** beside the handle inserts a block below it.
 - **Markdown paste.** Plain text with Markdown in it (headings, lists,
   fences, tables, rules) comes in as real blocks; a single line keeps
   its inline formatting. `Ctrl Shift V` pastes the literal text.
+| Mermaid flowchart and the cloud diagram | The LLD: code, a sequence diagram, state machine |
+| --- | --- |
+| [![A Mermaid flowchart code block drawn under its source, and a diagram block of a cloud region below](docs/screenshots/diagrams-as-code.png)](docs/screenshots/diagrams-as-code.png) | [![The Checkout LLD page with TypeScript code and a sequence diagram](docs/screenshots/page-lld.png)](docs/screenshots/page-lld.png) |
+
 - **Mermaid.** A code block in the `mermaid` language draws its diagram
   live under the source (in the app's light or dark theme), shows syntax
   errors quietly while keeping the last good drawing, can hide its
@@ -273,6 +344,8 @@ for more actions. The **+** beside the handle inserts a block below it.
 
 Comment on a BRD or a design the way you would in Word, then share the
 file (or commit it to git) for others to answer.
+
+[![A requirements page with highlighted words and comment threads in the right margin: replies, Resolve, and a resolved thread folded away](docs/screenshots/comments.png)](docs/screenshots/comments.png)
 
 - **Add a comment:** select some words, right-click › **Add comment**,
   press `Ctrl Alt M`, or use the speech-bubble button on the format
@@ -308,6 +381,10 @@ file (or commit it to git) for others to answer.
 
 ### Diagrams, sequences and whiteboards
 
+| Diagram studio | Right-click a shape |
+| --- | --- |
+| [![The diagram studio: tool palette, a cloud architecture drawing with zones, nodes and labelled links, and the inspector](docs/screenshots/diagram-studio.png)](docs/screenshots/diagram-studio.png) | [![The right-click menu of a shape in the studio: edit, duplicate, arrange, lock, delete](docs/screenshots/studio-menu.png)](docs/screenshots/studio-menu.png) |
+
 **Diagram studio** (open a diagram block with a double-click):
 
 - **Elements**: nodes in 21 shapes (including BPMN events, gateways and
@@ -335,6 +412,10 @@ control, entity, database), calls, signals, replies, create and destroy,
 activation bars, notes, dividers, and nested `alt / opt / loop / par /
 break / critical` fragments. Edited from a panel, drawn automatically.
 
+| Drawing page | … in the dark theme |
+| --- | --- |
+| [![An Excalidraw drawing page in the light theme: hand-drawn boxes, arrows and a dashed sticky note](docs/screenshots/drawing.png)](docs/screenshots/drawing.png) | [![The same drawing in the dark theme](docs/screenshots/dark-drawing.png)](docs/screenshots/dark-drawing.png) |
+
 **Canvas** (Excalidraw, embedded rather than re-implemented) — *in
 progress*: a canvas page (from the **+** menu) or a canvas block. Hand-drawn
 style, shapes, bound and elbow arrows, free draw, Mermaid-to-Excalidraw,
@@ -344,6 +425,12 @@ PDF. Saved notes and exports include each canvas as an SVG picture.
 See [`docs/CANVAS.md`](docs/CANVAS.md).
 
 ### Organising pages
+
+| The explorer | "+" asks what to add |
+| --- | --- |
+| [![The explorer: vault folders, notes, directories with kinds (Project, Module, Folder), pages and headings](docs/screenshots/explorer.png)](docs/screenshots/explorer.png) | [![The + menu: page, diagram, graph, directory, drawing, project plan, daily note and templates](docs/screenshots/new-page-menu.png)](docs/screenshots/new-page-menu.png) |
+| **Split view** | **View › Split view…: the tiling picker** |
+| [![Split view: Checkout HLD and Checkout LLD side by side](docs/screenshots/split-view.png)](docs/screenshots/split-view.png) | [![The tiling picker at the top of the window: two columns, two rows, one and two, a grid of four, three columns](docs/screenshots/split-picker.png)](docs/screenshots/split-picker.png) |
 
 - **Page tree** in the sidebar: pages nest inside pages, to any depth.
   Fold and unfold, drag and drop *before*, *after* or *inside*, move with
@@ -392,6 +479,16 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 
 ### Templates
 
+| The gallery | Architecture decision record |
+| --- | --- |
+| [![The template gallery: search, categories, template cards and a preview](docs/screenshots/template-gallery.png)](docs/screenshots/template-gallery.png) | [![The gallery with the ADR template selected and its preview](docs/screenshots/template-adr.png)](docs/screenshots/template-adr.png) |
+| **Low-level design (LLD)** | **Test case** |
+| [![The gallery with the LLD template selected and its preview](docs/screenshots/template-lld.png)](docs/screenshots/template-lld.png) | [![The gallery with the Test case template selected and its preview](docs/screenshots/template-test-case.png)](docs/screenshots/template-test-case.png) |
+
+Settings › Templates customises them:
+
+[![Settings, Templates: built-in and custom templates, In gallery switches, and the defaults for new notes and pages](docs/screenshots/settings-templates.png)](docs/screenshots/settings-templates.png)
+
 - **25 built-in templates** in a gallery with search, categories and a
   live preview (**File › New note from a template**, `Ctrl Shift T`):
   - *Architecture and engineering*: Architecture decision record (MADR),
@@ -415,6 +512,16 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 
 ### Knowledge base (Obsidian-style)
 
+| Typed properties | A Base: the ADR log grouped by status |
+| --- | --- |
+| [![Typed page properties under the title: type, status, owner, version and tags](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
+| **The same Base as a board** | **An embed, live from another page** |
+| [![The Base shown as a board, a column per status, the pages as cards](docs/screenshots/base-board.png)](docs/screenshots/base-board.png) | [![A table embedded live from the HLD on the Checkout page](docs/screenshots/embed.png)](docs/screenshots/embed.png) |
+| **@ mention picker** | **[[ link picker** |
+| [![Typing @Pri offers matching pages, with Create page at the end](docs/screenshots/mention-picker.png)](docs/screenshots/mention-picker.png) | [![Typing [[Ledger d offers matching pages to link](docs/screenshots/link-picker.png)](docs/screenshots/link-picker.png) |
+| **Backlinks, from this note and others** | **Graph of the whole vault** |
+| [![Linked from: places in this note and in other notes of the vault that link to the page](docs/screenshots/backlinks.png)](docs/screenshots/backlinks.png) | [![The knowledge graph scoped to the whole vault: notes, pages, people and tags](docs/screenshots/graph-vault.png)](docs/screenshots/graph-vault.png) |
+
 - **Local-first files**: notes are plain files wherever you save them;
   the sidebar's **explorer** is one tree of the vault folder (`~/Noter` by
   default, or any Obsidian vault) with the open note unfolding into its
@@ -423,10 +530,11 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   (folders become directories, front matter becomes properties, `[[links]]`
   resolve, pictures are pulled in); export a note as a vault folder or one
   Markdown file; export or import any branch of the page tree.
-- **Links between pages**: *Link to a page…* from the text menu makes a
-  wikilink; every page lists its **backlinks** and **unlinked mentions**,
-  with **Link it** to turn a mention into a link. (A `[[` autocomplete
-  while typing is in progress.)
+- **Links between pages**: type `[[` for a page picker or `@` for a
+  mention (both end in **Create page “…”** when nothing matches), or use
+  *Link to a page…* from the text menu; every page lists its
+  **backlinks** (also from other notes in the vault) and **unlinked
+  mentions**, with **Link it** to turn a mention into a link.
 - **Hover preview**: hold `Ctrl` (`Cmd`) over a `[[link]]`, an
   `@mention` or a backlink to see the page's title, where it sits and
   its first blocks in a popover, with **Open**; a link to another note
@@ -460,6 +568,12 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
     Open, Pin, Hide, Copy link, Reveal in sidebar and every shared action.
   - **Animate** shows the pages appearing in order.
   - Full keyboard use (arrow keys go from dot to dot), and a list view.
+| Analytics: overview | Analytics: activity |
+| --- | --- |
+| [![Analytics overview: KPI tiles with trends and charts](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics activity: a year-long calendar heatmap, active days and streaks](docs/screenshots/analytics-activity.png)](docs/screenshots/analytics-activity.png) |
+| **Analytics: network** | **Analytics: health** |
+| [![Analytics network: clusters, gaps between them, hubs and bridges](docs/screenshots/analytics-network.png)](docs/screenshots/analytics-network.png) | [![Analytics health: a score out of 100 and lists of orphans, broken links, untagged and stale pages](docs/screenshots/analytics-health.png)](docs/screenshots/analytics-health.png) |
+
 - **Analytics** (View › Analytics, the palette, or **Analytics for these**
   on a selection), for the vault or the chosen notes:
   - **Overview**: notes, pages, words, links, tags and orphans with their
@@ -474,12 +588,17 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 - **JSON Canvas**: import `.canvas` files as diagrams, export a diagram as
   `.canvas`.
 - **Daily notes**: today's page under a *Journal* directory (`Ctrl Alt D`,
-  File menu or **+**). Inserting a date from a picker is in progress.
+  File menu or **+**). Typing `@` also offers dates: Today, Tomorrow,
+  Yesterday or **Pick a date…**.
 
 Details: [`docs/VAULT.md`](docs/VAULT.md),
 [`docs/BASES-EMBEDS-GRAPH.md`](docs/BASES-EMBEDS-GRAPH.md).
 
 ### Search
+
+| Ctrl Shift F: Find in notes | Ctrl Shift H: the replacement | … and the preview of every change |
+| --- | --- | --- |
+| [![Find in notes: results grouped by note and page, with scopes and file masks](docs/screenshots/find-in-notes.png)](docs/screenshots/find-in-notes.png) | [![Replace across notes: the search and its replacement, with the count of matches](docs/screenshots/replace.png)](docs/screenshots/replace.png) | [![The replace preview: every change with a checkbox, grouped by note and page, before anything is written](docs/screenshots/replace-preview.png)](docs/screenshots/replace-preview.png) |
 
 - **Find bar** (`Ctrl F`, `Ctrl H` with replace, `F3` / `Shift F3`): every
   match on the page highlighted, match case / whole word / regex
@@ -516,6 +635,11 @@ Details: [`docs/SEARCH.md`](docs/SEARCH.md).
 Try searching for `highlight python`. The palette gives command names
 priority and hides hints in narrow windows.
 
+| The palette, before typing | "Highlight as …" a language |
+| --- | --- |
+| [![The command palette before typing: recent commands first, then every command by group with its keys](docs/screenshots/command-palette.png)](docs/screenshots/command-palette.png) | [![The palette filtered to highlight as, listing languages to highlight the selection or code block as](docs/screenshots/palette-highlight.png)](docs/screenshots/palette-highlight.png) |
+
+
 - **Command palette** (`Ctrl Shift P`): fuzzy search over every menu
   command and every plugin command; recent commands first. Type a block's
   name (*table*, *list*, *code*, *diagram*…) to **insert it at the
@@ -532,6 +656,10 @@ priority and hides hints in narrow windows.
   Settings.
 
 ### Plugins
+
+| Plugin commands in the palette | Settings › Plugins |
+| --- | --- |
+| [![The palette filtered to sort lines: commands of the line-tools and text-tools plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Settings, Plugins: every built-in plugin with its description, command count and an on/off switch, and a filter](docs/screenshots/settings-plugins.png)](docs/screenshots/settings-plugins.png) |
 
 - A small **plugin API**: register palette commands, code-block
   languages, note templates and page-header labels; read and edit the
@@ -594,6 +722,10 @@ Details: [`docs/PLUGINS.md`](docs/PLUGINS.md).
 
 ### Boards (Kanban)
 
+| A board block | Card details |
+| --- | --- |
+| [![The Release 1.4 board: Backlog, In progress, Review and Done columns with labelled cards and deadlines](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![A card's details: description with a link, nested subtasks, comments, labels and a deadline](docs/screenshots/kanban-card.png)](docs/screenshots/kanban-card.png) |
+
 - A **Base** can be shown as a **Table**, **Cards** or a **Board**: its
   pages in columns by a property (`status` by default — *TO DO*, *IN
   PROGRESS*, *DONE*). Drag a card to another column and the page's
@@ -611,6 +743,12 @@ Details: [`docs/PLUGINS.md`](docs/PLUGINS.md).
 
 A **project plan** block holds a schedule the way Microsoft Project
 keeps one, and opens in the **planner**:
+
+| The plan block on its page | The planner: task sheet and Gantt |
+| --- | --- |
+| [![A project plan block on a page: the Gantt strip with facts and zoom buttons](docs/screenshots/plan-block.png)](docs/screenshots/plan-block.png) | [![The planner: task sheet, Gantt bars, links, progress and the timeline strip](docs/screenshots/planner-gantt.png)](docs/screenshots/planner-gantt.png) |
+| **Right-click a task** | **Task details** |
+| [![The right-click menu of a task: insert, indent, link, mark complete and the shared actions](docs/screenshots/planner-menu.png)](docs/screenshots/planner-menu.png) | [![The task form: schedule, mode, duration, dates, % complete, colour and predecessors](docs/screenshots/planner-details.png)](docs/screenshots/planner-details.png) |
 
 - **Views**: Gantt chart with task sheet, Timeline strip and task form;
   Network diagram (critical chain in red); Calendar; Resource sheet;
@@ -661,6 +799,12 @@ here?** checks Java and the reader. The full guide is
 
 #### Export presets and publishing
 
+| Settings › Export: a preset and its preview | Another theme (Corporate) |
+| --- | --- |
+| [![Settings, Export: a preset's theme, paper, fonts, cover, header and footer, with a live preview](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The same preview in the Corporate theme](docs/screenshots/export-theme.png)](docs/screenshots/export-theme.png) |
+| **File › Export with a preset…** | **Publish as a static site…** |
+| [![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png) | [![The publish dialog: site title, theme, subpages and the output folder](docs/screenshots/publish-dialog.png)](docs/screenshots/publish-dialog.png) |
+
 - **Export presets** (Settings › Export): saved profiles with a theme
   (Clean, Corporate, Academic, Technical, Minimal), paper, margins and
   orientation, heading and body fonts, accent colour, a cover (title,
@@ -679,6 +823,12 @@ here?** checks Java and the reader. The full guide is
   CDN or trackers, works offline and from `file://`.
 
 ### Appearance and the app
+
+| Settings › Appearance | Settings › Personalization |
+| --- | --- |
+| [![Settings, Appearance: theme, interface zoom and page width](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| **Settings › Keyboard** | **A narrow document area** |
+| [![Settings, Keyboard: every shortcut with a filter, its keys and where its button is](docs/screenshots/settings-keyboard.png)](docs/screenshots/settings-keyboard.png) | [![The page in a narrow document area: the text column, tables and diagrams reflow](docs/screenshots/narrow.png)](docs/screenshots/narrow.png) |
 
 - **Light, Dark or System** theme; System (the default) follows the
   desktop live.
@@ -702,6 +852,10 @@ here?** checks Java and the reader. The full guide is
   view.
 
 ### Built-in documentation
+
+| The manual (Shift F1) | Search the manual |
+| --- | --- |
+| [![The documentation: chapter list, search box and a chapter with sections](docs/screenshots/documentation.png)](docs/screenshots/documentation.png) | [![The documentation searched for kanban: matching sections with the words highlighted](docs/screenshots/documentation-search.png)](docs/screenshots/documentation-search.png) |
 
 Open **Documentation** (`Shift F1`) to search the offline manual. Start with
 **Hands-on tutorials** for eleven exercises using the [practice note](#guided-tour).
@@ -868,7 +1022,7 @@ flowchart LR
 | `src/cli/` | The `noter` command-line tool (one dependency-free file). |
 | `tools/` | uv projects for WeasyPrint and MPXJ, set up on first use. |
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
-| `scripts/` | Icon generation, the sample note, desktop integration for a checkout. |
+| `scripts/` | Icon generation, the sample note, the demo vault and screenshots, end-to-end runs, desktop integration for a checkout. |
 
 The saved file is a normal web page: one `<section>` per page, blocks as
 the tags they mean, diagrams as inline SVG drawn by the same code as the
@@ -885,6 +1039,8 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | Tests | `bun test` (one by name: `bun test -t "name"`); the whole app runs in process under happy-dom ([TESTING.md](docs/TESTING.md)) |
 | Coverage | `bun run coverage`: lines and functions over all of `src/` ([TESTING.md](docs/TESTING.md#coverage)) |
 | End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
+| Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
+| A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |

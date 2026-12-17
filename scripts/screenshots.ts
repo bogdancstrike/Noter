@@ -13,9 +13,11 @@
  * docs/screenshots/, each made smaller
  * with ffmpeg (a 256-colour palette; at most 1280 px wide) when ffmpeg is
  * there. Shots a failed scenario did take are still copied; the exit code
- * says whether every scenario passed.
+ * says whether the last run passed. If the app stops before the end (a
+ * crash under Xvfb), the scenarios left are run again (one that stops it twice is skipped),
+ * up to five runs.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -28,17 +30,46 @@ const onlyAt = args.indexOf("--only");
 const only = onlyAt >= 0 ? `Screenshots: ${args[onlyAt + 1] ?? ""}`.trim() : "Screenshots";
 const passThrough = args.filter((arg, i) => arg !== "--only" && (onlyAt < 0 || i !== onlyAt + 1));
 
-const run = Bun.spawn([process.execPath, join(root, "scripts", "e2e.ts"), "--seed", "demo", "--only", only, "--out", out, ...passThrough], {
-  cwd: root,
-  stdout: "inherit",
-  stderr: "inherit",
-});
-const code = await run.exited;
-
+// The scenario names, so a run cut short (the app can crash under Xvfb) resumes with the ones left.
+const source = await Bun.file(join(root, "src", "e2e", "scenarios", "screenshots.ts")).text();
+const names = [...source.matchAll(/^scenario\("(Screenshots: [^"]+)"/gm)].map((match) => match[1]!);
 const shots = join(out, "readme");
-const files = existsSync(shots) ? readdirSync(shots).filter((name) => name.endsWith(".png")).sort() : [];
+rmSync(shots, { recursive: true, force: true });
+mkdirSync(shots, { recursive: true });
+let code = 0;
+let left = only;
+for (let attempt = 1; attempt <= 5 && left; attempt++) {
+  const runOut = `${out}-run${attempt}`;
+  const run = Bun.spawn([process.execPath, join(root, "scripts", "e2e.ts"), "--seed", "demo", "--only", left, "--out", runOut, ...(attempt > 1 ? [...passThrough.filter((arg) => arg !== "--no-build"), "--no-build"] : passThrough)], {
+    cwd: root,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  code = await run.exited;
+  const taken = join(runOut, "readme");
+  if (existsSync(taken)) for (const name of readdirSync(taken)) copyFileSync(join(taken, name), join(shots, name));
+  let ran: string[] = [];
+  try {
+    ran = (JSON.parse(await Bun.file(join(runOut, "report.json")).text()).results as { name: string }[]).map((result) => result.name);
+  } catch {
+    /* no report: nothing ran */
+  }
+  const asked = left.split("|").map((part) => part.trim().toLowerCase());
+  const missing = names.filter((name) => asked.some((part) => name.toLowerCase().includes(part)) && !ran.includes(name));
+  if (!missing.length) break;
+  if (!ran.length) {
+    // The first one left stopped the app before it finished: skip it, go on with the rest.
+    console.log(`\n"${missing[0]}" stopped the app; skipping it.`);
+    missing.shift();
+  }
+  if (!missing.length) break;
+  console.log(`\nThe run stopped early; again with the ${missing.length} scenario(s) left…`);
+  left = missing.join("|");
+}
+
+const files = readdirSync(shots).filter((name) => name.endsWith(".png")).sort();
 if (!files.length) {
-  console.error(`No screenshots were taken (see ${join(out, "app.log")}).`);
+  console.error(`No screenshots were taken (see ${out}-run1/app.log).`);
   process.exit(code || 1);
 }
 

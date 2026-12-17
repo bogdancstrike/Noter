@@ -124,7 +124,7 @@ describe("illustrated tutorials", () => {
         expect(screenshot.caption.trim().length).toBeGreaterThan(20);
         const png = readFileSync(join(SRC, "../docs/screenshots", screenshot.name + ".png"));
         expect(png.toString("hex", 0, 8)).toBe("89504e470d0a1a0a");
-        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1344, 865]);
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1280, 850]);
       }
     }
   });

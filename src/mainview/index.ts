@@ -1875,6 +1875,11 @@ const EARLY_KEYS = new Set(["palette", "go.page", "go.file"]);
 
 /** Runs the rebindable command bound to the key, if any; true when it took the key. */
 function runBoundKey(event: KeyboardEvent, early: boolean): boolean {
+  // A key that a field, tree row or view already handled is theirs: the
+  // app-wide command must not run as well (F2 on a page row once renamed
+  // the page and then opened "Rename the note"). Early keys are caught
+  // before anyone else sees them, so this only applies to the late pass.
+  if (!early && event.defaultPrevented) return false;
   const id = commandForEvent(event);
   if (!id || EARLY_KEYS.has(id) !== early) return false;
   const action = KEY_ACTIONS[id];

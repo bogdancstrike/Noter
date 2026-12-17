@@ -2,6 +2,7 @@ import { blockItems } from "../shared/blockitems";
 import { canvasText, CANVAS_TAG, isCanvasPage, svgDataUri, type CanvasMenuAction, type FromCanvas, type ToCanvas } from "../shared/canvas";
 import type { ItemRef } from "../shared/itemref";
 import { findBlock } from "../shared/document";
+import { drawingIds } from "../shared/shapeexport";
 import { iconSvg } from "../shared/icons";
 import type { CanvasBlock, CanvasScene, DocPage, NoterDoc } from "../shared/types";
 import { h, menuAt, toast } from "./dom";
@@ -389,6 +390,25 @@ async function picture(blockId: string, format: "svg" | "png", dark: boolean): P
   const svg = site?.block.kind === "canvas" ? site.block.svg : "";
   if (!svg) return null;
   return format === "svg" ? svg : await svgToPng(svg, 2);
+}
+
+/** Whether the drawing `blockId` is the one in the frame, loaded. */
+export function drawingShowing(blockId: string): boolean {
+  return !!frame && ready && current?.blockId === blockId;
+}
+
+/**
+ * A picture of some of the showing drawing's elements (`ids`, with the
+ * texts bound in them and the shapes they sit in: `drawingIds`), drawn
+ * by the frame; null when the drawing is not the one showing or nothing
+ * was drawn. "Export the elements…" (pictureexport.ts) uses it.
+ */
+export async function elementsPicture(blockId: string, ids: readonly string[], format: "svg" | "png", dark: boolean): Promise<string | null> {
+  if (!drawingShowing(blockId)) return null;
+  const site = findBlock(current!.note.doc, blockId);
+  if (!site || site.block.kind !== "canvas") return null;
+  const answer = await request({ type: "export", id: ++requestId, format, dark, ids: drawingIds(site.block.scene.elements, ids) });
+  return answer.type === "exported" && !answer.error ? answer.data || null : null;
 }
 
 function standaloneHtml(title: string, svg: string, dark: boolean): string {

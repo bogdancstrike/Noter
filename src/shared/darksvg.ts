@@ -80,7 +80,10 @@ export function darkColour(value: string, paper: string): string {
   // Lightness turned over into the range the dark page reads well in:
   // white would land at 0.13 (about the page), black at 0.93.
   const lightness = 0.13 + 0.8 * (1 - l);
-  return format(fromHsl(h, s, lightness, colour.a));
+  // A pale tint turned deep would be a saturated slab at full saturation:
+  // calmer, as dark interfaces tint their surfaces.
+  const saturation = lightness < 0.35 ? s * 0.55 : s;
+  return format(fromHsl(h, saturation, lightness, colour.a));
 }
 
 const ATTRIBUTE = /\b(fill|stroke|stop-color|flood-color|lighting-color)="([^"]*)"/g;

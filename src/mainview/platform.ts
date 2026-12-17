@@ -37,6 +37,7 @@ import { movePathsInto, trashPaths } from "./vaultview";
 import { exportNotesDialog } from "./vaultops";
 import { workspacePages } from "./workspace";
 import { describePicks, installItemActions, platformMenu } from "./itemactions";
+import { installTemplateActions } from "./templategallery";
 
 /* ------------------------------------------------------------------ *
  * Refs for what is open
@@ -357,6 +358,8 @@ export function installPlatform(hooks: PlatformHooks): void {
   registerCoreActions(ops);
   // Cards and tasks as platform things: their shared actions, Reveal into the planner, palette commands.
   installItemActions();
+  // "Apply template…" on pages (templategallery.ts).
+  installTemplateActions();
   // The palette's "Selection" group: the same actions, while something is picked.
   addCommandSource(() => {
     pruneGone();

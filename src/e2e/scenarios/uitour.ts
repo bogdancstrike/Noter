@@ -68,7 +68,7 @@ async function richPage(t: T): Promise<void> {
  * U21: a full-screen view has one way out, an × at its top right
  * ("Close (Esc)"), no "Close" or "Done" text buttons, and Esc closes it.
  */
-async function closesOneWay(t: T, root: string, name: string): Promise<void> {
+async function closesOneWay(t: T, root: string, name: string, layers = 1): Promise<void> {
   const view = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(root)].find(visible), 4000, name);
   const closes = [...view.querySelectorAll<HTMLElement>(".view__close")].filter(visible);
   t.expect(closes.length === 1, `${name}: one × (${closes.length})`);
@@ -76,10 +76,18 @@ async function closesOneWay(t: T, root: string, name: string): Promise<void> {
   const x = closes[0]!.getBoundingClientRect();
   t.expect(box.right - x.right < 32 && x.top - box.top < 64, `${name}: the × at the top right (${Math.round(box.right - x.right)}, ${Math.round(x.top - box.top)})`);
   t.expect(closes[0]!.title === "Close (Esc)", `${name}: the × says "Close (Esc)" (${closes[0]!.title})`);
-  const worded = [...view.querySelectorAll<HTMLElement>("button")].filter((b) => visible(b) && /^(close|done)$/i.test((b.textContent ?? "").trim()));
+  // A worded way out ("Close", "Done" back to the page); a task called "Done" in a legend is not one.
+  const worded = [...view.querySelectorAll<HTMLElement>("button")].filter(
+    (b) => visible(b) && /^(close|done)$/i.test((b.textContent ?? "").trim()) && /close|back to|esc/i.test(`${b.title} ${b.getAttribute("aria-label") ?? ""}`),
+  );
   t.expect(!worded.length, `${name}: no "Close"/"Done" text buttons (${worded.length})`);
-  await t.key("Escape");
-  await t.waitFor(() => !view.isConnected || !visible(view) || null, 3000, `Esc to close ${name}`);
+  // Esc unwinds one layer at a time (the planner first lets go of a picked task), then closes.
+  const gone = () => !view.isConnected || !visible(view);
+  for (let i = 0; i < layers && !gone(); i++) {
+    await t.key("Escape");
+    await sleep(300);
+  }
+  await t.waitFor(() => gone() || null, 3000, `Esc to close ${name}`);
   await sleep(250);
 }
 
@@ -244,7 +252,7 @@ function tour(theme: Theme): void {
     await command(t, "Project plan from an example", "from an example");
     await sleep(1500);
     await shot(t, theme, "60-planner");
-    await closesOneWay(t, "#planner", "the planner");
+    await closesOneWay(t, "#planner", "the planner", 3);
     await freshParagraph(t);
     await t.type("/kanban");
     await sleep(300);

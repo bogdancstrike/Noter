@@ -77,6 +77,7 @@ Colours, fonts and shapes are in [Personalization](doc:settings/personalization)
 | **Density** | How tall buttons and fields are: Compact, Comfortable or Spacious. | Comfortable |
 
 **Reset to the default look** puts every one of these back. More about making Noter yours in [Personalization](doc:personalize/overview).`,
+      screenshot: { name: "settings-personalization", caption: "Settings › Personalization: accent colour, colour schemes, fonts, text size, corners and density, with a live preview at the top." },
     },
     {
       id: "templates",

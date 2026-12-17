@@ -215,7 +215,8 @@ export type ToCanvas =
   | { type: "load"; key: string; scene: CanvasScene; theme: CanvasTheme; name: string; closable: boolean }
   | { type: "theme"; theme: CanvasTheme }
   /** Draw the scene now; answered by `exported` with the same id. */
-  | { type: "export"; id: number; format: "svg" | "png"; dark: boolean }
+  /** `ids`: draw only these elements (an export of picked elements); all of them when left out. */
+  | { type: "export"; id: number; format: "svg" | "png"; dark: boolean; ids?: string[] }
   /** Send any change still waiting, and the SVG; answered by `flushed`. */
   | { type: "flush"; id: number }
   /** Pick this element and bring it into view (Reveal at a drawing's element). */

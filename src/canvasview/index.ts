@@ -184,10 +184,12 @@ async function flush(): Promise<void> {
  * Exports
  * ------------------------------------------------------------------ */
 
-function exportInput(dark: boolean, scale = 1) {
+/** What an export draws: the scene, or only the elements `ids` names (an export of picked elements). */
+function exportInput(dark: boolean, scale = 1, ids?: readonly string[]) {
   if (!api) throw new Error("The canvas is not ready.");
+  const only = ids ? new Set(ids) : null;
   return {
-    elements: api.getSceneElements(),
+    elements: only ? api.getSceneElements().filter((element) => only.has(element.id)) : api.getSceneElements(),
     appState: {
       ...api.getAppState(),
       exportBackground: true,
@@ -200,15 +202,19 @@ function exportInput(dark: boolean, scale = 1) {
   };
 }
 
-async function drawSvg(dark: boolean): Promise<string> {
+async function drawSvg(dark: boolean, ids?: readonly string[]): Promise<string> {
   if (!api || !api.getSceneElements().length) return "";
-  const svg = await exportToSvg(exportInput(dark));
+  const input = exportInput(dark, 1, ids);
+  if (!input.elements.length) return "";
+  const svg = await exportToSvg(input);
   return new XMLSerializer().serializeToString(svg);
 }
 
-async function drawPng(dark: boolean): Promise<string | null> {
+async function drawPng(dark: boolean, ids?: readonly string[]): Promise<string | null> {
   if (!api || !api.getSceneElements().length) return null;
-  const blob = await exportToBlob({ ...exportInput(dark, 2), mimeType: "image/png" });
+  const input = exportInput(dark, 2, ids);
+  if (!input.elements.length) return null;
+  const blob = await exportToBlob({ ...input, mimeType: "image/png" });
   return await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -397,7 +403,7 @@ async function receive(message: ToCanvas): Promise<void> {
       return;
     case "export": {
       try {
-        const data = message.format === "svg" ? await drawSvg(message.dark) : await drawPng(message.dark);
+        const data = message.format === "svg" ? await drawSvg(message.dark, message.ids) : await drawPng(message.dark, message.ids);
         post({ type: "exported", id: message.id, data });
       } catch (error) {
         post({ type: "exported", id: message.id, data: null, error: error instanceof Error ? error.message : String(error) });

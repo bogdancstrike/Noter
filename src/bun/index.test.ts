@@ -280,6 +280,14 @@ describe("export", () => {
     expect(failed.message).not.toBe("");
   });
 
+  test("picked shapes export as a picture with their Markdown beside it, under the same name", async () => {
+    const folder = dir("image-md");
+    const result = await call.exportImage({ data: "<svg/>", format: "svg", directory: folder, filename: "Two shapes", markdown: "# Two shapes\n" });
+    expect(result.message).toBe("Exported Two shapes.svg and Two shapes.md");
+    expect(readFileSync(join(folder, "Two shapes.md"), "utf8")).toBe("# Two shapes\n");
+    expect(existsSync(join(folder, "Two shapes.svg"))).toBe(true);
+  });
+
   test("a picture exports as SVG (with an XML prolog), PNG or HTML", async () => {
     const folder = dir("image");
     expect(await call.exportImage({ data: "<svg/>", format: "svg", directory: folder })).toMatchObject({ message: "Exported plan.svg" });

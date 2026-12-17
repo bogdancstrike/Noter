@@ -204,7 +204,8 @@ export async function runAll(only?: string): Promise<void> {
   let passed = 0;
   let failed = 0;
   for (const { name, run } of scenarios) {
-    if (only && !name.toLowerCase().includes(only.toLowerCase())) continue;
+    // "a|b" runs the scenarios whose name has a or b (scripts/screenshots.ts resumes with the ones left).
+    if (only && !only.split("|").some((part) => name.toLowerCase().includes(part.trim().toLowerCase()))) continue;
     const started = performance.now();
     try {
       await run(t);

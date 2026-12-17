@@ -2712,10 +2712,11 @@ export function plannerKey(event: KeyboardEvent, inText: boolean): boolean {
   if (event.defaultPrevented) return false;
   // Enter and Space press the focused button, as they do everywhere;
   // renaming with them is for the task sheet.
-  if ((key === "Enter" || key === " ") && target?.closest("button, a[href], [role='tab'], [role='menuitem']")) return false;
+  if ((key === "Enter" || key === " ") && target instanceof Element && target.closest("button, a[href], [role='tab'], [role='menuitem']")) return false;
   // Typing a name over a row, and Backspace taking rows away, only
   // where the rows are: the sheet, or nothing focused at all.
-  const onSheet = !target || target === document.body || !!target.closest("#pl-grid");
+  // (A key sent to the document itself, not an element, counts as nothing focused.)
+  const onSheet = !target || target === document.body || !(target instanceof Element) || !!target.closest("#pl-grid");
 
   // The list of keys, before a "?" could start typing a task's name.
   if (!mod && (key === "?" || key === "F1")) {

@@ -313,7 +313,8 @@ export function linksPanel(page: DocPage): HTMLElement | null {
   const items = itemBacklinks(state.doc, activeNoteKey(), page.id);
   const itemBlocks = new Set(items.map((entry) => entry.blockId));
   const linked = backlinks(state.doc, page.id).filter((entry) => !itemBlocks.has(entry.block.id));
-  const mentions = unlinkedMentions(state.doc, page.id);
+  // A board or plan whose item links here is a link, not an unlinked mention of the title.
+  const mentions = unlinkedMentions(state.doc, page.id).filter((entry) => !itemBlocks.has(entry.block.id));
   const section = h("section.links", { "aria-label": "Links to this page" });
   const remote = h("div.links__remote");
   if (!linked.length && !mentions.length && !items.length) {

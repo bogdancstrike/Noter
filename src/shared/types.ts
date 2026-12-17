@@ -2027,8 +2027,12 @@ export type AppRPC = {
        * (only the view can draw one). Written where the person chooses.
        */
       exportImage: {
-        /** `html` is a page written as given (a canvas export: docs/CANVAS.md). */
-        params: { data: string; format: "svg" | "png" | "html"; directory?: string; filename?: string };
+        /**
+         * `html` is a page written as given (a canvas export: docs/CANVAS.md).
+         * `markdown`, when given, is written beside the picture under the same
+         * name (`.md`): picked shapes' and elements' labels and links.
+         */
+        params: { data: string; format: "svg" | "png" | "html"; directory?: string; filename?: string; markdown?: string };
         response: SaveResult;
       };
       /** Files the desktop asked Noter to open before the window was ready. */

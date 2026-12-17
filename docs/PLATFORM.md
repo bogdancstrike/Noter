@@ -146,10 +146,10 @@ the state after it, joined by **→**.
 | Find in notes and Replace (`findinnotes.ts`, `replaceacross.ts`) | No → **Yes**: Ctrl or Shift click picks a result's page (`wirePick`) | No → **Yes**: right-click a result for the shared menu | Yes | Yes → also finds comments and card descriptions → **Replace edits review comments too** (`replaceableFields`, same preview and undo) | n/a | Yes |
 | Backlinks and mentions (`pageheader.ts`) | No → **Yes** for rows from other notes and for items | No → **Yes** for rows from other notes and for items | Yes → a link in a card reveals that card | This note only → **plus "Linked from … in other notes"** from the index (`workspaceOccurrences`) → **plus the cards, tasks, shapes and elements of this note that link or @mention the page** (`itemBacklinks`), each revealing the item | Yes | n/a |
 | Split view (`splitview.ts`) | n/a | Its own tab menu; **Open to the side** is a core action, now offered on cards, tasks, base rows and backlinks too | Yes (`pane: "side"`) | n/a | n/a | Yes (`split.right`, View › Split view) |
-| Export presets and publishing | n/a | Yes (`core.export`, `export.publish-site`) → **Export… on pages and notes of any note**, open or only on disk (`exportNotesDialog`, `pagesFromNotes`) | n/a | n/a | n/a | Yes |
-| Templates | n/a | No ("apply to these" is missing) | n/a | n/a | n/a | Yes (`note.template`) |
+| Export presets and publishing | n/a | Yes (`core.export`, `export.publish-site`) → **Export… on pages and notes of any note**, open or only on disk (`exportNotesDialog`, `pagesFromNotes`); **Export the card… / task…**; **Export the shapes… / elements…** (a picture of just them with Markdown beside it) | n/a | n/a | n/a | Yes |
+| Templates | n/a | No → **Yes**: a gallery card's right-click menu (Create from it, a saved template's file actions, Remove); **Apply template…** on one or many pages (`page.apply-template`) | n/a | n/a | n/a | Yes (`note.template`) |
 | Command palette | Yes (the "Selection" group) | Yes | Yes (`go.*`) | Yes | n/a | n/a |
-| Hover preview | No | No: Open and Open to the side only | Yes | n/a | Yes | n/a |
+| Hover preview | No | No → **Yes**: right-click (or "⋯") for the shared menu of the page, block or note shown | Yes | n/a | Yes | n/a |
 
 ### What the integration pass added
 
@@ -228,14 +228,21 @@ actions by group (organise, share, the rest) with the page's rarer
 entries, then Delete. The selection bar (`selectionBar`) is the same in
 every surface: count ("2 cards, 1 page"), the ranked actions, More, Done.
 
+### What the follow-up added
+
+- **Rename keeps plain @mentions**: `planPageRename` rewrites `@Old` typed in card titles, task names, shape labels and drawing text (not a longer title it names, not another note's own page Old, not paragraphs), with the same count, preview and undo (`src/shared/renamementions.test.ts`).
+- **Show in graph and Copy link on pages of any note**: `CoreOps.showRefsInGraph` (the index's graph of them, Reach 1) and `CoreOps.linkAnywhere` (`[[Note#Page]]`, titles from the open tab or the index; `crossNoteLink`).
+- **Hover preview and template gallery menus**: right-click a preview (or its "⋯") for the shared menu of its page, block or note (`previewRef`); right-click a gallery card for Create from it, the shared actions of a saved template's file, Use for every new …, and Remove last (`cardMenu`, `src/mainview/sharedmenus.test.ts`).
+- **Export one card or task**: **Export the card…** / **Export the task…** (`item.export`): the item as a page (facts, description or notes, checklist, attachments, comments) with the pages it links to under it, through the usual Export dialog, Markdown first (`shared/itemexport.ts`, `src/shared/itemexport.test.ts`, `src/mainview/exportitem.test.ts`).
+- **Checked in the real app**: picking two diagram shapes (the bar says "2 shapes"), a shape's menu, Go to a shape opening the studio with it picked and centred; picking two drawing elements ("2 elements") and Go to an element picking it in the drawing ("Platform:" scenarios).
+
+- **Apply template…** (`page.apply-template`, a shared action on pages of the note in front, one or many; in a page row's **More ›**): pick a template, then **At the end** or **At the start**; its first page's blocks go in as fresh copies (a blank page takes them in its place), its properties merge in (missing keys added, empty values filled, lists joined, your values kept), all pages in one undo step (`shared/applytemplate.ts`, `src/shared/applytemplate.test.ts`, `src/mainview/templateapply.test.ts`).
+- **Export the shapes… / Export the elements…** (`item.export-picture`, for picked shapes of one diagram or elements of one drawing): a dialog shows the picture of just those items and the Markdown; **Export…** writes the SVG or PNG and, beside it under the same name, a `.md` with their labels, other lines and `[[links]]`. Shapes are drawn from the diagram cut down to them (`subDiagram`: the connectors between them come too); elements are drawn by the drawing's frame (`export` with `ids`, with the texts bound in them: `drawingIds`) (`shared/shapeexport.ts`, `mainview/pictureexport.ts`, `src/shared/shapeexport.test.ts`, `src/mainview/pictureexport.test.ts`).
+
 ### What remains
 
-- **Hover preview** offers only Open and Open to the side, not the shared actions.
-- **Templates** have no "apply to these pages" action.
-- **Rename** updates `[[links]]` and picked @mentions, not a plain `@Title` typed in a card or task (it is plain text; the link breaks quietly until retyped).
-- **Show in graph** and **Copy link** on pages of another note (a Find in notes or Analytics row) apply only to the note in front; Open, Open to the side, Knowledge graph, Analytics and Export work on any note.
-- **Export of items** (a card, a task) is not offered: Export takes pages and notes.
-- **Drawing elements** can be picked only inside the drawing (Excalidraw's own selection); a single picked element is not copied into the Selection, by the same rule as shapes.
+- A drawing's frame is another origin, so its elements' right-click menu stays Excalidraw's own; the shared actions are under its menu › **Actions for the selection…** (and the selection bar's **More actions**).
+- **Apply template…** takes a template's first page; the sub-pages some templates make are not added under the page.
 
 ## Rules for new features
 

@@ -10,7 +10,9 @@
  *   palette's "Selection" group):
  *     Open linked page            the page a `[[link]]`/@mention in it names
  *     Show linked pages in the graph
- *     Copy link to the card/task  a `noter-ref:` link Reveal opens;
+ *     Copy link to the card/task  a `noter-ref:` link Reveal opens
+ *     Export the card…/task…      the item as a page, its linked pages under it
+ *     Export the shapes…/elements… a picture of just them, Markdown beside it (pictureexport.ts);
  * - the planner's item revealer: Reveal on a task opens the plan at it;
  * - palette commands: "Go to a card or task…" (every open note) and
  *   "Show the links of this page's cards and tasks in the graph";
@@ -24,7 +26,7 @@
 import { blockItems, featureName, featureNoun, findItem, itemNoun, type ItemNoun } from "../shared/blockitems";
 import { iconSvg } from "../shared/icons";
 import { findBlock } from "../shared/document";
-import { describeRefs, isItemRef, parseRef, refToString, sameRef, type ItemRef, type NoteKey } from "../shared/itemref";
+import { describeRefs, isItemRef, parseRef, refToString, sameNote, sameRef, type ItemRef, type NoteKey } from "../shared/itemref";
 import { pageByTitle } from "../shared/links";
 import { itemLinks, mentionPrefixes, type PageLink, type PageTarget } from "../shared/workspaceindex";
 import { actionEntry, applicableActions, LEAD_SLOTS, leadSlot, planMenu, registerAction, type Action, type ActionContext, type LeadSlot } from "./actions";
@@ -41,6 +43,7 @@ import { itemExportDoc, itemPage } from "../shared/itemexport";
 import { subtree } from "../shared/pagetree";
 import type { DocPage } from "../shared/types";
 import { exportDocDialog } from "./vaultops";
+import { exportItemsPicture, pictureSite } from "./pictureexport";
 import { workspacePages } from "./workspace";
 
 /** The ref of a card or task of a block in the note in front (null when the block is gone). */
@@ -478,6 +481,23 @@ async function exportItem(ref: ItemRef): Promise<void> {
   exportDocDialog(doc, linked ? `The ${site.noun}, with ${linked} linked page${linked === 1 ? "" : "s"} under it.` : `The ${site.noun} as a page of its own.`);
 }
 
+/** An item's links as Markdown, for "Export the shapes…": `[[Page]]`, or `[[Note#Page]]` for a page of another note. */
+async function markdownLinks(ref: ItemRef): Promise<string[]> {
+  const site = siteOf(ref);
+  if (!site) return [];
+  const out: string[] = [];
+  for (const { ref: target } of await linkedRefs(site)) {
+    if (target.kind !== "page") continue;
+    const title = refTitle(target) ?? "";
+    if (!title) continue;
+    const home = sameNote(target.note, noteKeyOf(site.session));
+    const noteTitle = home ? "" : sessionFor(target.note)?.doc.title?.trim() ?? "";
+    const link = noteTitle ? `[[${noteTitle}#${title}]]` : `[[${title}]]`;
+    if (!out.includes(link)) out.push(link);
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ *
  * Installing
  * ------------------------------------------------------------------ */
@@ -541,6 +561,16 @@ export function installItemActions(): void {
     keywords: "export markdown save card task file",
     appliesTo: (ctx) => oneItem(ctx) && ["card", "task"].includes(nounOf(ctx)),
     run: (ctx) => exportItem(ctx.selection[0]!),
+  });
+  registerAction({
+    id: "item.export-picture",
+    group: "share",
+    icon: "lucide:image",
+    title: (ctx) => (ctx.selection.length === 1 ? `Export the ${nounOf(ctx)}…` : `Export the ${ctx.selection.length} ${nounOf(ctx)}s…`),
+    hint: "A picture of just these (SVG or PNG), with their labels and links in Markdown",
+    keywords: "export picture image svg png markdown shape element diagram drawing",
+    appliesTo: (ctx) => ["shape", "element"].includes(nounOf(ctx)) && pictureSite(ctx.selection) !== null,
+    run: (ctx) => exportItemsPicture(ctx.selection, markdownLinks),
   });
   registerAction({
     id: "item.copy-link",

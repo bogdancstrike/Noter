@@ -141,7 +141,7 @@ function screenshot({ name, caption }: NonNullable<DocSection["screenshot"]>): H
   };
   return h("figure.docs-shot", {},
     h("button", { "aria-label": `Enlarge screenshot. ${caption}`, onClick: enlarge },
-      h("img", { src, alt: caption, decoding: "sync", width: 1344, height: 865 })),
+      h("img", { src, alt: caption, decoding: "sync", width: 1280, height: 850 })),
     h("figcaption", {}, caption, h("button.docs-shot__zoom", { text: "Enlarge", onClick: enlarge })),
   );
 }

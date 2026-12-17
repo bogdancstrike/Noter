@@ -5,28 +5,29 @@
  *
  * runs these with `--seed demo`, so the app starts on the demo vault
  * (scripts/demo-vault.ts: the "Payments platform" project and its
- * neighbours), then copies <out>/readme/*.png to docs/screenshots/.
+ * neighbours in ~/Notes), then copies <out>/readme/*.png to
+ * docs/screenshots/.
  *
  * Two sets:
  *  - The in-app documentation's pictures (editor, table, split, code,
  *    palette, studio, board, base, graph, planner) show the practice note
  *    "Harbor checkout" (docs/practice.ts), because their captions describe
- *    it. They keep their old names.
- *  - Everything else shows the demo vault, named by surface.
+ *    it. They keep their names, and are taken last, so the practice note's
+ *    tab is not in the other pictures.
+ *  - Everything else shows the demo vault, named by surface (README.md).
  *
  * Each step waits for its surface to finish drawing, shoots the window
  * only (`{ window: true, dir: "readme" }`, no pointer), and closes what it
  * opened. A step whose surface is missing fails its scenario only; the
- * others still run.
+ * next scenario starts from a clean state (`demoNote`).
+ *
+ * They need the demo vault, so they run only when asked for by name
+ * (`--only Screenshots`), never in a plain `bun run e2e`.
  */
-import { find, scenario as register, sleep, visible, type T } from "../harness";
+import { scenario as register, sleep, visible, type T } from "../harness";
 
 declare const NOTER_E2E_ONLY: string;
 
-/**
- * These need the demo vault (`--seed demo`), so they only run when asked
- * for by name (`--only Screenshots`), never in a plain `bun run e2e`.
- */
 const wanted = typeof NOTER_E2E_ONLY === "string" && NOTER_E2E_ONLY.toLowerCase().startsWith("screenshots");
 const scenario: typeof register = (name, run) => {
   if (wanted) register(name, run);
@@ -41,15 +42,16 @@ type Theme = "light" | "dark";
 const all = <E extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): E[] =>
   [...root.querySelectorAll<E>(selector)].filter(visible);
 
+/** The first visible element of `selector` whose text is `text` (or matches it). */
 const byText = (selector: string, text: string | RegExp, root: ParentNode = document) => () =>
   all(selector, root).find((el) => (typeof text === "string" ? el.textContent?.trim() === text : text.test(el.textContent ?? "")));
 
-/** Waits for the page to settle: fonts, pictures, Mermaid and code renders. */
+/** Waits for the window to settle: fonts, pictures, Mermaid and other renders. */
 async function settle(ms = 600): Promise<void> {
   await document.fonts?.ready;
   const started = performance.now();
   while (performance.now() - started < 6000) {
-    const busy = document.querySelector(".mmd--busy, .is-loading, [aria-busy=true]");
+    const busy = [...document.querySelectorAll(".mmd--busy, .is-loading, [aria-busy=true]")].some(visible);
     const images = [...document.images].filter((img) => visible(img) && !img.complete);
     if (!busy && !images.length) break;
     await sleep(100);
@@ -90,30 +92,87 @@ async function setTheme(t: T, theme: Theme): Promise<void> {
   await sleep(400);
 }
 
-/** The explorer row of a page of the note in front. */
+/** The explorer row (its title) of a page of the note in front. */
 const pageRow = (title: string) => () => all(".tree__row[data-page] .tree__title").find((el) => el.textContent?.trim() === title);
 
 /** Opens a page of the note in front by its explorer row; waits for its blocks. */
 async function openPage(t: T, title: string): Promise<void> {
-  await t.click(await t.waitFor(pageRow(title), 8000, `the "${title}" row`));
-  await t.waitFor(() => document.querySelector(".tree__row[data-page][aria-current=page] .tree__title")?.textContent?.trim() === title || null, 4000, `"${title}" open`);
+  const current = () => document.querySelector(".tree__row[data-page][aria-current=page] .tree__title")?.textContent?.trim() === title || null;
+  await unfold(t);
+  if (!current()) {
+    await t.click(await t.waitFor(pageRow(title), 8000, `the "${title}" row`));
+    // A second click soon after the first renames in place: wait, then try once more.
+    const opened = await t.waitFor(current, 1500).catch(() => null);
+    if (!opened) {
+      await t.escape(1);
+      await sleep(700);
+      await t.click(await t.waitFor(pageRow(title), 4000, `the "${title}" row`));
+    }
+  }
+  await t.waitFor(current, 4000, `"${title}" open`);
+  await unfold(t);
   await t.waitFor(() => document.querySelectorAll("#doc [data-block]").length > 0 || null, 6000, `"${title}"'s blocks`);
+  scrollDocTop();
+  await settle(400);
+}
+
+/** Unfolds every folded directory of the note in front (its caret, so nothing is renamed or opened). */
+async function unfold(t: T): Promise<void> {
+  for (let i = 0; i < 8; i++) {
+    const caret = all(".tree__row[data-page][aria-expanded=false] .tree__caret")[0];
+    if (!caret) return;
+    await t.click(caret);
+    await sleep(250);
+  }
+}
+
+function scrollDocTop(): void {
   const scroller = document.querySelector<HTMLElement>("#doc");
   if (scroller) scroller.scrollTop = 0;
-  await settle(400);
+}
+
+function scrollDocTo(el: Element, offset = 80): void {
+  const scroller = document.querySelector<HTMLElement>("#doc");
+  if (!scroller) return;
+  const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - offset;
+  scroller.scrollTop = Math.max(0, top);
+}
+
+/** Back to one pane, no full-screen view, the sidebar shown, nothing picked. */
+async function clean(t: T): Promise<void> {
+  // Keys go to the app, not to a drawing's frame that kept the focus: click the status bar.
+  if (document.activeElement instanceof HTMLIFrameElement) await t.click([Math.round(innerWidth / 2), innerHeight - 6]);
+  await closePopups(t);
+  if (all(".set__tab").length) await t.key("ctrl+comma");
+  if (all(".docs__chapters").length) await t.key("shift+F1");
+  if (all(".an__tabs").length) {
+    const close = all<HTMLElement>("button[aria-label^='Close'], button").find((el) => el.closest(".an, [aria-label=Analytics]") && /close/i.test(`${el.getAttribute("aria-label") ?? ""} ${el.title} ${el.textContent}`));
+    if (close) await t.click(close);
+  }
+  for (let i = 0; i < 4 && all(".pane").length > 1; i++) {
+    await t.key("ctrl+alt+w");
+    await sleep(350);
+  }
+  if (!all(".tree__row").length && document.querySelector(".side-resizer, #sidebar")) {
+    await t.key("ctrl+backslash");
+    await sleep(300);
+  }
+  await sleep(150);
 }
 
 /** The demo vault's project note is in front (it is the session's tab). */
 async function demoNote(t: T): Promise<void> {
-  await closePopups(t);
+  await clean(t);
   const tab = byText("#tabs [role=tab]", /Payments platform/)();
   if (tab && tab.getAttribute("aria-selected") !== "true") await t.click(tab);
-  await t.waitFor(pageRow("Checkout HLD"), 10000, "the demo vault's project note");
+  await t.waitFor(() => pageRow("Payments platform")() ?? pageRow("Checkout HLD")(), 10000, "the demo vault's project note");
+  await unfold(t);
+  await t.waitFor(pageRow("Checkout HLD"), 4000, "the project's pages unfolded");
 }
 
-/** The practice note (Harbor checkout) in front: opened once from the documentation. */
+/** The practice note (Harbor checkout) in front: opened from the documentation's tutorials. */
 async function practiceNote(t: T): Promise<void> {
-  await closePopups(t);
+  await clean(t);
   const tab = byText("#tabs [role=tab]", /Harbor checkout/)();
   if (tab) {
     if (tab.getAttribute("aria-selected") !== "true") await t.click(tab);
@@ -126,15 +185,545 @@ async function practiceNote(t: T): Promise<void> {
   await t.waitFor(pageRow("Launch brief"), 8000, "the practice note");
 }
 
-function scrollDocTo(el: Element, offset = 80): void {
-  const scroller = document.querySelector<HTMLElement>("#doc");
-  if (!scroller) return;
-  const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - offset;
-  scroller.scrollTop = Math.max(0, top);
+/** Hides (or shows again) the sidebar, for the wide surfaces. */
+async function sidebar(t: T, shown: boolean): Promise<void> {
+  const now = all(".tree__row").length > 0;
+  if (now !== shown) {
+    await t.key("ctrl+backslash");
+    await sleep(400);
+  }
+}
+
+/** Waits for the open settings section to be `name`. */
+async function settingsSection(t: T, name: string): Promise<boolean> {
+  const button = byText(".set__tab", new RegExp(`^\\s*${name}`))();
+  if (!button) return false;
+  await t.click(button);
+  await sleep(700);
+  return true;
 }
 
 /* ------------------------------------------------------------------ *
- * The documentation's pictures: the practice note
+ * Writing: the page editor
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: page editor", async (t) => {
+  await setTheme(t, "light");
+  await demoNote(t);
+  await openPage(t, "Payments platform");
+  await snap(t, "overview");
+  // A design page: properties, a C4 model, Mermaid, a diagram, tables.
+  await openPage(t, "Checkout HLD");
+  await snap(t, "page-hld");
+  const flow = all("#doc .mmd")[1] ?? all("#doc .mmd")[0];
+  if (flow) {
+    scrollDocTo(flow.closest("[data-block]") ?? flow, 60);
+    await snap(t, "diagrams-as-code");
+  }
+  // The foot of the page: Linked from, in this note and in other notes.
+  const links = all("#doc .links")[0];
+  if (links) {
+    scrollDocTo(links, 260);
+    await snap(t, "backlinks");
+  }
+  await openPage(t, "Checkout LLD");
+  await snap(t, "page-lld");
+  // An embed: the HLD's quality table, live on the Checkout page.
+  await openPage(t, "Checkout");
+  await snap(t, "embed");
+});
+
+scenario("Screenshots: explorer", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout HLD");
+  // Vault folders › notes › pages › headings: unfold the folders.
+  for (let i = 0; i < 6; i++) {
+    const folded = all<HTMLElement>(".vault__row[data-kind=folder][aria-expanded=false]").find((row) => /Meetings|Team|Reference/.test(row.textContent ?? ""));
+    if (!folded) break;
+    await t.click(folded);
+    await sleep(300);
+  }
+  // The tree from its top: Meetings, Projects › Payments platform › … › the open page's headings.
+  for (let el: HTMLElement | null = all(".vault__row")[0] ?? null; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== "visible") el.scrollTop = 0;
+  }
+  await snap(t, "explorer");
+});
+
+/* ------------------------------------------------------------------ *
+ * One platform: select → knowledge graph → click → highlighted text
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: selection, knowledge graph and reveal", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Payments platform");
+  for (const title of ["Checkout HLD", "Checkout LLD", "Ledger design", "Release board"]) {
+    await t.click(await t.waitFor(pageRow(title), 3000, `the ${title} row`), { mods: ["ctrl"] });
+    await sleep(150);
+  }
+  await t.waitFor(() => all(".selbar__count")[0], 3000, "the selection bar");
+  await snap(t, "flow-1-selection", 300);
+  await t.click(await t.waitFor(".selbar [data-action='analytics.knowledge-graph']", 2000));
+  const findBox = await t.waitFor(".graph__find", 8000);
+  await sleep(2500);
+  await snap(t, "flow-2-graph", 300);
+  await t.click(findBox);
+  await t.type("outbox");
+  await sleep(500);
+  await t.key("Return");
+  await sleep(900);
+  const canvas = await t.waitFor(".graph__canvas");
+  const box = canvas.getBoundingClientRect();
+  await t.click([Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]);
+  await sleep(1500);
+  await snap(t, "flow-3-reveal", 300);
+  await clean(t);
+});
+
+scenario("Screenshots: knowledge graph", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Payments platform");
+  await t.key("ctrl+g");
+  const findBox = await t.waitFor(".graph__find", 8000);
+  await sleep(2500);
+  await snap(t, "graph-note", 300);
+  const vault = byText(".graph button, button", "Vault")();
+  if (vault) {
+    await t.click(vault);
+    await sleep(3000);
+    await snap(t, "graph-vault", 300);
+  }
+  // A dot picked: Find steps to it and centres it, a click shows Where it's mentioned.
+  await t.click(findBox);
+  await t.type("ADR-001");
+  await sleep(400);
+  await t.key("Return");
+  await sleep(900);
+  const canvas = await t.waitFor(".graph__canvas");
+  const box = canvas.getBoundingClientRect();
+  await t.click([Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]);
+  await sleep(1200);
+  await snap(t, "graph-mentions", 300);
+  await clean(t);
+});
+
+/* ------------------------------------------------------------------ *
+ * Analytics, bases, boards, plans
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: analytics", async (t) => {
+  await demoNote(t);
+  await command(t, "Analytics");
+  await t.waitFor(".an__tabs", 6000);
+  await sleep(1500);
+  await snap(t, "analytics-overview", 300);
+  for (const [tab, name] of [["Activity", "analytics-activity"], ["Network", "analytics-network"], ["Health", "analytics-health"]] as const) {
+    const button = byText(".an__tabs [role=tab]", new RegExp(tab))();
+    if (!button) continue;
+    await t.click(button);
+    await sleep(1000);
+    await snap(t, name, 300);
+  }
+  await clean(t);
+});
+
+scenario("Screenshots: properties and bases", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Decisions");
+  await snap(t, "base-table");
+  const board = byText("#doc button", "Board")();
+  if (board) {
+    await t.click(board);
+    await sleep(800);
+    await snap(t, "base-board");
+    const table = byText("#doc button", "Table")();
+    if (table) await t.click(table);
+  }
+});
+
+scenario("Screenshots: kanban board and card details", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Release board");
+  await t.waitFor(".kb-card", 4000);
+  await snap(t, "kanban");
+  const card = byText(".kb-card", /Idempotency keys for refunds/)();
+  if (card) {
+    await t.click(card);
+    await t.waitFor(".kbd", 3000);
+    await snap(t, "kanban-card", 500);
+    await closePopups(t);
+  }
+});
+
+scenario("Screenshots: planner", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Project plan");
+  await snap(t, "plan-block");
+  await sidebar(t, false);
+  await t.click(await t.waitFor(byText("#doc button", /Open planner/), 4000, "Open planner"));
+  await t.waitFor("[role=row][aria-rowindex]", 4000);
+  await sleep(1500);
+  await snap(t, "planner-gantt", 600);
+  // Rows are redrawn after each change: find the row afresh every time.
+  const row = () => all("[role=row][aria-rowindex]").find((el) => /Checkout API/.test(el.textContent ?? ""));
+  if (row()) {
+    await t.rightClick(row()!);
+    await t.waitFor(() => t.menu(), 2000, "the task's menu");
+    await snap(t, "planner-menu", 300);
+    await t.escape(1);
+    await sleep(300);
+    await t.click(await t.waitFor(row, 2000, "the Checkout API row"));
+    await sleep(800);
+    await snap(t, "planner-details", 400);
+  }
+  await t.escape(3);
+  await sleep(300);
+  await sidebar(t, true);
+});
+
+/* ------------------------------------------------------------------ *
+ * Diagrams and drawings
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: diagram studio", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout HLD");
+  await t.click(await t.waitFor(byText("#doc button", /Edit diagram/), 4000, "Edit diagram"));
+  await t.waitFor("#canvas", 4000);
+  await sleep(1500);
+  await snap(t, "diagram-studio", 600);
+  const shape = all("#canvas [data-id]").find((el) => el.getBoundingClientRect().width > 30);
+  if (shape) {
+    await t.rightClick(shape);
+    await t.waitFor(() => t.menu(), 2000, "the shape's menu");
+    await snap(t, "studio-menu", 300);
+    await closePopups(t);
+  }
+  await t.escape(2);
+  await sleep(400);
+});
+
+async function drawing(t: T, name: string): Promise<void> {
+  await demoNote(t);
+  await openPage(t, "Idea board").catch(() => null);
+  const frame = await t.waitFor(() => all<HTMLIFrameElement>("#doc iframe, iframe")[0], 8000, "the drawing's frame");
+  await sleep(3500);
+  // Excalidraw's own "zoom to fit" (Shift 1), with the keyboard in its frame.
+  const r = frame.getBoundingClientRect();
+  await t.click([Math.round(r.left + r.width * 0.5), Math.round(r.bottom - 120)]);
+  await sleep(200);
+  await t.key("shift+1");
+  await sleep(1200);
+  await snap(t, name, 500);
+}
+
+scenario("Screenshots: drawing page", async (t) => {
+  await drawing(t, "drawing");
+});
+
+/* ------------------------------------------------------------------ *
+ * Panes and review
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: split view", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout HLD");
+  await t.key("ctrl+alt+backslash");
+  await t.waitFor(() => all(".pane").length > 1 || null, 4000, "a second pane");
+  await sleep(500);
+  const lld = pageRow("Checkout LLD")();
+  if (lld) await t.click(lld);
+  await snap(t, "split-view", 1200);
+  await clean(t);
+  await command(t, "Split view", "Split view…");
+  await t.waitFor(".tiling__hint", 3000);
+  await snap(t, "split-picker", 400);
+  await clean(t);
+});
+
+scenario("Screenshots: review comments", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Requirements (BRD)");
+  if (!all(".cmt-card").length) {
+    const button = all(".sheet__comments")[0];
+    if (button) await t.click(button);
+  }
+  await t.waitFor(".cmt-card", 4000);
+  await snap(t, "comments", 800);
+});
+
+scenario("Screenshots: table and code", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Test plan");
+  const cell = all("#doc .blk--table td [contenteditable], #doc .blk--table td")[5];
+  if (cell) {
+    scrollDocTo(cell.closest("[data-block]") ?? cell, 160);
+    await sleep(200);
+    await t.click(cell);
+    await sleep(500);
+    await snap(t, "table-toolbar");
+    await closePopups(t);
+  }
+  await openPage(t, "Reconciliation runbook");
+  await openPage(t, "Ledger design");
+  const sql = all("#doc .cm-editor")[0];
+  if (sql) scrollDocTo(sql.closest("[data-block]") ?? sql, 120);
+  await snap(t, "code-block");
+});
+
+/* ------------------------------------------------------------------ *
+ * Command palette, search and replace
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: command palette", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout LLD");
+  for (const [query, name] of [["", "command-palette"], ["sort lines", "palette-plugins"], ["highlight as", "palette-highlight"]] as const) {
+    await t.key("ctrl+shift+p");
+    await t.waitFor(".cmdp__input");
+    if (query) await t.type(query);
+    await sleep(700);
+    await snap(t, name, 300);
+    await closePopups(t);
+  }
+});
+
+scenario("Screenshots: find in notes and replace", async (t) => {
+  await demoNote(t);
+  await t.key("ctrl+shift+f");
+  const input = await t.waitFor("dialog[open] input, .modal input", 3000);
+  await t.click(input);
+  await t.key("ctrl+a");
+  await t.type("idempotency key");
+  await sleep(1500);
+  await snap(t, "find-in-notes", 400);
+  await closePopups(t);
+  // Replace across notes: the same search, a replacement, then the preview of every change.
+  await t.key("ctrl+shift+h");
+  await sleep(600);
+  const fields = all<HTMLInputElement>("dialog[open] input[type=text], dialog[open] input:not([type]), .modal input[type=text], .modal input:not([type])");
+  const replace = fields.find((el) => /replace/i.test(`${el.placeholder} ${el.getAttribute("aria-label") ?? ""} ${el.closest("label, div")?.textContent ?? ""}`)) ?? fields[1];
+  if (replace) {
+    await t.click(replace);
+    await t.key("ctrl+a");
+    await t.type("request key");
+    await sleep(1200);
+    await snap(t, "replace", 300);
+    const go = byText("dialog[open] button, .modal button", /^Replace \d+/)();
+    if (go) {
+      await t.click(go);
+      await sleep(1500);
+      await snap(t, "replace-preview", 400);
+    }
+  }
+  await clean(t);
+});
+
+/* ------------------------------------------------------------------ *
+ * New pages and templates
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: new page menu and template gallery", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout");
+  await t.click("[aria-label='Add']");
+  await t.waitFor(() => t.menu(), 2000, "the + menu");
+  await snap(t, "new-page-menu", 300);
+  const gallery = byText("[role=menuitem]", /All templates/)();
+  if (gallery) await t.click(gallery);
+  else {
+    await closePopups(t);
+    await command(t, "New page", "New page");
+  }
+  await t.waitFor(".tg__grid", 4000);
+  await snap(t, "template-gallery", 600);
+  for (const [card, name] of [["Architecture decision record", "template-adr"], ["Low-level design (LLD)", "template-lld"], ["Test case", "template-test-case"]] as const) {
+    const el = byText(".tg__card-name", card)();
+    if (!el) continue;
+    await t.click(el);
+    await sleep(700);
+    await snap(t, name, 300);
+  }
+  await clean(t);
+});
+
+/* ------------------------------------------------------------------ *
+ * Settings, export, publish, documentation
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: settings", async (t) => {
+  await demoNote(t);
+  await t.key("ctrl+comma");
+  await t.waitFor(".set__tab", 4000);
+  for (const [section, name] of [["Appearance", "settings-appearance"], ["Personalization", "settings-personalization"], ["Templates", "settings-templates"], ["Plugins", "settings-plugins"], ["Keyboard", "settings-keyboard"], ["Export", "export-presets"]] as const) {
+    if (await settingsSection(t, section)) await snap(t, name, 500);
+  }
+  // Another export theme in the preview.
+  const theme = all<HTMLSelectElement>("select").find((el) => [...el.options].some((option) => /Corporate/.test(option.text)));
+  if (theme) {
+    theme.focus();
+    const at = [...theme.options].findIndex((option) => /Corporate/.test(option.text));
+    theme.selectedIndex = at;
+    theme.dispatchEvent(new Event("change", { bubbles: true }));
+    await sleep(1200);
+    await snap(t, "export-theme", 400);
+  }
+  await clean(t);
+});
+
+scenario("Screenshots: export and publish dialogs", async (t) => {
+  await demoNote(t);
+  await command(t, "Export with a preset", "Export with a preset");
+  await t.waitFor("dialog[open], .modal", 4000);
+  await snap(t, "export-dialog", 800);
+  await clean(t);
+  await command(t, "Publish this note as a static site", "Publish this note");
+  await t.waitFor("dialog[open], .modal", 4000);
+  await snap(t, "publish-dialog", 800);
+  await clean(t);
+});
+
+scenario("Screenshots: documentation", async (t) => {
+  await demoNote(t);
+  await t.key("shift+F1");
+  await t.waitFor(".docs__chapters", 4000);
+  await sleep(800);
+  await snap(t, "documentation", 300);
+  const search = all<HTMLInputElement>(".docs__search")[0];
+  if (search) {
+    await t.click(search);
+    await t.type("kanban");
+    await sleep(900);
+    await snap(t, "documentation-search", 300);
+  }
+  await clean(t);
+});
+
+/* ------------------------------------------------------------------ *
+ * Writing flows: Markdown, pickers, the text menu
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: Markdown, pickers and the text menu", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout");
+  await command(t, "New page", "New page");
+  await t.waitFor(".tg__name-field input, .tg__name", 3000);
+  await sleep(200);
+  await t.type("Release notes 1.4\n");
+  await t.waitFor(pageRow("Release notes 1.4"), 4000, "the new page");
+  await sleep(400);
+  const field = await t.waitFor(() => all("#doc .blk--paragraph [contenteditable]")[0], 3000, "the new page's paragraph");
+  await t.click(field);
+  await sleep(200);
+
+  await t.type("## What's new\n");
+  await t.type("Refunds are now **idempotent** and keyed by `merchant + key`.\n");
+  await t.type("- Partial refunds from the dashboard\nPayout statements as PDF\n\n");
+  await t.type("[ ] Update the changelog\nTell the pilot merchants\n\n");
+  await t.type("> Pay twice, get charged once.");
+  await sleep(400);
+  await snap(t, "markdown", 400);
+
+  // Right-click on selected words.
+  const para = all("#doc .blk--paragraph [contenteditable]").find((el) => /idempotent/.test(el.textContent ?? ""));
+  if (para) {
+    const bold = para.querySelector("b, strong") ?? para;
+    await t.doubleClick(bold);
+    await sleep(250);
+    await t.rightClick(bold);
+    await t.waitFor(() => t.menu(), 2000, "the text menu");
+    await snap(t, "text-menu", 300);
+    await closePopups(t);
+  }
+
+  // "+ Add a block": the block picker with its preview, then a table.
+  const add = byText("#doc button", /Add a block/)();
+  if (add) {
+    await t.click(add);
+    await t.waitFor(() => t.menu(), 3000, "the block picker");
+    await t.type("tab");
+    await sleep(400);
+    const entry = byText(".pop [role=menuitem], .pop [role=option]", /^\s*Table/)();
+    if (entry) await t.hover(entry);
+    await snap(t, "block-picker", 500);
+    await t.key("Return");
+    await sleep(600);
+    await snap(t, "block-table", 400);
+  }
+  await closePopups(t);
+
+  // Last: the @ and [[ pickers, shown and not accepted (typing on after one
+  // has stopped the app under Xvfb, so nothing else comes after them).
+  const last = all("#doc .blk--paragraph [contenteditable]").find((el) => /idempotent/.test(el.textContent ?? ""));
+  if (last) {
+    await t.click(last);
+    await t.key("End");
+    await t.type(" Owner @Pri");
+    await t.waitFor(() => t.menu() ?? all("[role=listbox]")[0], 3000, "the @ picker");
+    await sleep(400);
+    await snap(t, "mention-picker", 200);
+    await t.escape(1);
+    await t.type(" [[Ledger d");
+    await t.waitFor(() => t.menu() ?? all("[role=listbox]")[0], 3000, "the [[ picker");
+    await sleep(400);
+    await snap(t, "link-picker", 200);
+    await t.escape(1);
+  }
+});
+
+scenario("Screenshots: narrow window", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout HLD");
+  // No window manager under Xvfb, so the window keeps its size; the sidebar
+  // at its widest leaves the page a narrow document area instead.
+  const handle = await t.waitFor(".side-resizer");
+  const r = handle.getBoundingClientRect();
+  const y = Math.round(r.top + r.height / 2);
+  await t.drag([Math.round(r.left + r.width / 2), y], [Math.round(r.left + r.width / 2) + 420, y]);
+  await sleep(800);
+  await snap(t, "narrow", 400);
+  await t.doubleClick(await t.waitFor(".side-resizer"));
+  await sleep(400);
+});
+
+/* ------------------------------------------------------------------ *
+ * Dark
+ * ------------------------------------------------------------------ */
+
+scenario("Screenshots: dark theme", async (t) => {
+  await demoNote(t);
+  await setTheme(t, "dark");
+  await openPage(t, "Payments platform");
+  await snap(t, "dark-overview");
+  await openPage(t, "Checkout HLD");
+  await snap(t, "dark-page");
+  await openPage(t, "Release board");
+  await t.waitFor(".kb-card", 4000);
+  await snap(t, "dark-kanban");
+  await t.key("ctrl+g");
+  await t.waitFor(".graph__canvas", 6000);
+  await sleep(2500);
+  await snap(t, "dark-graph", 300);
+  await clean(t);
+  await command(t, "Analytics");
+  await t.waitFor(".an__tabs", 6000);
+  await sleep(1500);
+  await snap(t, "dark-analytics", 300);
+  await clean(t);
+  await openPage(t, "Checkout HLD");
+  await t.click(await t.waitFor(byText("#doc button", /Edit diagram/), 4000, "Edit diagram"));
+  await t.waitFor("#canvas", 4000);
+  await sleep(1500);
+  await snap(t, "dark-studio", 600);
+  await t.escape(2);
+  await sleep(400);
+  await drawing(t, "dark-drawing");
+  await clean(t);
+  await setTheme(t, "light");
+});
+
+/* ------------------------------------------------------------------ *
+ * The documentation's pictures: the practice note (last)
  * ------------------------------------------------------------------ */
 
 scenario("Screenshots: documentation pictures (practice note)", async (t) => {
@@ -162,20 +751,19 @@ scenario("Screenshots: documentation pictures (practice note)", async (t) => {
   await t.key("ctrl+shift+p");
   await t.waitFor(".cmdp__input");
   await t.type("highlight");
-  await sleep(500);
+  await sleep(600);
   await snap(t, "palette", 300);
   await closePopups(t);
 
   // split: Launch brief on the left, Order API on the right (the active pane).
   await openPage(t, "Launch brief");
   await t.key("ctrl+alt+backslash");
-  await t.waitFor(() => document.querySelectorAll(".pane, .split__pane, [data-pane]").length > 1 || null, 4000, "a second pane").catch(() => null);
-  await sleep(600);
+  await t.waitFor(() => all(".pane").length > 1 || null, 4000, "a second pane");
+  await sleep(500);
   const right = pageRow("Order API")();
   if (right) await t.click(right);
   await snap(t, "split", 900);
-  await t.key("ctrl+alt+w");
-  await sleep(500);
+  await clean(t);
 
   // board: Release board.
   await openPage(t, "Release board");
@@ -189,10 +777,10 @@ scenario("Screenshots: documentation pictures (practice note)", async (t) => {
   // studio: Order flow in the diagram studio.
   await openPage(t, "Order flow");
   await t.click(await t.waitFor(byText("#doc button", /Edit diagram/), 4000, "Edit diagram"));
+  await t.waitFor("#canvas", 4000);
   await sleep(1200);
-  await snap(t, "studio", 800);
-  await closePopups(t);
-  await t.escape(1);
+  await snap(t, "studio", 600);
+  await t.escape(2);
   await sleep(400);
 
   // graph: the whole note.
@@ -200,290 +788,17 @@ scenario("Screenshots: documentation pictures (practice note)", async (t) => {
   await t.key("ctrl+g");
   await t.waitFor(".graph__canvas", 6000);
   await sleep(2500);
-  await snap(t, "graph", 400);
-  await closePopups(t);
+  await snap(t, "graph", 300);
+  await clean(t);
 
-  // planner: Build checkout picked.
+  // planner: Build checkout picked, its details below the chart.
   await openPage(t, "Launch schedule");
   await t.click(await t.waitFor(byText("#doc button", /Open planner/), 4000, "Open planner"));
+  await t.waitFor("[role=row][aria-rowindex]", 4000);
   await sleep(1200);
-  const task = byText(".pl-row, .planner [role=row], .planner tr", /Build checkout/)() ?? find("text=Build checkout");
+  const task = all("[role=row][aria-rowindex]").find((el) => /Build checkout/.test(el.textContent ?? ""));
   if (task) await t.click(task);
-  await snap(t, "planner", 800);
-  await closePopups(t);
-  await t.escape(1);
-});
-
-/* ------------------------------------------------------------------ *
- * The demo vault, light
- * ------------------------------------------------------------------ */
-
-scenario("Screenshots: page editor and explorer", async (t) => {
-  await setTheme(t, "light");
-  await demoNote(t);
-  await openPage(t, "Payments platform");
-  await snap(t, "overview");
-  // A design page: C4, Mermaid, a diagram, tables.
-  await openPage(t, "Checkout HLD");
-  await snap(t, "page-hld");
-  const mermaid = all("#doc .mmd")[0];
-  if (mermaid) {
-    scrollDocTo(mermaid, 120);
-    await snap(t, "mermaid-c4");
-  }
-  // The explorer: vault folders › notes › pages › headings. Unfold the folders.
-  for (const folder of all<HTMLElement>(".vault__row[data-kind=folder][aria-expanded=false]")) {
-    await t.click(folder);
-    await sleep(200);
-  }
-  await snap(t, "explorer");
-});
-
-scenario("Screenshots: new page menu and template gallery", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Checkout");
-  await t.click("[aria-label='Add']");
-  await t.waitFor(() => t.menu(), 2000, "the + menu");
-  await snap(t, "new-page-menu", 300);
-  const gallery = byText("[role=menuitem]", /All templates/)();
-  if (gallery) {
-    await t.click(gallery);
-  } else {
-    await closePopups(t);
-    await command(t, "New page", "New page");
-  }
-  await t.waitFor(() => document.querySelector(".tg, .tg__name-field, dialog[open]"), 4000, "the template gallery");
-  await snap(t, "template-gallery", 600);
-  await closePopups(t);
-});
-
-scenario("Screenshots: block picker with preview", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Test plan");
-  // A new empty line at the end of the page.
-  const last = all("#doc .blk [contenteditable]").pop()!;
-  await t.click(last);
-  await t.key("ctrl+End");
-  await t.key("Return");
-  await t.key("Return");
-  await sleep(200);
-  await t.type("/");
-  await t.waitFor(() => t.menu(), 3000, "the / picker");
-  await sleep(300);
-  const entry = byText(".pop [role=menuitem], .pop [role=option]", /Kanban|Board/)() ?? byText(".pop [role=menuitem], .pop [role=option]", /Table/)();
-  if (entry) await t.hover(entry);
-  await snap(t, "block-picker", 500);
-  await closePopups(t);
-  await t.key("ctrl+z");
-});
-
-scenario("Screenshots: right-click on selected text", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Payments platform");
-  const para = all("#doc .blk--paragraph [contenteditable]")[0]!;
-  // Select a phrase: double-click a word.
-  await t.doubleClick(para);
-  await sleep(250);
-  await t.rightClick(para);
-  await t.waitFor(() => t.menu(), 2000, "the text menu");
-  await snap(t, "text-menu", 300);
-  await closePopups(t);
-});
-
-scenario("Screenshots: command palette with plugins", async (t) => {
-  await demoNote(t);
-  await t.key("ctrl+shift+p");
-  await t.waitFor(".cmdp__input");
-  await t.type("sort");
-  await sleep(600);
-  await snap(t, "command-palette", 300);
-  await closePopups(t);
-});
-
-scenario("Screenshots: find in notes and replace preview", async (t) => {
-  await demoNote(t);
-  await t.key("ctrl+shift+f");
-  await sleep(500);
-  await t.type("idempotency");
-  await sleep(1200);
-  await snap(t, "find-in-notes", 400);
-  await closePopups(t);
-  await t.key("ctrl+shift+h");
-  await sleep(500);
-  await t.type("idempotency key");
-  await sleep(300);
-  await t.key("Tab");
-  await t.type("request key");
-  await sleep(1500);
-  await snap(t, "replace-preview", 400);
-  await closePopups(t);
-});
-
-scenario("Screenshots: knowledge graph", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Payments platform");
-  await t.key("ctrl+g");
-  const findBox = await t.waitFor(".graph__find", 8000);
-  await sleep(2500);
-  await snap(t, "graph-vault", 300);
-  // Select a node: Find steps to it and centres it; click it.
-  await t.click(findBox);
-  await t.type("ADR-001");
-  await sleep(400);
-  await t.key("Return");
-  await sleep(900);
-  const canvas = await t.waitFor(".graph__canvas");
-  const box = canvas.getBoundingClientRect();
-  await t.click([Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]);
-  await sleep(1200);
-  await snap(t, "graph-mentions", 300);
-  await closePopups(t);
-});
-
-scenario("Screenshots: analytics", async (t) => {
-  await demoNote(t);
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
-  await sleep(1200);
-  await snap(t, "analytics-overview", 300);
-  for (const [tab, name] of [["Activity", "analytics-activity"], ["Health", "analytics-health"], ["Network", "analytics-network"]] as const) {
-    const button = byText(".an__tabs [role=tab]", new RegExp(tab))();
-    if (!button) continue;
-    await t.click(button);
-    await sleep(900);
-    await snap(t, name, 300);
-  }
-  await closePopups(t);
-});
-
-scenario("Screenshots: kanban board and card details", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Release board");
-  await t.waitFor(".kb-card", 4000);
-  await snap(t, "kanban");
-  const card = byText(".kb-card", /Idempotency keys for refunds/)();
-  if (card) {
-    await t.click(card);
-    await t.waitFor(() => document.querySelector("dialog[open]"), 3000, "the card's details");
-    await snap(t, "kanban-card", 500);
-    await closePopups(t);
-  }
-});
-
-scenario("Screenshots: planner", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Project plan");
-  await snap(t, "plan-block");
-  await t.click(await t.waitFor(byText("#doc button", /Open planner/), 4000, "Open planner"));
-  await sleep(1500);
-  const task = find("text=Checkout API");
-  if (task) await t.click(task);
-  await snap(t, "planner-gantt", 800);
-  await closePopups(t);
-  await t.escape(1);
-});
-
-scenario("Screenshots: diagram studio", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Checkout HLD");
-  const edit = await t.waitFor(byText("#doc button", /Edit diagram/), 4000, "Edit diagram");
-  await t.click(edit);
-  await sleep(1500);
-  await snap(t, "diagram-studio", 800);
-  await closePopups(t);
-  await t.escape(1);
-  await sleep(300);
-});
-
-scenario("Screenshots: drawing page", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Idea board").catch(async () => {
-    await t.click(await t.waitFor(pageRow("Idea board"), 4000));
-  });
-  // Excalidraw draws in its own frame.
-  await t.waitFor(() => document.querySelector("#doc iframe, .cvp iframe, iframe"), 8000, "the drawing's frame");
-  await sleep(4000);
-  await snap(t, "drawing", 500);
-});
-
-scenario("Screenshots: split view", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Checkout HLD");
-  await t.key("ctrl+alt+backslash");
-  await sleep(800);
-  const lld = pageRow("Checkout LLD")();
-  if (lld) await t.click(lld);
-  await snap(t, "split-view", 1200);
-  await t.key("ctrl+alt+w");
-  await sleep(400);
-});
-
-scenario("Screenshots: review comments", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Requirements (BRD)");
-  await t.waitFor(".cmts, .cmt-card", 4000);
-  await snap(t, "comments", 800);
-});
-
-scenario("Screenshots: table and code", async (t) => {
-  await demoNote(t);
-  await openPage(t, "Test plan");
-  const cell = all("#doc .blk--table td [contenteditable], #doc .blk--table td")[5];
-  if (cell) {
-    scrollDocTo(cell, 200);
-    await sleep(200);
-    await t.click(cell);
-    await sleep(500);
-    await snap(t, "table-toolbar");
-    await closePopups(t);
-  }
-  await openPage(t, "Checkout LLD");
-  await snap(t, "code-block");
-});
-
-scenario("Screenshots: settings, export presets and documentation", async (t) => {
-  await demoNote(t);
-  await t.key("ctrl+comma");
-  await t.waitFor(".set__tab", 4000);
-  for (const [tab, name] of [["Personal", "settings-personalization"], ["Templates", "settings-templates"], ["Export", "export-presets"], ["Plugins", "settings-plugins"]] as const) {
-    const button = byText(".set__tab", new RegExp(tab))();
-    if (!button) continue;
-    await t.click(button);
-    await sleep(800);
-    await snap(t, name, 400);
-  }
-  await t.key("ctrl+comma");
-  await sleep(400);
-  await closePopups(t);
-  await t.key("shift+F1");
-  await t.waitFor(".docs__chapters", 4000);
-  await sleep(600);
-  await snap(t, "documentation", 300);
-  await t.key("shift+F1");
-  await sleep(300);
-});
-
-/* ------------------------------------------------------------------ *
- * A few in dark
- * ------------------------------------------------------------------ */
-
-scenario("Screenshots: dark theme", async (t) => {
-  await demoNote(t);
-  await setTheme(t, "dark");
-  await openPage(t, "Checkout HLD");
-  await snap(t, "dark-page");
-  await openPage(t, "Release board");
-  await t.waitFor(".kb-card", 4000);
-  await snap(t, "dark-kanban");
-  await t.key("ctrl+g");
-  await t.waitFor(".graph__canvas", 6000);
-  await sleep(2500);
-  await snap(t, "dark-graph", 300);
-  await closePopups(t);
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
-  await sleep(1200);
-  await snap(t, "dark-analytics", 300);
-  await closePopups(t);
-  await setTheme(t, "light");
+  await snap(t, "planner", 600);
+  await t.escape(3);
+  await clean(t);
 });
