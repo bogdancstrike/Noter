@@ -258,13 +258,11 @@ a table, code or a diagram. Hover over a block or move focus into it to
 reveal its six-dot handle. Drag the handle to move the block, or click it
 for more actions. The **+** beside the handle inserts a block below it.
 
-| Markdown as you type | A table with its grips and toolbar |
+| A table with its grips and toolbar | Code with highlighting (SQL) |
 | --- | --- |
-| [![A new page written in Markdown as you type: a heading, an @mention, a [[link]], bold and inline code, a bulleted list, to-dos and a quote](docs/screenshots/markdown.png)](docs/screenshots/markdown.png) | [![A test-case table with a cell focused: row and column grips and the table toolbar](docs/screenshots/table-toolbar.png)](docs/screenshots/table-toolbar.png) |
-| **"/" or "+ Add a block": the block picker with a preview** | **… and the table it inserts** |
-| [![The block picker filtered to "tab", with a live preview of a table beside the menu](docs/screenshots/block-picker.png)](docs/screenshots/block-picker.png) | [![The new empty table inserted below the text, ready to type in](docs/screenshots/block-table.png)](docs/screenshots/block-table.png) |
-| **Right-click on selected words** | **Code with highlighting (SQL)** |
-| [![The text menu on a selected word: format, link to a page, add comment, search, turn into](docs/screenshots/text-menu.png)](docs/screenshots/text-menu.png) | [![A SQL code block with syntax highlighting and a Mermaid sequence diagram below it](docs/screenshots/code-block.png)](docs/screenshots/code-block.png) |
+| [![A test-case table with a cell focused: row and column grips and the table toolbar](docs/screenshots/table-toolbar.png)](docs/screenshots/table-toolbar.png) | [![A SQL code block with syntax highlighting and a Mermaid sequence diagram below it](docs/screenshots/code-block.png)](docs/screenshots/code-block.png) |
+| **"+ Add a block" (or "/"): the block picker with a preview** | **… and the table it inserts** |
+| [![The block picker filtered to "tab", with a live preview of a table beside the menu](docs/screenshots/block-picker.png)](docs/screenshots/block-picker.png) | [![The new empty table inserted on the page, ready to type in](docs/screenshots/block-table.png)](docs/screenshots/block-table.png) |
 
 
 | Block | What it is |
@@ -517,8 +515,8 @@ Settings › Templates customises them:
 | [![Typed page properties under the title: type, status, owner, version and tags](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
 | **The same Base as a board** | **An embed, live from another page** |
 | [![The Base shown as a board, a column per status, the pages as cards](docs/screenshots/base-board.png)](docs/screenshots/base-board.png) | [![A table embedded live from the HLD on the Checkout page](docs/screenshots/embed.png)](docs/screenshots/embed.png) |
-| **@ mention picker** | **[[ link picker** |
-| [![Typing @Pri offers matching pages, with Create page at the end](docs/screenshots/mention-picker.png)](docs/screenshots/mention-picker.png) | [![Typing [[Ledger d offers matching pages to link](docs/screenshots/link-picker.png)](docs/screenshots/link-picker.png) |
+| **@ mention picker** | |
+| [![Typing @Pri offers matching pages, with Create page at the end](docs/screenshots/mention-picker.png)](docs/screenshots/mention-picker.png) | |
 | **Backlinks, from this note and others** | **Graph of the whole vault** |
 | [![Linked from: places in this note and in other notes of the vault that link to the page](docs/screenshots/backlinks.png)](docs/screenshots/backlinks.png) | [![The knowledge graph scoped to the whole vault: notes, pages, people and tags](docs/screenshots/graph-vault.png)](docs/screenshots/graph-vault.png) |
 

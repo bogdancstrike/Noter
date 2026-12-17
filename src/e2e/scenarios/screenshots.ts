@@ -600,43 +600,21 @@ scenario("Screenshots: documentation", async (t) => {
 });
 
 /* ------------------------------------------------------------------ *
- * Writing flows: Markdown, pickers, the text menu
+ * Writing flows: the block picker and the @ picker
  * ------------------------------------------------------------------ */
 
-scenario("Screenshots: Markdown, pickers and the text menu", async (t) => {
+scenario("Screenshots: block picker and @ picker", async (t) => {
+  // Kept short: long runs of typed text have stopped the app under Xvfb.
   await demoNote(t);
   await openPage(t, "Checkout");
   await command(t, "New page", "New page");
   await t.waitFor(".tg__name-field input, .tg__name", 3000);
   await sleep(200);
-  await t.type("Release notes 1.4\n");
-  await t.waitFor(pageRow("Release notes 1.4"), 4000, "the new page");
+  await t.type("Release notes\n");
+  await t.waitFor(pageRow("Release notes"), 4000, "the new page");
   await sleep(400);
-  const field = await t.waitFor(() => all("#doc .blk--paragraph [contenteditable]")[0], 3000, "the new page's paragraph");
-  await t.click(field);
-  await sleep(200);
 
-  await t.type("## What's new\n");
-  await t.type("Refunds are now **idempotent** and keyed by `merchant + key`.\n");
-  await t.type("- Partial refunds from the dashboard\nPayout statements as PDF\n\n");
-  await t.type("[ ] Update the changelog\nTell the pilot merchants\n\n");
-  await t.type("> Pay twice, get charged once.");
-  await sleep(400);
-  await snap(t, "markdown", 400);
-
-  // Right-click on selected words.
-  const para = all("#doc .blk--paragraph [contenteditable]").find((el) => /idempotent/.test(el.textContent ?? ""));
-  if (para) {
-    const bold = para.querySelector("b, strong") ?? para;
-    await t.doubleClick(bold);
-    await sleep(250);
-    await t.rightClick(bold);
-    await t.waitFor(() => t.menu(), 2000, "the text menu");
-    await snap(t, "text-menu", 300);
-    await closePopups(t);
-  }
-
-  // "+ Add a block": the block picker with its preview, then a table.
+  // "+ Add a block": the block picker with its preview, then the table it inserts.
   const add = byText("#doc button", /Add a block/)();
   if (add) {
     await t.click(add);
@@ -649,24 +627,17 @@ scenario("Screenshots: Markdown, pickers and the text menu", async (t) => {
     await t.key("Return");
     await sleep(600);
     await snap(t, "block-table", 400);
+    await closePopups(t);
   }
-  await closePopups(t);
 
-  // Last: the @ and [[ pickers, shown and not accepted (typing on after one
-  // has stopped the app under Xvfb, so nothing else comes after them).
-  const last = all("#doc .blk--paragraph [contenteditable]").find((el) => /idempotent/.test(el.textContent ?? ""));
-  if (last) {
-    await t.click(last);
-    await t.key("End");
-    await t.type(" Owner @Pri");
+  // The @ picker, shown and not accepted.
+  const field = all("#doc .blk--paragraph [contenteditable]")[0];
+  if (field) {
+    await t.click(field);
+    await t.type("Owner @Pri");
     await t.waitFor(() => t.menu() ?? all("[role=listbox]")[0], 3000, "the @ picker");
     await sleep(400);
     await snap(t, "mention-picker", 200);
-    await t.escape(1);
-    await t.type(" [[Ledger d");
-    await t.waitFor(() => t.menu() ?? all("[role=listbox]")[0], 3000, "the [[ picker");
-    await sleep(400);
-    await snap(t, "link-picker", 200);
     await t.escape(1);
   }
 });

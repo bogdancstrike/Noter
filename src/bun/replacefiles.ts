@@ -77,10 +77,19 @@ export function writeAtomic(path: string, content: string): void {
   }
 }
 
+let sequence = 0;
+
+/**
+ * A batch id that sorts in the order batches were made: the time to the
+ * millisecond, then a counter, then a random tail. (With only the second
+ * and a random tail, two replaces in one second sorted by chance, and
+ * pruning could delete the newest batch, breaking its Undo.)
+ */
 function newId(): string {
   const now = new Date();
-  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
-  return `${stamp}-${Math.random().toString(36).slice(2, 7)}`;
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace("T", "-").replace(/\.(\d{3})Z$/, "-$1");
+  sequence = (sequence + 1) % 10000;
+  return `${stamp}-${String(sequence).padStart(4, "0")}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function isMarkdown(path: string): boolean {
