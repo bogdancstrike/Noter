@@ -25,6 +25,7 @@ import {
   type SequenceStep,
 } from "../shared/types";
 import { h, menu, select } from "./dom";
+import { onScreen } from "./pagetone";
 import { begin, commit, edit, paint, state } from "./state";
 
 /**
@@ -407,10 +408,10 @@ export function sequenceBlockView(block: SequenceBlock): HTMLElement {
   if (picked && !stepById(sequence.steps, picked)) picked = null;
 
   const canvas = h("div.dgm__canvas", {
-    html: renderSequence(sequence, { interactive: true, highlight: picked }),
+    html: onScreen(renderSequence(sequence, { interactive: true, highlight: picked })),
   });
   const redraw = () => {
-    canvas.innerHTML = renderSequence(sequence, { interactive: true, highlight: picked });
+    canvas.innerHTML = onScreen(renderSequence(sequence, { interactive: true, highlight: picked }));
   };
 
   // Clicking the drawing points the panel at the same step.

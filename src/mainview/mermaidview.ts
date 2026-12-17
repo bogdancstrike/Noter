@@ -37,6 +37,7 @@ import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage, type DiagramLanguage } from ".
 import { stackSvgs, structurizrToMermaid } from "../shared/structurizr";
 import type { CodeBlock } from "../shared/types";
 import { h } from "./dom";
+import { settings } from "./settings";
 import { edit, rpc } from "./state";
 
 type Mermaid = typeof MermaidApi;
@@ -114,8 +115,13 @@ function renderSvg(source: string, dark: boolean): Promise<string> {
   return run;
 }
 
+/**
+ * Dark when the page is drawn dark: the dark theme, unless Page colour on
+ * screen is "Always white", where the diagram stays as it prints (U20).
+ * That setting moves <html data-page>, which is watched below.
+ */
 function isDark(): boolean {
-  return document.documentElement.dataset.theme === "dark";
+  return document.documentElement.dataset.theme === "dark" && settings().look.darkPage !== "paper";
 }
 
 /** The first lines of an error: enough to find the mistake. */
@@ -197,7 +203,7 @@ function watchTheme(): void {
   watching = true;
   new MutationObserver(() => {
     for (const redraw of [...live]) redraw();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-page"] });
 }
 
 /* ------------------------------------------------------------------ *

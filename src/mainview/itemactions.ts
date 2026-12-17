@@ -36,7 +36,11 @@ import { activeNoteKey, currentContext, noteKeyOf, refTitle, sessionFor } from "
 import { installCanvasItems } from "./canvaspage";
 import { registerItemReveal, reveal } from "./reveal";
 import { isSelected, onSelection, select, selection, type Surface } from "./selection";
-import { allNotes, paint, planner, state, type Session } from "./state";
+import { allNotes, paint, planner, rpc, state, type Session } from "./state";
+import { itemExportDoc, itemPage } from "../shared/itemexport";
+import { subtree } from "../shared/pagetree";
+import type { DocPage } from "../shared/types";
+import { exportDocDialog } from "./vaultops";
 import { workspacePages } from "./workspace";
 
 /** The ref of a card or task of a block in the note in front (null when the block is gone). */
@@ -447,6 +451,34 @@ async function graphOfPageItems(): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ *
+ * Exporting one card or task
+ * ------------------------------------------------------------------ */
+
+/**
+ * "Export the card…": the item as a page of its own, the pages it links
+ * to (from open notes, else read from disk) under it, through the usual
+ * Export dialog (`shared/itemexport.ts`).
+ */
+async function exportItem(ref: ItemRef): Promise<void> {
+  const site = siteOf(ref);
+  if (!site || !isItemRef(ref)) return;
+  const found = findBlock(site.session.doc, ref.blockId);
+  const page = found ? itemPage(found.block, ref.item) : null;
+  if (!page) return toast(`The ${site.noun} is gone.`, "error");
+  const runs: DocPage[][] = [];
+  for (const { ref: target } of await linkedRefs(site)) {
+    if (target.kind !== "page") continue;
+    const open = sessionFor(target.note)?.doc;
+    const doc = open ?? (target.note.path ? (await rpc.readForImport({ path: target.note.path }).catch(() => ({ doc: null }))).doc : null);
+    const run = doc ? subtree(doc.pages, target.pageId) : [];
+    if (run.length) runs.push(run);
+  }
+  const doc = itemExportDoc(site.session.doc, page, runs);
+  const linked = doc.pages.length - 1;
+  exportDocDialog(doc, linked ? `The ${site.noun}, with ${linked} linked page${linked === 1 ? "" : "s"} under it.` : `The ${site.noun} as a page of its own.`);
+}
+
+/* ------------------------------------------------------------------ *
  * Installing
  * ------------------------------------------------------------------ */
 
@@ -499,6 +531,16 @@ export function installItemActions(): void {
       if (!refs.length) return toast("The linked pages were not found.", "error");
       openGraph({ refs, reach: 1 });
     },
+  });
+  registerAction({
+    id: "item.export",
+    group: "share",
+    icon: "lucide:download",
+    title: (ctx) => `Export the ${nounOf(ctx)}…`,
+    hint: (ctx) => ((siteOf(ctx.selection[0]!)?.links.length ?? 0) > 0 ? "Markdown and more, with the page it links to" : "Markdown, a note, PDF or Word"),
+    keywords: "export markdown save card task file",
+    appliesTo: (ctx) => oneItem(ctx) && ["card", "task"].includes(nounOf(ctx)),
+    run: (ctx) => exportItem(ctx.selection[0]!),
   });
   registerAction({
     id: "item.copy-link",

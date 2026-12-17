@@ -12,7 +12,9 @@
  * template…"). The dialog is keyboard-first: type to filter, arrows to
  * move, Enter to create, Escape to back out. The right-hand side
  * previews the selected template: its pages, their headings and their
- * properties.
+ * properties. Right-click a card for its menu (`cardMenu`): Create from
+ * it, the default, and for a template saved on disk the shared actions
+ * of its file (docs/PLATFORM.md, "Menus").
  */
 import { iconSvg } from "../shared/icons";
 import {
@@ -26,7 +28,9 @@ import {
 import { plainText } from "../shared/richtext";
 import type { DocPage, NoterDoc, UserTemplateInfo } from "../shared/types";
 import { emptyDoc } from "../shared/document";
-import { clear, h, modal, toast } from "./dom";
+import type { ItemRef } from "../shared/itemref";
+import { clear, h, menuAt, modal, toast, type MenuEntry } from "./dom";
+import { platformMenu } from "./itemactions";
 import { rpc, state } from "./state";
 import { settings } from "./settings";
 
@@ -159,6 +163,51 @@ export interface GalleryOptions {
   onChoose: (choice: TemplateChoice, name: string, makeDefault: boolean) => void;
 }
 
+/** A template saved on disk, as a ref (its file); null for a built-in. */
+export function templateRef(choice: TemplateChoice): ItemRef | null {
+  return choice.kind === "saved" ? { kind: "note", note: { path: choice.info.path, noteId: "" } } : null;
+}
+
+/** Runs `before` ahead of every entry (and every entry of its submenus): the gallery closes before a shared action runs. */
+function closingFirst(entries: MenuEntry[], before: () => void): MenuEntry[] {
+  return entries.map((entry) => ({
+    ...entry,
+    ...(entry.run
+      ? {
+          run: () => {
+            before();
+            entry.run!();
+          },
+        }
+      : {}),
+    ...(entry.submenu ? { submenu: () => closingFirst(entry.submenu!(), before) } : {}),
+  }));
+}
+
+/**
+ * A card's right-click menu: Create from it first (in Open's place),
+ * the shared actions of a saved template's file, then "Use for every
+ * new …", then Remove for a template of yours.
+ */
+export function cardMenu(
+  choice: TemplateChoice,
+  mode: GalleryOptions["mode"],
+  run: { create: () => void; makeDefault: () => void; remove: () => void; close: () => void },
+): MenuEntry[] {
+  const ref = templateRef(choice);
+  const yours = choice.kind === "saved" && !choice.base;
+  const entries = platformMenu(ref ? [ref] : [], "templates", {
+    verbs: { open: { label: mode === "note" ? "Create a note from it" : "Create a page from it", icon: iconSvg("lucide:plus", 14), shortcut: "Enter", run: run.create } },
+    own: [{ label: mode === "note" ? "Use for every new note" : "Use for every new page", icon: iconSvg("lucide:star", 14), run: run.makeDefault }],
+    danger: yours ? [{ label: "Remove this template", icon: iconSvg("lucide:trash-2", 14), className: "danger", run: run.remove }] : [],
+    // A file the gallery reads: moving or trashing it is Remove's job.
+    exclude: ["core.move-files"],
+  });
+  // The shared actions leave the gallery (they open, export, graph); its own entries act inside it.
+  const own = new Set([run.create, run.makeDefault, run.remove]);
+  return entries.map((entry) => (entry.run && own.has(entry.run) ? entry : closingFirst([entry], run.close)[0]!));
+}
+
 export function templateGallery(options: GalleryOptions): void {
   let saved: UserTemplateInfo[] = [];
   let query = "";
@@ -238,6 +287,25 @@ export function templateGallery(options: GalleryOptions): void {
                 void paintPreview();
               },
               onDblclick: () => finish(),
+              onContextmenu: (event: MouseEvent) => {
+                event.preventDefault();
+                selected = choice;
+                paintGrid();
+                void paintPreview();
+                menuAt(
+                  event.clientX,
+                  event.clientY,
+                  cardMenu(choice, options.mode, {
+                    create: () => finish(),
+                    makeDefault: () => {
+                      makeDefault.checked = true;
+                      finish();
+                    },
+                    remove: () => void removeSaved(choice),
+                    close,
+                  }),
+                );
+              },
             },
             h("span.tg__card-icon", { html: iconSvg(describe(choice, options.mode).icon, 20), "aria-hidden": "true" }),
             h(
@@ -251,12 +319,9 @@ export function templateGallery(options: GalleryOptions): void {
                   title: "Remove this template",
                   "aria-label": `Remove the template ${choice.info.name}`,
                   html: iconSvg("lucide:trash-2", 13),
-                  onClick: async (event: MouseEvent) => {
+                  onClick: (event: MouseEvent) => {
                     event.stopPropagation();
-                    const result = await rpc.deleteTemplate({ path: choice.info.path });
-                    toast(result.message, result.ok ? "ok" : "error");
-                    saved = saved.filter((info) => info.path !== choice.info.path);
-                    paintGrid();
+                    void removeSaved(choice);
                   },
                 })
               : null,
@@ -266,6 +331,14 @@ export function templateGallery(options: GalleryOptions): void {
         }
         if (!list.length) grid.appendChild(h("div.tg__empty", { text: "No template matches. Try fewer words." }));
         grid.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
+      };
+
+      const removeSaved = async (choice: TemplateChoice) => {
+        if (choice.kind !== "saved") return;
+        const result = await rpc.deleteTemplate({ path: choice.info.path });
+        toast(result.message, result.ok ? "ok" : "error");
+        saved = saved.filter((info) => info.path !== choice.info.path);
+        paintGrid();
       };
 
       const paintCategories = () => {

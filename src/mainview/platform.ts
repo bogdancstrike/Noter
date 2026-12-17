@@ -35,6 +35,7 @@ import { allNotes, pages, state, tabs, type Session } from "./state";
 import type { NoterDoc } from "../shared/types";
 import { movePathsInto, trashPaths } from "./vaultview";
 import { exportNotesDialog } from "./vaultops";
+import { workspacePages } from "./workspace";
 import { describePicks, installItemActions, platformMenu } from "./itemactions";
 
 /* ------------------------------------------------------------------ *
@@ -46,6 +47,11 @@ export function noteKeyOf(session: Session): NoteKey {
 }
 
 /** The note in front. */
+/** A link to a page of another note, as a wikilink resolves it: `[[Note#Page]]`, or `[[Page]]` when the note has no name. */
+export function crossNoteLink(noteTitle: string, pageTitle: string): string {
+  return noteTitle.trim() ? `[[${noteTitle.trim()}#${pageTitle}]]` : `[[${pageTitle}]]`;
+}
+
 export function activeNoteKey(): NoteKey {
   return { path: state.path, noteId: tabs.activeId() };
 }
@@ -333,6 +339,16 @@ export function installPlatform(hooks: PlatformHooks): void {
       }
     },
     linkFor: (ref) => `[[${refTitle(ref) ?? "Untitled page"}]]`,
+    showRefsInGraph: (refs) => openGraph({ refs, reach: 1 }),
+    linkAnywhere: async (ref) => {
+      if (ref.kind !== "page") return "";
+      // An open note answers at once; a note on disk through the workspace index.
+      const session = sessionFor(ref.note);
+      const fact = session ? null : (await workspacePages([ref]).catch(() => [])).find((page) => page.ref.pageId === ref.pageId);
+      const pageTitle = (session ? session.doc.pages.find((page) => page.id === ref.pageId)?.title : fact?.title) || "Untitled page";
+      const noteTitle = session?.doc.title || fact?.noteTitle || (ref.note.path ? noteFileName(ref.note.path) : "");
+      return crossNoteLink(noteTitle, pageTitle);
+    },
     confirmDelete: (what) => confirmDeleteDialog(what),
     deletePages: (roots) => pages.removeMany(roots),
     trashFiles: (paths) => trashPaths(paths),

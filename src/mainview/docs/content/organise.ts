@@ -247,7 +247,7 @@ These settings are remembered. If your system asks for reduced motion, the layou
 | **Network** | Clusters of pages that link to each other, gaps between clusters (ideas to connect), hubs and bridges |
 | **Health** | A score out of 100 and lists: orphans, broken links, untagged, empty, stale (not updated for a number of days you choose) and duplicate titles |
 
-Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or **Close** returns to the note. Everything is computed on this computer.`,
+Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or the **×** at the top right returns to the note. Everything is computed on this computer.`,
     },
   ],
 };
@@ -279,7 +279,7 @@ An Excel or CSV list needs at least a task-name column; Noter finds the others b
       id: "planner",
       screenshot: { name: "planner", caption: "Select a task to see its dates and assignments below the chart. Drag the divider to adjust the task sheet." },
       title: "The planner",
-      body: `The planner's bar holds the plan's name (click to rename), the views as tabs, **Undo** and **Redo**, **Discard changes**, **Save** (with a dot while there are unsaved changes), **Export**, **Shortcuts** (\`F1\` in the planner) and **Done** (or \`Esc\`).
+      body: `The planner's bar holds the plan's name (click to rename), the views as tabs, **Undo** and **Redo**, **Discard changes**, **Save** (with a dot while there are unsaved changes), **Export**, **Shortcuts** (\`F1\` in the planner) and the **×** that closes it (or \`Esc\`).
 
 **Gantt chart**: the task sheet on the left and the chart on the right scroll together; drag the bar between them to widen the sheet. The toolbar, in groups: **Add task**, Milestone, Recurring; Outdent, Indent, move up and down, **Outline** (fold, unfold, show levels); Link, Unlink, Split; Delete; then Day / Week / Month, **Critical path**, **Links**, **Baseline** (set, show, clear), **Today**, a filter box and **Details**.
 

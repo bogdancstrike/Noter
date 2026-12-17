@@ -257,6 +257,17 @@ export interface CoreOps {
    * the note in front only.
    */
   exportRefs?(refs: ItemRef[]): void | Promise<void>;
+  /**
+   * The graph view over pages and notes of any note (the workspace index):
+   * Show in graph for refs outside the note in front. Optional.
+   */
+  showRefsInGraph?(refs: ItemRef[]): void;
+  /**
+   * A link to paste for a page of another note, open or on disk
+   * (`[[Note#Page]]`). Optional: without it, Copy link takes pages of the
+   * note in front and files only.
+   */
+  linkAnywhere?(ref: ItemRef): string | Promise<string>;
   /** Puts text on the clipboard; `what` names it in the toast ("2 links"). */
   copyText(text: string, what: string): void | Promise<void>;
   /** A page (or block) as a link to paste: `[[Title]]`. */
@@ -320,6 +331,14 @@ export function coreActions(ops: CoreOps): Action[] {
     return parts.pages.length + parts.paths.length > 0 && !parts.other.length;
   };
   const them = (ctx: ActionContext) => (ctx.selection.length === 1 ? "it" : "them");
+  /** Pages and notes of any note (and nothing else), for the actions that reach them through the index. */
+  const anyPagesOrNotes = (ctx: ActionContext) => ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === "page" || ref.kind === "note");
+  /** The refs Copy link takes: the note in front's pages and vault files, plus pages of other notes when `linkAnywhere` is given. */
+  const copyable = (ctx: ActionContext) => {
+    const parts = split(ctx);
+    if (pagesOrFiles(ctx)) return true;
+    return !!ops.linkAnywhere && parts.pages.length + parts.paths.length + parts.other.length > 0 && parts.other.every((ref) => ref.kind === "page");
+  };
 
   return [
     {
@@ -364,8 +383,9 @@ export function coreActions(ops: CoreOps): Action[] {
       icon: "lucide:scan-eye",
       title: (ctx) => `Show ${them(ctx)} in the graph view`,
       keywords: "graph map network",
-      appliesTo: pagesOnly,
-      run: (ctx) => ops.showInGraph(roots(ctx)),
+      // Pages of the note in front: the graph of the note; pages and notes elsewhere: the index's graph of them.
+      appliesTo: (ctx) => pagesOnly(ctx) || (!!ops.showRefsInGraph && anyPagesOrNotes(ctx)),
+      run: (ctx) => (pagesOnly(ctx) ? ops.showInGraph(roots(ctx)) : ops.showRefsInGraph!(ctx.selection)),
     },
     {
       id: "core.move-pages",
@@ -420,18 +440,22 @@ export function coreActions(ops: CoreOps): Action[] {
       primary: 4,
       title: (ctx) => {
         const parts = split(ctx);
-        if (!parts.paths.length) return parts.pages.length === 1 ? "Copy link" : "Copy links";
-        if (!parts.pages.length) return parts.paths.length === 1 ? "Copy the path" : "Copy the paths";
+        const links = parts.pages.length + parts.other.length;
+        if (!parts.paths.length) return links === 1 ? "Copy link" : "Copy links";
+        if (!links) return parts.paths.length === 1 ? "Copy the path" : "Copy the paths";
         return "Copy links and paths";
       },
-      hint: (ctx) => (split(ctx).pages.length && split(ctx).paths.length ? "[[Title]] for pages, the full path for files" : undefined),
+      hint: (ctx) => (split(ctx).pages.length + split(ctx).other.length && split(ctx).paths.length ? "[[Title]] for pages, the full path for files" : undefined),
       keywords: "clipboard path link wikilink",
-      appliesTo: pagesOrFiles,
-      run: (ctx) => {
+      appliesTo: copyable,
+      run: async (ctx) => {
         const parts = split(ctx);
-        const lines = [...parts.pages.map((ref) => ops.linkFor(ref)), ...parts.paths];
+        // Pages of other notes read as [[Note#Page]] (their titles may come from the index).
+        const elsewhere = ops.linkAnywhere ? await Promise.all(parts.other.map((ref) => ops.linkAnywhere!(ref))) : [];
+        const links = parts.pages.length + elsewhere.length;
+        const lines = [...parts.pages.map((ref) => ops.linkFor(ref)), ...elsewhere, ...parts.paths];
         const what = [
-          parts.pages.length ? plural(parts.pages.length, "link") : "",
+          links ? plural(links, "link") : "",
           parts.paths.length ? plural(parts.paths.length, "path") : "",
         ]
           .filter(Boolean)

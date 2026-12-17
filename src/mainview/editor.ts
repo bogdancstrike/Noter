@@ -66,6 +66,7 @@ import {
 } from "./format";
 import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
 import { formatShortcut, keyLabel, withKey } from "./keymap";
+import { onScreen } from "./pagetone";
 import {
   begin,
   blockRange,
@@ -1729,7 +1730,7 @@ function codeLanguageList(): string {
 /* ------------------------------ diagrams ----------------------------- */
 
 function diagramBlockView(block: DiagramBlock): HTMLElement {
-  const preview = h("div.dgm__canvas", { html: renderDiagram(block.diagram) });
+  const preview = h("div.dgm__canvas", { html: onScreen(renderDiagram(block.diagram)) });
   preview.addEventListener("dblclick", () => studio.open(block.id));
 
   const layoutButton = (kind: LayoutKind, label: string, hint: string) =>

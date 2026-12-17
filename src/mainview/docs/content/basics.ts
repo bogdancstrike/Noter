@@ -158,7 +158,7 @@ By default the page uses the whole width of the document area. **Settings › Ap
     {
       id: "overlays",
       title: "Editors that open over the page",
-      body: `Some things open over the document area. The title bar, tabs and sidebar stay where they are, and \`Esc\` (or **Done** / **Close**) goes back to the page.
+      body: `Some things open over the document area. The title bar, tabs and sidebar stay where they are, and \`Esc\` (or the **×** at the top right) goes back to the page.
 
 | What | How it opens |
 | --- | --- |

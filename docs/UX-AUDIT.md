@@ -196,33 +196,58 @@ full width. **Accepted when** the cards wrap across the row
 show, but `.links { display: grid }` beat the attribute and its top
 border stayed. **Change.** `.links[hidden] { display: none }`.
 
-### U19 — Split view's second pane is a different page (Low) — TO DO
+### U19 — Split view's second pane is a different page (Low) — DONE (checked)
 **Problem.** The preview pane draws its own simplified page: no meta
 line, no properties, other margins and heading spacing, so the same page
-looks different side by side (before-dark-81-split). **Change (proposed).**
-Draw the pane with the editor's sheet (read-only) or share its CSS
-(`.sheet__head`, block spacing). **Accepted when** the two panes of the
-same page look the same but for the editing affordances.
+looks different side by side (before-dark-81-split). **Change.** The
+other pane keeps drawing the page read-only (a second live editor is not
+possible: the editor keeps module state for one sheet, its block views
+write back on blur and the app finds blocks by `data-block` across the
+document, see the top of `splitview.ts`), but it now draws it like the
+editor: the same header with the "Page 3 of 5 · 196 words" line, the
+same margins and readable column (`--measure`), the editor's heading
+scale and block rhythm, and diagrams in the dark page's colours. A click
+still makes it the editing pane. **Accepted when** both panes' titles sit
+at the same inset and both show the meta line (the tour checks it:
+after-light-81-split, after-dark-81-split).
 
-### U20 — Diagrams are white cards on the dark page (Low) — TO DO
+### U20 — Diagrams are white cards on the dark page (Medium) — DONE (checked)
 **Problem.** A diagram block keeps its white canvas on the dark page: the
-brightest thing on screen (after-dark-02-page). **Change (proposed).** A
-dark canvas for diagrams on a dark page (as the planner's chart has,
-`planner.css` `:root[data-page="dark"]`), shapes keeping their colours.
-Needs a decision: diagrams also export, and should print white.
+brightest thing on screen (before-dark-70-diagram). **Change (decided).**
+Drawings follow the page. On the dark page (Page colour on screen:
+Follow theme, dark theme) diagrams, sequence diagrams and canvas
+pictures are shown in a dark-page palette: each colour's lightness is
+turned over with its hue and saturation kept, so pale fills become deep
+tints of the same hue, dark lines and text become light, mid-tone accents
+stay, and white becomes the page (`shared/darksvg.ts`,
+`mainview/pagetone.ts`; the split pane's preview too). Mermaid and
+PlantUML draw in their dark theme on the dark page and as printed on a
+white one ("Always white" now keeps them light in the dark theme), and
+their panel takes the page's colours. Only the copy on screen is turned:
+printing, PDF, pictures and the saved file stay light. **Accepted when**
+in the dark the diagram's card and background are the page's, in light
+they are white (the tour checks both: after-dark-70-diagram,
+after-light-70-diagram).
 
-### U21 — Full-screen views close in two ways (Low) — TO DO
-**Problem.** Settings, Documentation and Analytics have a "Close" button
-at the right of their header; the graph has an × icon; split panes and
-the comments margin have ×. **Change (proposed).** One pattern for a
-view that covers the document: header = icon, title, subtitle, its
-controls, then "Close" (Esc) at the right.
+### U21 — Full-screen views close in two ways (Low) — DONE (checked)
+**Problem.** Settings, Documentation and Analytics had a "Close" text
+button, the planner and the studio a primary "Done", the graph an ×.
+**Change (decided).** One pattern: an × icon button at the top right of
+every full-screen view (Settings, Documentation, Analytics, graph,
+planner, studio), tooltip "Close (Esc)", and Esc closes the view
+(`viewClose()` in dom.ts, `.view__close` in index.css). **Accepted when**
+each view has exactly one ×, at its top right, no "Close"/"Done" text
+buttons, and Esc closes it (the tour checks all six in both themes:
+after-dark-72-studio, after-light-60-planner).
 
-### U22 — "NOTER" twice in the explorer (Low) — TO DO
-**Problem.** The head is labelled with the vault's name, and so is the
-vault's group under "Open notes". **Change (proposed).** Label the head
-"Explorer" (or the vault name only when there are no open notes outside
-it), keep the group label.
+### U22 — "NOTER" twice in the explorer (Low) — DONE (checked)
+**Problem.** The head was labelled with the vault's name, and so was the
+vault's group under "Open notes". **Change (decided).** The head says
+"Explorer" (the vault's path is its tooltip); the vault's name is the
+heading of its group in the tree, shown always (also when the vault is
+empty), so it is on screen once. **Accepted when** the head reads
+Explorer and no group heading repeats (the tour checks it:
+after-light-01-start).
 
 ### U23 — Menus: square corners and tight rows (Low) — DONE
 **Problem.** 6 px menus with 3 px rows and an accent-blue hover read

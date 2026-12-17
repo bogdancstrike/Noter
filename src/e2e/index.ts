@@ -8,6 +8,7 @@ import "./scenarios/smoke";
 import "./scenarios/markdown";
 import "./scenarios/uitour";
 import "./scenarios/platform";
+import "./scenarios/screenshots";
 
 declare const NOTER_E2E_ONLY: string;
 

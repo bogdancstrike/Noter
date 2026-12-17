@@ -72,6 +72,7 @@ import { clear, h, menu, type MenuEntry } from "./dom";
 import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
 import { pageBadgeText } from "./pagebadges";
+import { onScreen } from "./pagetone";
 import { noteLabel, onNoteChange, paint, plannerOpen, state, studioOpen, tabs, type Session } from "./state";
 
 /** What a drag that can split carries. */
@@ -480,7 +481,7 @@ function paintPreviews(now: PaneLayout): void {
     const note = noteById(pane.noteId);
     if (!preview || !note) continue;
     const page = pageOf(note, pane.pageId);
-    const stamp = `${note.id}|${page.id}|${note.revision}|${note.past.length}|${note.future.length}`;
+    const stamp = `${note.id}|${page.id}|${note.revision}|${note.past.length}|${note.future.length}|${document.documentElement.dataset.page}`;
     if (drawnAs.get(pane.id) === stamp && preview.childElementCount) continue;
     drawnAs.set(pane.id, stamp);
     const top = preview.scrollTop;
@@ -510,6 +511,8 @@ function previewSheet(note: Session, page: DocPage): HTMLElement {
     .join("\n")
     // The editor's own elements carry these ids; the copy must not.
     .replace(/\sid="/g, ' data-id="');
+  // Drawings in the dark page's colours, as the editing pane shows them (U20).
+  const shown = onScreen(markup);
   const index = note.doc.pages.findIndex((each) => each.id === page.id);
   const words = pageWordCount(page);
   return h(
@@ -525,7 +528,7 @@ function previewSheet(note: Session, page: DocPage): HTMLElement {
         h("span", {}, `Page ${index + 1} of ${note.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`, h("span.sheet__badges", { text: pageBadgeText(page, note.doc) })),
       ),
     ),
-    h("div.embed__body.rt.pane__markup", { html: markup }),
+    h("div.embed__body.rt.pane__markup", { html: shown }),
   );
 }
 

@@ -336,6 +336,11 @@ export async function exportNotesDialog(picks: { note: { path: string | null; no
   modal(`Export “${doc.title || "Pages"}”`, (close) => exportChoices(close, (format, preset) => void exportDocAs(doc, format, preset), note));
 }
 
+/** The Export dialog (a preset and a format, then the folder) for a document made elsewhere: one card or task. */
+export function exportDocDialog(doc: NoterDoc, note: string): void {
+  modal(`Export “${doc.title || "Untitled"}”`, (close) => exportChoices(close, (format, preset) => void exportDocAs(doc, format, preset), note));
+}
+
 /* ------------------------------------------------------------------ *
  * Importing into the open note
  * ------------------------------------------------------------------ */

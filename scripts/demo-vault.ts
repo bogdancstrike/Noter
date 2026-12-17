@@ -3,20 +3,23 @@
  * Writes a demo vault: realistic notes for screenshots and for trying the
  * app on something that looks like real work.
  *
- *   bun scripts/demo-vault.ts <folder>      write the vault into <folder>
+ *   bun scripts/demo-vault.ts <folder> [--settings <dir>]   write the vault into <folder>
  *
  * `bun run e2e --seed demo` calls `writeDemoVault` on the throwaway
- * HOME's ~/Noter before the app starts (and `bun run screenshots` uses
- * that), so the README screenshots show this content.
+ * HOME before the app starts (and `bun run screenshots` uses that), so
+ * the README screenshots show this content: the notes go in ~/Notes (the
+ * vault folder, so the explorer shows notes only, not ~/Noter's drafts
+ * and plugins folders), the app's settings in ~/Noter (bun/files.ts
+ * ROOT_DIR).
  *
  * Every note is built with the app's own document builders (shared/document,
  * templatekit, kanban, project, diagram templates, comments) and written
  * with the app's serializer (`toHtml`), so it opens exactly like a note
  * the app saved. The company, people and systems are made up.
  *
- * Besides the notes it writes ~/Noter/preferences.json (light theme, an
- * author name, the welcome note already seen) and session.json (the
- * Payments platform note open on its overview), unless `settings: false`.
+ * Given a settings folder it also writes preferences.json there (light
+ * theme, an author name, the vault folder, the welcome note already seen)
+ * and session.json (the Payments platform note open on its overview).
  */
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -26,10 +29,11 @@ import {
   canvasBlock,
   code,
   diagramBlock,
-  divider,
+  embedBlock,
   emptyDoc,
   heading,
   list,
+  newCanvasPage,
   newFolder,
   paragraph,
   projectBlock,
@@ -258,7 +262,7 @@ function projectNote(now: Date, people: People): Project {
   const testPlan = recordPage("Test plan", props(["type", "text", "Test plan"], ["status", "text", "active"], ["owner", "text", "Jonas Berg"], ["tags", "list", ["qa", "release/1.4"]]), [], 1);
   const plan = page("Project plan", [], 1);
   plan.orientation = "landscape";
-  const sketch = page("Idea board", [], 1);
+  const sketch = newCanvasPage("Idea board", 1);
 
   const adr = (n: number, title: string, status: string, days: number, deciders: string[], context: string, decision: string, links: string) =>
     recordPage(`ADR-${String(n).padStart(3, "0")}: ${title}`,
@@ -327,14 +331,13 @@ function projectNote(now: Date, people: People): Project {
     quote("If a customer presses Pay twice, they pay once. Everything else follows from that.", "Tomás, kickoff"),
   ];
 
-  checkout.blocks = [
-    paragraph(`Checkout takes a basket and a payment method and returns an order. Design in ${link(checkoutHld)} and ${link(checkoutLld)}; work on the ${link(board)}. #checkout`),
-  ];
+  // Filled in after the HLD, so the embed can point at its quality table.
 
   /* Checkout HLD --------------------------------------------------- */
   const cloud = emptyDiagram();
   cloud.elements = template("cloud");
   fitCanvas(cloud);
+  let quality: Block | null = null;
   checkoutHld.blocks = [
     heading("1. Context", 2),
     paragraph(`Checkout is the only path money takes into the platform. It must survive retries, provider outages and duplicate webhooks. Requirements come from the ${link(brd)}; the key decision is ${link(adrs[0]!)}. #architecture`),
@@ -376,15 +379,22 @@ function projectNote(now: Date, people: People): Project {
     heading("4. Deployment", 2),
     diagramBlock(cloud, "Checkout in the cloud region: edge, API, workers and data"),
     heading("5. Quality attributes", 2),
-    rows([
+    (quality = rows([
       ["Attribute", "Target", "How it is met"],
       ["Availability", "99.95 % monthly", "Two zones, provider fail-over"],
       ["Latency", "p95 < 300 ms", "No synchronous fraud call (" + link(adrs[5]!) + ")"],
       ["Correctness", "No double charge", link(adrs[0]!)],
       ["Security", "PCI SAQ A", link(adrs[3]!)],
-    ]),
+    ])),
     heading("6. Risks", 2),
     rows([["Risk", "Likelihood", "Impact", "Mitigation"], ["Provider outage", tag("Medium", "orange"), tag("High", "red"), "Second provider behind a flag"], ["Webhook storms", tag("Low", "green"), tag("Medium", "orange"), link(adrs[4]!)]]),
+  ];
+
+  checkout.blocks = [
+    paragraph(`Checkout takes a basket and a payment method and returns an order. Design in ${link(checkoutHld)} and ${link(checkoutLld)}; work on the ${link(board)}. #checkout`),
+    heading("Targets", 2),
+    paragraph(`Embedded live from the ${link(checkoutHld)}:`),
+    embedBlock(checkoutHld.id, quality!.id),
   ];
 
   /* Checkout LLD --------------------------------------------------- */
@@ -698,11 +708,11 @@ export interface DemoVault {
 }
 
 /**
- * Writes the demo vault into `dir` (an empty or missing folder: a vault
- * root such as ~/Noter). With `settings` (the default) it also writes the
- * app's preferences and session there, so the app starts on the demo.
+ * Writes the demo vault into `dir` (an empty or missing folder). With
+ * `settingsDir` (the app's ~/Noter) it also writes the app's preferences
+ * and session there, so the app starts on the demo with `dir` as its vault.
  */
-export function writeDemoVault(dir: string, options: { settings?: boolean; now?: Date; theme?: "light" | "dark" } = {}): DemoVault {
+export function writeDemoVault(dir: string, options: { settingsDir?: string; now?: Date; theme?: "light" | "dark" } = {}): DemoVault {
   const root = resolve(dir);
   const now = options.now ?? new Date();
   const { doc: team, people } = teamNote(now);
@@ -726,13 +736,15 @@ export function writeDemoVault(dir: string, options: { settings?: boolean; now?:
     files[file] = path;
   }
   const main = { path: files[PROJECT_FILE]!, pageId: project.overview.id };
-  if (options.settings !== false) {
-    writeFileSync(join(root, "preferences.json"), JSON.stringify({
+  if (options.settingsDir) {
+    const settingsDir = resolve(options.settingsDir);
+    mkdirSync(settingsDir, { recursive: true });
+    writeFileSync(join(settingsDir, "preferences.json"), JSON.stringify({
       recent: [main.path, files[JOURNAL_FILE], files[REVIEW_FILE]],
       seen: true,
       settings: { theme: options.theme ?? "light", authorName: "Maya Chen", vaultFolder: root },
     }, null, 2));
-    writeFileSync(join(root, "session.json"), JSON.stringify({
+    writeFileSync(join(settingsDir, "session.json"), JSON.stringify({
       version: 1,
       active: 0,
       tabs: [{ path: main.path, draft: null, format: "noter", pageId: main.pageId }],
@@ -745,9 +757,10 @@ export function writeDemoVault(dir: string, options: { settings?: boolean; now?:
 if (import.meta.main) {
   const target = process.argv[2];
   if (!target) {
-    console.error("Usage: bun scripts/demo-vault.ts <folder>");
+    console.error("Usage: bun scripts/demo-vault.ts <folder> [--settings <app settings folder, e.g. ~/Noter>]");
     process.exit(1);
   }
-  const vault = writeDemoVault(target, { settings: process.argv.includes("--settings") });
+  const at = process.argv.indexOf("--settings");
+  const vault = writeDemoVault(target, { settingsDir: at > 0 ? process.argv[at + 1] : undefined });
   console.log(`Demo vault written to ${resolve(target)}:\n  ${Object.keys(vault.files).join("\n  ")}`);
 }

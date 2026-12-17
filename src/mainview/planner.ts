@@ -626,6 +626,8 @@ function barActions(): HTMLElement {
     { separator: true },
     { label: "Keyboard shortcuts", shortcut: "F1", run: () => helpHandler() },
   ]);
+  const closeTool = tool({ id: "pl-done", icon: "lucide:x", label: "Close the planner", hint: "Close", keys: "Esc", iconOnly: true, keep: true, run: () => planner.close() });
+  closeTool.classList.add("view__close");
   const row = h(
     "div.pl-actions",
     { id: "pl-actions", role: "toolbar", "aria-label": "Plan" },
@@ -639,7 +641,7 @@ function barActions(): HTMLElement {
     foldGroup("Help", helpButton()),
     more,
     // The same way out as every full-screen view: an × at the far right, "Close (Esc)".
-    tool({ id: "pl-done", icon: "lucide:x", label: "Close the planner", hint: "Close", keys: "Esc", iconOnly: true, keep: true, run: () => planner.close() }),
+    closeTool,
   );
   return roving(row);
 }

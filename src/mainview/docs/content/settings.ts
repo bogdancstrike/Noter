@@ -19,7 +19,7 @@ export const settingsChapter: DocChapter = {
     {
       id: "overview",
       title: "The settings page",
-      body: `Open Settings from the **Settings** item in the menu bar, with \`Ctrl ,\` (again to close), or from the palette (*Settings: Appearance* and so on). It takes the place of the page; the menus, tabs and sidebar stay. Esc or **Close** goes back.
+      body: `Open Settings from the **Settings** item in the menu bar, with \`Ctrl ,\` (again to close), or from the palette (*Settings: Appearance* and so on). It takes the place of the page; the menus, tabs and sidebar stay. Esc or the **×** at the top right goes back.
 
 - Sections are listed on the left; \`↑\` \`↓\` move between them.
 - **There is no OK button**: every change is saved the moment you make it, and most show at once.

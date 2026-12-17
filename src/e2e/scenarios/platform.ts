@@ -149,3 +149,123 @@ scenario("Platform: a page row's menu is short: shared verbs, Rename, New, Move 
   await t.shot("platform-page-menu");
   await t.escape(2);
 });
+
+/** A diagram shape in the open studio, by the words on it. */
+const shapeIn = (label: string) => () =>
+  [...document.querySelectorAll<HTMLElement>("#studio [data-id]")].find((el) => visible(el) && el.textContent?.trim() === label && !el.querySelector("[data-id]"));
+
+/** "Go to a card, task or shape…" in the palette, then the item named `label`. */
+async function goToItem(t: T, label: string): Promise<void> {
+  await command(t, "Go to a card, task or shape", "Go to a card, task or shape");
+  const input = await t.waitFor(".cmdp__input");
+  await t.type(label);
+  await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".cmdp__row")].find((el) => visible(el) && el.textContent?.includes(label)), 3000, `a row for "${label}"`);
+  await sleep(250);
+  await t.key("Return");
+  await t.waitFor(() => !input.isConnected || !visible(input) || null, 4000, "the picker to close");
+}
+
+scenario("Platform: diagram shapes are picked into the Selection, have the shared menu, and Go to opens the studio at one", async (t) => {
+  await t.escape(2);
+  // The welcome note's Overview page has a diagram (no edits are made to it).
+  const tab = [...document.querySelectorAll<HTMLElement>("[role=tab]")].find((el) => visible(el) && /Welcome to Noter/.test(el.textContent ?? ""));
+  if (tab) await t.click(tab);
+  if (!pageRow("Overview")()) await command(t, "The sample note", "sample note");
+  await t.click(await t.waitFor(pageRow("Overview"), 6000, "the Overview row"));
+  const edit = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".sheet button")].find((el) => visible(el) && el.textContent?.trim() === "Edit diagram"), 6000, "Edit diagram");
+  await t.click(edit);
+  await t.waitFor("#studio", 6000);
+  await sleep(600);
+
+  // Click one shape, Shift+click another: two shapes are the app's Selection.
+  await t.click(await t.waitFor(shapeIn("CDN"), 4000, "the CDN shape"));
+  await t.click(await t.waitFor(shapeIn("API gateway"), 2000, "the API gateway shape"), { mods: ["shift"] });
+  const count = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".selbar__count")].find((el) => visible(el) && /2 shapes/.test(el.textContent ?? "")), 3000, "the bar to say 2 shapes");
+  t.log(`selection bar: ${count.textContent}`);
+
+  // A shape's menu: the shared verbs, the studio's own, Delete last.
+  await t.rightClick(await t.waitFor(shapeIn("API gateway"), 2000));
+  await t.waitFor(() => t.menu(), 2000, "the shape's menu");
+  const labels = menuLabels(t);
+  t.expect(labels.some((label) => /^Copy links?/.test(label)), `Copy link offered: ${labels.join(" | ")}`);
+  t.expect(/^Delete/.test(labels.at(-1) ?? ""), `Delete last: ${labels.join(" | ")}`);
+  await t.shot("platform-shape-menu");
+  await t.escape(1);
+  await t.click(await t.waitFor("#studio .view__close, .view__close[aria-label='Close the studio']", 2000));
+  await t.waitFor(() => (document.getElementById("studio")?.hidden ?? true) || null, 3000, "the studio to close");
+
+  // Go to a shape: the studio opens on its diagram with it picked (the inspector shows its label).
+  await goToItem(t, "Order service");
+  await t.waitFor(() => (document.getElementById("studio") && !document.getElementById("studio")!.hidden) || null, 4000, "the studio to open");
+  await t.waitFor(
+    () => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#studio input, #studio textarea, .inspector input, .inspector textarea")].find((el) => visible(el) && el.value === "Order service"),
+    3000,
+    "the inspector on the Order service shape",
+  );
+  await t.shot("platform-shape-reveal");
+  await t.click(await t.waitFor(".view__close[aria-label='Close the studio']", 2000));
+});
+
+/** A point inside the drawing's frame, as a fraction of its size, in page coordinates. */
+function inFrame(frame: HTMLElement, fx: number, fy: number): [number, number] {
+  const box = frame.getBoundingClientRect();
+  return [Math.round(box.left + box.width * fx), Math.round(box.top + box.height * fy)];
+}
+
+/** An element of the drawing's own document (the frame is same-origin), in page coordinates. */
+function frameElementAt(frame: HTMLIFrameElement, find: (doc: Document) => Element | null | undefined): [number, number] | null {
+  const doc = frame.contentDocument;
+  const el = doc ? find(doc) : null;
+  if (!el) return null;
+  const outer = frame.getBoundingClientRect();
+  const inner = el.getBoundingClientRect();
+  return [Math.round(outer.left + inner.left + inner.width / 2), Math.round(outer.top + inner.top + inner.height / 2)];
+}
+
+scenario("Platform: drawing elements are picked into the Selection, and Go to opens the drawing at one", async (t) => {
+  await freshParagraph(t);
+  await command(t, "New drawing", "New drawing");
+  await t.waitFor(".modal input", 3000);
+  await sleep(150);
+  await t.type("Sketch\n");
+  const frame = (await t.waitFor("iframe.canvas-frame", 10000)) as HTMLIFrameElement;
+  await t.waitFor(() => frame.contentDocument?.querySelector(".excalidraw canvas") ?? null, 20000, "Excalidraw to load");
+  await sleep(1000);
+
+  // Two text elements, written with Excalidraw's own text tool.
+  for (const [label, fx, fy] of [["Alpha box", 0.3, 0.35], ["Beta box", 0.6, 0.6]] as const) {
+    await t.click(inFrame(frame, 0.85, 0.85));
+    await t.key("t");
+    await sleep(150);
+    await t.click(inFrame(frame, fx, fy));
+    await sleep(250);
+    await t.type(label);
+    await t.key("Escape");
+    await sleep(300);
+  }
+  // Select all: two elements are the app's Selection.
+  await t.key("ctrl+a");
+  const count = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".selbar__count")].find((el) => visible(el) && /2 elements/.test(el.textContent ?? "")), 4000, "the bar to say 2 elements");
+  t.log(`selection bar: ${count.textContent}`);
+  await t.shot("platform-drawing-pick");
+
+  // Nothing picked, then Go to "Beta box": the drawing picks it.
+  await t.click(inFrame(frame, 0.9, 0.15));
+  await sleep(1500); // the scene reaches the note (debounced)
+  await goToItem(t, "Beta box");
+  await sleep(800);
+  // The drawing's menu › Actions for the selection…: the shared actions for that one element.
+  const trigger = await t.waitFor(() => frameElementAt(frame, (doc) => doc.querySelector(".main-menu-trigger, .dropdown-menu-button")), 4000, "the drawing's menu button");
+  await t.click(trigger);
+  const item = await t.waitFor(
+    () => frameElementAt(frame, (doc) => [...doc.querySelectorAll(".dropdown-menu-item, [role=menuitem], button")].find((el) => el.textContent?.trim() === "Actions for the selection…")),
+    3000,
+    "Actions for the selection… in the drawing's menu",
+  );
+  await t.click(item);
+  const pop = await t.waitFor(() => t.menu(), 3000, "the shared menu over the drawing");
+  t.expect(/This element/.test(pop.textContent ?? ""), `one element picked by Go to: ${pop.textContent}`);
+  t.expect(menuLabels(t).some((label) => /^Copy link/.test(label)), `Copy link offered: ${menuLabels(t).join(" | ")}`);
+  await t.shot("platform-drawing-reveal");
+  await t.escape(2);
+});

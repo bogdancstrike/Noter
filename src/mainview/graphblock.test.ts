@@ -48,12 +48,9 @@ test("Insert › Graph draws every page of the note and the links between them",
   expect(block.pageIds).toBeNull();
   expect(barButton(block, /^All \d+ pages…$/).textContent).toBe(`All ${state.doc.pages.length} pages…`);
   expect($(".gblock__pic svg", el(block))).toBeDefined();
-  expect($$(".gblock__seg button", el(block)).map((x) => [x.textContent, x.getAttribute("aria-pressed")])).toEqual([
-    ["Links", "true"],
-    ["Tags", "false"],
-    ["Tree by tags", "false"],
-    ["Directory tree", "false"],
-  ].map(([label, on]) => [expect.any(String), on]) as never);
+  const modes = $$(".gblock__seg button", el(block));
+  expect(modes.map((x) => x.textContent)).toEqual(["Links", "Tags", "Tree by tags", expect.any(String)]);
+  expect(modes.map((x) => x.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
 });
 
 test("the layout buttons switch the mode; the current one does nothing", async () => {

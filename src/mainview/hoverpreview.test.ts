@@ -286,3 +286,33 @@ test("the popover goes above a link near the bottom, and is clamped when there i
     Object.defineProperty(window, "innerHeight", { value: inner, configurable: true });
   }
 });
+
+test("the ⋯ button and a right-click on the preview offer the shared actions for what it shows", async () => {
+  const block = target.blocks[1]!;
+  const root = links(`<a id="p" href="#${target.id}">S</a> <a id="b" href="#${block.id}">b</a> <a id="m" href="#pgdeleted">gone</a>`);
+  over($("#p", root));
+  click($(".hoverpreview__more-btn"));
+  expect(pop()).toBeNull();
+  expect(document.querySelector(".pop")).not.toBeNull();
+  for (const menu of $$(".pop")) menu.remove();
+
+  over($("#b", root));
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 30 });
+  $(".hoverpreview__body").dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(pop()).toBeNull();
+  expect(document.querySelector(".pop")).not.toBeNull();
+  for (const menu of $$(".pop")) menu.remove();
+
+  // A missing page has nothing to act on.
+  over($("#m", root));
+  expect(document.querySelector(".hoverpreview__more-btn")).toBeNull();
+});
+
+test("previewRef: a page, a block, a note on disk, or nothing", async () => {
+  const { previewRef } = await import("./hoverpreview");
+  expect(previewRef({ kind: "page", page: target, block: null })).toMatchObject({ kind: "page", pageId: target.id });
+  expect(previewRef({ kind: "page", page: target, block: target.blocks[0]! })).toMatchObject({ kind: "block", blockId: target.blocks[0]!.id });
+  expect(previewRef({ kind: "file", path: "/a/b.md", name: "b.md" })).toEqual({ kind: "note", note: { path: "/a/b.md", noteId: "" } });
+  expect(previewRef({ kind: "missing", title: "x", why: "y" })).toBeNull();
+});

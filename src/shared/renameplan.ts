@@ -16,6 +16,10 @@
  *   it is left alone there.
  * - Links by id (`#pg…`, `file:…#pg…`) need no change, but their label
  *   is updated when it read the old title exactly (`@Old` for a mention).
+ * - A plain `@Old` typed in a card title, a task name, a shape label or a
+ *   drawing's text (the index reads it as a link: `mentionPrefixes`)
+ *   becomes `@New`, unless it names a longer title (`@Old notes`, when a
+ *   page is called that) or, in another note, that note's own page Old.
  *
  * Files moved or renamed (`planFileMoves`, `planFileMove`)
  * --------------------------------------------------------
@@ -33,6 +37,8 @@ import { applyInHtml, htmlText, type HtmlMatch } from "./replace";
 import type { FieldChange, FieldPath, LinkChange, NoteEdit } from "./replaceplan";
 import { escapeHtml, plainText } from "./richtext";
 import type { NoterDoc } from "./types";
+import { itemNoun } from "./blockitems";
+import { mentionPrefixes } from "./workspaceindex";
 
 /** One note to plan over: a document (open, or read from a `.noter.html`) or a Markdown file's raw text. */
 export interface RenameSource {
@@ -122,6 +128,8 @@ interface StoredString {
   blockId: string;
   path: FieldPath;
   value: string;
+  /** In a board, plan, diagram or drawing: a plain `@Title` there is a link. */
+  inItem: boolean;
 }
 
 /** Every string a block keeps words in, with its path. */
@@ -129,9 +137,10 @@ function storedStrings(doc: NoterDoc, wanted: (value: string) => boolean): Store
   const out: StoredString[] = [];
   for (const page of doc.pages) {
     for (const block of page.blocks) {
+      const inItem = itemNoun(block) !== null;
       const walk = (value: unknown, path: FieldPath, key: string | number | null) => {
         if (typeof value === "string") {
-          if (typeof key === "string" && TEXT_KEYS.has(key) && wanted(value)) out.push({ pageId: page.id, blockId: block.id, path, value });
+          if (typeof key === "string" && TEXT_KEYS.has(key) && wanted(value)) out.push({ pageId: page.id, blockId: block.id, path, value, inItem });
         } else if (Array.isArray(value)) value.forEach((item, at) => walk(item, [...path, at], typeof key === "string" ? key : at));
         else if (value && typeof value === "object") {
           for (const [name, inner] of Object.entries(value)) if (name !== "id" && name !== "src" && name !== "svg") walk(inner, [...path, name], name);
@@ -221,6 +230,39 @@ function rewriteHtml(html: string, decide: (href: string, label: string) => Anch
   return { value, links };
 }
 
+/** A plain-text @mention, as the index reads it (`workspaceindex.ts`): after a space, a bracket or a quote. */
+const PLAIN_AT = /(^|[\s(\["'])@(?=[^\s@])/g;
+
+/**
+ * Rewrites plain `@Old` mentions in an item's words (`names` answers
+ * whether the words after the @ name the renamed page, by the same
+ * longest-title rule the index uses). Rich text keeps its tags; text
+ * inside a link is left to the anchor rewrite.
+ */
+function rewritePlainMentions(value: string, old: string, next: string, names: (rest: string) => boolean, links: LinkChange[]): string {
+  if (!value.includes("@")) return value;
+  const rich = value.includes("<");
+  const source = rich ? htmlText(value) : null;
+  const text = source ? source.text : value;
+  const edits: HtmlMatch[] = [];
+  for (const match of text.matchAll(PLAIN_AT)) {
+    const start = match.index! + match[1]!.length + 1;
+    const rest = text.slice(start, start + 60);
+    if (rest.slice(0, old.length).toLowerCase() !== old.toLowerCase() || !names(rest)) continue;
+    edits.push({ start, end: start + old.length, text: next });
+    links.push({ from: `@${rest.slice(0, old.length)}`, to: `@${next}` });
+  }
+  if (!edits.length) return value;
+  if (source) return applyInHtml(source, edits);
+  let out = "";
+  let at = 0;
+  for (const edit of edits) {
+    out += text.slice(at, edit.start) + edit.text;
+    at = edit.end;
+  }
+  return out + text.slice(at);
+}
+
 /** Rewrites `[[…]]` and `[label](dest)` in Markdown. */
 function rewriteMarkdown(
   text: string,
@@ -267,6 +309,8 @@ function planSource(
   decide: (href: string, label: string) => AnchorRewrite | null,
   retarget: (target: string) => string | null,
   editPath: string | null = source.path,
+  /** Plain `@Title` in items: rewrites one string, adding its changes to `links`. */
+  mentions?: (value: string, links: LinkChange[]) => string,
 ): NoteEdit | null {
   const changes: FieldChange[] = [];
   let count = 0;
@@ -277,8 +321,11 @@ function planSource(
       count += links.length;
     }
   } else if (source.doc) {
-    for (const stored of storedStrings(source.doc, (value) => value.includes("<a") || value.includes("[["))) {
-      const { value, links } = rewriteHtml(stored.value, decide, retarget);
+    const wanted = (value: string) => value.includes("<a") || value.includes("[[") || (!!mentions && value.includes("@"));
+    for (const stored of storedStrings(source.doc, wanted)) {
+      const rewritten = rewriteHtml(stored.value, decide, retarget);
+      const links = rewritten.links;
+      const value = mentions && stored.inItem ? mentions(rewritten.value, links) : rewritten.value;
       if (value === stored.value) continue;
       changes.push({ loc: { pageId: stored.pageId, blockId: stored.blockId, path: stored.path }, before: stored.value, after: value, links });
       count += links.length;
@@ -341,6 +388,7 @@ export function planPageRename(entries: readonly RenameSource[], target: PageTar
   // A wikilink `[[Old]]` is a note named Old before it is a page anywhere else.
   const otherNoteNamed = entries.some((entry) => !sameNote(entry.note, target.note) && (lower(entry.title) === lower(old) || (entry.path && lower(stemOf(entry.path)) === lower(old))));
   const targetPath = target.note.path ? norm(target.note.path) : null;
+  const allTitles = new Set(entries.flatMap((entry) => (entry.doc?.pages ?? []).map((page) => lower(page.title))));
 
   const out: NoteEdit[] = [];
   for (const entry of entries) {
@@ -393,7 +441,19 @@ export function planPageRename(entries: readonly RenameSource[], target: PageTar
       return label2 === null ? null : { href: null, label: label2 };
     };
 
-    const edit = planSource(entry, decide, retarget);
+    // A plain @mention names the longest title it starts with: here first, then anywhere (as the index resolves it).
+    const localTitles = new Set((entry.doc?.pages ?? []).map((page) => lower(page.title)));
+    const names = (rest: string): boolean => {
+      for (const prefix of mentionPrefixes(rest)) {
+        const key = lower(prefix);
+        if (key === lower(old)) return home || !localTitles.has(key);
+        if (localTitles.has(key) || allTitles.has(key)) return false;
+      }
+      return false;
+    };
+    const mentions = (value: string, links: LinkChange[]) => rewritePlainMentions(value, old, next, names, links);
+
+    const edit = planSource(entry, decide, retarget, entry.path, mentions);
     if (edit) out.push(edit);
   }
   return out;

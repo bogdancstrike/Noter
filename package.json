@@ -13,6 +13,7 @@
     "test": "bun test",
     "noter": "bun src/cli/noter.ts",
     "e2e": "bun scripts/e2e.ts",
+    "screenshots": "bun scripts/screenshots.ts",
     "coverage": "bun scripts/coverage.ts"
   },
   "dependencies": {

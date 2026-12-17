@@ -3014,3 +3014,23 @@ details[open] > summary.links__head::before {
 .links[hidden] {
   display: none;
 }
+
+/* U20: drawings follow the page. On the dark page a diagram, a sequence
+   diagram and a canvas picture are shown in dark-page colours
+   (pagetone.ts), so their card is the page, not a white slab. Mermaid
+   and PlantUML draw dark there too, and stay as printed on a white page
+   ("Always white"), so their panel takes the page's colours, not the
+   chrome's. */
+:root[data-page="dark"] :is(.dgm__canvas, .canvas-block__preview) {
+  background: var(--paper);
+}
+
+.mmd {
+  background: var(--paper);
+  color: var(--ink);
+  border-top-color: var(--ink-line);
+}
+
+.mmd__empty {
+  color: var(--ink-dim);
+}

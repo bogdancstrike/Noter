@@ -10,6 +10,7 @@ import { registerItemReveal } from "./reveal";
 import { clearSelection, select, selectionSource } from "./selection";
 import { svgToPng } from "./raster";
 import { activeNote, begin, edit, paint, rpc, state, typed, type Session } from "./state";
+import { onScreen } from "./pagetone";
 import { currentTheme, onThemeChange } from "./theme";
 
 /**
@@ -282,7 +283,7 @@ export function mountCanvasPage(host: HTMLElement, page: DocPage): void {
 export function canvasBlockView(block: CanvasBlock): HTMLElement {
   const open = () => openCanvas(block.id);
   const preview = block.svg
-    ? h("img.canvas-block__picture", { src: svgDataUri(block.svg), alt: block.caption || "Canvas", draggable: "false" })
+    ? h("img.canvas-block__picture", { src: svgDataUri(onScreen(block.svg)), alt: block.caption || "Canvas", draggable: "false" })
     : h("div.canvas-block__empty", { text: "Empty canvas. Open it to draw." });
   const body = h("div.canvas-block__preview", { title: "Double-click to open" }, preview);
   body.addEventListener("dblclick", open);

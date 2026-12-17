@@ -6,6 +6,7 @@
  *   bun run e2e --only "[ ]"    only scenarios whose name contains the text
  *   bun run e2e --no-build      reuse the last app build
  *   bun run e2e --out <dir>     write home, shots and report there (parallel runs)
+ *   bun run e2e --seed demo     start on the demo vault (scripts/demo-vault.ts) in ~/Notes
  *
  * The app runs under Xvfb (a virtual X screen, 1600×1000) with HOME set to
  * a fresh folder in build/e2e/home, so the person's own notes, settings
@@ -35,6 +36,8 @@ const out = outArg ? resolve(outArg) : join(root, "build", "e2e");
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] ?? "" : "";
 const build = !args.includes("--no-build");
+const seed = args.includes("--seed") ? args[args.indexOf("--seed") + 1] ?? "" : "";
+if (seed && seed !== "demo") throw new Error(`Unknown --seed "${seed}" (only "demo")`);
 
 const launcher = join(root, "build", "dev-linux-x64", "Noter-dev", "bin", "launcher");
 
@@ -51,6 +54,11 @@ if (!existsSync(launcher)) throw new Error(`No app build at ${launcher}; run wit
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "home"), { recursive: true });
+if (seed === "demo") {
+  // Notes in the throwaway HOME's ~/Notes (the vault); settings and the session in ~/Noter (bun/files.ts ROOT_DIR).
+  const { writeDemoVault } = await import("./demo-vault");
+  writeDemoVault(join(out, "home", "Notes"), { settingsDir: join(out, "home", "Noter") });
+}
 
 const bundled = await Bun.build({
   entrypoints: [join(root, "src", "e2e", "index.ts")],

@@ -20,6 +20,10 @@
  * does not reach the popover within 200 ms, or when Ctrl is released
  * with the pointer outside it.
  *
+ * Right-click on the popover (or its "⋯" button) offers the shared
+ * actions for what it shows (`platformMenu`, docs/PLATFORM.md "Menus"):
+ * the page, the block, or the note on disk.
+ *
  * Attached once at start-up (`attachHoverPreview` in index.ts).
  */
 import { embeddedMarkup } from "../shared/blocks";
@@ -28,7 +32,10 @@ import { iconSvg } from "../shared/icons";
 import { pageByTitle, pageIdOfHref } from "../shared/links";
 import { ancestors } from "../shared/pagetree";
 import type { Block, DocPage } from "../shared/types";
-import { h } from "./dom";
+import type { ItemRef } from "../shared/itemref";
+import { h, menuAt } from "./dom";
+import { platformMenu } from "./itemactions";
+import { activeNoteKey } from "./platform";
 import { goTo } from "./navigate";
 import { file, state } from "./state";
 
@@ -46,7 +53,7 @@ const MOD_KEY = isMac ? "Meta" : "Control";
 const modHeld = (event: MouseEvent | KeyboardEvent) => (isMac ? event.metaKey : event.ctrlKey);
 
 /** What a link points at. */
-type Target =
+export type Target =
   | { kind: "page"; page: DocPage; block: Block | null }
   | { kind: "missing"; title: string; why: string }
   | { kind: "file"; path: string; name: string };
@@ -215,6 +222,22 @@ function pageBody(page: DocPage, block: Block | null): HTMLElement {
   return body;
 }
 
+/** What a preview shows, as a ref for the shared actions; null for a missing page. */
+export function previewRef(target: Target): ItemRef | null {
+  if (target.kind === "page") {
+    const note = activeNoteKey();
+    return target.block ? { kind: "block", note, pageId: target.page.id, blockId: target.block.id } : { kind: "page", note, pageId: target.page.id };
+  }
+  if (target.kind === "file") return { kind: "note", note: { path: target.path, noteId: "" } };
+  return null;
+}
+
+/** The shared actions for what the preview shows, at a point; the preview closes first. */
+function actionsMenu(ref: ItemRef, x: number, y: number): void {
+  close();
+  menuAt(x, y, platformMenu([ref], "preview"));
+}
+
 function build(target: Target): HTMLElement {
   const title = target.kind === "page" ? target.page.title || "Untitled page" : target.kind === "file" ? target.name : target.title;
   const trail = target.kind === "page" ? trailOf(target.page) : target.kind === "file" ? target.path.replace(/[\\/][^\\/]*$/, "") : "";
@@ -234,6 +257,21 @@ function build(target: Target): HTMLElement {
   } else {
     body = h("p.hoverpreview__empty", { text: target.why });
   }
+  const ref = previewRef(target);
+  // Beside the Open buttons, not among them: it opens a menu, not the page.
+  let more: HTMLElement | null = null;
+  if (ref) {
+    more = h(
+      "button.btn.btn--tiny.hoverpreview__more-btn",
+      { type: "button", title: "More actions (or right-click the preview)", "aria-label": "More actions" },
+      h("span.hoverpreview__icon", { html: iconSvg("lucide:ellipsis", 12), "aria-hidden": "true" }),
+    );
+    const button = more;
+    button.addEventListener("click", () => {
+      const rect = button.getBoundingClientRect();
+      actionsMenu(ref, rect.left, rect.bottom + 2);
+    });
+  }
   const icon = target.kind === "file" ? "lucide:file-text" : target.kind === "missing" ? "lucide:file-search" : "lucide:file";
   const popover = h(
     "div.hoverpreview",
@@ -249,9 +287,16 @@ function build(target: Target): HTMLElement {
         trail ? h("div.hoverpreview__trail", { text: trail, title: trail }) : null,
       ),
       actions,
+      more,
     ),
     h("div.hoverpreview__scroll", { tabindex: "-1" }, body),
   );
+  if (ref) {
+    popover.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      actionsMenu(ref, event.clientX, event.clientY);
+    });
+  }
   popover.addEventListener("pointerenter", () => {
     pointerInPop = true;
     cancelClose();

@@ -68,7 +68,7 @@ With text selected, the command can make a new code block. Outside a code block 
       body: `1. Open **Order flow**. Double-click the drawing or choose **Edit diagram**.
 2. Choose **Fit view** to see the whole cloud region. Follow the line from *API gateway* to *Order service*.
 3. With **Select** active, drag *Order service* a little. Watch its connectors follow. **Ctrl Z** restores the previous position.
-4. Double-click the node to edit its label. Choose **Done** to return to the page and check the updated drawing.
+4. Double-click the node to edit its label. Close the studio with **×** (or \`Esc\`) to return to the page and check the updated drawing.
 
 To add a connection, drag a dot on one node to another node. See [The diagram studio](doc:writing/diagrams).`,
       screenshot: { name: "studio", caption: "The studio places tools on the left and the inspector on the right. Fit view frames the entire order flow." },
@@ -112,7 +112,7 @@ Use **Fit** if the map drifts out of view. See [Graph display options](doc:graph
       body: `1. Open **Launch schedule**, then **Open planner**. Select **Week**. Drag the vertical divider left if the chart is cut off.
 2. Select **Build checkout** and open **Details**. Its duration is ten working days. Note the date of the *Launch* milestone.
 3. In **Duration**, enter \`12d\` and press **Enter**. Follow the dependency lines and check the new finish date. The calendar skips non-working days.
-4. Use **Undo** to restore the ten-day task. Choose **Done** to return to the note.
+4. Use **Undo** to restore the ten-day task. Close the planner with **×** (or \`Esc\`) to return to the note.
 
 **F1** shows planner shortcuts while the planner is open. Close it before returning to the manual. See [Editing a plan](doc:projects/editing) and [Exporting plans](doc:projects/saving).`,
       screenshot: { name: "planner", caption: "Build checkout is selected. Its schedule, predecessor and assigned resource appear below the Gantt chart." },

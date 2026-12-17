@@ -64,6 +64,25 @@ async function richPage(t: T): Promise<void> {
   await sleep(500);
 }
 
+/**
+ * U21: a full-screen view has one way out, an × at its top right
+ * ("Close (Esc)"), no "Close" or "Done" text buttons, and Esc closes it.
+ */
+async function closesOneWay(t: T, root: string, name: string): Promise<void> {
+  const view = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(root)].find(visible), 4000, name);
+  const closes = [...view.querySelectorAll<HTMLElement>(".view__close")].filter(visible);
+  t.expect(closes.length === 1, `${name}: one × (${closes.length})`);
+  const box = view.getBoundingClientRect();
+  const x = closes[0]!.getBoundingClientRect();
+  t.expect(box.right - x.right < 32 && x.top - box.top < 64, `${name}: the × at the top right (${Math.round(box.right - x.right)}, ${Math.round(x.top - box.top)})`);
+  t.expect(closes[0]!.title === "Close (Esc)", `${name}: the × says "Close (Esc)" (${closes[0]!.title})`);
+  const worded = [...view.querySelectorAll<HTMLElement>("button")].filter((b) => visible(b) && /^(close|done)$/i.test((b.textContent ?? "").trim()));
+  t.expect(!worded.length, `${name}: no "Close"/"Done" text buttons (${worded.length})`);
+  await t.key("Escape");
+  await t.waitFor(() => !view.isConnected || !visible(view) || null, 3000, `Esc to close ${name}`);
+  await sleep(250);
+}
+
 async function closePopups(t: T): Promise<void> {
   await t.escape(2);
   await sleep(150);
@@ -74,6 +93,11 @@ function tour(theme: Theme): void {
     await closePopups(t);
     await setTheme(t, theme);
     await shot(t, theme, "01-start");
+    // U22: the vault's name shows once, as its group's heading; the head says "Explorer".
+    const head = document.querySelector<HTMLElement>("#sidebar .vault__name");
+    t.expect(head?.textContent === "Explorer", `the explorer's head says Explorer (${head?.textContent})`);
+    const groups = [...document.querySelectorAll<HTMLElement>("#sidebar .explorer__group")].map((el) => el.textContent ?? "");
+    t.expect(new Set(groups).size === groups.length, `no heading twice (${groups.join(", ")})`);
     await richPage(t);
     await shot(t, theme, "02-page");
     // Hover a block: the gutter handles show.
@@ -191,13 +215,13 @@ function tour(theme: Theme): void {
       await sleep(350);
       await shot(t, theme, `4${i}-settings-${name}`);
     }
-    await t.key("ctrl+comma");
-    await sleep(300);
+    // Esc from a section's field goes to the field first: start from the nav.
+    document.querySelector<HTMLElement>(".set__tab.is-on, .set__tab")?.focus();
+    await closesOneWay(t, "#settings-page", "Settings");
     await t.key("shift+F1");
     await sleep(700);
     await shot(t, theme, "49-docs");
-    await t.key("shift+F1");
-    await sleep(300);
+    await closesOneWay(t, "#docs-page", "Documentation");
   });
 
   scenario(`UI tour: ${theme} graph and analytics`, async (t) => {
@@ -207,11 +231,11 @@ function tour(theme: Theme): void {
     await t.key("ctrl+g");
     await sleep(1500);
     await shot(t, theme, "50-graph");
-    await closePopups(t);
+    await closesOneWay(t, ".graph", "the graph");
     await command(t, "Analytics");
     await sleep(1000);
     await shot(t, theme, "51-analytics");
-    await closePopups(t);
+    await closesOneWay(t, "#analytics-page", "Analytics");
   });
 
   scenario(`UI tour: ${theme} planner and kanban`, async (t) => {
@@ -220,7 +244,7 @@ function tour(theme: Theme): void {
     await command(t, "Project plan from an example", "from an example");
     await sleep(1500);
     await shot(t, theme, "60-planner");
-    await closePopups(t);
+    await closesOneWay(t, "#planner", "the planner");
     await freshParagraph(t);
     await t.type("/kanban");
     await sleep(300);
@@ -236,6 +260,26 @@ function tour(theme: Theme): void {
     await command(t, "Network diagram");
     await sleep(1500);
     await shot(t, theme, "70-diagram");
+    // U20: on the dark page the diagram is drawn in the page's colours.
+    const canvas = [...document.querySelectorAll<HTMLElement>("#doc .dgm__canvas")].find(visible);
+    t.expect(!!canvas, "a diagram on the page");
+    if (canvas) {
+      const bg = getComputedStyle(canvas).backgroundColor;
+      const rgb = (bg.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+      const light = rgb.reduce((a, b) => a + b, 0) / 3 > 128;
+      t.expect(light === (theme === "light"), `the diagram's card follows the page (${bg} in ${theme})`);
+      const fill = canvas.querySelector("svg > rect")?.getAttribute("fill") ?? "";
+      if (theme === "dark") t.expect(!/^(#fff|#ffffff|white)$/i.test(fill), `the diagram's background is not white on the dark page (${fill})`);
+      // The studio: the same one way out.
+      const edit = [...canvas.closest(".dgm")!.querySelectorAll<HTMLElement>("button")].find((b) => /edit diagram/i.test(b.textContent ?? ""));
+      if (edit) {
+        await t.click(edit);
+        await t.waitFor(() => { const el = document.getElementById("studio"); return el && !el.hidden ? el : null; }, 4000, "the studio");
+        await sleep(800);
+        await shot(t, theme, "72-studio");
+        await closesOneWay(t, "#studio", "the studio");
+      }
+    }
     await closePopups(t);
     await t.click("[aria-label='Add']");
     await t.waitFor(() => t.menu(), 2000, "the + menu");
@@ -267,6 +311,12 @@ function tour(theme: Theme): void {
     }
     await t.key("ctrl+alt+backslash");
     await sleep(800);
+    // U19: the other pane draws the page like the editing one: same header and margins.
+    const preview = await t.waitFor(() => document.querySelector<HTMLElement>(".pane__preview .sheet__title"), 3000, "the other pane's page");
+    const editing = document.querySelector<HTMLElement>("#doc .sheet__title")!;
+    const inset = (el: HTMLElement) => el.getBoundingClientRect().left - el.closest<HTMLElement>(".pane")!.getBoundingClientRect().left;
+    t.expect(Math.abs(inset(preview) - inset(editing)) <= 12, `both panes' titles sit alike (${Math.round(inset(preview))} vs ${Math.round(inset(editing))})`);
+    t.expect(!!document.querySelector(".pane__preview .sheet__meta"), "the other pane shows the page's meta line");
     await shot(t, theme, "81-split");
     await t.key("ctrl+alt+w");
     await sleep(300);

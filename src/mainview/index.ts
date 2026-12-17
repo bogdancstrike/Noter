@@ -97,6 +97,7 @@ import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } fro
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
+import { onPageTone } from "./pagetone";
 import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
@@ -2090,6 +2091,8 @@ setPainter("canvas", () => {
 setPainter("palette", paintPalette);
 setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
+// The page turned dark or white: its drawings change colour with it (U20).
+onPageTone(() => paint("doc"));
 
 // The shared services' app side (platform.ts): core actions, the palette's "Selection" group.
 installPlatform({ exportPages: (ids) => exportSubtreeDialog(ids) });

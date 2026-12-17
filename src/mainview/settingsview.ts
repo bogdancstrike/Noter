@@ -360,7 +360,7 @@ function paintAppearance(body: HTMLElement): void {
     ),
     row(
       "Page colour on screen",
-      "Follow theme draws the page, the planner's task sheet and its chart dark in the dark theme. Always white shows them as printed. Printing, PDF and the saved file are always white.",
+      "Follow theme draws the page, its diagrams and drawings, the planner's task sheet and its chart dark in the dark theme. Always white shows them as printed. Printing, PDF and the saved file are always white.",
       selectOf<PageTone>(
         [["dark", "Follow theme"], ["paper", "Always white"]],
         settings().look.darkPage,
