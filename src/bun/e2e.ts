@@ -28,10 +28,10 @@ type Point = [number, number];
 type Request =
   | { op: "key"; id: number; combo: string }
   | { op: "type"; id: number; text: string }
-  | { op: "click"; id: number; x: number; y: number; button?: number; double?: boolean }
+  | { op: "click"; id: number; x: number; y: number; button?: number; double?: boolean; mods?: string[] }
   | { op: "move"; id: number; x: number; y: number }
   | { op: "drag"; id: number; from: Point; to: Point }
-  | { op: "shot"; id: number; name: string }
+  | { op: "shot"; id: number; name: string; window?: boolean; dir?: string }
   | { op: "result"; id: number; name: string; ok: boolean; error?: string; ms: number }
   | { op: "log"; id: number; text: string }
   | { op: "done"; id: number; passed: number; failed: number };
@@ -126,6 +126,14 @@ function typeText(text: string): void {
   }
 }
 
+/** Holds keys down (true) or lets them go (false): the modifiers of a Ctrl-click or a Shift-click. */
+function hold(names: string[], down: boolean): void {
+  if (!names.length) return;
+  const { xtst, x11, display } = xInput();
+  for (const name of down ? names : [...names].reverse()) xtst.symbols.XTestFakeKeyEvent(display as never, keycode(name), down ? 1 : 0, 0);
+  x11.symbols.XSync(display as never, 0);
+}
+
 function moveTo(point: Point): void {
   const { xtst, x11, display } = xInput();
   xtst.symbols.XTestFakeMotionEvent(display as never, -1, Math.round(point[0]), Math.round(point[1]), 0);
@@ -157,10 +165,20 @@ function toScreen(px: number, py: number): Point {
   return [frame.x + px, frame.y + py];
 }
 
-async function shot(name: string): Promise<void> {
-  mkdirSync(join(outDir(), "shots"), { recursive: true });
-  const file = join(outDir(), "shots", `${name.replace(/[^\w.-]+/g, "_")}.png`);
-  const proc = Bun.spawn(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-i", process.env.DISPLAY || ":0", "-frames:v", "1", file], {
+/**
+ * Saves a PNG of the screen, or of the app window only (`window`), into
+ * <out>/shots or <out>/<dir> (the README screenshots use their own folder).
+ */
+async function shot(name: string, window = false, dir = "shots"): Promise<void> {
+  const folder = join(outDir(), dir.replace(/[^\w.-]+/g, "_"));
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, `${name.replace(/[^\w.-]+/g, "_")}.png`);
+  const crop: string[] = [];
+  if (window && win) {
+    const frame = win.getFrame();
+    crop.push("-vf", `crop=${frame.width}:${frame.height}:${frame.x}:${frame.y}`);
+  }
+  const proc = Bun.spawn(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i", process.env.DISPLAY || ":0", ...crop, "-frames:v", "1", file], {
     stdout: "ignore",
     stderr: "pipe",
   });
@@ -181,10 +199,18 @@ async function handle(request: Request): Promise<void> {
     case "click": {
       moveTo(toScreen(request.x, request.y));
       await sleep(40);
-      for (let i = 0; i < (request.double ? 2 : 1); i++) {
-        button(request.button ?? 1, true);
-        button(request.button ?? 1, false);
-        if (request.double) await sleep(40);
+      hold(request.mods ?? [], true);
+      // GTK must see the modifier down before the button, or the click goes without it.
+      if (request.mods?.length) await sleep(60);
+      try {
+        for (let i = 0; i < (request.double ? 2 : 1); i++) {
+          button(request.button ?? 1, true);
+          button(request.button ?? 1, false);
+          if (request.double) await sleep(40);
+        }
+      } finally {
+        if (request.mods?.length) await sleep(60);
+        hold(request.mods ?? [], false);
       }
       break;
     }
@@ -203,7 +229,7 @@ async function handle(request: Request): Promise<void> {
       break;
     }
     case "shot":
-      await shot(request.name);
+      await shot(request.name, request.window, request.dir);
       break;
     case "result":
       console.log(`E2E-RESULT ${JSON.stringify({ name: request.name, ok: request.ok, error: request.error, ms: request.ms })}`);

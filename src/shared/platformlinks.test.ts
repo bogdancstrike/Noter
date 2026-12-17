@@ -12,7 +12,7 @@ import { addBlockNodes, indexedGraphData, type SimNode } from "./graphinput";
 import { addCard, boardBlock } from "./kanban";
 import { starterProject } from "./project";
 import { DOC_VERSION, type DocPage, type NoterDoc } from "./types";
-import { blockNodeId, buildWorkspace, indexNote, itemLinks, mentionPrefixes, occurrences, pageNodeId, workspaceGraph, workspaceStats } from "./workspaceindex";
+import { blockNodeId, buildWorkspace, indexNote, itemBacklinks, itemLinks, mentionPrefixes, occurrences, pageNodeId, workspaceGraph, workspaceStats } from "./workspaceindex";
 
 const NOTE = { path: "/v/a.noter.html", noteId: "" };
 const OTHER_NOTE = { path: "/v/b.noter.html", noteId: "" };
@@ -250,5 +250,22 @@ describe("Replace across notes edits review comments too", () => {
     expect(note.pages[0]!.comments![0]!.text).toBe("Ask the API team");
     expect(applyChanges(note, edit.changes, true).ok).toBe(true);
     expect(note.pages[0]!.comments![0]!.text).toBe("Ask the service team");
+  });
+});
+
+describe("the in-note backlinks of a page", () => {
+  test("cards, tasks, shapes and drawing elements that link or @mention it, each with its label and feature", () => {
+    const { note, host, design, roadmap, card, task, box, caption } = fixture();
+    const toDesign = itemBacklinks(note, NOTE, design.id);
+    expect(toDesign.map((entry) => [entry.feature, entry.item, entry.label, entry.kind])).toEqual([
+      ["Board", card.id, "Review @Design doc by Friday", "mention"],
+      ["Diagram", caption.id, "Notes for @Design doc", "mention"],
+      ["Drawing", "t1", "See [[Design doc]]", "link"],
+    ]);
+    expect(toDesign.every((entry) => entry.pageId === host.id)).toBe(true);
+    const toRoadmap = itemBacklinks(note, NOTE, roadmap.id);
+    expect(toRoadmap.map((entry) => entry.item)).toEqual([task.id, box.id, "r2"]);
+    // The page that holds the items has no item linking to it.
+    expect(itemBacklinks(note, NOTE, host.id)).toEqual([]);
   });
 });

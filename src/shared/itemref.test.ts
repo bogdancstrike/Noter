@@ -97,4 +97,12 @@ describe("labels and parents", () => {
     expect(describeRefs([])).toBe("Nothing");
     expect(describeRefs([{ kind: "page", note: open, pageId: "a" }, { kind: "page", note: open, pageId: "b" }, { kind: "note", note: onDisk }])).toBe("2 pages, 1 file");
   });
+
+  test("describeRefs calls cards and tasks what they are when told, else items", () => {
+    const card = (item: string, blockId = "kb1") => ({ kind: "block" as const, note: open, pageId: "a", blockId, item });
+    const refs = [card("c1"), card("c2"), card("t1", "pr1"), { kind: "page" as const, note: open, pageId: "a" }];
+    expect(describeRefs(refs)).toBe("3 items, 1 page");
+    expect(describeRefs(refs, (ref) => (ref.kind === "block" && ref.blockId === "kb1" ? "card" : "task"))).toBe("2 cards, 1 task, 1 page");
+    expect(describeRefs([card("c1")], () => null)).toBe("1 item");
+  });
 });

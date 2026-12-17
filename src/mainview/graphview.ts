@@ -27,7 +27,7 @@ import type { Snippet } from "../shared/search";
 import type { GraphMode, NoterDoc, WorkspaceOccurrence } from "../shared/types";
 import { indexNote, workspaceGraph as noteGraph, type WorkspaceGraph } from "../shared/workspaceindex";
 import type { TextHit } from "../shared/workspacequery";
-import { h, menuAt, menuIsOpen, toast, type MenuEntry } from "./dom";
+import { h, menuAt, menuIsOpen, toast, viewClose, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
 import { platformMenu } from "./itemactions";
 import { reveal } from "./reveal";
@@ -713,6 +713,8 @@ export function openGraph(options: GraphOptions = {}): void {
   localCentre = options.local && options.centre ? options.centre : null;
   if (options.mode && MODES.some((mode) => mode.id === options.mode)) settings.mode = options.mode;
   chosen = options.pageIds ? new Set(options.pageIds.filter((id) => pageById(state.doc, id))) : null;
+  // Refs given but empty: nothing is chosen any more (not the last graph's refs).
+  if (options.refs && !options.refs.length) chosenRefs = [];
   if (options.refs?.length) {
     source = "chosen";
     chosenRefs = [...options.refs];
@@ -1057,7 +1059,7 @@ export function openGraph(options: GraphOptions = {}): void {
     hidden: true,
     onClick: () => undock(),
   });
-  const closeButton = h("button.graph__close", { title: "Close (Esc)", "aria-label": "Close the graph", html: iconSvg("lucide:x", 16), onClick: () => close() });
+  const closeButton = viewClose("the graph", () => close());
   const count = h("span.graph__count", { "aria-live": "polite" });
   // Limited to some pages: say so, and offer the way back to all of them.
   const chosenChip = h("button.graph__chip", {

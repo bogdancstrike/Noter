@@ -25,6 +25,15 @@ body:not(.page-paper) #doc .sheet {
   padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px clamp(56px, 6cqi, 88px);
 }
 
+/* The page still fills the area, but its column stops at a readable
+   measure and centres, so lines don't run 150 characters long on a wide
+   window (U4). Only for the page on its own: beside the comments margin
+   the old margins apply (the container is #doc, wider than the sheet). */
+body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
+  padding-left: max(clamp(56px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
+  padding-right: max(clamp(16px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
+}
+
 .tb__compact {
   display: none;
 }
@@ -1111,7 +1120,7 @@ input[type="search"] {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-weight: 650;
-  color: #4c6ef5;
+  color: var(--page-pick-ink);
 }
 
 .crumbs__sep {
@@ -1216,13 +1225,13 @@ input[type="search"] {
 }
 
 .props__input:hover {
-  background: #f5f7fa;
+  background: var(--page-hover);
 }
 
 .props__input:focus {
   outline: none;
-  border-color: #4c6ef5;
-  background: #fff;
+  border-color: var(--accent);
+  background: var(--paper);
 }
 
 .props__input::placeholder {
@@ -1233,7 +1242,7 @@ input[type="search"] {
   margin: 0 6px;
   width: 15px;
   height: 15px;
-  accent-color: #4c6ef5;
+  accent-color: var(--accent);
 }
 
 .props__list {
@@ -1254,8 +1263,8 @@ input[type="search"] {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: #eef2ff;
-  color: #3b5bdb;
+  background: var(--page-pick);
+  color: var(--page-pick-ink);
   border-radius: 10px;
   padding: 1px 4px 1px 9px;
   font-size: 12px;
@@ -1353,7 +1362,7 @@ input[type="search"] {
 
 .links__row:hover,
 .links__go:hover {
-  background: #f5f7fa;
+  background: var(--page-hover);
 }
 
 .links__page {
@@ -1403,15 +1412,27 @@ input[type="search"] {
    Adding blocks: the row at the page's foot, and the picker's preview
    ------------------------------------------------------------------ */
 
+/* The foot of the page: one quiet "Add a block", with its quick kinds
+   showing when the pointer or the keyboard is on the row (U5). No rule:
+   the page ends in space, not in a toolbar. */
 .sheet__append {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin-top: 22px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ink-line);
+  gap: var(--space-1);
+  margin-top: var(--space-4);
   user-select: none;
+}
+
+.sheet__append .sheet__quick {
+  opacity: 0;
+  transition: opacity var(--speed) ease;
+}
+
+.sheet__append:hover .sheet__quick,
+.sheet__append:focus-within .sheet__quick,
+.sheet:has(> .sheet__blocks > .blk:only-child .rt--empty) .sheet__quick {
+  opacity: 1;
 }
 
 .sheet__append button {
@@ -1432,9 +1453,8 @@ input[type="search"] {
 }
 
 .sheet__append .sheet__add {
-  background: var(--page-tint);
-  color: var(--ink);
-  font-weight: 600;
+  color: var(--ink-dim);
+  font-weight: 500;
 }
 
 .sheet__append button:hover,
@@ -1464,6 +1484,8 @@ input[type="search"] {
 }
 
 .bp-preview__paper {
+  /* A scrap of the printed (white) page; its own colours are pinned in
+     its shadow root (blockpicker.ts), so a dark page can't bleed in (U11). */
   background: #fff;
   border-radius: 6px;
   padding: 10px 12px;
@@ -1633,7 +1655,7 @@ body.settings-open #doc {
 .tbl__add:hover,
 .tbl__add:focus-visible {
   opacity: 1;
-  background: #f1f5f9;
+  background: var(--page-hover);
   border-color: var(--ink-line);
   color: var(--ink);
 }
@@ -2751,7 +2773,7 @@ input.slider {
 }
 
 .list__tick--on::before {
-  border-color: #16a34a;
+  border-color: var(--ok);
   background: color-mix(in srgb, var(--ok) 12%, var(--paper));
 }
 
@@ -2901,4 +2923,94 @@ input.slider {
 
 .kbd-set__warn {
   color: var(--text);
+}
+
+/* ------------------------------------------------------------------
+   UX audit 2 (docs/UX-AUDIT.md): the chrome
+   ------------------------------------------------------------------ */
+
+/* U10: a tab's × shows on the tab in front, under the pointer or with
+   the keyboard on it; the others read as names. Its hover is a quiet
+   wash, not a red block. */
+.tab:not(.tab--on):not(:hover):not(:focus-within) .tab__close {
+  opacity: 0;
+}
+
+.tab__close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tab--on .tab__close:hover {
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+}
+
+/* U13: the status bar speaks in the interface's font; a path in mono
+   read as an error line. */
+.status__file {
+  font-family: var(--sans);
+}
+
+/* U14: the graph's bar keeps one row at the default window: tighter
+   gaps, a find field that gives way first, and a close button that sits
+   with Fit and List instead of falling to a row of its own. */
+.graph__bar {
+  gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+
+.graph__bar .graph__find {
+  /* A small basis decides the line break; it grows back into the room. */
+  flex: 1 1 64px;
+  min-width: 64px;
+  max-width: 180px;
+}
+
+.graph__count {
+  white-space: nowrap;
+}
+
+/* U16: disclosure triangles on the page are the same chevron as the
+   explorer's, drawn in CSS, not a text ▶. */
+summary.links__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+summary.links__head::-webkit-details-marker {
+  display: none;
+}
+
+summary.links__head::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--speed) ease;
+}
+
+details[open] > summary.links__head::before {
+  transform: rotate(45deg);
+}
+
+/* U17: a Settings row whose control is a set of cards (Colour scheme)
+   puts the cards under its label across the full width; in the auto
+   column they stacked into one tall column beside empty space. */
+.set__row:has(> .set__control > .schemes),
+.set__row:has(.schemes) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+/* U18: a links section with nothing to show is hidden; `display: grid`
+   above beat the `hidden` attribute and left a bare rule at the foot of
+   every page. */
+.links[hidden] {
+  display: none;
 }

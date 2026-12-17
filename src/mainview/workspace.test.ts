@@ -110,3 +110,16 @@ test("a push the Bun side refuses is tried again with the next query", async () 
   await flushWorkspace();
   expect(updates().map((u) => u.note.noteId)).toContain(note.id);
 });
+
+test("a tab handed a new document without a new revision (the welcome note over the blank one) is sent again", async () => {
+  file.openDoc(doc([page("Blank")], "Start"));
+  const note = activeNote();
+  await flushWorkspace();
+  backend.calls.length = 0;
+  const revision = note.revision;
+  note.doc = doc([page("Cover"), page("Overview"), page("Network")], "Welcome");
+  expect(note.revision).toBe(revision);
+  const pages = await workspacePages([{ kind: "note", note: noteKeyOf(note) }]);
+  expect(updates().map((u) => u.note.noteId)).toContain(note.id);
+  expect(pages.map((p) => p.title).sort()).toEqual(["Cover", "Network", "Overview"]);
+});

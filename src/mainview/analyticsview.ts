@@ -36,7 +36,7 @@ import type { WorkspaceActivity, WorkspaceGraph } from "../shared/workspaceindex
 import type { PageFact } from "../shared/workspacequery";
 import { areaChart, barChart, chartFigure, hbarList, legend, sparklineSvg, type BarSeries } from "./analyticscharts";
 import { closeDocs } from "./docsview";
-import { h, menuIsOpen, toast } from "./dom";
+import { h, menuIsOpen, toast, viewClose } from "./dom";
 import { closeGraph, openGraph } from "./graphview";
 import { GRAPH_PALETTE } from "../shared/graphinput";
 import { wirePick } from "./itemactions";
@@ -330,7 +330,7 @@ export function openAnalytics(options: AnalyticsOptions = {}): void {
           toast("Analytics refreshed", "ok");
         },
       }),
-      h("button.btn", { text: "Close", title: "Back to the note (Esc)", onClick: closeAnalytics }),
+      viewClose("Analytics", closeAnalytics),
     ),
     tablist,
     body,

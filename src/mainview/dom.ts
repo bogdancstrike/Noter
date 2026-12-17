@@ -1,3 +1,4 @@
+import { iconSvg } from "../shared/icons";
 import { placePopup } from "../shared/popplace";
 import { formatShortcut } from "./keymap";
 
@@ -87,6 +88,22 @@ export function panel(id: string, title: string, ...children: (HTMLElement | nul
     else shut.add(id);
   });
   return el;
+}
+
+/**
+ * The one way out of a full-screen view (Settings, Documentation,
+ * Analytics, the graph, the planner, the studio): an × at the top right,
+ * "Close (Esc)". `what` names the view for a screen reader.
+ */
+export function viewClose(what: string, onClick: () => void): HTMLButtonElement {
+  return h("button.view__close", {
+    type: "button",
+    title: "Close (Esc)",
+    "aria-label": `Close ${what}`,
+    "aria-keyshortcuts": "Escape",
+    html: iconSvg("lucide:x", 16).replace("<svg ", '<svg aria-hidden="true" focusable="false" '),
+    onClick,
+  }) as HTMLButtonElement;
 }
 
 /* ---------- Form helpers ---------- */

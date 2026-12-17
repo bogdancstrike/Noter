@@ -7,6 +7,7 @@ import { runAll } from "./harness";
 import "./scenarios/smoke";
 import "./scenarios/markdown";
 import "./scenarios/uitour";
+import "./scenarios/platform";
 
 declare const NOTER_E2E_ONLY: string;
 

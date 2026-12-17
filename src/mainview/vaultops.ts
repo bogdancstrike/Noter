@@ -15,7 +15,7 @@
 import { canvasToDiagram } from "../shared/jsoncanvas";
 import { freshPages, markdownToDoc } from "../shared/markdown";
 import { diagramBlock, emptyDoc, newFolder, newPage, BLOCK_LABEL, blockSummary } from "../shared/document";
-import { insertUnder, subtree } from "../shared/pagetree";
+import { ancestors, insertUnder, subtree } from "../shared/pagetree";
 import { normalizeDoc } from "../shared/serialize";
 import type { DiagramBlock, DocPage, NoterDoc, VaultPick } from "../shared/types";
 import { h, modal, toast } from "./dom";
@@ -262,6 +262,78 @@ export function exportSubtreeDialog(pageId: string | string[]): void {
   const what = runs.length === 1 ? "This page" : `These ${runs.length} pages`;
   const note = count ? `${what} and the ${count} page${count === 1 ? "" : "s"} under ${runs.length === 1 ? "it" : "them"}.` : `${what}.`;
   modal(title, (close) => exportChoices(close, (format, preset) => void exportSubtree(pageId, format, preset), note));
+}
+
+/* ------------------------------------------------------------------ *
+ * Exporting pages of any note (docs/PLATFORM.md: Export on any selection)
+ * ------------------------------------------------------------------ */
+
+/** What to export from one note: some pages (each with what is under it), or all of it. */
+export interface NotePick {
+  /** The note's document: its open tab's, or read from disk. */
+  doc: NoterDoc;
+  /** The note's title, for the folder page it gets when several notes are exported together. */
+  title: string;
+  /** Pages to take, each with its subtree; empty: the whole note. */
+  pageIds: string[];
+}
+
+/**
+ * One document from pages of several notes: a single note's pages as
+ * `subtreeDoc` cuts them; from two notes or more, each note's pages
+ * under a directory page named after it. Null when nothing is left.
+ * Pure (no state): tested on its own.
+ */
+export function pagesFromNotes(picks: readonly NotePick[]): NoterDoc | null {
+  const parts = picks
+    .map((pick) => {
+      // A page picked inside another picked one comes with it already.
+      const picked = new Set(pick.pageIds);
+      const ids = pick.pageIds.length
+        ? pick.pageIds.filter((id) => !ancestors(pick.doc.pages, id).some((above) => picked.has(above.id)))
+        : pick.doc.pages.filter((page) => (page.level ?? 0) === 0).map((page) => page.id);
+      const doc = subtreeDoc(ids, pick.doc);
+      return doc ? { pick, doc, whole: !pick.pageIds.length } : null;
+    })
+    .filter((part) => !!part);
+  if (!parts.length) return null;
+  if (parts.length === 1) {
+    const { pick, doc, whole } = parts[0]!;
+    return whole ? { ...doc, title: pick.title || doc.title } : doc;
+  }
+  const pages: DocPage[] = [];
+  for (const { pick, doc } of parts) {
+    pages.push(newFolder(pick.title || "Untitled note", "Note", 0), ...doc.pages.map((page) => ({ ...page, level: (page.level ?? 0) + 1 })));
+  }
+  const count = parts.reduce((sum, part) => sum + part.doc.pages.length, 0);
+  return { ...parts[0]!.doc, title: `${count} pages from ${parts.length} notes`, pages };
+}
+
+/**
+ * "Export…" on pages (or whole notes) of any note, open or only on disk:
+ * each note is read (its tab's document, else the file through
+ * `readForImport`), the pages are put together (`pagesFromNotes`), then
+ * the same dialog as a branch: a preset and a format, then the folder.
+ */
+export async function exportNotesDialog(picks: { note: { path: string | null; noteId: string }; title: string; pageIds: string[]; doc?: NoterDoc }[]): Promise<void> {
+  const read: NotePick[] = [];
+  for (const pick of picks) {
+    let doc = pick.doc ?? null;
+    if (!doc && pick.note.path) {
+      const result = await rpc.readForImport({ path: pick.note.path });
+      doc = result.doc;
+      if (!doc) toast(`${pick.title}: ${result.message || "could not be read"}`, "error");
+    }
+    if (doc) read.push({ doc, title: pick.title || doc.title, pageIds: pick.pageIds });
+  }
+  const doc = pagesFromNotes(read);
+  if (!doc) {
+    toast("Nothing to export: the pages were not found.", "error");
+    return;
+  }
+  const notes = read.length;
+  const note = `${doc.pages.length} page${doc.pages.length === 1 ? "" : "s"}${notes > 1 ? ` from ${notes} notes, each under a directory named after it` : ""}.`;
+  modal(`Export “${doc.title || "Pages"}”`, (close) => exportChoices(close, (format, preset) => void exportDocAs(doc, format, preset), note));
 }
 
 /* ------------------------------------------------------------------ *

@@ -83,11 +83,14 @@ export class T {
     return send("type", { text });
   }
 
-  /** Clicks the middle of an element (scrolled into view first), or a point. */
-  async click(target: string | Element | [number, number], options: { button?: "left" | "right" | "middle"; double?: boolean } = {}): Promise<void> {
+  /** Clicks the middle of an element (scrolled into view first), or a point; `mods` are held meanwhile (["ctrl"], ["shift"]). */
+  async click(
+    target: string | Element | [number, number],
+    options: { button?: "left" | "right" | "middle"; double?: boolean; mods?: string[] } = {},
+  ): Promise<void> {
     const [x, y] = Array.isArray(target) ? target : await this.centre(target);
     const button = options.button === "right" ? 3 : options.button === "middle" ? 2 : 1;
-    await send("click", { x, y, button, double: !!options.double });
+    await send("click", { x, y, button, double: !!options.double, ...(options.mods?.length ? { mods: options.mods } : {}) });
   }
 
   rightClick(target: string | Element): Promise<void> {
@@ -109,9 +112,12 @@ export class T {
     await send("drag", { from: a, to: b });
   }
 
-  /** Saves a screenshot of the whole screen as build/e2e/shots/<name>.png. */
-  shot(name: string): Promise<void> {
-    return send("shot", { name });
+  /**
+   * Saves a screenshot as <out>/shots/<name>.png: the whole screen, or only
+   * the app window with `{ window: true }` (and `dir` for another folder).
+   */
+  shot(name: string, options: { window?: boolean; dir?: string } = {}): Promise<void> {
+    return send("shot", { name, ...options });
   }
 
   log(text: string): void {

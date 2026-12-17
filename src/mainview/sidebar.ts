@@ -647,73 +647,52 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
   const under = descendantCount(list, page.id);
   const ic = (name: string) => iconSvg(name, 14);
   const extra = hooks.pageEntries?.(page) ?? [];
-  // The shared verbs first (Open, Open to the side, Show in graph, Copy link…), then the page's own entries, then Delete
-  // (docs/PLATFORM.md, "Menus").
+  // A short menu (docs/UX-AUDIT.md U15): the shared verbs (Open, Open to the side, Show in graph, Copy link), Rename,
+  // New ›, Move and copy ›, Export ›, More ›, then Delete (docs/PLATFORM.md, "Menus"). The rarer entries are one level down.
   const own: MenuEntry[] = [
-    // Creating comes first among its own: on a directory it is what you came for.
-    ...(folder ? kindEntries(page.id, false).map((entry) => ({ ...entry, label: `New ${entry.label!.toLowerCase()} here` })) : []),
-    {
-      label: folder ? "New from a template" : "New inside",
-      icon: ic("lucide:plus"),
-      submenu: () => [
-        ...(folder ? [] : kindEntries(page.id, false)),
-        ...(folder ? [] : [{ separator: true } as MenuEntry]),
-        ...quickCreateEntries(page.id),
-      ],
-    },
-    { separator: true },
     { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => renamePageDialog(page) },
+    {
+      // On a directory, creating is what you came for: its kinds first.
+      label: folder ? "New here" : "New inside",
+      icon: ic("lucide:plus"),
+      submenu: () => [...kindEntries(page.id, false), { separator: true }, ...quickCreateEntries(page.id)],
+    },
+  ];
+  const move: MenuEntry[] = [
+    { label: "Up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
+    { label: "Down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
+    { label: "Into the page above", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
+    { label: "Out one level", shortcut: "Alt ⇧ ←", disabled: !canOutdent(list, page.id), run: () => pages.outdent(page.id) },
+    { separator: true },
     { label: "Duplicate", icon: ic("lucide:copy"), hint: under ? `With the ${under} page${under === 1 ? "" : "s"} inside` : undefined, run: () => pages.duplicate(page.id) },
+    { label: "Copy page", icon: ic("lucide:clipboard"), run: () => pages.copy(page.id) },
     {
-      label: "Move",
-      icon: ic("lucide:move"),
-      submenu: () => [
-        { label: "Up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
-        { label: "Down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
-        { label: "Into the page above", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
-        { label: "Out one level", shortcut: "Alt ⇧ ←", disabled: !canOutdent(list, page.id), run: () => pages.outdent(page.id) },
-      ],
+      label: clipboard.has() ? `Paste ${clipboard.label()} after it` : "Paste after it",
+      disabled: !clipboard.has(),
+      run: () => pages.paste(page.id),
     },
+  ];
+  const more: MenuEntry[] = [
+    folder
+      ? { label: "Make it a plain page", run: () => pages.setFolderKind(page.id, "") }
+      : { label: "Make it a directory…", hint: "Project, Module, Epic…", run: () => directoryKindDialog(page) },
+    { group: "When printed" },
+    ...PAGE_ROLES.map((role) => ({
+      label: PAGE_ROLE_LABEL[role],
+      className: page.role === role ? "on" : "",
+      run: () => pages.setRole(page.id, role),
+    })),
     {
-      label: "Copy and paste",
-      icon: ic("lucide:clipboard"),
-      submenu: () => [
-        { label: "Copy page", run: () => pages.copy(page.id) },
-        {
-          label: clipboard.has() ? `Paste ${clipboard.label()} after it` : "Paste after it",
-          disabled: !clipboard.has(),
-          run: () => pages.paste(page.id),
-        },
-      ],
+      label: page.orientation === "landscape" ? "Portrait" : "Landscape",
+      run: () => pages.setOrientation(page.id, page.orientation === "landscape" ? "portrait" : "landscape"),
     },
-    { label: "Open local graph", icon: ic("lucide:share-2"), hint: "This page and what links to it", run: () => openGraph({ local: true, centre: page.id }) },
-    ...(extra.some((entry) => entry.run)
-      ? [{ label: "Export and import", icon: ic("lucide:external-link"), submenu: () => extra.filter((entry) => !entry.group) } as MenuEntry]
-      : []),
-    {
-      label: "More",
-      icon: ic("lucide:ellipsis"),
-      submenu: () => [
-        folder
-          ? { label: "Make it a plain page", run: () => pages.setFolderKind(page.id, "") }
-          : { label: "Make it a directory…", hint: "Project, Module, Epic…", run: () => directoryKindDialog(page) },
-        { group: "When printed" },
-        ...PAGE_ROLES.map((role) => ({
-          label: PAGE_ROLE_LABEL[role],
-          className: page.role === role ? "on" : "",
-          run: () => pages.setRole(page.id, role),
-        })),
-        {
-          label: page.orientation === "landscape" ? "Portrait" : "Landscape",
-          run: () => pages.setOrientation(page.id, page.orientation === "landscape" ? "portrait" : "landscape"),
-        },
-        { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
-      ],
-    },
+    { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
   ];
   return platformMenu([pageRef(page.id)], "pages", {
     own,
-    exclude: ["core.duplicate"],
+    // The page's own Duplicate and "Export this page and its sub-pages…" stand for the shared ones.
+    exclude: ["core.duplicate", ...(extra.some((entry) => entry.run) ? ["core.export"] : [])],
+    compact: { move, export: extra.filter((entry) => !entry.group), more },
     danger: [
       {
         label: under ? `Delete, with the ${under} inside…` : "Delete…",
@@ -972,19 +951,19 @@ export function pageTreeButtons(): HTMLElement[] {
   return [
     h("button.side__btn", {
       html: iconSvg("lucide:list-checks", 14),
-      class: picking ? "is-on" : "",
+      class: picking ? "is-on" : "side__btn--quiet",
       title: picking ? "Done selecting (Esc)" : "Select several pages and files (or Ctrl-click / Shift-click)",
       "aria-label": "Select several",
       "aria-pressed": picking ? "true" : "false",
       onClick: () => setSelectMode(!picking, "pages"),
     }),
-    h("button.side__btn", {
+    h("button.side__btn.side__btn--quiet", {
       html: iconSvg("lucide:list-tree", 14),
       title: "Fold or unfold every directory",
       "aria-label": "Fold or unfold every directory",
       onClick: () => pages.setAllCollapsed(collapsedPages().size === 0),
     }),
-    h("button.side__btn", {
+    h("button.side__btn.side__btn--quiet", {
       html: iconSvg("lucide:list", 14),
       class: outlineShown() ? "is-on" : "",
       title: outlineShown() ? "Hide the headings under the open page" : "Show the headings under the open page",

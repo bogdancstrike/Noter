@@ -38,7 +38,8 @@
   --muted: #8b96a4;
 
   --accent: #7b96ff;
-  --accent-dim: #2c3a6b;
+  /* Softer than a solid blue: chosen rows and menu entries (U6). */
+  --accent-dim: #273256;
   /* Dark ink on the light dark-theme accent: white on it is 2.7:1. */
   --accent-ink: #111418;
   --accent-soft: rgba(109, 139, 255, 0.16);
@@ -96,6 +97,34 @@
   --radius-lg: 10px;
   --control-h: 28px;
   --speed: 120ms;
+
+  /* Scales (UX audit 2, U1). New and touched rules take their sizes from
+     these rather than one-off numbers, so spacing, type and corners
+     keep one rhythm across the chrome and the page. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  /* Chrome type: labels, small, body, emphasis, view titles. */
+  --fs-label: 10.5px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-title: 15px;
+  --radius-sm: 4px;
+  --radius-menu: 8px;
+  /* One row height for menus, tree rows and list rows. */
+  --row-h: 28px;
+  /* The readable column on the page: the sheet fills the document area,
+     its text stops growing at this width and centres (U4). */
+  --measure: 900px;
+  /* A chosen row (the open page, a menu's active entry): a soft accent
+     wash rather than a solid block of colour (U6). */
+  --selected: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  --selected-ink: var(--text);
 }
 
 :root[data-theme="light"] {
@@ -465,9 +494,9 @@ body.sidebar-hidden #sidebar {
   overflow: auto;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-menu);
   box-shadow: var(--shadow);
-  padding: 4px;
+  padding: var(--space-1);
   z-index: 120;
 }
 
@@ -481,8 +510,9 @@ body.sidebar-hidden #sidebar {
   color: var(--text);
   font: inherit;
   text-align: left;
-  padding: 6px 9px;
-  border-radius: 3px;
+  min-height: var(--row-h);
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-sm);
   cursor: default;
 }
 
@@ -515,7 +545,7 @@ body.sidebar-hidden #sidebar {
 .pop hr {
   border: 0;
   border-top: 1px solid var(--line);
-  margin: 4px 2px;
+  margin: var(--space-1) calc(-1 * var(--space-1));
 }
 
 .pop .danger {
@@ -705,10 +735,11 @@ body.sidebar-hidden #sidebar {
   line-height: var(--page-leading, 1.62);
 }
 
+/* The title area: breadcrumb, title, one quiet meta line, properties.
+   No rule under it: the space does the separating (U2). */
 .sheet__head {
-  border-bottom: 1px solid var(--ink-line);
-  padding-bottom: 12px;
-  margin-bottom: 18px;
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 .sheet__title {
@@ -742,8 +773,11 @@ body.sidebar-hidden #sidebar {
   padding: 1px 0;
 }
 
-.blk--on,
-.blk:focus-within {
+/* Writing in a block leaves it as text: no band behind it (U3). A block
+   is washed only while its own menu is open or its handle has the
+   keyboard focus, so you can see which block the menu acts on. */
+.blk:has(> .blk__gutter > [aria-expanded="true"]),
+.blk:has(> .blk__gutter > :focus-visible) {
   background: var(--page-tint);
 }
 
@@ -2454,6 +2488,31 @@ input[type="range"]:focus-visible {
   font-size: 11.5px;
 }
 
+/* U21: the one way out of a full-screen view, an × at the top right. */
+.view__close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.view__close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.view__close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* Controls on the paper take the paper's colours rather than the
    chrome's, wherever a toolbar has not said otherwise. `:where` keeps
    these at the specificity of the plain rules above, so every
@@ -2780,6 +2839,22 @@ input[type="range"]:focus-visible {
 
 .cover__label {
   font-weight: 600;
+}
+
+/* The cover reads as the title page it prints as: its fields are text
+   until pointed at or focused, as in the Contents block (U7). */
+.cover .blk__input {
+  background: transparent;
+  border-color: transparent;
+}
+
+.cover .blk__input:hover {
+  border-color: var(--ink-line);
+}
+
+.cover .blk__input:focus {
+  background: var(--paper);
+  border-color: var(--accent);
 }
 
 .cover__field .btn {

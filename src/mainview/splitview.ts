@@ -32,6 +32,7 @@
  */
 import { blockMarkup } from "../shared/blocks";
 import { isCanvasPage } from "../shared/canvas";
+import { pageWordCount } from "../shared/document";
 import { pageTrail } from "../shared/embeds";
 import { iconSvg } from "../shared/icons";
 import {
@@ -70,6 +71,7 @@ import { dragging } from "./dnd";
 import { clear, h, menu, type MenuEntry } from "./dom";
 import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
+import { pageBadgeText } from "./pagebadges";
 import { noteLabel, onNoteChange, paint, plannerOpen, state, studioOpen, tabs, type Session } from "./state";
 
 /** What a drag that can split carries. */
@@ -487,7 +489,12 @@ function paintPreviews(now: PaneLayout): void {
   }
 }
 
-/** A page as it prints, on a sheet that looks like the editor's. */
+/**
+ * A page as it prints, on a sheet laid out like the editor's: the same
+ * header (title and the "Page 2 of 5 · 120 words" line), margins, column
+ * and type scale (U19). It stays a drawing, not a second editor (see the
+ * top of this file); a click makes the pane the editing one.
+ */
 function previewSheet(note: Session, page: DocPage): HTMLElement {
   if (isCanvasPage(page)) {
     return h(
@@ -503,10 +510,21 @@ function previewSheet(note: Session, page: DocPage): HTMLElement {
     .join("\n")
     // The editor's own elements carry these ids; the copy must not.
     .replace(/\sid="/g, ' data-id="');
+  const index = note.doc.pages.findIndex((each) => each.id === page.id);
+  const words = pageWordCount(page);
   return h(
     "article.sheet.pane__sheet",
     { class: page.orientation === "landscape" ? "sheet--landscape" : "" },
-    h("header.sheet__head", {}, h("h1.sheet__title", { text: page.title || "Untitled page" })),
+    h(
+      "header.sheet__head",
+      {},
+      h("h1.sheet__title", { text: page.title || "Untitled page" }),
+      h(
+        "div.sheet__meta",
+        {},
+        h("span", {}, `Page ${index + 1} of ${note.doc.pages.length} · ${words} word${words === 1 ? "" : "s"}`, h("span.sheet__badges", { text: pageBadgeText(page, note.doc) })),
+      ),
+    ),
     h("div.embed__body.rt.pane__markup", { html: markup }),
   );
 }

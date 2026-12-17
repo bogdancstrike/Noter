@@ -149,7 +149,7 @@ describe("running", () => {
     await runResolved(cmd("t.fail2", "Reject", { run: async () => Promise.reject("plain") }));
     error.mockRestore();
     // The toast comes from a lazily imported dom.ts.
-    for (let i = 0; i < 50 && document.querySelectorAll(".toast").length < 2; i++) await new Promise((r) => setTimeout(r, 5));
+    for (let i = 0; i < 400 && document.querySelectorAll(".toast").length < 2; i++) await new Promise((r) => setTimeout(r, 5));
     const texts = [...document.querySelectorAll(".toast")].map((el) => el.textContent);
     expect(texts).toEqual(["Explode: boom", "Reject: plain"]);
   });

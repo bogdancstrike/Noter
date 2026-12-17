@@ -1,0 +1,288 @@
+import { afterEach, beforeAll, expect, test } from "bun:test";
+import { $, $$, backend, boot, click, settle, until } from "../../test/app";
+import { openPages } from "../../test/helpers/blockviews";
+import { heading, newPage, paragraph } from "../shared/document";
+import type { DocPage } from "../shared/types";
+import { closeHoverPreview, setOpenToSide } from "./hoverpreview";
+import { state } from "./state";
+
+beforeAll(boot);
+
+let host: HTMLElement;
+
+afterEach(() => {
+  closeHoverPreview();
+  setOpenToSide(null);
+  host?.remove();
+  backend.reset();
+});
+
+/** Links in a box of their own on <body>: the preview works on any link in the window. */
+function links(html: string): HTMLElement {
+  host = document.createElement("div");
+  host.id = "hp-host";
+  host.innerHTML = html;
+  document.body.appendChild(host);
+  return host;
+}
+
+function over(target: Element, ctrl = true, init: MouseEventInit = {}): void {
+  target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, ctrlKey: ctrl, ...init }));
+}
+
+function keyOn(type: "keydown" | "keyup", key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+  const event = new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...init });
+  document.body.dispatchEvent(event);
+  return event;
+}
+
+const pop = () => document.querySelector<HTMLElement>(".hoverpreview");
+
+let parent: DocPage;
+let target: DocPage;
+let long: DocPage;
+
+beforeAll(async () => {
+  await boot();
+  parent = newPage("Design", [paragraph("top")]);
+  target = newPage("Services", [heading("Overview"), paragraph("The <b>services</b> we run."), paragraph('<a href="#pgnowhere">inner</a>')], "content", 1);
+  long = newPage("", Array.from({ length: 15 }, (_, at) => paragraph(`line ${at}`)));
+  await openPages([parent, target, long, newPage("Empty", [])]);
+});
+
+test("Ctrl over a page link shows the page: title, trail, first blocks, Open", async () => {
+  const root = links(`<a id="l1" href="#${target.id}">Services</a> <span id="plain">text</span>`);
+  over($("#l1", root));
+  const preview = pop()!;
+  expect(preview).not.toBeNull();
+  expect(preview.getAttribute("aria-label")).toBe("Preview of Services");
+  expect($(".hoverpreview__title", preview).textContent).toBe("Services");
+  expect($(".hoverpreview__trail", preview).textContent).toBe("Design");
+  expect($(".hoverpreview__body", preview).textContent).toContain("Overview");
+  expect($(".hoverpreview__body", preview).innerHTML).toContain("<b>services</b>");
+  expect($$(".hoverpreview__actions button", preview).map((b) => b.textContent?.trim())).toEqual(["Open"]);
+  // Placed under the link, inside the window.
+  expect(preview.style.width).toBe(`${Math.min(420, window.innerWidth - 16)}px`);
+
+  // A link inside the preview is not followed from there.
+  const inner = $(".hoverpreview__body a", preview);
+  const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
+  inner.dispatchEvent(clickEvent);
+  expect(clickEvent.defaultPrevented).toBe(true);
+  const onText = new MouseEvent("click", { bubbles: true, cancelable: true });
+  $(".hoverpreview__body", preview).dispatchEvent(onText);
+  expect(onText.defaultPrevented).toBe(false);
+  // Hovering inside the preview changes nothing.
+  over(inner);
+  expect(pop()).toBe(preview);
+
+  click($(".hoverpreview__actions button", preview));
+  await settle();
+  expect(pop()).toBeNull();
+  expect(state.pageId).toBe(target.id);
+});
+
+test("no Ctrl, no preview; pressing Ctrl over the link shows it, releasing it closes it", async () => {
+  const root = links(`<a id="l1" href="#${target.id}">Services</a>`);
+  over($("#l1", root), false);
+  expect(pop()).toBeNull();
+  keyOn("keydown", "Shift");
+  expect(pop()).toBeNull();
+  keyOn("keydown", "Control", { repeat: true }); // a held key repeating: not a new press
+  expect(pop()).toBeNull();
+  keyOn("keydown", "Control");
+  expect(pop()).not.toBeNull();
+  // Pressing again on the same link keeps the same preview.
+  const first = pop();
+  keyOn("keydown", "Control");
+  expect(pop()).toBe(first);
+  keyOn("keyup", "Shift");
+  expect(pop()).not.toBeNull();
+  keyOn("keyup", "Control");
+  expect(pop()).toBeNull();
+});
+
+test("Esc closes the preview, and is not passed on", async () => {
+  const root = links(`<a id="l1" href="#${target.id}">S</a>`);
+  over($("#l1", root));
+  const esc = keyOn("keydown", "Escape");
+  expect(esc.defaultPrevented).toBe(true);
+  expect(pop()).toBeNull();
+  // With nothing open, Esc is someone else's.
+  expect(keyOn("keydown", "Escape").defaultPrevented).toBe(false);
+});
+
+test("leaving the link closes it after a grace; reaching the popover or the link again keeps it", async () => {
+  const root = links(`<a id="l1" href="#${target.id}">S</a> <span id="away">away</span>`);
+  over($("#l1", root));
+  const preview = pop()!;
+  over($("#away", root), false);
+  // Back on the link before the grace ends.
+  over($("#l1", root), false);
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  expect(pop()).toBe(preview);
+
+  over($("#away", root), false);
+  preview.dispatchEvent(new MouseEvent("pointerenter"));
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  expect(pop()).toBe(preview);
+  // Ctrl let go with the pointer in the popover: it stays.
+  keyOn("keyup", "Control");
+  expect(pop()).toBe(preview);
+  preview.dispatchEvent(new MouseEvent("pointerleave"));
+  await until(() => !pop(), 1000);
+
+  // Leaving the window altogether.
+  over($("#l1", root));
+  document.body.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: $("#away", root) }));
+  expect(pop()).not.toBeNull();
+  document.body.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: null }));
+  await until(() => !pop(), 1000);
+  // Pointer gone and nothing open: nothing to do.
+  document.body.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: null }));
+  over($("#away", root), false);
+});
+
+test("scrolling, losing focus or resizing the window closes it; scrolling inside it does not", async () => {
+  const root = links(`<a id="l1" href="#${target.id}">S</a>`);
+  over($("#l1", root));
+  $(".hoverpreview__scroll").dispatchEvent(new Event("scroll"));
+  expect(pop()).not.toBeNull();
+  document.body.dispatchEvent(new Event("scroll"));
+  expect(pop()).toBeNull();
+  document.body.dispatchEvent(new Event("scroll")); // nothing open
+  over($("#l1", root));
+  window.dispatchEvent(new Event("blur"));
+  expect(pop()).toBeNull();
+  over($("#l1", root));
+  window.dispatchEvent(new Event("resize"));
+  expect(pop()).toBeNull();
+});
+
+test("what a link can point at: a deleted page, a title, a block, a tagged row, another note", async () => {
+  state.path = "/home/me/notes/work/plan.noter.html";
+  try {
+    const block = target.blocks[1]!;
+    const root = links(
+      [
+        `<a id="gone" href="#pgdeleted">@Old page</a>`,
+        `<a id="gone2" href="#pgdeleted"></a>`,
+        `<a id="wiki" href="#wiki:services">services</a>`,
+        `<a id="wikimiss" href="#wiki:No%20Such">No Such</a>`,
+        `<a id="block" href="#${block.id}">block</a>`,
+        `<a id="noblock" href="#zzz">nothing</a>`,
+        `<div id="row" data-preview-page="${long.id}"><span id="rowchild">row</span></div>`,
+        `<div id="rowgone" data-preview-page="pgmissing">gone</div>`,
+        `<a id="file" href="file:///home/me/vault/Other%20note.md">other</a>`,
+        `<a id="badfile" href="file:///%E0%A4%A.md">bad</a>`,
+        `<a id="rel" href="../shared/./ideas.md?x=1#top">rel</a>`,
+        `<a id="abs" href="/srv/notes/a.canvas">abs</a>`,
+        `<a id="web" href="https://example.com/a.md">web</a>`,
+        `<a id="pic" href="picture.png">pic</a>`,
+        `<a id="empty" href="#">empty</a>`,
+      ].join(" "),
+    );
+    over($("#gone", root));
+    expect($(".hoverpreview__title").textContent).toBe("Old page");
+    expect(pop()!.textContent).toContain("This page has been deleted.");
+    over($("#gone2", root));
+    expect($(".hoverpreview__title").textContent).toBe("Page");
+
+    over($("#wiki", root));
+    expect($(".hoverpreview__title").textContent).toBe("Services");
+    over($("#wikimiss", root));
+    expect(pop()!.textContent).toContain("No page is called “No Such” yet.");
+    expect(pop()!.querySelector(".hoverpreview__actions button")).toBeNull();
+
+    over($("#block", root));
+    expect($(".hoverpreview__body").textContent).toContain("we run");
+    expect($(".hoverpreview__body").textContent).not.toContain("Overview");
+
+    closeHoverPreview();
+    over($("#noblock", root));
+    expect(pop()).toBeNull();
+
+    over($("#rowchild", root));
+    expect($(".hoverpreview__title").textContent).toBe("Untitled page");
+    expect($(".hoverpreview__more").textContent).toBe("… and 3 more blocks");
+    closeHoverPreview();
+    over($("#rowgone", root));
+    expect(pop()).toBeNull();
+
+    over($("#file", root));
+    expect($(".hoverpreview__title").textContent).toBe("Other note.md");
+    expect($(".hoverpreview__trail").textContent).toBe("/home/me/vault");
+    expect(pop()!.textContent).toContain("A note in the vault. Open it to read it.");
+    backend.on("openFile", () => ({ doc: null, path: null, format: "html", message: "" }));
+    click($(".hoverpreview__actions button"));
+    await until(() => backend.callsTo("openFile").length === 1);
+    expect(backend.callsTo("openFile")[0]).toEqual({ path: "/home/me/vault/Other note.md" });
+
+    closeHoverPreview();
+    over($("#badfile", root));
+    expect(pop()).toBeNull();
+    over($("#rel", root));
+    expect($(".hoverpreview__trail").textContent).toBe("/home/me/notes/shared");
+    expect($(".hoverpreview__title").textContent).toBe("ideas.md");
+    over($("#abs", root));
+    expect($(".hoverpreview__title").textContent).toBe("a.canvas");
+    closeHoverPreview();
+    for (const id of ["#web", "#pic", "#empty"]) {
+      over($(id, root));
+      expect(pop()).toBeNull();
+    }
+
+    // With no file of its own, a relative link has nowhere to start from.
+    state.path = null;
+    over($("#rel", root));
+    expect(pop()).toBeNull();
+  } finally {
+    state.path = null;
+  }
+});
+
+test("a page with no blocks says so; with split view, Open to the side is offered", async () => {
+  const empty = state.doc.pages.find((p) => p.title === "Empty")!;
+  empty.blocks = [];
+  const side: [string, string | null][] = [];
+  setOpenToSide((pageId, blockId) => side.push([pageId, blockId]));
+  const root = links(`<a id="e" href="#${empty.id}">Empty</a>`);
+  over($("#e", root));
+  expect($(".hoverpreview__empty").textContent).toBe("This page is empty.");
+  const buttons = $$(".hoverpreview__actions button");
+  expect(buttons.map((b) => b.textContent?.trim())).toEqual(["Open", "Open to the side"]);
+  click(buttons[1]!);
+  expect(side).toEqual([[empty.id, null]]);
+  expect(pop()).toBeNull();
+});
+
+test("the popover goes above a link near the bottom, and is clamped when there is room on neither side", async () => {
+  const root = links(`<a id="l1" href="#${target.id}">S</a>`);
+  const link = $("#l1", root);
+  const height = Math.min(320, window.innerHeight - 16);
+  const at = (top: number, bottom: number, left = 5) =>
+    (link.getBoundingClientRect = () => ({ top, bottom, left, right: left + 40, width: 40, height: bottom - top, x: left, y: top, toJSON() {} }) as DOMRect);
+
+  at(10, 30);
+  over(link);
+  expect(pop()!.style.top).toBe("36px");
+  expect(pop()!.style.left).toBe("8px");
+  closeHoverPreview();
+
+  at(window.innerHeight - 30, window.innerHeight - 10, window.innerWidth);
+  over(link);
+  expect(pop()!.style.top).toBe(`${window.innerHeight - 30 - 6 - height}px`);
+  expect(pop()!.style.left).toBe(`${window.innerWidth - 8 - Math.min(420, window.innerWidth - 16)}px`);
+  closeHoverPreview();
+
+  // A window too short for either: pinned to the bottom margin.
+  const inner = window.innerHeight;
+  Object.defineProperty(window, "innerHeight", { value: 400, configurable: true });
+  try {
+    at(150, 170);
+    over(link);
+    expect(pop()!.style.top).toBe(`${400 - 8 - 320}px`);
+  } finally {
+    Object.defineProperty(window, "innerHeight", { value: inner, configurable: true });
+  }
+});

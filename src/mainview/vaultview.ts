@@ -281,7 +281,8 @@ function render(host: HTMLElement): void {
     h(
       "div.vault__head.side__head",
       {},
-      h("span.vault__name", { text: root ? baseName(root) : "Notes", title: root || "No vault folder" }),
+      // The vault's own name is the heading of its group in the tree (U22: shown once).
+      h("span.vault__name", { text: "Explorer", title: root || "No vault folder" }),
       h(
         "span.vault__tools",
         { role: "toolbar", "aria-label": "Explorer" },
@@ -325,9 +326,12 @@ function render(host: HTMLElement): void {
       h("button.btn.btn--quiet.vault__pick", { text: "Choose a folder…", onClick: () => void changeFolder() }),
     );
   } else if (!listing.tree.length) {
-    tree.append(h("p.vault__empty", { text: "No notes here yet. Save a note into this folder, or make one with +." }));
+    tree.append(
+      h("div.explorer__group", { text: baseName(listing.root), role: "presentation", title: listing.root }),
+      h("p.vault__empty", { text: "No notes here yet. Save a note into this folder, or make one with +." }),
+    );
   } else {
-    if (outside.length) tree.append(h("div.explorer__group", { text: baseName(listing.root), role: "presentation", title: listing.root }));
+    tree.append(h("div.explorer__group", { text: baseName(listing.root), role: "presentation", title: listing.root }));
     // Below the last row: back to the vault's top folder.
     const top = listing.root;
     tree.addEventListener("dragover", (event) => {

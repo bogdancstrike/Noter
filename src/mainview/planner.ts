@@ -638,7 +638,8 @@ function barActions(): HTMLElement {
     ),
     foldGroup("Help", helpButton()),
     more,
-    tool({ id: "pl-done", icon: "lucide:check", label: "Done", hint: "Back to the page", keys: "Esc", keep: true, variant: "primary", run: () => planner.close() }),
+    // The same way out as every full-screen view: an × at the far right, "Close (Esc)".
+    tool({ id: "pl-done", icon: "lucide:x", label: "Close the planner", hint: "Close", keys: "Esc", iconOnly: true, keep: true, run: () => planner.close() }),
   );
   return roving(row);
 }

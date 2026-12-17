@@ -226,6 +226,9 @@ export function openDatePicker(anchor: HTMLElement, options: DatePickerOptions):
 
   paint();
   document.body.appendChild(element);
+  // Focusing the day inside `paint` came too early on opening: the
+  // picker was not in the page yet, so the focus went nowhere.
+  if (options.focus) element.querySelector<HTMLElement>(".dp__day--focus")?.focus();
   // Under the field, kept on screen.
   const box = anchor.getBoundingClientRect();
   const width = element.offsetWidth;

@@ -233,3 +233,53 @@
 .vault__row.is-dirty .vault__label {
   font-style: italic;
 }
+
+/* ------------------------------------------------------------------
+   UX audit 2 (docs/UX-AUDIT.md)
+   ------------------------------------------------------------------ */
+
+/* U8: one chosen row. With the open note's pages shown under it, the
+   open page is the chosen row; the note's own row only carries a
+   stronger label, not a second block of colour. */
+.vault__row--on[aria-expanded="true"]:not(.is-selected) {
+  background: none;
+}
+
+.vault__row--on[aria-expanded="true"]:not(.is-selected):hover {
+  background: var(--hover);
+}
+
+.vault__row--on[aria-expanded="true"] .vault__label {
+  font-weight: 600;
+}
+
+/* U9: the explorer's head carries Add and ⋯ at rest; the rarer toggles
+   (select several, fold all, headings) show while the pointer is in the
+   sidebar or the keyboard is in its head, and whenever they are working
+   (select mode on). */
+.vault__head .side__btn--quiet {
+  opacity: 0;
+  transition: opacity var(--speed) ease;
+}
+
+#sidebar:hover .vault__head .side__btn--quiet,
+.vault__head:focus-within .side__btn--quiet {
+  opacity: 1;
+}
+
+/* The head's "on" toggles are marked by their icon colour, not a filled
+   square that reads as a pressed tab. */
+.vault__head .side__btn.is-on {
+  background: none;
+  color: var(--accent);
+}
+
+.vault__head .side__btn.is-on:hover {
+  background: var(--hover);
+}
+
+/* The quiet toggles sit first, so at rest the head reads "NOTER … + ⋯"
+   with no hole where they wait. */
+.vault__head .vault__tools > .side__btn--quiet {
+  order: -1;
+}

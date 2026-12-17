@@ -251,6 +251,12 @@ export interface CoreOps {
   moveFilesInto(paths: string[]): void | Promise<void>;
   duplicatePages(roots: string[]): void;
   exportPages(roots: string[]): void;
+  /**
+   * Exports pages and whole notes of any note, open or only on disk (the
+   * workspace reads them). Optional: without it, Export takes pages of
+   * the note in front only.
+   */
+  exportRefs?(refs: ItemRef[]): void | Promise<void>;
   /** Puts text on the clipboard; `what` names it in the toast ("2 links"). */
   copyText(text: string, what: string): void | Promise<void>;
   /** A page (or block) as a link to paste: `[[Title]]`. */
@@ -403,8 +409,9 @@ export function coreActions(ops: CoreOps): Action[] {
       title: "Export…",
       hint: "Markdown, a note, PDF or Word",
       keywords: "save markdown pdf word",
-      appliesTo: pagesOnly,
-      run: (ctx) => ops.exportPages(roots(ctx)),
+      // Pages of the note in front go through the branch dialog; pages and notes of any other note are read first.
+      appliesTo: (ctx) => pagesOnly(ctx) || (!!ops.exportRefs && ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === "page" || ref.kind === "note")),
+      run: (ctx) => (pagesOnly(ctx) ? ops.exportPages(roots(ctx)) : ops.exportRefs!(ctx.selection)),
     },
     {
       id: "core.copy",

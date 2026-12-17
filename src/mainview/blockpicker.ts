@@ -214,7 +214,7 @@ function preview(choice: Choice): () => HTMLElement {
       const root = paper.attachShadow({ mode: "open" });
       css ??= printCss(state.doc.print);
       root.innerHTML = `<style>${css}
-        :host { display: block; }
+        :host { display: block; --paper: #ffffff; --ink: #1f2937; --ink-dim: #5a6a80; --ink-line: #e2e8f0; color-scheme: light; }
         .bp { padding: 2px 4px; font-size: 13px; line-height: 1.5; color: #1f2937; max-height: 240px; overflow: hidden; }
         .bp svg { max-width: 100%; height: auto; }
         .bp h1, .bp h2, .bp h3, .bp h4 { margin: 0.2em 0; }

@@ -22,6 +22,7 @@ import { wirePick } from "./itemactions";
 import { workspaceOccurrences } from "./workspace";
 import { sameNote } from "../shared/itemref";
 import type { WorkspaceOccurrence } from "../shared/types";
+import { itemBacklinks, type ItemBacklink } from "../shared/workspaceindex";
 import { reveal } from "./reveal";
 import { edit, pages, state } from "./state";
 
@@ -287,21 +288,45 @@ function fillRemote(holder: HTMLElement, page: DocPage, section: HTMLElement): v
     });
 }
 
+/**
+ * Rows for the cards, tasks, shapes and drawing elements of this note
+ * that link here (a `[[link]]` or a plain @mention in a task's name):
+ * each reveals the item itself, and picks like an explorer row.
+ */
+function itemRows(list: ItemBacklink[]): HTMLElement[] {
+  return list.map((entry) => {
+    const pageTitle = state.doc.pages.find((other) => other.id === entry.pageId)?.title || "Untitled";
+    const row = h(
+      "button.links__row",
+      { title: `${entry.feature} on ${pageTitle} (Ctrl click to select it; right-click for more)`, dataset: { previewPage: entry.pageId } },
+      h("span.links__page", { text: `${pageTitle} › ${entry.label || entry.feature}` }),
+      h("span.links__text", { text: snippet(entry.kind === "mention" && !entry.text.startsWith("@") ? `@${entry.text}` : entry.text) }),
+    );
+    const ref = { kind: "block" as const, note: entry.note, pageId: entry.pageId, blockId: entry.blockId, item: entry.item };
+    wirePick(row, ref, "backlinks", () => void reveal(ref, entry.text.trim() ? { highlight: entry.text } : {}));
+    return row;
+  });
+}
+
 export function linksPanel(page: DocPage): HTMLElement | null {
-  const linked = backlinks(state.doc, page.id);
+  // Cards, tasks and shapes that link here get their own rows (they reveal the item), so their blocks are not listed twice.
+  const items = itemBacklinks(state.doc, activeNoteKey(), page.id);
+  const itemBlocks = new Set(items.map((entry) => entry.blockId));
+  const linked = backlinks(state.doc, page.id).filter((entry) => !itemBlocks.has(entry.block.id));
   const mentions = unlinkedMentions(state.doc, page.id);
   const section = h("section.links", { "aria-label": "Links to this page" });
   const remote = h("div.links__remote");
-  if (!linked.length && !mentions.length) {
+  if (!linked.length && !mentions.length && !items.length) {
     // Only links from other notes, if any: shown once the index answers.
     section.hidden = true;
     section.append(remote);
     fillRemote(remote, page, section);
     return section;
   }
-  if (linked.length) {
+  const places = linked.length + items.length;
+  if (places) {
     section.append(
-      h("h3.links__head", { text: `Linked from ${linked.length} place${linked.length === 1 ? "" : "s"}` }),
+      h("h3.links__head", { text: `Linked from ${places} place${places === 1 ? "" : "s"}` }),
       ...linked.map((entry) =>
         h(
           "button.links__row",
@@ -312,6 +337,7 @@ export function linksPanel(page: DocPage): HTMLElement | null {
           h("span.links__text", { text: snippet(entry.text) }),
         ),
       ),
+      ...itemRows(items),
     );
   }
   if (mentions.length) {

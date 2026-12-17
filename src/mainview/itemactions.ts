@@ -62,6 +62,14 @@ export interface MenuParts {
   danger?: MenuEntry[];
   /** Shared action ids to leave out (the feature's own entries cover them). */
   exclude?: string[];
+  /**
+   * A short menu (the explorer's page rows, docs/UX-AUDIT.md U15): past
+   * the lead verbs and `own`, the shared actions go one level down, by
+   * group, with the feature's rarer entries: "Move and copy ›" (organise:
+   * Move into…, with `move`), "Export ›" (share: Export…, Publish…, with
+   * `export`) and "More ›" (graphs, analytics, find, plugins, with `more`).
+   */
+  compact?: { move?: MenuEntry[]; export?: MenuEntry[]; more?: MenuEntry[] };
 }
 
 /** Drops separators at either end and doubled ones. */
@@ -100,6 +108,26 @@ export function platformMenu(refs: readonly ItemRef[], surface: Surface, parts: 
     return own ? [own] : plan.lead.filter((action) => leadSlot(action) === slot).map(entry);
   });
   const sep: MenuEntry = { separator: true };
+  const danger = parts.danger ?? plan.danger.map(entry);
+  if (parts.compact) {
+    const shared = [...plan.inline, ...plan.more];
+    const of = (test: (action: Action) => boolean) => shared.filter(test).map(entry);
+    const fold = (label: string, icon: string, first: MenuEntry[], rest: MenuEntry[] = []): MenuEntry[] => {
+      const items = tidy([...first, sep, ...rest]);
+      return items.length ? [{ label, icon: iconSvg(icon, 14), submenu: () => items }] : [];
+    };
+    return tidy([
+      ...(parts.heading ? [{ group: parts.heading } as MenuEntry] : []),
+      ...lead,
+      sep,
+      ...tidy(parts.own ?? []),
+      ...fold("Move and copy", "lucide:move", parts.compact.move ?? [], of((action) => action.group === "organise")),
+      ...fold("Export", "lucide:download", of((action) => action.group === "share"), parts.compact.export),
+      ...fold("More", "lucide:ellipsis", of((action) => action.group !== "organise" && action.group !== "share"), parts.compact.more),
+      sep,
+      ...danger,
+    ]);
+  }
   const more: MenuEntry[] = plan.more.length ? [{ label: "More actions", icon: iconSvg("lucide:ellipsis", 14), submenu: () => plan.more.map(entry) }] : [];
   return tidy([
     ...(parts.heading ? [{ group: parts.heading } as MenuEntry] : []),
@@ -110,7 +138,7 @@ export function platformMenu(refs: readonly ItemRef[], surface: Surface, parts: 
     sep,
     ...tidy(parts.own ?? []),
     sep,
-    ...(parts.danger ?? plan.danger.map(entry)),
+    ...danger,
   ]);
 }
 
@@ -143,7 +171,7 @@ export function wirePick(el: HTMLElement, ref: ItemRef, surface: Surface, open: 
     event.preventDefault();
     event.stopPropagation();
     const refs = menuRefs(ref);
-    menuAt(event.clientX, event.clientY, platformMenu(refs, surface, { own: extra(), heading: refs.length > 1 ? `${describeRefs(refs)} selected` : undefined }));
+    menuAt(event.clientX, event.clientY, platformMenu(refs, surface, { own: extra(), heading: refs.length > 1 ? `${describePicks(refs)} selected` : undefined }));
   });
 }
 
@@ -186,6 +214,16 @@ function siteOf(ref: ItemRef): ItemSite | null {
     (link) => link.to.kind !== "mention" || mentionPrefixes(link.to.text).some((prefix) => allNotes().some((note) => !!pageByTitle(note.doc, prefix))),
   );
   return { session, label: item.label, noun: item.noun, links };
+}
+
+/** "2 cards, 1 page": `describeRefs` with each card, task or shape called what it is (open notes). */
+export function describePicks(refs: readonly ItemRef[]): string {
+  return describeRefs(refs, (ref) => {
+    if (!isItemRef(ref)) return null;
+    const session = sessionFor(ref.note);
+    const found = session ? findBlock(session.doc, ref.blockId) : null;
+    return found ? itemNoun(found.block) : null;
+  });
 }
 
 const fileStem = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.noter\.(html|json)$/i, "").replace(/\.(md|markdown)$/i, "");

@@ -331,12 +331,15 @@ const NOUN: Record<ItemKind, string> = {
   tag: "tag",
 };
 
-/** "3 pages", "2 pages, 1 file", "1 folder": what a set of refs is, by kind. */
-export function describeRefs(refs: readonly ItemRef[]): string {
+/**
+ * "3 pages", "2 pages, 1 file", "1 folder": what a set of refs is, by
+ * kind. Items count as "item" unless `itemNoun` names them ("2 cards").
+ */
+export function describeRefs(refs: readonly ItemRef[], itemNoun?: (ref: ItemRef) => string | null): string {
   const counts = new Map<string, number>();
   for (const ref of refs) {
-    // A card or a task is an "item", not the block it sits in.
-    const noun = ref.kind === "block" && ref.item ? "item" : NOUN[ref.kind];
+    // A card or a task is an "item", not the block it sits in ("card", "task" … when `itemNoun` knows).
+    const noun = ref.kind === "block" && ref.item ? (itemNoun?.(ref) ?? "item") : NOUN[ref.kind];
     counts.set(noun, (counts.get(noun) ?? 0) + 1);
   }
   if (!counts.size) return "Nothing";

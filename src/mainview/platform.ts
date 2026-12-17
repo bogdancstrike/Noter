@@ -20,7 +20,7 @@
 import { findItem } from "../shared/blockitems";
 import { newGraphPage } from "../shared/document";
 import { iconSvg } from "../shared/icons";
-import { describeRefs, hasNote, noteFileName, sameNote, type ItemRef, type NoteKey } from "../shared/itemref";
+import { hasNote, noteFileName, sameNote, type ItemRef, type NoteKey } from "../shared/itemref";
 import { ancestors, descendantCount, subtree } from "../shared/pagetree";
 import { plainText } from "../shared/richtext";
 import { actionBarFor, actionsFor, registerCoreActions, type ActionContext, type CoreOps } from "./actions";
@@ -32,8 +32,10 @@ import { reveal } from "./reveal";
 import { clearSelection, pruneSelection, selection, selectModeOn, setSelectMode, type Surface } from "./selection";
 import { moveSelectionInto } from "./sidebar";
 import { allNotes, pages, state, tabs, type Session } from "./state";
+import type { NoterDoc } from "../shared/types";
 import { movePathsInto, trashPaths } from "./vaultview";
-import { installItemActions, platformMenu } from "./itemactions";
+import { exportNotesDialog } from "./vaultops";
+import { describePicks, installItemActions, platformMenu } from "./itemactions";
 
 /* ------------------------------------------------------------------ *
  * Refs for what is open
@@ -97,7 +99,7 @@ export function currentContext(surface: Surface, refs: readonly ItemRef[] = sele
 /** The right-click menu over picked things (and the bar's "More"), in the order every menu uses (`platformMenu`). */
 export function selectionMenu(surface: Surface): MenuEntry[] {
   return platformMenu(selection(), surface, {
-    heading: `${describeRefs(selection())} selected`,
+    heading: `${describePicks(selection())} selected`,
     own: [{ label: "Clear the selection", shortcut: "Esc", keywords: "deselect none unselect", run: () => clearSelection(surface) }],
   });
 }
@@ -115,7 +117,7 @@ export function selectionBar(surface: Surface, selectAll?: () => void): HTMLElem
   return h(
     "div.selbar",
     { role: "toolbar", "aria-label": "Selected items" },
-    h("span.selbar__count", { "aria-live": "polite", text: none ? "Tick pages to select" : `${describeRefs(refs)} selected` }),
+    h("span.selbar__count", { "aria-live": "polite", text: none ? "Tick pages to select" : `${describePicks(refs)} selected` }),
     h("span.spacer"),
     ...buttons.map((button) =>
       h(`button.selbar__btn${button.danger ? ".selbar__btn--danger" : ""}`, {
@@ -300,6 +302,28 @@ export function installPlatform(hooks: PlatformHooks): void {
       for (const id of roots) pages.duplicate(id);
     },
     exportPages: (roots) => hooks.exportPages(roots),
+    exportRefs: (refs) => {
+      // One pick per note: its open tab's document when it is open, else its file (read by the dialog).
+      const picks: { note: NoteKey; title: string; pageIds: string[]; doc?: NoterDoc }[] = [];
+      for (const ref of refs) {
+        if (ref.kind !== "page" && ref.kind !== "note") continue;
+        let pick = picks.find((entry) => sameNote(entry.note, ref.note));
+        if (!pick) {
+          const session = sessionFor(ref.note);
+          pick = {
+            note: ref.note,
+            title: session?.doc.title || (ref.note.path ? noteFileName(ref.note.path) : "Untitled note"),
+            pageIds: [],
+            ...(session ? { doc: session.doc } : {}),
+          };
+          picks.push(pick);
+        }
+        // A whole note wins over some of its pages.
+        const whole = refs.some((other) => other.kind === "note" && sameNote(other.note, ref.note));
+        if (ref.kind === "page" && !whole) pick.pageIds.push(ref.pageId);
+      }
+      return exportNotesDialog(picks);
+    },
     copyText: async (text, what) => {
       try {
         await navigator.clipboard.writeText(text);

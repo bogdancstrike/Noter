@@ -34,7 +34,7 @@ describe("opening and closing", () => {
     expect($(".docs__kicker", page()).textContent).toBe(`Chapter 1 of ${CHAPTERS.length}`);
     await rafs();
     expect(document.activeElement).toBe(search());
-    click(byText("Close", "button", $(".setp__bar", page())));
+    click($(".view__close", $(".setp__bar", page())));
     expect(docsOpen()).toBe(false);
     expect(document.getElementById("docs-page")).toBeNull();
     closeDocs(); // twice is harmless

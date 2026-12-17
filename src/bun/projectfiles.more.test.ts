@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { toMspdi } from "../shared/mspdi";
 import { projectToCsv, starterProject } from "../shared/project";
 import { convertWithMpxj, isProjectFile, mppProjectDir, openProject, readProject, readProjectBytes } from "./projectfiles";
@@ -44,10 +44,6 @@ function workspace(options: { tools?: boolean; venv?: boolean } = {}): string {
   return dir;
 }
 
-function mppScratches(): string[] {
-  return readdirSync(tmpdir()).filter((name) => name.startsWith("noter-mpp-") && !name.startsWith("noter-mpp-test-"));
-}
-
 afterEach(() => {
   (Bun as { spawn: unknown }).spawn = realSpawn;
   process.chdir(realCwd);
@@ -71,14 +67,15 @@ describe("convertWithMpxj", () => {
 
   test("a ready environment's Python runs convert.py isolated, and the XML comes back", async () => {
     const dir = workspace({ tools: true, venv: true });
-    const before = mppScratches().length;
     stubSpawn([{ code: 0, write: true }]);
     const xml = await convertWithMpxj(join(dir, "plan.mpp"));
     expect(xml).toContain("<Project");
     expect(calls).toHaveLength(1);
     expect(calls[0]!.slice(0, 3)).toEqual([join(dir, "tools", "mpp", ".venv", "bin", "python"), "-I", join(dir, "tools", "mpp", "convert.py")]);
-    // The scratch folder for the XML is cleaned up.
-    expect(mppScratches().length).toBe(before);
+    // The scratch folder for the XML is cleaned up. (Its own path: other test
+    // files running at the same time make scratch folders of their own.)
+    const target = calls[0]!.at(-1)!;
+    expect(existsSync(dirname(target))).toBe(false);
   });
 
   test("when the environment fails, uv run is tried; Java and Log4j chatter is skipped in the message", async () => {
@@ -129,11 +126,15 @@ describe("reading binary plans and dropped bytes", () => {
 
   test("dropped bytes are read under their own name, from a scratch file that is removed", async () => {
     workspace();
-    const before = readdirSync(tmpdir()).filter((name) => name.startsWith("noter-drop-")).length;
+    const drops = () => new Set(readdirSync(tmpdir()).filter((name) => name.startsWith("noter-drop-")));
+    const before = drops();
     const csv = Buffer.from(projectToCsv(starterProject(MON))).toString("base64");
     const project = await readProjectBytes(csv, "dropped.csv");
     expect(project.tasks.length).toBe(starterProject(MON).tasks.length);
-    expect(readdirSync(tmpdir()).filter((name) => name.startsWith("noter-drop-")).length).toBe(before);
+    // No scratch file of ours is left (other test files, running at the same
+    // time, may hold one of their own for a moment: give those time to go).
+    for (let i = 0; i < 50 && [...drops()].some((name) => !before.has(name)); i++) await new Promise((r) => setTimeout(r, 20));
+    expect([...drops()].filter((name) => !before.has(name))).toEqual([]);
     // No name: taken as an .mpp, which needs tools/mpp here.
     await expect(readProjectBytes(csv, "")).rejects.toThrow("needs tools/mpp");
   });

@@ -29,7 +29,7 @@ import { iconSvg } from "../shared/icons";
 import { allTemplates, TEMPLATE_CATEGORIES, templateName, templateSource, type NoteTemplate } from "../shared/notetemplates";
 import { tildePath } from "../shared/paths";
 import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "../shared/types";
-import { clear, h, modal, toast } from "./dom";
+import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { allCommands } from "./commands";
@@ -716,7 +716,7 @@ export function openSettings(section: Section = lastSection): void {
       h("h1.setp__title", { text: "Settings" }),
       h("span.set__saved", { text: "Changes are saved as you make them." }),
       h("span.spacer"),
-      h("button.btn", { text: "Close", title: "Back to the note (Esc)", onClick: close }),
+      viewClose("Settings", close),
     ),
     h("div.set", {}, nav, body),
   );

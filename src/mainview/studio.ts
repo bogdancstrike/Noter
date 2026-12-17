@@ -2,7 +2,7 @@ import { findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import { setZoom, zoomBy, zoomToFit } from "./canvas";
 import { diagram } from "./diagramops";
-import { clear, h } from "./dom";
+import { clear, h, viewClose } from "./dom";
 import { formatShortcut } from "./keymap";
 import { state, studio } from "./state";
 import { mountStudioDrag } from "./studiodrag";
@@ -69,7 +69,7 @@ export function paintStudio(): void {
       }),
       h("button.btn.btn--tiny", { text: "+", title: `Zoom in (${formatShortcut("Mod+=")})`, onClick: () => zoomBy(1.1) }),
       h("button.btn.btn--tiny", { text: "Fit view", title: `Fit the diagram to the window (${formatShortcut("Mod+1")})`, onClick: zoomToFit }),
-      h("button.btn.btn--primary", { text: "Done", title: "Back to the page (Esc)", onClick: () => studio.close() }),
+      viewClose("the studio", () => studio.close()),
     ),
   );
 }

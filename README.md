@@ -163,17 +163,32 @@ anything takes you to the exact place, with the text highlighted.
   exports too.
 - **Explorer.** Expand a note to see its pages and headings. Select a
   heading to jump there, or use the filter to narrow the tree.
-- **Cards and tasks.** Board cards and plan tasks work like pages:
-  - `Ctrl`-click or `Shift`-click a card (or a base row) to add it to the selection.
-  - Right-click a card or task for the shared actions: **Open to the side**, **Open linked page** (the page a `[[link]]` or @mention in it names), **Show linked pages in the graph** and **Copy link**.
-  - Revealing a task opens the planner at that task.
+- **Cards, tasks, shapes and drawing elements** work like pages:
+  - `Ctrl`-click or `Shift`-click a card, a base row, a search result or
+    an Analytics row to add it to the selection; pick several tasks in
+    the planner, shapes in a diagram or elements in a drawing and they
+    join it too. The bar says what is picked ("2 cards, 1 page").
+  - Right-click any of them for the same menu, in the same order
+    everywhere: **Open**, **Open to the side**, **Open linked page**,
+    **Show in graph**, **Copy link**, then what the feature adds, then
+    **Delete** last. In a drawing: menu › **Actions for the selection…**
+  - Revealing a task opens the planner at that task; a shape opens the
+    diagram with it picked; an element opens the drawing at it.
 - **Go to anything** from the command palette (`Ctrl Shift P`):
-  - **Go to a card or task…**
+  - **Go to a card, task or shape…**
   - **Go to a board, plan or drawing…**
 - **One index.**
-  - **Find in notes** (`Ctrl Shift F`) also finds review comments and card descriptions. Opening a comment hit shows its thread.
-  - A `[[link]]` in a card, a task or a comment counts as a link in the graph and in backlinks.
-  - A page's **Linked from** list also shows links from other notes in the vault.
+  - **Find in notes** (`Ctrl Shift F`) also finds review comments and
+    card descriptions. Opening a comment hit shows its thread, and
+    **Replace** edits comments too (with the same preview and undo).
+  - A `[[link]]` in a card, a task, a shape, a drawing or a comment
+    counts as a link in the graph and in backlinks — and so does an
+    **@Page title** typed in a card title, a task name or a label.
+  - A page's **Linked from** list shows the cards, tasks and shapes that
+    link to it, and links from other notes in the vault.
+  - The graph's **Display › Boards and plans** draws each board, plan,
+    diagram and drawing as a ◆ joined to the pages its items link to.
+  - **Export…** works on pages of any note, open or not.
   - **Analytics › Overview** lists the pages with open review comments.
 
 ### Writing

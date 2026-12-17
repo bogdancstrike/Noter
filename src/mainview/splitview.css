@@ -184,8 +184,8 @@ body.split-resizing--column * {
   .pane__body .pane__preview {
     padding-inline: 8px;
   }
-  body .pane__body .pane__preview .sheet,
-  body:not(.page-paper) .pane__body .pane__preview .sheet {
+  /* On paper the preview's sheet narrows like the editor's. */
+  body.page-paper .pane__body .pane__preview .sheet {
     padding: 24px 16px 60px;
   }
 }
@@ -208,13 +208,20 @@ body:not(.page-paper) .pane__preview {
   background: var(--paper);
 }
 
+/* The same margins and readable column as the editor's sheet (shell.css),
+   so a page looks the same in either pane (U19). */
 body:not(.page-paper) .pane__preview .sheet {
   max-width: none;
   min-height: 100%;
   margin: 0;
   border-radius: 0;
   box-shadow: none;
-  padding: 36px clamp(20px, 5vw, 72px) 90px;
+  padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px clamp(56px, 6cqi, 88px);
+}
+
+body:not(.page-paper) .pane__preview > .sheet:not(.sheet--landscape) {
+  padding-left: max(clamp(56px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
+  padding-right: max(clamp(16px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
 }
 
 /* Not the active pane: a touch quieter, so the eye knows where typing goes. */
@@ -226,12 +233,32 @@ body:not(.page-paper) .pane__preview .sheet {
   user-select: text;
 }
 
+/* The editor's type scale and rhythm (.head, .para, .blk in index.css). */
+.pane__markup h2,
+.pane__markup h3,
+.pane__markup h4 {
+  margin: 14px 0 4px;
+  line-height: 1.35;
+}
+
 .pane__markup h2 {
-  font-size: 22px;
+  font-size: 1.6em;
+}
+
+.pane__markup h3 {
+  font-size: 1.3em;
+}
+
+.pane__markup h4 {
+  font-size: 1.1em;
 }
 
 .pane__markup p {
-  margin: 6px 0;
+  margin: 4px 0;
+}
+
+.pane__markup li + li {
+  margin-top: 2px;
 }
 
 .pane__canvas {

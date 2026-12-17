@@ -1,0 +1,463 @@
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { $, $$, backend, boot, byText, click, findByText, key, settle, type, until } from "../../test/app";
+import { runCommand } from "./commands";
+import { closeDocs, docsOpen } from "./docsview";
+import { installedPlugins } from "./plugins/host";
+import { settings } from "./settings";
+import { closeSettings, openSettings, settingsOpen } from "./settingsview";
+import { state, tabs } from "./state";
+import { DEFAULT_LOOK } from "../shared/personalize";
+
+beforeAll(boot);
+
+afterEach(async () => {
+  closeSettings();
+  for (const el of $$("#modal-root .backdrop")) el.remove();
+  backend.reset();
+  await settle();
+});
+
+const page = () => document.getElementById("settings-page");
+const tab = (name: string) => $$(".set__tab", page()!).find((el) => el.textContent?.trim() === name)!;
+const toasts = () => $("#toasts").textContent ?? "";
+/** The control of a row by its label text. */
+function control<T extends HTMLElement = HTMLElement>(label: string): T {
+  const row = $$(".set__row", page()!).find((el) => el.querySelector("label")?.textContent === label);
+  if (!row) throw new Error(`no row ${label}`);
+  return row.querySelector(".set__control")!.firstElementChild as T;
+}
+function updates(): Record<string, unknown>[] {
+  return backend.callsTo("updateSettings");
+}
+
+describe("the Settings page", () => {
+  test("the settings command opens it at General, as a page with a section list; Close and Escape go back", async () => {
+    runCommand("settings.general");
+    expect(settingsOpen()).toBe(true);
+    expect(document.body.classList.contains("settings-open")).toBe(true);
+    expect($$(".set__tab", page()!).map((el) => el.textContent?.trim())).toEqual([
+      "General", "Appearance", "Personalization", "Templates", "Files", "Export", "Plugins", "Keyboard",
+    ]);
+    expect(tab("General").getAttribute("aria-selected")).toBe("true");
+    expect($(".set__title", page()!).textContent).toBe("General");
+
+    click($(".view__close", page()!));
+    expect(settingsOpen()).toBe(false);
+    expect(document.body.classList.contains("settings-open")).toBe(false);
+
+    runCommand("settings");
+    expect(settingsOpen()).toBe(true);
+    // A key other than Escape does nothing.
+    key("a", {}, document.body);
+    expect(settingsOpen()).toBe(true);
+    key("Escape", {}, document.body);
+    expect(settingsOpen()).toBe(false);
+    // Closing twice is harmless.
+    closeSettings();
+  });
+
+  test("Escape answers a dialog on top first", async () => {
+    openSettings("Templates");
+    await until(() => findByText("New page template", "button", page()!));
+    click(byText("New page template", "button", page()!));
+    expect($("#modal-root .backdrop")).toBeTruthy();
+    const nav = $(".set__nav", page()!);
+    nav.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(settingsOpen()).toBe(true);
+  });
+
+  test("clicking a section shows it; arrow keys walk the sections and wrap", () => {
+    openSettings("General");
+    click(tab("Appearance"));
+    expect($(".set__title", page()!).textContent).toBe("Appearance");
+    const nav = $(".set__nav", page()!);
+    key("ArrowDown", {}, nav);
+    expect($(".set__title", page()!).textContent).toBe("Personalization");
+    key("ArrowUp", {}, nav);
+    key("ArrowUp", {}, nav);
+    expect($(".set__title", page()!).textContent).toBe("General");
+    key("ArrowUp", {}, nav);
+    expect(tab("Keyboard").getAttribute("aria-selected")).toBe("true");
+    key("ArrowDown", {}, nav);
+    expect(tab("General").getAttribute("aria-selected")).toBe("true");
+    // Other keys are left alone.
+    expect(key("x", {}, nav)).toBe(true);
+    // Reopening with no section goes back to the last one.
+    closeSettings();
+    openSettings();
+    expect(tab("General").getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("the Docs button opens the section's documentation and closes Settings", async () => {
+    openSettings("Appearance");
+    click($(".set__docs", page()!));
+    await settle();
+    expect(docsOpen()).toBe(true);
+    expect(settingsOpen()).toBe(false);
+    expect(document.getElementById("doc-settings-appearance")).toBeTruthy();
+    closeDocs();
+    expect(docsOpen()).toBe(false);
+  });
+});
+
+describe("General", () => {
+  test("switches save at once", async () => {
+    openSettings("General");
+    const drafts = control<HTMLInputElement>("Keep unsaved work as drafts");
+    expect(drafts.checked).toBe(settings().drafts);
+    drafts.checked = !drafts.checked;
+    drafts.dispatchEvent(new Event("change"));
+    await settle();
+    expect(updates()).toContainEqual({ drafts: drafts.checked });
+    expect(settings().drafts).toBe(drafts.checked);
+
+    const reopen = control<HTMLInputElement>("Reopen last session's tabs");
+    reopen.checked = false;
+    reopen.dispatchEvent(new Event("change"));
+    const comments = control<HTMLInputElement>("Include comments when printing");
+    comments.checked = true;
+    comments.dispatchEvent(new Event("change"));
+    await settle();
+    expect(updates()).toContainEqual({ reopenSession: false });
+    expect(updates()).toContainEqual({ printComments: true });
+    expect(settings().printComments).toBe(true);
+  });
+
+  test("the author name is saved trimmed, and never left empty", async () => {
+    openSettings("General");
+    const name = control<HTMLInputElement>("Your name");
+    type(name, "  Ada Lovelace  ");
+    await settle();
+    expect(settings().authorName).toBe("Ada Lovelace");
+    type(name, "   ");
+    await settle();
+    expect(name.value).toBe("Ada Lovelace");
+    expect(updates().filter((u) => "authorName" in u)).toEqual([{ authorName: "Ada Lovelace" }]);
+  });
+});
+
+describe("Appearance", () => {
+  test("theme, interface size, page width and page colour", async () => {
+    openSettings("Appearance");
+    type(control<HTMLSelectElement>("Theme"), "dark");
+    await settle();
+    expect(settings().theme).toBe("dark");
+
+    const zoom = page()!.querySelector<HTMLInputElement>('input[type="range"][aria-label="Interface size"]')!;
+    zoom.value = "120";
+    zoom.dispatchEvent(new Event("input"));
+    expect(zoom.parentElement!.querySelector(".set__value")!.textContent).toBe("120%");
+    zoom.dispatchEvent(new Event("change"));
+    await settle();
+    expect(settings().uiZoom).toBe(1.2);
+
+    type(control<HTMLSelectElement>("Page width"), "paper");
+    type(control<HTMLSelectElement>("Page colour on screen"), "paper");
+    await settle();
+    expect(settings().pageWidth).toBe("paper");
+    expect(settings().look.darkPage).toBe("paper");
+
+    // Back to the defaults for the other tests.
+    type(control<HTMLSelectElement>("Theme"), "system");
+    await settle();
+    expect(settings().theme).toBe("system");
+  });
+});
+
+describe("Personalization", () => {
+  test("accent, scheme, highlight, fonts, sizes and shape change the look, and Reset brings the default back", async () => {
+    openSettings("Personalization");
+    expect($(".lookprev", page()!)).toBeTruthy();
+    const reset = () => byText("Reset to the default look", "button", page()!) as HTMLButtonElement;
+    await settle();
+    expect(reset().disabled).toBe(JSON.stringify(settings().look) === JSON.stringify(DEFAULT_LOOK));
+
+    // An accent preset.
+    const accentGroup = control("Accent colour");
+    const preset = accentGroup.querySelectorAll<HTMLElement>(".swatch")[1]!;
+    click(preset);
+    await settle();
+    expect(settings().look.accent).not.toBe("");
+    const chosen = settings().look.accent;
+    // Repainted: that swatch is checked now.
+    expect(control("Accent colour").querySelector('[aria-checked="true"]')!.getAttribute("aria-label")).toBe(preset.getAttribute("aria-label"));
+
+    // A custom accent: the picker shows as on.
+    const pick = control("Accent colour").querySelector<HTMLInputElement>(".swatch__pick")!;
+    pick.value = "#AB1234";
+    pick.dispatchEvent(new Event("change"));
+    await settle();
+    expect(settings().look.accent).toBe("#ab1234");
+    expect(control("Accent colour").querySelector(".swatch__pick")!.classList.contains("is-on")).toBe(true);
+    expect(chosen).not.toBe("#ab1234");
+
+    // The scheme's own accent ("none").
+    click(control("Accent colour").querySelector<HTMLElement>(".swatch--none")!);
+    await settle();
+    expect(settings().look.accent).toBe("");
+
+    // A colour scheme card.
+    const cards = $$(".scheme", page()!);
+    expect(cards.length).toBeGreaterThan(1);
+    const second = cards[1]!;
+    const schemeName = second.querySelector(".scheme__name")!.textContent;
+    click(second);
+    await settle();
+    expect($$(".scheme", page()!).find((el) => el.getAttribute("aria-checked") === "true")!.querySelector(".scheme__name")!.textContent).toBe(schemeName);
+
+    // Highlight.
+    click(control("Highlight colour").querySelectorAll<HTMLElement>(".swatch")[1]!);
+    await settle();
+    expect(settings().look.highlight).not.toBe("");
+
+    // Fonts.
+    const ui = control<HTMLSelectElement>("Interface font");
+    const other = [...ui.options].map((o) => o.value).find((v) => v !== ui.value)!;
+    type(ui, other);
+    await settle();
+    expect(settings().look.uiFont as string).toBe(other);
+    const pageFont = control<HTMLSelectElement>("Page font");
+    type(pageFont, other);
+    await settle();
+    expect(settings().look.pageFont as string).toBe(other);
+
+    // Sliders show the value while dragging, save when let go.
+    const size = page()!.querySelector<HTMLInputElement>('input[aria-label="Page text size"]')!;
+    size.value = "18";
+    size.dispatchEvent(new Event("input"));
+    expect(size.parentElement!.querySelector(".set__value")!.textContent).toBe("18px");
+    size.dispatchEvent(new Event("change"));
+    const line = page()!.querySelector<HTMLInputElement>('input[aria-label="Line height"]')!;
+    line.value = "1.8";
+    line.dispatchEvent(new Event("input"));
+    expect(line.parentElement!.querySelector(".set__value")!.textContent).toBe("1.80");
+    line.dispatchEvent(new Event("change"));
+    await settle();
+    expect(settings().look.pageSize).toBe(18);
+    expect(settings().look.lineHeight).toBe(1.8);
+
+    // Shape.
+    click(byText("Sharp", ".seg__btn", page()!));
+    await settle();
+    click(byText("Spacious", ".seg__btn", page()!));
+    await settle();
+    expect(settings().look.corners).toBe("sharp");
+    expect(settings().look.density).toBe("spacious");
+    expect(byText("Sharp", ".seg__btn", page()!).getAttribute("aria-checked")).toBe("true");
+
+    expect(reset().disabled).toBe(false);
+    click(reset());
+    await settle();
+    expect(settings().look).toEqual({ ...DEFAULT_LOOK });
+    expect(reset().disabled).toBe(true);
+  });
+});
+
+describe("Templates", () => {
+  test("the default template selects list the built-ins, and save", async () => {
+    openSettings("Templates");
+    await until(() => page()!.querySelector(".set__title"));
+    const notes = control<HTMLSelectElement>("New notes start from");
+    const pages = control<HTMLSelectElement>("New pages start from");
+    expect([...notes.options].some((o) => o.value === "blank")).toBe(true);
+    const other = [...notes.options].map((o) => o.value).find((v) => v !== "blank")!;
+    type(notes, other);
+    type(pages, other);
+    await settle();
+    expect(settings().defaultTemplate).toBe(other);
+    expect(settings().defaultPageTemplate).toBe(other);
+    type(notes, "blank");
+    type(pages, "blank");
+    await settle();
+    expect(settings().defaultTemplate).toBe("blank");
+    expect($(".set__empty", page()!).textContent).toContain("None yet");
+  });
+
+  test("Customise a built-in: an editable copy opens in a tab; then Edit and Reset", async () => {
+    openSettings("Templates");
+    const customise = await until(() => $$(".set__item button", page()!).find((b) => b.textContent === "Customise"));
+    const item = customise.closest(".set__item")!;
+    const name = item.querySelector(".set__item-name")!.textContent!;
+    const before = tabs.list().length;
+    click(customise);
+    await until(() => !settingsOpen() && toasts().includes(`Editing the template “${name}”`));
+    expect(backend.callsTo("saveTemplate")[0].overrides).toBeTruthy();
+    expect(tabs.list().length).toBe(before + 1);
+    expect(state.path).toContain("templates");
+
+    // The copy shows as customised, with Edit and Reset.
+    openSettings("Templates");
+    const chip = await until(() => $$(".set__item .chip", page()!).find((el) => el.textContent === "customised"));
+    const row = chip.closest(".set__item")!;
+    expect(row.querySelector(".set__item-name")!.textContent).toContain(name);
+    click(byText("Edit", "button", row));
+    await until(() => !settingsOpen());
+
+    openSettings("Templates");
+    const again = await until(() => $$(".set__item .chip", page()!).find((el) => el.textContent === "customised"));
+    click(byText("Reset", "button", again.closest(".set__item")!));
+    await until(() => backend.callsTo("deleteTemplate").length === 1 && !$$(".set__item .chip", page()!).some((el) => el.textContent === "customised"));
+    expect(toasts()).toContain(`${name} is back to the built-in`);
+  });
+
+  test("a failed save says why", async () => {
+    backend.on("saveTemplate", () => ({ path: "", message: "Disk full" }));
+    openSettings("Templates");
+    const customise = await until(() => $$(".set__item button", page()!).find((b) => b.textContent === "Customise"));
+    click(customise);
+    await until(() => toasts().includes("Disk full"));
+    expect(settingsOpen()).toBe(true);
+    backend.on("saveTemplate", () => ({ path: "", message: "" }));
+    click(customise);
+    await until(() => toasts().includes("The template could not be saved"));
+  });
+
+  test("hiding a built-in from the gallery, and showing it again", async () => {
+    openSettings("Templates");
+    const box = await until(() => page()!.querySelector<HTMLInputElement>(".set__item input.switch"));
+    const label = box.getAttribute("aria-label")!;
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    await until(() => settings().hiddenTemplates.length === 1);
+    await until(() => page()!.querySelector(`.set__item input[aria-label="${label}"]`)?.closest(".set__item")!.classList.contains("is-off"));
+    const fresh = page()!.querySelector<HTMLInputElement>(`.set__item input[aria-label="${label}"]`)!;
+    fresh.checked = true;
+    fresh.dispatchEvent(new Event("change"));
+    await until(() => settings().hiddenTemplates.length === 0);
+  });
+
+  test("a new page template: a name is required; Enter creates it and opens it; then Edit and Delete it", async () => {
+    openSettings("Templates");
+    click(await until(() => findByText("New page template", "button", page()!)));
+    const input = $('#modal-root input[aria-label="Name"]') as HTMLInputElement;
+    click(byText("Create and edit", "button", $("#modal-root")));
+    expect($("#modal-root .backdrop")).toBeTruthy();
+    expect(backend.callsTo("saveTemplate").length).toBe(0);
+    input.value = "Service overview";
+    key("a", {}, input); // not Enter: nothing
+    expect(backend.callsTo("saveTemplate").length).toBe(0);
+    key("Enter", {}, input);
+    await until(() => !settingsOpen() && toasts().includes("Editing the template “Service overview”"));
+    const saved = backend.callsTo("saveTemplate")[0];
+    expect(saved.name).toBe("Service overview");
+    expect(saved.overrides).toBeUndefined();
+    expect(saved.doc.pages[0].title).toBe("Service overview");
+
+    openSettings("Templates");
+    const row = await until(() => $$(".set__item", page()!).find((el) => el.querySelector(".set__item-name")?.textContent === "Service overview"));
+    expect(row.querySelector(".set__item-desc")!.textContent).toMatch(/^1 page · /);
+    click(byText("Edit", "button", row));
+    await until(() => !settingsOpen());
+
+    openSettings("Templates");
+    const again = await until(() => $$(".set__item", page()!).find((el) => el.querySelector(".set__item-name")?.textContent === "Service overview"));
+    click(byText("Delete", "button", again));
+    await until(() => backend.callsTo("deleteTemplate").length === 1 && page()!.querySelector(".set__empty")?.textContent!.includes("None yet"));
+  });
+
+  test("a new page template that cannot be saved, Cancel, and the Create button", async () => {
+    openSettings("Templates");
+    click(await until(() => findByText("New page template", "button", page()!)));
+    click(byText("Cancel", "button", $("#modal-root")));
+    expect(document.querySelector("#modal-root .backdrop")).toBeNull();
+
+    backend.on("saveTemplate", () => ({ path: "", message: "" }));
+    click(byText("New page template", "button", page()!));
+    ($('#modal-root input[aria-label="Name"]') as HTMLInputElement).value = "Broken";
+    click(byText("Create and edit", "button", $("#modal-root")));
+    await until(() => toasts().includes("The template could not be saved"));
+    expect(settingsOpen()).toBe(true);
+  });
+
+  test("Save the open note as a template asks for a name", async () => {
+    openSettings("Templates");
+    click(await until(() => findByText("Save the open note as a template", "button", page()!)));
+    expect(settingsOpen()).toBe(false);
+    await until(() => findByText("Save as a template", "*", $("#modal-root")));
+  });
+});
+
+describe("Files", () => {
+  test("the vault folder is shown with ~ and changed through the folder picker", async () => {
+    openSettings("Files");
+    const shown = $(".set__path", page()!);
+    expect(shown.textContent).toMatch(/\/Noter$/);
+    expect(shown.title).toBe(settings().vaultFolder || "~/Noter");
+    backend.on("pickFolder", () => ({ path: null }));
+    click(byText("Change…", "button", page()!));
+    await settle();
+    expect(updates().some((u) => "vaultFolder" in u)).toBe(false);
+
+    const dir = join((globalThis as { __testHome?: string }).__testHome!, "Vault2");
+    mkdirSync(dir, { recursive: true });
+    backend.on("pickFolder", () => ({ path: dir }));
+    click(byText("Change…", "button", page()!));
+    await until(() => settings().vaultFolder === dir);
+    await until(() => page()!.querySelector(".set__path")?.textContent?.endsWith("/Vault2"));
+  });
+});
+
+describe("Plugins", () => {
+  test("the list filters by words, plugins turn off and on, reload and the guide", async () => {
+    openSettings("Plugins");
+    const records = installedPlugins();
+    expect(records.length).toBeGreaterThan(0);
+    const items = () => $$(".set__item", page()!);
+    expect(items().length).toBe(records.length);
+    const filter = $(".set__filter", page()!) as HTMLInputElement;
+    expect(filter.placeholder).toBe(`Filter ${records.length} plugins…`);
+
+    const first = records.find((r) => r.active && r.plugin)!;
+    type(filter, first.plugin!.name);
+    const shown = items().filter((el) => !el.hidden);
+    expect(shown.length).toBeGreaterThanOrEqual(1);
+    expect(shown.some((el) => el.textContent!.includes(first.plugin!.name))).toBe(true);
+    type(filter, "zzzz-no-such-plugin");
+    const empty = $$(".set__empty", page()!).find((el) => el.textContent === "No plugin matches.")!;
+    expect(empty.hidden).toBe(false);
+    type(filter, first.plugin!.name);
+    expect(empty.hidden).toBe(true);
+
+    // Turning it off: the row shows off after the repaint; the filter is kept.
+    const box = items().find((el) => !el.hidden && el.textContent!.includes(first.plugin!.name))!.querySelector<HTMLInputElement>("input.switch")!;
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    await until(() => installedPlugins().find((r) => r.id === first.id)!.active === false);
+    await until(() => items().find((el) => el.textContent!.includes(first.plugin!.name))?.classList.contains("is-off"));
+    expect(($(".set__filter", page()!) as HTMLInputElement).value).toBe(first.plugin!.name);
+    const again = items().find((el) => el.textContent!.includes(first.plugin!.name))!.querySelector<HTMLInputElement>("input.switch")!;
+    again.checked = true;
+    again.dispatchEvent(new Event("change"));
+    await until(() => installedPlugins().find((r) => r.id === first.id)!.active === true);
+    type($(".set__filter", page()!) as HTMLInputElement, "");
+
+    click(byText("Reload plugins", "button", page()!));
+    await until(() => toasts().includes("Plugins reloaded"));
+
+    click(byText("Read the plugin guide", "button", page()!));
+    expect(docsOpen()).toBe(true);
+    expect(settingsOpen()).toBe(false);
+    closeDocs();
+  });
+});
+
+describe("Keyboard", () => {
+  test("shows the key list; Show every shortcut closes Settings and opens the sheet", async () => {
+    runCommand("settings.keyboard");
+    expect(tab("Keyboard").getAttribute("aria-selected")).toBe("true");
+    click(byText("Show every shortcut", "button", page()!));
+    expect(settingsOpen()).toBe(false);
+    await settle();
+  });
+});
+
+describe("Export", () => {
+  test("the Export section paints the preset editor", async () => {
+    runCommand("settings.export");
+    await until(() => settingsOpen());
+    expect(tab("Export").getAttribute("aria-selected")).toBe("true");
+    expect($(".xp-list", page()!)).toBeTruthy();
+  });
+});

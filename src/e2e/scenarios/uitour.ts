@@ -18,12 +18,11 @@ async function command(t: T, query: string, label = query): Promise<void> {
   const input = await t.waitFor(".cmdp__input");
   await sleep(80);
   await t.type(query);
-  const row = await t.waitFor(
-    () => [...document.querySelectorAll<HTMLElement>(".cmdp__row")].find((el) => visible(el) && (el.textContent ?? "").toLowerCase().includes(label.toLowerCase())),
-    3000,
-    `a palette row "${label}"`,
-  );
-  await t.click(row);
+  const rowFor = () => [...document.querySelectorAll<HTMLElement>(".cmdp__row")].find((el) => visible(el) && (el.textContent ?? "").toLowerCase().includes(label.toLowerCase()));
+  await t.waitFor(rowFor, 3000, `a palette row "${label}"`);
+  // The list is virtual and redrawn as it settles: take the row as it is now.
+  await sleep(250);
+  await t.click(await t.waitFor(rowFor, 2000, `a palette row "${label}"`));
   await t.waitFor(() => !input.isConnected || !visible(input) || null, 8000, "the palette to close");
   await sleep(250);
 }
@@ -273,22 +272,52 @@ function tour(theme: Theme): void {
     await sleep(300);
   });
 
-  scenario(`UI tour: ${theme} narrow window`, async (t) => {
+  scenario(`UI tour: ${theme} narrow document`, async (t) => {
     await closePopups(t);
     await setTheme(t, theme);
-    // A narrow window: the interface at 160% leaves about 800 CSS pixels.
     await richPage(t);
-    const wide = innerWidth;
-    for (let i = 0; i < 6; i++) await command(t, "Bigger", "Bigger");
-    await sleep(600);
-    t.log(`narrow: ${wide} -> ${innerWidth} CSS px`);
+    // Xvfb has no window manager, so the window can't be resized here; the
+    // sidebar dragged to its widest leaves the page a narrow document area
+    // (about 720 px), which is what the page's own layout answers to.
+    const handle = await t.waitFor(".side-resizer");
+    const doc = document.querySelector<HTMLElement>("#doc")!;
+    const before = doc.getBoundingClientRect().width;
+    const r = handle.getBoundingClientRect();
+    const y = Math.round(r.top + r.height / 2);
+    await t.drag([Math.round(r.left + r.width / 2), y], [Math.round(r.left + r.width / 2) + 400, y]);
+    await t.waitFor(() => doc.getBoundingClientRect().width < before - 200 || null, 4000, "the document area to get narrower");
+    await sleep(500);
+    t.log(`document area: ${Math.round(before)} -> ${Math.round(doc.getBoundingClientRect().width)} px`);
     await shot(t, theme, "90-narrow");
     await t.click("[aria-label='Add']");
     await t.waitFor(() => t.menu(), 2000, "the + menu");
     await shot(t, theme, "91-narrow-plus-menu");
     await closePopups(t);
-    await command(t, "Interface size 100", "100%");
-    await sleep(400);
+    // A double-click on the grip puts the sidebar back to its default width.
+    await t.doubleClick(await t.waitFor(".side-resizer"));
+    await t.waitFor(() => doc.getBoundingClientRect().width > before - 4 || null, 4000, "the sidebar back to its width");
+    await sleep(300);
+  });
+
+  scenario(`UI tour: ${theme} readable column`, async (t) => {
+    await closePopups(t);
+    await setTheme(t, theme);
+    await richPage(t);
+    // The page fills the document area; its text column stops at --measure.
+    const column = await t.waitFor("#doc > .sheet .sheet__blocks");
+    const measure = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--measure")) || 900;
+    const width = column.getBoundingClientRect().width;
+    t.expect(width <= measure + 1, `a readable column (${Math.round(width)} px > ${measure})`);
+    // With the sidebar hidden the area is wider than the measure: the column centres.
+    await t.key("ctrl+backslash");
+    await sleep(500);
+    const sheet = document.querySelector<HTMLElement>("#doc > .sheet")!.getBoundingClientRect();
+    const blocks = column.getBoundingClientRect();
+    t.log(`sheet ${Math.round(sheet.width)} px, column ${Math.round(blocks.width)} px at ${Math.round(blocks.left - sheet.left)}`);
+    t.expect(blocks.width <= measure + 1, `a readable column without the sidebar (${Math.round(blocks.width)} px)`);
+    await shot(t, theme, "92-wide");
+    await t.key("ctrl+backslash");
+    await sleep(300);
   });
 }
 

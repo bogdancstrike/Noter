@@ -33,8 +33,13 @@ import { allNotes, onNoteChange, rpc, type Session } from "./state";
 
 const PUSH_DELAY_MS = 600;
 
-/** Each open note's revision as last pushed. */
-const pushed = new Map<string, number>();
+/**
+ * Each open note's revision and document as last pushed. The document
+ * too: a tab can be handed a whole new document without a new revision
+ * (the blank start-up note replaced by the welcome note, a reload), and
+ * the index must not keep the old one.
+ */
+const pushed = new Map<string, { revision: number; doc: Session["doc"] }>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let started = false;
 
@@ -47,8 +52,7 @@ async function push(note: Session): Promise<void> {
   const timer = timers.get(note.id);
   if (timer) clearTimeout(timer);
   timers.delete(note.id);
-  const revision = note.revision;
-  pushed.set(note.id, revision);
+  pushed.set(note.id, { revision: note.revision, doc: note.doc });
   try {
     await rpc.workspaceUpdate({ note: noteKeyOf(note), doc: note.doc, open: allNotes().map((open) => open.id) });
   } catch {
@@ -77,7 +81,10 @@ export function startWorkspaceSync(): void {
 export async function flushWorkspace(): Promise<void> {
   const open = allNotes();
   const ids = new Set(open.map((note) => note.id));
-  const stale = open.filter((note) => pushed.get(note.id) !== note.revision);
+  const stale = open.filter((note) => {
+    const last = pushed.get(note.id);
+    return !last || last.revision !== note.revision || last.doc !== note.doc;
+  });
   for (const id of [...pushed.keys()]) if (!ids.has(id)) pushed.delete(id);
   if (stale.length) await Promise.all(stale.map(push));
   else await rpc.workspaceUpdate({ note: { path: null, noteId: "" }, doc: null, open: [...ids] });

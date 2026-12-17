@@ -389,7 +389,8 @@ function cardKey(event: KeyboardEvent, model: BoardModel, column: ColumnFace, ca
 /** Ctrl ← / →: the card into the column beside its own. */
 function moveAcross(model: BoardModel, column: ColumnFace, card: CardFace, step: -1 | 1): void {
   const to = neighbourColumn(model.columns, column.id, step);
-  if (!to) return;
+  // "" is a real column: a base's "No value".
+  if (to === null) return;
   refocus = `card:${card.id}`;
   news = `Moved ${card.title || "card"} to ${model.columns.find((entry) => entry.id === to)?.title ?? "the next column"}`;
   model.moveCard(card.id, column.id, to, undefined);
@@ -419,8 +420,8 @@ function cardMenu(event: MouseEvent, model: BoardModel, column: ColumnFace, card
     platformMenu(ref ? menuRefs(ref) : [], "board", {
       verbs: { open: { label: "Open", icon: iconSvg("lucide:file-text", 14), shortcut: "Enter", run: () => model.openCard(card.id, column.id) } },
       own: [
-        { label: before ? `Move to ${name(before)}` : "Move to the previous column", shortcut: formatShortcut("Mod+ArrowLeft"), disabled: !before, run: () => moveAcross(model, column, card, -1) },
-        { label: after ? `Move to ${name(after)}` : "Move to the next column", shortcut: formatShortcut("Mod+ArrowRight"), disabled: !after, run: () => moveAcross(model, column, card, 1) },
+        { label: before !== null ? `Move to ${name(before)}` : "Move to the previous column", shortcut: formatShortcut("Mod+ArrowLeft"), disabled: before === null, run: () => moveAcross(model, column, card, -1) },
+        { label: after !== null ? `Move to ${name(after)}` : "Move to the next column", shortcut: formatShortcut("Mod+ArrowRight"), disabled: after === null, run: () => moveAcross(model, column, card, 1) },
         ...(model.ordered
           ? ([
               { label: "Move up", shortcut: formatShortcut("Mod+ArrowUp"), disabled: index === 0, run: () => moveWithin(model, column, card, index, -1) },

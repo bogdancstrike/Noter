@@ -1358,3 +1358,38 @@ export function occurrences(entry: NoteEntry, target: OccurrenceTarget, options:
   }
   return found.sort((a, b) => a.at - b.at).map(({ at: _at, ...rest }) => rest);
 }
+
+/** A card, task, shape or drawing element of a note that links to (or @mentions) one of its pages. */
+export interface ItemBacklink extends LinkOccurrence {
+  item: string;
+  /** What the item is called: the card's title, the task's name, the shape's label. */
+  label: string;
+  /** "Board", "Plan", "Diagram" or "Drawing": the feature the item is in. */
+  feature: string;
+}
+
+/**
+ * The items of one note that link to a page of it, by `[[link]]` or by a
+ * plain-text @mention of its title (the in-note backlinks panel lists
+ * them beside the blocks that link). Only the boards, plans, diagrams and
+ * drawings are indexed, so it stays cheap on a long note; the page's own
+ * items are left out, as a page's own blocks are.
+ */
+export function itemBacklinks(doc: NoterDoc, note: NoteKey, pageId: string): ItemBacklink[] {
+  const features = { ...doc, pages: doc.pages.map((page) => ({ ...page, blocks: page.blocks.filter((block) => blockItems(block).length > 0) })) };
+  const blocks = new Map<string, Block>();
+  for (const page of features.pages) for (const block of page.blocks) blocks.set(block.id, block);
+  const out: ItemBacklink[] = [];
+  const seen = new Set<string>();
+  for (const found of occurrences(indexNote(features, note), pageId)) {
+    if (!found.item || found.pageId === pageId) continue;
+    const key = `${found.blockId}|${found.item}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const block = blocks.get(found.blockId);
+    const item = block ? blockItems(block).find((entry) => entry.id === found.item) : undefined;
+    if (!block || !item) continue;
+    out.push({ ...found, item: found.item, label: item.label, feature: featureNoun(block) ?? "Block" });
+  }
+  return out;
+}

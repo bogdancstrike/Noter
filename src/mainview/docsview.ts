@@ -31,7 +31,7 @@ import { registerCommand } from "./commands";
 import { CHAPTERS } from "./docs/content/index";
 import { renderDocMarkdown, resolveDocLink, sectionDomId, textOf } from "./docs/render";
 import type { DocChapter, DocGenerated, DocSection } from "./docs/types";
-import { clear, h, toast } from "./dom";
+import { clear, h, toast, viewClose } from "./dom";
 import { installedPlugins } from "./plugins/host";
 import { uiIcon } from "./uiicons";
 
@@ -564,7 +564,7 @@ export function openDocs(link?: string): void {
       h("h1.setp__title", { text: "Documentation" }),
       h("span.set__saved", { text: "Everything Noter does, and where to find it." }),
       h("span.spacer"),
-      h("button.btn", { text: "Close", title: "Back to the note (Esc)", onClick: closeDocs }),
+      viewClose("the documentation", closeDocs),
     ),
     h(
       "div.docs",
