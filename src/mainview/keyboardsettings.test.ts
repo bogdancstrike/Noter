@@ -220,9 +220,9 @@ describe("recording a key", () => {
   test("a chord another command has is offered: take it from that one", () => {
     keyButton("note.save").click();
     press("o", { ctrl: true });
-    expect(message("note.save")).toContain("Ctrl O is already “Open a note”.");
+    expect(message("note.save")).toContain("Ctrl O is already “Open a file”.");
     const take = [...row("note.save").querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Use it here"))!;
-    expect(take.textContent).toBe("Use it here (“Open a note” loses it)");
+    expect(take.textContent).toBe("Use it here (“Open a file” loses it)");
     expect(document.activeElement).toBe(take);
     take.click();
     expect(binding("note.save")).toBe("Mod+O");

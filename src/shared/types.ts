@@ -2106,6 +2106,10 @@ export type AppRPC = {
       listDirectory: { params: { path?: string; kind?: "notes" | "workspaces" }; response: DirectoryListing };
       homeDirectory: { params: Record<string, never>; response: { path: string } };
       reveal: { params: { path: string }; response: { ok: boolean } };
+      /** A web or mail address, in the system's browser or mail app (http, https and mailto only). */
+      openUrl: { params: { url: string }; response: { ok: boolean } };
+      /** True when the system draws the window's frame (Linux): the view then shows no window buttons of its own. */
+      windowFrame: { params: Record<string, never>; response: { native: boolean } };
       setTitle: { params: { title: string }; response: { ok: boolean } };
 
       windowControl: { params: { action: WindowAction }; response: { maximized: boolean } };

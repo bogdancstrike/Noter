@@ -48,7 +48,7 @@ function writeNote(path: string, doc: NoterDoc = noteDoc("Saved")): string {
 const lastTitle = () => [...windowCalls].reverse().find((entry) => entry.method === "setTitle")?.args[0];
 
 describe("the window it opens", () => {
-  test("is most of the main screen, centred, with the app's own title bar", () => {
+  test("is most of the main screen, centred; the app's own title bar, under the system's frame on Linux", () => {
     const made = windowCalls.find((entry) => entry.method === "constructor")!.args[0] as {
       frame: { width: number; height: number; x: number; y: number };
       titleBarStyle: string;
@@ -56,7 +56,8 @@ describe("the window it opens", () => {
     };
     // 80% of 1920 is 1536; 85% of 1080 is 918.
     expect(made.frame).toEqual({ width: 1536, height: 918, x: 192, y: 81 });
-    expect(made.titleBarStyle).toBe("hidden");
+    // On Linux the system draws the frame (moving and resizing under Wayland); elsewhere the app's bar is the frame.
+    expect(made.titleBarStyle).toBe(process.platform === "linux" && !process.env.NOTER_FRAME && !process.env.NOTER_E2E ? "default" : "hidden");
     expect(made.title).toBe("Noter");
   });
 });

@@ -1,3 +1,4 @@
+import { isWebAddress } from "../shared/textops";
 import { BrowserView, BrowserWindow, Screen } from "electrobun/bun";
 import { handleE2EMessage, openFileDialog, showMessageBox, startE2E } from "./e2e";
 import { existsSync, writeFileSync } from "node:fs";
@@ -548,6 +549,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       homeDirectory: (): { path: string } => ({ path: homeDirectory() }),
 
       reveal: ({ path }: { path: string }): { ok: boolean } => ({ ok: reveal(path) }),
+      windowFrame: (): { native: boolean } => ({ native: nativeFrame }),
+      openUrl: ({ url }: { url: string }): { ok: boolean } => ({ ok: isWebAddress(url) && reveal(url) }),
 
       setTitle: ({ title }: { title: string }): { ok: boolean } => {
         win.setTitle(title || APP_NAME);
@@ -721,12 +724,23 @@ function startFrame(): { width: number; height: number; x: number; y: number } {
   };
 }
 
+/**
+ * On Linux the system draws the window's frame: moving, resizing from
+ * the edges, snapping and the title bar's double-click are then the
+ * desktop's own, which a frameless window cannot have under Wayland
+ * (its moves go through X11 calls Wayland ignores, and it has no edges
+ * to resize by). The app's bar stays under it, for the menus and tabs,
+ * without its own window buttons. NOTER_FRAME=app draws the bar alone,
+ * as on the other systems; test runs (NOTER_E2E) always do.
+ */
+const nativeFrame = process.platform === "linux" && process.env.NOTER_FRAME !== "app" && !process.env.NOTER_E2E;
+
 win = new BrowserWindow({
   title: APP_NAME,
   url: "views://mainview/index.html",
   frame: startFrame(),
-  // The window bar is drawn by the app itself, in the view.
-  titleBarStyle: "hidden",
+  // The window bar is drawn by the app itself, in the view; on Linux under the system's frame.
+  titleBarStyle: nativeFrame ? "default" : "hidden",
   rpc,
 });
 

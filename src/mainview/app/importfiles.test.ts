@@ -94,7 +94,7 @@ describe("File › Open", () => {
     const pdf = join(scratch, "broken.pdf");
     writeFileSync(pdf, "not a pdf");
     dialogs.open.push([memo, pdf]);
-    runCommand("menu.file.open-note");
+    runCommand("menu.file.open-file");
     await until(() => state.doc.title === "Picked", 3000, "the .docx to open");
     expect(currentPage().blocks[0]).toMatchObject({ kind: "heading", level: 1, html: "Picked heading" });
     expect(activeNote().path).toBeNull();

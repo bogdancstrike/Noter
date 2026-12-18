@@ -63,7 +63,7 @@ their new key in the same places.
 | `Ctrl Alt N` | `note.add` | Add to this note: page, directory, canvas, plan, daily note | File › New › Page or directory in this note… |
 | `Ctrl Alt D` | `note.daily` | Today's daily note | File › New › Today's daily note |
 | `Ctrl ⇧ N` | `plan.new` | New project plan | File › New › Project plan; Project › New project plan |
-| `Ctrl O` | `note.open` | Open a note | File › Open note… |
+| `Ctrl O` | `note.open` | Open a file | File › Open file… |
 | `Ctrl S` | `note.save` | Save | File › Save; a tab's right-click menu › Save |
 | `Ctrl ⇧ S` | `note.saveAs` | Save as | File › Save as… |
 | `Ctrl W` | `note.close` | Close the note | File › Close note; a tab's right-click menu › Close |
@@ -174,6 +174,20 @@ their new key in the same places.
 | `Ctrl ⇧ D` | Copy the line down | The code block's Selection menu |
 | `Ctrl ⇧ K` | Delete the line | The code block's Selection menu |
 | `Ctrl ] / Ctrl [` | Indent, outdent | The code block's Selection menu |
+| `F9 / Ctrl F9` | Sort lines (case sensitive with Mod) | Edit › Sort Lines |
+| `Ctrl K Ctrl U / Ctrl K Ctrl L` | Upper case, lower case | Edit › Convert Case |
+| `Ctrl J` | Join lines | Edit › Line › Join Lines |
+| `Ctrl Enter / Ctrl ⇧ Enter` | Insert a line after, before | Edit › Text |
+| `Ctrl T` | Transpose | Edit › Text › Transpose |
+| `Ctrl K Ctrl K / Ctrl K Ctrl Backspace` | Delete to the end, to the beginning of the line | Edit › Text |
+| `Ctrl ⇧ /` | Toggle a block comment | Edit › Comment |
+| `Ctrl ⇧ V` | Paste and indent | Edit › Paste and Indent |
+| `Ctrl U / Ctrl ⇧ U` | Soft undo, soft redo (the selection) | Edit › Undo Selection |
+| `Alt . / Ctrl ⇧ A / Alt ⇧ W` | Close tag, expand to tag, wrap with tag | Edit › Tag |
+| `Ctrl K Ctrl Space / Ctrl K Ctrl A / Ctrl K Ctrl W` | Set mark, select to mark, delete to mark | Edit › Mark |
+| `Ctrl ⇧ [ / Ctrl ⇧ ] / Ctrl K Ctrl 1…5 / Ctrl K Ctrl J` | Fold, unfold, fold a level, unfold all | Edit › Code Folding |
+| `Alt Q` | Wrap the paragraph at 80 | Edit › Wrap |
+| `Ctrl Space` | Show completions (words in the block) | Edit › Show Completions |
 | `Tab / ⇧ Tab` | Indent, outdent (or insert an indent) | *Exempt:* Typing in the code; the Selection menu has Indent and Outdent |
 | `Esc` | Back to one caret | *Exempt:* A click puts one caret |
 | `Alt drag` | A rectangular selection | *Exempt:* A mouse gesture already |

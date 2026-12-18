@@ -79,7 +79,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "note.add", title: "Add to this note: page, directory, canvas, plan, daily note", group: "Notes", keys: "Mod+Alt+N", button: "File › New › Page or directory in this note…" },
   { id: "note.daily", title: "Today's daily note", group: "Notes", keys: "Mod+Alt+D", button: "File › New › Today's daily note" },
   { id: "plan.new", title: "New project plan", group: "Notes", keys: "Mod+Shift+N", button: "File › New › Project plan; Project › New project plan" },
-  { id: "note.open", title: "Open a note", group: "Notes", keys: "Mod+O", button: "File › Open note…" },
+  { id: "note.open", title: "Open a file", group: "Notes", keys: "Mod+O", button: "File › Open file…" },
   { id: "note.save", title: "Save", group: "Notes", keys: "Mod+S", button: "File › Save; a tab's right-click menu › Save" },
   { id: "note.saveAs", title: "Save as", group: "Notes", keys: "Mod+Shift+S", button: "File › Save as…" },
   { id: "note.close", title: "Close the note", group: "Notes", keys: "Mod+W", button: "File › Close note; a tab's right-click menu › Close" },

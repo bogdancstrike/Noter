@@ -1,3 +1,4 @@
+import { noteFocusBeforeMenu, sublimeEditEntries } from "./editmenu";
 import { BLOCK_LABEL, blockSummary, countBlocks, docWordCount, findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import { plainText } from "../shared/richtext";
@@ -46,6 +47,8 @@ import { mountInspector, paintInspector } from "./inspector";
 import { mountPalette, paintPalette } from "./palette";
 import {
   blockRange,
+  itemRange,
+  onNavigate,
   blocks,
   clipboard,
   tableOps,
@@ -91,6 +94,12 @@ import type { SequenceTemplateKind, TemplateKind } from "./templates";
 import { addMenu, focusNewPage, newFolderDialog, newPageDialog, openDailyNote, registerPageKind, setSidebarHooks } from "./sidebar";
 import { tabMove } from "./keynav";
 import { installPlatform } from "./platform";
+
+// Under the system's window frame (Linux): no window buttons of our own.
+void rpc
+  .windowFrame({})
+  .then(({ native }) => document.documentElement.classList.toggle("native-frame", native))
+  .catch(() => {});
 import { newCanvasPage } from "../shared/document";
 import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
@@ -144,7 +153,7 @@ function fileEntries(): MenuEntry[] {
     { label: "New note from a template\u2026", shortcut: keyLabel("note.template"), run: () => newNoteFromTemplate() },
     { label: "New", submenu: newEntries },
     { separator: true },
-    { label: "Open note\u2026", shortcut: keyLabel("note.open"), run: () => void file.open() },
+    { label: "Open file\u2026", hint: "Notes, Word, PDF, spreadsheets, text and code", shortcut: keyLabel("note.open"), run: () => void file.open() },
     { label: "Open recent", submenu: recentEntries },
     { label: "Open other", submenu: openOtherEntries },
     { label: "Workspace", submenu: workspaceEntries },
@@ -367,6 +376,8 @@ function editEntries(): MenuEntry[] {
     { separator: true },
     { label: "Move block up", shortcut: inStudio ? undefined : keyLabel("block.up"), disabled: !state.blockId, run: () => state.blockId && blocks.move(state.blockId, -1) },
     { label: "Move block down", shortcut: inStudio ? undefined : keyLabel("block.down"), disabled: !state.blockId, run: () => state.blockId && blocks.move(state.blockId, 1) },
+    { separator: true },
+    ...sublimeEditEntries(),
   ];
 }
 
@@ -842,6 +853,10 @@ function paintChrome(): void {
     // An id, so the focus finds its way back after a repaint of the bar (dom.ts giveFocusBack).
     const id = `tb-menu-${label.toLowerCase()}`;
     const button = h("button.tb__item", { id, text: label, "aria-haspopup": "menu", "aria-expanded": "false" });
+    // Before the button takes the focus: where the caret was, for Edit's commands.
+    button.addEventListener("mousedown", () => {
+      if (!titlebar.contains(document.activeElement)) noteFocusBeforeMenu();
+    });
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       menu(button, entries(), { onArrowAcross: across(id) });
@@ -1710,6 +1725,15 @@ function blockModKey(event: KeyboardEvent, key: string, inText: boolean): boolea
     blockRange.all();
     return true;
   }
+  // List items picked by a drag across them.
+  if (!inText && itemRange.active()) {
+    if (key === "c") return itemRange.copy();
+    if (key === "x") {
+      const done = itemRange.cut();
+      paint("doc");
+      return done;
+    }
+  }
   // A run of whole blocks outranks the one block in hand.
   if (!inText && blockRange.active()) {
     switch (key) {
@@ -2034,6 +2058,19 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  if (itemRange.active()) {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      itemRange.remove();
+      return;
+    }
+    if (event.key === "Escape") {
+      itemRange.clear();
+      paint("doc");
+      return;
+    }
+  }
+
   if (blockRange.active()) {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
@@ -2196,6 +2233,11 @@ setSettingsHooks({
     if (settingsOpen()) closeDocs();
     paint("chrome");
   },
+});
+// A page or note chosen anywhere (explorer, tabs, links) shows: Documentation and Settings step aside.
+onNavigate(() => {
+  closeDocs();
+  closeSettings();
 });
 setDocsHooks({
   shortcuts: () => shortcutGroups(),

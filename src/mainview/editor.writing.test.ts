@@ -171,6 +171,7 @@ describe("a click on the page's blank space writes there", () => {
   const press = (y: number) => {
     const target = $("#doc .sheet__blocks");
     target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientY: y }));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientY: y }));
   };
 
   test("above a code block that comes first: a new line before it, caret in it", async () => {

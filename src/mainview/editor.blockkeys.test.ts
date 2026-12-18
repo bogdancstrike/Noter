@@ -163,8 +163,11 @@ describe("a click beside a block", () => {
     (el as { getBoundingClientRect: unknown }).getBoundingClientRect = () =>
       ({ top, bottom, left, right, height: bottom - top, width: right - left, x: left, y: top }) as DOMRect;
   };
-  const press = (target: Element, x: number, y: number) =>
+  // A press and its release where it was: a click (a drag would draw the lasso instead).
+  const press = (target: Element, x: number, y: number) => {
     target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: x, clientY: y }));
+  };
 
   test("in the gutter of a line: the caret in that line, at the near end", async () => {
     const [p, d] = await page(paragraph("words"), divider());

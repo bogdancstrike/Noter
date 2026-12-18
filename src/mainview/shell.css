@@ -3036,3 +3036,8 @@ details[open] > summary.links__head::before {
 .mmd__empty {
   color: var(--ink-dim);
 }
+
+/* Under the system's window frame (Linux), which has its own buttons. */
+.native-frame .tb__win {
+  display: none;
+}

@@ -285,7 +285,7 @@ export const CORE_COMMANDS: readonly string[] = [
   "menu.file.new-note",
   "go.page",
   "menu.edit.find-in-notes",
-  "menu.file.open-note",
+  "menu.file.open-file",
   "menu.file.save",
   "go.heading",
   "settings",

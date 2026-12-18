@@ -3600,3 +3600,20 @@ input.color.rack__tint {
   width: 22px;
   height: 22px;
 }
+
+/* List items picked by a drag from one item to another. */
+.list__item--picked {
+  background: color-mix(in srgb, var(--accent) 15%, var(--paper));
+  box-shadow: inset 3px 0 var(--accent);
+  border-radius: 4px;
+}
+
+/* The lasso: a box dragged on the page's blank space, picking the blocks it crosses. */
+.lasso {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 3px;
+}

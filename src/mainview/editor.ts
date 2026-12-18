@@ -73,6 +73,7 @@ import { onScreen } from "./pagetone";
 import {
   begin,
   blockRange,
+  itemRange,
   blocks as blockOps,
   clipboard,
   commit,
@@ -151,19 +152,42 @@ export function mountEditor(element: HTMLElement): void {
     }
     if (event.button === 0) {
       if (blockRange.clear(false)) markPicked();
-      sweep = id && sweepable(event.target as Element) ? { from: id, ranging: false } : null;
+      if (itemRange.clear()) markItems();
+      const item = (event.target as Element).closest<HTMLElement>("[data-item]")?.dataset.item ?? null;
+      sweep = id && sweepable(event.target as Element) ? { from: id, ranging: false, item, items: false } : null;
     }
-    if (event.button === 0 && !event.shiftKey && (!block || blankOfShell(event.target as Element)) && writeAnywhere(event)) {
+    if (event.button === 0 && !event.shiftKey && (!block || blankOfShell(event.target as Element)) && canWriteAt(event)) {
       event.preventDefault();
+      sweep = null;
+      lasso = { down: event, x: event.clientX, y: event.clientY, box: null };
       return;
     }
     activate(block);
   });
   window.addEventListener("mousemove", onSweep);
   window.addEventListener("mouseup", () => {
+    if (lasso) {
+      const was = lasso;
+      lasso = null;
+      if (was.box) {
+        swallowClick();
+        was.box.remove();
+        host.classList.remove("sheet--sweeping");
+        paint("doc", "chrome");
+      } else writeAnywhere(was.down);
+      return;
+    }
     if (!sweep) return;
     const was = sweep;
     sweep = null;
+    // Items picked: the release must not put a caret back in one of them
+    // (the click that follows would), or Delete and copy go to its words.
+    if (was.items) {
+      host.classList.remove("sheet--sweeping");
+      leaveFields();
+      swallowClick();
+      return;
+    }
     host.classList.remove("sheet--sweeping");
     // Repainted now, so the picked blocks are the sheet's own again.
     if (was.ranging) paint("doc", "chrome");
@@ -199,7 +223,14 @@ export function mountEditor(element: HTMLElement): void {
  * pointer. Shift-click does the same from the block in hand.
  * ------------------------------------------------------------------ */
 
-let sweep: { from: string; ranging: boolean } | null = null;
+let sweep: { from: string; ranging: boolean; item: string | null; items: boolean } | null = null;
+
+/**
+ * A press on blank space: on release where it was pressed it writes
+ * there (writeAnywhere); dragged, it draws a box that picks every block
+ * it crosses, the lasso.
+ */
+let lasso: { down: MouseEvent; x: number; y: number; box: HTMLElement | null } | null = null;
 
 /** The blank parts of a block's frame: its gutter around the buttons, its own padding. */
 function blankOfShell(target: Element): boolean {
@@ -249,12 +280,88 @@ function blockAtY(x: number, y: number): string | null {
   return null;
 }
 
+/** Drops the click that follows the release of a drag, so it does not undo what the drag picked. */
+function swallowClick(): void {
+  const stop = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", stop, { capture: true, once: true });
+  // A release with no click after it: nothing to drop.
+  setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 300);
+}
+
+/** The list item under a point in a list block, or the nearest one above or below. */
+function itemAtY(blockId: string, y: number): string | null {
+  const shell = host.querySelector<HTMLElement>(`.sheet__blocks > .blk[data-block="${blockId}"]`);
+  const items = shell ? [...shell.querySelectorAll<HTMLElement>("[data-item]")] : [];
+  let best: { id: string; distance: number } | null = null;
+  for (const item of items) {
+    const box = item.getBoundingClientRect();
+    const distance = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+    if (!best || distance < best.distance) best = { id: item.dataset.item ?? "", distance };
+  }
+  return best?.id || null;
+}
+
+/** Marks the picked list items, without a rebuild. */
+function markItems(): void {
+  const ids = new Set(itemRange.ids());
+  for (const field of host.querySelectorAll<HTMLElement>(".sheet__blocks [data-item]")) {
+    (field.closest("li") ?? field.parentElement)?.classList.toggle("list__item--picked", ids.has(field.dataset.item ?? ""));
+  }
+}
+
+/** The lasso: a box from where the press was, picking every block it crosses. */
+function onLasso(event: MouseEvent): void {
+  if (!lasso || !(event.buttons & 1)) return;
+  const dx = event.clientX - lasso.x;
+  const dy = event.clientY - lasso.y;
+  if (!lasso.box) {
+    if (Math.hypot(dx, dy) < 6) return;
+    lasso.box = h("div.lasso", {});
+    document.body.append(lasso.box);
+    host.classList.add("sheet--sweeping");
+    leaveFields();
+  }
+  event.preventDefault();
+  const top = Math.min(lasso.y, event.clientY);
+  const bottom = Math.max(lasso.y, event.clientY);
+  const left = Math.min(lasso.x, event.clientX);
+  Object.assign(lasso.box.style, { left: `${left}px`, top: `${top}px`, width: `${Math.abs(dx)}px`, height: `${Math.abs(dy)}px` });
+  const crossed = [...host.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")].filter((shell) => {
+    const box = shell.getBoundingClientRect();
+    return box.bottom >= top && box.top <= bottom;
+  });
+  if (crossed.length) blockRange.set(crossed[0]!.dataset.block!, crossed.at(-1)!.dataset.block!, false);
+  else blockRange.clear(false);
+  markPicked();
+  autoScrollSheet(event.clientY);
+}
+
 function onSweep(event: MouseEvent): void {
+  if (lasso) return onLasso(event);
   if (!sweep || !(event.buttons & 1)) return;
   const over = blockAtY(event.clientX, event.clientY);
   if (!over) return;
+  // From one list item to another of the same list: the items between.
+  if (!sweep.ranging && over === sweep.from && sweep.item) {
+    const item = itemAtY(over, event.clientY);
+    if (!item || (item === sweep.item && !sweep.items)) return;
+    if (!sweep.items) {
+      sweep.items = true;
+      leaveFields();
+      host.classList.add("sheet--sweeping");
+    }
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    itemRange.set(over, sweep.item, item);
+    markItems();
+    return;
+  }
   if (!sweep.ranging) {
     if (over === sweep.from) return;
+    if (itemRange.clear()) markItems();
     sweep.ranging = true;
     leaveFields();
     host.classList.add("sheet--sweeping");
@@ -928,6 +1035,33 @@ function rangeMenuEntries(): MenuEntry[] {
  * the block the field belongs to.
  */
 /**
+ * The web address the right-click is on: the link the caret or the
+ * selection is in, or selected words that are an address themselves
+ * ("example.com", "https://…"). Null otherwise; page links are not
+ * web addresses.
+ */
+export function webLinkAt(field: HTMLElement, selection: Selection | null, text: string): string | null {
+  const node = selection?.anchorNode ?? null;
+  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  const anchor = el?.closest<HTMLAnchorElement>("a[href]");
+  if (anchor && field.contains(anchor)) {
+    const href = anchor.getAttribute("href") ?? "";
+    if (/^(https?:|mailto:)/i.test(href)) return href;
+    if (/^www\./i.test(href)) return `https://${href}`;
+  }
+  const words = text.trim();
+  if (/^https?:\/\/\S+$/i.test(words)) return words;
+  if (/^www\.\S+\.\S+$/i.test(words) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(words)) return `https://${words}`;
+  if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(words)) return `mailto:${words}`;
+  return null;
+}
+
+async function openInBrowser(url: string): Promise<void> {
+  const result = await rpc.openUrl({ url }).catch(() => ({ ok: false }));
+  if (!result.ok) toast(`Could not open ${url}`, "error");
+}
+
+/**
  * The right-click menu in a text field. Short on purpose: with words
  * selected, what is done to them comes first (highlight, bold, italic,
  * link), then cut, copy, paste and delete; everything rarer is one level
@@ -940,9 +1074,18 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
   const rich = field.classList.contains("rt");
   const clip = clipboard.held();
   const range = picked && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+  const web = webLinkAt(field, selection, text);
   const quoted = text.length > 24 ? `${text.slice(0, 24).trim()}\u2026` : text;
   const ic = (name: string) => iconSvg(name, 14);
   const entries: MenuEntry[] = [];
+
+  if (web) {
+    entries.push(
+      { label: "Open in browser", icon: ic("lucide:external-link"), hint: web.length > 48 ? `${web.slice(0, 48)}\u2026` : web, run: () => void openInBrowser(web) },
+      { label: "Copy the address", icon: ic("lucide:copy"), run: () => void navigator.clipboard?.writeText(web).then(() => toast("Address copied", "ok")) },
+      { separator: true },
+    );
+  }
 
   if (picked && rich) {
     entries.push(
@@ -1705,7 +1848,8 @@ function besideBlock(blockId: string, x: number, y: number): boolean {
  * A click on the page's blank space: above the first block, between
  * two, below the last. True when it put the caret somewhere.
  */
-function writeAnywhere(event: MouseEvent): boolean {
+/** True when a press here is on the sheet's blank space, where writeAnywhere writes. */
+function canWriteAt(event: MouseEvent): boolean {
   const target = event.target as Element;
   const sheet = target.closest<HTMLElement>(".sheet");
   if (!sheet || !host.contains(sheet)) return false;
@@ -1715,6 +1859,13 @@ function writeAnywhere(event: MouseEvent): boolean {
   if (head && head.height > 0 && event.clientY < head.bottom) return false;
   const append = sheet.querySelector(".sheet__append")?.getBoundingClientRect();
   if (append && append.height > 0 && event.clientY > append.top) return false;
+  return true;
+}
+
+function writeAnywhere(event: MouseEvent): boolean {
+  if (!canWriteAt(event)) return false;
+  const target = event.target as Element;
+  const sheet = target.closest<HTMLElement>(".sheet")!;
   const page = currentPage();
   const rows: SpotRow[] = [...sheet.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")].map((shell) => {
     const model = page.blocks.find((entry) => entry.id === shell.dataset.block);
@@ -1846,7 +1997,7 @@ function listBlock(block: ListBlock): HTMLElement {
       h(
         "li.list__item",
         {
-          class: item.done ? "list__item--done" : "",
+          class: [item.done ? "list__item--done" : "", itemRange.blockId() === block.id && itemRange.ids().includes(item.id) ? "list__item--picked" : ""].filter(Boolean).join(" "),
           style: { marginLeft: `${item.indent * 22}px` },
         },
         tick,

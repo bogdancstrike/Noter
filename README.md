@@ -295,6 +295,22 @@ for more actions. The **+** beside the handle inserts a block below it.
   "…"*. On a block: insert below, copy, duplicate, delete and more. On a
   page, a sidebar row, or a tab: rename, duplicate, move, export, import,
   close the others.
+- **Write anywhere.** Click any blank space on the page (above the
+  first block, between two, beside one, below the last) and the caret
+  lands there, on a new line where there was none. Enter splits a line,
+  Backspace at its start joins it to the one above, and the arrow keys
+  cross from block to block (into and out of code blocks and lists).
+- **Select anything by dragging.** Drag across blocks to pick them, drag
+  from one list item to another to pick those items, or drag on the
+  page's blank margin to draw a box that picks every block it crosses.
+  Then `Ctrl C`, `Ctrl X` or `Delete` act on the whole pick; `Esc` clears it.
+- **Pick, move and delete blocks from the keyboard.** `Esc` picks the
+  block you are in; `Alt Shift ↑ ↓` moves it, `Delete` removes it,
+  `Enter` goes back to writing. `Ctrl Shift Backspace` deletes the block
+  you are typing in.
+- **Links open in the browser.** Right-click a link (or selected words
+  that are an address, like `example.com`) › **Open in browser**, or
+  **Copy the address**.
 - **Blocks move between notes.** Copy, cut, paste and duplicate whole
   blocks or runs of blocks (`Ctrl C X V D`), even into a note in another
   tab; drag a block by its grip, or drop it on a page in the sidebar.
@@ -658,6 +674,16 @@ priority and hides hints in narrow windows.
   all occurrences, `Ctrl Shift L` split into lines, `Ctrl` click,
   `Alt` drag column selection, plus line moves, duplicate, comment and
   indent keys. See [`docs/CODE-BLOCKS.md`](docs/CODE-BLOCKS.md).
+- **Sublime's Edit menu.** **Edit** has Sublime Text's entries: Undo
+  Selection, Copy as HTML, Paste and Indent, and the Line, Comment,
+  Text, Tag, Mark, Code Folding, Convert Case and Wrap menus, Show
+  Completions, Sort Lines (`F9`, case-sensitive `Ctrl F9`), Permute
+  Lines (Reverse, Unique, Shuffle) and Permute Selections. In a code
+  block every entry works, with Sublime's keys (`Ctrl K Ctrl U` upper
+  case, `Ctrl K Ctrl L` lower case, `Ctrl J` join lines, `Ctrl T`
+  transpose, `Alt .` close tag, `Ctrl K Ctrl Space` set mark, `Alt Q`
+  wrap…). In ordinary text, case, sorting, permuting and wrapping work
+  on the selection.
 - **Hot exit**: unsaved work is kept as drafts and restored at the next
   start; `Ctrl S` still writes the file. On by default, switchable in
   Settings.
@@ -850,6 +876,10 @@ here?** checks Java and the reader. The full guide is
 - **Settings** (its own item in the menu bar, `Ctrl ,`): General (new
   notes and pages, drafts, reopening the last session), Appearance,
   Personalization, Templates, Files (vault folder), Plugins, Keyboard.
+- **A normal window on Linux.** The desktop draws the window's frame, so
+  it moves, resizes from its edges, snaps and maximizes like any other
+  window, under Wayland too. The app's own bar (menus, note name) sits
+  under it. Set `NOTER_FRAME=app` to use the app's bar alone.
 - **Window tiling.** Drag the empty title bar beside the note name.
   With GNOME Tiling Shell, hold your configured tiling key while dragging
   and release over a zone. In small tiles, **Menu** groups the menus and

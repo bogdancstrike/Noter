@@ -37,6 +37,7 @@ import { codeTokenCss } from "../shared/codehighlight";
 import { languageNow, loadLanguage } from "./codelangs";
 import type { MenuEntry } from "./dom";
 import { formatShortcut } from "./keymap";
+import { sublimeEditExtensions } from "./sublimecode";
 
 /**
  * The code block's editor: CodeMirror 6 with a Sublime Text keymap.
@@ -62,6 +63,18 @@ export interface CodeEditorOptions {
   onBlur?: () => void;
   /** Sees a keydown before CodeMirror does; return true to take it. */
   onKey?: (event: KeyboardEvent) => boolean | void;
+}
+
+/** The code editor that last had the focus: the Edit menu acts on it while it is still on the page. */
+let lastFocused: EditorView | null = null;
+
+/** The code editor the Edit menu should act on: the focused one, or the one focused last if the focus went to the menu. */
+export function activeCodeView(): EditorView | null {
+  const active = document.activeElement;
+  const cm = active instanceof HTMLElement ? active.closest<HTMLElement>(".cm-editor") : null;
+  if (cm) return EditorView.findFromDOM(cm);
+  if (active instanceof HTMLElement && active !== document.body && !active.closest(".menu, [role=menu], .menubar")) return null;
+  return lastFocused?.dom.isConnected ? lastFocused : null;
 }
 
 export interface CodeEditor {
@@ -279,6 +292,7 @@ export function mountCodeEditor(host: HTMLElement, options: CodeEditorOptions): 
         EditorView.domEventHandlers({
           keydown: (event) => options.onKey?.(event) === true,
           focus: () => {
+            lastFocused = view;
             first = true;
             options.onFocus?.();
           },
@@ -286,6 +300,7 @@ export function mountCodeEditor(host: HTMLElement, options: CodeEditorOptions): 
             options.onBlur?.();
           },
         }),
+        ...sublimeEditExtensions(),
         keymap.of([...sublimeKeymap, ...closeBracketsKeymap, ...historyKeymap, ...defaultKeymap]),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;

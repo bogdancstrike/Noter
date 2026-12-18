@@ -274,7 +274,7 @@ export const projects: DocChapter = {
       title: "Starting or opening a plan",
       body: `- **File › New project plan** (\`Ctrl Shift N\`): an empty plan in a new tab, straight in the planner. **New project plan from an example** starts from a small worked plan.
 - **Project › New project plan in this note**, **Insert › Project plan**, or **+ › More › Project plan** for a page holding one.
-- **File › Open note** (\`Ctrl O\`) or **Project › Open a Microsoft Project file…** opens \`.mpp\`, \`.mpt\`, \`.mpx\`, MS Project XML, Primavera (\`.xer\`, \`.pmxml\`), ProjectLibre, GanttProject, Excel (\`.xlsx\`) and CSV task lists, each in its own tab. Or drag the file onto the window.
+- **File › Open file…** (\`Ctrl O\`) or **Project › Open a Microsoft Project file…** opens \`.mpp\`, \`.mpt\`, \`.mpx\`, MS Project XML, Primavera (\`.xer\`, \`.pmxml\`), ProjectLibre, GanttProject, Excel (\`.xlsx\`) and CSV task lists, each in its own tab. Or drag the file onto the window.
 - **Insert › Project plan from a file…** puts a plan from a file into the note you are in.
 
 An Excel or CSV list needs at least a task-name column; Noter finds the others by their headings (Name, Duration, Start, Finish, Predecessors, Resource Names, % Complete, Outline Level or WBS, Deadline, Notes). See [Opening .mpp files](doc:projects/mpp) for what \`.mpp\` needs.`,

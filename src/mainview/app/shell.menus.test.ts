@@ -79,7 +79,7 @@ describe("File", () => {
       "New note",
       "New note from a template…",
       "New",
-      "Open note…",
+      "Open file…",
       "Open recent",
       "Open other",
       "Workspace",
@@ -163,9 +163,9 @@ describe("File", () => {
     await until(() => tabs.list().length > tabsBefore);
   });
 
-  test("Open note… asks for a file; cancelled, nothing changes", async () => {
+  test("Open file… asks for a file; cancelled, nothing changes", async () => {
     const before = tabs.list().length;
-    menuPath("File", "Open note…");
+    menuPath("File", "Open file…");
     await until(() => dialogs.calls.length > 0);
     await settle();
     expect(tabs.list().length).toBe(before);

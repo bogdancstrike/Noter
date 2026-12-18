@@ -1,5 +1,6 @@
 import { Electroview } from "electrobun/view";
 import type {
+  ListBlock,
   AppRPC,
   Block,
   BlockKind,
@@ -114,6 +115,21 @@ const rpcConfig = Electroview.defineRPC<AppRPC>({
 });
 
 const electroview = new Electroview({ rpc: rpcConfig });
+
+/**
+ * Called when a page or a note is chosen (the explorer, a tab, a link):
+ * the app closes what covers the page, Documentation and Settings, so
+ * the choice shows. Set by index.ts.
+ */
+let navigatedHook: (() => void) | null = null;
+
+export function onNavigate(hook: () => void): void {
+  navigatedHook = hook;
+}
+
+function navigated(): void {
+  navigatedHook?.();
+}
 
 export const rpc = electroview.rpc!.request;
 
@@ -788,6 +804,7 @@ export const pages = {
    * way back to the pages from either.
    */
   select(id: string): void {
+    navigated();
     if (studioOpen()) studio.close();
     if (plannerOpen()) planner.close();
     if (state.pageId === id) {
@@ -1230,6 +1247,92 @@ export const blockRange = {
   },
 };
 
+/* ------------------------------------------------------------------ *
+ * Items of one list, picked by a drag from one to another
+ *
+ * Each list item is its own field, and a text selection cannot cross
+ * from one field into the next: a drag from an item to another picks
+ * the items between instead, which copy, cut and delete then act on,
+ * as a run of blocks does. A drag out of the list picks whole blocks.
+ * ------------------------------------------------------------------ */
+
+let itemRun: { blockId: string; anchor: string; head: string } | null = null;
+
+function pickedList(): ListBlock | null {
+  if (!itemRun) return null;
+  const block = currentPage().blocks.find((entry) => entry.id === itemRun!.blockId);
+  return block?.kind === "list" ? block : null;
+}
+
+export const itemRange = {
+  /** The picked items' ids, in list order; empty when none are. */
+  ids(): string[] {
+    const list = pickedList();
+    if (!list || !itemRun) return [];
+    const a = list.items.findIndex((item) => item.id === itemRun!.anchor);
+    const b = list.items.findIndex((item) => item.id === itemRun!.head);
+    if (a === -1 || b === -1) return [];
+    return list.items.slice(Math.min(a, b), Math.max(a, b) + 1).map((item) => item.id);
+  },
+
+  active(): boolean {
+    return itemRange.ids().length > 0;
+  },
+
+  blockId(): string | null {
+    return itemRun?.blockId ?? null;
+  },
+
+  set(blockId: string, anchor: string, head: string): void {
+    itemRun = { blockId, anchor, head };
+  },
+
+  clear(): boolean {
+    const had = itemRun !== null;
+    itemRun = null;
+    return had;
+  },
+
+  copy(announce = true): boolean {
+    const list = pickedList();
+    const ids = new Set(itemRange.ids());
+    if (!list || !ids.size) return false;
+    const part: ListBlock = { ...list, items: list.items.filter((item) => ids.has(item.id)) };
+    clipboard.hold(clipOfBlocks([part]));
+    if (announce) toast(`Copied ${ids.size} item${ids.size === 1 ? "" : "s"}`, "ok");
+    return true;
+  },
+
+  remove(): boolean {
+    const list = pickedList();
+    const ids = new Set(itemRange.ids());
+    if (!list || !ids.size) return false;
+    const page = currentPage();
+    const listId = list.id;
+    edit(() => {
+      const site = page.blocks.find((entry) => entry.id === listId);
+      if (site?.kind !== "list") return;
+      site.items = site.items.filter((item) => !ids.has(item.id));
+      // A list with every item gone goes too, leaving a line to write on.
+      if (!site.items.length) {
+        const at = page.blocks.indexOf(site);
+        page.blocks.splice(at, 1);
+        if (!page.blocks.length) page.blocks.push(paragraph());
+      }
+    }, "doc", "sidebar");
+    itemRun = null;
+    return true;
+  },
+
+  cut(): boolean {
+    if (!itemRange.copy(false)) return false;
+    const count = itemRange.ids().length;
+    itemRange.remove();
+    toast(`Cut ${count} item${count === 1 ? "" : "s"}`, "ok");
+    return true;
+  },
+};
+
 /** A paragraph with nothing typed in it: a paste lands in its place. */
 function blankParagraph(block: Block | undefined): boolean {
   return !!block && block.kind === "paragraph" && isBlank(block.html);
@@ -1587,6 +1690,7 @@ export const tabs = {
   },
 
   select(id: string): void {
+    if (sessions.some((session) => session.id === id)) navigated();
     if (id === activeSessionId || !sessions.some((session) => session.id === id)) return;
     activeSessionId = id;
     void refreshTitle();
