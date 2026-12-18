@@ -219,10 +219,25 @@ function installTokenCss(): void {
  * listeners that would otherwise leak).
  */
 const live = new Set<EditorView>();
+/** When each live editor was made, and whether it has been on the page yet. */
+const born = new WeakMap<EditorView, number>();
+const shown = new WeakSet<EditorView>();
 
+/**
+ * The sheet is built off the page and attached when it is whole, so an
+ * editor mounted moments ago is not connected yet: only one that was on
+ * the page and has left it (or was built and never attached, after a
+ * while) is gone. Destroying the not-yet-attached ones emptied every
+ * code block but the last on a page with two or more.
+ */
 function sweep(): void {
+  const now = Date.now();
   for (const view of live) {
-    if (!view.dom.isConnected) {
+    if (view.dom.isConnected) {
+      shown.add(view);
+      continue;
+    }
+    if (shown.has(view) || now - (born.get(view) ?? now) > 10_000) {
       live.delete(view);
       view.destroy();
     }
@@ -282,6 +297,8 @@ export function mountCodeEditor(host: HTMLElement, options: CodeEditorOptions): 
     }),
   });
   live.add(view);
+  born.set(view, Date.now());
+  if (view.dom.isConnected) shown.add(view);
 
   // CodeMirror's keymap runs on the content element; by the time the
   // event bubbles to the editor's root it is settled whether it was used.

@@ -64,6 +64,17 @@ describe("mounting", () => {
     mount();
     expect(destroy).toHaveBeenCalled();
   });
+
+  test("an editor built off the page, not attached yet, survives the next mount", () => {
+    // The sheet is built whole off the page: two code blocks mount in turn.
+    const off = document.createElement("div");
+    const editor = mountCodeEditor(off, { text: "kept", language: "" });
+    mount();
+    document.body.appendChild(off);
+    expect(off.querySelector(".cm-content")?.textContent).toBe("kept");
+    expect(editor.view.dom.isConnected).toBe(true);
+    off.remove();
+  });
 });
 
 describe("changes and focus", () => {
