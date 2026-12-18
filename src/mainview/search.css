@@ -404,7 +404,7 @@ body.findbar-open #doc {
   flex: none;
   width: 58px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }

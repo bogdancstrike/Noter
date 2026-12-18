@@ -20,9 +20,10 @@
  */
 
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { BrowserWindow } from "electrobun/bun";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { Utils, type BrowserWindow } from "electrobun/bun";
 
 type Point = [number, number];
 type Request =
@@ -30,10 +31,16 @@ type Request =
   | { op: "type"; id: number; text: string }
   | { op: "click"; id: number; x: number; y: number; button?: number; double?: boolean; mods?: string[] }
   | { op: "move"; id: number; x: number; y: number }
-  | { op: "drag"; id: number; from: Point; to: Point }
+  | { op: "hold"; id: number; keys: string[]; down: boolean }
+  | { op: "dialogs"; id: number; answers?: DialogAnswer[] }
+  | { op: "drag"; id: number; from: Point; to: Point; hold?: number }
   | { op: "shot"; id: number; name: string; window?: boolean; dir?: string }
   | { op: "result"; id: number; name: string; ok: boolean; error?: string; ms: number }
   | { op: "log"; id: number; text: string }
+  | { op: "fs"; id: number; action: "read" | "write" | "home"; path: string; text?: string }
+  | { op: "xprop"; id: number; name: string }
+  | { op: "frame"; id: number }
+  | { op: "restart"; id: number; name: string }
   | { op: "done"; id: number; passed: number; failed: number };
 
 /** Whether this run is an end-to-end test run. */
@@ -92,13 +99,21 @@ const SHIFTED: Record<string, string> = {
   "~": "grave", "|": "backslash", "<": "comma", ">": "period", "?": "slash",
 };
 
+/** Keycodes already looked up, by key name: typing asks for the same few keys over and over. */
+const keycodes = new Map<string, number>();
+
 function keycode(name: string): number {
+  const known = keycodes.get(name);
+  if (known) return known;
   const { x11, display } = xInput();
   const sym = KEYSYM[name.toLowerCase()] ?? (name.length === 1 ? name.toLowerCase() : name);
-  const keysym = x11.symbols.XStringToKeysym(ptr(new TextEncoder().encode(`${sym}\0`)));
+  // Held in a variable, so the buffer outlives the native call that reads it.
+  const bytes = new TextEncoder().encode(`${sym}\0`);
+  const keysym = x11.symbols.XStringToKeysym(ptr(bytes));
   if (!keysym) throw new Error(`Unknown key "${name}"`);
   const code = x11.symbols.XKeysymToKeycode(display as never, keysym) as number;
   if (!code) throw new Error(`No keycode for "${name}"`);
+  keycodes.set(name, code);
   return code;
 }
 
@@ -116,13 +131,27 @@ function pressCombo(combo: string): void {
   press(parts.map(keycode));
 }
 
-/** Types text character by character, with Shift where a US layout needs it. */
-function typeText(text: string): void {
+/**
+ * The pause after each typed character (NOTER_E2E_KEY_GAP overrides it;
+ * 0 types in one burst). Electrobun reports every key press and release
+ * to the Bun worker through a threadsafe FFI callback, and on Bun 1.3.13
+ * (Electrobun 1.18's own) a burst of those — XTest typing a sentence in
+ * under a millisecond — corrupted the worker's heap: a segfault in
+ * `FFI_Callback_threadsafe_call`, or the GC spinning forever (docs/TASKS.md,
+ * row 95). The app now runs on Bun 1.4 (electrobun.config.ts
+ * `bunVersion`), where bursts are fine; typing stays paced like a fast
+ * typist anyway, so a run never depends on that again.
+ */
+export const KEY_GAP_MS = Number(process.env.NOTER_E2E_KEY_GAP ?? 5);
+
+/** Types text character by character, with Shift where a US layout needs it, paced like fast typing. */
+async function typeText(text: string): Promise<void> {
   for (const char of text) {
     if (char === "\n") press([keycode("Return")]);
     else if (SHIFTED[char]) press([keycode("shift"), keycode(SHIFTED[char]!)]);
     else if (/[A-Z]/.test(char)) press([keycode("shift"), keycode(char.toLowerCase())]);
     else press([keycode(char)]);
+    if (KEY_GAP_MS > 0) await sleep(KEY_GAP_MS);
   }
 }
 
@@ -153,10 +182,120 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * ------------------------------------------------------------------ */
 
 let win: BrowserWindow | null = null;
+
+/* ------------------------------------------------------------------ *
+ * Native dialogs
+ * ------------------------------------------------------------------ */
+
+/**
+ * A native dialog (GTK's message box, file chooser) runs a modal loop
+ * that stops this process from reading the bridge, so a scenario could
+ * neither see it nor press its buttons: the run would hang. In an
+ * end-to-end run the dialogs are scripted instead. A scenario queues the
+ * answers (`t.answerDialogs`), every dialog the app asks for takes the
+ * next one, and what it asked (its message or starting folder) is kept
+ * for the scenario to check (`t.dialogs`). A dialog with no answer queued
+ * is cancelled, never shown. Outside an end-to-end run they are the
+ * real dialogs.
+ */
+export type DialogAnswer = {
+  /** A message box: the index of the button pressed. */
+  button?: number;
+  /** A file chooser: the paths chosen, in the test's home folder (`~/x` or relative to it). */
+  paths?: string[];
+};
+
+/** What a scripted dialog asked, for `t.dialogs`. */
+export type DialogSeen = { kind: "message" | "file"; title: string; message: string; detail: string; buttons: string[]; answered: boolean };
+
+const dialogAnswers: DialogAnswer[] = [];
+const dialogsSeen: DialogSeen[] = [];
+
+/** The next scripted answer for a dialog, or null outside an end-to-end run. */
+export function scriptedDialog(kind: DialogSeen["kind"], options: Record<string, unknown>): DialogAnswer | null {
+  if (!e2eEnabled()) return null;
+  const answer = dialogAnswers.shift() ?? null;
+  const text = (key: string) => (typeof options[key] === "string" ? (options[key] as string) : "");
+  dialogsSeen.push({
+    kind,
+    title: text("title"),
+    message: text("message") || text("startingFolder"),
+    detail: text("detail"),
+    buttons: Array.isArray(options.buttons) ? options.buttons.map(String) : [],
+    answered: !!answer,
+  });
+  console.log(`E2E-LOG ${kind} dialog: ${text("message") || text("startingFolder")}${answer ? "" : " (no answer queued: cancelled)"}`);
+  return answer ?? (kind === "message" ? { button: typeof options.cancelId === "number" ? options.cancelId : 1 } : { paths: [] });
+}
+
+/** `Utils.showMessageBox`, scripted in an end-to-end run. */
+export async function showMessageBox(options: Parameters<typeof Utils.showMessageBox>[0]): Promise<{ response: number }> {
+  const scripted = scriptedDialog("message", options as Record<string, unknown>);
+  if (scripted) return { response: scripted.button ?? 0 };
+  return Utils.showMessageBox(options);
+}
+
+/** `Utils.openFileDialog`, scripted in an end-to-end run. */
+export async function openFileDialog(options: Parameters<typeof Utils.openFileDialog>[0]): Promise<string[]> {
+  const scripted = scriptedDialog("file", options as Record<string, unknown>);
+  if (scripted) return (scripted.paths ?? []).map((path) => homePath(path));
+  return Utils.openFileDialog(options);
+}
+
+/** Queues answers (when given) and hands back, then forgets, the dialogs asked since the last call. */
+export function takeDialogs(answers?: DialogAnswer[]): DialogSeen[] {
+  if (answers) dialogAnswers.splice(0, dialogAnswers.length, ...answers);
+  return dialogsSeen.splice(0, dialogsSeen.length);
+}
 const outDir = () => process.env.NOTER_E2E_OUT || join(process.cwd(), "build", "e2e");
 
-function ack(id: number, error?: string): void {
-  win?.webview.executeJavascript(`window.__e2eAck && window.__e2eAck(${id}, ${error ? JSON.stringify(error) : "null"})`);
+function ack(id: number, error?: string, value?: unknown): void {
+  const answer = value === undefined ? "" : `, ${JSON.stringify(value)}`;
+  win?.webview.executeJavascript(`window.__e2eAck && window.__e2eAck(${id}, ${error ? JSON.stringify(error) : "null"}${answer})`);
+}
+
+/** The test's home folder: scripts/e2e.ts sets HOME to a throwaway one. */
+function testHome(): string {
+  return process.env.HOME || homedir();
+}
+
+/**
+ * A path in the test's home folder (`~/x` or relative to it). Anything
+ * that leads out of it is refused: a scenario only ever looks at its own
+ * throwaway home.
+ */
+export function homePath(path: string, home = testHome()): string {
+  const full = resolve(home, path.replace(/^~(?=\/|$)/, "."));
+  const rel = relative(home, full);
+  if (rel.startsWith("..") || resolve(home, rel) !== full) throw new Error(`${path} is outside the test's home folder`);
+  return full;
+}
+
+/** What `t.file` reports. */
+export function describePath(full: string): { exists: boolean; isDirectory: boolean; text: string | null; entries: string[] } {
+  if (!existsSync(full)) return { exists: false, isDirectory: false, text: null, entries: [] };
+  if (statSync(full).isDirectory()) return { exists: true, isDirectory: true, text: null, entries: readdirSync(full).sort() };
+  return { exists: true, isDirectory: false, text: readFileSync(full, "utf8"), entries: [] };
+}
+
+/** An X11 property of the app's window, read with xprop (the window is found by its title, through xwininfo). */
+async function windowProperty(name: string): Promise<string> {
+  const run = async (cmd: string[]) => {
+    const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
+    const out = await new Response(proc.stdout).text();
+    if ((await proc.exited) !== 0) throw new Error(`${cmd[0]}: ${await new Response(proc.stderr).text()}`);
+    return out;
+  };
+  // Without a window manager the app's top-level windows are children of the root.
+  const tree = await run(["xwininfo", "-root", "-children"]);
+  const ids = [...tree.matchAll(/^\s+(0x[0-9a-f]+) "([^"]*)"/gim)].map((match) => match[1]!);
+  const props: string[] = [];
+  for (const id of ids) {
+    const out = await run(["xprop", "-id", id, name]).catch(() => "");
+    if (out && !/not found|no such/i.test(out)) props.push(out.trim());
+  }
+  if (!props.length) throw new Error(`no window has ${name}`);
+  return props.join("\n");
 }
 
 /** Page coordinates to screen coordinates: the page fills the window (the title bar is drawn in it). */
@@ -185,13 +324,16 @@ async function shot(name: string, window = false, dir = "shots"): Promise<void> 
   if ((await proc.exited) !== 0) throw new Error(`ffmpeg: ${await new Response(proc.stderr).text()}`);
 }
 
-async function handle(request: Request): Promise<void> {
+async function handle(request: Request): Promise<unknown> {
   switch (request.op) {
     case "key":
       pressCombo(request.combo);
       break;
     case "type":
-      typeText(request.text);
+      await typeText(request.text);
+      break;
+    case "hold":
+      hold(request.keys, request.down);
       break;
     case "move":
       moveTo(toScreen(request.x, request.y));
@@ -215,16 +357,20 @@ async function handle(request: Request): Promise<void> {
       break;
     }
     case "drag": {
-      moveTo(toScreen(...request.from));
+      // Screen points fixed at the start: a drag that moves or resizes the
+      // window (its edge grips) must not chase the window as it goes.
+      const [fromX, fromY] = toScreen(...request.from);
+      const [toX, toY] = toScreen(...request.to);
+      moveTo([fromX, fromY]);
       await sleep(40);
       button(1, true);
       const steps = 12;
       for (let i = 1; i <= steps; i++) {
         const t = i / steps;
-        moveTo(toScreen(request.from[0] + (request.to[0] - request.from[0]) * t, request.from[1] + (request.to[1] - request.from[1]) * t));
+        moveTo([fromX + (toX - fromX) * t, fromY + (toY - fromY) * t]);
         await sleep(25);
       }
-      await sleep(60);
+      await sleep(request.hold ?? 60);
       button(1, false);
       break;
     }
@@ -236,6 +382,34 @@ async function handle(request: Request): Promise<void> {
       return;
     case "log":
       console.log(`E2E-LOG ${request.text} | frame ${JSON.stringify(win?.getFrame())}`);
+      return;
+    case "fs": {
+      if (request.action === "home") return testHome();
+      const full = homePath(request.path);
+      if (request.action === "write") {
+        mkdirSync(dirname(full), { recursive: true });
+        writeFileSync(full, request.text ?? "", "utf8");
+        return;
+      }
+      return describePath(full);
+    }
+    case "dialogs":
+      return takeDialogs(request.answers);
+    case "xprop":
+      return windowProperty(request.name);
+    case "frame": {
+      // With the page zoom WebKit reports, so a test can tell the interface size took.
+      let zoom: number | null = null;
+      try {
+        zoom = win?.webview.getPageZoom() ?? null;
+      } catch {
+        /* not every build can say */
+      }
+      return { ...win?.getFrame(), zoom };
+    }
+    case "restart":
+      // scripts/e2e.ts starts the app again once this process has ended.
+      console.log(`E2E-RESTART ${JSON.stringify({ name: request.name })}`);
       return;
     case "done":
       console.log(`E2E-DONE ${JSON.stringify({ passed: request.passed, failed: request.failed })}`);
@@ -260,7 +434,7 @@ export function handleE2EMessage(msg: string): boolean {
     return true;
   }
   handle(request).then(
-    () => ack(request.id),
+    (value) => ack(request.id, undefined, value),
     (error: unknown) => ack(request.id, error instanceof Error ? error.message : String(error)),
   );
   return true;
@@ -270,7 +444,9 @@ export function handleE2EMessage(msg: string): boolean {
 export function startE2E(window: BrowserWindow): void {
   if (!e2eEnabled()) return;
   win = window;
-  const bundle = readFileSync(process.env.NOTER_E2E!, "utf8");
+  // After a restart (`t.quitAndRestart`), the scenario to pick up again.
+  const resume = process.env.NOTER_E2E_RESUME;
+  const bundle = `${resume ? `window.__e2eResume = ${JSON.stringify(resume)};\n` : ""}${readFileSync(process.env.NOTER_E2E!, "utf8")}`;
   let injected = false;
   const inject = () => {
     if (injected) return;

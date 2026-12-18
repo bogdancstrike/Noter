@@ -45,6 +45,10 @@ export const windowState = {
   maximized: false,
   /** Make isMaximized() throw, as it can on some desktops. */
   maximizedThrows: false,
+  /** The page zoom WebKit reports. */
+  zoom: 1 as number | undefined,
+  /** False: setPageZoom does nothing, as in Electrobun's Linux webview. */
+  zoomWorks: true,
 };
 
 export class BrowserWindow {
@@ -93,6 +97,11 @@ export class BrowserWindow {
   }
   setPageZoom(zoom: number): void {
     this.record("setPageZoom", zoom);
+    if (windowState.zoomWorks !== false) windowState.zoom = zoom;
+  }
+  /** As WebKit reports it; stays 1 when `windowState.zoomWorks` is false (Electrobun's Linux webview). */
+  getPageZoom(): number {
+    return windowState.zoom ?? 1;
   }
 }
 

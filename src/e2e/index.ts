@@ -8,6 +8,10 @@ import "./scenarios/smoke";
 import "./scenarios/markdown";
 import "./scenarios/uitour";
 import "./scenarios/platform";
+import "./scenarios/rows-features";
+import "./scenarios/rows-explorer";
+import "./scenarios/rows-editor";
+import "./scenarios/rows-shell";
 import "./scenarios/screenshots";
 
 declare const NOTER_E2E_ONLY: string;

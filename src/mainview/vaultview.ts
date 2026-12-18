@@ -53,7 +53,7 @@ import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from
 import { addMenuEntries, focusNewPage, foldPage, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, selectAllPages, setPageFilter } from "./sidebar";
 import { treeMove } from "./keynav";
 import { markContextRow, openRowMenu } from "./rowmenu";
-import { clearSelection, isSelected, select, selection, selectionAnchor, setSelectionAnchor } from "./selection";
+import { clearSelection, isSelected, select, selection, selectionAnchor, selectModeOn, setSelectionAnchor } from "./selection";
 import { fileRef, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
 import { platformMenu } from "./itemactions";
 import { closeSettings } from "./settingsview";
@@ -63,6 +63,7 @@ import { quickPick } from "./commandpalette";
 import { docFor, templateGallery, type TemplateChoice } from "./templategallery";
 import { moveWithLinks } from "./renamelinks";
 import { safeFileName } from "../shared/markdown";
+import { startupRequest } from "./rpcretry";
 
 /** How long a listing is trusted before the next paint fetches again. */
 const STALE_MS = 4000;
@@ -128,7 +129,7 @@ function refresh(): Promise<void> {
   if (fetching) return fetching;
   fetching = (async () => {
     try {
-      listing = await rpc.listVault({});
+      listing = await startupRequest(() => rpc.listVault({}));
       failure = "";
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
@@ -239,7 +240,13 @@ function render(host: HTMLElement): void {
   const active = document.activeElement;
   const hadTreeFocus = !!host.querySelector(".vault__tree")?.contains(active) || ((!active || active === document.body) && treeOwnsFocus);
   const filterFocus = document.activeElement?.classList.contains("explorer__filter") ?? false;
-  clear(host);
+  // The head stays in the page while the rest is redrawn: a repaint that
+  // lands between a button's mousedown and its mouseup (a blur's write, the
+  // outline catching up after typing) would otherwise swap the button for a
+  // copy, and the click would be lost. It is replaced below only when it
+  // would be drawn differently.
+  const keptHead = host.querySelector<HTMLElement>(":scope > .vault__head");
+  for (const child of [...host.childNodes]) if (child !== keptHead) child.remove();
   host.classList.add("vault", "explorer");
   openFoldersFor(state.path);
   pruneGone();
@@ -277,8 +284,7 @@ function render(host: HTMLElement): void {
     }
   });
 
-  host.append(
-    h(
+  const head = h(
       "div.vault__head.side__head",
       {},
       // The vault's own name is the heading of its group in the tree (U22: shown once).
@@ -305,9 +311,10 @@ function render(host: HTMLElement): void {
         }),
         ...(explorerHooks.headExtras?.() ?? []),
       ),
-    ),
-    h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput),
-  );
+    );
+  if (!keptHead) host.append(head);
+  else if (!sameHead(keptHead, head)) keptHead.replaceWith(head);
+  host.append(h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput));
 
   const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
 
@@ -369,6 +376,21 @@ function render(host: HTMLElement): void {
   }
 }
 
+/**
+ * Whether the head drawn now is the one on screen: the same markup (so
+ * the same buttons in the same states, whose handlers then do the same).
+ * What a menu marks on its button while open does not count.
+ */
+export function sameHead(shown: HTMLElement, drawn: HTMLElement): boolean {
+  const plain = (el: HTMLElement) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    for (const button of copy.querySelectorAll<HTMLElement>("[data-menu-open]")) button.removeAttribute("data-menu-open");
+    for (const button of copy.querySelectorAll<HTMLElement>("[aria-haspopup]")) button.setAttribute("aria-expanded", "false");
+    return copy.outerHTML;
+  };
+  return plain(shown) === plain(drawn);
+}
+
 /** The tree's rows in order: folders, notes, pages and headings. */
 function treeRows(tree: ParentNode): HTMLElement[] {
   return [...tree.querySelectorAll<HTMLElement>('[role="treeitem"]')];
@@ -411,6 +433,25 @@ document.addEventListener("mousedown", (event) => {
 function rowLabel(text: string): HTMLElement {
   labelCount += 1;
   return h("span.vault__label", { id: `vault-label-${labelCount}`, text });
+}
+
+/**
+ * The tick box a row shows while picking (select mode, or anything
+ * picked): the same as a page row's, so files, notes and pages are
+ * picked alike in the one tree (row 77).
+ */
+function pickBox(ref: ItemRef, name: string, toggle: (range: boolean) => void): HTMLElement | null {
+  if (!selectModeOn() && !selection().length) return null;
+  return h("input.tree__check.vault__check", {
+    type: "checkbox",
+    checked: isSelected(ref),
+    tabindex: "-1",
+    "aria-label": `Select ${name}`,
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      toggle(event.shiftKey);
+    },
+  });
 }
 
 /** A row's menu: the selection's on a picked row with others picked, else the row's own. */
@@ -518,7 +559,7 @@ function addSessionRow(tree: HTMLElement, note: Session): void {
       dataset: { session: note.id, kind: "note", key: `note:${note.id}` },
       style: { "--depth": "0" },
       onClick: (event: MouseEvent) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || (selectModeOn() && !(event.target as HTMLElement).closest(".vault__twisty"))) {
           select([ref], { from: "files", mode: event.shiftKey ? "add" : "toggle" });
           return;
         }
@@ -528,6 +569,7 @@ function addSessionRow(tree: HTMLElement, note: Session): void {
       },
     },
     noteTwisty(note),
+    pickBox(ref, noteLabel(note), (range) => select([ref], { from: "files", mode: range ? "add" : "toggle" })),
     h("span.vault__icon", { html: ICON.note }),
     label,
     note.dirty ? h("span.vault__dirty", { text: "•", "aria-hidden": "true" }) : null,
@@ -576,9 +618,14 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       style: { "--depth": String(level - 1) },
       draggable: "true",
       onClick: (event: MouseEvent) => {
-        // Ctrl-click picks several; Shift-click a run of rows.
-        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+        // Ctrl-click picks several; Shift-click a run of rows; in select mode a click ticks (the twisty still opens a folder).
+        const onTwisty = !!(event.target as HTMLElement).closest(".vault__twisty");
+        if (event.ctrlKey || event.metaKey || event.shiftKey || (selectModeOn() && !(onTwisty && isFolder))) {
           pickPath(node, event.shiftKey);
+          return;
+        }
+        if (selectModeOn() && isFolder) {
+          activate(node);
           return;
         }
         if (selection().length) clearSelection("files");
@@ -607,6 +654,7 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       },
     },
     isFolder ? h("span.vault__twisty", { html: ICON.chevron }) : noteTwisty(current ? session : undefined),
+    pickBox(ref, shownName(node), (range) => pickPath(node, range)),
     h("span.vault__icon", { html: ICON[node.kind] }),
     label,
     busy ? h("span.vault__busy", { "aria-hidden": "true" }) : null,

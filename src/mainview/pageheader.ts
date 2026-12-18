@@ -15,7 +15,7 @@ import { coerce, displayValue, emptyValue, propertyKeys } from "../shared/proper
 import { ancestors, isFolder } from "../shared/pagetree";
 import { PROPERTY_TYPES, PROPERTY_TYPE_LABEL, type DocPage, type PageProperty, type PropertyType } from "../shared/types";
 import { iconSvg } from "../shared/icons";
-import { h, menu, type MenuEntry } from "./dom";
+import { h, menu, modal, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
 import { activeNoteKey } from "./platform";
 import { wirePick } from "./itemactions";
@@ -63,6 +63,34 @@ export function breadcrumb(page: DocPage): HTMLElement | null {
 
 function save(page: DocPage, next: PageProperty[]): void {
   pages.setProperties(page.id, next);
+}
+
+/**
+ * Asks for a property's name in a dialog of the app's own (a native
+ * `window.prompt` blocks the page, and the desktop webview may not show
+ * one at all). Enter or the button gives the trimmed name, never empty.
+ */
+export function askPropertyName(title: string, current: string, action: string, apply: (name: string) => void): void {
+  modal(title, (close) => {
+    const input = h("input", { type: "text", value: current, placeholder: "status, owner, due…", "aria-label": "Property name" }) as HTMLInputElement;
+    const accept = () => {
+      const name = input.value.trim();
+      if (!name) return;
+      close();
+      apply(name);
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        accept();
+      }
+    });
+    setTimeout(() => input.select(), 20);
+    return [
+      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Property name" }), input)),
+      h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close }), h("button.btn.btn--primary", { text: action, onClick: accept })),
+    ];
+  });
 }
 
 function valueEditor(page: DocPage, index: number, property: PageProperty): HTMLElement {
@@ -154,10 +182,10 @@ function keyMenu(anchor: HTMLElement, page: DocPage, index: number): void {
     { separator: true },
     {
       label: "Rename…",
-      run: () => {
-        const key = window.prompt("Property name", property.key)?.trim();
-        if (key && key !== property.key) save(page, page.properties.map((entry, at) => (at === index ? { ...entry, key } : entry)));
-      },
+      run: () =>
+        askPropertyName("Rename the property", property.key, "Rename", (key) => {
+          if (key !== property.key) save(page, page.properties.map((entry, at) => (at === index ? { ...entry, key } : entry)));
+        }),
     },
     { label: "Remove", className: "danger", run: () => save(page, page.properties.filter((_, at) => at !== index)) },
   ];
@@ -185,10 +213,10 @@ function addProperty(anchor: HTMLElement, page: DocPage): void {
         (type): MenuEntry => ({
           label: `${PROPERTY_TYPE_LABEL[type]}…`,
           icon: iconSvg(TYPE_ICON[type], 14),
-          run: () => {
-            const key = window.prompt(`Name of the new ${PROPERTY_TYPE_LABEL[type].toLowerCase()} property`)?.trim();
-            if (key && !have.has(key)) add(key, type);
-          },
+          run: () =>
+            askPropertyName(`New ${PROPERTY_TYPE_LABEL[type].toLowerCase()} property`, "", "Add", (key) => {
+              if (!have.has(key)) add(key, type);
+            }),
         }),
       ),
     ],

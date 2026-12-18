@@ -258,6 +258,15 @@ describe("listDirectory", () => {
     ]);
   });
 
+  test("for workspaces: folders and .noter-workspace files only", () => {
+    const dir = scratch();
+    mkdirSync(join(dir, "sub"));
+    writeFileSync(join(dir, "team.noter-workspace"), "{}");
+    writeFileSync(join(dir, "note.noter.html"), "");
+    expect(listDirectory(dir, "workspaces").entries.map((entry) => entry.name)).toEqual(["sub", "team.noter-workspace"]);
+    expect(listDirectory(dir).entries.map((entry) => entry.name)).toEqual(["sub", "note.noter.html"]);
+  });
+
   test("no path lists the home folder; an unreadable one lists nothing; the root has no parent", () => {
     expect(listDirectory().path).toBe(homeDirectory());
     expect(listDirectory("   ").path).toBe(homeDirectory());

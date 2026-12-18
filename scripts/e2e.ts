@@ -13,6 +13,12 @@
  * and vault are never touched. Input is real (bun/e2e.ts drives X11
  * through XTest). Screenshots of failures land in build/e2e/shots/, and a
  * report in build/e2e/report.json. Exits 1 when any scenario fails.
+ *
+ * A scenario may quit the app on purpose (`t.quitAndRestart`, to check
+ * what survives a restart: drafts, the session): the app prints
+ * `E2E-RESTART {"name": …}`, and once it has ended it is started again
+ * with the same home folder and NOTER_E2E_RESUME set, so the run carries
+ * on from that scenario.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -73,26 +79,13 @@ const bundlePath = join(out, "bundle.js");
 writeFileSync(bundlePath, await bundled.outputs[0]!.text());
 
 console.log(`Running scenarios${only ? ` matching "${only}"` : ""} in the real app…`);
-const proc = Bun.spawn(["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", launcher], {
-  cwd: root,
-  env: {
-    ...process.env,
-    HOME: join(out, "home"),
-    NOTER_E2E: bundlePath,
-    NOTER_E2E_OUT: out,
-    // A software renderer: Xvfb has no GPU.
-    LIBGL_ALWAYS_SOFTWARE: "1",
-    WEBKIT_DISABLE_DMABUF_RENDERER: "1",
-    GTK_A11Y: "none",
-  },
-  stdout: "pipe",
-  stderr: "pipe",
-});
 
 type Result = { name: string; ok: boolean; error?: string; ms: number };
 const results: Result[] = [];
 let summary: { passed: number; failed: number; timeout?: boolean } | null = null;
 const log: string[] = [];
+/** Set when a scenario quit the app on purpose (`t.quitAndRestart`): the scenario to resume in the next start. */
+let restartAt: string | null = null;
 
 async function read(stream: ReadableStream<Uint8Array>): Promise<void> {
   const decoder = new TextDecoder();
@@ -111,12 +104,48 @@ async function read(stream: ReadableStream<Uint8Array>): Promise<void> {
         results.push(result);
         console.log(`${result.ok ? "  ✓" : "  ✗"} ${result.name}${result.ok ? "" : `\n      ${result.error}`}`);
       } else if (text.startsWith("E2E-DONE ")) summary = JSON.parse(text.slice(9));
+      else if (text.startsWith("E2E-RESTART ")) restartAt = (JSON.parse(text.slice(12)) as { name: string }).name;
       else if (text.startsWith("E2E-LOG ")) console.log(`    · ${text.slice(8)}`);
     }
   }
 }
 
-await Promise.all([read(proc.stdout), read(proc.stderr), proc.exited]);
+/** Starts the app once (again after a restart, with the same home folder) and reads it until it ends. */
+async function launch(resume: string | null): Promise<void> {
+  const proc = Bun.spawn(["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", launcher], {
+    cwd: root,
+    env: {
+      ...process.env,
+      HOME: join(out, "home"),
+      NOTER_E2E: bundlePath,
+      NOTER_E2E_OUT: out,
+      ...(resume ? { NOTER_E2E_RESUME: resume } : {}),
+      // PlantUML: never downloaded in a test run. Set NOTER_PLANTUML_JAR to a
+      // local plantuml.jar to draw with it; otherwise the app reports a
+      // missing jar (the error path the scenarios check).
+      NOTER_PLANTUML_JAR: process.env.NOTER_PLANTUML_JAR || join(out, "no-plantuml.jar"),
+      // A software renderer: Xvfb has no GPU.
+      LIBGL_ALWAYS_SOFTWARE: "1",
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1",
+      GTK_A11Y: "none",
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  await Promise.all([read(proc.stdout), read(proc.stderr), proc.exited]);
+}
+
+let resume: string | null = null;
+for (let starts = 0; ; starts++) {
+  restartAt = null;
+  await launch(resume);
+  // Set by read() while the app ran (TypeScript cannot see that).
+  const next = restartAt as string | null;
+  if (summary || !next || starts >= 20) break;
+  console.log(`    · restarting the app for "${next}"`);
+  log.push(`--- restart for ${next} ---`);
+  resume = next;
+}
 writeFileSync(join(out, "app.log"), log.join("\n"));
 const failed = results.filter((result) => !result.ok);
 writeFileSync(join(out, "report.json"), JSON.stringify({ only, summary, results }, null, 2));

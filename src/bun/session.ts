@@ -20,9 +20,14 @@
  *
  * Everything read back goes through `normalizeSession`, so a damaged or
  * hand-edited file degrades to fewer tabs, never to a failed start.
+ *
+ * Workspace files (`<name>.noter-workspace`, File › Workspace) are the
+ * same record, kept where the person chose: a set of saved notes, each on
+ * its page, with the one in front and the split panes. They name files
+ * only, never drafts, so a workspace means the same thing on any day.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { normalizeSavedLayout } from "../shared/panes";
 import type { SessionRecord, SessionTab } from "../shared/types";
 import { DRAFTS_DIR } from "./drafts";
@@ -145,4 +150,39 @@ export function loadSession(
     (file) => existsSync(file),
     (key) => existsSync(join(draftsDir, `${key}.json`)),
   );
+}
+
+/** A workspace file's extension. */
+export const WORKSPACE_EXTENSION = ".noter-workspace";
+
+/** The file name a workspace is saved under: the extension added once. */
+export function workspaceFileName(name: string): string {
+  const stem = basename(name.trim()).replace(/\.noter-workspace$/i, "").replace(/\.json$/i, "");
+  if (!stem) throw new Error("A workspace needs a name.");
+  return `${stem}${WORKSPACE_EXTENSION}`;
+}
+
+/** Saves the tabs as a workspace file in `directory`; drafts are left out. Returns its path. */
+export function saveWorkspace(directory: string, filename: string, session: Omit<SessionRecord, "version" | "savedAt">): string {
+  if (!directory) throw new Error("No folder to save in.");
+  const path = join(directory, workspaceFileName(filename));
+  saveSession({ ...session, tabs: session.tabs.map((tab) => ({ ...tab, draft: null })) }, path);
+  return path;
+}
+
+/** Reads a workspace file: its saved notes that still exist, and those that do not. */
+export function openWorkspace(path: string): { session: SessionRecord | null; missing: string[]; message: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    return { session: null, missing: [], message: `Could not read ${basename(path)}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const clean = normalizeSession(raw);
+  const { session, missing } = pruneSession(
+    { ...clean, tabs: clean.tabs.map((tab) => ({ ...tab, draft: null })) },
+    (file) => existsSync(file),
+    () => false,
+  );
+  return { session, missing, message: "" };
 }

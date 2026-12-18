@@ -67,6 +67,7 @@ import {
   setLoadedHook,
   setPainter,
   setSaveAsPrompt,
+  setWorkspaceOpener,
   state,
   plannerOpen,
   studio,
@@ -94,14 +95,14 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
-import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
+import { changeSettings, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
 import { onPageTone } from "./pagetone";
 import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
-import { restoreSession, startSession } from "./session";
+import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
 import { paintVault, setExplorerHooks } from "./vaultview";
 import "./analyticsactions";
 import { openAnalytics } from "./analyticsview";
@@ -118,6 +119,7 @@ import { registerReplaceActions } from "./replaceactions";
 import { attachHoverPreview } from "./hoverpreview";
 import { KEY_COMMANDS, commandForEvent, formatShortcut, keyLabel, normalizeAccelerator, onKeymapChange, withKey } from "./keymap";
 import { SURFACE_KEYS } from "./surfacekeys";
+import { startupRequest } from "./rpcretry";
 
 const titlebar = document.getElementById("titlebar")!;
 const tabbar = document.getElementById("tabs")!;
@@ -144,6 +146,7 @@ function fileEntries(): MenuEntry[] {
     { label: "Open note\u2026", shortcut: keyLabel("note.open"), run: () => void file.open() },
     { label: "Open recent", submenu: recentEntries },
     { label: "Open other", submenu: openOtherEntries },
+    { label: "Workspace", submenu: workspaceEntries },
     { separator: true },
     { label: "Save", shortcut: keyLabel("note.save"), run: () => void file.save() },
     { label: "Save as\u2026", shortcut: keyLabel("note.saveAs"), run: () => void saveAsDialog() },
@@ -209,6 +212,45 @@ function openOtherEntries(): MenuEntry[] {
     { label: "HTML document\u2026", run: () => void file.import() },
     { label: "Project file (.mpp, .xml, .xlsx, .csv)\u2026", run: () => void file.openProject() },
   ];
+}
+
+/** File › Workspace: the open notes kept together in a file, and opened together again. */
+function workspaceEntries(): MenuEntry[] {
+  return [
+    { label: "Open workspace\u2026", run: () => void openWorkspaceDialog() },
+    {
+      label: "Save the open notes as a workspace\u2026",
+      hint: "Each note on its page",
+      disabled: !tabs.list().some((note) => note.path),
+      run: () => void saveWorkspaceDialog(),
+    },
+  ];
+}
+
+/** Save the open notes as a workspace: the folder browser and a name. */
+function saveWorkspaceDialog(): Promise<boolean> {
+  return nameDialog(
+    "Save workspace",
+    "workspace.noter-workspace",
+    async (dir, name) => {
+      await saveWorkspaceAs(dir, name);
+    },
+    undefined,
+    { hint: "The saved notes that are open, each on its page, as a .noter-workspace file. Unsaved notes are left out." },
+  );
+}
+
+/** Open workspace: the folder browser, showing workspace files; a click picks one. */
+function openWorkspaceDialog(): Promise<boolean> {
+  return nameDialog(
+    "Open workspace",
+    "",
+    async (dir, name) => {
+      await openWorkspaceFile(/\.noter-workspace$/i.test(name) ? `${dir}/${name}` : `${dir}/${name}.noter-workspace`);
+    },
+    undefined,
+    { accept: "Open", hint: "Pick a .noter-workspace file; its notes open as tabs.", files: "workspaces" },
+  );
 }
 
 /** File › This note: what concerns the note in front as a file. */
@@ -552,7 +594,7 @@ function themeEntries(): MenuEntry[] {
 /** Interface zoom by a step; 0 resets to 100%. */
 function zoomInterface(step: number): void {
   const next = step === 0 ? 1 : Math.round((settings().uiZoom + step) * 100) / 100;
-  void changeSettings({ uiZoom: Math.min(1.6, Math.max(0.7, next)) });
+  void setInterfaceSize(next);
 }
 
 /** Ctrl N: a note from the default template (Blank unless Settings says otherwise). */
@@ -1132,11 +1174,20 @@ interface TypeChoice {
   value: string;
 }
 
+/** What else a name dialog can say: its button ("Save"), its hint, and which files it lists (all). */
+interface NameDialogText {
+  accept?: string;
+  hint?: string;
+  /** The files listed beside the folders: notes (the default) or workspace files. */
+  files?: "notes" | "workspaces";
+}
+
 function nameDialog(
   title: string,
   suggestion: string,
   onAccept: (directory: string, filename: string, type?: string) => Promise<void>,
   types?: TypeChoice,
+  text: NameDialogText = {},
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let listing: DirectoryListing = { path: "", parent: null, entries: [] };
@@ -1168,7 +1219,7 @@ function nameDialog(
         const list = h("div.browser__list", {});
 
         const show = async (path?: string) => {
-          listing = await rpc.listDirectory(path ? { path } : {});
+          listing = await rpc.listDirectory({ ...(path ? { path } : {}), ...(text.files ? { kind: text.files } : {}) });
           pathLabel.textContent = listing.path;
           clear(list);
           if (listing.parent) {
@@ -1192,13 +1243,21 @@ function nameDialog(
             );
           }
         };
-        void show();
+        const first = show().catch(() => undefined);
 
         const accept = async () => {
           const name = nameInput.value.trim();
           if (!name) return;
           done = true;
           close();
+          // Enter pressed before the folder was listed: wait for it, or the
+          // file would land in the app's working directory ("" + name).
+          if (!listing.path) await first;
+          if (!listing.path) {
+            toast("Could not read the folder to save in. Try again.", "error");
+            resolve(false);
+            return;
+          }
           await onAccept(listing.path, name, type);
           resolve(true);
         };
@@ -1217,7 +1276,7 @@ function nameDialog(
               {},
               h("label", { text: "File name" }),
               nameInput,
-              typePicker ? null : h("p.hint", { text: "Saved as a .noter.html file unless you are exporting." }),
+              typePicker ? null : h("p.hint", { text: text.hint ?? "Saved as a .noter.html file unless you are exporting." }),
             ),
             typePicker ? h("div.field", {}, h("label", { text: "Save as type" }), typePicker) : null,
             h(
@@ -1236,7 +1295,7 @@ function nameDialog(
             "div.modal__foot",
             {},
             h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
-            h("button.btn.btn--primary", { text: "Save", onClick: () => void accept() }),
+            h("button.btn.btn--primary", { text: text.accept ?? "Save", onClick: () => void accept() }),
           ),
         ];
       },
@@ -1435,6 +1494,7 @@ async function exportDiagram(): Promise<void> {
 }
 
 setSaveAsPrompt(saveAsDialog);
+setWorkspaceOpener(openWorkspaceFile);
 
 /* ------------------------------------------------------------------ *
  * Starter diagrams
@@ -2163,10 +2223,21 @@ registerWorkspaceCommands({
 });
 onSystemScheme(setDesktopScheme);
 
+/**
+ * A saved interface size, applied at start (and after a change made
+ * elsewhere). A window that cannot zoom goes back to 100%, with a word.
+ */
+async function applyZoom(zoom: number): Promise<void> {
+  const result = await rpc.setPageZoom({ zoom }).catch(() => ({ ok: false }));
+  if (result.ok || zoom === 1 || settings().uiZoom !== zoom) return;
+  toast(NO_ZOOM, "info");
+  await changeSettings({ uiZoom: 1 });
+}
+
 /** What a settings change means for the window. */
 function applySettings(next: AppSettings, previous: AppSettings | null): void {
   if (!previous || next.theme !== previous.theme) setThemePreference(next.theme);
-  if (!previous ? next.uiZoom !== 1 : next.uiZoom !== previous.uiZoom) void rpc.setPageZoom({ zoom: next.uiZoom });
+  if (!previous ? next.uiZoom !== 1 : next.uiZoom !== previous.uiZoom) void applyZoom(next.uiZoom);
   document.body.classList.toggle("page-paper", next.pageWidth === "paper");
   if (previous) paint();
 }
@@ -2202,9 +2273,9 @@ void (async () => {
   if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
   else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
   startSession();
-  const info = await rpc.fileInfo({});
+  const info = await startupRequest(() => rpc.fileInfo({}));
   // A file opened from the desktop wins over the welcome note.
-  const paths = (await rpc.takeOpenRequests({})).paths ?? [];
+  const paths = (await startupRequest(() => rpc.takeOpenRequests({}))).paths ?? [];
   if (paths.length) {
     for (const path of paths) await file.open(path);
   } else if (info.firstRun && !restored) await file.sample();

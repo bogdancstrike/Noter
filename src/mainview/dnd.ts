@@ -16,7 +16,7 @@ import {
   type Clip,
 } from "../shared/clip";
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
-import { placePage } from "../shared/pagetree";
+import { levelOf, placePage } from "../shared/pagetree";
 import type { Block, DocPage, TableBlock } from "../shared/types";
 import { h, toast } from "./dom";
 import { blockRange, currentPage, dropEmptyTable, edit, pages, paint, state, tablePick } from "./state";
@@ -158,6 +158,43 @@ function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "insid
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Copy or move: the modifiers as the keyboard really left them
+ *
+ * WebKitGTK gives a drop (and the drag's moves) the modifier state of the
+ * last key event, and a keyup carries the state from before the key went
+ * up: after Alt is released (Alt Shift ↑ in the tree, Alt Tab back into
+ * the window) every later drop says Alt is held, so a plain drag copied.
+ * The state is followed here instead: a Ctrl or Alt key going down or up
+ * sets it, any other key or a pointer press reads it off the event (those
+ * are right), and the drop asks this rather than its own flags.
+ * ------------------------------------------------------------------ */
+
+export interface HeldKeys {
+  ctrl: boolean;
+  alt: boolean;
+}
+
+/** The modifiers held after `event` (a key or a pointer event), given those held before it. */
+export function heldAfter(held: HeldKeys, event: { type: string; key?: string; ctrlKey: boolean; altKey: boolean; metaKey?: boolean }): HeldKeys {
+  if (event.type === "keydown" || event.type === "keyup") {
+    const down = event.type === "keydown";
+    if (event.key === "Control" || event.key === "Meta") return { ...held, ctrl: down };
+    if (event.key === "Alt" || event.key === "AltGraph") return { ...held, alt: down };
+  }
+  return { ctrl: event.ctrlKey || !!event.metaKey, alt: event.altKey };
+}
+
+let held: HeldKeys = { ctrl: false, alt: false };
+const follow = (event: KeyboardEvent | MouseEvent) => {
+  held = heldAfter(held, event as KeyboardEvent & MouseEvent);
+};
+
+/** Whether a drop now copies (Ctrl or Alt held) rather than moves. */
+function copying(): boolean {
+  return held.ctrl || held.alt;
+}
+
 let payload: DragPayload | null = null;
 let target: DropTarget | null = null;
 let line: HTMLElement | null = null;
@@ -206,6 +243,8 @@ export function mountDnd(sheet: HTMLElement, sidebar: HTMLElement): void {
     });
   }
   document.addEventListener("dragend", finish);
+  // Not the drag's own events: those carry the stale state this works around.
+  for (const type of ["keydown", "keyup", "pointerdown", "mousedown", "dragstart"]) document.addEventListener(type, follow as EventListener, true);
 }
 
 /* ------------------------------------------------------------------ *
@@ -216,7 +255,7 @@ function over(event: DragEvent, host: HTMLElement): void {
   if (!payload) return;
   event.preventDefault();
   event.stopPropagation();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = event.ctrlKey || event.altKey ? "copy" : "move";
+  if (event.dataTransfer) event.dataTransfer.dropEffect = copying() ? "copy" : "move";
   clearTreeMarks();
   if (host === docHost) hideTreeMarker();
   target = host === docHost ? sheetTarget(event) : sideTarget(event);
@@ -325,7 +364,9 @@ function sideTarget(event: DragEvent): DropTarget | null {
     const fits = (pageId: string, placement: "before" | "after" | "inside") =>
       placePage(state.doc.pages, payload!.type === "page" ? payload!.pageId : "", pageId, placement) !== state.doc.pages;
     if (!row) {
-      const last = [...rows].reverse().find((entry) => entry.getAttribute("aria-level") === "1") ?? rows.at(-1)!;
+      // The last top-level page (its own level, not the row's aria-level, which counts the explorer's rows above it).
+      const topLevel = new Set(state.doc.pages.filter((page) => levelOf(page) === 0).map((page) => page.id));
+      const last = [...rows].reverse().find((entry) => topLevel.has(entry.dataset.page!)) ?? rows.at(-1)!;
       const bottom = rows.at(-1)!.getBoundingClientRect().bottom;
       if (event.clientY < bottom) {
         hideTreeMarker();
@@ -371,7 +412,7 @@ function drop(event: DragEvent): void {
   event.stopPropagation();
   const what = payload;
   const where = target;
-  const copy = event.ctrlKey || event.altKey;
+  const copy = copying();
   finish();
   if (!where) return;
   try {

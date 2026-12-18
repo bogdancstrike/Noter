@@ -231,7 +231,11 @@ export function looksLikeNote(name: string): boolean {
  * dialog's extension filter, which cannot express `.noter.html`.
  * ------------------------------------------------------------------ */
 
-export function listDirectory(path?: string): DirectoryListing {
+/**
+ * A folder's subfolders and the files a dialog can pick in it: notes (and
+ * what Noter can open as one), or workspace files (`.noter-workspace`).
+ */
+export function listDirectory(path?: string, kind: "notes" | "workspaces" = "notes"): DirectoryListing {
   const target = resolve(path && path.trim() ? path : homeDirectory());
   const parentPath = dirname(target);
   const parent = parentPath === target ? null : parentPath;
@@ -255,7 +259,7 @@ export function listDirectory(path?: string): DirectoryListing {
       continue; // a broken link, or something we may not look at
     }
     if (stats.isDirectory()) folders.push({ name, path: full, isDirectory: true });
-    else if (looksLikeNote(name)) notes.push({ name, path: full, isDirectory: false });
+    else if (kind === "workspaces" ? /\.noter-workspace$/i.test(name) : looksLikeNote(name)) notes.push({ name, path: full, isDirectory: false });
   }
 
   const byName = (a: DirectoryEntry, b: DirectoryEntry) => a.name.localeCompare(b.name);

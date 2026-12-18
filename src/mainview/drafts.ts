@@ -12,6 +12,7 @@
  * - Starting up restores every draft as a tab, still marked unsaved.
  */
 import { toast } from "./dom";
+import { startupRequest } from "./rpcretry";
 import {
   allNotes,
   paint,
@@ -104,7 +105,7 @@ export function announceRestoredDrafts(count: number): void {
 
 /** Opens every draft left from last time, oldest first. Returns how many came back. */
 export async function restoreDrafts(): Promise<number> {
-  const { drafts } = await rpc.listDrafts({});
+  const { drafts } = await startupRequest(() => rpc.listDrafts({}));
   for (const draft of drafts) await restoreDraftRecord(draft);
   if (drafts.length) {
     paint();

@@ -10,7 +10,7 @@ import { $, $$, boot, settle, until } from "../../test/app";
 import { clearToasts, dataTransfer, doc, dragEvent, lastToast, page as makePage, place, rect, toasts } from "../../test/helpers/state-group";
 import { list, paragraph, table } from "../shared/document";
 import type { Block, DocPage, ListBlock, TableBlock } from "../shared/types";
-import { DRAG_MIME, dragging, startDrag } from "./dnd";
+import { DRAG_MIME, dragging, heldAfter, startDrag } from "./dnd";
 import { blockRange, currentPage, file, paint, pages, state, tablePick, tabs, undo } from "./state";
 
 beforeAll(boot);
@@ -80,7 +80,19 @@ function xFor(el: Element): number {
   return docHost().contains(el) ? 400 : 100;
 }
 
+/**
+ * Ctrl held (or let go) on the keyboard. A drag's own events don't say
+ * which modifiers are held (WebKitGTK gives them a stale state), so a
+ * test holds Ctrl the way a person does: a keydown before, a keyup after.
+ */
+function hold(init: { ctrl?: boolean; alt?: boolean }, down: boolean): void {
+  const type = down ? "keydown" : "keyup";
+  if (init.ctrl) document.dispatchEvent(new KeyboardEvent(type, { key: "Control", ctrlKey: down, bubbles: true }));
+  if (init.alt) document.dispatchEvent(new KeyboardEvent(type, { key: "Alt", altKey: down, bubbles: true }));
+}
+
 function over(el: Element, y: number, init: Parameters<typeof dragEvent>[1] = {}): DragEvent {
+  hold(init, true);
   const event = dragEvent("dragover", { y, x: xFor(el), ...init });
   el.dispatchEvent(event);
   return event;
@@ -89,6 +101,7 @@ function over(el: Element, y: number, init: Parameters<typeof dragEvent>[1] = {}
 function drop(el: Element, y: number, init: Parameters<typeof dragEvent>[1] = {}): DragEvent {
   const event = dragEvent("drop", { y, x: xFor(el), ...init });
   el.dispatchEvent(event);
+  hold(init, false);
   return event;
 }
 
@@ -470,6 +483,20 @@ describe("pages in the explorer", () => {
     expect(document.querySelector("#sidebar .tree-drop")).toBeNull();
   });
 
+  test("below the rows when the last row is a sub-page: after the last top-level page, not into its parent", async () => {
+    const one = makePage("One");
+    const parent = makePage("Parent");
+    const child = makePage("Child", undefined, 1);
+    await note(one, parent, child);
+    layOutTree();
+    grabPage(one.id);
+    const tree = row(one.id).closest(".tree")!;
+    over(tree, 900);
+    expect($("#sidebar .tree-drop").textContent).toBe("After “Parent”");
+    drop(tree, 900);
+    expect(state.doc.pages.map((p) => [p.title, p.level ?? 0])).toEqual([["Parent", 0], ["Child", 1], ["One", 0]]);
+  });
+
   test("a page cannot go inside its own sub-page: the marker turns red and says so", async () => {
     const parent = makePage("Parent");
     const child = makePage("Child", undefined, 1);
@@ -536,6 +563,19 @@ describe("pages in the explorer", () => {
     drop(row(three_!), yIn(three_!, 0.9), { ctrl: true });
     expect(state.doc.pages.length).toBe(4);
     expect(state.doc.pages.map((p) => p.title)).toEqual(["One", "Two", "Three", "One copy"]);
+    void two;
+  });
+
+  test("a drop that says Alt is held after Alt was let go still moves (WebKitGTK's stale modifiers)", async () => {
+    const [one, two, three_] = await three();
+    // Alt Shift ↑ in the tree: WebKitGTK's keyup for Alt still says Alt is down, and so do the drag's events after it.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", altKey: true, bubbles: true }));
+    grabPage(one!);
+    // The drag's own events claim Alt (dispatched raw: no key goes down).
+    row(three_!).dispatchEvent(dragEvent("dragover", { y: yIn(three_!, 0.9), x: 100, alt: true }));
+    row(three_!).dispatchEvent(dragEvent("drop", { y: yIn(three_!, 0.9), x: 100, alt: true }));
+    expect(state.doc.pages.map((p) => p.title)).toEqual(["Two", "Three", "One"]);
     void two;
   });
 
@@ -619,5 +659,31 @@ describe("a drop that fails", () => {
     } finally {
       page.blocks = [...kept];
     }
+  });
+});
+
+describe("which modifiers are held", () => {
+  const none = { ctrl: false, alt: false };
+  const key = (type: string, key: string, mods: { ctrl?: boolean; alt?: boolean } = {}) => ({ type, key, ctrlKey: !!mods.ctrl, altKey: !!mods.alt });
+
+  test("Ctrl and Alt keys going down and up set them, whatever state the event claims", () => {
+    let held = heldAfter(none, key("keydown", "Alt", { alt: true }));
+    expect(held).toEqual({ ctrl: false, alt: true });
+    // The keyup of Alt carries the state from before it went up.
+    held = heldAfter(held, key("keyup", "Alt", { alt: true }));
+    expect(held).toEqual(none);
+    held = heldAfter(held, key("keydown", "Control", { ctrl: true }));
+    expect(held).toEqual({ ctrl: true, alt: false });
+    held = heldAfter(held, key("keyup", "Control", { ctrl: true }));
+    expect(held).toEqual(none);
+    expect(heldAfter(none, key("keydown", "Meta"))).toEqual({ ctrl: true, alt: false });
+  });
+
+  test("any other key, or a pointer press, reads the state off the event", () => {
+    expect(heldAfter({ ctrl: true, alt: true }, key("keydown", "a"))).toEqual(none);
+    expect(heldAfter(none, key("keydown", "d", { ctrl: true }))).toEqual({ ctrl: true, alt: false });
+    expect(heldAfter({ ctrl: false, alt: true }, { type: "mousedown", ctrlKey: false, altKey: false })).toEqual(none);
+    expect(heldAfter(none, { type: "dragstart", ctrlKey: false, altKey: true })).toEqual({ ctrl: false, alt: true });
+    expect(heldAfter(none, { type: "mousedown", ctrlKey: false, altKey: false, metaKey: true })).toEqual({ ctrl: true, alt: false });
   });
 });

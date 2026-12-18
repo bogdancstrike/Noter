@@ -581,7 +581,7 @@ body.sidebar-hidden #sidebar {
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px 8px;
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -2749,7 +2749,9 @@ input[type="range"]:focus-visible {
 
 .blk:hover .blk__bar,
 .blk--on .blk__bar,
-.blk:focus-within .blk__bar {
+.blk:focus-within .blk__bar,
+/* An empty block says what to press: the button must be there to see (A14). */
+.blk:has(.blk__empty) .blk__bar {
   opacity: 1;
 }
 

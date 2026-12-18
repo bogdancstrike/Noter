@@ -19,7 +19,7 @@ import { addCommandSource, registerCommand } from "./commands";
 import { quickPick, type QuickPickItem } from "./commandpalette";
 import { toast } from "./dom";
 import { goTo } from "./navigate";
-import { closeSettings, openSettings } from "./settingsview";
+import { closeSettings, openSettings, SECTIONS } from "./settingsview";
 import { closeDocs } from "./docsview";
 import { kindEntries, pageMenuEntries, quickCreateEntries } from "./sidebar";
 import { insertHereEntries } from "./editor";
@@ -30,7 +30,6 @@ export interface WorkspaceHooks {
   showExplorer: () => void;
 }
 
-const SETTINGS_SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Plugins", "Keyboard"] as const;
 
 /** "Projects › Payments", the directories above a page. */
 function trail(pageId: string): string {
@@ -134,7 +133,7 @@ export function registerWorkspaceCommands(hooks: WorkspaceHooks): void {
   registerCommand({ id: "tabs.next", category: "Tabs", title: "Next tab", shortcut: "Ctrl Tab", when: several, run: () => tabs.step(1) });
   registerCommand({ id: "tabs.previous", category: "Tabs", title: "Previous tab", shortcut: "Ctrl ⇧ Tab", when: several, run: () => tabs.step(-1) });
   registerCommand({ id: "sidebar.explorer", category: "Sidebar", title: "Show the explorer", icon: ic("lucide:folder-tree"), keywords: "pages files vault tree notes sidebar", run: () => hooks.showExplorer() });
-  for (const section of SETTINGS_SECTIONS) {
+  for (const section of SECTIONS) {
     registerCommand({
       id: `settings.${section.toLowerCase()}`,
       category: "Settings",

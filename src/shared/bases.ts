@@ -529,14 +529,16 @@ export function decisionLogPages(adrs: DocPage[], today: string): DocPage[] {
     }),
   ]);
   const statuses = ["accepted", "proposed"];
-  const filed = adrs.map((page, at) => ({
-    ...page,
-    level: 1,
-    properties: [
-      { key: "status", type: "text" as const, value: statuses[at % statuses.length]! },
-      { key: "date", type: "date" as const, value: today },
-      { key: "deciders", type: "list" as const, value: [] },
-    ],
-  }));
+  const filed = adrs.map((page, at) => {
+    const own: PageProperty[] = [
+      { key: "status", type: "text", value: statuses[at % statuses.length]! },
+      { key: "date", type: "date", value: today },
+      { key: "deciders", type: "list", value: [] },
+    ];
+    // The record keeps its other properties (an ADR's type, consulted…), in their place.
+    const merged = (page.properties ?? []).map((property) => own.find((entry) => entry.key === property.key) ?? property);
+    const added = own.filter((entry) => !merged.some((property) => property.key === entry.key));
+    return { ...page, level: 1, properties: [...merged, ...added] };
+  });
   return [index, ...filed];
 }

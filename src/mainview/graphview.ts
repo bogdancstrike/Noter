@@ -1576,8 +1576,13 @@ export function openGraph(options: GraphOptions = {}): void {
     relight();
   }
 
-  /** Find: titles first, then pages whose text matched (from the index, see `searchText`). */
-  function runFind(): void {
+  /**
+   * Find: titles first, then pages whose text matched (from the index, see
+   * `searchText`). `keepPlace`: the text hits arrived after Enter had
+   * stepped to a match; stay on it rather than start over.
+   */
+  function runFind(keepPlace = false): void {
+    const was = keepPlace && findAt >= 0 ? findMatches[findAt] : undefined;
     const wanted = find.value.trim().toLowerCase();
     const inTitle = wanted ? data.nodes.filter((node) => node.title.toLowerCase().includes(wanted)) : [];
     const titled = new Set(inTitle.map((node) => node.id));
@@ -1593,6 +1598,11 @@ export function openGraph(options: GraphOptions = {}): void {
           : "Searching…"
       : "";
     if (wanted && !findMatches.length && textQuery !== wanted) findOut.textContent = "";
+    const again = was ? findMatches.indexOf(was) : -1;
+    if (was && again !== -1) {
+      findAt = again;
+      findOut.textContent = `${findAt + 1} of ${findMatches.length}: ${was.title}`;
+    }
     kick();
   }
 
@@ -1614,7 +1624,7 @@ export function openGraph(options: GraphOptions = {}): void {
         // In "This note" the nodes are page ids; elsewhere, refKeys.
         textHits = new Map(hits.map((hit) => [source === "note" ? hit.ref.pageId : hit.id, hit]));
         textQuery = wanted;
-        runFind();
+        runFind(true);
       } catch {
         // No index (a test page, say): titles only.
       }

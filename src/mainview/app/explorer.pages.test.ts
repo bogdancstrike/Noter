@@ -151,8 +151,9 @@ describe("rows", () => {
     click($('.vault__head button[aria-label="Select several"]'));
     await settle();
     expect(selectModeOn()).toBe(true);
-    // Checkboxes on every row; a click on a row ticks it.
-    expect($$(".tree__check").length).toBe(5);
+    // Checkboxes on every row (the page rows' five here; the vault's rows have their own); a click on a row ticks it.
+    expect($$(".tree__check:not(.vault__check)").length).toBe(5);
+    expect($$(".vault__check").length).toBeGreaterThan(0);
     click(pageRow(notes.id)!);
     await settle();
     expect(selectedPageIds()).toEqual([notes.id]);

@@ -320,6 +320,7 @@ export const files: DocChapter = {
 | \`~/Noter/preferences.json\` | Your settings, the recent notes list, and whether Noter has run before |
 | \`~/Noter/drafts/\` | Drafts of unsaved notes, one \`.json\` each (see [Saving and drafts](doc:getting-started/saving)) |
 | \`~/Noter/session.json\` | The tabs, pages and split layout to reopen at the next start |
+| \`<name>.noter-workspace\` | A workspace you saved (File › Workspace): the same record as the session, for saved notes only, kept where you chose |
 | \`~/Noter/templates/\` | Your templates and customised built-ins, as ordinary notes |
 | \`~/Noter/plugins/<id>/plugin.js\` | Your plugins |
 | \`~/Noter/open.queue\` | Files waiting to be opened by the running window |

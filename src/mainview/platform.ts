@@ -183,6 +183,8 @@ export function confirmDeleteDialog(what: { pageIds: string[]; paths: string[] }
   const total = roots.length + files.length;
   if (!total) return Promise.resolve(false);
   const inside = roots.reduce((sum, page) => sum + descendantCount(state.doc.pages, page.id), 0);
+  // The pages that go with them, by name (row 63: naming what is inside, not only how many).
+  const insideNames = roots.flatMap((page) => subtree(state.doc.pages, page.id).slice(1).map((entry) => entry.title || "Untitled page"));
   const names = [...roots.map((page) => page.title || "Untitled page"), ...files.map((path) => noteFileName(baseName(path)))];
   const title =
     total === 1
@@ -221,7 +223,11 @@ export function confirmDeleteDialog(what: { pageIds: string[]; paths: string[] }
                   names.length > shown.length ? h("li.confirm__more", { text: `and ${names.length - shown.length} more` }) : null,
                 )
               : null,
-            inside ? h("p.confirm__warn", { text: `This also deletes the ${plural(inside, "page")} inside ${roots.length === 1 ? "it" : "them"}.` }) : null,
+            inside
+              ? h("p.confirm__warn", {
+                  text: `This also deletes the ${plural(inside, "page")} inside ${roots.length === 1 ? "it" : "them"}: ${insideNames.slice(0, 6).join(", ")}${insideNames.length > 6 ? ` and ${insideNames.length - 6} more` : ""}.`,
+                })
+              : null,
             files.length ? h("p.confirm__warn", { text: `${files.length === 1 ? "It goes" : "The files go"} to the Trash (a folder with everything inside it).` }) : null,
             roots.length ? h("p.confirm__hint", { text: "You can bring pages back with Undo (Ctrl Z)." }) : null,
           ),

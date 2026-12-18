@@ -916,7 +916,7 @@
 }
 
 .graph__mentionkind {
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);

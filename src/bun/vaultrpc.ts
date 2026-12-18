@@ -3,7 +3,7 @@
  * `vault.ts` so `index.ts` only spreads them in. Each is one of the
  * requests declared in `AppRPC` (see `shared/types.ts`).
  */
-import { Utils } from "electrobun/bun";
+import { openFileDialog } from "./e2e";
 import { basename } from "node:path";
 import { dialogFilter, getSettings, homeDirectory } from "./files";
 import {
@@ -27,7 +27,7 @@ function errorText(error: unknown): string {
 }
 
 async function pickFolder(): Promise<string | null> {
-  const picked = await Utils.openFileDialog({
+  const picked = await openFileDialog({
     startingFolder: homeDirectory(),
     canChooseFiles: false,
     canChooseDirectory: true,
@@ -46,7 +46,7 @@ const PICK_FILTER: Record<Exclude<VaultPick, "folder">, string[]> = {
 export const vaultHandlers = {
   pickVaultSource: async ({ kind }: { kind: VaultPick }): Promise<{ path: string | null }> => {
     if (kind === "folder") return { path: await pickFolder() };
-    const picked = await Utils.openFileDialog({
+    const picked = await openFileDialog({
       startingFolder: homeDirectory(),
       allowedFileTypes: dialogFilter(PICK_FILTER[kind]),
       canChooseFiles: true,

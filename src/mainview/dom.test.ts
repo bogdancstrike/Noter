@@ -451,6 +451,25 @@ describe("submenus", () => {
     expect(menuIsOpen()).toBe(false);
   });
 
+  test("a menu opening under a pointer that has not moved ignores it until the pointer moves", () => {
+    document.dispatchEvent(new MouseEvent("mousemove", { clientX: 40, clientY: 50 }));
+    open([
+      { label: "Plain", run: () => {} },
+      { label: "More", submenu: () => [{ label: "A", run: () => {} }] },
+    ]);
+    const [, more] = items();
+    // The entries landed under the resting pointer: nothing changes.
+    more!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 40, clientY: 50 }));
+    expect(sub()).toBeNull();
+    expect(activeLabel()).toBe("Plain");
+    // A real move: the hover works again.
+    document.dispatchEvent(new MouseEvent("mousemove", { clientX: 41, clientY: 50 }));
+    more!.dispatchEvent(new MouseEvent("mouseenter", { clientX: 41, clientY: 50 }));
+    expect(sub()).not.toBeNull();
+    expect(activeLabel()).toBe("More");
+    closeMenu();
+  });
+
   test("hovering opens and closes submenus; a click on the parent entry focuses into it", () => {
     open([
       { label: "More", submenu: () => [{ label: "A", run: () => {} }] },

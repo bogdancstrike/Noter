@@ -133,6 +133,11 @@ describe("registered commands", () => {
     for (const id of ["go.page", "go.heading", "go.file", "sidebar.explorer", "settings.general", "settings.keyboard"]) expect(ids).toContain(id);
   });
 
+  test("every Settings section has its palette command, Export included", () => {
+    const ids = allCommands().map((c) => c.id);
+    for (const section of ["general", "appearance", "personalization", "templates", "files", "export", "plugins", "keyboard"]) expect(ids).toContain(`settings.${section}`);
+  });
+
   test("Show the explorer puts the keys in its filter; a Settings section opens", async () => {
     expect(await runCommand("sidebar.explorer")).toBe(true);
     await until(() => document.activeElement?.classList.contains("explorer__filter"), 2000, "filter focused");

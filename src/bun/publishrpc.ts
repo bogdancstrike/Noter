@@ -3,7 +3,7 @@
  * `publish.ts` (which does the writing and is tested without Electrobun)
  * so `index.ts` only spreads it in.
  */
-import { Utils } from "electrobun/bun";
+import { openFileDialog } from "./e2e";
 import { homeDirectory } from "./files";
 import { writeSite } from "./publish";
 import type { SiteFile } from "../shared/sitebuilder";
@@ -14,7 +14,7 @@ export const publishHandlers = {
     const target =
       folder ??
       (
-        await Utils.openFileDialog({
+        await openFileDialog({
           startingFolder: homeDirectory(),
           canChooseFiles: false,
           canChooseDirectory: true,

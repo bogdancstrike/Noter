@@ -27,7 +27,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -204,7 +204,7 @@
 
 .explorer__group {
   padding: 8px 8px 2px 8px;
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;

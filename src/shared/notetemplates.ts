@@ -332,6 +332,18 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     build: () => ({ title: "Board", pages: [page("Board", [kanbanStarter()])] }),
   },
   {
+    id: "decision-log",
+    name: "Decision log",
+    description: "An ADR index: a base of the decision records under it, grouped by status, newest first. Starts with two records.",
+    icon: "lucide:database",
+    category: "Architecture",
+    keywords: ["adr", "decision", "log", "index", "register", "base", "architecture"],
+    build: ({ now }) => ({
+      title: "Decision log",
+      pages: decisionLogPages([adrPage("ADR-001", now), adrPage("ADR-002", now)], isoDate(now)),
+    }),
+  },
+  {
     id: "dod-tracker",
     name: "DoD tracker",
     description: "Work items as pages, each with its Definition of Done as a checklist, on a board by status.",

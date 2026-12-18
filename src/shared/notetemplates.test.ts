@@ -16,6 +16,8 @@ import {
   templateSource,
 } from "./notetemplates";
 import { fromHtml, toHtml } from "./serialize";
+import { runBase } from "./bases";
+import type { BaseBlock } from "./types";
 
 const now = new Date(2026, 11, 16, 9, 30);
 
@@ -70,6 +72,19 @@ describe("note templates", () => {
     expect(pages[0]!.folderKind).toBe("Architecture");
     expect(pages.filter((page) => page.level === 1)).toHaveLength(12);
     expect(pages.some((page) => page.level === 2 && page.title.startsWith("ADR-001"))).toBe(true);
+  });
+
+  test("the decision log is an ADR index base over two records, grouped by status", () => {
+    const doc = docFromTemplate(templateById("decision-log")!, { now, into: emptyDoc("Log") });
+    const [index, ...records] = doc.pages;
+    expect(index!.title).toBe("Decision log");
+    const base = index!.blocks.find((block) => block.kind === "base") as BaseBlock;
+    expect(base.groupBy).toBe("status");
+    expect(records.map((page) => page.level)).toEqual([1, 1]);
+    const groups = runBase(doc, base, { hostPageId: index!.id, today: "2026-12-16" }).groups;
+    expect(groups.map((group) => [group.label, group.rows.length])).toEqual([["accepted", 1], ["proposed", 1]]);
+    // A record keeps the ADR template's own properties too.
+    expect(records[0]!.properties.map((property) => property.key)).toEqual(["type", "status", "date", "deciders", "consulted", "supersedes"]);
   });
 
   test("placeholders in a saved template are filled, unknown ones left alone", () => {

@@ -1,5 +1,5 @@
-import { BrowserView, BrowserWindow, Screen, Utils } from "electrobun/bun";
-import { handleE2EMessage, startE2E } from "./e2e";
+import { BrowserView, BrowserWindow, Screen } from "electrobun/bun";
+import { handleE2EMessage, openFileDialog, showMessageBox, startE2E } from "./e2e";
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
@@ -35,7 +35,7 @@ import { takeOpenRequests, watchOpenRequests } from "./openqueue";
 import { systemScheme, watchSystemScheme } from "./appearance";
 import { searchLibrary } from "./library";
 import { discardDraft, listDrafts, saveDraft } from "./drafts";
-import { loadSession, saveSession } from "./session";
+import { loadSession, openWorkspace, saveSession, saveWorkspace } from "./session";
 import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DIR } from "./usertemplates";
 import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
@@ -94,7 +94,7 @@ const PLAN_FILES = [...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv"];
  * cannot say `.noter.html` and hide plain `.html`.
  */
 async function pickNotes(multiple: boolean): Promise<string[]> {
-  const picked = await Utils.openFileDialog({
+  const picked = await openFileDialog({
     startingFolder: homeDirectory(),
     allowedFileTypes: process.platform === "linux" ? dialogFilter(OPENABLE) : "*",
     canChooseFiles: true,
@@ -105,7 +105,7 @@ async function pickNotes(multiple: boolean): Promise<string[]> {
 }
 
 async function pickFolder(): Promise<string | null> {
-  const picked = await Utils.openFileDialog({
+  const picked = await openFileDialog({
     startingFolder: homeDirectory(),
     canChooseFiles: false,
     canChooseDirectory: true,
@@ -251,7 +251,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
           const chosen =
             path ??
             (
-              await Utils.openFileDialog({
+              await openFileDialog({
                 startingFolder: homeDirectory(),
                 allowedFileTypes: dialogFilter(PLAN_FILES),
                 canChooseFiles: true,
@@ -455,7 +455,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         action: string;
         detail?: string;
       }): Promise<{ choice: DiscardChoice }> => {
-        const { response } = await Utils.showMessageBox({
+        const { response } = await showMessageBox({
           type: "question",
           title: "Unsaved changes",
           message: `Save this note before ${action}?`,
@@ -477,7 +477,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         const chosen =
           path ??
           (
-            await Utils.openFileDialog({
+            await openFileDialog({
               startingFolder: homeDirectory(),
               allowedFileTypes: dialogFilter(imageExtensions()),
               canChooseFiles: true,
@@ -501,7 +501,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       pickFolder: async (): Promise<{ path: string | null }> => ({ path: await pickFolder() }),
 
-      listDirectory: ({ path }: { path?: string }): DirectoryListing => listDirectory(path),
+      listDirectory: ({ path, kind }: { path?: string; kind?: "notes" | "workspaces" }): DirectoryListing => listDirectory(path, kind),
 
       homeDirectory: (): { path: string } => ({ path: homeDirectory() }),
 
@@ -592,6 +592,15 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         }
       },
       loadSession: () => loadSession(),
+      saveWorkspace: ({ directory, filename, session }) => {
+        try {
+          const path = saveWorkspace(directory, filename, session);
+          return { ok: true, path, message: `Saved the workspace ${basename(path)}` };
+        } catch (error) {
+          return { ok: false, path: null, message: `Could not save the workspace: ${errorMessage(error)}` };
+        }
+      },
+      openWorkspace: ({ path }) => openWorkspace(path),
 
       /* Resizing from the window's edges, and the interface zoom */
       // The view tracks the pointer (layout.ts) and sends each new frame;
@@ -608,9 +617,14 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         return { ok: true };
       },
       setPageZoom: ({ zoom }) => {
+        const wanted = Math.min(1.6, Math.max(0.7, zoom));
         try {
-          win.setPageZoom(Math.min(1.6, Math.max(0.7, zoom)));
-          return { ok: true };
+          win.setPageZoom(wanted);
+          // Electrobun's Linux (GTK) webview has no page zoom: the call does
+          // nothing and the zoom reads 1 whatever was asked. Say so, rather
+          // than let the setting claim a size the window does not have.
+          const got = typeof win.getPageZoom === "function" ? win.getPageZoom() : wanted;
+          return { ok: Math.abs(got - wanted) < 0.01 };
         } catch {
           return { ok: false };
         }

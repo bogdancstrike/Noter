@@ -2061,7 +2061,8 @@ export type AppRPC = {
       /** The picture picker, for an image block. */
       pickImage: { params: { path?: string }; response: PickImageResult };
       pickFolder: { params: Record<string, never>; response: { path: string | null } };
-      listDirectory: { params: { path?: string }; response: DirectoryListing };
+      /** A folder for the in-app file dialogs: its folders, and its notes (or its workspace files). */
+      listDirectory: { params: { path?: string; kind?: "notes" | "workspaces" }; response: DirectoryListing };
       homeDirectory: { params: Record<string, never>; response: { path: string } };
       reveal: { params: { path: string }; response: { ok: boolean } };
       setTitle: { params: { title: string }; response: { ok: boolean } };
@@ -2090,6 +2091,13 @@ export type AppRPC = {
       saveSession: { params: { session: Omit<SessionRecord, "version" | "savedAt"> }; response: { ok: boolean } };
       /** The last session with vanished files left out; `missing` names them. */
       loadSession: { params: Record<string, never>; response: { session: SessionRecord | null; missing: string[] } };
+      /** A workspace file: a set of saved notes' tabs, written where the person chose (`bun/session.ts`). */
+      saveWorkspace: {
+        params: { directory: string; filename: string; session: Omit<SessionRecord, "version" | "savedAt"> };
+        response: { ok: boolean; path: string | null; message: string };
+      };
+      /** A workspace file read back, vanished notes left out and named in `missing`. */
+      openWorkspace: { params: { path: string }; response: { session: SessionRecord | null; missing: string[]; message: string } };
 
       /* The window's own edges, since it draws its own frame */
       windowResizeStart: {

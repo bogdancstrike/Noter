@@ -207,9 +207,20 @@ describe("deleting is always confirmed", () => {
     await note(parent, child, makePage("Other"));
     const answer = confirmDeleteDialog({ pageIds: [parent.id], paths: [] });
     const dlg = await until(dialogTop);
-    expect(dlg.querySelector(".confirm__warn")!.textContent).toBe("This also deletes the 1 page inside it.");
+    expect(dlg.querySelector(".confirm__warn")!.textContent).toBe("This also deletes the 1 page inside it: Child.");
     click(buttonIn(dlg, "Delete 2 pages"));
     expect(await answer).toBe(true);
+  });
+
+  test("a directory with many pages inside names the first six and counts the rest", async () => {
+    const parent = makePage("Parent");
+    const kids = Array.from({ length: 8 }, (_, i) => makePage(`Kid ${i + 1}`, undefined, 1));
+    await note(parent, ...kids);
+    const answer = confirmDeleteDialog({ pageIds: [parent.id], paths: [] });
+    const dlg = await until(dialogTop);
+    expect(dlg.querySelector(".confirm__warn")!.textContent).toBe("This also deletes the 8 pages inside it: Kid 1, Kid 2, Kid 3, Kid 4, Kid 5, Kid 6 and 2 more.");
+    click(buttonIn(dlg, "Cancel"));
+    expect(await answer).toBe(false);
   });
 
   test("pages and files together: listed, the files to the Trash; closing the dialog answers no", async () => {

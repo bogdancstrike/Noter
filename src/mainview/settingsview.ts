@@ -33,7 +33,7 @@ import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { allCommands } from "./commands";
-import { changeSettings, settings } from "./settings";
+import { changeSettings, setInterfaceSize, settings } from "./settings";
 import { paintExport } from "./exportsettings";
 import { keyboardSettings } from "./keyboardsettings";
 import {
@@ -51,7 +51,8 @@ import {
 } from "../shared/personalize";
 import { file, rpc } from "./state";
 
-const SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Export", "Plugins", "Keyboard"] as const;
+/** The sections, in the order of the side list (the palette offers each one too). */
+export const SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Export", "Plugins", "Keyboard"] as const;
 type Section = (typeof SECTIONS)[number];
 
 const SECTION_ICON: Record<Section, string> = {
@@ -342,7 +343,13 @@ function paintAppearance(body: HTMLElement): void {
   const zoom = h("input", { type: "range", min: "70", max: "160", step: "5", value: String(Math.round(settings().uiZoom * 100)), "aria-label": "Interface size" }) as HTMLInputElement;
   const zoomLabel = h("span.set__value", { text: `${zoom.value}%` });
   zoom.addEventListener("input", () => (zoomLabel.textContent = `${zoom.value}%`));
-  zoom.addEventListener("change", () => void changeSettings({ uiZoom: Number(zoom.value) / 100 }));
+  zoom.addEventListener("change", () => {
+    void setInterfaceSize(Number(zoom.value) / 100).then((took) => {
+      if (took) return;
+      zoom.value = String(Math.round(settings().uiZoom * 100));
+      zoomLabel.textContent = `${zoom.value}%`;
+    });
+  });
   body.append(
     h("h2.set__title", { text: "Appearance" }),
     row(

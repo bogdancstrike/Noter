@@ -15,8 +15,13 @@
  * - At start, the tabs come back in their old order: files read from
  *   disk, unsaved notes from their drafts. Drafts the session did not
  *   name follow at the end; files that have gone are listed in one toast.
+ * - Workspace files (File › Workspace): the saved notes among the tabs,
+ *   written to a `.noter-workspace` file of the person's choosing, and
+ *   opened again later the same way the last session is (a note already
+ *   open is brought forward, not read again).
  */
 import { toast } from "./dom";
+import { startupRequest } from "./rpcretry";
 import { announceRestoredDrafts, restoreDraftRecord } from "./drafts";
 import { settings } from "./settings";
 import { restoreSavedLayout, savedLayout } from "./splitview";
@@ -31,7 +36,7 @@ import {
   type Session,
 } from "./state";
 import type { SavedPaneLayout } from "../shared/panes";
-import type { DraftRecord, SessionTab } from "../shared/types";
+import type { DraftRecord, SessionRecord, SessionTab } from "../shared/types";
 
 /** How long the tabs must stay put before the session is written. */
 const QUIET_MS = 1000;
@@ -40,21 +45,21 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 /** The session last written, as JSON, so an unchanged one is not rewritten. */
 let lastWritten = "";
 
-/** What a tab is remembered by. Null for a blank note that was never touched. */
-function tabOf(note: Session): SessionTab | null {
-  const draft = note.dirty ? note.draftKey : null;
+/** What a tab is remembered by. Null for a blank note that was never touched (or, for a workspace, never saved). */
+function tabOf(note: Session, savedOnly = false): SessionTab | null {
+  const draft = note.dirty && !savedOnly ? note.draftKey : null;
   if (!note.path && !draft) return null;
   return { path: note.path, draft, format: note.format, pageId: note.pageId };
 }
 
-/** The open tabs as the Bun side stores them. */
-function snapshot(): { active: number; tabs: SessionTab[]; layout?: SavedPaneLayout } {
+/** The open tabs as the Bun side stores them (`savedOnly`: the notes that have a file, for a workspace). */
+function snapshot(savedOnly = false): { active: number; tabs: SessionTab[]; layout?: SavedPaneLayout } {
   const list: SessionTab[] = [];
   const indexOf = new Map<string, number>();
   let active = 0;
   const activeId = tabs.activeId();
   for (const note of tabs.list()) {
-    const tab = tabOf(note);
+    const tab = tabOf(note, savedOnly);
     if (note.id === activeId) active = Math.max(0, tab ? list.length : list.length - 1);
     if (tab) {
       indexOf.set(note.id, list.length);
@@ -114,9 +119,14 @@ function frontTab(reopened: (string | null)[], active: number): string | null {
  */
 export async function restoreSession(withDrafts: boolean): Promise<number> {
   const [{ session, missing }, drafts] = await Promise.all([
-    rpc.loadSession({}),
-    withDrafts ? rpc.listDrafts({}).then((result) => result.drafts) : Promise.resolve<DraftRecord[]>([]),
+    startupRequest(() => rpc.loadSession({})),
+    withDrafts ? startupRequest(() => rpc.listDrafts({})).then((result) => result.drafts) : Promise.resolve<DraftRecord[]>([]),
   ]);
+  return reopenTabs(session, missing, drafts);
+}
+
+/** Opens a session's tabs (the last one, or a workspace file's), then the drafts it did not name. */
+async function reopenTabs(session: SessionRecord | null, missing: string[], drafts: DraftRecord[]): Promise<number> {
   const byKey = new Map(drafts.map((draft) => [draft.key, draft]));
   const gone = [...missing];
   const reopened: (string | null)[] = [];
@@ -128,6 +138,9 @@ export async function restoreSession(withDrafts: boolean): Promise<number> {
       byKey.delete(draft.key);
       await restoreDraftRecord(draft);
       fromDrafts += 1;
+    } else if (tab.path && tabs.list().some((note) => note.path === tab.path)) {
+      // Open already (a workspace opened over open notes): bring it forward, keep its edits.
+      tabs.select(tabs.list().find((note) => note.path === tab.path)!.id);
     } else if (tab.path) {
       const opened = await rpc.openFile({ path: tab.path }).catch(() => null);
       if (!opened?.doc) {
@@ -162,5 +175,39 @@ export async function restoreSession(withDrafts: boolean): Promise<number> {
     const names = gone.map((path) => path.split(/[\\/]/).pop()).join(", ");
     toast(`Could not reopen ${gone.length === 1 ? "a note" : `${gone.length} notes`} from last time (moved or deleted): ${names}`, "info");
   }
+  return count;
+}
+
+/**
+ * Saves the open notes that have a file as a workspace in `directory`.
+ * Unsaved notes are left out (a workspace names files), and the toast
+ * says how many. Returns the workspace's path, or null.
+ */
+export async function saveWorkspaceAs(directory: string, filename: string): Promise<string | null> {
+  const session = snapshot(true);
+  if (!session.tabs.length) {
+    toast("No saved notes are open: save a note first, then save the workspace.", "info");
+    return null;
+  }
+  const result = await rpc.saveWorkspace({ directory, filename, session });
+  if (!result.ok || !result.path) {
+    toast(result.message, "error");
+    return null;
+  }
+  const left = tabs.list().filter((note) => !note.path && tabOf(note)).length;
+  toast(left ? `${result.message}. ${left} unsaved note${left === 1 ? " is" : "s are"} not in it.` : result.message, "ok");
+  return result.path;
+}
+
+/** Opens a workspace file's notes as tabs, each on its page, the one in front last. Returns how many. */
+export async function openWorkspaceFile(path: string): Promise<number> {
+  const { session, missing, message } = await rpc.openWorkspace({ path });
+  if (!session) {
+    toast(message || `Could not open ${path.split(/[\\/]/).pop()}`, "error");
+    return 0;
+  }
+  const count = await reopenTabs(session, missing, []);
+  if (count) toast(`Opened the workspace ${path.split(/[\\/]/).pop()}: ${count} note${count === 1 ? "" : "s"}`, "ok");
+  else if (!missing.length) toast("The workspace has no notes in it.", "info");
   return count;
 }

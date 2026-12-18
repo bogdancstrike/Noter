@@ -117,6 +117,15 @@ describe("showing", () => {
     document.dispatchEvent(new FocusEvent("focusout"));
     await until(() => !toolbar(), 500, "the toolbar to go");
   });
+
+  test("Escape puts it away; the next selection change brings it back (A2)", async () => {
+    await pickWords("one two", 0, 3);
+    expect(toolbar()).not.toBeNull();
+    key("Escape");
+    expect(toolbar()).toBeNull();
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(toolbar()).not.toBeNull();
+  });
 });
 
 describe("buttons", () => {

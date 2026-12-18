@@ -14,7 +14,7 @@
  * before a command runs, so "sort lines" or "Base64 encode" act on what
  * was selected, and Escape leaves things as they were.
  */
-import { h } from "./dom";
+import { closeMenu, h } from "./dom";
 import { formatShortcut } from "./keymap";
 import { allCommands, rankCommands, recentCommandIds, runResolved, type Command, type RankedCommand as Row } from "./commands";
 import { highlightRuns } from "../shared/fuzzy";
@@ -161,6 +161,8 @@ interface ListOptions {
 
 function openList(options: ListOptions): void {
   const { commands, recent } = options;
+  // A menu left open under the palette would take its first Escape (found in the real app, task 43).
+  closeMenu();
   const restore = captureFocus();
   paletteCount += 1;
   const listId = `cmdp-list-${paletteCount}`;

@@ -60,6 +60,8 @@ For a guided project, open [Hands-on tutorials](doc:tutorials) and choose **Open
 
 **Sessions.** Noter also reopens the notes that were open last time, each on the page it was on, and the split view layout (see [Split view](doc:split-view/overview)). This is also a switch in Settings › General.
 
+**Workspaces.** To keep a set of notes together, **File › Workspace › Save the open notes as a workspace** writes them (each on its page, the one in front, the split layout) to a \`.noter-workspace\` file you name. **File › Workspace › Open workspace** opens them all again; a note already open is brought forward with its edits. Only saved notes go into a workspace.
+
 Other things worth knowing:
 
 - An unsaved note shows a dot in its tab and in the title bar.

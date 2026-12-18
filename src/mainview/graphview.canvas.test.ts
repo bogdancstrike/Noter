@@ -311,6 +311,13 @@ test("Find: titles, then page text through the index; Enter steps through; Escap
   expect(out()).toMatch(/^1 of \d: /);
   key("Enter", { shift: true }, find);
   expect(out()).toMatch(/of \d: /);
+  // Enter before the text hits arrive: they join the matches, the place is kept.
+  type(find, "beta");
+  key("Enter", {}, find);
+  expect(out()).toBe("1 of 1: Beta");
+  await until(() => out() === "1 of 2: Beta", 2000, "the text hit (Alpha links to Beta) added, still on Beta");
+  key("Enter", {}, find);
+  expect(out()).toBe("2 of 2: Alpha");
   // Text only: "alone" is in Delta's text, not its title.
   type(find, "alone");
   await until(() => out().includes("in the text"), 2000, "text hit");

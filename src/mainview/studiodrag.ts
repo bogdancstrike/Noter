@@ -157,6 +157,10 @@ function onUp(event: PointerEvent): void {
   setTimeout(() => (swallowClick = false), 0);
   if (!point) return;
   const id = addPaletteItem(drag.item, point);
+  // A dropped item counts as just added: a palette click next adds
+  // another beside it rather than restyling the one just dropped.
+  lastAdded = id;
+  lastCentre = point;
   if (id) paint("palette", "canvas", "inspector");
 }
 

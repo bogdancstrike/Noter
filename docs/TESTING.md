@@ -113,6 +113,22 @@ and WebKit as a person's would. Options: `--only "<text>"`, `--no-build`,
 `scripts/demo-vault.ts`: notes in `~/Notes`, settings and the session in
 `~/Noter`). See the header of `scripts/e2e.ts`.
 
+What a scenario gets (`T` in `src/e2e/harness.ts`), besides keys, typing,
+clicks, drags and screenshots:
+
+| Call | What it does |
+| --- | --- |
+| `t.file("~/Noter/session.json")` | Reads a file or lists a folder in the throwaway home (paths outside it are refused) |
+| `t.writeFile(path, text)` | Writes a file there, to set a scenario up or to remember something across a restart |
+| `t.frame()` | The window's frame on screen, as the Bun side sees it |
+| `t.windowProperty("WM_CLASS")` | An X11 property of the app window (`xprop`), e.g. what the dock matches |
+| `t.quitAndRestart(name, quit)` | Quits the app the way a person does (`quit` clicks the title bar's ×), then the runner starts it again with the same home and the scenario runs again with `t.restarted` true: drafts, the session, settings that must survive a restart |
+
+A drag is fixed in screen space when it starts, so dragging the window's own
+edge grips (which move and resize the window under the pointer) works. Xvfb
+has no window manager: maximising, snapping, the dock and window decorations
+can't be shown there.
+
 ### Screenshots
 
 `bun run screenshots` retakes the README and in-app documentation pictures:
@@ -125,6 +141,13 @@ Screenshots scenarios whose name has the text. Each shot is the window only
 (1280×850, no pointer); the documentation's pictures (`editor`, `table`,
 `split`, `code`, `palette`, `studio`, `board`, `base`, `graph`, `planner`)
 show the practice note, because their captions describe it.
+
+Only the pictures a documentation chapter names (`screenshot: { name }` in
+`src/mainview/docs/content/*.ts`) go into the app bundle: `electrobun.config.ts`
+copies the list `scripts/doc-screenshots.ts` reads from those files, so the
+README's other pictures stay out of the package. `src/mainview/docs/shipped.test.ts`
+checks the list, and the e2e scenario "Row 32" checks in the real app that every
+chapter's pictures load and that a README-only picture is not there.
 
 ## Coverage
 

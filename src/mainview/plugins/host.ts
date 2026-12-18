@@ -22,6 +22,7 @@ import { BUILTIN_PLUGINS } from "../../plugins";
 import { registerPageBadge } from "../pagebadges";
 import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
 import type { CodeLanguageSpec, Disposer, NoterPlugin, PluginAction, PluginAPI, PluginCommand, SettingsAPI } from "./api";
+import { startupRequest } from "../rpcretry";
 
 export type PluginOrigin = "builtin" | "user";
 
@@ -238,7 +239,7 @@ async function loadBuiltins(): Promise<void> {
 async function loadUserPlugins(): Promise<void> {
   let listing: { folder: string; plugins: { id: string; path: string; source?: string; error?: string }[] };
   try {
-    listing = await rpc.listPlugins({});
+    listing = await startupRequest(() => rpc.listPlugins({}));
   } catch (error) {
     console.error("could not list user plugins", error);
     return;

@@ -493,6 +493,17 @@ describe("the window", () => {
     }
   });
 
+  test("a webview that cannot zoom (Electrobun on Linux) is reported, not taken for done", () => {
+    windowState.zoomWorks = false;
+    windowState.zoom = 1;
+    try {
+      expect(call.setPageZoom({ zoom: 1.1 })).toEqual({ ok: false });
+      expect(call.setPageZoom({ zoom: 1 })).toEqual({ ok: true });
+    } finally {
+      windowState.zoomWorks = true;
+    }
+  });
+
   test("closing the window ends the process shortly after", async () => {
     const exit = process.exit;
     const codes: (number | undefined)[] = [];

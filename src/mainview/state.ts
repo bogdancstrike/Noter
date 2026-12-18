@@ -473,13 +473,29 @@ export function typed(): void {
   // The explorer shows the page's headings: redraw it once typing pauses,
   // so a heading's new words appear there (it showed "Heading" before).
   if (sidebarTimer) clearTimeout(sidebarTimer);
-  sidebarTimer = setTimeout(() => {
+  const due = Date.now() + 350;
+  const later = () => {
+    // Not while a button is held: the press's row or button would be
+    // redrawn under it and its click lost (a little later is fine).
+    if (pointerHeld && Date.now() - due < 3000) {
+      sidebarTimer = setTimeout(later, 100);
+      return;
+    }
     sidebarTimer = null;
     paint("sidebar");
-  }, 350);
+  };
+  sidebarTimer = setTimeout(later, 350);
 }
 
 let sidebarTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** A mouse button is down (between a press and its release, a drag's end, or leaving the window). */
+let pointerHeld = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", () => (pointerHeld = true), true);
+  for (const type of ["pointerup", "pointercancel", "dragend", "mouseup"]) document.addEventListener(type, () => (pointerHeld = false), true);
+  window.addEventListener("blur", () => (pointerHeld = false));
+}
 
 export function canUndo(): boolean {
   return activeNote().past.length > 0;
@@ -1685,6 +1701,11 @@ export const file = {
   },
 
   async open(path?: string): Promise<void> {
+    // A workspace file (double-clicked, or from the command line) opens its notes.
+    if (path && /\.noter-workspace$/i.test(path) && workspaceOpener) {
+      await workspaceOpener(path);
+      return;
+    }
     // Several files at once when the dialog is doing the choosing; a
     // named path — the recent list, a drop — opens just that one.
     if (path) {
@@ -1955,6 +1976,13 @@ export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFor
  */
 export function reopenNote(doc: NoterDoc, path: string | null, format: SaveFormat): Session {
   return adopt(doc, path, format);
+}
+
+let workspaceOpener: ((path: string) => Promise<unknown>) | null = null;
+
+/** How a `.noter-workspace` path handed to `file.open` is opened (session.ts). */
+export function setWorkspaceOpener(open: (path: string) => Promise<unknown>): void {
+  workspaceOpener = open;
 }
 
 let onQuitting: () => Promise<void> = async () => {};

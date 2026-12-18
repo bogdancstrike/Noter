@@ -198,6 +198,10 @@ describe("ranking", () => {
     expect(matchTier("new tem", "New note from a template")!.positions).toEqual([0, 1, 2, 16, 17, 18]);
     expect(matchTier("plate", "New note from a template")!.tier).toBe(3);
     expect(matchTier("cp", "Command palette")!.tier).toBe(2);
+    // Initials the best fuzzy alignment misses: the t of "template", not of "note".
+    expect(matchTier("nnt", "File: New note from a template…")).toEqual({ tier: 2, positions: [6, 10, 22] });
+    expect(matchTier("nnoft", "New note from a template")!.tier).toBe(2);
+    expect(matchTier("nonft", "New note from a template")).toBeNull();
     expect(matchTier("sync", "Upload", "cloud sync")!.tier).toBe(1);
     expect(matchTier("theme", "The menu")).toBeNull();
     expect(matchTier("zz", "Save")).toBeNull();

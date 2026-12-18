@@ -7,7 +7,7 @@
  * opens the studio on it.
  */
 import { afterEach, beforeAll, expect, test } from "bun:test";
-import { $, $$, boot, key, settle, until } from "../../test/app";
+import { $, $$, boot, click, key, settle, until } from "../../test/app";
 import { live, openDiagram } from "../../test/helpers/studio";
 import { endpointOn, makeLink, makeNode } from "../shared/diagram";
 import type { DiagramElement, NodeElement } from "../shared/types";
@@ -94,6 +94,11 @@ test("dragging a palette shape onto the canvas drops it under the pointer, with 
   button.dispatchEvent(clickEvent);
   expect(clickEvent.defaultPrevented).toBe(true);
   expect(state.dia.shape).toBe(before);
+  // The dropped one is just added: a click on another shape adds a second, leaving the first a diamond.
+  expect(selectionIsJustAdded()).toBe(true);
+  await new Promise((done) => setTimeout(done, 1));
+  click($('#palette button.shape[aria-label="Rectangle"]'));
+  expect(nodes().map((node) => node.shape)).toEqual(["diamond", "rect"]);
 });
 
 test("a press that does not travel is the button's own click", async () => {

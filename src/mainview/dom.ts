@@ -213,6 +213,28 @@ interface OpenMenu {
 
 let current: OpenMenu | null = null;
 
+/**
+ * Where the pointer rested when the open menu appeared. A menu that opens
+ * under a pointer that has not moved (opened from the keyboard, the mouse
+ * parked where the entries land) must not take the entry under it as the
+ * active one, nor open its submenu: only a real move does.
+ */
+let pointer: { x: number; y: number } | null = null;
+let restingAt: { x: number; y: number } | null = null;
+document.addEventListener(
+  "mousemove",
+  (event) => {
+    pointer = { x: event.clientX, y: event.clientY };
+    if (restingAt && (restingAt.x !== event.clientX || restingAt.y !== event.clientY)) restingAt = null;
+  },
+  true,
+);
+
+/** True when a pointer event comes from a pointer that has not moved since the menu opened. */
+export function pointerResting(event: MouseEvent, resting: { x: number; y: number } | null): boolean {
+  return !!resting && resting.x === event.clientX && resting.y === event.clientY;
+}
+
 /** The innermost open menu: where the keys go. */
 function deepest(menu: OpenMenu): OpenMenu {
   return menu.child ? deepest(menu.child) : menu;
@@ -638,7 +660,8 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false, o
         onMouseDown: (event: MouseEvent) => event.preventDefault(),
         "aria-haspopup": entry.submenu ? "menu" : undefined,
         "aria-expanded": entry.submenu ? "false" : undefined,
-        onMouseEnter: () => {
+        onMouseEnter: (event: MouseEvent) => {
+          if (pointerResting(event, restingAt)) return;
           setActive(open, index);
           if (entry.submenu) openSubmenu(open, index, false);
           else closeChild(open);
@@ -672,6 +695,7 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false, o
     return open;
   }
   current = open;
+  restingAt = pointer;
   // Every menu starts on its first entry, so Enter (or Space) takes it at
   // once, whether it was opened by the keyboard or the pointer.
   const first = open.items.findIndex((item) => !item.entry.disabled);

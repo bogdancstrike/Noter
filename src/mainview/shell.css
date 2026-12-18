@@ -119,7 +119,7 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
 }
 
 .side__label {
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   font-weight: 650;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -254,7 +254,7 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
 
 .tree__kind {
   flex: none;
-  font-size: 10px;
+  font-size: 11px; /* A13: no text under 11px */
   padding: 0 6px;
   line-height: 16px;
   border-radius: 8px;
@@ -265,7 +265,7 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
 
 .tree__count {
   flex: none;
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -379,7 +379,7 @@ body:not(.sidebar-hidden) .side__rail {
 
 .pop__group {
   padding: 8px 9px 3px;
-  font-size: 10.5px;
+  font-size: 11px; /* A13: no text under 11px */
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1646,10 +1646,12 @@ body.settings-open #doc {
   margin-top: 26px;
 }
 
+/* Shown at full strength: its text is --ink-dim, which reads at AA only
+   when not faded (A13; a 0.7 fade gave 4.06:1 on the dark page). */
 .blk:hover .tbl__add,
 .blk--on .tbl__add,
 .tbl__add:focus-visible {
-  opacity: 0.7;
+  opacity: 1;
 }
 
 .tbl__add:hover,
@@ -1910,7 +1912,7 @@ body.window-resizing * {
   background: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.vault__row.is-path .vault__name {
+.vault__row.is-path .vault__label {
   color: var(--text);
   font-weight: 600;
 }

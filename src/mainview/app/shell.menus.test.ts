@@ -82,6 +82,7 @@ describe("File", () => {
       "Open note…",
       "Open recent",
       "Open other",
+      "Workspace",
       "Save",
       "Save as…",
       "Save every open note",

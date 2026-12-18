@@ -1,4 +1,5 @@
 import type { ElectrobunConfig } from "electrobun";
+import { docScreenshotCopies } from "./scripts/doc-screenshots";
 
 export default {
   app: {
@@ -11,6 +12,12 @@ export default {
     // Release builds (`--env=canary|stable`) also write update artifacts;
     // keep them under build/ (ignored by git) rather than a top-level folder.
     artifactFolder: "build/artifacts",
+    // The Bun the app runs on. Electrobun 1.18 ships Bun 1.3.13, whose
+    // threadsafe FFI callbacks copy GC handles on the calling (GTK) thread:
+    // a stream of them (every key press and release is one) corrupts the
+    // worker's heap, and the app segfaults or hangs (docs/TASKS.md, row 95).
+    // Bun 1.4 rewrote those callbacks; electrobun build downloads it once.
+    bunVersion: "1.4.5",
     bun: {
       entrypoint: "src/bun/index.ts",
       external: [],
@@ -43,7 +50,9 @@ export default {
       "src/mainview/shell.css": "views/mainview/shell.css",
       "src/mainview/splitview.css": "views/mainview/splitview.css",
       "src/mainview/commandpalette.css": "views/mainview/commandpalette.css",
-      "docs/screenshots": "views/mainview/screenshots",
+      // Only the pictures the in-app Documentation shows; the README's and
+      // the UX audit's stay in the repository (scripts/doc-screenshots.ts).
+      ...docScreenshotCopies(import.meta.dir),
       "src/mainview/docs.css": "views/mainview/docs.css",
       "src/mainview/analytics.css": "views/mainview/analytics.css",
       "src/mainview/icon.png": "views/mainview/icon.png",

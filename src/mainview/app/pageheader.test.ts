@@ -5,7 +5,7 @@
  * with "Link it", and links from other notes through the index).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { $, $$, backend, boot, click, contextMenu, key, settle, until } from "../../../test/app";
+import { $, $$, backend, boot, byText, click, contextMenu, key, settle, type, until } from "../../../test/app";
 import { chooseMenu, closeAllDialogs, escapeMenus, menuItem, menuLabels, onlyNote, waitMenuItem } from "../../../test/helpers/explorer";
 import { newFolder, newPage, paragraph } from "../../../src/shared/document";
 import { boardBlock, newCard } from "../../../src/shared/kanban";
@@ -159,71 +159,77 @@ describe("properties", () => {
   });
 
   test("the key's menu: change the type, rename, remove", async () => {
-    const prompt = window.prompt;
-    try {
-      click($$(".props__key", doc())[0]!);
-      await waitMenuItem("Remove");
-      expect(menuLabels()).toContain("Number");
-      chooseMenu("Number");
-      await settle();
-      expect(props()[0]!.type).toBe("number");
+    click($$(".props__key", doc())[0]!);
+    await waitMenuItem("Remove");
+    expect(menuLabels()).toContain("Number");
+    chooseMenu("Number");
+    await settle();
+    expect(props()[0]!.type).toBe("number");
 
-      window.prompt = () => "state";
-      click($$(".props__key", doc())[0]!);
-      await waitMenuItem("Rename…");
-      chooseMenu("Rename…");
-      await settle();
-      expect(props()[0]!.key).toBe("state");
+    // Rename asks in the app's own dialog (no window.prompt), the name filled in.
+    click($$(".props__key", doc())[0]!);
+    await waitMenuItem("Rename…");
+    chooseMenu("Rename…");
+    let input = await until(() => document.querySelector<HTMLInputElement>('.modal input[aria-label="Property name"]'));
+    expect(input.value).toBe("status");
+    type(input, "state");
+    key("Enter", {}, input);
+    await settle();
+    expect(props()[0]!.key).toBe("state");
+    expect(document.querySelector(".modal")).toBeNull();
 
-      window.prompt = () => null;
-      click($$(".props__key", doc())[0]!);
-      await waitMenuItem("Rename…");
-      chooseMenu("Rename…");
-      await settle();
-      expect(props()[0]!.key).toBe("state");
+    // An empty name keeps the dialog open; Cancel changes nothing.
+    click($$(".props__key", doc())[0]!);
+    await waitMenuItem("Rename…");
+    chooseMenu("Rename…");
+    input = await until(() => document.querySelector<HTMLInputElement>('.modal input[aria-label="Property name"]'));
+    type(input, "   ");
+    key("Enter", {}, input);
+    await settle();
+    expect(document.querySelector(".modal")).not.toBeNull();
+    click(byText("Cancel", ".modal button"));
+    await settle();
+    expect(props()[0]!.key).toBe("state");
 
-      click($$(".props__key", doc())[0]!);
-      await waitMenuItem("Remove");
-      chooseMenu("Remove");
-      await settle();
-      expect(props().map((p) => p.key)).toEqual(["points", "due", "tags", "done"]);
-    } finally {
-      window.prompt = prompt;
-    }
+    click($$(".props__key", doc())[0]!);
+    await waitMenuItem("Remove");
+    chooseMenu("Remove");
+    await settle();
+    expect(props().map((p) => p.key)).toEqual(["points", "due", "tags", "done"]);
   });
 
   test("Add property: one used in the note, or a new one named", async () => {
-    const prompt = window.prompt;
-    try {
-      // A page with none: the button in the meta line.
-      state.pageId = refs.id;
-      paint();
-      await settle();
-      expect(doc().querySelector(".props")).toBeNull();
-      click(Array.from(doc().querySelectorAll<HTMLElement>(".sheet__meta-btn")).find((b) => b.textContent?.includes("Add property"))!);
-      await waitMenuItem("status");
-      expect(menuLabels()).toContain("Text…");
-      chooseMenu("status");
-      await settle();
-      expect(page(refs.id).properties).toEqual([{ key: "status", type: "text", value: "" }]);
+    // A page with none: the button in the meta line.
+    state.pageId = refs.id;
+    paint();
+    await settle();
+    expect(doc().querySelector(".props")).toBeNull();
+    click(Array.from(doc().querySelectorAll<HTMLElement>(".sheet__meta-btn")).find((b) => b.textContent?.includes("Add property"))!);
+    await waitMenuItem("status");
+    expect(menuLabels()).toContain("Text…");
+    chooseMenu("status");
+    await settle();
+    expect(page(refs.id).properties).toEqual([{ key: "status", type: "text", value: "" }]);
 
-      // From the panel: a new one, named; a name in use is refused.
-      window.prompt = () => "owner";
-      click($(".props__add", doc()));
-      await waitMenuItem("Text…");
-      expect(menuItem("status")).toBeNull();
-      chooseMenu("Text…");
+    // From the panel: a new one, named in the dialog; a name in use is refused.
+    const name = async (value: string) => {
+      const input = await until(() => document.querySelector<HTMLInputElement>('.modal input[aria-label="Property name"]'));
+      expect(input.value).toBe("");
+      type(input, value);
+      click(byText("Add", ".modal button"));
       await settle();
-      expect(page(refs.id).properties.map((p) => p.key)).toEqual(["status", "owner"]);
-      window.prompt = () => "owner";
-      click($(".props__add", doc()));
-      await waitMenuItem("Date…");
-      chooseMenu("Date…");
-      await settle();
-      expect(page(refs.id).properties).toHaveLength(2);
-    } finally {
-      window.prompt = prompt;
-    }
+    };
+    click($(".props__add", doc()));
+    await waitMenuItem("Text…");
+    expect(menuItem("status")).toBeNull();
+    chooseMenu("Text…");
+    await name("owner");
+    expect(page(refs.id).properties.map((p) => p.key)).toEqual(["status", "owner"]);
+    click($(".props__add", doc()));
+    await waitMenuItem("Date…");
+    chooseMenu("Date…");
+    await name("owner");
+    expect(page(refs.id).properties).toHaveLength(2);
   });
 });
 

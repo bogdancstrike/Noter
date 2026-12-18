@@ -9,8 +9,10 @@
  */
 import type { AppSettings, ColorScheme } from "../shared/types";
 import { rpc } from "./state";
+import { toast } from "./dom";
 import { DEFAULT_LOOK } from "../shared/personalize";
 import { BUILTIN_PRESETS, DEFAULT_PRESET_ID } from "../shared/exportpresets";
+import { startupRequest } from "./rpcretry";
 
 /** Used until the Bun process answers (and in tests without one). */
 const FALLBACK: AppSettings = {
@@ -39,7 +41,8 @@ export function settings(): Readonly<AppSettings> {
 
 /** Reads the settings from the Bun process; returns the desktop's scheme too. */
 export async function loadSettings(): Promise<ColorScheme> {
-  const result = await rpc.settings({});
+  // Asked again if lost while the app starts (rpcretry.ts).
+  const result = await startupRequest(() => rpc.settings({}));
   apply(result.settings);
   return result.system;
 }
@@ -51,6 +54,26 @@ export async function changeSettings(change: Partial<AppSettings>): Promise<AppS
   const result = await rpc.updateSettings(change);
   apply(result.settings);
   return current;
+}
+
+/** What the person is told when the window cannot zoom (Electrobun's Linux webview has no page zoom). */
+export const NO_ZOOM =
+  "The interface size can't change here: this window's web view has no zoom on Linux yet. Your desktop's text scaling (Settings › Accessibility) works instead.";
+
+/**
+ * Sets the interface size: the window first, and the setting only once
+ * the window took it, so the setting never claims a size the window does
+ * not have. Returns whether it took.
+ */
+export async function setInterfaceSize(zoom: number): Promise<boolean> {
+  const next = Math.min(1.6, Math.max(0.7, Math.round(zoom * 100) / 100));
+  const result = await rpc.setPageZoom({ zoom: next }).catch(() => ({ ok: false }));
+  if (!result.ok && next !== 1) {
+    toast(NO_ZOOM, "info");
+    return false;
+  }
+  await changeSettings({ uiZoom: next });
+  return true;
 }
 
 /** Called after every change with the new and the previous settings. */

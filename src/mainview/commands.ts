@@ -346,9 +346,43 @@ export function matchTier(query: string, label: string, keywords = ""): { tier: 
   if (inside !== -1 && q.length >= 3) return { tier: TIER.inside, positions: span(inside, q.length) };
   const fuzzy = fuzzyMatch(q, label);
   if (fuzzy && fuzzy.positions.length && runsStartWords(label, fuzzy.positions)) return { tier: TIER.initials, positions: fuzzy.positions };
+  // The best fuzzy alignment can miss initials that are there ("nnt" takes the t of "note", not of "template").
+  const initials = q.includes(" ") ? null : initialsIn(q, label);
+  if (initials) return { tier: TIER.initials, positions: initials };
   const extra = keywords.toLowerCase();
   if (extra && words.every((word) => wordStarts(extra, word).length > 0)) return { tier: TIER.keywords, positions: [] };
   return null;
+}
+
+/**
+ * The first way the letters of `query` read as initials in `text` (each
+ * run starts a word or a camelCase hump and is at most two letters
+ * long, as `runsStartWords` wants), or null. A short search with
+ * backtracking: queries are a few letters, labels a few words.
+ */
+export function initialsIn(query: string, text: string): number[] | null {
+  if (!query || query.length > 12) return null;
+  const lower = text.toLowerCase();
+  const out: number[] = [];
+  const from = (qi: number, start: number, run: number): boolean => {
+    if (qi === query.length) return true;
+    const ch = query[qi];
+    // The run goes on with the next letter of the same word…
+    if (run === 1 && lower[start] === ch) {
+      out.push(start);
+      if (from(qi + 1, start + 1, 2)) return true;
+      out.pop();
+    }
+    // … or a new one starts a later word.
+    for (let at = start; at < lower.length; at++) {
+      if (lower[at] !== ch || boundaryBonus(text, at) <= 0) continue;
+      out.push(at);
+      if (from(qi + 1, at + 1, 1)) return true;
+      out.pop();
+    }
+    return false;
+  };
+  return from(0, 0, 0) ? out : null;
 }
 
 /**

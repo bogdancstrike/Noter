@@ -14,32 +14,39 @@
  *
  * Scenarios run one after another in registration order; each starts from
  * whatever the previous left, so each sets up what it needs (`newPage`).
+ *
+ * Besides input and checks, a scenario can read and write files in the
+ * throwaway home (`t.file`, `t.writeFile`), read the window's frame and
+ * X11 properties (`t.frame`, `t.windowProperty`), and quit the app to
+ * see what a restart brings back (`t.quitAndRestart`, `t.restarted`).
  */
 
-type Ack = { resolve: () => void; reject: (error: Error) => void };
+type Ack = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 declare global {
   interface Window {
-    __e2eAck?: (id: number, error: string | null) => void;
+    __e2eAck?: (id: number, error: string | null, value?: unknown) => void;
     __noterLog?: (msg: string) => void;
+    /** Set by the Bun side when the app was restarted by `t.quitAndRestart()`: the scenario to resume. */
+    __e2eResume?: string;
   }
 }
 
 const pending = new Map<number, Ack>();
 let nextId = 1;
 
-window.__e2eAck = (id, error) => {
+window.__e2eAck = (id, error, value) => {
   const ack = pending.get(id);
   if (!ack) return;
   pending.delete(id);
   if (error) ack.reject(new Error(error));
-  else ack.resolve();
+  else ack.resolve(value);
 };
 
-/** Sends one request to the Bun side and waits for it to be carried out. */
-function send(op: string, data: Record<string, unknown> = {}): Promise<void> {
+/** Sends one request to the Bun side and waits for it to be carried out; some answer with a value. */
+function send(op: string, data: Record<string, unknown> = {}): Promise<unknown> {
   const id = nextId++;
-  const done = new Promise<void>((resolve, reject) => {
+  const done = new Promise<unknown>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     setTimeout(() => {
       if (pending.delete(id)) reject(new Error(`no answer to ${op}`));
@@ -71,16 +78,100 @@ export function visible(el: Element): boolean {
 
 export class TestFailure extends Error {}
 
+/** A native dialog the app asked for, as `t.dialogs` reports it (its message, or a file chooser's starting folder). */
+export type DialogSeen = { kind: "message" | "file"; title: string; message: string; detail: string; buttons: string[]; answered: boolean };
+
+/** A file or folder in the test's home folder, as `t.file` reports it. */
+export type FileInfo = { exists: boolean; isDirectory: boolean; text: string | null; entries: string[] };
+
 /** What a scenario gets: real input, waiting, checks. */
 export class T {
+  /**
+   * True in the second half of a scenario that called `quitAndRestart`:
+   * the app was quit through its own window and started again (same home
+   * folder), and the scenario runs once more from the top.
+   */
+  restarted = false;
+
   /** Presses keys together: "ctrl+shift+p", "Escape", "F2". */
-  key(combo: string): Promise<void> {
-    return send("key", { combo });
+  async key(combo: string): Promise<void> {
+    await send("key", { combo });
+  }
+
+  /**
+   * Holds keys down ("ctrl", "shift") until `keyUp`: for what a held key
+   * does while the pointer moves (Ctrl-hover previews). Always pair it
+   * with `keyUp` in a `finally`.
+   */
+  async keyDown(...keys: string[]): Promise<void> {
+    await send("hold", { keys, down: true });
+  }
+
+  async keyUp(...keys: string[]): Promise<void> {
+    await send("hold", { keys, down: false });
+  }
+
+  /**
+   * Native dialogs are scripted in an end-to-end run (a GTK modal would
+   * stop the bridge): queues the answers the next dialogs get, in order —
+   * `{ button: 1 }` presses a message box's second button, `{ paths:
+   * ["~/Notes"] }` is what a file chooser picks. A dialog with nothing
+   * queued is cancelled. Returns (and forgets) the dialogs asked so far.
+   */
+  async answerDialogs(answers: { button?: number; paths?: string[] }[]): Promise<DialogSeen[]> {
+    return (await send("dialogs", { answers })) as DialogSeen[];
+  }
+
+  /** The native dialogs the app asked for since the last call (each forgotten once read). */
+  async dialogs(): Promise<DialogSeen[]> {
+    return (await send("dialogs", {})) as DialogSeen[];
   }
 
   /** Types text with real key presses ("\n" is Enter). */
-  type(text: string): Promise<void> {
-    return send("type", { text });
+  async type(text: string): Promise<void> {
+    await send("type", { text });
+  }
+
+  /**
+   * A file or folder in the test's (throwaway) home folder, read by the Bun
+   * side: `~/Noter/session.json`, or a path relative to the home folder.
+   * Paths outside the home folder are refused.
+   */
+  async file(path: string): Promise<FileInfo> {
+    return (await send("fs", { action: "read", path })) as FileInfo;
+  }
+
+  /** Writes a file in the test's home folder (folders made as needed), to set up a scenario. */
+  async writeFile(path: string, text: string): Promise<void> {
+    await send("fs", { action: "write", path, text });
+  }
+
+  /** The test's home folder (absolute). */
+  async home(): Promise<string> {
+    return (await send("fs", { action: "home", path: "" })) as string;
+  }
+
+  /** An X11 property of the app's window, as `xprop` prints it ("WM_CLASS(STRING) = …"). */
+  async windowProperty(name: string): Promise<string> {
+    return (await send("xprop", { name })) as string;
+  }
+
+  /** The window's frame on screen, as the Bun side sees it. */
+  async frame(): Promise<{ x: number; y: number; width: number; height: number; zoom: number | null }> {
+    return (await send("frame")) as { x: number; y: number; width: number; height: number; zoom: number | null };
+  }
+
+  /**
+   * Quits the app the way a person does — `quit` clicks or presses
+   * whatever closes it — and has the runner start it again with the same
+   * home folder. The scenario then runs again from the top with
+   * `t.restarted` true. Fails if the app is still running after 15 s.
+   */
+  async quitAndRestart(scenarioName: string, quit: () => Promise<void>): Promise<never> {
+    await send("restart", { name: scenarioName });
+    await quit();
+    await sleep(15000);
+    throw new TestFailure("the app did not quit");
   }
 
   /** Clicks the middle of an element (scrolled into view first), or a point; `mods` are held meanwhile (["ctrl"], ["shift"]). */
@@ -101,23 +192,30 @@ export class T {
     return this.click(target, { double: true });
   }
 
-  async hover(target: string | Element): Promise<void> {
-    const [x, y] = await this.centre(target);
+  /** Moves the pointer over an element's middle, or to a point (page coordinates; outside the page reaches other windows). */
+  async hover(target: string | Element | [number, number]): Promise<void> {
+    const [x, y] = Array.isArray(target) ? target : await this.centre(target);
     await send("move", { x, y });
   }
 
-  async drag(from: string | Element | [number, number], to: string | Element | [number, number]): Promise<void> {
+  /**
+   * Presses at `from`, moves to `to` in small steps and releases there.
+   * `hold` keeps the button down that many ms at `to` before the release
+   * (a hover that opens a folded row, or time to look at a drop marker:
+   * start the drag without awaiting it and watch the page meanwhile).
+   */
+  async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number } = {}): Promise<void> {
     const a = Array.isArray(from) ? from : await this.centre(from);
     const b = Array.isArray(to) ? to : await this.centre(to);
-    await send("drag", { from: a, to: b });
+    await send("drag", { from: a, to: b, ...(options.hold ? { hold: options.hold } : {}) });
   }
 
   /**
    * Saves a screenshot as <out>/shots/<name>.png: the whole screen, or only
    * the app window with `{ window: true }` (and `dir` for another folder).
    */
-  shot(name: string, options: { window?: boolean; dir?: string } = {}): Promise<void> {
-    return send("shot", { name, ...options });
+  async shot(name: string, options: { window?: boolean; dir?: string } = {}): Promise<void> {
+    await send("shot", { name, ...options });
   }
 
   log(text: string): void {
@@ -203,9 +301,22 @@ export async function runAll(only?: string): Promise<void> {
   await t.click([Math.round(window.innerWidth / 2), window.innerHeight - 6]);
   let passed = 0;
   let failed = 0;
+  // After `quitAndRestart` the app is a new process: skip to the scenario that quit it, which runs again.
+  let resume = window.__e2eResume ?? "";
+  if (resume && !scenarios.some((entry) => entry.name === resume)) {
+    await send("result", { name: resume, ok: false, error: "the restarted app has no scenario of that name", ms: 0 });
+    resume = "";
+  }
   for (const { name, run } of scenarios) {
     // "a|b" runs the scenarios whose name has a or b (scripts/screenshots.ts resumes with the ones left).
     if (only && !only.split("|").some((part) => name.toLowerCase().includes(part.trim().toLowerCase()))) continue;
+    if (resume) {
+      if (name !== resume) continue;
+      resume = "";
+      t.restarted = true;
+    } else {
+      t.restarted = false;
+    }
     const started = performance.now();
     try {
       await run(t);
