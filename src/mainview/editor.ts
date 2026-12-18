@@ -169,6 +169,13 @@ export function mountEditor(element: HTMLElement): void {
     if (was.ranging) paint("doc", "chrome");
   });
   host.addEventListener("contextmenu", onContextMenu);
+  // Typing hides the blocks' handles; moving the mouse shows them again.
+  host.addEventListener("keydown", (event) => {
+    if (event.key.length === 1 || event.key === "Enter" || event.key === "Backspace" || event.key === "Delete") {
+      if (!(event.target as Element).closest?.(".blk__gutter")) host.classList.add("typing");
+    }
+  });
+  window.addEventListener("mousemove", () => host.classList.remove("typing"), { passive: true });
   document.addEventListener("selectionchange", () => positionToolbar());
   // Leaving the page (another page, the planner, Settings) takes it away.
   window.addEventListener("blur", () => hideToolbar());

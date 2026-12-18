@@ -818,10 +818,17 @@ body.sidebar-hidden #sidebar {
   user-select: none;
 }
 
-.blk:focus-within .blk__gutter,
+/* The handle and the + are for the block under the mouse only: not for
+   the one the caret is in, and not while typing (the next mouse move
+   brings them back). Reached by Tab, or with their menu open, they stay. */
 .blk:hover .blk__gutter,
-.blk--on .blk__gutter {
+.blk__gutter:focus-within,
+.blk__gutter:has([aria-expanded="true"]) {
   opacity: 1;
+}
+
+.typing .blk:hover .blk__gutter:not(:focus-within):not(:has([aria-expanded="true"])) {
+  opacity: 0;
 }
 
 .blk__handle,
