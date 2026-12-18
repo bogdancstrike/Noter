@@ -871,6 +871,12 @@ body.sidebar-hidden #sidebar {
   pointer-events: none;
 }
 
+/* "Write, or press / for a block" is for a blank page only: an empty
+   line left on purpose among others stays empty. */
+.sheet__blocks > .blk:not(:only-child) .para.rt--empty::before {
+  content: none;
+}
+
 .rt a {
   /* 70% keeps a link at 4.5:1 on the white page and the dark one. */
   color: color-mix(in srgb, var(--accent) 70%, var(--ink));
