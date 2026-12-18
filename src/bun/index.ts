@@ -30,6 +30,7 @@ import {
   writeProject,
 } from "./projectfiles";
 import { projectDoc } from "../shared/document";
+import { DOCUMENT_EXTENSIONS, importBytes, importMessage, importPath, isImportable, TABLE_EXTENSIONS } from "./importfile";
 import { MIN_WINDOW } from "../shared/windowframe";
 import { takeOpenRequests, watchOpenRequests } from "./openqueue";
 import { systemScheme, watchSystemScheme } from "./appearance";
@@ -82,8 +83,21 @@ function titleFor(path: string | null, dirty = false): string {
   return `${APP_NAME}  ${basename(path)}${dirty ? " *" : ""}`;
 }
 
-/** What the Open panel shows: notes, and every kind of plan Noter reads. */
-const OPENABLE = [".noter.html", ".html", ".htm", ".noter.json", ".json", ...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv", ".md", ".markdown", ".canvas"];
+/** What the Open panel shows: notes, documents it reads into a note, and every kind of plan Noter reads. */
+const OPENABLE = [
+  ".noter.html",
+  ".html",
+  ".htm",
+  ".noter.json",
+  ".json",
+  ".md",
+  ".markdown",
+  ".canvas",
+  ...DOCUMENT_EXTENSIONS,
+  ...TABLE_EXTENSIONS,
+  ...PROJECT_EXTENSIONS,
+  ".xml",
+];
 
 /** What the "open a project file" panel shows. */
 const PLAN_FILES = [...PROJECT_EXTENSIONS, ".xml", ".xlsx", ".xlsm", ".csv"];
@@ -119,11 +133,22 @@ async function pickFolder(): Promise<string | null> {
  * its plan. MS Project XML keeps its path, so saving writes it back; a
  * binary plan does not, since `.mpp` cannot be written.
  */
-async function readAny(path: string): Promise<{ path: string | null; doc: NoterDoc; format?: SaveFormat }> {
+async function readAny(
+  path: string,
+  planOnly = false,
+): Promise<{ path: string | null; doc: NoterDoc; format?: SaveFormat; message?: string }> {
   const full = resolve(path);
   // Markdown, a JSON Canvas or a whole folder of Markdown (bun/vault.ts):
   // read into a new note with no path, so saving never writes over them.
   if (isVaultSource(full)) return { path: null, doc: readVaultSource(full).doc };
+  // Word, RTF, PDF, CSV and Excel (bun/importfile.ts): a new note with no
+  // path, or a plan when a sheet's columns are a task list. The
+  // "Project file" panel keeps to plans and skips this.
+  if (!planOnly && isImportable(full)) {
+    const imported = await importPath(full);
+    rememberRecent(full);
+    return { path: null, doc: imported.doc, format: imported.format, message: importMessage(basename(full), imported) };
+  }
   if (isProjectFile(full)) {
     const doc = await openProject(full);
     const keepsPath = /\.xml$/i.test(full);
@@ -161,9 +186,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
         const chosen = path ?? (await pickNotes(false))[0];
         if (!chosen) return { cancelled: true, path: null, doc: null, message: "" };
         try {
-          const { path: full, doc, format } = await readAny(chosen);
+          const { path: full, doc, format, message } = await readAny(chosen);
           win.setTitle(titleFor(full));
-          return { cancelled: false, path: full, doc, format, message: `Opened ${basename(chosen)}` };
+          return { cancelled: false, path: full, doc, format, message: message ?? `Opened ${basename(chosen)}` };
         } catch (error) {
           return {
             cancelled: true,
@@ -186,19 +211,22 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
         const opened: { path: string | null; doc: NoterDoc; format?: SaveFormat }[] = [];
         const failures: string[] = [];
+        let single = "";
         for (const candidate of chosen) {
           try {
-            opened.push(await readAny(candidate));
+            const { message: said, ...read } = await readAny(candidate);
+            opened.push(read);
+            if (said) single = said;
           } catch (error) {
-            // A project file says why, which is usually Java or tools/mpp.
-            const why = isProjectFile(candidate) && error instanceof Error ? ` (${error.message})` : "";
+            // A project file or a document says why: Java, tools/mpp, a missing converter.
+            const why = (isProjectFile(candidate) || isImportable(candidate)) && error instanceof Error ? ` (${error.message})` : "";
             failures.push(`${basename(candidate)}${why}`);
           }
         }
         if (opened.length) win.setTitle(titleFor(opened[opened.length - 1]!.path));
 
         const message = opened.length
-          ? `Opened ${opened.length === 1 ? opened[0]!.doc.title : `${opened.length} notes`}` +
+          ? (opened.length === 1 && single ? single : `Opened ${opened.length === 1 ? opened[0]!.doc.title : `${opened.length} notes`}`) +
             (failures.length ? ` \u00b7 could not read ${failures.join(", ")}` : "")
           : `Could not read ${failures.join(", ")}`;
         return { cancelled: false, opened, message };
@@ -260,7 +288,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
               })
             ).filter(Boolean)[0];
           if (!chosen) return { cancelled: true, path: null, doc: null, message: "" };
-          const opened = await readAny(chosen);
+          const { message: _said, ...opened } = await readAny(chosen, true);
           win.setTitle(titleFor(opened.path));
           return {
             cancelled: false,
@@ -276,6 +304,20 @@ const rpc = BrowserView.defineRPC<AppRPC>({
             doc: null,
             message: error instanceof Error ? error.message : String(error),
           };
+        }
+      },
+
+      /**
+       * A document dropped on the window — Word, RTF, PDF, CSV, Excel —
+       * as a new note (or a plan, for a task list). It comes with no
+       * path, so its bytes make the trip.
+       */
+      openDocument: async ({ bytes, name }: { bytes: string; name: string }): Promise<OpenResult> => {
+        try {
+          const imported = await importBytes(new Uint8Array(Buffer.from(bytes, "base64")), basename(name));
+          return { cancelled: false, path: null, doc: imported.doc, format: imported.format, message: importMessage(basename(name), imported) };
+        } catch (error) {
+          return { cancelled: true, path: null, doc: null, message: error instanceof Error ? error.message : String(error) };
         }
       },
 

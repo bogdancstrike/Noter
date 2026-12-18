@@ -76,6 +76,7 @@ import {
   tabs,
   undo,
   windowChrome,
+  DOCUMENT_FILE,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
@@ -2086,7 +2087,7 @@ document.addEventListener("keydown", (event) => {
  * ------------------------------------------------------------------ */
 
 /** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
-const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz|xlsx|xlsm)$/i;
+const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
 
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
@@ -2095,11 +2096,14 @@ window.addEventListener("drop", (event) => {
   if (!dropped.length) return;
   // Several files at once: each opens in its own tab, in the order they
   // were dropped.
-  // A binary plan (.mpp and the rest) goes to the Bun process as bytes;
-  // everything else, plan XML and CSV included, reads as text here.
+  // A binary plan (.mpp and the rest) goes to the Bun process as bytes,
+  // and so does a document (Word, RTF, PDF, CSV, Excel), which opens as
+  // a new note — or a plan, when a sheet is a task list. Everything
+  // else, plan XML included, reads as text here.
   void (async () => {
     for (const item of dropped) {
       if (BINARY_PLAN.test(item.name)) await file.dropProject(item);
+      else if (DOCUMENT_FILE.test(item.name)) await file.dropDocument(item);
       else if (isVaultFileName(item.name)) await openDroppedFile(item);
       else await file.openText(await item.text(), item.name);
     }

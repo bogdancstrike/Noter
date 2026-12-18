@@ -70,6 +70,24 @@ Other things worth knowing:
 - **File › Reveal in file manager** shows where the note is on disk.`,
     },
     {
+      id: "opening-files",
+      title: "Opening Word, PDF and spreadsheet files",
+      body: `**File › Open** (\`Ctrl O\`) also takes documents Noter did not write, and so does dropping one on the window. Each opens as a **new note in its own tab**, titled after the file, with the content as blocks you can edit. Saving makes a \`.noter.html\`; the original file is left alone.
+
+| File | What you get |
+| --- | --- |
+| Word \`.docx\` | Headings (Title and Heading 1–3; deeper ones become level 3), paragraphs with bold, italic, underline, strike-through and links, bulleted and numbered lists with their levels, tables, and pictures |
+| Old Word \`.doc\` | The same, when LibreOffice is installed (it converts the file first); with only \`catdoc\`, the text as paragraphs |
+| \`.rtf\` | Paragraphs, bold, italic, underline, links, headings, lists, simple tables, and PNG or JPEG pictures |
+| \`.pdf\` | The text of each page as paragraphs, a divider between pages; lines starting with a bullet or a number become lists |
+| \`.csv\` | A table, the first row as its header |
+| Excel \`.xlsx\`, \`.xlsm\` | A table per sheet, with the sheet's name above it when there are several |
+
+A CSV or workbook whose columns are a task list (a name column plus Duration, Predecessors, Resource names, % complete, WBS or Outline level, or both Start and Finish) still opens as a **project plan**, as **Project › Open a Microsoft Project file** does. Tables longer than 2,000 rows are cut there, and the message says so.
+
+Nothing extra is needed except for old \`.doc\` files, which need **LibreOffice** or **catdoc**. For PDFs, \`pdftotext\` (from poppler-utils) is used when it is installed and Noter's own reader otherwise. A scanned PDF has no text to read. If a file cannot be read, the message names it and says why.`,
+    },
+    {
       id: "help",
       title: "Finding your way",
       body: `- **This documentation**: **Documentation** in the menu bar, or \`Shift F1\` (\`F1\` is the shortcut sheet). The search box at the top of the contents (\`Ctrl F\` while it is open) filters every section.

@@ -81,6 +81,17 @@ export function readWorkbook(parts: Map<string, string>): Sheet {
   const sheets = children(child(parseXml(workbook), "sheets"), "sheet");
   if (!sheets.length) throw new Error("This workbook has no sheets.");
   const chosen = sheets.find((sheet) => /^(tasks?|task_table|activit)/i.test(sheet.attrs.name ?? "")) ?? sheets[0]!;
+  return readSheet(parts, chosen);
+}
+
+/** Every sheet of a workbook, in the workbook's order. */
+export function readSheets(parts: Map<string, string>): Sheet[] {
+  const workbook = parts.get("xl/workbook.xml");
+  if (!workbook) throw new Error("This workbook has no xl/workbook.xml; it is not an Excel file.");
+  return children(child(parseXml(workbook), "sheets"), "sheet").map((sheet) => readSheet(parts, sheet));
+}
+
+function readSheet(parts: Map<string, string>, chosen: XmlElement): Sheet {
   const rels = parts.get("xl/_rels/workbook.xml.rels");
   let target = "worksheets/sheet1.xml";
   if (rels) {

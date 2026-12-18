@@ -51,7 +51,8 @@ Open it in any browser to read it, print it to PDF exactly as it looks,
 or open it in Noter to keep editing. Pictures and icons are inlined, so
 there is never a folder of attachments to lose. Notes can also be
 exchanged with **Obsidian** (Markdown vaults, wikilinks, JSON Canvas)
-and **Microsoft Project** (`.mpp` in, MS Project XML out).
+and **Microsoft Project** (`.mpp` in, MS Project XML out), and Word
+(`.docx`, `.doc`), RTF, PDF, CSV and Excel files open as new notes.
 
 There is no account, no cloud and no telemetry.
 
@@ -529,6 +530,13 @@ Settings › Templates customises them:
   (folders become directories, front matter becomes properties, `[[links]]`
   resolve, pictures are pulled in); export a note as a vault folder or one
   Markdown file; export or import any branch of the page tree.
+- **Word, PDF and spreadsheets in**: **File › Open** or a drop opens a
+  `.docx`, `.doc`, `.rtf`, `.pdf`, `.csv`, `.xlsx` or `.xlsm` as a new
+  note: headings, formatting, links, lists, tables and pictures from Word
+  and RTF, the text of each PDF page, a table per sheet (a sheet that is a
+  task list still opens as a plan). Old `.doc` needs LibreOffice or
+  `catdoc`; `pdftotext` is used for PDFs when installed, a built-in reader
+  otherwise.
 - **Links between pages**: type `[[` for a page picker or `@` for a
   mention (both end in **Create page “…”** when nothing matches), or use
   *Link to a page…* from the text menu; every page lists its

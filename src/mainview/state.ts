@@ -1496,6 +1496,17 @@ export function refit(): void {
  * empty tab behind; a file that is already open is brought forward
  * instead of being opened twice.
  */
+/** A file's bytes as base64, for the trip to the Bun process. */
+async function fileBase64(item: File): Promise<string> {
+  const buffer = new Uint8Array(await item.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** Files the Bun process reads into a new note (bun/importfile.ts): the window's drop handler asks. */
+export const DOCUMENT_FILE = /\.(docx|doc|rtf|pdf|csv|xlsx|xlsm)$/i;
+
 function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter"): Session {
   if (path) {
     const already = sessions.find((session) => session.path === path);
@@ -1762,15 +1773,32 @@ export const file = {
   /** A plan dropped on the window: it has no path, so its bytes make the trip. */
   async dropProject(item: File): Promise<void> {
     toast(`Reading ${item.name}\u2026`, "info");
-    const buffer = new Uint8Array(await item.arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
-    const result = await rpc.openProject({ bytes: btoa(binary), name: item.name });
+    const result = await rpc.openProject({ bytes: await fileBase64(item), name: item.name });
     if (result.doc) {
       adopt(result.doc, null, "mspdi");
       toast(result.message, "ok");
     } else {
       toast(result.message || `Could not read ${item.name}`, "error");
+    }
+  },
+
+  /**
+   * A Word, RTF, PDF, CSV or Excel file dropped on the window: the Bun
+   * process reads it (bun/importfile.ts) into a new note in its own tab,
+   * or a plan when a sheet is a task list.
+   */
+  async dropDocument(item: File): Promise<void> {
+    toast(`Reading ${item.name}\u2026`, "info");
+    try {
+      const result = await rpc.openDocument({ bytes: await fileBase64(item), name: item.name });
+      if (result.doc) {
+        adopt(result.doc, null, result.format ?? "noter");
+        toast(result.message, "ok");
+      } else {
+        toast(result.message || `Could not read ${item.name}`, "error");
+      }
+    } catch (error) {
+      toast(`Could not open ${item.name}: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
   },
 

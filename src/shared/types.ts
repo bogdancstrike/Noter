@@ -2030,6 +2030,12 @@ export type AppRPC = {
         params: { path?: string; bytes?: string; name?: string };
         response: OpenResult;
       };
+      /**
+       * A document dropped on the window — .docx, .doc, .rtf, .pdf, .csv,
+       * .xlsx — as a new note (or a plan, when a sheet is a task list).
+       * `bytes` is the file, base64.
+       */
+      openDocument: { params: { bytes: string; name: string }; response: OpenResult };
       exportFile: {
         params: {
           doc: NoterDoc;

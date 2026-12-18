@@ -13,12 +13,12 @@ of notes.
 
 | Command (File menu) | What you get |
 | --- | --- |
-| Open note (Ctrl O) | Also takes `.md`, `.markdown` and `.canvas` files |
+| Open note (Ctrl O) | Also takes `.md`, `.markdown` and `.canvas` files, and Word, RTF, PDF, CSV and Excel files (see *Opening Word, PDF and spreadsheet files* in the in-app documentation) |
 | Open a Markdown file (.md) … | One page, titled after the file |
 | Open a folder of Markdown (Obsidian vault) … | One note: the folders become directories and the files become pages |
 | Open a JSON Canvas (.canvas) … | One page holding the canvas as a drawing |
 
-You can also drop a `.md` or `.canvas` file on the window, or open one from
+You can also drop a `.md` or `.canvas` file (or a `.docx`, `.doc`, `.rtf`, `.pdf`, `.csv` or `.xlsx`) on the window, or open one from
 the file manager ("Open with Noter").
 
 What you open arrives as a **new, untitled note**. Saving it makes a

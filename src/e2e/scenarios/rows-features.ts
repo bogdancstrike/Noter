@@ -1747,3 +1747,59 @@ scenario("Row 90: a comment is found by Find in notes and its hit opens the thre
   t.log(`graph: ${before} → ${graphCount()}`);
   await closeGraph(t);
 });
+
+/* ------------------------------------------------------------------ *
+ * Row 99: Word, RTF, PDF, CSV and Excel files open as new notes
+ * ------------------------------------------------------------------ */
+
+/** Drops files on the window the way a file manager does: the app's own drop handler takes them. */
+function dropOnWindow(files: File[]): void {
+  const event = new Event("drop", { bubbles: true, cancelable: true }) as DragEvent;
+  Object.defineProperty(event, "dataTransfer", { value: { files } });
+  window.dispatchEvent(event);
+}
+
+/** A one-page PDF with its text uncompressed in Helvetica: pdftotext reads it, and so does the built-in reader. */
+function tinyPdf(): string {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  const content = "BT /F1 12 Tf 72 720 Td (Dropped PDF text) Tj ET";
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  offsets.push(out.length);
+  out += `5 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`;
+  const xref = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return out;
+}
+
+scenario("Row 99: an RTF, a PDF and a CSV dropped on the window each open as a new note in its own tab", async (t) => {
+  const tabs = () => document.querySelectorAll("#tabs [role=tab]").length;
+  const before = tabs();
+  const activeTitle = () => document.querySelector("#tabs .tab--on")?.textContent ?? "";
+  const page = () => document.querySelector(".sheet") ?? document;
+
+  dropOnWindow([new File(["{\\rtf1\\ansi{\\stylesheet{\\s1 heading 1;}}\\pard\\s1 Rich heading\\par\\pard Some {\\b bold} text\\par}"], "Letter.rtf")]);
+  await t.waitFor(() => (/Letter/.test(activeTitle()) && page().querySelector(".blk--heading")) || null, 8000, "the RTF note with its heading");
+  t.expect(page().querySelector(".blk--heading")?.textContent?.includes("Rich heading"), "the heading's text");
+  t.expect(page().querySelector("b")?.textContent === "bold", "bold kept");
+
+  dropOnWindow([new File([tinyPdf()], "Paper.pdf")]);
+  await t.waitFor(() => (/Paper/.test(activeTitle()) && /Dropped PDF text/.test(page().textContent ?? "")) || null, 8000, "the PDF's text");
+
+  dropOnWindow([new File(["City,Country\nParis,France\nRome,Italy\n"], "cities.csv")]);
+  await t.waitFor(() => (/cities/.test(activeTitle()) && page().querySelector(".blk--table")) || null, 8000, "the CSV as a table");
+  t.expect(/Rome/.test(page().querySelector(".blk--table")?.textContent ?? ""), "its rows");
+  // Three notes; an untouched first tab may be taken over by the first of them.
+  t.expect(tabs() >= before + 2, `tabs of their own (${before} before, ${tabs()} after)`);
+  await t.shot("row-99-imported-csv");
+});
