@@ -568,8 +568,13 @@ describe("Insert", () => {
   test("each block kind goes in after the block in hand; drawings and plans open their editors", async () => {
     const [a] = await sheet(paragraph("A"));
     const pop = openMenu("Insert");
-    const kinds = labels(pop).slice(0, 9);
-    expect(kinds).toEqual(["Text", "Heading", "List", "Table", "Quote", "Code", "Divider", "Diagram", "Project plan"]);
+    const all = labels(pop);
+    // First the searchable picker, then every block the picker offers.
+    expect(all[0]).toBe("Find a block\u2026");
+    for (const label of ["Text", "Heading 1", "Bulleted list", "Table", "Code", "Mermaid diagram", "Drawing", "Graph", "Image", "Kanban board", "Base", "Embed a page or block", "Divider", "Cover"]) {
+      expect(all).toContain(label);
+    }
+    const kinds = ["Text", "Heading 1", "Bulleted list", "Table", "Quote", "Code", "Divider", "Diagram", "Project plan"];
     closeMenus();
     for (const label of kinds) {
       state.blockId = a!.id;
@@ -623,11 +628,11 @@ describe("Insert", () => {
 
   test("embed, base and a new page", async () => {
     await sheet(paragraph("A"));
-    menuPath("Insert", "Embed a page or block…");
+    menuPath("Insert", "Embed a page or block");
     await settle();
     closeMenus();
     closeDialogsNow();
-    menuPath("Insert", "Base (a table of pages)");
+    menuPath("Insert", "Base");
     expect(currentPage().blocks.some((x) => x.kind === "base")).toBe(true);
     const before = state.doc.pages.length;
     menuPath("Insert", "New page");

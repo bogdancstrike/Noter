@@ -50,6 +50,13 @@ interface Choice {
 const SAMPLE_TEXT =
   'Noter keeps notes as plain files you own. <b>Bold</b>, <i>italic</i>, <a href="#">links</a> and <code>code</code> all work inline.';
 
+/** A small flowchart to start a Mermaid block from. */
+const MERMAID_STARTER = `flowchart LR
+  idea[Idea] --> draft[Draft]
+  draft --> review{Review}
+  review -- changes --> draft
+  review -- approved --> done[Published]`;
+
 /** A small sequence diagram to start a PlantUML block from. */
 const PLANTUML_STARTER = `@startuml
 actor User
@@ -138,6 +145,15 @@ const CHOICES: Choice[] = [
   { label: "Diagram", group: "Visuals", icon: "lucide:workflow", hint: "Boxes and arrows, opens the drawing studio", keywords: "flowchart architecture drawing c4 network", make: () => newBlock("diagram") },
   { label: "Sequence diagram", group: "Visuals", icon: "lucide:git-compare", hint: "Who talks to whom, in order", keywords: "uml messages interaction", make: () => newBlock("sequence") },
   {
+    label: "Mermaid diagram",
+    group: "Visuals",
+    icon: "lucide:workflow",
+    hint: "Flowchart, sequence, class, state or pie chart from text, drawn as you type",
+    keywords: "mermaid flowchart flow chart sequence class state er gantt pie diagram as code text",
+    markdown: "```mermaid",
+    make: () => code(MERMAID_STARTER, "mermaid"),
+  },
+  {
     label: "PlantUML diagram",
     group: "Visuals",
     icon: "lucide:file-code",
@@ -153,7 +169,7 @@ const CHOICES: Choice[] = [
     keywords: "c4 structurizr dsl architecture hld lld context container component diagram as code",
     make: () => code(C4_STARTER, "structurizr"),
   },
-  { label: "Canvas", group: "Visuals", icon: "lucide:pen-line", hint: "Freehand whiteboard, hand-drawn style", keywords: "excalidraw sketch whiteboard draw", make: () => newBlock("canvas") },
+  { label: "Drawing", group: "Visuals", icon: "lucide:pen-line", hint: "Freehand canvas: sketch, shapes, arrows, hand-drawn style", keywords: "canvas excalidraw sketch whiteboard draw drawing pen freehand doodle", make: () => newBlock("canvas") },
   { label: "Graph", group: "Visuals", icon: "lucide:share-2", hint: "The pages of the note and the links between them", keywords: "graph network map links tags tree mindmap", make: () => newBlock("graph") },
   { label: "Image", group: "Visuals", icon: "lucide:image", hint: "A picture from a file or the clipboard", keywords: "picture photo screenshot png", make: () => newBlock("image") },
   { label: "Timeline", group: "Visuals", icon: "lucide:milestone", hint: "Milestones along a line", keywords: "roadmap milestones history", make: () => newBlock("timeline") },

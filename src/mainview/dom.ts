@@ -703,6 +703,17 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false, o
   return pop;
 }
 
+/**
+ * A typed word matches a menu entry when the entry's words contain it,
+ * or when it is one of them with an ending added: "drawing" finds
+ * "draw", "tables" finds "table", "charts" finds "chart".
+ */
+export function matchesWord(haystack: string, word: string): boolean {
+  if (haystack.includes(word)) return true;
+  if (word.length < 4) return false;
+  return haystack.split(/[^a-z0-9]+/).some((part) => part.length >= 3 && word.startsWith(part) && word.length - part.length <= 3);
+}
+
 function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[], heads: HTMLElement[]): void {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   // The highlighted entry is the first whose label starts with what was
@@ -712,7 +723,7 @@ function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[],
   menu.items.forEach((item, index) => {
     const label = (item.entry.label ?? "").toLowerCase();
     const haystack = `${label} ${item.entry.keywords ?? ""} ${item.entry.hint ?? ""}`.toLowerCase();
-    const shown = words.every((word) => haystack.includes(word));
+    const shown = words.every((word) => matchesWord(haystack, word));
     item.el.hidden = !shown;
     if (!shown || item.entry.disabled) return;
     if (first === -1) first = index;

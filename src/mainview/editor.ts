@@ -797,6 +797,27 @@ export function insertHereEntries(): MenuEntry[] {
   return blockPickerEntries({ afterId, replaceId: empty ? focused!.id : null, opened: openPicked, embed: insertEmbed });
 }
 
+/** Every block the picker offers, for a menu (the menubar's Insert): put after the block in hand. */
+export function blockPickerMenuEntries(): MenuEntry[] {
+  const id = state.blockId && currentPage().blocks.some((entry) => entry.id === state.blockId) ? state.blockId : null;
+  return blockPickerEntries({ afterId: id ?? currentPage().blocks.at(-1)?.id ?? null, replaceId: null, opened: openPicked, embed: insertEmbed }).map(
+    ({ preview, ...entry }) => (void preview, entry),
+  );
+}
+
+/**
+ * The searchable block picker from anywhere (Edit and Insert menus, the
+ * palette): under the block in hand, or at the page's "Add a block".
+ */
+export function openBlockPicker(): void {
+  const id = state.blockId && currentPage().blocks.some((entry) => entry.id === state.blockId) ? state.blockId : null;
+  const anchor =
+    (id && host.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"] .blk__add`)) ||
+    host.querySelector<HTMLElement>(".sheet__add");
+  if (!anchor) return;
+  insertMenu(anchor, id ?? currentPage().blocks.at(-1)?.id ?? null);
+}
+
 function insertMenu(anchor: HTMLElement, afterId: string | null, replaceId: string | null = null): void {
   menu(anchor, blockPickerEntries({ afterId, replaceId, opened: openPicked, embed: insertEmbed }), {
     filter: true,

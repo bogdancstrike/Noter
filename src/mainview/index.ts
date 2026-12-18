@@ -39,7 +39,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { deleteBlockByKey, focusBlock, mountEditor, moveBlockByKey, paintDoc, pickedKey } from "./editor";
+import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -369,29 +369,12 @@ function editEntries(): MenuEntry[] {
   ];
 }
 
-const INSERT_ORDER: BlockKind[] = [
-  "paragraph",
-  "heading",
-  "list",
-  "table",
-  "quote",
-  "code",
-  "divider",
-  "diagram",
-  "project",
-];
-
 function insertEntries(): MenuEntry[] {
   return [
-    ...INSERT_ORDER.map((kind) => ({
-      label: BLOCK_LABEL[kind],
-      run: () => {
-        const id = blocks.insert(kind, state.blockId);
-        if (kind === "diagram") studio.open(id);
-        else if (kind === "project") planner.open(id);
-        else focusBlock(id);
-      },
-    })),
+    // Every block there is, searchable by name: the same picker as "+" and "/".
+    { label: "Find a block\u2026", hint: "Search every block by name", shortcut: "/", run: () => openBlockPicker() },
+    { separator: true },
+    ...blockPickerMenuEntries(),
     ...(studioOpen()
       ? ([
           { separator: true },
@@ -435,9 +418,6 @@ function insertEntries(): MenuEntry[] {
     { label: "Retry loop sequence", run: () => void insertSequence("retry") },
     { separator: true },
     { label: "Project plan from a file\u2026", run: () => void insertPlanFromFile() },
-    { separator: true },
-    { label: "Embed a page or block\u2026", run: () => insertEmbed(state.blockId) },
-    { label: "Base (a table of pages)", run: () => insertBase(state.blockId) },
     { separator: true },
     { label: "New page", run: () => pages.add() },
   ];
