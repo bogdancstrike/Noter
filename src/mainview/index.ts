@@ -39,7 +39,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { focusBlock, mountEditor, paintDoc } from "./editor";
+import { deleteBlockByKey, focusBlock, mountEditor, moveBlockByKey, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -358,13 +358,14 @@ function editEntries(): MenuEntry[] {
     },
     {
       label: "Delete block",
+      shortcut: inStudio ? undefined : keyLabel("block.delete"),
       disabled: !state.blockId,
       className: "danger",
       run: () => state.blockId && blocks.remove(state.blockId),
     },
     { separator: true },
-    { label: "Move block up", disabled: !state.blockId, run: () => state.blockId && blocks.move(state.blockId, -1) },
-    { label: "Move block down", disabled: !state.blockId, run: () => state.blockId && blocks.move(state.blockId, 1) },
+    { label: "Move block up", shortcut: inStudio ? undefined : keyLabel("block.up"), disabled: !state.blockId, run: () => state.blockId && blocks.move(state.blockId, -1) },
+    { label: "Move block down", shortcut: inStudio ? undefined : keyLabel("block.down"), disabled: !state.blockId, run: () => state.blockId && blocks.move(state.blockId, 1) },
   ];
 }
 
@@ -1928,6 +1929,10 @@ const KEY_ACTIONS: Record<string, (inText: boolean) => boolean | void> = {
   "note.close": () => void file.close(),
   // Out of text only: in a field F2 is the field's, in a drawing it edits the picked shape.
   "note.rename": (inText) => (inText || studioOpen() || plannerOpen() ? false : renameNote()),
+  // The page's blocks: not in the planner or the studio, which have their own.
+  "block.up": () => (plannerOpen() || studioOpen() ? false : moveBlockByKey(-1)),
+  "block.down": () => (plannerOpen() || studioOpen() ? false : moveBlockByKey(1)),
+  "block.delete": () => (plannerOpen() || studioOpen() ? false : deleteBlockByKey()),
 };
 
 /** Keys taken before any field or editor sees them (a code block would keep Ctrl P). */
@@ -2053,6 +2058,14 @@ document.addEventListener("keydown", (event) => {
       event.preventDefault();
       blockRange.remove();
       return;
+    }
+    // One block picked (Esc in it, or a click beside it): Enter goes back
+    // to writing in it, ↑ ↓ pick the block above or below.
+    if (!mod && !event.altKey && !event.shiftKey && (event.key === "Enter" || event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      if (pickedKey(event.key)) {
+        event.preventDefault();
+        return;
+      }
     }
     if (event.key === "Escape") {
       blockRange.clear();

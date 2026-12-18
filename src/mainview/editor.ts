@@ -152,7 +152,7 @@ export function mountEditor(element: HTMLElement): void {
       if (blockRange.clear(false)) markPicked();
       sweep = id && sweepable(event.target as Element) ? { from: id, ranging: false } : null;
     }
-    if (event.button === 0 && !block && !event.shiftKey && writeAnywhere(event)) {
+    if (event.button === 0 && !event.shiftKey && (!block || blankOfShell(event.target as Element)) && writeAnywhere(event)) {
       event.preventDefault();
       return;
     }
@@ -174,7 +174,11 @@ export function mountEditor(element: HTMLElement): void {
   document.addEventListener("focusout", () => setTimeout(positionToolbar, 0));
   // Escape puts it away (A2); the next change of the selection brings it back.
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && toolbar) hideToolbar();
+    if (event.key === "Escape" && toolbar) {
+      hideToolbar();
+      // This Esc was for the toolbar: the words stay picked, the block is not.
+      escHidToolbar.add(event);
+    }
   }, true);
 }
 
@@ -188,6 +192,11 @@ export function mountEditor(element: HTMLElement): void {
  * ------------------------------------------------------------------ */
 
 let sweep: { from: string; ranging: boolean } | null = null;
+
+/** The blank parts of a block's frame: its gutter around the buttons, its own padding. */
+function blankOfShell(target: Element): boolean {
+  return target.matches(".sheet__blocks > .blk, .sheet__blocks > .blk > .blk__gutter, .sheet__blocks > .blk > .blk__body");
+}
 
 /** Where a sweep may start: not on a control that has a drag of its own. */
 function sweepable(target: Element): boolean {
@@ -328,8 +337,8 @@ export function focusBlock(blockId: string, at: "start" | "end" = "end", itemId?
 }
 
 /** The caret `offset` characters into a text block (where two were joined). */
-function focusBlockAt(blockId: string, offset: number): void {
-  pendingFocus = { blockId, at: "start", offset };
+function focusBlockAt(blockId: string, offset: number, itemId?: string): void {
+  pendingFocus = { blockId, itemId, at: "start", offset };
   applyFocus();
 }
 
@@ -420,6 +429,7 @@ function editable(options: EditableOptions): HTMLElement {
   });
   el.addEventListener("keydown", (event) => {
     if (handleFormatKeys(event)) return;
+    if (crossKeys(event, el)) return;
     options.onKey?.(event, el);
   });
   el.classList.toggle("rt--empty", (options.html ?? "").replace(/<[^>]*>/g, "").trim() === "");
@@ -465,7 +475,8 @@ function applyFocus(): void {
   const code = codeEditors.get(blockId);
   if (code && code.view.dom.isConnected) {
     const end = code.view.state.doc.length;
-    code.view.dispatch({ selection: { anchor: at === "end" ? end : 0 } });
+    const anchor = offset !== undefined ? Math.min(offset, end) : at === "end" ? end : 0;
+    code.view.dispatch({ selection: { anchor } });
     code.focus();
     return;
   }
@@ -1228,14 +1239,21 @@ const codeEditors = new Map<string, CodeEditor>();
 
 const TEXT_KINDS = new Set(["paragraph", "heading", "quote"]);
 
-/** Puts the caret in `block` at its start or end. False for a block with nowhere to type. */
-function enterBlock(block: Block, at: "start" | "end"): boolean {
+/**
+ * Puts the caret in `block` at its start or end — or, given `x`, on its
+ * first (`start`) or last line straight under or over that column, so
+ * ↑ ↓ keep their place across blocks. False for a block with nowhere to type.
+ */
+function enterBlock(block: Block, at: "start" | "end", x?: number): boolean {
   if (TEXT_KINDS.has(block.kind) || block.kind === "code") {
     focusBlock(block.id, at);
+    if (x !== undefined) caretToColumn(block.id, undefined, at, x);
     return true;
   }
   if (block.kind === "list" && block.items.length) {
-    focusBlock(block.id, at, (at === "end" ? block.items.at(-1) : block.items[0])!.id);
+    const item = (at === "end" ? block.items.at(-1) : block.items[0])!.id;
+    focusBlock(block.id, at, item);
+    if (x !== undefined) caretToColumn(block.id, item, at, x);
     return true;
   }
   if (block.kind === "table" && block.rows.length) {
@@ -1246,6 +1264,203 @@ function enterBlock(block: Block, at: "start" | "end"): boolean {
     return true;
   }
   return false;
+}
+
+
+/** Esc presses that put the format toolbar away, and so did nothing else. */
+const escHidToolbar = new WeakSet<Event>();
+
+/** The caret's left edge on screen, when there is layout to measure. */
+function caretX(): number | undefined {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return undefined;
+  const rect = selection.getRangeAt(0).getClientRects()[0];
+  return rect && (rect.left || rect.top) ? rect.left : undefined;
+}
+
+/** The caret from a point on screen, where the engine can tell (Chromium, WebKit). */
+function rangeFromPoint(x: number, y: number): Range | null {
+  const doc = document as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+  };
+  if (doc.caretRangeFromPoint) return doc.caretRangeFromPoint(x, y);
+  const position = doc.caretPositionFromPoint?.(x, y);
+  if (!position) return null;
+  const range = document.createRange();
+  range.setStart(position.offsetNode, position.offset);
+  range.collapse(true);
+  return range;
+}
+
+/** The field of a block (or of an item of it) on the sheet. */
+function fieldOf(blockId: string, itemId?: string): HTMLElement | null {
+  return host.querySelector<HTMLElement>(itemId ? `[data-item="${itemId}"], [data-cell="${itemId}"]` : `[data-block="${blockId}"] .rt`);
+}
+
+/** Moves a caret just put in a field to column `x` of its first or last line. */
+function caretToColumn(blockId: string, itemId: string | undefined, at: "start" | "end", x: number): void {
+  const code = itemId ? undefined : codeEditors.get(blockId);
+  if (code && code.view.dom.isConnected) {
+    const box = code.view.contentDOM.getBoundingClientRect();
+    if (!box.height) return;
+    const pos = code.view.posAtCoords({ x, y: at === "end" ? box.bottom - 4 : box.top + 4 });
+    if (pos !== null) code.view.dispatch({ selection: { anchor: pos } });
+    return;
+  }
+  const field = fieldOf(blockId, itemId);
+  if (!field) return;
+  const box = field.getBoundingClientRect();
+  if (!box.height) return;
+  const clampedX = Math.min(Math.max(x, box.left + 1), box.right - 1);
+  const range = rangeFromPoint(clampedX, at === "end" ? box.bottom - 4 : box.top + 4);
+  if (!range || !field.contains(range.startContainer)) return;
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+/** How many characters of `field` come before the caret. */
+function caretOffset(field: HTMLElement): number {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || !field.contains(selection.anchorNode)) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(field);
+  range.setEnd(selection.anchorNode!, selection.anchorOffset);
+  return range.toString().length;
+}
+
+/** Picks one whole block: the caret leaves it, and Delete, Alt ⇧ ↑ ↓ or Enter act on it. */
+function pickBlock(blockId: string): void {
+  settleField();
+  blockRange.set(blockId, blockId);
+  host.querySelector<HTMLElement>(`[data-block="${CSS.escape(blockId)}"]`)?.scrollIntoView?.({ block: "nearest" });
+}
+
+/** The first or last block one can type in, or a new line at that end when a component is there. */
+function enterPageEdge(dir: -1 | 1): void {
+  const page = currentPage();
+  const edge = dir < 0 ? page.blocks[0] : page.blocks.at(-1);
+  if (!edge) return;
+  if (!FLOW_KINDS.has(edge.kind) && edge.kind !== "code") {
+    insertParagraphAt(dir < 0 ? 0 : page.blocks.length);
+    return;
+  }
+  enterBlock(edge, dir < 0 ? "start" : "end");
+}
+
+/**
+ * Keys every field on the sheet shares: ← at a field's start and → at its
+ * end run on into the block (or item) before or after; Ctrl Home and
+ * Ctrl End go to the top and the bottom of the page; Esc picks the block.
+ */
+function crossKeys(event: KeyboardEvent, el: HTMLElement): boolean {
+  if (event.defaultPrevented || event.isComposing) return false;
+  const shell = el.closest<HTMLElement>(".sheet__blocks > .blk");
+  const blockId = shell?.dataset.block;
+  if (!blockId || !host.contains(el)) return false;
+  const model = currentPage().blocks.find((entry) => entry.id === blockId);
+  if (!model || (!TEXT_KINDS.has(model.kind) && model.kind !== "list")) return false;
+  const mod = event.ctrlKey || event.metaKey;
+  const plain = !mod && !event.altKey && !event.shiftKey;
+  const take = () => {
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
+
+  if (event.key === "Escape" && plain) {
+    // The first Esc after picking words puts the toolbar away and keeps them.
+    if (escHidToolbar.has(event)) return take();
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) {
+      selection.collapseToEnd();
+      return take();
+    }
+    pickBlock(blockId);
+    return take();
+  }
+  if ((event.key === "Home" || event.key === "End") && mod && !event.altKey && !event.shiftKey) {
+    enterPageEdge(event.key === "Home" ? -1 : 1);
+    return take();
+  }
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && plain) {
+    const back = event.key === "ArrowLeft";
+    if (!(back ? atStart(el) : atEnd(el))) return false;
+    if (model.kind === "list") {
+      const index = model.items.findIndex((item) => item.id === el.dataset.item);
+      const neighbour = model.items[index + (back ? -1 : 1)];
+      if (neighbour) {
+        focusBlock(model.id, back ? "end" : "start", neighbour.id);
+        return take();
+      }
+    }
+    const page = currentPage();
+    const at = page.blocks.findIndex((entry) => entry.id === blockId);
+    for (let index = at + (back ? -1 : 1); index >= 0 && index < page.blocks.length; index += back ? -1 : 1) {
+      if (enterBlock(page.blocks[index]!, back ? "end" : "start")) return take();
+    }
+    return false;
+  }
+  return false;
+}
+
+/** Alt ⇧ ↑ ↓: the picked blocks, or the block in hand, one place up or down; the caret stays put. */
+export function moveBlockByKey(delta: -1 | 1): boolean {
+  if (blockRange.active()) {
+    blockRange.move(delta);
+    return true;
+  }
+  const id = state.blockId;
+  if (!id || !currentPage().blocks.some((entry) => entry.id === id)) return false;
+  const code = codeEditors.get(id);
+  const active = document.activeElement as HTMLElement | null;
+  const field = active?.isContentEditable ? active.closest<HTMLElement>(".rt") : null;
+  const inCode = !!code && code.view.hasFocus;
+  const offset = inCode ? code!.view.state.selection.main.head : field ? caretOffset(field) : undefined;
+  const itemId = field?.dataset.item ?? field?.dataset.cell;
+  blockOps.move(id, delta);
+  state.blockId = id;
+  if (offset !== undefined) focusBlockAt(id, offset, itemId);
+  host.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  return true;
+}
+
+/** Ctrl ⇧ Backspace: the picked blocks, or the block in hand, deleted; the caret goes to the block before. */
+export function deleteBlockByKey(): boolean {
+  if (blockRange.active()) return blockRange.remove();
+  const id = state.blockId;
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === id);
+  if (at === -1) return false;
+  settleField();
+  blockOps.remove(id!);
+  const after = currentPage().blocks;
+  const target = after[Math.max(0, at - 1)];
+  if (target && !enterBlock(target, at > 0 ? "end" : "start")) pickBlock(target.id);
+  return true;
+}
+
+/** Enter, ↑ or ↓ with one block picked: back to writing in it, or the pick moves on. */
+export function pickedKey(key: string): boolean {
+  const ids = blockRange.ids();
+  if (ids.length !== 1) return false;
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === ids[0]);
+  if (key === "Enter") {
+    const block = page.blocks[at]!;
+    if (TEXT_KINDS.has(block.kind) || block.kind === "list" || block.kind === "code") {
+      blockRange.clear();
+      enterBlock(block, "end");
+      return true;
+    }
+    return false;
+  }
+  const next = page.blocks[at + (key === "ArrowUp" ? -1 : 1)];
+  if (!next) return true;
+  blockRange.set(next.id, next.id);
+  host.querySelector<HTMLElement>(`[data-block="${CSS.escape(next.id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  return true;
 }
 
 /** A new empty paragraph at `index` of the page, with the caret in it. One undo step. */
@@ -1265,12 +1480,12 @@ function insertParagraphAt(index: number): string {
  * of the page with a code block, table or picture there, a paragraph is
  * made beyond it, so there is always somewhere to write.
  */
-function moveAcross(fromId: string, dir: -1 | 1): boolean {
+function moveAcross(fromId: string, dir: -1 | 1, x?: number): boolean {
   const page = currentPage();
   const at = page.blocks.findIndex((entry) => entry.id === fromId);
   if (at === -1) return false;
   for (let index = at + dir; index >= 0 && index < page.blocks.length; index += dir) {
-    if (enterBlock(page.blocks[index]!, dir < 0 ? "end" : "start")) return true;
+    if (enterBlock(page.blocks[index]!, dir < 0 ? "end" : "start", x)) return true;
   }
   const edge = dir < 0 ? page.blocks[0]! : page.blocks.at(-1)!;
   if (FLOW_KINDS.has(edge.kind)) return false;
@@ -1325,7 +1540,7 @@ function arrowAcross(event: KeyboardEvent, node: HTMLElement, blockId: string): 
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
   const up = event.key === "ArrowUp";
   if (!onEdgeLine(node, up)) return false;
-  if (!moveAcross(blockId, up ? -1 : 1)) return false;
+  if (!moveAcross(blockId, up ? -1 : 1, caretX())) return false;
   event.preventDefault();
   return true;
 }
@@ -1411,6 +1626,52 @@ function joinForward(block: Block & { html: string }, node: HTMLElement): boolea
 }
 
 /**
+ * A click level with a block but beside it: the caret on that line,
+ * at the near end of it; a block with nowhere to type is picked.
+ */
+function besideBlock(blockId: string, x: number, y: number): boolean {
+  const model = currentPage().blocks.find((entry) => entry.id === blockId);
+  if (!model) return false;
+  const code = codeEditors.get(blockId);
+  if (model.kind === "code" && code) {
+    const box = code.view.contentDOM.getBoundingClientRect();
+    const pos = box.height ? code.view.posAtCoords({ x: Math.min(Math.max(x, box.left + 1), box.right - 1), y }) : null;
+    focusBlock(blockId, x < box.left + box.width / 2 ? "start" : "end");
+    if (pos !== null) code.view.dispatch({ selection: { anchor: pos } });
+    return true;
+  }
+  const fields = [...host.querySelectorAll<HTMLElement>(`[data-block="${CSS.escape(blockId)}"] .rt`)];
+  if (!fields.length || (!TEXT_KINDS.has(model.kind) && model.kind !== "list")) {
+    pickBlock(blockId);
+    return true;
+  }
+  // The field on that line (a list has one per item), else the nearest.
+  const field =
+    fields.find((el) => {
+      const box = el.getBoundingClientRect();
+      return y >= box.top && y <= box.bottom;
+    }) ?? fields.reduce((best, el) => {
+      const distance = (el: HTMLElement) => {
+        const box = el.getBoundingClientRect();
+        return Math.min(Math.abs(y - box.top), Math.abs(y - box.bottom));
+      };
+      return distance(el) < distance(best) ? el : best;
+    });
+  const box = field.getBoundingClientRect();
+  const itemId = field.dataset.item;
+  focusBlock(blockId, x < box.left + box.width / 2 ? "start" : "end", itemId);
+  if (box.height) {
+    const range = rangeFromPoint(Math.min(Math.max(x, box.left + 1), box.right - 1), Math.min(Math.max(y, box.top + 1), box.bottom - 1));
+    if (range && field.contains(range.startContainer)) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+  }
+  return true;
+}
+
+/**
  * A click on the page's blank space: above the first block, between
  * two, below the last. True when it put the caret somewhere.
  */
@@ -1436,6 +1697,9 @@ function writeAnywhere(event: MouseEvent): boolean {
       bottom: box.bottom,
     };
   });
+  // Beside a block (in the margins, its gutter): on that line of it.
+  const beside = rows.find((row) => event.clientY >= row.top && event.clientY <= row.bottom);
+  if (beside) return besideBlock(beside.id, event.clientX, event.clientY);
   const spot = spotFor(rows, event.clientY);
   if ("insertAt" in spot) {
     insertParagraphAt(spot.insertAt);
@@ -1481,10 +1745,12 @@ function listBlock(block: ListBlock): HTMLElement {
           if (onEdgeLine(node, up)) {
             if (neighbour) {
               event.preventDefault();
+              const x = caretX();
               focusBlock(block.id, up ? "end" : "start", neighbour.id);
+              if (x !== undefined) caretToColumn(block.id, neighbour.id, up ? "end" : "start", x);
               return;
             }
-            if (moveAcross(block.id, up ? -1 : 1)) {
+            if (moveAcross(block.id, up ? -1 : 1, caretX())) {
               event.preventDefault();
               return;
             }
@@ -1978,13 +2244,21 @@ function codeBlock(block: CodeBlock): HTMLElement {
       const range = view.state.selection.main;
       if (!range.empty || view.state.selection.ranges.length > 1) return false;
       const line = view.state.doc.lineAt(range.head);
-      const across = (dir: -1 | 1) => {
-        if (!moveAcross(block.id, dir)) return false;
+      const across = (dir: -1 | 1, x?: number) => {
+        if (!moveAcross(block.id, dir, x)) return false;
         event.preventDefault();
         return true;
       };
-      if (event.key === "ArrowUp" && line.number === 1) return across(-1);
-      if (event.key === "ArrowDown" && line.number === view.state.doc.lines) return across(1);
+      const column = () => view.coordsAtPos(range.head)?.left;
+      if (event.key === "ArrowUp" && line.number === 1) return across(-1, column());
+      if (event.key === "ArrowDown" && line.number === view.state.doc.lines) return across(1, column());
+      if (event.key === "ArrowLeft" && range.head === 0) return across(-1);
+      if (event.key === "ArrowRight" && range.head === view.state.doc.length) return across(1);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        pickBlock(block.id);
+        return true;
+      }
       if (event.key === "Backspace" && view.state.doc.length === 0) {
         const page = currentPage();
         const at = page.blocks.findIndex((entry) => entry.id === block.id);

@@ -119,6 +119,9 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "edit.paste", title: "Paste", group: "Text", keys: "Mod+V", fixed: true, button: "Edit › Paste block (Paste in the diagram studio); right-click › Paste" },
   { id: "edit.duplicate", title: "Duplicate the block", group: "Text", keys: "Mod+D", fixed: true, button: "Edit › Duplicate block (Duplicate in the diagram studio)" },
   { id: "edit.selectAll", title: "Select all, then every block", group: "Text", keys: "Mod+A", fixed: true, button: "Right-click on the page › Select every block; Edit › Select all in the diagram studio" },
+  { id: "block.up", title: "Move the block (or the picked blocks) up", group: "Text", keys: "Alt+Shift+ArrowUp", button: "Edit › Move block up; the block's handle menu › Move up" },
+  { id: "block.down", title: "Move the block (or the picked blocks) down", group: "Text", keys: "Alt+Shift+ArrowDown", button: "Edit › Move block down; the block's handle menu › Move down" },
+  { id: "block.delete", title: "Delete the block (or the picked blocks)", group: "Text", keys: "Mod+Shift+Backspace", button: "Edit › Delete block; the block's handle menu › Delete" },
 ];
 
 /**

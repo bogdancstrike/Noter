@@ -115,6 +115,9 @@ their new key in the same places.
 | `Ctrl V` | `edit.paste` | Paste | Edit › Paste block (Paste in the diagram studio); right-click › Paste |
 | `Ctrl D` | `edit.duplicate` | Duplicate the block | Edit › Duplicate block (Duplicate in the diagram studio) |
 | `Ctrl A` | `edit.selectAll` | Select all, then every block | Right-click on the page › Select every block; Edit › Select all in the diagram studio |
+| `Alt ⇧ ↑` | `block.up` | Move the block (or the picked blocks) up | Edit › Move block up; the block's handle menu › Move up |
+| `Alt ⇧ ↓` | `block.down` | Move the block (or the picked blocks) down | Edit › Move block down; the block's handle menu › Move down |
+| `Ctrl ⇧ Backspace` | `block.delete` | Delete the block (or the picked blocks) | Edit › Delete block; the block's handle menu › Delete |
 
 ## Keys of one surface (surfacekeys.ts)
 
@@ -271,6 +274,12 @@ their new key in the same places.
 | `Ctrl A` | Pick every block (twice while typing) | Right-click the page › Select every block |
 | `Ctrl C / X / V / D` | Copy, cut, paste over, duplicate the picked blocks | Right-click the picked blocks › Copy, Cut, Paste over them, Duplicate them |
 | `Del / Esc` | Delete the picked blocks, drop the pick | Right-click the picked blocks › Delete, Clear the selection |
+| `Esc` | Pick the block the caret is in (a second Esc after words were picked) | *Exempt:* A click beside a picture, table or diagram picks it |
+| `Enter / ↑ ↓` | With one block picked: back to writing in it, or pick the block above or below | *Exempt:* Moves the keyboard focus or the pick |
+| `Click blank space` | Write there: above the first block, between two, below the last, or beside a line | *Exempt:* A mouse gesture already |
+| `← → ↑ ↓` | Run on across blocks, into and out of code blocks and lists, keeping the column | *Exempt:* Moves the keyboard focus or the pick |
+| `Ctrl Home / Ctrl End` | To the start or end of the page (a new line there before or after a code block or picture) | *Exempt:* Moves the keyboard focus or the pick |
+| `Enter / Backspace / Del` | Split a line at the caret; join a line to the one above or below | *Exempt:* Typing itself |
 | `Right-click` | What the block, the words or the page offer | *Exempt:* A mouse gesture already |
 
 ### Timelines
