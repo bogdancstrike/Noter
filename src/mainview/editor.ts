@@ -9,7 +9,9 @@ import {
   heading,
   list,
   newBlock,
+  paragraph,
 } from "../shared/document";
+import { FLOW_KINDS, spotFor, type SpotRow } from "./writespot";
 import { openFindBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
 import { addPropertyButton, breadcrumb, linksPanel, propertiesPanel } from "./pageheader";
@@ -89,7 +91,7 @@ import {
   typed,
 } from "./state";
 import { startDrag } from "./dnd";
-import { mountCodeEditor } from "./codeeditor";
+import { mountCodeEditor, type CodeEditor } from "./codeeditor";
 import { languageFor, languages } from "./codelangs";
 import { clipLabel, spreadGrid } from "../shared/clip";
 
@@ -108,7 +110,7 @@ const modKey = navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl"
 let host: HTMLElement;
 
 /** Where to leave the caret after the next rebuild. */
-let pendingFocus: { blockId: string; itemId?: string; at?: "start" | "end" } | null = null;
+let pendingFocus: { blockId: string; itemId?: string; at?: "start" | "end"; offset?: number } | null = null;
 
 /** One undo step per spell of typing, not one per keystroke. */
 let typingIn: string | null = null;
@@ -150,6 +152,10 @@ export function mountEditor(element: HTMLElement): void {
       if (blockRange.clear(false)) markPicked();
       sweep = id && sweepable(event.target as Element) ? { from: id, ranging: false } : null;
     }
+    if (event.button === 0 && !block && !event.shiftKey && writeAnywhere(event)) {
+      event.preventDefault();
+      return;
+    }
     activate(block);
   });
   window.addEventListener("mousemove", onSweep);
@@ -166,6 +172,10 @@ export function mountEditor(element: HTMLElement): void {
   // Leaving the page (another page, the planner, Settings) takes it away.
   window.addEventListener("blur", () => hideToolbar());
   document.addEventListener("focusout", () => setTimeout(positionToolbar, 0));
+  // Escape puts it away (A2); the next change of the selection brings it back.
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && toolbar) hideToolbar();
+  }, true);
 }
 
 /* ------------------------------------------------------------------ *
@@ -317,6 +327,29 @@ export function focusBlock(blockId: string, at: "start" | "end" = "end", itemId?
   applyFocus();
 }
 
+/** The caret `offset` characters into a text block (where two were joined). */
+function focusBlockAt(blockId: string, offset: number): void {
+  pendingFocus = { blockId, at: "start", offset };
+  applyFocus();
+}
+
+/** Puts a collapsed `range` `offset` characters into `root`'s text. */
+function placeAtOffset(range: Range, root: HTMLElement, offset: number): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const length = node.textContent?.length ?? 0;
+    if (left <= length) {
+      range.setStart(node, left);
+      range.collapse(true);
+      return;
+    }
+    left -= length;
+  }
+  range.selectNodeContents(root);
+  range.collapse(false);
+}
+
 /* ------------------------------------------------------------------ *
  * Editable plumbing
  * ------------------------------------------------------------------ */
@@ -427,8 +460,15 @@ function isEmpty(el: HTMLElement): boolean {
 
 function applyFocus(): void {
   if (!pendingFocus) return;
-  const { blockId, itemId, at } = pendingFocus;
+  const { blockId, itemId, at, offset } = pendingFocus;
   pendingFocus = null;
+  const code = codeEditors.get(blockId);
+  if (code && code.view.dom.isConnected) {
+    const end = code.view.state.doc.length;
+    code.view.dispatch({ selection: { anchor: at === "end" ? end : 0 } });
+    code.focus();
+    return;
+  }
   const selector = itemId ? `[data-item="${itemId}"], [data-cell="${itemId}"]` : `[data-block="${blockId}"] .rt`;
   const target = host.querySelector<HTMLElement>(selector);
   if (!target) return;
@@ -436,6 +476,7 @@ function applyFocus(): void {
   const range = document.createRange();
   range.selectNodeContents(target);
   range.collapse(at !== "end");
+  if (offset !== undefined) placeAtOffset(range, target, offset);
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
@@ -1134,10 +1175,22 @@ function textBlock(block: Block): HTMLElement {
       return true;
     },
     onKey: (event, node) => {
+      if (event.defaultPrevented) return;
+      const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        const id = blockOps.insert("paragraph", block.id);
-        focusBlock(id);
+        splitText(block, node);
+        return;
+      }
+      if (arrowAcross(event, node, block.id)) return;
+      if (event.key === "Backspace" && plain && !isEmpty(node) && atStart(node) && joinBackward(block, node)) {
+        // Handled: not on to the window's keys, which would delete a block just picked.
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.key === "Delete" && plain && atEnd(node) && joinForward(block, node)) {
+        event.preventDefault();
         return;
       }
       if (event.key === "Backspace" && isEmpty(node) && atStart(node)) {
@@ -1159,6 +1212,237 @@ function textBlock(block: Block): HTMLElement {
     return h("div", {}, el, h("cite.quote__cite", { text: block.cite }));
   }
   return el;
+}
+
+/* ------------------------------------------------------------------ *
+ * Writing across blocks
+ *
+ * Each block is its own field, so what a text editor does for free —
+ * the arrows running on into the next line, Enter splitting a line,
+ * Backspace joining two — is done here, between blocks. And a click on
+ * the page's blank space writes there (writespot.ts).
+ * ------------------------------------------------------------------ */
+
+/** The live code editors, by block: the caret goes into them from the arrows. */
+const codeEditors = new Map<string, CodeEditor>();
+
+const TEXT_KINDS = new Set(["paragraph", "heading", "quote"]);
+
+/** Puts the caret in `block` at its start or end. False for a block with nowhere to type. */
+function enterBlock(block: Block, at: "start" | "end"): boolean {
+  if (TEXT_KINDS.has(block.kind) || block.kind === "code") {
+    focusBlock(block.id, at);
+    return true;
+  }
+  if (block.kind === "list" && block.items.length) {
+    focusBlock(block.id, at, (at === "end" ? block.items.at(-1) : block.items[0])!.id);
+    return true;
+  }
+  if (block.kind === "table" && block.rows.length) {
+    const row = at === "end" ? block.rows.at(-1)! : block.rows[0]!;
+    const cell = at === "end" ? row.cells.at(-1) : row.cells[0];
+    if (!cell) return false;
+    focusBlock(block.id, at, cell.id);
+    return true;
+  }
+  return false;
+}
+
+/** A new empty paragraph at `index` of the page, with the caret in it. One undo step. */
+function insertParagraphAt(index: number): string {
+  const fresh = paragraph();
+  edit(() => {
+    currentPage().blocks.splice(index, 0, fresh);
+  }, "doc", "sidebar");
+  state.blockId = fresh.id;
+  focusBlock(fresh.id, "start");
+  return fresh.id;
+}
+
+/**
+ * The arrows past the first or last line of a block: on into the next
+ * block one can type in, skipping a divider or a picture. Past the end
+ * of the page with a code block, table or picture there, a paragraph is
+ * made beyond it, so there is always somewhere to write.
+ */
+function moveAcross(fromId: string, dir: -1 | 1): boolean {
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === fromId);
+  if (at === -1) return false;
+  for (let index = at + dir; index >= 0 && index < page.blocks.length; index += dir) {
+    if (enterBlock(page.blocks[index]!, dir < 0 ? "end" : "start")) return true;
+  }
+  const edge = dir < 0 ? page.blocks[0]! : page.blocks.at(-1)!;
+  if (FLOW_KINDS.has(edge.kind)) return false;
+  insertParagraphAt(dir < 0 ? 0 : page.blocks.length);
+  return true;
+}
+
+/** True when the caret is on the first (`up`) or last line of `el`. */
+function onEdgeLine(el: HTMLElement, up: boolean): boolean {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || !selection.isCollapsed) return false;
+  const range = selection.getRangeAt(0);
+  const caret = range.getClientRects()[0];
+  const box = el.getBoundingClientRect();
+  if (!caret || box.height === 0) {
+    // No layout to measure (an empty line, a caret beside a <br>): the
+    // words on the far side of the caret decide.
+    const rest = range.cloneRange();
+    rest.selectNodeContents(el);
+    if (up) rest.setEnd(range.startContainer, range.startOffset);
+    else rest.setStart(range.endContainer, range.endOffset);
+    const fragment = rest.cloneContents();
+    const holder = document.createElement("div");
+    holder.appendChild(fragment);
+    const words = holder.textContent ?? "";
+    return words === "" || (!holder.querySelector("br") && !words.includes("\n"));
+  }
+  const line = parseFloat(getComputedStyle(el).lineHeight) || caret.height || 20;
+  return up ? caret.top - box.top < line * 0.75 : box.bottom - caret.bottom < line * 0.75;
+}
+
+/** True when the caret sits at the very end of `el`. */
+function atEnd(el: HTMLElement): boolean {
+  const selection = window.getSelection();
+  if (!selection || !selection.isCollapsed || !selection.anchorNode || !el.contains(selection.anchorNode)) return false;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.setStart(selection.anchorNode, selection.anchorOffset);
+  return range.toString().replace(/​/g, "").length === 0;
+}
+
+/** The words of `html`, counted as the caret counts them. */
+function textLength(html: string): number {
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  return (holder.textContent ?? "").length;
+}
+
+/** The ↑ ↓ keys at a field's first or last line. True when they moved on. */
+function arrowAcross(event: KeyboardEvent, node: HTMLElement, blockId: string): boolean {
+  if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
+  const up = event.key === "ArrowUp";
+  if (!onEdgeLine(node, up)) return false;
+  if (!moveAcross(blockId, up ? -1 : 1)) return false;
+  event.preventDefault();
+  return true;
+}
+
+/**
+ * Enter in a paragraph, heading or quote: the words after the caret go
+ * on into a new paragraph below. At the very start of a line with words
+ * in it, an empty line opens above and the caret stays with the words.
+ */
+function splitText(block: Block & { html: string }, node: HTMLElement): void {
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === block.id);
+  if (!isEmpty(node) && atStart(node)) {
+    const fresh = paragraph();
+    edit(() => {
+      page.blocks.splice(at, 0, fresh);
+    }, "doc", "sidebar");
+    state.blockId = block.id;
+    focusBlock(block.id, "start");
+    return;
+  }
+  const selection = window.getSelection();
+  if (selection && selection.rangeCount && !selection.isCollapsed) selection.getRangeAt(0).deleteContents();
+  let rest = "";
+  if (selection && selection.rangeCount && node.contains(selection.anchorNode)) {
+    const range = selection.getRangeAt(0).cloneRange();
+    range.setEnd(node, node.childNodes.length);
+    const holder = document.createElement("div");
+    holder.appendChild(range.extractContents());
+    rest = isBlank(holder.innerHTML) ? "" : sanitizeHtml(holder.innerHTML);
+  }
+  const kept = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+  const fresh = paragraph(rest);
+  edit(() => {
+    block.html = kept;
+    page.blocks.splice(at + 1, 0, fresh);
+  }, "doc", "sidebar");
+  state.blockId = fresh.id;
+  focusBlock(fresh.id, "start");
+}
+
+/** Backspace at the start of a line with words: they join the text line above. */
+function joinBackward(block: Block & { html: string }, node: HTMLElement): boolean {
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === block.id);
+  const previous = page.blocks[at - 1];
+  if (!previous) return false;
+  if (!TEXT_KINDS.has(previous.kind)) {
+    // A code block, table or picture above: Backspace picks it, and a
+    // second Backspace (or Delete) takes it away.
+    settleField();
+    blockRange.set(previous.id, previous.id);
+    state.blockId = previous.id;
+    return true;
+  }
+  const target = previous as Block & { html: string };
+  const offset = textLength(target.html);
+  const words = sanitizeHtml(node.innerHTML);
+  edit(() => {
+    target.html = isBlank(target.html) ? words : target.html + words;
+    page.blocks.splice(at, 1);
+  }, "doc", "sidebar");
+  state.blockId = target.id;
+  focusBlockAt(target.id, offset);
+  return true;
+}
+
+/** Delete at the end of a line: the text line below joins it. */
+function joinForward(block: Block & { html: string }, node: HTMLElement): boolean {
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === block.id);
+  const next = page.blocks[at + 1];
+  if (!next || !TEXT_KINDS.has(next.kind)) return false;
+  const words = (next as Block & { html: string }).html;
+  const here = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+  const offset = textLength(here);
+  edit(() => {
+    block.html = here + (isBlank(words) ? "" : words);
+    page.blocks.splice(at + 1, 1);
+  }, "doc", "sidebar");
+  focusBlockAt(block.id, offset);
+  return true;
+}
+
+/**
+ * A click on the page's blank space: above the first block, between
+ * two, below the last. True when it put the caret somewhere.
+ */
+function writeAnywhere(event: MouseEvent): boolean {
+  const target = event.target as Element;
+  const sheet = target.closest<HTMLElement>(".sheet");
+  if (!sheet || !host.contains(sheet)) return false;
+  // Only blank space: not the title area, the footer, the links, or a control.
+  if (target.closest(".sheet__head, .sheet__append, .links, button, input, select, textarea, a, [contenteditable]")) return false;
+  const head = sheet.querySelector(".sheet__head")?.getBoundingClientRect();
+  if (head && head.height > 0 && event.clientY < head.bottom) return false;
+  const append = sheet.querySelector(".sheet__append")?.getBoundingClientRect();
+  if (append && append.height > 0 && event.clientY > append.top) return false;
+  const page = currentPage();
+  const rows: SpotRow[] = [...sheet.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")].map((shell) => {
+    const model = page.blocks.find((entry) => entry.id === shell.dataset.block);
+    const box = shell.getBoundingClientRect();
+    return {
+      id: shell.dataset.block ?? "",
+      kind: model?.kind ?? "",
+      empty: model?.kind === "paragraph" && isBlank(model.html),
+      top: box.top,
+      bottom: box.bottom,
+    };
+  });
+  const spot = spotFor(rows, event.clientY);
+  if ("insertAt" in spot) {
+    insertParagraphAt(spot.insertAt);
+    return true;
+  }
+  const model = page.blocks.find((entry) => entry.id === spot.focus);
+  return !!model && enterBlock(model, spot.at);
 }
 
 /* ------------------------------- lists ------------------------------- */
@@ -1190,6 +1474,22 @@ function listBlock(block: ListBlock): HTMLElement {
         return last !== null;
       },
       onKey: (event, node) => {
+        if (event.defaultPrevented) return;
+        if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          const up = event.key === "ArrowUp";
+          const neighbour = block.items[index + (up ? -1 : 1)];
+          if (onEdgeLine(node, up)) {
+            if (neighbour) {
+              event.preventDefault();
+              focusBlock(block.id, up ? "end" : "start", neighbour.id);
+              return;
+            }
+            if (moveAcross(block.id, up ? -1 : 1)) {
+              event.preventDefault();
+              return;
+            }
+          }
+        }
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
           if (isEmpty(node)) {
@@ -1667,9 +1967,38 @@ function codeBlock(block: CodeBlock): HTMLElement {
   const body = h("div.code__body");
   // A Mermaid block also draws its diagram (mermaidview.ts).
   const mermaid = mermaidView(block, body);
-  const editor = mountCodeEditor(body, {
+  const editor: CodeEditor = mountCodeEditor(body, {
     text: block.text,
     language: block.language,
+    // The arrows run on out of the first and last lines, like any text;
+    // Backspace in an empty block takes the block away.
+    onKey: (event) => {
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+      const view = editor.view;
+      const range = view.state.selection.main;
+      if (!range.empty || view.state.selection.ranges.length > 1) return false;
+      const line = view.state.doc.lineAt(range.head);
+      const across = (dir: -1 | 1) => {
+        if (!moveAcross(block.id, dir)) return false;
+        event.preventDefault();
+        return true;
+      };
+      if (event.key === "ArrowUp" && line.number === 1) return across(-1);
+      if (event.key === "ArrowDown" && line.number === view.state.doc.lines) return across(1);
+      if (event.key === "Backspace" && view.state.doc.length === 0) {
+        const page = currentPage();
+        const at = page.blocks.findIndex((entry) => entry.id === block.id);
+        const previous = page.blocks[at - 1];
+        event.preventDefault();
+        blockOps.remove(block.id);
+        if (!previous || !enterBlock(previous, "end")) {
+          const next = currentPage().blocks[at];
+          if (next) enterBlock(next, "start");
+        }
+        return true;
+      }
+      return false;
+    },
     onChange: (text, first) => {
       if (first) begin();
       block.text = text;
@@ -1677,6 +2006,7 @@ function codeBlock(block: CodeBlock): HTMLElement {
       mermaid.update();
     },
   });
+  codeEditors.set(block.id, editor);
 
   const language = h("input.code__lang", {
     value: block.language,
@@ -2471,7 +2801,12 @@ export function paintDoc(): void {
     html: page.title,
     placeholder: "Page title",
     onWrite: (html) => {
-      page.title = html.replace(/<[^>]*>/g, "").trim();
+      const next = html.replace(/<[^>]*>/g, "").trim();
+      // Leaving the title (blur) writes it again: unchanged, the explorer is
+      // left alone, or the button pressed to leave it is repainted away
+      // between its mousedown and mouseup and the click is lost.
+      if (next === page.title) return;
+      page.title = next;
       paint("sidebar");
     },
     onKey: (event) => {

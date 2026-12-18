@@ -42,3 +42,44 @@ test("a second ``` code block keeps the first one's code, in the model and on sc
   expect(shownText(p1.id)).toBe("const a = 1;");
   expect(shownText(p2.id)).toBe("");
 });
+
+test("two code blocks from the page's Code button, then the / picker: both keep their code", async () => {
+  pages.insert([newPage("Code buttons", [paragraph()])]);
+  await settle(1);
+  const codeButton = () => [...document.querySelectorAll<HTMLButtonElement>(".sheet__quick")].find((b) => b.textContent?.trim() === "Code")!;
+  const typeIn = (id: string, text: string) => {
+    const view = EditorView.findFromDOM(document.querySelector(`[data-block="${id}"] .cm-editor`) as HTMLElement)!;
+    try {
+      view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+    } catch {
+      // happy-dom's selection events re-enter CodeMirror; the change is applied.
+    }
+  };
+  const codes = () => currentPage().blocks.filter((b): b is CodeBlock => b.kind === "code");
+
+  codeButton().click();
+  await settle(2);
+  typeIn(codes()[0]!.id, "first();");
+  await settle(1);
+  codeButton().click();
+  await settle(2);
+  typeIn(codes()[1]!.id, "second();");
+  await settle(1);
+  // A third by the / picker on a fresh line.
+  const blank = paragraph();
+  currentPage().blocks.push(blank);
+  const { paint } = await import("./state");
+  paint("doc");
+  await settle(1);
+  const field = fieldOf(blank.id);
+  field.focus();
+  key("/", {}, field);
+  await settle(1);
+  const entry = [...document.querySelectorAll<HTMLElement>(".pop button")].find((b) => /^Code/.test(b.textContent?.trim() ?? ""));
+  entry?.click();
+  await settle(2);
+
+  expect(codes().map((b) => b.text).slice(0, 2)).toEqual(["first();", "second();"]);
+  expect(codes().slice(0, 2).map((b) => shownText(b.id))).toEqual(["first();", "second();"]);
+  if (entry) expect(codes().length).toBe(3);
+});

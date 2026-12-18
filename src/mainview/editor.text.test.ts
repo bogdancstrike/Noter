@@ -204,11 +204,11 @@ describe("Enter, Backspace and /", () => {
     expect(blocks[0]!.kind).toBe("paragraph");
   });
 
-  test("Backspace in a block with words, or with no caret, is the engine's", async () => {
+  test("Backspace away from the start, or with no caret, is the engine's", async () => {
     const [a, b] = await page(paragraph("a"), paragraph("words"));
     const el = field(b!.id);
     el.focus();
-    caret(el, "start");
+    caret(el, "end");
     expect(key("Backspace", {}, el)).toBe(true);
     // Empty, but the selection is not a caret in it.
     const [, c] = await page(paragraph("a"), paragraph(""));

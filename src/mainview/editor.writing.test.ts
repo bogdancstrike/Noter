@@ -1,0 +1,212 @@
+/**
+ * Writing across blocks (editor.ts "Writing across blocks"): Enter splits
+ * a line, Backspace and Delete join two, the arrows run on from block to
+ * block and out of code blocks, and a click on the page's blank space
+ * writes there.
+ */
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { EditorView } from "@codemirror/view";
+import { $, boot, key, settle } from "../../test/app";
+import { caret, field, page } from "../../test/helpers/editor";
+import { code, divider, paragraph } from "../shared/document";
+import type { Block } from "../shared/types";
+import { blockRange, currentPage, state, undo } from "./state";
+
+beforeAll(async () => {
+  await boot();
+});
+
+const kinds = () => currentPage().blocks.map((block) => block.kind);
+const htmls = () => currentPage().blocks.map((block) => ("html" in block ? block.html : `<${block.kind}>`));
+const active = () => document.activeElement as HTMLElement | null;
+const blockOf = (el: Element | null) => el?.closest<HTMLElement>("[data-block]")?.dataset.block;
+
+function codeView(id: string): EditorView {
+  return EditorView.findFromDOM($(`#doc [data-block="${id}"] .cm-editor`))!;
+}
+
+/** A key sent to a code block's editor, as CodeMirror gets it. */
+function codeKey(id: string, name: string): boolean {
+  return key(name, {}, codeView(id).contentDOM);
+}
+
+describe("Enter", () => {
+  test("in the middle of a line: the words after the caret go on into a new paragraph", async () => {
+    const [p] = await page(paragraph("hello world"));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, 5);
+    expect(key("Enter", {}, el)).toBe(false);
+    expect(htmls()).toEqual(["hello", "world"]);
+    expect(blockOf(active())).toBe(currentPage().blocks[1]!.id);
+    // One undo step puts the line back whole.
+    undo();
+    expect(htmls()).toEqual(["hello world"]);
+  });
+
+  test("at the very start of a line with words: an empty line opens above, the caret stays with the words", async () => {
+    const [p] = await page(paragraph("words"));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, "start");
+    key("Enter", {}, el);
+    expect(htmls()).toEqual(["", "words"]);
+    expect(blockOf(active())).toBe(p!.id);
+  });
+
+  test("at the end: a new empty paragraph below", async () => {
+    const [p] = await page(paragraph("words"));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, "end");
+    key("Enter", {}, el);
+    expect(htmls()).toEqual(["words", ""]);
+  });
+});
+
+describe("Backspace and Delete join lines", () => {
+  test("Backspace at the start joins the line to the one above, caret at the join", async () => {
+    const [, b] = await page(paragraph("ab"), paragraph("cd"));
+    const el = field(b!.id);
+    el.focus();
+    caret(el, "start");
+    expect(key("Backspace", {}, el)).toBe(false);
+    expect(htmls()).toEqual(["abcd"]);
+    const selection = window.getSelection()!;
+    expect(selection.anchorNode?.textContent?.slice(0, selection.anchorOffset)).toBe("ab");
+    undo();
+    expect(htmls()).toEqual(["ab", "cd"]);
+  });
+
+  test("Delete at the end joins the line below", async () => {
+    const [a] = await page(paragraph("ab"), paragraph("cd"));
+    const el = field(a!.id);
+    el.focus();
+    caret(el, "end");
+    expect(key("Delete", {}, el)).toBe(false);
+    expect(htmls()).toEqual(["abcd"]);
+  });
+
+  test("Backspace under a code block picks it; a second Backspace takes it away", async () => {
+    const [c, p] = await page(code("x = 1", "py"), paragraph("after"));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, "start");
+    key("Backspace", {}, el);
+    expect(kinds()).toEqual(["code", "paragraph"]);
+    expect(blockRange.has(c!.id)).toBe(true);
+    key("Backspace", {}, document.body);
+    expect(kinds()).toEqual(["paragraph"]);
+  });
+
+  test("Backspace in an empty code block takes it away, caret into the line above", async () => {
+    const [a, c] = await page(paragraph("above"), code("", ""));
+    await settle(1);
+    codeKey(c!.id, "Backspace");
+    expect(kinds()).toEqual(["paragraph"]);
+    expect(blockOf(active())).toBe(a!.id);
+  });
+});
+
+describe("the arrows run on across blocks", () => {
+  test("↓ on a line's last line goes to the next line, ↑ back; a divider is stepped over", async () => {
+    const [a, , b] = await page(paragraph("one"), divider(), paragraph("two"));
+    field(a!.id).focus();
+    caret(field(a!.id), "end");
+    expect(key("ArrowDown", {}, field(a!.id))).toBe(false);
+    expect(blockOf(active())).toBe(b!.id);
+    expect(key("ArrowUp", {}, field(b!.id))).toBe(false);
+    expect(blockOf(active())).toBe(a!.id);
+  });
+
+  test("↓ into a code block puts the caret in its editor; ↑ out of its first line comes back", async () => {
+    const [a, c] = await page(paragraph("one"), code("l1\nl2", "py"));
+    await settle(1);
+    field(a!.id).focus();
+    caret(field(a!.id), "end");
+    key("ArrowDown", {}, field(a!.id));
+    expect(codeView(c!.id).hasFocus || blockOf(active()) === c!.id).toBe(true);
+    expect(codeView(c!.id).state.selection.main.head).toBe(0);
+    expect(codeKey(c!.id, "ArrowUp")).toBe(false);
+    expect(blockOf(active())).toBe(a!.id);
+  });
+
+  test("↑ in a code block first on the page makes a line above it to write in; ↓ at the bottom one below", async () => {
+    const [c] = await page(code("only", "js"));
+    await settle(1);
+    codeKey(c!.id, "ArrowUp");
+    expect(kinds()).toEqual(["paragraph", "code"]);
+    expect(blockOf(active())).toBe(currentPage().blocks[0]!.id);
+    const view = codeView(c!.id);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    codeKey(c!.id, "ArrowDown");
+    expect(kinds()).toEqual(["paragraph", "code", "paragraph"]);
+  });
+
+  test("not past the first line of a text page: ↑ there stays the engine's", async () => {
+    const [a] = await page(paragraph("one"));
+    field(a!.id).focus();
+    caret(field(a!.id), "start");
+    expect(key("ArrowUp", {}, field(a!.id))).toBe(true);
+    expect(kinds()).toEqual(["paragraph"]);
+  });
+});
+
+describe("a click on the page's blank space writes there", () => {
+  const rects: [Element, () => DOMRect][] = [];
+  afterEach(() => {
+    for (const [el, real] of rects.splice(0)) (el as { getBoundingClientRect: unknown }).getBoundingClientRect = real;
+  });
+  /** Lays the blocks out top to bottom, 100px each with 10px between, the title above. */
+  function layout(blocks: Block[]): void {
+    const at = (el: Element, top: number, bottom: number) => {
+      const real = el.getBoundingClientRect.bind(el);
+      rects.push([el, real]);
+      (el as { getBoundingClientRect: unknown }).getBoundingClientRect = () => ({ top, bottom, height: bottom - top, left: 0, right: 600, width: 600, x: 0, y: top }) as DOMRect;
+    };
+    at($("#doc .sheet__head"), 0, 80);
+    blocks.forEach((block, index) => at($(`#doc [data-block="${block.id}"]`), 100 + index * 110, 200 + index * 110));
+    at($("#doc .sheet__append"), 100 + blocks.length * 110 + 200, 100 + blocks.length * 110 + 240);
+  }
+  const press = (y: number) => {
+    const target = $("#doc .sheet__blocks");
+    target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientY: y }));
+  };
+
+  test("above a code block that comes first: a new line before it, caret in it", async () => {
+    const blocks = await page(code("x", "js"), paragraph("tail"));
+    layout(blocks);
+    press(90);
+    expect(kinds()).toEqual(["paragraph", "code", "paragraph"]);
+    expect(blockOf(active())).toBe(currentPage().blocks[0]!.id);
+    expect(state.blockId).toBe(currentPage().blocks[0]!.id);
+  });
+
+  test("between two lines of text: the nearer one, no new line", async () => {
+    const blocks = await page(paragraph("one"), paragraph("two"));
+    layout(blocks);
+    press(203);
+    expect(kinds()).toEqual(["paragraph", "paragraph"]);
+    expect(blockOf(active())).toBe(blocks[0]!.id);
+    press(208);
+    expect(blockOf(active())).toBe(blocks[1]!.id);
+  });
+
+  test("below a last code block: a new line after it; then again, that same empty line", async () => {
+    const blocks = await page(code("x", "js"));
+    layout(blocks);
+    press(250);
+    expect(kinds()).toEqual(["code", "paragraph"]);
+    layout(currentPage().blocks);
+    press(330);
+    expect(kinds()).toEqual(["code", "paragraph"]);
+  });
+
+  test("the title area and the footer are not blank space", async () => {
+    const blocks = await page(code("x", "js"));
+    layout(blocks);
+    press(40);
+    press(100 + 110 + 220);
+    expect(kinds()).toEqual(["code"]);
+  });
+});
