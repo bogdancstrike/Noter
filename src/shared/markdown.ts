@@ -801,10 +801,167 @@ function startsBlock(line: string, next: string | undefined): boolean {
   );
 }
 
+/**
+ * True when the file's paragraphs are hard-wrapped prose (a README at
+ * 72 or 80 columns): their line ends are then only where the writer's
+ * editor wrapped, and join with a space, as GitHub shows them. A file
+ * whose paragraphs are one line each (Noter's own, Obsidian's) keeps a
+ * single line end as a line break, as Obsidian does.
+ */
+export function looksHardWrapped(lines: string[]): boolean {
+  let paragraphs = 0;
+  let wrapped = 0;
+  let run: string[] = [];
+  let fenced = false;
+  const close = () => {
+    if (run.length > 1) {
+      paragraphs += 1;
+      const body = run.slice(0, -1);
+      if (body.every((line) => line.trim().length >= 40 && line.length <= 110 && !/( {2}|\\)$/.test(line))) wrapped += 1;
+    }
+    run = [];
+  };
+  for (const line of lines) {
+    if (FENCE.test(line)) {
+      fenced = !fenced;
+      close();
+      continue;
+    }
+    if (fenced) continue;
+    const plain = line.trim() && !HEADING.test(line) && !LIST.test(line) && !QUOTE.test(line) && !line.includes("|") && !/^\s*</.test(line);
+    if (plain) run.push(line);
+    else close();
+  }
+  close();
+  return paragraphs >= 3 && wrapped / paragraphs >= 0.6;
+}
+
+/** Block-level HTML a README starts a block with (`<p align="center">`, `<img>`, `<h1>`…). */
+const HTML_BLOCK = /^ {0,3}<(p|div|h[1-6]|img|picture|a|center|details|summary|br|hr|table|figure)(\s|>|\/>|$)/i;
+
+/** An attribute of one HTML tag. */
+function tagAttr(tag: string, name: string): string {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
+  return decodeEntities(match?.[1] ?? match?.[2] ?? match?.[3] ?? "");
+}
+
+/**
+ * A block of HTML in a Markdown file, as blocks: headings stay headings,
+ * a picture on its own becomes a picture, a row of small pictures (the
+ * badges under a README's title) becomes their names, links stay links
+ * and the rest is text.
+ */
+function htmlToBlocks(html: string, options: MarkdownReadOptions, inline: (text: string) => string): Block[] {
+  const blocks: Block[] = [];
+  // Comments and wrappers that carry nothing.
+  const source = html.replace(/<!--[\s\S]*?-->/g, "");
+  const pieces = source.split(/(<h[1-6][^>]*>[\s\S]*?<\/h[1-6]>|<hr\s*\/?>)/i);
+  for (const piece of pieces) {
+    if (!piece.trim()) continue;
+    const head = /^<h([1-6])[^>]*>([\s\S]*?)<\/h\1>$/i.exec(piece.trim());
+    if (head) {
+      blocks.push(heading(inline(htmlInline(head[2]!)), Math.min(3, Number(head[1])) as 1 | 2 | 3));
+      continue;
+    }
+    if (/^<hr/i.test(piece.trim())) {
+      blocks.push(divider());
+      continue;
+    }
+    const images = [...piece.matchAll(/<img\b[^>]*>/gi)].map((match) => match[0]);
+    const words = htmlInline(piece.replace(/<img\b[^>]*>/gi, "")).replace(/[·|•]/g, " ").trim();
+    if (images.length === 1 && !words) {
+      const tag = images[0]!;
+      const url = tagAttr(tag, "src");
+      const src = imageSource(url) || options.resolveAttachment?.(safeDecode(url)) || "";
+      if (src) {
+        const picture = image(src, tagAttr(tag, "alt"));
+        const width = Number.parseInt(tagAttr(tag, "width"), 10);
+        // A small picture (a logo) stays small, centred as the HTML had it.
+        // As a share of a ~900 px text column, so a 112 px logo shows at about 112 px.
+        if (width > 0 && width < 400) picture.width = Math.max(10, Math.round((width / 900) * 100));
+        if (/align\s*=\s*"?center/i.test(piece)) picture.align = "center";
+        blocks.push(picture);
+        continue;
+      }
+    }
+    if (images.length > 1 && !words) {
+      // Badges: their names, in a line.
+      const names = images.map((tag) => tagAttr(tag, "alt") || tagAttr(tag, "title")).filter(Boolean);
+      if (names.length) blocks.push(paragraph(inline(names.join(" · "))));
+      continue;
+    }
+    const text = htmlInline(piece.replace(/<img\b[^>]*>/gi, (tag) => tagAttr(tag, "alt"))).trim();
+    if (text) blocks.push(paragraph(inline(text)));
+  }
+  return blocks;
+}
+
+/** Inline HTML as Markdown the inline reader takes: links, emphasis, breaks; other tags dropped. */
+function htmlInline(html: string): string {
+  return decodeEntities(
+    html
+      // Line ends in HTML are spaces; only <br> breaks a line.
+      .replace(/\s*\n\s*/g, " ")
+      .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (tag, label: string) => {
+        const href = tagAttr(tag, "href");
+        return href ? `[${label.replace(/<[^>]+>/g, "").trim()}](${href})` : label;
+      })
+      .replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, "**$2**")
+      .replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, "*$2*")
+      .replace(/<code>([\s\S]*?)<\/code>/gi, "`$1`")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/?[a-z][^>]*>/gi, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .join("\n")
+      .replace(/\n{2,}/g, "\n"),
+  ).replace(/^\n+|\n+$/g, "");
+}
+
+/** A table cell that is only a picture, maybe linked: `![alt](x.png)` or `[![alt](x.png)](x.png)`. */
+const CELL_IMAGE = /^\s*(?:\[\s*)?!\[([^\]]*)\]\(\s*<?([^)>\s]+)>?(?:\s+"[^"]*")?\s*\)(?:\s*\]\([^)]*\))?\s*$/;
+
+/**
+ * A table of screenshots (a README's gallery: a row of labels, a row of
+ * pictures under them) as the pictures one after another, each with its
+ * label as the caption. Null when the table is not mostly pictures.
+ */
+function galleryOf(rows: string[][], options: MarkdownReadOptions, inline: (text: string) => string): Block[] | null {
+  const cells = rows.flat().filter((cell) => cell.trim());
+  const pictures = cells.filter((cell) => CELL_IMAGE.test(cell));
+  if (pictures.length < 2 || pictures.length * 3 < cells.length) return null;
+  const blocks: Block[] = [];
+  let labels: string[] = [];
+  for (const row of rows) {
+    if (!row.some((cell) => CELL_IMAGE.test(cell))) {
+      labels = row.map((cell) => plainText(inline(cell)).trim());
+      continue;
+    }
+    row.forEach((cell, column) => {
+      const found = CELL_IMAGE.exec(cell);
+      if (!found) return;
+      const url = found[2]!;
+      const src = imageSource(url) || options.resolveAttachment?.(safeDecode(url)) || "";
+      const caption = labels[column] || found[1]!;
+      if (!src) {
+        blocks.push(paragraph(inline(caption)));
+        return;
+      }
+      const picture = image(src, found[1]!);
+      picture.caption = caption;
+      picture.border = true;
+      blocks.push(picture);
+    });
+    labels = [];
+  }
+  return blocks;
+}
+
 function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
   const blocks: Block[] = [];
   let i = 0;
   const inline = (text: string) => sanitizeHtml(parseInline(text));
+  const softWraps = looksHardWrapped(lines);
   while (i < lines.length) {
     const line = lines[i]!;
     if (!line.trim()) {
@@ -848,6 +1005,13 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
       continue;
     }
 
+    if (HTML_BLOCK.test(line)) {
+      const body: string[] = [];
+      while (i < lines.length && lines[i]!.trim()) body.push(lines[i++]!);
+      blocks.push(...htmlToBlocks(body.join("\n"), options, inline));
+      continue;
+    }
+
     const head = HEADING.exec(line);
     if (head && !/^ {0,3}#{1,6}[^\s#]/.test(line)) {
       const level = Math.min(3, head[1]!.length) as 1 | 2 | 3;
@@ -867,6 +1031,11 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
       i += 2;
       while (i < lines.length && lines[i]!.trim() && lines[i]!.includes("|")) rows.push(splitRow(lines[i++]!));
       const width = rows[0]!.length;
+      const gallery = galleryOf(rows, options, inline);
+      if (gallery) {
+        blocks.push(...gallery);
+        continue;
+      }
       const headerBlank = rows[0]!.every((cell) => !cell.trim());
       if (headerBlank) rows.shift();
       const table: TableBlock = {
@@ -958,7 +1127,10 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
       body.push(next.trim());
       i += 1;
     }
-    const text = body.join("\n");
+    // Hard-wrapped prose: line ends join with a space, except a hard break (two spaces or a backslash).
+    const text = softWraps
+      ? body.reduce((all, line, index) => (index === 0 ? line : /\\$/.test(all) ? `${all.slice(0, -1)}\n${line}` : `${all} ${line}`), "")
+      : body.join("\n");
     blocks.push(setext ? heading(inline(text.replace(/\n/g, " ")), setext) : paragraph(inline(text)));
   }
   return blocks;
@@ -1180,7 +1352,15 @@ export function parseInline(source: string): string {
       const link = readLink(src, c === "!" ? i + 1 : i);
       if (link) {
         const url = link.url.trim();
-        const label = c === "!" ? escapeHtml(link.text) : parseInline(link.text);
+        // A linked picture (`[![alt](x.png)](x.png)`): its alt text is the label.
+        const pictured = c !== "!" && /^\s*!\[([^\]]*)\]\([^)]*\)\s*$/.exec(link.text);
+        const label = c === "!" ? escapeHtml(link.text) : pictured ? escapeHtml(pictured[1]!) : parseInline(link.text);
+        // A picture or a file in the repository (not a note): only its words.
+        if (!/^(https?:|mailto:|data:|#)/i.test(url) && url && (c === "!" || IMAGE_FILE.test(url.replace(/[?#].*$/, "")) || !/\.md(#.*)?$/i.test(url.replace(/[?].*$/, "")) && /\.[a-z0-9]{1,5}$/i.test(url))) {
+          out += label;
+          i = link.end;
+          continue;
+        }
         if (/^(https?:|mailto:|data:)/i.test(url)) {
           out += /^data:/i.test(url) ? label : `<a href="${escapeHtml(url)}">${label || escapeHtml(url)}</a>`;
         } else if (/^#/.test(url) || !url) {

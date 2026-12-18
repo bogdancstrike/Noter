@@ -119,6 +119,8 @@ async function launch(resume: string | null): Promise<void> {
       HOME: join(out, "home"),
       NOTER_E2E: bundlePath,
       NOTER_E2E_OUT: out,
+      // The repository, for scenarios that open its own files (the README).
+      NOTER_E2E_REPO: root,
       ...(resume ? { NOTER_E2E_RESUME: resume } : {}),
       // PlantUML: never downloaded in a test run. Set NOTER_PLANTUML_JAR to a
       // local plantuml.jar to draw with it; otherwise the app reports a

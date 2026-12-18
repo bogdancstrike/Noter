@@ -37,7 +37,7 @@ type Request =
   | { op: "shot"; id: number; name: string; window?: boolean; dir?: string }
   | { op: "result"; id: number; name: string; ok: boolean; error?: string; ms: number }
   | { op: "log"; id: number; text: string }
-  | { op: "fs"; id: number; action: "read" | "write" | "home"; path: string; text?: string }
+  | { op: "fs"; id: number; action: "read" | "write" | "home" | "repo"; path: string; text?: string }
   | { op: "xprop"; id: number; name: string }
   | { op: "frame"; id: number }
   | { op: "restart"; id: number; name: string }
@@ -238,7 +238,9 @@ export async function showMessageBox(options: Parameters<typeof Utils.showMessag
 /** `Utils.openFileDialog`, scripted in an end-to-end run. */
 export async function openFileDialog(options: Parameters<typeof Utils.openFileDialog>[0]): Promise<string[]> {
   const scripted = scriptedDialog("file", options as Record<string, unknown>);
-  if (scripted) return (scripted.paths ?? []).map((path) => homePath(path));
+  // The test's home, or the repository's own files (a scenario opening the README).
+  const repo = process.env.NOTER_E2E_REPO;
+  if (scripted) return (scripted.paths ?? []).map((path) => (repo && path.startsWith(`${repo}/`) && !path.includes("/../") ? path : homePath(path)));
   return Utils.openFileDialog(options);
 }
 
@@ -385,6 +387,7 @@ async function handle(request: Request): Promise<unknown> {
       return;
     case "fs": {
       if (request.action === "home") return testHome();
+      if (request.action === "repo") return process.env.NOTER_E2E_REPO ?? process.cwd();
       const full = homePath(request.path);
       if (request.action === "write") {
         mkdirSync(dirname(full), { recursive: true });

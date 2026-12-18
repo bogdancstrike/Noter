@@ -1803,3 +1803,38 @@ scenario("Row 99: an RTF, a PDF and a CSV dropped on the window each open as a n
   t.expect(tabs() >= before + 2, `tabs of their own (${before} before, ${tabs()} after)`);
   await t.shot("row-99-imported-csv");
 });
+
+scenario("Row 108: the project's README.md opens as a page that reads like the Markdown: headings, tables, pictures, code, links", async (t) => {
+  const readme = `${await t.repo()}/README.md`;
+  await t.answerDialogs([{ paths: [readme] }]);
+  await t.key("ctrl+o");
+  await t.waitFor(() => /README/i.test(document.querySelector(".tb__title")?.textContent ?? "") || null, 8000, "the README in front");
+  await sleep(800);
+  t.log(`pages: ${document.querySelectorAll(".tree__title").length}; blocks on the first: ${document.querySelectorAll(".sheet__blocks > .blk").length}`);
+  const sheet = document.querySelector<HTMLElement>(".sheet")!;
+  // The words outside code (code blocks and inline code may show Markdown or HTML on purpose).
+  const text = [...sheet.querySelectorAll<HTMLElement>(".sheet__blocks .rt")]
+    .filter((field) => !field.closest(".cm-editor"))
+    .map((field) => {
+      const copy = field.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll("code").forEach((code) => code.remove());
+      return copy.textContent ?? "";
+    })
+    .join("\n");
+  const kinds = (kind: string) => document.querySelectorAll(`.sheet__blocks > .blk--${kind}`).length;
+  t.log(`blocks: headings ${kinds("heading")}, tables ${kinds("table")}, images ${kinds("image")}, code ${kinds("code")}, lists ${kinds("list")}`);
+  const leftovers = ["| --- |", "[![", "](docs/", "<img", "<p ", "```", "<br", "&nbsp;", "<picture", "<div"].filter((marker) => text.includes(marker));
+  t.log(`Markdown or HTML left as text: ${leftovers.join(", ") || "none"}`);
+  const broken = [...sheet.querySelectorAll<HTMLImageElement>("img")].filter((img) => img.complete && img.naturalWidth === 0).length;
+  t.log(`pictures: ${sheet.querySelectorAll("img").length}, broken ${broken}`);
+  const scroller = sheet.closest<HTMLElement>(".doc, #doc") ?? document.scrollingElement as HTMLElement;
+  for (let i = 0; i < 6; i++) {
+    await t.shot(`readme-${i}`, { window: true });
+    scroller.scrollTop += 800;
+    await sleep(400);
+  }
+  t.expect(kinds("heading") > 20, "the headings are headings");
+  t.expect(kinds("table") > 5, "the tables are tables");
+  t.expect(leftovers.length === 0, `no Markdown or HTML left as text (${leftovers.join(", ")})`);
+  t.expect(broken === 0, `no broken pictures (${broken})`);
+});

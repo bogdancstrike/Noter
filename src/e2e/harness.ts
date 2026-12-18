@@ -146,6 +146,11 @@ export class T {
     await send("fs", { action: "write", path, text });
   }
 
+  /** The repository the test runs from (absolute), for its own files. */
+  async repo(): Promise<string> {
+    return (await send("fs", { action: "repo", path: "" })) as string;
+  }
+
   /** The test's home folder (absolute). */
   async home(): Promise<string> {
     return (await send("fs", { action: "home", path: "" })) as string;

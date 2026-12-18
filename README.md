@@ -308,6 +308,10 @@ for more actions. The **+** beside the handle inserts a block below it.
   block you are in; `Alt Shift ↑ ↓` moves it, `Delete` removes it,
   `Enter` goes back to writing. `Ctrl Shift Backspace` deletes the block
   you are typing in.
+- **Markdown reads like it shows on GitHub.** A `.md` file (a README
+  too) opens with its HTML blocks read (a centred logo, a title, badges,
+  links), hard-wrapped paragraphs joined, and tables of screenshots as
+  captioned pictures.
 - **Links open in the browser.** Right-click a link (or selected words
   that are an address, like `example.com`) › **Open in browser**, or
   **Copy the address**.
