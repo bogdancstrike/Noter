@@ -278,6 +278,7 @@ for more actions. The **+** beside the handle inserts a block below it.
 | **Timeline** | A simple Gantt strip: named columns, a bar per row, a "you are here" marker; bars drag and stretch. |
 | **Project plan** | A full Microsoft Project-style schedule. See [Project planning](#project-planning-microsoft-project). |
 | **Canvas** | An Excalidraw whiteboard inside the page. |
+| **Analytics** | A piece of the Analytics dashboard in the page: KPI tiles with trends, the activity calendar or the health score, of this note or the whole vault; printed as a dated snapshot. |
 | **Image** | Dropped, pasted or chosen; the bytes are stored in the note. Width, alignment, frame, rounded corners, alt text, caption. |
 | **Embed** | Another page, or one block of it, shown live in place. |
 | **Base** | A database view over pages and their properties. |

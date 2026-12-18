@@ -29,6 +29,12 @@ export const DOC_VERSION = 3;
 
 /** Saved documents are HTML files; the double extension marks ours. */
 export const FILE_EXT = ".noter.html";
+/**
+ * The app's own extension: the same self-contained file as `.noter.html`
+ * (the whole document, every feature, pictures inline), named so the
+ * desktop opens it in Noter rather than a browser.
+ */
+export const NOTER_EXT = ".noter";
 
 /**
  * Inline text, as a small subset of HTML: b, i, u, s, code, a, br.
@@ -750,6 +756,7 @@ export type BlockKind =
   | "base"
   | "canvas"
   | "graph"
+  | "analytics"
   | "board";
 
 export interface HeadingBlock {
@@ -1351,6 +1358,7 @@ export type Block =
   | BaseBlock
   | CanvasBlock
   | GraphBlock
+  | AnalyticsBlock
   | BoardBlock;
 
 /** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
@@ -1425,6 +1433,33 @@ export interface GraphBlock {
   id: string;
   pageIds: string[] | null;
   mode: GraphMode;
+  caption: string;
+}
+
+/** What an analytics block counts: the pages of the note it is in, or every note of the vault. */
+export type AnalyticsScope = "note" | "vault";
+
+/** Which part of the Analytics dashboard an analytics block shows. */
+export type AnalyticsSection = "overview" | "activity" | "health";
+
+export const ANALYTICS_SCOPES: AnalyticsScope[] = ["note", "vault"];
+export const ANALYTICS_SECTIONS: AnalyticsSection[] = ["overview", "activity", "health"];
+
+export const ANALYTICS_SCOPE_LABEL: Record<AnalyticsScope, string> = { note: "This note", vault: "Whole vault" };
+export const ANALYTICS_SECTION_LABEL: Record<AnalyticsSection, string> = { overview: "Overview", activity: "Activity", health: "Health" };
+
+/**
+ * A piece of the Analytics dashboard in a page (mainview/analyticsblock.ts):
+ * KPI tiles, the activity calendar or the health score. Like a graph
+ * block it stores only the choice; the numbers are read live from the
+ * workspace index, and the saved file prints a snapshot of the note's
+ * own numbers (`shared/analyticsblock.ts`).
+ */
+export interface AnalyticsBlock {
+  kind: "analytics";
+  id: string;
+  scope: AnalyticsScope;
+  section: AnalyticsSection;
   caption: string;
 }
 

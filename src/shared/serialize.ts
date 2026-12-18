@@ -61,6 +61,8 @@ import {
   type LinkMark,
   FIELD_KEYS,
   FRAGMENT_KINDS,
+  ANALYTICS_SCOPES,
+  ANALYTICS_SECTIONS,
   GRAPH_MODES,
   LINK_DASHES,
   LIST_STYLES,
@@ -384,6 +386,15 @@ function pageCss(print: PrintSetup): string {
   .noter-board__card { font-size: 0.85em; border-top: 1px solid var(--line); padding: 3px 0; }
   .noter-board__facts { display: block; font-size: 0.8em; color: var(--dim); }
   .noter-board__none { font-size: 0.8em; color: var(--dim); font-style: italic; margin: 0; }
+
+  /* Analytics blocks (shared/analyticsblock.ts): a snapshot table. */
+  .noter-analytics { break-inside: avoid; }
+  .noter-analytics__table { border-collapse: collapse; min-width: 50%; margin: 0 auto; font-size: 0.9em; }
+  .noter-analytics__table th, .noter-analytics__table td { border-bottom: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+  .noter-analytics__table thead th { font-weight: 600; }
+  .noter-analytics__table tbody th { font-weight: 400; color: var(--dim); }
+  .noter-analytics__table td { text-align: right; font-variant-numeric: tabular-nums; }
+  .noter-analytics__note { font-size: 0.8em; color: var(--dim); font-style: italic; text-align: center; margin: 0.4em 0 0; }
 
   /* Canvases (shared/canvas.ts) ---------------------------------- */
   ${CANVAS_PRINT_CSS}
@@ -1360,6 +1371,14 @@ function normalizeBlock(raw: unknown): Block | null {
           ? [...new Set(block.pageIds.filter((entry): entry is string => typeof entry === "string" && entry !== ""))]
           : null,
         mode: oneOf(block.mode, GRAPH_MODES, "links"),
+        caption: str(block.caption),
+      };
+    case "analytics":
+      return {
+        kind: "analytics",
+        id,
+        scope: oneOf(block.scope, ANALYTICS_SCOPES, "note"),
+        section: oneOf(block.section, ANALYTICS_SECTIONS, "overview"),
         caption: str(block.caption),
       };
     default:

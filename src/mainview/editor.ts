@@ -48,6 +48,7 @@ import { exportPlanPicture } from "./planner";
 import { timelineBlockView } from "./timelineview";
 import { baseBlockView } from "./baseview";
 import { graphBlockView } from "./graphblock";
+import { analyticsBlockView } from "./analyticsblock";
 import { boardBlockView } from "./kanban";
 import { canvasBlockView, mountCanvasPage } from "./canvaspage";
 import { isCanvasPage } from "../shared/canvas";
@@ -769,6 +770,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   base: "lucide:database",
   canvas: "lucide:pen-line",
   graph: "lucide:share-2",
+  analytics: "lucide:chart-column",
   board: "lucide:columns-3",
 };
 
@@ -3044,6 +3046,8 @@ function blockView(block: Block): HTMLElement {
       return blockShell(block, canvasBlockView(block));
     case "graph":
       return blockShell(block, graphBlockView(block));
+    case "analytics":
+      return blockShell(block, analyticsBlockView(block));
     case "board":
       return blockShell(block, boardBlockView(block));
   }

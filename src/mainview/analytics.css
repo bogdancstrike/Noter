@@ -835,3 +835,150 @@ ol.an__list {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------
+   The analytics block (analyticsblock.ts) on the sheet: the bar and
+   caption are the graph block's (graph.css .gblock); the tiles, heatmap
+   and gauge are the view's, made smaller and given the sheet's colours
+   so they follow the theme like the rest of the page.
+   ------------------------------------------------------------------ */
+
+.ablock {
+  --bg: var(--paper);
+  --panel: var(--paper);
+  --line: var(--ink-line);
+  --text: var(--ink);
+  --text-dim: var(--ink-dim);
+  --muted: var(--ink-dim);
+}
+
+.ablock__body {
+  position: relative;
+  padding: 10px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ablock__wait,
+.ablock__day,
+.ablock__sum {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.ablock__wait {
+  padding: 12px 0;
+  text-align: center;
+}
+
+.ablock__sum {
+  margin-bottom: 6px;
+}
+
+.ablock__sum b {
+  color: var(--ink);
+}
+
+.ablock__day {
+  margin-top: 4px;
+}
+
+.ablock__tiles {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.ablock .an__card {
+  padding: 8px 10px;
+}
+
+.ablock .an__kpivalue {
+  font-size: 18px;
+}
+
+.ablock .an__spark {
+  height: 22px;
+}
+
+/* A smaller calendar: 9 px days. */
+.ablock .an__heatmonths,
+.ablock .an__heatrow {
+  grid-template-columns: 24px repeat(var(--weeks, 53), 9px);
+  gap: 2px;
+}
+
+.ablock .an__heatmonths {
+  grid-template-columns: repeat(var(--weeks, 53), 9px);
+  margin-left: 26px;
+  font-size: 11px;
+}
+
+.ablock .an__heat {
+  gap: 2px;
+}
+
+.ablock .an__heatday {
+  font-size: 11px;
+  line-height: 9px;
+}
+
+.ablock .an__cell {
+  width: 9px;
+  height: 9px;
+}
+
+.ablock .an__heatscale .an__cell {
+  width: 8px;
+  height: 8px;
+}
+
+.ablock__health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.ablock .an__gauge {
+  width: 72px;
+  height: 72px;
+}
+
+.ablock .an__gauge::before {
+  inset: 7px;
+}
+
+.ablock .an__gauge span {
+  font-size: 20px;
+}
+
+.ablock__checks {
+  flex: 1;
+  min-width: 200px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 2px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.ablock__checks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--ink-line);
+  padding: 2px 0;
+  color: var(--ink-dim);
+}
+
+.ablock__checks li b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ablock__checks li.is-flagged b {
+  color: var(--warn, var(--accent));
+}

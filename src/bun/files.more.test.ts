@@ -215,15 +215,17 @@ describe("pictures", () => {
 });
 
 describe("names", () => {
-  test("withExtension keeps .noter.html whole", () => {
+  test("withExtension keeps .noter.html whole, and .noter as it is", () => {
     expect(withExtension("/a/plan")).toBe("/a/plan.noter.html");
     expect(withExtension("/a/plan.html")).toBe("/a/plan.noter.html");
-    expect(withExtension("/a/plan.noter")).toBe("/a/plan.noter.html");
+    // .noter is the app's own extension: kept as it is.
+    expect(withExtension("/a/plan.noter")).toBe("/a/plan.noter");
+    expect(withExtension("/a/plan.NOTER")).toBe("/a/plan.NOTER");
     expect(withExtension("/a/plan.NOTER.HTML")).toBe("/a/plan.NOTER.HTML");
   });
 
   test("looksLikeNote: notes, plans and sheets, but not pictures", () => {
-    for (const name of ["a.noter.html", "a.HTML", "a.json", "plan.xml", "plan.csv", "plan.xlsx", "plan.xlsm", "plan.MPP", "plan.xer"]) {
+    for (const name of ["a.noter", "a.noter.html", "a.HTML", "a.json", "plan.xml", "plan.csv", "plan.xlsx", "plan.xlsm", "plan.MPP", "plan.xer"]) {
       expect(looksLikeNote(name)).toBe(true);
     }
     for (const name of ["a.png", "a.txt", "README"]) expect(looksLikeNote(name)).toBe(false);
@@ -297,5 +299,18 @@ describe("settings", () => {
     } finally {
       rmSync(PREFS_PATH, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the .noter extension", () => {
+  test("a note saved as .noter stays .noter and reads back whole", () => {
+    const dir = mkdtempSync(join(tmpdir(), "noter-ext-"));
+    const doc = emptyDoc("Own format");
+    doc.pages[0]!.blocks = [paragraph("every <b>feature</b>")];
+    const written = writeDoc(doc, join(dir, "mine.noter"));
+    expect(written.endsWith("mine.noter")).toBe(true);
+    const back = readDoc(written, false);
+    expect(back.title).toBe("Own format");
+    expect(back.pages[0]!.blocks[0]).toMatchObject({ kind: "paragraph", html: "every <b>feature</b>" });
   });
 });

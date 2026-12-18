@@ -33,6 +33,7 @@
     <comment>Noter note</comment>
     <sub-class-of type="text/html"/>
     <glob pattern="*.noter.html" weight="80"/>
+    <glob pattern="*.noter" weight="80"/>
   </mime-type>
   <mime-type type="application/x-primavera-xer">
     <comment>Primavera project plan</comment>

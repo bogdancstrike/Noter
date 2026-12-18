@@ -228,6 +228,7 @@ const KIND_LABEL: Record<string, string> = {
   base: "Base",
   canvas: "Drawing",
   graph: "Graph",
+  analytics: "Analytics",
 };
 
 /** Opens Find in notes (Ctrl Shift F), seeded with the selection or the last query. */

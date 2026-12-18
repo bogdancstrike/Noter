@@ -212,7 +212,11 @@ export function toXlsx(project: Project): Uint8Array {
     ],
   };
 
-  const sheets = [tasks, resources, calendar];
+  return workbook([tasks, resources, calendar]);
+}
+
+/** The workbook's parts around its sheets, zipped. */
+function workbook(sheets: Sheet[]): Uint8Array {
   return zip([
     {
       name: "[Content_Types].xml",
@@ -263,4 +267,58 @@ export function toXlsx(project: Project): Uint8Array {
     { name: "xl/styles.xml", data: styles() },
     ...sheets.map((sheet, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(sheet) })),
   ]);
+}
+
+/** One sheet of plain rows, the first a header when `header` is set (a table block's sheet). */
+export interface TableSheet {
+  name: string;
+  rows: string[][];
+  header: boolean;
+}
+
+/** Excel's limits on a sheet name: 31 characters, none of : \ / ? * [ ], unique in the book. */
+function sheetNames(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((raw, i) => {
+    const base = (raw.replace(/[:\\/?*[\]]/g, " ").trim() || `Sheet${i + 1}`).slice(0, 31);
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 31 - String(n).length - 1)} ${n}`;
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
+/** A number as Excel stores it, when the cell is exactly one ("12", "-3.5", "1e3"); else null. */
+function numberOf(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return null;
+  // Leading zeros are an id ("007"), not a number.
+  if (/^-?0\d/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Tables as a workbook, one sheet each: numbers as numbers, the header row bold, frozen and filtered. */
+export function tablesToXlsx(tables: TableSheet[]): Uint8Array {
+  const names = sheetNames(tables.length ? tables.map((table) => table.name) : ["Sheet1"]);
+  const sheets: Sheet[] = (tables.length ? tables : [{ name: "Sheet1", rows: [], header: false }]).map((table, t) => {
+    const width = Math.max(1, ...table.rows.map((row) => row.length));
+    const widths = Array.from({ length: width }, (_, c) =>
+      Math.min(60, Math.max(8, ...table.rows.map((row) => (row[c] ?? "").length + 2))),
+    );
+    return {
+      name: names[t]!,
+      header: table.header && table.rows.length > 0,
+      widths,
+      rows: table.rows.map((row, r) => ({
+        cells: row.map((text): Cell => {
+          if (table.header && r === 0) return { text, s: S.head };
+          if (text === "") return { blank: true };
+          const value = numberOf(text);
+          return value === null ? { text } : { number: value };
+        }),
+      })),
+    };
+  });
+  return workbook(sheets);
 }

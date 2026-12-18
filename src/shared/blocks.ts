@@ -9,6 +9,7 @@ import { escapeHtml, sanitizeHtml } from "./richtext";
 import { highlightCodeHtml } from "./codehighlight";
 import { renderSequence } from "./sequence";
 import { graphSvg } from "./graphsvg";
+import { analyticsMarkup } from "./analyticsblock";
 import { cardDone, columnCards, subtaskProgress } from "./kanban";
 import type {
   BaseBlock,
@@ -445,6 +446,8 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return canvasMarkup(block);
     case "graph":
       return graphMarkup(block, context);
+    case "analytics":
+      return analyticsMarkup(block, context?.doc);
     case "board":
       return boardMarkup(block);
   }

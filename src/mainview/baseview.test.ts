@@ -49,7 +49,7 @@ test("Insert › Base puts a base after the block in hand, named after the page"
   const host = newPage("Projects", [first, last]);
   await openPages([host]);
   state.blockId = first.id;
-  runCommand("menu.insert.base-a-table-of-pages");
+  runCommand("menu.insert.base");
   await settle();
   const blocks = page(host.id).blocks;
   expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "base", "paragraph"]);

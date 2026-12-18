@@ -6,6 +6,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   FILE_EXT,
+  NOTER_EXT,
   THEME_PREFERENCES,
   type AppSettings,
   type ThemePreference,
@@ -213,7 +214,8 @@ export function readImage(path: string): { src: string; name: string } {
  * that already ends correctly is left alone.
  */
 export function withExtension(path: string): string {
-  if (path.toLowerCase().endsWith(FILE_EXT)) return path;
+  // `.noter` is the app's own extension too: the same file, another name.
+  if (path.toLowerCase().endsWith(FILE_EXT) || path.toLowerCase().endsWith(NOTER_EXT)) return path;
   const extension = extname(path);
   const stem = extension ? path.slice(0, -extension.length) : path;
   return `${stem.replace(/\.noter$/i, "")}${FILE_EXT}`;
@@ -221,7 +223,7 @@ export function withExtension(path: string): string {
 
 export function looksLikeNote(name: string): boolean {
   const lower = name.toLowerCase();
-  return /\.(noter\.html|html|noter\.json|json|xml|csv|xlsx|xlsm)$/.test(lower) || PROJECT_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  return /\.(noter|noter\.html|html|noter\.json|json|xml|csv|xlsx|xlsm)$/.test(lower) || PROJECT_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
 /* ------------------------------------------------------------------ *

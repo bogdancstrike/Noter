@@ -32,6 +32,7 @@ import { iconSvg } from "../shared/icons";
 import { describeRefs, refKey, type ItemRef } from "../shared/itemref";
 import { networkInsights, type NetworkInsights } from "../shared/netinsights";
 import { activityStreaks, HEALTH_CHECKS, kpiSeries, vaultHealth, type VaultHealth } from "../shared/vaulthealth";
+import { overviewTotals, type OverviewTotals } from "../shared/analyticsblock";
 import type { WorkspaceActivity, WorkspaceGraph } from "../shared/workspaceindex";
 import type { PageFact } from "../shared/workspacequery";
 import { areaChart, barChart, chartFigure, hbarList, legend, sparklineSvg, type BarSeries } from "./analyticscharts";
@@ -76,6 +77,11 @@ interface ScopeData {
 
 const cache = new Map<string, ScopeData>();
 
+/** Drops every cached scope: the next read asks the workspace again (Refresh). */
+export function refreshAnalytics(): void {
+  cache.clear();
+}
+
 function scopeData(refs: ItemRef[]): ScopeData {
   const key = refs.map(refKey).sort().join("\n");
   let entry = cache.get(key);
@@ -84,6 +90,25 @@ function scopeData(refs: ItemRef[]): ScopeData {
     cache.set(key, entry);
   }
   return entry;
+}
+
+/** The facts of the pages `refs` cover (empty: the vault), cached for 30 s; shared with the analytics block. */
+export function scopeFacts(refs: ItemRef[]): Promise<PageFact[]> {
+  const data = scopeData(refs);
+  return (data.facts ??= workspacePages(refs));
+}
+
+/** The days the activity calendar covers: 53 weeks up to today. */
+export function activityRange(): { from: string; to: string } {
+  const to = today();
+  return { from: addDays(weekStart(to), -52 * 7), to };
+}
+
+/** Activity per day over `activityRange()` for `refs`, cached with the facts. */
+export function scopeActivity(refs: ItemRef[]): Promise<WorkspaceActivity> {
+  const data = scopeData(refs);
+  const { from, to } = activityRange();
+  return (data.activity ??= workspaceActivity({ refs, from, to }));
 }
 
 const today = () => formatDay(new Date());
@@ -150,7 +175,7 @@ function skeleton(kind: "tiles" | "chart" | "list" = "chart"): HTMLElement {
 }
 
 /** Shows `data-tip` of what is under the pointer or focused, in one floating box. */
-function installTips(host: HTMLElement): () => void {
+export function installTips(host: HTMLElement): () => void {
   const tip = h("div.an__tip", { role: "tooltip", hidden: true });
   host.appendChild(tip);
   const show = (event: Event) => {
@@ -260,9 +285,7 @@ export function openAnalytics(options: AnalyticsOptions = {}): void {
     const mine = ++seq;
     const still = () => mine === seq && page !== null;
     panel.replaceChildren();
-    const data = scopeData(current.refs);
-    data.facts ??= workspacePages(current.refs);
-    const facts = data.facts.then((all) => (current.tag ? all.filter((fact) => hasTag(fact, current.tag!)) : all));
+    const facts = scopeFacts(current.refs).then((all) => (current.tag ? all.filter((fact) => hasTag(fact, current.tag!)) : all));
     const fail = (error: unknown) => {
       if (!still()) return;
       panel.replaceChildren(h("p.an__empty", { text: `The workspace could not be read: ${error instanceof Error ? error.message : String(error)}` }));
@@ -279,16 +302,15 @@ export function openAnalytics(options: AnalyticsOptions = {}): void {
         break;
       case "activity": {
         panel.append(skeleton(), skeleton("list"));
-        const to = today();
-        const from = addDays(weekStart(to), -52 * 7);
-        data.activity ??= workspaceActivity({ refs: current.refs, from, to });
-        Promise.all([facts, data.activity])
+        const { from, to } = activityRange();
+        Promise.all([facts, scopeActivity(current.refs)])
           .then(([list, activity]) => still() && paintActivity(panel, list, current.tag ? activityOf(list, from, to) : activity, from, to))
           .catch(fail);
         break;
       }
       case "network":
         panel.append(skeleton("tiles"), h("div.an__grid", {}, skeleton("list"), skeleton("list")));
+        const data = scopeData(current.refs);
         data.graph ??= workspaceGraph({ refs: current.refs, mode: "links", depth: 0, tags: false, tree: false });
         Promise.all([facts, data.graph])
           .then(([list, graph]) => {
@@ -325,7 +347,7 @@ export function openAnalytics(options: AnalyticsOptions = {}): void {
         text: "Refresh",
         title: "Read the workspace again",
         onClick: () => {
-          cache.clear();
+          refreshAnalytics();
           paintPanel();
           toast("Analytics refreshed", "ok");
         },
@@ -406,6 +428,18 @@ const SERIES: BarSeries[] = [
   { name: "Updated", className: "an__bar--b" },
 ];
 
+/** A KPI tile: the total, a 26-week sparkline of `values` and the change over 4 weeks; a button when it leads somewhere. */
+export function kpiTile(label: string, total: number, values: number[], action?: () => void): HTMLElement {
+  const recent = values.length > 4 ? values[values.length - 1]! - values[values.length - 5]! : 0;
+  const content = [
+    h("span.an__kpilabel", { text: label }),
+    h("span.an__kpivalue", { text: compactNumber(total), title: total.toLocaleString() }),
+    sparklineSvg(values, `${label} over the last 26 weeks: from ${values[0]} to ${values[values.length - 1]}`),
+    h("span.an__kpidelta", { text: recent > 0 ? `+${compactNumber(recent)} in 4 weeks` : "No change in 4 weeks" }),
+  ];
+  return action ? h("button.an__card.an__kpi.an__kpi--link", { onClick: action, title: `Show the ${label.toLowerCase()}` }, ...content) : h("div.an__card.an__kpi", {}, ...content);
+}
+
 function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: string | null) => void, toHealth: () => void): void {
   const now = today();
   if (!facts.length) {
@@ -413,7 +447,6 @@ function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: stri
     return;
   }
   const series = kpiSeries(facts, now, 26);
-  const noteKeys = new Set(facts.map((fact) => fact.path ?? fact.ref.note.noteId));
   const tagCounts = new Map<string, { name: string; count: number }>();
   for (const fact of facts) {
     for (const tag of fact.tags) {
@@ -423,25 +456,8 @@ function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: stri
       tagCounts.set(key, entry);
     }
   }
-  const totals = {
-    notes: noteKeys.size,
-    pages: facts.length,
-    words: facts.reduce((sum, fact) => sum + fact.words, 0),
-    links: facts.reduce((sum, fact) => sum + fact.linksOut, 0),
-    tags: tagCounts.size,
-    orphans: facts.filter((fact) => fact.orphan).length,
-  };
-  const kpi = (key: keyof typeof totals, label: string, action?: () => void) => {
-    const values = series[key];
-    const recent = values.length > 4 ? values[values.length - 1]! - values[values.length - 5]! : 0;
-    const content = [
-      h("span.an__kpilabel", { text: label }),
-      h("span.an__kpivalue", { text: compactNumber(totals[key]), title: totals[key].toLocaleString() }),
-      sparklineSvg(values, `${label} over the last 26 weeks: from ${values[0]} to ${values[values.length - 1]}`),
-      h("span.an__kpidelta", { text: recent > 0 ? `+${compactNumber(recent)} in 4 weeks` : "No change in 4 weeks" }),
-    ];
-    return action ? h("button.an__card.an__kpi.an__kpi--link", { onClick: action, title: `Show the ${label.toLowerCase()}` }, ...content) : h("div.an__card.an__kpi", {}, ...content);
-  };
+  const totals = overviewTotals(facts);
+  const kpi = (key: keyof OverviewTotals, label: string, action?: () => void) => kpiTile(label, totals[key], series[key], action);
   const tiles = h(
     "div.an__tiles",
     {},
@@ -560,24 +576,14 @@ function paintOverview(panel: HTMLElement, facts: PageFact[], setTag: (tag: stri
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function paintActivity(panel: HTMLElement, facts: PageFact[], activity: WorkspaceActivity, from: string, to: string): void {
+/**
+ * The activity calendar: an HTML grid (weeks as columns) of `activity`'s
+ * days, one roving tab stop, arrow keys move by day and week; a click
+ * (or Enter) on a day calls `onDay`. Shared with the analytics block.
+ */
+export function activityHeatmap(activity: WorkspaceActivity, from: string, to: string, onDay: (day: string) => void): HTMLElement {
   const grid = calendarGrid(activity.days, from, to, 5);
   const byDay = new Map(activity.days.map((day) => [day.day, day]));
-  const streaks = activityStreaks(activity.days, to);
-  const busiest = activity.days.reduce<WorkspaceActivity["days"][number] | null>((best, day) => (!best || day.total > best.total ? day : best), null);
-  const total = activity.days.reduce((sum, day) => sum + day.total, 0);
-
-  const detail = h("div.an__drill", { "aria-live": "polite" });
-  const showDay = (day: string) => {
-    const created = facts.filter((fact) => fact.created === day);
-    const updated = facts.filter((fact) => fact.updated === day && fact.created !== day);
-    const list = (title: string, items: PageFact[]) => (items.length ? [h("h5", { text: `${title} (${items.length})` }), h("ul.an__list", {}, ...items.slice(0, 80).map((fact) => h("li", {}, pageLink(fact))))] : []);
-    detail.replaceChildren(
-      h("h4", { text: longDay(day) }),
-      ...(created.length || updated.length ? [...list("Created", created), ...list("Updated", updated)] : [h("p.an__muted", { text: "Nothing created or updated that day." })]),
-    );
-  };
-
   // The heatmap: an HTML grid (weeks as columns), one roving tab stop, arrow keys move by day and week.
   let focusedDay = grid.cells.find((cell) => cell.day === to)?.day ?? grid.cells[grid.cells.length - 1]?.day ?? "";
   const cells = new Map<string, HTMLElement>();
@@ -605,7 +611,7 @@ function paintActivity(panel: HTMLElement, facts: PageFact[], activity: Workspac
       onClick: () => {
         focusedDay = cell.day;
         for (const [day, other] of cells) other.tabIndex = day === focusedDay ? 0 : -1;
-        showDay(cell.day);
+        onDay(cell.day);
       },
     });
     cells.set(cell.day, el);
@@ -639,6 +645,26 @@ function paintActivity(panel: HTMLElement, facts: PageFact[], activity: Workspac
     "More",
   );
 
+  return h("div.an__heatwrap", {}, months, heat, scale);
+}
+
+function paintActivity(panel: HTMLElement, facts: PageFact[], activity: WorkspaceActivity, from: string, to: string): void {
+  const streaks = activityStreaks(activity.days, to);
+  const busiest = activity.days.reduce<WorkspaceActivity["days"][number] | null>((best, day) => (!best || day.total > best.total ? day : best), null);
+  const total = activity.days.reduce((sum, day) => sum + day.total, 0);
+
+  const detail = h("div.an__drill", { "aria-live": "polite" });
+  const showDay = (day: string) => {
+    const created = facts.filter((fact) => fact.created === day);
+    const updated = facts.filter((fact) => fact.updated === day && fact.created !== day);
+    const list = (title: string, items: PageFact[]) => (items.length ? [h("h5", { text: `${title} (${items.length})` }), h("ul.an__list", {}, ...items.slice(0, 80).map((fact) => h("li", {}, pageLink(fact))))] : []);
+    detail.replaceChildren(
+      h("h4", { text: longDay(day) }),
+      ...(created.length || updated.length ? [...list("Created", created), ...list("Updated", updated)] : [h("p.an__muted", { text: "Nothing created or updated that day." })]),
+    );
+  };
+
+  const heatmap = activityHeatmap(activity, from, to, showDay);
   const stat = (label: string, value: string, hint = "") => h("div.an__card.an__stat", { title: hint }, h("span.an__kpilabel", { text: label }), h("span.an__kpivalue", { text: value }));
   const weeksTable = weeklyBuckets(
     activity.days.map((day) => ({ day: day.day, created: day.created, updated: day.updated })),
@@ -649,7 +675,7 @@ function paintActivity(panel: HTMLElement, facts: PageFact[], activity: Workspac
   const figure = chartFigure(
     "Activity map",
     `Pages created and updated per day over the last 12 months: ${total} changes on ${streaks.activeDays} days.`,
-    () => h("div.an__heatwrap", {}, months, heat, scale),
+    () => heatmap,
     { head: ["Week of", "Created", "Updated"], rows: weeksTable.map((week) => [week.week, week.created, week.updated]) },
     detail,
   );
@@ -820,6 +846,12 @@ function paintNetwork(panel: HTMLElement, facts: PageFact[], graph: WorkspaceGra
 
 const LIST_LIMIT = 40;
 
+/** The 0–100 health score as a ring, coloured good (80+), fair (50+) or poor. Decorative: say the score beside it. */
+export function healthGauge(score: number): HTMLElement {
+  const tone = score >= 80 ? "good" : score >= 50 ? "fair" : "poor";
+  return h("div.an__gauge", { class: `an__gauge--${tone}`, style: { "--score": String(score) }, "aria-hidden": "true" }, h("span", { text: String(score) }));
+}
+
 function paintHealth(panel: HTMLElement, facts: PageFact[], repaint: () => void): void {
   const health: VaultHealth = vaultHealth(facts, { today: today(), staleDays: current.staleDays });
   const selectAll = (refs: ItemRef[], what: string) => {
@@ -828,11 +860,10 @@ function paintHealth(panel: HTMLElement, facts: PageFact[], repaint: () => void)
     const held = selection().length;
     toast(held ? `${plural(held, what)} selected: the explorer's selection bar acts on them` : "Nothing could be selected", held ? "ok" : "info");
   };
-  const tone = health.score >= 80 ? "good" : health.score >= 50 ? "fair" : "poor";
   const scoreCard = h(
     "section.an__card.an__score",
     { "aria-label": `Health score ${health.score} out of 100` },
-    h("div.an__gauge", { class: `an__gauge--${tone}`, style: { "--score": String(health.score) }, "aria-hidden": "true" }, h("span", { text: String(health.score) })),
+    healthGauge(health.score),
     h(
       "div.an__scoremain",
       {},

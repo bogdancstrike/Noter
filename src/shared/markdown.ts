@@ -32,6 +32,7 @@ import { renderDiagram } from "./render";
 import { renderSequence } from "./sequence";
 import { renderGantt } from "./gantt";
 import { graphPages, graphSvg } from "./graphsvg";
+import { analyticsPlaceholder, analyticsSnapshot } from "./analyticsblock";
 import { cardDone, columnCards, walkSubtasks } from "./kanban";
 import { coerce, inferType } from "./properties";
 import { escapeHtml, plainText, sanitizeHtml } from "./richtext";
@@ -254,6 +255,14 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
         .filter((target): target is string => !!target)
         .map((target) => `- ${wikiLink(target, "")}`);
       return [drawing(graphSvg(ctx.doc, block.pageIds, block.mode, { title: block.caption }), name, ctx), ...(links.length ? ["", ...links] : [])].join("\n");
+    }
+    // An analytics block: a table of the note's numbers as they were on
+    // export (a vault-wide one, which one note cannot know, a callout).
+    case "analytics": {
+      const snapshot = analyticsSnapshot(block, ctx.doc);
+      if (!snapshot) return `> [!info] ${escapeMd(analyticsPlaceholder(block))}`;
+      const table = gfmTable([snapshot.title, "Value"], snapshot.rows.map(([label, value]) => [escapeCell(label), escapeCell(value)]));
+      return [block.caption ? `**${escapeMd(block.caption)}**\n` : "", table, "", `*Snapshot of ${snapshot.day}.*`].filter((line, at) => at > 0 || line).join("\n");
     }
     case "project": {
       const project = block.project;

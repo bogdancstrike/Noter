@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes the desktop know Noter: an entry in the applications menu, and
 # Microsoft Project files (.mpp, .mpt, .mpx) and Noter's own notes
-# (.noter.html) opening in it with a double-click. Noter is also offered
+# (.noter, .noter.html) opening in it with a double-click. Noter is also offered
 # under "Open with" for other project formats MPXJ reads (.xer, .pod,
 # .gan). It does not take over .xml, .xlsx or .csv, which belong to other
 # applications; open those from Noter's Project menu.
@@ -52,6 +52,7 @@ cat > "$mime/packages/noter.xml" <<XML
     <comment>Noter note</comment>
     <sub-class-of type="text/html"/>
     <glob pattern="*.noter.html" weight="80"/>
+    <glob pattern="*.noter" weight="80"/>
   </mime-type>
   <mime-type type="application/x-primavera-xer">
     <comment>Primavera project plan</comment>
@@ -90,5 +91,5 @@ for type in $defaults; do
   xdg-mime default noter.desktop "$type"
 done
 
-echo "Noter is in your applications menu, and opens .mpp, .mpt, .mpx and .noter.html files."
+echo "Noter is in your applications menu, and opens .mpp, .mpt, .mpx, .noter and .noter.html files."
 echo "Check:  xdg-mime query filetype some-plan.mpp   (should say application/vnd.ms-project)"
