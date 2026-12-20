@@ -1,0 +1,11 @@
+
+    // What happens in the app: "note-open", "note-close", "note-switch",
+    // "page-change", "change", "save", "selection-change".
+    api.events.on("page-change", (event) => api.log("now on page", event.pageId));
+    api.events.on("save", (event) => api.log("saved", event.path));
+    // Changes to a note as it is saved ("before-save": one undo step) or opened ("after-open").
+    api.registerTransform("before-save", (doc) => {
+      doc.title = doc.title.trim();
+    });
+    // CSS for the app; use its variables (var(--accent)) to follow the theme.
+    api.registerStyle(".pblock[data-type^='ID.'] { outline: 1px dashed var(--accent); }");

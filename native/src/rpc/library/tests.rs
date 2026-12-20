@@ -151,3 +151,58 @@ fn a_noter_note_in_a_replace_is_handed_to_the_view_then_written_as_it_renders_it
     assert_eq!(written["applied"].as_array().unwrap().len(), 1);
     assert_eq!(std::fs::read_to_string(home.path("Noter/a.noter.html")).unwrap(), "<p>new</p>");
 }
+
+/// The heap the store holds over a vault, by part, and the graph's time (a profile, not a check):
+/// `NOTER_HEAP_VAULT=/tmp/noter-bench-20000 cargo test --release heap_profile -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn heap_profile() {
+    fn live() -> f64 {
+        // SAFETY: mallinfo2 only reads the allocator's counters.
+        unsafe { libc::mallinfo2().uordblks as f64 / 1e6 }
+    }
+    let Ok(root) = std::env::var("NOTER_HEAP_VAULT") else { return };
+    let base = live();
+    let mut store = Store::new(std::env::var("NOTER_HEAP_CACHE").ok());
+    let t = Instant::now();
+    store.refresh(&Sources { roots: vec![root], files: vec![], skip: vec![] }, "/");
+    println!("refresh {:?}: {:.1} MB held", t.elapsed(), live() - base);
+    println!("  units (search store) {:.1} MB", store.held().1 as f64 / 1e6);
+    let before = live();
+    let entries: Vec<_> = store.records().map(|r| (*r.entry).clone()).collect();
+    println!("  entries (a copy) {:.1} MB", live() - before);
+    drop(entries);
+    let before = live();
+    let outlines: Vec<_> = store.records().map(|r| r.outline.clone()).collect();
+    println!("  outlines (a copy) {:.1} MB", live() - before);
+    drop(outlines);
+    let before = live();
+    let ws = workspace::current(&mut store);
+    println!("workspace: {:.1} MB", live() - before);
+    for _ in 0..3 {
+        let t = Instant::now();
+        let text = workspace::graph(&mut store, &ws, &json!({ "refs": [] }));
+        println!("graph {:?} ({} bytes)", t.elapsed(), text.len());
+    }
+    if let Ok(cache) = std::env::var("NOTER_HEAP_CACHE") {
+        store.dirty = (0..store::CACHE_SHARDS).collect();
+        store.save();
+        let before = live();
+        let mut again = Store::new(Some(cache));
+        let t = Instant::now();
+        again.refresh(&Sources { roots: vec![std::env::var("NOTER_HEAP_VAULT").unwrap()], files: vec![], skip: vec![] }, "/");
+        println!("restart {:?}: {:.1} MB held", t.elapsed(), live() - before);
+    }
+    drop(ws);
+    store.built = None;
+    let (entries, outlines, links) = store.take_parts();
+    for (name, part) in [("entries", Box::new(entries) as Box<dyn std::any::Any>), ("outlines", Box::new(outlines)), ("link mirror", Box::new(links))] {
+        let before = live();
+        drop(part);
+        println!("  {name} held {:.1} MB", before - live());
+    }
+    let before = live();
+    drop(store);
+    println!("  the rest {:.1} MB", before - live());
+}
+

@@ -1,0 +1,24 @@
+
+    // A block of its own: in the "/" picker and Insert, drawn by the plugin,
+    // saved in the note as its data. ctx.update is one undo step. Without the
+    // plugin the block is kept, shown as a placeholder with its text.
+    api.registerBlock({
+      id: "counter",
+      title: "Counter",
+      icon: "lucide:plus",
+      hint: "A number that goes up when clicked",
+      keywords: "count tally clicks",
+      create: () => ({ count: 0 }),
+      render(ctx) {
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = "Clicked " + ctx.data.count + " times";
+        button.onclick = () => ctx.update((data) => ({ count: data.count + 1 }));
+        ctx.el.append(button);
+      },
+      // What search finds and what is printed or exported where the plugin's own look cannot go.
+      text: (data) => "Clicked " + data.count + " times",
+      markdown: (data) => "**Clicked " + data.count + " times**",
+      // Entries for the block's own menu (its handle, a right-click on it).
+      menu: (ctx) => [{ label: "Back to zero", run: () => ctx.update({ count: 0 }) }],
+    });

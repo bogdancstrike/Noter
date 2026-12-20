@@ -95,13 +95,29 @@ export const NO_ZOOM =
  */
 export async function setInterfaceSize(zoom: number): Promise<boolean> {
   const next = Math.min(1.6, Math.max(0.7, Math.round(zoom * 100) / 100));
-  const result = await rpc.setPageZoom({ zoom: next }).catch(() => ({ ok: false }));
-  if (!result.ok && next !== 1) {
-    toast(NO_ZOOM, "info");
-    return false;
+  settingSize = next;
+  try {
+    const result = await rpc.setPageZoom({ zoom: next }).catch(() => ({ ok: false }));
+    if (!result.ok && next !== 1) {
+      toast(NO_ZOOM, "info");
+      return false;
+    }
+    await changeSettings({ uiZoom: next });
+    return true;
+  } finally {
+    if (settingSize === next) settingSize = null;
   }
-  await changeSettings({ uiZoom: next });
-  return true;
+}
+
+/** The size being set, while the window and the setting have not taken it yet. */
+let settingSize: number | null = null;
+
+/**
+ * The interface size to step from: the one on its way while a change is
+ * under way, so Ctrl − pressed twice quickly goes two steps, not one.
+ */
+export function interfaceSize(): number {
+  return settingSize ?? settings().uiZoom;
 }
 
 /** Called after every change with the new and the previous settings. */

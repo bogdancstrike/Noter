@@ -115,7 +115,7 @@ pub fn plan_replace(store: &mut Store, ws: &Workspace, params: &Value, cwd: &str
         }
         let mut page_ids = None;
         if let Some(scope) = &in_scope {
-            let ids: Vec<String> = record.entry.pages.iter().filter(|p| scope.contains(&super::model::page_node_id(&record.entry.note, &p.page_id))).map(|p| p.page_id.clone()).collect();
+            let ids: Vec<String> = record.entry.pages.iter().filter(|p| scope.contains(&super::model::page_node_id(&record.entry.note, &p.page_id()))).map(|p| p.page_id().to_owned()).collect();
             if ids.is_empty() {
                 continue;
             }

@@ -1,9 +1,12 @@
 /**
  * Task 38, the dock's logo: GNOME ties the running window to a desktop
- * entry by its WM_CLASS, which Electrobun's GTK wrapper hardcodes. Every
- * Noter desktop entry must name that class and the themed "noter" icon.
+ * entry by its WM_CLASS. The packaged entry names the Tauri window's
+ * class (GTK's, from the program name `noter-tauri`); its "# Electrobun
+ * build" line names the class Electrobun's GTK wrapper hardcodes, which
+ * build-deb.sh --electrobun and the checkout's entry (scripts/install-desktop.sh,
+ * the Electrobun dev build) use. Every entry uses the themed "noter" icon.
  * (The real window's WM_CLASS is read in the running app by the e2e
- * scenario "Row 38".)
+ * scenario "Row 38", on both builds.)
  */
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -14,8 +17,15 @@ const packaged = readFileSync(join(root, "packaging", "linux", "noter.desktop"),
 const checkout = readFileSync(join(root, "scripts", "install-desktop.sh"), "utf8");
 const field = (text: string, key: string) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1]?.trim();
 
-test("both desktop entries name the same StartupWMClass, and the wrapper sets that class", () => {
-  const wmClass = field(packaged, "StartupWMClass");
+test("the packaged entry names the Tauri window's class: GTK's, from the program's name", () => {
+  const cargo = readFileSync(join(root, "desktop", "Cargo.toml"), "utf8");
+  const program = cargo.match(/\[\[bin\]\]\s*name = "([^"]+)"/)?.[1];
+  expect(program).toBe("noter-tauri");
+  expect(field(packaged, "StartupWMClass")).toBe(program!.charAt(0).toUpperCase() + program!.slice(1));
+});
+
+test("the Electrobun class (build-deb.sh --electrobun, the checkout's entry) is the one its wrapper sets", () => {
+  const wmClass = packaged.match(/^# Electrobun build[^\n]*StartupWMClass=(\S+)/m)?.[1];
   expect(wmClass).toBeTruthy();
   expect(field(checkout, "StartupWMClass")).toBe(wmClass);
   for (const wrapper of ["libNativeWrapper.so", "libNativeWrapper_cef.so"]) {

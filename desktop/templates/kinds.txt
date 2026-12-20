@@ -1,0 +1,9 @@
+command
+block
+view
+menu
+context-menu
+settings
+status
+panel
+events

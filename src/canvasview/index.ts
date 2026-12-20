@@ -435,10 +435,12 @@ window.addEventListener("blur", () => {
 
 /*
  * Keys typed here never reach the editor's window, so the app's own
- * shortcuts — save, open, new, close, switch note — are passed up, after
- * any waiting change, so a save writes what is on screen.
+ * shortcuts — save, open, new, close, switch note, the command palette and
+ * Go to page (Ctrl Shift P, Ctrl P) — are passed up, after any waiting
+ * change, so a save writes what is on screen. (Under Tauri the canvas page
+ * shares the app's origin and keeps the keyboard once clicked.)
  */
-const APP_KEYS = new Set(["s", "o", "n", "w", "tab", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+const APP_KEYS = new Set(["s", "o", "n", "w", "p", "tab", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 window.addEventListener(
   "keydown",
   (event) => {

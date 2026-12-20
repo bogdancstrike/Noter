@@ -107,12 +107,17 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("clipboardText", shell::clipboard_text),
     ("watchVault", shell::watch_vault),
     ("openSample", wp2::sample::open_sample), ("saveDraft", wp2::drafts::save_draft), ("discardDraft", wp2::drafts::discard_draft), ("listDrafts", wp2::drafts::list_drafts), ("saveSession", wp2::session::save_session), ("loadSession", wp2::session::load_session), ("saveWorkspace", wp2::session::save_workspace), ("openWorkspace", wp2::session::open_workspace), ("listTemplates", wp2::templates::list_templates), ("readTemplate", wp2::templates::read_template), ("saveTemplate", wp2::templates::save_template), ("deleteTemplate", wp2::templates::delete_template), ("listPlugins", wp2::plugins::list_plugins), ("vaultCreate", wp2::vaultops::vault_create), ("vaultMove", wp2::vaultops::vault_move), ("vaultRename", wp2::vaultops::vault_rename), ("vaultTrash", wp2::vaultops::vault_trash),
-    ("searchLibrary", library::search_library), ("workspaceUpdate", library::workspace_update), ("workspaceGraph", library::workspace_graph), ("workspaceOccurrences", library::workspace_occurrences), ("workspacePages", library::workspace_pages), ("workspaceSearch", library::workspace_search), ("workspaceRelated", library::workspace_related), ("planReplaceInFiles", library::plan_replace_in_files), ("planRenameInFiles", library::plan_rename_in_files), ("replaceInFiles", library::replace_in_files), ("undoReplace", library::undo_replace), ("lastReplace", library::last_replace),
+    ("searchLibrary", library::search_library), ("workspaceUpdate", library::workspace_update), ("workspaceOccurrences", library::workspace_occurrences), ("workspacePages", library::workspace_pages), ("workspaceSearch", library::workspace_search), ("workspaceRelated", library::workspace_related), ("planReplaceInFiles", library::plan_replace_in_files), ("planRenameInFiles", library::plan_rename_in_files), ("replaceInFiles", library::replace_in_files), ("undoReplace", library::undo_replace), ("lastReplace", library::last_replace),
 ];
+
+type TextHandler = fn(&Backend, &Value) -> Result<String, RpcError>;
+
+/// Handlers that write their answer as JSON text themselves (big answers: no `Value` tree).
+const TEXT_HANDLERS: &[(&str, TextHandler)] = &[("workspaceGraph", library::workspace_graph)];
 
 /// The names of the requests this back end answers.
 pub fn ported() -> Vec<&'static str> {
-    HANDLERS.iter().map(|(name, _)| *name).collect()
+    HANDLERS.iter().map(|(name, _)| *name).chain(TEXT_HANDLERS.iter().map(|(name, _)| *name)).collect()
 }
 
 /// The back end: its configuration, the host, and the state the Bun process keeps in memory.
@@ -151,9 +156,16 @@ impl Backend {
 
     /// Answers one request: `params` and the answer are JSON.
     pub fn dispatch(&self, method: &str, params: &str) -> Result<String, RpcError> {
-        let handler = HANDLERS.iter().find(|(name, _)| *name == method).map(|(_, h)| *h).ok_or_else(|| RpcError::NotPorted(method.to_string()))?;
+        let text = TEXT_HANDLERS.iter().find(|(name, _)| *name == method).map(|(_, h)| *h);
+        let handler = HANDLERS.iter().find(|(name, _)| *name == method).map(|(_, h)| *h);
+        if text.is_none() && handler.is_none() {
+            return Err(RpcError::NotPorted(method.to_string()));
+        }
         let params: Value = if params.trim().is_empty() { Value::Object(Default::default()) } else { serde_json::from_str(params).map_err(|e| RpcError::BadParams(e.to_string()))? };
-        let answer = handler(self, &params)?;
+        if let Some(text) = text {
+            return text(self, &params);
+        }
+        let answer = handler.expect("one of the two")(self, &params)?;
         Ok(serde_json::to_string(&answer).expect("a JSON value serialises"))
     }
 

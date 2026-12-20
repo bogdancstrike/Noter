@@ -33,6 +33,20 @@ test("a failed request reads as no zoom; where zoom works nothing is said", asyn
   await changeSettings({ uiZoom: 1 });
 });
 
+test("where zoom works, two quick steps are two steps: each from the size on its way", async () => {
+  await changeSettings({ uiZoom: 1.1 });
+  // The window takes its time: both presses land before the first is saved.
+  backend.on("setPageZoom", () => new Promise((done) => setTimeout(() => done({ ok: true }), 30)));
+  const before = backend.callsTo("setPageZoom").length;
+  menuPath("View", "Interface size", "Smaller");
+  menuPath("View", "Interface size", "Smaller");
+  await until(() => settings().uiZoom === 0.9);
+  // The two presses ask for 1 then 0.9 (the change then echoes the saved size back to the window).
+  expect(backend.callsTo("setPageZoom").slice(before, before + 2).map((call: { zoom: number }) => call.zoom)).toEqual([1, 0.9]);
+  backend.on("setPageZoom", () => ({ ok: true }));
+  await changeSettings({ uiZoom: 1 });
+});
+
 test("the Settings slider asks the window first, and goes back when it cannot zoom", async () => {
   await changeSettings({ uiZoom: 1 });
   backend.on("setPageZoom", ({ zoom }: { zoom: number }) => ({ ok: zoom === 1 }));

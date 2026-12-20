@@ -1,0 +1,14 @@
+
+    // An entry at the end of a menu of the menu bar ("file", "edit", "insert",
+    // "project", "view"), and a menu of the plugin's own after View. An entry
+    // runs a function, or a command by its full id (its key is shown).
+    api.registerMenuItem("view", { label: "Say hello", icon: "lucide:hash", run: () => api.ui.toast("Hello from NAME") });
+    api.registerMenu({
+      id: "menu",
+      title: "NAME",
+      items: () => [
+        { label: "Say hello", run: () => api.ui.toast("Hello from NAME") },
+        { separator: true },
+        { label: "More", submenu: [{ label: "Reload plugins", command: "plugins.reload" }] },
+      ],
+    });

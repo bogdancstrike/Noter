@@ -256,8 +256,15 @@ async function savedSettings(t: T): Promise<Record<string, unknown>> {
     t.expect(classes.length >= 2, `a WM_CLASS on the app window (${wmClass})`);
     const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
     // GNOME matches StartupWMClass against the class (second string), then the instance.
-    t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
-    t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
+    if ("__TAURI_INTERNALS__" in window) {
+      // The Tauri build: the packaged entry's class; scripts/install-desktop.sh starts the checkout's Electrobun build.
+      t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
+    } else {
+      // The Electrobun build: the class build-deb.sh --electrobun writes in, from the entry's "# Electrobun build" line.
+      const electrobunClass = packagedDesktop.match(/^# Electrobun build[^\n]*StartupWMClass=(\S+)/m)?.[1];
+      t.equal(electrobunClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Electrobun build");
+      t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
+    }
     t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");
     const title = await t.windowProperty("WM_NAME").catch((error: Error) => error.message);
     t.log(`WM_NAME ${title}`);
@@ -601,7 +608,9 @@ scenario("Row 29: Ctrl + / Ctrl − / Ctrl 0 scale the interface, or say they ca
     await t.shot("row29-no-zoom");
   } else {
     t.expect(Math.abs(base / innerWidth - 1.1) < 0.03, `≈110% (${base} / ${innerWidth})`);
-    await t.click(field);
+    // The new size draws the page again: the paragraph is a new element (the Tauri build, which zooms).
+    const paragraph = () => (field.isConnected ? field : [...document.querySelectorAll<HTMLElement>(".sheet .blk--paragraph [contenteditable]")].find(visible));
+    await t.click(await t.waitFor(paragraph, 3000, "the paragraph at the new size"));
     await t.key("ctrl+minus");
     await t.key("ctrl+minus");
     await until(t, async () => (await savedSettings(t)).uiZoom === 0.9, 3000, "the size saved");

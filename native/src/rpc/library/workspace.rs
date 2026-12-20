@@ -9,7 +9,7 @@
 //! mirror; what pages say (related pages, unlinked mentions) by kbtext.rs
 //! over the search store's units.
 
-use super::model::{block_node_id, lower, mention_prefixes, note_group_id, num, page_node_id, same_note, tag_node_id, NoteEntry, NoteKey, PageLink, Target};
+use super::model::{block_node_id, lower, mention_prefixes, note_group_id, num, page_node_id, same_note, tag_node_id, LinkRef, NoteEntry, NoteKey, TargetRef};
 use super::store::{lookup_target, Store};
 use crate::kb;
 use crate::markdown::js::{is_ws, trim};
@@ -91,7 +91,7 @@ impl Workspace {
         let mut site_of: Vec<u32> = Vec::new();
         for (e, entry) in entries.iter().enumerate() {
             for (p, page) in entry.pages.iter().enumerate() {
-                let id = page_node_id(&entry.note, &page.page_id);
+                let id = page_node_id(&entry.note, &page.page_id());
                 let order = all.len() as u32;
                 let k = match index.get(&id) {
                     Some(&k) => k,
@@ -135,7 +135,7 @@ impl Workspace {
     }
 
     /// `ws.resolve(from, to)`: the page (in reading order) a link from note `from` goes to.
-    pub fn resolve(&self, store: &Store, from: usize, to: &Target) -> Option<&Site> {
+    pub fn resolve(&self, store: &Store, from: usize, to: TargetRef<'_>) -> Option<&Site> {
         let target = lookup_target(to, &store.links.strings);
         let g = self.lookups.resolve(self.kbs[from], &target)?;
         self.all.get(g as usize)
@@ -170,8 +170,8 @@ pub fn current(store: &mut Store) -> Arc<Workspace> {
 pub fn relations<'a>(store: &'a mut Store, ws: &Workspace) -> &'a Content {
     if store.content.is_none() {
         let slots: Vec<u32> = ws.sites.iter().map(|site| ws.slots[site.entry]).collect();
-        let ids: Vec<&str> = ws.sites.iter().map(|site| ws.page(site).page_id.as_str()).collect();
-        let titles: Vec<&str> = ws.sites.iter().map(|site| ws.page(site).title.as_str()).collect();
+        let ids: Vec<&str> = ws.sites.iter().map(|site| ws.page(site).page_id()).collect();
+        let titles: Vec<&str> = ws.sites.iter().map(|site| ws.page(site).title()).collect();
         let content = match store.search.content_relations(&slots, &ids, &titles, &ws.from, &ws.to) {
             Some((r, _)) => Content {
                 pages: slots.len(),
@@ -245,20 +245,20 @@ fn under_folder(path: Option<&str>, folder: &str) -> bool {
 }
 
 fn subtree_ids(entry: &NoteEntry, page_id: &str) -> Vec<String> {
-    let Some(at) = entry.pages.iter().position(|page| page.page_id == page_id) else { return Vec::new() };
-    let mut out = vec![entry.pages[at].page_id.clone()];
+    let Some(at) = entry.pages.iter().position(|page| page.page_id() == page_id) else { return Vec::new() };
+    let mut out = vec![entry.pages[at].page_id().to_owned()];
     let level = entry.pages[at].level;
     for page in &entry.pages[at + 1..] {
         if page.level <= level {
             break;
         }
-        out.push(page.page_id.clone());
+        out.push(page.page_id().to_owned());
     }
     out
 }
 
-fn has_tag(tags: &[String], key: &str) -> bool {
-    tags.iter().any(|tag| {
+fn has_tag<'a>(mut tags: impl Iterator<Item = &'a str>, key: &str) -> bool {
+    tags.any(|tag| {
         let own = tag.to_lowercase();
         own == key || own.starts_with(&format!("{key}/"))
     })
@@ -276,14 +276,14 @@ pub fn scope_pages(ws: &Workspace, refs: &[Ref], any: bool) -> HashSet<String> {
             Ref::Folder(path) => {
                 for entry in &ws.entries {
                     if under_folder(entry.path.as_deref(), path) {
-                        out.extend(entry.pages.iter().map(|page| page_node_id(&entry.note, &page.page_id)));
+                        out.extend(entry.pages.iter().map(|page| page_node_id(&entry.note, &page.page_id())));
                     }
                 }
             }
             Ref::Tag(name) => {
                 let key = name.strip_prefix('#').unwrap_or(name).to_lowercase();
                 for site in &ws.sites {
-                    if has_tag(&ws.page(site).tags, &key) {
+                    if has_tag(ws.page(site).tags(), &key) {
                         out.insert(site.id.clone());
                     }
                 }
@@ -291,7 +291,7 @@ pub fn scope_pages(ws: &Workspace, refs: &[Ref], any: bool) -> HashSet<String> {
             Ref::Note(note) => {
                 for entry in &ws.entries {
                     if same_note(&entry.note, note) {
-                        out.extend(entry.pages.iter().map(|page| page_node_id(&entry.note, &page.page_id)));
+                        out.extend(entry.pages.iter().map(|page| page_node_id(&entry.note, &page.page_id())));
                     }
                 }
             }
@@ -306,7 +306,7 @@ pub fn scope_pages(ws: &Workspace, refs: &[Ref], any: bool) -> HashSet<String> {
                             Ref::Block(_, _, b) | Ref::Heading(_, _, b) => b.as_str(),
                             _ => "",
                         };
-                        page_id = entry.pages.iter().find(|page| page.headings.iter().any(|h| h.block_id == block) || page.links.iter().any(|l| l.block_id == block)).map_or(String::new(), |page| page.page_id.clone());
+                        page_id = entry.pages.iter().find(|page| page.headings().any(|h| h.block_id == block) || page.links().any(|l| l.block_id == block)).map_or(String::new(), |page| page.page_id().to_owned());
                     }
                     let ids = if matches!(r, Ref::Page(..)) { subtree_ids(entry, &page_id) } else if page_id.is_empty() { Vec::new() } else { vec![page_id] };
                     out.extend(ids.iter().map(|id| page_node_id(&entry.note, id)));
@@ -464,39 +464,39 @@ pub fn occurrences(ws: &Workspace, store: &Store, e: usize, target_note: &NoteKe
     let title: String = match title {
         Some(title) => title.to_owned(),
         None => match ws.site(&target_id) {
-            Some(site) => ws.page(site).title.clone(),
-            None => local_id.and_then(|id| entry.pages.iter().find(|p| p.page_id == id)).map_or(String::new(), |p| p.title.clone()),
+            Some(site) => ws.page(site).title().to_owned(),
+            None => local_id.and_then(|id| entry.pages.iter().find(|p| p.page_id() == id)).map_or(String::new(), |p| p.title().to_owned()),
         },
     };
     let wanted = lower(&title);
-    let matches = |link: &PageLink| -> bool {
-        if let Some(site) = ws.resolve(store, e, &link.to) {
-            return site.id == target_id || (local_id.is_some() && same_note(&ws.entry(site).note, &entry.note) && Some(ws.page(site).page_id.as_str()) == local_id);
+    let matches = |link: &LinkRef<'_>| -> bool {
+        if let Some(site) = ws.resolve(store, e, link.to) {
+            return site.id == target_id || (local_id.is_some() && same_note(&ws.entry(site).note, &entry.note) && Some(ws.page(site).page_id()) == local_id);
         }
-        match &link.to {
-            Target::Page { page_id } => Some(page_id.as_str()) == local_id,
-            Target::Wiki { page, .. } => !wanted.is_empty() && lower(page) == wanted,
-            Target::Mention { text } => !wanted.is_empty() && mention_prefixes(text).iter().any(|p| lower(p) == wanted),
-            Target::File { .. } => false,
+        match link.to {
+            TargetRef::Page { page_id } => Some(page_id) == local_id,
+            TargetRef::Wiki { page, .. } => !wanted.is_empty() && lower(page) == wanted,
+            TargetRef::Mention { text } => !wanted.is_empty() && mention_prefixes(text).iter().any(|p| lower(p) == wanted),
+            TargetRef::File { .. } => false,
         }
     };
-    let shown = |link: &PageLink, kind: &str| -> String {
+    let shown = |link: &LinkRef<'_>, kind: &str| -> String {
         if kind == "embed" {
             return String::new();
         }
-        if let Target::Mention { text } = &link.to {
+        if let TargetRef::Mention { text } = link.to {
             return match mention_prefixes(text).into_iter().find(|p| lower(p) == wanted) {
                 Some(prefix) => format!("@{prefix}"),
-                None => link.text.clone(),
+                None => link.text.to_owned(),
             };
         }
-        wiki_shown(&link.text)
+        wiki_shown(link.text)
     };
     let mut page_at: HashMap<&str, usize> = HashMap::default();
     let mut block_at: HashMap<&str, usize> = HashMap::default();
     for (at, page) in entry.pages.iter().enumerate() {
-        page_at.insert(&page.page_id, at);
-        for (b, id) in page.block_ids.iter().enumerate() {
+        page_at.insert(&page.page_id(), at);
+        for (b, id) in page.block_ids().enumerate() {
             block_at.insert(id, b);
         }
     }
@@ -504,13 +504,13 @@ pub fn occurrences(ws: &Workspace, store: &Store, e: usize, target_note: &NoteKe
     let mut found: Vec<(f64, Occurrence)> = Vec::new();
     let mut linked: HashSet<&str> = HashSet::default();
     for page in &entry.pages {
-        for (links, kind) in [(&page.links, "link"), (&page.mentions, "mention"), (&page.embeds, "embed")] {
-            for link in links {
-                if !matches(link) {
+        for (group, kind) in [(0, "link"), (1, "mention"), (2, "embed")] {
+            for link in page.group(group) {
+                if !matches(&link) {
                     continue;
                 }
-                linked.insert(&link.block_id);
-                found.push((position(&page.page_id, &link.block_id), Occurrence { note: entry.note.clone(), page_id: page.page_id.clone(), block_id: link.block_id.clone(), text: shown(link, kind), kind, item: link.item.clone() }));
+                linked.insert(link.block_id);
+                found.push((position(page.page_id(), link.block_id), Occurrence { note: entry.note.clone(), page_id: page.page_id().to_owned(), block_id: link.block_id.to_owned(), text: shown(&link, kind), kind, item: link.item.map(str::to_owned) }));
             }
         }
     }
@@ -579,8 +579,76 @@ pub fn truthy(value: &Value) -> bool {
     }
 }
 
-/// `workspaceGraph`.
-pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
+/// The graph's answer written as JSON text straight (no `Value` tree): the same bytes
+/// `serde_json` gives for the objects `workspaceGraph` makes, keys in their order.
+struct Out {
+    buf: Vec<u8>,
+    first: bool,
+}
+
+impl Out {
+    fn new() -> Out {
+        Out { buf: Vec::new(), first: true }
+    }
+
+    /// Starts the next item of the list being written.
+    fn item(&mut self) -> &mut Vec<u8> {
+        if !self.first {
+            self.buf.push(b',');
+        }
+        self.first = false;
+        &mut self.buf
+    }
+}
+
+/// A string as JSON (quoted, escaped as `serde_json` escapes).
+fn quoted(text: &str) -> String {
+    serde_json::to_string(text).expect("a string serialises")
+}
+
+fn put_str(out: &mut Vec<u8>, text: &str) {
+    serde_json::to_writer(&mut *out, text).expect("a string serialises");
+}
+
+fn put_raw(out: &mut Vec<u8>, raw: &str) {
+    out.extend_from_slice(raw.as_bytes());
+}
+
+/// `num`'s JSON.
+fn put_num(out: &mut Vec<u8>, n: f64) {
+    serde_json::to_writer(&mut *out, &num(n)).expect("a number serialises");
+}
+
+fn put_int(out: &mut Vec<u8>, n: usize) {
+    serde_json::to_writer(&mut *out, &n).expect("a number serialises");
+}
+
+fn put_bool(out: &mut Vec<u8>, b: bool) {
+    put_raw(out, if b { "true" } else { "false" });
+}
+
+/// `{"from":…,"to":…,"kind":"…"` (the caller closes it), ends already JSON.
+fn put_edge<'a>(edges: &'a mut Out, from: &str, to: &str, kind: &str) -> &'a mut Vec<u8> {
+    let out = edges.item();
+    put_raw(out, "{\"from\":");
+    put_raw(out, from);
+    put_raw(out, ",\"to\":");
+    put_raw(out, to);
+    put_raw(out, ",\"kind\":\"");
+    put_raw(out, kind);
+    out.push(b'"');
+    out
+}
+
+/// What a page node lends the nodes of its blocks.
+struct PageNode {
+    level: f64,
+    order: f64,
+    seed: bool,
+}
+
+/// `workspaceGraph`, as JSON text.
+pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> String {
     let mode = options.get("mode").and_then(Value::as_str).unwrap_or("links");
     let depth = options.get("depth").and_then(Value::as_f64).unwrap_or(0.0).floor().clamp(0.0, 5.0) as usize;
     let with_tags = opt_bool(options, "tags", true);
@@ -640,21 +708,23 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
     let truncated = kept_sites.len().saturating_sub(max_nodes);
     kept_sites.truncate(max_nodes);
     kept_sites.sort_by_key(|&k| order_of(k));
-    let kept: Vec<&str> = kept_sites.iter().map(|&k| ws.sites[k].id.as_str()).collect();
-    let keep: HashSet<&str> = kept.iter().copied().collect();
+    let keep: HashSet<&str> = kept_sites.iter().map(|&k| ws.sites[k].id.as_str()).collect();
     let mut keep_site = vec![false; n];
+    // Each kept page's node id as JSON, written once.
+    let mut ids: Vec<String> = vec![String::new(); n];
     for &k in &kept_sites {
         keep_site[k] = true;
+        ids[k] = quoted(&ws.sites[k].id);
     }
 
-    let mut edges: Vec<Value> = Vec::new();
+    let mut edges = Out::new();
     let mut degree = vec![0u32; n];
     for i in 0..ws.from.len() {
         let (f, t) = (ws.from[i] as usize, ws.to[i] as usize);
         if !keep_site[f] || !keep_site[t] {
             continue;
         }
-        edges.push(json!({ "from": ws.sites[f].id, "to": ws.sites[t].id, "kind": if ws.kind[i] != 0 { "mention" } else { "link" } }));
+        put_edge(&mut edges, &ids[f], &ids[t], if ws.kind[i] != 0 { "mention" } else { "link" }).push(b'}');
         degree[f] += 1;
         degree[t] += 1;
     }
@@ -672,14 +742,20 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
                         continue;
                     }
                     let weight = (similarity(content.rel_score[i]) * 1000.0).round() / 1000.0;
-                    edges.push(json!({ "from": ws.sites[f as usize].id, "to": ws.sites[t as usize].id, "kind": "related", "weight": weight }));
+                    let out = put_edge(&mut edges, &ids[f as usize], &ids[t as usize], "related");
+                    put_raw(out, ",\"weight\":");
+                    serde_json::to_writer(&mut *out, &json!(weight)).expect("a number serialises");
+                    out.push(b'}');
                 }
             }
             if want_unlinked {
                 for i in 0..content.men_from.len() {
                     let (f, t) = (content.men_from[i] as usize, content.men_to[i] as usize);
                     if keep_site[f] && keep_site[t] {
-                        edges.push(json!({ "from": ws.sites[f].id, "to": ws.sites[t].id, "kind": "unlinked", "weight": content.men_count[i] }));
+                        let out = put_edge(&mut edges, &ids[f], &ids[t], "unlinked");
+                        put_raw(out, ",\"weight\":");
+                        put_int(out, content.men_count[i] as usize);
+                        out.push(b'}');
                     }
                 }
             }
@@ -688,11 +764,10 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
     if with_tree {
         for &k in &kept_sites {
             let site = &ws.sites[k];
-            let page = ws.page(site);
-            if let Some(parent) = &page.parent_id {
+            if let Some(parent) = ws.page(site).parent_id() {
                 let parent = page_node_id(&ws.entry(site).note, parent);
                 if keep.contains(parent.as_str()) {
-                    edges.push(json!({ "from": parent, "to": site.id, "kind": "tree" }));
+                    put_edge(&mut edges, &quoted(&parent), &ids[k], "tree").push(b'}');
                 }
             }
         }
@@ -700,45 +775,91 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
 
     let any_dated = kept_sites.iter().any(|&k| ws.page(&ws.sites[k]).created_from_property);
     let tag_modes = mode == "tags" || mode == "tagtree";
-    let mut nodes: Vec<Map<String, Value>> = Vec::new();
-    let mut projects: Vec<(String, Value)> = Vec::new();
-    let mut project_seen: HashSet<String> = HashSet::default();
-    let mut node_order: HashMap<String, f64> = HashMap::default();
+    let mut nodes = Out::new();
+    let mut projects = Out::new();
+    let mut project_seen: HashSet<usize> = HashSet::default();
+    // Each kept entry's note key and group id as JSON, written once.
+    let mut notes: HashMap<usize, (String, String, String)> = HashMap::default();
+    let mut node_order: Vec<f64> = vec![f64::INFINITY; n];
+    let mut page_nodes: Vec<PageNode> = Vec::with_capacity(kept_sites.len());
     for &k in &kept_sites {
         let site = &ws.sites[k];
         let entry = ws.entry(site);
         let page = ws.page(site);
-        let group = note_group_id(&entry.note);
-        if project_seen.insert(group.clone()) {
-            projects.push((group.clone(), json!({ "id": group, "title": entry.title, "note": entry.note })));
-        }
-        let time = if page.created_from_property { super::model::day_time(&page.created) } else { f64::NAN };
-        let order = if any_dated { if time.is_finite() { time } else { 8.64e15 + site.order as f64 } } else { site.order as f64 };
-        node_order.insert(site.id.clone(), order);
-        let mut path: Vec<String> = page.trail.clone();
-        path.push(page.title.clone());
-        let node = json!({
-            "id": site.id,
-            "title": page.title,
-            "level": num(page.level),
-            "degree": degree[k],
-            "kind": "page",
-            "ref": { "kind": "page", "note": entry.note, "pageId": page.page_id },
-            "project": group,
-            "subject": { "title": page.title, "path": path, "tags": page.tags },
-            "orphan": if tag_modes { page.tags.is_empty() } else { ws.start[k + 1] == ws.start[k] },
-            "order": num(order),
-            "pages": [],
-            "tagName": "",
-            "parent": page.parent_id.as_ref().map(|p| page_node_id(&entry.note, p)),
-            "tags": page.tags.iter().map(|t| t.to_lowercase()).collect::<Vec<_>>(),
-            "seed": seeds.as_ref().map_or(true, |s| s.contains(&site.id)),
-            "noteTitle": entry.title,
+        let (note, group, _) = notes.entry(site.entry).or_insert_with(|| {
+            let group = note_group_id(&entry.note);
+            (serde_json::to_string(&entry.note).expect("a key serialises"), quoted(&group), group)
         });
-        let Value::Object(node) = node else { unreachable!() };
-        nodes.push(node);
+        if project_seen.insert(site.entry) {
+            let out = projects.item();
+            put_raw(out, "{\"id\":");
+            put_raw(out, group);
+            put_raw(out, ",\"title\":");
+            put_str(out, &entry.title);
+            put_raw(out, ",\"note\":");
+            put_raw(out, note);
+            out.push(b'}');
+        }
+        let time = if page.created_from_property { super::model::day_time(page.created()) } else { f64::NAN };
+        let order = if any_dated { if time.is_finite() { time } else { 8.64e15 + site.order as f64 } } else { site.order as f64 };
+        node_order[k] = order;
+        let seed = seeds.as_ref().map_or(true, |s| s.contains(&site.id));
+        let out = nodes.item();
+        put_raw(out, "{\"id\":");
+        put_raw(out, &ids[k]);
+        put_raw(out, ",\"title\":");
+        put_str(out, page.title());
+        put_raw(out, ",\"level\":");
+        put_num(out, page.level);
+        put_raw(out, ",\"degree\":");
+        put_int(out, degree[k] as usize);
+        put_raw(out, ",\"kind\":\"page\",\"ref\":{\"kind\":\"page\",\"note\":");
+        put_raw(out, note);
+        put_raw(out, ",\"pageId\":");
+        put_str(out, page.page_id());
+        put_raw(out, "},\"project\":");
+        put_raw(out, group);
+        put_raw(out, ",\"subject\":{\"title\":");
+        put_str(out, page.title());
+        put_raw(out, ",\"path\":[");
+        for part in page.trail() {
+            put_str(out, part);
+            out.push(b',');
+        }
+        put_str(out, page.title());
+        put_raw(out, "],\"tags\":[");
+        for (i, tag) in page.tags().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            put_str(out, tag);
+        }
+        put_raw(out, "]},\"orphan\":");
+        put_bool(out, if tag_modes { !page.has_tags() } else { ws.start[k + 1] == ws.start[k] });
+        put_raw(out, ",\"order\":");
+        put_num(out, order);
+        put_raw(out, ",\"pages\":[],\"tagName\":\"\",\"parent\":");
+        match page.parent_id() {
+            Some(parent) => put_str(out, &page_node_id(&entry.note, parent)),
+            None => put_raw(out, "null"),
+        }
+        put_raw(out, ",\"tags\":[");
+        for (i, tag) in page.tags().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            put_str(out, &tag.to_lowercase());
+        }
+        put_raw(out, "],\"seed\":");
+        put_bool(out, seed);
+        put_raw(out, ",\"noteTitle\":");
+        put_str(out, &entry.title);
+        out.push(b'}');
+        // `node["level"].as_f64()` of `num(level)`: a level JSON cannot carry reads as 0.
+        page_nodes.push(PageNode { level: if page.level.is_finite() { page.level } else { 0.0 }, order, seed });
     }
-    let page_nodes = nodes.len();
+    let page_count = kept_sites.len();
+    let mut tag_count = 0;
 
     if with_tags {
         let mut names: HashMap<String, String> = HashMap::default();
@@ -747,9 +868,9 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
         let mut known: HashMap<&str, (String, Vec<(String, String)>)> = HashMap::default();
         for &k in &kept_sites {
             let site = &ws.sites[k];
-            for tag in &ws.page(site).tags {
-                let (node, ancestors) = known.entry(tag.as_str()).or_insert_with(|| (tag_node_id(&tag.to_lowercase()), tag_ancestors(tag).into_iter().map(|a| (a.to_lowercase(), a)).collect()));
-                edges.push(json!({ "from": node, "to": site.id, "kind": "tag" }));
+            for tag in ws.page(site).tags() {
+                let (node, ancestors) = known.entry(tag).or_insert_with(|| (quoted(&tag_node_id(&tag.to_lowercase())), tag_ancestors(tag).into_iter().map(|a| (a.to_lowercase(), a)).collect()));
+                put_edge(&mut edges, node, &ids[k], "tag").push(b'}');
                 for (ancestor_key, ancestor) in ancestors.iter() {
                     if !names.contains_key(ancestor_key) {
                         names.insert(ancestor_key.clone(), ancestor.clone());
@@ -765,107 +886,126 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
         keys.sort_by(|a, b| utf16_cmp(a, b));
         for key in keys {
             let name = &names[key];
+            let id = quoted(&tag_node_id(key));
             if let Some(parent) = tag_parent(name) {
                 if names.contains_key(&parent.to_lowercase()) {
-                    edges.push(json!({ "from": tag_node_id(&parent.to_lowercase()), "to": tag_node_id(key), "kind": "tagtree" }));
+                    put_edge(&mut edges, &quoted(&tag_node_id(&parent.to_lowercase())), &id, "tagtree").push(b'}');
                 }
             }
-            let pages_under: Vec<&str> = under.get(key).map(|u| u.0.iter().map(|&k| ws.sites[k].id.as_str()).collect()).unwrap_or_default();
-            let order = pages_under.iter().fold(f64::INFINITY, |min, id| min.min(node_order.get(*id).copied().unwrap_or(f64::INFINITY)));
-            let node = json!({
-                "id": tag_node_id(key),
-                "title": format!("#{name}"),
-                "level": 0,
-                "degree": pages_under.len(),
-                "kind": "tag",
-                "ref": { "kind": "tag", "name": name },
-                "project": "",
-                "subject": null,
-                "orphan": false,
-                "order": if order.is_finite() { num(order) } else { Value::Null },
-                "pages": pages_under,
-                "tagName": format!("#{name}"),
-                "parent": null,
-                "tags": [],
-                "seed": false,
-                "noteTitle": "",
-            });
-            let Value::Object(node) = node else { unreachable!() };
-            nodes.push(node);
+            let pages_under: &[usize] = under.get(key).map_or(&[], |u| u.0.as_slice());
+            let order = pages_under.iter().fold(f64::INFINITY, |min, &k| min.min(node_order[k]));
+            let title = quoted(&format!("#{name}"));
+            let out = nodes.item();
+            put_raw(out, "{\"id\":");
+            put_raw(out, &id);
+            put_raw(out, ",\"title\":");
+            put_raw(out, &title);
+            put_raw(out, ",\"level\":0,\"degree\":");
+            put_int(out, pages_under.len());
+            put_raw(out, ",\"kind\":\"tag\",\"ref\":{\"kind\":\"tag\",\"name\":");
+            put_str(out, name);
+            put_raw(out, "},\"project\":\"\",\"subject\":null,\"orphan\":false,\"order\":");
+            if order.is_finite() {
+                put_num(out, order);
+            } else {
+                put_raw(out, "null");
+            }
+            put_raw(out, ",\"pages\":[");
+            for (i, &k) in pages_under.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                put_raw(out, &ids[k]);
+            }
+            put_raw(out, "],\"tagName\":");
+            put_raw(out, &title);
+            put_raw(out, ",\"parent\":null,\"tags\":[],\"seed\":false,\"noteTitle\":\"\"}");
+            tag_count += 1;
         }
     }
 
-    let mut block_count = 0;
     if blocks {
         for (i, &k) in kept_sites.iter().enumerate() {
             let site = &ws.sites[k];
             let entry = ws.entry(site);
             let page = ws.page(site);
-            let (level, project, order, seed, note_title) = {
-                let node = &nodes[i];
-                (node["level"].as_f64().unwrap_or(0.0), node["project"].clone(), node["order"].clone(), node["seed"].clone(), node["noteTitle"].clone())
-            };
-            for feature in &page.features {
-                let node_id = block_node_id(&entry.note, &page.page_id, &feature.block_id);
-                let mut targets: Vec<(String, &'static str)> = Vec::new();
-                for (links, kind) in [(&page.links, "link"), (&page.mentions, "mention")] {
-                    for link in links {
+            let lent = &page_nodes[i];
+            let (note, _, project) = &notes[&site.entry];
+            for feature in page.features() {
+                let node_id = quoted(&block_node_id(&entry.note, page.page_id(), feature.block_id));
+                let mut targets: Vec<(usize, &'static str)> = Vec::new();
+                for (group, kind) in [(0, "link"), (1, "mention")] {
+                    for link in page.group(group) {
                         if link.block_id != feature.block_id || link.item.is_none() {
                             continue;
                         }
-                        let Some(target) = ws.resolve(store, site.entry, &link.to) else { continue };
+                        let Some(target) = ws.resolve(store, site.entry, link.to) else { continue };
                         if !keep.contains(target.id.as_str()) || target.id == site.id {
                             continue;
                         }
-                        match targets.iter_mut().find(|(id, _)| *id == target.id) {
+                        let to = ws.index[&target.id] as usize;
+                        match targets.iter_mut().find(|(id, _)| *id == to) {
                             Some(known) => {
                                 if known.1 != "link" {
                                     known.1 = kind;
                                 }
                             }
-                            None => targets.push((target.id.clone(), kind)),
+                            None => targets.push((to, kind)),
                         }
                     }
                 }
-                let node = json!({
-                    "id": node_id,
-                    "title": feature.title,
-                    "level": num(level + 1.0),
-                    "degree": targets.len(),
-                    "kind": "block",
-                    "ref": { "kind": "block", "note": entry.note, "pageId": page.page_id, "blockId": feature.block_id },
-                    "feature": { "kind": feature.kind, "items": num(feature.items) },
-                    "project": project,
-                    "subject": null,
-                    "orphan": false,
-                    "order": order,
-                    "pages": [],
-                    "tagName": "",
-                    "parent": site.id,
-                    "tags": [],
-                    "seed": seed,
-                    "noteTitle": note_title,
-                });
-                let Value::Object(node) = node else { unreachable!() };
-                nodes.push(node);
-                block_count += 1;
-                edges.push(json!({ "from": site.id, "to": node_id, "kind": "item" }));
-                for (target, kind) in targets {
-                    edges.push(json!({ "from": node_id, "to": target, "kind": kind }));
+                let out = nodes.item();
+                put_raw(out, "{\"id\":");
+                put_raw(out, &node_id);
+                put_raw(out, ",\"title\":");
+                put_str(out, feature.title);
+                put_raw(out, ",\"level\":");
+                put_num(out, lent.level + 1.0);
+                put_raw(out, ",\"degree\":");
+                put_int(out, targets.len());
+                put_raw(out, ",\"kind\":\"block\",\"ref\":{\"kind\":\"block\",\"note\":");
+                put_raw(out, note);
+                put_raw(out, ",\"pageId\":");
+                put_str(out, page.page_id());
+                put_raw(out, ",\"blockId\":");
+                put_str(out, feature.block_id);
+                put_raw(out, "},\"feature\":{\"kind\":");
+                put_str(out, feature.kind);
+                put_raw(out, ",\"items\":");
+                put_num(out, feature.items);
+                put_raw(out, "},\"project\":");
+                put_str(out, project);
+                put_raw(out, ",\"subject\":null,\"orphan\":false,\"order\":");
+                put_num(out, lent.order);
+                put_raw(out, ",\"pages\":[],\"tagName\":\"\",\"parent\":");
+                put_raw(out, &ids[k]);
+                put_raw(out, ",\"tags\":[],\"seed\":");
+                put_bool(out, lent.seed);
+                put_raw(out, ",\"noteTitle\":");
+                put_str(out, &entry.title);
+                out.push(b'}');
+                put_edge(&mut edges, &ids[k], &node_id, "item").push(b'}');
+                for (to, kind) in targets {
+                    put_edge(&mut edges, &node_id, &ids[to], kind).push(b'}');
                 }
             }
         }
     }
-    let tag_count = nodes.len() - page_nodes - block_count;
-    // Moved in whole (`json!` would copy them value by value).
-    let mut out = Map::new();
-    out.insert("nodes".into(), Value::Array(nodes.into_iter().map(Value::Object).collect()));
-    out.insert("edges".into(), Value::Array(edges));
-    out.insert("projects".into(), Value::Array(projects.into_iter().map(|(_, p)| p).collect()));
-    out.insert("pageCount".into(), json!(kept.len()));
-    out.insert("tagCount".into(), json!(tag_count));
-    out.insert("truncated".into(), json!(truncated));
-    Value::Object(out)
+    let mut out: Vec<u8> = Vec::with_capacity(nodes.buf.len() + edges.buf.len() + projects.buf.len() + 128);
+    put_raw(&mut out, "{\"nodes\":[");
+    out.extend_from_slice(&nodes.buf);
+    put_raw(&mut out, "],\"edges\":[");
+    out.extend_from_slice(&edges.buf);
+    put_raw(&mut out, "],\"projects\":[");
+    out.extend_from_slice(&projects.buf);
+    put_raw(&mut out, "],\"pageCount\":");
+    put_int(&mut out, page_count);
+    put_raw(&mut out, ",\"tagCount\":");
+    put_int(&mut out, tag_count);
+    put_raw(&mut out, ",\"truncated\":");
+    put_int(&mut out, truncated);
+    out.push(b'}');
+    String::from_utf8(out).expect("JSON text is UTF-8")
 }
 
 /* ------------------------------------------------------------------ *
@@ -885,11 +1025,11 @@ pub fn page_facts(ws: &Workspace, refs: Option<&Value>) -> Vec<Value> {
             let page = ws.page(site);
             json!({
                 "id": site.id,
-                "ref": { "kind": "page", "note": entry.note, "pageId": page.page_id },
-                "title": page.title,
+                "ref": { "kind": "page", "note": entry.note, "pageId": page.page_id() },
+                "title": page.title(),
                 "noteTitle": entry.title,
                 "path": entry.path,
-                "trail": page.trail,
+                "trail": page.trail().collect::<Vec<_>>(),
                 "folder": page.folder,
             })
         })
@@ -932,12 +1072,12 @@ pub fn text_search(store: &Store, ws: &Workspace, cwd: &str, query: &str, scope:
             hits[at].count += count;
             return;
         }
-        let title = entry.pages.iter().rev().find(|p| p.page_id == page_id).map_or(String::new(), |p| p.title.clone());
+        let title = entry.pages.iter().rev().find(|p| p.page_id() == page_id).map_or(String::new(), |p| p.title().to_owned());
         at_id.insert(id.clone(), hits.len());
         hits.push(TextHit { id, note: entry.note.clone(), page_id: page_id.to_owned(), title, count, block_id, snippet });
     };
     let slots: Vec<u32> = sources.iter().map(|s| s.1).collect();
-    let scopes: Option<Vec<Option<Vec<String>>>> = scope.map(|scope| sources.iter().map(|&(e, _)| Some(ws.entries[e].pages.iter().map(|p| p.page_id.clone()).filter(|id| scope.contains(&page_node_id(&ws.entries[e].note, id))).collect())).collect());
+    let scopes: Option<Vec<Option<Vec<String>>>> = scope.map(|scope| sources.iter().map(|&(e, _)| Some(ws.entries[e].pages.iter().map(|p| p.page_id().to_owned()).filter(|id| scope.contains(&page_node_id(&ws.entries[e].note, id))).collect())).collect());
     match store.search.text_pages(&wanted, &slots, scopes.as_deref()) {
         Some(pages) => {
             for (place, page_id, count, block_id, piece, base, length, start, end) in pages {

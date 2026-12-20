@@ -1,10 +1,29 @@
 #!/bin/sh
 # Builds a Debian/Ubuntu package of Noter: build/noter_<version>_<arch>.deb
 #
-#   packaging/linux/build-deb.sh               build the app, then the .deb
-#   packaging/linux/build-deb.sh --skip-build  reuse the last stable build
+#   packaging/linux/build-deb.sh               build the Tauri app, then the .deb
+#   packaging/linux/build-deb.sh --skip-build  reuse the last build
+#   packaging/linux/build-deb.sh --electrobun  the old Electrobun build instead, until it
+#                                              is removed: build/electrobun/noter_<version>_<arch>.deb
 #
-# What it does, in order:
+# The Tauri build (the default; `--tauri` is accepted and changes nothing):
+#   1. `bun install` if node_modules is missing.
+#   2. `bun scripts/build-views.ts` (the view pages; Bun is only a build
+#      tool here) and `cargo build --release --features custom-protocol`
+#      in desktop/ (the pages are embedded in the binary; the Rust back end
+#      is linked in), in build/tauri/target.
+#   3. <stage>/opt/noter/bin/noter-tauri, and Resources/app/ with the files
+#      the back end reads beside it (examples/, tools/pdf, tools/mpp: the
+#      electrobun.config.ts copies outside views/, bun/ and cli/), so
+#      `../Resources/app/...` from bin/ finds them; the wrapper, desktop
+#      entry, MIME types and icons as listed below.
+#   4. DEBIAN/control with Version <package.json version>+<build time>, so
+#      apt always takes a new build over an installed one (an Electrobun 0.1.0
+#      included), Depends from dpkg-shlibdeps; the maintainer scripts.
+#   5. `dpkg-deb --root-owner-group --build` into build/.
+#   Needs: bun (build time only), cargo, the WebKitGTK 4.1 dev packages, dpkg-deb.
+#
+# --electrobun, in order:
 #   1. `bun install` if node_modules is missing.
 #   2. `bunx electrobun build --env=stable`. A stable build does not leave
 #      the app folder behind: it packs it as
@@ -22,7 +41,7 @@
 #      and the maintainer scripts (./postinst, ./postrm).
 #   5. `dpkg-deb --root-owner-group --build` into build/.
 #
-# Needs: bun, dpkg-deb, tar; zstd (or falls back to bun to unpack);
+# --electrobun needs: bun, dpkg-deb, tar; zstd (or falls back to bun to unpack);
 # dpkg-shlibdeps (dpkg-dev) for an exact Depends line, otherwise a
 # hand-checked list is used. No root needed.
 #
@@ -33,11 +52,14 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 skip_build=0
+tauri=1
 
 for arg in "$@"; do
   case "$arg" in
     --skip-build) skip_build=1 ;;
-    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --tauri) tauri=1 ;;
+    --electrobun) tauri=0 ;;
+    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "build-deb.sh: unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -52,8 +74,29 @@ need tar
 
 cd "$repo"
 
+# cargo from PATH, or rustup's usual place.
+cargo_bin="$(command -v cargo 2>/dev/null || true)"
+if [ -z "$cargo_bin" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then cargo_bin="$HOME/.cargo/bin/cargo"; fi
+# The Tauri binary is built in a target folder of its own: the packaged build has
+# the custom-protocol feature, the dev build (desktop/target, e2e) does not.
+tauri_target="$repo/build/tauri/target"
+tauri_bin="$tauri_target/release/noter-tauri"
+
 # ---------------------------------------------------------------- build
-if [ "$skip_build" -eq 0 ]; then
+if [ "$tauri" -eq 1 ]; then
+  if [ "$skip_build" -eq 0 ]; then
+    [ -n "$cargo_bin" ] || die "cargo is required to build Noter (https://rustup.rs)"
+    if [ ! -d node_modules ]; then
+      say "Installing dependencies (bun install)"
+      bun install
+    fi
+    say "Building the view pages (bun scripts/build-views.ts)"
+    bun scripts/build-views.ts
+    say "Building the Tauri app (cargo build --release)"
+    (cd desktop && "$cargo_bin" build --release --features custom-protocol --target-dir "$tauri_target")
+  fi
+  [ -x "$tauri_bin" ] || die "no $tauri_bin; run without --skip-build"
+elif [ "$skip_build" -eq 0 ]; then
   if [ ! -d node_modules ]; then
     say "Installing dependencies (bun install)"
     bun install
@@ -64,49 +107,90 @@ fi
 
 # The one stable app tarball for this machine (x64 or arm64).
 tarball=""
-for candidate in build/artifacts/stable-linux-*-Noter.tar.zst; do
-  [ -f "$candidate" ] || continue
-  [ -z "$tarball" ] || die "more than one stable tarball in build/artifacts; delete the stale one"
-  tarball="$candidate"
-done
-[ -n "$tarball" ] || die "no build/artifacts/stable-linux-*-Noter.tar.zst; run without --skip-build"
+if [ "$tauri" -eq 0 ]; then
+  for candidate in build/artifacts/stable-linux-*-Noter.tar.zst; do
+    [ -f "$candidate" ] || continue
+    [ -z "$tarball" ] || die "more than one stable tarball in build/artifacts; delete the stale one"
+    tarball="$candidate"
+  done
+  [ -n "$tarball" ] || die "no build/artifacts/stable-linux-*-Noter.tar.zst; run without --skip-build"
+fi
 
 # ---------------------------------------------------------------- facts
-version="$(bun -e 'console.log(require("./package.json").version)')"
+# package.json's "version" (read without running Bun).
+version="$(sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)"
+[ -n "$version" ] || version="$(bun -e 'console.log(require("./package.json").version)')"
 arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 name="noter_${version}_${arch}"
-stage="$repo/build/deb/$name"
-deb="$repo/build/$name.deb"
 prefix=/opt/noter
+if [ "$tauri" -eq 1 ]; then
+  stage="$repo/build/deb/$name"
+  deb="$repo/build/$name.deb"
+  # The package's own version: a build stamp after the upstream one, so a new
+  # build always upgrades an installed one (apt skips a .deb whose version is
+  # already installed), the old Electrobun 0.1.0 included.
+  deb_version="$version+$(date -u +%Y%m%d%H%M%S)"
+else
+  stage="$repo/build/electrobun/deb/$name"
+  deb="$repo/build/electrobun/$name.deb"
+  deb_version="$version"
+fi
+mkdir -p "$(dirname "$deb")"
 
-say "Staging $name in build/deb/"
+say "Staging $name in ${stage#"$repo/"}"
 rm -rf "$stage"
 mkdir -p "$stage/opt" "$stage/DEBIAN"
 
 # ---------------------------------------------------------------- the app
+if [ "$tauri" -eq 1 ]; then
+  install -D -m 0755 "$tauri_bin" "$stage$prefix/bin/noter-tauri"
+  # The files the back end reads beside the app: every electrobun.config.ts copy
+  # outside views/ (embedded in the binary), bun/ (the Node-API module, linked in)
+  # and cli/ (noter-tauri --cli), under Resources/app/ as in the Electrobun bundle.
+  bun -e '
+    const { default: config } = await import(process.argv[1]);
+    for (const [from, to] of Object.entries(config.build.copy))
+      if (!/^(views|bun|cli)\//.test(to)) console.log(`${from}\t${to}`);
+  ' "$repo/electrobun.config.ts" > "$stage/DEBIAN/resources.tsv"
+  tab="$(printf '\t')"
+  while IFS="$tab" read -r from to; do
+    [ -e "$from" ] || die "$from is missing"
+    mkdir -p "$(dirname "$stage$prefix/Resources/app/$to")"
+    cp -R "$from" "$stage$prefix/Resources/app/$to"
+  done < "$stage/DEBIAN/resources.tsv"
+  rm -f "$stage/DEBIAN/resources.tsv"
+  [ -f "$stage$prefix/Resources/app/examples/sample.noter.html" ] || die "no examples/sample.noter.html staged"
 # Unpack Noter/ from the tarball and rename it to /opt/noter.
-if command -v zstd >/dev/null 2>&1; then
+elif command -v zstd >/dev/null 2>&1; then
   zstd -dc "$tarball" | tar -x -C "$stage/opt"
 else
   bun -e 'process.stdout.write(Bun.zstdDecompressSync(await Bun.file(process.argv[1]).bytes()))' "$tarball" \
     | tar -x -C "$stage/opt"
 fi
-[ -d "$stage/opt/Noter" ] || die "the tarball has no Noter/ folder"
-mv "$stage/opt/Noter" "$stage$prefix"
-[ -x "$stage$prefix/bin/launcher" ] || die "no bin/launcher in the app bundle"
-[ -d "$stage$prefix/Resources/app" ] || die "no Resources/app in the app bundle"
-# Electrobun's own .desktop points at a relative Exec; ours replaces it.
-rm -f "$stage$prefix/Noter.desktop"
-# The window icon. Electrobun's GTK wrapper loads it from the *relative*
-# path "Resources/appIcon.png" (autoSetWindowIcon in libNativeWrapper.so),
-# but the launcher runs the app from bin/, where that path does not exist,
-# so the window gets no icon. bin/Resources -> ../Resources makes it
-# resolve. Nothing else in the app looks for bin/Resources.
-ln -s ../Resources "$stage$prefix/bin/Resources"
+if [ "$tauri" -eq 0 ]; then
+  [ -d "$stage/opt/Noter" ] || die "the tarball has no Noter/ folder"
+  mv "$stage/opt/Noter" "$stage$prefix"
+  [ -x "$stage$prefix/bin/launcher" ] || die "no bin/launcher in the app bundle"
+  [ -d "$stage$prefix/Resources/app" ] || die "no Resources/app in the app bundle"
+  # Electrobun's own .desktop points at a relative Exec; ours replaces it.
+  rm -f "$stage$prefix/Noter.desktop"
+  # The window icon. Electrobun's GTK wrapper loads it from the *relative*
+  # path "Resources/appIcon.png" (autoSetWindowIcon in libNativeWrapper.so),
+  # but the launcher runs the app from bin/, where that path does not exist,
+  # so the window gets no icon. bin/Resources -> ../Resources makes it
+  # resolve. Nothing else in the app looks for bin/Resources.
+  ln -s ../Resources "$stage$prefix/bin/Resources"
+fi
 
 # ---------------------------------------------------------------- desktop integration
 install -D -m 0755 "$here/noter" "$stage/usr/bin/noter"
 install -D -m 0644 "$here/noter.desktop" "$stage/usr/share/applications/noter.desktop"
+if [ "$tauri" -eq 0 ]; then
+  # The Electrobun window's WM_CLASS, from the entry's own "# Electrobun build" line.
+  wm_class="$(sed -n 's/^# Electrobun build.*StartupWMClass=\([^ ]*\).*/\1/p' "$here/noter.desktop")"
+  [ -n "$wm_class" ] || die "noter.desktop has no \"# Electrobun build ... StartupWMClass=\" line"
+  sed -i "s/^StartupWMClass=.*/StartupWMClass=$wm_class/" "$stage/usr/share/applications/noter.desktop"
+fi
 install -D -m 0644 "$here/noter-mime.xml" "$stage/usr/share/mime/packages/noter.xml"
 
 icons="$stage/usr/share/icons/hicolor"
@@ -133,6 +217,24 @@ done
 
 doc="$stage/usr/share/doc/noter"
 mkdir -p "$doc"
+if [ "$tauri" -eq 1 ]; then
+  cat > "$doc/copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Noter
+Comment: Built from the Noter source tree by packaging/linux/build-deb.sh.
+
+Files: *
+Copyright: the Noter authors
+License: none-declared
+ No license has been declared for Noter itself yet.
+
+Files: opt/noter/bin/noter-tauri
+Copyright: the Noter authors; the Tauri Programme within The Commons Conservancy
+ and the authors of the Rust crates linked in (see desktop/Cargo.lock)
+License: Apache-2.0 or MIT
+ Tauri, https://tauri.app
+EOF
+else
 cat > "$doc/copyright" <<EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Noter
@@ -153,12 +255,13 @@ Copyright: Blackboard Technologies Inc. and Electrobun contributors
 License: MIT
  Electrobun, https://electrobun.dev
 EOF
+fi
 # A one-entry changelog, from git when there is one.
 when="$(date -R)"
 cat > "$doc/changelog" <<EOF
-noter ($version) unstable; urgency=medium
+noter ($deb_version) unstable; urgency=medium
 
-  * Built from $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo "a source tree") with packaging/linux/build-deb.sh.
+  * Built from $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo "a source tree") with packaging/linux/build-deb.sh$([ "$tauri" -eq 0 ] && echo " --electrobun").
 
  -- Noter <noter@localhost>  $when
 EOF
@@ -169,7 +272,7 @@ gzip -9n "$doc/changelog"
 # directories 755, files 644, executables 755.
 find "$stage" -type d -exec chmod 0755 {} +
 find "$stage" -type f ! -path "$stage/DEBIAN/*" -exec chmod 0644 {} +
-for exe in bin/launcher bin/bun bin/bspatch bin/zig-zstd; do
+for exe in bin/launcher bin/bun bin/bspatch bin/zig-zstd bin/noter-tauri; do
   [ -f "$stage$prefix/$exe" ] && chmod 0755 "$stage$prefix/$exe"
 done
 chmod 0755 "$stage/usr/bin/noter"
@@ -200,14 +303,19 @@ if command -v dpkg-shlibdeps >/dev/null 2>&1; then
   fi
   rm -rf "$shlib"
 fi
+if [ -z "$depends" ] && [ "$tauri" -eq 1 ]; then
+  # Hand-checked against `ldd bin/noter-tauri`.
+  depends="libc6 (>= 2.34), libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libpango-1.0-0"
+fi
 if [ -z "$depends" ]; then
   # Hand-checked against `ldd bin/libNativeWrapper.so bin/bun` (the only
   # dynamically linked parts; launcher and bspatch are static). The
   # alternatives cover the 64-bit time_t renames (Ubuntu 24.04+, Debian 13).
   depends="libc6 (>= 2.31), libstdc++6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libayatana-appindicator3-1, libcairo2, libgdk-pixbuf-2.0-0"
 fi
-# What `noter` itself runs: pgrep (procps) and realpath (coreutils, essential).
-depends="$depends, procps"
+# What `noter` itself runs for the Electrobun build: pgrep (procps) and realpath
+# (coreutils, essential). The Tauri build's single instance needs no pgrep.
+[ "$tauri" -eq 1 ] || depends="$depends, procps"
 
 # Optional helpers, offered only when this system's archive has them:
 #   weasyprint            PDF export without uv (recipe 3 in src/bun/pdf.ts)
@@ -224,7 +332,7 @@ done
 installed_size="$(du -sk --exclude=DEBIAN "$stage" | cut -f1)"
 {
   echo "Package: noter"
-  echo "Version: $version"
+  echo "Version: $deb_version"
   echo "Architecture: $arch"
   echo "Maintainer: Noter <noter@localhost>"
   echo "Installed-Size: $installed_size"

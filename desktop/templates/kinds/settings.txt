@@ -1,0 +1,21 @@
+
+    // A section of its own in Settings, drawn from these fields and saved for
+    // the plugin; api.settings.get(key) reads a value (or the field's default).
+    api.registerSettings({
+      description: "What NAME can be set to do.",
+      fields: [
+        { key: "greeting", type: "text", label: "Greeting", default: "Hello" },
+        { key: "loud", type: "toggle", label: "Loud", hint: "Shout it", default: false },
+        { key: "times", type: "number", label: "Times", default: 1, min: 1, max: 5 },
+        { key: "mood", type: "select", label: "Mood", default: "warm", options: [{ value: "warm", label: "Warm" }, { value: "dry", label: "Dry" }] },
+      ],
+    });
+    api.registerCommand({
+      id: "say",
+      title: "Say the greeting",
+      run: () => {
+        const greeting = api.settings.get("greeting", "Hello");
+        const said = api.settings.get("loud", false) ? greeting.toUpperCase() : greeting;
+        api.ui.toast(Array(api.settings.get("times", 1)).fill(said).join(" "));
+      },
+    });

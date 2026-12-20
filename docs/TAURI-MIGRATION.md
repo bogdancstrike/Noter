@@ -274,8 +274,8 @@ needs 5; 7 needs 6.
 | **3 ✅** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
 | **4 ✅** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspacePages, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
-| **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
-| **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
+| **6 ✅ harness** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | **Built** (see [E2E on Tauri](#e2e-on-tauri)): `bun run e2e --tauri`; the app injects the bundle and relays requests, `scripts/e2e-driver.ts` does the X11 input and shots beside it with the same code as the Electrobun side (`src/bun/e2einput.ts`). Left: every scenario green on both builds, as the other packages land |
+| **7 ✅ ready** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | **Built** (see [Packaging the Tauri build](#packaging-the-tauri-build)): the default of `build-deb.sh` and `install.sh [--user]` (`--electrobun` for the old build until it is removed), the same wrapper for both, `noter-tauri --cli` for the CLI (no Bun at run time), `StartupWMClass=Noter-tauri`; upgrading an Electrobun install keeps ~/Noter (checked) |
 
 Order: **1 (done) → 2 (done) ∥ 5 (done) → 3 (done) ∥ 4 (done) → 6 → 7 → switch.**
 
@@ -532,33 +532,54 @@ from the toast (every file back, the manifest marked undone).
 
 Benchmarks (`bun scripts/bench-index.ts` vs `--rust`, synthetic Markdown
 vaults of 20 paragraphs a note with links and tags, 32 cores, machine
-shared with other agents' builds, so ±20 %). Bun store = today's
-Electrobun back end (its Rust indexer included); Rust store = the Tauri
-back end through its requests. "Find" in the Bun column is the search
-alone (its walk of the disk is the "walk" column, which the app adds
-before each Find); in the Rust column it is the whole request, walk
-included. Both found the same matches at every size.
+shared with other agents' builds; each size run twice, each run in fresh
+processes, the mean of the two shown). Bun store = today's Electrobun back
+end (its Rust indexer included); Rust store = the Tauri back end through
+its requests, after 133.11.6 (pages held packed, the graph written as
+text). "Find" in the Bun column is the search alone (its walk of the disk
+is the "walk" column, which the app adds before each Find); in the Rust
+column it is the whole request, walk included. Both found the same
+matches at every size.
 
 | | 2,000 notes Bun / Rust | 20,000 Bun / Rust | 100,000 Bun / Rust |
 |---|---|---|---|
-| cold index | 80 / 58 ms | 768 / 594 ms | 3,930 / 3,109 ms |
-| restart (index on disk) | 34 / 19 ms | 301 / 207 ms | 1,657 / 1,153 ms |
-| walk, nothing changed | 3.1 / 2.0 ms | 29.7 / 19.8 ms | 159 / 105 ms |
-| Find "kernel" (app: walk + search) | 1.5 + 3.1 / 3.2 ms | 4.3 + 29.7 / 19.6 ms | 18.4 + 159 / 106 ms |
-| Find, regex `term1[0-9]+x` | 4.1 + 3.1 / 6.2 ms | 23.2 + 29.7 / 38.9 ms | 105 + 159 / 205 ms |
-| graph, whole vault (≤ 5,000 nodes), through JSON | 17.3 / 26.3 ms | 40.8 / 63.2 ms | 44.7 / 79.2 ms |
-| RSS after (restart), process holding the store | 173 / 131 MB | 470 / 600 MB | 1,853 / 2,224 MB |
-| peak RSS (cold) | 243 / 200 MB | 713 / 719 MB | 2,660 / 2,318 MB |
+| cold index | 80 / 56 ms | 686 / 567 ms | 3,669 / 2,959 ms |
+| restart (index on disk) | 31 / 16 ms | 262 / 161 ms | 1,404 / 895 ms |
+| walk, nothing changed | 2.2 / 1.7 ms | 24.8 / 13.1 ms | 145 / 86 ms |
+| Find "kernel" (app: walk + search) | 1.2 + 2.2 / 3.1 ms | 4.8 + 24.8 / 19.7 ms | 18.0 + 145 / 100 ms |
+| Find, regex `term1[0-9]+x` | 3.7 + 2.2 / 6.1 ms | 24.1 + 24.8 / 39.1 ms | 105 + 145 / 191 ms |
+| graph, whole vault (≤ 5,000 nodes), through JSON | 13.7 / 7.9 ms | 36.2 / 25.7 ms | 41.0 / 23.3 ms |
+| RSS after (restart), process holding the store | 172 / 106 MB | 482 / 348 MB | 1,866 / 1,339 MB |
+| peak RSS (cold) | 244 / 160 MB | 713 / 485 MB | 2,738 / 1,395 MB |
 
-Faster to index (−20 to −45 %) and to walk; Find in notes as the app runs
-it is faster at 20k and 100k (the walk dominates). The graph is slower by
-~20–35 ms (the answer is built as `serde_json` values, then text; the
-script hands its objects straight to `JSON.stringify`). Memory: lower at
-2k and at peak, higher held at 20k/100k (+28 %, +20 %): each page's link
-facts are many small Rust `String`s where JavaScript keeps one-byte
-strings; a later pass can intern them (the link mirror already does).
-The Rust column runs inside a Bun process (the bench), so it carries
-Bun's own ~40 MB that the Tauri app does not.
+The Rust store is now at or below the Bun store everywhere the app feels
+it: faster to index, restart and walk, Find as the app runs it faster at
+20k and 100k (the walk dominates), the graph 40–45 % faster, and 28–38 %
+less memory held (half the peak at 100k). Before 133.11.6 the Rust column
+held 131 / 600 / 2,224 MB and drew the graph in 26 / 63 / 79 ms:
+
+* **Pages held packed** (`model.rs` `PageEntry`): every string of a page
+  (ids, title, dates, trail, tags, block ids, link targets, texts and
+  items, headings, features) in one buffer, each distinct string once,
+  the lists as spans into it; read through accessors (`links()`,
+  `tags()`, …) that lend `&str`s. The readers' and the index file's form
+  is `PageWire` (unchanged on disk); pages are dated and packed on every
+  core as they are read. Before, a page was ~11 KB of small `String`s and
+  half-empty `Vec`s (serde's growth, and buffers collected in place):
+  220 MB of the 374 MB the 20k store held; now 47 MB of 202 MB
+  (`heap_profile` in `library/tests.rs`, ignored: run it with
+  `NOTER_HEAP_VAULT=<folder>` to see the heap by part).
+* **The graph written as JSON text** (`workspace.rs` `graph`): straight
+  into a buffer, each kept page's node id, note key and group escaped
+  once, no `serde_json::Value` tree; answered through `TEXT_HANDLERS` in
+  `rpc/mod.rs`. 57 → 10 ms in Rust at 20k; byte-identical to the old
+  answer on the 2k/20k vaults and `~/Noter` in nine option sets (checked
+  before the old code went), and to the script's in the parity file.
+
+Find's search alone is still 1–2 ms behind the script at 2k/20k (the
+request also builds its 500 result rows); the walk it runs first more
+than makes up for it. The Rust column runs inside a Bun process (the
+bench), so it carries Bun's own ~40 MB that the Tauri app does not.
 ### Work package 5 — done (Dec 2026)
 
 9 requests in `native/src/rpc/shell.rs` (`confirmDiscard`, `reveal`,
@@ -676,6 +697,124 @@ on `PATH`. 29 checks, screenshots `NN-*.png`, logs `app-*.log`,
    Ctrl + zooms (uiZoom +0.1); minimise, and a second launch brings the
    window back with its file; the bar's close quits; no child left.
 
+## E2E on Tauri
+
+```sh
+bun run e2e --tauri                    # build the views and desktop/ (dev build), run every scenario
+bun run e2e --tauri --no-build --only "Row 13|Smoke"
+bun run e2e --tauri --binary ~/.local/opt/noter/bin/noter-tauri   # an installed package's binary
+```
+
+Same scenarios, same throwaway HOME (plus `XDG_CONFIG/CACHE/DATA_HOME`
+inside it), same Xvfb 1600×1000 and lock file as the Electrobun run; out
+folder `build/e2e-tauri` (report.json, app.log, shots/, **blockers.md**).
+`WAYLAND_DISPLAY` is unset and `GDK_BACKEND=x11` set, so the window can only
+open in Xvfb.
+
+```
+ scripts/e2e.ts ── xvfb-run … dbus-run-session ── bun scripts/e2e-driver.ts ── noter-tauri
+   reads E2E-RESULT/DONE/RESTART/LOG             relays stdout/stderr          desktop/src/e2e.rs
+   lines, restarts, report + blockers.md         E2E-REQ {request, frame} ──▶  (stdout)
+                                                 src/bun/e2einput.ts: XTest,
+                                                 ffmpeg, xprop, home files
+                                                 E2E-ACK {id, error, value} ─▶ stdin → eval(__e2eAck)
+```
+
+* **In the app** (`desktop/src/e2e.rs`, only when `NOTER_E2E` is set):
+  injects `e2e_guarded(bundle)` with `WebviewWindow::eval` a second after
+  each page load (`on_page_load` Finished) and at 8 s and 20 s (same guard as
+  the Bun side, so once per document); the time-out (`NOTER_E2E_TIMEOUT`);
+  `rpc_message` hands `E2E {…}` lines to it. It answers itself: `result`,
+  `log`, `done` (exit 0/1), `restart`, `frame` (outer position + inner size,
+  `zoom: null` — Tauri has no zoom getter, the scenarios read null as "the
+  zoom works"), and **`dialogs`**: `TauriHost::open_dialog`/`message_box`
+  ask `e2e::scripted_open/scripted_message` first, the same queue and
+  "seen" list as `bun/e2e.ts` (paths inside the test home or the repo only).
+* **Input** (key, type, click, move, hold, drag, shot, fs, xprop) goes out as
+  `E2E-REQ {"request":…,"frame":{page's x, y, width, height}}`; the driver
+  runs it inside Xvfb (it shares the app's DISPLAY and X authority) with
+  `src/bun/e2einput.ts` — the code moved out of `bun/e2e.ts`, which the
+  Electrobun app still runs in-process — and answers on the app's stdin.
+* **Not-ported requests**: the `rpc` command prints `[rpc] not ported: X` on
+  stderr; the runner attaches each to the scenario running at the time
+  (`notPorted` in report.json, printed under a failure) and writes
+  `blockers.md` (requests by how many failed scenarios met them, then each
+  failed scenario). stdout and stderr are read side by side, so a request at
+  the very end of one scenario can be counted on the next.
+* Row 38 (WM_CLASS) checks the Tauri window against noter.desktop's
+  `# Tauri build … StartupWMClass=` line under Tauri.
+
+### What blocks the scenarios on Tauri
+
+BLOCKERS_PLACEHOLDER
+
+## Packaging the Tauri build
+
+The Tauri build is what `install.sh` builds and installs (user, Dec 2026:
+"update the readme.md and install.sh to install the tauri version").
+
+```sh
+packaging/linux/build-deb.sh                  # build/noter_<version>_<arch>.deb (Tauri)
+./install.sh | --user [--skip-build] [--uninstall] [--build-only]
+./install.sh --electrobun …                   # the old build, build/electrobun/…, until it is removed
+```
+
+* Build: `bun scripts/build-views.ts` (Bun only as a build tool, for the
+  view pages, and to read the resource list from `electrobun.config.ts`)
+  and `cargo build --release --features custom-protocol` in `desktop/` with
+  `--target-dir build/tauri/target` (Tauri's production mode: pages served
+  from the binary; the dev build in `desktop/target` that e2e uses is not
+  touched). `--skip-build` repackages the last binary and needs no Rust.
+* Package version `<package.json version>+<UTC build time>`: every build
+  upgrades the installed one, the Electrobun `0.1.0` included; install.sh
+  passes `--allow-downgrades` to apt for the way back (`--electrobun`).
+* `/opt/noter/bin/noter-tauri` + `/opt/noter/Resources/app/{examples,tools/pdf,tools/mpp}`
+  (every `electrobun.config.ts` copy outside `views/`, `bun/`, `cli/`), the
+  Electrobun bundle's layout: **a handler that needs a bundled file
+  (openSample's `examples/sample.noter.html`, the uv projects) finds it
+  `../Resources/app/…` from the working folder (the wrapper starts the app
+  in `bin/`), or beside `std::env::current_exe()`'s folder.**
+* Wrapper (`packaging/linux/noter`, one file for both builds): with
+  `bin/noter-tauri` present it runs `noter-tauri --cli …` for `generate`,
+  `plugin`, `--help-cli`, and otherwise starts `noter-tauri <absolute files>`
+  in `bin/`; the single instance hands the files to an open window.
+  `NOTER_NO_LAUNCH=1` still only queues (`~/Noter/open.queue`, taken at
+  start and watched while the app runs). Without `bin/noter-tauri` (an
+  Electrobun install) it starts `bin/launcher` as before.
+* CLI: `desktop/src/cli.rs` — `generate plugin` (`--dir`, `--id`,
+  `--force`, `--builtin`/`--repo`, `--kind`), `plugin list|ls|path|new|generate`,
+  `--help-cli`; templates generated from `src/cli/noter.ts` by
+  `scripts/gen-cli-templates.ts` into `desktop/templates/`;
+  `src/cli/noter.tauri.test.ts` fails when they are stale and compares 24
+  cases through both generators (files, stdout, stderr, exit code).
+* Desktop entry `StartupWMClass=Noter-tauri` (GTK's class for the program
+  `noter-tauri`; GNOME matches the class); `--electrobun` writes in the class
+  from the entry's `# Electrobun build` line. MIME, icons, postinst/postrm
+  unchanged. Depends from dpkg-shlibdeps: libc6, libcairo2, libdbus-1-3,
+  libgcc-s1, libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64,
+  libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libwebkit2gtk-4.1-0.
+* **Size: 28.1 MB .deb / 39 MB installed** (every request ported) vs
+  73.9 MB / 179 MB for the Electrobun package (`bin/bun` alone is 107 MB).
+* Checked (Dec 2026), all in throwaway homes under Xvfb:
+  * fresh `install.sh --user`: the installed `noter generate plugin` /
+    `plugin list` with no Bun on PATH; launched through the installed wrapper
+    with a note (title `Noter  My sample.noter.html`); a second
+    `noter other.noter.html` handed its note to the window and ended (one
+    process, title changed);
+  * **upgrade over Electrobun, per user**: the Electrobun package installed
+    with `--user --electrobun`, run for real with a note (it wrote
+    `session.json`, `preferences.json`), a draft tab and the dark theme
+    added; then `./install.sh --user --skip-build`: `~/.local/opt/noter`
+    replaced (no `launcher`, `bun`), the menu entry's class `Noter-tauri`,
+    `~/Noter` byte-identical; the wrapper with no arguments started the Tauri
+    app, which reopened both tabs (the note and the draft with its unsaved
+    text) in the dark theme; `noter generate plugin` worked;
+  * **upgrade over Electrobun, system package**: in a scratch dpkg root
+    (`dpkg --root … --unpack`, no sudo), 0.1.0 (Electrobun) then
+    0.1.0+<stamp> (Tauri): "Unpacking noter (0.1.0+…) over (0.1.0)", the
+    Electrobun files (launcher, bun, the .so files) removed, `bin/noter-tauri`
+    and `Resources/app/{examples,tools}` in place.
+
 ## Parity tests
 
 `test/helpers/rpcparity.ts` + `src/bun/rpcparity.test.ts` (the template).
@@ -745,8 +884,16 @@ instance, 20 s after start, one note open, same Xvfb:
 ## The switch
 
 When: every request ported (coverage = all minus removed), WP6 scenarios
-green on Tauri, memory re-measured with a large vault. Then: install.sh
-and build-deb build the Tauri app; `src/bun/` handlers, `electrobun`,
+green on Tauri, memory re-measured with a large vault. **Done (Dec 2026,
+row 133.13.5):** install.sh and build-deb.sh build the Tauri app by default
+(`--electrobun` for the old one), noter.desktop's `StartupWMClass=` is
+`Noter-tauri` (the Electrobun class is in its `# Electrobun build` line, for
+`--electrobun` and Row 38's Electrobun branch), README and the packaging
+README describe the Tauri build. **Left, with the removal:** the
+`--electrobun` flag and that line, scripts/install-desktop.sh's class (the
+checkout's entry still starts the Electrobun dev build), e2e's default
+`--app tauri`, `bun run dev`; row 148
+drops Bun from install.sh's checks except as the views' build tool; `src/bun/` handlers, `electrobun`,
 `patches/`, `rpcretry.ts`'s retries and the Electroview branch of
 `transport.ts` go; napi becomes an optional feature of `native/` and the
 TS fallbacks of the native readers are dropped where the view does not

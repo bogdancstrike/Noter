@@ -163,7 +163,8 @@ pub fn workspace_update(b: &Backend, params: &Value) -> RpcResult {
     Ok(json!({ "ok": true }))
 }
 
-pub fn workspace_graph(b: &Backend, params: &Value) -> RpcResult {
+/// Answered as JSON text (`TEXT_HANDLERS`): the graph is the biggest answer.
+pub fn workspace_graph(b: &Backend, params: &Value) -> Result<String, RpcError> {
     let lib = library(b);
     let mut store = lib.fresh(b, Duration::from_millis(FRESH_MS));
     let ws = current(&mut store);
@@ -183,7 +184,7 @@ pub fn workspace_occurrences(b: &Backend, params: &Value) -> RpcResult {
     let text = params.get("text").is_some_and(workspace::truthy);
     let limit = limit_of(params, "limit", DEFAULT_OCCURRENCES);
     let target_id = page_node_id(&target_note, &target_page);
-    let title = ws.site(&target_id).map(|site| ws.page(site).title.clone());
+    let title = ws.site(&target_id).map(|site| ws.page(site).title().to_owned());
     let allowed = (ref_count(params.get("scope")) > 0).then(|| scope_pages(&ws, &parse_refs(params.get("scope")), true));
     // Without plain-text matches, only notes with a link to the page can hold an occurrence.
     let mut linking = vec![false; ws.entries.len()];
@@ -209,7 +210,7 @@ pub fn workspace_occurrences(b: &Backend, params: &Value) -> RpcResult {
             if out.len() as f64 >= limit {
                 return Ok(model::obj([("occurrences", Value::Array(out)), ("truncated", Value::Bool(true))]));
             }
-            let page_title = entry.pages.iter().find(|p| p.page_id == item.page_id).map_or(String::new(), |p| p.title.clone());
+            let page_title = entry.pages.iter().find(|p| p.page_id() == item.page_id).map_or(String::new(), |p| p.title().to_owned());
             let mut row = item.to_json();
             row.insert("noteTitle".into(), json!(entry.title));
             row.insert("pageTitle".into(), json!(page_title));
@@ -244,14 +245,14 @@ pub fn workspace_related(b: &Backend, params: &Value) -> RpcResult {
         let other = &ws.sites[to as usize];
         let entry = ws.entry(other);
         let page = ws.page(other);
-        related.push(json!({ "note": entry.note, "pageId": page.page_id, "title": page.title, "noteTitle": entry.title, "score": similarity(score), "terms": store.search.content_reasons(site, to) }));
+        related.push(json!({ "note": entry.note, "pageId": page.page_id(), "title": page.title(), "noteTitle": entry.title, "score": similarity(score), "terms": store.search.content_reasons(site, to) }));
     }
     // The pages whose text names this one's title, note by note; each place in them, with its words around it.
-    let title = ws.page(&ws.sites[site as usize]).title.clone();
+    let title = ws.page(&ws.sites[site as usize]).title().to_owned();
     let mut naming: Vec<(usize, Vec<String>)> = Vec::new();
     for from in men {
         let other = &ws.sites[from as usize];
-        let page_id = ws.page(other).page_id.clone();
+        let page_id = ws.page(other).page_id().to_owned();
         match naming.iter_mut().find(|(e, _)| *e == other.entry) {
             Some((_, pages)) => {
                 if !pages.contains(&page_id) {
@@ -269,7 +270,7 @@ pub fn workspace_related(b: &Backend, params: &Value) -> RpcResult {
         let found: Vec<workspace::Occurrence> = workspace::occurrences(&ws, &store, e, &target_note, &target_page, Some(&title), units.as_deref()).into_iter().filter(|item| item.kind == "text" && pages.contains(&item.page_id)).collect();
         for page_id in &pages {
             let mut here: Vec<&workspace::Occurrence> = found.iter().filter(|item| item.page_id == *page_id).collect();
-            let page_title = entry.pages.iter().find(|p| p.page_id == *page_id).map_or(String::new(), |p| p.title.clone());
+            let page_title = entry.pages.iter().find(|p| p.page_id() == *page_id).map_or(String::new(), |p| p.title().to_owned());
             // Words the index counts that the title's pattern does not (punctuation inside a title): the page itself.
             let fallback = workspace::Occurrence { note: entry.note.clone(), page_id: page_id.clone(), block_id: String::new(), text: title.clone(), kind: "text", item: None };
             if here.is_empty() {

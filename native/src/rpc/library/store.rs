@@ -20,7 +20,7 @@
 //! project plan (its tasks as stored; TypeScript reschedules the plan on
 //! reading, which changes dates, not words) and otherwise left out.
 
-use super::model::{date_page, day_of, lower, norm_path, stem_of, NoteEntry, NoteKey, Outline, ReadNote, Target};
+use super::model::{date_page, day_of, lower, norm_path, stem_of, NoteEntry, NoteKey, Outline, PageEntry, ReadNote, TargetRef};
 use crate::kb;
 use crate::searchstore::SearchStore;
 use rayon::prelude::*;
@@ -104,25 +104,25 @@ impl LinkMirror {
 }
 
 /// `encodeTarget`, interned.
-pub(crate) fn encode_target(to: &Target, strings: &mut kb::Interner) -> kb::Target {
+pub(crate) fn encode_target(to: TargetRef<'_>, strings: &mut kb::Interner) -> kb::Target {
     match to {
-        Target::Page { page_id } => kb::Target::Page(strings.intern(page_id)),
-        Target::File { path, page_id } => kb::Target::File(strings.intern(&norm_path(path)), page_id.as_ref().filter(|id| !id.is_empty()).map(|id| strings.intern(id))),
-        Target::Wiki { note: Some(note), page } => kb::Target::Wiki(Some(strings.intern(&lower(note))), strings.intern(&lower(page))),
-        Target::Wiki { note: None, page } => kb::Target::Wiki(None, strings.intern(&lower(page))),
-        Target::Mention { text } => kb::Target::Mention(super::model::mention_prefixes(text).iter().map(|p| strings.intern(&lower(p))).collect()),
+        TargetRef::Page { page_id } => kb::Target::Page(strings.intern(page_id)),
+        TargetRef::File { path, page_id } => kb::Target::File(strings.intern(&norm_path(path)), page_id.filter(|id| !id.is_empty()).map(|id| strings.intern(id))),
+        TargetRef::Wiki { note: Some(note), page } => kb::Target::Wiki(Some(strings.intern(&lower(note))), strings.intern(&lower(page))),
+        TargetRef::Wiki { note: None, page } => kb::Target::Wiki(None, strings.intern(&lower(page))),
+        TargetRef::Mention { text } => kb::Target::Mention(super::model::mention_prefixes(text).iter().map(|p| strings.intern(&lower(p))).collect()),
     }
 }
 
 /// `encodeTarget` for a lookup: a string the mirror never saw matches nothing (u32::MAX).
-pub(crate) fn lookup_target(to: &Target, strings: &kb::Interner) -> kb::Target {
+pub(crate) fn lookup_target(to: TargetRef<'_>, strings: &kb::Interner) -> kb::Target {
     let get = |s: &str| strings.get(s).unwrap_or(u32::MAX);
     match to {
-        Target::Page { page_id } => kb::Target::Page(get(page_id)),
-        Target::File { path, page_id } => kb::Target::File(get(&norm_path(path)), page_id.as_ref().filter(|id| !id.is_empty()).map(|id| get(id))),
-        Target::Wiki { note: Some(note), page } => kb::Target::Wiki(Some(get(&lower(note))), get(&lower(page))),
-        Target::Wiki { note: None, page } => kb::Target::Wiki(None, get(&lower(page))),
-        Target::Mention { text } => kb::Target::Mention(super::model::mention_prefixes(text).iter().map(|p| get(&lower(p))).collect()),
+        TargetRef::Page { page_id } => kb::Target::Page(get(page_id)),
+        TargetRef::File { path, page_id } => kb::Target::File(get(&norm_path(path)), page_id.filter(|id| !id.is_empty()).map(get)),
+        TargetRef::Wiki { note: Some(note), page } => kb::Target::Wiki(Some(get(&lower(note))), get(&lower(page))),
+        TargetRef::Wiki { note: None, page } => kb::Target::Wiki(None, get(&lower(page))),
+        TargetRef::Mention { text } => kb::Target::Mention(super::model::mention_prefixes(text).iter().map(|p| get(&lower(p))).collect()),
     }
 }
 
@@ -136,11 +136,11 @@ fn encode_note(entry: &NoteEntry, strings: &mut kb::Interner) -> kb::Note {
     }
     let mut note = kb::Note { path: entry.path.as_ref().map(|path| strings.intern(&norm_path(path))), names: names.iter().map(|n| strings.intern(n)).collect(), pages: Vec::with_capacity(entry.pages.len()) };
     for page in &entry.pages {
-        let mut p = kb::Page { id: strings.intern(&page.page_id), title: strings.intern(&lower(&page.title)), ..kb::Page::default() };
-        p.headings = page.headings.iter().map(|h| strings.intern(&lower(&h.text))).collect();
-        for (group, links) in [&page.links, &page.embeds, &page.mentions].into_iter().enumerate() {
-            p.groups[group] = links.iter().map(|link| encode_target(&link.to, strings)).collect();
-        }
+        let mut p = kb::Page { id: strings.intern(page.page_id()), title: strings.intern(&lower(page.title())), ..kb::Page::default() };
+        p.headings = page.headings().map(|h| strings.intern(&lower(h.text))).collect();
+        p.groups[0] = page.links().map(|link| encode_target(link.to, strings)).collect();
+        p.groups[1] = page.embeds().map(|link| encode_target(link.to, strings)).collect();
+        p.groups[2] = page.mentions().map(|link| encode_target(link.to, strings)).collect();
         note.pages.push(p);
     }
     note
@@ -262,9 +262,11 @@ fn read_file(path: &str) -> Option<Read> {
 /// An entry from a reader's note, its pages dated (`nativeRecord`).
 fn entry_of(note: ReadNote, key: NoteKey, path: Option<String>, mtime: f64, size: f64) -> NoteEntry {
     let file_day = day_of(mtime);
-    let mut pages = note.pages;
-    for page in &mut pages {
-        date_page(page, &file_day);
+    // Not collected in place: the wire pages' buffer is several times the size.
+    let mut pages = Vec::with_capacity(note.pages.len());
+    for mut page in note.pages {
+        date_page(&mut page, &file_day);
+        pages.push(PageEntry::pack(&page));
     }
     NoteEntry { note: key, title: note.title, path, mtime, size, pages }
 }
@@ -459,13 +461,20 @@ impl Store {
             pending.push((path.clone(), mtime, size as f64));
         }
         for batch in pending.chunks(512) {
-            let read: Vec<Option<Read>> = batch.par_iter().map(|(path, _, _)| read_file(path)).collect();
+            // Read, dated and packed on every core; kept in order.
+            let read: Vec<Option<(Outline, NoteEntry, Units)>> = batch
+                .par_iter()
+                .map(|(path, mtime, size)| {
+                    let Read { mut note, units } = read_file(path)?;
+                    let mut outline = std::mem::take(&mut note.outline);
+                    outline.pages.shrink_to_fit();
+                    Some((outline, entry_of(note, NoteKey { path: Some(path.clone()), note_id: String::new() }, Some(path.clone()), *mtime, *size), units))
+                })
+                .collect();
             for ((path, mtime, size), read) in batch.iter().zip(read) {
                 match read {
-                    Some(read) => {
-                        let outline = read.note.outline.clone();
-                        let entry = entry_of(read.note, NoteKey { path: Some(path.clone()), note_id: String::new() }, Some(path.clone()), *mtime, *size);
-                        let slot = self.search.put_owned(&read.units);
+                    Some((outline, entry, units)) => {
+                        let slot = self.search.put_owned(&units);
                         let kb = self.links.put(&entry);
                         self.keep(Record { path: path.clone(), mtime: *mtime, size: *size, outline, entry: Arc::new(entry), slot, kb });
                         stats.read += 1;
@@ -573,11 +582,13 @@ impl Store {
                 }
                 continue;
             }
-            for (file, slot) in cached.files.into_iter().zip(slots) {
+            for (mut file, slot) in cached.files.into_iter().zip(slots) {
                 if self.at.contains_key(&file.path) || shard_of(&file.path) != shard as u32 {
                     self.search.forget(slot);
                     continue;
                 }
+                file.entry.pages.shrink_to_fit();
+                file.outline.pages.shrink_to_fit();
                 let kb = self.links.put(&file.entry);
                 self.at.insert(file.path.clone(), self.records.len());
                 self.records.push(Some(Record { path: file.path, mtime: file.mtime, size: file.size, outline: file.outline, entry: Arc::new(file.entry), slot, kb }));
@@ -621,6 +632,14 @@ impl Store {
             }
         }
         self.dirty.clear();
+    }
+
+    /// Takes the entries and the link mirror out, for the heap profile (tests.rs).
+    #[cfg(test)]
+    pub(super) fn take_parts(&mut self) -> (Vec<Arc<NoteEntry>>, Vec<Outline>, LinkMirror) {
+        let entries = self.records.iter_mut().flatten().map(|r| std::mem::replace(&mut r.entry, Arc::new(NoteEntry { note: NoteKey::default(), title: String::new(), path: None, mtime: 0.0, size: 0.0, pages: Vec::new() }))).collect();
+        let outlines = self.records.iter_mut().flatten().map(|r| std::mem::take(&mut r.outline)).collect();
+        (entries, outlines, std::mem::take(&mut self.links))
     }
 
     /// (notes, bytes) the search store holds (benchmarks).
