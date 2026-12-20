@@ -287,24 +287,49 @@ function wordId(word: string): number {
  */
 export interface SearchIndex {
   units: SearchUnit[];
+  /** The table the word ids are numbers in. */
+  table: WordTable;
   words: Uint32Array;
   starts: Uint32Array;
   postings: Uint32Array;
 }
 
-/** Scratch space for `buildIndex`, grown as needed and reused: one (word, unit) pair per slot. */
+/**
+ * A table of words and their numbers, and the packed index of a note's
+ * texts in it. This module has its own (`SCRIPT_TABLE`); the Bun process
+ * puts a native one in front (`setWordTable`: `bun/native.ts`, Rust),
+ * which does the same several times faster. Every index keeps the table
+ * it was built in, so indexes of both kinds can be searched side by side.
+ */
+export interface WordTable {
+  readonly name: string;
+  /** The packed index of a note's unit texts, in order. */
+  index(texts: string[]): { words: Uint32Array; starts: Uint32Array; postings: Uint32Array };
+  /** A word's id, or -1 when no index holds it. */
+  wordId(word: string): number;
+  /** How many words the table holds (ids are 0 up to this). */
+  wordCount(): number;
+  /** The word an id stands for. */
+  word(id: number): string;
+  /** The ids from `from` on whose word contains `part`. */
+  wordsContaining(part: string, from: number): ArrayLike<number>;
+  /** Many notes' indexes at once (a native table does them on every core). */
+  indexMany?(notes: string[][]): { words: Uint32Array; starts: Uint32Array; postings: Uint32Array }[];
+}
+
+/** Scratch space for the script table's `index`, grown as needed and reused: one (word, unit) pair per slot. */
 let pairs = new Float64Array(4096);
 
 /** Units per note an index can number (pairs are packed as word * UNIT_SPAN + unit). */
 const UNIT_SPAN = 2 ** 21;
 
-export function buildIndex(units: SearchUnit[]): SearchIndex {
-  if (units.length >= UNIT_SPAN) return buildIndexSlow(units);
+function packTexts(texts: string[]): { words: Uint32Array; starts: Uint32Array; postings: Uint32Array } {
+  if (texts.length >= UNIT_SPAN) return packTextsSlow(texts);
   // Every (word, unit) pair as one number, sorted natively: the words come
   // out ascending, each with its units ascending; repeats sit side by side.
   let count = 0;
-  for (let unit = 0; unit < units.length; unit += 1) {
-    for (const word of words(units[unit]!.text)) {
+  for (let unit = 0; unit < texts.length; unit += 1) {
+    for (const word of words(texts[unit]!)) {
       if (count === pairs.length) {
         const grown = new Float64Array(pairs.length * 2);
         grown.set(pairs);
@@ -351,15 +376,15 @@ export function buildIndex(units: SearchUnit[]): SearchIndex {
   }
   starts[distinctWords] = at;
   if (pairs.length > 1 << 20) pairs = new Float64Array(4096); // let a huge note's scratch go
-  return { units, words: ids, starts, postings };
+  return { words: ids, starts, postings };
 }
 
-/** The same index for a note of two million units or more (never seen; kept correct). */
-function buildIndexSlow(units: SearchUnit[]): SearchIndex {
+/** The same for a note of two million units or more (never seen; kept correct). */
+function packTextsSlow(texts: string[]): { words: Uint32Array; starts: Uint32Array; postings: Uint32Array } {
   const lists = new Map<number, number[]>();
   let total = 0;
-  units.forEach((unit, index) => {
-    for (const word of new Set(words(unit.text))) {
+  texts.forEach((text, index) => {
+    for (const word of new Set(words(text))) {
       const id = wordId(word);
       const list = lists.get(id);
       if (list) list.push(index);
@@ -376,7 +401,53 @@ function buildIndexSlow(units: SearchUnit[]): SearchIndex {
     for (const unit of lists.get(id)!) postings[at++] = unit;
   });
   starts[ids.length] = at;
-  return { units, words: Uint32Array.from(ids), starts, postings };
+  return { words: Uint32Array.from(ids), starts, postings };
+}
+
+/** This module's own word table (the view always uses it). */
+export const SCRIPT_TABLE: WordTable = {
+  name: "script",
+  index: packTexts,
+  wordId: (word) => WORD_IDS.get(word) ?? -1,
+  wordCount: () => WORD_LIST.length,
+  word: (id) => WORD_LIST[id] ?? "",
+  wordsContaining(part, from) {
+    const out: number[] = [];
+    for (let id = from; id < WORD_LIST.length; id += 1) if (WORD_LIST[id]!.includes(part)) out.push(id);
+    return out;
+  },
+};
+
+let defaultTable: WordTable = SCRIPT_TABLE;
+
+/** The table new indexes are built in (null: this module's own). */
+export function setWordTable(table: WordTable | null): void {
+  defaultTable = table ?? SCRIPT_TABLE;
+}
+
+export function wordTable(): WordTable {
+  return defaultTable;
+}
+
+export function buildIndex(units: SearchUnit[], table: WordTable = defaultTable): SearchIndex {
+  return { units, table, ...table.index(units.map((unit) => unit.text)) };
+}
+
+/** Indexes for many notes' units, the same as `buildIndex` on each, in one go where the table can. */
+/** Each unit's words, as the index holds them (for tests: what was indexed). */
+export function unitWords(index: SearchIndex): string[][] {
+  const out: string[][] = index.units.map(() => []);
+  for (let i = 0; i < index.words.length; i += 1) {
+    const word = index.table.word(index.words[i]!);
+    for (let at = index.starts[i]!; at < index.starts[i + 1]!; at += 1) out[index.postings[at]!]!.push(word);
+  }
+  return out.map((list) => list.sort());
+}
+
+export function buildIndexes(notes: SearchUnit[][], table: WordTable = defaultTable): SearchIndex[] {
+  if (!table.indexMany || notes.length < 2) return notes.map((units) => buildIndex(units, table));
+  const packed = table.indexMany(notes.map((units) => units.map((unit) => unit.text)));
+  return notes.map((units, i) => ({ units, table, ...packed[i]! }));
 }
 
 /**
@@ -386,29 +457,49 @@ function buildIndexSlow(units: SearchUnit[]): SearchIndex {
  * looks through; words learnt since are checked when next asked.
  */
 interface WordMatch {
-  /** How many of `WORD_LIST` have been checked. */
+  /** How many of the table's words have been checked. */
   scanned: number;
   hits: Uint8Array;
 }
-const wordMatches = new Map<string, WordMatch>();
+const wordMatches = new Map<WordTable, Map<string, WordMatch>>();
 
-function matchingWords(word: string): Uint8Array {
-  let match = wordMatches.get(word);
+function matchingWords(table: WordTable, word: string): Uint8Array {
+  let byWord = wordMatches.get(table);
+  if (!byWord) wordMatches.set(table, (byWord = new Map()));
+  let match = byWord.get(word);
   if (!match) {
-    if (wordMatches.size >= 64) wordMatches.clear();
+    if (byWord.size >= 64) byWord.clear();
     match = { scanned: 0, hits: new Uint8Array(0) };
-    wordMatches.set(word, match);
+    byWord.set(word, match);
   }
-  if (match.scanned < WORD_LIST.length) {
-    if (match.hits.length < WORD_LIST.length) {
-      const grown = new Uint8Array(Math.max(WORD_LIST.length, match.hits.length * 2));
+  const count = table.wordCount();
+  if (match.scanned < count) {
+    if (match.hits.length < count) {
+      const grown = new Uint8Array(Math.max(count, match.hits.length * 2));
       grown.set(match.hits);
       match.hits = grown;
     }
-    for (let id = match.scanned; id < WORD_LIST.length; id += 1) if (WORD_LIST[id]!.includes(word)) match.hits[id] = 1;
-    match.scanned = WORD_LIST.length;
+    const found = table.wordsContaining(word, match.scanned);
+    for (let i = 0; i < found.length; i += 1) match.hits[found[i]!] = 1;
+    match.scanned = count;
   }
   return match.hits;
+}
+
+/** Whole-word ids already looked up, per table (an id never changes once given). */
+const knownIds = new Map<WordTable, Map<string, number>>();
+
+function idOf(table: WordTable, word: string): number {
+  let known = knownIds.get(table);
+  if (!known) knownIds.set(table, (known = new Map()));
+  const cached = known.get(word);
+  if (cached !== undefined) return cached;
+  const id = table.wordId(word);
+  if (id !== -1) {
+    if (known.size >= 256) known.clear();
+    known.set(word, id);
+  }
+  return id;
 }
 
 /** Where word id `id` is in a note's sorted `words`, or -1. */
@@ -437,11 +528,11 @@ function candidates(index: SearchIndex, query: string, options: SearchOptions): 
       for (let at = index.starts[i]!; at < index.starts[i + 1]!; at += 1) found.add(index.postings[at]!);
     };
     if (options.wholeWord) {
-      const id = WORD_IDS.get(word);
-      const i = id === undefined ? -1 : findWord(index, id);
+      const id = idOf(index.table, word);
+      const i = id === -1 ? -1 : findWord(index, id);
       if (i !== -1) take(i);
     } else {
-      const hits = matchingWords(word);
+      const hits = matchingWords(index.table, word);
       for (let i = 0; i < index.words.length; i += 1) if (hits[index.words[i]!]) take(i);
     }
     const previous: Set<number> | undefined = result;

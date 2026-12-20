@@ -8,6 +8,10 @@ export default {
     version: "0.1.0",
     description: "Notes with diagrams, saved as standalone HTML with the document JSON embedded.",
   },
+  scripts: {
+    // Builds native/noter_native.node when Rust is installed (scripts/build-native.ts).
+    preBuild: "scripts/build-native.ts",
+  },
   build: {
     // Release builds (`--env=canary|stable`) also write update artifacts;
     // keep them under build/ (ignored by git) rather than a top-level folder.
@@ -37,6 +41,10 @@ export default {
       },
     },
     copy: {
+      // The native search indexer (native/, Rust), built by the preBuild
+      // script below; without Rust it is missing and the app indexes in
+      // script (electrobun logs that it could not copy it).
+      "native/noter_native.node": "bun/noter_native.node",
       "src/mainview/index.html": "views/mainview/index.html",
       "src/mainview/index.css": "views/mainview/index.css",
       "src/mainview/search.css": "views/mainview/search.css",
