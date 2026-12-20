@@ -476,13 +476,14 @@ scenario("Row 10: the planner leaves the tabs and the explorer on screen; a page
   await t.shot("row10-planner");
   // A tab click works while the planner is open. (The plan's tab is the
   // one in front now: with many notes open it is not the last one.)
-  const planTabIndex = [...tabs.querySelectorAll<HTMLElement>("[role=tab]")].findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+  const planNote = tabs.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.dataset.note ?? "";
   const other = [...tabs.querySelectorAll<HTMLElement>("[role=tab]")].find((tab) => tab.getAttribute("aria-selected") !== "true")!;
   await t.click(other);
   await t.waitFor(() => !visible(planner) || null, 3000, "the planner to give way to the other tab");
   // Back to the plan's tab: the planner shows again, then a click on its page in the explorer leaves it.
-  const planTab = [...tabs.querySelectorAll<HTMLElement>("[role=tab]")][planTabIndex]!;
-  await t.click(planTab);
+  const planTab = () => tabs.querySelector<HTMLElement>(`[role=tab][data-note="${planNote}"]`);
+  await t.click(await t.waitFor(planTab, 2000, "the plan's tab"));
+  await t.waitFor(() => planTab()?.getAttribute("aria-selected") === "true" || null, 3000, "the plan's tab in front");
   await sleep(400);
   if (!visible(planner)) {
     await t.click("#tb-menu-project");
