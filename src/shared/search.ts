@@ -593,7 +593,9 @@ function makeMatcher(query: string, options: SearchOptions): Matcher | { error: 
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) && ranges.length < 1000) {
       if (match[0].length === 0) {
-        pattern.lastIndex += 1; // an empty match would loop forever
+        // Past the empty match by a whole character: one code unit into a surrogate pair,
+        // a `u` pattern starts at the pair again and matched empty there for ever.
+        pattern.lastIndex = match.index + ((text.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
         continue;
       }
       ranges.push([match.index, match.index + match[0].length]);
