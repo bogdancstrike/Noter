@@ -93,7 +93,7 @@ async function child(mode: string, root: string, cache: string): Promise<void> {
     return { ms: best, hits };
   };
   find("warm up");
-  // The Noter vault's words are common English (test/helpers/sitecorpus.ts); its titles carry the note's number.
+  // The Noter vault's words are common English (test/helpers/notecorpus.ts); its titles carry the note's number.
   const [rare, often, piece, pattern] = noter ? ["1234", "the", "wat", "wat[a-z]+r"] : ["kernel", "note", "term1", "term1[0-9]+x"];
   const word = find(rare!);
   const common = find(often!);

@@ -205,9 +205,7 @@ finale() {
   feature "▦" "Plans & boards" "timelines, Gantt, kanban, bases (tables you filter and group)"
   feature "⬡" "Knowledge graph" "links, backlinks, local graph; smooth with 100k notes"
   feature "⌕" "Find in notes" "the whole vault in milliseconds; regex; replace across files"
-  feature "▤" "Analytics" "words over time, activity, the health of your links"
   feature "⇄" "Import & export" "Word, Excel, PDF, RTF, CSV, Markdown, MS Project"
-  feature "◎" "Publish" "a website or knowledge base: to a folder, or live on localhost"
 
   rule "First keys"
   key "Ctrl+Shift+P" "command palette: every action by name"
@@ -326,7 +324,7 @@ ok "Bun $(bun --version 2>/dev/null)"
 cargo_bin="$(command -v cargo 2>/dev/null || true)"
 if [ -z "$cargo_bin" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then cargo_bin="$HOME/.cargo/bin/cargo"; fi
 if [ -n "$cargo_bin" ]; then
-  ok "Rust $("$cargo_bin" --version 2>/dev/null | cut -d' ' -f2) ${dim}(search, file formats, graphs and the website builder run natively)${plain}"
+  ok "Rust $("$cargo_bin" --version 2>/dev/null | cut -d' ' -f2) ${dim}(search, file formats and graphs run natively)${plain}"
 else
   warn "no Rust toolchain: Noter still works, in script only (same results, slower). ${dim}https://rustup.rs${plain}"
 fi
@@ -361,7 +359,7 @@ if printf '%s\n' "$listing" | grep -q "noter_native.node"; then
   ok "the ${rust}Rust${plain} native module ${dim}($(size_of noter_native.node))${plain}"
   printf '     %s├─%s search index, Find in notes      %s├─%s Markdown and note reader\n' "$dim" "$plain" "$dim" "$plain"
   printf '     %s├─%s Word, Excel, PDF, RTF, CSV, zip  %s├─%s vault walk, Replace across files\n' "$dim" "$plain" "$dim" "$plain"
-  printf '     %s└─%s website and knowledge base       %s└─%s knowledge graph\n' "$dim" "$plain" "$dim" "$plain"
+  printf '     %s└─%s knowledge graph\n' "$dim" "$plain"
 else
   warn "built without Rust: everything works in script (same results, slower). ${dim}https://rustup.rs${plain}"
 fi

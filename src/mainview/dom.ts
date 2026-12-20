@@ -92,7 +92,7 @@ export function panel(id: string, title: string, ...children: (HTMLElement | nul
 
 /**
  * The one way out of a full-screen view (Settings, Documentation,
- * Analytics, the graph, the planner, the studio): an × at the top right,
+ * the graph, the planner, the studio): an × at the top right,
  * "Close (Esc)". `what` names the view for a screen reader.
  */
 export function viewClose(what: string, onClick: () => void): HTMLButtonElement {

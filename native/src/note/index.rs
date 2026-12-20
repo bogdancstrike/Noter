@@ -583,17 +583,9 @@ pub fn index_doc<'b>(doc: &'b J<'b>, path: &str, units_in_json: bool) -> R<(Stri
     let pages = list(doc.get("pages"));
     let units = doc_units(pages)?;
 
-    // Words per page id, and the `[[…]]` texts per block id, from the units.
-    let mut words: HashMap<&str, usize> = HashMap::default();
+    // The `[[…]]` texts per block id, from the units.
     let mut plain_by_block: HashMap<&str, Vec<&str>> = HashMap::default();
-    let mut scratch = Vec::with_capacity(64);
     for unit in &units {
-        let page_id = id_of(&pages[unit.page]);
-        if unit.kind != "comment" {
-            let mut count = 0;
-            crate::each_word(&unit.text, &mut scratch, |_| count += 1);
-            *words.entry(page_id).or_default() += count;
-        }
         if let Some(block) = unit.block_id.filter(|id| !id.is_empty()) {
             if unit.text.contains("[[") {
                 plain_by_block.entry(block).or_default().push(&unit.text);
@@ -786,20 +778,8 @@ pub fn index_doc<'b>(doc: &'b J<'b>, path: &str, units_in_json: bool) -> R<(Stri
         write_links(&mut out, &mentions);
         out.push_str(",\"embeds\":");
         write_links(&mut out, &embeds);
-        let (mut open, mut resolved) = (0, 0);
-        for thread in list(page.get("threads")) {
-            if !list(thread.get("comments")).is_empty() {
-                if thread.get("resolved").is_some_and(J::truthy) {
-                    resolved += 1;
-                } else {
-                    open += 1;
-                }
-            }
-        }
-        out.push_str(&format!(",\"threads\":{{\"open\":{open},\"resolved\":{resolved}}},\"features\":"));
+        out.push_str(",\"features\":");
         out.push_str(&features);
-        out.push_str(",\"words\":");
-        out.push_str(&words.get(page_id).copied().unwrap_or(0).to_string());
         out.push('}');
         trail.push((page_id, title));
     }

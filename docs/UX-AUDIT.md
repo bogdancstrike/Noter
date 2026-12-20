@@ -21,7 +21,7 @@ with many block types (and hovered, and scrolled), the explorer's "+"
 menu, the File and View menus, the right-click menus of a block, a page
 row and a tab, the `/` picker, the command palette, Find in notes (with
 Replace, its preview, nothing found and no query), the find bar, the
-Rename, Keyboard shortcuts, Export, Page setup and template dialogs, every Settings section, Documentation, the graph, Analytics,
+Rename, Keyboard shortcuts, Export, Page setup and template dialogs, every Settings section, Documentation, the graph, Analytics (removed in 143),
 the planner, a Kanban board, a diagram, a drawing page, a comment, split
 view, a narrow document area (the sidebar dragged to its widest, ≈720
 px) and a wide one (the sidebar hidden). Each step
@@ -176,7 +176,7 @@ scrolling and keeps every verb one level deep.
 **Done.** `platformMenu(…, { compact })` (itemactions.ts): ten entries —
 Open, Open to the side, Show in graph, Copy link, Rename, New ›, Move and
 copy › (up/down/in/out, Duplicate, Copy, Paste, Move into…), Export ›
-(the branch export, Import into it, Publish…), More › (graphs, analytics,
+(the branch export, Import into it, Publish… (removed in 144)), More › (graphs, analytics (removed in 143),
 Find/Replace, directory and print settings, plugins), Delete. "Open local
 graph" is gone (Show in graph covers it). Checked by the e2e scenario
 "Platform: a page row's menu is short…" (no scroll, order, Delete last).
@@ -234,7 +234,7 @@ after-light-70-diagram).
 **Problem.** Settings, Documentation and Analytics had a "Close" text
 button, the planner and the studio a primary "Done", the graph an ×.
 **Change (decided).** One pattern: an × icon button at the top right of
-every full-screen view (Settings, Documentation, Analytics, graph,
+every full-screen view (Settings, Documentation, Analytics (removed in 143), graph,
 planner, studio), tooltip "Close (Esc)", and Esc closes the view
 (`viewClose()` in dom.ts, `.view__close` in index.css). **Accepted when**
 each view has exactly one ×, at its top right, no "Close"/"Done" text
@@ -284,7 +284,7 @@ is a 15 px title with no rule; the body has no stray first/last margin;
 the footer is a quiet band with buttons 8 px apart (`.modal__actions`
 groups them when the foot also holds a hint); tick boxes keep their own
 size; selects are drawn by the theme; a button beside a field (Choose…,
-Manage presets…) is as tall as the field; Publish no longer leaves empty
+Manage presets…) is as tall as the field; Publish (removed in 144) no longer leaves empty
 grid slots (status, actions) as a blank band above its footer. Popovers (menus, autocomplete,
 date picker, formatting bar) share the smaller `--radius-menu`.
 **Accepted when** the UI tour's dialog checks pass in both themes:

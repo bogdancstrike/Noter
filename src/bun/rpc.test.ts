@@ -1,8 +1,8 @@
 /**
  * The RPC handlers kept beside their modules and spread into bun/index.ts:
  * vaultrpc.ts (Markdown vaults, JSON Canvas, the vault explorer),
- * workspacerpc.ts (the workspace index), replacerpc.ts (Replace across
- * notes and link-safe rename, on disk) and publishrpc.ts (static site).
+ * workspacerpc.ts (the workspace index) and replacerpc.ts (Replace across
+ * notes and link-safe rename, on disk).
  *
  * The library is the scratch home's ~/Noter (the default vault folder),
  * filled here with a few notes that link to one another.
@@ -17,7 +17,6 @@ import { allMatchIds, noteEditOf, type ReplaceSpec } from "../shared/replaceplan
 import { toHtml } from "../shared/serialize";
 import type { DocPage, NoterDoc } from "../shared/types";
 import { library } from "./library";
-import { publishHandlers } from "./publishrpc";
 import { replaceHandlers } from "./replacerpc";
 import { vaultHandlers } from "./vaultrpc";
 import { workspaceHandlers } from "./workspacerpc";
@@ -188,11 +187,7 @@ describe("workspace handlers", () => {
     expect(graph.edges.length).toBeGreaterThanOrEqual(2);
   });
 
-  test("stats, activity and page facts cover the library", () => {
-    const stats = workspaceHandlers.workspaceStats({ refs: [] });
-    expect(JSON.stringify(stats)).toContain("Target page");
-    const activity = workspaceHandlers.workspaceActivity({});
-    expect(activity.from).not.toBe("");
+  test("page facts cover the library", () => {
     const pages = workspaceHandlers.workspacePages({ refs: [] }).pages;
     expect(pages.map((page: { title: string }) => page.title)).toEqual(expect.arrayContaining(["Target page", "Other", "Links", "gamma"]));
     expect(workspaceHandlers.workspacePages({ refs: undefined as never }).pages.length).toBe(pages.length);
@@ -344,29 +339,6 @@ describe("replace handlers", () => {
       rmSync(join(NOTER, "linker.md"));
       library.refresh(0);
     }
-  });
-});
-
-describe("publish handler", () => {
-  test("writes the site into the folder given or picked; a cancel writes nothing", async () => {
-    const folder = join(scratch, "site");
-    const files = [{ path: "index.html", content: "<h1>Hi</h1>" }];
-    const result = await publishHandlers.publishSite({ files, folder });
-    expect(result).toMatchObject({ cancelled: false, folder, files: 1 });
-    expect(readFileSync(join(folder, "index.html"), "utf8")).toBe("<h1>Hi</h1>");
-
-    const picked = join(scratch, "site2");
-    dialogs.open.push([picked]);
-    expect((await publishHandlers.publishSite({ files: "nonsense" as never })).files).toBe(0);
-    expect(await publishHandlers.publishSite({ files })).toEqual({ cancelled: true, folder: null, files: 0, bytes: 0, removed: 0, message: "" });
-  });
-
-  test("a folder that cannot be written says why", async () => {
-    const blocker = join(scratch, "site-blocker");
-    writeFileSync(blocker, "x");
-    const result = await publishHandlers.publishSite({ files: [{ path: "index.html", content: "x" }], folder: join(blocker, "inner") });
-    expect(result.cancelled).toBe(true);
-    expect(result.message).not.toBe("");
   });
 });
 

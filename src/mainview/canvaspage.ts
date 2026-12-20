@@ -8,6 +8,7 @@ import type { CanvasBlock, CanvasScene, DocPage, NoterDoc } from "../shared/type
 import { h, menuAt, toast } from "./dom";
 import { platformMenu } from "./itemactions";
 import { registerItemReveal } from "./reveal";
+import { viewUrl } from "../shared/viewurl";
 import { clearSelection, select, selectionSource } from "./selection";
 import { svgToPng } from "./raster";
 import { activeNote, begin, edit, paint, rpc, state, typed, type Session } from "./state";
@@ -36,7 +37,8 @@ import { currentTheme, onThemeChange } from "./theme";
  * frame. See docs/CANVAS.md.
  */
 
-const VIEW_URL = "views://canvasview/index.html";
+/** Electrobun's `views://canvasview/index.html`, or the same page under Tauri (shared/viewurl.ts). */
+const VIEW_URL = viewUrl("canvasview/index.html");
 const SPELL_PAUSE = 1500;
 
 /** Where a scene that is showing came from: one load of one block of one note. */

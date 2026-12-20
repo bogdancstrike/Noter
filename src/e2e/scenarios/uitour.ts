@@ -324,7 +324,7 @@ function tour(theme: Theme): void {
     await closesOneWay(t, "#docs-page", "Documentation");
   });
 
-  scenario(`UI tour: ${theme} graph and analytics`, async (t) => {
+  scenario(`UI tour: ${theme} graph`, async (t) => {
     await closePopups(t);
     await setTheme(t, theme);
     await richPage(t);
@@ -332,10 +332,6 @@ function tour(theme: Theme): void {
     await sleep(1500);
     await shot(t, theme, "50-graph");
     await closesOneWay(t, ".graph", "the graph");
-    await command(t, "Analytics");
-    await sleep(1000);
-    await shot(t, theme, "51-analytics");
-    await closesOneWay(t, "#analytics-page", "Analytics");
   });
 
   scenario(`UI tour: ${theme} planner and kanban`, async (t) => {

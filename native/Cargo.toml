@@ -6,7 +6,7 @@ publish = false
 description = "Noter's native modules: the search indexer and the file formats (zip, .docx, .xlsx, .csv, .rtf, .pdf), loaded by the Bun process through Node-API."
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 napi = { version = "2", default-features = false, features = ["napi4"] }
@@ -24,7 +24,9 @@ ryu-js = "1"
 memchr = "2"
 # The site builder and renderer (src/render, src/site)
 unicode-normalization = "0.1"
-url = "2"
+# The back end's RPC handlers (src/rpc): names sorted as `localeCompare` and `Intl.Collator` sort them
+icu_collator = "2"
+libc = "0.2"
 
 [build-dependencies]
 napi-build = "2"

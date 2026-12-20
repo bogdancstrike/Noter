@@ -840,7 +840,7 @@ async function goToComment(): Promise<void> {
 
 /**
  * Brings the comments margin forward at a page's threads (anchored to
- * `blockId`, else the page's first): what Find in notes and Analytics do
+ * `blockId`, else the page's first): what Find in notes does
  * after Reveal has opened the page, so a hit in a comment shows the
  * comment, not only the words it is on. `matching` picks the thread
  * whose remarks hold that text, when given.

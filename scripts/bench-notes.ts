@@ -4,11 +4,9 @@
  * (native/src/note/, src/bun/notenative.ts), the way the app reads them:
  *
  * - index: the workspace store indexing a vault of N notes cold
- *   (test/helpers/sitecorpus.ts `generatedVault`, five pages a note);
+ *   (test/helpers/notecorpus.ts `generatedVault`, five pages a note);
  * - open: one very large note (thousands of blocks, pictures; ~30 MB)
- *   read with `readDoc`, as File › Open does;
- * - site: a knowledge base built from a folder of N notes on disk (the
- *   notes read with `readForImport`, then built; site/sitebuild.ts).
+ *   read with `readDoc`, as File › Open does.
  *
  *   bun scripts/bench-notes.ts                          the table
  *   bun scripts/bench-notes.ts --only index --notes 20000
@@ -23,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildNative } from "./build-native";
-import { generatedVault } from "../test/helpers/sitecorpus";
+import { generatedVault } from "../test/helpers/notecorpus";
 import { emptyDoc, image } from "../src/shared/document";
 import { toHtml } from "../src/shared/serialize";
 
@@ -95,16 +93,6 @@ async function one(task: string, engine: string, count: number): Promise<void> {
     console.log(JSON.stringify({ task, engine, count: 1, ms: Math.round((performance.now() - t) / runs), peakMb: peakBytes(), detail }));
     return;
   }
-  if (task === "site") {
-    const { buildSelection } = await import("../src/bun/sitebuild");
-    const root = vault(count);
-    const t = performance.now();
-    const result = await buildSelection({ refs: [{ kind: "folder", path: root }] } as never, { knowledgeBase: true, builtAt: BUILT_AT.toISOString() } as never);
-    const files = result.built?.files.length ?? 0;
-    detail = `${files} files, ${result.warnings.length} warnings`;
-    console.log(JSON.stringify({ task, engine, count, ms: Math.round(performance.now() - t), peakMb: peakBytes(), detail }));
-    return;
-  }
   void started;
   throw new Error(`no task ${task}`);
 }
@@ -136,7 +124,7 @@ if (import.meta.main) {
   else {
     const only = arg("--only");
     const sizes = (arg("--notes") ?? "").split(",").filter(Boolean).map(Number);
-    const all: [string, number][] = [["index", 2000], ["index", 20000], ["index", 100000], ["open", 1], ["site", 20000]];
+    const all: [string, number][] = [["index", 2000], ["index", 20000], ["index", 100000], ["open", 1]];
     await table(all.filter(([task, count]) => (!only || task === only) && (!sizes.length || task === "open" || sizes.includes(count))));
   }
 }

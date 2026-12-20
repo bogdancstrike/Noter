@@ -237,23 +237,6 @@ These settings are remembered. If your system asks for reduced motion, the layou
 - Click a dot to go to that page; **Open in graph view** shows the same pages in the live graph.
 - Selecting pages in the sidebar and choosing **Create a graph from them** makes a graph page of them and their sub-pages.`,
     },
-    {
-      id: "analytics",
-      title: "Analytics",
-      body: `**View › Analytics**, the palette (*Analytics*, *Activity map*, *Network insights*, *Vault health*), or **Analytics for these** on a selection opens a dashboard over the document area. A chip shows its scope: the whole vault or what you chose.
-
-| Tab | Shows |
-| --- | --- |
-| **Overview** | Notes, pages, words, links, tags and orphans with their trend; words over time; pages created and updated per week; top tags; the most linked pages |
-| **Activity** | A calendar of the last year, darker on busier days; streaks and the busiest day |
-| **Network** | Clusters of pages that link to each other, gaps between clusters (ideas to connect), hubs and bridges |
-| **Health** | A score out of 100 and lists: orphans, broken links, untagged, empty, stale (not updated for a number of days you choose) and duplicate titles |
-
-Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or the **×** at the top right returns to the note. Everything is computed on this computer.
-
-To keep a piece of it in a page, add an **Analytics block** (**/ › Analytics**, under *Visuals*). Its bar picks the scope (**This note** or **Whole vault**) and the section: **Overview** (pages, words, links, tags and orphans, each with its 26-week trend), **Activity** (the year's calendar, smaller) or **Health** (the score and what each check found). **Open Analytics** opens the full dashboard on the same pages and tab. The numbers are live in Noter; the saved file, a PDF, Word and Markdown get a dated snapshot of the note's own numbers (a whole-vault block is named there instead, as one note cannot know the vault).`,
-      screenshot: { name: "analytics-overview", caption: "Analytics for a whole vault: totals with their trend, words over time, pages per week, top tags and the most linked pages." },
-    },
   ],
 };
 
@@ -417,7 +400,6 @@ You can also point the **Files** tab at an Obsidian vault ([Settings › Files](
       body: `From a page's menu in the sidebar (**Export and import ›**), or **Export…** with several pages selected:
 
 - **Export this page and everything under it**: as a Markdown folder, one Markdown file, a note of its own (\`.noter.html\`, with this page at the top), a PDF or a Word document, with an [export preset](doc:import-export/presets). This is how to export a directory recursively.
-- **Publish as a static site…**: the pages as a documentation website. See [Publish as a static site](doc:import-export/static-site).
 - **Import into it…**: a folder of Markdown (it becomes a directory under the page), a Markdown file, another Noter note (all its pages, in their tree) or a JSON Canvas. The pages land under the page you chose, as one undo step.`,
     },
     {
@@ -436,21 +418,6 @@ You can also point the **Files** tab at an Obsidian vault ([Settings › Files](
 - **Header and footer**: three slots each (left, centre, right) with tokens \`{title}\` \`{page}\` \`{pages}\` \`{date}\` \`{author}\` \`{project}\`. *{project}* is the note an exported branch came from. The cover has neither.
 - **PDF** gets everything. **Word** gets the page, fonts, colours, the cover text, a contents page and the header and footer (page numbers as Word fields); the logo, watermark, numbered headings and the theme's decorations are PDF and HTML only. **Markdown** ignores the theme.
 - *File › Export with a preset…* (also in the palette) exports the whole note this way.`,
-    },
-    {
-      id: "static-site",
-      title: "Publish as a static site",
-      body: `Turn notes into a documentation website, much like MkDocs. Select pages (each comes with everything under it) or notes, right-click, **Publish as a static site…**; or run *File: Publish this note as a static site…* in the palette.
-
-The dialog asks for the site title, the theme (**Docs**, **Book**, **Minimal**, or the look of an export preset), whether to include subpages, and the output folder. **Publish** writes:
-
-- \`index.html\`, a home page with the contents, and one page per page as \`<folder>/<page>/index.html\`, the page tree as folders;
-- on every page: the navigation tree on the left, *On this page* (its headings) on the right, breadcrumbs, previous and next;
-- a search box (press \`/\`), light and dark (follows the system, with a toggle);
-- links between pages as links between the site's pages; pictures and the cached pictures of Mermaid, PlantUML, C4 and Excalidraw drawings as files under \`assets/media\`;
-- \`site.json\`, the list of what was written.
-
-The site is self-contained: no web fonts, no CDN, no trackers; it works offline and opened straight from disk. Publishing again into the same folder updates it and removes pages that are gone. A folder that has other files is only written to after you confirm. When it is done, **Open in browser** shows it.`,
     },
     {
       id: "json-canvas",

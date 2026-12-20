@@ -12,12 +12,10 @@ import {
   flushWorkspace,
   noteKeyOf,
   startWorkspaceSync,
-  workspaceActivity,
   workspaceGraph,
   workspaceOccurrences,
   workspacePages,
   workspaceSearch,
-  workspaceStats,
 } from "./workspace";
 
 ensureHosts();
@@ -53,10 +51,6 @@ test("a query first sends every open note the index has not seen, then answers f
 
   const graph = await workspaceGraph({ refs: [] });
   expect(graph.nodes.length).toBeGreaterThan(0);
-  const stats = await workspaceStats({ refs: [] });
-  expect(stats).toBeTruthy();
-  const activity = await workspaceActivity();
-  expect(activity).toHaveProperty("days");
   const found = await workspaceOccurrences({ note: noteKeyOf(fruit), pageId: fruit.doc.pages[0]!.id }, { text: true });
   expect(found).toHaveProperty("occurrences");
   expect(backend.callsTo("workspaceOccurrences")[0]).toMatchObject({ text: true });

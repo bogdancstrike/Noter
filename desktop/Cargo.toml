@@ -1,0 +1,34 @@
+[package]
+name = "noter-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Noter on Tauri: the same view pages over the system WebKit, with the Rust back end (native/src/rpc) in place of the Bun process."
+
+# Its own workspace: `bun scripts/build-native.ts` (native/) never builds it,
+# and it needs the WebKitGTK dev packages native/ does not (docs/TAURI-MIGRATION.md).
+[workspace]
+
+[[bin]]
+name = "noter-tauri"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+noter-native = { path = "../native" }
+# The native crate is also Bun's Node-API module: in a program of its own its
+# Node-API calls are looked up at run time (never called here), not linked.
+napi = { version = "2", default-features = false, features = ["napi4", "dyn-symbols"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true
