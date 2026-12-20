@@ -1570,10 +1570,10 @@ scenario("Row 18: File › Open a JSON Canvas makes a diagram; File › Export J
 });
 
 /* ------------------------------------------------------------------ *
- * Row 71: export presets and the static site
+ * Row 71: export presets
  * ------------------------------------------------------------------ */
 
-scenario("Row 71: Settings › Export presets with a live preview; Export with a preset writes a PDF; Publish as a static site", async (t) => {
+scenario("Row 71: Settings › Export presets with a live preview; Export with a preset writes a PDF", async (t) => {
   await onePane(t);
   await sampleNote(t);
   await settingsAt(t, "Export");
@@ -1604,20 +1604,6 @@ scenario("Row 71: Settings › Export presets with a live preview; Export with a
   }
   t.expect(pdf, "a PDF written");
   t.expect(((await t.file(`exports/${pdf}`)).text ?? "").startsWith("%PDF"), "it is a PDF");
-  // Publish as a static site into ~/site.
-  await t.answerDialogs([{ paths: ["~/site"] }]);
-  await command(t, "Publish this note as a static site", "Publish this note");
-  const publish = await t.waitFor(byText(".modal button", "Publish"), 3000, "the Publish button");
-  await t.click(await t.waitFor(byText(".modal button", "Choose…"), 2000));
-  await t.waitFor(() => /site/.test(all(".modal code")[0]?.textContent ?? "") || null, 3000, "the folder chosen");
-  await t.click(publish);
-  await t.waitFor(byText(".modal button", "Open in browser"), 20000, "the site written");
-  const site = await t.file("site");
-  t.log(`site: ${site.entries.join(", ")}`);
-  t.expect(site.entries.includes("index.html"), "index.html written");
-  const index = (await t.file("site/index.html")).text ?? "";
-  t.expect(/<nav|search/i.test(index), "with navigation and search");
-  await t.escape(2);
 });
 
 /* ------------------------------------------------------------------ *

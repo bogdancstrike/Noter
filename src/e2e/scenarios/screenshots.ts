@@ -528,7 +528,7 @@ scenario("Screenshots: new page menu and template gallery", async (t) => {
 });
 
 /* ------------------------------------------------------------------ *
- * Settings, export, publish, documentation
+ * Settings, export, documentation
  * ------------------------------------------------------------------ */
 
 scenario("Screenshots: settings", async (t) => {
@@ -551,15 +551,11 @@ scenario("Screenshots: settings", async (t) => {
   await clean(t);
 });
 
-scenario("Screenshots: export and publish dialogs", async (t) => {
+scenario("Screenshots: export dialog", async (t) => {
   await demoNote(t);
   await command(t, "Export with a preset", "Export with a preset");
   await t.waitFor("dialog[open], .modal", 4000);
   await snap(t, "export-dialog", 800);
-  await clean(t);
-  await command(t, "Publish this note as a static site", "Publish this note");
-  await t.waitFor("dialog[open], .modal", 4000);
-  await snap(t, "publish-dialog", 800);
   await clean(t);
 });
 

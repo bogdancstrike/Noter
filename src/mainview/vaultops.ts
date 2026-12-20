@@ -20,10 +20,9 @@ import { normalizeDoc } from "../shared/serialize";
 import type { DiagramBlock, DocPage, NoterDoc, VaultPick } from "../shared/types";
 import { h, modal, toast } from "./dom";
 import { docxRasters } from "./raster";
-import { ensureExportStyle, presetPicker, rememberPreset } from "./exportsettings";
-// Registers "Publish as a static site…" (an action) and the export commands.
-import "./publishactions";
-import "./knowledgebase";
+import { ensureExportStyle, managePresets, presetPicker, rememberPreset } from "./exportsettings";
+import { iconSvg } from "../shared/icons";
+import { registerCommand } from "./commands";
 import type { ExportPreset } from "../shared/exportpresets";
 import { edit, file, paint, rpc, state } from "./state";
 
@@ -248,7 +247,23 @@ export function exportNoteDialog(): void {
   );
 }
 
-export { publishSiteDialog } from "./publishsite";
+// The palette's export commands.
+registerCommand({
+  id: "export.with-preset",
+  category: "File",
+  title: "Export with a preset…",
+  icon: iconSvg("lucide:download", 16),
+  keywords: "pdf word docx theme cover header footer",
+  run: () => exportNoteDialog(),
+});
+registerCommand({
+  id: "settings.export",
+  category: "Settings",
+  title: "Export presets",
+  icon: iconSvg("lucide:download", 16),
+  keywords: "pdf theme word cover header footer preset",
+  run: () => managePresets(),
+});
 
 /**
  * "Export this page and everything under it…": a preset and a format,

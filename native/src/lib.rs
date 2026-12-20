@@ -35,7 +35,6 @@ mod index_tests;
 mod markdown;
 mod note;
 mod render;
-mod site;
 mod kb;
 #[cfg(test)]
 mod kb_tests;

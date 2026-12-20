@@ -82,7 +82,6 @@ import {
   DOCUMENT_FILE,
   log as logToBun,
 } from "./state";
-import { servedIndicator } from "./knowledgebase";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
 import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
@@ -118,7 +117,7 @@ import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from
 import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
 import { startVaultWatch } from "./vaultwatch";
 import "./graphactions";
-import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
+import { exportNoteDialog, exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerCommand, registerShellCommands } from "./commands";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
@@ -289,7 +288,6 @@ function exportEntries(): MenuEntry[] {
     { label: "JSON Canvas of a drawing\u2026", run: () => void exportCanvasDialog() },
     { separator: true },
     { label: "With a preset\u2026", run: () => exportNoteDialog() },
-    { label: "Publish as a static site\u2026", run: () => publishSiteDialog([{ path: state.path, noteId: tabs.activeId() }]) },
     ...(countBlocks(state.doc, "project")
       ? ([
           { separator: true },
@@ -973,7 +971,6 @@ function paintStatus(): void {
   statusbar.append(
     h("span.status__file", { text: state.path ?? "Not saved yet" }),
     h("span.status__spacer"),
-    ...[servedIndicator()].filter((el): el is HTMLElement => !!el),
     h("span.status__hint", {
       text: plannerOpen()
         ? "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents"

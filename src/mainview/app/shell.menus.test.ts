@@ -306,7 +306,6 @@ describe("File › Export", () => {
       "SVG of a drawing",
       "JSON Canvas of a drawing…",
       "With a preset…",
-      "Publish as a static site…",
     ]);
     closeMenus();
     await sheet(projectBlock(starterProject()));
@@ -461,7 +460,7 @@ describe("File › Export", () => {
   });
 
   test("the other exports open their own dialogs", async () => {
-    for (const label of ["Markdown (one file)…", "Markdown vault (a folder)…", "JSON Canvas of a drawing…", "With a preset…", "Publish as a static site…"]) {
+    for (const label of ["Markdown (one file)…", "Markdown vault (a folder)…", "JSON Canvas of a drawing…", "With a preset…"]) {
       menuPath("File", "Export", label);
       await settle(5);
       closeDialogsNow();

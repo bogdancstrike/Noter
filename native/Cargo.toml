@@ -24,7 +24,6 @@ ryu-js = "1"
 memchr = "2"
 # The site builder and renderer (src/render, src/site)
 unicode-normalization = "0.1"
-url = "2"
 
 [build-dependencies]
 napi-build = "2"

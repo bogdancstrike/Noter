@@ -1,6 +1,5 @@
 import type { Look } from "./personalize";
 import type { ExportPreset } from "./exportpresets";
-import type { SiteFile } from "./sitebuilder";
 import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
@@ -1849,71 +1848,6 @@ export interface AppSettings {
   defaultPreset: string;
 }
 
-/** A site served on this machine (see `bun/siteserver.ts`). */
-export interface ServedSite {
-  id: string;
-  title: string;
-  /** http://127.0.0.1:<port>/ */
-  url: string;
-  /** When it started, in milliseconds since the epoch. */
-  started: number;
-  /** HTML pages it has. */
-  pages: number;
-}
-
-/**
- * What a site is built from, read by the Bun process (bun/sitebuild.ts,
- * shared/sitesources.ts): a selection of pages, notes and folders, the
- * live copies of the open notes it touches (unsaved edits included), and
- * notes given whole (the publish dialog's pages of the note in front).
- */
-export interface SiteSelection {
-  refs?: ItemRef[];
-  open?: { noteId: string; path: string | null; doc: NoterDoc }[];
-  notes?: { title: string; doc: NoterDoc }[];
-}
-
-/** `SiteOptions` as they cross the RPC: the date as ISO text; no title means the selection's (`titleFor`). */
-export interface SiteBuildOptions {
-  title?: string;
-  theme?: "docs" | "book" | "minimal";
-  accent?: string;
-  headingFont?: ExportPreset["fonts"]["heading"];
-  bodyFont?: ExportPreset["fonts"]["body"];
-  description?: string;
-  builtAt?: string;
-  knowledgeBase?: boolean;
-}
-
-/** A selection built and served. */
-export interface SelectionServed {
-  /** Null when the selection had no pages. */
-  site: ServedSite | null;
-  title: string;
-  pages: number;
-  /** Note ids and paths it was built from (an edit to one builds it again). */
-  sources: string[];
-  /** Notes that could not be read. */
-  warnings: string[];
-  /** Which builder made it, and how long it took (milliseconds). */
-  engine: "rust" | "script";
-  ms: number;
-}
-
-/** What publishing a static site did (see `bun/publish.ts`). */
-export interface PublishResult {
-  cancelled: boolean;
-  /** The folder written to (or the one that needs confirming). */
-  folder: string | null;
-  /** The folder has files and no site.json: ask before writing over it. */
-  needsConfirm?: boolean;
-  files: number;
-  bytes: number;
-  /** Files of the previous build this one no longer has, removed. */
-  removed: number;
-  message: string;
-}
-
 /** One entry of the Files explorer: a folder, or a note it can open. */
 export interface VaultNode {
   name: string;
@@ -2075,39 +2009,6 @@ export type AppRPC = {
         };
         response: SaveResult;
       };
-      /**
-       * Writes a built static site (shared/sitebuilder.ts) into a folder
-       * (asked for when absent). A non-empty folder without a site.json
-       * from an earlier publish is refused with `needsConfirm` unless
-       * `overwrite` is set (bun/publish.ts).
-       */
-      publishSite: {
-        /**
-         * The built `files`, or a `selection` (and `options`) the Bun process
-         * builds itself (bun/sitebuild.ts; `needsConfirm` is answered before
-         * building). `pages` and `warnings` (notes that could not be read)
-         * come back for a selection.
-         */
-        params: { files?: SiteFile[]; selection?: SiteSelection; options?: SiteBuildOptions; folder?: string; overwrite?: boolean };
-        response: PublishResult & { pages?: number; warnings?: string[] };
-      };
-      /**
-       * Serves a built site on http://127.0.0.1:<a free port>/ until it is
-       * stopped or Noter quits (bun/siteserver.ts). With `id`, replaces that
-       * site's files; its pages open in a browser reload themselves.
-       */
-      serveSite: { params: { files: SiteFile[]; title: string; id?: string }; response: ServedSite };
-      /**
-       * Builds a site from a selection in the Bun process (bun/sitebuild.ts:
-       * Rust when the native module is loaded, else the script builder) and
-       * serves it; with `id`, replaces that site's files. The view sends the
-       * selection and the open notes' live copies, never the built files.
-       */
-      serveSelection: { params: { selection: SiteSelection; options: SiteBuildOptions; id?: string }; response: SelectionServed };
-      /** Stops serving a site. */
-      stopServing: { params: { id: string }; response: { stopped: boolean } };
-      /** The sites being served. */
-      servedSites: { params: {}; response: { sites: ServedSite[] } };
       /**
        * A picture the view made of a plan: SVG as text, PNG as a data URI
        * (only the view can draw one). Written where the person chooses.

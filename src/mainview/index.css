@@ -1771,30 +1771,6 @@ body.dragging .blk__gutter {
   flex: 1;
 }
 
-/* A site served on localhost (knowledgebase.ts): a quiet pill; a click
-   lists the sites with Open, Copy the link and Stop. */
-.status__served {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: 12px;
-  padding: 1px 8px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.status__served:hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.status__served span {
-  display: inline-flex;
-}
-
 /* ------------------------------------------------------------------
    The diagram studio
    ------------------------------------------------------------------ */
@@ -2775,7 +2751,7 @@ input[type="range"]:focus-visible {
 }
 
 /* A button beside a field (Choose…, Manage presets…) is as tall as it. */
-.modal :is(.xp-picker, .xp-publish__folder, .fin__pick) .btn {
+.modal :is(.xp-picker, .fin__pick) .btn {
   min-height: var(--btn-h);
   padding: 0 var(--btn-pad-x);
 }

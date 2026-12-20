@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildNative } from "../../scripts/build-native";
 import { corrupt, prefixes } from "../../test/helpers/nativediff";
-import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/sitecorpus";
+import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/notecorpus";
 import { BASE_OPS, BASE_SCOPES, BASE_VIEWS } from "../shared/bases";
 import { CANVAS_APPSTATE_KEYS } from "../shared/canvas";
 import { emptyDiagram, makeCaption, makeEntity, makeLegend, makeLink, makeNode, makeZone, endpointOn } from "../shared/diagram";
