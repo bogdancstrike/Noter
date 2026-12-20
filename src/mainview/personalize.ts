@@ -16,13 +16,17 @@
 import { LOOK_VARIABLES, lookVars, pageIsDark, type Look } from "../shared/personalize";
 import { currentTheme, onThemeChange } from "./theme";
 import { onSettingsChange, settings } from "./settings";
+import { onMissingFamiliesChange, windowStack } from "./fontprune";
+
+/** The font variables, without the families this machine lacks (fontprune.ts). */
+const FONT_VARIABLES = new Set(["--sans", "--page-font"]);
 
 const CACHE_KEY = "noter.look";
 
 function setVars(vars: Record<string, string>): void {
   const style = document.documentElement.style;
   for (const name of LOOK_VARIABLES) {
-    if (name in vars) style.setProperty(name, vars[name]!);
+    if (name in vars) style.setProperty(name, FONT_VARIABLES.has(name) ? windowStack(vars[name]!) : vars[name]!);
     else style.removeProperty(name);
   }
   // Stylesheets with paper colours of their own (planner.css's task
@@ -54,6 +58,7 @@ export function applyCachedLook(): void {
 /** Keeps the window's look in step with the settings and the theme. */
 export function initLook(): void {
   applyLook();
+  onMissingFamiliesChange(() => applyLook());
   onSettingsChange((next, previous) => {
     if (JSON.stringify(next.look) !== JSON.stringify(previous.look)) applyLook(next.look);
   });

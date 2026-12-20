@@ -35,6 +35,7 @@ import { DOCUMENT_EXTENSIONS, importBytes, importMessage, importPath, isImportab
 import { MIN_WINDOW } from "../shared/windowframe";
 import { takeOpenRequests, watchOpenRequests } from "./openqueue";
 import { systemScheme, watchSystemScheme } from "./appearance";
+import { fontStamp } from "./fonts";
 import { afterRefresh, library, refreshingHandlers, searchLibrary } from "./library";
 import { discardDraft, listDrafts, saveDraft } from "./drafts";
 import { loadSession, openWorkspace, saveSession, saveWorkspace } from "./session";
@@ -588,7 +589,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       },
 
       /* Settings and appearance */
-      settings: () => ({ settings: getSettings(), system: systemScheme() }),
+      settings: () => ({ settings: getSettings(), system: systemScheme(), fontStamp: fontStamp() }),
       updateSettings: (change) => ({ settings: updateSettings(change) }),
 
       /* Saved templates */

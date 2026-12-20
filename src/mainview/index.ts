@@ -107,9 +107,10 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
-import { changeSettings, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings } from "./settings";
+import { changeSettings, fontStamp, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
+import { applyCachedFontPruning, refreshFontPruning } from "./fontprune";
 import { onPageTone } from "./pagetone";
 import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
@@ -2168,6 +2169,8 @@ window.addEventListener("drop", (event) => {
  * ------------------------------------------------------------------ */
 
 applyCachedTheme();
+// Font stacks without the families this machine lacks, before the first layout (fontprune.ts).
+applyCachedFontPruning();
 applyCachedLook();
 restoreSidebar();
 trackOverlayFrame(docHost);
@@ -2322,6 +2325,7 @@ void (async () => {
   } catch (error) {
     console.error("Settings could not be read", error);
   }
+  logToBun("STARTUP settings applied");
   void startPlugins().catch((error) => console.error("Plugins failed to start", error));
   // Last time's tabs come back (session.ts), unsaved notes from their
   // drafts (Sublime's hot exit); with sessions off, just the drafts.
@@ -2329,6 +2333,7 @@ void (async () => {
   if (settings().drafts) startDrafts();
   if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
   else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
+  logToBun("STARTUP session restored");
   startSession();
   const info = await startupRequest(() => rpc.fileInfo({}));
   // A file opened from the desktop wins over the welcome note.
@@ -2338,4 +2343,6 @@ void (async () => {
   } else if (info.firstRun && !restored) await file.sample();
   else paint();
   logToBun("STARTUP ready (settings, session and files)");
+  // Which font families the engine skips, asked again only when the machine's fonts changed.
+  refreshFontPruning(fontStamp());
 })();
