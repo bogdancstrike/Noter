@@ -154,14 +154,14 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | setTitle | index.ts:568 | **Win** setTitle | | 1 ✅ |
 | windowFrame | index.ts:565 | `NOTER_FRAME`, `NOTER_E2E` | | 1 ✅ |
 | listVault | vaultrpc.ts:119 | vault walk, collator, stamp | walk | 1 ✅ |
-| openSample | index.ts:338 | bundled `examples/sample.noter.html`, `markSeen` | note reader | 2 |
-| saveDraft / discardDraft / listDrafts | index.ts:623–640 | `ROOT/drafts/<key>.json` (tmp+rename), `normalizeDoc` | | 2 |
-| saveSession / loadSession | index.ts:643, 652 | `ROOT/session.json` (tmp+rename), prune missing | | 2 |
-| saveWorkspace / openWorkspace | index.ts:653, 661 | `<dir>/<name>.noter-workspace` | | 2 |
-| listTemplates / readTemplate / saveTemplate / deleteTemplate | index.ts:595–620 | `ROOT/templates` | note reader | 2 |
-| listPlugins | index.ts:597 | `ROOT/plugins/<id>/plugin.(m)js`, 2 MB cap | | 2 |
-| vaultCreate / vaultMove / vaultRename | vaultrpc.ts:121–147 | mkdir, empty note (`toHtml(emptyDoc)` → shim), rename (never overwrite) | | 2 |
-| vaultTrash | vaultrpc.ts:156 | `gio trash` | | 2 |
+| openSample | index.ts:338 | bundled `examples/sample.noter.html`, `markSeen` | note reader | 2 ✅ |
+| saveDraft / discardDraft / listDrafts | index.ts:623–640 | `ROOT/drafts/<key>.json` (tmp+rename), `normalizeDoc` | | 2 ✅ |
+| saveSession / loadSession | index.ts:643, 652 | `ROOT/session.json` (tmp+rename), prune missing | | 2 ✅ |
+| saveWorkspace / openWorkspace | index.ts:653, 661 | `<dir>/<name>.noter-workspace` | | 2 ✅ |
+| listTemplates / readTemplate / saveTemplate / deleteTemplate | index.ts:595–620 | `ROOT/templates` | note reader | 2 ✅ |
+| listPlugins | index.ts:597 | `ROOT/plugins/<id>/plugin.(m)js`, 2 MB cap | | 2 ✅ |
+| vaultCreate / vaultMove / vaultRename | vaultrpc.ts:121–147 | mkdir, empty note (`toHtml(emptyDoc)` → shim), rename (never overwrite) | | 2 ✅ |
+| vaultTrash | vaultrpc.ts:156 | `gio trash` (Tauri host: `wp2::vaultops::gio_trash`) | | 2 ✅ |
 | importFile | index.ts:249 | **Dlg**, embedded doc else `docFromHtml` (shim) | note reader | 3 |
 | openProject | index.ts:273 | **Dlg**, base64 drop to tmp, uv + Python + MPXJ (Java) | xlsx | 3 |
 | openDocument | index.ts:329 | base64 drop; soffice / catdoc / pdftotext | formats | 3 |
@@ -264,14 +264,83 @@ needs 5; 7 needs 6.
 | WP | Scope | Needs | Parity strategy |
 |---|---|---|---|
 | **1 ✅** Files, settings, recent, vault listing | the 15 above | — | `rpcparity.test.ts`: 20 cases, 280+ comparisons (answers, host calls, files) |
-| **2** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
+| **2 ✅** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
 | **3** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
 | **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
 | **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
 | **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
 
-Order: **1 (done) → 2 ∥ 5 → 3 ∥ 4 → 6 → 7 → switch.**
+Order: **1 (done) → 2 (done) ∥ 5 → 3 ∥ 4 → 6 → 7 → switch.**
+
+### Work package 2 — done (Dec 2026)
+
+17 requests in `native/src/rpc/wp2/` (`drafts`, `session`, `templates`,
+`plugins`, `vaultops`, `sample`); **coverage 32/72**.
+`src/bun/rpcparity.wp2.test.ts` (21 tests, 370+ comparisons) and
+`native/src/rpc/wp2/tests.rs` (12). In the real app:
+`scripts/tauri-check-wp2.sh` (below).
+
+Decisions:
+
+* **Key order.** `serde_json` in `native/` now has `preserve_order`:
+  objects keep their keys in the order they came (JavaScript's order, as
+  the view sends JSON). Drafts are written byte for byte as the Bun
+  process wrote them (`JSON.stringify` through `note::json::J`, numbers by
+  ryu-js), and documents read by the Rust note reader reach the view in
+  their own key order (before, WP1's `openFile` answers had their keys
+  sorted). Everything else is unaffected (all cargo and bun tests green).
+* **JSON on disk** goes through `note::json` (`J`): `JSON.parse`
+  semantics (duplicate keys, index keys first) and `JSON.stringify(v,
+  null, 2)` for the session (`wp2::stringify_pretty`). What that exact
+  parser declines (`__proto__`, numbers beyond a double) is read by
+  serde_json instead.
+* **Shims** (`src/shared/rpcshims.ts`): `BEFORE.vaultCreate` (the blank
+  note's page, under the name `createInVault` gives it — the shim runs
+  `safeFileName` too), `BEFORE.saveTemplate` (the page with the template's
+  name as title); `AFTER.openSample` / `readTemplate` / `listTemplates` /
+  `listDrafts` read what the Rust reader declined (`docText`: plans,
+  values it cannot carry; `fileText`: a draft file with a lone surrogate
+  escape, which no Rust string holds — the view reads the whole file and
+  re-sorts the list).
+* **Trash** goes through `Host::move_to_trash`, which returns the message
+  shown; the Tauri host runs `gio trash` with the Bun handler's messages
+  (`wp2::vaultops::gio_trash`). The recording host records `moveToTrash`;
+  the parity test stands in for `gio` on the TypeScript side and checks
+  both asked for the same path.
+* **Concurrency.** The Tauri app answers requests on several threads;
+  draft and session writes take one lock (`drafts::WRITES`), so two saves
+  of one draft never interleave in its `.tmp` (cargo test: 8 threads × 10
+  saves of 200 KB).
+* **The sample** is looked for where the Bun build looks (beside the
+  working folder, the app's Resources), then beside the Tauri program
+  (`examples/` next to it, `../share/noter/examples/`, and the checkout it
+  was built in) — WP7 puts it next to the program.
+* **`NOTER_TAURI_SCRIPT=<file>`** (`desktop/src/devscript.rs`): a script
+  the page runs as it loads, driving the view through its DOM as the view
+  tests do and reporting with `logToBun`. `scripts/tauri-check-wp2.sh`
+  uses it for three runs: create a note in a folder, rename it in place
+  (F2), move it (Move into…), Delete a file (to `~/.local/share/Trash`),
+  type into the note (a draft); restart → the tabs come back with the
+  unsaved note ("Restored 1 unsaved note"); a fresh home → the sample.
+  WP6 replaces it with the full e2e harness.
+* The coverage test in `rpcparity.test.ts` leaves to a package's own file
+  the requests it lists in `const COVERS = [...]` (that file checks each).
+* The settings answer carries `fontStamp` again (bun/fonts.ts; added
+  after WP1, so `rpcparity.test.ts` was red on main).
+
+Known differences, accepted:
+
+* `openWorkspace` on a file that is not JSON: the message names the
+  reason as JavaScriptCore does for an empty file, a word or markup
+  ("Unexpected EOF", `Unexpected identifier "x"`, `Unrecognized token
+  '<'`), and says "Unable to parse JSON string" for any other syntax error
+  (JavaScriptCore's wording varies by position).
+* Params of the wrong type (a number for a name) answer the request's
+  usual failure, not JavaScriptCore's `TypeError` text.
+* A session or workspace file holding a lone surrogate escape reads as
+  damaged (no tabs) in Rust; JavaScript would keep it. Paths and page ids
+  never hold one.
 
 ## Parity tests
 
@@ -296,10 +365,11 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
-  (`RPC parity: 15/72 requests answered by the Rust back end`), fails if a
+  (`RPC parity: 32/72 requests answered by the Rust back end`), fails if a
   ported request was never checked, and checks every other request
   answers `notPorted`. A package with its own test file adds its own
-  `expect(ported ⊆ checked)` for its names.
+  `expect(ported ⊆ checked)` for its names and lists them in `const COVERS =
+  [...]`, which the coverage test here leaves to it.
 * Rust unit tests (`cargo test`, in `native/src/rpc/tests.rs` and each
   module) cover what parity cannot reach (no Bun handler to compare,
   error paths).
