@@ -8,11 +8,12 @@
  * built-in ones (`shared/notetemplates.ts`); choosing one makes a fresh
  * note from it with its `{{date}}`-style fields filled in.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fromHtml, toHtml } from "../shared/serialize";
+import { toHtml } from "../shared/serialize";
 import type { NoterDoc, UserTemplateInfo } from "../shared/types";
 import { ROOT_DIR } from "./files";
+import { readNotePath } from "./notenative";
 
 export const TEMPLATES_DIR = join(ROOT_DIR, "templates");
 
@@ -44,7 +45,7 @@ export function listTemplates(): UserTemplateInfo[] {
     if (!name.toLowerCase().endsWith(EXT)) continue;
     const path = join(TEMPLATES_DIR, name);
     try {
-      const doc = fromHtml(readFileSync(path, "utf8"));
+      const doc = readNotePath(path);
       if (!doc) continue;
       found.push({
         path,
@@ -70,7 +71,7 @@ function insideTemplates(path: string): string {
 }
 
 export function readTemplate(path: string): NoterDoc {
-  const doc = fromHtml(readFileSync(insideTemplates(path), "utf8"));
+  const doc = readNotePath(insideTemplates(path));
   if (!doc) throw new Error("That template could not be read.");
   return doc;
 }

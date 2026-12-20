@@ -33,6 +33,7 @@ use rustc_hash::FxHashMap as HashMap;
 #[cfg(test)]
 mod index_tests;
 mod markdown;
+mod note;
 mod render;
 mod site;
 mod kb;

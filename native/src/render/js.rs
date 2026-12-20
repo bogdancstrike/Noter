@@ -20,9 +20,6 @@ pub fn is_js_ws(c: char) -> bool {
     )
 }
 
-/// JavaScript's `\s` as the inside of a `regex` character class.
-pub const JS_WS: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
-
 /// `value.trim()`.
 #[inline]
 pub fn js_trim(value: &str) -> &str {
@@ -42,24 +39,6 @@ pub fn collapse_ws(value: &str) -> String {
         } else {
             out.push(c);
             in_ws = false;
-        }
-    }
-    out
-}
-
-/// A pattern matching `word` ASCII-case-insensitively, as JavaScript's
-/// `i` flag does for ASCII (the `regex` crate's `(?i)` would also let
-/// `s` match `ſ` and `k` the Kelvin sign).
-pub fn ci(word: &str) -> String {
-    let mut out = String::new();
-    for c in word.chars() {
-        if c.is_ascii_alphabetic() {
-            out.push('[');
-            out.push(c.to_ascii_lowercase());
-            out.push(c.to_ascii_uppercase());
-            out.push(']');
-        } else {
-            out.push_str(&regex::escape(&c.to_string()));
         }
     }
     out

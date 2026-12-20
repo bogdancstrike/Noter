@@ -1129,8 +1129,9 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
 | Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
+| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
 
-**Share of the code in Rust:** 14,714 of 136,192 lines (10.8%), tests left
+**Share of the code in Rust:** 17,287 of 139,198 lines (12.4%), tests left
 out.
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
@@ -1227,6 +1228,24 @@ not be built: every page carried the whole navigation, so the output grew
 with the square of the page count. Past 500 pages the navigation is now
 one script all pages share, and the graph page shows the 500 most-linked
 pages.
+
+**Reading notes (`.noter.html`)**
+
+`bun scripts/bench-notes.ts`: generated notes (five pages each, every
+block kind), each figure in its own process; *TypeScript* is the same
+build with `NOTER_NATIVE_NOTES=0`. The Rust reader gives the same
+document as `fromHtml`, key for key (`src/bun/notenative.test.ts`); what
+it cannot reproduce exactly is handed back and read in script. In the
+index the rest of the time is the search units and entries, still made in
+TypeScript.
+
+| | TypeScript | Rust | Memory, TypeScript | Memory, Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Index, 2,000 notes | 540 ms | **364 ms** | 197 MB | **177 MB** |
+| Index, 20,000 notes | 4,998 ms | **3,256 ms** | 1,088 MB | **761 MB** |
+| Index, 100,000 notes | 24,882 ms | **17,589 ms** | 3,648 MB | **3,117 MB** |
+| Open one note (64 MB, 17,568 blocks) | 114 ms | **65 ms** | 994 MB | **644 MB** |
+| Site from disk, 20,000 notes | 2,528 ms | **1,873 ms** | 2,294 MB | **2,034 MB** |
 
 **Vault folder walk and Replace across notes**
 
