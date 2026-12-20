@@ -26,13 +26,17 @@ async function refreshExplorer(t: T): Promise<void> {
   await sleep(500);
 }
 
-/** Closes every note first (File › Close all notes), leaving the one blank note. */
+/** Closes a note from its row; an unsaved one is discarded (the native Save / Discard / Cancel question). */
+async function closeRow(t: T, row: HTMLElement): Promise<void> {
+  if (row.classList.contains("is-dirty")) await t.answerDialogs([{ button: 1 }]);
+  await t.click(row.querySelector<HTMLElement>(".vault__close")!);
+  await sleep(250);
+}
+
+/** Closes every note the earlier scenarios left, keeping the one blank note. */
 async function closeEverything(t: T): Promise<void> {
   await t.escape(2);
-  for (let i = 0; i < 12 && openRows().length > 1; i += 1) {
-    await t.click(openRows()[0]!.querySelector<HTMLElement>(".vault__close")!);
-    await sleep(200);
-  }
+  for (let i = 0; i < 40 && openRows().length > 1; i += 1) await closeRow(t, openRows()[0]!);
 }
 
 scenario("Open notes: every open note is listed (vault ones too) and each closes; closing them all leaves one blank note, listed and in front", async (t) => {
@@ -58,12 +62,12 @@ scenario("Open notes: every open note is listed (vault ones too) and each closes
   // Close the new note from its row: the vault note stays, listed and in front.
   const fresh = openRows().find((row) => row !== vaultSession)!;
   await t.hover(fresh);
-  await t.click(fresh.querySelector<HTMLElement>(".vault__close")!);
+  await closeRow(t, fresh);
   await t.waitFor(() => (openRows().length === 1 && /text of the vault note/.test(sheetText())) || null, 4000, `only the vault note left, in front (${openLabels().join(", ")})`);
   t.expect(openLabels()[0] === "ON Vault note", "the one listed is the one shown");
 
   // Close it too: one blank note is left, listed and shown; the list is never empty.
-  await t.click(openRows()[0]!.querySelector<HTMLElement>(".vault__close")!);
+  await closeRow(t, openRows()[0]!);
   await t.waitFor(() => (openRows().length === 1 && !/text of the vault note/.test(sheetText())) || null, 4000, "a blank note left");
   t.expect(openRows()[0]!.classList.contains("vault__row--on"), "the blank note is the one in front");
   t.expect(!!document.querySelector(".sheet"), "a page is shown");
