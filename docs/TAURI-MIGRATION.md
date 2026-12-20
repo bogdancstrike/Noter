@@ -721,7 +721,13 @@ open in Xvfb.
   failed scenario). stdout and stderr are read side by side, so a request at
   the very end of one scenario can be counted on the next.
 * Row 38 (WM_CLASS) checks the Tauri window against noter.desktop's
-  `# Tauri build … StartupWMClass=` line under Tauri.
+  `StartupWMClass=` under Tauri, and the Electrobun window against its
+  `# Electrobun build … StartupWMClass=` line.
+* **The page zoom**: Tauri zooms the page (the interface size; Electrobun's
+  Linux webview cannot), so page coordinates are CSS pixels times the zoom.
+  The host notes the zoom the window took (`e2e::zoom_set`), the relay's
+  frame carries it and `src/bun/e2einput.ts` scales clicks, moves and drags
+  by it; the `frame` op reports it as Electrobun's `getPageZoom()` does.
 
 ### What blocks the scenarios on Tauri
 
