@@ -56,7 +56,12 @@ import { contentRelations, pageTerms, type ContentPage, type ContentRelations, t
 import { buildWorkspace, compactOf, datePage, dayOf, indexNote, pageNodeId, scopePages, type CompactGraph, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
 import { NativeSearch, NO_SLOT } from "./nativesearch";
-import { readNotePath, readNotePaths } from "./notenative";
+import { nativeNoteReader, readNotePath, readNotePaths } from "./notenative";
+
+/** Whether `.noter.html` notes are indexed in Rust (off with NOTER_NATIVE_NOTE_INDEX=0, or without the native note reader). */
+function nativeNoteIndex(): boolean {
+  return process.env.NOTER_NATIVE_NOTE_INDEX !== "0" && !!nativeNoteReader();
+}
 
 // The Bun process indexes with the native word table when it has one.
 setWordTable(nativeWordTable());
@@ -164,6 +169,34 @@ export function nativeRecord(json: string, path: string, mtime: number, size: nu
   }
   const entry: NoteEntry = { note, title: read.title, path, mtime, size, pages: read.pages };
   return { path, mtime, size, outline: read.outline, units: read.units, entry };
+}
+
+/*
+ * The store keeps an entry for every page of the vault (500,000 at 100,000
+ * notes), and most of a page's lists are empty: one shared, frozen empty
+ * list, record and thread count stand in for them all. Entries are
+ * replaced, never edited, once kept (bun/kbnative.ts relies on it too).
+ */
+const NO_ITEMS: never[] = Object.freeze([]) as never[];
+const NO_PROPERTIES: Record<string, never> = Object.freeze({});
+const NO_THREADS = Object.freeze({ open: 0, resolved: 0 });
+const LIST_KEYS = ["trail", "tags", "headings", "blockIds", "links", "mentions", "embeds", "features"] as const;
+
+/** Shares the empty lists of a kept entry's pages (see above); the entry itself. */
+export function compactEntry(entry: NoteEntry): NoteEntry {
+  for (const page of entry.pages) {
+    for (const key of LIST_KEYS) if (page[key].length === 0 && page[key] !== NO_ITEMS) page[key] = NO_ITEMS;
+    if (page.properties !== NO_PROPERTIES) {
+      let empty = true;
+      for (const _ in page.properties) {
+        empty = false;
+        break;
+      }
+      if (empty) page.properties = NO_PROPERTIES;
+    }
+    if (page.threads.open === 0 && page.threads.resolved === 0) page.threads = NO_THREADS as PageEntry["threads"];
+  }
+  return entry;
 }
 
 /** A file to (re)read: where it is and what `stat` said. */
@@ -412,19 +445,18 @@ export class WorkspaceStore {
       pending.push({ path, mtime: info.mtimeMs, size: info.size });
       if (pending.length >= batch) {
         const started = performance.now();
-        yield* this.readFiles(pending, stats, native);
-        const markdown = pending.filter((file) => isMarkdown(file.path)).length;
-        // Aim the next batch at BATCH_MS, from how long this one took.
-        if (native && markdown === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
+        const natively = yield* this.readFiles(pending, stats, native);
+        // Aim the next batch at BATCH_MS, from how long this one took (when all of it was read in Rust).
+        if (natively === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
         pending = [];
       }
     }
     yield* this.readFiles(pending, stats, native);
   }
 
-  /** Reads changed files into the store, in order. */
-  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, void, void> {
-    if (!files.length) return;
+  /** Reads changed files into the store, in order; how many were read in Rust. */
+  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, number, void> {
+    if (!files.length) return 0;
     const markdown = native ? files.filter((file) => isMarkdown(file.path)) : [];
     const done = new Map<string, FileRecord>();
     // With the native search, the reader hands it the units itself (they never come to script).
@@ -454,7 +486,23 @@ export class WorkspaceStore {
         }
       });
     }
-    // The batch's own notes (.noter.html) read at once, in Rust where it can.
+    // The batch's own notes (.noter.html) read and indexed in Rust, their units kept there:
+    // the document never becomes a script object (native/src/note/index.rs).
+    const notes = files.filter((file) => !isMarkdown(file.path));
+    const indexed = notes.length && this.native && nativeNoteIndex() ? this.native.readNotes(notes.map((file) => file.path)) : null;
+    if (indexed) {
+      notes.forEach((file, i) => {
+        const json = indexed.notes[i]!;
+        if (!json) return;
+        try {
+          done.set(file.path, this.nativeRecord(nativeRecord(json, file.path, file.mtime, file.size), indexed.slots[i]!));
+        } catch {
+          this.native!.remove(indexed.slots[i]!); // read again in script below
+        }
+      });
+    }
+    const natively = done.size;
+    // The rest (declined above, or no native search) read at once, in Rust where it can.
     const html = files.filter((file) => !done.has(file.path) && !isMarkdown(file.path));
     const read = new Map<string, NoterDoc | null>();
     if (html.length > 1) {
@@ -484,6 +532,7 @@ export class WorkspaceStore {
       yield;
     }
     if (done.size) yield;
+    return natively;
   }
 
   private finish(stats: RefreshStats, started: number): RefreshStats {
@@ -533,6 +582,7 @@ export class WorkspaceStore {
   }
 
   private keep(record: FileRecord): void {
+    compactEntry(record.entry);
     const old = this.files.get(record.path);
     if (old && old !== record) this.release(old);
     this.files.set(record.path, record);
@@ -584,7 +634,7 @@ export class WorkspaceStore {
       }
       cached.files.forEach((file, i) => {
         const { units: _units, ...kept } = file;
-        if (isFresh(file)) this.files.set(file.path, this.nativeRecord(kept, slots[i]!));
+        if (isFresh(file)) this.files.set(file.path, this.nativeRecord({ ...kept, entry: compactEntry(kept.entry) }, slots[i]!));
         else this.native!.remove(slots[i]!);
       });
       this.built = null;
@@ -593,7 +643,7 @@ export class WorkspaceStore {
     const fresh = cached.files.filter((file) => isFresh(file) && Array.isArray(file.units));
     const indexes = buildIndexes(fresh.map((file) => file.units!));
     fresh.forEach((file, i) => {
-      const record = { ...file, units: file.units! };
+      const record = { ...file, units: file.units!, entry: compactEntry(file.entry) };
       this.indexes.set(record, indexes[i]!);
       this.files.set(file.path, record);
     });

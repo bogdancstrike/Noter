@@ -110,8 +110,9 @@ describe("documentation rendering", () => {
   test("Markdown structure comes through: tables, lists, code", () => {
     const html = renderDocMarkdown("| A | B |\n| --- | --- |\n| `x` | y |\n\n- one\n- two\n\n```sh\nnoter plugin list\n```");
     expect(html).toContain("<table>");
-    expect(html).toContain("<ul><li>one</li><li>two</li></ul>");
-    expect(html).toContain('<pre data-lang="sh">');
+    // Blocks carry their ids, so a link to a block lands on it.
+    expect(html).toMatch(/<ul id="[^"]+"><li>one<\/li><li>two<\/li><\/ul>/);
+    expect(html).toMatch(/<pre id="[^"]+" data-lang="sh">/);
   });
 });
 

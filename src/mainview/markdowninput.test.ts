@@ -387,18 +387,56 @@ describe("pasting plain text", () => {
     expect($$(".toast").some((el) => el.textContent === "Pasted 1 block from Markdown")).toBe(true);
   });
 
-  test("plain prose in paragraphs lands as a line each; lines inside a paragraph stay breaks", async () => {
+  test("plain prose in paragraphs lands as a line each; so do lines with no blank line between", async () => {
     const p = paragraph();
     await pageWith(p);
     expect(pasteEvent(fieldOf(p.id), { "text/plain": "First para\nstill first\n\nSecond & <last>\n\n\n" })).toBe(false);
-    expect(kinds()).toEqual(["paragraph", "paragraph"]);
-    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["First para<br>still first", "Second &amp; &lt;last&gt;"]);
-    expect($$(".toast").some((el) => el.textContent === "Pasted 2 blocks from text")).toBe(true);
-    // Lines with no blank line between keep the ordinary paste (breaks in one line).
+    expect(kinds()).toEqual(["paragraph", "paragraph", "paragraph"]);
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["First para", "still first", "Second &amp; &lt;last&gt;"]);
+    // The caret at the end of the last line pasted.
+    expect(state.blockId).toBe(currentPage().blocks[2]!.id);
     const q = paragraph();
     await pageWith(q);
-    pasteEvent(fieldOf(q.id), { "text/plain": "a\nb\nc" });
+    pasteEvent(fieldOf(q.id), { "text/plain": "a\nb\r\nc" });
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["a", "b", "c"]);
+  });
+
+  test("lines pasted in the middle of a line: the first joins the words before the caret, the words after follow the last", async () => {
+    const p = paragraph("start end");
+    await pageWith(p);
+    const field = fieldOf(p.id);
+    caret(field.firstChild!, 6);
+    pasteEvent(field, { "text/plain": "AAA\nBBB\nCCC" });
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["start AAA", "BBB", "CCCend"]);
+  });
+
+  test("lines pasted into a heading keep its first line a heading; into a list item, an item each", async () => {
+    const h = heading("Title", 2);
+    await pageWith(h);
+    pasteEvent(fieldOf(h.id), { "text/plain": " one\ntwo" });
+    expect(kinds()).toEqual(["heading", "paragraph"]);
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["Title one", "two"]);
+
+    const l = list("bullet", ["a", "z"]);
+    l.items[0]!.indent = 1;
+    await pageWith(l);
+    const item = fieldOf(l.id, l.items[0]!.id);
+    caretAtEnd(item);
+    pasteEvent(item, { "text/plain": "b\nc\n" });
+    const now = currentPage().blocks[0] as ListBlock;
+    expect(now.items.map((entry) => entry.html)).toEqual(["ab", "c", "z"]);
+    // New items take the indent of the one pasted into.
+    expect(now.items[1]!.indent).toBe(1);
+  });
+
+  test("one line with a line ending goes in inline, without a break", async () => {
+    const p = paragraph("x");
+    await pageWith(p);
+    const field = fieldOf(p.id);
+    caretAtEnd(field);
+    pasteEvent(field, { "text/plain": "word\n" });
     expect(kinds()).toEqual(["paragraph"]);
+    expect(exec.calls.at(-1)).toEqual({ command: "insertHTML", value: "word" });
   });
 
   test("Markdown into a block that takes no blocks keeps the ordinary paste", async () => {
@@ -439,7 +477,7 @@ describe("pasting plain text", () => {
 });
 
 describe("paste as plain text (Ctrl Shift V)", () => {
-  test("the key is left to the engine, whose paste goes in literally, lines as breaks", async () => {
+  test("the key is left to the engine, whose paste goes in literally, a line each", async () => {
     const p = paragraph();
     await pageWith(p);
     const field = fieldOf(p.id);
@@ -447,8 +485,14 @@ describe("paste as plain text (Ctrl Shift V)", () => {
     // Not taken: the engine pastes on Ctrl Shift V itself.
     expect(key("v", { ctrl: true, shift: true }, field)).toBe(true);
     pasteEvent(field, { "text/plain": "# not\r\n**a heading**" });
-    expect(exec.calls.at(-1)).toEqual({ command: "insertHTML", value: "# not<br>**a heading**" });
-    expect(kinds()).toEqual(["paragraph"]);
+    // No Markdown read: the marks stay as typed, each line a plain line.
+    expect(kinds()).toEqual(["paragraph", "paragraph"]);
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["# not", "**a heading**"]);
+    // One line stays inline and literal.
+    caretAtEnd(fieldOf(currentPage().blocks[1]!.id));
+    key("v", { ctrl: true, shift: true }, fieldOf(currentPage().blocks[1]!.id));
+    pasteEvent(fieldOf(currentPage().blocks[1]!.id), { "text/plain": "**x**" });
+    expect(exec.calls.at(-1)).toEqual({ command: "insertHTML", value: "**x**" });
   });
 
   test("no scripted paste is asked for (WebKitGTK would prompt for permission)", async () => {

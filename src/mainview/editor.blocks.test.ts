@@ -92,7 +92,7 @@ describe("lists", () => {
     caret(el, 5);
     key("Enter", {}, el);
     const now = live<ListBlock>(l!.id);
-    expect(now.items.map((item) => item.html)).toEqual(["hello", "world"]);
+    expect(now.items.map((item) => item.html)).toEqual(["hello", "&nbsp;world"]);
     expect(document.activeElement?.getAttribute("data-item")).toBe(now.items[1]!.id);
   });
 

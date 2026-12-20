@@ -40,6 +40,7 @@ interface RawStore {
   supports(query: string, caseSensitive: boolean, wholeWord: boolean, regex: boolean): boolean;
   saveShard(path: string, token: number, slots: Uint32Array): boolean;
   readMarkdown?(paths: string[]): { notes: string[]; slots: Uint32Array };
+  readNotes?(paths: string[]): { notes: string[]; slots: Uint32Array };
   textSearch?(words: string[], slots: Uint32Array, scopeAt?: Uint32Array | null, scopePages?: string[] | null): { pages: Uint32Array; pageIds: string[]; blockIds: string[]; hasBlock: Uint8Array; windows: string[] } | null;
   loadShard(path: string, token: number): Uint32Array | null;
   kbContent?(slots: Uint32Array, pageIds: string, titles: string, from: Uint32Array, to: Uint32Array): RawContent | null;
@@ -222,6 +223,16 @@ export class NativeSearch {
    */
   readMarkdown(paths: string[]): { notes: string[]; slots: Uint32Array } | null {
     return this.raw.readMarkdown ? this.raw.readMarkdown(paths) : null;
+  }
+
+  /**
+   * Reads Noter notes (`.noter.html`) and indexes them in Rust
+   * (native/src/note/index.rs), their units kept here: each note's JSON
+   * without its units ("" where the script must read it) and its slot.
+   * Null with a module built before it could.
+   */
+  readNotes(paths: string[]): { notes: string[]; slots: Uint32Array } | null {
+    return this.raw.readNotes ? this.raw.readNotes(paths) : null;
   }
 
   /** Writes the units of the notes in `slots` to a shard's units file. */

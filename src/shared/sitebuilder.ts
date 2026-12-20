@@ -267,6 +267,52 @@ function targetMap(nodes: SiteNode[]): Map<NoterDoc, Map<string, Target>> {
   return byDoc;
 }
 
+/** A note's name as a file of the vault names it (the file name without its ending, case left out). */
+function noteFileKey(name: string): string {
+  let decoded = name;
+  try {
+    decoded = decodeURIComponent(name);
+  } catch {
+    /* a stray % stays as written */
+  }
+  return decoded.trim().toLowerCase();
+}
+
+/**
+ * Links between notes made links to the page they point at, before the
+ * site is built: a note links another by its file (`…/Other.noter.html#pg…`,
+ * as saved in the vault), and that file is not part of the website. The
+ * `#id` after it names the page or block (ids are unique across notes);
+ * without one the note is found by its file name (its title) and its
+ * first page is the target. Anything still unknown is left as written for
+ * `rewriteLinks`. Both builders (this one and the Rust one) see the same
+ * notes, so they keep giving the same bytes.
+ */
+export function localizeNoteLinks(notes: readonly SiteNote[]): SiteNote[] {
+  const firstPage = new Map<string, string>();
+  for (const note of notes) {
+    const page = note.doc.pages.find((candidate) => candidate.role !== "cover") ?? note.doc.pages[0];
+    if (!page) continue;
+    for (const name of [note.title, note.doc.title]) {
+      const key = noteFileKey(name ?? "");
+      if (key && !firstPage.has(key)) firstPage.set(key, page.id);
+    }
+  }
+  return notes.map((note) => {
+    const json = JSON.stringify(note.doc);
+    if (!/\.(?:noter\.html|md)/i.test(json)) return note;
+    let changed = false;
+    // Inside the JSON text the quotes of an href are escaped: match them as \"…\".
+    const text = json.replace(/href=\\"((?![a-z][a-z0-9+.-]*:)[^"#\\]*?([^"#\\/]*?)\.(?:noter\.html|md))(?:#([^"\\]*))?\\"/gi, (whole, _path: string, base: string, fragment: string | undefined) => {
+      const id = fragment || firstPage.get(noteFileKey(base)) || "";
+      if (!id) return whole;
+      changed = true;
+      return `href=\\"#${id}\\"`;
+    });
+    return changed ? { title: note.title, doc: JSON.parse(text) as NoterDoc } : note;
+  });
+}
+
 /**
  * Page and block links made relative URLs; links to anything not
  * published lose their href. Other `#` links (inside an SVG) stay.
@@ -578,7 +624,8 @@ export function graphLede(pages: number, links: number): string {
   );
 }
 
-export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
+export function buildSite(given: SiteNote[], options: SiteOptions): BuiltSite {
+  const notes = localizeNoteLinks(given);
   const frame: Frame = {
     options: { ...options, title: options.title.trim() || notes[0]?.title || "Documentation", theme: options.theme ?? "docs" },
     tree: [],

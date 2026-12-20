@@ -254,6 +254,34 @@ test("undo leaves a page, studio or planner that no longer exists", async () => 
   expect(state.plan.blockId).toBeNull();
 });
 
+test("undo of a deleted page brings it back to the front; redo of a new page too", async () => {
+  const a = page("A");
+  const b = page("B");
+  const c = page("C");
+  file.openDoc(doc([a, b, c]));
+  state.pageId = c.id;
+  pages.remove(b.id);
+  // The page in front stays in front while another is deleted…
+  expect(state.pageId).toBe(c.id);
+  undo();
+  // …and the one brought back by Ctrl Z is the one shown.
+  expect(state.doc.pages.map((entry) => entry.id)).toEqual([a.id, b.id, c.id]);
+  expect(state.pageId).toBe(b.id);
+  expect(state.blockId).toBeNull();
+  // Undoing an edit that adds no page leaves the page in front alone.
+  state.pageId = a.id;
+  edit((d) => void (d.title = "renamed"));
+  undo();
+  expect(state.pageId).toBe(a.id);
+  // A new page undone and redone comes back in front.
+  const extra = page("Extra");
+  pages.insert([extra]);
+  undo();
+  expect(state.pageId).not.toBe(extra.id);
+  redo();
+  expect(state.pageId).toBe(extra.id);
+});
+
 test("renameDoc trims, falls back to Untitled note and ignores a no-op", async () => {
   await threePages();
   renameDoc("  Fresh  ");
