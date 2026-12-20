@@ -138,9 +138,8 @@ pub fn slugify(title: &str) -> String {
     }
 }
 
-fn unique_slug(title: &str, taken: &mut HashSet<String>) -> String {
-    let base = slugify(title);
-    let mut slug = base.clone();
+fn unique_slug(base: &str, taken: &mut HashSet<String>) -> String {
+    let mut slug = base.to_string();
     let mut n = 2;
     while taken.contains(&slug) {
         slug = format!("{}-{}", base, n);
@@ -189,7 +188,12 @@ fn page_title(page: &Page) -> String {
     }
 }
 
-fn place_pages(nodes: &mut Vec<Node>, top: &mut Vec<usize>, notes: &[Note], note: usize, parent: Option<usize>, reserved: &mut HashSet<String>) {
+/// The slug of every page's title, worked out in parallel (`slugify` is the slow part of the tree).
+fn page_slugs(notes: &[Note], usable: &[usize]) -> HashMap<usize, Vec<String>> {
+    usable.par_iter().map(|&note| (note, notes[note].doc.pages.iter().map(|page| slugify(&page_title(page))).collect())).collect()
+}
+
+fn place_pages(nodes: &mut Vec<Node>, top: &mut Vec<usize>, notes: &[Note], slugs: &[String], note: usize, parent: Option<usize>, reserved: &mut HashSet<String>) {
     let pages = &notes[note].doc.pages;
     let mut stack: Vec<usize> = Vec::new();
     let mut taken: HashMap<usize, HashSet<String>> = HashMap::default();
@@ -207,15 +211,15 @@ fn place_pages(nodes: &mut Vec<Node>, top: &mut Vec<usize>, notes: &[Note], note
         let owner = stack.last().copied().or(parent);
         let title = page_title(page);
         let slug = match owner {
-            Some(owner) => unique_slug(&title, taken.entry(owner).or_default()),
-            None => unique_slug(&title, reserved),
+            Some(owner) => unique_slug(&slugs[index], taken.entry(owner).or_default()),
+            None => unique_slug(&slugs[index], reserved),
         };
         let url = match owner {
             Some(owner) => format!("{}{}/index.html", dir_of(&nodes[owner].url), slug),
             None => format!("{}/index.html", slug),
         };
         let at = nodes.len();
-        nodes.push(Node { title, url, page: Some((note, index)), note, parent: owner, children: Vec::new(), headings: headings_of(page) });
+        nodes.push(Node { title, url, page: Some((note, index)), note, parent: owner, children: Vec::new(), headings: Vec::new() });
         match owner {
             Some(owner) => nodes[owner].children.push(at),
             None => top.push(at),
@@ -228,8 +232,10 @@ fn build_tree(notes: &[Note], usable: &[usize]) -> (Vec<Node>, Vec<usize>) {
     let mut nodes = Vec::new();
     let mut top = Vec::new();
     let mut reserved: HashSet<String> = ["assets", "index", "search", "site"].iter().map(|s| s.to_string()).collect();
+    let slugs = page_slugs(notes, usable);
     if usable.len() == 1 {
-        place_pages(&mut nodes, &mut top, notes, usable[0], None, &mut reserved);
+        place_pages(&mut nodes, &mut top, notes, &slugs[&usable[0]], usable[0], None, &mut reserved);
+        with_headings(&mut nodes, notes);
         return (nodes, top);
     }
     for &note in usable {
@@ -240,13 +246,23 @@ fn build_tree(notes: &[Note], usable: &[usize]) -> (Vec<Node>, Vec<usize>) {
         } else {
             "Note".into()
         };
-        let slug = unique_slug(&title, &mut reserved);
+        let slug = unique_slug(&slugify(&title), &mut reserved);
         let at = nodes.len();
         nodes.push(Node { title, url: format!("{}/index.html", slug), page: None, note, parent: None, children: Vec::new(), headings: Vec::new() });
         top.push(at);
-        place_pages(&mut nodes, &mut top, notes, note, Some(at), &mut reserved);
+        place_pages(&mut nodes, &mut top, notes, &slugs[&note], note, Some(at), &mut reserved);
     }
+    with_headings(&mut nodes, notes);
     (nodes, top)
+}
+
+/// Each page's headings ("On this page", the search index), in parallel.
+fn with_headings(nodes: &mut [Node], notes: &[Note]) {
+    nodes.par_iter_mut().for_each(|node| {
+        if let Some((note, index)) = node.page {
+            node.headings = headings_of(&notes[note].doc.pages[index]);
+        }
+    });
 }
 
 fn flatten(nodes: &[Node], list: &[usize], out: &mut Vec<usize>) {
@@ -784,26 +800,46 @@ pub fn build(notes: &[Note], meta: &Meta) -> Built {
 
     // Where every page and block id lands, per note (the last one set wins,
     // as with Map.set), and across notes (the first note that has it).
+    // Each note's map is made in parallel from its pages in reading order.
     let mut doc_order: Vec<usize> = Vec::new();
-    let mut by_doc: HashMap<usize, HashMap<&str, Target>> = HashMap::default();
+    let mut pages_of: HashMap<usize, Vec<usize>> = HashMap::default();
     for &at in &order {
-        let Some((note, index)) = nodes[at].page else { continue };
-        let map = by_doc.entry(note).or_insert_with(|| {
-            doc_order.push(note);
-            HashMap::default()
-        });
-        let page = &notes[note].doc.pages[index];
-        map.insert(page.id.as_str(), Target { node: at, anchor: "" });
-        for block in &page.blocks {
-            map.insert(block.id(), Target { node: at, anchor: block.id() });
-        }
+        let Some((note, _)) = nodes[at].page else { continue };
+        pages_of
+            .entry(note)
+            .or_insert_with(|| {
+                doc_order.push(note);
+                Vec::new()
+            })
+            .push(at);
     }
+    let maps: Vec<HashMap<&str, Target>> = doc_order
+        .par_iter()
+        .map(|note| {
+            let ats = &pages_of[note];
+            let size: usize = ats.iter().map(|&at| 1 + nodes[at].page.map_or(0, |(n, i)| notes[n].doc.pages[i].blocks.len())).sum();
+            let mut map: HashMap<&str, Target> = HashMap::with_capacity_and_hasher(size, Default::default());
+            for &at in ats {
+                let (note, index) = nodes[at].page.expect("a page node");
+                let page = &notes[note].doc.pages[index];
+                map.insert(page.id.as_str(), Target { node: at, anchor: "" });
+                for block in &page.blocks {
+                    map.insert(block.id(), Target { node: at, anchor: block.id() });
+                }
+            }
+            map
+        })
+        .collect();
     let mut all: HashMap<&str, Target> = HashMap::default();
-    for note in &doc_order {
-        for (id, target) in &by_doc[note] {
-            all.entry(id).or_insert(*target);
+    if maps.len() > 1 {
+        all.reserve(maps.iter().map(|map| map.len()).sum());
+        for map in &maps {
+            for (id, target) in map {
+                all.entry(id).or_insert(*target);
+            }
         }
     }
+    let by_doc: HashMap<usize, HashMap<&str, Target>> = doc_order.iter().copied().zip(maps).collect();
 
     // The pages' bodies, in parallel: blocks to HTML, links rewritten, pictures out.
     let rendered: Vec<(String, Vec<SiteFile>)> = order
@@ -1059,9 +1095,18 @@ pub fn build(notes: &[Note], meta: &Meta) -> Built {
 
 /// Parses the notes (in parallel) and builds the site.
 pub fn build_from_json(notes: &[String], meta: &str) -> Result<Built, String> {
+    let timing = std::env::var("NOTER_SITE_TIMING").as_deref() == Ok("1");
+    let started = std::time::Instant::now();
     let meta: Meta = serde_json::from_str(meta).map_err(|e| format!("site options: {}", e))?;
     let notes: Vec<Note> = notes.par_iter().map(|json| serde_json::from_str::<Note>(json)).collect::<Result<_, _>>().map_err(|e| format!("a note: {}", e))?;
-    Ok(build(&notes, &meta))
+    let parsed = started.elapsed();
+    let built = build(&notes, &meta);
+    if timing {
+        eprintln!("site build (Rust): parse {:?}, build {:?}", parsed, started.elapsed() - parsed);
+    }
+    // Freeing a hundred thousand parsed notes takes a while: not on the caller's time.
+    std::thread::spawn(move || drop(notes));
+    Ok(built)
 }
 
 /* ------------------------------------------------------------------ *
@@ -1092,6 +1137,7 @@ pub struct NativeSite {
 #[napi]
 pub fn build_site(notes: Vec<String>, meta: String) -> napi::Result<NativeSite> {
     let built = build_from_json(&notes, &meta).map_err(napi::Error::from_reason)?;
+    drop(notes);
     let mut paths = Vec::with_capacity(built.files.len());
     let mut contents = Vec::with_capacity(built.files.len());
     let mut base64 = Vec::new();

@@ -564,7 +564,11 @@ export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
   const order = flatten(frame.tree);
   frame.navScript = order.length > NAV_INLINE_MAX;
   const byDoc = targetMap(order);
-  const allMaps = [...byDoc.values()];
+  // Ids not in a page's own note: the first note that has each, in one map
+  // (looking through every note's map for each link made 100k pages slow).
+  const firstTargets = new Map<string, Target>();
+  for (const map of byDoc.values()) for (const [id, target] of map) if (!firstTargets.has(id)) firstTargets.set(id, target);
+  const allMaps = [firstTargets];
   const media = new Media();
   const files: SiteFile[] = [];
   const index: { t: string; u: string; h: string[]; x: string }[] = [];
