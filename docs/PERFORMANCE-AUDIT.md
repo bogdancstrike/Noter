@@ -105,7 +105,7 @@ now costs the path to what changed.
 
 | The bench's 20 MB note (`--big 20`: 289 pages, 18.4 MB of JSON) | JSON clone | Shared snapshot |
 | --- | ---: | ---: |
-| One step after a typed word, in the window (e2e "Row 130.7", WebKitGTK) | 25.0 ms, 18.4 MB | **7.0 ms, 8.2 KB** |
+| One step after a typed word, in the window (e2e "Row 130.7", WebKitGTK; Electrobun / Tauri) | 25.0 / 26.0 ms, 18.4 MB | **7.0 / 6.0 ms, 8.2 KB** |
 | The same in Bun (`snapshot.test.ts`) | 23–25 ms, 18.4 MB | **6.6–7.5 ms, 8.2 KB** |
 | 20 steps, heap growth (Bun, `bun:jsc` heapStats after a full GC) | +290 MB | **+4.4 MB** (the first step is the note's objects, no text) |
 | Undo: restoring a copy (`thaw`) | — (the clone was handed over) | 9.0 ms in the window |
