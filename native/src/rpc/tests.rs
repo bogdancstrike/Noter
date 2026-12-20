@@ -42,8 +42,8 @@ const NOTE: &str = r#"<!doctype html><html><body><script type="application/json"
 fn a_request_not_ported_says_so() {
     let home = Home::new("np");
     let (b, _) = home.backend();
-    assert_eq!(b.dispatch("workspaceGraph", "{}"), Err(RpcError::NotPorted("workspaceGraph".into())));
-    let envelope: Value = serde_json::from_str(&b.dispatch_envelope("workspaceGraph", "{}")).unwrap();
+    assert_eq!(b.dispatch("noSuchRequest", "{}"), Err(RpcError::NotPorted("noSuchRequest".into())));
+    let envelope: Value = serde_json::from_str(&b.dispatch_envelope("noSuchRequest", "{}")).unwrap();
     assert_eq!(envelope["notPorted"], true);
     assert!(matches!(b.dispatch("setTitle", "{not json"), Err(RpcError::BadParams(_))));
 }

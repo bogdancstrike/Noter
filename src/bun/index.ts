@@ -89,6 +89,7 @@ function titleFor(path: string | null, dirty = false): string {
 /** What the Open panel shows: notes, documents it reads into a note, and every kind of plan Noter reads. */
 const OPENABLE = [
   ".noter.html",
+  ".noter",
   ".html",
   ".htm",
   ".noter.json",

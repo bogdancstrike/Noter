@@ -274,7 +274,12 @@ scenario("Row 50: Go to page (Ctrl P), heading (Ctrl R), vault file (Ctrl Alt P)
   await t.type("SELECT 1;");
   await sleep(300);
   await command(t, "Highlight as SQL", "Highlight as SQL");
-  await t.waitFor(() => all(".sheet .blk--code").find((el) => /sql/i.test(el.querySelector("select, .code__lang, [aria-label*=anguage]")?.textContent ?? (el.querySelector("select") as HTMLSelectElement | null)?.value ?? el.getAttribute("data-lang") ?? el.textContent ?? "")), 3000, "the code block highlighted as SQL");
+  // The language is a field on the block (its value, not its text).
+  const languageOf = (el: HTMLElement) => {
+    const field = el.querySelector<HTMLInputElement | HTMLSelectElement>("input[placeholder=language], select, [aria-label*=anguage]");
+    return (field && "value" in field ? field.value : "") || el.getAttribute("data-lang") || "";
+  };
+  await t.waitFor(() => all(".sheet .blk--code").find((el) => /^sql$/i.test(languageOf(el))), 3000, "the code block highlighted as SQL");
 });
 
 /* ------------------------------------------------------------------ *
@@ -768,7 +773,7 @@ scenario("Row 72: knowledge graph: node menu, double-click local graph, Shift-cl
   await t.waitFor(() => t.menu(), 2000, "the picked nodes' menu");
   const bulk = menuLabels(t);
   t.log(`picked menu: ${bulk.join(" | ")}`);
-  t.expect(bulk.some((label) => /^Create a graph page from them/.test(label)), `a graph page from the picks: ${bulk.join(" | ")}`);
+  t.expect(bulk.some((label) => /^Create a graph (page )?from them/.test(label)), `a graph page from the picks: ${bulk.join(" | ")}`);
   await t.escape(1);
   // The canvas's own menu from the keyboard.
   canvas.focus();
@@ -1332,7 +1337,9 @@ scenario("Row 91: built-in plugins at work: sort lines, evaluate, smart quotes, 
   // Lines: Sort lines on the code block the caret is in.
   const code = await codeBlock(t, "banana\napple\ncherry");
   await command(t, "Sort lines (A", "Sort lines (A");
-  await t.waitFor(() => codeText(code) === "apple\nbanana\ncherry" || null, 3000, `sorted (${codeText(code)})`);
+  // The sort repaints the block: read the code block on the page now, not the one typed into.
+  const lastCode = () => (code.isConnected ? code : all(".sheet .blk--code .cm-content").at(-1)) ?? code;
+  await t.waitFor(() => codeText(lastCode()) === "apple\nbanana\ncherry" || null, 3000, "the lines sorted");
   // Calculator: the selection evaluated.
   let field = await freshParagraph(t);
   await t.type("2+3*4");
@@ -1343,7 +1350,7 @@ scenario("Row 91: built-in plugins at work: sort lines, evaluate, smart quotes, 
   field = await freshParagraph(t);
   await t.type('She said "hi"');
   await selectAllIn(t, field);
-  await command(t, "Straight → smart quotes", "smart quotes");
+  await command(t, "smart quotes", "smart quotes"); // "→" has no X key to type
   await t.waitFor(() => /“hi”/.test(field.textContent ?? "") || null, 3000, `smart quotes (${field.textContent})`);
   // Regex: two prompts, then only the selected words change.
   field = await freshParagraph(t);

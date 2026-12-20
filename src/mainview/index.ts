@@ -1288,7 +1288,12 @@ function nameDialog(
         };
 
         nameInput.addEventListener("keydown", (event) => {
-          if ((event as KeyboardEvent).key === "Enter") void accept();
+          if ((event as KeyboardEvent).key !== "Enter") return;
+          // Closing hands the focus back to the opener (a menu bar button when
+          // the dialog came from a menu); without this, WebKit delivers the
+          // same Enter to that button and the menu opens again.
+          event.preventDefault();
+          void accept();
         });
 
         return [

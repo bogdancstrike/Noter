@@ -19,7 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { buildNative } from "../../scripts/build-native";
 import { native } from "../../src/bun/native";
-import { after, before } from "../../src/shared/rpcshims";
+import { after, before, settle } from "../../src/shared/rpcshims";
 import { realBun } from "../fakes/backend";
 import { dialogs, windowCalls, type CapturedRPC } from "../fakes/electrobun-bun";
 
@@ -58,6 +58,11 @@ export interface CheckOptions {
   ignoreMtime?: boolean;
   /** Fields to leave out of the answers, wherever they are (e.g. `stamp`). */
   ignore?: string[];
+  /**
+   * Generated ids (a Markdown note's page and block ids, made afresh by each reader) named by
+   * their first appearance in each answer, so answers that differ only in them compare equal.
+   */
+  canonIds?: boolean;
 }
 
 export interface Outcome {
@@ -91,6 +96,22 @@ function strip(value: unknown, keys: string[]): unknown {
   if (Array.isArray(value)) return value.map((item) => strip(item, keys));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)).map(([key, item]) => [key, strip(item, keys)]));
   return value;
+}
+
+/** A generated id: a lower-case prefix, then letters and digits (some digit), 12 or more in all. */
+const GENERATED_ID = /\b(?=[a-z0-9]*\d)[a-z][a-z0-9]{11,}\b/g;
+
+/** `value` with each generated id replaced by `#n`, n counted in order of first appearance. */
+export function canonIds(value: unknown): unknown {
+  const names = new Map<string, string>();
+  const name = (text: string) => text.replace(GENERATED_ID, (id) => names.get(id) ?? (names.set(id, `#${names.size}`), names.get(id)!));
+  const visit = (item: unknown): unknown => {
+    if (typeof item === "string") return name(item);
+    if (Array.isArray(item)) return item.map(visit);
+    if (item && typeof item === "object") return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, visit(inner)]));
+    return item;
+  };
+  return visit(value);
 }
 
 /** Every file under a home (caches aside) with its text, home swapped for `~`. */
@@ -169,14 +190,17 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
     return swapHome({ answer, host }, tsHome, "~") as Outcome;
   }
 
-  function runRust(method: string, params: unknown, options: CheckOptions): Outcome {
+  async function runRust(method: string, params: unknown, options: CheckOptions): Promise<Outcome> {
     rust.takeHostCalls();
     for (const answer of options.open ?? []) rust.queueOpen(materialize(answer, rustHome) as string[]);
     for (const button of options.message ?? []) rust.queueMessage(button);
     const sent = before(method, JSON.parse(JSON.stringify(materialize(params, rustHome))));
-    const envelope = JSON.parse(rust.dispatch(method, JSON.stringify(sent))) as { ok: boolean; value?: unknown; error?: string };
-    if (!envelope.ok) throw new Error(`Rust ${method}: ${envelope.error}`);
-    const answer = after(method, envelope.value);
+    const send = async (step: string, value: unknown) => {
+      const envelope = JSON.parse(rust.dispatch(step, JSON.stringify(value))) as { ok: boolean; value?: unknown; error?: string };
+      if (!envelope.ok) throw new Error(`Rust ${step}: ${envelope.error}`);
+      return envelope.value;
+    };
+    const answer = after(method, await settle(method, sent, await send(method, sent), send));
     const host = JSON.parse(rust.takeHostCalls()) as { method: string; args: unknown }[];
     // Electrobun's fake answers an empty panel with [""]; both mean "cancelled".
     return swapHome({ answer, host }, rustHome, "~") as Outcome;
@@ -185,7 +209,7 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
   async function both(method: string, params: unknown = {}, options: CheckOptions = {}) {
     checked.add(method);
     const tsOut = await runTs(method, params, options);
-    const rustOut = runRust(method, params, options);
+    const rustOut = await runRust(method, params, options);
     return { ts: tsOut, rust: rustOut };
   }
 
@@ -203,7 +227,8 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
     async check(method, params = {}, options = {}) {
       const { ts: tsOut, rust: rustOut } = await both(method, params, options);
       const keys = [...(options.ignore ?? []), ...(options.ignoreMtime ? ["mtime"] : [])];
-      expect(strip(rustOut.answer, keys)).toEqual(strip(tsOut.answer, keys) as never);
+      const shown = (answer: unknown) => (options.canonIds ? canonIds(strip(answer, keys)) : strip(answer, keys));
+      expect(shown(rustOut.answer)).toEqual(shown(tsOut.answer) as never);
       expect(rustOut.host).toEqual(tsOut.host as never);
       expect(snapshot(rustHome)).toEqual(snapshot(tsHome));
       return tsOut;

@@ -174,7 +174,10 @@ async function rightClickVaultSpace(t: T): Promise<void> {
   const box = tree.getBoundingClientRect();
   // The group heading of the vault is not a row either: right-clicking it is the same as empty space.
   const y = last.bottom + 12 < box.bottom ? Math.round(last.bottom + 8) : Math.round([...tree.querySelectorAll<HTMLElement>(".explorer__group")].filter(visible).pop()!.getBoundingClientRect().top + 6);
-  await t.click([Math.round(box.left + box.width / 2), y], { button: "right" });
+  const x = Math.round(box.left + box.width / 2);
+  const hit = document.elementFromPoint(x, y) as HTMLElement | null;
+  t.log(`vault space right-click at ${x},${y}: ${hit?.tagName}.${hit?.className} (tree ${Math.round(box.top)}–${Math.round(box.bottom)}, last row bottom ${Math.round(last.bottom)})`);
+  await t.click([x, y], { button: "right" });
   await t.waitFor(() => t.menu(), 2000, "the vault folder's menu");
 }
 
@@ -830,10 +833,15 @@ scenario("Row 62: Ctrl-click and Shift-click pick several pages; their menu move
   await t.rightClick(await t.waitFor(pageTitle("R62 A")));
   await t.waitFor(() => t.menu(), 2000, "the selection's menu");
   const labels = menuLabels(t);
-  for (const wanted of [/^Move/, /^Duplicate/, /^Export/, /^Delete/, /graph/i]) t.expect(labels.some((label) => wanted.test(label)), `the menu offers ${wanted}: ${labels.join(" | ")}`);
+  for (const wanted of [/^Move/, /^Export/, /^Delete/, /graph/i, /^More actions/]) t.expect(labels.some((label) => wanted.test(label)), `the menu offers ${wanted}: ${labels.join(" | ")}`);
+  // The short menu (U15) keeps Duplicate under More actions.
+  await choose(t, /^More actions/);
+  await t.waitFor(menuItem(/^Duplicate/), 2000, "Duplicate under More actions");
   await choose(t, /^Duplicate/);
-  await t.waitFor(() => pageOrder().filter((entry) => entry.startsWith("R62 A@")).length === 2 || null, 3000, `duplicated (${pageOrder().join(", ")})`);
-  t.equal(pageOrder().filter((entry) => entry.startsWith("R62 C@")).length, 2, "C duplicated too");
+  // A copy is named "… copy", beside its original.
+  await t.waitFor(() => pageOrder().some((entry) => entry.startsWith("R62 A copy@")) || null, 3000, "A duplicated");
+  t.expect(pageOrder().some((entry) => entry.startsWith("R62 C copy@")), `C duplicated too (${pageOrder().join(", ")})`);
+  t.expect(!pageOrder().some((entry) => entry.startsWith("R62 B copy@")), "B, not picked, is not");
 
   // Pick two and make a graph of them.
   await t.escape(2);
@@ -1231,7 +1239,7 @@ scenario("Row 13: the vault is a folder of files shown in the explorer: notes, M
   // A Markdown file opens as a note; the file stays as it was.
   await t.click(plain);
   await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".sheet")].some((el) => /Hello from/.test(el.textContent ?? "")) || null, 6000, "the Markdown file open as a note");
-  t.expect(document.querySelector(".sheet strong")?.textContent === "Markdown", "its bold came through");
+  t.expect([...document.querySelectorAll(".sheet strong, .sheet b")].some((el) => el.textContent === "Markdown"), "its bold came through");
   t.expect(document.querySelectorAll(".sheet .list__item").length >= 2, "its list came through");
   t.equal((await t.file(`${root}/R13 Files/R13 Plain.md`)).text, md, "the .md file is untouched");
   // Saving makes a .noter.html and leaves the Markdown alone.
@@ -1383,30 +1391,8 @@ scenario("Row 69: renaming a page or a vault file first counts the links to it, 
 });
 
 /* ------------------------------------------------------------------ *
- * Row 21: Markdown in and out (through the desktop's own file panel)
+ * Row 21: Markdown in and out (the native file panel scripted with t.answerDialogs)
  * ------------------------------------------------------------------ */
-
-/**
- * Answers the desktop's file panel (GTK): the pointer over the middle of
- * the screen, where the panel opens, then Ctrl L, the path and Enter.
- */
-async function answerFilePanel(t: T, path: string, name: string): Promise<void> {
-  await sleep(1500);
-  const frame = await t.frame();
-  // The screen's middle in page coordinates (the panel sits over the window's middle).
-  await t.hover([Math.round(800 - frame.x), Math.round(500 - frame.y)]);
-  await sleep(300);
-  await t.shot(`${name}-panel`);
-  await t.key("ctrl+l");
-  await sleep(300);
-  await t.key("ctrl+a");
-  await t.type(path);
-  await sleep(300);
-  await t.shot(`${name}-typed`);
-  await t.key("Return");
-  await sleep(1200);
-  await t.shot(`${name}-after`);
-}
 
 scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursively) and one file; a Markdown file and a folder import into a note", async (t) => {
   await freshNote(t);
@@ -1425,8 +1411,9 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   const dialog = await t.waitFor(modalBox, 3000, "the export dialog");
   t.expect(/2 pages under it/.test(dialog.textContent ?? ""), `the pages under it go too: ${dialog.textContent?.slice(0, 120)}`);
   await t.writeFile("R21 out/.keep", "");
+  // The native panel is scripted in an e2e run: queue what it picks, then open it.
+  await t.answerDialogs([{ paths: [`${home}/R21 out`] }]);
   await t.click([...dialog.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /Markdown folder/.test(el.textContent ?? ""))!);
-  await answerFilePanel(t, `${home}/R21 out/`, "row21-export");
   await t.waitFor(toastWith(/Exported \d+ Markdown file/), 8000, "a toast saying it exported");
   const out = await t.file("R21 out");
   t.log(`exported: ${out.entries.join(", ")}`);
@@ -1446,8 +1433,9 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   await choose(t, /^Export this project/);
   const again = await t.waitFor(modalBox, 3000, "the export dialog");
   await t.writeFile("R21 one/.keep", "");
+  // The native panel is scripted in an e2e run: queue what it picks, then open it.
+  await t.answerDialogs([{ paths: [`${home}/R21 one`] }]);
   await t.click([...again.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /Markdown, one file/.test(el.textContent ?? ""))!);
-  await answerFilePanel(t, `${home}/R21 one/`, "row21-onefile");
   await t.waitFor(toastWith(/Exported .*\.md/), 8000, "a toast saying it exported the file");
   const one = await t.file("R21 one");
   const file = one.entries.find((entry) => entry.endsWith(".md"));
@@ -1466,8 +1454,9 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   const pick = await t.waitFor(modalBox, 3000, "what to import");
   const kinds = [...pick.querySelectorAll(".vault-dialog__label")].map((el) => el.textContent);
   t.expect(kinds.includes("A Markdown file…") && kinds.includes("A folder of Markdown…"), `a file or a folder: ${kinds.join(" | ")}`);
+  // The native panel is scripted in an e2e run: queue what it picks, then open it.
+  await t.answerDialogs([{ paths: [`${home}/R21 in/R21 Imported.md`] }]);
   await t.click([...pick.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /A Markdown file/.test(el.textContent ?? ""))!);
-  await answerFilePanel(t, `${home}/R21 in/R21 Imported.md`, "row21-import-file");
   await t.waitFor(pageTitle("R21 Imported"), 8000, "the file came in as a page");
   t.equal(levelOf(pageRow("R21 Imported")()), levelOf(pageRow("R21 Module")()) + 1, "inside the directory it was imported into");
   await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".sheet")].some((el) => /Imported text and a/.test(el.textContent ?? "") && el.querySelector("b, strong")) || null, 3000, "its text, bold kept");
@@ -1478,8 +1467,9 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   await choose(t, "Export");
   await choose(t, /^Import into it/);
   const pick2 = await t.waitFor(modalBox, 3000, "what to import");
+  // The native panel is scripted in an e2e run: queue what it picks, then open it.
+  await t.answerDialogs([{ paths: [`${home}/R21 in/R21 Folder`] }]);
   await t.click([...pick2.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /A folder of Markdown/.test(el.textContent ?? ""))!);
-  await answerFilePanel(t, `${home}/R21 in/R21 Folder/`, "row21-import-folder");
   await t.waitFor(pageTitle("R21 Folder"), 8000, "the folder came in as a directory");
   for (const title of ["First", "Second"]) t.expect(pageRow(title)(), `${title} came in: ${pageOrder().join(", ")}`);
   t.expect(levelOf(pageRow("Second")()) > levelOf(pageRow("First")()), "the sub-folder's page one level deeper");

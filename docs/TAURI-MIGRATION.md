@@ -120,6 +120,10 @@ Contents: [Architecture](#architecture) · [Inventory](#inventory) ·
   function of the params, already in the view bundle (or cheap to add),
   no file system. The parity tests go through the same shims. A shim may
   later be replaced by a Rust port (the parity test stays the same).
+  `CONTINUE[method](params, answer, call)` (`settle`) finishes a request
+  Rust answers **in steps** (WP4): an answer carrying `$plan`, `$rename`
+  or `$render` is worked on in the view, which then calls the same
+  request again (`$continue`, `$rendered`); see Work package 4.
 * `src/shared/viewurl.ts`: `viewUrl("canvasview/index.html")` is
   `views://…` under Electrobun and `tauri://localhost/…` under Tauri (the
   canvas iframe); `isAppPage()` lets forcesim's wasm load under both.
@@ -174,11 +178,11 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | pickImage | index.ts:532 | **Dlg**, data URI, 12 MB cap | || 3 ✅ |
 | projectTools | index.ts:495 | `which java/uv`, `tools/mpp/.venv` | || 3 ✅ |
 | renderPlantUml | index.ts:493 | jar download (SHA-256) to `CACHE/tools`, `java … --pipe`, LRU, queue | || 3 ✅ |
-| searchLibrary | index.ts:692 **AR** | library walk + read, `CACHE/index` shards | SearchStore, readers | 4 |
-| workspaceUpdate | workspacerpc.ts:36 | open notes' live copies (memory) | | 4 |
-| workspaceGraph / workspaceOccurrences / workspaceSearch | workspacerpc.ts **AR** | library + `shared/workspaceindex` | kb, SearchStore | 4 |
-| planReplaceInFiles / planRenameInFiles | replacerpc.ts **AR** | library, candidate reads | replace | 4 |
-| replaceInFiles / undoReplace / lastReplace | replacerpc.ts | `~/.cache/noter/replace-undo/<id>`, atomic writes, mtime checks | | 4 |
+| searchLibrary | index.ts:692 **AR** | library walk + read, `CACHE/index` shards | SearchStore, readers | 4 ✅ |
+| workspaceUpdate | workspacerpc.ts:36 | open notes' live copies (memory) | | 4 ✅ |
+| workspaceGraph / workspaceOccurrences / workspaceSearch | workspacerpc.ts **AR** | library + `shared/workspaceindex` | kb, SearchStore | 4 ✅ |
+| planReplaceInFiles / planRenameInFiles | replacerpc.ts **AR** | library, candidate reads | replace | 4 ✅ |
+| replaceInFiles / undoReplace / lastReplace | replacerpc.ts | `~/.cache/noter/replace-undo/<id>`, atomic writes, mtime checks | | 4 ✅ |
 | confirmDiscard | index.ts:507 | **Dlg** question (Save/Discard/Cancel) | | 5 ✅ |
 | reveal / openUrl | index.ts:564, 566 | `xdg-open` | | 5 ✅ |
 | windowControl | index.ts:575 | **Win** minimise/maximise/close + exit | | 5 ✅ |
@@ -186,15 +190,16 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | setPageZoom | index.ts:677 | **Win** zoom (no-op in Electrobun GTK; works in Tauri) | | 5 ✅ |
 | clipboardText | clipboard.ts | the system clipboard's text for the menus' Paste | | 5 ✅ |
 | watchVault | index.ts (vaultwatch.ts) | watches the folders the explorer shows; sends `vaultChanged` | | 5 ✅ |
-| workspaceRelated | workspacerpc.ts **AR** | related pages by key terms (knowledge base) | | 4 |
-| ~~workspaceStats / workspaceActivity / workspacePages~~ | workspacerpc.ts | Analytics | | **removed** |
+| workspaceRelated | workspacerpc.ts **AR** | related pages by key terms (knowledge base) | | 4 ✅ |
+| workspacePages | workspacerpc.ts **AR** | page facts in scope (the health checks, the explorer's page lists) | | 4 ✅ |
+| ~~workspaceStats / workspaceActivity~~ | workspacerpc.ts | Analytics | | **removed** |
 | ~~publishSite / serveSite / serveSelection / stopServing / servedSites~~ | publishrpc.ts | Publish as website, `Bun.serve` | site | **removed** |
 
 **Removed (Dec 2026, rows 143 and 144):** Analytics (view, analytics block, its
 RPCs) and Publish as website (site builder TS + `native/src/site`,
 `siteserver.ts`, `publishrpc.ts`). Not ported; do not restructure
-`native/src/site`. If `workspacePages` survives the removal (the health
-checks use it), it joins WP4.
+`native/src/site`. `workspacePages` survived the removal (the health
+checks use it) and was ported with WP4.
 
 ### Messages
 
@@ -231,7 +236,7 @@ checks use it), it joins WP4.
 ### Background work at start
 
 preferences read (Rust: `Backend::new` ✅) · open-queue watcher (✅ WP5) ·
-library warm-up 1.5 s after start + debounced cache saves (WP4) ·
+library warm-up 1.5 s after start + debounced cache saves (✅ WP4: `library::warm_up`, saves 2 s after a change) ·
 appearance watcher (✅ WP5) · PlantUML jar download on demand (✅ WP3: a thread running `curl`).
 
 ### End-to-end harness (`scripts/e2e.ts`, `src/bun/e2e.ts`, `src/e2e/`)
@@ -267,12 +272,12 @@ needs 5; 7 needs 6.
 | **1 ✅** Files, settings, recent, vault listing | the 15 above | — | `rpcparity.test.ts`: 20 cases, 280+ comparisons (answers, host calls, files) |
 | **2 ✅** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
 | **3 ✅** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
-| **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
+| **4 ✅** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspacePages, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
 | **6 ✅ harness** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | **Built** (see [E2E on Tauri](#e2e-on-tauri)): `bun run e2e --tauri`; the app injects the bundle and relays requests, `scripts/e2e-driver.ts` does the X11 input and shots beside it with the same code as the Electrobun side (`src/bun/e2einput.ts`). Left: every scenario green on both builds, as the other packages land |
 | **7 ✅ ready** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | **Built** (see [Packaging the Tauri build](#packaging-the-tauri-build)): `build-deb.sh --tauri`, `install.sh [--user] --tauri`, the same wrapper for both, `noter-tauri --cli` for the CLI (no Bun at run time), `StartupWMClass=Noter-tauri`; Electrobun stays the default until the switch |
 
-Order: **1 (done) → 2 (done) ∥ 5 (done) → 3 (done) ∥ 4 → 6 → 7 → switch.**
+Order: **1 (done) → 2 (done) ∥ 5 (done) → 3 (done) ∥ 4 (done) → 6 → 7 → switch.**
 
 ### Work package 2 — done (Dec 2026)
 
@@ -424,6 +429,136 @@ Known differences, accepted:
 * PlantUML: an SVG that sanitizes to nothing is cached on the Rust side
   (the answer is the same: no picture).
 
+### Work package 4 — done (Dec 2026)
+
+12 requests in `native/src/rpc/library/` (searchLibrary, workspaceUpdate,
+workspaceGraph, workspaceOccurrences, workspacePages, workspaceSearch,
+workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles,
+undoReplace, lastReplace); **coverage 53/65** with WP2 and WP5, **65/65** with WP3 too: every request the window sends has a Rust handler.
+`src/bun/rpcparity.wp4.test.ts` (18 tests, 300+ comparisons of answers
+and files) and `native/src/rpc/library/tests.rs` (4).
+
+Where things are:
+
+* `store.rs` — **the library** (bun/workspace.ts `WorkspaceStore`): the
+  notes under the vault folder and `~/Noter` (any depth, templates left
+  out) and the recent list, each read once (Markdown by the native reader,
+  Noter notes by the note reader; project plans indexed leniently, as the
+  script does) and read again only when its mtime or size moves; records
+  in the order the Bun store keeps them (a Map's insertion order). Units
+  live in the `SearchStore`, link facts in a `kb.rs` mirror. **The index
+  on disk**: 256 shards `CACHE/index/rust-workspace-<n>.json` + `.units`
+  (the units file named by a token in the JSON, so a torn pair is
+  ignored), stamped with the package version and the program's mtime,
+  written 2 s after a change on a thread of its own. The Bun cache files
+  are left alone (the first Tauri start indexes once).
+* `mod.rs` — one library per home for the life of the process (a static
+  registry: nothing added to `Backend`), the handlers, the **freshness
+  rule**: Find in notes and the Replace plans walk the disk first every
+  time; the workspace queries reuse a walk younger than `FRESH_MS` (1.5 s);
+  a walk that ended while a request waited for the lock counts as its own
+  (callers share it, as `refreshingHandlers` did). `warm_up` indexes 1.5 s
+  after start (desktop/src/main.rs).
+* `workspace.rs` — `buildWorkspace` (sites, the resolved link graph
+  through `kb::Lookups`/`kb::edges`), the graph in every mode, occurrences,
+  `scopePages`, page facts, text search (`SearchStore::text_pages`), related
+  pages and unlinked mentions (`kbtext.rs` `content_relations`/`reasons`),
+  snippets in UTF-16 as the script cuts them.
+* `search.rs` — Find in notes (`SearchStore::find_with` on every core) and
+  the File mask (`glob.ts` → `regress`).
+* `replace.rs` — the Replace plans, rename, the writes, backups and undo
+  (replacefiles.ts: `~/.cache/noter/replace-undo/<id>/`, manifest written
+  before each file, atomic writes keeping the mode, 30 batches kept).
+
+Decisions:
+
+* **JavaScript regular expressions.** Patterns the `regex` crate reads go
+  there (fast path, unchanged); the rest (lookbehind, backreferences, `\p`
+  forms it lacks) through `regress`, an ECMAScript engine
+  (`replace::Matcher::with_js`). A pattern that compiles in neither is
+  reported in JavaScriptCore's own words: the view adds `patternError`
+  (`BEFORE.searchLibrary`, `compilePattern`).
+* **Requests answered in steps** (`CONTINUE` in rpcshims.ts). The
+  planners (`shared/replaceplan.ts`, `renameplan.ts`) and `toHtml` stay in
+  the view, which already carries them:
+  - `planReplaceInFiles`: Rust picks the candidates (scope, File mask, open
+    notes left out), counts matches on every core, and sends the notes with
+    one a part at a time (`$plan`: ≤ 2048 notes looked at or 8 MB a part;
+    a Noter note's document already read, `doc`, or its JSON for `fromHtml`
+    where the Rust reader declines, `docText`); the view plans each and asks
+    for the next part (`$continue: {token, from}`) until 5000 matches or the
+    end; `fileCount` as the script counts it.
+  - `planRenameInFiles`: Rust picks the notes that can hold a link to
+    change (a page: those the index says link to it, `[[…]]` typed with its
+    title, its own note; moved files: those naming a moved file or folder
+    in any spelling — raw, `encodeURI`, `encodeURIComponent`, attribute
+    escaped, case ignored — and the notes that move); the view plans.
+  - `replaceInFiles`: Markdown edits are applied in Rust; for a Noter note
+    the view gets its document and a stamp of the file (`$render`), applies
+    the changes, writes the page with `toHtml` and sends it back
+    (`$rendered`); Rust checks the stamp (a file changed in between is
+    refused), backs up and writes.
+* **Time zone.** Page dates use the C library's local time (`localtime_r`,
+  `mktime`); `tzset` is called before each walk. `bun test` runs script
+  dates in UTC whatever the machine's zone, so the parity file sets `TZ`
+  in the C environment too.
+* `serde_json` reads numbers exactly (`float_roundtrip`): mtimes written
+  to the index on disk read back bit for bit.
+
+Known differences, accepted:
+
+* A date property in a shape `Date.parse` reads but is neither ISO nor
+  one of the common ones (`March 7, 2024`, `7 Mar 2024`, `2024/03/07`,
+  `3/7/2024`, an RFC 2822 date, each maybe with a time) gives the page no
+  date from the property.
+* A Noter note the Rust reader declines for a reason other than a project
+  plan (values JSON cannot carry exactly, a lone surrogate) is left out of
+  the index (the script read it with `fromHtml`).
+* `regress` and JavaScriptCore may differ on rare corners of the
+  ECMAScript grammar (Annex B oddities); the parity file covers
+  lookbehind, `\p{L}`, anchors, classes, backreferences in replacements.
+* Markdown pages' ids are made afresh by each reader (as on every Bun
+  restart); the parity file names them by first appearance.
+* A replace batch's id has the same shape (`YYYYMMDD-HHMMSS-mmm-NNNN-xxxxx`)
+  with a different random tail.
+
+Checked in the real app (Xvfb, XTest input, `desktop/target/release/
+noter-tauri`): Find in notes (3 matches in 3 notes), the graph (Vault: 6
+notes, 10 pages, 2 links), a note's foot (Related pages 4 with their
+shared terms, Unlinked mentions 1), Replace across notes (10 replacements
+in 5 notes, Markdown and Noter notes on disk, the open one in its tab;
+files changed, a batch under `~/.cache/noter/replace-undo`), then Undo
+from the toast (every file back, the manifest marked undone).
+
+Benchmarks (`bun scripts/bench-index.ts` vs `--rust`, synthetic Markdown
+vaults of 20 paragraphs a note with links and tags, 32 cores, machine
+shared with other agents' builds, so ±20 %). Bun store = today's
+Electrobun back end (its Rust indexer included); Rust store = the Tauri
+back end through its requests. "Find" in the Bun column is the search
+alone (its walk of the disk is the "walk" column, which the app adds
+before each Find); in the Rust column it is the whole request, walk
+included. Both found the same matches at every size.
+
+| | 2,000 notes Bun / Rust | 20,000 Bun / Rust | 100,000 Bun / Rust |
+|---|---|---|---|
+| cold index | 80 / 58 ms | 768 / 594 ms | 3,930 / 3,109 ms |
+| restart (index on disk) | 34 / 19 ms | 301 / 207 ms | 1,657 / 1,153 ms |
+| walk, nothing changed | 3.1 / 2.0 ms | 29.7 / 19.8 ms | 159 / 105 ms |
+| Find "kernel" (app: walk + search) | 1.5 + 3.1 / 3.2 ms | 4.3 + 29.7 / 19.6 ms | 18.4 + 159 / 106 ms |
+| Find, regex `term1[0-9]+x` | 4.1 + 3.1 / 6.2 ms | 23.2 + 29.7 / 38.9 ms | 105 + 159 / 205 ms |
+| graph, whole vault (≤ 5,000 nodes), through JSON | 17.3 / 26.3 ms | 40.8 / 63.2 ms | 44.7 / 79.2 ms |
+| RSS after (restart), process holding the store | 173 / 131 MB | 470 / 600 MB | 1,853 / 2,224 MB |
+| peak RSS (cold) | 243 / 200 MB | 713 / 719 MB | 2,660 / 2,318 MB |
+
+Faster to index (−20 to −45 %) and to walk; Find in notes as the app runs
+it is faster at 20k and 100k (the walk dominates). The graph is slower by
+~20–35 ms (the answer is built as `serde_json` values, then text; the
+script hands its objects straight to `JSON.stringify`). Memory: lower at
+2k and at peak, higher held at 20k/100k (+28 %, +20 %): each page's link
+facts are many small Rust `String`s where JavaScript keeps one-byte
+strings; a later pass can intern them (the link mirror already does).
+The Rust column runs inside a Bun process (the bench), so it carries
+Bun's own ~40 MB that the Tauri app does not.
 ### Work package 5 — done (Dec 2026)
 
 9 requests in `native/src/rpc/shell.rs` (`confirmDiscard`, `reveal`,
@@ -656,6 +791,8 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
   Rust side through `rpcshims` BEFORE/AFTER like the app), then expects
   equal answers, equal host calls (panels with their options, window
   calls) and equal file trees (caches aside), with each home written `~`.
+* `canonIds: true` names generated ids (Markdown page/block ids, made
+  afresh by each reader) by first appearance before comparing (WP4).
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
