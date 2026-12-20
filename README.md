@@ -1132,9 +1132,11 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
 
-**Share of the code in Rust:** 18,455 of 140,914 lines (13.1%): every
-`.rs` file under `native/` against the TypeScript under `src/`, its tests
-left out.
+**Share of the code in Rust:** 18,455 of 141,085 lines (13.1%), tests and
+the generated icon table left out. GitHub's language bar measures bytes
+and counts tests too: by that measure Rust is 7.4% (the generated
+`src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
+`.gitattributes` so it no longer counts as TypeScript).
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
