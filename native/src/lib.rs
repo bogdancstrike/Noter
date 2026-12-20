@@ -15,6 +15,17 @@
 //! The differential tests (`src/bun/native.test.ts`) hold it to the
 //! TypeScript version on the same texts.
 
+// The file formats, each its own module (see the module's own comment).
+mod importcommon;
+mod importdocx;
+mod importpdf;
+mod importrtf;
+mod importsheet;
+mod js;
+mod xlsx;
+mod xml;
+mod zip;
+
 use napi::bindgen_prelude::{Buffer, Uint32Array};
 use napi_derive::napi;
 use regex::Regex;

@@ -1,0 +1,662 @@
+//! `src/bun/importdocx.ts` in Rust: a Word document (.docx) as blocks.
+//!
+//! The same reader, step for step: styles (headings, quotes, lists and run
+//! looks, with what each style inherits), numbering (bulleted or
+//! numbered), relationships (links, pictures), paragraphs, runs, fields,
+//! hyperlinks, content controls, tables with merged cells, and pictures
+//! out of word/media. Text is built in UTF-16, as the script builds it.
+
+use crate::importcommon::{heading_html, picture_block, picture_type, plural, Block, InlineBuilder, NativeDoc, Out, RunStyle};
+use crate::js::{self, Fallible};
+use crate::xml::{self, child, children, Element};
+use crate::zip;
+use napi::bindgen_prelude::Uint8Array;
+use napi_derive::napi;
+use rustc_hash::FxHashMap as HashMap;
+
+#[derive(Clone, Default)]
+struct StyleInfo {
+    heading: u8,
+    quote: bool,
+    num_id: String,
+    ilvl: f64,
+    run: RunStyle,
+    based_on: String,
+}
+
+struct Rel {
+    target: String,
+    external: bool,
+}
+
+struct Context<'p> {
+    styles: HashMap<String, StyleInfo>,
+    /// numId → its levels: level (a number, as a Map key) → ordered or not.
+    numbering: HashMap<String, usize>,
+    levels: Vec<HashMap<u64, &'static str>>,
+    rels: HashMap<String, Rel>,
+    media: HashMap<&'p str, &'p [u8]>,
+    skipped_pictures: usize,
+}
+
+fn key(value: f64) -> u64 {
+    if value.is_nan() {
+        u64::MAX
+    } else {
+        (value + 0.0).to_bits()
+    }
+}
+
+/// `Number(x) || 0`
+fn number_or_zero(text: &str) -> f64 {
+    let value = js::to_number(text);
+    if value.is_nan() || value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
+/// A part's XML, or None when it is missing, empty or not XML at all; a
+/// part only the script reads exactly (see js::FALLBACK) is an error.
+fn parse(source: Option<&str>) -> Fallible<Option<xml::Doc<'_>>> {
+    let Some(source) = source.filter(|s| !s.is_empty()) else { return Ok(None) };
+    match xml::parse(source) {
+        Ok(doc) => Ok(Some(doc)),
+        Err(e) if e == js::FALLBACK => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+/// `on(element)`: a toggle's value, None when the element is not there.
+fn on(element: Option<Element>) -> Option<bool> {
+    let element = element?;
+    let value = element.attr("val").unwrap_or("true").to_lowercase();
+    Some(!matches!(value.as_str(), "0" | "false" | "none" | "off"))
+}
+
+fn run_style_of(r_pr: Option<Element>) -> RunStyle {
+    let Some(r_pr) = r_pr else { return RunStyle::default() };
+    RunStyle {
+        bold: on(r_pr.child("b")),
+        italic: on(r_pr.child("i")),
+        underline: on(r_pr.child("u")),
+        strike: on(r_pr.child("strike")).or_else(|| on(r_pr.child("dstrike"))),
+        href: None,
+    }
+}
+
+/// "heading 2" is 2, "Title" is 1, deeper than 3 is 3, anything else 0.
+fn heading_from_name(name: &str) -> u8 {
+    let lower = name.to_lowercase();
+    let mut collapsed = String::with_capacity(lower.len());
+    let mut space = false;
+    for c in lower.chars() {
+        if js::is_js_space(c) {
+            space = true;
+            continue;
+        }
+        if space && !collapsed.is_empty() {
+            collapsed.push(' ');
+        }
+        space = false;
+        collapsed.push(c);
+    }
+    if collapsed == "title" {
+        return 1;
+    }
+    // /^heading ?(\d)$/
+    let Some(rest) = collapsed.strip_prefix("heading") else { return 0 };
+    let rest = rest.strip_prefix(' ').unwrap_or(rest);
+    match rest.as_bytes() {
+        [d] if d.is_ascii_digit() => (d - b'0').clamp(1, 3),
+        _ => 0,
+    }
+}
+
+fn contains_quote(name: &str) -> bool {
+    name.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"quote"))
+}
+
+fn read_styles(root: Option<Element>) -> HashMap<String, StyleInfo> {
+    let mut styles: HashMap<String, StyleInfo> = HashMap::default();
+    for style in children(root, "style") {
+        let id = style.attr("styleId").unwrap_or("");
+        if id.is_empty() {
+            continue;
+        }
+        let name = style.child("name").and_then(|n| n.attr("val")).unwrap_or(id);
+        let p_pr = style.child("pPr");
+        let num_pr = child(p_pr, "numPr");
+        // id.replace(/(\d)$/, " $1")
+        let spaced = match id.as_bytes().last() {
+            Some(d) if d.is_ascii_digit() => format!("{} {}", &id[..id.len() - 1], *d as char),
+            _ => id.to_string(),
+        };
+        let mut level = heading_from_name(name);
+        if level == 0 {
+            level = heading_from_name(&spaced);
+        }
+        if level == 0 {
+            if let Some(outline) = child(p_pr, "outlineLvl").and_then(|o| o.attr("val")) {
+                if outline.len() == 1 && outline.as_bytes()[0].is_ascii_digit() && outline.as_bytes()[0] < b'9' {
+                    level = (outline.as_bytes()[0] - b'0' + 1).min(3);
+                }
+            }
+        }
+        styles.insert(
+            id.to_string(),
+            StyleInfo {
+                heading: level,
+                quote: contains_quote(name),
+                num_id: child(num_pr, "numId").and_then(|n| n.attr("val")).unwrap_or("").to_string(),
+                ilvl: number_or_zero(child(num_pr, "ilvl").and_then(|n| n.attr("val")).unwrap_or("0")),
+                run: run_style_of(style.child("rPr")),
+                based_on: style.child("basedOn").and_then(|b| b.attr("val")).unwrap_or("").to_string(),
+            },
+        );
+    }
+    styles
+}
+
+/// A style with what it inherits filled in.
+fn resolve_style(ctx: &Context, id: &str) -> Option<StyleInfo> {
+    let mut style = ctx.styles.get(id)?;
+    let mut seen = vec![id];
+    let mut merged = style.clone();
+    while !style.based_on.is_empty() && !seen.contains(&style.based_on.as_str()) {
+        seen.push(&style.based_on);
+        let Some(parent) = ctx.styles.get(&style.based_on) else { break };
+        merged = StyleInfo {
+            heading: if merged.heading != 0 { merged.heading } else { parent.heading },
+            quote: merged.quote || parent.quote,
+            num_id: if merged.num_id.is_empty() { parent.num_id.clone() } else { merged.num_id.clone() },
+            ilvl: if merged.num_id.is_empty() { parent.ilvl } else { merged.ilvl },
+            run: parent.run.merged(&merged.run),
+            based_on: String::new(),
+        };
+        style = parent;
+    }
+    Some(merged)
+}
+
+fn read_numbering(root: Option<Element>) -> (HashMap<String, usize>, Vec<HashMap<u64, &'static str>>) {
+    let mut abstracts: HashMap<String, usize> = HashMap::default();
+    let mut levels: Vec<HashMap<u64, &'static str>> = Vec::new();
+    for entry in children(root, "abstractNum") {
+        let mut map: HashMap<u64, &'static str> = HashMap::default();
+        for lvl in entry.children_named("lvl") {
+            let format = lvl.child("numFmt").and_then(|f| f.attr("val")).unwrap_or("bullet");
+            map.insert(key(number_or_zero(lvl.attr("ilvl").unwrap_or("0"))), if format == "bullet" || format == "none" { "bullet" } else { "ordered" });
+        }
+        levels.push(map);
+        abstracts.insert(entry.attr("abstractNumId").unwrap_or("").to_string(), levels.len() - 1);
+    }
+    let mut nums: HashMap<String, usize> = HashMap::default();
+    for num in children(root, "num") {
+        if let Some(&at) = abstracts.get(num.child("abstractNumId").and_then(|a| a.attr("val")).unwrap_or("")) {
+            nums.insert(num.attr("numId").unwrap_or("").to_string(), at);
+        }
+    }
+    (nums, levels)
+}
+
+fn read_rels(root: Option<Element>) -> HashMap<String, Rel> {
+    let mut rels: HashMap<String, Rel> = HashMap::default();
+    for rel in children(root, "Relationship") {
+        if let Some(id) = rel.attr("Id").filter(|id| !id.is_empty()) {
+            rels.insert(id.to_string(), Rel { target: rel.attr("Target").unwrap_or("").to_string(), external: rel.attr("TargetMode") == Some("External") });
+        }
+    }
+    rels
+}
+
+/// Every element below `element` with this name, in document order (not looking inside a match).
+fn descendants<'d, 'a>(element: Element<'d, 'a>, name: &str, out: &mut Vec<Element<'d, 'a>>) {
+    for entry in element.children() {
+        if entry.name() == name {
+            out.push(entry);
+        } else {
+            descendants(entry, name, out);
+        }
+    }
+}
+
+/// The picture blocks a drawing or VML picture points at.
+fn pictures(ctx: &mut Context, element: Element) -> Vec<Block> {
+    let mut blips = Vec::new();
+    descendants(element, "blip", &mut blips);
+    let mut data = Vec::new();
+    descendants(element, "imagedata", &mut data);
+    let ids: Vec<&str> = blips.iter().map(|b| b.attr("embed").unwrap_or("")).chain(data.iter().map(|d| d.attr("id").unwrap_or(""))).filter(|id| !id.is_empty()).collect();
+    let mut doc_pr = Vec::new();
+    descendants(element, "docPr", &mut doc_pr);
+    let alt = doc_pr.first().and_then(|d| d.attr("descr")).unwrap_or("");
+    let mut blocks = Vec::new();
+    for id in ids {
+        let Some(rel) = ctx.rels.get(id) else { continue };
+        if rel.external {
+            continue;
+        }
+        let path = match rel.target.strip_prefix('/') {
+            Some(rest) => rest.to_string(),
+            None => format!("word/{}", rel.target.strip_prefix("./").unwrap_or(&rel.target)),
+        };
+        let bytes = ctx.media.get(path.as_str()).copied().unwrap_or(&[]);
+        match picture_block(bytes, picture_type(&path), alt) {
+            Some(block) => blocks.push(block),
+            None => ctx.skipped_pictures += 1,
+        }
+    }
+    blocks
+}
+
+/// `parseInt(text, 16)`.
+fn parse_hex(text: &str) -> f64 {
+    let s = js::trim(text);
+    let (sign, s) = match s.as_bytes().first() {
+        Some(b'-') => (-1.0, &s[1..]),
+        Some(b'+') => (1.0, &s[1..]),
+        _ => (1.0, s),
+    };
+    let s = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+    let mut value = 0f64;
+    let mut any = false;
+    for c in s.chars() {
+        match c.to_digit(16) {
+            Some(d) => {
+                value = value * 16.0 + d as f64;
+                any = true;
+            }
+            None => break,
+        }
+    }
+    if any {
+        sign * value
+    } else {
+        f64::NAN
+    }
+}
+
+/// Reads a paragraph's runs into `text`; pictures it holds go to `after`.
+fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, base: &RunStyle, after: &mut Vec<Block>) {
+    let mut in_field = false; // between a complex field's begin and separate: its code, not its text
+    for node in element.children() {
+        match node.name() {
+            "r" => {
+                let r_pr = node.child("rPr");
+                let named = resolve_style(ctx, child(r_pr, "rStyle").and_then(|s| s.attr("val")).unwrap_or("")).map(|s| s.run).unwrap_or_default();
+                let style = base.merged(&named).merged(&run_style_of(r_pr));
+                for part in node.children() {
+                    let name = part.name();
+                    if name == "fldChar" {
+                        match part.attr("fldCharType") {
+                            Some("begin") => in_field = true,
+                            Some("separate" | "end") => in_field = false,
+                            _ => {}
+                        }
+                    } else if in_field {
+                        continue;
+                    } else if name == "t" {
+                        text.add_str(part.text(), &style);
+                    } else if name == "tab" || name == "ptab" {
+                        text.add_str(" ", &style);
+                    } else if name == "br" || name == "cr" {
+                        if !matches!(part.attr("type"), Some("page" | "column")) {
+                            text.line_break();
+                        }
+                    } else if name == "noBreakHyphen" {
+                        text.add_str("-", &style);
+                    } else if name == "sym" {
+                        let code = parse_hex(part.attr("char").unwrap_or(""));
+                        if code.is_finite() && (32.0..61440.0).contains(&code) {
+                            // One UTF-16 unit, a surrogate included, as String.fromCodePoint gives it.
+                            text.add(&[code as u16], &style);
+                        }
+                    } else if name == "drawing" || name == "pict" || name == "object" {
+                        let found = pictures(ctx, part);
+                        after.extend(found);
+                    }
+                }
+            }
+            "hyperlink" => {
+                let rel = ctx.rels.get(node.attr("id").unwrap_or(""));
+                let href = match rel {
+                    Some(rel) if rel.external => Some(rel.target.clone()),
+                    _ if node.attr("anchor").is_some_and(|a| !a.is_empty()) => None,
+                    Some(rel) => Some(rel.target.clone()),
+                    None => None,
+                };
+                match href.filter(|h| !h.is_empty()) {
+                    Some(href) => {
+                        let linked = RunStyle { href: Some(href.encode_utf16().collect()), ..base.clone() };
+                        read_inline(ctx, node, text, &linked, after);
+                    }
+                    None => read_inline(ctx, node, text, base, after),
+                }
+            }
+            "del" | "moveFrom" | "pPr" | "proofErr" | "bookmarkStart" | "bookmarkEnd" => {}
+            "sdt" => read_inline(ctx, node.child("sdtContent").unwrap_or(node), text, base, after),
+            // ins, smartTag, fldSimple, customXml, moveTo …: what they hold.
+            _ => {
+                if node.has_children() {
+                    read_inline(ctx, node, text, base, after);
+                }
+            }
+        }
+    }
+}
+
+enum Kind {
+    Heading(u8),
+    Quote,
+    Paragraph,
+    Item { style: &'static str, indent: f64, num_id: String },
+}
+
+struct ParaRead {
+    kind: Kind,
+    text: InlineBuilder,
+    after: Vec<Block>,
+}
+
+fn read_paragraph(ctx: &mut Context, p: Element) -> ParaRead {
+    let p_pr = p.child("pPr");
+    let style = resolve_style(ctx, child(p_pr, "pStyle").and_then(|s| s.attr("val")).unwrap_or(""));
+    let num_pr = child(p_pr, "numPr");
+    let num_id = child(num_pr, "numId").and_then(|n| n.attr("val")).map(str::to_string).or_else(|| style.as_ref().map(|s| s.num_id.clone())).unwrap_or_default();
+    let ilvl = match child(num_pr, "ilvl").and_then(|n| n.attr("val")) {
+        Some(val) => number_or_zero(val),
+        None => style.as_ref().map_or(0.0, |s| s.ilvl),
+    };
+    let mut text = InlineBuilder::default();
+    let mut after = Vec::new();
+    let base = style.as_ref().map(|s| s.run.clone()).unwrap_or_default();
+    read_inline(ctx, p, &mut text, &base, &mut after);
+    let kind = match &style {
+        Some(s) if s.heading != 0 => Kind::Heading(s.heading),
+        _ if !num_id.is_empty() && num_id != "0" => {
+            let list_style = ctx.numbering.get(&num_id).and_then(|&at| ctx.levels[at].get(&key(ilvl)).copied()).unwrap_or("bullet");
+            Kind::Item { style: list_style, indent: ilvl.clamp(0.0, 3.0), num_id }
+        }
+        Some(s) if s.quote => Kind::Quote,
+        _ => Kind::Paragraph,
+    };
+    ParaRead { kind, text, after }
+}
+
+/// A table cell's paragraphs as one piece of rich text, line by line.
+fn cell_html(ctx: &mut Context, cell: Element, after: &mut Vec<Block>) -> Fallible<String> {
+    let mut lines: Vec<String> = Vec::new();
+    fn walk(ctx: &mut Context, element: Element, after: &mut Vec<Block>, lines: &mut Vec<String>) -> Fallible<()> {
+        for node in element.children() {
+            match node.name() {
+                "p" => {
+                    let read = read_paragraph(ctx, node);
+                    after.extend(read.after);
+                    if !read.text.empty() {
+                        lines.push(read.text.html()?);
+                    }
+                }
+                "tbl" | "tr" | "tc" | "sdt" | "sdtContent" => walk(ctx, node, after, lines)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    walk(ctx, cell, after, &mut lines)?;
+    Ok(lines.join("<br>"))
+}
+
+fn read_table(ctx: &mut Context, tbl: Element, out: &mut Vec<Block>) -> Fallible<()> {
+    let mut after = Vec::new();
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for tr in tbl.children_named("tr") {
+        let mut cells = Vec::new();
+        for tc in tr.children_named("tc") {
+            cells.push(cell_html(ctx, tc, &mut after)?);
+            // A merged cell spans columns: keep the grid square.
+            let span = number_or_zero(child(tc.child("tcPr"), "gridSpan").and_then(|g| g.attr("val")).unwrap_or("1"));
+            let span = if span == 0.0 { 1.0 } else { span };
+            if span > 100_000.0 {
+                return js::fallback(); // the script would build that many cells
+            }
+            let mut i = 1.0;
+            while i < span {
+                cells.push(String::new());
+                i += 1.0;
+            }
+        }
+        if !cells.is_empty() {
+            rows.push(cells);
+        }
+    }
+    if !rows.is_empty() {
+        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+        for row in &mut rows {
+            row.resize(width, String::new());
+        }
+        out.push(Block::Table { rows });
+    }
+    out.extend(after);
+    Ok(())
+}
+
+fn read_body(ctx: &mut Context, body: Element) -> Fallible<Vec<Block>> {
+    let mut out = Vec::new();
+    // The list being added to: its place in `out` and its numId.
+    let mut open: Option<(usize, String)> = None;
+    fn walk(ctx: &mut Context, element: Element, out: &mut Vec<Block>, open: &mut Option<(usize, String)>) -> Fallible<()> {
+        for node in element.children() {
+            match node.name() {
+                "p" => {
+                    let read = read_paragraph(ctx, node);
+                    if let Kind::Item { style, indent, num_id } = &read.kind {
+                        let fresh = match open {
+                            Some((at, open_id)) => {
+                                let open_style = match &out[*at] {
+                                    Block::List { style, .. } => *style,
+                                    _ => unreachable!(),
+                                };
+                                open_style != *style || (open_id != num_id && *indent == 0.0)
+                            }
+                            None => true,
+                        };
+                        if fresh {
+                            out.push(Block::List { style, items: Vec::new() });
+                            *open = Some((out.len() - 1, num_id.clone()));
+                        }
+                        let at = open.as_ref().unwrap().0;
+                        let html = read.text.html()?;
+                        if let Block::List { items, .. } = &mut out[at] {
+                            items.push((html, *indent));
+                        }
+                        out.extend(read.after);
+                        continue;
+                    }
+                    *open = None;
+                    if !read.text.empty() {
+                        let html = read.text.html()?;
+                        out.push(match read.kind {
+                            Kind::Heading(level) => Block::Heading { html: heading_html(html), level },
+                            Kind::Quote => Block::Quote { html },
+                            _ => Block::Paragraph { html },
+                        });
+                    }
+                    out.extend(read.after);
+                }
+                "tbl" => {
+                    *open = None;
+                    read_table(ctx, node, out)?;
+                }
+                "sdt" => walk(ctx, node.child("sdtContent").unwrap_or(node), out, open)?,
+                "customXml" | "ins" | "smartTag" => walk(ctx, node, out, open)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    walk(ctx, body, &mut out, &mut open)?;
+    Ok(out)
+}
+
+/// `readDocx`: a .docx as blocks; throws only when it is not a zip with a word/document.xml.
+pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
+    let parts = zip::unzip(bytes).map_err(|_| format!("{name} is not a Word document (.docx)."))?;
+    let parts: HashMap<&str, &[u8]> = parts.iter().map(|(path, data)| (path.as_str(), data.as_ref())).collect();
+    if !parts.contains_key("word/document.xml") {
+        return Err(format!("{name} has no word/document.xml; it is not a Word document."));
+    }
+    let text = |path: &str| parts.get(path).map(|data| js::decode_utf8(data));
+    let media: HashMap<&str, &[u8]> = parts.iter().filter(|(path, _)| path.starts_with("word/media/")).map(|(path, data)| (*path, *data)).collect();
+    let styles_xml = text("word/styles.xml");
+    let numbering_xml = text("word/numbering.xml");
+    let rels_xml = text("word/_rels/document.xml.rels");
+    let document_xml = text("word/document.xml");
+    let styles_doc = parse(styles_xml.as_deref())?;
+    let numbering_doc = parse(numbering_xml.as_deref())?;
+    let rels_doc = parse(rels_xml.as_deref())?;
+    let (numbering, levels) = read_numbering(numbering_doc.as_ref().map(|d| d.root()));
+    let mut ctx = Context {
+        styles: read_styles(styles_doc.as_ref().map(|d| d.root())),
+        numbering,
+        levels,
+        rels: read_rels(rels_doc.as_ref().map(|d| d.root())),
+        media,
+        skipped_pictures: 0,
+    };
+    let root = parse(document_xml.as_deref())?;
+    let body = child(root.as_ref().map(|d| d.root()), "body");
+    let blocks = match body {
+        Some(body) => read_body(&mut ctx, body)?,
+        None => Vec::new(),
+    };
+    let mut out = Out { blocks, notes: Vec::new() };
+    if ctx.skipped_pictures > 0 {
+        out.notes.push(format!("{} in a format Noter cannot show (EMF, WMF, TIFF) left out", plural(ctx.skipped_pictures, "picture")));
+    }
+    Ok(out)
+}
+
+/// A .docx as blocks: `{ blocks, notes }` as JSON, and the pictures' bytes.
+#[napi(js_name = "docxImport")]
+pub fn docx_import(bytes: Uint8Array, name: String) -> napi::Result<NativeDoc> {
+    read_docx(&bytes, &name).map(Out::into_native).map_err(napi::Error::from_reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zip::zip_entries;
+
+    const W: &str = r#"xmlns:w="w" xmlns:r="r""#;
+
+    fn docx(body: &str, styles: &str, numbering: &str, rels: &str, media: &[(&str, &[u8])]) -> Vec<u8> {
+        let document = format!(r#"<?xml version="1.0"?><w:document {W}><w:body>{body}</w:body></w:document>"#);
+        let styles = format!("<w:styles {W}>{styles}</w:styles>");
+        let numbering = format!("<w:numbering {W}>{numbering}</w:numbering>");
+        let rels = format!("<Relationships>{rels}</Relationships>");
+        let mut names: Vec<&[u8]> = vec![b"word/document.xml", b"word/styles.xml", b"word/numbering.xml", b"word/_rels/document.xml.rels"];
+        let mut datas: Vec<&[u8]> = vec![document.as_bytes(), styles.as_bytes(), numbering.as_bytes(), rels.as_bytes()];
+        for (name, data) in media {
+            names.push(name.as_bytes());
+            datas.push(data);
+        }
+        zip_entries(&names, &datas)
+    }
+
+    fn p(html: &str) -> Block {
+        Block::Paragraph { html: html.into() }
+    }
+
+    #[test]
+    fn paragraphs_runs_and_headings() {
+        let styles = r#"<w:style w:styleId="Heading1"><w:name w:val="heading 1"/></w:style><w:style w:styleId="Strong"><w:rPr><w:b/></w:rPr></w:style><w:style w:styleId="Q"><w:name w:val="Intense Quote"/></w:style><w:style w:styleId="Sub"><w:basedOn w:val="Heading1"/></w:style>"#;
+        let body = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Title</w:t></w:r></w:p><w:p><w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>bold</w:t></w:r><w:r><w:t xml:space="preserve"> &amp; </w:t></w:r><w:r><w:rPr><w:i/><w:u w:val="none"/></w:rPr><w:t>it</w:t><w:tab/><w:br/><w:t>x</w:t><w:br w:type="page"/></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Q"/></w:pPr><w:r><w:t>said</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Sub"/></w:pPr><w:r><w:t>inherits</w:t></w:r></w:p><w:p/>"#;
+        let out = read_docx(&docx(body, styles, "", "", &[]), "a.docx").unwrap();
+        assert_eq!(
+            out.blocks,
+            vec![
+                Block::Heading { html: "Title".into(), level: 1 },
+                p("<b>bold</b> &amp; <i>it </i><br><i>x</i>"),
+                Block::Quote { html: "said".into() },
+                Block::Heading { html: "inherits".into(), level: 1 },
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_links_fields_and_tables() {
+        let numbering = r#"<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="1"/></w:num>"#;
+        let rels = r#"<Relationship Id="rId1" Target="https://x.y" TargetMode="External"/><Relationship Id="rId2" Target="media/a.png"/><Relationship Id="rId3" Target="media/b.emf"/>"#;
+        let body = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="5"/></w:numPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="5"/></w:numPr></w:pPr><w:r><w:t>sub</w:t></w:r></w:p><w:p><w:hyperlink r:id="rId1"><w:r><w:t>link</w:t></w:r></w:hyperlink><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:sym w:char="F0A7"/><w:sym w:char="0041"/></w:r></w:p><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>wide</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:drawing><wp:docPr descr="pic"/><a:blip r:embed="rId2"/></w:drawing><w:pict><v:imagedata r:id="rId3"/></w:pict></w:r></w:p></w:tc><w:tc/></w:tr></w:tbl>"#;
+        let out = read_docx(&docx(body, "", numbering, rels, &[("word/media/a.png", b"PNG")]), "a.docx").unwrap();
+        assert_eq!(
+            out.blocks,
+            vec![
+                Block::List { style: "ordered", items: vec![("one".into(), 0.0)] },
+                Block::List { style: "bullet", items: vec![("sub".into(), 1.0)] },
+                p("<a href=\"https://x.y\">link</a>3A"),
+                Block::Table { rows: vec![vec!["wide".into(), "".into(), "".into()], vec!["a<br>b".into(), "".into(), "".into()]] },
+                Block::Image { mime: "image/png", data: b"PNG".to_vec(), alt: "pic".into() },
+            ]
+        );
+        assert_eq!(out.notes, vec!["1 picture in a format Noter cannot show (EMF, WMF, TIFF) left out"]);
+    }
+
+    #[test]
+    fn not_a_docx() {
+        assert_eq!(read_docx(b"nope", "x.docx").unwrap_err(), "x.docx is not a Word document (.docx).");
+        let other = zip_entries(&[b"a.xml"], &[b"<a/>"]);
+        assert_eq!(read_docx(&other, "x.docx").unwrap_err(), "x.docx has no word/document.xml; it is not a Word document.");
+        let broken = zip_entries(&[b"word/document.xml"], &[b"<w:document><w:body><w:p"]);
+        assert!(read_docx(&broken, "x.docx").unwrap().blocks.is_empty());
+    }
+
+    #[test]
+    fn names_of_headings() {
+        assert_eq!(heading_from_name("Heading  2"), 2);
+        assert_eq!(heading_from_name("heading9"), 3);
+        assert_eq!(heading_from_name(" TITLE "), 1);
+        assert_eq!(heading_from_name("heading"), 0);
+        assert!(contains_quote("Intense QUOTE"));
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use super::*;
+
+    /// `cargo test --release a_big_docx -- --ignored --nocapture`, with the bench inputs made.
+    #[test]
+    #[ignore]
+    fn a_big_docx() {
+        let path = format!("{}/.cache/noter/bench-formats/big.docx", std::env::var("HOME").unwrap());
+        let Ok(bytes) = std::fs::read(path) else { return };
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let parts = zip::unzip(&bytes).unwrap();
+            eprintln!("docx unzip {:?} ({} parts)", t.elapsed(), parts.len());
+            let document = parts.iter().find(|(name, _)| name == "word/document.xml").unwrap();
+            let t = std::time::Instant::now();
+            let text = js::decode_utf8(&document.1);
+            let decoded = t.elapsed();
+            let t = std::time::Instant::now();
+            let doc = xml::parse(&text).unwrap();
+            eprintln!("docx document.xml {} bytes: decode {:?}, parse {:?}", document.1.len(), decoded, t.elapsed());
+            drop(doc);
+            let pics: Vec<&(String, std::borrow::Cow<[u8]>)> = parts.iter().filter(|(name, _)| name.starts_with("word/media/")).collect();
+            let t = std::time::Instant::now();
+            for (name, data) in &pics {
+                picture_block(data, picture_type(name), "");
+            }
+            eprintln!("docx {} picture blocks {:?}", pics.len(), t.elapsed());
+            let t = std::time::Instant::now();
+            let out = read_docx(&bytes, "big.docx").unwrap();
+            let read = t.elapsed();
+            let t = std::time::Instant::now();
+            let json = out.json();
+            eprintln!("docx read {:?}, json {:?} ({} bytes, {} blocks)", read, t.elapsed(), json.len(), out.blocks.len());
+        }
+    }
+}

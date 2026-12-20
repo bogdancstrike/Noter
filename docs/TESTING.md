@@ -58,6 +58,19 @@ const result = await rpc.handlers.requests.openFile({});
 panel and message box (an empty queue means "cancelled"); `windowCalls`
 records what was asked of the window (title, frame, zoom…).
 
+### The native module
+
+The Rust code in `native/` is tested twice. Its own unit tests run with
+`bun scripts/build-native.ts --test` (`cargo test`). The differential
+tests, `src/bun/native.test.ts` and `src/bun/*.native.test.ts`, build
+the module and give the same input to the native function and to the
+script one: the note, rows, error or unzipped parts must be the same
+(`test/helpers/nativediff.ts`: ids left out, an answer left to the
+script counted). The inputs are hand-made corpora of each format's
+features, every prefix of a file (cut short), random corruptions and
+random documents from pieces. Without Rust the tests that need the
+module are skipped.
+
 ## DOM tests: the whole app in process
 
 `test/app.ts` boots the real view: it puts `src/mainview/index.html`'s body

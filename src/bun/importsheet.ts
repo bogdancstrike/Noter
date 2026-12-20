@@ -3,7 +3,8 @@ import { parseCsv } from "../shared/project";
 import { escapeHtml } from "../shared/richtext";
 import { readSheets, readWorkbook, type Sheet } from "../shared/xlsxread";
 import type { Block, NoterDoc } from "../shared/types";
-import { noteOf } from "./importcommon";
+import { blocksFromNative, noteOf } from "./importcommon";
+import { nativeFormat, tryNative, unpackRows } from "./native";
 import { unzip } from "./zip";
 
 /**
@@ -14,6 +15,10 @@ import { unzip } from "./zip";
  * A sheet that is a task list — the columns a plan has — is still a
  * plan: `looksLikePlan` is how importfile.ts tells, and such a file goes
  * to the plan reader (projectfiles.ts) as it always did.
+ *
+ * Each reader runs in native code (native/src/importsheet.rs) when the
+ * module is there, with the same answer; the `…Script` versions are the
+ * readers in script, used without it and held to it by the tests.
  */
 
 /** Rows past this are left out of a table (and the reader told). */
@@ -64,12 +69,31 @@ function decodeText(bytes: Uint8Array): string {
 
 /** The rows of a CSV file. */
 export function csvRows(bytes: Uint8Array): string[][] {
+  const native = nativeFormat("csvRows");
+  return native ? unpackRows(native(bytes)) : csvRowsScript(bytes);
+}
+
+export function csvRowsScript(bytes: Uint8Array): string[][] {
   return parseCsv(decodeText(bytes));
+}
+
+/** Whether a CSV file is a task list the plan reader should take (`looksLikePlan` of its rows). */
+export function csvIsPlan(bytes: Uint8Array): boolean {
+  const native = nativeFormat("csvIsPlan");
+  return native ? native(bytes) : looksLikePlan(csvRowsScript(bytes));
 }
 
 /** A CSV file as a note holding one table. */
 export function readCsv(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
-  const rows = csvRows(bytes);
+  const native = nativeFormat("csvImport");
+  if (!native) return readCsvScript(bytes, name, notes);
+  const out = blocksFromNative(native(bytes, name));
+  notes.push(...out.notes);
+  return noteOf(name, out.blocks);
+}
+
+export function readCsvScript(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
+  const rows = csvRowsScript(bytes);
   return noteOf(name, rows.length ? [tableOf(rows, name, notes)] : []);
 }
 
@@ -89,6 +113,12 @@ export function workbookParts(bytes: Uint8Array, name: string): Map<string, stri
 
 /** Whether a workbook's task sheet (the one the plan reader would take) is a plan. */
 export function workbookIsPlan(bytes: Uint8Array, name: string): boolean {
+  const native = nativeFormat("xlsxIsPlan");
+  const answer = native ? tryNative(() => native(bytes, name)) : null;
+  return answer ?? workbookIsPlanScript(bytes, name);
+}
+
+export function workbookIsPlanScript(bytes: Uint8Array, name: string): boolean {
   try {
     return looksLikePlan(readWorkbook(workbookParts(bytes, name)).rows);
   } catch {
@@ -96,8 +126,24 @@ export function workbookIsPlan(bytes: Uint8Array, name: string): boolean {
   }
 }
 
+/** The task sheet of a workbook (`readWorkbook`), the one a plan is read from. */
+export function readTaskSheet(bytes: Uint8Array, name: string): Sheet {
+  const native = nativeFormat("xlsxSheets");
+  const json = native ? tryNative(() => native(bytes, name, true)) : null;
+  return json ? (JSON.parse(json) as Sheet[])[0]! : readWorkbook(workbookParts(bytes, name));
+}
+
 /** A workbook as a note: a table per sheet that has anything in it. */
 export function readXlsx(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
+  const native = nativeFormat("xlsxImport");
+  const json = native ? tryNative(() => native(bytes, name)) : null;
+  if (json === null) return readXlsxScript(bytes, name, notes);
+  const out = blocksFromNative(json);
+  notes.push(...out.notes);
+  return noteOf(name, out.blocks);
+}
+
+export function readXlsxScript(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
   const sheets: Sheet[] = readSheets(workbookParts(bytes, name)).filter((sheet) => sheet.rows.length);
   const blocks: Block[] = [];
   for (const sheet of sheets) {
