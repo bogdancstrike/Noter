@@ -25,6 +25,7 @@ import {
   writeDoc,
   writeExport,
 } from "./files";
+import { exportRendered } from "./rendered";
 import {
   isProjectFile,
   mppProjectDir,
@@ -62,6 +63,7 @@ import type {
   OpenResult,
   PickImageResult,
   SaveFormat,
+  RenderedFile,
   SaveResult,
   WindowAction,
 } from "../shared/types";
@@ -490,6 +492,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
           return failed(error instanceof Error ? error.message : String(error));
         }
       },
+
+      exportRendered: (params: { rendered: RenderedFile; extension: string; filename: string; directory?: string }): Promise<SaveResult> =>
+        exportRendered(params, pickFolder),
 
       exportImage: async ({
         data,

@@ -37,7 +37,7 @@ export default {
   id: "my-tools",            // lower-case letters, digits, . _ -
   name: "My tools",          // the palette category for its commands
   version: "0.1.0",
-  apiVersion: 2,             // the plugin API it was written for
+  apiVersion: 3,             // the plugin API it was written for
   description: "What it does",
 
   activate(api) {
@@ -92,7 +92,7 @@ but off until turned on (`noter.plugins.enabled`).
 | | |
 | --- | --- |
 | `api.pluginId` | The plugin's id. |
-| `api.apiVersion` | The plugin API this Noter has (2). |
+| `api.apiVersion` | The plugin API this Noter has (3). |
 | `api.registerCommand(cmd)` | Adds a palette command. `cmd` is `{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }`. The id is prefixed with `"<plugin id>."`. `category` defaults to the plugin's name. `when()` hides the command while it returns false. `keys` binds a key to it (see [Commands and keys](#commands-and-keys)); `shortcut` is display only. `icon` is SVG markup or an icon id such as `"lucide:hash"`. Returns a disposer. |
 | `api.registerAction(action)` | Adds an action over picked things (docs/PLATFORM.md, Actions): `{ id, title, group, appliesTo(ctx), run(ctx), icon?, hint?, shortcut?, keywords?, primary?, danger?, order? }`. `ctx` is `{ selection, focus, surface }`: `selection` is the picked items as ItemRefs (`{ kind: "page", note, pageId }`, `{ kind: "note", note: { path, noteId } }`, `{ kind: "folder", path }`, … see `src/shared/itemref.ts`), `focus` the open page, `surface` who asks (`"pages"`, `"files"`, `"palette"`, `"graph"`). `group` is one of `open`, `create`, `view`, `organise`, `share`, `danger` and decides where it sits; `appliesTo` decides whether it is offered and should be cheap. The action shows up at once in every right-click menu over picked things, in a single row's menu, in the command palette's **Selection** group and, with a `primary` rank, in the selection bar. A `danger` action must ask before it changes anything. The id is prefixed with `"<plugin id>."`. Returns a disposer. |
 | `api.registerLanguage(spec)` | Adds a code-block language: `{ id, label, aliases?, extensions?, filenames?, load? }`. `load()` returns a CodeMirror `LanguageSupport`, `Language` or `StreamLanguage`. A plain JS plugin can return a bare **stream parser** instead (`{ name, token(stream, state), startState? }`), and Noter wraps it. `load` runs once, the first time a block uses the language. Without `load`, the language is plain text with a name. Returns a disposer. |
@@ -122,6 +122,11 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.workspace.vaultFiles()` | Every note, Markdown file and canvas in the vault folder: `{ path, name, kind }[]`. |
 | `api.workspace.openFile(path)` | Opens a note from disk (or switches to it). |
 | `api.workspace.replaceAcross({ query, replacement, regex?, caseSensitive?, wholeWord? }, scope?)` | Replace across notes with Find in Notes' preview: every change can be checked before it is applied, and undone after. `scope` is `"everywhere"` (default), `"open"`, `"note"` or `"page"`. |
+| `api.registerFileType(spec)` | A file format of its own: the extensions it opens, how, and how a note is written back to it. See [File types](#file-types). Returns a disposer, which takes the format away (opening such a file then says which plugin to turn on). |
+| `api.files.export(type, { scope?, pageId?, withChildren?, preset?, directory?, filename? })` | Writes the note, a page (with its subpages) or the picked blocks to a file through a registered type's `write`, asking for the name and folder unless given. Resolves to whether a file was written. |
+| `api.files.saveText(text, { extension, filename, title?, directory? })` | Asks where, then writes text to a file (a CSV, an SVG…). |
+| `api.files.saveNoteAs(type)` / `api.files.open()` | Save the note as a registered type (it is then saved back there), or the Open dialog. |
+| `api.files.types()` / `pickFolder()` / `presets()` | The registered types, a folder picker, the export presets (Settings › Export). |
 | `api.registerPageBadge((page, doc) => label \| null)` | Adds a short label to every page header's meta line, after the word count ("4 min read"); refreshed as you type. Returns a disposer. |
 | `api.ui.toast(message, kind?)` | Shows a message: `"info"`, `"ok"` or `"error"`. |
 | `api.ui.prompt({ title, label?, value?, placeholder?, ok?, multiline? })` | Asks for text. Resolves to `null` when cancelled. |
@@ -223,7 +228,8 @@ Three rules hold for every point:
 | Actions over picked things | `registerAction` | Bookmarks |
 | Code-block languages | `registerLanguage` | Syntax highlighting |
 | Note templates | `registerTemplate` | — (see `shared/notetemplates.ts`) |
-| Page-header labels | `registerPageBadge` | Statistics |
+| Page-header labels | `registerPageBadge` | Statistics, ADR |
+| File types (open, save back, export) | `registerFileType`, `files` | Word, CSV, PDF |
 | Blocks | `registerBlock` | Callout |
 | Menu bar entries and menus | `registerMenuItem`, `registerMenu` | Tasks (View › Tasks), Developer (a menu of its own) |
 | Right-click menus | `registerContextMenuItem`, a block's `menu` | Bookmarks (page, text, tab), Callout (its block menu) |
@@ -446,10 +452,46 @@ variables (`--accent`, `--text`, `--text-dim`, `--panel`, `--line`,
 `--radius`, `--danger`) to follow the theme. A plugin block is
 `<div class="pblock" data-type="<plugin>.<id>">`.
 
+### File types
+
+```js
+api.registerFileType({
+  id: "org",                      // also the note's format when it is saved back
+  label: "Org-mode file",
+  extensions: [".org"],
+  // Opened in the view: the bytes come to `open`, which returns a note.
+  open: (file) => orgToNote(file.text()),
+  saveBack: true,                 // Ctrl+S writes the .org file again
+  saveBackNote: "Comments and pictures are not kept in Org files.",
+  write: (doc, ctx) => ({ text: noteToOrg(doc) }),
+});
+```
+
+A type says **what it opens** and **how it writes**:
+
+- `open: "native"` uses a reader Noter has (Word, RTF, PDF, CSV, Excel, project plans: the
+  Rust back end reads them); a function gets `{ name, path, bytes, text() }` and returns a
+  `NoterDoc` (or a promise of one). `afterOpen(doc, info)` tidies what was read
+  (CSV guesses the header row there) and may note things in `info.meta` for the save.
+- `write(doc, ctx)` returns `{ text }`, `{ bytes }`, `{ entries: [{ name, data }] }` (a zip, such
+  as a .docx) or `{ printHtml, preset? }` (printed to PDF). `ctx` says why (`"save"` or
+  `"export"`), the file's `path` and `meta`, the export `preset`, the `scope`
+  (`"note"`, `"page"`, `"selection"`) and the `whole` note. A throw is shown as the error.
+- `saveBack` (or a function of the open file) means a file opened this way is the note's
+  file: Save writes it back with `write`. `saveBackNote` is asked once per note before
+  the first lossy save (Cancel, Save as a Noter note…, or Save). Without it, Save asks
+  for a new Noter note.
+- `exportMenu: false` keeps it out of File › Export; `saveAs: true` offers it in Save As.
+
+Only one plugin may open an extension. Turning the plugin off takes its types away, and
+opening such a file then says which plugin to turn on. The Word, CSV and PDF plugins
+are built this way (`src/plugins/word`, `csv`, `pdf`). A project-plan type (id `mspdi`)
+opens a plan file as a page with a plan block and writes it back the same way.
+
 ### API version
 
 `apiVersion` in the plugin says which plugin API it was written for
-(`PLUGIN_API_VERSION` in `api.ts`, now **2**; plugins without one are taken
+(`PLUGIN_API_VERSION` in `api.ts`, now **3**: 3 added `registerFileType` and `files`; plugins without one are taken
 as 1, which still loads). A plugin asking for a newer API than the app has
 is refused, saying which it needs. `api.apiVersion` is the app's.
 
@@ -472,7 +514,7 @@ use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 
 ## Built-in plugins
 
-There are 41. Each is one switch in **Settings › Plugins** (with a filter
+There are 46. Each is one switch in **Settings › Plugins** (with a filter
 and each plugin's number of commands) and one group in the palette: type
 its name ("Lines", "Outliner", "Colors" …) to see all it offers. Text
 commands work on the selection, else the whole block or field the caret
@@ -486,7 +528,9 @@ plugins (named after each).
 | **syntax-highlighting** | Category *Syntax*: `Highlight as <language>` for every known language (Bash, Python, Java, Dockerfile, Go, Rust, SQL, YAML, …), `Choose highlighting language…` (a quick pick), `Remove highlighting (plain text)`, `Detect language and highlight` (shebang and telltale lines). Each acts on what you are on, like Sublime's Set Syntax: the **selection** (selected text in a paragraph, heading or quote becomes a code block in that language), else the **code block** the caret is in, else **every code block on the page** (on a page without code, the text block the caret is in becomes code). Also `Code: Insert code block…`. Registers extra languages from `@codemirror/legacy-modes`: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
 | **text-tools** | Sort lines (A→Z, Z→A, natural order), unique lines, reverse lines or characters, trim whitespace, remove blank lines, UPPER, lower, Title, Sentence, camelCase, PascalCase, snake_case, CONSTANT_CASE, kebab-case, slugify. |
 | **insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum (one paragraph or N). |
-| **csv-tools** | `CSV: Convert CSV to table` (from the selection or a code block; the delimiter is detected). `Table: Export as CSV / TSV / Markdown table / SQL INSERT statements` (added as a code block under the table, and copied). |
+| **CSV** (was csv-tools) | The **.csv** and **.tsv** file types: opened as a table (delimiter, quotes, UTF-8 BOM and line ends detected; the header row guessed), and saved back in the same style. `CSV: Open a CSV file…`, `Save the note as a CSV file…`, `Convert CSV to table` (from the selection or a code block), `Export base as CSV…`, `Copy base as a table below it`. In a table: `Copy as CSV`, `Copy as TSV (paste into a spreadsheet)`, `Copy as Markdown table`, `Save as a CSV file…`, `Save as a TSV file…`, and `Export as CSV / TSV / Markdown table / SQL INSERT statements` (added as a code block under the table). |
+| **Word** | The **.docx** file type (opened, saved back as .docx, exported) and .doc/.rtf (opened). `Word: Open…`, `Export note…`, `Export page…`, `Export page with its subpages…`, `Export selected blocks…`, `Export note with a preset…`, `Save note as a Word document…`. The export keeps headings, lists, tables, pictures, links, code, callouts (shaded boxes), review comments (as Word comments) and the preset's header and footer; the import keeps footnotes and endnotes (numbered, listed at the end). |
+| **PDF** | The **.pdf** file type: opened (headings by type size, paragraphs joined over page breaks, running heads and page numbers dropped, lists) and exported. `PDF: Open…`, `Export note…`, `Export page…`, `Export page with its subpages…`, `Export selected blocks…`, `Export note with a preset…`, `Export each page as PDF…` (one file a page, into a folder), `Page size…`, `Orientation of this page…`, `Orientation of every page…`, `Margins…`. |
 | **json-tools** | Format, minify, sort keys, validate; convert an array of objects to a table. The indentation is set in Settings › JSON. |
 | **encode** | Base64, URL and HTML encode/decode; SHA-1, SHA-256 and SHA-512 of the selection. |
 | **word-count** | Words, characters, lines, paragraphs, reading and speaking time of the selection, the page or the whole note. |
@@ -498,16 +542,16 @@ plugins (named after each).
 | **Align** (Sublime's Alignment) | Line up the selected lines on =, :, commas, pipes, any text, or every occurrence of it. |
 | **Markdown** (Markdown Table Formatter) | Format a Markdown table, sort a list with its sub-items, toggle task boxes, bullets to numbers and back, renumber, heading level up or down, remove Markdown formatting. |
 | **Outliner** (Obsidian Outliner) | In a list: move an item up or down with its children, indent and outdent, sort, toggle done, check or uncheck all, remove done items or move them to the bottom, convert the list's style, copy it as Markdown. |
-| **Table tools** (Obsidian Advanced Tables) | In a table: insert, delete and move rows and columns, sort by the column, transpose, remove duplicate or empty rows, trim cells, fill down, toggle the header row, sum the column. |
+| **Table tools** (Obsidian Advanced Tables) | In a table: insert, delete and move rows and columns, sort by the column, transpose, remove duplicate or empty rows, trim cells, fill down, toggle the header row, sum the column; keep or remove the rows matching text or a /regex/ (in a column or any), split a column at a separator, merge a column with the next. |
 | **Linter** (Obsidian Linter) | Lint the page or the note (skipped heading levels, stray spaces, empty paragraphs, items and rows, code without a language, very long paragraphs); fix them as one undo step; fix on save (Settings › Linter, off by default). |
 | **Note refactor** (Obsidian Note Refactor) | Extract the selection or the block to a new linked page, split a page at its headings, merge the next page in. |
 | **Copy as** | The page, the note, the block or the selection as Markdown, HTML or plain text; a [[link]] to the page. |
-| **Links** | Paste a URL over the selection as a link, link the selection, bare URLs to Markdown links and back, list the page's links, remove links. |
+| **Links** | Paste a URL over the selection as a link, link the selection, bare URLs to Markdown links and back, list the page's links, remove links; check the note for broken links (to deleted pages or blocks, or empty), copy a link to this block or page, link to a heading. |
 | **Daily notes** (Obsidian Daily Notes) | Previous and next daily note, open or make the daily note for any day ("yesterday", "+3", a date), tomorrow's, insert a link to one. |
 | **Random** (Obsidian Random Note) | Open a random page, a random page with a tag, or a random note from the vault. |
 | **Tags** (Obsidian Tag Wrangler) | Rename or merge a tag (nested tags follow) in this note as one undo step, or in every note through Replace across notes' preview; list tags; add or remove a page's tag. |
 | **Statistics** (Vault Statistics, Reading Time) | Note and page statistics (words, reading time, blocks, links, tags, to-dos, code languages); the reading time (on) and to-do progress (off) in the page header, switched in Settings › Statistics. |
-| **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. |
+| **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. On a Mermaid, PlantUML or C4 block: show or hide its source, draw a code block as one of them, copy the diagram as SVG or save it as an .svg file. |
 | **Regex** (RegReplace) | A regex tester over the selection (matches and groups highlighted), replace with a regex, extract or count matches, escape text for a regex. |
 | **Compare** (Sublimerge, Compare Side-By-Side) | Compare the selection with the clipboard, this block or page with another, or two texts: a line diff with the changed words marked; copy it as a unified diff. |
 | **Data formats** (Pretty JSON, Indent XML) | Format or minify XML and HTML, JSON to YAML and back (a documented subset of YAML), JSON to TypeScript interfaces, query strings to JSON and back, wrap or unwrap a JSON string. |
@@ -523,6 +567,9 @@ plugins (named after each).
 | **Tasks** (Obsidian Tasks) | View › Tasks: every to-do of the note by page, open, done or all, ticked off in place (one undo step), a click to go to one; "Keep as a page" adds it to the note. |
 | **Bookmarks** (Obsidian Bookmarks) | Bookmark a page from its menu, the text's right-click menu, a tab's menu or the explorer's selection; a Bookmarks panel in the sidebar opens them (any saved note), follows renames, removes them. |
 | **Writing goal** (Better Word Count goals) | A word target for the note or the page, its progress in the status bar (click to change it), a toast when it is reached; set in Settings › Writing goal. |
+| **ADR** (adr-tools, log4brains) | `New decision record…` (the next ADR number, under the note's Decisions page or beside the other ADRs), `Set the status of this ADR…`, `Supersede this ADR with a new one…` (status and links written both ways), `Go to a decision record…`, `Insert an index of the decision records` (a table with links); the status in the ADR page's header. |
+| **Headings** (Markdown All in One, Number Headings) | Number the headings on this page or every page (1, 1.1, 1.1.1) and take the numbers off, promote or demote every heading, insert a table of contents or links to this page's headings, copy the page's or the note's outline as Markdown, next and previous heading. |
+| **Sections** (VS Code's outline, Outliner) | A heading and what is under it: move up or down past its neighbour, sort the sections at a level (A→Z, Z→A), duplicate, delete, move to another page. One undo step each. |
 | **Developer** (off until turned on) | A Developer menu for plugin writers: a live event log, every command with its id, reload the plugins, open their folder. |
 
 ## More plugin ideas

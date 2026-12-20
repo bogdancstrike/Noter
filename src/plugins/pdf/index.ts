@@ -55,7 +55,7 @@ export default definePlugin({
       let written = 0;
       const used = new Set<string>();
       for (const page of pages) {
-        let name = (page.title || "Untitled page").replace(/[\\/:*?"<>|]+/g, " ").trim() || "Page";
+        let name = (page.title || "Untitled page").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Page";
         for (let n = 2; used.has(name.toLowerCase()); n++) name = `${page.title || "Page"} ${n}`;
         used.add(name.toLowerCase());
         if (await api.files.export("pdf", { scope: "page", pageId: page.id, directory: folder, filename: name })) written += 1;

@@ -730,12 +730,14 @@ priority and hides hints in narrow windows.
   (text, block, page, tab, split pane), **views** that open over the
   document or become a page (tabs, split view), a **section of Settings**
   drawn from a few fields, **status-bar items**, **sidebar panels**,
-  events, save/open transforms and CSS; plus code-block languages, note
+  events, save/open transforms and CSS, **file types** (a format a plugin
+  opens, saves back to and exports: Word, CSV and PDF are plugins); plus
+  code-block languages, note
   templates, page-header labels, actions over picked pages, and the
   selection, the note (one undo step), the vault and dialogs to work
   with. Noter's own blocks, menus and status counts go through the same
   registries, so what a plugin adds looks exactly like them.
-- **41 built-in plugins**, inspired by Sublime Text packages and
+- **46 built-in plugins**, inspired by Sublime Text packages and
   Obsidian community plugins. Each is one group in the palette (type its
   name) and one switch in **Settings › Plugins**; text commands work on
   the selection, else the block, else the last code block, as one undo
@@ -746,7 +748,9 @@ priority and hides hints in narrow windows.
   | `syntax-highlighting` | Set or detect a code block's language; ~30 extra languages (Haskell, Erlang, Julia, LaTeX, VHDL …) |
   | `text-tools` | Sort, unique, reverse, trim; UPPER / lower / Title / camelCase / snake_case / kebab-case, slugify |
   | `insert` | Date, time, ISO and Unix timestamps, UUID, lorem ipsum |
-  | `csv-tools` | CSV to table; table to CSV, TSV, Markdown or SQL `INSERT` |
+  | `csv` | **.csv/.tsv file type**: open as a table (delimiter, quotes, BOM, header detected), save back; copy or save a table or base as CSV/TSV/Markdown; CSV to table; SQL `INSERT` |
+  | `word` | **.docx file type**: open (with footnotes), save back as .docx, export a page, the note or the selection (comments as Word comments, callouts, preset header and footer); opens .doc/.rtf |
+  | `pdf` | **.pdf file type**: open (headings by type size, paragraphs over page breaks, running heads dropped), export page/note/selection/each page; page size, orientation, margins |
   | `json-tools` | Format, minify, sort keys, validate; array of objects to table |
   | `encode` | Base64, URL and HTML encode/decode; SHA-1, SHA-256, SHA-512 |
   | `word-count` | Words, characters, lines, reading and speaking time |
@@ -758,16 +762,16 @@ priority and hides hints in narrow windows.
   | `align` | Align on `=`, `:`, commas, pipes or any text (Sublime Alignment) |
   | `markdown-text` | Format Markdown tables, sort lists with children, toggle tasks, renumber, shift headings |
   | `outliner` | Move, indent, sort, check off list items with their children (Obsidian Outliner) |
-  | `advanced-tables` | Insert/delete/move rows and columns, sort by column, transpose, fill down, sum (Advanced Tables) |
+  | `advanced-tables` | Insert/delete/move rows and columns, sort by column, transpose, fill down, sum, filter rows, split and merge columns (Advanced Tables) |
   | `linter` | Lint and fix heading levels, stray spaces, empty paragraphs, items and rows |
   | `note-refactor` | Extract the selection or a block to a linked page; split at headings; merge pages |
   | `copy-as` | Page, note, block or selection as Markdown, HTML or plain text; a `[[link]]` |
-  | `link-tools` | Paste a URL as a link, link the selection, bare URLs ↔ Markdown links, list or remove links |
+  | `link-tools` | Paste a URL as a link, link the selection, bare URLs ↔ Markdown links, list or remove links; check for broken links, copy a link to a block or page, link to a heading |
   | `daily-notes` | Previous/next daily note, the daily note for any day, link to one |
   | `random-note` | A random page, a random page with a tag, a random vault note |
   | `tag-wrangler` | Rename or merge tags in the note or across notes (with a preview); add/remove a page's tag |
   | `statistics` | Note and page statistics; reading time and to-do progress in the page header |
-  | `diagram-snippets` | Mermaid, PlantUML and C4 starters; Excalidraw, diagram and sequence blocks |
+  | `diagram-snippets` | Mermaid, PlantUML and C4 starters; Excalidraw, diagram and sequence blocks; show/hide a diagram's source, copy or save it as SVG |
   | `regex-tools` | Regex tester with highlighted matches and groups; replace, extract, count, escape |
   | `diff` | Compare selection ↔ clipboard, block ↔ block, page ↔ page; copy a unified diff |
   | `data-formats` | XML/HTML format and minify, JSON ↔ YAML, JSON → TypeScript, query strings, JSON strings |
@@ -783,6 +787,9 @@ priority and hides hints in narrow windows.
   | `tasks` | A **view** (View › Tasks): every to-do of the note by page, ticked off in place; keep it as a page |
   | `bookmarks` | A **sidebar panel** of bookmarked pages; Bookmark in the page, text and tab menus |
   | `writing-goal` | A word target in the **status bar**, set in **Settings › Writing goal** |
+  | `adr` | New ADR with the next number, set its status, supersede it (links both ways), go to one, an index table; the status in the page header |
+  | `headings` | Number headings 1, 1.1, 1.1.1 (and back), promote/demote all, table of contents, links to the page's headings, copy the outline |
+  | `sections` | Move a heading and its blocks up or down, sort sections, duplicate, delete, move to another page |
   | `developer` | A **Developer menu** (off until turned on): live event log, every command's id, reload plugins |
 
 #### What a plugin is
@@ -895,7 +902,7 @@ export default {
   id: "counter-block",
   name: "Counter block",
   version: "0.1.0",
-  apiVersion: 2,
+  apiVersion: 3,
 
   activate(api) {
     api.registerBlock({
@@ -934,6 +941,7 @@ option and an example of each, is in [`docs/PLUGINS.md`](docs/PLUGINS.md)):
 | Transforms | `registerTransform("before-save" \| "after-open", fn)` | changes a note as it is saved or opened |
 | Styles | `registerStyle(css)` | the app's look (use its CSS variables) |
 | Actions | `registerAction({ id, title, group, appliesTo, run })` | right-click menus over picked pages, the selection bar |
+| File types | `registerFileType({ id, label, extensions, open, saveBack?, write? })`, `files.export` / `saveText` | File › Open and drag and drop, Save (written back to the same format), File › Export and Save As |
 | Others | `registerLanguage`, `registerTemplate`, `registerPageBadge` | code blocks, the template gallery, page headers |
 
 And what it works with:
@@ -947,7 +955,7 @@ And what it works with:
 | Its own data | `settings.get` / `set` / `remove` / `keys` / `onChange` (per plugin), `commands.run` / `list`, `log` |
 
 Rules of thumb: one file, no `import` of other files or npm packages
-(everything comes through `api`); set `apiVersion: 2` (the API it was
+(everything comes through `api`); set `apiVersion: 3` (the API it was
 written for; a plugin asking for a newer one than the app has is
 refused); do the work in `activate` and let Noter undo it (every
 `register…` returns an undo, and turning a plugin off removes everything

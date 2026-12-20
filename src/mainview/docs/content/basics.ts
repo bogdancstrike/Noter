@@ -85,15 +85,15 @@ Other things worth knowing:
     {
       id: "opening-files",
       title: "Opening Word, PDF and spreadsheet files",
-      body: `**File › Open** (\`Ctrl O\`) also takes documents Noter did not write, and so does dropping one on the window. Each opens as a **new note in its own tab**, titled after the file, with the content as blocks you can edit. Saving makes a \`.noter.html\`; the original file is left alone.
+      body: `**File › Open** (\`Ctrl O\`) also takes documents Noter did not write, and so does dropping one on the window. Each opens as a **new note in its own tab**, titled after the file, with the content as blocks you can edit. A \`.docx\`, \`.csv\` or \`.tsv\` is then **saved back to itself** (\`Ctrl S\`): Word asks once whether to write the .docx or make a Noter note instead, since some things (embeds, plans) have no place in Word; a CSV keeps its delimiter, quotes and BOM. The other formats save as a \`.noter.html\` and leave the original alone. The formats come from the **Word**, **CSV** and **PDF** plugins: with one turned off in Settings › Plugins, opening such a file says which to turn on.
 
 | File | What you get |
 | --- | --- |
-| Word \`.docx\` | Headings (Title and Heading 1–3; deeper ones become level 3), paragraphs with bold, italic, underline, strike-through and links, bulleted and numbered lists with their levels, tables, and pictures |
+| Word \`.docx\` | Headings (Title and Heading 1–3; deeper ones become level 3), paragraphs with bold, italic, underline, strike-through and links, bulleted and numbered lists with their levels, tables, pictures, and footnotes and endnotes (numbered in the text, listed at the end) |
 | Old Word \`.doc\` | The same, when LibreOffice is installed (it converts the file first); with only \`catdoc\`, the text as paragraphs |
 | \`.rtf\` | Paragraphs, bold, italic, underline, links, headings, lists, simple tables, and PNG or JPEG pictures |
-| \`.pdf\` | The text of each page as paragraphs, a divider between pages; lines starting with a bullet or a number become lists |
-| \`.csv\` | A table, the first row as its header |
+| \`.pdf\` | Headings where the type is larger than the body's (levels by size), paragraphs joined across lines and page breaks, running heads and page numbers left out; lines starting with a bullet or a number become lists |
+| \`.csv\`, \`.tsv\` | A table; the delimiter (comma, semicolon, tab or pipe), quotes and a UTF-8 BOM are worked out, and the first row is the header when it looks like one |
 | Excel \`.xlsx\`, \`.xlsm\` | A table per sheet, with the sheet's name above it when there are several |
 
 A CSV or workbook whose columns are a task list (a name column plus Duration, Predecessors, Resource names, % complete, WBS or Outline level, or both Start and Finish) still opens as a **project plan**, as **Project › Open a Microsoft Project file** does. Tables longer than 2,000 rows are cut there, and the message says so.
