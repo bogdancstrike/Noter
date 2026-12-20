@@ -1108,48 +1108,76 @@ Work in progress and its status is tracked in
 
 ## Performance
 
-The heavy lifting on the Bun side is in Rust where it pays: a Node-API
-module in [`native/`](native/) cuts text into words, numbers them and
-packs each note's search index, a batch of notes on every core. It is
-built with the app when Rust is installed (`scripts/build-native.ts`,
-run by Electrobun's `preBuild`); without it, the same code in TypeScript
-runs instead, with the same results (differential tests in
-`src/bun/native.test.ts`, Rust unit tests with `cargo test` in `native/`).
+The heavy work on the Bun side moves to Rust, module by module: a
+Node-API module in [`native/`](native/), built with the app when Rust is
+installed (`scripts/build-native.ts`, run by Electrobun's `preBuild`).
+Without it, or with `NOTER_NATIVE=0`, the same TypeScript code runs
+instead and gives the same results: every port is checked against it by
+differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
+(`cargo test` in `native/`).
+
+| In Rust | Since | What it does |
+| --- | --- | --- |
+| Search word index | 2026-12-20 | Cuts text into words, numbers them and packs each note's index, a batch of notes on every core |
+| Markdown reader | 2026-12-20 | Reads changed `.md` notes for the workspace index (pages, outline, search units, links), many files on every core, in batches of about 15 ms |
+
+**Share of the code in Rust:** 3,624 of 122,914 lines (2.9%), tests left
+out. More modules are being ported: file formats (Word, Excel, PDF, RTF,
+CSV, zip), the folder walk and Find & Replace, the knowledge graph, and
+the page renderer and site builder.
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
-disk between runs (`~/.cache/noter/index`, 64 shards, rewritten only where
-something changed) and refreshed in the background in 25 ms slices, so a
-big vault never freezes the app.
+disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
+something changed) and refreshed in the background in small slices, so a
+big vault never freezes the app (no slice longer than about 45 ms, with
+one or two pauses of 70–94 ms in a full 100,000-note index).
 
 Measured with `bun scripts/bench-index.ts` (synthetic Markdown vaults,
-each figure in a fresh process; *before* is the code before this work,
-with its 2,000-file cap lifted for the comparison):
+each figure in a fresh process). *Before* is the code before this work,
+with its 2,000-file cap lifted for the comparison; each column after it
+adds one step.
 
 **2,000 notes**
 
-| | Before | TypeScript now | With Rust |
-| --- | ---: | ---: | ---: |
-| Cold index | 1,585 ms | 654 ms | **579 ms** |
-| Restart (index already on disk) | 1,537 ms | 231 ms | **154 ms** |
-| Find in Notes, a rare word | 14.4 ms | 3.1 ms | **2.6 ms** |
-| Find in Notes, a common word | 76.3 ms | 68.4 ms | **38.6 ms** |
-| Memory (RSS) | 580 MB | 164 MB | **151 MB** |
+| | Before | TypeScript now | + Rust word index | + Rust Markdown reader |
+| --- | ---: | ---: | ---: | ---: |
+| Cold index | 1,585 ms | 654 ms | 579 ms | **116 ms** |
+| Restart (index already on disk) | 1,537 ms | 231 ms | 154 ms | **145 ms** |
+| Find in Notes, a rare word | 14.4 ms | 3.1 ms | **2.6 ms** | 2.6 ms |
+| Find in Notes, a common word | 76.3 ms | 68.4 ms | **38.6 ms** | 38.6 ms |
+| Memory (RSS) | 580 MB | 164 MB | **151 MB** | 161 MB |
 
 **20,000 notes**
 
-| | Before | TypeScript now | With Rust |
-| --- | ---: | ---: | ---: |
-| Cold index | 15,473 ms | 5,906 ms | **4,905 ms** |
-| Restart (index already on disk) | 15,106 ms | 1,702 ms | **880 ms** |
-| Find in Notes, a rare word | 155.6 ms | 30.7 ms | **28.1 ms** |
-| Find in Notes, a common word | 824.5 ms | 367 ms | 413 ms |
-| Memory (RSS) | 3,411 MB | 743 MB | **583 MB** |
+| | Before | TypeScript now | + Rust word index | + Rust Markdown reader |
+| --- | ---: | ---: | ---: | ---: |
+| Cold index | 15,473 ms | 5,906 ms | 4,905 ms | **1,096 ms** |
+| Restart (index already on disk) | 15,106 ms | 1,702 ms | **880 ms** | 914 ms |
+| Find in Notes, a rare word | 155.6 ms | 30.7 ms | **28.1 ms** | 28.1 ms |
+| Find in Notes, a common word | 824.5 ms | **367 ms** | 413 ms | 413 ms |
+| Memory (RSS) | 3,411 MB | 743 MB | 583 MB | **567 MB** |
 
-While the index refreshes, the app never waits more than about 34 ms.
+**100,000 notes**
+
+| | + Rust word index | + Rust Markdown reader |
+| --- | ---: | ---: |
+| Cold index | 27,431 ms | **5,084 ms** |
+| Restart (index already on disk) | 4,038 ms | **3,622 ms** |
+| Find in Notes, a rare word | 130 ms | 130 ms |
+| Find in Notes, part of a word | 1.8 s | 1.8 s |
+| Memory (RSS) | 2,518 MB | **2,435 MB** |
+
+The Markdown reader's output is the same JSON as the TypeScript one on
+every `.md` file in the repository, about 100 hand-written edge cases,
+4,000 seeded random notes and, outside the test suite, 117,976 Markdown
+files on a developer machine and 100,000 random notes. The 100,000-note
+figures were taken while the machine was busy, so read them as
+approximate. Still to do at that size: memory (about 20 KB of objects per
+note) and partial-word search.
 
 | Switch | Effect |
 | --- | --- |
-| `NOTER_NATIVE=0` | Use the TypeScript indexer even when the Rust module is there |
+| `NOTER_NATIVE=0` | Use the TypeScript code even when the Rust module is there |
 | `NOTER_TIMING=1` | Print when each step of start-up is reached, in the Bun process and the view |
 | `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The benchmark above, on a synthetic vault or your own folder |
 
