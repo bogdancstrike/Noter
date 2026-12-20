@@ -775,6 +775,10 @@ fn json_string_with_lt(out: &mut String, value: &str) {
  * ------------------------------------------------------------------ */
 
 /// `buildSite(notes, options)`.
+/// Related pages listed under a page of a knowledge base, and the shared words shown for each (`SITE_RELATED`).
+const SITE_RELATED: usize = 5;
+const SITE_REASONS: usize = 3;
+
 pub fn build(notes: &[Note], meta: &Meta) -> Built {
     let options = &meta.options;
     let trimmed = js_trim(&options.title);
@@ -903,6 +907,27 @@ pub fn build(notes: &[Note], meta: &Meta) -> Built {
     }
     let link_count = edges.len() / 2;
 
+    // A knowledge base: each page's related pages by content (kbtext.rs over its title and its
+    // text as the search index reads it), pairs a link joins left out (`siteRelated`).
+    let mut related: Vec<Vec<(usize, String)>> = Vec::new();
+    if options.knowledge_base {
+        let texts: Vec<String> = bodies.par_iter().map(|body| search_text(body)).collect();
+        let titles: Vec<&str> = order.iter().map(|&at| nodes[at].title.as_str()).collect();
+        let title_texts: Vec<Vec<&str>> = titles.iter().map(|&title| vec![title]).collect();
+        let body_texts: Vec<Vec<&str>> = texts.iter().map(|text| vec![text.as_str()]).collect();
+        let from: Vec<u32> = edges.iter().step_by(2).copied().collect();
+        let to: Vec<u32> = edges.iter().skip(1).step_by(2).copied().collect();
+        let (found, vocab) = crate::kbtext::text_relations(&titles, &title_texts, &body_texts, (&from, &to));
+        related = vec![Vec::new(); order.len()];
+        for (&a, &b) in found.rel_from.iter().zip(found.rel_to.iter()) {
+            let list = &mut related[a as usize];
+            if list.len() < SITE_RELATED {
+                let words: Vec<String> = found.reasons(a, b, &vocab).into_iter().take(SITE_REASONS).collect();
+                list.push((b as usize, words.join(", ")));
+            }
+        }
+    }
+
     // Every page, in parallel; each body is let go once its page is made.
     let pages: Vec<(String, String)> = bodies
         .into_par_iter()
@@ -936,6 +961,23 @@ pub fn build(notes: &[Note], meta: &Meta) -> Built {
                     main.push_str("\">");
                     push_escaped(&mut main, &nodes[order[other]].title);
                     main.push_str("</a></li>");
+                }
+                main.push_str("</ul></aside>");
+            }
+            if let Some(list) = related.get(i).filter(|list| !list.is_empty()) {
+                main.push_str("<aside class=\"site-related\" aria-label=\"Related pages\"><h2>Related pages</h2><ul>");
+                for (other, words) in list {
+                    main.push_str("<li><a href=\"");
+                    main.push_str(&relative_url(&node.url, &nodes[order[*other]].url));
+                    main.push_str("\">");
+                    push_escaped(&mut main, &nodes[order[*other]].title);
+                    main.push_str("</a>");
+                    if !words.is_empty() {
+                        main.push_str(" <span class=\"site-related-why\">");
+                        push_escaped(&mut main, words);
+                        main.push_str("</span>");
+                    }
+                    main.push_str("</li>");
                 }
                 main.push_str("</ul></aside>");
             }
