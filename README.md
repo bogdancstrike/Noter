@@ -972,7 +972,7 @@ here?** checks Java and the reader. The full guide is
 
 | Settings › Appearance | Settings › Personalization |
 | --- | --- |
-| [![Settings, Appearance: theme, interface zoom and page width](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| [![Settings, Appearance: theme, interface size, page width, page colour on screen and Restore the defaults](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
 | **Settings › Keyboard** | **A narrow document area** |
 | [![Settings, Keyboard: every shortcut with a filter, its keys and where its button is](docs/screenshots/settings-keyboard.png)](docs/screenshots/settings-keyboard.png) | [![The page in a narrow document area: the text column, tables and diagrams reflow](docs/screenshots/narrow.png)](docs/screenshots/narrow.png) |
 
