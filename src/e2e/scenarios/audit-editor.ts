@@ -27,7 +27,7 @@ const words = (el: HTMLElement): string => {
   const code = el.querySelector(".cm-content");
   if (code) return [...code.querySelectorAll(".cm-line")].map((line) => line.textContent ?? "").join("\n");
   const items = el.querySelectorAll(".list__text");
-  if (items.length) return [...items].map((item) => item.textContent ?? "").join("|");
+  if (items.length) return [...items].map((item) => (item.textContent ?? "").replace(/\u00a0/g, " ")).join("|");
   return (el.querySelector(".rt")?.textContent ?? "").replace(/\u00a0/g, " ");
 };
 const texts = () => shells().map(words);
@@ -1074,7 +1074,8 @@ scenario("Audit: Enter in the middle of a list item splits it at the caret", asy
   for (let i = 0; i < 5; i++) await t.key("Right");
   await t.key("Return");
   await t.waitFor(() => items().length === 2 || null, 2000, "two items");
-  t.equal(items().map((el) => el.textContent), ["hello", "world"], "the item split at the caret");
+  // The space at the split is kept (row 128.2), at the start of the new item.
+  t.equal(items().map((el) => (el.textContent ?? "").replace(/\u00a0/g, " ")), ["hello", " world"], "the item split at the caret");
 });
 
 scenario("Audit: Backspace at the start of a list item with words turns it into a line, splitting the list", async (t) => {
