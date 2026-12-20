@@ -72,3 +72,69 @@ export function nativeWordTable(): WordTable | null {
   }
   return loaded;
 }
+
+/**
+ * The file formats in the native module (native/src/zip.rs, importsheet.rs,
+ * importrtf.rs, importdocx.rs, importpdf.rs, xlsx.rs). Readers answer in
+ * JSON; each may be missing from a module built before it existed.
+ */
+export interface NativeFormats {
+  zipPack(names: Uint8Array[], datas: Uint8Array[]): Uint8Array;
+  /** A stored entry's bytes are `bytes.subarray(start, end)`; a deflated one's come inflated in `data`. */
+  zipRead(bytes: Uint8Array): { name: string; data?: Uint8Array; start: number; end: number }[];
+  csvRows(bytes: Uint8Array): string;
+  csvIsPlan(bytes: Uint8Array): boolean;
+  csvImport(bytes: Uint8Array, name: string): string;
+  xlsxSheets(bytes: Uint8Array, name: string, taskOnly: boolean): string;
+  xlsxIsPlan(bytes: Uint8Array, name: string): boolean;
+  xlsxImport(bytes: Uint8Array, name: string): string;
+  rtfImport(bytes: Uint8Array, name: string): string;
+  docxImport(bytes: Uint8Array, name: string): string;
+  pdfImport(bytes: Uint8Array, name: string): string;
+  pdfPagesText(bytes: Uint8Array): string;
+  pdfTextImport(pagesJson: string, name: string): string;
+  xlsxTableSheet(rowsJson: string, header: boolean): Uint8Array;
+}
+
+/** The message of a native error that means "the script reader must answer this one" (js.rs FALLBACK). */
+export const NATIVE_FALLBACK = "\u0000noter-native-fallback";
+
+let loadedModule: Record<string, unknown> | null | undefined;
+
+/** The native module itself, or null when it is missing, broken or turned off (NOTER_NATIVE=0). */
+export function native(): Record<string, unknown> | null {
+  if (loadedModule !== undefined) return loadedModule;
+  loadedModule = null;
+  if (process.env.NOTER_NATIVE === "0") return loadedModule;
+  for (const path of nativeCandidates()) {
+    if (!existsSync(path)) continue;
+    try {
+      loadedModule = require(path) as Record<string, unknown>;
+      break;
+    } catch {
+      /* built for another system, or broken: try the next, else go without */
+    }
+  }
+  return loadedModule;
+}
+
+/** One file-format function of the native module, or null when there is none (an older build, or no module). */
+export function nativeFormat<K extends keyof NativeFormats>(name: K): NativeFormats[K] | null {
+  const fn = native()?.[name];
+  return typeof fn === "function" ? (fn as NativeFormats[K]) : null;
+}
+
+/** Whether a native call declined (FALLBACK): the input is one only the script reproduces exactly. */
+export function isNativeFallback(error: unknown): boolean {
+  return error instanceof Error && error.message === NATIVE_FALLBACK;
+}
+
+/** Runs a native call; null when it declined, so the caller runs the script. Real errors are thrown. */
+export function tryNative<T>(call: () => T): T | null {
+  try {
+    return call();
+  } catch (error) {
+    if (isNativeFallback(error)) return null;
+    throw error;
+  }
+}

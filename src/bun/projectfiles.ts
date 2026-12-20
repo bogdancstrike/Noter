@@ -4,11 +4,10 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { projectDoc } from "../shared/document";
 import { looksLikeMspdi, projectFromMspdi, toMspdi } from "../shared/mspdi";
 import { projectFromCsv, projectFromRows, projectToCsv } from "../shared/project";
-import { readWorkbook } from "../shared/xlsxread";
+import { readTaskSheet } from "./importsheet";
 import type { NoterDoc, Project, ProjectBlock } from "../shared/types";
 import { spawnEnv, uvProject } from "./uvproject";
 import { toXlsx } from "./xlsx";
-import { unzip } from "./zip";
 
 /**
  * Project files in and out.
@@ -171,16 +170,7 @@ export async function readProjectBytes(base64: string, name: string): Promise<Pr
  * "export to Excel", or a hand-made list with at least a name column.
  */
 export function projectFromWorkbook(bytes: Uint8Array, name: string): Project {
-  let entries: Map<string, Uint8Array>;
-  try {
-    entries = unzip(bytes);
-  } catch {
-    throw new Error(`${name} is not an Excel workbook (.xlsx).`);
-  }
-  const decoder = new TextDecoder();
-  const parts = new Map<string, string>();
-  for (const [part, data] of entries) if (part.endsWith(".xml") || part.endsWith(".rels")) parts.set(part, decoder.decode(data));
-  const sheet = readWorkbook(parts);
+  const sheet = readTaskSheet(bytes, name);
   if (sheet.rows.length < 2) throw new Error(`The sheet ${sheet.name} in ${name} has no tasks under its header.`);
   return projectFromRows(sheet.rows, name, sheet.levels);
 }

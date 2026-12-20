@@ -8,6 +8,9 @@
  * Without Rust (no `cargo` on PATH or in ~/.cargo/bin) it says so and
  * succeeds: the app then indexes in script, with the same results.
  * Rebuilds only when a source file is newer than the module.
+ *
+ *   bun scripts/build-native.ts          build (if anything changed)
+ *   bun scripts/build-native.ts --test   run the crate's own tests (cargo test)
  */
 import { copyFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -55,4 +58,18 @@ export function buildNative(log = console.log): boolean {
   return true;
 }
 
-if (import.meta.main) buildNative();
+/** Runs the Rust unit tests (`cargo test`); true when they pass. */
+export function testNative(log = console.log): boolean {
+  const cargo = findCargo();
+  if (!cargo) {
+    log("native: Rust (cargo) not found; nothing to test. https://rustup.rs");
+    return false;
+  }
+  log("native: cargo test");
+  return Bun.spawnSync([cargo, "test", "--locked"], { cwd: crate, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
+}
+
+if (import.meta.main) {
+  if (process.argv.includes("--test")) process.exit(testNative() ? 0 : 1);
+  buildNative();
+}
