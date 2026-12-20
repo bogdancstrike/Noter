@@ -11,6 +11,7 @@ import {
   newBlock,
   paragraph,
 } from "../shared/document";
+import { splitList } from "../shared/mdinput";
 import { FLOW_KINDS, spotFor, type SpotRow } from "./writespot";
 import { openFindBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
@@ -91,6 +92,8 @@ import {
   tablePick,
   onNoteChange,
   typed,
+  undo as undoNote,
+  redo as redoNote,
 } from "./state";
 import { startDrag } from "./dnd";
 import { mountCodeEditor, type CodeEditor } from "./codeeditor";
@@ -1382,8 +1385,20 @@ function textBlock(block: Block): HTMLElement {
         const page = currentPage();
         const at = page.blocks.findIndex((entry) => entry.id === block.id);
         const previous = page.blocks[at - 1];
+        const next = page.blocks[at + 1];
+        // The only line of the page: an empty heading or quote turns back
+        // into a plain line; a plain one stays, with the caret.
+        if (!previous && !next) {
+          if (block.kind !== "paragraph") {
+            blockOps.convert(block.id, "paragraph");
+            focusBlock(block.id);
+          }
+          return;
+        }
         blockOps.remove(block.id);
+        // The first line: the caret goes on to the start of the one below.
         if (previous) focusBlock(previous.id, "end");
+        else if (!enterBlock(next!, "start")) pickBlock(next!.id);
         return;
       }
       if (event.key === "/" && isEmpty(node)) {
@@ -1501,6 +1516,43 @@ function caretOffset(field: HTMLElement): number {
   range.selectNodeContents(field);
   range.setEnd(selection.anchorNode!, selection.anchorOffset);
   return range.toString().length;
+}
+
+/**
+ * Ctrl Z / Ctrl ⇧ Z (Ctrl Y) with the caret in a line of the page: the
+ * note's own history, as from the Edit menu. The field's native undo
+ * knew nothing of Enter splitting a line, Backspace joining two, a block
+ * moved or deleted (the sheet is rebuilt for those), so Ctrl Z there did
+ * nothing at all. The note keeps one step per spell of typing, so typing
+ * is undone too. The caret goes back to the line it was in (or, when that
+ * line was made by the step undone, to the line before it). False when
+ * the caret is not in a text field of the page (a code block has its own
+ * history; inputs keep theirs).
+ */
+export function historyKey(redo: boolean): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  if (!host || !active?.isContentEditable || !host.contains(active) || active.closest(".cm-editor")) return false;
+  const field = active.closest<HTMLElement>(".rt");
+  if (!field) return false;
+  const shell = field.closest<HTMLElement>("[data-block]");
+  const blockId = shell?.dataset.block;
+  const itemId = field.dataset.item ?? field.dataset.cell;
+  const offset = caretOffset(field);
+  const index = blockId ? currentPage().blocks.findIndex((entry) => entry.id === blockId) : -1;
+  if (redo) redoNote();
+  else undoNote();
+  typingIn = null;
+  const page = currentPage();
+  const same = blockId ? page.blocks.find((entry) => entry.id === blockId) : undefined;
+  if (same) {
+    const item = itemId && host.querySelector(`[data-item="${CSS.escape(itemId)}"], [data-cell="${CSS.escape(itemId)}"]`) ? itemId : undefined;
+    state.blockId = same.id;
+    focusBlockAt(same.id, offset, item);
+  } else {
+    const near = page.blocks[Math.max(0, Math.min(index - 1, page.blocks.length - 1))];
+    if (near && !enterBlock(near, "end")) pickBlock(near.id);
+  }
+  return true;
 }
 
 /** Picks one whole block: the caret leaves it, and Delete, Alt ⇧ ↑ ↓ or Enter act on it. */
@@ -1940,16 +1992,43 @@ function listBlock(block: ListBlock): HTMLElement {
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
           if (isEmpty(node)) {
-            // An empty item ends the list and starts a paragraph.
+            // An empty indented item steps out a level first (as in Notion and Docs).
+            if (item.indent > 0) {
+              edit(() => {
+                item.indent -= 1;
+              }, "doc");
+              focusBlock(block.id, "start", item.id);
+              return;
+            }
+            // An empty item ends the list there: it becomes a line, and the
+            // items after it (if any) go on in a list of their own below.
+            const page = currentPage();
+            const at = page.blocks.findIndex((entry) => entry.id === block.id);
+            const line = paragraph();
             edit(() => {
-              block.items.splice(index, 1);
-            }, "doc");
-            const id = blockOps.insert("paragraph", block.id);
-            focusBlock(id);
+              page.blocks.splice(at, 1, ...splitList(block, index, [line]));
+            }, "doc", "sidebar");
+            state.blockId = line.id;
+            focusBlock(line.id, "start");
             return;
           }
-          const fresh = { id: `li${Math.random().toString(36).slice(2, 8)}`, html: "", indent: item.indent, done: false };
+          // The words after the caret go on into the new item (a selection is replaced).
+          const selection = window.getSelection();
+          if (selection && selection.rangeCount && !selection.isCollapsed && node.contains(selection.anchorNode)) {
+            selection.getRangeAt(0).deleteContents();
+          }
+          let rest = "";
+          if (selection && selection.rangeCount && node.contains(selection.anchorNode)) {
+            const range = selection.getRangeAt(0).cloneRange();
+            range.setEnd(node, node.childNodes.length);
+            const holder = document.createElement("div");
+            holder.appendChild(range.extractContents());
+            rest = isBlank(holder.innerHTML) ? "" : sanitizeHtml(holder.innerHTML);
+          }
+          const kept = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+          const fresh = { id: `li${Math.random().toString(36).slice(2, 8)}`, html: rest, indent: item.indent, done: false };
           edit(() => {
+            item.html = kept;
             block.items.splice(index + 1, 0, fresh);
           }, "doc");
           focusBlock(block.id, "start", fresh.id);
@@ -1971,10 +2050,22 @@ function listBlock(block: ListBlock): HTMLElement {
             return;
           }
           const previous = block.items[index - 1];
+          if (!previous) {
+            // The empty first item: it becomes a line above the rest of the list.
+            const page = currentPage();
+            const at = page.blocks.findIndex((entry) => entry.id === block.id);
+            const line = paragraph();
+            edit(() => {
+              page.blocks.splice(at, 1, ...splitList(block, index, [line]));
+            }, "doc", "sidebar");
+            state.blockId = line.id;
+            focusBlock(line.id, "start");
+            return;
+          }
           edit(() => {
             block.items.splice(index, 1);
           }, "doc");
-          if (previous) focusBlock(block.id, "end", previous.id);
+          focusBlock(block.id, "end", previous.id);
         }
       },
     });

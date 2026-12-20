@@ -74,12 +74,47 @@ describe("lists", () => {
     const now = live<ListBlock>(l!.id);
     expect(now.items.map((item) => item.html)).toEqual(["one", "", "two"]);
     expect(document.activeElement?.getAttribute("data-item")).toBe(now.items[1]!.id);
-    // An empty item: Enter takes it out and starts a paragraph below.
+    // An empty item in the middle: Enter ends the list there, the line in
+    // its place, the items after it going on in a list of their own.
     const empty = field(l!.id, now.items[1]!.id);
     key("Enter", {}, empty);
     const after = currentPage().blocks;
-    expect(live<ListBlock>(l!.id).items.map((item) => item.html)).toEqual(["one", "two"]);
-    expect(after.map((block) => block.kind)).toEqual(["list", "paragraph"]);
+    expect(after.map((block) => block.kind)).toEqual(["list", "paragraph", "list"]);
+    expect(live<ListBlock>(l!.id).items.map((item) => item.html)).toEqual(["one"]);
+    expect((after[2] as ListBlock).items.map((item) => item.html)).toEqual(["two"]);
+    expect(document.activeElement?.closest("[data-block]")?.getAttribute("data-block")).toBe(after[1]!.id);
+  });
+
+  test("Enter in the middle of an item splits it at the caret", async () => {
+    const [l] = await page(list("bullet", ["hello world"]));
+    const id = (l as ListBlock).items[0]!.id;
+    const el = field(l!.id, id);
+    caret(el, 5);
+    key("Enter", {}, el);
+    const now = live<ListBlock>(l!.id);
+    expect(now.items.map((item) => item.html)).toEqual(["hello", "world"]);
+    expect(document.activeElement?.getAttribute("data-item")).toBe(now.items[1]!.id);
+  });
+
+  test("Enter in an empty indented item steps it out a level before ending the list", async () => {
+    const [l] = await page(list("bullet", ["a", ""]));
+    const item = (l as ListBlock).items[1]!;
+    item.indent = 2;
+    key("Enter", {}, field(l!.id, item.id));
+    expect(live<ListBlock>(l!.id).items[1]!.indent).toBe(1);
+    expect(currentPage().blocks.map((block) => block.kind)).toEqual(["list"]);
+  });
+
+  test("Backspace in an empty first item of a longer list: a line above the rest, with the caret", async () => {
+    const [l] = await page(list("bullet", ["", "second"]));
+    const id = (l as ListBlock).items[0]!.id;
+    const el = field(l!.id, id);
+    caret(el, "start");
+    key("Backspace", {}, el);
+    const after = currentPage().blocks;
+    expect(after.map((block) => block.kind)).toEqual(["paragraph", "list"]);
+    expect((after[1] as ListBlock).items.map((item) => item.html)).toEqual(["second"]);
+    expect(document.activeElement?.closest("[data-block]")?.getAttribute("data-block")).toBe(after[0]!.id);
   });
 
   test("Tab indents and Shift Tab outdents, within 0 to 3", async () => {

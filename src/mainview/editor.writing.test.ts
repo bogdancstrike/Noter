@@ -211,3 +211,80 @@ describe("a click on the page's blank space writes there", () => {
     expect(kinds()).toEqual(["code"]);
   });
 });
+
+describe("Ctrl Z and Ctrl Shift Z with the caret in a line", () => {
+  test("undo a split, a join and a move from the keyboard, the caret staying in the page", async () => {
+    const [p, q] = await page(paragraph("hello world"), paragraph("next"));
+    let el = field(p!.id);
+    el.focus();
+    caret(el, 5);
+    key("Enter", {}, el);
+    expect(htmls()).toEqual(["hello", "world", "next"]);
+    // The caret is in the new line, which the undo takes away: it goes to the line before.
+    expect(key("z", { ctrl: true }, active())).toBe(false);
+    expect(htmls()).toEqual(["hello world", "next"]);
+    expect(blockOf(active())).toBe(p!.id);
+    expect(key("z", { ctrl: true, shift: true }, active())).toBe(false);
+    expect(htmls()).toEqual(["hello", "world", "next"]);
+    // Ctrl Y redoes too.
+    key("z", { ctrl: true }, active());
+    expect(key("y", { ctrl: true }, active())).toBe(false);
+    expect(htmls()).toEqual(["hello", "world", "next"]);
+    // A join (Backspace at the start of "next"), undone with the caret where it ended up.
+    el = field(q!.id);
+    el.focus();
+    caret(el, "start");
+    key("Backspace", {}, el);
+    expect(htmls()).toEqual(["hello", "worldnext"]);
+    key("z", { ctrl: true }, active());
+    expect(htmls()).toEqual(["hello", "world", "next"]);
+    expect(active()?.isContentEditable).toBe(true);
+  });
+
+  test("not in a code block, which keeps its own history", async () => {
+    const [c] = await page(code("x = 1", "python"));
+    await settle(2);
+    const view = codeView(c!.id);
+    view.focus();
+    const before = currentPage().blocks.length;
+    key("z", { ctrl: true }, view.contentDOM);
+    expect(currentPage().blocks.length).toBe(before);
+    expect(kinds()).toEqual(["code"]);
+  });
+});
+
+describe("Backspace on an empty line at the top of the page", () => {
+  test("the first line, with more below: it goes and the caret starts the line below", async () => {
+    const [p, q] = await page(paragraph(""), paragraph("below"));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, "start");
+    key("Backspace", {}, el);
+    expect(htmls()).toEqual(["below"]);
+    expect(blockOf(active())).toBe(q!.id);
+  });
+
+  test("the only line: it stays, with the caret, and no undo step is made", async () => {
+    const [p] = await page(paragraph(""));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, "start");
+    key("Backspace", {}, el);
+    expect(currentPage().blocks.map((b) => b.id)).toEqual([p!.id]);
+    expect(blockOf(active())).toBe(p!.id);
+  });
+});
+
+describe("Delete on picked blocks", () => {
+  test("the block that takes their place is picked, so the keys carry on", async () => {
+    const [a, b, c] = await page(paragraph("a"), paragraph("b"), paragraph("c"));
+    blockRange.set(b!.id, b!.id);
+    key("Delete", {}, document.body);
+    expect(htmls()).toEqual(["a", "c"]);
+    expect(blockRange.ids()).toEqual([c!.id]);
+    key("Delete", {}, document.body);
+    expect(htmls()).toEqual(["a"]);
+    expect(blockRange.ids()).toEqual([a!.id]);
+    blockRange.clear();
+  });
+});

@@ -1192,8 +1192,12 @@ export const blockRange = {
       page.blocks = page.blocks.filter((block) => !ids.has(block.id));
       if (!page.blocks.length) page.blocks.push(paragraph());
     }, "doc", "sidebar");
-    run = null;
-    state.blockId = page.blocks[Math.max(0, first - 1)]?.id ?? null;
+    // The block that took their place stays picked (the one before, at the
+    // end of the page), so the keyboard carries on: Delete again, ↑ ↓,
+    // Enter to write in it. Nothing picked would leave the keys nowhere.
+    const next = page.blocks[Math.min(first, page.blocks.length - 1)] ?? null;
+    run = next ? { anchor: next.id, head: next.id } : null;
+    state.blockId = next?.id ?? null;
     paint("doc", "chrome");
     return true;
   },

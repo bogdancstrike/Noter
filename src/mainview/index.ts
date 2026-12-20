@@ -40,7 +40,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
+import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -1771,7 +1771,8 @@ function blockModKey(event: KeyboardEvent, key: string, inText: boolean): boolea
       blocks.cut();
       return true;
     case "v":
-      if ((inText && !event.shiftKey) || !blocks.clipboardHasContent()) return false;
+      // In a line the paste event decides (Ctrl Shift V too: our own blocks still go in as blocks there).
+      if (inText || !blocks.clipboardHasContent()) return false;
       blocks.paste();
       return true;
     case "d":
@@ -2008,6 +2009,12 @@ document.addEventListener("keydown", (event) => {
     if (key === "y" && !inText) {
       event.preventDefault();
       redo();
+      return;
+    }
+    // In a line of the page: the note's history too (the field's own knew
+    // nothing of lines split, joined, moved or deleted).
+    if ((key === "z" || (key === "y" && !event.shiftKey)) && !event.altKey && !studioOpen() && !plannerOpen() && historyKey(key === "y" || event.shiftKey)) {
+      event.preventDefault();
       return;
     }
     // The planner has keys of its own: Ctrl F2, Ctrl F, Ctrl +/−.

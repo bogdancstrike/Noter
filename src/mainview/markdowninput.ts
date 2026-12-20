@@ -68,7 +68,6 @@ let armed: { blockId: string; itemId?: string; back: { blockId: string; itemId?:
 
 /** Set while Ctrl Shift V is pasting: the next paste is literal text. */
 let plainPaste = false;
-let plainPasted = false;
 
 const ZWSP = "​";
 
@@ -388,7 +387,7 @@ function onPaste(field: HTMLElement, hooks: MarkdownHooks, event: ClipboardEvent
   if (!data) return false;
 
   if (plainPaste) {
-    plainPasted = true;
+    plainPaste = false;
     // Our own blocks still land as blocks, as Shift-paste always did.
     const own = clipboard.recognise(data);
     const id = field.closest<HTMLElement>("[data-block]")?.dataset.block;
@@ -434,33 +433,19 @@ function pasteBlocks(field: HTMLElement, hooks: MarkdownHooks, text: string): bo
 }
 
 /**
- * Ctrl Shift V: the next paste is literal text. The engine is asked to
- * paste (so the paste event above sees the clipboard); where it refuses
- * a scripted paste, our own copied blocks go in as blocks, as Shift
- * paste did before, and anything else is read from the async clipboard.
+ * Ctrl Shift V: the next paste is literal text. The key is left to the
+ * engine, which pastes on it (WebKitGTK and Chromium both do), so the
+ * paste event above sees the clipboard and puts it in as text; our own
+ * copied blocks still go in as blocks. A scripted paste
+ * (`execCommand("paste")`) is never asked for: WebKitGTK answers it with
+ * a "This page is requesting additional permissions" prompt that holds
+ * the whole page until it is answered.
  */
-function plainPasteKey(field: HTMLElement, hooks: MarkdownHooks): boolean {
+function plainPasteKey(_field: HTMLElement, _hooks: MarkdownHooks): boolean {
   plainPaste = true;
-  plainPasted = false;
-  try {
-    document.execCommand("paste");
-  } catch {
-    // Refused: handled below.
-  } finally {
+  // The engine's paste comes straight after this key; nothing later is plain.
+  setTimeout(() => {
     plainPaste = false;
-  }
-  if (plainPasted) return true;
-  if (blocks.clipboardHasContent()) {
-    blocks.paste(field.closest<HTMLElement>("[data-block]")?.dataset.block ?? undefined);
-    return true;
-  }
-  void navigator.clipboard
-    ?.readText()
-    .then((text) => {
-      if (!text) return;
-      field.focus();
-      document.execCommand("insertHTML", false, literalHtml(text, hooks.multiline));
-    })
-    .catch(() => toast("The clipboard could not be read: paste with Ctrl+V", "info"));
-  return true;
+  }, 0);
+  return false;
 }
