@@ -802,4 +802,40 @@ mod tests {
         assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Reading this kind of file needs tools/mpp, which is not next to the app.");
         let _ = std::fs::remove_dir_all(out);
     }
+
+    /// An app folder whose bundled tools fail: WeasyPrint with four lines on stderr, the .mpp reader by exit code.
+    fn failing_app() -> (Backend, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let app = std::env::temp_dir().join(format!("noter-wp3-failing-{}", now_base36())).to_string_lossy().into_owned();
+        let script = |path: &str, text: &str| {
+            std::fs::create_dir_all(dirname(path)).unwrap();
+            std::fs::write(path, text).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script(&join(&app, "tools/pdf/pyproject.toml"), "");
+        script(&join(&app, "tools/pdf/.venv/bin/weasyprint"), "#!/bin/sh\necho one >&2; echo two >&2; echo three >&2; echo four >&2; exit 1\n");
+        script(&join(&app, "tools/mpp/convert.py"), "");
+        script(&join(&app, "tools/mpp/.venv/bin/python"), "#!/bin/sh\ncase \"$3\" in *three*) echo 'WARNING: x' >&2; echo 'No Java: install it.' >&2; exit 3;; *) echo 'Log4j chatter' >&2; echo 'MPXJ failed.' >&2; exit 1;; esac\n");
+        // Only the shell's own folder on the PATH: no uv, no WeasyPrint.
+        let mut b = backend(&[("PATH", "/usr/bin/nonexistent:/bin")]);
+        b.config.cwd = app.clone();
+        if which(&b, "uv").is_some() || which(&b, "weasyprint").is_some() {
+            b.env.insert("PATH".into(), "/nonexistent-dir".into());
+        }
+        (b, app)
+    }
+
+    #[test]
+    fn failing_tools_say_why_as_the_script_does() {
+        let (b, app) = failing_app();
+        let target = join(&app, "out/x.pdf");
+        // WeasyPrint's last three lines, then uv and the system's WeasyPrint missing: the last reason wins.
+        let error = write_pdf(&b, "<p>x</p>", &target, "").unwrap_err();
+        assert_eq!(error, "Could not write the PDF. Executable not found in $PATH: \"weasyprint\"");
+        // The reader failed, then uv was not there.
+        assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Could not read plan.mpp. Executable not found in $PATH: \"uv\"");
+        // Code 3 (no Java): said at once, chatter left out.
+        assert_eq!(convert_with_mpxj(&b, "/x/three.mpp").unwrap_err(), "No Java: install it.");
+        let _ = std::fs::remove_dir_all(app);
+    }
 }
