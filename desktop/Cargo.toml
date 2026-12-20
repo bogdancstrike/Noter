@@ -25,6 +25,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
+# The clipboard read for the menus' Paste (host.rs), on the GTK tauri already runs.
+gtk = "0.19"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 noter-native = { path = "../native" }

@@ -17,7 +17,7 @@
  * Kept out of vault.ts and workspace.ts on purpose: it only says "look
  * again", it never reads the files.
  */
-import { statSync, watch, type FSWatcher } from "node:fs";
+import { readdirSync, statSync, watch, type FSWatcher } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { isCanvasPath, isMarkdownPath } from "./vault";
 
@@ -38,9 +38,12 @@ export function ignoredName(name: string | null | undefined): boolean {
  * lists: a note (.noter.html / .noter.json), a Markdown file, a canvas,
  * or a folder (one that is there now, or a name with no extension that
  * went). The app's own settings and session files, kept in ~/Noter, are
- * none of these, so saving them never sets off a listing.
+ * none of these, so saving them never sets off a listing. `known` are the
+ * folders seen in `folder`, so one named like a file ("v1.2") counts
+ * when it goes too; without them, a name that went counts when it has no
+ * extension.
  */
-export function listable(folder: string, name: string | null | undefined): boolean {
+export function listable(folder: string, name: string | null | undefined, known?: ReadonlySet<string>): boolean {
   if (!name) return true; // the system did not say what changed: look again
   if (ignoredName(name)) return false;
   const lower = name.toLowerCase();
@@ -48,8 +51,26 @@ export function listable(folder: string, name: string | null | undefined): boole
   try {
     return statSync(join(folder, name)).isDirectory();
   } catch {
-    // Gone: a folder, if its name has no extension.
-    return !/\.[a-z0-9]{1,8}$/i.test(name);
+    // Gone: a folder seen here, or one by its name (no extension).
+    return !!known?.has(name) || !/\.[a-z0-9]{1,8}$/i.test(name);
+  }
+}
+
+/** The folders in `folder` now, by name. */
+function subfolders(folder: string): Set<string> {
+  try {
+    return new Set(readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Whether `path` is a folder now. */
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
   }
 }
 
@@ -85,8 +106,22 @@ export class FolderWatch {
     for (const folder of wanted) {
       if (this.watchers.has(folder)) continue;
       try {
+        // The folders in it, so one that goes is told apart from a file (whatever its name).
+        const known = subfolders(folder);
         const watcher = watch(folder, { persistent: false }, (_event, name) => {
-          if (listable(folder, typeof name === "string" ? name : null)) this.changed();
+          const named = typeof name === "string" ? name : null;
+          if (!isFolder(folder)) {
+            // The folder itself went (Linux says so with its own name, and no error): let its watch go.
+            watcher.close();
+            if (this.watchers.get(folder) === watcher) this.watchers.delete(folder);
+            this.changed();
+            return;
+          }
+          if (listable(folder, named, known)) this.changed();
+          if (named) {
+            if (isFolder(join(folder, named))) known.add(named);
+            else known.delete(named);
+          }
         });
         // A folder deleted under its watcher: its parent's watcher reports that.
         watcher.on("error", () => {
