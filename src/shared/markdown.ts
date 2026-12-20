@@ -137,11 +137,18 @@ interface WriteContext {
 }
 
 function writeContext(doc: NoterDoc, options: MarkdownWriteOptions): WriteContext {
-  const titles = new Map(doc.pages.map((page) => [page.id, page.title || "Untitled page"]));
+  // The page titles, only when the default link names need them: a vault
+  // export writes every page with its own `linkName`, and building this
+  // for each of 20,000 pages made the export quadratic (39 s).
+  let titles: Map<string, string> | null = null;
+  const byTitle = (id: string): string | null => {
+    titles ??= new Map(doc.pages.map((page) => [page.id, page.title || "Untitled page"]));
+    return titles.get(id) ?? null;
+  };
   return {
     doc,
     mode: options.attachments ?? "files",
-    linkName: options.linkName ?? ((id) => titles.get(id) ?? null),
+    linkName: options.linkName ?? byTitle,
     used: options.usedNames ?? new Set(),
     attachments: [],
     shift: options.headingShift ?? 0,
@@ -588,24 +595,37 @@ export function escapeMd(text: string): string {
   return pieces
     .map((piece, index) => {
       if (index % 2 === 1) return piece;
+      // Only the characters that can need a backslash are looked at; the
+      // text between them is copied whole (a character at a time was most
+      // of a big Markdown export).
       let out = "";
-      for (let i = 0; i < piece.length; i += 1) {
+      let from = 0;
+      ESCAPABLE.lastIndex = 0;
+      for (let match = ESCAPABLE.exec(piece); match; match = ESCAPABLE.exec(piece)) {
+        const i = match.index;
         const c = piece[i]!;
         const prev = piece[i - 1] ?? " ";
         const next = piece[i + 1] ?? " ";
-        if ("\\`*[]<".includes(c)) out += `\\${c}`;
-        else if ((c === "~" && next === "~") || (c === "=" && next === "=")) out += `\\${c}`;
-        else if (c === "_" && !(WORD.test(prev) && WORD.test(next))) out += "\\_";
-        else if (c === "#" && /\s/.test(prev) && TAG_CHAR.test(next)) out += "\\#";
-        else if (c === "%" && next === "%") out += "\\%";
-        else if (c === "$" && /\S/.test(next)) out += "\\$";
-        else out += c;
+        let escaped = false;
+        if ("\\`*[]<".includes(c)) escaped = true;
+        else if ((c === "~" && next === "~") || (c === "=" && next === "=")) escaped = true;
+        else if (c === "_") escaped = !(WORD.test(prev) && WORD.test(next));
+        else if (c === "#") escaped = /\s/.test(prev) && TAG_CHAR.test(next);
+        else if (c === "%") escaped = next === "%";
+        else if (c === "$") escaped = /\S/.test(next);
+        if (!escaped) continue;
+        out += `${piece.slice(from, i)}\\${c}`;
+        from = i + 1;
       }
+      out = from ? out + piece.slice(from) : piece;
       // A tag at the very start of the text, too.
-      return out.replace(/^#(?=[\p{L}\p{N}_/-])/u, "\\#");
+      return out.charCodeAt(0) === 35 ? out.replace(/^#(?=[\p{L}\p{N}_/-])/u, "\\#") : out;
     })
     .join("");
 }
+
+/** The characters `escapeMd` may put a backslash before. */
+const ESCAPABLE = /[\\`*[\]<~=_#%$]/g;
 
 const WORD = /[\p{L}\p{N}]/u;
 const TAG_CHAR = /[\p{L}\p{N}_/-]/u;
