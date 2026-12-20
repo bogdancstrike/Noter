@@ -1898,6 +1898,43 @@ export interface ServedSite {
   pages: number;
 }
 
+/**
+ * What a site is built from, read by the Bun process (bun/sitebuild.ts,
+ * shared/sitesources.ts): a selection of pages, notes and folders, the
+ * live copies of the open notes it touches (unsaved edits included), and
+ * notes given whole (the publish dialog's pages of the note in front).
+ */
+export interface SiteSelection {
+  refs?: ItemRef[];
+  open?: { noteId: string; path: string | null; doc: NoterDoc }[];
+  notes?: { title: string; doc: NoterDoc }[];
+}
+
+/** `SiteOptions` as they cross the RPC: the date as ISO text; no title means the selection's (`titleFor`). */
+export interface SiteBuildOptions {
+  title?: string;
+  theme?: "docs" | "book" | "minimal";
+  accent?: string;
+  headingFont?: ExportPreset["fonts"]["heading"];
+  bodyFont?: ExportPreset["fonts"]["body"];
+  description?: string;
+  builtAt?: string;
+  knowledgeBase?: boolean;
+}
+
+/** A selection built and served. */
+export interface SelectionServed {
+  /** Null when the selection had no pages. */
+  site: ServedSite | null;
+  title: string;
+  pages: number;
+  /** Note ids and paths it was built from (an edit to one builds it again). */
+  sources: string[];
+  /** Which builder made it, and how long it took (milliseconds). */
+  engine: "rust" | "script";
+  ms: number;
+}
+
 /** What publishing a static site did (see `bun/publish.ts`). */
 export interface PublishResult {
   cancelled: boolean;
@@ -2081,6 +2118,18 @@ export type AppRPC = {
        * site's files; its pages open in a browser reload themselves.
        */
       serveSite: { params: { files: SiteFile[]; title: string; id?: string }; response: ServedSite };
+      /**
+       * Builds a site from a selection in the Bun process (bun/sitebuild.ts:
+       * Rust when the native module is loaded, else the script builder) and
+       * serves it; with `id`, replaces that site's files. The view sends the
+       * selection and the open notes' live copies, never the built files.
+       */
+      serveSelection: { params: { selection: SiteSelection; options: SiteBuildOptions; id?: string }; response: SelectionServed };
+      /** The same build, written into a folder (bun/publish.ts rules; `needsConfirm` is answered before building). */
+      publishSelection: {
+        params: { selection: SiteSelection; options: SiteBuildOptions; folder: string; overwrite?: boolean };
+        response: PublishResult & { pages: number };
+      };
       /** Stops serving a site. */
       stopServing: { params: { id: string }; response: { stopped: boolean } };
       /** The sites being served. */

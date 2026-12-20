@@ -72,3 +72,31 @@ export function nativeWordTable(): WordTable | null {
   }
   return loaded;
 }
+
+/** The site builder and renderer's exports (native/src/site, native/src/render). */
+export interface NativeSiteModule {
+  buildSite?(notes: string[], meta: string): { paths: string[]; contents: Buffer[]; base64: number[]; tops: Uint32Array; edges: Uint32Array; pages: number };
+  renderPages?(note: string): string[];
+  sanitizeHtmlMany?(texts: string[]): string[];
+  plainTextMany?(texts: string[]): string[];
+  siteTextMany?(texts: string[]): string[][];
+}
+
+let module: NativeSiteModule | null | undefined;
+
+/** The native module itself, or null when it is missing, broken or turned off (NOTER_NATIVE=0). */
+export function nativeModule(): NativeSiteModule | null {
+  if (module !== undefined) return module;
+  module = null;
+  if (process.env.NOTER_NATIVE === "0") return module;
+  for (const path of nativeCandidates()) {
+    if (!existsSync(path)) continue;
+    try {
+      module = require(path) as NativeSiteModule;
+      break;
+    } catch {
+      /* built for another system, or broken: try the next, else go without */
+    }
+  }
+  return module;
+}
