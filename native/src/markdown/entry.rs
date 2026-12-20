@@ -15,7 +15,7 @@ pub struct Unit {
     pub text: String,
 }
 
-const TEXT_KEYS: &[&str] = &["html", "text", "label", "name", "title", "caption", "subtitle", "value", "cite", "notes", "note", "message", "headerText", "alt", "description"];
+pub(crate) const TEXT_KEYS: &[&str] = &["html", "text", "label", "name", "title", "caption", "subtitle", "value", "cite", "notes", "note", "message", "headerText", "alt", "description"];
 
 fn collect_text(value: &V, key: Option<&str>, out: &mut Vec<String>, depth: usize) {
     if depth > 12 {
@@ -84,7 +84,7 @@ pub fn page_units(title: &str, blocks: &[V]) -> Vec<Unit> {
 /* ------------------------------ tags ------------------------------ */
 
 /// `normalizeTag`.
-fn normalize_tag(raw: &str) -> String {
+pub(crate) fn normalize_tag(raw: &str) -> String {
     let t = trim(raw).trim_start_matches('#');
     let mut dashed = String::with_capacity(t.len());
     let mut in_space = false;
@@ -107,7 +107,7 @@ fn is_tag_char(c: char) -> bool {
 }
 
 /// `inlineTagsOfHtml`: the tags written in a piece of rich text.
-fn inline_tags_of_html(html: &str, found: &mut Vec<String>) {
+pub(crate) fn inline_tags_of_html(html: &str, found: &mut Vec<String>) {
     let span = js_re!(r#"<span\b[^>]*\bclass="(?:[^"]*\s)?tag(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/span>"#, i);
     let rest = if html.contains('<') {
         span.replace_all(html, |caps: &regex::Captures| {
@@ -145,8 +145,8 @@ fn inline_tags_of_html(html: &str, found: &mut Vec<String>) {
     }
 }
 
-const TEXT_FIELDS: &[&str] = &["html", "text", "label", "name", "title", "caption", "value", "cite"];
-const NOT_PROSE: &[&str] = &["code", "diagram", "mermaid", "math", "embed", "base"];
+pub(crate) const TEXT_FIELDS: &[&str] = &["html", "text", "label", "name", "title", "caption", "value", "cite"];
+pub(crate) const NOT_PROSE: &[&str] = &["code", "diagram", "mermaid", "math", "embed", "base"];
 
 fn block_tags(value: &V, key: Option<&str>, out: &mut Vec<String>) {
     match value {
@@ -224,7 +224,7 @@ fn wiki(note: Option<&str>, page: &str) -> V {
     }
 }
 
-fn strip_suffixes_ci<'a>(s: &'a str, suffixes: &[&str]) -> &'a str {
+pub(crate) fn strip_suffixes_ci<'a>(s: &'a str, suffixes: &[&str]) -> &'a str {
     for suffix in suffixes {
         if s.len() >= suffix.len() && s.is_char_boundary(s.len() - suffix.len()) && s[s.len() - suffix.len()..].eq_ignore_ascii_case(suffix) {
             return &s[..s.len() - suffix.len()];
@@ -233,28 +233,33 @@ fn strip_suffixes_ci<'a>(s: &'a str, suffixes: &[&str]) -> &'a str {
     s
 }
 
-/// `wikiTarget`.
-fn wiki_target(raw: &str) -> Option<V> {
+/// `wikiTarget` as its parts: the note (when one is named) and the page.
+pub(crate) fn wiki_parts(raw: &str) -> Option<(Option<&str>, &str)> {
     let text = trim(raw);
     if text.is_empty() {
         return None;
     }
-    let Some(hash) = text.find('#') else { return Some(wiki(None, strip_suffixes_ci(text, &[".md", ".markdown"]))) };
+    let Some(hash) = text.find('#') else { return Some((None, strip_suffixes_ci(text, &[".md", ".markdown"]))) };
     let note = strip_suffixes_ci(after_last_slash(trim(&text[..hash])), &[".md", ".markdown", ".noter.html"]);
     let after = &text[hash + 1..];
     let page = if after.starts_with('^') && !after.chars().any(super::js::is_lt) { "" } else { after };
     let page = trim(page);
     if note.is_empty() {
-        return (!page.is_empty()).then(|| wiki(None, page));
+        return (!page.is_empty()).then_some((None, page));
     }
-    Some(if page.is_empty() { wiki(None, note) } else { wiki(Some(note), page) })
+    Some(if page.is_empty() { (None, note) } else { (Some(note), page) })
 }
 
-fn is_page_id(id: &str) -> bool {
+/// `wikiTarget`.
+fn wiki_target(raw: &str) -> Option<V> {
+    wiki_parts(raw).map(|(note, page)| wiki(note, page))
+}
+
+pub(crate) fn is_page_id(id: &str) -> bool {
     id.strip_prefix("pg").is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
 }
 
-fn is_note_file(path: &str) -> bool {
+pub(crate) fn is_note_file(path: &str) -> bool {
     strip_suffixes_ci(path, &[".noter.html", ".noter.json", ".md", ".markdown"]).len() != path.len()
 }
 
@@ -271,59 +276,118 @@ fn join_path(folder: &str, relative: &str) -> String {
     out.join("/")
 }
 
-/// `targetOfHref`; Bail for a `file:` address (read in script).
-fn target_of_href(href: &str, note_path: &str, page_id: &str, block_ids: &[&str]) -> R<Option<V>> {
+/// Where a link goes, as written (`PageTarget`, src/shared/workspaceindex.ts).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Target {
+    Page(String),
+    File(String, Option<String>),
+    Wiki(Option<String>, String),
+    Mention(String),
+}
+
+impl Target {
+    pub(crate) fn wiki(raw: &str) -> Option<Target> {
+        wiki_parts(raw).map(|(note, page)| Target::Wiki(note.map(str::to_owned), page.to_owned()))
+    }
+
+    fn to_v(&self) -> V {
+        match self {
+            Target::Page(id) => V::obj(vec![("kind", V::s("page")), ("pageId", V::s(id))]),
+            Target::File(path, Some(page)) => V::obj(vec![("kind", V::s("file")), ("path", V::s(path)), ("pageId", V::s(page))]),
+            Target::File(path, None) => V::obj(vec![("kind", V::s("file")), ("path", V::s(path))]),
+            Target::Wiki(note, page) => wiki(note.as_deref(), page),
+            Target::Mention(text) => V::obj(vec![("kind", V::s("mention")), ("text", V::s(text))]),
+        }
+    }
+}
+
+/// `new URL(href)` for a `file:` address, as its path (still percent-encoded) and its
+/// fragment, where the URL parser surely leaves them as written: `file:///` then only
+/// characters it keeps as they are, no query, no `.` or `..` segment. Else a decline.
+fn file_url(href: &str) -> R<(&str, &str)> {
+    let rest = &href[5..];
+    let Some(path_and_hash) = rest.strip_prefix("///") else { return Err(Bail) };
+    if path_and_hash.starts_with('/') {
+        return Err(Bail);
+    }
+    let (path, hash) = match path_and_hash.find('#') {
+        Some(at) => (&path_and_hash[..at], &path_and_hash[at + 1..]),
+        None => (path_and_hash, ""),
+    };
+    // Kept as written; without a `%` in it, what the parser percent-encodes (a space, a quote,
+    // anything past ASCII) decodes back as written too. Tabs and line breaks it drops.
+    let kept = |b: u8| b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/%[]^".contains(&b);
+    let encoded_back = |c: char| !matches!(c, '\\' | '?' | '|' | '\t' | '\n' | '\r') && c != '%';
+    let ends_clean = !href.ends_with(|c: char| c <= ' ');
+    if !(path.bytes().all(kept) || (!path.contains('%') && path.chars().all(encoded_back))) || !ends_clean || hash.contains(['\t', '\n', '\r']) {
+        return Err(Bail);
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2e") || path.split('/').any(|part| part == "." || part == "..") {
+        return Err(Bail);
+    }
+    Ok((&href[..8 + path.len()][7..], hash))
+}
+
+/// `targetOfHref`: `block_page` finds the page of a block of this note.
+/// Bail for a `file:` address the URL parser might rewrite (read in script).
+pub(crate) fn href_target(href: &str, note_path: &str, block_page: &dyn Fn(&str) -> Option<String>) -> R<Option<Target>> {
     if href.is_empty() {
         return Ok(None);
     }
     if let Some(id) = href.strip_prefix('#') {
         if let Some(target) = href.strip_prefix("#wiki:") {
-            return Ok(wiki_target(&decode_component(target)));
+            return Ok(Target::wiki(&decode_component(target)));
         }
         if is_page_id(id) {
-            return Ok(Some(V::obj(vec![("kind", V::s("page")), ("pageId", V::s(id))])));
+            return Ok(Some(Target::Page(id.to_owned())));
         }
         let word = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        if word && block_ids.contains(&id) {
-            return Ok(Some(V::obj(vec![("kind", V::s("page")), ("pageId", V::s(page_id))])));
-        }
-        return Ok(None);
+        return Ok(if word { block_page(id).map(Target::Page) } else { None });
     }
-    if href.len() >= 5 && href.as_bytes()[..5].eq_ignore_ascii_case(b"file:") {
-        return Err(Bail);
-    }
-    if js_re!(r"^[a-z][\w+.-]*:", i).is_match(href) {
-        return Ok(None);
-    }
-    let mut parts = href.split('#');
-    let bare = parts.next().unwrap_or("");
-    let hash = parts.next().unwrap_or("");
-    let clean = decode_component(bare.split('?').next().unwrap_or(""));
-    if !is_note_file(&clean) {
-        return Ok(None);
-    }
-    let path = if clean.starts_with('/') {
-        clean
+    let (path, fragment) = if href.len() >= 5 && href.as_bytes()[..5].eq_ignore_ascii_case(b"file:") {
+        let (path, hash) = file_url(href)?;
+        (decode_component(path), hash)
     } else {
-        let folder = note_path.replace('\\', "/");
-        let folder = match folder.rfind('/') {
-            Some(at) => folder[..at].to_owned(),
-            None => folder,
+        if js_re!(r"^[a-z][\w+.-]*:", i).is_match(href) {
+            return Ok(None);
+        }
+        let mut parts = href.split('#');
+        let bare = parts.next().unwrap_or("");
+        let hash = parts.next().unwrap_or("");
+        let clean = decode_component(bare.split('?').next().unwrap_or(""));
+        if !is_note_file(&clean) {
+            return Ok(None);
+        }
+        let path = if clean.starts_with('/') {
+            clean
+        } else {
+            if note_path.is_empty() {
+                return Ok(None);
+            }
+            let folder = note_path.replace('\\', "/");
+            let folder = match folder.rfind('/') {
+                Some(at) => folder[..at].to_owned(),
+                None => folder,
+            };
+            join_path(&folder, &clean)
         };
-        join_path(&folder, &clean)
+        (path, hash)
     };
     if path.is_empty() || !is_note_file(&path) {
         return Ok(None);
     }
     let path = path.replace('\\', "/");
-    Ok(Some(if is_page_id(hash) {
-        V::obj(vec![("kind", V::s("file")), ("path", V::S(path)), ("pageId", V::s(hash))])
-    } else {
-        V::obj(vec![("kind", V::s("file")), ("path", V::S(path))])
-    }))
+    Ok(Some(Target::File(path, is_page_id(fragment).then(|| fragment.to_owned()))))
 }
 
-fn unescape_attr(value: &str) -> String {
+/// `targetOfHref` for a one-page note whose blocks are `block_ids`.
+fn target_of_href(href: &str, note_path: &str, page_id: &str, block_ids: &[&str]) -> R<Option<V>> {
+    let block_page = |id: &str| block_ids.contains(&id).then(|| page_id.to_owned());
+    Ok(href_target(href, note_path, &block_page)?.map(|to| to.to_v()))
+}
+
+pub(crate) fn unescape_attr(value: &str) -> String {
     value.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
 }
 
@@ -375,7 +439,7 @@ fn links_in(block: &V, texts: &[&str], note_path: &str, page_id: &str, block_ids
 /* ------------------------------ the entry ------------------------------ */
 
 /// Whether a key is an array index, which a JavaScript object lists first, ascending.
-fn index_key(key: &str) -> Option<u64> {
+pub(crate) fn index_key(key: &str) -> Option<u64> {
     if key == "0" {
         return Some(0);
     }

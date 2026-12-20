@@ -2278,6 +2278,10 @@ export type AppRPC = {
       };
       /** The Files explorer's tree; the vault folder from the settings when no path is given. */
       listVault: { params: { path?: string; stamp?: string }; response: VaultListing };
+      /** The system clipboard's text, read natively: a menu's Paste without the engine's permission prompt (bun/clipboard.ts). */
+      clipboardText: { params: Record<string, never>; response: { text: string | null } };
+      /** Watches these vault folders (the root and the open ones) for files coming and going; [] stops (bun/vaultwatch.ts). */
+      watchVault: { params: { folders: string[] }; response: { watching: number } };
       /** A blank note or a folder inside the vault, under a free name. */
       vaultCreate: {
         params: { folder: string; kind: "note" | "folder"; name: string };
@@ -2322,6 +2326,8 @@ export type AppRPC = {
       command: { name: string };
       /** Files opened from the desktop while Noter runs: each opens in a tab. */
       openPaths: { paths: string[] };
+      /** A file or folder came, went or was renamed in a watched vault folder: list it again. */
+      vaultChanged: Record<string, never>;
       /** The desktop switched between light and dark. */
       systemScheme: { scheme: ColorScheme };
     };

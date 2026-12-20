@@ -43,10 +43,11 @@ done
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   esc="$(printf '\033')"
   bold="$esc[1m" dim="$esc[2m" plain="$esc[0m"
-  accent="$esc[38;5;209m" green="$esc[32m" red="$esc[31m" yellow="$esc[33m"
+  accent="$esc[38;5;209m" accent2="$esc[38;5;216m" accent3="$esc[38;5;223m"
+  green="$esc[32m" red="$esc[31m" yellow="$esc[33m" cyan="$esc[38;5;117m" rust="$esc[38;5;173m"
   fancy=1
 else
-  bold="" dim="" plain="" accent="" green="" red="" yellow=""
+  esc="" bold="" dim="" plain="" accent="" accent2="" accent3="" green="" red="" yellow="" cyan="" rust=""
   fancy=0
 fi
 step_no=0
@@ -54,11 +55,21 @@ step_total=1
 
 banner() {
   printf '\n'
-  printf '  %s╭─────────────────────────────────────────────╮%s\n' "$accent" "$plain"
-  printf '  %s│%s  %s◆ N O T E R%s                                %s│%s\n' "$accent" "$plain" "$bold" "$plain" "$accent" "$plain"
-  printf '  %s│%s  %snotes · diagrams · plans · knowledge base%s  %s│%s\n' "$accent" "$plain" "$dim" "$plain" "$accent" "$plain"
-  printf '  %s╰─────────────────────────────────────────────╯%s\n' "$accent" "$plain"
+  printf '   %s███╗   ██╗ ██████╗ ████████╗███████╗██████╗ %s\n' "$accent" "$plain"
+  printf '   %s████╗  ██║██╔═══██╗╚══██╔══╝██╔════╝██╔══██╗%s\n' "$accent" "$plain"
+  printf '   %s██╔██╗ ██║██║   ██║   ██║   █████╗  ██████╔╝%s\n' "$accent2" "$plain"
+  printf '   %s██║╚██╗██║██║   ██║   ██║   ██╔══╝  ██╔══██╗%s\n' "$accent2" "$plain"
+  printf '   %s██║ ╚████║╚██████╔╝   ██║   ███████╗██║  ██║%s\n' "$accent3" "$plain"
+  printf '   %s╚═╝  ╚═══╝ ╚═════╝    ╚═╝   ╚══════╝╚═╝  ╚═╝%s\n' "$accent3" "$plain"
+  printf '   %slocal-first notes · diagrams · plans · knowledge graphs%s\n' "$dim" "$plain"
+  printf '   %sBun + the system WebKit, the heavy lifting in %sRust%s\n' "$dim" "$rust" "$plain"
 }
+# A section rule: "── What you can do ──────────".
+rule() { printf '\n  %s──%s %s%s%s %s──────────────────────────────%s\n' "$dim" "$plain" "$bold" "$*" "$plain" "$dim" "$plain"; }
+# One line of a feature list: a symbol, a name, what it does.
+feature() { printf '   %s%s%s  %s%-16s%s %s\n' "$accent" "$1" "$plain" "$bold" "$2" "$plain" "$3"; }
+# One shortcut: the keys, then what they do.
+key() { printf '   %s%-14s%s %s\n' "$cyan" "$1" "$plain" "$2"; }
 # A numbered step: "[2/3] Installing into ~/.local".
 step() {
   step_no=$((step_no + 1))
@@ -70,6 +81,21 @@ warn() { printf '  %s!%s %s\n' "$yellow" "$plain" "$*"; }
 fail() { printf '  %s✗%s %s\n' "$red" "$plain" "$*" >&2; }
 # A heading for the plain flows (uninstall, the system package).
 say() { printf '\n%s%s%s\n' "$bold" "$*" "$plain"; }
+
+# What a build log says is happening now, in a few words.
+build_phase() {
+  last="$(grep -E '^==> |Compiling [a-z_-]+ v|forcesim|electrobun|dpkg-deb' "$1" 2>/dev/null | tail -n 1)"
+  case "$last" in
+    *"Compiling noter"*) echo "→ compiling the Rust module" ;;
+    *Compiling*) echo "→ Rust crates: $(echo "${last##*Compiling }" | cut -d' ' -f1)" ;;
+    *forcesim*) echo "→ graph physics (WebAssembly)" ;;
+    *"Installing dependencies"*) echo "→ bun install" ;;
+    *"Building the app"*|*electrobun*) echo "→ bundling the app" ;;
+    *Staging*) echo "→ staging the package" ;;
+    *"Building noter_"*|*dpkg-deb*) echo "→ writing the .deb" ;;
+    *) echo "" ;;
+  esac
+}
 
 # Runs a long command with a spinner and the time it took, its output in
 # build/install.log (shown in full with --verbose or when not on a
@@ -94,7 +120,9 @@ run_quiet() {
       5) frame="⠴" ;; 6) frame="⠦" ;; 7) frame="⠧" ;; 8) frame="⠇" ;; *) frame="⠏" ;;
     esac
     i=$((i + 1))
-    printf '\r  %s%s%s %s %s%ss%s ' "$accent" "$frame" "$plain" "$label" "$dim" "$(($(date +%s) - started))" "$plain"
+    # What the build is doing now, from its log (once a second).
+    if [ $((i % 10)) -eq 1 ]; then phase="$(build_phase "$log")"; fi
+    printf '\r  %s%s%s %s %s%ss  %s%s%s[K' "$accent" "$frame" "$plain" "$label" "$dim" "$(($(date +%s) - started))" "${phase:-}" "$plain" "$esc"
     sleep 0.1
   done
   if wait "$pid"; then status=0; else status=$?; fi
@@ -163,6 +191,38 @@ user_uninstall() {
   exit 0
 }
 
+# The end of an install: where it is, what Noter does, the keys to start.
+finale() {
+  printf '\n  %s╭──────────────────────────────────────────────────────────%s\n' "$green" "$plain"
+  printf '  %s│%s  %s✓ Noter %s is installed%s  %sin %s%s\n' "$green" "$plain" "$bold" "$1" "$plain" "$dim" "$2" "$plain"
+  printf '  %s│%s  Start it from the applications menu, or run %snoter%s %s[files…]%s\n' "$green" "$plain" "$bold" "$plain" "$dim" "$plain"
+  printf '  %s╰──────────────────────────────────────────────────────────%s\n' "$green" "$plain"
+
+  rule "What you can do"
+  feature "✎" "Pages & blocks" "write anywhere on the page; / adds a block, drag to move it"
+  feature "◇" "Diagrams" "flowcharts, sequence, C4; Mermaid and PlantUML as code"
+  feature "✐" "Drawing" "a whiteboard canvas inside any note"
+  feature "▦" "Plans & boards" "timelines, Gantt, kanban, bases (tables you filter and group)"
+  feature "⬡" "Knowledge graph" "links, backlinks, local graph; smooth with 100k notes"
+  feature "⌕" "Find in notes" "the whole vault in milliseconds; regex; replace across files"
+  feature "▤" "Analytics" "words over time, activity, the health of your links"
+  feature "⇄" "Import & export" "Word, Excel, PDF, RTF, CSV, Markdown, MS Project"
+  feature "◎" "Publish" "a website or knowledge base: to a folder, or live on localhost"
+
+  rule "First keys"
+  key "Ctrl+Shift+P" "command palette: every action by name"
+  key "Ctrl+P" "go to a page          ${dim}Ctrl+Alt+P    a file of the vault${plain}"
+  key "Ctrl+N" "new note              ${dim}Ctrl+Alt+D    today's daily note${plain}"
+  key "Ctrl+Shift+F" "find in notes         ${dim}Ctrl+Shift+H  replace across notes${plain}"
+  key "Ctrl+G" "graph view            ${dim}Ctrl+Shift+G  this page's local graph${plain}"
+  key "F1" "every shortcut        ${dim}Shift+F1      the built-in documentation${plain}"
+
+  rule "Good to know"
+  note "Notes are plain files (.noter.html, .md) in ~/Noter, or any folder you open."
+  note "Nothing leaves your computer: no account, no cloud, no telemetry."
+  note "To update, run this installer again; your notes are never touched."
+}
+
 user_install() {
   deb="$1"
   version="$(dpkg-deb -f "$deb" Version)"
@@ -210,9 +270,10 @@ user_install() {
   ok "the applications menu"
   ok ".noter.html, .mpp, .mpt and .mpx files open in Noter"
 
-  printf '\n  %s╭─ Noter %s is installed ───────────────────────╮%s\n' "$green" "$version" "$plain"
-  printf '  %s│%s  Start it from the applications menu, or run %snoter%s\n' "$green" "$plain" "$bold" "$plain"
-  printf '  %s╰───────────────────────────────────────────────────╯%s\n' "$green" "$plain"
+  finale "$version" "~/.local/opt/noter"
+  if dpkg-query -W -f='${Status}' noter 2>/dev/null | grep -q 'install ok installed'; then
+    note "The system package (/opt/noter) is installed too; the menu starts this ~/.local copy."
+  fi
   case ":$PATH:" in
     *":$local_root/bin:"*) ;;
     *) warn "~/.local/bin is not on your PATH; the menu entry works regardless." ;;
@@ -258,23 +319,54 @@ if ! command -v bun >/dev/null 2>&1; then
 fi
 
 banner
+
+# What this machine has, before a build finds out the hard way.
+rule "Checking this machine"
+ok "Bun $(bun --version 2>/dev/null)"
+cargo_bin="$(command -v cargo 2>/dev/null || true)"
+if [ -z "$cargo_bin" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then cargo_bin="$HOME/.cargo/bin/cargo"; fi
+if [ -n "$cargo_bin" ]; then
+  ok "Rust $("$cargo_bin" --version 2>/dev/null | cut -d' ' -f2) ${dim}(search, file formats, graphs and the website builder run natively)${plain}"
+else
+  warn "no Rust toolchain: Noter still works, in script only (same results, slower). ${dim}https://rustup.rs${plain}"
+fi
+if dpkg-query -W -f='${Status}' libwebkit2gtk-4.1-0 2>/dev/null | grep -q 'install ok installed'; then
+  ok "WebKitGTK 4.1 ${dim}(the system web view Noter draws with: no bundled Chromium)${plain}"
+else
+  note "WebKitGTK 4.1 is not installed yet; the package pulls it in."
+fi
+if command -v uv >/dev/null 2>&1; then
+  ok "uv ${dim}(opening .mpp files, PDF export)${plain}"
+else
+  note "uv not found: optional, for .mpp files and PDF export."
+fi
+
 if [ "$user" -eq 1 ]; then step_total=3; elif [ "$mode" = build ]; then step_total=1; else step_total=2; fi
 step "Building the Noter package"
 # shellcheck disable=SC2086  # empty, or the one flag
 if [ -n "$build_args" ]; then
   run_quiet "Packaging the last build" "$repo/packaging/linux/build-deb.sh" $build_args
 else
-  run_quiet "Building (Bun, the Rust indexer, the app bundle, the .deb)" "$repo/packaging/linux/build-deb.sh"
+  run_quiet "Building Noter" "$repo/packaging/linux/build-deb.sh"
 fi
 
 version="$(cd "$repo" && bun -e 'console.log(require("./package.json").version)')"
 arch="$(dpkg --print-architecture)"
 deb="$repo/build/noter_${version}_${arch}.deb"
 [ -f "$deb" ] || { fail "expected $deb, but it is not there."; exit 1; }
-if dpkg-deb -c "$deb" 2>/dev/null | grep -q "noter_native.node"; then
-  ok "the Rust search indexer is in (native/)"
+listing="$(dpkg-deb -c "$deb" 2>/dev/null || true)"
+size_of() { printf '%s\n' "$listing" | awk -v f="$1" 'index($0, f) { s = $3 / 1048576; if (s < 0.1) printf "%d KB", $3 / 1024; else printf "%.1f MB", s; exit }'; }
+ok "the package ${bold}$(basename "$deb")${plain} ${dim}($(du -h "$deb" | cut -f1))${plain}"
+if printf '%s\n' "$listing" | grep -q "noter_native.node"; then
+  ok "the ${rust}Rust${plain} native module ${dim}($(size_of noter_native.node))${plain}"
+  printf '     %s├─%s search index, Find in notes      %s├─%s Markdown and note reader\n' "$dim" "$plain" "$dim" "$plain"
+  printf '     %s├─%s Word, Excel, PDF, RTF, CSV, zip  %s├─%s vault walk, Replace across files\n' "$dim" "$plain" "$dim" "$plain"
+  printf '     %s└─%s website and knowledge base       %s└─%s knowledge graph\n' "$dim" "$plain" "$dim" "$plain"
 else
-  warn "no Rust toolchain: the app indexes in script (same results, slower). https://rustup.rs"
+  warn "built without Rust: everything works in script (same results, slower). ${dim}https://rustup.rs${plain}"
+fi
+if printf '%s\n' "$listing" | grep -q "forcesim.wasm"; then
+  ok "graph physics in WebAssembly ${dim}(Rust, $(size_of forcesim.wasm))${plain}"
 fi
 
 if [ "$user" -eq 1 ] && [ "$mode" = install ]; then
@@ -296,21 +388,24 @@ if ! $sudo apt install -y "$deb"; then
   $sudo apt-get -f install -y
 fi
 
-say "Noter is installed."
-echo "Start it from the applications menu, or run:  noter [files...]"
-echo "Double-clicking .noter.html, .mpp, .mpt or .mpx files opens them in Noter."
+finale "$version" "/opt/noter"
+note "Double-clicking .noter.html, .mpp, .mpt or .mpx files opens them in Noter."
 
-# A per-user entry from scripts/install-desktop.sh shadows the system one.
+# A per-user entry (this script's --user, or scripts/install-desktop.sh) shadows the system one.
 if [ -f "$HOME/.local/share/applications/noter.desktop" ]; then
   echo
-  echo "Note: you still have the per-user desktop entry from scripts/install-desktop.sh,"
-  echo "which takes precedence and starts Noter from this checkout. To use the"
-  echo "installed package instead, run:  scripts/install-desktop.sh --remove"
+  if grep -qs "$marker" "$HOME/.local/share/applications/noter.desktop"; then
+    warn "You also have a per-user Noter in ~/.local (./install.sh --user): the menu starts"
+    warn "that one, not /opt/noter. To use this package instead:  ./install.sh --user --uninstall"
+  else
+    warn "A per-user desktop entry from scripts/install-desktop.sh takes precedence and starts"
+    warn "Noter from this checkout. To use the package instead:  scripts/install-desktop.sh --remove"
+  fi
 fi
 
 # Optional helpers the package cannot pull in on every system.
 if ! command -v uv >/dev/null 2>&1; then
-  echo
-  echo "Optional: opening .mpp files (and PDF export, unless WeasyPrint is installed)"
-  echo "needs uv:  curl -LsSf https://astral.sh/uv/install.sh | sh"
+  note "Optional: .mpp files and PDF export (unless WeasyPrint is installed) need uv:"
+  note "  curl -LsSf https://astral.sh/uv/install.sh | sh"
 fi
+printf '\n'

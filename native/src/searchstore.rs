@@ -569,6 +569,53 @@ impl SearchStore {
         MarkdownUnits { notes, slots: slots.into() }
     }
 
+    /// Reads Noter notes (`.noter.html`) on every core and indexes them in Rust
+    /// (native/src/note/index.rs), their units kept here: each note's JSON with no units
+    /// ("" where the script must read the file) and its slot (`NO_SLOT` for those).
+    #[napi]
+    pub fn read_notes(&mut self, paths: Vec<String>) -> MarkdownUnits {
+        let read: Vec<Option<(String, NoteBuilder, Vec<String>)>> = paths
+            .par_iter()
+            .map(|path| {
+                let bytes = std::fs::read(path).ok()?;
+                let source = std::str::from_utf8(&bytes).ok()?;
+                let mut builder = NoteBuilder::new();
+                let mut kinds: Vec<String> = Vec::new();
+                let json = crate::note::index::index_source(source, path, false, |page, block, kind, text| {
+                    let local = match kinds.iter().position(|known| known == kind) {
+                        Some(at) => at,
+                        None => {
+                            kinds.push(kind.to_owned());
+                            kinds.len() - 1
+                        }
+                    };
+                    builder.push(page, block, local as u32, text);
+                })
+                .ok()?;
+                (builder.text.len() <= u32::MAX as usize / 2 && builder.ids.len() <= u32::MAX as usize / 2).then_some((json, builder, kinds))
+            })
+            .collect();
+        let mut notes = Vec::with_capacity(read.len());
+        let mut slots = Vec::with_capacity(read.len());
+        for note in read {
+            match note {
+                Some((json, mut builder, kinds)) => {
+                    let global: Vec<u32> = kinds.iter().map(|kind| self.kind(kind)).collect();
+                    for unit in builder.units.iter_mut() {
+                        unit.kind = global[unit.kind as usize];
+                    }
+                    notes.push(json);
+                    slots.push(self.add(builder.finish()));
+                }
+                None => {
+                    notes.push(String::new());
+                    slots.push(NO_SLOT);
+                }
+            }
+        }
+        MarkdownUnits { notes, slots: slots.into() }
+    }
+
     /// Lets a note's units go.
     #[napi]
     pub fn remove(&mut self, slot: u32) {

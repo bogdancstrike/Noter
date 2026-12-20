@@ -40,7 +40,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
+import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, growItemPick, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -116,6 +116,7 @@ import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./s
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
 import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
+import { startVaultWatch } from "./vaultwatch";
 import "./analyticsactions";
 import { openAnalytics } from "./analyticsview";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
@@ -800,7 +801,33 @@ function paintTabs(): void {
   );
   // ← → repaint the tabs: the keyboard stays on the one in front.
   if (hadFocus) tabbar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  // With more tabs than fit, the one in front is scrolled into the bar.
+  showFrontTab();
 }
+
+/** Scrolls the tab bar so the tab in front is in view (the nearest edge, no jump when it already is). */
+function showFrontTab(): void {
+  const front = tabbar.querySelector<HTMLElement>(".tab--on");
+  if (!front || tabbar.scrollWidth <= tabbar.clientWidth) return;
+  const plus = tabbar.querySelector<HTMLElement>(".tabs__new")?.offsetWidth ?? 0;
+  const left = front.offsetLeft;
+  const right = left + front.offsetWidth;
+  if (left < tabbar.scrollLeft) tabbar.scrollLeft = Math.max(0, left - 6);
+  else if (right > tabbar.scrollLeft + tabbar.clientWidth - plus) tabbar.scrollLeft = right - tabbar.clientWidth + plus + 6;
+}
+
+// A mouse wheel over the tabs scrolls them sideways (a vertical wheel has nowhere else to go there).
+tabbar.addEventListener(
+  "wheel",
+  (event) => {
+    if (tabbar.scrollWidth <= tabbar.clientWidth) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    tabbar.scrollLeft += event.deltaMode === 1 ? delta * 30 : delta;
+  },
+  { passive: false },
+);
 
 /**
  * The menu bar shows one item as current: the menu that is open, or
@@ -2081,6 +2108,11 @@ document.addEventListener("keydown", (event) => {
       paint("doc");
       return;
     }
+    if (event.shiftKey && !mod && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      growItemPick(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
   }
 
   if (blockRange.active()) {
@@ -2142,6 +2174,8 @@ const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|pp
 // disk, so the explorer reads it again (it otherwise reads it only when
 // the sidebar is drawn, and then at most every few seconds).
 window.addEventListener("focus", () => void refreshVault());
+// …and while it is in front, the folders the explorer shows are watched (vaultwatch.ts).
+startVaultWatch();
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();

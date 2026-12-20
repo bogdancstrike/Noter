@@ -43,8 +43,8 @@ function arg(name: string): string | undefined {
   return at >= 0 ? process.argv[at + 1] : undefined;
 }
 
-/** A folder of `count` notes, written once. */
-function vault(count: number): string {
+/** A folder of `count` notes, written once (bench-index.ts `--noter` uses it too). */
+export function vault(count: number): string {
   const dir = join(tmpdir(), `noter-bench-notes-${count}`);
   if (existsSync(join(dir, "done"))) return dir;
   const notes = generatedVault(count * 5);

@@ -182,10 +182,12 @@ export class T {
   /** Clicks the middle of an element (scrolled into view first), or a point; `mods` are held meanwhile (["ctrl"], ["shift"]). */
   async click(
     target: string | Element | [number, number],
-    options: { button?: "left" | "right" | "middle"; double?: boolean; mods?: string[] } = {},
+    options: { button?: "left" | "right" | "middle" | "wheelUp" | "wheelDown"; double?: boolean; mods?: string[] } = {},
   ): Promise<void> {
     const [x, y] = Array.isArray(target) ? target : await this.centre(target);
-    const button = options.button === "right" ? 3 : options.button === "middle" ? 2 : 1;
+    // X11 sends a mouse wheel notch as a press of button 4 (up) or 5 (down).
+    const buttons = { left: 1, middle: 2, right: 3, wheelUp: 4, wheelDown: 5 } as const;
+    const button = buttons[options.button ?? "left"];
     await send("click", { x, y, button, double: !!options.double, ...(options.mods?.length ? { mods: options.mods } : {}) });
   }
 

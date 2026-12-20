@@ -37,7 +37,8 @@ describe("Enter", () => {
     el.focus();
     caret(el, 5);
     expect(key("Enter", {}, el)).toBe(false);
-    expect(htmls()).toEqual(["hello", "world"]);
+    // The space at the split stays, a no-break space at the start of the new line (drawn, and the caret can stand before it).
+    expect(htmls()).toEqual(["hello", "&nbsp;world"]);
     expect(blockOf(active())).toBe(currentPage().blocks[1]!.id);
     // One undo step puts the line back whole.
     undo();
@@ -85,6 +86,51 @@ describe("Backspace and Delete join lines", () => {
     caret(el, "end");
     expect(key("Delete", {}, el)).toBe(false);
     expect(htmls()).toEqual(["abcd"]);
+  });
+
+  test("a split and a join give back exactly the text: the space at the seam is kept (either side of it)", async () => {
+    const text = (id: string) => (field(id).textContent ?? "").replace(/\u00a0/g, " ");
+    for (const at of [1, 2]) {
+      // "a| b" (the space goes to the new line) and "a |b" (it stays at the end of the first).
+      const [p] = await page(paragraph("a b"));
+      let el = field(p!.id);
+      el.focus();
+      caret(el, at);
+      key("Enter", {}, el);
+      const [one, two] = currentPage().blocks;
+      expect(text(one!.id) + text(two!.id)).toBe("a b");
+      // Typing goes on after the kept space; the second line starts where the caret was.
+      el = field(two!.id);
+      el.focus();
+      caret(el, "start");
+      key("Backspace", {}, el);
+      expect(htmls()).toEqual(["a b"]);
+    }
+    // Delete at the end of the first line joins back the same way.
+    const [p] = await page(paragraph("hello there world"));
+    let el = field(p!.id);
+    el.focus();
+    caret(el, 5);
+    key("Enter", {}, el);
+    el = field(p!.id);
+    el.focus();
+    caret(el, "end");
+    key("Delete", {}, el);
+    expect(htmls()).toEqual(["hello there world"]);
+  });
+
+  test("bold words split before their space keep it inside the formatting", async () => {
+    const [p] = await page(paragraph("<b>bold words</b>"));
+    const el = field(p!.id);
+    el.focus();
+    caret(el, 4);
+    key("Enter", {}, el);
+    expect(htmls()).toEqual(["<b>bold</b>", "<b>&nbsp;words</b>"]);
+    const next = field(currentPage().blocks[1]!.id);
+    next.focus();
+    caret(next, "start");
+    key("Backspace", {}, next);
+    expect(htmls()).toEqual(["<b>bold</b><b> words</b>"]);
   });
 
   test("Backspace under a code block picks it; a second Backspace takes it away", async () => {
@@ -269,25 +315,25 @@ describe("Ctrl Z and Ctrl Shift Z with the caret in a line", () => {
     el.focus();
     caret(el, 5);
     key("Enter", {}, el);
-    expect(htmls()).toEqual(["hello", "world", "next"]);
+    expect(htmls()).toEqual(["hello", "&nbsp;world", "next"]);
     // The caret is in the new line, which the undo takes away: it goes to the line before.
     expect(key("z", { ctrl: true }, active())).toBe(false);
     expect(htmls()).toEqual(["hello world", "next"]);
     expect(blockOf(active())).toBe(p!.id);
     expect(key("z", { ctrl: true, shift: true }, active())).toBe(false);
-    expect(htmls()).toEqual(["hello", "world", "next"]);
+    expect(htmls()).toEqual(["hello", "&nbsp;world", "next"]);
     // Ctrl Y redoes too.
     key("z", { ctrl: true }, active());
     expect(key("y", { ctrl: true }, active())).toBe(false);
-    expect(htmls()).toEqual(["hello", "world", "next"]);
+    expect(htmls()).toEqual(["hello", "&nbsp;world", "next"]);
     // A join (Backspace at the start of "next"), undone with the caret where it ended up.
     el = field(q!.id);
     el.focus();
     caret(el, "start");
     key("Backspace", {}, el);
-    expect(htmls()).toEqual(["hello", "worldnext"]);
+    expect(htmls()).toEqual(["hello", "&nbsp;worldnext"]);
     key("z", { ctrl: true }, active());
-    expect(htmls()).toEqual(["hello", "world", "next"]);
+    expect(htmls()).toEqual(["hello", "&nbsp;world", "next"]);
     expect(active()?.isContentEditable).toBe(true);
   });
 
