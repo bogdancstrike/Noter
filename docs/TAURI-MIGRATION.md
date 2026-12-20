@@ -189,7 +189,7 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | ~~workspaceStats / workspaceActivity / workspacePages~~ | workspacerpc.ts | Analytics | | **removed** |
 | ~~publishSite / serveSite / serveSelection / stopServing / servedSites~~ | publishrpc.ts | Publish as website, `Bun.serve` | site | **removed** |
 
-**Being removed (lead, Dec 2026):** Analytics (view, analytics block, its
+**Removed (Dec 2026, rows 143 and 144):** Analytics (view, analytics block, its
 RPCs) and Publish as website (site builder TS + `native/src/site`,
 `siteserver.ts`, `publishrpc.ts`). Not ported; do not restructure
 `native/src/site`. If `workspacePages` survives the removal (the health

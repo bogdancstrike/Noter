@@ -70,6 +70,11 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | [![Checkout HLD page with typed properties (type, status, owner, version, tags) and a C4 container diagram drawn from Structurizr DSL](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![The explorer tree: vault folders, the Payments platform note unfolded into its directories, pages and the open page's headings](docs/screenshots/explorer.png)](docs/screenshots/explorer.png) |
 | **Knowledge graph with "Where it's mentioned"** | **Base: every ADR by status** |
 | [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
+| **Knowledge base: what links here, unlinked mentions (Link it), related pages** | **The graph with what pages say: unlinked mentions and related by content** |
+| --- | --- |
+| [![The foot of the Checkout HLD page: the pages linking to it, six journal entries naming it without a link, each with a Link it button, and related pages with the words they share](docs/screenshots/kb-page-foot.png)](docs/screenshots/kb-page-foot.png) | [![The vault graph with the Display panel open: Unlinked mentions and Related by content ticked, dotted and dashed lines between pages, the strength slider](docs/screenshots/kb-graph-relations.png)](docs/screenshots/kb-graph-relations.png) |
+| **Split view: two pages side by side** | **Split view: a pane's own menu (maximise, swap, split, layouts, close)** |
+| [![Split view: Checkout HLD in two panes side by side](docs/screenshots/split-view.png)](docs/screenshots/split-view.png) | [![Right-click on a pane's header: Maximise, Swap with, Split right, Split down, Layouts, Close pane](docs/screenshots/split-pane-menu.png)](docs/screenshots/split-pane-menu.png) |
 | **Kanban board** | **Planner: Gantt chart** |
 | [![Release 1.4 board with four columns, labelled cards, deadlines and subtask progress](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![The planner with a task sheet and Gantt chart: phases, links, progress and a milestone](docs/screenshots/planner-gantt.png)](docs/screenshots/planner-gantt.png) |
 | **Diagram studio** | **Drawing page (Excalidraw)** |
@@ -751,14 +756,119 @@ priority and hides hints in narrow windows.
   | `color-tools` | Hex ↔ rgb() ↔ hsl(), lighten, darken, invert, mix, WCAG contrast |
   | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
 
-- **User plugins**: one JavaScript file each in `~/Noter/plugins/<id>/`,
-  reloaded with **Plugins: Reload**, turned on and off in
-  **Settings › Plugins**. Plugins run with Noter's rights; install only
-  ones you trust.
-- **CLI generator**: `noter generate plugin <name>` scaffolds one
-  (`--builtin` for a bundled plugin in a checkout).
+#### What a plugin is
 
-Details: [`docs/PLUGINS.md`](docs/PLUGINS.md).
+A plugin is **one JavaScript file** (an ES module) that adds things to
+Noter: commands in the palette, actions in the right-click menus over
+picked pages, code-block languages, note templates, labels in page
+headers. It works through a small API (the selection, the open note as
+one undo step, pages and vault files, prompts, pickers and toasts), so it
+needs no build step and no dependencies. Noter's own extras (Sort lines,
+Markdown tables, the calculator, daily notes, …) are plugins written the
+same way.
+
+#### Using plugins
+
+- **Run a command:** open the palette (**Ctrl+Shift+P**) and type the
+  plugin's name or the command's (`sort`, `table align`, `calc`). Text
+  commands work on the selection, else the block, else the last code
+  block, as one undo step (**Ctrl+Z** takes it back).
+- **Picked pages:** plugin actions appear in the explorer's right-click
+  menu and the selection bar, next to Noter's own.
+- **Turn one off or on:** **Settings › Plugins** lists every plugin with
+  its description and an on/off switch (or the palette's **Plugins: List
+  installed**). Turning one off removes everything it added at once.
+- **Per-plugin options** live under the plugin in Settings, when it has
+  any.
+
+#### Installing a plugin
+
+1. Put the plugin's folder in your plugins folder, so its file is
+   `~/Noter/plugins/<plugin-id>/plugin.js` (`noter plugin path` prints
+   the folder; `$NOTER_PLUGINS_DIR` moves it).
+2. In Noter, run **Plugins: Reload** from the palette (or restart).
+3. Check it in **Settings › Plugins**; `noter plugin list` shows id,
+   version and name from the command line.
+
+To remove one, delete its folder and reload. A plugin that fails to load
+(a syntax error, a throw while starting, an id already taken) shows an
+error and stays off; the rest of Noter carries on.
+
+**A plugin runs with Noter's rights** (it can read and change your
+notes): install only plugins whose code you have read or trust.
+
+#### Creating a plugin
+
+```bash
+noter generate plugin "My tools"            # installed app
+bun run noter generate plugin "My tools"    # source checkout
+```
+
+This writes `~/Noter/plugins/my-tools/plugin.js` with example commands
+and a README. Run **Plugins: Reload**, type "My tools" in the palette,
+edit the file, reload again. The smallest useful plugin:
+
+```js
+// ~/Noter/plugins/my-tools/plugin.js
+export default {
+  id: "my-tools",                 // lower-case letters, digits, . _ -
+  name: "My tools",               // the palette group of its commands
+  version: "0.1.0",
+  description: "Small text helpers",
+
+  activate(api) {
+    // A palette command: "My tools: Shout the selection".
+    api.registerCommand({
+      id: "shout",
+      title: "Shout the selection",
+      keywords: "upper case",
+      run: () => api.editor.transformSelection((text) => text.toUpperCase() + "!"),
+    });
+
+    // An action over picked pages (explorer menus, the selection bar).
+    api.registerAction({
+      id: "count-pages",
+      title: (ctx) => `Count ${ctx.selection.length} pages`,
+      group: "view",
+      appliesTo: (ctx) => ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === "page"),
+      run: (ctx) => api.ui.toast(`${ctx.selection.length} pages picked`),
+    });
+
+    // A label in every page header: "3 open to-dos".
+    api.registerPageBadge((page) => {
+      const open = page.blocks.flatMap((b) => (b.kind === "list" && b.style === "todo" ? b.items : [])).filter((i) => !i.done).length;
+      return open ? `${open} open to-do${open === 1 ? "" : "s"}` : null;
+    });
+  },
+};
+```
+
+What the API offers, in short (the full reference, with every option, is
+in [`docs/PLUGINS.md`](docs/PLUGINS.md)):
+
+| Area | Calls |
+| --- | --- |
+| Adding things | `registerCommand`, `registerAction`, `registerLanguage` (a CodeMirror language or a plain stream parser), `registerTemplate` (a note template in the gallery), `registerPageBadge` |
+| The text being edited | `editor.selection()`, `replaceSelection`, `insertText`, `insertHtml`, `transformSelection(fn)`, `transformSelections(fn)` (every cursor of a multi-cursor selection) |
+| The open note | `document.doc()` / `page()` / `block()`, `edit(mutate)` (one undo step), `insertBlocks`, `replaceBlock`, `transformPageText`, `focus` |
+| The vault | `workspace.goTo`, `addPages`, `vaultFiles()`, `openFile`, `recentFiles()`, `replaceAcross` (with Find in notes' preview and undo) |
+| Talking to the user | `ui.toast`, `ui.prompt`, `ui.pick` (a quick pick), `ui.show` / `showHtml`, `ui.copy`, `ui.readClipboard` |
+| Its own data | `settings.get` / `set` / `remove` / `keys` (per plugin), `commands.run` / `list`, `log` |
+
+Rules of thumb: one file, no `import` of other files or npm packages
+(everything comes through `api`); do the work in `activate` and let
+Noter undo it (turning a plugin off removes what it registered); use
+`deactivate()` only for your own timers and listeners; escape text that
+came from a note before showing it as HTML (`escapeHtml`). The generated
+file carries the API as JSDoc, so `// @ts-check` in an editor type-checks
+your plugin.
+
+**Sharing:** a plugin is its folder. Zip it or publish it as a git
+repository; others copy it into their plugins folder and reload.
+
+**A built-in plugin** (shipped with Noter, for contributors):
+`bun run noter generate plugin "Name" --builtin` adds it under
+`src/plugins/` with a test, in the list the app loads at start.
 
 ### Boards (Kanban)
 
