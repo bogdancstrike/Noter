@@ -478,10 +478,11 @@ A type says **what it opens** and **how it writes**:
   `"export"`), the file's `path` and `meta`, the export `preset`, the `scope`
   (`"note"`, `"page"`, `"selection"`) and the `whole` note. A throw is shown as the error.
 - `saveBack` (or a function of the open file) means a file opened this way is the note's
-  file: Save writes it back with `write`. `saveBackNote` is asked once per note before
-  the first lossy save (Cancel, Save as a Noter note…, or Save). Without it, Save asks
-  for a new Noter note.
-- `exportMenu: false` keeps it out of File › Export; `saveAs: true` offers it in Save As.
+  file: Save writes it back with `write`. With `saveBackNote`, the first save of each note
+  asks first, showing that note (Cancel, Save as a Noter note…, or Save as the format).
+  A type without `saveBack` leaves an opened file alone: Save asks for a new Noter note.
+- `exportMenu: false` keeps it out of File › Export; `saveAs: true` offers it in Save As
+  for any note (otherwise only a note opened from that format sees it there).
 
 Only one plugin may open an extension. Turning the plugin off takes its types away, and
 opening such a file then says which plugin to turn on. The Word, CSV and PDF plugins
