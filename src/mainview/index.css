@@ -1040,8 +1040,7 @@ blockquote.rt {
   cursor: default;
   /* Centred on the first line of the text, whatever the font size (a
      baseline-aligned empty box sat a few pixels high). */
-  font: inherit; /* so 1lh is the text's line */
-  margin-top: calc((1lh - 16px) / 2);
+  font: inherit; /* so 1lh is the text's line (see shell.css) */
   padding: 0;
 }
 
