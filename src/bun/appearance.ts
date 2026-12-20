@@ -91,6 +91,14 @@ export function watchSystemScheme(onChange: (scheme: ColorScheme) => void): void
       }
     })();
     monitor.unref();
+    // Stopped with the app: left alone, the child outlives it until the next theme change.
+    process.on("exit", () => {
+      try {
+        monitor.kill();
+      } catch {
+        // already gone
+      }
+    });
   } catch {
     setInterval(check, 30_000).unref?.();
   }

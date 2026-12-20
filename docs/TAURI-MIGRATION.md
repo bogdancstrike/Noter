@@ -124,7 +124,7 @@ Contents: [Architecture](#architecture) · [Inventory](#inventory) ·
   canvas iframe); `isAppPage()` lets forcesim's wasm load under both.
 * Drag regions: the app's own bar has `electrobun-webkit-app-region-drag`
   classes; with the system frame (default on Linux) they do nothing. For
-  `NOTER_FRAME=app` under Tauri add `data-tauri-drag-region` (WP5).
+  `NOTER_FRAME=app` under Tauri the bar also has `data-tauri-drag-region="deep"` (WP5 ✅).
 
 ---
 
@@ -154,14 +154,14 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | setTitle | index.ts:568 | **Win** setTitle | | 1 ✅ |
 | windowFrame | index.ts:565 | `NOTER_FRAME`, `NOTER_E2E` | | 1 ✅ |
 | listVault | vaultrpc.ts:119 | vault walk, collator, stamp | walk | 1 ✅ |
-| openSample | index.ts:338 | bundled `examples/sample.noter.html`, `markSeen` | note reader | 2 |
-| saveDraft / discardDraft / listDrafts | index.ts:623–640 | `ROOT/drafts/<key>.json` (tmp+rename), `normalizeDoc` | | 2 |
-| saveSession / loadSession | index.ts:643, 652 | `ROOT/session.json` (tmp+rename), prune missing | | 2 |
-| saveWorkspace / openWorkspace | index.ts:653, 661 | `<dir>/<name>.noter-workspace` | | 2 |
-| listTemplates / readTemplate / saveTemplate / deleteTemplate | index.ts:595–620 | `ROOT/templates` | note reader | 2 |
-| listPlugins | index.ts:597 | `ROOT/plugins/<id>/plugin.(m)js`, 2 MB cap | | 2 |
-| vaultCreate / vaultMove / vaultRename | vaultrpc.ts:121–147 | mkdir, empty note (`toHtml(emptyDoc)` → shim), rename (never overwrite) | | 2 |
-| vaultTrash | vaultrpc.ts:156 | `gio trash` | | 2 |
+| openSample | index.ts:338 | bundled `examples/sample.noter.html`, `markSeen` | note reader | 2 ✅ |
+| saveDraft / discardDraft / listDrafts | index.ts:623–640 | `ROOT/drafts/<key>.json` (tmp+rename), `normalizeDoc` | | 2 ✅ |
+| saveSession / loadSession | index.ts:643, 652 | `ROOT/session.json` (tmp+rename), prune missing | | 2 ✅ |
+| saveWorkspace / openWorkspace | index.ts:653, 661 | `<dir>/<name>.noter-workspace` | | 2 ✅ |
+| listTemplates / readTemplate / saveTemplate / deleteTemplate | index.ts:595–620 | `ROOT/templates` | note reader | 2 ✅ |
+| listPlugins | index.ts:597 | `ROOT/plugins/<id>/plugin.(m)js`, 2 MB cap | | 2 ✅ |
+| vaultCreate / vaultMove / vaultRename | vaultrpc.ts:121–147 | mkdir, empty note (`toHtml(emptyDoc)` → shim), rename (never overwrite) | | 2 ✅ |
+| vaultTrash | vaultrpc.ts:156 | `gio trash` (Tauri host: `wp2::vaultops::gio_trash`) | | 2 ✅ |
 | importFile | index.ts:249 | **Dlg**, embedded doc else `docFromHtml` (shim) | note reader | 3 |
 | openProject | index.ts:273 | **Dlg**, base64 drop to tmp, uv + Python + MPXJ (Java) | xlsx | 3 |
 | openDocument | index.ts:329 | base64 drop; soffice / catdoc / pdftotext | formats | 3 |
@@ -178,13 +178,13 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | workspaceGraph / workspaceOccurrences / workspaceSearch | workspacerpc.ts **AR** | library + `shared/workspaceindex` | kb, SearchStore | 4 |
 | planReplaceInFiles / planRenameInFiles | replacerpc.ts **AR** | library, candidate reads | replace | 4 |
 | replaceInFiles / undoReplace / lastReplace | replacerpc.ts | `~/.cache/noter/replace-undo/<id>`, atomic writes, mtime checks | | 4 |
-| confirmDiscard | index.ts:507 | **Dlg** question (Save/Discard/Cancel) | | 5 |
-| reveal / openUrl | index.ts:564, 566 | `xdg-open` | | 5 |
-| windowControl | index.ts:575 | **Win** minimise/maximise/close + exit | | 5 |
-| windowResizeStart / windowSetFrame | index.ts:666–676 | **Win** frame, `MIN_WINDOW` | | 5 |
-| setPageZoom | index.ts:677 | **Win** zoom (no-op in Electrobun GTK; works in Tauri) | | 5 |
-| clipboardText | clipboard.ts | the system clipboard's text for the menus' Paste | | 5 |
-| watchVault | index.ts (vaultwatch.ts) | watches the folders the explorer shows; sends `vaultChanged` | | 5 |
+| confirmDiscard | index.ts:507 | **Dlg** question (Save/Discard/Cancel) | | 5 ✅ |
+| reveal / openUrl | index.ts:564, 566 | `xdg-open` | | 5 ✅ |
+| windowControl | index.ts:575 | **Win** minimise/maximise/close + exit | | 5 ✅ |
+| windowResizeStart / windowSetFrame | index.ts:666–676 | **Win** frame, `MIN_WINDOW` | | 5 ✅ |
+| setPageZoom | index.ts:677 | **Win** zoom (no-op in Electrobun GTK; works in Tauri) | | 5 ✅ |
+| clipboardText | clipboard.ts | the system clipboard's text for the menus' Paste | | 5 ✅ |
+| watchVault | index.ts (vaultwatch.ts) | watches the folders the explorer shows; sends `vaultChanged` | | 5 ✅ |
 | workspaceRelated | workspacerpc.ts **AR** | related pages by key terms (knowledge base) | | 4 |
 | ~~workspaceStats / workspaceActivity / workspacePages~~ | workspacerpc.ts | Analytics | | **removed** |
 | ~~publishSite / serveSite / serveSelection / stopServing / servedSites~~ | publishrpc.ts | Publish as website, `Bun.serve` | site | **removed** |
@@ -199,9 +199,9 @@ checks use it), it joins WP4.
 
 | Message | Direction | Today | Tauri |
 |---|---|---|---|
-| `openPaths {paths}` | back end → view | open-queue watcher (`fs.watch ~/Noter`) + `win.activate()` | single-instance callback ✅; queue watcher WP5 |
-| `systemScheme {scheme}` | back end → view | `gsettings monitor` child | `WindowEvent::ThemeChanged` ✅ (+ gsettings monitor WP5 for GNOME's own setting) |
-| `vaultChanged {}` | back end → view | `bun/vaultwatch.ts` (files came or went in a shown folder) | WP5 (`notify`) |
+| `openPaths {paths}` | back end → view | open-queue watcher (`fs.watch ~/Noter`) + `win.activate()` | single-instance callback ✅; queue watcher ✅ (`rpc/watch.rs` `QueueWatch`) |
+| `systemScheme {scheme}` | back end → view | `gsettings monitor` child | `gsettings monitor` child ✅ (`SchemeWatch`, ended at quit) + `WindowEvent::ThemeChanged` ✅; the window's theme follows too |
+| `vaultChanged {}` | back end → view | `bun/vaultwatch.ts` (files came or went in a shown folder) | ✅ `rpc/watch.rs` `FolderWatch` (`notify`) |
 | `command {name}` | back end → view | never sent | — |
 | `logToBun {msg}` | view → back end | `STARTUP …` lines, e2e `E2E {…}` | `rpc_message` ✅ (e2e: WP6) |
 
@@ -229,9 +229,9 @@ checks use it), it joins WP4.
 
 ### Background work at start
 
-preferences read (Rust: `Backend::new` ✅) · open-queue watcher (WP5) ·
+preferences read (Rust: `Backend::new` ✅) · open-queue watcher (✅ WP5) ·
 library warm-up 1.5 s after start + debounced cache saves (WP4) ·
-appearance watcher (WP5) · PlantUML jar download on demand (WP3).
+appearance watcher (✅ WP5) · PlantUML jar download on demand (WP3).
 
 ### End-to-end harness (`scripts/e2e.ts`, `src/bun/e2e.ts`, `src/e2e/`)
 
@@ -264,14 +264,198 @@ needs 5; 7 needs 6.
 | WP | Scope | Needs | Parity strategy |
 |---|---|---|---|
 | **1 ✅** Files, settings, recent, vault listing | the 15 above | — | `rpcparity.test.ts`: 20 cases, 280+ comparisons (answers, host calls, files) |
-| **2** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
+| **2 ✅** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
 | **3** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
 | **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
 | **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
 | **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
 
-Order: **1 (done) → 2 ∥ 5 → 3 ∥ 4 → 6 → 7 → switch.**
+Order: **1 (done) → 2 (done) ∥ 5 (done) → 3 ∥ 4 → 6 → 7 → switch.**
+
+### Work package 2 — done (Dec 2026)
+
+17 requests in `native/src/rpc/wp2/` (`drafts`, `session`, `templates`,
+`plugins`, `vaultops`, `sample`); **coverage 32/65**.
+`src/bun/rpcparity.wp2.test.ts` (21 tests, 370+ comparisons) and
+`native/src/rpc/wp2/tests.rs` (12). In the real app:
+`scripts/tauri-check-wp2.sh` (below).
+
+Decisions:
+
+* **Key order.** `serde_json` in `native/` now has `preserve_order`:
+  objects keep their keys in the order they came (JavaScript's order, as
+  the view sends JSON). Drafts are written byte for byte as the Bun
+  process wrote them (`JSON.stringify` through `note::json::J`, numbers by
+  ryu-js), and documents read by the Rust note reader reach the view in
+  their own key order (before, WP1's `openFile` answers had their keys
+  sorted). Everything else is unaffected (all cargo and bun tests green).
+* **JSON on disk** goes through `note::json` (`J`): `JSON.parse`
+  semantics (duplicate keys, index keys first) and `JSON.stringify(v,
+  null, 2)` for the session (`wp2::stringify_pretty`). What that exact
+  parser declines (`__proto__`, numbers beyond a double) is read by
+  serde_json instead.
+* **Shims** (`src/shared/rpcshims.ts`): `BEFORE.vaultCreate` (the blank
+  note's page, under the name `createInVault` gives it — the shim runs
+  `safeFileName` too), `BEFORE.saveTemplate` (the page with the template's
+  name as title); `AFTER.openSample` / `readTemplate` / `listTemplates` /
+  `listDrafts` read what the Rust reader declined (`docText`: plans,
+  values it cannot carry; `fileText`: a draft file with a lone surrogate
+  escape, which no Rust string holds — the view reads the whole file and
+  re-sorts the list).
+* **Trash** goes through `Host::move_to_trash`, which returns the message
+  shown; the Tauri host runs `gio trash` with the Bun handler's messages
+  (`wp2::vaultops::gio_trash`). The recording host records `moveToTrash`;
+  the parity test stands in for `gio` on the TypeScript side and checks
+  both asked for the same path.
+* **Concurrency.** The Tauri app answers requests on several threads;
+  draft and session writes take one lock (`drafts::WRITES`), so two saves
+  of one draft never interleave in its `.tmp` (cargo test: 8 threads × 10
+  saves of 200 KB).
+* **The sample** is looked for where the Bun build looks (beside the
+  working folder, the app's Resources), then beside the Tauri program
+  (`examples/` next to it, `../share/noter/examples/`, and the checkout it
+  was built in) — WP7 puts it next to the program.
+* **`NOTER_TAURI_SCRIPT=<file>`** (`desktop/src/devscript.rs`): a script
+  the page runs as it loads, driving the view through its DOM as the view
+  tests do and reporting with `logToBun`. `scripts/tauri-check-wp2.sh`
+  uses it for three runs: create a note in a folder, rename it in place
+  (F2), move it (Move into…), Delete a file (to `~/.local/share/Trash`),
+  type into the note (a draft); restart → the tabs come back with the
+  unsaved note ("Restored 1 unsaved note"); a fresh home → the sample.
+  WP6 replaces it with the full e2e harness.
+* The coverage test in `rpcparity.test.ts` leaves to a package's own file
+  the requests it lists in `const COVERS = [...]` (that file checks each).
+
+Known differences, accepted:
+
+* `openWorkspace` on a file that is not JSON: the message names the
+  reason as JavaScriptCore does for an empty file, a word or markup
+  ("Unexpected EOF", `Unexpected identifier "x"`, `Unrecognized token
+  '<'`), and says "Unable to parse JSON string" for any other syntax error
+  (JavaScriptCore's wording varies by position).
+* Params of the wrong type (a number for a name) answer the request's
+  usual failure, not JavaScriptCore's `TypeError` text.
+* A session or workspace file holding a lone surrogate escape reads as
+  damaged (no tabs) in Rust; JavaScript would keep it. Paths and page ids
+  never hold one.
+
+### Work package 5 — done (Dec 2026)
+
+9 requests in `native/src/rpc/shell.rs` (`confirmDiscard`, `reveal`,
+`openUrl`, `windowControl`, `windowResizeStart`, `windowSetFrame`,
+`setPageZoom`, `clipboardText`, `watchVault`) and the watchers in
+`native/src/rpc/watch.rs`; **coverage 41/65** with WP2.
+`src/bun/rpcparity.wp5.test.ts` (12 tests, 140+ comparisons: answers, the
+window calls, the opener, the clipboard, and the `vaultChanged` messages
+counted after real file changes on both homes); cargo tests in
+`watch.rs` and `shell.rs` (14: batching of 500 events into one, rapid
+churn on disk, a deleted watched folder, folders with dots, the 200 cap,
+the root filter, the queue's settle time, the scheme monitor and its
+half-minute fallback, the window's saved place). In the real app:
+`scripts/tauri-shell-check.sh` (below).
+
+Decisions:
+
+* **Host** gained `clipboard_text()` (`Some("")` empty, `None` unreadable)
+  and `messenger()` — a `Fn(name, payload)` the watchers keep, since they
+  outlive the request that started them. The recording host records
+  `setFrame`/`setPageZoom` and starts with the Electrobun fake's frame
+  (10, 20, 1200 × 800). Its `calls` are an `Arc` so the watchers' messages
+  land there too.
+* **`Backend::shell`** (`shell::Shell`) keeps the toggle's `maximized`
+  (index.ts answers the last toggle, not the window, for minimise), the
+  explorer's `FolderWatch` (made on the first non-empty `watchVault`), the
+  queue and scheme watchers, and `quit()` (the quit hook: watches dropped,
+  the `gsettings monitor` child killed — the Bun build `unref`s it, and
+  copies outlive the app, reparented to systemd).
+* **The watcher** (`FolderWatch`): one `notify` watcher, a non-recursive
+  watch per folder, `EventKindMask::CORE` (no open/close events: reading
+  a note never counts — as Node's inotify mask), the first listable event
+  starts a 250 ms clock and the rest ride along, at most 200 folders,
+  only folders inside the vault root. The watcher's event thread and
+  `set()` never hold the same lock (notify's `watch()` waits on that
+  thread).
+* **Fixed in both back ends:** a deleted folder whose name has a dot
+  ("v1.2") was taken for a file and only showed at the next focus
+  refresh; each watched folder now remembers the folders it holds (read
+  when the watch starts, updated by events), so one that goes is told
+  whatever its name. And a deleted *watched* folder lets its watch go
+  (Node gives no error on Linux; the TypeScript watcher kept a dead one
+  and counted it).
+* **Closing.** The desktop's close button is held (`prevent_close`) and
+  becomes `command {name:"close"}` to the view, which runs its own close:
+  the unsaved-notes question (or the drafts), the session, then
+  `windowControl close` → `destroy()` (not `close()`, which would come
+  back as a close request). If the page sends no request within 3 s of
+  the close request (a hung page), the window goes anyway. View side:
+  a second close while the questions are up asks nothing more, and a
+  `beforeQuit` hook that fails (drafts that cannot be written) falls back
+  to asking about each unsaved note instead of leaving the window open.
+* **Clipboard** read through GTK on the main thread
+  (`gtk::Clipboard::wait_for_text`, 1.8 s cap) — no WebKit permission
+  prompt; `gtk = "0.19"` is the GTK tauri already links.
+* **The window's place and size** are kept in `~/Noter/window.json`
+  (written when the window goes; maximised kept as a flag) and restored
+  if a screen still shows its title bar (clamped to that screen, at least
+  `MIN_WINDOW`); else the first start's frame. The Electrobun build always
+  centres.
+* **Theme.** The scheme watcher sets the window's theme as well as
+  sending `systemScheme`, so the page's `prefers-color-scheme` and GTK's
+  own widgets (dialogs, cursor) follow; `ThemeChanged` and the watcher
+  share one "last sent" so the view is told once per change.
+* **Edges and drag.** With `NOTER_FRAME=app` the window has no
+  decorations; tao itself resizes it from the outer 5 px (asking the
+  window manager, `_NET_WM_MOVERESIZE`), the view's grips still work
+  inside that (corners: `windowSetFrame`). The bar is a
+  `data-tauri-drag-region="deep"` (buttons excluded; double click
+  maximises); capabilities `core:window:allow-start-dragging` and
+  `allow-internal-toggle-maximize`.
+* **Zoom works** under Tauri (`set_zoom`), unlike Electrobun's GTK webview.
+* No fullscreen action, native menus, tray or global shortcuts: the app
+  has none. WM_CLASS is `noter-tauri` / `Noter-tauri` (checked with
+  `xprop`), the desktop entry's `StartupWMClass` for WP7.
+* `NOTER_RPC_LOG=1` prints every request and message to the view (the
+  shell check reads them).
+
+Known differences, accepted:
+
+* `windowSetFrame`/`setPageZoom` with a param that is not a number answer
+  bad params; the Bun handler sets a `NaN` frame.
+* A watched folder whose own attributes change: Node reports its own
+  name (a change); notify's event for the folder itself is ignored unless
+  it went.
+
+### Shell check
+
+```sh
+bun scripts/build-views.ts && (cd desktop && cargo build --release)
+scripts/tauri-shell-check.sh "$(mktemp -d)"
+```
+
+Runs the app twice on a throwaway home under Xvfb with its own D-Bus
+session and runtime folder made before that session starts (so
+`gsettings set` writes the throwaway home's dconf, never the person's),
+a minimal EWMH window manager and XTest input (`scripts/xdrive.py`,
+python-xlib in a uv venv under `build/tauri/`), a recording `xdg-open`
+on `PATH`. 29 checks, screenshots `NN-*.png`, logs `app-*.log`,
+`wm.log`, `results.txt`:
+
+1. system frame — the first frame (1280 × 850, centred); a file made
+   outside is listed again within a second (watcher ~260 ms + listing);
+   settings and hidden files set nothing off; *Show in file manager* hands
+   the folder to `xdg-open`; the context menu's Paste reads the clipboard
+   (text pasted, no prompt); the desktop's dark setting reaches the page
+   and back (~20 ms); a file in `open.queue` opens (~160 ms); a second
+   launch hands its file over and quits (~20–70 ms); the window manager's
+   close asks about the unsaved note in a native dialog, Cancel keeps the
+   window, Discard closes it and the app; `window.json` written; no
+   `gsettings monitor` left;
+2. own bar (`NOTER_FRAME=app`) — the window comes back where it was; the
+   bar's maximise and restore; a corner grip resizes (1200×800 →
+   1100×700); the edge and the bar ask the window manager to resize/move;
+   Ctrl + zooms (uiZoom +0.1); minimise, and a second launch brings the
+   window back with its file; the bar's close quits; no child left.
 
 ## Parity tests
 
@@ -296,10 +480,11 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
-  (`RPC parity: 15/72 requests answered by the Rust back end`), fails if a
+  (`RPC parity: 41/65 requests answered by the Rust back end`), fails if a
   ported request was never checked, and checks every other request
   answers `notPorted`. A package with its own test file adds its own
-  `expect(ported ⊆ checked)` for its names.
+  `expect(ported ⊆ checked)` for its names and lists them in `const COVERS =
+  [...]`, which the coverage test here leaves to it.
 * Rust unit tests (`cargo test`, in `native/src/rpc/tests.rs` and each
   module) cover what parity cannot reach (no Bun handler to compare,
   error paths).
@@ -334,6 +519,7 @@ instance, 20 s after start, one note open, same Xvfb:
 |---|---|---|---|---|---|
 | Electrobun (Bun 1.4.5) | 194 MB (Bun + GTK) | 111 MB | 13 MB | gsettings 0.6 MB | **316–320 MB** |
 | Tauri | 68–78 MB (Rust + GTK) | 111–147 MB | 11–12 MB | glycin svg loader 5–7 MB (first runs) | **186–228 MB** |
+| Tauri after WP2 + WP5 (watchers running) | 64 MB | 102–117 MB | 10 MB | gsettings monitor 0.6 MB | **177–191 MB** (3 runs) |
 
 ## The switch
 

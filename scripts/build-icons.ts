@@ -1792,9 +1792,7 @@ const PPTX_SET: Record<string, [string, string][]> = {
  * It brings three things:
  *
  *   classic   the 3015 library — the blue topology icons everybody
- *             recognises — cut out as WebP. The 294 JPEGs under
- *             `samples/3015_jpeg` are the same drawings on a white
- *             ground, which is why nothing ever used those.
+ *             recognises — cut out as WebP.
  *   ciscopng  the 2016 PowerPoint library again, but with its drawn
  *             status variants. Those are attached to the icons already
  *             in the set rather than shipped as a second copy, so the

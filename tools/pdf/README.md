@@ -2,10 +2,16 @@
 
 `uv sync` in this folder, and the app's **Export PDF** works.
 
-The app looks for `.venv/bin/weasyprint` here first, falls back to
-`uv run --project tools/pdf weasyprint`, and finally to a `weasyprint`
-on `PATH`, so a machine that already has one needs nothing set up.
+The app (`src/bun/pdf.ts`) looks for `.venv/bin/weasyprint` here first
+(an installed, read-only copy uses `~/.cache/noter/venv-pdf` instead),
+falls back to `uv run --project tools/pdf weasyprint`, and finally to a
+`weasyprint` on `PATH`, so a machine that already has one needs nothing
+set up.
 
-WeasyPrint is deliberately the same engine `samples/sad.pdf` was
-rendered with, so what the app exports is what the fidelity comparison
-in `CLAUDE.md` measures.
+WeasyPrint is deliberately the engine the print stylesheet in
+`src/shared/serialize.ts` is tuned for; ARCH.md › Printing says how to
+check a stylesheet change against it.
+
+`bun run icons` borrows this environment's Pillow (a WeasyPrint
+dependency) to turn Topology Bench's WebP pictures into PNG; see
+`scripts/topology-icons.ts`.
