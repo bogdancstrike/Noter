@@ -11,8 +11,9 @@
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
   <img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-000000?logo=bun&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-native%20indexer-B7410E?logo=rust&logoColor=white">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-native%20core-B7410E?logo=rust&logoColor=white">
   <img alt="Electrobun" src="https://img.shields.io/badge/Electrobun-1.18-5A45FF">
+  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2%20(in%20progress)-24C8DB?logo=tauri&logoColor=white">
   <img alt="WebKitGTK" src="https://img.shields.io/badge/WebKitGTK-webview-4A86CF?logo=webkit&logoColor=white">
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707">
   <img alt="Excalidraw" src="https://img.shields.io/badge/Excalidraw-0.18-6965DB">
@@ -1034,7 +1035,23 @@ system. The document crosses to Bun only when something is written, so
 typing and dragging never wait on a round trip. The work that is heavy on
 CPU and memory, indexing the whole workspace for search, runs in a
 **Rust** module the Bun process loads (Node-API), on every core
-([Performance](#performance)).
+([Performance](#performance)): search and the index, reading notes and
+Markdown, Word/Excel/PDF/RTF/CSV/zip, the vault walk and Replace across
+files, the website and knowledge-base builder, the knowledge graph, and
+the graph physics (WebAssembly, in the view).
+
+**Moving to Tauri.** Noter is moving from Electrobun to
+[Tauri 2](https://tauri.app), with the whole back end in Rust in place
+of the Bun process. The window stays the same: Tauri uses the same
+WebKitGTK webview on Linux, so the editor, explorer, graph and drawing
+run unchanged, and the gain is the Bun process itself (measured: about
+480 MB for one instance today, of which Bun is 213 MB). One Rust
+`dispatch(method, params)` answers every request, called from Bun
+through Node-API until the switch and from Tauri after it, so each
+request is checked against the TypeScript answer on a test vault before
+anything changes. Electrobun stays what is built and installed until
+every feature works under Tauri. The plan and its progress:
+[`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
 
 ```mermaid
 flowchart LR
