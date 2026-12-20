@@ -25,8 +25,8 @@ import { missingBlockView } from "./plugins/blocks";
 import { pageMenuEntries } from "./sidebar";
 import { fitCanvas } from "../shared/diagram";
 import { autoLayout, LAYOUTS, type LayoutKind } from "../shared/layout";
-import { renderGantt } from "../shared/gantt";
-import { formatDate, projectStats } from "../shared/project";
+import { renderGantt } from "../plugins/planner/gantt";
+import { formatDate, projectStats } from "../plugins/planner/project";
 import { renderDiagram } from "../shared/render";
 import { colourClass, isBlank, sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { iconSvg } from "../shared/icons";
@@ -49,7 +49,7 @@ import {
   type TableStyle,
 } from "../shared/types";
 import { sequenceBlockView } from "./sequenceview";
-import { exportPlanPicture } from "./planner";
+import { exportPlanPicture } from "../plugins/planner/planner";
 import { timelineBlockView } from "./timelineview";
 import { baseBlockView } from "./baseview";
 import { graphBlockView } from "./graphblock";

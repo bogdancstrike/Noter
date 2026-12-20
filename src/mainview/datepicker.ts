@@ -1,23 +1,12 @@
-import {
-  clockText,
-  dayNumber,
-  formatDate,
-  isIsoDate,
-  isoDate,
-  minutesToOffset,
-  offsetToMinutes,
-  todayIso,
-  weekday,
-  workCalendar,
-} from "../shared/project";
-import type { ProjectCalendar } from "../shared/types";
+import { clockText, dayNumber, formatDate, isIsoDate, isoDate, todayIso, weekday } from "../shared/dates";
 import { h } from "./dom";
 
 /**
  * A date picker that opens beside the field being edited: a month of
- * days, the plan's days off shaded, today ringed, the current date
- * filled, and — when the plan works in hours — the times of its working
- * day to pick from. The way Project drops a calendar down from a date
+ * days, the days off shaded (a plan's calendar, given as `DayRules` by
+ * the planner plugin; weekends otherwise), today ringed, the current
+ * date filled, and — when asked — the times of a working day to pick
+ * from. The way Project drops a calendar down from a date
  * cell, without the browser's own date input and its locale formats.
  *
  * Keys: arrows move a day (up and down a week), Page Up and Page Down a
@@ -26,6 +15,21 @@ import { h } from "./dom";
  * real focus once the picker has it (opened from its button, or Alt ↓
  * in a date cell), so a screen reader reads each day as it is reached.
  */
+
+/** A calendar as the picker asks it: which days are worked, which are holidays, the times of a working day. */
+export interface DayRules {
+  /** Whether a day (a UTC day number, shared/dates.ts) is worked. */
+  isWork(day: number): boolean;
+  /** ISO dates marked as holidays. */
+  holidays: readonly string[];
+  /** The times offered (minutes past midnight) for a start, or for an end. */
+  times(end: boolean): number[];
+}
+
+/** Every half hour of a working day from 08:00 to 16:00, when no calendar says otherwise. */
+function defaultTimes(): number[] {
+  return Array.from({ length: 17 }, (_, n) => 8 * 60 + n * 30);
+}
 
 export interface DatePickerOptions {
   /** ISO date, or null for none yet. */
@@ -36,8 +40,8 @@ export interface DatePickerOptions {
   withTime?: boolean;
   /** An end (finish) rather than a start: decides the times offered. */
   end?: boolean;
-  /** Days off are shaded from this calendar. */
-  calendar?: ProjectCalendar;
+  /** Days off are shaded, and times offered, from this calendar. */
+  calendar?: DayRules;
   today?: string | null;
   onPick: (date: string, minutes: number | null) => void;
   /** Offers a Clear button, for a field that can be empty (a deadline). */
@@ -66,23 +70,14 @@ export function focusDatePicker(): void {
 const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** The times a working day offers, every half hour, as minutes past midnight. */
-export function workingTimes(hoursPerDay: number, end: boolean): number[] {
-  const slots = Math.round(hoursPerDay * 2);
-  const times: number[] = [];
-  for (let n = 0; n <= slots; n += 1) times.push(offsetToMinutes(n / slots, hoursPerDay, end && n > 0));
-  return [...new Set(times)];
-}
-
 export function openDatePicker(anchor: HTMLElement, options: DatePickerOptions): void {
   closeDatePicker();
-  const cal = options.calendar ? workCalendar(options.calendar) : null;
+  const cal = options.calendar ?? null;
   const holidays = new Set(options.calendar?.holidays ?? []);
   const today = dayNumber(options.today && isIsoDate(options.today) ? options.today : todayIso());
   let picked = options.value && isIsoDate(options.value) ? dayNumber(options.value) : null;
   let focus = picked ?? today;
   let minutes = options.minutes ?? null;
-  const hoursPerDay = options.calendar?.hoursPerDay ?? 8;
 
   const element = h("div.dp", { role: "dialog", "aria-label": "Pick a date", tabindex: "-1" });
   // After a repaint of the month, the focus goes back onto the focused day
@@ -158,7 +153,7 @@ export function openDatePicker(anchor: HTMLElement, options: DatePickerOptions):
     }
 
     if (options.withTime) {
-      const times = workingTimes(hoursPerDay, !!options.end);
+      const times = cal ? cal.times(!!options.end) : defaultTimes();
       const select = h("select.dp__time", { title: "Time of day" }) as HTMLSelectElement;
       select.appendChild(h("option", { value: "", text: options.end ? "End of the day" : "Start of the day" }));
       for (const time of times) select.appendChild(h("option", { value: String(time), text: clockText(time) }));
@@ -288,5 +283,3 @@ export function dateField(
   });
   return wrap;
 }
-
-export { minutesToOffset };

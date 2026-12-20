@@ -54,7 +54,7 @@ import { quickPick } from "./commandpalette";
 import { h, menuAt, toast, type MenuEntry } from "./dom";
 import { keyLabel } from "./keymap";
 import { activeNoteKey } from "./platform";
-import { announce } from "./plannerdrag";
+import { announce } from "../plugins/planner/plannerdrag";
 import { reveal } from "./reveal";
 import { settings } from "./settings";
 import { begin, commit, currentPage, paint, state, typed } from "./state";

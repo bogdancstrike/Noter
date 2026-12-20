@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { toDocx } from "../bun/docx";
-import { blockMarkup } from "./blocks";
-import { copyBlocks, emptyDoc, newPage, projectBlock } from "./document";
+import { toDocx } from "../../bun/docx";
+import { blockMarkup } from "../../shared/blocks";
+import { copyBlocks, emptyDoc, newPage, projectBlock } from "../../shared/document";
 import { dayAt, ganttPages, phaseOf, relatedTasks, renderGantt, rowAt, visibleTasks } from "./gantt";
 import { addLink, dayNumber, insertRecurring, makeTask, schedule, starterProject } from "./project";
-import { fromHtml, toHtml } from "./serialize";
-import type { Project } from "./types";
+import { fromHtml, toHtml } from "../../shared/serialize";
+import type { Project } from "../../shared/types";
 
 const MON = "2026-10-05";
 

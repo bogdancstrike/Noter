@@ -1,8 +1,8 @@
-import { visibleTasks } from "../shared/gantt";
-import { canPlaceTask, movingIds, type TaskPlacement } from "../shared/projecttree";
-import { h } from "./dom";
+import { visibleTasks } from "./gantt";
+import { canPlaceTask, movingIds, type TaskPlacement } from "./projecttree";
+import { h } from "../../mainview/dom";
 import { peekOpen, placeRows, plan, select as pick, selectRange } from "./plannerops";
-import { state } from "./state";
+import { state } from "../../mainview/state";
 
 /**
  * Dragging rows in the planner's task sheet: the same language as the

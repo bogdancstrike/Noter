@@ -1,4 +1,4 @@
-import { ganttPages, projectRasterId, renderGantt } from "../shared/gantt";
+import { ganttPages, projectRasterId, renderGantt } from "../plugins/planner/gantt";
 import { renderDiagram } from "../shared/render";
 import { rasterArtFor } from "../shared/iconraster";
 import { renderSequence } from "../shared/sequence";

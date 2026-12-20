@@ -1,8 +1,8 @@
 import { findBlock, tableRow } from "./document";
 import { baseText, runBase } from "./bases";
 import { embedPlainLines, embedText, pageTrail } from "./embeds";
-import { ganttPages, projectRasterId, renderGantt } from "./gantt";
-import { formatDate, formatPredecessors, formatResources, outline } from "./project";
+import { ganttPages, projectRasterId, renderGantt } from "../plugins/planner/gantt";
+import { formatDate, formatPredecessors, formatResources, outline } from "../plugins/planner/project";
 import { renderDiagram } from "./render";
 import { sanitizeHtml, TEXT_COLOURS } from "./richtext";
 import { renderSequence } from "./sequence";

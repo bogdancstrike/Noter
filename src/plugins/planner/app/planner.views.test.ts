@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { $, $$, click, settle, type, until } from "../../../test/app";
-import { clearToasts, dialog, dialogButton, id, lastToast, names, openPlan, pickRows, project, task } from "../../../test/helpers/planner";
-import { closeMenu } from "../dom";
-import { paint, state } from "../state";
+import { $, $$, click, settle, type, until } from "../../../../test/app";
+import { clearToasts, dialog, dialogButton, id, lastToast, names, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
+import { closeMenu } from "../../../mainview/dom";
+import { paint, state } from "../../../mainview/state";
 import { revealTask, scrollToToday, openDetails, exportPlanPicture, startEdit } from "../planner";
 import { saveBaseline, unlinkSelected } from "../plannerops";
-import { closeDatePicker } from "../datepicker";
+import { closeDatePicker } from "../../../mainview/datepicker";
 
 beforeEach(async () => {
   await openPlan(true);

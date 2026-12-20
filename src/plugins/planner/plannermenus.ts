@@ -1,10 +1,10 @@
-import { visibleTasks } from "../shared/gantt";
-import { iconSvg } from "../shared/icons";
-import { DEFAULT_PRIORITY, formatResources, outline, subtreeIds } from "../shared/project";
-import { rootIndexes } from "../shared/projecttree";
-import { GANTT_SCALES, LINK_TYPES, LINK_TYPE_LABEL, type LinkType, type Project, type ProjectTask } from "../shared/types";
-import { quickPick } from "./commandpalette";
-import { h, menuAt, modal, type MenuEntry } from "./dom";
+import { visibleTasks } from "./gantt";
+import { iconSvg } from "../../shared/icons";
+import { DEFAULT_PRIORITY, formatResources, outline, subtreeIds } from "./project";
+import { rootIndexes } from "./projecttree";
+import { GANTT_SCALES, LINK_TYPES, LINK_TYPE_LABEL, type LinkType, type Project, type ProjectTask } from "../../shared/types";
+import { quickPick } from "../../mainview/commandpalette";
+import { h, menuAt, modal, type MenuEntry } from "../../mainview/dom";
 import {
   COLUMNS,
   columnShown,
@@ -50,8 +50,8 @@ import {
   unlink,
   unlinkSelected,
 } from "./plannerops";
-import { paint, state, type PlannerTab } from "./state";
-import { itemRefOf, platformMenu } from "./itemactions";
+import { paint, state, type PlannerTab } from "../../mainview/state";
+import { itemRefOf, platformMenu } from "../../mainview/itemactions";
 
 /**
  * The planner's right-click menus: a task (or several), a bar, a link,

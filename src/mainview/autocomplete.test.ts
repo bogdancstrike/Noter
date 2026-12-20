@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { $, $$, boot, byText, click, key, settle, until } from "../../test/app";
 import { caret, fieldOf, inputEvent, stubExecCommand, typeInto, type ExecCalls } from "../../test/helpers/blockinput";
 import { newPage, paragraph } from "../shared/document";
-import { todayIso } from "../shared/project";
+import { todayIso } from "../plugins/planner/project";
 import { attachAutocomplete } from "./autocomplete";
 import { currentPage, pages, state } from "./state";
 

@@ -9,10 +9,10 @@ import { $, $$, backend, boot, click, key, settle, type, until } from "../../../
 import { dialogs } from "../../../test/fakes/electrobun-bun";
 import { button, closeDialogs, closeMenus, dialog, entry, labels, resetShell, toastWith, toasts, topDialog } from "../../../test/helpers/shell";
 import { paragraph, projectBlock } from "../../shared/document";
-import { starterProject } from "../../shared/project";
+import { starterProject } from "../../plugins/planner/project";
 import { runCommand } from "../commands";
 import { rebind, resetBinding } from "../keymap";
-import { exportPlanPicture } from "../planner";
+import { exportPlanPicture } from "../../plugins/planner/planner";
 import { currentPage, file, paint, planner, state, tabs } from "../state";
 import type { Block } from "../../shared/types";
 

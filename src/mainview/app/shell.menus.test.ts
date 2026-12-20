@@ -26,7 +26,7 @@ import {
   topDialog,
 } from "../../../test/helpers/shell";
 import { diagramBlock, paragraph, projectBlock, sequenceBlock, table } from "../../shared/document";
-import { starterProject } from "../../shared/project";
+import { starterProject } from "../../plugins/planner/project";
 import { settings } from "../settings";
 import { blockRange, blocks, canUndo, currentPage, file, paint, pages, planner, state, studio, tablePick, tabs } from "../state";
 import type { Block } from "../../shared/types";

@@ -1,5 +1,5 @@
 import { CONSTRAINT_LABEL, type Project } from "./types";
-import { dayNumber, formatPredecessors, formatResources, isIsoDate, schedule, whenText } from "./project";
+import { dayNumber, formatPredecessors, formatResources, isIsoDate, schedule, whenText } from "../plugins/planner/project";
 import { escapeXml } from "./xml";
 import type { ZipEntry } from "./docx";
 

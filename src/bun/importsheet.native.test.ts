@@ -11,7 +11,7 @@ import { describe, expect } from "bun:test";
 import { corrupt, fuzz, nativeNote, nativeTest, outcome, prefixes } from "../../test/helpers/nativediff";
 import { makeWorkbook } from "../../test/helpers/importfixtures";
 import { readWorkbook, readSheets } from "../shared/xlsxread";
-import { starterProject } from "../shared/project";
+import { starterProject } from "../plugins/planner/project";
 import { csvIsPlan, csvRows, csvRowsScript, looksLikePlan, readCsv, readCsvScript, readTaskSheet, readXlsx, readXlsxScript, workbookIsPlan, workbookIsPlanScript, workbookParts } from "./importsheet";
 import { nativeFormat, unpackRows } from "./native";
 import { tablesToXlsx, toXlsx } from "./xlsx";

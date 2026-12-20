@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { dayNumber, emptyProject, makeResource, makeTask, schedule, splitTask } from "./project";
 import { overallocatedTasks, resourceUsage, taskHoursByDay } from "./usage";
-import type { Project, ProjectTask } from "./types";
+import type { Project, ProjectTask } from "../../shared/types";
 
 const MON = "2026-10-05";
 

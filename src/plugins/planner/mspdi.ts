@@ -32,8 +32,8 @@ import type {
   ProjectResource,
   ProjectTask,
   ResourceType,
-} from "./types";
-import { child, children, escapeXml, numberOf, parseXml, tag, textOf, type XmlElement } from "./xml";
+} from "../../shared/types";
+import { child, children, escapeXml, numberOf, parseXml, tag, textOf, type XmlElement } from "../../shared/xml";
 import {
   ASSIGNMENT_ORDER,
   CALENDAR_ORDER,

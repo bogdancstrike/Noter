@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { $, $$ } from "../../../test/app";
-import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, openPlan, pickRows, project, task } from "../../../test/helpers/planner";
-import { closeMenu } from "../dom";
-import { paint, state } from "../state";
+import { $, $$ } from "../../../../test/app";
+import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
+import { closeMenu } from "../../../mainview/dom";
+import { paint, state } from "../../../mainview/state";
 import { linkDialog } from "../planner";
 
 beforeEach(async () => {

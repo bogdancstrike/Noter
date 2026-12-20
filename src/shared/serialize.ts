@@ -21,12 +21,12 @@ import {
   newId,
 } from "./diagram";
 import { defaultPrint, emptyDoc, imageSource, newPage, paragraph } from "./document";
-import { renderGantt } from "./gantt";
+import { renderGantt } from "../plugins/planner/gantt";
 import { normalizeLevels } from "./pagetree";
 import { normalizeProperties } from "./properties";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
-import { assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "./project";
+import { assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, isIsoDate, normalizeRecurrence, schedule, tidyLevels, todayIso } from "../plugins/planner/project";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import { codeTokenCss } from "./codehighlight";
 import { isDiagramCode } from "./mdinput";

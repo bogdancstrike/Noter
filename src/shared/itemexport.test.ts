@@ -7,7 +7,7 @@ import { defaultPrint, newPage, paragraph, projectBlock } from "./document";
 import { itemExportDoc, itemPage } from "./itemexport";
 import { addCard, addComment, boardBlock, newSubtask } from "./kanban";
 import { noteToMarkdown } from "./markdown";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { DOC_VERSION, type ListBlock } from "./types";
 
 const source = { version: DOC_VERSION, print: defaultPrint() };

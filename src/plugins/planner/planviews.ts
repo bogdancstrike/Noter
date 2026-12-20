@@ -10,8 +10,8 @@ import {
   weekday,
   workCalendar,
 } from "./project";
-import { escapeHtml } from "./richtext";
-import type { Project } from "./types";
+import { escapeHtml } from "../../shared/richtext";
+import type { Project } from "../../shared/types";
 
 /**
  * The planner's two other ways of looking at a plan, after Project's

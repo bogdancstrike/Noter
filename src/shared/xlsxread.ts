@@ -1,4 +1,4 @@
-import { isoDate } from "./project";
+import { isoDate } from "./dates";
 import { child, children, parseXml, textOf, type XmlElement } from "./xml";
 
 /**

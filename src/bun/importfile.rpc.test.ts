@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { realBun } from "../../test/fakes/backend";
 import { dialogs } from "../../test/fakes/electrobun-bun";
 import { makeDocx } from "../../test/helpers/importfixtures";
-import { projectToCsv, starterProject } from "../shared/project";
+import { projectToCsv, starterProject } from "../plugins/planner/project";
 import { useImportTools } from "./importfile";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

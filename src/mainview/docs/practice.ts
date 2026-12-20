@@ -2,7 +2,7 @@ import { emptyDiagram, fitCanvas } from "../../shared/diagram";
 import { baseBlock, code, diagramBlock, emptyDoc, heading, list, paragraph, projectBlock, quote } from "../../shared/document";
 import { addCard, boardBlock, newSubtask } from "../../shared/kanban";
 import { pageLinkHtml as link } from "../../shared/links";
-import { schedule, starterProject } from "../../shared/project";
+import { schedule, starterProject } from "../../plugins/planner/project";
 import { page, props, recordPage, rows, tag } from "../../shared/templatekit";
 import { template } from "../templates";
 

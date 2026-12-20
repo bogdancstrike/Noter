@@ -69,8 +69,8 @@ import {
 } from "../shared/clip";
 import { isBlank } from "../shared/richtext";
 import { docFromHtml } from "../shared/import";
-import { looksLikeMspdi, projectFromMspdi } from "../shared/mspdi";
-import { blankProject, projectFromCsv, starterProject } from "../shared/project";
+import { looksLikeMspdi, projectFromMspdi } from "../plugins/planner/mspdi";
+import { blankProject, projectFromCsv, starterProject } from "../plugins/planner/project";
 import { fromHtml, normalizeDoc } from "../shared/serialize";
 import { snapshot, thaw } from "../shared/snapshot";
 import { toast } from "./dom";

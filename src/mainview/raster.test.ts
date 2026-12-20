@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { canvasBlock, diagramBlock, emptyDoc, graphBlock, image, newPage, paragraph, projectBlock, sequenceBlock } from "../shared/document";
-import { projectRasterId } from "../shared/gantt";
+import { projectRasterId } from "../plugins/planner/gantt";
 import type { NoterDoc } from "../shared/types";
 import { docxRasters, svgToPng } from "./raster";
 

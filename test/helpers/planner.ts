@@ -7,7 +7,7 @@ import { $, $$, boot, click, settle } from "../app";
 import { closeMenu } from "../../src/mainview/dom";
 import { file, paint, state, undo } from "../../src/mainview/state";
 import type { Project, ProjectTask } from "../../src/shared/types";
-import { plan } from "../../src/mainview/plannerops";
+import { plan } from "../../src/plugins/planner/plannerops";
 
 /** Opens a new plan (the worked example, or a blank one) in the planner. */
 export async function openPlan(example = true): Promise<Project> {

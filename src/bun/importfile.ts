@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { paragraph, projectDoc } from "../shared/document";
-import { projectFromRows } from "../shared/project";
+import { projectFromRows } from "../plugins/planner/project";
 import { escapeHtml } from "../shared/richtext";
 import type { NoterDoc, SaveFormat } from "../shared/types";
 import { noteOf, stemOf } from "./importcommon";

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, jest, test } from "bun:test";
-import { $, $$, settle, until } from "../../../test/app";
-import { clearToasts, id, names, openPlan, pickRows, project, row, task } from "../../../test/helpers/planner";
-import { closeMenu } from "../dom";
-import { paint, planner, state } from "../state";
+import { $, $$, settle, until } from "../../../../test/app";
+import { clearToasts, id, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
+import { closeMenu } from "../../../mainview/dom";
+import { paint, planner, state } from "../../../mainview/state";
 import { announce } from "../plannerdrag";
 
 /**

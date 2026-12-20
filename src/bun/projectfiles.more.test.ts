@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { toMspdi } from "../shared/mspdi";
-import { projectToCsv, starterProject } from "../shared/project";
+import { toMspdi } from "../plugins/planner/mspdi";
+import { projectToCsv, starterProject } from "../plugins/planner/project";
 import { convertWithMpxj, isProjectFile, mppProjectDir, openProject, readProject, readProjectBytes } from "./projectfiles";
 
 /*

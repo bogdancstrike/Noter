@@ -51,7 +51,7 @@ import {
   workCalendar,
   workdaysBetween,
 } from "./project";
-import type { Project, ProjectTask, Recurrence } from "./types";
+import type { Project, ProjectTask, Recurrence } from "../../shared/types";
 
 /** Monday 5 October 2026. */
 const MON = "2026-10-05";

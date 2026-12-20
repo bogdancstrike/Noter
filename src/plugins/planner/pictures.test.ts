@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PLAN_VIEWS, planPicture } from "./pictures";
 import { parseResources, schedule, starterProject } from "./project";
-import { parseXml } from "./xml";
+import { parseXml } from "../../shared/xml";
 
 const MON = "2026-10-05";
 

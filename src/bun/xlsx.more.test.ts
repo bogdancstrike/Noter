@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { starterProject } from "../shared/project";
+import { starterProject } from "../plugins/planner/project";
 import { toXlsx } from "./xlsx";
 
 /** One part of the workbook, read through the local headers. */

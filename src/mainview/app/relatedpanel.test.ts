@@ -9,8 +9,8 @@
 import { afterEach, beforeAll, expect, test } from "bun:test";
 import { $, $$, backend, boot, click, settle, until } from "../../../test/app";
 import { escapeMenus, onlyNote } from "../../../test/helpers/explorer";
-import { emptyDoc, newPage, paragraph } from "../../../src/shared/document";
-import type { WorkspaceRelated } from "../../../src/shared/types";
+import { emptyDoc, newPage, paragraph } from "../../shared/document";
+import type { WorkspaceRelated } from "../../shared/types";
 import { paint, reopenNote, state, tabs } from "../state";
 
 beforeAll(boot);

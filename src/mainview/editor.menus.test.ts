@@ -706,7 +706,7 @@ describe("every kind of block, and the odd corners", () => {
 
   test("a click on a summary's caret in the chart folds it on the page", async () => {
     const { projectBlock } = await import("../shared/document");
-    const { starterProject } = await import("../shared/project");
+    const { starterProject } = await import("../plugins/planner/project");
     const p = projectBlock(starterProject());
     await page(p);
     const id = p.project.tasks[0]!.id;

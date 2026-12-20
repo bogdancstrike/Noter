@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { starterProject } from "../shared/project";
+import { starterProject } from "../plugins/planner/project";
 import type { HeadingBlock, TableBlock } from "../shared/types";
 import { makeWorkbook } from "../../test/helpers/importfixtures";
 import { csvRows, looksLikePlan, MAX_ROWS, readCsv, readXlsx, workbookIsPlan } from "./importsheet";

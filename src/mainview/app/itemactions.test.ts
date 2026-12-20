@@ -7,12 +7,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, backend, boot, click, contextMenu, settle, until } from "../../../test/app";
 import { closeAllDialogs, dismissQuick, escapeMenus, menuLabels, onlyNote, pickQuick, quickPickLabels, toasts, topDialog, waitMenuItem } from "../../../test/helpers/explorer";
-import { newPage, paragraph, projectBlock } from "../../../src/shared/document";
-import { boardBlock, newCard } from "../../../src/shared/kanban";
-import { blankProject } from "../../../src/shared/project";
-import type { BoardBlock, DocPage, NoterDoc, ProjectBlock } from "../../../src/shared/types";
+import { newPage, paragraph, projectBlock } from "../../shared/document";
+import { boardBlock, newCard } from "../../shared/kanban";
+import { blankProject } from "../../plugins/planner/project";
+import type { BoardBlock, DocPage, NoterDoc, ProjectBlock } from "../../shared/types";
 import type { MenuEntry } from "../dom";
-import type { ItemRef } from "../../../src/shared/itemref";
+import type { ItemRef } from "../../shared/itemref";
 import { file, paint, state, tabs } from "../state";
 import { clearSelection, select, selection } from "../selection";
 import { describePicks, itemRefOf, menuRefs, platformMenu, watchSelection, wirePick } from "../itemactions";

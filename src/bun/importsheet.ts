@@ -1,5 +1,5 @@
 import { heading, table, tableRow } from "../shared/document";
-import { parseCsv } from "../shared/project";
+import { parseCsv } from "../plugins/planner/project";
 import { escapeHtml } from "../shared/richtext";
 import { readSheets, readWorkbook, type Sheet } from "../shared/xlsxread";
 import type { Block, NoterDoc } from "../shared/types";

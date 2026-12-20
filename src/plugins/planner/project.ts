@@ -1,4 +1,4 @@
-import { newId } from "./diagram";
+import { newId } from "../../shared/diagram";
 import {
   LINK_TYPES,
   type ConstraintType,
@@ -12,7 +12,7 @@ import {
   type ProjectTask,
   type ProjectView,
   type Recurrence,
-} from "./types";
+} from "../../shared/types";
 
 /**
  * Project plans: the arithmetic, the outline and the scheduler.
@@ -27,63 +27,11 @@ import {
 const DAY = 86_400_000;
 
 /* ------------------------------------------------------------------ *
- * Dates
+ * Dates: shared/dates.ts (the rest of the app uses them too)
  * ------------------------------------------------------------------ */
 
-export function isIsoDate(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
-}
-
-export function dayNumber(iso: string): number {
-  return Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY);
-}
-
-export function isoDate(day: number): string {
-  return new Date(day * DAY).toISOString().slice(0, 10);
-}
-
-/** 0 is Sunday. Day 0 of the epoch was a Thursday. */
-export function weekday(day: number): number {
-  return (((day + 4) % 7) + 7) % 7;
-}
-
-/** The viewer's own today, as a date rather than an instant. */
-export function todayIso(now = new Date()): string {
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 10);
-}
-
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-/** "Mon 19 Oct 26", the way a Project table prints a date. */
-export function formatDate(iso: string, withWeekday = false): string {
-  if (!isIsoDate(iso)) return "";
-  const day = dayNumber(iso);
-  const date = new Date(day * DAY);
-  const text = `${date.getUTCDate()} ${MONTH_SHORT[date.getUTCMonth()]} ${String(date.getUTCFullYear()).slice(2)}`;
-  return withWeekday ? `${WEEKDAY_SHORT[weekday(day)]} ${text}` : text;
-}
-
-/** Reads what a person types into a date field: ISO, d.m.y, d/m/y. */
-export function parseDate(text: string): string | null {
-  const value = text.trim();
-  if (isIsoDate(value)) return value;
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(value);
-  if (iso) return checked(+iso[1]!, +iso[2]!, +iso[3]!);
-  const dmy = /^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/.exec(value);
-  if (dmy) {
-    const year = +dmy[3]! < 100 ? 2000 + +dmy[3]! : +dmy[3]!;
-    return checked(year, +dmy[2]!, +dmy[1]!);
-  }
-  return null;
-}
-
-function checked(year: number, month: number, day: number): string | null {
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-  return date.toISOString().slice(0, 10);
-}
+export { clockText, dayNumber, formatDate, isIsoDate, isoDate, parseDate, todayIso, weekday } from "../../shared/dates";
+import { clockText, dayNumber, formatDate, isIsoDate, isoDate, parseDate, todayIso, weekday } from "../../shared/dates";
 
 /* ------------------------------------------------------------------ *
  * Working time
@@ -1588,9 +1536,6 @@ export function minutesToOffset(minutes: number, hoursPerDay: number): number {
   return Math.round((worked / perDay) * 1e6) / 1e6;
 }
 
-export function clockText(minutes: number): string {
-  return `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-}
 
 /**
  * A task's start or finish as a person reads it: the date, and the

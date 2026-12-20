@@ -1,7 +1,7 @@
 import { renderGantt } from "./gantt";
 import { calendarMonth, renderCalendar, renderNetwork, renderTimeline } from "./planviews";
 import { todayIso } from "./project";
-import type { Project } from "./types";
+import type { Project } from "../../shared/types";
 import { renderUsage } from "./usage";
 
 /**

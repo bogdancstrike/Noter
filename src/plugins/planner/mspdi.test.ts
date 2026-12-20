@@ -15,7 +15,7 @@ import {
   TIMEPHASED_ORDER,
   WEEKDAY_ORDER,
 } from "./mspdi-schema";
-import { parseXml, textOf, type XmlElement } from "./xml";
+import { parseXml, textOf, type XmlElement } from "../../shared/xml";
 
 const MON = "2026-10-05";
 

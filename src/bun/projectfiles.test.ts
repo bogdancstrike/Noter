@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyDoc, newPage, projectBlock, projectDoc } from "../shared/document";
-import { projectFromMspdi, toMspdi } from "../shared/mspdi";
-import { formatPredecessors, projectToCsv, schedule, starterProject } from "../shared/project";
+import { projectFromMspdi, toMspdi } from "../plugins/planner/mspdi";
+import { formatPredecessors, projectToCsv, schedule, starterProject } from "../plugins/planner/project";
 import { inflateRawSync } from "node:zlib";
 import { dialogFilter } from "./files";
 import { convertWithMpxj, isProjectFile, mppProjectDir, projectFromWorkbook, readProject, readProjectBytes, writeProject } from "./projectfiles";

@@ -1,6 +1,6 @@
-import { newId } from "./diagram";
+import { newId } from "../../shared/diagram";
 import { outline, tidyLevels } from "./project";
-import type { ProjectTask } from "./types";
+import type { ProjectTask } from "../../shared/types";
 
 /**
  * Rearranging a plan's outline as a tree: where a dragged task lands,

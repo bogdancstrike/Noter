@@ -10,7 +10,7 @@ import {
   weekday,
   workCalendar,
 } from "./project";
-import type { GanttScale, Project, ProjectResource, ProjectTask } from "./types";
+import type { GanttScale, Project, ProjectResource, ProjectTask } from "../../shared/types";
 
 /**
  * Who works how much, when: Project's Resource Usage, worked out.

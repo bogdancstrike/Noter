@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { closeDatePicker, dateField, datePickerOpen, focusDatePicker, openDatePicker, workingTimes } from "./datepicker";
-import { dayNumber, isoDate } from "../shared/project";
-import type { ProjectCalendar } from "../shared/types";
+import { closeDatePicker, dateField, datePickerOpen, focusDatePicker, openDatePicker, type DayRules } from "./datepicker";
+import { dayNumber, isoDate, weekday } from "../shared/dates";
 
-const calendar: ProjectCalendar = {
-  name: "Standard",
-  workDays: [false, true, true, true, true, true, false],
+/** Monday to Friday, one holiday, a working day of half hours (a plan's calendar, as the planner plugin gives it). */
+const calendar: DayRules = {
+  isWork: (day) => weekday(day) !== 0 && weekday(day) !== 6 && isoDate(day) !== "2026-10-14",
   holidays: ["2026-10-14"],
-  hoursPerDay: 8,
+  times: () => Array.from({ length: 17 }, (_, n) => 480 + n * 30),
 };
 
 let anchor: HTMLInputElement;
@@ -44,16 +43,6 @@ function press(key: string, target: EventTarget = document.activeElement ?? pick
 function buttonText(text: string): HTMLButtonElement {
   return [...picker().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text)!;
 }
-
-describe("workingTimes", () => {
-  test("every half hour of a working day, from its start or to its end", () => {
-    const starts = workingTimes(8, false);
-    expect(starts.length).toBe(17);
-    expect(starts[0]).toBeLessThan(starts[1]!);
-    const ends = workingTimes(8, true);
-    expect(new Set(ends).size).toBe(ends.length);
-  });
-});
 
 describe("the date picker", () => {
   test("shows a month: days off, holidays, today and the picked day", () => {

@@ -8,7 +8,7 @@ import { $, backend, boot, settle, until } from "../../test/app";
 import { doc, page } from "../../test/helpers/state-group";
 import { projectBlock } from "../shared/document";
 import { addCard, boardBlock } from "../shared/kanban";
-import { starterProject } from "../shared/project";
+import { starterProject } from "../plugins/planner/project";
 import { applicableActions } from "./actions";
 import { activeNoteKey, currentContext } from "./platform";
 import { activeNote, file } from "./state";

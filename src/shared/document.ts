@@ -5,7 +5,7 @@ import { canvasText, emptyScene } from "./canvas";
 import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
-import { renameProject, starterProject } from "./project";
+import { renameProject, starterProject } from "../plugins/planner/project";
 import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type GraphBlock, type GraphMode, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
 
 /* ------------------------------------------------------------------ *

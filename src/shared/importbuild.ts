@@ -8,8 +8,8 @@
  */
 import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, projectDoc, quote, table, tableRow } from "./document";
 import { docFromHtml } from "./import";
-import { projectFromMspdi } from "./mspdi";
-import { projectFromCsv, projectFromRows } from "./project";
+import { projectFromMspdi } from "../plugins/planner/mspdi";
+import { projectFromCsv, projectFromRows } from "../plugins/planner/project";
 import { escapeHtml } from "./richtext";
 import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "./types";
 import { readBundle, type VaultBundle } from "./vaultread";

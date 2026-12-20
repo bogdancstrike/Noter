@@ -29,14 +29,14 @@ import {
   insertRecurring,
   regenerateRecurring,
   clampPriority,
-} from "../shared/project";
-import { copyTasks, insertCopies, placeTask, refreshCopies, rootIndexes, sameOutline, sortSiblings, type TaskPlacement } from "../shared/projecttree";
-import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../shared/types";
-import { findBlock } from "../shared/document";
-import type { ItemRef } from "../shared/itemref";
-import { toast } from "./dom";
-import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "./selection";
-import { activeProject, edit, paint, state, tabs } from "./state";
+} from "./project";
+import { copyTasks, insertCopies, placeTask, refreshCopies, rootIndexes, sameOutline, sortSiblings, type TaskPlacement } from "./projecttree";
+import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../../shared/types";
+import { findBlock } from "../../shared/document";
+import type { ItemRef } from "../../shared/itemref";
+import { toast } from "../../mainview/dom";
+import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "../../mainview/selection";
+import { activeProject, edit, paint, state, tabs } from "../../mainview/state";
 
 /**
  * Everything the planner does to a plan.

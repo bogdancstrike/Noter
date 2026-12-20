@@ -9,8 +9,8 @@
 import { docxEntries, type DocxStyle, type ZipEntry } from "./docx";
 import { applyPreset, EXPORT_FONT_STACK, expandTokens, normalizePreset, tokenContext, type ExportPreset, type PresetSlots, type TokenContext } from "./exportpresets";
 import { presetHtml } from "./exportthemes";
-import { toMspdi } from "./mspdi";
-import { projectToCsv } from "./project";
+import { toMspdi } from "../plugins/planner/mspdi";
+import { projectToCsv } from "../plugins/planner/project";
 import { toBase64 } from "./recolour";
 import { toHtml, toJson, toSvg } from "./serialize";
 import type { ExportFormat, NoterDoc, ProjectBlock } from "./types";

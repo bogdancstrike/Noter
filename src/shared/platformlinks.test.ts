@@ -10,7 +10,7 @@ import { canvasBlock, defaultPrint, diagramBlock, newPage, paragraph, projectBlo
 import { makeCaption, makeLink, makeNode } from "./diagram";
 import { addBlockNodes, indexedGraphData, type SimNode } from "./graphinput";
 import { addCard, boardBlock } from "./kanban";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { DOC_VERSION, type DocPage, type NoterDoc } from "./types";
 import { blockNodeId, buildWorkspace, indexNote, itemBacklinks, itemLinks, mentionPrefixes, occurrences, pageNodeId, workspaceGraph } from "./workspaceindex";
 

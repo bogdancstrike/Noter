@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { emptyDoc, newPage, paragraph, projectBlock } from "../shared/document";
 import { BUILTIN_PRESETS } from "../shared/exportpresets";
-import { starterProject } from "../shared/project";
+import { starterProject } from "../plugins/planner/project";
 import { fromHtml } from "../shared/serialize";
 import {
   clearRecent,

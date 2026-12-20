@@ -27,7 +27,7 @@ import {
   timelineRow,
 } from "../shared/document";
 import { boardBlock, newCard } from "../shared/kanban";
-import { starterProject } from "../shared/project";
+import { starterProject } from "../plugins/planner/project";
 import type { ImageBlock, NoterDoc } from "../shared/types";
 import { pictureSize, toDocx } from "./docx";
 

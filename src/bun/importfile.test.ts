@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { projectToCsv, starterProject } from "../shared/project";
+import { projectToCsv, starterProject } from "../plugins/planner/project";
 import type { Block, HeadingBlock, ParagraphBlock } from "../shared/types";
 import { makeDocx, makePdf, makeWorkbook } from "../../test/helpers/importfixtures";
 import { importBytes, importMessage, importPath, isImportable, useImportTools, type ImportTools, type RunResult } from "./importfile";

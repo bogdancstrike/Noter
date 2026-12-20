@@ -6,7 +6,7 @@
  * `shared/` is where DOM-free code goes. This module is the stable
  * import path for plugin code:
  *
- *   import { registerLanguage } from "../mainview/codelangs";
+ *   import { registerLanguage } from "./codelangs";
  *   import { StreamLanguage } from "@codemirror/language";
  *   import { fortran } from "@codemirror/legacy-modes/mode/fortran";
  *

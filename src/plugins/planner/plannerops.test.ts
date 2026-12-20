@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { clearToasts, id, lastToast, names, openPlan, pickRows, project, task } from "../../test/helpers/planner";
+import { clearToasts, id, lastToast, names, openPlan, pickRows, project, task } from "../../../test/helpers/planner";
 import {
   addSubtask,
   change,
@@ -22,8 +22,8 @@ import {
   setField,
   addRecurring,
 } from "./plannerops";
-import { clearSelection, select as selectShared, selection, selectionSource } from "./selection";
-import { canUndo, paint, state } from "./state";
+import { clearSelection, select as selectShared, selection, selectionSource } from "../../mainview/selection";
+import { canUndo, paint, state } from "../../mainview/state";
 
 beforeEach(async () => {
   await openPlan(true);

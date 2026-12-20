@@ -12,7 +12,7 @@ import { dialogs } from "../../../test/fakes/electrobun-bun";
 import { makeDocx } from "../../../test/helpers/importfixtures";
 import { resetShell, toastWith } from "../../../test/helpers/shell";
 import { useImportTools } from "../../bun/importfile";
-import { projectToCsv, starterProject } from "../../shared/project";
+import { projectToCsv, starterProject } from "../../plugins/planner/project";
 import { runCommand } from "../commands";
 import { activeNote, currentPage, state, tabs } from "../state";
 

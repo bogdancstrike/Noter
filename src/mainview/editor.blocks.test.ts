@@ -33,7 +33,7 @@ import {
   table,
 } from "../shared/document";
 import { clipOfRows } from "../shared/clip";
-import { starterProject as exampleProject } from "../shared/project";
+import { starterProject as exampleProject } from "../plugins/planner/project";
 import { readPicture } from "./editor";
 import { blockRange, canUndo, clipboard, currentPage, state, studio, planner, tablePick, undo } from "./state";
 import type { ListBlock, TableBlock } from "../shared/types";

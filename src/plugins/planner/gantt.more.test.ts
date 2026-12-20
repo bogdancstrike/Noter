@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderGantt } from "./gantt";
 import { emptyProject, makeResource, makeTask, schedule, setBaseline } from "./project";
-import type { Project, ProjectTask } from "./types";
+import type { Project, ProjectTask } from "../../shared/types";
 
 const MON = "2026-10-05";
 

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { $, $$, key, settle } from "../../../test/app";
-import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, names, openPlan, pickRows, project, task } from "../../../test/helpers/planner";
-import { closeMenu } from "../dom";
-import { paint, state } from "../state";
+import { $, $$, key, settle } from "../../../../test/app";
+import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, names, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
+import { closeMenu } from "../../../mainview/dom";
+import { paint, state } from "../../../mainview/state";
 
 // Hidden columns saved by an older version, unreadable: the sheet shows them all.
 // (Set before planner.ts is first loaded, which reads it once.)

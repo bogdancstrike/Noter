@@ -15,14 +15,14 @@ import {
   workCalendar,
   type TaskInfo,
 } from "./project";
-import { escapeHtml } from "./richtext";
+import { escapeHtml } from "../../shared/richtext";
 import {
   GANTT_COLUMN_LABEL,
   type GanttColumn,
   type GanttScale,
   type Project,
   type ProjectTask,
-} from "./types";
+} from "../../shared/types";
 
 /**
  * A project plan as a Gantt chart, in SVG.

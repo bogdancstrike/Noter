@@ -1,4 +1,4 @@
-import { findBlock } from "../shared/document";
+import { findBlock } from "../../shared/document";
 import {
   dayAt,
   phaseColour,
@@ -8,12 +8,13 @@ import {
   rowAt,
   visibleTasks,
   type GanttGeometry,
-} from "../shared/gantt";
-import { iconSvg } from "../shared/icons";
-import { closeDatePicker, dateField, focusDatePicker, openDatePicker } from "./datepicker";
-import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "../shared/planviews";
-import type { PlanView } from "../shared/pictures";
-import { hoursLabel, overallocatedTasks, resourceUsage } from "../shared/usage";
+} from "./gantt";
+import { iconSvg } from "../../shared/icons";
+import { dayRules } from "./datecal";
+import { closeDatePicker, dateField, focusDatePicker, openDatePicker } from "../../mainview/datepicker";
+import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "./planviews";
+import type { PlanView } from "./pictures";
+import { hoursLabel, overallocatedTasks, resourceUsage } from "./usage";
 import {
   calendarOf,
   clockText,
@@ -39,7 +40,7 @@ import {
   workCalendar,
   workdaysBetween,
   type TaskInfo,
-} from "../shared/project";
+} from "./project";
 import {
   CONSTRAINT_LABEL,
   CONSTRAINT_TYPES,
@@ -53,9 +54,9 @@ import {
   type Project,
   type ProjectTask,
   type Recurrence,
-} from "../shared/types";
-import { clear, closeMenu, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { inkOn } from "../shared/personalize";
+} from "../../shared/types";
+import { clear, closeMenu, h, menu, menuAt, modal, select, toast, type MenuEntry } from "../../mainview/dom";
+import { inkOn } from "../../shared/personalize";
 import {
   addResource,
   addTask,
@@ -104,7 +105,7 @@ import {
   unlinkSelected,
   type TaskField,
 } from "./plannerops";
-import { canRedo, canUndo, file, paint, planner, redo, state, undo, type PlannerTab } from "./state";
+import { canRedo, canUndo, file, paint, planner, redo, state, undo, type PlannerTab } from "../../mainview/state";
 import { startRowDrag } from "./plannerdrag";
 import { columnMenu, confirmRemove, emptyMenu, linkMenu, menuForPick, taskMenu } from "./plannermenus";
 
@@ -1423,7 +1424,7 @@ function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInp
         minutes: plain ? null : offsetToMinutes(offset, calendar.hoursPerDay, end),
         withTime: project.scheduler !== "days",
         end,
-        calendar,
+        calendar: dayRules(calendar),
         today: project.statusDate,
         onPick: (date, minutes) => {
           settled = true;
@@ -1933,7 +1934,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
     disabled: fixedDates,
     placeholder: withTime ? "2026-10-19 or 2026-10-19 13:00" : "2026-10-19",
     withTime,
-    calendar: ownCalendar,
+    calendar: dayRules(ownCalendar),
     today: project.statusDate,
   });
   const finish = dateField("pl-d-finish", whenValue(project, task, true), (value) => setField(task.id, "finish", value), {
@@ -1941,7 +1942,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
     placeholder: withTime ? "2026-10-23 or 2026-10-23 12:00" : "2026-10-23",
     withTime,
     end: true,
-    calendar: ownCalendar,
+    calendar: dayRules(ownCalendar),
     today: project.statusDate,
   });
   const calendarChoice =
@@ -2091,7 +2092,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
               if (!date) return "Pick a date for the constraint.";
               t.constraint = { ...t.constraint, date };
             }),
-          { calendar: ownCalendar, today: project.statusDate },
+          { calendar: dayRules(ownCalendar), today: project.statusDate },
         );
   const setDeadline = (value: string) =>
     patchTask(task.id, (t) => {
@@ -2100,7 +2101,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       t.deadline = date;
     });
   const deadline = dateField("pl-d-deadline", task.deadline ?? "", setDeadline, {
-    calendar: ownCalendar,
+    calendar: dayRules(ownCalendar),
     today: project.statusDate,
     placeholder: "None",
     onClear: () => setDeadline(""),
@@ -2522,7 +2523,7 @@ function projectView(project: Project): HTMLElement {
       if (c.holidays.includes(date)) return "That day is already off.";
       c.holidays = [...c.holidays, date].sort();
     });
-  const holidayInput = dateField("pl-holiday", "", addHoliday, { calendar: shown, placeholder: "Pick a day to take off" });
+  const holidayInput = dateField("pl-holiday", "", addHoliday, { calendar: dayRules(shown), placeholder: "Pick a day to take off" });
   const holidays = h(
     "div.pl-chips",
     {},
@@ -2612,9 +2613,9 @@ function projectView(project: Project): HTMLElement {
             const date = parseDate(value);
             if (!date) return "Pick a start date.";
             p.start = date;
-          }), { calendar: project.calendar })),
+          }), { calendar: dayRules(project.calendar) })),
           field("Status date (blank: today)", dateField("pl-p-status", project.statusDate ?? "", (value) => patchProject((p) => void (p.statusDate = value ? parseDate(value) : null)), {
-            calendar: project.calendar,
+            calendar: dayRules(project.calendar),
             placeholder: "Today",
             onClear: () => patchProject((p) => void (p.statusDate = null)),
           })),

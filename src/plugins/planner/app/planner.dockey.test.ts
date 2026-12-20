@@ -4,8 +4,8 @@
  * (planner.ts used to call `closest` on the document).
  */
 import { expect, spyOn, test } from "bun:test";
-import { openPlan, pickRows, project } from "../../../test/helpers/planner";
-import { plannerOpen } from "../state";
+import { openPlan, pickRows, project } from "../../../../test/helpers/planner";
+import { plannerOpen } from "../../../mainview/state";
 
 test("Escape and Delete sent to the document are handled like keys with nothing focused", async () => {
   await openPlan(true);

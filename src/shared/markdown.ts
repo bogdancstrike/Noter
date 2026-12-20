@@ -31,7 +31,7 @@ import { copyBlocks, gatherContents, BLOCK_LABEL, blockSummary, code as codeBloc
 import { newId } from "./diagram";
 import { renderDiagram } from "./render";
 import { renderSequence } from "./sequence";
-import { renderGantt } from "./gantt";
+import { renderGantt } from "../plugins/planner/gantt";
 import { graphPages, graphSvg } from "./graphsvg";
 import { cardDone, columnCards, walkSubtasks } from "./kanban";
 import { coerce, inferType } from "./properties";

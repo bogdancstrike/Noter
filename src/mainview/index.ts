@@ -85,8 +85,8 @@ import {
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
-import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
-import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../shared/pictures";
+import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "../plugins/planner/planner";
+import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../plugins/planner/pictures";
 import { svgToPng } from "./raster";
 import { insertBase } from "./baseview";
 import { insertEmbed } from "./embedview";

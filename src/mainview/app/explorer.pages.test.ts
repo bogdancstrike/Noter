@@ -23,8 +23,8 @@ import {
   waitMenuItem,
   forgetLastClick,
 } from "../../../test/helpers/explorer";
-import { diagramBlock, heading, newFolder, newPage, paragraph } from "../../../src/shared/document";
-import type { DocPage, NoterDoc } from "../../../src/shared/types";
+import { diagramBlock, heading, newFolder, newPage, paragraph } from "../../shared/document";
+import type { DocPage, NoterDoc } from "../../shared/types";
 import { clipboard, collapsedPages, file, state } from "../state";
 import { clearSelection, selection, selectModeOn, setSelectMode } from "../selection";
 import {
@@ -42,8 +42,8 @@ import {
   selectedPageIds,
   setOutlineShown,
 } from "../sidebar";
-import { isoDate } from "../../../src/shared/notetemplates";
-import { ancestors } from "../../../src/shared/pagetree";
+import { isoDate } from "../../shared/notetemplates";
+import { ancestors } from "../../shared/pagetree";
 
 beforeAll(boot);
 
@@ -467,7 +467,7 @@ describe("the page menu", () => {
   });
 
   test("a print role from More", async () => {
-    const { PAGE_ROLE_LABEL } = await import("../../../src/shared/types");
+    const { PAGE_ROLE_LABEL } = await import("../../shared/types");
     contextMenu(pageRow(misc.id)!);
     await waitMenuItem("More");
     chooseMenu("More");

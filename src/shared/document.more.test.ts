@@ -42,7 +42,7 @@ import {
 import { emptyDiagram, makeCaption, makeEntity, makeNode, makeZone } from "./diagram";
 import { makeRack, makeRackItem } from "./rack";
 import { emptySequence } from "./sequence";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { boardBlock } from "./kanban";
 import type { BlockKind, Diagram } from "./types";
 

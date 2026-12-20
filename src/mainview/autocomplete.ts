@@ -35,7 +35,7 @@ import { newPage } from "../shared/document";
 import { highlightRuns } from "../shared/fuzzy";
 import { findTrigger, hasMatch, pageChoiceHtml, suggestions, type Choice, type Trigger } from "../shared/mentions";
 import { insertAfter } from "../shared/pagetree";
-import { todayIso } from "../shared/project";
+import { todayIso } from "../shared/dates";
 import { iconSvg } from "../shared/icons";
 import { placePopup } from "../shared/popplace";
 import { openDatePicker } from "./datepicker";

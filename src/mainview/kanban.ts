@@ -66,7 +66,7 @@ import {
   walkSubtasks,
 } from "../shared/kanban";
 import { subtree } from "../shared/pagetree";
-import { todayIso } from "../shared/project";
+import { todayIso } from "../shared/dates";
 import { coerce, propertyKeys, propertyOf } from "../shared/properties";
 import { escapeHtml, sanitizeHtml } from "../shared/richtext";
 import type {

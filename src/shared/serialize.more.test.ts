@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { diagramBlock, emptyDoc, newPage, paragraph, projectBlock, sequenceBlock } from "./document";
 import { emptyDiagram, makeNode } from "./diagram";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { emptySequence } from "./sequence";
 import {
   DOC_SCRIPT_ID,

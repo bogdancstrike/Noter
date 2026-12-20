@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { makeTask, outline, schedule, emptyProject, addLink } from "./project";
 import { canPlaceTask, copyTasks, insertCopies, movingIds, placeTask, refreshCopies, rootIndexes, sameOutline, sortSiblings } from "./projecttree";
-import type { ProjectTask } from "./types";
+import type { ProjectTask } from "../../shared/types";
 
 /** A plan from "name:level" pairs, ids equal to names. */
 function tasks(...spec: string[]): ProjectTask[] {

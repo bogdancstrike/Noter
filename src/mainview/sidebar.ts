@@ -35,7 +35,7 @@ import { contextContributions } from "./menuregistry";
 import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage, projectBlock } from "../shared/document";
 import { sameNote } from "../shared/itemref";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
-import { blankProject } from "../shared/project";
+import { blankProject } from "../plugins/planner/project";
 import { iconSvg } from "../shared/icons";
 import { uiIcon } from "./uiicons";
 import { closeSettings } from "./settingsview";
