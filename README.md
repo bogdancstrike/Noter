@@ -1059,6 +1059,7 @@ flowchart LR
 | `src/mainview/` | The editor: pages and blocks, diagram studio, planner, sidebar, settings, command palette, find, graph, the plugin host. |
 | `src/canvasview/` | The Excalidraw view, bundled separately so React stays out of the main bundle. |
 | `src/bun/` | Window, native dialogs, files and settings under `~/Noter`, vault I/O, the on-disk search index, drafts, PDF and Word export, project-file reading. |
+| `native/` | The native module (Rust, Node-API): the search indexer and the file formats, each with the script version kept as its fallback. |
 | `src/plugins/` | The built-in plugins. |
 | `src/cli/` | The `noter` command-line tool (one dependency-free file). |
 | `tools/` | uv projects for WeasyPrint and MPXJ, set up on first use. |
@@ -1069,6 +1070,38 @@ The saved file is a normal web page: one `<section>` per page, blocks as
 the tags they mean, diagrams as inline SVG drawn by the same code as the
 editor, and the document JSON in a trailing `<script type="application/json">`.
 Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
+
+### Native file formats
+
+Reading Word, PDF, RTF, CSV and Excel files, and writing zips and table
+workbooks, runs in Rust (`native/src/`: `zip.rs`, `importdocx.rs`,
+`importpdf.rs`, `importrtf.rs`, `importsheet.rs`, `xlsx.rs`) when the
+native module is built; `bun scripts/build-native.ts` builds it, and
+the app's own build does when Rust is installed. Each gives the same
+note, rows, bytes or error as its script version, which stays as the
+fallback: without the module, with `NOTER_NATIVE=0`, or for an input
+only the script reproduces exactly (a lone surrogate, for one). The
+differential tests (`src/bun/*.native.test.ts`) hold the two to that.
+Zips are equal entry for entry, not byte for byte: Bun's zlib and
+zlib-rs pack differently.
+
+Medians from `bun scripts/bench-formats.ts`, each case in its own
+process; MB is the peak memory one run adds.
+
+| Case | Input | Script ms | Script MB | Native ms | Native MB |
+|---|---|---:|---:|---:|---:|
+| zip (a .docx's parts) | 8.7 MB | 122 | 49 | 9 | 138 |
+| unzip (a .docx, 40 pictures) | 8.7 MB | 0.7 | 47 | 0.7 | 36 |
+| Word import | 8.7 MB | 42 | 138 | 20 | 299 |
+| Word export (the zip) | 40 pages | 146 | 225 | 34 | 300 |
+| PDF import, built-in reader | 6.5 MB, 560 pages | 197 | 391 | 22 | 76 |
+| PDF text to a note (pdftotext's) | 6.5 MB | 12 | 95 | 11 | 63 |
+| RTF import | 21.5 MB | 343 | 364 | 94 | 302 |
+| CSV import | 50,000 rows | 49 | 667 | 28 | 55 |
+| CSV rows (plan import) | 50,000 rows | 42 | 698 | 27 | 142 |
+| Excel import (Noter's) | 50,000 rows | 498 | 1641 | 112 | 359 |
+| Excel import (LibreOffice's) | 50,000 rows | 461 | 1246 | 116 | 342 |
+| Excel export (a table) | 50,000 rows | 223 | 484 | 54 | 200 |
 
 ---
 
@@ -1083,6 +1116,8 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
+| Native module | `bun scripts/build-native.ts` builds it (Rust from `~/.cargo/bin` or the `PATH`); `--test` runs its Rust tests (`cargo test`) |
+| Time the file formats | `bun scripts/bench-formats.ts` (`--case docx`, `--impl ts\|native`): script against native on large generated files |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |
