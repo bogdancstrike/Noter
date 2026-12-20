@@ -338,6 +338,76 @@ fn window(text: &str, start16: u32, end16: u32) -> (String, u32) {
 /// No note (`read_markdown`).
 const NO_SLOT: u32 = u32::MAX;
 
+/* ------------------------------------------------------------------ *
+ * Pages holding words (`shared/workspacequery.ts` `textSearch`: the graph's Find)
+ * ------------------------------------------------------------------ */
+
+/// `fold` of workspacequery.ts: NFD, marks (`\p{M}`) removed, then lower case (as `toLowerCase`).
+pub fn fold(text: &str, out: &mut String) {
+    use unicode_normalization::UnicodeNormalization;
+    static MARKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    out.clear();
+    if text.is_ascii() {
+        out.extend(text.chars().map(|ch| ch.to_ascii_lowercase()));
+        return;
+    }
+    let decomposed: String = text.nfd().collect();
+    let marks = MARKS.get_or_init(|| regex::Regex::new(r"\p{M}+").expect("the marks compile"));
+    out.push_str(&marks.replace_all(&decomposed, "").to_lowercase());
+}
+
+/// One page a text search found in a note: its page, how many units hold every word, the
+/// first such unit, and the first word's place in it (UTF-16; `textSearch`'s snippet span).
+struct PageFound {
+    page: u32,
+    count: u32,
+    unit: u32,
+    span: (u32, u32),
+}
+
+fn text_search_note(note: &Note, words: &[String], pages: Option<&[bool]>) -> Vec<PageFound> {
+    let mut found: Vec<PageFound> = Vec::new();
+    let mut folded = String::new();
+    for (i, unit) in note.units.iter().enumerate() {
+        if let Some(allowed) = pages {
+            if !allowed.get(unit.page as usize).copied().unwrap_or(false) {
+                continue;
+            }
+        }
+        let text = note.unit_text(i);
+        fold(text, &mut folded);
+        if !words.iter().all(|word| folded.contains(word.as_str())) {
+            continue;
+        }
+        if let Some(known) = found.iter_mut().find(|page| page.page == unit.page) {
+            known.count += 1;
+            continue;
+        }
+        // Folding can change lengths (ﬁ → fi), rarely: the snippet then falls back to the start.
+        let span = match folded.find(words[0].as_str()) {
+            Some(at) if utf16_len(&folded) == utf16_len(text) => {
+                let start = utf16_len(&folded[..at]);
+                (start, start + utf16_len(&words[0]))
+            }
+            _ => (0, 0),
+        };
+        found.push(PageFound { page: unit.page, count: 1, unit: i as u32, span });
+    }
+    found
+}
+
+/// What `text_search` found: 6 numbers a page (the note's place in the slots searched, the
+/// units holding every word, then in UTF-16 units: where `windows[i]` starts in the first such
+/// unit's text, the text's length, the span); the other lists one entry a page.
+#[napi(object)]
+pub struct TextFound {
+    pub pages: Uint32Array,
+    pub page_ids: Vec<String>,
+    pub block_ids: Vec<String>,
+    pub has_block: Uint8Array,
+    pub windows: Vec<String>,
+}
+
 #[napi(object)]
 pub struct MarkdownUnits {
     pub notes: Vec<String>,
@@ -394,6 +464,23 @@ impl SearchStore {
         Some(builder.finish())
     }
 
+    /// `text_search` before its answer is made: (the note's place, the page) in order.
+    fn find_pages(&self, words: &[String], slots: &[u32], scopes: Option<&[Option<Vec<String>>]>) -> Option<Vec<(u32, PageFound)>> {
+        if words.is_empty() || words.iter().any(|word| has_unassigned(word)) {
+            return None;
+        }
+        let found: Vec<Vec<PageFound>> = slots
+            .par_iter()
+            .enumerate()
+            .map(|(place, &slot)| {
+                let Some(note) = self.note(slot) else { return Vec::new() };
+                let allowed = allowed_pages(note, scopes, place);
+                text_search_note(note, words, allowed.as_deref())
+            })
+            .collect();
+        Some(found.into_iter().enumerate().flat_map(|(place, pages)| pages.into_iter().map(move |page| (place as u32, page))).collect())
+    }
+
     pub fn put_units(&mut self, units: &[(&str, Option<&str>, &str, &str)]) -> u32 {
         let mut builder = NoteBuilder::new();
         for &(page, block, kind, text) in units {
@@ -417,9 +504,7 @@ impl SearchStore {
             // A matcher of its own for each piece of the work (its own regex cache).
             .map_init(|| matcher.clone(), |matcher, (place, &slot)| {
                 let Some(note) = self.note(slot) else { return NoteFound { matches: 0, hits: Vec::new() } };
-                let allowed: Option<Vec<bool>> = scopes.and_then(|scopes| scopes.get(place)).and_then(|scope| scope.as_ref()).map(|pages| {
-                    (0..note.pages.len() as u32).map(|page| pages.iter().any(|id| id == note.page_id(page))).collect()
-                });
+                let allowed = allowed_pages(note, scopes, place);
                 search_note(note, matcher, plain.as_ref(), &words, allowed.as_deref(), keep)
             })
             .collect();
@@ -541,17 +626,7 @@ impl SearchStore {
     /// query is one only the script reads right (the caller searches in script).
     #[napi]
     pub fn search(&self, query: String, case_sensitive: bool, whole_word: bool, regex: bool, slots: Uint32Array, keep: u32, scope_at: Option<Uint32Array>, scope_pages: Option<Vec<String>>) -> Option<SearchFound> {
-        let scopes: Option<Vec<Option<Vec<String>>>> = match (scope_at, scope_pages) {
-            (Some(at), Some(pages)) if at.len() == slots.len() + 1 => Some(
-                (0..slots.len())
-                    .map(|i| {
-                        let (from, to) = (at[i] as usize, at[i + 1] as usize);
-                        (from <= to && to <= pages.len()).then(|| pages[from..to].to_vec())
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        };
+        let scopes = scopes_of(&slots, scope_at, scope_pages);
         let (matches, hits) = self.find(&query, case_sensitive, whole_word, regex, &slots, scopes.as_deref(), keep as usize)?;
         let mut numbers = Vec::with_capacity(hits.len() * 7);
         let mut windows = Vec::with_capacity(hits.len());
@@ -575,6 +650,34 @@ impl SearchStore {
             kinds.push(self.kinds[unit.kind as usize].clone());
         }
         Some(SearchFound { match_count: matches as f64, hits: numbers.into(), windows, page_ids, block_ids, has_block: has_block.into(), kinds })
+    }
+
+    /// The pages of the notes in `slots`, in order, with a unit holding every one of `words`
+    /// (folded and split by the caller, as `textSearch` does), each in the order of its first
+    /// such unit; scopes as `search` takes them. None for words with a character the tables
+    /// do not know (the script answers).
+    #[napi]
+    pub fn text_search(&self, words: Vec<String>, slots: Uint32Array, scope_at: Option<Uint32Array>, scope_pages: Option<Vec<String>>) -> Option<TextFound> {
+        let scopes = scopes_of(&slots, scope_at, scope_pages);
+        let found = self.find_pages(&words, &slots, scopes.as_deref())?;
+        let mut numbers = Vec::with_capacity(found.len() * 6);
+        let mut has_block = Vec::with_capacity(found.len());
+        let mut page_ids = Vec::with_capacity(found.len());
+        let mut block_ids = Vec::with_capacity(found.len());
+        let mut windows = Vec::with_capacity(found.len());
+        for (place, page) in found {
+            let note = self.note(slots[place as usize]).expect("a note that was searched");
+            let unit = &note.units[page.unit as usize];
+            let text = note.unit_text(page.unit as usize);
+            let (piece, base) = window(text, page.span.0, page.span.1);
+            numbers.extend_from_slice(&[place, page.count, base, utf16_len(text), page.span.0, page.span.1]);
+            page_ids.push(note.page_id(page.page).to_owned());
+            let block = note.block_id(unit);
+            has_block.push(block.is_some() as u8);
+            block_ids.push(block.unwrap_or("").to_owned());
+            windows.push(piece);
+        }
+        Some(TextFound { pages: numbers.into(), page_ids, block_ids, has_block: has_block.into(), windows })
     }
 
     /// Whether a query is one `search` runs (else the script must).
@@ -741,6 +844,27 @@ impl SearchStore {
         }
         Some(notes)
     }
+}
+
+/// The pages each note searched is limited to (`search`'s `scope_at`, `scope_pages`).
+fn scopes_of(slots: &[u32], scope_at: Option<Uint32Array>, scope_pages: Option<Vec<String>>) -> Option<Vec<Option<Vec<String>>>> {
+    match (scope_at, scope_pages) {
+        (Some(at), Some(pages)) if at.len() == slots.len() + 1 => Some(
+            (0..slots.len())
+                .map(|i| {
+                    let (from, to) = (at[i] as usize, at[i + 1] as usize);
+                    (from <= to && to <= pages.len()).then(|| pages[from..to].to_vec())
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// Which of a note's pages its scope allows (None: all).
+fn allowed_pages(note: &Note, scopes: Option<&[Option<Vec<String>>]>, place: usize) -> Option<Vec<bool>> {
+    let pages = scopes?.get(place)?.as_ref()?;
+    Some((0..note.pages.len() as u32).map(|page| pages.iter().any(|id| id == note.page_id(page))).collect())
 }
 
 #[cfg(test)]

@@ -50,6 +50,7 @@ import {
 } from "../shared/search";
 import { fromHtml } from "../shared/serialize";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
+import { TextSearchRun, textSearchWords, type TextHit } from "../shared/workspacequery";
 import { buildWorkspace, datePage, dayOf, indexNote, pageNodeId, scopePages, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
 import { NativeSearch } from "./nativesearch";
@@ -741,6 +742,43 @@ export class WorkspaceStore {
       result.rows.push(...rowsOf(record.outline, found.hits, record.path, record.path));
     }
     return result;
+  }
+
+  /**
+   * The graph's Find over page text (`shared/workspacequery.ts`
+   * `textSearch`) over every note of the workspace, open copies first as
+   * `entries` lists them: the notes the native search holds are searched
+   * there, a run at a time, the rest (open notes, notes kept in script)
+   * here; the same pages, counts, snippets and order.
+   */
+  textSearch(query: string, options: { scope?: ReadonlySet<string> | null; limit?: number } = {}): { hits: TextHit[]; truncated: boolean } {
+    const wanted = textSearchWords(query);
+    if (!wanted.length) return { hits: [], truncated: false };
+    const scope = options.scope ?? null;
+    const run = new TextSearchRun(wanted, scope);
+    const sources = this.workspace().entries.flatMap((entry) => {
+      const found = this.note(entry.note);
+      return found ? [{ entry, found, slot: this.native ? this.slots.get(found as FileRecord) : undefined }] : [];
+    });
+    let at = 0;
+    while (at < sources.length) {
+      if (sources[at]!.slot === undefined) {
+        run.addUnits(sources[at]!.entry, sources[at]!.found.units);
+        at += 1;
+        continue;
+      }
+      const from = at;
+      while (at < sources.length && sources[at]!.slot !== undefined) at += 1;
+      const part = sources.slice(from, at);
+      const scopes = scope ? part.map(({ entry }) => entry.pages.map((page) => page.pageId).filter((pageId) => scope.has(pageNodeId(entry.note, pageId)))) : null;
+      const pages = this.native!.textSearch(wanted, Uint32Array.from(part, (item) => item.slot!), scopes);
+      if (!pages) {
+        for (const { entry, found } of part) run.addUnits(entry, found.units);
+        continue;
+      }
+      for (const page of pages) run.addPage(part[page.place]!.entry, page.pageId, page.count, page.blockId, page.snippet);
+    }
+    return run.result(options.limit ?? 500);
   }
 
   /**

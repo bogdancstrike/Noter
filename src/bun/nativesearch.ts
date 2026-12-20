@@ -39,6 +39,7 @@ interface RawStore {
   supports(query: string, caseSensitive: boolean, wholeWord: boolean, regex: boolean): boolean;
   saveShard(path: string, token: number, slots: Uint32Array): boolean;
   readMarkdown?(paths: string[]): { notes: string[]; slots: Uint32Array };
+  textSearch?(words: string[], slots: Uint32Array, scopeAt?: Uint32Array | null, scopePages?: string[] | null): { pages: Uint32Array; pageIds: string[]; blockIds: string[]; hasBlock: Uint8Array; windows: string[] } | null;
   loadShard(path: string, token: number): Uint32Array | null;
 }
 
@@ -151,6 +152,33 @@ export class NativeSearch {
       });
     }
     return { hits, matchCount: raw.matchCount };
+  }
+
+  /**
+   * `shared/workspacequery.ts` `textSearch` over the notes in `slots`
+   * (`words` as `textSearchWords` makes them): each note's pages with a
+   * unit holding every word, in the order of the first, with how many
+   * units and the first one's block and snippet. `scopes[i]` limits note
+   * i to those pages (all are given). Null when the script must answer.
+   */
+  textSearch(words: string[], slots: Uint32Array, scopes?: (readonly string[])[] | null): { place: number; pageId: string; count: number; blockId: string | null; snippet: Snippet }[] | null {
+    if (!this.raw.textSearch || !words.length || !words.every((word) => word.isWellFormed())) return null;
+    let scopeAt: Uint32Array | null = null;
+    let scopePages: string[] | null = null;
+    if (scopes) {
+      scopeAt = new Uint32Array(slots.length + 1);
+      scopePages = [];
+      for (let i = 0; i < slots.length; i += 1) {
+        for (const page of scopes[i]!) scopePages.push(page);
+        scopeAt[i + 1] = scopePages.length;
+      }
+    }
+    const raw = this.raw.textSearch(words, slots, scopeAt, scopePages);
+    if (!raw) return null;
+    return raw.pageIds.map((pageId, i) => {
+      const [place, count, base, length, start, end] = raw.pages.subarray(i * 6, i * 6 + 6) as unknown as number[];
+      return { place: place!, pageId, count: count!, blockId: raw.hasBlock[i] ? raw.blockIds[i]! : null, snippet: snippetIn(raw.windows[i]!, base!, length!, [start!, end!]) };
+    });
   }
 
   /** Scoped and unscoped notes together: each run of the same kind on its own, in order. */

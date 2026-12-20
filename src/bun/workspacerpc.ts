@@ -14,7 +14,7 @@ import type {
   WorkspaceUpdateParams,
 } from "../shared/types";
 import type { ActivityOptions, WorkspaceGraphOptions, WorkspaceStatsOptions } from "../shared/workspaceindex";
-import { blockSnippet, pageFacts, textSearch } from "../shared/workspacequery";
+import { blockSnippet, pageFacts } from "../shared/workspacequery";
 import type { WorkspaceSearchParams } from "../shared/types";
 import type { ItemRef } from "../shared/itemref";
 import { library } from "./library";
@@ -75,10 +75,7 @@ export const workspaceHandlers = {
 
   workspaceSearch: ({ query, refs, limit }: WorkspaceSearchParams) => {
     const ws = current();
-    const notes = ws.entries.flatMap((entry) => {
-      const found = library.note(entry.note);
-      return found ? [{ entry, units: found.units }] : [];
-    });
-    return textSearch(notes, query, { scope: refs?.length ? scopePages(ws, refs) : null, limit });
+    // Notes on disk are searched in Rust when the native search holds them (WorkspaceStore.textSearch).
+    return library.textSearch(query, { scope: refs?.length ? scopePages(ws, refs) : null, limit });
   },
 };

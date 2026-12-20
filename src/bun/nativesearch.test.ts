@@ -28,6 +28,7 @@ import { buildIndex, compileMatcher, query, rowsOf, SCRIPT_TABLE, type SearchOpt
 import { toHtml } from "../shared/serialize";
 import type { DocPage } from "../shared/types";
 import { pageNodeId, scopePages } from "../shared/workspaceindex";
+import { textSearch } from "../shared/workspacequery";
 import { NativeSearch } from "./nativesearch";
 import { benchNotes, fuzzNotes } from "./nativemarkdown.parity";
 import { WorkspaceStore, type FileRecord } from "./workspace";
@@ -484,6 +485,29 @@ describe("WorkspaceStore.search against the TypeScript search", () => {
       }
     }
     expect(compared).toBeGreaterThan(1000);
+
+    // The graph's Find over page text (textSearch), with an open note in front of its file.
+    const open = emptyDoc("Open copy");
+    open.pages = [newPage("Open page", [paragraph("auth from the open copy, café")])];
+    store.setOpen({ path: notePaths[2]!, noteId: "open-1" }, open);
+    const ws = store.workspace();
+    const scriptPages = (text: string, scope: ReadonlySet<string> | null, limit?: number) =>
+      textSearch(
+        ws.entries.flatMap((entry) => {
+          const found = store.note(entry.note);
+          return found ? [{ entry, units: found.units }] : [];
+        }),
+        text,
+        { scope, limit },
+      );
+    let pagesCompared = 0;
+    for (const text of ["auth", "AUTH tokens", "cafe", "Café", "straße", "οδος", "istanbul", "ſ", "😀", "the", "rust", "   ", "", "\uA7CE", ...[...words].slice(0, 60)]) {
+      for (const [scope, limit] of [[null, undefined], [null, 3], [scopePages(ws, someRefs[1]!), 500], [scopePages(ws, someRefs[2]!), 20]] as const) {
+        expect({ text, ...store.textSearch(text, { scope, limit }) }).toEqual({ text, ...scriptPages(text, scope, limit) });
+        pagesCompared += 1;
+      }
+    }
+    expect(pagesCompared).toBeGreaterThan(250);
   }, 120_000);
 
   maybe("options a request leaves out are off, as query() reads them", () => {
@@ -491,7 +515,7 @@ describe("WorkspaceStore.search against the TypeScript search", () => {
     benchNotes(10).forEach((text, i) => writeFileSync(join(dir, `n${i}.md`), text));
     const store = new WorkspaceStore(() => ({ roots: [dir] }));
     store.refresh();
-    for (const options of [{}, { regex: true }, { wholeWord: true }, { caseSensitive: true }] as SearchOptions[]) {
+    for (const options of [{}, { regex: true }, { wholeWord: true }, { caseSensitive: true }] as unknown as SearchOptions[]) {
       expect(store.search("Term1", options)).toEqual(referenceSearch(store.records(), store.workspace(), "Term1", options));
     }
   });

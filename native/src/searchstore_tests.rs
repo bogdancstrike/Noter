@@ -214,3 +214,33 @@ fn negated_letter_classes_without_case_are_left_to_the_script() {
     assert!(translate_js(r"\P{L}", true).is_some());
     assert!(translate_js(r"\P{N}", false).is_some());
 }
+
+#[test]
+fn fold_is_workspacequery_fold() {
+    let mut out = String::new();
+    for (text, folded) in [("Café", "cafe"), ("ÉCOLE", "ecole"), ("İstanbul", "istanbul"), ("i\u{307}", "i"), ("ΟΔΟΣ", "οδος"), ("ﬁne", "ﬁne"), ("Ⅻ", "ⅻ"), ("ASCII Only", "ascii only"), ("a\u{301}\u{302}b", "ab")] {
+        fold(text, &mut out);
+        assert_eq!(out, folded, "{text}");
+    }
+}
+
+#[test]
+fn text_search_counts_units_a_page_in_first_match_order() {
+    let note: &[(&str, Option<&str>, &str, &str)] = &[
+        ("p2", Some("b0"), "paragraph", "nothing"),
+        ("p2", Some("b1"), "paragraph", "Le café est fermé"),
+        ("p1", None, "title", "CAFÉ fermé"),
+        ("p2", Some("b2"), "paragraph", "cafe ferme"),
+        ("p3", Some("b3"), "paragraph", "ﬁ cafe ferme"),
+    ];
+    let (store, slots) = store_of(&[note]);
+    let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    let found = store.find_pages(&words(&["cafe", "ferm"]), &slots, None).unwrap();
+    let summary: Vec<(u32, &str, u32, u32, (u32, u32))> = found.iter().map(|(place, page)| (*place, store.note(slots[0]).unwrap().page_id(page.page), page.count, page.unit, page.span)).collect();
+    // (NFD leaves ﬁ whole: p3's folded text is as long as its text, so its span is found.)
+    assert_eq!(summary, [(0, "p2", 2, 1, (3, 7)), (0, "p1", 1, 2, (0, 4)), (0, "p3", 1, 4, (2, 6))]);
+    assert!(store.find_pages(&[], &slots, None).is_none());
+    assert!(store.find_pages(&words(&["\u{A7CF}"]), &slots, None).is_none());
+    let scopes = [Some(vec!["p1".to_owned()])];
+    assert_eq!(store.find_pages(&words(&["cafe"]), &slots, Some(&scopes)).unwrap().len(), 1);
+}
