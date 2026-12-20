@@ -1,12 +1,29 @@
 #!/bin/sh
 # Builds a Debian/Ubuntu package of Noter: build/noter_<version>_<arch>.deb
 #
-#   packaging/linux/build-deb.sh               build the app, then the .deb
-#   packaging/linux/build-deb.sh --skip-build  reuse the last stable build
-#   packaging/linux/build-deb.sh --tauri       the Tauri build instead (no Bun at run
-#                                              time): build/tauri/noter_<version>_<arch>.deb
+#   packaging/linux/build-deb.sh               build the Tauri app, then the .deb
+#   packaging/linux/build-deb.sh --skip-build  reuse the last build
+#   packaging/linux/build-deb.sh --electrobun  the old Electrobun build instead, until it
+#                                              is removed: build/electrobun/noter_<version>_<arch>.deb
 #
-# What it does, in order:
+# The Tauri build (the default; `--tauri` is accepted and changes nothing):
+#   1. `bun install` if node_modules is missing.
+#   2. `bun scripts/build-views.ts` (the view pages; Bun is only a build
+#      tool here) and `cargo build --release --features custom-protocol`
+#      in desktop/ (the pages are embedded in the binary; the Rust back end
+#      is linked in), in build/tauri/target.
+#   3. <stage>/opt/noter/bin/noter-tauri, and Resources/app/ with the files
+#      the back end reads beside it (examples/, tools/pdf, tools/mpp: the
+#      electrobun.config.ts copies outside views/, bun/ and cli/), so
+#      `../Resources/app/...` from bin/ finds them; the wrapper, desktop
+#      entry, MIME types and icons as listed below.
+#   4. DEBIAN/control with Version <package.json version>+<build time>, so
+#      apt always takes a new build over an installed one (an Electrobun 0.1.0
+#      included), Depends from dpkg-shlibdeps; the maintainer scripts.
+#   5. `dpkg-deb --root-owner-group --build` into build/.
+#   Needs: bun (build time only), cargo, the WebKitGTK 4.1 dev packages, dpkg-deb.
+#
+# --electrobun, in order:
 #   1. `bun install` if node_modules is missing.
 #   2. `bunx electrobun build --env=stable`. A stable build does not leave
 #      the app folder behind: it packs it as
@@ -24,20 +41,7 @@
 #      and the maintainer scripts (./postinst, ./postrm).
 #   5. `dpkg-deb --root-owner-group --build` into build/.
 #
-# --tauri (docs/TAURI-MIGRATION.md, work package 7), in place of 2 and 3:
-#   2. `bun scripts/build-views.ts` (the view pages; Bun is only a build
-#      tool here) and `cargo build --release --features custom-protocol`
-#      in desktop/ (the pages are embedded in the binary; the Rust back end
-#      is linked in, no noter_native.node).
-#   3. <stage>/opt/noter/bin/noter-tauri, and Resources/app/ with the files
-#      the back end reads beside it (examples/, tools/pdf, tools/mpp: the
-#      electrobun.config.ts copies outside views/, bun/ and cli/), laid out
-#      as in the Electrobun bundle, so `../Resources/app/...` from bin/ finds
-#      them in both. The wrapper, desktop entry (StartupWMClass from its
-#      "# Tauri build" line), MIME types and icons are the same files.
-#   Needs: bun (build time), cargo, the WebKitGTK 4.1 dev packages, dpkg-deb.
-#
-# Needs: bun, dpkg-deb, tar; zstd (or falls back to bun to unpack);
+# --electrobun needs: bun, dpkg-deb, tar; zstd (or falls back to bun to unpack);
 # dpkg-shlibdeps (dpkg-dev) for an exact Depends line, otherwise a
 # hand-checked list is used. No root needed.
 #
@@ -48,13 +52,14 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 skip_build=0
-tauri=0
+tauri=1
 
 for arg in "$@"; do
   case "$arg" in
     --skip-build) skip_build=1 ;;
     --tauri) tauri=1 ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --electrobun) tauri=0 ;;
+    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "build-deb.sh: unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -79,8 +84,8 @@ tauri_bin="$tauri_target/release/noter-tauri"
 
 # ---------------------------------------------------------------- build
 if [ "$tauri" -eq 1 ]; then
-  [ -n "$cargo_bin" ] || die "cargo is required for --tauri (https://rustup.rs)"
   if [ "$skip_build" -eq 0 ]; then
+    [ -n "$cargo_bin" ] || die "cargo is required to build Noter (https://rustup.rs)"
     if [ ! -d node_modules ]; then
       say "Installing dependencies (bun install)"
       bun install
@@ -119,12 +124,18 @@ arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 name="noter_${version}_${arch}"
 prefix=/opt/noter
 if [ "$tauri" -eq 1 ]; then
-  stage="$repo/build/tauri/deb/$name"
-  deb="$repo/build/tauri/$name.deb"
-else
   stage="$repo/build/deb/$name"
   deb="$repo/build/$name.deb"
+  # The package's own version: a build stamp after the upstream one, so a new
+  # build always upgrades an installed one (apt skips a .deb whose version is
+  # already installed), the old Electrobun 0.1.0 included.
+  deb_version="$version+$(date -u +%Y%m%d%H%M%S)"
+else
+  stage="$repo/build/electrobun/deb/$name"
+  deb="$repo/build/electrobun/$name.deb"
+  deb_version="$version"
 fi
+mkdir -p "$(dirname "$deb")"
 
 say "Staging $name in ${stage#"$repo/"}"
 rm -rf "$stage"
@@ -174,10 +185,10 @@ fi
 # ---------------------------------------------------------------- desktop integration
 install -D -m 0755 "$here/noter" "$stage/usr/bin/noter"
 install -D -m 0644 "$here/noter.desktop" "$stage/usr/share/applications/noter.desktop"
-if [ "$tauri" -eq 1 ]; then
-  # The Tauri window's WM_CLASS, from the entry's own "# Tauri build" line.
-  wm_class="$(sed -n 's/^# Tauri build.*StartupWMClass=\([^ ]*\).*/\1/p' "$here/noter.desktop")"
-  [ -n "$wm_class" ] || die "noter.desktop has no \"# Tauri build ... StartupWMClass=\" line"
+if [ "$tauri" -eq 0 ]; then
+  # The Electrobun window's WM_CLASS, from the entry's own "# Electrobun build" line.
+  wm_class="$(sed -n 's/^# Electrobun build.*StartupWMClass=\([^ ]*\).*/\1/p' "$here/noter.desktop")"
+  [ -n "$wm_class" ] || die "noter.desktop has no \"# Electrobun build ... StartupWMClass=\" line"
   sed -i "s/^StartupWMClass=.*/StartupWMClass=$wm_class/" "$stage/usr/share/applications/noter.desktop"
 fi
 install -D -m 0644 "$here/noter-mime.xml" "$stage/usr/share/mime/packages/noter.xml"
@@ -210,7 +221,7 @@ if [ "$tauri" -eq 1 ]; then
   cat > "$doc/copyright" <<EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Noter
-Comment: Built from the Noter source tree by packaging/linux/build-deb.sh --tauri.
+Comment: Built from the Noter source tree by packaging/linux/build-deb.sh.
 
 Files: *
 Copyright: the Noter authors
@@ -248,9 +259,9 @@ fi
 # A one-entry changelog, from git when there is one.
 when="$(date -R)"
 cat > "$doc/changelog" <<EOF
-noter ($version) unstable; urgency=medium
+noter ($deb_version) unstable; urgency=medium
 
-  * Built from $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo "a source tree") with packaging/linux/build-deb.sh$([ "$tauri" -eq 1 ] && echo " --tauri").
+  * Built from $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo "a source tree") with packaging/linux/build-deb.sh$([ "$tauri" -eq 0 ] && echo " --electrobun").
 
  -- Noter <noter@localhost>  $when
 EOF
@@ -321,7 +332,7 @@ done
 installed_size="$(du -sk --exclude=DEBIAN "$stage" | cut -f1)"
 {
   echo "Package: noter"
-  echo "Version: $version"
+  echo "Version: $deb_version"
   echo "Architecture: $arch"
   echo "Maintainer: Noter <noter@localhost>"
   echo "Installed-Size: $installed_size"

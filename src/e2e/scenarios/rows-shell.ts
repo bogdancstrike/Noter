@@ -257,12 +257,12 @@ async function savedSettings(t: T): Promise<Record<string, unknown>> {
     const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
     // GNOME matches StartupWMClass against the class (second string), then the instance.
     if ("__TAURI_INTERNALS__" in window) {
-      // The Tauri build: its package's entry gets the class named on noter.desktop's "# Tauri build" line
-      // (packaging/linux/build-deb.sh --tauri); scripts/install-desktop.sh starts the checkout's Electrobun build.
-      const tauriClass = packagedDesktop.match(/^# Tauri build[^\n]*StartupWMClass=(\S+)/m)?.[1];
-      t.equal(tauriClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Tauri build");
-    } else {
+      // The Tauri build: the packaged entry's class; scripts/install-desktop.sh starts the checkout's Electrobun build.
       t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
+    } else {
+      // The Electrobun build: the class build-deb.sh --electrobun writes in, from the entry's "# Electrobun build" line.
+      const electrobunClass = packagedDesktop.match(/^# Electrobun build[^\n]*StartupWMClass=(\S+)/m)?.[1];
+      t.equal(electrobunClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Electrobun build");
       t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
     }
     t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");

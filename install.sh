@@ -6,16 +6,18 @@
 #   ./install.sh --uninstall        remove the installed package
 #   ./install.sh --user             install for this user only, in ~/.local (no root)
 #   ./install.sh --user --uninstall remove that per-user install
-#   --tauri                         the Tauri build (no Bun at run time; Bun and Rust
-#                                   build it): with any of the above, e.g. --user --tauri
+#   --electrobun                    the old Electrobun build instead (until it is removed)
 #   --skip-build                    reuse the last build instead of rebuilding
 #   --verbose                       show the whole build log (it goes to build/install.log otherwise)
 #   ./install.sh -h | --help        this help
 #
-# The package puts the app in /opt/noter, a `noter` command in /usr/bin,
-# Noter in the applications menu, and makes .noter.html, .mpp, .mpt and
-# .mpx files open in it; --user does the same under ~/.local and can be
-# re-run unattended to update. Details: packaging/linux/README.md.
+# Noter is a Tauri 2 app with its back end in Rust: no Bun at run time
+# (Bun and Rust build it). The package puts the app in /opt/noter, a
+# `noter` command in /usr/bin, Noter in the applications menu, and makes
+# .noter.html, .mpp, .mpt and .mpx files open in it; --user does the same
+# under ~/.local and can be re-run unattended to update. Either replaces an
+# earlier (Electrobun) install of the same kind; ~/Noter (settings, session,
+# drafts) and your notes are never touched. Details: packaging/linux/README.md.
 
 set -eu
 
@@ -23,11 +25,11 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 mode=install
 user=0
 verbose=0
-tauri=0
+tauri=1
 skip=0
 build_args=""
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 
 for arg in "$@"; do
   case "$arg" in
@@ -35,7 +37,8 @@ for arg in "$@"; do
     --uninstall) mode=uninstall ;;
     --user) user=1 ;;
     --skip-build) skip=1; build_args="$build_args --skip-build" ;;
-    --tauri) tauri=1; build_args="$build_args --tauri" ;;
+    --tauri) tauri=1 ;;
+    --electrobun) tauri=0; build_args="$build_args --electrobun" ;;
     --verbose) verbose=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "install.sh: unknown option: $arg" >&2; echo >&2; usage >&2; exit 2 ;;
@@ -235,6 +238,7 @@ finale() {
 user_install() {
   deb="$1"
   version="$(dpkg-deb -f "$deb" Version)"
+  version="${version%%+*}"
   stage="$repo/build/user-stage"
   rm -rf "$stage"
   mkdir -p "$stage"
@@ -332,10 +336,10 @@ banner
 
 # What this machine has, before a build finds out the hard way.
 rule "Checking this machine"
-ok "Bun $(bun --version 2>/dev/null)"
+ok "Bun $(bun --version 2>/dev/null) ${dim}(a build tool: the view pages, the package)${plain}"
 cargo_bin="$(command -v cargo 2>/dev/null || true)"
 if [ -z "$cargo_bin" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then cargo_bin="$HOME/.cargo/bin/cargo"; fi
-if [ "$tauri" -eq 1 ] && [ -z "$cargo_bin" ]; then
+if [ "$tauri" -eq 1 ] && [ "$skip" -eq 0 ] && [ -z "$cargo_bin" ]; then
   fail "the Tauri build needs Rust: https://rustup.rs"
   exit 1
 fi
@@ -344,7 +348,11 @@ if [ "$tauri" -eq 1 ] && [ "$skip" -eq 0 ] && ! pkg-config --exists webkit2gtk-4
   fail "  sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libayatana-appindicator3-dev librsvg2-dev"
   exit 1
 fi
-if [ -n "$cargo_bin" ]; then
+if [ "$tauri" -eq 1 ] && [ -z "$cargo_bin" ]; then
+  ok "the last build ${dim}(--skip-build: no Rust needed to reinstall it)${plain}"
+elif [ -n "$cargo_bin" ] && [ "$tauri" -eq 1 ]; then
+  ok "Rust $("$cargo_bin" --version 2>/dev/null | cut -d' ' -f2) ${dim}(the app and its whole back end)${plain}"
+elif [ -n "$cargo_bin" ]; then
   ok "Rust $("$cargo_bin" --version 2>/dev/null | cut -d' ' -f2) ${dim}(search, file formats and graphs run natively)${plain}"
 else
   warn "no Rust toolchain: Noter still works, in script only (same results, slower). ${dim}https://rustup.rs${plain}"
@@ -362,7 +370,7 @@ fi
 
 if [ "$user" -eq 1 ]; then step_total=3; elif [ "$mode" = build ]; then step_total=1; else step_total=2; fi
 step "Building the Noter package"
-# shellcheck disable=SC2086  # empty, or the flags (--skip-build, --tauri)
+# shellcheck disable=SC2086  # empty, or the flags (--skip-build, --electrobun)
 if [ "$skip" -eq 1 ]; then
   run_quiet "Packaging the last build" "$repo/packaging/linux/build-deb.sh" $build_args
 else
@@ -373,9 +381,9 @@ version="$(sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' "$repo/package.json" | h
 [ -n "$version" ] || version="$(cd "$repo" && bun -e 'console.log(require("./package.json").version)')"
 arch="$(dpkg --print-architecture)"
 if [ "$tauri" -eq 1 ]; then
-  deb="$repo/build/tauri/noter_${version}_${arch}.deb"
-else
   deb="$repo/build/noter_${version}_${arch}.deb"
+else
+  deb="$repo/build/electrobun/noter_${version}_${arch}.deb"
 fi
 [ -f "$deb" ] || { fail "expected $deb, but it is not there."; exit 1; }
 listing="$(dpkg-deb -c "$deb" 2>/dev/null || true)"
@@ -410,7 +418,9 @@ fi
 step "Installing $(basename "$deb") (you may be asked for your password)"
 # apt resolves the dependencies; plain dpkg is the fallback for systems
 # whose apt cannot install a local file.
-if ! $sudo apt install -y "$deb"; then
+# --allow-downgrades: going back to the Electrobun build (0.1.0) from a Tauri one
+# (0.1.0+<build time>) is a downgrade to apt, and the user asked for it.
+if ! $sudo apt install -y --allow-downgrades "$deb"; then
   echo "apt could not install it; trying dpkg, then letting apt fix dependencies."
   $sudo dpkg -i "$deb" || true
   $sudo apt-get -f install -y

@@ -8,16 +8,16 @@
 #                              scaffold ~/Noter/plugins/<id>/plugin.js
 #   noter plugin list          list your plugins (--help-cli for more)
 #
-# This is the installed twin of scripts/noter-open. The files are not
-# passed on the command line: their absolute paths are appended to
-# ~/Noter/open.queue (src/bun/openqueue.ts). A Noter that is already
-# running watches that file and opens each path in a new tab; otherwise
-# Noter is started and takes the queue as soon as its window is ready.
+# The installed app is the Tauri build (bin/noter-tauri in the prefix), one
+# instance per session by itself: the files go on its command line, and a
+# Noter already running gets them and the new process ends at once. Its
+# command-line tools are `noter-tauri --cli`, no Bun needed.
 #
-# The Tauri build (bin/noter-tauri in the prefix, packaging/linux/build-deb.sh
-# --tauri) is one instance per session by itself: the files go on its command
-# line, and a Noter already running gets them and the new process ends at
-# once. Its command-line tools are `noter-tauri --cli`, no Bun needed.
+# An Electrobun install (bin/launcher, build-deb.sh --electrobun, until it is
+# removed) does not get the files on the command line: their absolute paths
+# are appended to ~/Noter/open.queue (src/bun/openqueue.ts), which a running
+# Noter watches; otherwise Noter is started and takes the queue when ready.
+# This is the installed twin of scripts/noter-open.
 #
 # Environment:
 #   NOTER_NO_LAUNCH=1   only queue the files, never start Noter
