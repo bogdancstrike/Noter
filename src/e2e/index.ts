@@ -13,6 +13,7 @@ import "./scenarios/rows-explorer";
 import "./scenarios/rows-editor";
 import "./scenarios/rows-shell";
 import "./scenarios/rows-writing";
+import "./scenarios/audit-editor";
 import "./scenarios/screenshots";
 
 declare const NOTER_E2E_ONLY: string;
