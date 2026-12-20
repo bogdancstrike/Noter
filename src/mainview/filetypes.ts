@@ -111,6 +111,14 @@ export const BUILTIN_OWNERS: Record<string, { plugin: string; name: string; what
   ".pdf": { plugin: "pdf", name: "PDF", what: "a PDF" },
   ".csv": { plugin: "csv", name: "CSV", what: "a CSV file" },
   ".tsv": { plugin: "csv", name: "CSV", what: "a tab-separated file" },
+  // The planner's project files (src/plugins/planner/extensions.ts).
+  ".xml": { plugin: "planner", name: "Project planner", what: "an MS Project XML file" },
+  ...Object.fromEntries(
+    [".mpp", ".mpt", ".mpx", ".xer", ".pmxml", ".pp", ".pod", ".gan", ".planner", ".sdef", ".fts", ".prx", ".ppx", ".cdpx", ".cdpz"].map((ext) => [
+      ext,
+      { plugin: "planner", name: "Project planner", what: "a project file" },
+    ]),
+  ),
 };
 
 function lowerExt(extension: string): string {

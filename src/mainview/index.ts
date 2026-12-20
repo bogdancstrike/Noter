@@ -62,7 +62,6 @@ import {
   noteLabel,
   pages,
   paint,
-  planner,
   redo,
   renameDoc,
   saveFormat,
@@ -75,7 +74,7 @@ import {
   exportWithType,
   setWorkspaceOpener,
   state,
-  plannerOpen,
+  modeOpen,
   studio,
   studioOpen,
   onSystemScheme,
@@ -87,9 +86,10 @@ import {
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
-import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "../plugins/planner/planner";
-import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../plugins/planner/pictures";
-import { svgToPng } from "./raster";
+import { discardDialog } from "./discard";
+import { modeHint, modeKey, setShortcutSheet } from "./modes";
+import { fileDropFor } from "./filedrops";
+import { noteFormatSpecs } from "../shared/docformats";
 import { fileStem, fileType, fileTypes, openingType, setFileNameDialog, writingType, type FileType } from "./filetypes";
 import { insertBase } from "./baseview";
 import { insertEmbed } from "./embedview";
@@ -125,7 +125,7 @@ import "./graphactions";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerCommand, registerShellCommands, runCommand } from "./commands";
-import { contextContributions, menuContributions, onMenusChanged, topMenus } from "./menuregistry";
+import { contextContributions, menuAdditions, menuContributions, onMenusChanged, topMenus } from "./menuregistry";
 import { refreshStatus, registerStatusItem, setStatusRefresh, statusItems } from "./statusitems";
 import { setSidebarPanelHost } from "./sidebarpanels";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
@@ -137,7 +137,7 @@ import { canUndoReplace, undoLastReplace } from "./replaceacross";
 import { registerReplaceActions } from "./replaceactions";
 import { attachHoverPreview } from "./hoverpreview";
 import { allKeyCommands, commandForEvent, isExtraKeyCommand, formatShortcut, keyLabel, normalizeAccelerator, onKeymapChange, withKey } from "./keymap";
-import { SURFACE_KEYS } from "./surfacekeys";
+import { surfaceGroups } from "./surfacekeys";
 import { startupRequest } from "./rpcretry";
 
 const titlebar = document.getElementById("titlebar")!;
@@ -190,9 +190,8 @@ function newEntries(): MenuEntry[] {
   return [
     { label: "Page or directory in this note\u2026", hint: "A page, directory, canvas, plan, daily note", shortcut: keyLabel("note.add"), run: () => addMenu({ x: 260, y: 90 }) },
     { label: "Today's daily note", shortcut: keyLabel("note.daily"), run: () => openDailyNote() },
-    { separator: true },
-    { label: "Project plan", shortcut: keyLabel("plan.new"), run: () => void file.newProject() },
-    { label: "Project plan from an example", run: () => void file.newProject(true) },
+    // What plugins start ("file.new": the planner's Project plan).
+    ...menuContributions("file.new"),
     { separator: true },
     { label: "The sample note", run: () => void file.sample() },
   ];
@@ -229,7 +228,8 @@ function openOtherEntries(): MenuEntry[] {
     { label: "Folder of Markdown (Obsidian vault)\u2026", run: () => void openMarkdownFolder() },
     { label: "JSON Canvas (.canvas)\u2026", run: () => void openCanvasFile() },
     { label: "HTML document\u2026", run: () => void file.import() },
-    { label: "Project file (.mpp, .xml, .xlsx, .csv)\u2026", run: () => void file.openProject() },
+    // Files plugins read ("file.open": the planner's project files).
+    ...menuAdditions("file.open"),
   ];
 }
 
@@ -284,7 +284,7 @@ function thisNoteEntries(): MenuEntry[] {
   ];
 }
 
-/** File › Export: every format, then the plan formats when the note has a plan. */
+/** File › Export: every format, then what plugins add (the plan formats when the note has a plan). */
 function exportEntries(): MenuEntry[] {
   // Formats plugins write (filetypes.ts): Word, PDF, CSV … — gone with their plugin.
   const typed: MenuEntry[] = fileTypes()
@@ -299,15 +299,8 @@ function exportEntries(): MenuEntry[] {
     { label: "JSON Canvas of a drawing\u2026", run: () => void exportCanvasDialog() },
     { separator: true },
     { label: "With a preset\u2026", run: () => exportNoteDialog() },
-    ...(countBlocks(state.doc, "project")
-      ? ([
-          { separator: true },
-          { label: "MS Project XML", run: () => void exportPlan("mspdi") },
-          { label: "Excel workbook", run: () => void exportPlan("xlsx") },
-          { label: "CSV task list", run: () => void exportPlan("csv") },
-          { label: "Picture of a plan (PNG, SVG)\u2026", run: () => void exportPlan("picture") },
-        ] as MenuEntry[])
-      : []),
+    // Formats plugins write of a block ("file.export": the planner's plan formats, when the note has a plan).
+    ...menuContributions("file.export"),
   ];
 }
 
@@ -318,8 +311,8 @@ function editEntries(): MenuEntry[] {
     { label: "Undo", shortcut: keyLabel("undo"), disabled: !canUndo(), run: undo },
     { label: "Redo", shortcut: keyLabel("redo"), disabled: !canRedo(), run: redo },
     { separator: true },
-    { label: "Find on this page", shortcut: keyLabel("find"), disabled: inStudio || plannerOpen(), run: () => openFindBar() },
-    { label: "Replace on this page", shortcut: keyLabel("replace"), disabled: inStudio || plannerOpen(), run: () => openReplaceBar() },
+    { label: "Find on this page", shortcut: keyLabel("find"), disabled: inStudio || modeOpen(), run: () => openFindBar() },
+    { label: "Replace on this page", shortcut: keyLabel("replace"), disabled: inStudio || modeOpen(), run: () => openReplaceBar() },
     { label: "Find in notes\u2026", hint: "Everywhere, open notes, this note, a project, a module, a page", shortcut: keyLabel("find.notes"), run: () => openFindInNotes() },
     { label: "Replace across notes\u2026", hint: "Preview every change in scope, then apply with one undo", shortcut: keyLabel("replace.notes"), run: () => openFindInNotes(undefined, { replace: true }) },
     { label: "Undo last replace across notes", hint: canUndoReplace() ? "Open notes through their history, files from their backups" : "Files from the newest backup", run: () => void undoLastReplace() },
@@ -440,80 +433,10 @@ function insertEntries(): MenuEntry[] {
     { label: "Write path sequence", run: () => void insertSequence("order") },
     { label: "Retry loop sequence", run: () => void insertSequence("retry") },
     { separator: true },
-    { label: "Project plan from a file\u2026", run: () => void insertPlanFromFile() },
-    { separator: true },
     { label: "New page", run: () => pages.add() },
   ];
 }
 
-/**
- * Everything about project plans in one place: opening Microsoft Project
- * files, starting a plan, the planner, and writing plans back out.
- */
-function projectEntries(): MenuEntry[] {
-  const plans = state.doc.pages.flatMap((page) =>
-    page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
-  );
-  return [
-    { label: "New project plan", shortcut: keyLabel("plan.new"), run: () => void file.newProject() },
-    { label: "New project plan from an example", run: () => void file.newProject(true) },
-    { separator: true },
-    // Not Ctrl O: that opens a note (one key, one command).
-    { label: "Open a Microsoft Project file (.mpp, .xml) …", run: () => void file.openProject() },
-    { label: "Open an Excel or CSV task list …", run: () => void file.openProject() },
-    { separator: true },
-    {
-      label: "New project plan in this note",
-      run: () => {
-        const id = blocks.insert("project", state.blockId);
-        planner.open(id);
-      },
-    },
-    { label: "Add a plan from a file to this note …", run: () => void insertPlanFromFile() },
-    ...(plans.length
-      ? ([
-          { separator: true },
-          ...plans.map((entry) => ({
-            label: `Open the planner: ${entry.block.kind === "project" ? entry.block.project.name : ""}`,
-            run: () => planner.open(entry.block.id),
-          })),
-          { separator: true },
-          { label: "Save as MS Project XML (opens in Microsoft Project) …", run: () => void saveAsDialog() },
-          { label: "Export MS Project XML …", run: () => void exportPlan("mspdi") },
-          { label: "Export Excel workbook …", run: () => void exportPlan("xlsx") },
-          { label: "Export CSV task list …", run: () => void exportPlan("csv") },
-          { label: "Export a picture (PNG, SVG) …", run: () => void exportPlan("picture") },
-          { label: "Export PDF …", run: () => exportViaType("pdf", "PDF") },
-        ] as MenuEntry[])
-      : []),
-    { separator: true },
-    { label: "Can Noter open .mpp files here?", run: () => void projectToolsDialog() },
-  ];
-}
-
-/** What reading .mpp needs, what this machine has, and how to add what is missing. */
-async function projectToolsDialog(): Promise<void> {
-  const tools = await rpc.projectTools({});
-  const ok = tools.java && tools.reader;
-  const line = (good: boolean, text: string) => h("p", { text: `${good ? "\u2713" : "\u2717"}  ${text}` });
-  modal(ok ? "Ready to open .mpp files" : "Opening .mpp files needs a one-time setup", (close) => [
-    h(
-      "div.modal__body",
-      {},
-      line(tools.java, tools.java ? "Java is installed." : "Java is missing: install a JDK or JRE 11 or newer (for example: sudo apt install default-jre)."),
-      line(
-        tools.reader,
-        tools.reader
-          ? "The project-file reader is set up."
-          : tools.folder
-            ? `The reader is not set up yet: run  cd ${tools.folder} && uv sync${tools.uv ? "" : "  (install uv first: https://docs.astral.sh/uv/)"}`
-            : "The reader (tools/mpp) is not next to the app.",
-      ),
-      h("p.hint", { text: "MS Project XML, Excel and CSV plans open without any of this. Saving always writes MS Project XML, which Microsoft Project opens." }),
-    ),
-    h("div.modal__foot", {}, h("button.btn.btn--primary", { text: "OK", onClick: close })),
-  ]);
-}
 
 function viewEntries(): MenuEntry[] {
   const notes = tabs.list();
@@ -547,8 +470,8 @@ function viewEntries(): MenuEntry[] {
     { label: "Split view", submenu: splitViewEntries },
     { label: "Comments", submenu: commentsViewEntries },
     { separator: true },
-    { label: "Graph view", shortcut: keyLabel("graph"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
-    { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
+    { label: "Graph view", shortcut: keyLabel("graph"), disabled: studioOpen() || modeOpen(), run: () => openGraph({ local: false }) },
+    { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: studioOpen() || modeOpen(), run: () => openGraph({ local: true }) },
     { separator: true },
     { label: "Theme", hint: THEME_LABEL[themePreference()], submenu: themeEntries },
     { separator: true },
@@ -565,7 +488,6 @@ function viewEntries(): MenuEntry[] {
     },
     { separator: true },
     { label: "Keyboard shortcuts", shortcut: keyLabel("shortcuts"), run: () => shortcutSheet() },
-    { label: "Planner keyboard shortcuts", hint: `${keyLabel("shortcuts") ?? "F1"} inside the planner`, run: () => shortcutSheet(true) },
   ];
 }
 
@@ -573,7 +495,7 @@ function viewEntries(): MenuEntry[] {
 function goToEntries(): MenuEntry[] {
   return [
     { label: "Page\u2026", shortcut: keyLabel("go.page"), run: () => void goToPage() },
-    { label: "Heading on this page\u2026", shortcut: keyLabel("go.heading"), disabled: studioOpen() || plannerOpen(), run: () => void goToHeading() },
+    { label: "Heading on this page\u2026", shortcut: keyLabel("go.heading"), disabled: studioOpen() || modeOpen(), run: () => void goToHeading() },
     { label: "File in the vault\u2026", shortcut: keyLabel("go.file"), run: () => void openVaultFile() },
     { separator: true },
     { label: "Next page", run: () => stepPage(1) },
@@ -868,10 +790,16 @@ function paintChrome(): void {
     ["File", withAdded("file", fileEntries)],
     ["Edit", withAdded("edit", editEntries)],
     ["Insert", withAdded("insert", insertEntries)],
-    ["Project", withAdded("project", projectEntries)],
     ["View", withAdded("view", viewEntries)],
     ...topMenus().map((menu): [string, () => MenuEntry[]] => [menu.title, menu.entries]),
   ];
+  // A plugin's menu placed before one of the app's (the planner's Project, before View).
+  for (const menu of topMenus().filter((entry) => entry.before)) {
+    const at = menus.findIndex(([title]) => title === menu.title);
+    const [moved] = menus.splice(at, 1);
+    const before = menus.findIndex(([title]) => title.toLowerCase() === menu.before);
+    menus.splice(before === -1 ? menus.length : before, 0, moved!);
+  }
   const toggleDocs = () => docsOpen() ? closeDocs() : openDocs();
   const toggleSettings = () => settingsOpen() ? closeSettings() : openSettings();
   // Narrow tiles still need room for dragging and the window controls.
@@ -1010,14 +938,11 @@ registerStatusItem({
   id: "core.counts",
   order: 1000,
   text: () => {
-    if (plannerOpen()) return "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents";
+    const hint = modeHint();
+    if (hint) return hint;
     if (studioOpen()) return "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans";
     const words = docWordCount(state.doc);
-    const plans = countBlocks(state.doc, "project");
-    return (
-      `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams` +
-      (plans ? ` · ${plans} plan${plans === 1 ? "" : "s"}` : "")
-    );
+    return `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams`;
   },
 });
 
@@ -1384,18 +1309,26 @@ function safeName(value: string): string {
 }
 
 /**
- * Save as. A note holding a plan can also be saved as MS Project XML;
- * one that came from a project file starts on that choice.
+ * Save as. A note can also be saved in a format a plugin adds (a note
+ * holding a plan as MS Project XML; Word, CSV …); one that came from
+ * such a file starts on that choice.
  */
 async function saveAsDialog(): Promise<boolean> {
-  const hasPlan = countBlocks(state.doc, "project") > 0;
+  // Formats a plugin saves whole notes in (docformats.ts: the planner's MS Project XML), when the note suits them.
+  const noteFormats = noteFormatSpecs().filter((spec) => {
+    try {
+      return spec.available ? spec.available(state.doc) : true;
+    } catch {
+      return false;
+    }
+  });
   // Formats a plugin saves notes in (Word, CSV …): Save as offers them, and a note saved so keeps the format.
-  const typed = fileTypes().filter((type) => type.write && (type.saveAs ?? !!type.saveBack) && type.id !== "mspdi");
+  const typed = fileTypes().filter((type) => type.write && (type.saveAs ?? !!type.saveBack) && !noteFormatSpecs().some((spec) => spec.id === type.id));
   const current = saveFormat();
-  const format = current === "mspdi" ? (hasPlan ? "mspdi" : "noter") : typed.some((type) => type.id === current) ? current : "noter";
+  const format = noteFormats.some((spec) => spec.id === current) || typed.some((type) => type.id === current) ? current : "noter";
   const options = [
     { value: "noter", label: "Noter note (.noter.html) — everything in the note", extension: ".noter.html" },
-    ...(hasPlan ? [{ value: "mspdi", label: "MS Project XML (.xml) — opens in Microsoft Project", extension: ".xml" }] : []),
+    ...noteFormats.map((spec) => ({ value: spec.id, label: `${spec.label} (${spec.extension})${spec.hint ? ` — ${spec.hint}` : ""}`, extension: spec.extension })),
     ...typed.map((type) => ({ value: type.id, label: `${type.label} (${type.extensions[0]})`, extension: type.extensions[0]! })),
   ];
   const extension = options.find((option) => option.value === format)?.extension ?? ".noter.html";
@@ -1453,102 +1386,6 @@ async function exportAs(format: ExportFormat, diagramId?: string): Promise<void>
       await file.export(format, dir, name, diagramId);
     },
   );
-}
-
-/**
- * A picture of a plan's view, PNG or SVG. The Gantt chart is the whole
- * plan as it is shown — its zoom, columns, folding, critical path — and
- * the planner's filter when that plan is open in it.
- */
-async function exportPicture(blockId: string, view: PlanView, format: "png" | "svg"): Promise<void> {
-  const site = findBlock(state.doc, blockId);
-  if (!site || site.block.kind !== "project") return;
-  const project = site.block.project;
-  const open = state.plan.blockId === blockId;
-  const svg = planPicture(project, view, { filter: open ? state.plan.filter : "", month: open ? state.plan.month : null });
-  await nameDialog(
-    `Export ${PLAN_VIEW_LABEL[view].toLowerCase()} as ${format.toUpperCase()}`,
-    `${safeName(project.name)} - ${PLAN_VIEW_LABEL[view]}.${format}`,
-    async (dir, name) => {
-      const data = format === "svg" ? svg : await svgToPng(svg, 2);
-      if (!data) {
-        toast("The picture could not be drawn.", "error");
-        return;
-      }
-      const result = await rpc.exportImage({ data, format, directory: dir, filename: name });
-      toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
-    },
-  );
-}
-
-/** Which view, which format: then the file name. */
-function pictureDialog(blockId: string): void {
-  let view: PlanView = "gantt";
-  let format: "png" | "svg" = "png";
-  modal("Export a picture of the plan", (close) => [
-    h(
-      "div.modal__body",
-      {},
-      field("View", select(PLAN_VIEWS.map((entry) => ({ value: entry, label: PLAN_VIEW_LABEL[entry] })), view, (value) => (view = value as PlanView))),
-      field(
-        "Format",
-        select(
-          [
-            { value: "png", label: "PNG — a picture for slides, mail and chat" },
-            { value: "svg", label: "SVG — a drawing that stays sharp at any size" },
-          ],
-          format,
-          (value) => (format = value === "svg" ? "svg" : "png"),
-        ),
-      ),
-      h("p.hint", { text: "The Gantt chart comes out as it is shown: its zoom, columns, folding and critical path." }),
-    ),
-    h(
-      "div.modal__foot",
-      {},
-      h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
-      h("button.btn.btn--primary", {
-        text: "Next",
-        onClick: () => {
-          close();
-          void exportPicture(blockId, view, format);
-        },
-      }),
-    ),
-  ]);
-}
-
-/** The plan formats: which plan, when the note holds more than one. */
-async function exportPlan(format: "mspdi" | "xlsx" | "csv" | "svg" | "picture"): Promise<void> {
-  const found = state.doc.pages.flatMap((page) =>
-    page.blocks.filter((block) => block.kind === "project").map((block) => ({ page, block })),
-  );
-  if (!found.length) {
-    toast("This note has no project plan. Insert one, or open a project file.", "error");
-    return;
-  }
-  const preferred = found.find((entry) => entry.block.id === state.plan.blockId) ?? (found.length === 1 ? found[0] : null);
-  const run = (blockId: string) => (format === "picture" ? pictureDialog(blockId) : void exportAs(format, blockId));
-  if (preferred) {
-    run(preferred.block.id);
-    return;
-  }
-  modal("Export which plan?", (close) => [
-    h(
-      "div.modal__body",
-      {},
-      ...found.map((entry) =>
-        h("button.browser__row", {
-          text: `${entry.page.title} — ${blockSummary(entry.block)}`,
-          onClick: () => {
-            close();
-            run(entry.block.id);
-          },
-        }),
-      ),
-    ),
-    h("div.modal__foot", {}, h("button.btn.btn--quiet", { text: "Cancel", onClick: close })),
-  ]);
 }
 
 /** Which drawing to write out, when the note has more than one. */
@@ -1667,25 +1504,6 @@ async function insertSequence(kind: SequenceTemplateKind): Promise<void> {
   toast(`${named?.label ?? "Sequence"} added`, "ok");
 }
 
-/**
- * A plan read from a project file, dropped into the note at the caret
- * rather than opened as a note of its own.
- */
-async function insertPlanFromFile(): Promise<void> {
-  const result = await rpc.openProject({});
-  const plan = result.doc?.pages[0]?.blocks.find((block) => block.kind === "project");
-  if (!plan || plan.kind !== "project") {
-    if (result.message) toast(result.message, result.cancelled ? "error" : "info");
-    return;
-  }
-  const id = blocks.insert("project", state.blockId);
-  const site = findBlock(state.doc, id);
-  if (!site || site.block.kind !== "project") return;
-  site.block.project = plan.project;
-  paint("doc", "sidebar");
-  toast(`${plan.project.name} added`, "ok");
-}
-
 /* ------------------------------------------------------------------ *
  * Keyboard
  *
@@ -1718,7 +1536,7 @@ function typing(): boolean {
 
 /** Keys as shown, what they do, and the button or menu entry that does the same (none: exempt). */
 type SheetRow = [string, string, string?];
-type SheetGroup = { group: string; rows: SheetRow[]; planner?: boolean };
+type SheetGroup = { group: string; rows: SheetRow[]; surface?: string };
 
 /** The keymap's commands, grouped, with the keys they have now (rebound ones included). */
 function keymapGroups(): SheetGroup[] {
@@ -1734,15 +1552,17 @@ function keymapGroups(): SheetGroup[] {
 
 /** Every shortcut: the keymap's commands first, then the keys each surface answers on its own. */
 function shortcutGroups(): SheetGroup[] {
-  return [...keymapGroups(), ...SHORTCUTS];
+  return [...keymapGroups(), ...surfaceSheet()];
 }
 
-/** Keys that belong to one surface or gesture, beside the keymap's commands (surfacekeys.ts). */
-const SHORTCUTS: SheetGroup[] = SURFACE_KEYS.map((group) => ({
-  group: group.group,
-  planner: group.planner,
-  rows: group.rows.map((row): SheetRow => [formatShortcut(row.keys), row.what, row.button]),
-}));
+/** Keys that belong to one surface or gesture, beside the keymap's commands (surfacekeys.ts; plugins' groups too). */
+function surfaceSheet(): SheetGroup[] {
+  return surfaceGroups().map((group) => ({
+    group: group.group,
+    ...(group.surface ? { surface: group.surface } : {}),
+    rows: group.rows.map((row): SheetRow => [formatShortcut(row.keys), row.what, row.button]),
+  }));
+}
 
 /**
  * Words a row of the sheet is found by: its keys as shown, the same keys
@@ -1754,13 +1574,13 @@ function sheetHaystack(keys: string, what: string): string {
 }
 
 /**
- * The shortcut sheet (F1): everything, or (from the planner) the
- * planner's keys. A filter field at the top, focused on open, narrows it
+ * The shortcut sheet (F1): everything, or (from a mode such as the
+ * planner) that surface's keys. A filter field at the top, focused on open, narrows it
  * by key or description as you type.
  */
-function shortcutSheet(onlyPlanner = false): void {
+function shortcutSheet(surface?: string): void {
   const all = shortcutGroups();
-  const sections = onlyPlanner ? all.filter((section) => section.planner) : [...all.filter((s) => !s.planner), ...all.filter((s) => s.planner)];
+  const sections = surface ? all.filter((section) => section.surface === surface) : [...all.filter((s) => !s.surface), ...all.filter((s) => s.surface)];
   const rows: { el: HTMLElement[]; hay: string; keys: string[]; section: HTMLElement }[] = [];
   const empty = h("p.shortcuts__empty", { text: "No shortcut matches", hidden: true });
   const status = h("span.sr-only", { role: "status", "aria-live": "polite" });
@@ -1807,7 +1627,7 @@ function shortcutSheet(onlyPlanner = false): void {
     empty.hidden = shown > 0;
     status.textContent = words.length ? `${shown} shortcut${shown === 1 ? "" : "s"}` : "";
   });
-  modal(onlyPlanner ? "Planner keyboard shortcuts" : "Keyboard shortcuts", (close) => [
+  modal(surface ? `${surface[0]!.toUpperCase()}${surface.slice(1)} keyboard shortcuts` : "Keyboard shortcuts", (close) => [
     h("div.shortcuts__head", {}, filter, status),
     body,
     h(
@@ -1820,12 +1640,12 @@ function shortcutSheet(onlyPlanner = false): void {
           openSettings("Keyboard");
         },
       }),
-      onlyPlanner
+      surface
         ? h("button.btn.btn--quiet", {
             text: "All of Noter's shortcuts",
             onClick: () => {
               close();
-              shortcutSheet(false);
+              shortcutSheet();
             },
           })
         : null,
@@ -1834,7 +1654,7 @@ function shortcutSheet(onlyPlanner = false): void {
   ], undefined, { className: "modal--shortcuts" });
 }
 
-setPlannerHelp(() => shortcutSheet(true));
+setShortcutSheet((surface) => shortcutSheet(surface));
 
 /**
  * Copy, cut, paste and duplicate for whole blocks: what the studio
@@ -2041,36 +1861,35 @@ const KEY_ACTIONS: Record<string, (inText: boolean) => boolean | void> = {
   "go.page": () => void goToPage(),
   "go.file": () => void openVaultFile(),
   // Always taken, so it never reloads the window; it acts on the document only.
-  "go.heading": () => void (!plannerOpen() && !studioOpen() && goToHeading()),
+  "go.heading": () => void (!modeOpen() && !studioOpen() && goToHeading()),
   settings: () => (settingsOpen() ? closeSettings() : openSettings()),
-  // In the planner its own list answers (planner.ts); everywhere else, the whole sheet.
-  shortcuts: () => (plannerOpen() ? false : shortcutSheet()),
+  // In a mode (the planner) its own list answers; everywhere else, the whole sheet.
+  shortcuts: () => (modeOpen() ? false : shortcutSheet()),
   "docs.open": () => (docsOpen() ? closeDocs() : openDocs()),
   sidebar: () => toggleSidebar(),
   // In the planner and the diagram studio, Ctrl G and Ctrl F are theirs.
-  graph: () => (plannerOpen() || studioOpen() ? false : openGraph({ local: false })),
-  "graph.local": () => (plannerOpen() || studioOpen() ? false : openGraph({ local: true })),
-  find: () => (plannerOpen() || studioOpen() ? false : openFindBar()),
-  replace: () => (plannerOpen() || studioOpen() ? false : openReplaceBar()),
-  "find.next": () => (plannerOpen() || studioOpen() ? false : findNext()),
-  "find.previous": () => (plannerOpen() || studioOpen() ? false : findPrevious()),
+  graph: () => (modeOpen() || studioOpen() ? false : openGraph({ local: false })),
+  "graph.local": () => (modeOpen() || studioOpen() ? false : openGraph({ local: true })),
+  find: () => (modeOpen() || studioOpen() ? false : openFindBar()),
+  replace: () => (modeOpen() || studioOpen() ? false : openReplaceBar()),
+  "find.next": () => (modeOpen() || studioOpen() ? false : findNext()),
+  "find.previous": () => (modeOpen() || studioOpen() ? false : findPrevious()),
   "find.notes": () => openFindInNotes(),
   "replace.notes": () => openFindInNotes(undefined, { replace: true }),
   "note.new": () => void newNote(),
   "note.template": () => newNoteFromTemplate(),
   "note.add": () => addMenu({ x: 260, y: 90 }),
   "note.daily": () => openDailyNote(),
-  "plan.new": () => void file.newProject(),
   "note.open": () => void file.open(),
   "note.save": () => void file.save(),
   "note.saveAs": () => void saveAsDialog(),
   "note.close": () => void file.close(),
   // Out of text only: in a field F2 is the field's, in a drawing it edits the picked shape.
-  "note.rename": (inText) => (inText || studioOpen() || plannerOpen() ? false : renameNote()),
+  "note.rename": (inText) => (inText || studioOpen() || modeOpen() ? false : renameNote()),
   // The page's blocks: not in the planner or the studio, which have their own.
-  "block.up": () => (plannerOpen() || studioOpen() ? false : moveBlockByKey(-1)),
-  "block.down": () => (plannerOpen() || studioOpen() ? false : moveBlockByKey(1)),
-  "block.delete": () => (plannerOpen() || studioOpen() ? false : deleteBlockByKey()),
+  "block.up": () => (modeOpen() || studioOpen() ? false : moveBlockByKey(-1)),
+  "block.down": () => (modeOpen() || studioOpen() ? false : moveBlockByKey(1)),
+  "block.delete": () => (modeOpen() || studioOpen() ? false : deleteBlockByKey()),
 };
 
 /** Keys taken before any field or editor sees them (a code block would keep Ctrl P). */
@@ -2153,13 +1972,13 @@ document.addEventListener("keydown", (event) => {
     }
     // In a line of the page: the note's history too (the field's own knew
     // nothing of lines split, joined, moved or deleted).
-    if ((key === "z" || (key === "y" && !event.shiftKey)) && !event.altKey && !studioOpen() && !plannerOpen() && historyKey(key === "y" || event.shiftKey)) {
+    if ((key === "z" || (key === "y" && !event.shiftKey)) && !event.altKey && !studioOpen() && !modeOpen() && historyKey(key === "y" || event.shiftKey)) {
       event.preventDefault();
       return;
     }
-    // The planner has keys of its own: Ctrl F2, Ctrl F, Ctrl +/−.
-    if (plannerOpen()) {
-      if (plannerKey(event, inText)) event.preventDefault();
+    // A mode (the planner) has keys of its own: Ctrl F2, Ctrl F, Ctrl +/−.
+    if (modeOpen()) {
+      if (modeKey(event, inText)) event.preventDefault();
       return;
     }
     // Anything below is about the drawing, and a text field outranks it.
@@ -2178,8 +1997,8 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (plannerOpen()) {
-    if (plannerKey(event, inText)) event.preventDefault();
+  if (modeOpen()) {
+    if (modeKey(event, inText)) event.preventDefault();
     return;
   }
 
@@ -2275,8 +2094,6 @@ document.addEventListener("keydown", (event) => {
  * Dropping a file on the window
  * ------------------------------------------------------------------ */
 
-/** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
-const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
 
 // Right-clicking where no menu of ours answers showed WebKit's own page
 // menu (Back, Forward, Reload, Inspect Element): Reload would start the
@@ -2305,13 +2122,15 @@ window.addEventListener("drop", (event) => {
   if (!dropped.length) return;
   // Several files at once: each opens in its own tab, in the order they
   // were dropped.
-  // A binary plan (.mpp and the rest) goes to the Bun process as bytes,
-  // and so does a document (Word, RTF, PDF, CSV, Excel), which opens as
-  // a new note — or a plan, when a sheet is a task list. Everything
-  // else, plan XML included, reads as text here.
+  // A file a plugin opens from its bytes (the planner's .mpp and the
+  // rest) goes to it; a document (Word, RTF, PDF, CSV, Excel) goes to
+  // the back end as bytes and opens as a new note — or a plan, when a
+  // sheet is a task list. Everything else, plan XML included, reads as
+  // text here.
   void (async () => {
     for (const item of dropped) {
-      if (BINARY_PLAN.test(item.name)) await file.dropProject(item);
+      const opener = fileDropFor(item.name);
+      if (opener) await opener.open(item);
       else if (DOCUMENT_FILE.test(item.name) || openingType(item.name)) await file.dropDocument(item);
       else if (isVaultFileName(item.name)) await openDroppedFile(item);
       else await file.openText(await item.text(), item.name);
@@ -2336,20 +2155,6 @@ mountPalette(document.getElementById("palette")!);
 mountCanvas(document.getElementById("canvas")!);
 mountInspector(document.getElementById("inspector")!);
 mountStudio(document.getElementById("studio")!, document.getElementById("studio-bar")!);
-mountPlanner(
-  document.getElementById("planner")!,
-  document.getElementById("planner-bar")!,
-  document.getElementById("planner-body")!,
-);
-setPlanPictureExport((blockId, view, format) => {
-  if (view && format) void exportPicture(blockId, view, format);
-  else pictureDialog(blockId);
-});
-setPlannerExport((format, blockId) => {
-  if (format === "pdf") exportViaType("pdf", "PDF");
-  else if (format === "docx") exportViaType("docx", "Word");
-  else void exportAs(format, blockId);
-});
 
 setPainter("chrome", paintChrome);
 setPainter("sidebar", paintSidebar);
@@ -2363,7 +2168,6 @@ setPainter("canvas", () => {
   paintCanvas();
 });
 setPainter("palette", paintPalette);
-setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 // The page turned dark or white: its drawings change colour with it (U20).
 onPageTone(() => paint("doc"));
@@ -2425,7 +2229,7 @@ setDocsHooks({
 registerDocsCommands();
 registerReplaceActions();
 // Every menu entry is a command in the palette (Ctrl Shift P).
-registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, Project: projectEntries, View: viewEntries });
+registerShellCommands({ File: fileEntries, Edit: editEntries, Insert: insertEntries, View: viewEntries });
 // The menu bar's two plain buttons, and the sheet, as palette commands (their keys come from the keymap).
 registerCommand({ id: "settings", title: "Settings", keywords: "preferences options configure", icon: "lucide:settings", run: () => openSettings() });
 registerCommand({ id: "shortcuts", category: "Help", title: "Keyboard shortcuts", keywords: "keys hotkeys keymap bindings", icon: "lucide:keyboard", run: () => shortcutSheet() });

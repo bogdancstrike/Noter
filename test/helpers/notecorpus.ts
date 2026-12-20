@@ -13,8 +13,9 @@
  *   notes of five pages each, linking to each other, mostly text with
  *   some code, tables, pictures and embeds.
  */
-import { baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, projectBlock, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../../src/shared/document";
+import { baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../../src/shared/document";
 import { emptyDiagram, makeNode } from "../../src/shared/diagram";
+import { projectBlock } from "../../src/plugins/planner/planblock";
 import { addCard, boardBlock as newBoard } from "../../src/shared/kanban";
 import type { Block, BoardBlock, DocPage, ListBlock, NoterDoc } from "../../src/shared/types";
 

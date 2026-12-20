@@ -1,10 +1,25 @@
 import { emptyDiagram, fitCanvas } from "../../shared/diagram";
-import { projectBlock } from "../../plugins/planner/planblock";
-import { baseBlock, code, diagramBlock, emptyDoc, heading, list, paragraph, quote } from "../../shared/document";import { addCard, boardBlock, newSubtask } from "../../shared/kanban";
+import { baseBlock, code, diagramBlock, emptyDoc, heading, list, paragraph, quote } from "../../shared/document";
+import type { DocPage } from "../../shared/types";
+import { addCard, boardBlock, newSubtask } from "../../shared/kanban";
 import { pageLinkHtml as link } from "../../shared/links";
-import { schedule, starterProject } from "../../plugins/planner/project";
 import { page, props, recordPage, rows, tag } from "../../shared/templatekit";
 import { template } from "../templates";
+
+/**
+ * Pages plugins add to the practice note (`api.registerPracticePage`):
+ * the planner's launch schedule. Each is made fresh on every run.
+ */
+const extras: { title: string; build: () => DocPage }[] = [];
+
+export function registerPracticePage(title: string, build: () => DocPage): () => void {
+  const entry = { title, build };
+  extras.push(entry);
+  return () => {
+    const at = extras.indexOf(entry);
+    if (at !== -1) extras.splice(at, 1);
+  };
+}
 
 /** A fresh, unsaved copy on every run. Links point into this copy only. */
 export function practiceNote() {
@@ -38,16 +53,15 @@ export function practiceNote() {
   test.subtasks = [newSubtask("Send the first request", true), newSubtask("Retry with the same key"), newSubtask("Count the orders")];
   const tasks = page("Release board", [board]);
 
-  const project = starterProject("2027-01-04");
-  project.name = "Checkout launch";
-  const names = ["Discovery", "Confirm scope", "Map order flow", "Delivery", "Build checkout", "Run pilot", "Launch"];
-  project.tasks.forEach((task, i) => {
-    task.name = names[i]!;
-    task.percent = [0, 100, 100, 0, 60, 25, 0][i]!;
-  });
-  schedule(project);
-  const plan = page("Launch schedule", [projectBlock(project)]);
-  plan.orientation = "landscape";
+  const added: DocPage[] = [];
+  for (const extra of extras) {
+    try {
+      added.push(extra.build());
+    } catch (error) {
+      console.error(`practice page ${extra.title} failed`, error);
+    }
+  }
+  const plan = added[0];
 
   const decisions = page("Decision log", [baseBlock({ title: "Decisions", groupBy: "status" })]);
   const records = ([
@@ -68,12 +82,12 @@ export function practiceNote() {
       ["Workstream", "Owner", "Status", "Details"],
       ["Architecture", "Dan", tag("Complete", "green"), link(decisions)],
       ["Checkout", "Ana", tag("In progress", "blue"), link(tasks)],
-      ["Pilot", "Ana", tag("Planned", "orange"), link(plan)],
+      ["Pilot", "Ana", tag("Planned", "orange"), plan ? link(plan) : "Next month"],
     ]),
     heading("Before the pilot"),
     checklist,
     quote("What happens if I press Pay twice?", "Customer interview"),
   ]);
-  doc.pages = [brief, architecture, api, tasks, plan, decisions, ...records];
+  doc.pages = [brief, architecture, api, tasks, ...added, decisions, ...records];
   return doc;
 }

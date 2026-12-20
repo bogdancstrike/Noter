@@ -5,7 +5,9 @@
  */
 import { $, $$, boot, click, settle } from "../app";
 import { closeMenu } from "../../src/mainview/dom";
-import { file, paint, state, undo } from "../../src/mainview/state";
+import { paint, undo } from "../../src/mainview/state";
+import { state } from "../../src/plugins/planner/bridge";
+import { newPlan } from "../../src/plugins/planner/glue";
 import type { Project, ProjectTask } from "../../src/shared/types";
 import { plan } from "../../src/plugins/planner/plannerops";
 
@@ -14,7 +16,7 @@ export async function openPlan(example = true): Promise<Project> {
   await boot();
   closeMenu();
   document.getElementById("modal-root")!.innerHTML = "";
-  await file.newProject(example);
+  newPlan(example);
   await settle(2);
   return plan()!;
 }
@@ -105,5 +107,5 @@ export function undoAll(): void {
 /** Picks rows by name (the first is the cursor). */
 export function pickRows(...rows: string[]): void {
   state.plan.selection = rows.map(id);
-  paint("planner");
+  paint("modes");
 }

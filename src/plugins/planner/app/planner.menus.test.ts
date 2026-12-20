@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { state as ui } from "../bridge";
 import { $, $$, contextMenu, key, settle, until } from "../../../../test/app";
 import { choose, clearToasts, dialog, dialogButton, entry, id, lastToast, menuLabels, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
@@ -35,13 +36,13 @@ describe("a task row's menu", () => {
     expect(labels).not.toContain("Remove dependency");
     expect(entry("Paste after it").disabled).toBe(true);
     // Right-clicking a row picks it.
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
   });
 
   test("Open details, Rename and the inserts", () => {
     rowMenu("Design");
     choose("Open details");
-    expect(state.plan.details).toBe(true);
+    expect(ui.plan.details).toBe(true);
     rowMenu("Design");
     choose("Rename");
     expect(($(".pl-cell__edit") as HTMLInputElement).value).toBe("Design");
@@ -67,7 +68,7 @@ describe("a task row's menu", () => {
 
   test("a subtask goes into a folded summary and opens it", () => {
     project().view.collapsed = [id("Build")];
-    paint("planner");
+    paint("modes");
     rowMenu("Build");
     choose("Add subtask");
     expect(project().view.collapsed).toEqual([]);
@@ -158,10 +159,10 @@ describe("a task row's menu", () => {
     expect(task("Design").assignments.map((a) => a.resourceId)).not.toContain(project().resources[0]!.id);
     rowMenu("Design");
     choose("Assign", "Resources…");
-    expect(state.plan.tab).toBe("resources");
+    expect(ui.plan.tab).toBe("resources");
     project().resources = [];
-    state.plan.tab = "gantt";
-    paint("planner");
+    ui.plan.tab = "gantt";
+    paint("modes");
     rowMenu("Design");
     click(entry("Assign"));
     expect(entry("No resources yet").disabled).toBe(true);
@@ -182,7 +183,7 @@ describe("a task row's menu", () => {
     key("Enter", {}, input);
     await settle();
     expect(task("Review").links.find((l) => l.taskId === id("Agree the scope"))?.type).toBe("SS");
-    expect(state.plan.link).toBe(`${id("Agree the scope")}>${id("Review")}`);
+    expect(ui.plan.link).toBe(`${id("Agree the scope")}>${id("Review")}`);
     // Dismissed: nothing changes.
     rowMenu("Agree the scope");
     choose("Link to…", "Finish to finish (FF)");
@@ -228,7 +229,7 @@ describe("a task row's menu", () => {
     closeMenu();
     // A bar with one link: no "All of them".
     project().tasks.find((t) => t.name === "Design")!.links = [{ taskId: id("Agree the scope"), type: "FS", lag: 0 }];
-    paint("planner");
+    paint("modes");
     barMenu("Design");
     click(entry("Remove dependency"));
     expect(menuLabels()).toEqual(["From “Agree the scope”"]);
@@ -296,7 +297,7 @@ describe("a link's menu", () => {
 
   test("changes its type, opens its lag, or removes it", () => {
     linkMenu(10, 10, key());
-    expect(state.plan.link).toBe(key());
+    expect(ui.plan.link).toBe(key());
     expect($(".pop__group").textContent).toBe("“Do the work” → “Review”");
     expect(entry("Lag or lead…").textContent).toContain("+5d");
     choose("Type", "Finish to start (FS)");
@@ -332,12 +333,12 @@ describe("the empty sheet's menu", () => {
     expect(names().at(-1)).toBe("Design");
     emptyMenu(10, 10);
     choose("Select every task");
-    expect(state.plan.selection.length).toBe(project().tasks.length);
+    expect(ui.plan.selection.length).toBe(project().tasks.length);
   });
 
   test("zoom, today, the view switches and the views", () => {
     project().view.scale = "day";
-    paint("planner");
+    paint("modes");
     emptyMenu(10, 10);
     click(entry("Zoom"));
     expect(entry("Zoom in").disabled).toBe(true);
@@ -368,10 +369,10 @@ describe("the empty sheet's menu", () => {
     expect(entry("Baseline bars").disabled).toBe(true);
     closeMenu();
     key("Escape", {}, document.body);
-    const details = state.plan.details;
+    const details = ui.plan.details;
     emptyMenu(10, 10);
     choose("View", "Details panel");
-    expect(state.plan.details).toBe(!details);
+    expect(ui.plan.details).toBe(!details);
     emptyMenu(10, 10);
     choose("View", "Fold all");
     expect(project().view.collapsed.length).toBe(2);
@@ -380,9 +381,9 @@ describe("the empty sheet's menu", () => {
     expect(project().view.collapsed.length).toBe(0);
     emptyMenu(10, 10);
     choose("View", "Usage");
-    expect(state.plan.tab).toBe("usage");
-    state.plan.tab = "gantt";
-    paint("planner");
+    expect(ui.plan.tab).toBe("usage");
+    ui.plan.tab = "gantt";
+    paint("modes");
     project().tasks.find((t) => t.name === "Design")!.baseline = { start: "2030-01-01", finish: "2030-01-02", duration: 1 } as never;
     const baseline = project().view.baseline;
     emptyMenu(10, 10);
@@ -392,7 +393,7 @@ describe("the empty sheet's menu", () => {
 
   test("an empty plan cannot select all", () => {
     project().tasks = [];
-    paint("planner");
+    paint("modes");
     emptyMenu(10, 10);
     expect(entry("Select every task").disabled).toBe(true);
     closeMenu();
@@ -401,15 +402,15 @@ describe("the empty sheet's menu", () => {
 
 describe("menus with no plan, and from the keyboard", () => {
   test("nothing opens with the planner shut", () => {
-    const block = state.plan.blockId;
-    state.plan.blockId = null;
+    const block = ui.plan.blockId;
+    ui.plan.blockId = null;
     taskMenu(1, 1, "x");
     linkMenu(1, 1, "a>b");
     emptyMenu(1, 1);
     menuForPick();
     confirmRemove();
     expect($$(".pop").length).toBe(0);
-    state.plan.blockId = block;
+    ui.plan.blockId = block;
     taskMenu(1, 1, "missing");
     expect($$(".pop").length).toBe(0);
     pickRows();
@@ -423,8 +424,8 @@ describe("menus with no plan, and from the keyboard", () => {
     expect(menuLabels()[0]).toBe("Open details");
     closeMenu();
     project().view.collapsed = [id("Plan")];
-    paint("planner");
-    state.plan.selection = [id("Design")];
+    paint("modes");
+    ui.plan.selection = [id("Design")];
     menuForPick();
     expect(menuLabels()).toContain("New task");
     closeMenu();

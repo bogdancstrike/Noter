@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { state as ui } from "../bridge";
 import { $, $$, click, settle, type, until } from "../../../../test/app";
 import { clearToasts, dialog, dialogButton, id, lastToast, names, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
@@ -29,14 +30,14 @@ describe("the network diagram and the calendar", () => {
     expect($(".pl-paper").getAttribute("aria-label")).toContain("Network diagram of New project");
     const box = $(`.pl-paper [data-task="${id("Design")}"]`);
     box.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
     $(".pl-paper").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
     $(".pl-paper").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(state.plan.tab).toBe("network");
+    expect(ui.plan.tab).toBe("network");
     $(`.pl-paper [data-task="${id("Review")}"]`).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(state.plan.tab).toBe("gantt");
-    expect(state.plan.selection).toEqual([id("Review")]);
+    expect(ui.plan.tab).toBe("gantt");
+    expect(ui.plan.selection).toEqual([id("Review")]);
     tab("network");
     const on = project().view.critical;
     click($("#pl-critical"));
@@ -49,20 +50,20 @@ describe("the network diagram and the calendar", () => {
     const first = title();
     click($("#pl-month-next"));
     expect(title()).not.toBe(first);
-    expect(state.plan.month).toBeTruthy();
+    expect(ui.plan.month).toBeTruthy();
     click($("#pl-month-prev"));
     click($("#pl-month-prev"));
     click($("#pl-month-today"));
     const hit = $(".pl-paper [data-task]");
     hit.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(state.plan.selection).toEqual([hit.getAttribute("data-task")!]);
+    expect(ui.plan.selection).toEqual([hit.getAttribute("data-task")!]);
     $(".pl-paper").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
     $(".pl-paper").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(state.plan.tab).toBe("calendar");
+    expect(ui.plan.tab).toBe("calendar");
     const again = $(".pl-paper [data-task]");
     again.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(state.plan.tab).toBe("gantt");
+    expect(ui.plan.tab).toBe("gantt");
   });
 });
 
@@ -88,7 +89,7 @@ describe("the resource sheet and usage", () => {
     expect(rows()[0]!.textContent).toContain("Peak");
     // Dan on two tasks at once is over-allocated.
     task("Do the work").links = [];
-    paint("planner");
+    paint("modes");
     pickRows("Do the work");
     tab("resources");
     const dan = project().resources.find((r) => r.name === "Dan")!;
@@ -108,7 +109,7 @@ describe("the resource sheet and usage", () => {
     expect($$(".pl-usage__resource").length).toBe(2);
     expect($(".pl-hint").textContent).toContain("Hours of work per");
     // Over-allocated cells are marked once two tasks overlap.
-    state.plan.selection = [id("Do the work")];
+    ui.plan.selection = [id("Do the work")];
     unlinkSelected();
     expect($$(".pl-usage--over").length).toBeGreaterThan(0);
     click($("#pl-zoom-day"));
@@ -116,11 +117,11 @@ describe("the resource sheet and usage", () => {
     const go = $$(".pl-linkish").find((b) => b.textContent!.includes("Review"))!;
     expect(go.textContent).toContain("[50%]");
     click(go);
-    expect(state.plan.tab).toBe("gantt");
-    expect(state.plan.selection).toEqual([id("Review")]);
+    expect(ui.plan.tab).toBe("gantt");
+    expect(ui.plan.selection).toEqual([id("Review")]);
     project().resources = [];
     for (const t of project().tasks) t.assignments = [];
-    paint("planner");
+    paint("modes");
     tab("usage");
     expect($(".pl-empty").textContent).toContain("No resources yet");
     expect($(".pl-hint").textContent).toContain("4 tasks have nobody on them");
@@ -210,7 +211,7 @@ describe("the project and calendar sheet", () => {
     const button = (text: string) => $$(".pl-card button").find((b) => b.textContent === text)!;
     click(button("+ Copy of this"));
     expect(project().calendars.map((c) => c.name)).toEqual(["Standard copy"]);
-    expect(state.plan.calendar).toBe("Standard copy");
+    expect(ui.plan.calendar).toBe("Standard copy");
     click(button("+ 24 hours"));
     click(button("+ 24 hours"));
     expect(project().calendars.map((c) => c.name)).toEqual(["Standard copy", "24 Hours", "24 Hours 2"]);
@@ -226,7 +227,7 @@ describe("the project and calendar sheet", () => {
     expect(lastToast()).toBe("There is a calendar of that name already.");
     change($("#pl-c-name"), "Night shift");
     expect(task("Design").calendar).toBe("Night shift");
-    expect(state.plan.calendar).toBe("Night shift");
+    expect(ui.plan.calendar).toBe("Night shift");
     // Its days off and hours are its own.
     change($("#pl-holiday"), "2031-01-01");
     expect(project().calendars.find((c) => c.name === "Night shift")!.holidays).toEqual(["2031-01-01"]);
@@ -237,7 +238,7 @@ describe("the project and calendar sheet", () => {
     expect(project().calendars.map((c) => c.name)).not.toContain("Night shift");
     expect(task("Design").calendar).toBe("");
     click($$(".pl-chip").find((b) => b.textContent!.includes("(the plan's)"))!);
-    expect(state.plan.calendar).toBe("");
+    expect(ui.plan.calendar).toBe("");
     change($("#pl-c-name"), "Office");
     expect(project().calendar.name).toBe("Office");
   });
@@ -326,7 +327,7 @@ describe("the task form", () => {
     open("Design");
     const chip = $$(".pl-chip").find((b) => b.textContent!.includes("Do the work"))!;
     click(chip);
-    expect(state.plan.selection).toEqual([id("Do the work")]);
+    expect(ui.plan.selection).toEqual([id("Do the work")]);
   });
 
   test("resources: units, take off, assign by name", () => {
@@ -468,7 +469,7 @@ describe("recurring tasks", () => {
     click(dialogButton("Insert"));
     const summary = task("Stand-up");
     expect(summary.recurrence).toBeTruthy();
-    expect(state.plan.selection).toEqual([summary.id]);
+    expect(ui.plan.selection).toEqual([summary.id]);
     expect(children("Stand-up")).toBe(4);
     // The indicator says it repeats.
     expect($(`#pl-row-${summary.id} [data-field='mode']`).title).toMatch(/^Recurring: /);
@@ -515,12 +516,12 @@ describe("helpers the shell calls", () => {
     to = null;
     revealTask(id("Review"));
     expect(project().view.collapsed).toEqual([]);
-    expect(state.plan.selection).toEqual([id("Review")]);
+    expect(ui.plan.selection).toEqual([id("Review")]);
     expect(to).not.toBeNull();
     revealTask("missing");
     startEdit(id("Design"), "notes");
     expect(document.querySelector(".pl-cell__edit")).toBeNull();
-    exportPlanPicture(state.plan.blockId!);
+    exportPlanPicture(ui.plan.blockId!);
     expect(dialog()).toBeTruthy();
     expect(names().length).toBe(7);
   });

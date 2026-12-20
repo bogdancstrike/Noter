@@ -6,6 +6,7 @@
  * menu paste with its fallbacks.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../plugins/planner/bridge";
 import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
 import { Utils } from "../../test/fakes/electrobun-bun";
 import {
@@ -24,7 +25,7 @@ import {
 import { diagramBlock, embedBlock, heading, list, paragraph, quote, table } from "../shared/document";
 import { clipOfRows } from "../shared/clip";
 import { insertHereEntries } from "./editor";
-import { blockRange, clipboard, currentPage, pages, state, studio, planner, tablePick } from "./state";
+import { blockRange, clipboard, currentPage, pages, state, studio, tablePick } from "./state";
 import type { HeadingBlock, ListBlock, ParagraphBlock } from "../shared/types";
 
 let cmds: ReturnType<typeof recordCommands>;
@@ -43,7 +44,7 @@ beforeEach(async () => {
   blockRange.clear(false);
   tablePick.set(null, false);
   if (state.dia.blockId) studio.close();
-  if (state.plan.blockId) planner.close();
+  if (ui.plan.blockId) planner.close();
   document.getElementById("modal-root")!.replaceChildren();
 });
 

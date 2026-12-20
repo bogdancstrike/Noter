@@ -4,12 +4,13 @@
  * (planner.ts used to call `closest` on the document).
  */
 import { expect, spyOn, test } from "bun:test";
+import { state as ui } from "../bridge";
 import { openPlan, pickRows, project } from "../../../../test/helpers/planner";
-import { plannerOpen } from "../../../mainview/state";
+import { modeOpen } from "../../../mainview/state";
 
 test("Escape and Delete sent to the document are handled like keys with nothing focused", async () => {
   await openPlan(true);
-  expect(plannerOpen()).toBe(true);
+  expect(modeOpen()).toBe(true);
   const first = project().tasks[0]!.name;
   pickRows(first);
   // happy-dom reports an exception in a listener through console.error rather than throwing it.
@@ -27,5 +28,5 @@ test("Escape and Delete sent to the document are handled like keys with nothing 
   spy.mockRestore();
   window.removeEventListener("error", onError);
   expect(errors).toEqual([]);
-  expect(plannerOpen()).toBe(true);
+  expect(modeOpen()).toBe(true);
 });

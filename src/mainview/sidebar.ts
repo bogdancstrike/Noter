@@ -31,11 +31,10 @@
  * Under the page in front, its headings and drawings make an outline to
  * jump to, as before.
  */
-import { contextContributions } from "./menuregistry";
-import { projectBlock } from "../plugins/planner/planblock";
-import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";import { sameNote } from "../shared/itemref";
+import { contextContributions, menuAdditions } from "./menuregistry";
+import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";
+import { sameNote } from "../shared/itemref";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
-import { blankProject } from "../plugins/planner/project";
 import { iconSvg } from "../shared/icons";
 import { uiIcon } from "./uiicons";
 import { closeSettings } from "./settingsview";
@@ -328,25 +327,13 @@ export function addMenuEntries(parentId: string | null = null): MenuEntry[] {
       label: "More",
       icon: iconSvg("lucide:plus", 15),
       keywords: "project plan gantt daily journal",
+      // Kinds of page plugins add ("page.new": the planner's Project plan) come first.
       submenu: () => [
-        {
-          label: "Project plan",
-          hint: "Gantt: tasks, links, resources",
-          icon: iconSvg("lucide:calendar-clock", 15),
-          run: () => nameThen("Project plan", "Plan", (title) => pages.insert([planPage(title)], where)),
-        },
+        ...menuAdditions("page.new"),
         { label: "Daily note", hint: "Today's page under Journal", icon: iconSvg("lucide:notebook-pen", 15), run: () => openDailyNote() },
       ],
     },
   ];
-}
-
-/** A page holding a new project plan, printed landscape. */
-function planPage(title: string): DocPage {
-  const page = newPage(title, [projectBlock(blankProject(title))]);
-  page.orientation = "landscape";
-  page.showTitle = false;
-  return page;
 }
 
 /** Asks for a name, then runs `apply` with it. */

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { state as ui } from "./bridge";
 import { clearToasts, id, lastToast, names, openPlan, pickRows, project, task } from "../../../test/helpers/planner";
 import {
   addSubtask,
@@ -36,7 +37,7 @@ describe("the planner's pick and the app's one Selection", () => {
     pick(id("Review"), true);
     expect(selectionSource()).toBe("planner");
     expect(sharedTaskPick()).toEqual([id("Design"), id("Review")]);
-    expect(selection().every((ref) => ref.kind === "block" && ref.blockId === state.plan.blockId)).toBe(true);
+    expect(selection().every((ref) => ref.kind === "block" && ref.blockId === ui.plan.blockId)).toBe(true);
     // Painting again with the same pick copies nothing new.
     syncPlanPick();
     pick(id("Design"));
@@ -50,7 +51,7 @@ describe("the planner's pick and the app's one Selection", () => {
     expect(sharedTaskPick()).toEqual([id("Design")]);
     // Ctrl-click again takes it out.
     pick(id("Design"), true);
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
   });
 
   test("the Selection taken over elsewhere leaves the planner its cursor row", () => {
@@ -58,12 +59,12 @@ describe("the planner's pick and the app's one Selection", () => {
     pick(id("Review"), true);
     pick(id("Done"), true);
     selectShared([{ kind: "page", note: { path: null, noteId: "x" }, pageId: "p" } as never], { from: "explorer" as never, mode: "replace" });
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
     // Emptied by the bar's Done, from a pick of the planner's own tasks: still let go.
     pick(id("Review"), true);
-    expect(state.plan.selection.length).toBe(2);
+    expect(ui.plan.selection.length).toBe(2);
     clearSelection("app");
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
   });
 
   test("a change from elsewhere that still holds the plan's tasks keeps the pick", () => {
@@ -71,20 +72,20 @@ describe("the planner's pick and the app's one Selection", () => {
     pick(id("Review"), true);
     const refs = [...selection()];
     selectShared(refs, { from: "explorer" as never, mode: "replace" });
-    expect(state.plan.selection).toEqual([id("Design"), id("Review")]);
+    expect(ui.plan.selection).toEqual([id("Design"), id("Review")]);
   });
 
   test("Shift picks a run; with no anchor in sight it picks the one row", () => {
     pick(id("Agree the scope"));
     const visible = project().tasks.map((t) => t.id);
     selectRange(id("Review"), visible);
-    expect(state.plan.selection).toEqual([id("Agree the scope"), id("Design"), id("Build"), id("Do the work"), id("Review")]);
+    expect(ui.plan.selection).toEqual([id("Agree the scope"), id("Design"), id("Build"), id("Do the work"), id("Review")]);
     selectRange(id("Plan"), visible);
-    expect(state.plan.selection[0]).toBe(id("Agree the scope"));
-    expect(state.plan.selection).toContain(id("Plan"));
+    expect(ui.plan.selection[0]).toBe(id("Agree the scope"));
+    expect(ui.plan.selection).toContain(id("Plan"));
     pick(null);
     selectRange(id("Design"), visible);
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
     expect(selectedTask()?.name).toBe("Design");
   });
 });
@@ -117,7 +118,7 @@ describe("operations refused, or with nothing to do", () => {
   });
 
   test("nothing is done with no plan open", () => {
-    state.plan.blockId = null;
+    ui.plan.blockId = null;
     expect(change(() => {})).toBe(false);
     expect(placeRows(["a"], "b", "inside")).toBe(false);
     peekOpen("a");
@@ -164,7 +165,7 @@ describe("moving rows by index", () => {
     foldAll(false);
     expect(project().view.collapsed).toEqual([]);
     pickRows();
-    paint("planner");
+    paint("modes");
     expect(task("Plan")).toBeTruthy();
   });
 });

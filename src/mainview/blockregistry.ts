@@ -23,6 +23,8 @@ export interface BlockEditor {
   menu?(block: Block): MenuEntry[];
   /** Drawn edge to edge, without the sheet, when it is the only block of a page (a view kept as a page). */
   fullPage?: boolean;
+  /** What "open" does (a pick from the block picker, Enter on it): a full editor of its own (the planner). */
+  open?(block: Block): void;
 }
 
 /** One entry of the block picker (`/`, "+", Insert). */

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../bridge";
 import { $, $$, backend, click, key, settle, type, until } from "../../../../test/app";
 import { choose, clearToasts, dialog, dialogButton, entry, id, lastToast, menuLabels, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
-import { paint, planner, state } from "../../../mainview/state";
+import { paint, state } from "../../../mainview/state";
 import { setPlannerExport, setPlanPictureExport, toggleColumn } from "../planner";
 
 beforeEach(async () => {
@@ -25,7 +26,7 @@ describe("the planner's bar", () => {
     expect($("#pl-tab-gantt").getAttribute("aria-selected")).toBe("true");
     expect($(".pl-title__where").textContent).toContain("on ");
     // Picked on opening: the first task, and the sheet has the focus.
-    expect(state.plan.selection).toEqual([id("Plan")]);
+    expect(ui.plan.selection).toEqual([id("Plan")]);
     expect(button("pl-undo").disabled).toBe(true);
     expect(button("pl-discard").disabled).toBe(true);
     expect($("#pl-help kbd").textContent).toBe("F1");
@@ -78,7 +79,7 @@ describe("the planner's bar", () => {
     const sent: unknown[][] = [];
     setPlannerExport((format, blockId) => sent.push([format, blockId]));
     setPlanPictureExport((blockId, view, format) => sent.push([blockId, view, format]));
-    const block = state.plan.blockId!;
+    const block = ui.plan.blockId!;
     click(button("pl-export"));
     expect(button("pl-export").getAttribute("aria-expanded")).toBe("true");
     const labels = menuLabels();
@@ -165,18 +166,18 @@ describe("the planner's bar", () => {
     expect(bar.contains(document.activeElement)).toBe(true);
     key("q", {}, document.activeElement!);
     // A repaint remembers which button held the stop.
-    paint("planner");
+    paint("modes");
     expect($$("#pl-actions button[tabindex='0']").length).toBe(1);
   });
 
   test("opened on another view, the focus starts on its tab", () => {
-    const block = state.plan.blockId!;
-    state.plan.tab = "network";
+    const block = ui.plan.blockId!;
+    ui.plan.tab = "network";
     planner.close();
     planner.open(block);
     expect(document.activeElement!.id).toBe("pl-tab-network");
-    state.plan.tab = "gantt";
-    paint("planner");
+    ui.plan.tab = "gantt";
+    paint("modes");
   });
 
   test("a column choice outlives storage that will not take it", () => {
@@ -197,13 +198,13 @@ describe("the planner's bar", () => {
 
   test("the view tabs switch views and × closes the planner", () => {
     click($("#pl-tab-network"));
-    expect(state.plan.tab).toBe("network");
+    expect(ui.plan.tab).toBe("network");
     expect($("#planner-body").getAttribute("aria-labelledby")).toBe("pl-tab-network");
     click($("#pl-tab-network"));
-    expect(state.plan.tab).toBe("network");
+    expect(ui.plan.tab).toBe("network");
     click($("#pl-tab-gantt"));
     click(button("pl-done"));
-    expect(state.plan.blockId).toBeNull();
+    expect(ui.plan.blockId).toBeNull();
     expect($("#planner").hidden).toBe(true);
     expect($("#planner-bar").childElementCount).toBe(0);
   });
@@ -280,12 +281,12 @@ describe("the Gantt chart's toolbar", () => {
 
   test("Split arms the next click on a bar, and Escape disarms it", () => {
     click(button("pl-split"));
-    expect(state.plan.splitting).toBe(true);
+    expect(ui.plan.splitting).toBe(true);
     expect(document.body.classList.contains("planner-splitting")).toBe(true);
     expect(lastToast()).toContain("Click a bar");
     expect(button("pl-split").getAttribute("aria-pressed")).toBe("true");
     click(button("pl-split"));
-    expect(state.plan.splitting).toBe(false);
+    expect(ui.plan.splitting).toBe(false);
   });
 
   test("Delete asks first when subtasks would go, and deletes a lone task at once", () => {
@@ -357,7 +358,7 @@ describe("the Gantt chart's toolbar", () => {
     click(button("pl-outline"));
     choose("Fold selected");
     expect(project().view.collapsed).toEqual([id("Plan")]);
-    expect(state.plan.selection).toEqual([id("Plan")]);
+    expect(ui.plan.selection).toEqual([id("Plan")]);
     click(button("pl-outline"));
     choose("Unfold selected (all levels)");
     expect(project().view.collapsed).toEqual([]);
@@ -382,7 +383,7 @@ describe("the Gantt chart's toolbar", () => {
     const filter = $("#pl-filter") as HTMLInputElement;
     filter.value = "design";
     filter.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(state.plan.filter).toBe("design");
+    expect(ui.plan.filter).toBe("design");
     expect($$(".pl-row[data-task]").map((el) => el.dataset.task)).toContain(id("Design"));
     expect($$(".pl-addrow").length).toBe(0);
     const again = $("#pl-filter") as HTMLInputElement;
@@ -390,7 +391,7 @@ describe("the Gantt chart's toolbar", () => {
     again.dispatchEvent(new Event("input", { bubbles: true }));
     expect($(".pl-emptystate").textContent).toContain("No task matches “zzz”");
     click(button("pl-empty-clear"));
-    expect(state.plan.filter).toBe("");
+    expect(ui.plan.filter).toBe("");
     // Escape in the filter clears it too.
     const box = $("#pl-filter") as HTMLInputElement;
     box.value = "Rev";
@@ -398,7 +399,7 @@ describe("the Gantt chart's toolbar", () => {
     const live = $("#pl-filter") as HTMLInputElement;
     live.focus();
     key("Escape", {}, live);
-    expect(state.plan.filter).toBe("");
+    expect(ui.plan.filter).toBe("");
   });
 
   test("an empty plan offers its first task and milestone", async () => {
@@ -419,13 +420,13 @@ describe("the Gantt chart's toolbar", () => {
 
   test("Details shows the picked task's form and hides it again", () => {
     pickRows("Design");
-    const on = state.plan.details;
+    const on = ui.plan.details;
     click(button("pl-details-toggle"));
-    expect(state.plan.details).toBe(!on);
-    if (!state.plan.details) click(button("pl-details-toggle"));
+    expect(ui.plan.details).toBe(!on);
+    if (!ui.plan.details) click(button("pl-details-toggle"));
     expect($(".pl-details")).toBeTruthy();
     click(button("pl-details-close"));
-    expect(state.plan.details).toBe(false);
+    expect(ui.plan.details).toBe(false);
     expect(document.querySelector(".pl-details")).toBeNull();
   });
 
@@ -439,9 +440,9 @@ describe("the Gantt chart's toolbar", () => {
     const items = $$(".pl-legend__item");
     expect(items.map((el) => el.textContent)).toEqual(["Plan", "Build", "Done"]);
     project().view.collapsed = [id("Build")];
-    paint("planner");
+    paint("modes");
     click($$(".pl-legend__item")[1]!);
-    expect(state.plan.selection).toEqual([id("Build")]);
+    expect(ui.plan.selection).toEqual([id("Build")]);
   });
 });
 
@@ -469,7 +470,7 @@ describe("the task sheet", () => {
   test("the indicator column: manual, recurring, late and over-allocated", () => {
     const p = project();
     p.tasks.find((t) => t.name === "Agree the scope")!.mode = "manual";
-    paint("planner");
+    paint("modes");
     expect($("[data-field='mode']", row("Agree the scope")).title).toContain("Manually scheduled");
     // Both on Dan at once: over-allocated.
     pickRows("Do the work", "Design");
@@ -477,7 +478,7 @@ describe("the task sheet", () => {
     expect($("[data-field='mode']", row("Design")).title).toContain("Over-allocated: Dan has");
     // A deadline before the finish: late.
     task("Review").deadline = project().start;
-    paint("planner");
+    paint("modes");
     expect($("[data-field='mode']", row("Review")).getAttribute("aria-label")).toContain("Finishes after its deadline");
     expect($("[data-field='mode']", row("Build")).title).toBe("A task in here finishes after its deadline");
   });
@@ -511,7 +512,7 @@ describe("the task sheet", () => {
     edit.value = "Design it";
     key("Enter", {}, edit);
     expect(task("Design it")).toBeTruthy();
-    expect(state.plan.selection).toEqual([id("Build")]);
+    expect(ui.plan.selection).toEqual([id("Build")]);
     $("[data-field='percent']", row("Build")).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     edit = $(".pl-cell__edit") as HTMLInputElement;
     edit.value = "50";
@@ -642,12 +643,12 @@ describe("the task sheet", () => {
     const splitter = $(".pl-split:not(.pl-split--head)");
     splitter.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 100 }));
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 400 }));
-    expect(state.plan.gridWidth).toBeGreaterThanOrEqual(140);
-    expect($(".pl-main").style.gridTemplateColumns).toContain(`${state.plan.gridWidth}px`);
+    expect(ui.plan.gridWidth).toBeGreaterThanOrEqual(140);
+    expect($(".pl-main").style.gridTemplateColumns).toContain(`${ui.plan.gridWidth}px`);
     window.dispatchEvent(new MouseEvent("mouseup", {}));
-    const width = state.plan.gridWidth;
+    const width = ui.plan.gridWidth;
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 10 }));
-    expect(state.plan.gridWidth).toBe(width);
+    expect(ui.plan.gridWidth).toBe(width);
   });
 
   test("the wheel over the sheet scrolls the chart; the sheet's scroll moves its head", () => {

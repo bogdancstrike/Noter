@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { state as ui } from "../bridge";
 import { $, $$ } from "../../../../test/app";
 import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
@@ -50,14 +51,14 @@ describe("pointer work on the chart's bars", () => {
   test("a press on the chart off the bars picks the row there; Ctrl adds to the pick", () => {
     const y = rowY("Design");
     down(svg(), 2, y);
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
     down(svg(), 2, rowY("Review"), { ctrlKey: true });
-    expect(state.plan.selection).toEqual([id("Design"), id("Review")]);
+    expect(ui.plan.selection).toEqual([id("Design"), id("Review")]);
     down(svg(), 2, 100000);
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
     // Only the main button.
     down(svg(), 2, y, { button: 2 });
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
   });
 
   test("a click on a bar picks its task without moving it", () => {
@@ -67,7 +68,7 @@ describe("pointer work on the chart's bars", () => {
     down(bar, b.x + b.w / 2, b.y + 2);
     moveTo(b.x + b.w / 2 + 1, b.y + 2);
     up(b.x + b.w / 2 + 1, b.y + 2, { ctrlKey: true });
-    expect(state.plan.selection).toContain(id("Design"));
+    expect(ui.plan.selection).toContain(id("Design"));
     expect(task("Design").start).toBe(before);
   });
 
@@ -135,9 +136,9 @@ describe("pointer work on the chart's bars", () => {
     expect(svg().querySelector("line[stroke-dasharray]")).toBeTruthy();
     up(b.x + 40, rowY("Review"));
     expect(task("Review").links.map((l) => l.taskId)).toContain(id("Agree the scope"));
-    expect(state.plan.link).toBe(`${id("Agree the scope")}>${id("Review")}`);
+    expect(ui.plan.link).toBe(`${id("Agree the scope")}>${id("Review")}`);
     // The picked link is drawn thicker.
-    const hit = $(`[data-link="${state.plan.link}"]`);
+    const hit = $(`[data-link="${ui.plan.link}"]`);
     expect(hit.previousElementSibling!.getAttribute("stroke-width")).toBe("2.6");
   });
 
@@ -152,17 +153,17 @@ describe("pointer work on the chart's bars", () => {
   });
 
   test("with Split armed, a click on a bar puts a pause there", () => {
-    state.plan.splitting = true;
-    paint("planner");
+    ui.plan.splitting = true;
+    paint("modes");
     const bar = part("Do the work", "bar");
     const b = box(bar);
     down(bar, b.x + b.w / 2, b.y + 2);
-    expect(state.plan.splitting).toBe(false);
+    expect(ui.plan.splitting).toBe(false);
     expect(task("Do the work").splits.length).toBe(1);
     // At the day zoom the pause is half a day.
     project().view.scale = "day";
-    state.plan.splitting = true;
-    paint("planner");
+    ui.plan.splitting = true;
+    paint("modes");
     const again = part("Design", "bar");
     const c = box(again);
     down(again, c.x + c.w / 2, c.y + 2);
@@ -172,7 +173,7 @@ describe("pointer work on the chart's bars", () => {
   test("a press on a link picks it", () => {
     const hit = svg().querySelector("[data-link]")!;
     down(hit, 0, 0);
-    expect(state.plan.link).toBe(hit.getAttribute("data-link"));
+    expect(ui.plan.link).toBe(hit.getAttribute("data-link"));
   });
 });
 
@@ -197,16 +198,16 @@ describe("the chart's right-click, double-click and hover", () => {
   });
 
   test("double-click a bar for its form, a link for its dialog", () => {
-    state.plan.details = false;
+    ui.plan.details = false;
     const bar = part("Review", "bar");
     bar.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(state.plan.details).toBe(true);
-    expect(state.plan.selection).toEqual([id("Review")]);
+    expect(ui.plan.details).toBe(true);
+    expect(ui.plan.selection).toEqual([id("Review")]);
     expect(document.activeElement!.id).toBe("pl-d-name");
     svg().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 2, clientY: 100000 }));
-    expect(state.plan.selection).toEqual([id("Review")]);
+    expect(ui.plan.selection).toEqual([id("Review")]);
     svg().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 2, clientY: rowY("Design") }));
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
     const link = svg().querySelector(`[data-link="${id("Design")}>${id("Do the work")}"]`)!;
     link.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     expect(dialog().textContent).toContain("Task dependency");
@@ -217,7 +218,7 @@ describe("the chart's right-click, double-click and hover", () => {
     const tipText = () => $(".pl-tip").textContent ?? "";
     task("Review").mode = "manual";
     task("Review").deadline = project().start;
-    paint("planner");
+    paint("modes");
     part("Review", "bar").dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 10, clientY: 10 }));
     expect(tipText()).toContain("Review");
     expect(tipText()).toContain("manual");
@@ -280,11 +281,11 @@ function click(el: Element): void {
 describe("the bar's rows and the tooltip", () => {
   test("picking a link and pressing Delete removes it", () => {
     pickRows();
-    state.plan.link = `${id("Design")}>${id("Do the work")}`;
-    paint("planner");
+    ui.plan.link = `${id("Design")}>${id("Do the work")}`;
+    paint("modes");
     document.body.focus();
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
     expect(task("Do the work").links).toEqual([]);
-    expect(state.plan.link).toBeNull();
+    expect(ui.plan.link).toBeNull();
   });
 });

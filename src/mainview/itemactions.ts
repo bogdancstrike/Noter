@@ -13,7 +13,7 @@
  *     Copy link to the card/task  a `noter-ref:` link Reveal opens
  *     Export the card…/task…      the item as a page, its linked pages under it
  *     Export the shapes…/elements… a picture of just them, Markdown beside it (pictureexport.ts);
- * - the planner's item revealer: Reveal on a task opens the plan at it;
+ * - (the planner plugin registers its own revealer: Reveal on a task opens the plan at it);
  * - palette commands: "Go to a card or task…" (every open note) and
  *   "Show the links of this page's cards and tasks in the graph";
  * - helpers features use for their menus: `itemRefOf` and
@@ -38,7 +38,7 @@ import { activeNoteKey, currentContext, noteKeyOf, refTitle, sessionFor } from "
 import { installCanvasItems } from "./canvaspage";
 import { registerItemReveal, reveal } from "./reveal";
 import { isSelected, onSelection, select, selection, type Surface } from "./selection";
-import { allNotes, paint, planner, rpc, state, type Session } from "./state";
+import { allNotes, paint, rpc, state, type Session } from "./state";
 import { itemExportDoc, itemPage } from "../shared/itemexport";
 import { subtree } from "../shared/pagetree";
 import type { DocPage } from "../shared/types";
@@ -328,24 +328,6 @@ async function copyItemLinks(refs: ItemRef[]): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ *
- * The planner: Reveal on a task opens the plan at it
- * ------------------------------------------------------------------ */
-
-function revealTask(blockId: string, item: string): boolean {
-  const site = findBlock(state.doc, blockId);
-  if (!site || site.block.kind !== "project" || !site.block.project.tasks.some((task) => task.id === item)) return false;
-  if (state.plan.blockId !== blockId) planner.open(blockId);
-  state.plan.selection = [item];
-  state.plan.filter = "";
-  paint("planner");
-  requestAnimationFrame(() => {
-    const row = document.querySelector<HTMLElement>(`#planner [data-task="${CSS.escape(item)}"]`);
-    row?.scrollIntoView({ block: "center" });
-  });
-  return true;
-}
-
-/* ------------------------------------------------------------------ *
  * Palette: go to a card or task
  * ------------------------------------------------------------------ */
 
@@ -582,7 +564,6 @@ export function installItemActions(): void {
     run: (ctx) => copyItemLinks(ctx.selection),
   });
 
-  registerItemReveal("project", revealTask);
   // A drawing's element: the drawing opens with it picked and in view (canvaspage.ts).
   installCanvasItems();
 

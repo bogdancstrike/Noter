@@ -356,7 +356,7 @@ function choose(entry: MenuEntry): void {
 let liveRegion: HTMLElement | null = null;
 
 /** Says `text` to a screen reader, for menus that leave the focus in a text field. */
-function announce(text: string): void {
+function announceNow(text: string): void {
   if (!liveRegion || !liveRegion.isConnected) {
     liveRegion = h("div.sr-only", {
       "aria-live": "polite",
@@ -512,7 +512,7 @@ function setActive(menu: OpenMenu, index: number, scroll = false): void {
     if (document.activeElement !== item.el) item.el.focus({ preventScroll: true });
   } else {
     menu.pop.setAttribute("aria-activedescendant", item.el.id);
-    announce(item.entry.label ?? "");
+    announceNow(item.entry.label ?? "");
   }
   if (scroll) item.el.scrollIntoView({ block: "nearest" });
   showPreview(menu, item);
@@ -933,4 +933,19 @@ export function isSecondClick(key: string, within = 450): boolean {
   const second = lastClick.key === key && now - lastClick.at < within;
   lastClick = second ? { key: "", at: 0 } : { key, at: now };
   return second;
+}
+
+/**
+ * Says something to a screen reader: one polite live region for the
+ * app's announcements (comments, the planner's moves), made once.
+ */
+export function announce(text: string): void {
+  let live = document.getElementById("pl-live");
+  if (!live) {
+    live = h("div.sr-only", { id: "pl-live", role: "status", "aria-live": "polite" });
+    document.body.appendChild(live);
+  }
+  // Emptied first, so the same words twice are still read out.
+  live.textContent = "";
+  window.setTimeout(() => live && (live.textContent = text), 30);
 }

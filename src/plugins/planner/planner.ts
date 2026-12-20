@@ -11,7 +11,6 @@ import {
 } from "./gantt";
 import { iconSvg } from "../../shared/icons";
 import { dayRules } from "./datecal";
-import { closeDatePicker, dateField, focusDatePicker, openDatePicker } from "../../mainview/datepicker";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "./planviews";
 import type { PlanView } from "./pictures";
 import { hoursLabel, overallocatedTasks, resourceUsage } from "./usage";
@@ -55,7 +54,6 @@ import {
   type ProjectTask,
   type Recurrence,
 } from "../../shared/types";
-import { clear, closeMenu, h, menu, menuAt, modal, select, toast, type MenuEntry } from "../../mainview/dom";
 import { inkOn } from "../../shared/personalize";
 import {
   addResource,
@@ -105,7 +103,30 @@ import {
   unlinkSelected,
   type TaskField,
 } from "./plannerops";
-import { canRedo, canUndo, file, paint, planner, redo, state, undo, type PlannerTab } from "../../mainview/state";
+import {
+  canRedo,
+  canUndo,
+  clear,
+  closeDatePicker,
+  closeMenu,
+  dateField,
+  file,
+  focusDatePicker,
+  h,
+  menu,
+  menuAt,
+  modal,
+  openDatePicker,
+  paint,
+  planner,
+  redo,
+  select,
+  state,
+  toast,
+  undo,
+  type MenuEntry,
+  type PlannerTab,
+} from "./bridge";
 import { startRowDrag } from "./plannerdrag";
 import { columnMenu, confirmRemove, emptyMenu, linkMenu, menuForPick, taskMenu } from "./plannermenus";
 
@@ -614,7 +635,7 @@ function barActions(): HTMLElement {
     label: "Discard changes",
     hint: "Go back to the plan as it was last saved (or opened)",
     disabled: !state.dirty,
-    run: () => discardDialog(),
+    run: () => file.revert(),
   };
   // Folded away on a narrow planner: all of it is in More, before Done.
   const more = moreTool("pl-bar-more", "Undo, redo, save, export and the shortcuts", () => [
@@ -3098,25 +3119,3 @@ function usageView(project: Project): HTMLElement {
   );
 }
 
-/** Asks before throwing changes away; the browser's confirm() does not show here. */
-export function discardDialog(): void {
-  modal("Discard changes?", (close) => [
-    h(
-      "div.modal__body",
-      {},
-      h("p", { text: "Everything changed since the plan was last saved (or opened) goes. Undo brings it back if you change your mind." }),
-    ),
-    h(
-      "div.modal__foot",
-      {},
-      h("button.btn.btn--quiet", { text: "Keep my changes", onClick: close }),
-      h("button.btn.btn--danger", {
-        text: "Discard changes",
-        onClick: () => {
-          close();
-          file.revert();
-        },
-      }),
-    ),
-  ]);
-}

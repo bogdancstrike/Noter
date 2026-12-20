@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, jest, test } from "bun:test";
+import { state as ui, planner, announce } from "../bridge";
 import { $, $$, settle, until } from "../../../../test/app";
 import { clearToasts, id, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
-import { paint, planner, state } from "../../../mainview/state";
-import { announce } from "../plannerdrag";
+import { paint, state } from "../../../mainview/state";
+
 
 /**
  * Rows have no layout in happy-dom: every row's box starts at 0 and its
@@ -55,13 +56,13 @@ describe("pressing a row", () => {
   test("a click picks it; Ctrl adds to the pick; Shift picks a run", () => {
     press("Design");
     release(yOver("Design", 0.5));
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
     press("Review");
     release(yOver("Review", 0.5), { ctrlKey: true });
-    expect(state.plan.selection).toEqual([id("Design"), id("Review")]);
+    expect(ui.plan.selection).toEqual([id("Design"), id("Review")]);
     press("Agree the scope");
     release(yOver("Agree the scope", 0.5), { shiftKey: true });
-    expect(state.plan.selection).toEqual([id("Design"), id("Agree the scope")]);
+    expect(ui.plan.selection).toEqual([id("Design"), id("Agree the scope")]);
   });
 
   test("only the main button, not a double press, not on the caret or while editing", () => {
@@ -72,7 +73,7 @@ describe("pressing a row", () => {
     release(0);
     pointer("pointerdown", $(".pl-caret", row("Plan")), 100, 0);
     release(0);
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
   });
 
   test("a small wobble is still a click", () => {
@@ -80,7 +81,7 @@ describe("pressing a row", () => {
     moveTo(yOver("Design", 0.5) + 2);
     expect(document.body.classList.contains("pl-dragging")).toBe(false);
     release(yOver("Design", 0.5) + 2);
-    expect(state.plan.selection).toEqual([id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Design")]);
   });
 });
 
@@ -137,7 +138,7 @@ describe("dragging rows", () => {
   test("after a summary with its subtree, the line goes under its last row", () => {
     pickRows("Done");
     project().tasks = project().tasks.filter((t) => t.name !== "Done");
-    paint("planner");
+    paint("modes");
     press("Agree the scope");
     moveTo(visible().length * H + 40);
     expect(pill()).toBe("After “Build”");
@@ -199,7 +200,7 @@ describe("dragging rows", () => {
     jest.useFakeTimers();
     try {
       project().view.collapsed = [id("Build")];
-      paint("planner");
+      paint("modes");
       press("Agree the scope");
       moveTo(yOver("Build", 0.5));
       expect(pill()).toBe("Into “Build”");
@@ -210,7 +211,7 @@ describe("dragging rows", () => {
       expect($(".pl-sheet .pl-drop")).toBeTruthy();
       // Moving off before it opens forgets the wait.
       project().view.collapsed = [id("Build")];
-      paint("planner");
+      paint("modes");
       moveTo(yOver("Build", 0.5));
       moveTo(yOver("Done", 0.1));
       jest.advanceTimersByTime(700);
@@ -241,12 +242,12 @@ describe("dragging rows", () => {
   });
 
   test("a press with no plan open does nothing", () => {
-    const before = state.plan.selection;
+    const before = ui.plan.selection;
     const r = row("Design");
-    state.plan.blockId = null;
+    ui.plan.blockId = null;
     pointer("pointerdown", $("[data-field='name']", r), 100, 0);
     release(0);
-    expect(state.plan.selection).toBe(before);
+    expect(ui.plan.selection).toBe(before);
   });
 });
 

@@ -8,6 +8,7 @@
  * plain buttons.
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../../plugins/planner/bridge";
 import { projectBlock } from "../../plugins/planner/planblock";
 import { $, $$, backend, boot, click, key, settle, until } from "../../../test/app";
 import { dialogs, windowCalls } from "../../../test/fakes/electrobun-bun";
@@ -28,7 +29,7 @@ import {
 } from "../../../test/helpers/shell";
 import { diagramBlock, paragraph, sequenceBlock, table } from "../../shared/document";import { starterProject } from "../../plugins/planner/project";
 import { settings } from "../settings";
-import { blockRange, blocks, canUndo, currentPage, file, paint, pages, planner, state, studio, tablePick, tabs } from "../state";
+import { blockRange, blocks, canUndo, currentPage, file, paint, pages, state, studio, tablePick, tabs } from "../state";
 import type { Block } from "../../shared/types";
 
 beforeAll(boot);
@@ -152,10 +153,10 @@ describe("File", () => {
     menuPath("File", "New", "Today's daily note");
     await until(() => state.doc.pages.length > pagesBefore || tabs.list().length > 1);
     menuPath("File", "New", "Project plan");
-    await until(() => !!state.plan.blockId);
+    await until(() => !!ui.plan.blockId);
     planner.close();
     menuPath("File", "New", "Project plan from an example");
-    await until(() => !!state.plan.blockId);
+    await until(() => !!ui.plan.blockId);
     planner.close();
     touch();
     const tabsBefore = tabs.list().length;
@@ -580,7 +581,7 @@ describe("Insert", () => {
       menuPath("Insert", label);
       await settle();
       if (state.dia.blockId) studio.close();
-      if (state.plan.blockId) planner.close();
+      if (ui.plan.blockId) planner.close();
     }
     // Nine blocks, and the line a divider leaves to write in under it.
     expect(currentPage().blocks.length).toBe(11);
@@ -680,7 +681,7 @@ describe("Project", () => {
     ]);
     closeMenus();
     menuPath("Project", "New project plan in this note");
-    expect(state.plan.blockId).toBeTruthy();
+    expect(ui.plan.blockId).toBeTruthy();
     planner.close();
     backend.on("openProject", () => ({ cancelled: true, message: "" }));
     menuPath("Project", "Open a Microsoft Project file (.mpp, .xml) …");
@@ -689,7 +690,7 @@ describe("Project", () => {
     await settle();
     for (const label of ["New project plan", "New project plan from an example"]) {
       menuPath("Project", label);
-      await until(() => !!state.plan.blockId);
+      await until(() => !!ui.plan.blockId);
       planner.close();
     }
   });
@@ -727,7 +728,7 @@ describe("Project", () => {
     expect(labels(pop)).toContain("Open the planner: Alpha");
     closeMenus();
     menuPath("Project", "Open the planner: Alpha");
-    expect(state.plan.blockId).toBe(p.id);
+    expect(ui.plan.blockId).toBe(p.id);
     planner.close();
     for (const [label, title] of [
       ["Save as MS Project XML (opens in Microsoft Project) …", "Save note as"],

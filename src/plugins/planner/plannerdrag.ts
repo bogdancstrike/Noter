@@ -1,8 +1,8 @@
 import { visibleTasks } from "./gantt";
 import { canPlaceTask, movingIds, type TaskPlacement } from "./projecttree";
-import { h } from "../../mainview/dom";
+import { announce, h } from "./bridge";
 import { peekOpen, placeRows, plan, select as pick, selectRange } from "./plannerops";
-import { state } from "../../mainview/state";
+import { state } from "./bridge";
 
 /**
  * Dragging rows in the planner's task sheet: the same language as the
@@ -36,17 +36,6 @@ interface Drop {
   ok: boolean;
 }
 
-/** One polite live region for the planner's announcements, made once. */
-export function announce(text: string): void {
-  let live = document.getElementById("pl-live");
-  if (!live) {
-    live = h("div.pl-sr", { id: "pl-live", role: "status", "aria-live": "polite" });
-    document.body.appendChild(live);
-  }
-  // Emptied first, so the same words twice are still read out.
-  live.textContent = "";
-  window.setTimeout(() => live && (live.textContent = text), 30);
-}
 
 const nameOf = (id: string) => plan()?.tasks.find((task) => task.id === id)?.name || "(unnamed)";
 

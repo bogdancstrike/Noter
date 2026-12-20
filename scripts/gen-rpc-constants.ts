@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { BUILTIN_PRESETS, DEFAULT_PRESET_ID, EXPORT_FONTS, LOGO_MAX_CHARS, PRESET_FORMATS, THEME_IDS, presetFromTheme } from "../src/shared/exportpresets";
 import { DEFAULT_LOOK, FONTS, SCHEMES } from "../src/shared/personalize";
 import { FILE_EXT, NOTER_EXT, THEME_PREFERENCES } from "../src/shared/types";
-import { PROJECT_EXTENSIONS } from "../src/bun/projectfiles";
+import { PROJECT_EXTENSIONS } from "../src/plugins/planner/extensions";
 
 export const CONSTANTS_PATH = join(import.meta.dir, "..", "native", "src", "rpc", "constants.json");
 

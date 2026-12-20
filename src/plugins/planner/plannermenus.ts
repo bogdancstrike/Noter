@@ -3,8 +3,7 @@ import { iconSvg } from "../../shared/icons";
 import { DEFAULT_PRIORITY, formatResources, outline, subtreeIds } from "./project";
 import { rootIndexes } from "./projecttree";
 import { GANTT_SCALES, LINK_TYPES, LINK_TYPE_LABEL, type LinkType, type Project, type ProjectTask } from "../../shared/types";
-import { quickPick } from "../../mainview/commandpalette";
-import { h, menuAt, modal, type MenuEntry } from "../../mainview/dom";
+import { h, itemRefOf, menuAt, modal, paint, platformMenu, quickPick, state, type MenuEntry, type PlannerTab } from "./bridge";
 import {
   COLUMNS,
   columnShown,
@@ -50,8 +49,6 @@ import {
   unlink,
   unlinkSelected,
 } from "./plannerops";
-import { paint, state, type PlannerTab } from "../../mainview/state";
-import { itemRefOf, platformMenu } from "../../mainview/itemactions";
 
 /**
  * The planner's right-click menus: a task (or several), a bar, a link,

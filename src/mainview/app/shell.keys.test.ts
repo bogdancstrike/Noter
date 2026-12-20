@@ -6,6 +6,7 @@
  * (?, Delete and Escape on a pick, Shift ↑↓ to grow a run of blocks).
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../../plugins/planner/bridge";
 import { projectBlock } from "../../plugins/planner/planblock";
 import { $, $$, backend, boot, key, settle, until } from "../../../test/app";
 import { dialogs } from "../../../test/fakes/electrobun-bun";
@@ -13,7 +14,7 @@ import { closeDialogs, closeMenus, dialog, resetShell, topDialog } from "../../.
 import { selectText } from "../../../test/helpers/editor";
 import { diagramBlock, paragraph, table } from "../../shared/document";import { starterProject } from "../../plugins/planner/project";
 import { settings } from "../settings";
-import { blockRange, blocks, clipboard, currentPage, file, paint, planner, state, studio, tablePick, tabs } from "../state";
+import { blockRange, blocks, clipboard, currentPage, file, paint, state, studio, tablePick, tabs } from "../state";
 import type { Block, DiagramBlock } from "../../shared/types";
 
 beforeAll(boot);
@@ -108,7 +109,7 @@ describe("notes", () => {
     press("d", { ctrl: true, alt: true });
     await until(() => state.doc.pages.length > pagesBefore || tabs.list().length > 1);
     press("n", { ctrl: true, shift: true });
-    await until(() => !!state.plan.blockId);
+    await until(() => !!ui.plan.blockId);
     planner.close();
   });
 });

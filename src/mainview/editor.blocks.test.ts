@@ -5,6 +5,7 @@
  * through its own buttons, fields and keys.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../plugins/planner/bridge";
 import { projectBlock } from "../plugins/planner/planblock";
 import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
 import {
@@ -23,7 +24,7 @@ import {
 import { code, contents, contentsEntry, cover, coverField, diagramBlock, image, list, paragraph, table } from "../shared/document";import { clipOfRows } from "../shared/clip";
 import { starterProject as exampleProject } from "../plugins/planner/project";
 import { readPicture } from "./editor";
-import { blockRange, canUndo, clipboard, currentPage, state, studio, planner, tablePick, undo } from "./state";
+import { blockRange, canUndo, clipboard, currentPage, state, studio, tablePick, undo } from "./state";
 import type { ListBlock, TableBlock } from "../shared/types";
 
 let cmds: ReturnType<typeof recordCommands>;
@@ -41,7 +42,7 @@ beforeEach(async () => {
   await clearToasts();
   tablePick.set(null, false);
   if (state.dia.blockId) studio.close();
-  if (state.plan.blockId) planner.close();
+  if (ui.plan.blockId) planner.close();
 });
 
 function cellsOf(block: TableBlock): string[][] {
@@ -477,11 +478,11 @@ describe("plans", () => {
     // A click elsewhere in the chart folds nothing.
     chart.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     $(`[data-block="${b!.id}"] .plan__chart`).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(state.plan.blockId).toBe(b!.id);
+    expect(ui.plan.blockId).toBe(b!.id);
     planner.close();
     await page(p);
     click($(`[data-block="${b!.id}"] .dgm__bar .btn--primary`));
-    expect(state.plan.blockId).toBe(b!.id);
+    expect(ui.plan.blockId).toBe(b!.id);
     planner.close();
     await page(p);
     const before = document.querySelectorAll("#modal-root .modal").length;

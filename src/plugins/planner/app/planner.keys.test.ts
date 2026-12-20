@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { state as ui } from "../bridge";
 import { $, $$, key, settle } from "../../../../test/app";
 import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, names, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
@@ -36,20 +37,20 @@ describe("the planner's keys on the task sheet", () => {
   test("the arrows walk the rows, Shift extends, Home and End jump", () => {
     pickRows("Plan");
     press("ArrowDown");
-    expect(state.plan.selection).toEqual([id("Agree the scope")]);
+    expect(ui.plan.selection).toEqual([id("Agree the scope")]);
     press("ArrowDown", { shift: true });
-    expect(state.plan.selection).toEqual([id("Agree the scope"), id("Design")]);
+    expect(ui.plan.selection).toEqual([id("Agree the scope"), id("Design")]);
     press("End");
-    expect(state.plan.selection).toEqual([id("Done")]);
+    expect(ui.plan.selection).toEqual([id("Done")]);
     press("ArrowDown");
-    expect(state.plan.selection).toEqual([id("Done")]);
+    expect(ui.plan.selection).toEqual([id("Done")]);
     press("Home");
-    expect(state.plan.selection).toEqual([id("Plan")]);
+    expect(ui.plan.selection).toEqual([id("Plan")]);
     press("ArrowUp");
-    expect(state.plan.selection).toEqual([id("Plan")]);
+    expect(ui.plan.selection).toEqual([id("Plan")]);
     pickRows();
     press("ArrowUp");
-    expect(state.plan.selection).toEqual([id("Plan")]);
+    expect(ui.plan.selection).toEqual([id("Plan")]);
     // A row out of sight is scrolled to.
     $(".pl-cbody").scrollTop = 1000;
     press("End");
@@ -59,13 +60,13 @@ describe("the planner's keys on the task sheet", () => {
   });
 
   test("with no rows the arrows and Home do nothing", () => {
-    state.plan.filter = "zzz";
-    paint("planner");
+    ui.plan.filter = "zzz";
+    paint("modes");
     expect(press("ArrowDown")).toBe(true);
     expect(press("Home")).toBe(true);
-    expect(state.plan.selection.length).toBeLessThanOrEqual(1);
-    state.plan.filter = "";
-    paint("planner");
+    expect(ui.plan.selection.length).toBeLessThanOrEqual(1);
+    ui.plan.filter = "";
+    paint("modes");
   });
 
   test("Insert adds a task, Shift Insert a milestone", () => {
@@ -115,17 +116,17 @@ describe("the planner's keys on the task sheet", () => {
   });
 
   test("Escape lets go of the split tool, then the link, then the pick, then the planner", () => {
-    state.plan.splitting = true;
-    state.plan.link = `${id("Design")}>${id("Do the work")}`;
+    ui.plan.splitting = true;
+    ui.plan.link = `${id("Design")}>${id("Do the work")}`;
     pickRows("Design");
     press("Escape");
-    expect(state.plan.splitting).toBe(false);
+    expect(ui.plan.splitting).toBe(false);
     press("Escape");
-    expect(state.plan.link).toBeNull();
+    expect(ui.plan.link).toBeNull();
     press("Escape");
-    expect(state.plan.selection).toEqual([]);
+    expect(ui.plan.selection).toEqual([]);
     press("Escape");
-    expect(state.plan.blockId).toBeNull();
+    expect(ui.plan.blockId).toBeNull();
   });
 
   test("Alt ← and → fold and unfold the picked summary", () => {
@@ -180,8 +181,8 @@ describe("the planner's keys on the task sheet", () => {
     press("F2", { ctrl: true, shift: true });
     expect(task("Done").links.map((l) => l.taskId)).not.toContain(id("Agree the scope"));
     press("a", { ctrl: true });
-    expect(state.plan.selection).toEqual(visibleRows());
-    expect(state.plan.selection.length).toBe(7);
+    expect(ui.plan.selection).toEqual(visibleRows());
+    expect(ui.plan.selection.length).toBe(7);
   });
 
   test("Ctrl D duplicates, Ctrl C and V copy and paste, Ctrl X cuts", () => {
@@ -209,7 +210,7 @@ describe("the planner's keys on the task sheet", () => {
   test("Ctrl + and Ctrl − zoom the chart through its scales", () => {
     const scale = () => project().view.scale;
     project().view.scale = "week";
-    paint("planner");
+    paint("modes");
     press("-", { ctrl: true });
     expect(scale()).toBe("month");
     press("-", { ctrl: true });
@@ -222,11 +223,11 @@ describe("the planner's keys on the task sheet", () => {
   });
 
   test("Ctrl F goes to the filter, from any view", () => {
-    state.plan.tab = "network";
-    paint("planner");
+    ui.plan.tab = "network";
+    paint("modes");
     document.body.focus();
     key("f", { ctrl: true }, document.body);
-    expect(state.plan.tab as string).toBe("gantt");
+    expect(ui.plan.tab as string).toBe("gantt");
     expect(document.activeElement!.id).toBe("pl-filter");
     // Typing in the filter is not the planner's.
     expect(plannerKey(new KeyboardEvent("keydown", { key: "a" }), true)).toBe(false);
@@ -258,15 +259,15 @@ describe("the planner's keys on the task sheet", () => {
   });
 
   test("keys with no plan open are nobody's here", () => {
-    state.plan.blockId = null;
+    ui.plan.blockId = null;
     expect(plannerKey(new KeyboardEvent("keydown", { key: "Insert" }), false)).toBe(false);
   });
 
   test("a key the planner does not know is left alone", () => {
     pickRows("Design");
     expect(plannerKey(new KeyboardEvent("keydown", { key: "PageDown" }), false)).toBe(false);
-    state.plan.tab = "network";
-    paint("planner");
+    ui.plan.tab = "network";
+    paint("modes");
     expect(plannerKey(new KeyboardEvent("keydown", { key: "ArrowDown" }), false)).toBe(false);
   });
 });

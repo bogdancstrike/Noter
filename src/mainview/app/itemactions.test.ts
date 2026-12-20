@@ -5,6 +5,7 @@
  * (wirePick), Reveal on a task, and the "Go to…" palette commands.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui } from "../../plugins/planner/bridge";
 import { projectBlock } from "../../plugins/planner/planblock";
 import { $, $$, backend, boot, click, contextMenu, settle, until } from "../../../test/app";
 import { closeAllDialogs, dismissQuick, escapeMenus, menuLabels, onlyNote, pickQuick, quickPickLabels, toasts, topDialog, waitMenuItem } from "../../../test/helpers/explorer";
@@ -342,8 +343,8 @@ describe("picking and revealing", () => {
   test("Reveal on a task opens the plan at it", async () => {
     const task = itemRefOf(plan.id, taskId)!;
     expect(await reveal(task)).toBe(true);
-    expect(state.plan.blockId).toBe(plan.id);
-    expect(state.plan.selection).toEqual([taskId]);
+    expect(ui.plan.blockId).toBe(plan.id);
+    expect(ui.plan.selection).toEqual([taskId]);
   });
 });
 

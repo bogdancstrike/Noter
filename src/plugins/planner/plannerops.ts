@@ -34,9 +34,7 @@ import { copyTasks, insertCopies, placeTask, refreshCopies, rootIndexes, sameOut
 import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../../shared/types";
 import { findBlock } from "../../shared/document";
 import type { ItemRef } from "../../shared/itemref";
-import { toast } from "../../mainview/dom";
-import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "../../mainview/selection";
-import { activeProject, edit, paint, state, tabs } from "../../mainview/state";
+import { activeProject, clearSelection, edit, itemRefOf, onSelection, paint, selectShared, selectionSource, sharedSelection, state, tabs, toast } from "./bridge";
 
 /**
  * Everything the planner does to a plan.
@@ -117,10 +115,7 @@ let mirrored = "";
 
 /** The plan's tasks as item refs (shared/blockitems.ts). */
 function taskRefs(blockId: string, ids: readonly string[]): ItemRef[] {
-  const site = findBlock(state.doc, blockId);
-  if (!site) return [];
-  const note = { path: state.path, noteId: tabs.activeId() };
-  return ids.map((item) => ({ kind: "block", note, pageId: site.page.id, blockId, item }));
+  return ids.flatMap((item) => itemRefOf(blockId, item) ?? []);
 }
 
 /**

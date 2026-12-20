@@ -33,6 +33,20 @@ export interface NoteFormatSpec {
   extension: string;
   /** The file's text, or why the note cannot be written in it. */
   write(doc: NoterDoc): { xml: string } | { error: string };
+  /** Said once per note when saving in this format leaves part of it out; null when nothing is lost. */
+  warn?(doc: NoterDoc): string | null;
+  /** Whether Save as offers it for this note (MS Project XML: when the note holds a plan). Default: always. */
+  available?(doc: NoterDoc): boolean;
+  /** What Save as says of it ("opens in Microsoft Project"). */
+  hint?: string;
+}
+
+/** A file dropped on the window that a plugin reads from its text (a plan as MS Project XML). */
+export interface TextOpenerSpec {
+  /** Whether it reads this file (by its name and text). */
+  test(name: string, text: string): boolean;
+  /** The note, the format it saves back in ("noter" when it does not), and what to say. Throw to refuse. */
+  open(text: string, name: string): { doc: NoterDoc; format?: string; message?: string };
 }
 
 /** A note made from what the back end read of a file (shared/importbuild.ts `DocRecipe`). */
@@ -40,6 +54,7 @@ export type RecipeBuilder = (recipe: Record<string, unknown> & { kind: string; n
 
 const exportFormats = new Map<string, ExportFormatSpec>();
 const noteFormats = new Map<string, NoteFormatSpec>();
+const textOpeners: TextOpenerSpec[] = [];
 const recipes = new Map<string, { build: RecipeBuilder; owner: string }>();
 
 function keep<T>(map: Map<string, T>, id: string, value: T): () => void {
@@ -63,6 +78,30 @@ export function registerNoteFormat(spec: NoteFormatSpec): () => void {
 
 export function noteFormatSpec(id: string): NoteFormatSpec | undefined {
   return noteFormats.get(id);
+}
+
+/** Every format notes can be saved in, as their plugins added them. */
+export function noteFormatSpecs(): NoteFormatSpec[] {
+  return [...noteFormats.values()];
+}
+
+export function registerTextOpener(spec: TextOpenerSpec): () => void {
+  textOpeners.push(spec);
+  return () => {
+    const at = textOpeners.indexOf(spec);
+    if (at !== -1) textOpeners.splice(at, 1);
+  };
+}
+
+/** The plugin reader that takes a dropped text file, if any. */
+export function textOpener(name: string, text: string): TextOpenerSpec | null {
+  return textOpeners.find((spec) => {
+    try {
+      return spec.test(name, text);
+    } catch {
+      return false;
+    }
+  }) ?? null;
 }
 
 /** Registers how a recipe kind becomes a note; `owner` names what reads it, for the message when it is off. */

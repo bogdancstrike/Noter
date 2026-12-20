@@ -2,18 +2,27 @@
  * How plans read, print and export, DOM-free: everything the note
  * reader, the saved file, Markdown, Word, the side exports and the file
  * readers ask of a plan, registered while the planner plugin is on
- * (`registerPlanFormats`). Without it a plan is kept as it was read and
+ * (index.ts; `installPlanFormats` for tests). Without it a plan is kept as it was read and
  * prints as a placeholder (shared/pluginblocks.ts).
  */
-import { registerExportFormat, registerNoteFormat, registerRecipe } from "../../shared/docformats";
+import {
+  registerExportFormat,
+  registerNoteFormat,
+  registerRecipe,
+  registerTextOpener,
+  type ExportFormatSpec,
+  type NoteFormatSpec,
+  type RecipeBuilder,
+  type TextOpenerSpec,
+} from "../../shared/docformats";
 import { MSPDI_NAME_TOKEN } from "../../shared/exportrender";
 import { registerKindFormat, type KindBlockFormat } from "../../shared/pluginblocks";
 import { escapeHtml } from "../../shared/richtext";
 import type { Block, ProjectBlock } from "../../shared/types";
 import { ganttPages, projectRasterId, renderGantt } from "./gantt";
-import { projectFromMspdi, toMspdi } from "./mspdi";
+import { looksLikeMspdi, projectFromMspdi, toMspdi } from "./mspdi";
 import { normalizeProjectBlock } from "./normalize";
-import { pickProject, projectDoc } from "./planblock";
+import { pickProject, plansOf, projectDoc } from "./planblock";
 import { projectXlsxEntries } from "./planxlsx";
 import { formatDate, formatPredecessors, formatResources, outline, projectFromCsv, projectFromRows, projectStats, projectToCsv, renameProject } from "./project";
 
@@ -100,47 +109,82 @@ export const PLAN_FORMAT: KindBlockFormat = {
   renew: (block) => renameProject(plan(block).project),
 };
 
+/** The side exports of a plan (File › Export, the planner's Export): MS Project XML, Excel, CSV. */
+export const PLAN_EXPORTS: ExportFormatSpec[] = [
+  {
+    id: "mspdi",
+    label: "MS Project XML",
+    extension: ".xml",
+    render: (doc, target) => ({ mspdi: toMspdi(pickProject(doc, target).project, MSPDI_NAME_TOKEN) }),
+  },
+  {
+    id: "xlsx",
+    label: "Excel workbook",
+    extension: ".xlsx",
+    render: (doc, target) => ({ entries: projectXlsxEntries(pickProject(doc, target).project) }),
+  },
+  {
+    id: "csv",
+    label: "CSV task list",
+    extension: ".csv",
+    render: (doc, target) => ({ text: `\uFEFF${projectToCsv(pickProject(doc, target).project)}` }),
+  },
+];
+
+/** A note saved as MS Project XML: its (first) plan, nothing else. */
+export const PLAN_NOTE_FORMAT: NoteFormatSpec = {
+  id: "mspdi",
+  label: "MS Project XML",
+  extension: ".xml",
+  hint: "opens in Microsoft Project",
+  available: (doc) => plansOf(doc).length > 0,
+  write(doc) {
+    try {
+      return { xml: toMspdi(pickProject(doc).project, MSPDI_NAME_TOKEN) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+  /** MS Project XML holds one plan and nothing else, so a note with more in it says so. */
+  warn(doc) {
+    const blocks = doc.pages.flatMap((page) => page.blocks);
+    const plans = blocks.filter((block) => block.kind === "project").length;
+    const other = blocks.filter((block) => block.kind !== "project" && !(block.kind === "paragraph" && !block.html.trim())).length;
+    if (plans > 1) return "MS Project XML holds one plan: the first one is written. Save as a note to keep the rest.";
+    if (other) return "Only the plan goes into the MS Project XML. Save as a note to keep the rest of the page.";
+    return null;
+  },
+};
+
+/** What the back end sends for a project file it read (an Excel task list, a CSV, MS Project XML), as a note. */
+export const PLAN_RECIPES: [string, RecipeBuilder][] = [
+  ["rows", (recipe) => projectDoc(projectFromRows(recipe.rows as string[][], recipe.name, recipe.levels as number[] | undefined))],
+  ["csvPlan", (recipe) => projectDoc(projectFromCsv(String(recipe.text), recipe.name))],
+  ["mspdi", (recipe) => projectDoc(projectFromMspdi(String(recipe.xml), recipe.name))],
+];
+
+/** A plan dropped on the window as text: MS Project XML, or a CSV task list. */
+export const PLAN_TEXT_OPENER: TextOpenerSpec = {
+  test: (name, text) => (/\.xml$/i.test(name) && looksLikeMspdi(text)) || /\.csv$/i.test(name),
+  open(text, name) {
+    const stem = name.replace(/\.[^.]+$/, "");
+    if (/\.xml$/i.test(name)) return { doc: projectDoc(projectFromMspdi(text, stem)), format: "mspdi", message: `Opened ${name}. Save to give it a home.` };
+    return { doc: projectDoc(projectFromCsv(text, stem)), format: "noter", message: `Read ${name} as a plan. Save to keep it.` };
+  },
+};
+
 /**
- * Registers everything plans need outside the editor: the block's
- * format, the side exports (MS Project XML, Excel, CSV), saving a note
- * as MS Project XML, and the readers of project files. Returns the undo.
+ * Everything plans need outside the editor, registered straight into the
+ * shared registries: for tests and headless use (the plugin registers
+ * the same through its API, index.ts). Returns the undo.
  */
-export function registerPlanFormats(): () => void {
+export function installPlanFormats(): () => void {
   const undo = [
     registerKindFormat(PLAN_FORMAT),
-    registerExportFormat({
-      id: "mspdi",
-      label: "MS Project XML",
-      extension: ".xml",
-      render: (doc, target) => ({ mspdi: toMspdi(pickProject(doc, target).project, MSPDI_NAME_TOKEN) }),
-    }),
-    registerExportFormat({
-      id: "xlsx",
-      label: "Excel workbook",
-      extension: ".xlsx",
-      render: (doc, target) => ({ entries: projectXlsxEntries(pickProject(doc, target).project) }),
-    }),
-    registerExportFormat({
-      id: "csv",
-      label: "CSV task list",
-      extension: ".csv",
-      render: (doc, target) => ({ text: `\uFEFF${projectToCsv(pickProject(doc, target).project)}` }),
-    }),
-    registerNoteFormat({
-      id: "mspdi",
-      label: "MS Project XML",
-      extension: ".xml",
-      write(doc) {
-        try {
-          return { xml: toMspdi(pickProject(doc).project, MSPDI_NAME_TOKEN) };
-        } catch (error) {
-          return { error: error instanceof Error ? error.message : String(error) };
-        }
-      },
-    }),
-    registerRecipe("rows", (recipe) => projectDoc(projectFromRows(recipe.rows as string[][], recipe.name, recipe.levels as number[] | undefined)), "Project planner"),
-    registerRecipe("csvPlan", (recipe) => projectDoc(projectFromCsv(String(recipe.text), recipe.name)), "Project planner"),
-    registerRecipe("mspdi", (recipe) => projectDoc(projectFromMspdi(String(recipe.xml), recipe.name)), "Project planner"),
+    ...PLAN_EXPORTS.map((spec) => registerExportFormat(spec)),
+    registerNoteFormat(PLAN_NOTE_FORMAT),
+    registerTextOpener(PLAN_TEXT_OPENER),
+    ...PLAN_RECIPES.map(([kind, build]) => registerRecipe(kind, build, "Project planner")),
   ];
   return () => {
     for (const step of undo.reverse()) step();

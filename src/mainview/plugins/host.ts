@@ -48,6 +48,14 @@ import {
 } from "./api";
 import { startupRequest } from "../rpcretry";
 import { currentPresets } from "../exportsettings";
+import { registerMode as addMode } from "../modes";
+import { registerSurfaceGroup } from "../surfacekeys";
+import { registerItemReveal } from "../reveal";
+import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "../selection";
+import { registerFileDrop } from "../filedrops";
+import { registerPracticePage } from "../docs/practice";
+import { exportFormatSpec, noteFormatSpec, registerExportFormat, registerNoteFormat, registerRecipe, registerTextOpener } from "../../shared/docformats";
+import type { ExportFormat } from "../../shared/types";
 import { askFileName, fileStem, fileType, fileTypes, registerFileType as addFileType, type FileTypeSpec } from "../filetypes";
 import type { NoterDoc } from "../../shared/types";
 
@@ -268,6 +276,9 @@ function addStyle(pluginId: string, css: string): Disposer {
   return () => style.remove();
 }
 
+/** The menus of the bar (and File's submenus) a plugin adds to by name. */
+const CORE_MENUS = new Set(["file", "file.new", "file.open", "file.export", "edit", "insert", "view", "page.new"]);
+
 function fullId(plugin: NoterPlugin, id: string): string {
   return id.startsWith(`${plugin.id}.`) ? id : `${plugin.id}.${id}`;
 }
@@ -321,7 +332,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     registerTemplate: (template) => keep(registerNoteTemplate(template)),
     registerPageBadge: (badge) => keep(registerPageBadge(shield(record, "page badge", badge, null))),
     registerBlock(spec) {
-      const type = fullId(plugin, spec.id);
+      const type = spec.kind ?? fullId(plugin, spec.id);
       return keep(
         registerBlockType({
           type,
@@ -330,20 +341,35 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
           hint: spec.hint,
           keywords: spec.keywords,
           group: spec.group,
-          pick: true,
+          pick: spec.pick ?? true,
           create: () => spec.create(),
           ...(spec.sample ? { sample: () => spec.sample!() } : {}),
           render: (ctx) => spec.render(ctx),
           ...(spec.text ? { text: (data) => spec.text!(data) } : {}),
-          ...(spec.html ? { html: (data) => spec.html!(data) } : {}),
-          ...(spec.markdown ? { markdown: (data) => spec.markdown!(data) } : {}),
+          ...(spec.html ? { html: (data, page) => spec.html!(data, page) } : {}),
+          ...(spec.markdown ? { markdown: (data, md) => spec.markdown!(data, md) } : {}),
           ...(spec.menu ? { menu: (ctx) => toMenuEntries(spec.menu!(ctx), failed) } : {}),
+          // A block saved under a kind of its own (the planner's "project"): its reader and the rest.
+          ...(spec.kind ? { kind: spec.kind } : {}),
+          ...(spec.open ? { open: (ctx) => spec.open!(ctx) } : {}),
+          ...(spec.normalize ? { normalize: (raw, id) => spec.normalize!(raw, id) } : {}),
+          ...(spec.docx ? { docx: (data, word) => spec.docx!(data, word) } : {}),
+          ...(spec.pictures ? { pictures: (data) => spec.pictures!(data) } : {}),
+          ...(spec.svg ? { svg: (data) => spec.svg!(data) } : {}),
+          ...(spec.renew ? { renew: (data) => spec.renew!(data) } : {}),
           failed: (where, error) => report(record, `block ${type} ${where}`, error),
         }),
       );
     },
     registerMenuItem(menu, item) {
-      const target = ["file", "edit", "insert", "project", "view"].includes(menu) ? menu : fullId(plugin, menu);
+      // The app's menus by name; "project" is the planner's menu; another plugin's by its full id.
+      const target = CORE_MENUS.has(menu)
+        ? menu
+        : menu === "project"
+          ? "planner.project"
+          : menu.includes(".") && !menu.startsWith(`${plugin.id}.`)
+            ? menu
+            : fullId(plugin, menu);
       return keep(
         contributeToMenu(target, () => {
           try {
@@ -361,6 +387,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         registerTopMenu({
           id,
           title: menu.title,
+          ...(menu.before ? { before: menu.before } : {}),
           entries: () => {
             try {
               return toMenuEntries(typeof menu.items === "function" ? menu.items() : menu.items, failed);
@@ -459,6 +486,57 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       });
     },
     registerStyle: (css) => keep(addStyle(plugin.id, css)),
+    registerMode(spec) {
+      const id = fullId(plugin, spec.id);
+      const guard = <A extends unknown[], R>(where: string, run: (...args: A) => R, fallback: R) => shield(record, `mode ${id} ${where}`, run, fallback);
+      return keep(
+        addMode({
+          id,
+          title: spec.title,
+          mount: guard("mount", (root: HTMLElement) => spec.mount(root), undefined),
+          isOpen: guard("isOpen", () => spec.isOpen(), false),
+          paint: guard("paint", () => spec.paint(), undefined),
+          close: guard("close", () => spec.close(), undefined),
+          ...(spec.key ? { key: guard("key", (event: KeyboardEvent, inText: boolean) => spec.key!(event, inText), false) } : {}),
+          ...(spec.hint ? { hint: guard("hint", () => spec.hint!(), null) } : {}),
+        }),
+      );
+    },
+    registerShortcuts: (group) => keep(registerSurfaceGroup({ group: group.group, ...(group.surface ? { surface: group.surface } : {}), rows: group.rows.map((row) => ({ ...row })) })),
+    registerItemReveal: (kind, revealer) => keep(registerItemReveal(kind, shield(record, `reveal ${kind}`, revealer, false))),
+    registerExportFormat: (spec) => keep(registerExportFormat(spec)),
+    registerNoteFormat: (spec) => keep(registerNoteFormat(spec)),
+    registerTextOpener: (spec) => keep(registerTextOpener(spec)),
+    registerFileRecipe: (kind, build) => keep(registerRecipe(kind, build, plugin.name)),
+    registerFileDrop: (spec) =>
+      keep(
+        registerFileDrop({
+          test: shield(record, "file drop test", (name: string) => spec.test(name), false),
+          open: async (file) => {
+            try {
+              await spec.open(file);
+            } catch (error) {
+              report(record, "file drop", error);
+              toast(`${plugin.name}: ${message(error)}`, "error");
+            }
+          },
+        }),
+      ),
+    registerPracticePage: (title, build) => keep(registerPracticePage(title, build)),
+    selection: {
+      get: () => sharedSelection(),
+      source: () => selectionSource(),
+      set: (refs, from) => selectShared(refs, { from, mode: "replace" }),
+      clear: (from = plugin.id) => clearSelection(from),
+      onChange: (listener) => keep(onSelection(shield(record, "selection listener", listener, undefined))),
+    },
+    backend: {
+      async request<T = unknown>(name: string, params: Record<string, unknown> = {}): Promise<T> {
+        const call = (rpc as unknown as Record<string, ((params: unknown) => Promise<unknown>) | undefined>)[name];
+        if (typeof call !== "function") throw new Error(`The back end has no request “${name}”`);
+        return (await call(params)) as T;
+      },
+    },
     registerFileType(spec) {
       // The type's own functions, each shielded: a throw is the plugin's, reported under it.
       const wrapped: FileTypeSpec = {
@@ -528,6 +606,13 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         return !result.cancelled;
       },
       async saveNoteAs(id) {
+        // A format a plugin saves whole notes in (MS Project XML).
+        const noteFormat = noteFormatSpec(id);
+        if (noteFormat) {
+          const asked = await askFileName(`Save note as ${noteFormat.label}`, `${fileStem(state.doc.title)}${noteFormat.extension}`);
+          if (!asked) return false;
+          return files.saveAs(asked.directory || undefined, asked.filename, id);
+        }
         const type = fileType(id);
         if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
         const asked = await askFileName(`Save note as ${type.label}`, `${fileStem(state.doc.title)}${type.extensions[0]}`);
@@ -538,6 +623,19 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         return (await rpc.pickFolder({})).path;
       },
       presets: () => currentPresets(),
+      async exportFormat(id, options = {}) {
+        const spec = exportFormatSpec(id);
+        if (!spec) throw new Error(`No export format “${id}” is on`);
+        const asked = await askFileName(options.title ?? `Export ${spec.label}`, options.filename ?? `${fileStem(state.doc.title)}${spec.extension}`);
+        if (!asked) return;
+        await files.export(id as ExportFormat, asked.directory || undefined, asked.filename, options.target);
+      },
+      async saveImage(data, options) {
+        const asked = await askFileName(options.title, options.filename);
+        if (!asked) return;
+        const result = await rpc.exportImage({ data, format: options.format, ...(asked.directory ? { directory: asked.directory } : {}), filename: asked.filename });
+        toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
+      },
     },
     events: {
       on(name, listener) {
