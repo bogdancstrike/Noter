@@ -239,13 +239,23 @@ describe("the core actions, run", () => {
     expect(calls).toEqual(["confirm:a+"]);
   });
 
-  test("the selection bar: at most three primary buttons, then Delete", () => {
+  test("the selection bar: at most four primary buttons, then Delete", () => {
     const bar = actionBarFor(ctx([page("a"), page("b")]));
-    expect(bar.map((button) => button.id)).toEqual(["core.graph-from", "core.export", "core.move-pages", "core.delete"]);
+    expect(bar.map((button) => button.id)).toEqual(["core.graph-from", "core.export", "core.move-pages", "core.copy", "core.delete"]);
     expect(bar.at(-1)!.danger).toBe(true);
     expect(bar[0]!.icon).toContain("<svg");
     bar[1]!.run();
     expect(calls).toEqual(["export:a,b"]);
+  });
+
+  test("the selection bar keeps Move beside Graph and Export when the knowledge graph takes the first slot (row 77)", () => {
+    const off = registerAction({ id: "t.kg", title: "Knowledge graph from these", group: "view", primary: 0, appliesTo: () => true, run: () => {} });
+    try {
+      const ids = actionBarFor(ctx([page("a"), page("b")])).map((button) => button.id);
+      expect(ids).toEqual(["t.kg", "core.graph-from", "core.export", "core.move-pages", "core.delete"]);
+    } finally {
+      off();
+    }
   });
 
   test("clear the selection", async () => {

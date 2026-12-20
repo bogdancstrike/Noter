@@ -42,6 +42,8 @@ describe("File › Open", () => {
     await call.openFiles({});
     const filter = String((dialogs.calls[0]!.options as { allowedFileTypes: string }).allowedFileTypes);
     for (const ext of ["docx", "doc", "rtf", "pdf", "csv", "xlsx", "xlsm", "md", "noter.html", "mpp"]) expect(filter).toContain(ext);
+    // The app's own extension, `.noter` (row 100).
+    expect(filter.split(",")).toContain("*.noter");
   });
 
   test("a .docx opens as a new note with no path, titled after the file", async () => {

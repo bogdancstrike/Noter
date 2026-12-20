@@ -271,6 +271,7 @@ fn canvas_texts<'b>(element: &'b J<'_>) -> Vec<Cow<'b, str>> {
 fn item_list<'b, 'a>(block: &'b J<'a>) -> &'b [J<'a>] {
     match kind_of(block) {
         "board" => list(block.get("cards")),
+        "project" => list(block.get("project").and_then(|p| p.get("tasks"))),
         "diagram" => list(block.get("diagram").and_then(|d| d.get("elements"))),
         "canvas" => list(block.get("scene").and_then(|s| s.get("elements"))),
         _ => &[],
@@ -282,8 +283,9 @@ fn block_items<'b>(block: &'b J<'b>) -> R<(Vec<Item<'b>>, Skip)> {
     let mut items = Vec::new();
     let elements = item_list(block);
     match kind_of(block) {
-        "project" => return Err(Bail),
-        "board" => {
+        // A plan's tasks (the reader declines a plan, so only an open note's plan, already
+        // normalised in the view, comes here: the Rust back end's workspace index).
+        "board" | "project" => {
             for card in elements {
                 items.push(Item { id: id_str(card)?, value: card, texts: value_texts(card, None)? });
             }
@@ -336,6 +338,7 @@ fn id_str<'b>(value: &'b J<'_>) -> R<&'b str> {
 fn feature_title<'b>(block: &'b J<'_>) -> &'b str {
     let (name, noun) = match kind_of(block) {
         "board" => (str_of(block.get("title")), "Board"),
+        "project" => (str_of(block.get("project").and_then(|p| p.get("name"))), "Plan"),
         "diagram" => (str_of(block.get("caption")), "Diagram"),
         _ => (str_of(block.get("caption")), "Drawing"),
     };
@@ -729,7 +732,7 @@ pub fn index_doc<'b>(doc: &'b J<'b>, path: &str, units_in_json: bool) -> R<(Stri
                 continue;
             }
             let (items, skip) = block_items(block)?;
-            if matches!(kind, "board" | "diagram" | "canvas") {
+            if matches!(kind, "board" | "project" | "diagram" | "canvas") {
                 if features.len() > 1 {
                     features.push(',');
                 }

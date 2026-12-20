@@ -37,7 +37,7 @@
 
 ---
 
-![An architecture decision record being written in Noter: the explorer on the left with the project's folders, its ADR pages and this page's sections; the ADR in the middle with its Context and Decision paragraphs, words under review highlighted, an @mention, inline code and a sequence diagram drawn from Mermaid; the review comments on the right, each beside the words it is about](docs/screenshots/hero.png)
+[![Noter writing a decision about itself: ADR-002 "Move the back end to Rust and Tauri" with its context and decision, a table of measured numbers before and after (cold index of 20,000 notes 15.5 s → 1.1 s, index memory 3.4 GB → 567 MB, one window 317 MB → 190 MB), review comments on the figures in the margin, and the note's pages and headings in the explorer](docs/screenshots/hero.png)](docs/screenshots/hero.png)
 
 ## Why Noter
 
@@ -972,7 +972,7 @@ here?** checks Java and the reader. The full guide is
 
 | Settings › Appearance | Settings › Personalization |
 | --- | --- |
-| [![Settings, Appearance: theme, interface zoom and page width](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| [![Settings, Appearance: theme, interface size, page width, page colour on screen and Restore the defaults](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
 | **Settings › Keyboard** | **A narrow document area** |
 | [![Settings, Keyboard: every shortcut with a filter, its keys and where its button is](docs/screenshots/settings-keyboard.png)](docs/screenshots/settings-keyboard.png) | [![The page in a narrow document area: the text column, tables and diagrams reflow](docs/screenshots/narrow.png)](docs/screenshots/narrow.png) |
 
@@ -1117,7 +1117,12 @@ with where its button is.
 | --- | --- |
 | [`ARCH.md`](ARCH.md) | How the code is laid out and the rules it keeps |
 | [`docs/TASKS.md`](docs/TASKS.md) | Every feature request of the current round and its status |
-| [`docs/BACKLOG.md`](docs/BACKLOG.md) | Step-by-step backlog |
+| [`docs/PLATFORM.md`](docs/PLATFORM.md) | The shared services every feature builds on (read first when changing code) |
+| [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md) | The move from Electrobun + Bun to Tauri + Rust: plan and work packages |
+| [`docs/TESTING.md`](docs/TESTING.md) | Unit, Rust and real-app tests, coverage, screenshots |
+| [`docs/PERFORMANCE-AUDIT.md`](docs/PERFORMANCE-AUDIT.md) | What makes Noter slow or heavy, measured, and the benchmarks |
+| [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) | The look-and-feel audit and its before/after shots |
+| [`docs/BACKLOG.md`](docs/BACKLOG.md) | The project-plans backlog (done) and what was left for later |
 | [`docs/VAULT.md`](docs/VAULT.md) | Markdown, Obsidian vaults, JSON Canvas, the explorer |
 | [`docs/SEARCH.md`](docs/SEARCH.md) | Find bar, Find in notes, the index |
 | [`docs/BASES-EMBEDS-GRAPH.md`](docs/BASES-EMBEDS-GRAPH.md) | Embeds, Bases and the graph view |
@@ -1128,88 +1133,104 @@ with where its button is.
 | [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md) | Project plans: open an `.mpp`, edit, save, export |
 | [`docs/projects/DESIGN.md`](docs/projects/DESIGN.md) | How plans are modelled, scheduled, drawn and written |
 | [`packaging/linux/README.md`](packaging/linux/README.md) | The `.deb`, `install.sh` and the installed layout |
+| [`tools/pdf/README.md`](tools/pdf/README.md), [`tools/mpp/README.md`](tools/mpp/README.md) | The Python helpers: WeasyPrint for PDF export, MPXJ for `.mpp` |
 
 ---
 
 ## Architecture
 
-Noter is an [Electrobun](https://electrobun.dev) app: a **Bun process**
-and a **WebKitGTK webview** joined by a typed RPC channel (`AppRPC` in
-`src/shared/types.ts`). The view owns the open document and all editing,
-with no UI framework; the Bun process owns the window and the file
-system. The document crosses to Bun only when something is written, so
-typing and dragging never wait on a round trip. The work that is heavy on
-CPU and memory, indexing the whole workspace for search, runs in a
-**Rust** module the Bun process loads (Node-API), on every core
-([Performance](#performance)): search and the index, reading notes and
-Markdown, Word/Excel/PDF/RTF/CSV/zip, the vault walk and Replace across
-files, the knowledge graph, and the graph physics (WebAssembly, in the view).
+Noter is three layers: a **window** (TypeScript in the system's
+WebKitGTK webview: the editor, explorer, graph, diagrams, drawings and
+plugins), a thin **shell** that owns the window, menus, dialogs and the
+clipboard, and a **Rust core** that owns the files: reading and writing
+notes, the workspace index and search, Word/PDF/CSV and the other
+formats, folder walks, Replace across notes and the knowledge graph. The
+view owns the open document and all editing, with no UI framework; the
+document crosses to the core only when something is written, so typing
+and dragging never wait on a round trip.
 
-**Moving to Tauri.** Noter is moving from Electrobun to
-[Tauri 2](https://tauri.app), with the whole back end in Rust in place
-of the Bun process. The window stays the same: Tauri uses the same
-WebKitGTK webview on Linux, so the editor, explorer, graph and drawing
-run unchanged, and the gain is the Bun process itself (measured: about
-480 MB for one instance today, of which Bun is 213 MB). One Rust
-`dispatch(method, params)` answers every request, called from Bun
-through Node-API until the switch and from Tauri after it, so each
-request is checked against the TypeScript answer on a test vault before
-anything changes. Electrobun stays what is built and installed until
-every feature works under Tauri. The plan and its progress:
+The shell is moving from [Electrobun](https://electrobun.dev) (a Bun
+process) to [**Tauri 2**](https://tauri.app). The window is the same
+webview in both, so the gain is the Bun process itself: one instance
+with one note open measured **190 MB under Tauri against 317 MB** under
+Electrobun. Every request the window sends goes through one Rust entry
+point, `Backend::dispatch(method, params)` in `native/src/rpc/`, which
+both shells call, and each request is ported only once a parity test
+holds its answer, its dialogs and the files it writes to the TypeScript
+handler's on the same test vault. Electrobun stays what is built and
+installed until every feature passes under Tauri; then Bun goes away as a
+runtime dependency. Plan and progress:
 [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
 
 ```mermaid
 flowchart LR
-  subgraph View["Webview (WebKitGTK)"]
-    MV["mainview/<br/>editor, studio, planner,<br/>sidebar, search, palette, plugins"]
+  subgraph Window["Window: WebKitGTK webview (TypeScript)"]
+    MV["mainview/<br/>pages and blocks, explorer, find,<br/>graph, studio, planner, palette"]
+    PL["plugins/<br/>built-in and ~/Noter/plugins"]
     CV["canvasview/<br/>Excalidraw (React), in an iframe"]
+    WASM["graph layout<br/>(Rust → WebAssembly)"]
   end
-  subgraph Shared["shared/ (DOM-free)"]
-    SH["document model, render, serialize,<br/>markdown, search, scheduling, MSPDI"]
+  subgraph Shell["Shell"]
+    TA["desktop/ — Tauri 2 (Rust)<br/>window, menus, dialogs,<br/>clipboard, single instance"]
+    EB["src/bun/ — Electrobun (Bun)<br/>shipped until the switch"]
   end
-  subgraph Bun["Bun process"]
-    BN["bun/<br/>window, dialogs, files, vault,<br/>library index, drafts, plugins"]
-    RS["native/ (Rust, Node-API)<br/>word index, packing,<br/>batches on every core"]
+  subgraph Core["Rust core — native/"]
+    RPC["rpc/ — Backend::dispatch<br/>one handler per request"]
+    IDX["workspace index and search<br/>(word index, note and Markdown readers)"]
+    FMT["formats<br/>Word, PDF, RTF, CSV, Excel, zip"]
+    KB["knowledge graph<br/>links, related pages"]
+    WALK["vault walk, Replace across notes"]
   end
-  Tools["tools/pdf (WeasyPrint)<br/>tools/mpp (MPXJ)"]
-  Disk[("~/Noter,<br/>.noter.html files")]
-  MV <-- "typed RPC" --> BN
-  MV --- SH
-  BN --- SH
-  BN --> RS
+  Tools["tools/pdf (WeasyPrint)<br/>tools/mpp (MPXJ, Java)"]
+  Disk[("vault: .noter.html, .md,<br/>~/Noter settings, ~/.cache/noter index")]
+  MV --- PL
   MV <-- "postMessage" --> CV
-  BN --> Tools
-  BN --> Disk
+  MV --- WASM
+  MV <-- "invoke('rpc') / events" --> TA
+  MV -. "typed RPC (today)" .-> EB
+  TA --> RPC
+  EB -. "Node-API" .-> RPC
+  RPC --> IDX
+  RPC --> FMT
+  RPC --> KB
+  RPC --> WALK
+  IDX --> Disk
+  WALK --> Disk
+  RPC --> Tools
+```
+
+A request from the page to the files, for example opening a note:
+
+```mermaid
+sequenceDiagram
+  participant V as Window (TypeScript)
+  participant T as transport.ts
+  participant S as Shell (Tauri)
+  participant R as Rust core
+  participant D as Disk
+  V->>T: request("openFile", { path })
+  T->>S: invoke("rpc", { method, params })
+  S->>R: Backend::dispatch(method, params)
+  R->>D: read the .noter.html file
+  D-->>R: bytes
+  R-->>S: the note's document (JSON)
+  S-->>T: reply
+  T-->>V: the note opens in a tab
 ```
 
 | Folder | What lives there |
 | --- | --- |
-| `src/shared/` | The document model and everything that draws or converts it: blocks, diagrams, sequences, Gantt, search, Markdown, JSON Canvas, MS Project XML, templates. Imported by both sides, so it has no DOM. |
-| `src/mainview/` | The editor: pages and blocks, diagram studio, planner, sidebar, settings, command palette, find, graph, the plugin host. |
+| `src/mainview/` | The window: pages and blocks, the explorer, find, the graph, the diagram studio, the planner, settings, the command palette, the plugin host. `transport.ts` talks to whichever shell runs it. |
 | `src/canvasview/` | The Excalidraw view, bundled separately so React stays out of the main bundle. |
-| `src/bun/` | Window, native dialogs, files and settings under `~/Noter`, vault I/O, the on-disk search index, drafts, PDF and Word export, project-file reading. |
-| `native/` | The native module (Rust, Node-API): the search indexer and the file formats, each with the script version kept as its fallback. |
-| `src/plugins/` | The built-in plugins. |
-| `native/` | The Rust module (napi-rs, rayon): cuts text into words, numbers them and packs each note's search index, many notes at once on every core. Optional: without it the TypeScript code gives the same results. |
-| `src/cli/` | The `noter` command-line tool (one dependency-free file). |
-| `tools/` | uv projects for WeasyPrint and MPXJ, set up on first use. |
+| `src/shared/` | The document model and everything that draws or converts it: blocks, diagrams, sequences, Gantt, Markdown, JSON Canvas, MS Project XML, templates. No DOM, so the window, the shell and the tests all import it. |
+| `src/plugins/` | The built-in plugins (the same API as user plugins). |
+| `native/` | The Rust core (napi-rs, rayon): `rpc/` answers the window's requests behind a `Host` trait for the OS; the search index, note and Markdown readers, file formats, vault walk, Replace and the knowledge graph run on every core. `forcesim/` is the graph layout, built to WebAssembly. |
+| `desktop/` | The Tauri 2 app: one window, the `rpc` command and its event channel, native dialogs, single instance. Its own cargo workspace. |
+| `src/bun/` | The Electrobun back end, shipped until the switch; each request it answers is the reference the Rust port is tested against. |
+| `src/cli/` | The `noter` command-line tool (`noter generate plugin`, `noter plugin list`). |
+| `tools/` | uv projects for WeasyPrint (PDF export) and MPXJ (`.mpp` plans), set up on first use. |
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
-| `scripts/` | Icon generation, the sample note, the demo vault and screenshots, end-to-end runs, desktop integration for a checkout. |
-
-**Moving to Tauri.** The back end is being rewritten in Rust and the
-shell moved from Electrobun to [Tauri v2](https://v2.tauri.app) (same
-WebKitGTK, no Bun process: about 190 MB per instance instead of 317 MB
-in the first measurement). Until every request is ported, the Electrobun
-app above is the one built and shipped. The Rust back end answers through
-one entry point (`native/src/rpc`, `Backend::dispatch`), the Tauri app is
-`desktop/`, the view reaches either through `src/mainview/transport.ts`,
-and parity tests hold each ported request to its TypeScript handler. Plan,
-inventory and progress: [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
-
-| Folder | What lives there (Tauri, in progress) |
-| --- | --- |
-| `native/src/rpc/` | The view's requests answered in Rust, one handler per request, the OS behind a `Host` trait. Built into Bun's module too, for the parity tests. |
-| `desktop/` | The Tauri app: one window, the `rpc` command, native panels, single instance. Its own cargo workspace (needs the WebKitGTK dev packages). |
+| `scripts/` | Building the native core and the views, icons, the sample note, the demo vault and screenshots, end-to-end runs, benchmarks. |
 
 The saved file is a normal web page: one `<section>` per page, blocks as
 the tags they mean, diagrams as inline SVG drawn by the same code as the

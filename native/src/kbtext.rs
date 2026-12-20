@@ -556,6 +556,38 @@ impl SearchStore {
     pub fn kb_content(&mut self, slots: Uint32Array, page_ids: String, titles: String, from: Uint32Array, to: Uint32Array) -> Option<KbContent> {
         let ids: Vec<&str> = if slots.is_empty() { Vec::new() } else { page_ids.split('\0').collect() };
         let names: Vec<&str> = if slots.is_empty() { Vec::new() } else { titles.split('\0').collect() };
+        let (r, counted) = self.content_relations(&slots, &ids, &names, &from, &to)?;
+        Some(KbContent {
+            rel_from: r.rel_from.clone().into(),
+            rel_to: r.rel_to.clone().into(),
+            rel_score: r.rel_score.clone().into(),
+            men_from: r.men_from.clone().into(),
+            men_to: r.men_to.clone().into(),
+            men_count: r.men_count.clone().into(),
+            counted,
+        })
+    }
+
+    /// The key terms sites a and b share, by the last `kb_content`.
+    #[napi]
+    pub fn kb_reasons(&self, a: u32, b: u32) -> Vec<String> {
+        let content = self.content();
+        content.last.as_ref().map(|r| r.reasons(a, b, &content.vocab)).unwrap_or_default()
+    }
+
+    /// The content state's size: [notes counted, terms, bytes] (benchmarks).
+    #[napi]
+    pub fn kb_content_stats(&self) -> Vec<f64> {
+        let content = self.content();
+        let terms: usize = content.notes.values().map(|pages| pages.iter().map(PageTerms::bytes).sum::<usize>()).sum();
+        let last = content.last.as_ref().map_or(0, Relations::bytes);
+        vec![content.notes.len() as f64, content.vocab.words.len() as f64, (terms + last + content.vocab.bytes()) as f64]
+    }
+}
+
+impl SearchStore {
+    /// `kb_content` on plain slices (the Rust back end): the relations, and how many notes were counted.
+    pub fn content_relations(&mut self, slots: &[u32], ids: &[&str], names: &[&str], from: &[u32], to: &[u32]) -> Option<(&Relations, u32)> {
         if ids.len() != slots.len() || names.len() != slots.len() || from.len() != to.len() {
             return None;
         }
@@ -611,34 +643,16 @@ impl SearchStore {
                 }
             });
         };
-        let r = relations(&terms, &names, &content.vocab, &read, (&from, &to));
-        let out = KbContent {
-            rel_from: r.rel_from.clone().into(),
-            rel_to: r.rel_to.clone().into(),
-            rel_score: r.rel_score.clone().into(),
-            men_from: r.men_from.clone().into(),
-            men_to: r.men_to.clone().into(),
-            men_count: r.men_count.clone().into(),
-            counted: missing.len() as u32,
-        };
+        let r = relations(&terms, names, &content.vocab, &read, (from, to));
+        let counted = missing.len() as u32;
         content.last = Some(r);
-        Some(out)
+        Some((content.last.as_ref().expect("just kept"), counted))
     }
 
-    /// The key terms sites a and b share, by the last `kb_content`.
-    #[napi]
-    pub fn kb_reasons(&self, a: u32, b: u32) -> Vec<String> {
+    /// The key terms sites a and b share, by the last `content_relations`.
+    pub fn content_reasons(&self, a: u32, b: u32) -> Vec<String> {
         let content = self.content();
         content.last.as_ref().map(|r| r.reasons(a, b, &content.vocab)).unwrap_or_default()
-    }
-
-    /// The content state's size: [notes counted, terms, bytes] (benchmarks).
-    #[napi]
-    pub fn kb_content_stats(&self) -> Vec<f64> {
-        let content = self.content();
-        let terms: usize = content.notes.values().map(|pages| pages.iter().map(PageTerms::bytes).sum::<usize>()).sum();
-        let last = content.last.as_ref().map_or(0, Relations::bytes);
-        vec![content.notes.len() as f64, content.vocab.words.len() as f64, (terms + last + content.vocab.bytes()) as f64]
     }
 }
 

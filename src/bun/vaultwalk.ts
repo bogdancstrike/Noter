@@ -14,25 +14,16 @@
  * "already seen" test of the script walks is a set of numbers.
  */
 import { nativeFunction } from "./native";
+import { NAME_ORDER, type FolderScan } from "../shared/vaultread";
 
-export const TYPE_DIR = 1;
-export const TYPE_FILE = 2;
-export const TYPE_LINK = 3;
-
-export const STAT_NONE = 0;
-export const STAT_DIR = 1;
-export const STAT_FILE = 2;
+// The walk's result and its order are shared with the view (shared/vaultread.ts).
+export { entriesInOrder, NAME_ORDER, STAT_DIR, STAT_FILE, STAT_NONE, TYPE_DIR, TYPE_FILE, TYPE_LINK, type FolderScan } from "../shared/vaultread";
 
 /** `stat` every entry. */
 export const SCAN_ALL = 0;
 /** `stat` folders, links and the files the explorer lists only. */
 export const SCAN_LIST = 1;
 
-/**
- * The one collator every vault sort uses (`localeCompare` with options
- * builds one per comparison): numbers by value, case and accents aside.
- */
-export const NAME_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** Names checked once: the native sort must put them in the collator's order, or it is not used. */
 function probeNames(): string[] {
@@ -90,21 +81,6 @@ interface RawScan {
   sorted: Uint8Array;
 }
 
-export interface FolderScan {
-  /** Entry names, all folders' in a row. */
-  names: string[];
-  types: Uint8Array;
-  stats: Uint8Array;
-  mtimes: Float64Array;
-  children: Int32Array;
-  entryAt: Uint32Array;
-  listed: Uint8Array;
-  /** Folder `d`'s entries in the collator's order are `order[entryAt[d]..entryAt[d + 1]]` when `sorted[d]` is 1. */
-  order: Uint32Array;
-  sorted: Uint8Array;
-  /** Folders read (0, the root, when there is any). */
-  count: number;
-}
 
 let forced: boolean | null = null;
 
@@ -127,14 +103,4 @@ export function scanFolder(root: string, mode: number): FolderScan | null {
   const names = raw.names.split("\0");
   names.pop(); // after the last NUL
   return { ...raw, names, count: raw.listed.length };
-}
-
-/** Folder `d`'s entry numbers in the collator's order: the walk's sort, else the collator's. */
-export function entriesInOrder(scan: FolderScan, d: number): number[] {
-  const from = scan.entryAt[d]!;
-  const to = scan.entryAt[d + 1]!;
-  if (scan.sorted[d]) return Array.from(scan.order.subarray(from, to));
-  const at = new Map<string, number>();
-  for (let e = from; e < to; e += 1) at.set(scan.names[e]!, e);
-  return [...at.keys()].sort(NAME_ORDER.compare).map((name) => at.get(name)!);
 }

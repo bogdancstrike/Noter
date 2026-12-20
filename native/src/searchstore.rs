@@ -529,6 +529,14 @@ impl SearchStore {
             return None;
         }
         let matcher = Matcher::new(query, case_sensitive, whole_word, regex)?;
+        Some(self.find_with(&matcher, query, whole_word, regex, slots, scopes, keep))
+    }
+
+    /// `find` with a matcher made by the caller (the Rust back end's, `Matcher::with_js`, which
+    /// also runs the patterns only an ECMAScript engine reads right).
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_with(&self, matcher: &Matcher, query: &str, whole_word: bool, regex: bool, slots: &[u32], scopes: Option<&[Option<Vec<String>>]>, keep: usize) -> (u64, Vec<(u32, u32, u32, u32, u32)>) {
+        let case_sensitive = matcher.case_sensitive();
         let words = Words::of(query, regex, whole_word);
         let plain = Plain::of(query, case_sensitive, whole_word, regex);
         let found: Vec<NoteFound> = slots
@@ -552,7 +560,90 @@ impl SearchStore {
                 hits.push((place as u32, unit, count, start, end));
             }
         }
-        Some((matches, hits))
+        (matches, hits)
+    }
+
+    /// A hit of `find` as the RPC answer reads it: the unit's page id, block id, kind, text, and
+    /// the first match in UTF-16 units with the piece of text a snippet is cut from (`window`):
+    /// `(page, block, kind, piece, base, length, start16, end16)`.
+    pub fn hit_parts(&self, slot: u32, unit_at: u32, start: u32, end: u32) -> Option<(&str, Option<&str>, &str, String, u32, u32, u32, u32)> {
+        let note = self.note(slot)?;
+        let unit = note.units.get(unit_at as usize)?;
+        let text = note.unit_text(unit_at as usize);
+        let start16 = utf16_len(&text[..start as usize]);
+        let end16 = start16 + utf16_len(&text[start as usize..end as usize]);
+        let (piece, base) = window(text, start16, end16);
+        Some((note.page_id(unit.page), note.block_id(unit), &self.kinds[unit.kind as usize], piece, base, utf16_len(text), start16, end16))
+    }
+
+    /// `text_search` for the Rust back end: per page found, (the note's place, page id, units
+    /// holding every word, block id, the piece of text, base, length, span start, span end).
+    #[allow(clippy::type_complexity)]
+    pub fn text_pages(&self, words: &[String], slots: &[u32], scopes: Option<&[Option<Vec<String>>]>) -> Option<Vec<(u32, String, u32, Option<String>, String, u32, u32, u32, u32)>> {
+        let found = self.find_pages(words, slots, scopes)?;
+        Some(
+            found
+                .into_iter()
+                .map(|(place, page)| {
+                    let note = self.note(slots[place as usize]).expect("a note that was searched");
+                    let unit = &note.units[page.unit as usize];
+                    let text = note.unit_text(page.unit as usize);
+                    let (piece, base) = window(text, page.span.0, page.span.1);
+                    (place, note.page_id(page.page).to_owned(), page.count, note.block_id(unit).map(str::to_owned), piece, base, utf16_len(text), page.span.0, page.span.1)
+                })
+                .collect(),
+        )
+    }
+
+    /// A note's units: (page id, block id, kind, text), in order (empty for a slot let go).
+    pub fn units_of(&self, slot: u32) -> Vec<(&str, Option<&str>, &str, &str)> {
+        let Some(note) = self.note(slot) else { return Vec::new() };
+        note.units.iter().enumerate().map(|(i, unit)| (note.page_id(unit.page), note.block_id(unit), self.kinds[unit.kind as usize].as_str(), note.unit_text(i))).collect()
+    }
+
+    /// Whether a slot holds a note.
+    pub fn holds(&self, slot: u32) -> bool {
+        self.note(slot).is_some()
+    }
+
+    /// Keeps a note read with `crate::note::index` (units as it gives them); its slot.
+    pub fn put_owned(&mut self, units: &[(String, Option<String>, String, String)]) -> u32 {
+        let mut builder = NoteBuilder::new();
+        for (page, block, kind, text) in units {
+            let kind = self.kind(kind);
+            builder.push(page, block.as_deref(), kind, text);
+        }
+        self.add(builder.finish())
+    }
+
+    /// `save_shard` without Node-API types.
+    pub fn save_units(&self, path: &str, token: u32, slots: &[u32]) -> bool {
+        let bytes = self.encode(token, slots);
+        let temp = format!("{path}.tmp");
+        let written = std::fs::File::create(&temp).and_then(|mut file| file.write_all(&bytes));
+        written.is_ok() && std::fs::rename(&temp, path).is_ok()
+    }
+
+    /// `load_shard` without Node-API types.
+    pub fn load_units(&mut self, path: &str, token: u32) -> Option<Vec<u32>> {
+        let bytes = std::fs::read(path).ok()?;
+        let notes = self.decode(&bytes, token)?;
+        Some(notes.into_iter().map(|note| self.add(note)).collect())
+    }
+
+    /// Lets a note go (the same as `remove`).
+    pub fn forget(&mut self, slot: u32) {
+        if let Some(entry) = self.notes.get_mut(slot as usize) {
+            if entry.take().is_some() {
+                self.live -= 1;
+            }
+        }
+        self.content.forget(slot);
+    }
+
+    /// (notes, bytes) held.
+    pub fn held(&self) -> (u32, usize) {
+        (self.live, self.notes.iter().flatten().map(Note::bytes).sum())
     }
 }
 

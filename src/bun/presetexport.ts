@@ -16,36 +16,15 @@
  *   so Noter can open it again.
  */
 import { writeFileSync } from "node:fs";
-import { applyPreset, EXPORT_FONT_STACK, expandTokens, tokenContext, type ExportPreset, type PresetSlots, type TokenContext } from "../shared/exportpresets";
+import { applyPreset, tokenContext, type ExportPreset } from "../shared/exportpresets";
+import { exportPresetDocxStyle } from "../shared/exportrender";
 import { presetHtml } from "../shared/exportthemes";
-import type { ExportFormat, NoterDoc } from "../shared/types";
-import { toDocx, type DocxStyle } from "./docx";
+import type { NoterDoc } from "../shared/types";
+import { toDocx } from "./docx";
 import { writeHtmlPdf } from "./pdf";
 
-/** The formats a preset changes; the others ignore it. */
-export function presetApplies(format: ExportFormat): boolean {
-  return format === "pdf" || format === "docx" || format === "html";
-}
-
-/** Static tokens filled in; {page} and {pages} left for Word's fields. */
-function wordSlots(slots: PresetSlots, ctx: TokenContext): PresetSlots {
-  const fill = (text: string) =>
-    text
-      .split(/(\{pages?\})/)
-      .map((piece) => (piece === "{page}" || piece === "{pages}" ? piece : expandTokens(piece, ctx)))
-      .join("");
-  return { left: fill(slots.left), centre: fill(slots.centre), right: fill(slots.right) };
-}
-
-/** A preset's Word styles. */
-export function exportPresetDocxStyle(preset: ExportPreset, ctx: TokenContext): DocxStyle {
-  return {
-    headingFont: EXPORT_FONT_STACK[preset.fonts.heading],
-    headingColor: preset.theme === "clean" || preset.theme === "minimal" || preset.theme === "academic" ? undefined : preset.accent,
-    header: wordSlots(preset.header, ctx),
-    footer: wordSlots(preset.footer, ctx),
-  };
-}
+// The pure parts are shared with the view (shared/exportrender.ts), which renders exports for the Rust back end.
+export { exportPresetDocxStyle, presetApplies } from "../shared/exportrender";
 
 /** Writes `doc` in `format` with the preset. Returns the path written. */
 export async function writePresetExport(

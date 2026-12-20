@@ -9,7 +9,7 @@ import { spawnEnv, uvProject } from "./uvproject";
  * PDF export.
  *
  * A saved note already is the printed document — `pageCss()` in
- * `serialize.ts` writes a print stylesheet, and `samples/sad.pdf` was
+ * `serialize.ts` writes a print stylesheet, and that stylesheet was
  * measured against WeasyPrint. So exporting a PDF is that same HTML
  * handed to that same engine, rather than a second rendering path that
  * could disagree with it.

@@ -133,7 +133,7 @@ test("a shortcut that answers everywhere needs a modifier or a function key", ()
  */
 test("the shell writes no shortcut in the old Ctrl+X style", () => {
   const dir = import.meta.dir;
-  const files = ["index.ts", "commandpalette.ts", "commands.ts", "dom.ts", "findbar.ts", "keyboardsettings.ts", "workspacecommands.ts"];
+  const files = ["index.ts", "commandpalette.ts", "commands.ts", "dom.ts", "findbar.ts", "keyboardsettings.ts", "workspacecommands.ts", "pageheader.ts"];
   const offenders: string[] = [];
   for (const name of files) {
     const text = readFileSync(join(dir, name), "utf8");

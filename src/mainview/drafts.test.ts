@@ -11,6 +11,7 @@ import { backend } from "../../test/fakes/backend";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import { announceRestoredDrafts, flushDrafts, restoreDraftRecord, restoreDrafts, startDrafts } from "./drafts";
 import { activeNote, edit, file, state, tabs, undo, windowChrome } from "./state";
+import { changeSettings } from "./settings";
 
 ensureHosts();
 
@@ -119,6 +120,20 @@ test("quitting writes every pending draft and asks nothing; so does the page unl
   expect(backend.callsTo("saveDraft").length).toBe(2);
 });
 
+test("drafts that cannot be written: quitting asks about the unsaved note instead of staying open", async () => {
+  file.openDoc(doc([page("F")], "Failing drafts"));
+  touch();
+  backend.on("saveDraft", () => {
+    throw new Error("not ported");
+  });
+  backend.on("confirmDiscard", () => ({ choice: "discard" }));
+  backend.on("windowControl", () => ({ maximized: false }));
+  await windowChrome.control("close");
+  // Every dirty note is asked about (earlier tests leave theirs open too), this one among them.
+  expect(backend.callsTo("confirmDiscard").some((p) => String(p.detail).includes("Failing drafts"))).toBe(true);
+  expect(backend.callsTo("windowControl")).toEqual([{ action: "close" }]);
+});
+
 test("drafts come back at start as unsaved tabs, compared with their file when there is one", async () => {
   // Leave two drafts on disk: one of a saved file, one of a new note.
   const folder = join(home, "drafted");
@@ -166,4 +181,39 @@ test("no drafts: nothing is restored or announced", async () => {
   expect(toasts()).toEqual([]);
   announceRestoredDrafts(1);
   expect(lastToast()).toBe("Restored 1 unsaved note from last time. Save to keep the changes.");
+});
+
+test("turning drafts off applies at once: the open notes' drafts go, none is written, quitting asks; on again writes them", async () => {
+  file.openDoc(doc([page("T")], "Toggle"));
+  const note = activeNote();
+  touch();
+  await flushDrafts();
+  expect(onDisk()).toContain(`${note.draftKey}.json`);
+
+  await changeSettings({ drafts: false });
+  await settle();
+  expect(backend.callsTo("discardDraft").map((p) => p.key)).toContain(note.draftKey);
+  expect(onDisk()).not.toContain(`${note.draftKey}.json`);
+
+  // No draft for later edits, flushed or not.
+  const before = backend.callsTo("saveDraft").length;
+  touch("off");
+  await flushDrafts();
+  await new Promise((r) => setTimeout(r, 850));
+  expect(backend.callsTo("saveDraft").length).toBe(before);
+
+  // Quitting offers the unsaved note for saving (here: cancelled, so the window stays).
+  backend.on("confirmDiscard", () => ({ choice: "cancel" }));
+  backend.on("windowControl", () => ({ maximized: false }));
+  await windowChrome.control("close");
+  expect(backend.callsTo("confirmDiscard").length).toBe(1);
+  expect(backend.callsTo("windowControl").filter((p) => p.action === "close")).toEqual([]);
+
+  // On again: the unsaved note's draft is written straight away.
+  await changeSettings({ drafts: true });
+  await settle();
+  expect(backend.callsTo("saveDraft").map((p) => p.key)).toContain(note.draftKey);
+  expect(onDisk()).toContain(`${note.draftKey}.json`);
+  backend.on("confirmDiscard", () => ({ choice: "discard" }));
+  await tabs.close(note.id);
 });

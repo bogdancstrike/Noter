@@ -22,8 +22,13 @@ pub mod collate;
 pub mod files;
 pub mod host;
 pub mod jsfs;
+pub mod library;
 pub mod settings;
+pub mod shell;
 pub mod vault;
+pub mod wp3;
+pub mod watch;
+pub mod wp2;
 #[cfg(test)]
 mod tests;
 
@@ -91,6 +96,18 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("windowFrame", files::window_frame),
     ("pickFolder", files::pick_folder),
     ("listVault", vault::list_vault),
+    ("importFile", wp3::import_file), ("openDocument", wp3::open_document), ("openProject", wp3::open_project), ("readForImport", wp3::read_for_import), ("pickVaultSource", wp3::pick_vault_source), ("pickImage", wp3::pick_image), ("projectTools", wp3::project_tools), ("renderPlantUml", wp3::render_plantuml), ("exportFile", wp3::export_file), ("exportImage", wp3::export_image), ("exportMarkdown", wp3::export_markdown), ("exportCanvas", wp3::export_canvas),
+    ("confirmDiscard", shell::confirm_discard),
+    ("reveal", shell::reveal),
+    ("openUrl", shell::open_url),
+    ("windowControl", shell::window_control),
+    ("windowResizeStart", shell::window_resize_start),
+    ("windowSetFrame", shell::window_set_frame),
+    ("setPageZoom", shell::set_page_zoom),
+    ("clipboardText", shell::clipboard_text),
+    ("watchVault", shell::watch_vault),
+    ("openSample", wp2::sample::open_sample), ("saveDraft", wp2::drafts::save_draft), ("discardDraft", wp2::drafts::discard_draft), ("listDrafts", wp2::drafts::list_drafts), ("saveSession", wp2::session::save_session), ("loadSession", wp2::session::load_session), ("saveWorkspace", wp2::session::save_workspace), ("openWorkspace", wp2::session::open_workspace), ("listTemplates", wp2::templates::list_templates), ("readTemplate", wp2::templates::read_template), ("saveTemplate", wp2::templates::save_template), ("deleteTemplate", wp2::templates::delete_template), ("listPlugins", wp2::plugins::list_plugins), ("vaultCreate", wp2::vaultops::vault_create), ("vaultMove", wp2::vaultops::vault_move), ("vaultRename", wp2::vaultops::vault_rename), ("vaultTrash", wp2::vaultops::vault_trash),
+    ("searchLibrary", library::search_library), ("workspaceUpdate", library::workspace_update), ("workspaceGraph", library::workspace_graph), ("workspaceOccurrences", library::workspace_occurrences), ("workspacePages", library::workspace_pages), ("workspaceSearch", library::workspace_search), ("workspaceRelated", library::workspace_related), ("planReplaceInFiles", library::plan_replace_in_files), ("planRenameInFiles", library::plan_rename_in_files), ("replaceInFiles", library::replace_in_files), ("undoReplace", library::undo_replace), ("lastReplace", library::last_replace),
 ];
 
 /// The names of the requests this back end answers.
@@ -105,6 +122,10 @@ pub struct Backend {
     pub host: Box<dyn Host>,
     /// ~/Noter/preferences.json as read at start, kept and written back (bun/files.ts).
     pub prefs: Mutex<files::Prefs>,
+    /// Environment variables over the process's for the programs it runs (wp3tools.rs): the parity tests' PATH, XDG_CACHE_HOME, NOTER_PLANTUML_JAR.
+    pub env: std::collections::HashMap<String, String>,
+    /// The window's state and the watchers (work package 5).
+    pub shell: shell::Shell,
 }
 
 impl Backend {
@@ -120,7 +141,7 @@ impl Backend {
         }
         let home = PathBuf::from(&config.home);
         let prefs = files::Prefs::read(&home, &config);
-        Backend { home, config, host, prefs: Mutex::new(prefs) }
+        Backend { home, config, host, prefs: Mutex::new(prefs), env: Default::default(), shell: Default::default() }
     }
 
     /// `~/Noter`.

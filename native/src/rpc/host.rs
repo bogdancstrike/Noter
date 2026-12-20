@@ -7,7 +7,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+/// Sends a message to the view from any thread, for as long as the app runs: what the
+/// watchers (rpc/watch.rs) hold, since they outlive the request that started them.
+pub type Messenger = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 /// An Open panel (Electrobun's `Utils.openFileDialog` options).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -81,6 +85,17 @@ pub trait Host: Send + Sync {
     fn move_to_trash(&self, _path: &str) -> Result<(), String> {
         Err("no Trash here".into())
     }
+
+    /* ---- work package 5, the shell ---- */
+
+    /// The system clipboard's text: `Some("")` when it holds none, `None` when it cannot be read.
+    fn clipboard_text(&self) -> Option<String> {
+        None
+    }
+    /// A [`Messenger`] for this host's view; one that drops every message when there is no view.
+    fn messenger(&self) -> Messenger {
+        Arc::new(|_, _| {})
+    }
 }
 
 /// One thing a handler asked of the host.
@@ -97,15 +112,25 @@ pub struct RecordingHost {
     pub open: Mutex<VecDeque<Vec<String>>>,
     /// Answers for the next questions (none queued: the first button).
     pub message: Mutex<VecDeque<usize>>,
-    pub calls: Mutex<Vec<HostCall>>,
+    pub calls: Arc<Mutex<Vec<HostCall>>>,
     pub scheme: String,
     pub frame_native: bool,
     pub maximized: Mutex<bool>,
+    /// The window's frame (the Electrobun fake's: 10, 20, 1200 × 800).
+    pub window: Mutex<Frame>,
+    /// The clipboard's text; `None`: it cannot be read.
+    pub clipboard: Mutex<Option<String>>,
 }
 
 impl RecordingHost {
     pub fn new(scheme: &str, frame_native: bool) -> RecordingHost {
-        RecordingHost { scheme: scheme.into(), frame_native, ..Default::default() }
+        RecordingHost {
+            scheme: scheme.into(),
+            frame_native,
+            window: Mutex::new(Frame { x: 10.0, y: 20.0, width: 1200.0, height: 800.0 }),
+            clipboard: Mutex::new(Some(String::new())),
+            ..Default::default()
+        }
     }
     fn record(&self, method: &str, args: Value) {
         self.calls.lock().unwrap().push(HostCall { method: method.into(), args });
@@ -166,10 +191,29 @@ impl Host for RecordingHost {
         self.record("moveToTrash", Value::from(path));
         Ok(())
     }
+    fn frame(&self) -> Frame {
+        *self.window.lock().unwrap()
+    }
+    fn set_frame(&self, frame: Frame) {
+        *self.window.lock().unwrap() = frame;
+        self.record("setFrame", serde_json::json!([frame.x, frame.y, frame.width, frame.height]));
+    }
+    fn set_page_zoom(&self, zoom: f64) -> bool {
+        self.record("setPageZoom", Value::from(zoom));
+        true
+    }
+    fn clipboard_text(&self) -> Option<String> {
+        self.clipboard.lock().unwrap().clone()
+    }
+    /// Messages sent from other threads (the watchers) are recorded as `send` calls too.
+    fn messenger(&self) -> Messenger {
+        let calls = self.calls.clone();
+        Arc::new(move |name, payload| calls.lock().unwrap().push(HostCall { method: "send".into(), args: serde_json::json!({ "name": name, "payload": payload }) }))
+    }
 }
 
 /// A shared host is a host (the tests keep a handle to queue answers and read the calls).
-impl<T: Host + ?Sized> Host for std::sync::Arc<T> {
+impl<T: Host + ?Sized> Host for Arc<T> {
     fn open_dialog(&self, options: &OpenDialog) -> Vec<String> {
         (**self).open_dialog(options)
     }
@@ -220,5 +264,11 @@ impl<T: Host + ?Sized> Host for std::sync::Arc<T> {
     }
     fn move_to_trash(&self, path: &str) -> Result<(), String> {
         (**self).move_to_trash(path)
+    }
+    fn clipboard_text(&self) -> Option<String> {
+        (**self).clipboard_text()
+    }
+    fn messenger(&self) -> Messenger {
+        (**self).messenger()
     }
 }

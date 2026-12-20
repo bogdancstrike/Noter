@@ -14,12 +14,15 @@ napi-derive = "2"
 rustc-hash = "2"
 rayon = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-gencat", "unicode-case", "perf"] }
+regress = "0.12"
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-perl", "unicode-gencat"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 crc32fast = "1"
 encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Objects keep their keys in order (JavaScript's order for what the view sends): drafts are written
+# byte for byte as the Bun process wrote them, and documents go back to the view in their own order.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 ryu-js = "1"
 memchr = "2"
 # The site builder and renderer (src/render, src/site)
@@ -27,6 +30,8 @@ unicode-normalization = "0.1"
 # The back end's RPC handlers (src/rpc): names sorted as `localeCompare` and `Intl.Collator` sort them
 icu_collator = "2"
 libc = "0.2"
+# The shell's watchers (src/rpc/watch.rs): the explorer's folders, the open queue
+notify = { version = "9", default-features = false }
 
 [build-dependencies]
 napi-build = "2"
