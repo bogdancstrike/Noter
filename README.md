@@ -1074,6 +1074,21 @@ flowchart LR
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
 | `scripts/` | Icon generation, the sample note, the demo vault and screenshots, end-to-end runs, desktop integration for a checkout. |
 
+**Moving to Tauri.** The back end is being rewritten in Rust and the
+shell moved from Electrobun to [Tauri v2](https://v2.tauri.app) (same
+WebKitGTK, no Bun process: about 190 MB per instance instead of 317 MB
+in the first measurement). Until every request is ported, the Electrobun
+app above is the one built and shipped. The Rust back end answers through
+one entry point (`native/src/rpc`, `Backend::dispatch`), the Tauri app is
+`desktop/`, the view reaches either through `src/mainview/transport.ts`,
+and parity tests hold each ported request to its TypeScript handler. Plan,
+inventory and progress: [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
+
+| Folder | What lives there (Tauri, in progress) |
+| --- | --- |
+| `native/src/rpc/` | The view's requests answered in Rust, one handler per request, the OS behind a `Host` trait. Built into Bun's module too, for the parity tests. |
+| `desktop/` | The Tauri app: one window, the `rpc` command, native panels, single instance. Its own cargo workspace (needs the WebKitGTK dev packages). |
+
 The saved file is a normal web page: one `<section>` per page, blocks as
 the tags they mean, diagrams as inline SVG drawn by the same code as the
 editor, and the document JSON in a trailing `<script type="application/json">`.
