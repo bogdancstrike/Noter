@@ -19,8 +19,9 @@ in the light and the dark theme, by the `UI tour` scenarios
 They save `ui-<theme>-<nn>-<surface>.png` for the start screen, a page
 with many block types (and hovered, and scrolled), the explorer's "+"
 menu, the File and View menus, the right-click menus of a block, a page
-row and a tab, the `/` picker, the command palette, Find in notes, the
-find bar, every Settings section, Documentation, the graph, Analytics,
+row and a tab, the `/` picker, the command palette, Find in notes (with
+Replace, its preview, nothing found and no query), the find bar, the
+Rename, Keyboard shortcuts, Export, Page setup and template dialogs, every Settings section, Documentation, the graph, Analytics,
 the planner, a Kanban board, a diagram, a drawing page, a comment, split
 view, a narrow document area (the sidebar dragged to its widest, ≈720
 px) and a wide one (the sidebar hidden). Each step
@@ -264,6 +265,55 @@ sideways (checked by the tour). The window itself can't be resized in
 the test run: Xvfb has no window manager, and both the window's edge
 grips and `setFrame` are ignored there, so the chrome's own narrow
 breakpoints (≤ 760 px: the compact Menu) still need a look on a desktop.
+
+### U25 — Dialogs were cousins, not one family (Medium) — DONE (checked)
+**Problem.** Every modal came from `modal()` (dom.ts), but each wore it
+differently: 8 px corners on dialogs and 10 px on the command palette, a
+ruled header, 14–16 px insets, buttons of whatever size their toolbar
+gave them, fields the same grey as the dialog in the light theme (only a
+hairline told them apart), and the palette's own lighter backdrop.
+**Change.** One set of tokens in `index.css` `:root`, used by every
+modal, Find in notes, the Replace preview and the command palette:
+`--radius-modal` (12 px) and `--radius-control` (6 px) for what is
+inside, `--modal-pad-x`/`--modal-pad-y` (20/16 px), `--modal-gap`,
+`--modal-w`/`-wide`/`-xl` (560/860/980 px), `--modal-max-h`,
+`--modal-shadow`, `--modal-bg`, `--modal-band`, `--field-bg` (sunk in
+the dark theme, white in the light one), and `--btn-h`/`--btn-pad-x`/
+`--btn-gap` (30 px, 14 px, 8 px) plus `--icon-btn` (26 px). The header
+is a 15 px title with no rule; the body has no stray first/last margin;
+the footer is a quiet band with buttons 8 px apart (`.modal__actions`
+groups them when the foot also holds a hint); tick boxes keep their own
+size; selects are drawn by the theme; a button beside a field (Choose…,
+Manage presets…) is as tall as the field; Publish no longer leaves empty
+grid slots (status, actions) as a blank band above its footer. Popovers (menus, autocomplete,
+date picker, formatting bar) share the smaller `--radius-menu`.
+**Accepted when** the UI tour's dialog checks pass in both themes:
+every dialog has the shared corner, fits the window, nothing in it
+scrolls sideways and no two foot buttons are closer than 6 px
+(ui-*-33 … 3b).
+
+### U26 — Find in notes was a stack of misaligned rows (High) — DONE (checked)
+**Problem.** The ⇄ toggle sat alone before the query; Replace, when
+shown, started at a different x with its own "Replace" label, its
+button 8 px from the field; scopes and the file mask were two more rows
+with different insets; the option toggles were 22 px glyphs crowded by
+the field's clear button; an empty list was a blank box; a bad pattern
+was reported in grey. In the Replace preview, Cancel and Replace were
+4 px apart (a text space between them).
+**Change.** The query row is [⇄][field]; Replace lines up under the
+field with its action at the right (its label is kept for screen
+readers, the placeholder says "Replace with"); "Search in", "Folder"
+and "File mask" are one small form with a label column; result rows
+are a row tall with the note's header and the page trail (note › page)
+spaced from them; no query shows "Matches show here, grouped by note and
+page." in the middle of the list, nothing found shows "Nothing found."
+there; a bad pattern's status is red; the preview's buttons are a
+`.modal__actions` group. A saved note's path in a note header (and the
+file browser's path) no longer shows its leading "/" at the far end (the
+right-to-left trick that ellipsises the start now keeps the text a
+left-to-right run). The find bar (Ctrl F) takes the same field,
+toggle and button sizes. **Accepted when** the tour's shots show the
+rows aligned and the checks pass (ui-*-31, 33, 34, 35, 36, 32).
 
 ## What stays as it is, on purpose
 

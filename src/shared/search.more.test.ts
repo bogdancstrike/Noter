@@ -40,3 +40,12 @@ describe("rowsOf", () => {
     expect(row).toMatchObject({ noteTitle: "Notes", pageTitle: "", trail: [], count: 2, path: "/v/n.noter.html" });
   });
 });
+
+describe("a pattern that matches empty before an emoji", () => {
+  test("is searched to the end without hanging", async () => {
+    const { compileMatcher } = await import("./search");
+    const matcher = compileMatcher("x*", { caseSensitive: false, wholeWord: false, regex: true });
+    if ("error" in matcher) throw new Error(matcher.error);
+    expect(matcher("ab😀x😀")).toEqual([[4, 5]]);
+  });
+});

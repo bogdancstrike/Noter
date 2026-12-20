@@ -1,6 +1,7 @@
 import { heading, list, listItem, paragraph, table, tableRow } from "../shared/document";
 import type { Block, ListBlock, ListStyle, NoterDoc } from "../shared/types";
-import { headingHtml, InlineBuilder, noteOf, pictureBlock, plural, type RunStyle } from "./importcommon";
+import { blocksFromNative, headingHtml, InlineBuilder, noteOf, pictureBlock, plural, type RunStyle } from "./importcommon";
+import { nativeFormat, tryNative } from "./native";
 
 /**
  * A Rich Text Format file (.rtf) as a note.
@@ -13,6 +14,9 @@ import { headingHtml, InlineBuilder, noteOf, pictureBlock, plural, type RunStyle
  * and PNG or JPEG pictures. Font, colour and style tables, document
  * info, headers and footers and every `{\* …}` group it does not know
  * are skipped. It never throws on what it meets inside the file.
+ *
+ * It runs in native code (native/src/importrtf.rs) when the module is
+ * there, with the same answer; `readRtfScript` is the reader in script.
  */
 
 /** Groups whose text is not the document's. */
@@ -64,6 +68,15 @@ function headingFromName(name: string): number {
 }
 
 export function readRtf(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
+  const native = nativeFormat("rtfImport");
+  const json = native ? tryNative(() => native(bytes, name)) : null;
+  if (json === null) return readRtfScript(bytes, name, notes);
+  const out = blocksFromNative(json);
+  notes.push(...out.notes);
+  return noteOf(name, out.blocks);
+}
+
+export function readRtfScript(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
   // Bytes as Latin-1, one char per byte: RTF itself is 7-bit, and the
   // 8-bit bytes in it are decoded through its code page below.
   const source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1"); // not TextDecoder("latin1"): that is windows-1252

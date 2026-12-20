@@ -8,8 +8,11 @@
  * Without Rust (no `cargo` on PATH or in ~/.cargo/bin) it says so and
  * succeeds: the app then indexes in script, with the same results.
  * Rebuilds only when a source file is newer than the module.
+ *
+ *   bun scripts/build-native.ts          build (if anything changed)
+ *   bun scripts/build-native.ts --test   run the crate's own tests (cargo test)
  */
-import { copyFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -51,8 +54,67 @@ export function buildNative(log = console.log): boolean {
   }
   const ext = process.platform === "darwin" ? "dylib" : process.platform === "win32" ? "dll" : "so";
   const lib = process.platform === "win32" ? "noter_native.dll" : `libnoter_native.${ext}`;
-  copyFileSync(join(crate, "target", "release", lib), target);
+  // Beside it, then renamed over it: a process that has the old module loaded keeps its own
+  // copy (writing into a loaded library in place crashes that process).
+  copyFileSync(join(crate, "target", "release", lib), `${target}.new`);
+  renameSync(`${target}.new`, target);
   return true;
 }
 
-if (import.meta.main) buildNative();
+/** Runs the Rust unit tests (`cargo test`); true when they pass. */
+export function testNative(log = console.log): boolean {
+  const cargo = findCargo();
+  if (!cargo) {
+    log("native: Rust (cargo) not found; nothing to test. https://rustup.rs");
+    return false;
+  }
+  log("native: cargo test");
+  return Bun.spawnSync([cargo, "test", "--locked"], { cwd: crate, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
+}
+
+/* ---- the graph's physics in WebAssembly (native/forcesim) ---- */
+
+const wasmCrate = join(crate, "forcesim");
+export const FORCE_WASM = join(crate, "forcesim.wasm");
+
+function newestWasmSource(): number {
+  let newest = 0;
+  const visit = (path: string) => {
+    const info = statSync(path);
+    if (info.isDirectory()) for (const name of readdirSync(path)) visit(join(path, name));
+    else newest = Math.max(newest, info.mtimeMs);
+  };
+  for (const name of ["Cargo.toml", "Cargo.lock", "src"]) if (existsSync(join(wasmCrate, name))) visit(join(wasmCrate, name));
+  return newest;
+}
+
+/**
+ * Builds native/forcesim.wasm (the graph's physics, loaded by the view;
+ * electrobun.config.ts copies it beside index.html). Needs Rust's
+ * wasm32-unknown-unknown target (`rustup target add wasm32-unknown-unknown`);
+ * without it the view runs the script physics, with the same positions.
+ */
+export function buildForceWasm(log = console.log): boolean {
+  if (existsSync(FORCE_WASM) && statSync(FORCE_WASM).mtimeMs >= newestWasmSource()) return true;
+  const cargo = findCargo();
+  if (!cargo) {
+    log("forcesim: Rust (cargo) not found; the graph runs its physics in script (same layout, slower)");
+    return existsSync(FORCE_WASM);
+  }
+  log("forcesim: cargo build --release --target wasm32-unknown-unknown");
+  const built = Bun.spawnSync([cargo, "build", "--release", "--target", "wasm32-unknown-unknown"], { cwd: wasmCrate, stdout: "inherit", stderr: "inherit" });
+  const out = join(wasmCrate, "target", "wasm32-unknown-unknown", "release", "noter_forcesim.wasm");
+  if (built.exitCode !== 0 || !existsSync(out)) {
+    log("forcesim: the build failed (is the wasm32-unknown-unknown target installed? rustup target add wasm32-unknown-unknown); the graph runs its physics in script");
+    return existsSync(FORCE_WASM);
+  }
+  copyFileSync(out, FORCE_WASM);
+  return true;
+}
+
+
+if (import.meta.main) {
+  if (process.argv.includes("--test")) process.exit(testNative() ? 0 : 1);
+  buildNative();
+  buildForceWasm();
+}

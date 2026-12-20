@@ -418,17 +418,25 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
       words: wordCount.get(page.id) ?? 0,
     };
     readBlocks(page, entry, path, pageOfBlock, plainByBlock, doc);
-
-    const created = dateProperty(properties, CREATED_KEYS);
-    const updated = dateProperty(properties, UPDATED_KEYS);
-    entry.created = created ?? fileDay;
-    entry.createdFrom = created ? "property" : "file";
-    entry.updated = updated ?? fileDay;
-    entry.updatedFrom = updated ? "property" : "file";
+    datePage(entry, fileDay);
     pages.push(entry);
     trail[level] = { id: page.id, title: entry.title };
   }
   return { note, title: doc.title?.trim() || stemOf(path) || "Untitled note", path, mtime, size: file?.size ?? 0, pages };
+}
+
+/**
+ * A page entry's dates: its `created`/`updated` (or `date`, `modified`…)
+ * property, else `fileDay` (the file's local day). Also used for the
+ * entries the native Markdown reader makes (bun/workspace.ts).
+ */
+export function datePage(entry: PageEntry, fileDay: string): void {
+  const created = dateProperty(entry.properties, CREATED_KEYS);
+  const updated = dateProperty(entry.properties, UPDATED_KEYS);
+  entry.created = created ?? fileDay;
+  entry.createdFrom = created ? "property" : "file";
+  entry.updated = updated ?? fileDay;
+  entry.updatedFrom = updated ? "property" : "file";
 }
 
 function threadCounts(page: DocPage): { open: number; resolved: number } {
@@ -569,6 +577,8 @@ export interface Workspace {
   unresolved: number;
   /** Finds where a link from a note goes. */
   resolve(from: NoteEntry, to: PageTarget): PageSite | null;
+  /** The same graph on typed arrays (`buildWorkspace` makes it; see `compactOf`). */
+  compact?: CompactGraph;
 }
 
 /** A page's node id: the `refKey` of its page ref. */
@@ -584,18 +594,142 @@ export function noteGroupId(note: NoteKey): string {
 const lower = (text: string) => text.trim().toLowerCase();
 
 /**
- * Builds the lookups and resolves every link once. Cheap enough to do per
- * call for a few thousand notes; the Bun side caches it until an entry
- * changes.
+ * The workspace's page → page edges in compact form: sites (pages by
+ * node id) numbered in `pages` order, edges as typed arrays, and the
+ * neighbour lists as one CSR array. The graph, stats and backlink
+ * queries run on these; `edges`, `neighbours` and `inbound` (objects)
+ * are made from them only when something asks.
  */
-export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
-  const sorted = [...entries].sort((a, b) => (a.path ?? "￿").localeCompare(b.path ?? "￿") || a.title.localeCompare(b.title));
-  const pages = new Map<string, PageSite>();
+export interface CompactGraph {
+  /** Site number → node id, and its site. */
+  ids: string[];
+  sites: PageSite[];
+  /** Node id → site number. */
+  index: Map<string, number>;
+  from: Uint32Array;
+  to: Uint32Array;
+  /** 0 a link, 1 a mention. */
+  kind: Uint8Array;
+  /** Per site: the distinct pages linking to it. */
+  inbound: Uint32Array;
+  /** Site `s`'s neighbours (either direction, maybe repeated) are `adj[start[s]..start[s + 1]]`. */
+  start: Uint32Array;
+  adj: Uint32Array;
+  /** Per site: its links whose target was not found (not counting @mentions). */
+  unresolved: Uint32Array;
+}
+
+/** What a link engine gives back for a build (see `setLinkEngine`). */
+export interface EngineEdges {
+  from: Uint32Array;
+  to: Uint32Array;
+  kind: Uint8Array;
+  unresolved: Uint32Array;
+  /** Where a link goes, by this build: a page's number in reading order, null for nowhere, undefined when it cannot say. */
+  resolve?: (from: NoteEntry, to: PageTarget) => number | null | undefined;
+}
+
+/**
+ * Resolves every link of a workspace somewhere faster (the Bun side's
+ * Rust mirror, `bun/kbnative.ts`): given the notes in reading order and
+ * each page's site number, the edges exactly as the script build makes
+ * them, or null to let the script do it.
+ */
+export interface LinkEngine {
+  name: string;
+  build(sorted: readonly NoteEntry[], siteOf: Uint32Array, sites: number): EngineEdges | null;
+}
+
+let linkEngine: LinkEngine | null = null;
+
+/** Puts an engine in front of the script resolution (null: the script alone). */
+export function setLinkEngine(engine: LinkEngine | null): void {
+  linkEngine = engine;
+}
+
+export function currentLinkEngine(): LinkEngine | null {
+  return linkEngine;
+}
+
+/**
+ * A link target as a link engine reads it (native/src/kb.rs): a code
+ * into `nums` (0 page, 1 file, 2 file#page, 3 wiki, 4 note#wiki,
+ * 5 mention, then its prefix count) and its keys into `strs`, made with
+ * the very functions the script's lookups use (trimmed, lower-cased,
+ * paths normalized, a mention cut into its title prefixes).
+ */
+export function encodeTarget(to: PageTarget, nums: number[], strs: string[]): void {
+  switch (to.kind) {
+    case "page":
+      nums.push(0);
+      strs.push(to.pageId);
+      return;
+    case "file":
+      if (to.pageId) {
+        nums.push(2);
+        strs.push(normPath(to.path), to.pageId);
+      } else {
+        nums.push(1);
+        strs.push(normPath(to.path));
+      }
+      return;
+    case "wiki":
+      if (to.note) {
+        nums.push(4);
+        strs.push(lower(to.note), lower(to.page));
+      } else {
+        nums.push(3);
+        strs.push(lower(to.page));
+      }
+      return;
+    case "mention": {
+      const prefixes = mentionPrefixes(to.text).map(lower);
+      nums.push(5, prefixes.length);
+      for (const prefix of prefixes) strs.push(prefix);
+    }
+  }
+}
+
+/** A note as a link engine reads it (see `encodeTarget` and native/src/kb.rs). */
+export function encodeNote(entry: NoteEntry, nums: number[], strs: string[]): void {
+  const names = [...new Set([lower(entry.title), lower(stemOf(entry.path))])].filter(Boolean);
+  nums.push(names.length, entry.path ? 1 : 0, entry.pages.length);
+  if (entry.path) strs.push(normPath(entry.path));
+  for (const name of names) strs.push(name);
+  for (const page of entry.pages) {
+    nums.push(page.headings.length);
+    strs.push(page.pageId, lower(page.title));
+    for (const heading of page.headings) strs.push(lower(heading.text));
+    for (const links of [page.links, page.embeds, page.mentions]) {
+      nums.push(links.length);
+      for (const link of links) encodeTarget(link.to, nums, strs);
+    }
+  }
+}
+
+/** The node ids of a note's pages, kept per entry (entries are replaced, never changed, when a note changes). */
+const pageIdsCache = new WeakMap<NoteEntry, string[]>();
+function pageIdsOf(entry: NoteEntry): string[] {
+  let ids = pageIdsCache.get(entry);
+  if (!ids || ids.length !== entry.pages.length) {
+    ids = entry.pages.map((page) => pageNodeId(entry.note, page.pageId));
+    pageIdsCache.set(entry, ids);
+  }
+  return ids;
+}
+
+/** The order notes are read in: by path (no path last), then title. */
+export function sortEntries(entries: readonly NoteEntry[]): NoteEntry[] {
+  return [...entries].sort((a, b) => (a.path ?? "￿").localeCompare(b.path ?? "￿") || a.title.localeCompare(b.title));
+}
+
+/** The script's lookups and its `resolve` (what `buildWorkspace` always did). */
+function scriptResolver(sorted: readonly NoteEntry[], all: readonly PageSite[]): (from: NoteEntry, to: PageTarget) => PageSite | null {
   const byPath = new Map<string, NoteEntry>();
   const byName = new Map<string, NoteEntry[]>();
   const byTitle = new Map<string, PageSite[]>();
   const local = new Map<NoteEntry, { byId: Map<string, PageSite>; byTitle: Map<string, PageSite>; byHeading: Map<string, PageSite> }>();
-  let order = 0;
+  let g = 0;
   for (const entry of sorted) {
     if (entry.path) byPath.set(normPath(entry.path), entry);
     for (const name of new Set([lower(entry.title), lower(stemOf(entry.path))])) {
@@ -606,8 +740,7 @@ export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
     }
     const own = { byId: new Map<string, PageSite>(), byTitle: new Map<string, PageSite>(), byHeading: new Map<string, PageSite>() };
     for (const page of entry.pages) {
-      const site: PageSite = { id: pageNodeId(entry.note, page.pageId), entry, page, order: order++ };
-      pages.set(site.id, site);
+      const site = all[g++]!;
       own.byId.set(page.pageId, site);
       const key = lower(page.title);
       if (!own.byTitle.has(key)) own.byTitle.set(key, site);
@@ -629,7 +762,7 @@ export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
   };
   const firstPage = (entry: NoteEntry): PageSite | null => (entry.pages[0] ? local.get(entry)!.byId.get(entry.pages[0].pageId)! : null);
 
-  const resolve = (from: NoteEntry, to: PageTarget): PageSite | null => {
+  return (from: NoteEntry, to: PageTarget): PageSite | null => {
     switch (to.kind) {
       case "page":
         return local.get(from)?.byId.get(to.pageId) ?? null;
@@ -664,47 +797,185 @@ export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
       }
     }
   };
+}
 
-  const edges: ResolvedEdge[] = [];
-  const edgeAt = new Map<string, number>();
-  const neighbours = new Map<string, Set<string>>();
-  const inbound = new Map<string, number>();
-  let unresolved = 0;
-  const touch = (a: string, b: string) => {
-    const set = neighbours.get(a) ?? new Set<string>();
-    set.add(b);
-    neighbours.set(a, set);
-  };
-  for (const site of pages.values()) {
-    const groups: [PageLink[], "link" | "mention"][] = [
-      [site.page.links, "link"],
-      [site.page.embeds, "link"],
-      [site.page.mentions, "mention"],
+/** The script's edges: every link resolved, deduplicated, a link outranking a mention. */
+function scriptEdges(sites: readonly PageSite[], index: Map<string, number>, resolve: (from: NoteEntry, to: PageTarget) => PageSite | null): EngineEdges {
+  const n = sites.length;
+  const from: number[] = [];
+  const to: number[] = [];
+  const kinds: number[] = [];
+  const unresolved = new Uint32Array(n);
+  const edgeAt = new Map<number, number>();
+  for (let k = 0; k < n; k += 1) {
+    const site = sites[k]!;
+    const groups: [PageLink[], number][] = [
+      [site.page.links, 0],
+      [site.page.embeds, 0],
+      [site.page.mentions, 1],
     ];
     for (const [links, kind] of groups) {
       for (const link of links) {
         const target = resolve(site.entry, link.to);
         if (!target) {
           // "@5pm" in a task name is not a link that went missing.
-          if (link.to.kind !== "mention") unresolved += 1;
+          if (link.to.kind !== "mention") unresolved[k]! += 1;
           continue;
         }
-        if (target.id === site.id) continue;
-        const key = `${site.id}>${target.id}`;
+        const t = index.get(target.id)!;
+        if (t === k) continue;
+        const key = k * n + t;
         const at = edgeAt.get(key);
         if (at !== undefined) {
-          if (kind === "link") edges[at]!.kind = "link";
+          if (kind === 0) kinds[at] = 0;
           continue;
         }
-        edgeAt.set(key, edges.length);
-        edges.push({ from: site.id, to: target.id, kind });
-        inbound.set(target.id, (inbound.get(target.id) ?? 0) + 1);
-        touch(site.id, target.id);
-        touch(target.id, site.id);
+        edgeAt.set(key, from.length);
+        from.push(k);
+        to.push(t);
+        kinds.push(kind);
       }
     }
   }
-  return { entries: sorted, pages, edges, neighbours, inbound, unresolved, resolve };
+  return { from: Uint32Array.from(from), to: Uint32Array.from(to), kind: Uint8Array.from(kinds), unresolved };
+}
+
+/** Inbound counts and the neighbour lists, from the edges. */
+function compactGraph(ids: string[], sites: PageSite[], index: Map<string, number>, e: EngineEdges): CompactGraph {
+  const n = ids.length;
+  const inbound = new Uint32Array(n);
+  const start = new Uint32Array(n + 1);
+  const m = e.from.length;
+  for (let i = 0; i < m; i += 1) {
+    inbound[e.to[i]!]! += 1;
+    start[e.from[i]! + 1]! += 1;
+    start[e.to[i]! + 1]! += 1;
+  }
+  for (let s = 0; s < n; s += 1) start[s + 1]! += start[s]!;
+  const fill = start.slice(0, n);
+  const adj = new Uint32Array(2 * m);
+  for (let i = 0; i < m; i += 1) {
+    const a = e.from[i]!;
+    const b = e.to[i]!;
+    adj[fill[a]!++] = b;
+    adj[fill[b]!++] = a;
+  }
+  return { ids, sites, index, from: e.from, to: e.to, kind: e.kind, inbound, start, adj, unresolved: e.unresolved };
+}
+
+/**
+ * Builds the lookups and resolves every link once; the Bun side caches
+ * it until an entry changes. With a link engine set (the Rust mirror)
+ * the resolving is done there, with the same result; the script's own
+ * lookups are then made only if something resolves a link the engine
+ * cannot answer.
+ */
+export function buildWorkspace(entries: readonly NoteEntry[]): Workspace {
+  const sorted = sortEntries(entries);
+  const pages = new Map<string, PageSite>();
+  const all: PageSite[] = [];
+  const index = new Map<string, number>();
+  const ids: string[] = [];
+  let total = 0;
+  for (const entry of sorted) total += entry.pages.length;
+  const siteOf = new Uint32Array(total);
+  let order = 0;
+  for (const entry of sorted) {
+    const pageIds = pageIdsOf(entry);
+    for (let p = 0; p < entry.pages.length; p += 1) {
+      const id = pageIds[p]!;
+      const site: PageSite = { id, entry, page: entry.pages[p]!, order };
+      all.push(site);
+      pages.set(id, site);
+      let k = index.get(id);
+      if (k === undefined) {
+        k = ids.length;
+        index.set(id, k);
+        ids.push(id);
+      }
+      siteOf[order] = k;
+      order += 1;
+    }
+  }
+  const sites = ids.map((id) => pages.get(id)!);
+
+  let script: ((from: NoteEntry, to: PageTarget) => PageSite | null) | null = null;
+  const scriptResolve = (from: NoteEntry, to: PageTarget) => (script ??= scriptResolver(sorted, all))(from, to);
+  const fast = linkEngine?.build(sorted, siteOf, ids.length) ?? null;
+  const built = fast ?? scriptEdges(sites, index, scriptResolve);
+  const resolve = fast?.resolve
+    ? (from: NoteEntry, to: PageTarget): PageSite | null => {
+        const g = fast.resolve!(from, to);
+        if (g === undefined) return scriptResolve(from, to);
+        return g === null ? null : all[g]!;
+      }
+    : scriptResolve;
+  const compact = compactGraph(ids, sites, index, built);
+  let unresolved = 0;
+  for (const count of compact.unresolved) unresolved += count;
+
+  let edges: ResolvedEdge[] | null = null;
+  let neighbours: Map<string, Set<string>> | null = null;
+  let inbound: Map<string, number> | null = null;
+  return {
+    entries: sorted,
+    pages,
+    unresolved,
+    resolve,
+    compact,
+    get edges() {
+      edges ??= Array.from(compact.from, (f, i) => ({ from: ids[f]!, to: ids[compact.to[i]!]!, kind: compact.kind[i] ? ("mention" as const) : ("link" as const) }));
+      return edges;
+    },
+    get neighbours() {
+      if (!neighbours) {
+        neighbours = new Map();
+        const touch = (a: string, b: string) => {
+          const set = neighbours!.get(a) ?? new Set<string>();
+          set.add(b);
+          neighbours!.set(a, set);
+        };
+        for (let i = 0; i < compact.from.length; i += 1) {
+          touch(ids[compact.from[i]!]!, ids[compact.to[i]!]!);
+          touch(ids[compact.to[i]!]!, ids[compact.from[i]!]!);
+        }
+      }
+      return neighbours;
+    },
+    get inbound() {
+      if (!inbound) {
+        inbound = new Map();
+        for (let i = 0; i < compact.to.length; i += 1) {
+          const id = ids[compact.to[i]!]!;
+          inbound.set(id, (inbound.get(id) ?? 0) + 1);
+        }
+      }
+      return inbound;
+    },
+  };
+}
+
+/** The compact form of a workspace (made from its edges if it came without one). */
+export function compactOf(ws: Workspace): CompactGraph {
+  if (ws.compact) return ws.compact;
+  const ids = [...ws.pages.keys()];
+  const sites = ids.map((id) => ws.pages.get(id)!);
+  const index = new Map(ids.map((id, k) => [id, k]));
+  const from = new Uint32Array(ws.edges.length);
+  const to = new Uint32Array(ws.edges.length);
+  const kind = new Uint8Array(ws.edges.length);
+  ws.edges.forEach((edge, i) => {
+    from[i] = index.get(edge.from)!;
+    to[i] = index.get(edge.to)!;
+    kind[i] = edge.kind === "mention" ? 1 : 0;
+  });
+  const unresolved = new Uint32Array(ids.length);
+  sites.forEach((site, k) => {
+    for (const link of [...site.page.links, ...site.page.mentions, ...site.page.embeds]) if (link.to.kind !== "mention" && !ws.resolve(site.entry, link.to)) unresolved[k]! += 1;
+  });
+  const compact = compactGraph(ids, sites, index, { from, to, kind, unresolved });
+  (ws as { compact?: CompactGraph }).compact = compact;
+  return compact;
 }
 
 function asWorkspace(source: readonly NoteEntry[] | Workspace): Workspace {
@@ -888,52 +1159,70 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
   const withTree = options.tree ?? true;
   const maxNodes = Math.max(1, options.maxNodes ?? DEFAULT_MAX_NODES);
 
-  // The scope, then what lies within `depth` steps of it.
-  const seeds = scopePages(ws, options.refs);
-  const reach = new Map<string, number>([...seeds].map((id) => [id, 0]));
-  let frontier = [...seeds];
+  // The scope, then what lies within `depth` steps of it (on site numbers: see `CompactGraph`).
+  const c = compactOf(ws);
+  // No refs: every page (its ids as they are, without a set of them all).
+  const seeds = options.refs.length ? scopePages(ws, options.refs) : null;
+  const reach = new Int32Array(c.ids.length).fill(-1);
+  let frontier: number[] = [];
+  for (const id of seeds ?? c.ids) {
+    const k = c.index.get(id);
+    if (k !== undefined && reach[k]! < 0) {
+      reach[k] = 0;
+      frontier.push(k);
+    }
+  }
+  const reached = [...frontier];
   for (let step = 1; step <= depth && frontier.length; step += 1) {
-    const next: string[] = [];
-    for (const id of frontier) {
-      for (const other of ws.neighbours.get(id) ?? []) {
-        if (reach.has(other)) continue;
-        reach.set(other, step);
+    const next: number[] = [];
+    for (const k of frontier) {
+      for (let a = c.start[k]!; a < c.start[k + 1]!; a += 1) {
+        const other = c.adj[a]!;
+        if (reach[other]! >= 0) continue;
+        reach[other] = step;
         next.push(other);
+        reached.push(other);
       }
     }
     frontier = next;
   }
-  let kept = [...reach.keys()].filter((id) => ws.pages.has(id));
-  kept.sort((a, b) => reach.get(a)! - reach.get(b)! || ws.pages.get(a)!.order - ws.pages.get(b)!.order);
-  const truncated = Math.max(0, kept.length - maxNodes);
-  kept = kept.slice(0, maxNodes).sort((a, b) => ws.pages.get(a)!.order - ws.pages.get(b)!.order);
+  const orderOfSite = (k: number) => c.sites[k]!.order;
+  let keptSites = reached;
+  if (keptSites.length > maxNodes) keptSites.sort((a, b) => reach[a]! - reach[b]! || orderOfSite(a) - orderOfSite(b));
+  const truncated = Math.max(0, keptSites.length - maxNodes);
+  keptSites = keptSites.slice(0, maxNodes).sort((a, b) => orderOfSite(a) - orderOfSite(b));
+  const kept = keptSites.map((k) => c.ids[k]!);
   const keep = new Set(kept);
+  const keepSite = new Uint8Array(c.ids.length);
+  for (const k of keptSites) keepSite[k] = 1;
 
   // Edges among the kept pages.
   const edges: WorkspaceEdge[] = [];
-  for (const edge of ws.edges) if (keep.has(edge.from) && keep.has(edge.to)) edges.push({ ...edge });
-  if (withTree) {
-    for (const id of kept) {
-      const site = ws.pages.get(id)!;
-      const parent = site.page.parentId ? pageNodeId(site.entry.note, site.page.parentId) : null;
-      if (parent && keep.has(parent)) edges.push({ from: parent, to: id, kind: "tree" });
-    }
+  const degreeOf = new Uint32Array(c.ids.length);
+  for (let i = 0; i < c.from.length; i += 1) {
+    const f = c.from[i]!;
+    const t = c.to[i]!;
+    if (!keepSite[f] || !keepSite[t]) continue;
+    edges.push({ from: c.ids[f]!, to: c.ids[t]!, kind: c.kind[i] ? "mention" : "link" });
+    degreeOf[f]! += 1;
+    degreeOf[t]! += 1;
   }
-  const degree = new Map<string, number>();
-  for (const edge of edges) {
-    if (edge.kind !== "link" && edge.kind !== "mention") continue;
-    degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
-    degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
+  if (withTree) {
+    for (const k of keptSites) {
+      const site = c.sites[k]!;
+      const parent = site.page.parentId ? pageNodeId(site.entry.note, site.page.parentId) : null;
+      if (parent && keep.has(parent)) edges.push({ from: parent, to: site.id, kind: "tree" });
+    }
   }
 
   // Page nodes.
-  const anyDated = kept.some((id) => ws.pages.get(id)!.page.createdFrom === "property");
+  const anyDated = keptSites.some((k) => c.sites[k]!.page.createdFrom === "property");
   const nodes: WorkspaceNode[] = [];
   const projects = new Map<string, { id: string; title: string; note: NoteKey }>();
   const tagged = (page: PageEntry) => page.tags.length > 0;
   const tagModes = mode === "tags" || mode === "tagtree";
-  for (const id of kept) {
-    const { entry, page, order } = ws.pages.get(id)!;
+  for (const k of keptSites) {
+    const { id, entry, page, order } = c.sites[k]!;
     const group = noteGroupId(entry.note);
     if (!projects.has(group)) projects.set(group, { id: group, title: entry.title, note: entry.note });
     const time = page.createdFrom === "property" ? dayTime(page.created) : Number.NaN;
@@ -941,19 +1230,19 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
       id,
       title: page.title,
       level: page.level,
-      degree: degree.get(id) ?? 0,
+      degree: degreeOf[k]!,
       kind: "page",
       ref: { kind: "page", note: entry.note, pageId: page.pageId },
       project: group,
       subject: { title: page.title, path: [...page.trail, page.title], tags: [...page.tags] },
-      orphan: tagModes ? !tagged(page) : !ws.neighbours.has(id),
+      orphan: tagModes ? !tagged(page) : c.start[k + 1] === c.start[k],
       // Dated pages first, by date; undated ones after, in reading order.
       order: anyDated ? (Number.isFinite(time) ? time : 8.64e15 + order) : order,
       pages: [],
       tagName: "",
       parent: page.parentId ? pageNodeId(entry.note, page.parentId) : null,
       tags: page.tags.map((tag) => tag.toLowerCase()),
-      seed: seeds.has(id),
+      seed: !seeds || seeds.has(id),
       noteTitle: entry.title,
     });
   }
@@ -961,7 +1250,8 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
   // Tag nodes: every tag on a kept page, with the tags above it.
   if (withTags) {
     const names = new Map<string, string>();
-    const under = new Map<string, string[]>();
+    // A set per tag (insertion order kept): a list's `includes` made this quadratic in a tag's pages.
+    const under = new Map<string, Set<string>>();
     for (const node of nodes) {
       const site = ws.pages.get(node.id)!;
       for (const tag of site.page.tags) {
@@ -970,9 +1260,9 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
         for (const ancestor of tagAncestors(tag)) {
           const ancestorKey = ancestor.toLowerCase();
           if (!names.has(ancestorKey)) names.set(ancestorKey, ancestor);
-          const list = under.get(ancestorKey) ?? [];
-          if (!list.includes(node.id)) list.push(node.id);
-          under.set(ancestorKey, list);
+          let list = under.get(ancestorKey);
+          if (!list) under.set(ancestorKey, (list = new Set()));
+          list.add(node.id);
         }
       }
     }
@@ -981,7 +1271,7 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
     for (const key of keys) {
       const parent = tagParent(names.get(key)!);
       if (parent && names.has(parent.toLowerCase())) edges.push({ from: tagNodeId(parent.toLowerCase()), to: tagNodeId(key), kind: "tagtree" });
-      const pagesUnder = under.get(key) ?? [];
+      const pagesUnder = [...(under.get(key) ?? [])];
       nodes.push({
         id: tagNodeId(key),
         title: `#${names.get(key)}`,
@@ -1121,7 +1411,7 @@ const inRange = (day: string | undefined, range: DayRange) => !!day && (!range.f
 export function workspaceStats(source: readonly NoteEntry[] | Workspace, options: WorkspaceStatsOptions): WorkspaceStats {
   const ws = asWorkspace(source);
   const top = Math.max(1, options.top ?? 10);
-  const scope = scopePages(ws, options.refs);
+  const scope = options.refs.length ? scopePages(ws, options.refs) : compactOf(ws).ids;
   const notes = new Set<NoteEntry>();
   const tagCounts = new Map<string, { name: string; count: number }>();
   let words = 0;
@@ -1129,13 +1419,19 @@ export function workspaceStats(source: readonly NoteEntry[] | Workspace, options
   let unresolved = 0;
   const dated = { property: 0, file: 0 };
   const sites: PageSite[] = [];
+  const siteNumbers: number[] = [];
+  const c = compactOf(ws);
+  const inScope = new Uint8Array(c.ids.length);
   for (const id of scope) {
     const site = ws.pages.get(id);
     if (!site) continue;
+    const k = c.index.get(id)!;
+    inScope[k] = 1;
     sites.push(site);
+    siteNumbers.push(k);
     notes.add(site.entry);
     words += site.page.words;
-    if (!ws.neighbours.has(id)) orphans += 1;
+    if (c.start[k + 1] === c.start[k]) orphans += 1;
     dated[site.page.createdFrom === "property" ? "property" : "file"] += 1;
     for (const tag of site.page.tags) {
       const key = tag.toLowerCase();
@@ -1143,12 +1439,14 @@ export function workspaceStats(source: readonly NoteEntry[] | Workspace, options
       known.count += 1;
       tagCounts.set(key, known);
     }
-    for (const link of [...site.page.links, ...site.page.mentions, ...site.page.embeds]) if (link.to.kind !== "mention" && !ws.resolve(site.entry, link.to)) unresolved += 1;
+    // Counted when the workspace was built: its links that found no page.
+    unresolved += c.unresolved[k]!;
   }
-  const links = ws.edges.filter((edge) => scope.has(edge.from)).length;
+  let links = 0;
+  for (let i = 0; i < c.from.length; i += 1) links += inScope[c.from[i]!]!;
 
   const mostLinked = sites
-    .map((site) => ({ site, count: ws.inbound.get(site.id) ?? 0 }))
+    .map((site, at) => ({ site, count: c.inbound[siteNumbers[at]!]! }))
     .filter((item) => item.count > 0)
     .sort((a, b) => b.count - a.count || a.site.order - b.site.order)
     .slice(0, top)
@@ -1210,7 +1508,7 @@ const MAX_DAYS = 3660;
  */
 export function workspaceActivity(source: readonly NoteEntry[] | Workspace, options: ActivityOptions = {}): WorkspaceActivity {
   const ws = asWorkspace(source);
-  const scope = scopePages(ws, options.refs ?? []);
+  const scope = options.refs?.length ? scopePages(ws, options.refs) : compactOf(ws).ids;
   const counts = new Map<string, { created: number; updated: number }>();
   let first = "";
   let last = "";

@@ -1,0 +1,19 @@
+[package]
+name = "noter-forcesim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Noter's graph physics (src/shared/forcesim.ts) in Rust, compiled to WebAssembly for the view: the same d3-force-style steps with Barnes-Hut repulsion, the same numbers."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+panic = "abort"
+strip = true

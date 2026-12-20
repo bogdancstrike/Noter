@@ -1,6 +1,7 @@
 import { CONSTRAINT_LABEL, type Project } from "../shared/types";
 import { dayNumber, formatPredecessors, formatResources, isIsoDate, schedule, whenText } from "../shared/project";
 import { escapeXml } from "../shared/xml";
+import { nativeFormat, tryNative } from "./native";
 import { zip } from "./zip";
 
 /**
@@ -298,8 +299,24 @@ function numberOf(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-/** Tables as a workbook, one sheet each: numbers as numbers, the header row bold, frozen and filtered. */
+/** Past this many rows a sheet is the script's: its `Math.max(...)` over the rows runs out of stack somewhere beyond. */
+const NATIVE_MAX_ROWS = 200_000;
+
+/**
+ * Tables as a workbook, one sheet each: numbers as numbers, the header
+ * row bold, frozen and filtered. Written in native code
+ * (native/src/xlsx.rs) when the module is there, part for part the same.
+ */
 export function tablesToXlsx(tables: TableSheet[]): Uint8Array {
+  const native = nativeFormat("xlsxTables");
+  if (native && tables.every((table) => table.rows.length <= NATIVE_MAX_ROWS)) {
+    const bytes = tryNative(() => native(JSON.stringify(tables)));
+    if (bytes) return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  return tablesToXlsxScript(tables);
+}
+
+export function tablesToXlsxScript(tables: TableSheet[]): Uint8Array {
   const names = sheetNames(tables.length ? tables.map((table) => table.name) : ["Sheet1"]);
   const sheets: Sheet[] = (tables.length ? tables : [{ name: "Sheet1", rows: [], header: false }]).map((table, t) => {
     const width = Math.max(1, ...table.rows.map((row) => row.length));

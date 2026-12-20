@@ -1515,12 +1515,12 @@ body.pl-dragging * {
 
 .dp {
   position: fixed;
-  z-index: 300;
+  z-index: 4000;
   width: 268px;
   padding: 10px;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-menu);
   box-shadow: var(--pl-shadow);
   color: var(--text);
   outline: none;

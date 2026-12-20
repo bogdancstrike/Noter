@@ -35,11 +35,18 @@
  *   (it is what marks the folder as a site Noter may overwrite) and
  *   removes the files the previous build listed that this one does not.
  * - Self-contained: no CDN, no fonts fetched, no trackers.
+ * - Big sites: past NAV_INLINE_MAX pages the navigation tree is written
+ *   once, to assets/nav.js, not into every page; the graph page draws the
+ *   GRAPH_MAX_NODES most linked pages.
+ * - Rust builds the same site byte for byte (native/src/site, called by
+ *   bun/sitebuild.ts, held to this file by bun/sitebuild.test.ts): a change
+ *   here is a change there.
  */
 import { pageMarkup } from "./blocks";
 import { CANVAS_PRINT_CSS } from "./canvas";
 import { codeTokenCss } from "./codehighlight";
 import { EXPORT_FONT_STACK, type ExportFont, type ExportPreset } from "./exportpresets";
+import { GRAPH_PALETTE, layoutGraph, layoutSvg, type GraphDataEdge, type GraphDataNode } from "./graphsvg";
 import { escapeHtml, plainText, richTextCss } from "./richtext";
 import type { DocPage, NoterDoc } from "./types";
 
@@ -66,6 +73,12 @@ export interface SiteOptions {
   /** A line under the title on the home page. */
   description?: string;
   builtAt?: Date;
+  /**
+   * A knowledge base: each page lists the pages that link to it ("Linked
+   * from"), and graph.html draws the pages and their links (each dot opens
+   * its page), linked from the home page and the top bar.
+   */
+  knowledgeBase?: boolean;
 }
 
 export interface SiteFile {
@@ -168,7 +181,9 @@ function headingsOf(page: DocPage): SiteHeading[] {
 function placePages(pages: DocPage[], doc: NoterDoc, parent: SiteNode | null, top: SiteNode[], reserved: Set<string>): void {
   const stack: SiteNode[] = [];
   const taken = new Map<SiteNode | null, Set<string>>();
-  const base = pages.length ? Math.min(...pages.map((page) => page.level ?? 0)) : 0;
+  // A loop, not Math.min(...levels): a note of 100k pages would overflow the argument list.
+  let base = pages.length ? Infinity : 0;
+  for (const page of pages) base = Math.min(base, page.level ?? 0);
   for (const page of pages) {
     if (page.role === "cover") continue;
     const level = Math.max(0, (page.level ?? 0) - base);
@@ -324,6 +339,11 @@ function navTree(nodes: SiteNode[], current: SiteNode | null, trail: Set<SiteNod
   return `<ul>${items}</ul>`;
 }
 
+/** The navigation tree as data for assets/nav.js: `[title, url]`, or `[title, url, children]`. */
+function navData(nodes: SiteNode[]): unknown[] {
+  return nodes.map((node) => (node.children.length ? [node.title, node.url, navData(node.children)] : [node.title, node.url]));
+}
+
 function tocList(headings: SiteHeading[]): string {
   if (!headings.length) return "";
   const items = headings
@@ -383,7 +403,25 @@ export function searchText(html: string): string {
 interface Frame {
   options: Required<Pick<SiteOptions, "title" | "theme">> & SiteOptions;
   tree: SiteNode[];
+  /** A big site: the navigation tree is in assets/nav.js, not in each page (see NAV_INLINE_MAX). */
+  navScript?: boolean;
 }
+
+/**
+ * Past this many pages the navigation tree is written once, to
+ * assets/nav.js (`window.NOTER_NAV`, which site.js puts in place, marks
+ * the current page in and opens the folders down to it), instead of into
+ * every page: written into each, a site's size grows with the square of
+ * its pages (100k pages would be hundreds of gigabytes).
+ */
+export const NAV_INLINE_MAX = 500;
+
+/**
+ * The graph page draws at most this many pages: the most linked (most
+ * links in and out, then the first in reading order). A force layout of
+ * more takes too long to build and is too dense to read.
+ */
+export const GRAPH_MAX_NODES = 500;
 
 function layout(frame: Frame, at: string, title: string, main: string, nav: string, toc: string): string {
   const root = relativeUrl(at, "");
@@ -407,17 +445,18 @@ function layout(frame: Frame, at: string, title: string, main: string, nav: stri
 <input type="search" id="site-q" placeholder="Search (press /)" aria-label="Search the site" autocomplete="off" aria-controls="site-results" />
 <ul id="site-results" class="site-results" role="listbox" aria-label="Search results" hidden></ul>
 </div>
+${options.knowledgeBase ? `<a class="site-graph" href="${root}graph.html" title="The knowledge graph">Graph</a>` : ""}
 <button class="site-mode" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
 </header>
 <div class="site-body">
-<nav id="site-nav" class="site-nav" aria-label="Pages">${nav}</nav>
+<nav id="site-nav" class="site-nav" aria-label="Pages"${frame.navScript ? ` data-page="${escapeHtml(at)}"` : ""}>${nav}</nav>
 <main id="main" class="site-main" tabindex="-1">
 ${main}
 <footer class="site-foot">Built with Noter${options.builtAt ? ` · ${escapeHtml(options.builtAt.toISOString().slice(0, 10))}` : ""}</footer>
 </main>
 ${toc}
 </div>
-<script src="${root}assets/search-index.js"></script>
+${frame.navScript ? `<script src="${root}assets/nav.js"></script>\n` : ""}<script src="${root}assets/search-index.js"></script>
 <script src="${root}assets/site.js"></script>
 </body>
 </html>
@@ -429,6 +468,92 @@ ${toc}
  * ------------------------------------------------------------------ */
 
 /** Builds the whole site. Notes with no pages are left out. */
+/** The links between a site's pages, by index in `order`: each page's sources, the edges, and how many. */
+function siteLinks(order: SiteNode[], bodies: string[]): { into: Map<number, Set<number>>; edges: [number, number][]; count: number } {
+  const byUrl = new Map(order.map((node, index) => [node.url, index]));
+  const into = new Map<number, Set<number>>();
+  const edges: [number, number][] = [];
+  const seen = new Set<string>();
+  bodies.forEach((body, from) => {
+    const base = `https://site.invalid/${order[from]!.url}`;
+    for (const match of body.matchAll(/href="([^"#?]+)(?:[#?][^"]*)?"/g)) {
+      let path: string;
+      try {
+        path = decodeURI(new URL(match[1]!.replace(/&amp;/g, "&"), base).pathname.slice(1));
+      } catch {
+        continue;
+      }
+      const to = byUrl.get(path);
+      if (to === undefined || to === from || seen.has(`${from}>${to}`)) continue;
+      seen.add(`${from}>${to}`);
+      edges.push([from, to]);
+      if (!into.has(to)) into.set(to, new Set());
+      into.get(to)!.add(from);
+    }
+  });
+  return { into, edges, count: edges.length };
+}
+
+/** Each page's top section, as an index among the top sections (for the graph's colours). */
+function topSections(order: SiteNode[]): number[] {
+  const top = (node: SiteNode) => {
+    let at = node;
+    while (at.parent) at = at.parent;
+    return at;
+  };
+  const seen = new Map<SiteNode, number>();
+  return order.map((node) => {
+    const at = top(node);
+    if (!seen.has(at)) seen.set(at, seen.size);
+    return seen.get(at)!;
+  });
+}
+
+/** The pages the graph page draws, by index: all, or the GRAPH_MAX_NODES most linked, in reading order. */
+export function graphPages(count: number, edges: readonly (readonly [number, number])[]): number[] {
+  const all = Array.from({ length: count }, (_, index) => index);
+  if (count <= GRAPH_MAX_NODES) return all;
+  const degree = new Array<number>(count).fill(0);
+  for (const [from, to] of edges) {
+    degree[from]! += 1;
+    degree[to]! += 1;
+  }
+  return all
+    .sort((a, b) => degree[b]! - degree[a]! || a - b)
+    .slice(0, GRAPH_MAX_NODES)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * The knowledge graph as SVG: one dot per page (coloured by its top
+ * section, `tops`), its links between them; at most GRAPH_MAX_NODES
+ * pages (`graphPages`). The Rust build (bun/sitebuild.ts) calls it too.
+ */
+export function siteGraphSvg(pages: readonly { title: string; url: string }[], tops: ArrayLike<number>, edges: readonly (readonly [number, number])[]): string {
+  const shown = graphPages(pages.length, edges);
+  const kept = new Set(shown);
+  const nodes: GraphDataNode[] = shown.map((index) => ({
+    id: String(index),
+    kind: "page",
+    title: pages[index]!.title,
+    color: GRAPH_PALETTE[tops[index]! % GRAPH_PALETTE.length]!,
+  }));
+  const links: GraphDataEdge[] = edges
+    .filter(([from, to]) => kept.has(from) && kept.has(to))
+    .map(([from, to]) => ({ from: String(from), to: String(to), kind: "link" }));
+  const layout = layoutGraph({ mode: "links", nodes, edges: links, tree: null });
+  return layoutSvg(layout, { title: "Knowledge graph", href: (id) => pages[Number(id)]!.url });
+}
+
+/** The graph page's line under the title. */
+export function graphLede(pages: number, links: number): string {
+  const shown = Math.min(pages, GRAPH_MAX_NODES);
+  return (
+    `${pages} page${pages === 1 ? "" : "s"} and ${links} link${links === 1 ? "" : "s"} between them. Each dot opens its page.` +
+    (shown < pages ? ` Drawn here: the ${shown} most linked pages.` : "")
+  );
+}
+
 export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
   const frame: Frame = {
     options: { ...options, title: options.title.trim() || notes[0]?.title || "Documentation", theme: options.theme ?? "docs" },
@@ -437,23 +562,39 @@ export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
   const usable = notes.filter((note) => note.doc.pages.some((page) => page.role !== "cover"));
   frame.tree = buildTree(usable);
   const order = flatten(frame.tree);
+  frame.navScript = order.length > NAV_INLINE_MAX;
   const byDoc = targetMap(order);
-  const allMaps = [...byDoc.values()];
+  // Ids not in a page's own note: the first note that has each, in one map
+  // (looking through every note's map for each link made 100k pages slow).
+  const firstTargets = new Map<string, Target>();
+  for (const map of byDoc.values()) for (const [id, target] of map) if (!firstTargets.has(id)) firstTargets.set(id, target);
+  const allMaps = [firstTargets];
   const media = new Media();
   const files: SiteFile[] = [];
   const index: { t: string; u: string; h: string[]; x: string }[] = [];
 
+  const bodies = order.map((node) => {
+    const own = byDoc.get(node.doc) ?? new Map<string, Target>();
+    return media.extract(rewriteLinks(contentOf(node), node, own, allMaps), node.url);
+  });
+  // A knowledge base: who links to whom, from the links the pages kept.
+  const links = frame.options.knowledgeBase ? siteLinks(order, bodies) : null;
+
   order.forEach((node, at) => {
     const trail = new Set(ancestorsOf(node));
-    const nav = navTree(frame.tree, node, trail, node.url);
-    const own = byDoc.get(node.doc) ?? new Map<string, Target>();
-    let body = rewriteLinks(contentOf(node), node, own, allMaps);
-    body = media.extract(body, node.url);
+    const nav = frame.navScript ? "" : navTree(frame.tree, node, trail, node.url);
+    const body = bodies[at]!;
     const empty = !node.page || !node.page.blocks.length;
+    const from = links ? [...(links.into.get(at) ?? [])].map((index) => order[index]!) : [];
     const main =
       crumbs(node, node.url, frame.options.title) +
       `<article class="site-content" id="top"><h1>${escapeHtml(node.title)}</h1>${body}` +
       (empty ? childList(node, node.url) : "") +
+      (from.length
+        ? `<aside class="site-backlinks" aria-label="Linked from"><h2>Linked from</h2><ul>${from
+            .map((other) => `<li><a href="${relativeUrl(node.url, other.url)}">${escapeHtml(other.title)}</a></li>`)
+            .join("")}</ul></aside>`
+        : "") +
       `</article>` +
       pager(order[at - 1] ?? null, order[at + 1] ?? null, node.url);
     files.push({ path: node.url, content: layout(frame, node.url, node.title, main, nav, tocList(node.headings)) });
@@ -462,6 +603,7 @@ export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
 
   // The home page: the title, the line under it, the top of the tree.
   const homeNav = navTree(frame.tree, null, new Set(), "index.html");
+  const pageNav = frame.navScript ? "" : homeNav;
   const sections = frame.tree
     .map(
       (node) =>
@@ -474,12 +616,21 @@ export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
     `<article class="site-content site-home" id="top"><h1>${escapeHtml(frame.options.title)}</h1>` +
     (frame.options.description ? `<p class="site-lede">${escapeHtml(frame.options.description)}</p>` : "") +
     (order.length ? `<p><a class="site-start" href="${order[0]!.url}">Start reading: ${escapeHtml(order[0]!.title)} →</a></p>` : `<p>Nothing to show yet.</p>`) +
+    (links && order.length ? `<p><a class="site-start" href="graph.html">The knowledge graph: ${order.length} page${order.length === 1 ? "" : "s"}, ${links.count} link${links.count === 1 ? "" : "s"} →</a></p>` : "") +
     (sections ? `<h2>Contents</h2><ul class="site-cards">${sections}</ul>` : "") +
     `</article>`;
-  files.unshift({ path: "index.html", content: layout(frame, "index.html", frame.options.title, homeMain, homeNav, "") });
+  files.unshift({ path: "index.html", content: layout(frame, "index.html", frame.options.title, homeMain, pageNav, "") });
+  if (links) {
+    const graphMain =
+      `<article class="site-content site-graph-page" id="top"><h1>Knowledge graph</h1>` +
+      `<p class="site-lede">${graphLede(order.length, links.count)}</p>` +
+      `<div class="site-graph-canvas">${siteGraphSvg(order, topSections(order), links.edges)}</div></article>`;
+    files.push({ path: "graph.html", content: layout(frame, "graph.html", "Knowledge graph", graphMain, frame.navScript ? "" : homeNav, "") });
+  }
 
   files.push({ path: "assets/site.css", content: siteCss(frame.options) });
   files.push({ path: "assets/site.js", content: SITE_JS });
+  if (frame.navScript) files.push({ path: "assets/nav.js", content: `window.NOTER_NAV=${JSON.stringify(navData(frame.tree)).replace(/</g, "\\u003c")};\n` });
   files.push({ path: "assets/search-index.js", content: `window.NOTER_SEARCH=${JSON.stringify(index).replace(/</g, "\\u003c")};\n` });
   files.push(...media.files.values());
 
@@ -553,6 +704,15 @@ a { color: var(--accent); }
 .site-results mark { background: var(--mark); color: inherit; }
 .site-results .site-none { padding: 8px 10px; color: var(--dim); }
 .site-menu, .site-mode { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; width: 34px; height: 34px; font-size: 16px; cursor: pointer; }
+.site-graph { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 14px; }
+.site-graph:hover { border-color: var(--accent); color: var(--accent); }
+.site-backlinks { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
+.site-backlinks h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+.site-backlinks ul { margin: 0; padding-left: 18px; }
+.site-graph-canvas { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 12px; }
+.site-graph-canvas svg { display: block; max-width: none; height: auto; }
+.site-graph-canvas .ngraph__node:hover circle { stroke: var(--accent); stroke-width: 3; }
+[data-theme="dark"] .site-graph-canvas .ngraph__label { fill: var(--ink); }
 .site-menu { display: none; }
 
 /* Three columns */
@@ -676,6 +836,29 @@ ${CANVAS_PRINT_CSS}
  */
 export const SITE_JS = `(function () {
   var d = document, root = d.documentElement.getAttribute("data-root") || "";
+  var navBox = d.getElementById("site-nav"), here = navBox && navBox.getAttribute("data-page");
+  function navList(items) {
+    var ul = d.createElement("ul"), found = false;
+    items.forEach(function (item) {
+      var li = d.createElement("li"), a = d.createElement("a"), on = item[1] === here, inner;
+      a.setAttribute("href", root + item[1]);
+      a.textContent = item[0];
+      if (on) a.setAttribute("aria-current", "page");
+      if (item[2]) {
+        inner = navList(item[2]);
+        var box = d.createElement("details"), head = d.createElement("summary");
+        head.appendChild(a);
+        box.appendChild(head);
+        box.appendChild(inner.ul);
+        box.open = on || inner.found;
+        li.appendChild(box);
+      } else li.appendChild(a);
+      found = found || on || (inner && inner.found);
+      ul.appendChild(li);
+    });
+    return { ul: ul, found: found };
+  }
+  if (navBox && window.NOTER_NAV && !navBox.firstChild) navBox.appendChild(navList(window.NOTER_NAV).ul);
   var mode = d.querySelector(".site-mode");
   if (mode) mode.addEventListener("click", function () {
     var t = d.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";

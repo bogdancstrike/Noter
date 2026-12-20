@@ -1066,6 +1066,7 @@ flowchart LR
 | `src/mainview/` | The editor: pages and blocks, diagram studio, planner, sidebar, settings, command palette, find, graph, the plugin host. |
 | `src/canvasview/` | The Excalidraw view, bundled separately so React stays out of the main bundle. |
 | `src/bun/` | Window, native dialogs, files and settings under `~/Noter`, vault I/O, the on-disk search index, drafts, PDF and Word export, project-file reading. |
+| `native/` | The native module (Rust, Node-API): the search indexer and the file formats, each with the script version kept as its fallback. |
 | `src/plugins/` | The built-in plugins. |
 | `native/` | The Rust module (napi-rs, rayon): cuts text into words, numbers them and packs each note's search index, many notes at once on every core. Optional: without it the TypeScript code gives the same results. |
 | `src/cli/` | The `noter` command-line tool (one dependency-free file). |
@@ -1090,8 +1091,10 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
-| The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs)); `cd native && cargo test` runs its unit tests |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
+| The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs its Rust tests (`cargo test`) |
+| Time the folder walk and Replace | `bun scripts/bench-files.ts`: script against native on 20,000 and 100,000 files |
+| Time the file formats | `bun scripts/bench-formats.ts` (`--case docx`, `--impl ts\|native`): script against native on large generated files |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |
@@ -1108,50 +1111,235 @@ Work in progress and its status is tracked in
 
 ## Performance
 
-The heavy lifting on the Bun side is in Rust where it pays: a Node-API
-module in [`native/`](native/) cuts text into words, numbers them and
-packs each note's search index, a batch of notes on every core. It is
-built with the app when Rust is installed (`scripts/build-native.ts`,
-run by Electrobun's `preBuild`); without it, the same code in TypeScript
-runs instead, with the same results (differential tests in
-`src/bun/native.test.ts`, Rust unit tests with `cargo test` in `native/`).
+The heavy work on the Bun side moves to Rust, module by module: a
+Node-API module in [`native/`](native/), built with the app when Rust is
+installed (`scripts/build-native.ts`, run by Electrobun's `preBuild`).
+Without it, or with `NOTER_NATIVE=0`, the same TypeScript code runs
+instead and gives the same results: every port is checked against it by
+differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
+(`cargo test` in `native/`).
+
+| In Rust | Since | What it does |
+| --- | --- | --- |
+| Search word index | 2026-12-20 | Cuts text into words, numbers them and packs each note's index, a batch of notes on every core |
+| Markdown reader | 2026-12-20 | Reads changed `.md` notes for the workspace index (pages, outline, search units, links), many files on every core, in batches of about 15 ms |
+| File formats | 2026-12-20 | Reads Word, PDF, RTF, CSV and Excel files; writes zips (Word export) and table workbooks |
+| Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
+| Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
+| Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
+| Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
+| Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
+| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
+
+**Share of the code in Rust:** 17,287 of 139,198 lines (12.4%), tests left
+out.
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
-disk between runs (`~/.cache/noter/index`, 64 shards, rewritten only where
-something changed) and refreshed in the background in 25 ms slices, so a
-big vault never freezes the app.
+disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
+something changed) and refreshed in the background in small slices, so a
+big vault never freezes the app (no slice longer than about 45 ms, with
+one or two pauses of 70–94 ms in a full 100,000-note index).
 
 Measured with `bun scripts/bench-index.ts` (synthetic Markdown vaults,
-each figure in a fresh process; *before* is the code before this work,
-with its 2,000-file cap lifted for the comparison):
+each figure in a fresh process). *Before* is the code before this work,
+with its 2,000-file cap lifted for the comparison; each column after it
+adds one step.
 
 **2,000 notes**
 
-| | Before | TypeScript now | With Rust |
-| --- | ---: | ---: | ---: |
-| Cold index | 1,585 ms | 654 ms | **579 ms** |
-| Restart (index already on disk) | 1,537 ms | 231 ms | **154 ms** |
-| Find in Notes, a rare word | 14.4 ms | 3.1 ms | **2.6 ms** |
-| Find in Notes, a common word | 76.3 ms | 68.4 ms | **38.6 ms** |
-| Memory (RSS) | 580 MB | 164 MB | **151 MB** |
+| | Before | TypeScript now | + Rust word index | + Rust Markdown reader |
+| --- | ---: | ---: | ---: | ---: |
+| Cold index | 1,585 ms | 654 ms | 579 ms | **116 ms** |
+| Restart (index already on disk) | 1,537 ms | 231 ms | 154 ms | **145 ms** |
+| Find in Notes, a rare word | 14.4 ms | 3.1 ms | **2.6 ms** | 2.6 ms |
+| Find in Notes, a common word | 76.3 ms | 68.4 ms | **38.6 ms** | 38.6 ms |
+| Memory (RSS) | 580 MB | 164 MB | **151 MB** | 161 MB |
 
 **20,000 notes**
 
-| | Before | TypeScript now | With Rust |
-| --- | ---: | ---: | ---: |
-| Cold index | 15,473 ms | 5,906 ms | **4,905 ms** |
-| Restart (index already on disk) | 15,106 ms | 1,702 ms | **880 ms** |
-| Find in Notes, a rare word | 155.6 ms | 30.7 ms | **28.1 ms** |
-| Find in Notes, a common word | 824.5 ms | 367 ms | 413 ms |
-| Memory (RSS) | 3,411 MB | 743 MB | **583 MB** |
+| | Before | TypeScript now | + Rust word index | + Rust Markdown reader |
+| --- | ---: | ---: | ---: | ---: |
+| Cold index | 15,473 ms | 5,906 ms | 4,905 ms | **1,096 ms** |
+| Restart (index already on disk) | 15,106 ms | 1,702 ms | **880 ms** | 914 ms |
+| Find in Notes, a rare word | 155.6 ms | 30.7 ms | **28.1 ms** | 28.1 ms |
+| Find in Notes, a common word | 824.5 ms | **367 ms** | 413 ms | 413 ms |
+| Memory (RSS) | 3,411 MB | 743 MB | 583 MB | **567 MB** |
 
-While the index refreshes, the app never waits more than about 34 ms.
+**100,000 notes**
+
+| | + Rust word index | + Rust Markdown reader |
+| --- | ---: | ---: |
+| Cold index | 27,431 ms | **5,084 ms** |
+| Restart (index already on disk) | 4,038 ms | **3,622 ms** |
+| Find in Notes, a rare word | 130 ms | 130 ms |
+| Find in Notes, part of a word | 1.8 s | 1.8 s |
+| Memory (RSS) | 2,518 MB | **2,435 MB** |
+
+The Markdown reader's output is the same JSON as the TypeScript one on
+every `.md` file in the repository, about 100 hand-written edge cases,
+4,000 seeded random notes and, outside the test suite, 117,976 Markdown
+files on a developer machine and 100,000 random notes. The 100,000-note
+figures were taken while the machine was busy, so read them as
+approximate. Still to do at that size: memory (about 20 KB of objects per
+note) and partial-word search.
+
+The vault's folder walk and the search half of **Replace across notes** are
+in Rust too. The walk (the explorer's listing, the picture index of an
+import) reads every folder and `stat`s its entries on every core, each real
+folder once, and sorts names in the app's collator order; Replace reads and
+searches every note in scope on every core, and the planner in TypeScript
+reads only the notes with a match. Both give exactly what the TypeScript
+does (differential tests in `src/bun/vault.native.test.ts` and
+`src/bun/replace.native.test.ts`). A pattern the Rust `regex` crate would
+read otherwise than JavaScript (lookaround, backreferences) is planned in
+TypeScript over every file, as before. Measured with
+`bun scripts/bench-files.ts` (warm, best of three):
+
+| | 20,000 files: TypeScript | Rust | 100,000 files: TypeScript | Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Explorer listing | 25 ms | **7 ms** | 136 ms | **35 ms** |
+| Picture index of an import | 27 ms | **8 ms** | 138 ms | **45 ms** |
+| Replace: a rare word | 2,246 ms | **121 ms** | 13,725 ms | **608 ms** |
+| Replace: a regular expression | 2,626 ms | **126 ms** | 11,485 ms | **603 ms** |
+| Replace: whole words | 2,323 ms | **122 ms** | 11,872 ms | **633 ms** |
+| Replace: a word in every note (stops at 5,000 matches) | 33 ms | 37 ms | 39 ms | 54 ms |
+| Replace: a lookbehind (TypeScript both) | 2,248 ms | 2,443 ms | 11,421 ms | 11,890 ms |
+
+The explorer asks for the listing with the stamp of the one it shows, and
+an unchanged vault answers in a few bytes instead of sending the whole tree
+again (14 MB of JSON for 100,000 files).
+
+**Websites and knowledge bases (Publish, Serve on localhost)**
+
+`bun scripts/bench-site.ts`: generated knowledge bases, notes already
+read, each build in its own process. Both builders give the same bytes
+(one SHA-256 over every file) at every size. The build now runs in the
+Bun process, not in the window, and the view sends only the selection.
+
+| Pages | TypeScript | Rust | Memory, TypeScript | Memory, Rust | Site size |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,000 | 110 ms | **61 ms** | 187 MB | **150 MB** | 10 MB |
+| 20,000 | 652 ms | **258 ms** | 723 MB | **524 MB** | 103 MB |
+| 100,000 | 3,234 ms | **1,077 ms** | 3,114 MB | **2,263 MB** | 519 MB |
+
+From a folder on disk (20,000 notes, 100,000 pages) the whole build takes
+2.3 s with Rust, 4.5 s without. Before this work a site that size could
+not be built: every page carried the whole navigation, so the output grew
+with the square of the page count. Past 500 pages the navigation is now
+one script all pages share, and the graph page shows the 500 most-linked
+pages.
+
+**Reading notes (`.noter.html`)**
+
+`bun scripts/bench-notes.ts`: generated notes (five pages each, every
+block kind), each figure in its own process; *TypeScript* is the same
+build with `NOTER_NATIVE_NOTES=0`. The Rust reader gives the same
+document as `fromHtml`, key for key (`src/bun/notenative.test.ts`); what
+it cannot reproduce exactly is handed back and read in script. In the
+index the rest of the time is the search units and entries, still made in
+TypeScript.
+
+| | TypeScript | Rust | Memory, TypeScript | Memory, Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Index, 2,000 notes | 540 ms | **364 ms** | 197 MB | **177 MB** |
+| Index, 20,000 notes | 4,998 ms | **3,256 ms** | 1,088 MB | **761 MB** |
+| Index, 100,000 notes | 24,882 ms | **17,589 ms** | 3,648 MB | **3,117 MB** |
+| Open one note (64 MB, 17,568 blocks) | 114 ms | **65 ms** | 994 MB | **644 MB** |
+| Site from disk, 20,000 notes | 2,528 ms | **1,873 ms** | 2,294 MB | **2,034 MB** |
+
+**Vault folder walk and Replace across notes**
+
+Best of three from `bun scripts/bench-files.ts` (folders already in the
+system's cache). The listing and the walk give the same tree, order and
+times as the script; Replace's plan is the same, the Rust search only
+tells it which notes to read. Patterns with lookaround or backreferences
+are searched in TypeScript, as before.
+
+| | 20,000 files, TypeScript | 20,000 files, Rust | 100,000 files, TypeScript | 100,000 files, Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Explorer listing | 25 ms | **7 ms** | 136 ms | **35 ms** |
+| Picture index of an import | 27 ms | **8 ms** | 138 ms | **45 ms** |
+| Replace: a rare word | 2,246 ms | **121 ms** | 13,725 ms | **608 ms** |
+| Replace: a regular expression | 2,626 ms | **126 ms** | 11,485 ms | **603 ms** |
+| Replace: whole words | 2,323 ms | **122 ms** | 11,872 ms | **633 ms** |
+| Replace: a word in every note (stops at 5,000 matches) | **33 ms** | 37 ms | **39 ms** | 54 ms |
+
+At 100,000 files the explorer's listing is about 14 MB; it is now sent
+again only when the vault changed (an unchanged vault answers in about
+200 bytes).
+
+**File formats: import and export**
+
+Reading Word, PDF, RTF, CSV and Excel files, and writing zips and table
+workbooks, runs in Rust (`native/src/`: `zip.rs`, `importdocx.rs`,
+`importpdf.rs`, `importrtf.rs`, `importsheet.rs`, `xlsx.rs`) when the
+native module is built; `bun scripts/build-native.ts` builds it, and
+the app's own build does when Rust is installed. Each gives the same
+note, rows, bytes or error as its script version, which stays as the
+fallback: without the module, with `NOTER_NATIVE=0`, or for an input
+only the script reproduces exactly (a lone surrogate, for one). The
+differential tests (`src/bun/*.native.test.ts`) hold the two to that.
+Zips are equal entry for entry, not byte for byte: Bun's zlib and
+zlib-rs pack differently.
+
+Medians from `bun scripts/bench-formats.ts`, each case in its own
+process; MB is the peak memory one run adds.
+
+| Case | Input | Script ms | Script MB | Native ms | Native MB |
+|---|---|---:|---:|---:|---:|
+| zip (a .docx's parts) | 8.7 MB | 122 | 49 | 9 | 138 |
+| unzip (a .docx, 40 pictures) | 8.7 MB | 0.7 | 47 | 0.7 | 36 |
+| Word import | 8.7 MB | 42 | 138 | 20 | 299 |
+| Word export (the zip) | 40 pages | 146 | 225 | 34 | 300 |
+| PDF import, built-in reader | 6.5 MB, 560 pages | 197 | 391 | 22 | 76 |
+| PDF text to a note (pdftotext's) | 6.5 MB | 12 | 95 | 11 | 63 |
+| RTF import | 21.5 MB | 343 | 364 | 94 | 302 |
+| CSV import | 50,000 rows | 49 | 667 | 28 | 55 |
+| CSV rows (plan import) | 50,000 rows | 42 | 698 | 27 | 142 |
+| Excel import (Noter's) | 50,000 rows | 498 | 1641 | 112 | 359 |
+| Excel import (LibreOffice's) | 50,000 rows | 461 | 1246 | 116 | 342 |
+| Excel export (a table) | 50,000 rows | 223 | 484 | 54 | 200 |
+
+**The knowledge graph**
+
+The workspace's links are resolved in Rust as well (`native/src/kb.rs`):
+the module keeps a mirror of every note's link facts, updated with only
+the notes that changed, and hands the edges back as typed arrays; the
+graph, Analytics and backlink queries then run on numbered pages and a
+CSR neighbour array instead of objects per edge. The graph's physics
+runs in WebAssembly (`native/forcesim`, the same steps as
+`src/shared/forcesim.ts`, the same positions to the bit), and a graph
+of more than 1,500 nodes is drawn by level of detail. Measured with
+`bun scripts/bench-graph.ts` (synthetic vaults, 3 pages a note, about 6
+links a page; *before* is the code before this work):
+
+| 100,000 notes (300,000 pages, 1.67 million edges) | Before | TypeScript now | With Rust |
+| --- | ---: | ---: | ---: |
+| Rebuild after a note changed | 4,621 ms | 3,756 ms | **300 ms** |
+| Vault graph (first 5,000 pages) | 154 ms | 40 ms | 52 ms |
+| Vault graph, every page | minutes | 944 ms | 930 ms |
+| Statistics (Analytics) | 1,964 ms | 226 ms | 215 ms |
+| Backlinks of a page | | 3 ms | 3 ms |
+
+| 20,000 notes (60,000 pages) | Before | Now |
+| --- | ---: | ---: |
+| Rebuild after a note changed | 856 ms | **55 ms** (Rust) |
+| Vault graph, every page | 1,303 ms | 160 ms |
+| Statistics | 366 ms | 47 ms |
+
+| Physics, ms a tick (Bun) | Script | WebAssembly |
+| --- | ---: | ---: |
+| 5,000 nodes | 3.5 | **2.6** |
+| 20,000 nodes | 17.5 | **12.0** |
+| 100,000 nodes | 167–295 | **121** |
 
 | Switch | Effect |
 | --- | --- |
-| `NOTER_NATIVE=0` | Use the TypeScript indexer even when the Rust module is there |
+| `NOTER_NATIVE=0` | Use the TypeScript code even when the Rust module is there |
 | `NOTER_TIMING=1` | Print when each step of start-up is reached, in the Bun process and the view |
-| `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The benchmark above, on a synthetic vault or your own folder |
+| `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The index benchmark above, on a synthetic vault or your own folder |
+| `bun scripts/bench-files.ts [--files N] [--dir DIR]` | The folder walk and Replace benchmark above (20,000 and 100,000 files by default) |
+| `bun scripts/bench-graph.ts [--index\|--sim] [--notes 2000,100000] [--engine script\|native]` | The knowledge graph's benchmark above |
 
 ---
 

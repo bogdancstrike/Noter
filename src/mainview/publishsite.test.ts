@@ -71,6 +71,11 @@ test("pages with their subpages, into a chosen folder; then open it or reveal it
   expect(site).toMatch(/guide/i);
   expect(toasts().some((text) => text.startsWith("Published"))).toBe(true);
   void child;
+  // The Bun process built it: the view sent the pages, never the files.
+  const [sent] = backend.callsTo("publishSite");
+  expect(sent.files).toBeUndefined();
+  expect(sent.selection.notes[0].doc.pages.map((page: { title: string }) => page.title)).toEqual(["Guide", child.title]);
+  expect(sent.options).toMatchObject({ title: "Guide", knowledgeBase: true });
 
   backend.on("reveal", () => ({ ok: true }));
   click(button("Open in browser"));

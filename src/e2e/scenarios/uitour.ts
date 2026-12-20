@@ -48,6 +48,34 @@ function noSideScroll(t: T): void {
   t.expect(document.documentElement.scrollWidth <= innerWidth + 1, `no sideways scroll (${document.documentElement.scrollWidth} > ${innerWidth})`);
 }
 
+/**
+ * The dialog on top looks like one of the family: the shared corner
+ * radius, inside the window, nothing in it scrolls sideways, and the
+ * buttons in its foot never touch.
+ */
+function dialogSane(t: T, name: string): void {
+  const dialogs = [...document.querySelectorAll<HTMLElement>("#modal-root .modal")].filter(visible);
+  const dialog = dialogs[dialogs.length - 1];
+  t.expect(!!dialog, `${name}: a dialog is open`);
+  if (!dialog) return;
+  const radius = getComputedStyle(document.documentElement).getPropertyValue("--radius-modal").trim();
+  t.expect(getComputedStyle(dialog).borderTopLeftRadius === radius, `${name}: the shared corner (${getComputedStyle(dialog).borderTopLeftRadius} vs ${radius})`);
+  const r = dialog.getBoundingClientRect();
+  t.expect(r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, `${name}: inside the window`);
+  for (const el of [dialog, ...dialog.querySelectorAll<HTMLElement>(".modal__body, .modal__foot, .fin")]) {
+    t.expect(el.scrollWidth <= el.clientWidth + 1, `${name}: ${el.className} does not scroll sideways (${el.scrollWidth} > ${el.clientWidth})`);
+  }
+  for (const foot of dialog.querySelectorAll<HTMLElement>(".modal__foot")) {
+    const buttons = [...foot.querySelectorAll<HTMLElement>(":scope > button, :scope > * > button")].filter(visible).map((b) => b.getBoundingClientRect());
+    for (let i = 1; i < buttons.length; i++) {
+      const a = buttons[i - 1]!;
+      const b = buttons[i]!;
+      if (Math.abs(a.top - b.top) > 4) continue;
+      t.expect(b.left - a.right >= 6, `${name}: foot buttons apart (${Math.round(b.left - a.right)} px)`);
+    }
+  }
+}
+
 async function shot(t: T, theme: Theme, name: string): Promise<void> {
   noSideScroll(t);
   menusInside(t);
@@ -205,6 +233,70 @@ function tour(theme: Theme): void {
     await t.type("the");
     await sleep(400);
     await shot(t, theme, "32-find-bar");
+    await closePopups(t);
+  });
+
+  scenario(`UI tour: ${theme} dialogs`, async (t) => {
+    await closePopups(t);
+    await setTheme(t, theme);
+    await richPage(t);
+    // Find in notes with Replace shown, then its preview.
+    await t.key("ctrl+shift+f");
+    const query = await t.waitFor(".modal--find .fin__input");
+    await sleep(300);
+    await t.key("ctrl+a");
+    await t.type("the");
+    await sleep(600);
+    await t.key("ctrl+shift+h");
+    await sleep(200);
+    await t.type("THE");
+    await sleep(500);
+    await shot(t, theme, "33-find-replace");
+    dialogSane(t, "Find in notes with Replace");
+    await t.key("Return");
+    await t.waitFor(() => document.querySelectorAll("#modal-root .modal").length > 1 || null, 6000, "the Replace preview");
+    await sleep(600);
+    await shot(t, theme, "34-replace-preview");
+    dialogSane(t, "the Replace preview");
+    await t.key("Escape");
+    await sleep(300);
+    // Nothing found, then no query at all.
+    query.focus();
+    await t.key("ctrl+a");
+    await t.type("zqxjv");
+    await sleep(700);
+    await shot(t, theme, "35-find-nothing");
+    await t.key("ctrl+a");
+    await t.key("BackSpace");
+    await sleep(500);
+    await shot(t, theme, "36-find-empty");
+    await closePopups(t);
+    // The small dialogs: a name, the keyboard sheet, export, page setup, templates.
+    await command(t, "This note rename", "This note › Rename");
+    await t.waitFor("#modal-root .modal", 3000);
+    await shot(t, theme, "37-rename");
+    dialogSane(t, "Rename");
+    await closePopups(t);
+    await command(t, "Keyboard shortcuts");
+    await t.waitFor("#modal-root .modal", 3000);
+    await shot(t, theme, "38-shortcuts");
+    dialogSane(t, "Keyboard shortcuts");
+    await closePopups(t);
+    await command(t, "Export with a preset", "With a preset");
+    await t.waitFor("#modal-root .modal", 3000);
+    await shot(t, theme, "39-export");
+    dialogSane(t, "Export");
+    await closePopups(t);
+    await command(t, "Page setup");
+    await t.waitFor("#modal-root .modal", 3000);
+    await shot(t, theme, "3a-page-setup");
+    dialogSane(t, "Page setup");
+    await closePopups(t);
+    await command(t, "New note from a template", "from a template");
+    await t.waitFor("#modal-root .modal", 3000);
+    await sleep(400);
+    await shot(t, theme, "3b-templates");
+    dialogSane(t, "the template gallery");
     await closePopups(t);
   });
 

@@ -4,13 +4,12 @@ import { basename, extname, join } from "node:path";
 import { paragraph, projectDoc } from "../shared/document";
 import { projectFromRows } from "../shared/project";
 import { escapeHtml } from "../shared/richtext";
-import { readWorkbook } from "../shared/xlsxread";
 import type { NoterDoc, SaveFormat } from "../shared/types";
 import { noteOf, stemOf } from "./importcommon";
 import { readDocx } from "./importdocx";
 import { pdfTextToDoc, readPdf, splitPdftotext } from "./importpdf";
 import { readRtf } from "./importrtf";
-import { csvRows, looksLikePlan, readCsv, readXlsx, workbookIsPlan, workbookParts } from "./importsheet";
+import { csvIsPlan, csvRows, readCsv, readTaskSheet, readXlsx, workbookIsPlan } from "./importsheet";
 
 /**
  * Opening a document Noter did not write — Word (.docx, .doc), RTF,
@@ -204,14 +203,13 @@ async function importPdf(bytes: Uint8Array, name: string, notes: string[]): Prom
 }
 
 function importCsv(bytes: Uint8Array, name: string, notes: string[]): { doc: NoterDoc; format?: SaveFormat } {
-  const rows = csvRows(bytes);
-  if (looksLikePlan(rows)) return { doc: projectDoc(projectFromRows(rows, stemOf(name))), format: "mspdi" };
+  if (csvIsPlan(bytes)) return { doc: projectDoc(projectFromRows(csvRows(bytes), stemOf(name))), format: "mspdi" };
   return { doc: readCsv(bytes, name, notes) };
 }
 
 function importWorkbook(bytes: Uint8Array, name: string, notes: string[]): { doc: NoterDoc; format?: SaveFormat } {
   if (workbookIsPlan(bytes, name)) {
-    const sheet = readWorkbook(workbookParts(bytes, name));
+    const sheet = readTaskSheet(bytes, name);
     return { doc: projectDoc(projectFromRows(sheet.rows, stemOf(name), sheet.levels)), format: "mspdi" };
   }
   return { doc: readXlsx(bytes, name, notes) };

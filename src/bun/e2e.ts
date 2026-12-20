@@ -451,6 +451,11 @@ export function handleE2EMessage(msg: string): boolean {
   return true;
 }
 
+/** The bundle wrapped so a document runs it once, however often it is injected. */
+export function e2eGuarded(bundle: string): string {
+  return `(function(){if(window.__noterE2EStarted)return;window.__noterE2EStarted=true;\n${bundle}\n})();`;
+}
+
 /** Injects the scenario bundle once the page is ready; gives up after NOTER_E2E_TIMEOUT seconds. */
 export function startE2E(window: BrowserWindow): void {
   if (!e2eEnabled()) return;
@@ -458,15 +463,16 @@ export function startE2E(window: BrowserWindow): void {
   // After a restart (`t.quitAndRestart`), the scenario to pick up again.
   const resume = process.env.NOTER_E2E_RESUME;
   const bundle = `${resume ? `window.__e2eResume = ${JSON.stringify(resume)};\n` : ""}${readFileSync(process.env.NOTER_E2E!, "utf8")}`;
-  let injected = false;
-  const inject = () => {
-    if (injected) return;
-    injected = true;
-    // The bundle waits for the app's first paint itself.
-    window.webview.executeJavascript(bundle);
-  };
+  // Injected on every dom-ready and twice more as a fallback, each document
+  // running it once (the page's own guard): a dom-ready can belong to a
+  // document the app's page then replaces, and a bundle put only there
+  // was lost with it (the run then waited for its whole time-out). Before
+  // Electrobun's string patch dom-ready never arrived, so only the 8 s
+  // fallback ran. The bundle waits for the app's first paint itself.
+  const inject = () => window.webview.executeJavascript(e2eGuarded(bundle));
   window.webview.on("dom-ready", () => setTimeout(inject, 1000));
   setTimeout(inject, 8000);
+  setTimeout(inject, 20000);
   const limit = Number(process.env.NOTER_E2E_TIMEOUT || 900) * 1000;
   setTimeout(() => {
     console.log('E2E-DONE {"passed":0,"failed":1,"timeout":true}');
