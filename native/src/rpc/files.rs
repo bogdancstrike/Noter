@@ -302,7 +302,7 @@ fn cancelled(message: &str) -> Value {
 
 /// index.ts `pickNotes(multiple)`.
 fn pick_notes(b: &Backend, multiple: bool) -> Vec<String> {
-    let mut openable: Vec<&str> = vec![".noter.html", ".html", ".htm", ".noter.json", ".json", ".md", ".markdown", ".canvas", ".docx", ".doc", ".rtf", ".pdf", ".csv", ".xlsx", ".xlsm"];
+    let mut openable: Vec<&str> = vec![".noter.html", ".noter", ".html", ".htm", ".noter.json", ".json", ".md", ".markdown", ".canvas", ".docx", ".doc", ".rtf", ".pdf", ".csv", ".xlsx", ".xlsm"];
     let projects = &settings::constants().project_extensions;
     openable.extend(projects.iter().map(String::as_str));
     openable.push(".xml");

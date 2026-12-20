@@ -213,7 +213,9 @@ export function actionEntry(action: Action, ctx: ActionContext): MenuEntry {
 }
 
 /** How many non-danger buttons the bar shows (the danger one comes on top). */
-const BAR_SLOTS = 3;
+// Four: the knowledge graph (graphactions.ts, primary 0) takes one, and Move
+// must stay on the bar beside Graph and Export (row 77).
+const BAR_SLOTS = 4;
 
 /** The selection bar's buttons for `ctx`: the primary actions, then the danger one. */
 export function actionBarFor(ctx: ActionContext): BarAction[] {

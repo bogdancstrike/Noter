@@ -67,7 +67,7 @@ describe("actionsFor: which core actions apply", () => {
       "core.delete",
     ]);
     expect(labels([page("a"), page("b")])).toContain("Create a graph from them");
-    expect(actionBarFor(ctx([page("a"), page("b")])).map((button) => button.title)).toEqual(["Create a graph from them", "Export…", "Move into…", "Delete 2 pages…"]);
+    expect(actionBarFor(ctx([page("a"), page("b")])).map((button) => button.title)).toEqual(["Create a graph from them", "Export…", "Move into…", "Copy links", "Delete 2 pages…"]);
   });
 
   test("one page: Open and Open to the side join", () => {

@@ -136,3 +136,18 @@ test("with no saved note open, saving a workspace explains instead", async () =>
   expect(await saveWorkspaceAs(folder, "x")).toBeNull();
   await toastWith("disk full");
 });
+
+test("Enter in the name field saves and is used up, so it can't reach the menu button the focus goes back to", async () => {
+  const gamma = noteOnDisk("gamma");
+  await file.open(gamma.path);
+  browseFolder();
+  menuPath("File", "Workspace", "Save the open notes as a workspace…");
+  const dlg = await dialog("Save workspace");
+  const name = dlg.querySelector<HTMLInputElement>("#save-name")!;
+  name.value = "by-enter";
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  name.dispatchEvent(enter);
+  expect(enter.defaultPrevented).toBe(true);
+  await until(() => existsSync(join(folder, "by-enter.noter-workspace")));
+  await settle();
+});

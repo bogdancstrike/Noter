@@ -2630,9 +2630,10 @@ body.sidebar-hidden .side-resizer {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-left: auto;
+  /* A15: a 24×24 target; the negative margins keep the row's height. */
+  width: 24px;
+  height: 24px;
+  margin: -3px -3px -3px auto;
   border-radius: 4px;
   color: var(--muted, currentColor);
   opacity: 0;
