@@ -7,6 +7,15 @@
  *   bun run e2e --no-build      reuse the last app build
  *   bun run e2e --out <dir>     write home, shots and report there (parallel runs)
  *   bun run e2e --seed demo     start on the demo vault (scripts/demo-vault.ts) in ~/Notes
+ *   bun run e2e --tauri         the same scenarios against the Tauri app (`--app tauri`;
+ *                               default `--app electrobun`); out folder build/e2e-tauri
+ *   bun run e2e --tauri --binary <path>
+ *                               against another noter-tauri (an installed package's)
+ *
+ * The Tauri app has no Bun inside: it relays the page's input requests to
+ * scripts/e2e-driver.ts, which starts it under the same virtual screen and
+ * does the X11 input, shots and file reads (src/bun/e2einput.ts) that the
+ * Electrobun app does in-process (docs/TAURI-MIGRATION.md › WP6).
  *
  * The app runs under Xvfb (a virtual X screen, 1600×1000) with HOME set to
  * a fresh folder in build/e2e/home, so the person's own notes, settings
@@ -36,25 +45,44 @@ if (!process.env.NOTER_E2E_LOCKED) {
   });
   process.exit(await locked.exited);
 }
+const args = process.argv.slice(2);
+const appArg = args.includes("--app") ? args[args.indexOf("--app") + 1] ?? "" : args.includes("--tauri") ? "tauri" : "electrobun";
+if (appArg !== "electrobun" && appArg !== "tauri") throw new Error(`Unknown --app "${appArg}" (electrobun or tauri)`);
+const tauri = appArg === "tauri";
 // --out <dir>: a separate folder, so several runs (agents) never share one.
 const outArg = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : undefined;
-const out = outArg ? resolve(outArg) : join(root, "build", "e2e");
-const args = process.argv.slice(2);
+const out = outArg ? resolve(outArg) : join(root, "build", tauri ? "e2e-tauri" : "e2e");
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] ?? "" : "";
 const build = !args.includes("--no-build");
 const seed = args.includes("--seed") ? args[args.indexOf("--seed") + 1] ?? "" : "";
 if (seed && seed !== "demo") throw new Error(`Unknown --seed "${seed}" (only "demo")`);
 
-const launcher = join(root, "build", "dev-linux-x64", "Noter-dev", "bin", "launcher");
+const binaryArg = args.includes("--binary") ? args[args.indexOf("--binary") + 1] : undefined;
+const launcher = binaryArg
+  ? resolve(binaryArg)
+  : tauri
+    ? join(root, "desktop", "target", "release", "noter-tauri")
+    : join(root, "build", "dev-linux-x64", "Noter-dev", "bin", "launcher");
 
 async function run(cmd: string[], cwd = root): Promise<void> {
   const proc = Bun.spawn(cmd, { cwd, stdout: "inherit", stderr: "inherit" });
   if ((await proc.exited) !== 0) throw new Error(`${cmd.join(" ")} failed`);
 }
 
-if (build) {
-  console.log("Building the app…");
-  await run(["bunx", "electrobun", "build"]);
+/** cargo from PATH, or rustup's usual place. */
+function cargo(): string {
+  const home = join(process.env.HOME ?? "", ".cargo", "bin", "cargo");
+  return Bun.which("cargo") ?? (existsSync(home) ? home : "cargo");
+}
+
+if (build && !binaryArg) {
+  console.log(`Building the ${tauri ? "Tauri " : ""}app…`);
+  if (tauri) {
+    await run(["bun", "scripts/build-views.ts"]);
+    await run([cargo(), "build", "--release"], join(root, "desktop"));
+  } else {
+    await run(["bunx", "electrobun", "build"]);
+  }
 }
 if (!existsSync(launcher)) throw new Error(`No app build at ${launcher}; run without --no-build`);
 
@@ -78,7 +106,7 @@ if (!bundled.success) {
 const bundlePath = join(out, "bundle.js");
 writeFileSync(bundlePath, await bundled.outputs[0]!.text());
 
-console.log(`Running scenarios${only ? ` matching "${only}"` : ""} in the real app…`);
+console.log(`Running scenarios${only ? ` matching "${only}"` : ""} in the real ${tauri ? "Tauri " : ""}app…`);
 
 type Result = { name: string; ok: boolean; error?: string; ms: number };
 const results: Result[] = [];
@@ -112,10 +140,17 @@ async function read(stream: ReadableStream<Uint8Array>): Promise<void> {
 
 /** Starts the app once (again after a restart, with the same home folder) and reads it until it ends. */
 async function launch(resume: string | null): Promise<void> {
-  const proc = Bun.spawn(["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", launcher], {
+  // The Tauri app through its driver (X11 input and shots happen there); the Electrobun app does them itself.
+  const app = tauri ? [process.execPath, join(root, "scripts", "e2e-driver.ts"), launcher] : [launcher];
+  const { WAYLAND_DISPLAY: _wayland, ...env } = process.env;
+  const proc = Bun.spawn(["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", ...app], {
     cwd: root,
     env: {
-      ...process.env,
+      // Tauri's GTK must open its window in Xvfb, never on the desktop's Wayland display.
+      ...(tauri ? { ...env, GDK_BACKEND: "x11" } : process.env),
+      XDG_CONFIG_HOME: join(out, "home", ".config"),
+      XDG_CACHE_HOME: join(out, "home", ".cache"),
+      XDG_DATA_HOME: join(out, "home", ".local", "share"),
       HOME: join(out, "home"),
       NOTER_E2E: bundlePath,
       NOTER_E2E_OUT: out,
@@ -151,5 +186,5 @@ for (let starts = 0; ; starts++) {
 writeFileSync(join(out, "app.log"), log.join("\n"));
 const failed = results.filter((result) => !result.ok);
 writeFileSync(join(out, "report.json"), JSON.stringify({ only, summary, results }, null, 2));
-console.log(`\n${results.length - failed.length} passed, ${failed.length} failed${summary ? "" : " (the run did not finish: see build/e2e/app.log)"}`);
+console.log(`\n${results.length - failed.length} passed, ${failed.length} failed${summary ? "" : ` (the run did not finish: see ${join(out, "app.log")})`}`);
 process.exit(failed.length || !summary ? 1 : 0);

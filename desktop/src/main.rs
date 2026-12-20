@@ -4,6 +4,7 @@
 //! See docs/TAURI-MIGRATION.md; the Electrobun app stays the shipped one
 //! until every request is ported.
 
+mod e2e;
 mod host;
 
 use host::{TauriHost, MAIN};
@@ -30,8 +31,12 @@ async fn rpc(state: tauri::State<'_, AppState>, method: String, params: Value) -
 
 /// The view's messages (`logToBun`).
 #[tauri::command]
-fn rpc_message(state: tauri::State<'_, AppState>, name: String, payload: Value) {
+fn rpc_message(app: tauri::AppHandle, state: tauri::State<'_, AppState>, name: String, payload: Value) {
     if name == "logToBun" {
+        // An end-to-end request (desktop/src/e2e.rs), not a view log.
+        if payload.get("msg").and_then(Value::as_str).is_some_and(|msg| e2e::handle_message(&app, msg)) {
+            return;
+        }
         if let Some(msg) = payload.get("msg").and_then(Value::as_str) {
             if std::env::var("NOTER_TIMING").as_deref() == Ok("1") || !msg.starts_with("STARTUP ") {
                 println!("[view] {msg}");
@@ -102,7 +107,10 @@ fn main() {
             if let Some((x, y)) = at {
                 window = window.position(x, y);
             }
+            // A test run (NOTER_E2E): the scenario bundle goes in after each page load.
+            window = window.on_page_load(|window, payload| e2e::on_page_load(&window, payload.event()));
             window.build()?;
+            e2e::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
