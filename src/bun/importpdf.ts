@@ -2,7 +2,8 @@ import { inflateSync } from "node:zlib";
 import { divider, list, listItem, paragraph } from "../shared/document";
 import { escapeHtml } from "../shared/richtext";
 import type { Block, ListBlock, ListStyle, NoterDoc } from "../shared/types";
-import { noteOf } from "./importcommon";
+import { blocksFromNative, noteOf } from "./importcommon";
+import { nativeFormat, tryNative } from "./native";
 
 /**
  * A PDF as a note: its text, page by page, as paragraphs, with a divider
@@ -14,6 +15,9 @@ import { noteOf } from "./importcommon";
  * follows the page tree, and reads the Tj, TJ, ' and " operators through
  * each font's ToUnicode map when there is one. That is enough for most
  * PDFs a word processor writes; a scanned PDF has no text to find.
+ *
+ * Both run in native code (native/src/importpdf.rs) when the module is
+ * there, with the same answer; the `…Script` versions are the script's.
  */
 
 /** Bullets fonts draw from their private-use area (Symbol, Wingdings) read as a plain bullet. */
@@ -56,6 +60,13 @@ export function pageParagraphs(text: string): string[] {
 
 /** A note from the text of each page; lines starting with a bullet or a number become list items. */
 export function pdfTextToDoc(pages: string[], name: string): NoterDoc {
+  const native = nativeFormat("pdfTextImport");
+  // A lone surrogate would not survive the trip; the script keeps it.
+  if (!native || !pages.every((page) => page.isWellFormed())) return pdfTextToDocScript(pages, name);
+  return noteOf(name, blocksFromNative(native(pages)).blocks);
+}
+
+export function pdfTextToDocScript(pages: string[], name: string): NoterDoc {
   const blocks: Block[] = [];
   let open: ListBlock | null = null;
   for (const page of pages) {
@@ -91,11 +102,17 @@ export function splitPdftotext(output: string): string[] {
 
 /** The built-in reader: a note from a PDF's own bytes. Throws when it finds no text. */
 export function readPdf(bytes: Uint8Array, name: string): NoterDoc {
+  const native = nativeFormat("pdfImport");
+  const json = native ? tryNative(() => native(bytes, name)) : null;
+  return json === null ? readPdfScript(bytes, name) : noteOf(name, blocksFromNative(json).blocks);
+}
+
+export function readPdfScript(bytes: Uint8Array, name: string): NoterDoc {
   const pages = extractPdfText(bytes);
   if (!pages.some((page) => page.trim())) {
     throw new Error(`No text could be read from ${name}. It may be scanned pictures, or use fonts this reader does not know; installing pdftotext (poppler-utils) helps.`);
   }
-  return pdfTextToDoc(pages, name);
+  return pdfTextToDocScript(pages, name);
 }
 
 /* ------------------------------------------------------------------ *

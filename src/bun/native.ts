@@ -92,7 +92,7 @@ export interface NativeFormats {
   docxImport(bytes: Uint8Array, name: string): string;
   pdfImport(bytes: Uint8Array, name: string): string;
   pdfPagesText(bytes: Uint8Array): string;
-  pdfTextImport(pagesJson: string, name: string): string;
+  pdfTextImport(pages: string[]): string;
   xlsxTableSheet(rowsJson: string, header: boolean): Uint8Array;
 }
 

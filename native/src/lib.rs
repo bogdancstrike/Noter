@@ -17,6 +17,7 @@
 
 // The file formats, each its own module (see the module's own comment).
 mod importcommon;
+mod importpdf;
 mod importrtf;
 mod importsheet;
 mod js;
