@@ -1079,38 +1079,6 @@ the tags they mean, diagrams as inline SVG drawn by the same code as the
 editor, and the document JSON in a trailing `<script type="application/json">`.
 Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 
-### Native file formats
-
-Reading Word, PDF, RTF, CSV and Excel files, and writing zips and table
-workbooks, runs in Rust (`native/src/`: `zip.rs`, `importdocx.rs`,
-`importpdf.rs`, `importrtf.rs`, `importsheet.rs`, `xlsx.rs`) when the
-native module is built; `bun scripts/build-native.ts` builds it, and
-the app's own build does when Rust is installed. Each gives the same
-note, rows, bytes or error as its script version, which stays as the
-fallback: without the module, with `NOTER_NATIVE=0`, or for an input
-only the script reproduces exactly (a lone surrogate, for one). The
-differential tests (`src/bun/*.native.test.ts`) hold the two to that.
-Zips are equal entry for entry, not byte for byte: Bun's zlib and
-zlib-rs pack differently.
-
-Medians from `bun scripts/bench-formats.ts`, each case in its own
-process; MB is the peak memory one run adds.
-
-| Case | Input | Script ms | Script MB | Native ms | Native MB |
-|---|---|---:|---:|---:|---:|
-| zip (a .docx's parts) | 8.7 MB | 122 | 49 | 9 | 138 |
-| unzip (a .docx, 40 pictures) | 8.7 MB | 0.7 | 47 | 0.7 | 36 |
-| Word import | 8.7 MB | 42 | 138 | 20 | 299 |
-| Word export (the zip) | 40 pages | 146 | 225 | 34 | 300 |
-| PDF import, built-in reader | 6.5 MB, 560 pages | 197 | 391 | 22 | 76 |
-| PDF text to a note (pdftotext's) | 6.5 MB | 12 | 95 | 11 | 63 |
-| RTF import | 21.5 MB | 343 | 364 | 94 | 302 |
-| CSV import | 50,000 rows | 49 | 667 | 28 | 55 |
-| CSV rows (plan import) | 50,000 rows | 42 | 698 | 27 | 142 |
-| Excel import (Noter's) | 50,000 rows | 498 | 1641 | 112 | 359 |
-| Excel import (LibreOffice's) | 50,000 rows | 461 | 1246 | 116 | 342 |
-| Excel export (a table) | 50,000 rows | 223 | 484 | 54 | 200 |
-
 ---
 
 ## Development
@@ -1123,9 +1091,9 @@ process; MB is the peak memory one run adds.
 | End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
-| The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs)); `cd native && cargo test` runs its unit tests |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
-| Native module | `bun scripts/build-native.ts` builds it (Rust from `~/.cargo/bin` or the `PATH`); `--test` runs its Rust tests (`cargo test`) |
+| The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs its Rust tests (`cargo test`) |
+| Time the folder walk and Replace | `bun scripts/bench-files.ts`: script against native on 20,000 and 100,000 files |
 | Time the file formats | `bun scripts/bench-formats.ts` (`--case docx`, `--impl ts\|native`): script against native on large generated files |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
@@ -1155,11 +1123,13 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | --- | --- | --- |
 | Search word index | 2026-12-20 | Cuts text into words, numbers them and packs each note's index, a batch of notes on every core |
 | Markdown reader | 2026-12-20 | Reads changed `.md` notes for the workspace index (pages, outline, search units, links), many files on every core, in batches of about 15 ms |
+| File formats | 2026-12-20 | Reads Word, PDF, RTF, CSV and Excel files; writes zips (Word export) and table workbooks |
+| Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
+| Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
 
-**Share of the code in Rust:** 3,624 of 122,914 lines (2.9%), tests left
-out. More modules are being ported: file formats (Word, Excel, PDF, RTF,
-CSV, zip), the folder walk and Find & Replace, the knowledge graph, and
-the page renderer and site builder.
+**Share of the code in Rust:** 10,434 of 130,383 lines (8.0%), tests left
+out. Being ported now: the knowledge graph (link resolution and layout),
+and the page renderer and site builder.
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
@@ -1235,6 +1205,59 @@ TypeScript over every file, as before. Measured with
 The explorer asks for the listing with the stamp of the one it shows, and
 an unchanged vault answers in a few bytes instead of sending the whole tree
 again (14 MB of JSON for 100,000 files).
+
+**Vault folder walk and Replace across notes**
+
+Best of three from `bun scripts/bench-files.ts` (folders already in the
+system's cache). The listing and the walk give the same tree, order and
+times as the script; Replace's plan is the same, the Rust search only
+tells it which notes to read. Patterns with lookaround or backreferences
+are searched in TypeScript, as before.
+
+| | 20,000 files, TypeScript | 20,000 files, Rust | 100,000 files, TypeScript | 100,000 files, Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Explorer listing | 25 ms | **7 ms** | 136 ms | **35 ms** |
+| Picture index of an import | 27 ms | **8 ms** | 138 ms | **45 ms** |
+| Replace: a rare word | 2,246 ms | **121 ms** | 13,725 ms | **608 ms** |
+| Replace: a regular expression | 2,626 ms | **126 ms** | 11,485 ms | **603 ms** |
+| Replace: whole words | 2,323 ms | **122 ms** | 11,872 ms | **633 ms** |
+| Replace: a word in every note (stops at 5,000 matches) | **33 ms** | 37 ms | **39 ms** | 54 ms |
+
+At 100,000 files the explorer's listing is about 14 MB; it is now sent
+again only when the vault changed (an unchanged vault answers in about
+200 bytes).
+
+**File formats: import and export**
+
+Reading Word, PDF, RTF, CSV and Excel files, and writing zips and table
+workbooks, runs in Rust (`native/src/`: `zip.rs`, `importdocx.rs`,
+`importpdf.rs`, `importrtf.rs`, `importsheet.rs`, `xlsx.rs`) when the
+native module is built; `bun scripts/build-native.ts` builds it, and
+the app's own build does when Rust is installed. Each gives the same
+note, rows, bytes or error as its script version, which stays as the
+fallback: without the module, with `NOTER_NATIVE=0`, or for an input
+only the script reproduces exactly (a lone surrogate, for one). The
+differential tests (`src/bun/*.native.test.ts`) hold the two to that.
+Zips are equal entry for entry, not byte for byte: Bun's zlib and
+zlib-rs pack differently.
+
+Medians from `bun scripts/bench-formats.ts`, each case in its own
+process; MB is the peak memory one run adds.
+
+| Case | Input | Script ms | Script MB | Native ms | Native MB |
+|---|---|---:|---:|---:|---:|
+| zip (a .docx's parts) | 8.7 MB | 122 | 49 | 9 | 138 |
+| unzip (a .docx, 40 pictures) | 8.7 MB | 0.7 | 47 | 0.7 | 36 |
+| Word import | 8.7 MB | 42 | 138 | 20 | 299 |
+| Word export (the zip) | 40 pages | 146 | 225 | 34 | 300 |
+| PDF import, built-in reader | 6.5 MB, 560 pages | 197 | 391 | 22 | 76 |
+| PDF text to a note (pdftotext's) | 6.5 MB | 12 | 95 | 11 | 63 |
+| RTF import | 21.5 MB | 343 | 364 | 94 | 302 |
+| CSV import | 50,000 rows | 49 | 667 | 28 | 55 |
+| CSV rows (plan import) | 50,000 rows | 42 | 698 | 27 | 142 |
+| Excel import (Noter's) | 50,000 rows | 498 | 1641 | 112 | 359 |
+| Excel import (LibreOffice's) | 50,000 rows | 461 | 1246 | 116 | 342 |
+| Excel export (a table) | 50,000 rows | 223 | 484 | 54 | 200 |
 
 | Switch | Effect |
 | --- | --- |
