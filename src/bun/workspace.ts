@@ -54,7 +54,12 @@ import { TextSearchRun, textSearchWords, type TextHit } from "../shared/workspac
 import { buildWorkspace, datePage, dayOf, indexNote, pageNodeId, scopePages, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
 import { NativeSearch } from "./nativesearch";
-import { readNotePath, readNotePaths } from "./notenative";
+import { nativeNoteReader, readNotePath, readNotePaths } from "./notenative";
+
+/** Whether `.noter.html` notes are indexed in Rust (off with NOTER_NATIVE_NOTE_INDEX=0, or without the native note reader). */
+function nativeNoteIndex(): boolean {
+  return process.env.NOTER_NATIVE_NOTE_INDEX !== "0" && !!nativeNoteReader();
+}
 
 // The Bun process indexes with the native word table when it has one.
 setWordTable(nativeWordTable());
@@ -404,19 +409,18 @@ export class WorkspaceStore {
       pending.push({ path, mtime: info.mtimeMs, size: info.size });
       if (pending.length >= batch) {
         const started = performance.now();
-        yield* this.readFiles(pending, stats, native);
-        const markdown = pending.filter((file) => isMarkdown(file.path)).length;
-        // Aim the next batch at BATCH_MS, from how long this one took.
-        if (native && markdown === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
+        const natively = yield* this.readFiles(pending, stats, native);
+        // Aim the next batch at BATCH_MS, from how long this one took (when all of it was read in Rust).
+        if (natively === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
         pending = [];
       }
     }
     yield* this.readFiles(pending, stats, native);
   }
 
-  /** Reads changed files into the store, in order. */
-  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, void, void> {
-    if (!files.length) return;
+  /** Reads changed files into the store, in order; how many were read in Rust. */
+  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, number, void> {
+    if (!files.length) return 0;
     const markdown = native ? files.filter((file) => isMarkdown(file.path)) : [];
     const done = new Map<string, FileRecord>();
     // With the native search, the reader hands it the units itself (they never come to script).
@@ -446,7 +450,23 @@ export class WorkspaceStore {
         }
       });
     }
-    // The batch's own notes (.noter.html) read at once, in Rust where it can.
+    // The batch's own notes (.noter.html) read and indexed in Rust, their units kept there:
+    // the document never becomes a script object (native/src/note/index.rs).
+    const notes = files.filter((file) => !isMarkdown(file.path));
+    const indexed = notes.length && this.native && nativeNoteIndex() ? this.native.readNotes(notes.map((file) => file.path)) : null;
+    if (indexed) {
+      notes.forEach((file, i) => {
+        const json = indexed.notes[i]!;
+        if (!json) return;
+        try {
+          done.set(file.path, this.nativeRecord(nativeRecord(json, file.path, file.mtime, file.size), indexed.slots[i]!));
+        } catch {
+          this.native!.remove(indexed.slots[i]!); // read again in script below
+        }
+      });
+    }
+    const natively = done.size;
+    // The rest (declined above, or no native search) read at once, in Rust where it can.
     const html = files.filter((file) => !done.has(file.path) && !isMarkdown(file.path));
     const read = new Map<string, NoterDoc | null>();
     if (html.length > 1) {
@@ -476,6 +496,7 @@ export class WorkspaceStore {
       yield;
     }
     if (done.size) yield;
+    return natively;
   }
 
   private finish(stats: RefreshStats, started: number): RefreshStats {
