@@ -184,6 +184,7 @@ Updated after every task.
 | 131.4 | Related pages on the published knowledge base | DROPPED | Built (TS and Rust, byte for byte) and reverted: the user is removing Publish as website altogether. 638c040, reverted |
 | 131.5 | 100,000 notes: Rust 5.1 s first build, 3.1 s after one edit, 0.9 GB; TypeScript 180 s / 138 s / 9.3 GB (words counted a batch of notes at a time: 2.7 GB → 0.9 GB) | DONE | scripts/bench-kbcontent.ts; README › Performance table, In Rust row, share line (14.0% of lines, 8.3% of bytes) |
 | 131.6 | Docs: README Knowledge base (what pages say, the graph's lines), built-in docs (Organise › The Display panel, Writing › Links between pages) | DONE | README.md, docs/content/organise.ts, writing.ts. docsview.test.ts passes |
+| 144 | Publish as website removed from everywhere: the Publish dialog, serving on localhost, the site builder (TypeScript and Rust), the site server, their docs, screenshots and tests; the in-app graph and backlinks stay (user: "you can also remove (from anywhere) the Publish as website feature") | IN PROGRESS | Done by the same helper as row 143 (Analytics), after it |
 
 ## Audit — 2026-12-16
 
