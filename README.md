@@ -1127,10 +1127,11 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
 | Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
 | Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
+| Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
+| Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
 
-**Share of the code in Rust:** 13,411 of 133,936 lines (10.0%), tests left
-out. Being merged next: the knowledge graph (link resolution, and the
-graph layout in WebAssembly).
+**Share of the code in Rust:** 14,714 of 136,192 lines (10.8%), tests left
+out.
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
@@ -1280,7 +1281,7 @@ process; MB is the peak memory one run adds.
 | Excel import (LibreOffice's) | 50,000 rows | 461 | 1246 | 116 | 342 |
 | Excel export (a table) | 50,000 rows | 223 | 484 | 54 | 200 |
 
-### The knowledge graph
+**The knowledge graph**
 
 The workspace's links are resolved in Rust as well (`native/src/kb.rs`):
 the module keeps a mirror of every note's link facts, updated with only
