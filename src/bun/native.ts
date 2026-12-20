@@ -72,3 +72,33 @@ export function nativeWordTable(): WordTable | null {
   }
   return loaded;
 }
+
+/** The knowledge base's link resolution (native/src/kb.rs): see `bun/kbnative.ts`. */
+export interface NativeKb {
+  kbUpsert(slots: Uint32Array, nums: Uint32Array, strings: string): boolean;
+  kbRemove(slots: Uint32Array): void;
+  kbClear(): void;
+  kbBuild(order: Uint32Array, siteOf: Uint32Array, sites: number): { from: Uint32Array; to: Uint32Array; kind: Uint8Array; unresolved: Uint32Array; generation: number } | null;
+  kbResolve(generation: number, slot: number, nums: Uint32Array, strings: string): number;
+}
+
+let module: (NativeModule & NativeKb) | null | undefined;
+
+/** The native module itself (the same file `nativeWordTable` loads), or null when missing, broken or turned off. */
+export function nativeModule(): (NativeModule & NativeKb) | null {
+  if (module !== undefined) return module;
+  module = null;
+  if (process.env.NOTER_NATIVE === "0") return module;
+  for (const path of nativeCandidates()) {
+    if (!existsSync(path)) continue;
+    try {
+      const found = require(path) as NativeModule & NativeKb;
+      // An older build without the knowledge base: go without it.
+      if (typeof found.kbBuild === "function") module = found;
+      break;
+    } catch {
+      /* built for another system, or broken: try the next, else go without */
+    }
+  }
+  return module;
+}

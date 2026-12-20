@@ -21,6 +21,9 @@ use regex::Regex;
 use rustc_hash::FxHashMap as HashMap;
 #[cfg(test)]
 mod index_tests;
+mod kb;
+#[cfg(test)]
+mod kb_tests;
 
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};
