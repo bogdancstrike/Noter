@@ -608,7 +608,9 @@ scenario("Row 29: Ctrl + / Ctrl − / Ctrl 0 scale the interface, or say they ca
     await t.shot("row29-no-zoom");
   } else {
     t.expect(Math.abs(base / innerWidth - 1.1) < 0.03, `≈110% (${base} / ${innerWidth})`);
-    await t.click(field);
+    // The new size draws the page again: the paragraph is a new element (the Tauri build, which zooms).
+    const paragraph = () => (field.isConnected ? field : [...document.querySelectorAll<HTMLElement>(".sheet .blk--paragraph [contenteditable]")].find(visible));
+    await t.click(await t.waitFor(paragraph, 3000, "the paragraph at the new size"));
     await t.key("ctrl+minus");
     await t.key("ctrl+minus");
     await until(t, async () => (await savedSettings(t)).uiZoom === 0.9, 3000, "the size saved");
