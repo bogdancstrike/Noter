@@ -17,6 +17,7 @@
 pub mod blocks;
 pub mod entry;
 pub mod frontmatter;
+pub mod import;
 pub mod inline;
 pub mod js;
 pub mod json;

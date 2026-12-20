@@ -371,6 +371,8 @@ fn iso_date(s: &str) -> bool {
 /// A page property: key, type, value.
 pub struct Property {
     pub key: String,
+    /// The property's type as `propertiesOf` names it (text, number, checkbox, list, date).
+    pub kind: &'static str,
     pub value: V,
 }
 
@@ -410,7 +412,7 @@ pub fn properties_of(data: Vec<Entry>) -> Vec<Property> {
             (_, Raw::Null) => V::s(""),
             (_, other) => V::S(raw_string(other)),
         };
-        out.push(Property { key: name, value: coerced });
+        out.push(Property { key: name, kind, value: coerced });
     }
     out
 }
