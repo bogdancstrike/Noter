@@ -471,6 +471,16 @@ body.findbar-open #doc {
   font-size: 11px;
 }
 
+/* direction: rtl puts the ellipsis at the path's start (its end is what
+   tells two notes apart), but on its own it also moves the leading "/"
+   to the far end; marks around the text keep it a left-to-right run. */
+.fin__path::before,
+.fin__path::after,
+.browser__path::before,
+.browser__path::after {
+  content: "\200E";
+}
+
 .fin__hint {
   color: var(--text-dim);
   font-size: 11px;

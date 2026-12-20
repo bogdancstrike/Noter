@@ -283,7 +283,9 @@ the dark theme, white in the light one), and `--btn-h`/`--btn-pad-x`/
 is a 15 px title with no rule; the body has no stray first/last margin;
 the footer is a quiet band with buttons 8 px apart (`.modal__actions`
 groups them when the foot also holds a hint); tick boxes keep their own
-size; selects are drawn by the theme. Popovers (menus, autocomplete,
+size; selects are drawn by the theme; a button beside a field (Choose…,
+Manage presets…) is as tall as the field; Publish no longer leaves empty
+grid slots (status, actions) as a blank band above its footer. Popovers (menus, autocomplete,
 date picker, formatting bar) share the smaller `--radius-menu`.
 **Accepted when** the UI tour's dialog checks pass in both themes:
 every dialog has the shared corner, fits the window, nothing in it
@@ -306,7 +308,10 @@ are a row tall with the note's header and the page trail (note › page)
 spaced from them; no query shows "Matches show here, grouped by note and
 page." in the middle of the list, nothing found shows "Nothing found."
 there; a bad pattern's status is red; the preview's buttons are a
-`.modal__actions` group. The find bar (Ctrl F) takes the same field,
+`.modal__actions` group. A saved note's path in a note header (and the
+file browser's path) no longer shows its leading "/" at the far end (the
+right-to-left trick that ellipsises the start now keeps the text a
+left-to-right run). The find bar (Ctrl F) takes the same field,
 toggle and button sizes. **Accepted when** the tour's shots show the
 rows aligned and the checks pass (ui-*-31, 33, 34, 35, 36, 32).
 
