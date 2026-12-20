@@ -13,7 +13,6 @@ bun test -t "a nested list nests"    # one test by name
 bun run typecheck    # tsc --noEmit
 bun run icons        # regenerate src/shared/icons.ts
 bun run sample       # regenerate examples/sample.noter.html
-bun scripts/convert-sad.ts   # samples/sad.html -> samples/sad.noter.html
 
 cd tools/pdf && uv sync       # the PDF exporter, once
 cd tools/mpp && uv sync       # the .mpp reader (MPXJ, needs Java 11+), once
@@ -289,13 +288,14 @@ running heads in the margin boxes, and named pages (`cover`, `front`,
 `landscape`) that each page's role selects. `front` resets the page counter, so
 the body is numbered from one.
 
-Fidelity is measurable, not a matter of taste: `samples/sad.pdf` is the
-reference rendering of `samples/sad.html`, and `scripts/convert-sad.ts` turns
-that source into a note. Render both with WeasyPrint and compare — page-for-page
-text with `pdftotext -layout`, and word positions with `pdftotext -bbox`, which
-catches a margin that is a few points out. They currently agree on all 32 pages.
-A CSS change here is the kind of thing that quietly moves a page break, so
-re-run that comparison after touching `pageCss`.
+Fidelity is measurable, not a matter of taste. The stylesheet was tuned
+against a private 32-page architecture document rendered with WeasyPrint (it
+was never in the repo; neither was the script that converted it). A CSS change
+here is the kind of thing that quietly moves a page break, so after touching
+`pageCss` export a note before and after — `examples/sample.noter.html` is the
+one at hand — and compare page-for-page text with `pdftotext -layout`, and word
+positions with `pdftotext -bbox`, which catches a margin that is a few points
+out.
 
 Exporting a PDF from the app is that same file handed to that same engine:
 `src/bun/pdf.ts` writes the note out and runs WeasyPrint over it, so what the
@@ -512,9 +512,7 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   than by a library, so `bun run icons` stays dependency-free; every picture in
   the deck is 8-bit RGBA and not interlaced, and the decoder throws if that
   ever stops being true. The catalogue is `PPTX_SET` in `build-icons.ts`, and
-  anything in the deck it does not name is reported. The 294 CMYK JPEGs in
-  `samples/3015_jpeg` are used by nothing: the same drawings arrive cut out
-  from Topology Bench, below.
+  anything in the deck it does not name is reported.
 
   `topology-bench.zip`, at the root, is Topology Bench — a whole Cisco
   network editor in one HTML file — and `scripts/topology-icons.ts` takes its
