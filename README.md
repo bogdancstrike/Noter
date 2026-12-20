@@ -138,12 +138,20 @@ Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
 ./install.sh --skip-build        # reinstall the last build without rebuilding (works with --user)
 ./install.sh --uninstall         # remove it (add --user for the per-user install)
 ./install.sh --build-only        # only build build/noter_<version>_<arch>.deb
+./install.sh --user --tauri      # the Tauri build (the move off Bun; any mode takes --tauri)
 ```
 
 The package installs the app in `/opt/noter`, a `noter` command, a menu
 entry, the icon and file associations (`.noter.html`, `.mpp`, `.mpt`,
 `.mpx`). Building needs `bun`, `dpkg-deb` and `tar`. Details:
 [`packaging/linux/README.md`](packaging/linux/README.md).
+
+`--tauri` packages the Tauri app (`desktop/`) instead of the Electrobun one:
+no Bun inside (27 MB `.deb`, 37 MB installed, against 73 MB and 179 MB), the
+whole back end in Rust. Bun is then only a build tool, for the view pages;
+building also needs Rust and the WebKitGTK 4.1 development files
+(`libwebkit2gtk-4.1-dev`). Electrobun stays the default until the switch
+([docs/TAURI-MIGRATION.md](docs/TAURI-MIGRATION.md)).
 
 ### From source
 
@@ -171,6 +179,9 @@ scripts/install-desktop.sh   # a checkout in the app menu; .mpp and .noter.html 
 noter generate plugin "My tools"            # installed app
 bun run noter generate plugin "My tools"    # source checkout
 ```
+
+The installed Tauri build answers these itself (`noter-tauri --cli`, no
+Bun), with the same files and output.
 
 The first run opens a sample note, so there is something to look at
 before there is anything to save.
@@ -803,6 +814,9 @@ notes): install only plugins whose code you have read or trust.
 noter generate plugin "My tools"            # installed app
 bun run noter generate plugin "My tools"    # source checkout
 ```
+
+The installed Tauri build answers these itself (`noter-tauri --cli`, no
+Bun), with the same files and output.
 
 This writes `~/Noter/plugins/my-tools/plugin.js` with example commands
 and a README. Run **Plugins: Reload**, type "My tools" in the palette,

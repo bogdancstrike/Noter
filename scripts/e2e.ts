@@ -108,10 +108,12 @@ writeFileSync(bundlePath, await bundled.outputs[0]!.text());
 
 console.log(`Running scenarios${only ? ` matching "${only}"` : ""} in the real ${tauri ? "Tauri " : ""}app…`);
 
-type Result = { name: string; ok: boolean; error?: string; ms: number };
+type Result = { name: string; ok: boolean; error?: string; ms: number; notPorted?: string[] };
 const results: Result[] = [];
 let summary: { passed: number; failed: number; timeout?: boolean } | null = null;
 const log: string[] = [];
+/** Requests the Tauri app answered "not ported" since the last result: the scenario running met them. */
+const notPorted = new Set<string>();
 /** Set when a scenario quit the app on purpose (`t.quitAndRestart`): the scenario to resume in the next start. */
 let restartAt: string | null = null;
 
@@ -124,13 +126,19 @@ async function read(stream: ReadableStream<Uint8Array>): Promise<void> {
     rest = lines.pop() ?? "";
     for (const line of lines) {
       log.push(line);
+      // The Tauri app says which requests its Rust back end does not answer yet (desktop/src/main.rs).
+      const unported = /\[rpc\] not ported: (\w+)/.exec(line);
+      if (unported) notPorted.add(unported[1]!);
       const at = line.indexOf("E2E-");
       if (at < 0) continue;
       const text = line.slice(at);
       if (text.startsWith("E2E-RESULT ")) {
         const result = JSON.parse(text.slice(11)) as Result;
+        if (notPorted.size) result.notPorted = [...notPorted].sort();
+        notPorted.clear();
         results.push(result);
-        console.log(`${result.ok ? "  ✓" : "  ✗"} ${result.name}${result.ok ? "" : `\n      ${result.error}`}`);
+        const missing = result.notPorted ? `\n      not ported: ${result.notPorted.join(", ")}` : "";
+        console.log(`${result.ok ? "  ✓" : "  ✗"} ${result.name}${result.ok ? "" : `\n      ${result.error}${missing}`}`);
       } else if (text.startsWith("E2E-DONE ")) summary = JSON.parse(text.slice(9));
       else if (text.startsWith("E2E-RESTART ")) restartAt = (JSON.parse(text.slice(12)) as { name: string }).name;
       else if (text.startsWith("E2E-LOG ")) console.log(`    · ${text.slice(8)}`);
@@ -185,6 +193,31 @@ for (let starts = 0; ; starts++) {
 }
 writeFileSync(join(out, "app.log"), log.join("\n"));
 const failed = results.filter((result) => !result.ok);
-writeFileSync(join(out, "report.json"), JSON.stringify({ only, summary, results }, null, 2));
+writeFileSync(join(out, "report.json"), JSON.stringify({ app: appArg, only, summary, results }, null, 2));
+if (tauri) writeFileSync(join(out, "blockers.md"), blockersTable(results));
+
+/**
+ * What blocks the scenarios on Tauri, for docs/TAURI-MIGRATION.md › WP6: the
+ * requests not ported yet, by how many scenarios met them, and every failed
+ * scenario with the requests it met ("—": none; it fails for another reason).
+ */
+function blockersTable(all: Result[]): string {
+  const failedOnes = all.filter((result) => !result.ok);
+  const byRequest = new Map<string, number>();
+  for (const result of failedOnes) for (const name of result.notPorted ?? []) byRequest.set(name, (byRequest.get(name) ?? 0) + 1);
+  const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s+/g, " ").slice(0, 160);
+  return [
+    `${all.length - failedOnes.length} passed, ${failedOnes.length} failed${summary ? "" : " (the run did not finish)"}`,
+    "",
+    "| Request not ported | Failed scenarios that met it |",
+    "|---|---|",
+    ...[...byRequest].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => `| ${name} | ${count} |`),
+    "",
+    "| Scenario | Result | Not ported (met while it ran) | Error |",
+    "|---|---|---|---|",
+    ...failedOnes.map((result) => `| ${cell(result.name)} | fail | ${result.notPorted?.join(", ") ?? "—"} | ${cell(result.error ?? "")} |`),
+    "",
+  ].join("\n");
+}
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed${summary ? "" : ` (the run did not finish: see ${join(out, "app.log")})`}`);
 process.exit(failed.length || !summary ? 1 : 0);

@@ -26,7 +26,13 @@ async fn rpc(state: tauri::State<'_, AppState>, method: String, params: Value) -
     let backend = state.0.clone();
     let params = params.to_string();
     let answer = tauri::async_runtime::spawn_blocking(move || backend.dispatch(&method, &params)).await.map_err(|e| e.to_string())?;
-    let text = answer.map_err(|e| e.to_string())?;
+    let text = answer.map_err(|e| {
+        // Said once per request, so a test run can tell which scenario met which unported request (scripts/e2e.ts).
+        if matches!(e, noter_native::rpc::RpcError::NotPorted(_)) {
+            eprintln!("[rpc] {e}");
+        }
+        e.to_string()
+    })?;
     RawValue::from_string(text).map_err(|e| e.to_string())
 }
 

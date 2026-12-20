@@ -268,10 +268,105 @@ needs 5; 7 needs 6.
 | **3** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
 | **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
-| **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
-| **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
+| **6 ✅ harness** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | **Built** (see [E2E on Tauri](#e2e-on-tauri)): `bun run e2e --tauri`; the app injects the bundle and relays requests, `scripts/e2e-driver.ts` does the X11 input and shots beside it with the same code as the Electrobun side (`src/bun/e2einput.ts`). Left: every scenario green on both builds, as the other packages land |
+| **7 ✅ ready** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | **Built** (see [Packaging the Tauri build](#packaging-the-tauri-build)): `build-deb.sh --tauri`, `install.sh [--user] --tauri`, the same wrapper for both, `noter-tauri --cli` for the CLI (no Bun at run time), `StartupWMClass=Noter-tauri`; Electrobun stays the default until the switch |
 
 Order: **1 (done) → 2 ∥ 5 → 3 ∥ 4 → 6 → 7 → switch.**
+
+## E2E on Tauri
+
+```sh
+bun run e2e --tauri                    # build the views and desktop/ (dev build), run every scenario
+bun run e2e --tauri --no-build --only "Row 13|Smoke"
+bun run e2e --tauri --binary ~/.local/opt/noter/bin/noter-tauri   # an installed package's binary
+```
+
+Same scenarios, same throwaway HOME (plus `XDG_CONFIG/CACHE/DATA_HOME`
+inside it), same Xvfb 1600×1000 and lock file as the Electrobun run; out
+folder `build/e2e-tauri` (report.json, app.log, shots/, **blockers.md**).
+`WAYLAND_DISPLAY` is unset and `GDK_BACKEND=x11` set, so the window can only
+open in Xvfb.
+
+```
+ scripts/e2e.ts ── xvfb-run … dbus-run-session ── bun scripts/e2e-driver.ts ── noter-tauri
+   reads E2E-RESULT/DONE/RESTART/LOG             relays stdout/stderr          desktop/src/e2e.rs
+   lines, restarts, report + blockers.md         E2E-REQ {request, frame} ──▶  (stdout)
+                                                 src/bun/e2einput.ts: XTest,
+                                                 ffmpeg, xprop, home files
+                                                 E2E-ACK {id, error, value} ─▶ stdin → eval(__e2eAck)
+```
+
+* **In the app** (`desktop/src/e2e.rs`, only when `NOTER_E2E` is set):
+  injects `e2e_guarded(bundle)` with `WebviewWindow::eval` a second after
+  each page load (`on_page_load` Finished) and at 8 s and 20 s (same guard as
+  the Bun side, so once per document); the time-out (`NOTER_E2E_TIMEOUT`);
+  `rpc_message` hands `E2E {…}` lines to it. It answers itself: `result`,
+  `log`, `done` (exit 0/1), `restart`, `frame` (outer position + inner size,
+  `zoom: null` — Tauri has no zoom getter, the scenarios read null as "the
+  zoom works"), and **`dialogs`**: `TauriHost::open_dialog`/`message_box`
+  ask `e2e::scripted_open/scripted_message` first, the same queue and
+  "seen" list as `bun/e2e.ts` (paths inside the test home or the repo only).
+* **Input** (key, type, click, move, hold, drag, shot, fs, xprop) goes out as
+  `E2E-REQ {"request":…,"frame":{page's x, y, width, height}}`; the driver
+  runs it inside Xvfb (it shares the app's DISPLAY and X authority) with
+  `src/bun/e2einput.ts` — the code moved out of `bun/e2e.ts`, which the
+  Electrobun app still runs in-process — and answers on the app's stdin.
+* **Not-ported requests**: the `rpc` command prints `[rpc] not ported: X` on
+  stderr; the runner attaches each to the scenario running at the time
+  (`notPorted` in report.json, printed under a failure) and writes
+  `blockers.md` (requests by how many failed scenarios met them, then each
+  failed scenario). stdout and stderr are read side by side, so a request at
+  the very end of one scenario can be counted on the next.
+* Row 38 (WM_CLASS) checks the Tauri window against noter.desktop's
+  `# Tauri build … StartupWMClass=` line under Tauri.
+
+### What blocks the scenarios on Tauri
+
+BLOCKERS_PLACEHOLDER
+
+## Packaging the Tauri build
+
+```sh
+packaging/linux/build-deb.sh --tauri          # build/tauri/noter_<version>_<arch>.deb
+./install.sh --tauri | --user --tauri [--skip-build] [--uninstall]
+```
+
+* Build: `bun scripts/build-views.ts` (Bun only as a build tool, for the
+  view pages) and `cargo build --release --features custom-protocol` in
+  `desktop/` with `--target-dir build/tauri/target` (Tauri's production
+  mode: pages served from the binary; the dev build in `desktop/target` that
+  e2e uses is not touched).
+* `/opt/noter/bin/noter-tauri` + `/opt/noter/Resources/app/{examples,tools/pdf,tools/mpp}`
+  (every `electrobun.config.ts` copy outside `views/`, `bun/`, `cli/`), the
+  Electrobun bundle's layout: **a ported handler that needs a bundled file
+  (openSample's `examples/sample.noter.html`, the uv projects) finds it as
+  Bun does, `../Resources/app/…` from the working folder (the wrapper starts
+  the app in `bin/`), or beside `std::env::current_exe()`'s folder.**
+* Wrapper (`packaging/linux/noter`, one file for both builds): with
+  `bin/noter-tauri` present it runs `noter-tauri --cli …` for `generate`,
+  `plugin`, `--help-cli`, and otherwise starts `noter-tauri <absolute files>`
+  in `bin/`; the single instance hands the files to an open window.
+  `NOTER_NO_LAUNCH=1` still only queues (`~/Noter/open.queue`, read at start
+  by `takeOpenRequests`; the live queue watcher is WP5).
+* CLI: `desktop/src/cli.rs` — `generate plugin` (`--dir`, `--id`,
+  `--force`, `--builtin`/`--repo`), `plugin list|ls|path|new|generate`,
+  `--help-cli`; templates generated from `src/cli/noter.ts` by
+  `scripts/gen-cli-templates.ts` into `desktop/templates/`;
+  `src/cli/noter.tauri.test.ts` fails when they are stale and compares 17
+  cases through both generators (files, stdout, stderr, exit code).
+* Desktop entry `StartupWMClass=Noter-tauri` (GTK's class for the program
+  `noter-tauri`; GNOME matches the class); MIME, icons, postinst/postrm
+  unchanged. Depends from dpkg-shlibdeps: libc6, libcairo2, libdbus-1-3,
+  libgcc-s1, libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64,
+  libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libwebkit2gtk-4.1-0.
+* **Size: 27.4 MB .deb / 36.6 MB installed** vs 73.2 MB / 179 MB for the
+  Electrobun package (`bin/bun` alone is 107 MB).
+* Checked (Dec 2026): `install.sh --user --tauri --skip-build` into a
+  throwaway HOME; the installed `noter generate plugin`/`plugin list` with no
+  Bun on PATH; launched through the installed wrapper under Xvfb with a note
+  (window title `Noter  My sample.noter.html`, the note shown); a second
+  `noter other.noter.html` handed its note to the window and ended (one
+  process, title changed).
 
 ## Parity tests
 
@@ -339,7 +434,12 @@ instance, 20 s after start, one note open, same Xvfb:
 
 When: every request ported (coverage = all minus removed), WP6 scenarios
 green on Tauri, memory re-measured with a large vault. Then: install.sh
-and build-deb build the Tauri app; `src/bun/` handlers, `electrobun`,
+and build-deb build the Tauri app (make `--tauri` the default: `tauri=1`
+in both scripts, Electrobun behind a flag or gone; noter.desktop's
+`StartupWMClass=` becomes `Noter-tauri`, the `# Tauri build` line and Row
+38's branch go; scripts/install-desktop.sh's class too; e2e's default
+`--app tauri`; README/packaging README drop the Electrobun wording; row 148
+drops Bun from install.sh's checks except as the views' build tool); `src/bun/` handlers, `electrobun`,
 `patches/`, `rpcretry.ts`'s retries and the Electroview branch of
 `transport.ts` go; napi becomes an optional feature of `native/` and the
 TS fallbacks of the native readers are dropped where the view does not

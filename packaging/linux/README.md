@@ -37,6 +37,45 @@ tarball itself). With `dpkg-shlibdeps` (package `dpkg-dev`) the Depends line is
 computed exactly; without it a hand-checked list is used. `ffmpeg` or Python
 with Pillow, if present, add the smaller icon sizes. No root is needed to build.
 
+## The Tauri build (`--tauri`)
+
+The same package (`noter`, so either replaces the other) with the Tauri app
+(`desktop/`) in place of the Electrobun one: no Bun at run time, the whole
+back end in Rust. Electrobun stays the default until the switch
+(docs/TAURI-MIGRATION.md).
+
+```bash
+./install.sh --tauri                       # build, then sudo apt install it
+./install.sh --user --tauri                # per user, under ~/.local
+./install.sh --user --tauri --skip-build   # reinstall the last Tauri build
+packaging/linux/build-deb.sh --tauri       # only build build/tauri/noter_<version>_<arch>.deb
+```
+
+* Build: `bun scripts/build-views.ts` (Bun is a build tool only: it bundles
+  the view pages), then `cargo build --release --features custom-protocol`
+  in `desktop/`, in `build/tauri/target` (the e2e's dev build in
+  `desktop/target` is left alone). The pages are embedded in the binary.
+  Needs Rust and `libwebkit2gtk-4.1-dev` besides `dpkg-deb`.
+* Layout: `/opt/noter/bin/noter-tauri`, and `/opt/noter/Resources/app/` with
+  `examples/` and `tools/{pdf,mpp}` (the `electrobun.config.ts` copies outside
+  `views/`, `bun/` and `cli/`), as in the Electrobun bundle, so
+  `../Resources/app/…` from `bin/` finds them in both.
+* The wrapper is the same file: with `bin/noter-tauri` in the prefix it passes
+  the files on the command line and the app's single instance hands them to a
+  window already open (the new process ends at once); `NOTER_NO_LAUNCH=1` still
+  only appends to `~/Noter/open.queue`, which the app reads at start.
+  `noter generate|plugin|--help-cli` run `noter-tauri --cli`.
+* Desktop entry: `StartupWMClass=Noter-tauri` (GTK names the window after the
+  program), taken from the entry's own `# Tauri build` line. MIME types and
+  icons unchanged.
+* Depends (dpkg-shlibdeps): libc6, libcairo2, libdbus-1-3, libgcc-s1,
+  libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64, libjavascriptcoregtk-4.1-0,
+  libsoup-3.0-0, libwebkit2gtk-4.1-0. No libayatana-appindicator3 (no tray), no
+  procps, no libstdc++.
+* Size (0.1.0, Dec 2026): **27.4 MB** `.deb`, 36.6 MB installed (one 36 MB
+  binary), against 73.2 MB and 179 MB for the Electrobun package (Bun alone is
+  107 MB of it).
+
 ## What goes where
 
 | Installed path | From | What |
