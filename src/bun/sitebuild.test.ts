@@ -169,6 +169,30 @@ describe("whole sites, byte for byte", () => {
   });
 });
 
+describe("random sites", () => {
+  maybe("60 random sites: titles that collide, levels that jump, covers, links to anything, markup of any kind", () => {
+    let seed = 99;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
+    const titles = ["Intro", "intro", "INTRO", "", "Assets", "site", "Café", "日本", "!!", "a/b", "x".repeat(70), "Ünïcode 😀", "Search", "index", "  spaced  "];
+    const soup = fuzz(400);
+    for (let n = 0; n < 60; n += 1) {
+      const ids: string[] = [];
+      const notes: SiteNote[] = Array.from({ length: 1 + Math.floor(rand() * 4) }, (_, note) => {
+        const pages = Array.from({ length: Math.floor(rand() * 7) }, (_, at) => {
+          const id = `pg${n}x${note}x${at}`;
+          ids.push(id, `b${id}`);
+          const link = () => `<a href="#${pick([...ids, "pgMissing", "nope", "top", ""])}">${pick(titles)}</a>`;
+          const blocks = rand() < 0.1 ? [] : [{ ...paragraph(`${pick(soup)} ${link()} ${pick(soup)} ${link()}`), id: `b${id}` }, { ...paragraph(pick(soup)), id: `c${id}` }];
+          return { ...newPage(pick(titles), blocks), id, level: Math.floor(rand() * 5), role: rand() < 0.1 ? ("cover" as const) : ("content" as const) };
+        });
+        return { title: pick(titles), doc: { ...emptyDoc(pick(titles)), pages } };
+      });
+      both(notes, { title: pick(titles), knowledgeBase: rand() < 0.7, builtAt: BUILT_AT });
+    }
+  });
+});
+
 describe("the fallback", () => {
   test("without Rust, or when it fails, the script builds the same site", async () => {
     // A lone surrogate: JavaScript keeps it, the Rust parser refuses the note.
