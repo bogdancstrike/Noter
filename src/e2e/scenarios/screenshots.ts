@@ -303,6 +303,49 @@ scenario("Screenshots: knowledge graph", async (t) => {
   await clean(t);
 });
 
+scenario("Screenshots: knowledge base (what pages say)", async (t) => {
+  await setTheme(t, "light");
+  await demoNote(t);
+  // A page's foot: what links here, the notes that name it without a link (Link it), related pages and their shared words.
+  await openPage(t, "Checkout HLD");
+  const foot = await t.waitFor(() => all("#doc .links__related .links__row")[0]?.closest(".links") ?? null, 12000, "related pages at the page's foot").catch(() => null);
+  const links = (foot as Element | null) ?? all("#doc .links")[0];
+  if (links) {
+    // Unlinked mentions opened (each with Link it), then the view from there down to Related pages.
+    const unlinked = byText("#doc .links button, #doc .links summary", /Unlinked mentions/i)();
+    if (unlinked) {
+      await t.click(unlinked);
+      await sleep(500);
+      scrollDocTo(unlinked, 90);
+    } else scrollDocTo(links, 120);
+    await snap(t, "kb-page-foot", 900);
+  }
+  // The vault graph with the lines drawn from what pages say: unlinked mentions (dotted), related by content (dashed).
+  await t.key("ctrl+g");
+  await t.waitFor(".graph__canvas", 8000);
+  const vault = byText(".graph button, button", "Vault")();
+  if (vault) await t.click(vault);
+  await sleep(1500);
+  const display = byText(".graph__bar button", /^\s*Display\s*$/)();
+  if (display) {
+    await t.click(display);
+    const label = (text: string) => all("#graph-display label.graph__field").find((el) => el.textContent?.trim() === text) as HTMLLabelElement | undefined;
+    for (const name of ["Unlinked mentions", "Related by content"]) {
+      const box = label(name);
+      if (box && box.querySelector<HTMLInputElement>("input")?.checked !== true) await t.click(box);
+      await sleep(300);
+    }
+    await sleep(2500);
+    await snap(t, "kb-graph-relations", 400);
+    // Off again, so the other pictures keep the default graph.
+    for (const name of ["Unlinked mentions", "Related by content"]) {
+      const box = label(name);
+      if (box && box.querySelector<HTMLInputElement>("input")?.checked === true) await t.click(box);
+    }
+  }
+  await clean(t);
+});
+
 /* ------------------------------------------------------------------ *
  * Bases, boards, plans
  * ------------------------------------------------------------------ */
@@ -414,6 +457,14 @@ scenario("Screenshots: split view", async (t) => {
   const lld = pageRow("Checkout LLD")();
   if (lld) await t.click(lld);
   await snap(t, "split-view", 1200);
+  // Right-click a pane's header: the pane's own menu (Close pane, maximise, move…).
+  const head = all(".pane__head")[1] ?? all(".pane__head")[0];
+  if (head) {
+    const r = head.getBoundingClientRect();
+    await t.click([Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)], { button: "right" });
+    if (await t.waitFor(() => t.menu(), 2000).catch(() => null)) await snap(t, "split-pane-menu", 400);
+    await t.escape(1);
+  }
   await clean(t);
   await command(t, "Split view", "Split view…");
   await t.waitFor(".tiling__hint", 3000);
