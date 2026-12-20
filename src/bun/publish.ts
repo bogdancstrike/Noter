@@ -43,8 +43,22 @@ function sizeText(bytes: number): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** A file to write: built in script (text, base64 for binary files) or in Rust (bytes). */
+export interface WrittenFile {
+  path: string;
+  content: string | Uint8Array;
+  encoding?: "base64";
+}
+
+/** Whether writing into `folder` must be confirmed first: it has files and is not a site Noter published. */
+export function needsConfirm(folder: string): boolean {
+  const root = resolve(folder);
+  if (existsSync(root) && !statSync(root).isDirectory()) return false;
+  return previousSite(root) === null && !isEmptyFolder(root);
+}
+
 /** Writes the site into `folder`. See the rules above. */
-export function writeSite(files: SiteFile[], folder: string, overwrite = false): PublishResult {
+export function writeSite(files: readonly (SiteFile | WrittenFile)[], folder: string, overwrite = false): PublishResult {
   const root = resolve(folder);
   const empty = { cancelled: true, folder: root, files: 0, bytes: 0, removed: 0 };
   if (existsSync(root) && !statSync(root).isDirectory()) return { ...empty, message: `${root} is a file, not a folder` };
@@ -61,7 +75,7 @@ export function writeSite(files: SiteFile[], folder: string, overwrite = false):
     const target = join(root, ...file.path.split("/"));
     if (!target.startsWith(root + sep)) return { ...empty, message: `Refused an unsafe path in the site: ${file.path}` };
     mkdirSync(dirname(target), { recursive: true });
-    const data = file.encoding === "base64" ? new Uint8Array(Buffer.from(file.content, "base64")) : file.content;
+    const data = typeof file.content !== "string" ? file.content : file.encoding === "base64" ? new Uint8Array(Buffer.from(file.content, "base64")) : file.content;
     writeFileSync(target, data);
     bytes += typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;
   }

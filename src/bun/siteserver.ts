@@ -13,6 +13,13 @@
  *   exactly against the built files, never joined to a folder on disk.
  */
 import type { SiteFile } from "../shared/sitebuilder";
+
+/** A file to serve: built in script (text, base64 for binary files) or in Rust (bytes). */
+export interface ServedFile {
+  path: string;
+  content: string | Uint8Array;
+  encoding?: "base64";
+}
 import type { ServedSite } from "../shared/types";
 
 const TYPES: Record<string, string> = {
@@ -74,6 +81,8 @@ export function hostAllowed(host: string | null, port: number): boolean {
 interface Entry {
   body: Uint8Array | string;
   type: string;
+  /** An HTML page as bytes: the live-reload script goes in when it is asked for. */
+  reload?: boolean;
 }
 
 interface Site {
@@ -88,14 +97,26 @@ interface Site {
 const sites = new Map<string, Site>();
 let counter = 0;
 
-function filesOf(files: SiteFile[]): Map<string, Entry> {
+function filesOf(files: readonly (SiteFile | ServedFile)[]): Map<string, Entry> {
   const out = new Map<string, Entry>();
   for (const file of files) {
     const type = contentType(file.path);
-    const body = file.encoding === "base64" ? new Uint8Array(Buffer.from(file.content, "base64")) : type.startsWith("text/html") ? withLiveReload(file.content) : file.content;
+    const html = type.startsWith("text/html");
+    if (typeof file.content !== "string") {
+      out.set(file.path, html ? { body: file.content, type, reload: true } : { body: file.content, type });
+      continue;
+    }
+    const body = file.encoding === "base64" ? new Uint8Array(Buffer.from(file.content, "base64")) : html ? withLiveReload(file.content) : file.content;
     out.set(file.path, { body, type });
   }
   return out;
+}
+
+/** What a request gets: an HTML page built as bytes with the live-reload script put in. */
+function bodyOf(entry: Entry): Uint8Array | string {
+  if (!entry.reload || typeof entry.body === "string") return entry.body;
+  const body = entry.body;
+  return withLiveReload(Buffer.from(body.buffer, body.byteOffset, body.byteLength).toString("utf8"));
 }
 
 function describe(site: Site): ServedSite {
@@ -109,7 +130,7 @@ function describe(site: Site): ServedSite {
 }
 
 /** Starts serving `files` on a free port; `id` (from an earlier call) replaces that site's files instead. */
-export function serveSite(files: SiteFile[], title: string, id?: string): ServedSite {
+export function serveSite(files: readonly (SiteFile | ServedFile)[], title: string, id?: string): ServedSite {
   const known = id ? sites.get(id) : undefined;
   if (known) {
     known.files = filesOf(files);
@@ -133,9 +154,9 @@ export function serveSite(files: SiteFile[], title: string, id?: string): Served
       if (!entry && path && !path.includes(".")) entry = site.files.get(`${path}/index.html`);
       if (!entry) {
         const missing = site.files.get("404.html");
-        return new Response((missing?.body ?? "Not found") as BodyInit, { status: 404, headers: { ...headers, "Content-Type": missing?.type ?? "text/plain" } });
+        return new Response((missing ? bodyOf(missing) : "Not found") as BodyInit, { status: 404, headers: { ...headers, "Content-Type": missing?.type ?? "text/plain" } });
       }
-      return new Response(request.method === "HEAD" ? null : (entry.body as BodyInit), { headers: { ...headers, "Content-Type": entry.type } });
+      return new Response(request.method === "HEAD" ? null : (bodyOf(entry) as BodyInit), { headers: { ...headers, "Content-Type": entry.type } });
     },
   });
   sites.set(site.id, site);

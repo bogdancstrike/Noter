@@ -33,6 +33,8 @@ use rustc_hash::FxHashMap as HashMap;
 #[cfg(test)]
 mod index_tests;
 mod markdown;
+mod render;
+mod site;
 
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};

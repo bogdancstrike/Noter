@@ -197,3 +197,17 @@ export function nativeFunction<F extends (...args: never[]) => unknown>(name: st
   const found = native()?.[name];
   return typeof found === "function" ? (found as F) : null;
 }
+
+/** The site builder and renderer's exports (native/src/site, native/src/render). */
+export interface NativeSiteModule {
+  buildSite?(notes: string[], meta: string): { paths: string[]; contents: Buffer[]; base64: number[]; tops: Uint32Array; edges: Uint32Array; pages: number };
+  renderPages?(note: string): string[];
+  sanitizeHtmlMany?(texts: string[]): string[];
+  plainTextMany?(texts: string[]): string[];
+  siteTextMany?(texts: string[]): string[][];
+}
+
+/** The native module as the site builder sees it; the same module as `native()`. */
+export function nativeModule(): NativeSiteModule | null {
+  return native() as NativeSiteModule | null;
+}

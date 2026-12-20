@@ -146,6 +146,28 @@ describe("serving on localhost", () => {
     expect(home).toContain("Beta");
   });
 
+  test("built in the Bun process: the view sends the selection and the open notes' live copies, never the files; it builds the site itself when that fails", async () => {
+    backend.on("openUrl", () => ({ ok: true }));
+    const { home, guide, install } = linkedPages();
+    await openPages([home, guide, install]);
+    const note = { path: activeNote().path, noteId: tabs.activeId() };
+    const site = (await serveKnowledgeBase([{ kind: "note", note }], { open: false }))!;
+    const [call] = backend.callsTo("serveSelection");
+    expect(call.selection.refs).toEqual([{ kind: "note", note }]);
+    expect(call.selection.open.map((entry: { noteId: string }) => entry.noteId)).toEqual([tabs.activeId()]);
+    expect(call.options).toEqual({ knowledgeBase: true });
+    expect(backend.callsTo("serveSite")).toHaveLength(0);
+    expect(await (await fetch(`${site.url}guide/index.html`)).text()).toContain("Linked from");
+
+    backend.on("serveSelection", () => {
+      throw new Error("the Bun side failed");
+    });
+    const again = (await serveKnowledgeBase([{ kind: "note", note }], { open: false }))!;
+    const [files] = backend.callsTo("serveSite");
+    expect(files.files.map((file: { path: string }) => file.path)).toContain("graph.html");
+    expect(await (await fetch(again.url)).text()).toContain("Install");
+  });
+
   test("an empty selection serves nothing", async () => {
     expect(await serveKnowledgeBase([{ kind: "folder", path: join(homedir(), "Noter", "kb-nothing-here") }], { open: false })).toBeNull();
     expect(servedList()).toHaveLength(0);
