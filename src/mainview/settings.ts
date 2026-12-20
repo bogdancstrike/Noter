@@ -14,8 +14,14 @@ import { DEFAULT_LOOK } from "../shared/personalize";
 import { BUILTIN_PRESETS, DEFAULT_PRESET_ID } from "../shared/exportpresets";
 import { startupRequest } from "./rpcretry";
 
-/** Used until the Bun process answers (and in tests without one). */
-const FALLBACK: AppSettings = {
+/**
+ * Used until the Bun process answers (and in tests without one), and
+ * the defaults Settings' "Restore the defaults" buttons put back. The
+ * same as `DEFAULT_SETTINGS` in bun/files.ts (settingskeys.test.ts checks
+ * it) but for the two that depend on the machine: the vault folder and
+ * the OS user's name.
+ */
+export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   theme: "system",
   defaultTemplate: "blank",
   defaultPageTemplate: "blank",
@@ -32,7 +38,7 @@ const FALLBACK: AppSettings = {
   defaultPreset: DEFAULT_PRESET_ID,
 };
 
-let current: AppSettings = { ...FALLBACK };
+let current: AppSettings = { ...DEFAULT_SETTINGS };
 const listeners = new Set<(settings: AppSettings, previous: AppSettings) => void>();
 
 export function settings(): Readonly<AppSettings> {
@@ -59,9 +65,23 @@ export function fontStamp(): string {
 export async function changeSettings(change: Partial<AppSettings>): Promise<AppSettings> {
   // Optimistic: the interface follows at once; the answer corrects it.
   apply({ ...current, ...change });
-  const result = await rpc.updateSettings(change);
+  const saving = rpc.updateSettings(change);
+  saved = saving.then(() => undefined, () => undefined);
+  const result = await saving;
   apply(result.settings);
   return current;
+}
+
+let saved: Promise<void> = Promise.resolve();
+
+/**
+ * Settles once the last change has reached the Bun process. Listeners
+ * hear a change before that (the interface follows at once); one that
+ * asks the Bun side something that depends on it (the vault folder's
+ * listing) waits for this first.
+ */
+export function settingsSaved(): Promise<void> {
+  return saved;
 }
 
 /** What the person is told when the window cannot zoom (Electrobun's Linux webview has no page zoom). */

@@ -23,11 +23,13 @@
  * these very functions, so what they compare is what the app does.
  * DOM-free: imported by the view, the Bun tests and nothing else.
  */
+import { emptyDoc } from "./document";
+import { safeFileName } from "./markdown";
 import { planFileMoves, planPageRename, type RenameSource } from "./renameplan";
 import { applyChanges, planDocReplace, planMarkdownReplace, type NoteEdit, type PlanRenameParams, type PlannedNote, type PlanReplaceParams, type PlanReplaceResult } from "./replaceplan";
 import { compilePattern } from "./search";
-import { fromHtml, toHtml } from "./serialize";
-import type { AppRPC, NoterDoc } from "./types";
+import { fromHtml, normalizeDoc, toHtml } from "./serialize";
+import type { AppRPC, DraftRecord, NoterDoc } from "./types";
 
 type Requests = AppRPC["bun"]["requests"];
 export type RequestName = keyof Requests;
@@ -43,6 +45,15 @@ function withPage<P extends { doc: NoterDoc; format?: string }>(params: P): P & 
 export const BEFORE: Partial<Record<RequestName, Shim>> = {
   saveFile: (params: Requests["saveFile"]["params"]) => (params.path ? withPage(params) : params),
   saveFileAs: (params: Requests["saveFileAs"]["params"]) => withPage(params),
+  /** A new note in the explorer: the blank note's page, under the name bun/vault.ts `createInVault` gives it. */
+  vaultCreate: (params: Requests["vaultCreate"]["params"]) => {
+    if (params.kind === "folder" || typeof params.name !== "string") return params;
+    const name = safeFileName(params.name.replace(/\.noter\.html$/i, "")) || (params.kind === "note" ? "Untitled note" : "New folder");
+    return { ...params, html: toHtml(emptyDoc(name)) };
+  },
+  /** A template's page: the note under the template's name (bun/usertemplates.ts `saveTemplate`). */
+  saveTemplate: (params: Requests["saveTemplate"]["params"]) =>
+    params.doc && typeof params.name === "string" ? { ...params, html: toHtml({ ...params.doc, title: params.name.trim() || params.doc.title }) } : params,
   // A pattern that does not compile is reported with the script engine's own words.
   searchLibrary: (params: Requests["searchLibrary"]["params"]) => {
     const compiled = params.query ? compilePattern(params.query, params.options ?? {}) : null;
@@ -57,8 +68,55 @@ export function readDocText<T extends { doc?: NoterDoc | null; docText?: string 
   return { ...rest, doc: fromHtml(docText) } as T;
 }
 
+type TemplateInfo = Requests["listTemplates"]["response"]["templates"][number] & { docText?: string };
+type DraftAnswer = DraftRecord & { docText?: string; fileText?: string };
+
+/** A draft file read as bun/drafts.ts reads it: none when it is not one. */
+function draftFromText(text: string): DraftRecord[] {
+  try {
+    const raw = JSON.parse(text) as Partial<DraftRecord>;
+    const doc = normalizeDoc(raw.doc);
+    if (!doc || typeof raw.key !== "string") return [];
+    return [{ key: raw.key, path: typeof raw.path === "string" ? raw.path : null, format: raw.format === "mspdi" ? "mspdi" : "noter", savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "", doc }];
+  } catch {
+    return [];
+  }
+}
+
 export const AFTER: Partial<Record<RequestName, Shim>> = {
   openFile: readDocText,
+  openSample: readDocText,
+  readTemplate: (answer: Requests["readTemplate"]["response"] & { docText?: string }) => {
+    if (typeof answer?.docText !== "string") return answer;
+    const doc = fromHtml(answer.docText);
+    return { doc, message: doc ? "" : "That template could not be read." };
+  },
+  /** Templates the Rust reader left to the view: named and counted from their document, left out without one. */
+  listTemplates: (answer: Requests["listTemplates"]["response"]) => ({
+    ...answer,
+    templates: (answer.templates as TemplateInfo[]).flatMap(({ docText, ...info }) => {
+      if (typeof docText !== "string") return [info];
+      const doc = fromHtml(docText);
+      return doc ? [{ ...info, name: doc.title || info.name, pages: doc.pages.length }] : [];
+    }),
+  }),
+  /**
+   * Drafts the Rust reader left to the view, as bun/drafts.ts `listDrafts` reads them: `docText` is a
+   * draft's document to normalise, `fileText` a whole draft file (a lone surrogate, which Rust cannot hold).
+   */
+  listDrafts: (answer: Requests["listDrafts"]["response"]) => {
+    let whole = false;
+    const drafts = (answer.drafts as DraftAnswer[]).flatMap(({ docText, fileText, ...draft }): DraftRecord[] => {
+      if (typeof fileText === "string") {
+        whole = true;
+        return draftFromText(fileText);
+      }
+      if (typeof docText !== "string") return [draft];
+      const doc = fromHtml(docText);
+      return doc ? [{ ...draft, doc }] : [];
+    });
+    return { ...answer, drafts: whole ? drafts.sort((a, b) => a.savedAt.localeCompare(b.savedAt)) : drafts };
+  },
   openFiles: (answer: Requests["openFiles"]["response"]) => ({ ...answer, opened: answer.opened.map(readDocText) }),
 };
 

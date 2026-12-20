@@ -20,7 +20,9 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 crc32fast = "1"
 encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Objects keep their keys in order (JavaScript's order for what the view sends): drafts are written
+# byte for byte as the Bun process wrote them, and documents go back to the view in their own order.
+serde_json = { version = "1", features = ["preserve_order"] }
 ryu-js = "1"
 memchr = "2"
 # The site builder and renderer (src/render, src/site)
