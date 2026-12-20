@@ -211,6 +211,15 @@ pub fn day_of(ms: f64) -> String {
     }
 }
 
+/// Reads the time zone again (`TZ` may have changed since the process started: a test runner sets it).
+pub fn sync_time_zone() {
+    extern "C" {
+        fn tzset();
+    }
+    // SAFETY: tzset only reads the environment and sets libc's zone globals.
+    unsafe { tzset() }
+}
+
 /// `new Date(y, m - 1, d).getTime()`: local midnight (dates roll over as JavaScript's do).
 pub fn local_midnight(y: i64, m: i64, d: i64) -> f64 {
     // SAFETY: mktime reads and normalises the struct given.
@@ -383,4 +392,9 @@ pub fn num(n: f64) -> Value {
     } else {
         serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number)
     }
+}
+
+/// A JSON object of values already made, moved in (`json!` would copy each one).
+pub fn obj<const N: usize>(fields: [(&str, serde_json::Value); N]) -> serde_json::Value {
+    serde_json::Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }

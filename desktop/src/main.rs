@@ -88,7 +88,10 @@ fn main() {
         .setup(move |app| {
             let host = TauriHost { app: app.handle().clone(), native_frame };
             let config = Config { argv: backend_argv(std::env::args().skip(1)), ..Config::default() };
-            app.manage(AppState(Arc::new(Backend::new(config, Box::new(host)))));
+            let backend = Arc::new(Backend::new(config, Box::new(host)));
+            // The library is indexed in the background a moment after start, as bun/index.ts does.
+            noter_native::rpc::library::warm_up(&backend);
+            app.manage(AppState(backend));
             let (width, height, at) = start_frame(app);
             // The page's own `prefers-color-scheme` follows the window's theme: the desktop's, as the Bun
             // process reads it (bun/appearance.ts), not whatever GTK guessed.

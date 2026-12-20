@@ -176,7 +176,7 @@ pub fn plan_part(store: &mut Store, token: u32, from: usize) -> Value {
     if at >= total {
         store.plan = None;
     }
-    json!({ "$plan": { "token": token, "total": total, "next": next, "sources": sources } })
+    super::model::obj([("$plan", super::model::obj([("token", json!(token)), ("total", json!(total)), ("next", next), ("sources", Value::Array(sources))]))])
 }
 
 /* ------------------------------------------------------------------ *
@@ -294,8 +294,14 @@ pub fn plan_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
         let page_id = target.get("pageId").and_then(Value::as_str).unwrap_or("");
         let old = params.get("oldTitle").and_then(Value::as_str).unwrap_or("");
         let wanted = crate::markdown::js::trim(old).to_lowercase();
+        let mut entry_at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for (e, entry) in ws.entries.iter().enumerate() {
+            if let Some(path) = entry.path.as_deref() {
+                entry_at.entry(path).or_insert(e);
+            }
+        }
         for record in &records {
-            let e = ws.entries.iter().position(|entry| entry.path.as_deref() == Some(record.path.as_str()));
+            let e = entry_at.get(record.path.as_str()).copied();
             let linked = match e {
                 Some(e) => !occurrences(ws, store, e, &note, page_id, Some(old), None).is_empty(),
                 None => false,
@@ -337,7 +343,7 @@ pub fn plan_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
         }
     }
     let sources: Vec<Value> = chosen.iter().filter_map(|r| source_of(&r.path, &r.entry.title, None, None).map(|(s, _)| s)).collect();
-    json!({ "$rename": { "sources": sources } })
+    super::model::obj([("$rename", super::model::obj([("sources", Value::Array(sources))]))])
 }
 
 /* ------------------------------------------------------------------ *
@@ -557,7 +563,7 @@ pub fn replace_in_files(home: &str, params: &Value, cwd: &str) -> Result<Value, 
             }
         }
         if !render.is_empty() {
-            return Ok(json!({ "$render": render }));
+            return Ok(super::model::obj([("$render", Value::Array(render))]));
         }
     }
     let by_index = |index: usize| rendered.as_ref().and_then(|list| list.iter().find(|r| r.get("index").and_then(Value::as_u64) == Some(index as u64)));

@@ -17,6 +17,8 @@ pub mod replace;
 pub mod search;
 pub mod store;
 pub mod workspace;
+#[cfg(test)]
+mod tests;
 
 use super::{Backend, RpcError, RpcResult};
 use model::{page_node_id, NoteKey};
@@ -77,6 +79,7 @@ impl Library {
     /// while this waited) will do.
     pub fn fresh(&self, b: &Backend, max_age: Duration) -> MutexGuard<'_, Store> {
         let asked = Instant::now();
+        model::sync_time_zone();
         let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
         let reuse = store.refreshed_at.is_some_and(|done| done >= asked || (!max_age.is_zero() && asked.duration_since(done) < max_age));
         if !reuse {
@@ -204,7 +207,7 @@ pub fn workspace_occurrences(b: &Backend, params: &Value) -> RpcResult {
                 continue;
             }
             if out.len() as f64 >= limit {
-                return Ok(json!({ "occurrences": out, "truncated": true }));
+                return Ok(model::obj([("occurrences", Value::Array(out)), ("truncated", Value::Bool(true))]));
             }
             let page_title = entry.pages.iter().find(|p| p.page_id == item.page_id).map_or(String::new(), |p| p.title.clone());
             let mut row = item.to_json();
@@ -216,7 +219,7 @@ pub fn workspace_occurrences(b: &Backend, params: &Value) -> RpcResult {
             out.push(Value::Object(row));
         }
     }
-    Ok(json!({ "occurrences": out, "truncated": false }))
+    Ok(model::obj([("occurrences", Value::Array(out)), ("truncated", Value::Bool(false))]))
 }
 
 pub fn workspace_related(b: &Backend, params: &Value) -> RpcResult {
@@ -274,7 +277,7 @@ pub fn workspace_related(b: &Backend, params: &Value) -> RpcResult {
             }
             for item in here {
                 if mentions.len() as f64 >= limit {
-                    return Ok(json!({ "related": related, "mentions": mentions, "truncated": true }));
+                    return Ok(model::obj([("related", Value::Array(related)), ("mentions", Value::Array(mentions)), ("truncated", Value::Bool(true))]));
                 }
                 let mut row = item.to_json();
                 row.insert("noteTitle".into(), json!(entry.title));
@@ -288,14 +291,14 @@ pub fn workspace_related(b: &Backend, params: &Value) -> RpcResult {
             }
         }
     }
-    Ok(json!({ "related": related, "mentions": mentions, "truncated": false }))
+    Ok(model::obj([("related", Value::Array(related)), ("mentions", Value::Array(mentions)), ("truncated", Value::Bool(false))]))
 }
 
 pub fn workspace_pages(b: &Backend, params: &Value) -> RpcResult {
     let lib = library(b);
     let mut store = lib.fresh(b, Duration::from_millis(FRESH_MS));
     let ws = current(&mut store);
-    Ok(json!({ "pages": workspace::page_facts(&ws, params.get("refs")) }))
+    Ok(model::obj([("pages", Value::Array(workspace::page_facts(&ws, params.get("refs"))))]))
 }
 
 pub fn workspace_search(b: &Backend, params: &Value) -> RpcResult {

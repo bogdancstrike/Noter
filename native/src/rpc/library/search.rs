@@ -244,5 +244,5 @@ pub fn search_library(store: &Store, ws: &Workspace, params: &Value, cwd: &str) 
     }
     // `query`'s own rule, note by note: some note was cut short once the rows reach the limit.
     let truncated = rows.len() as f64 >= limit;
-    json!({ "rows": rows, "matchCount": matches, "fileCount": file_count, "truncated": truncated })
+    super::model::obj([("rows", Value::Array(rows)), ("matchCount", json!(matches)), ("fileCount", json!(file_count)), ("truncated", Value::Bool(truncated))])
 }

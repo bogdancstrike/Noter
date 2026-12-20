@@ -54,6 +54,11 @@ export interface CheckOptions {
   ignoreMtime?: boolean;
   /** Fields to leave out of the answers, wherever they are (e.g. `stamp`). */
   ignore?: string[];
+  /**
+   * Generated ids (a Markdown note's page and block ids, made afresh by each reader) named by
+   * their first appearance in each answer, so answers that differ only in them compare equal.
+   */
+  canonIds?: boolean;
 }
 
 export interface Outcome {
@@ -87,6 +92,22 @@ function strip(value: unknown, keys: string[]): unknown {
   if (Array.isArray(value)) return value.map((item) => strip(item, keys));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)).map(([key, item]) => [key, strip(item, keys)]));
   return value;
+}
+
+/** A generated id: a lower-case prefix, then letters and digits (some digit), 12 or more in all. */
+const GENERATED_ID = /\b(?=[a-z0-9]*\d)[a-z][a-z0-9]{11,}\b/g;
+
+/** `value` with each generated id replaced by `#n`, n counted in order of first appearance. */
+export function canonIds(value: unknown): unknown {
+  const names = new Map<string, string>();
+  const name = (text: string) => text.replace(GENERATED_ID, (id) => names.get(id) ?? (names.set(id, `#${names.size}`), names.get(id)!));
+  const visit = (item: unknown): unknown => {
+    if (typeof item === "string") return name(item);
+    if (Array.isArray(item)) return item.map(visit);
+    if (item && typeof item === "object") return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, visit(inner)]));
+    return item;
+  };
+  return visit(value);
 }
 
 /** Every file under a home (caches aside) with its text, home swapped for `~`. */
@@ -198,7 +219,8 @@ export async function parity(seed: (home: string) => void = () => {}): Promise<P
     async check(method, params = {}, options = {}) {
       const { ts: tsOut, rust: rustOut } = await both(method, params, options);
       const keys = [...(options.ignore ?? []), ...(options.ignoreMtime ? ["mtime"] : [])];
-      expect(strip(rustOut.answer, keys)).toEqual(strip(tsOut.answer, keys) as never);
+      const shown = (answer: unknown) => (options.canonIds ? canonIds(strip(answer, keys)) : strip(answer, keys));
+      expect(shown(rustOut.answer)).toEqual(shown(tsOut.answer) as never);
       expect(rustOut.host).toEqual(tsOut.host as never);
       expect(snapshot(rustHome)).toEqual(snapshot(tsHome));
       return tsOut;

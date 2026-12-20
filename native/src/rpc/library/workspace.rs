@@ -702,13 +702,14 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
     let tag_modes = mode == "tags" || mode == "tagtree";
     let mut nodes: Vec<Map<String, Value>> = Vec::new();
     let mut projects: Vec<(String, Value)> = Vec::new();
+    let mut project_seen: HashSet<String> = HashSet::default();
     let mut node_order: HashMap<String, f64> = HashMap::default();
     for &k in &kept_sites {
         let site = &ws.sites[k];
         let entry = ws.entry(site);
         let page = ws.page(site);
         let group = note_group_id(&entry.note);
-        if !projects.iter().any(|(id, _)| *id == group) {
+        if project_seen.insert(group.clone()) {
             projects.push((group.clone(), json!({ "id": group, "title": entry.title, "note": entry.note })));
         }
         let time = if page.created_from_property { super::model::day_time(&page.created) } else { f64::NAN };
@@ -741,18 +742,21 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
 
     if with_tags {
         let mut names: HashMap<String, String> = HashMap::default();
-        let mut under: HashMap<String, (Vec<String>, HashSet<String>)> = HashMap::default();
+        // Pages under each tag (site numbers, first seen first), and each tag's key and ancestors, worked out once a tag.
+        let mut under: HashMap<String, (Vec<usize>, HashSet<usize>)> = HashMap::default();
+        let mut known: HashMap<&str, (String, Vec<(String, String)>)> = HashMap::default();
         for &k in &kept_sites {
             let site = &ws.sites[k];
             for tag in &ws.page(site).tags {
-                let key = tag.to_lowercase();
-                edges.push(json!({ "from": tag_node_id(&key), "to": site.id, "kind": "tag" }));
-                for ancestor in tag_ancestors(tag) {
-                    let ancestor_key = ancestor.to_lowercase();
-                    names.entry(ancestor_key.clone()).or_insert(ancestor);
-                    let list = under.entry(ancestor_key).or_default();
-                    if list.1.insert(site.id.clone()) {
-                        list.0.push(site.id.clone());
+                let (node, ancestors) = known.entry(tag.as_str()).or_insert_with(|| (tag_node_id(&tag.to_lowercase()), tag_ancestors(tag).into_iter().map(|a| (a.to_lowercase(), a)).collect()));
+                edges.push(json!({ "from": node, "to": site.id, "kind": "tag" }));
+                for (ancestor_key, ancestor) in ancestors.iter() {
+                    if !names.contains_key(ancestor_key) {
+                        names.insert(ancestor_key.clone(), ancestor.clone());
+                    }
+                    let list = under.entry(ancestor_key.clone()).or_default();
+                    if list.1.insert(k) {
+                        list.0.push(k);
                     }
                 }
             }
@@ -766,8 +770,8 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
                     edges.push(json!({ "from": tag_node_id(&parent.to_lowercase()), "to": tag_node_id(key), "kind": "tagtree" }));
                 }
             }
-            let pages_under: Vec<String> = under.get(key).map(|u| u.0.clone()).unwrap_or_default();
-            let order = pages_under.iter().fold(f64::INFINITY, |min, id| min.min(node_order.get(id).copied().unwrap_or(f64::INFINITY)));
+            let pages_under: Vec<&str> = under.get(key).map(|u| u.0.iter().map(|&k| ws.sites[k].id.as_str()).collect()).unwrap_or_default();
+            let order = pages_under.iter().fold(f64::INFINITY, |min, id| min.min(node_order.get(*id).copied().unwrap_or(f64::INFINITY)));
             let node = json!({
                 "id": tag_node_id(key),
                 "title": format!("#{name}"),
@@ -853,14 +857,15 @@ pub fn graph(store: &mut Store, ws: &Workspace, options: &Value) -> Value {
         }
     }
     let tag_count = nodes.len() - page_nodes - block_count;
-    json!({
-        "nodes": nodes,
-        "edges": edges,
-        "projects": projects.into_iter().map(|(_, p)| p).collect::<Vec<_>>(),
-        "pageCount": kept.len(),
-        "tagCount": tag_count,
-        "truncated": truncated,
-    })
+    // Moved in whole (`json!` would copy them value by value).
+    let mut out = Map::new();
+    out.insert("nodes".into(), Value::Array(nodes.into_iter().map(Value::Object).collect()));
+    out.insert("edges".into(), Value::Array(edges));
+    out.insert("projects".into(), Value::Array(projects.into_iter().map(|(_, p)| p).collect()));
+    out.insert("pageCount".into(), json!(kept.len()));
+    out.insert("tagCount".into(), json!(tag_count));
+    out.insert("truncated".into(), json!(truncated));
+    Value::Object(out)
 }
 
 /* ------------------------------------------------------------------ *
@@ -978,5 +983,5 @@ pub fn text_search(store: &Store, ws: &Workspace, cwd: &str, query: &str, scope:
         .take(if most.is_finite() { most as usize } else { usize::MAX })
         .map(|hit| json!({ "id": hit.id, "ref": { "kind": "page", "note": hit.note, "pageId": hit.page_id }, "title": hit.title, "count": hit.count, "blockId": hit.block_id, "snippet": hit.snippet }))
         .collect();
-    json!({ "hits": shown, "truncated": truncated })
+    super::model::obj([("hits", Value::Array(shown)), ("truncated", Value::Bool(truncated))])
 }
