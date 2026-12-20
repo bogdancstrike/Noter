@@ -8,7 +8,7 @@ export const writing: DocChapter = {
   id: "writing",
   title: "Writing",
   icon: "lucide:pen-line",
-  summary: "Blocks, Markdown as you type, tables, code, diagrams, links, properties and bases.",
+  summary: "Blocks, writing anywhere on the page, Markdown, code, diagrams as code, links, review comments, properties and bases.",
   sections: [
     {
       id: "blocks",
