@@ -128,13 +128,13 @@ describe("General", () => {
   test("Restore the defaults puts the section's switches back, leaves the name alone, and is off when nothing differs", async () => {
     await changeSettings({ drafts: false, reopenSession: false, printComments: true, authorName: "Grace" });
     openSettings("General");
-    const restore = $<HTMLButtonElement>(".set__restore", page()!);
+    const restore = ($(".set__restore", page()!) as HTMLButtonElement);
     expect(restore.disabled).toBe(false);
     click(restore);
     await until(() => settings().drafts && settings().reopenSession && !settings().printComments);
     expect(settings().authorName).toBe("Grace");
     // Repainted: the switches show the defaults, and there is nothing left to restore.
-    await until(() => control<HTMLInputElement>("Keep unsaved work as drafts").checked && $<HTMLButtonElement>(".set__restore", page()!).disabled);
+    await until(() => control<HTMLInputElement>("Keep unsaved work as drafts").checked && ($(".set__restore", page()!) as HTMLButtonElement).disabled);
   });
 
   test("the author name is saved trimmed, and never left empty", async () => {
@@ -176,7 +176,7 @@ describe("Appearance", () => {
     click($(".set__restore", page()!));
     await until(() => settings().theme === "system" && settings().uiZoom === 1 && settings().pageWidth === "full" && settings().look.darkPage === "dark");
     expect(settings().look.accent).toBe("#e03131");
-    await until(() => $<HTMLButtonElement>(".set__restore", page()!).disabled);
+    await until(() => ($(".set__restore", page()!) as HTMLButtonElement).disabled);
     await changeSettings({ look: { ...DEFAULT_LOOK } });
   });
 });
@@ -329,7 +329,7 @@ describe("Templates", () => {
   test("Restore the defaults: both selects back to blank and every built-in shown again", async () => {
     openSettings("Templates");
     await until(() => page()!.querySelector(".set__restore"));
-    expect($<HTMLButtonElement>(".set__restore", page()!).disabled).toBe(true);
+    expect(($(".set__restore", page()!) as HTMLButtonElement).disabled).toBe(true);
     await changeSettings({ defaultTemplate: "meeting", defaultPageTemplate: "meeting", hiddenTemplates: ["meeting", "adr"] });
     openSettings("Templates");
     const restore = await until(() => page()!.querySelector<HTMLButtonElement>(".set__restore:not([disabled])"));
