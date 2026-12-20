@@ -27,6 +27,7 @@ pub mod settings;
 pub mod shell;
 pub mod vault;
 pub mod wp3;
+pub mod filetypes;
 pub mod watch;
 pub mod wp2;
 #[cfg(test)]
@@ -96,7 +97,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("windowFrame", files::window_frame),
     ("pickFolder", files::pick_folder),
     ("listVault", vault::list_vault),
-    ("importFile", wp3::import_file), ("openDocument", wp3::open_document), ("openProject", wp3::open_project), ("readForImport", wp3::read_for_import), ("pickVaultSource", wp3::pick_vault_source), ("pickImage", wp3::pick_image), ("projectTools", wp3::project_tools), ("renderPlantUml", wp3::render_plantuml), ("exportFile", wp3::export_file), ("exportImage", wp3::export_image), ("exportMarkdown", wp3::export_markdown), ("exportCanvas", wp3::export_canvas),
+    ("importFile", wp3::import_file), ("openDocument", wp3::open_document), ("openProject", wp3::open_project), ("readForImport", wp3::read_for_import), ("pickVaultSource", wp3::pick_vault_source), ("pickImage", wp3::pick_image), ("projectTools", wp3::project_tools), ("renderPlantUml", wp3::render_plantuml), ("exportFile", wp3::export_file), ("exportImage", wp3::export_image), ("exportMarkdown", wp3::export_markdown), ("exportCanvas", wp3::export_canvas), ("exportRendered", filetypes::export_rendered),
     ("confirmDiscard", shell::confirm_discard),
     ("reveal", shell::reveal),
     ("openUrl", shell::open_url),

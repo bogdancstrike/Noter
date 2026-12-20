@@ -10,6 +10,7 @@ import { defaultPrint, divider, heading, image, list, listItem, newPage, paragra
 import { docFromHtml } from "./import";
 import { missingReader, recipeBuilder } from "./docformats";
 import { escapeHtml } from "./richtext";
+import { base64Bytes, readViewFile } from "./filereaders";
 import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "./types";
 import { readBundle, type VaultBundle } from "./vaultread";
 
@@ -97,9 +98,11 @@ export function nativeBlocks(json: string, picture: (index: number) => string): 
 }
 
 /** What a reader in the Rust back end found, for the view to make the note of. */
-export type DocRecipe =
+export type DocRecipe = (
   /** A document reader's blocks (Word, RTF, PDF, CSV, Excel): a note titled after `name`. */
   | { kind: "blocks"; name: string; json: string; pictures?: string[] }
+  /** A file a plugin's file type reads in the view (shared/filereaders.ts): its bytes. */
+  | { kind: "file"; name: string; base64: string }
   /** Plain text (catdoc): a paragraph per line. */
   | { kind: "text"; name: string; text: string }
   /** A task list's rows (a CSV or a workbook's task sheet): a plan named `name`. */
@@ -111,7 +114,13 @@ export type DocRecipe =
   /** An HTML page Noter did not write. */
   | { kind: "html"; name: string; title: string; html: string }
   /** Markdown, a canvas or a folder of them. */
-  | { kind: "vault"; bundle: VaultBundle };
+  | { kind: "vault"; bundle: VaultBundle }
+) & {
+  /** The file it was read from (an import's: it has no path of its own). */
+  source?: string;
+  /** What the reader found out about the file (a CSV's delimiter). */
+  meta?: Record<string, import("./types").JsonValue>;
+};
 
 /** The note a recipe makes. Throws (with a message to show) where the Bun process's reader would. */
 export function buildDoc(recipe: DocRecipe): NoterDoc {
@@ -120,6 +129,8 @@ export function buildDoc(recipe: DocRecipe): NoterDoc {
       return noteOf(recipe.name, nativeBlocks(recipe.json, (i) => recipe.pictures?.[i] ?? "").blocks);
     case "text":
       return textNote(recipe.text, recipe.name);
+    case "file":
+      return readViewFile(recipe.name, recipe.source ?? null, base64Bytes(recipe.base64));
     // Plans: read by the planner plugin (shared/docformats.ts). Without it
     // a task list is still a table; a project file says what reads it.
     case "rows":

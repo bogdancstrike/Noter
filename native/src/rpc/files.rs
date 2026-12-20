@@ -318,21 +318,28 @@ fn cancelled(message: &str) -> Value {
 
 /// index.ts `pickNotes(multiple)`.
 pub(crate) fn pick_notes(b: &Backend, multiple: bool) -> Vec<String> {
-    let mut openable: Vec<&str> = vec![".noter.html", ".noter", ".html", ".htm", ".noter.json", ".json", ".md", ".markdown", ".canvas", ".docx", ".doc", ".rtf", ".pdf", ".csv", ".xlsx", ".xlsm"];
+    pick_notes_with(b, multiple, &[])
+}
+
+/// The open panel, also offering the extensions plugins' file types read in the view.
+pub(crate) fn pick_notes_with(b: &Backend, multiple: bool, extra: &[String]) -> Vec<String> {
+    let mut openable: Vec<&str> = vec![".noter.html", ".noter", ".html", ".htm", ".noter.json", ".json", ".md", ".markdown", ".canvas", ".docx", ".doc", ".rtf", ".pdf", ".csv", ".tsv", ".xlsx", ".xlsm"];
     let projects = &settings::constants().project_extensions;
     openable.extend(projects.iter().map(String::as_str));
     openable.push(".xml");
+    openable.extend(extra.iter().map(String::as_str));
     let options = OpenDialog { starting_folder: home_directory_of(b), allowed_file_types: Some(dialog_filter(&openable)), can_choose_files: true, can_choose_directory: false, allows_multiple_selection: multiple };
     chosen(b.host.open_dialog(&options))
 }
 
 pub fn open_file(b: &Backend, params: &Value) -> RpcResult {
+    let view_types = super::filetypes::view_extensions(params);
     let picked = match opt_str(params, "path") {
         Some(path) => Some(path.to_string()),
-        None => pick_notes(b, false).into_iter().next(),
+        None => pick_notes_with(b, false, &view_types).into_iter().next(),
     };
     let Some(path) = picked else { return Ok(cancelled("")) };
-    match read_any(b, &path, false) {
+    match super::filetypes::read_any_or_view(b, &path, &view_types) {
         Ok(opened) => {
             if opened.succeeds {
                 b.host.set_title(&title_for(opened.path.as_deref()));
@@ -353,7 +360,8 @@ pub fn open_file(b: &Backend, params: &Value) -> RpcResult {
 
 pub fn open_files(b: &Backend, params: &Value) -> RpcResult {
     let given: Vec<String> = params.get("paths").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
-    let picked = if given.is_empty() { pick_notes(b, true) } else { given };
+    let view_types = super::filetypes::view_extensions(params);
+    let picked = if given.is_empty() { pick_notes_with(b, true, &view_types) } else { given };
     if picked.is_empty() {
         return Ok(json!({ "cancelled": true, "opened": [], "message": "" }));
     }
@@ -366,8 +374,8 @@ pub fn open_files(b: &Backend, params: &Value) -> RpcResult {
     let mut failed_at: Vec<usize> = Vec::new();
     for candidate in &picked {
         // A project file or a document says why it did not read: Java, tools/mpp, a missing converter.
-        let says_why = wp3::is_project_file(candidate) || wp3::is_importable(candidate);
-        match read_any(b, candidate, false) {
+        let says_why = wp3::is_project_file(candidate) || wp3::is_importable(candidate) || super::filetypes::is_view_type(candidate, &view_types);
+        match super::filetypes::read_any_or_view(b, candidate, &view_types) {
             Ok(one) => {
                 let mut out = serde_json::Map::new();
                 out.insert("path".into(), one.path.clone().map(Value::from).unwrap_or(Value::Null));
@@ -471,6 +479,10 @@ pub fn save_file(b: &Backend, params: &Value) -> RpcResult {
     let Some(path) = opt_str(params, "path") else {
         return Ok(json!({ "cancelled": true, "path": null, "message": "", "needsSaveAs": true }));
     };
+    // A note in a plugin's file type (a Word or CSV file opened here): written back as that format.
+    if params.get("rendered").is_some_and(|r| !r.is_null()) {
+        return super::filetypes::save_rendered(b, params, path);
+    }
     if opt_str(params, "format") == Some("mspdi") {
         return wp3::save_mspdi(b, params, path);
     }
@@ -485,8 +497,9 @@ pub fn save_file(b: &Backend, params: &Value) -> RpcResult {
 }
 
 pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
-    let mspdi = opt_str(params, "format") == Some("mspdi");
-    let html = if mspdi { "" } else { page_of(params)? };
+    let rendered = params.get("rendered").is_some_and(|r| !r.is_null());
+    let mspdi = !rendered && opt_str(params, "format") == Some("mspdi");
+    let html = if mspdi || rendered { "" } else { page_of(params)? };
     let folder = match opt_str(params, "directory") {
         Some(dir) => Some(dir.to_string()),
         None => pick_folder_path(b),
@@ -495,6 +508,9 @@ pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
     let title = params.get("doc").and_then(|d| d.get("title")).and_then(Value::as_str).unwrap_or("");
     let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
     let name = if !given.is_empty() { given } else if !title.is_empty() { title } else { "note" };
+    if rendered {
+        return super::filetypes::save_rendered_as(b, params, &folder, name);
+    }
     if mspdi {
         return wp3::save_mspdi_as(b, params, &folder, name);
     }

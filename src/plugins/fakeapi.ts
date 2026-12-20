@@ -12,6 +12,7 @@
  * Not shipped: only tests import it.
  */
 import { emptyDoc, findBlock, newPage } from "../shared/document";
+import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { transformBlockText } from "../shared/htmltext";
 import { plainText } from "../shared/richtext";
 import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
@@ -41,6 +42,8 @@ import {
   type PluginTransforms,
   type PluginViewSpec,
   type PromptOptions,
+  type FileExportOptions,
+  type PluginFileType,
 } from "../mainview/plugins/api";
 
 export interface FakeField {
@@ -122,6 +125,18 @@ export interface FakeAPI extends PluginAPI {
   refreshedViews: string[];
   /** Status bar refreshes asked for. */
   statusRefreshes: number;
+  /** File types registered (`registerFileType`). */
+  fileTypes: PluginFileType[];
+  /** `files.export` calls: the type, the options, and what the type wrote for them. */
+  exported: { type: string; options: FileExportOptions; output: unknown }[];
+  /** `files.saveText` calls. */
+  savedText: { text: string; extension: string; filename: string }[];
+  /** `files.open` calls. */
+  openPanels: number;
+  /** `files.saveNoteAs` calls, by type. */
+  savedAs: string[];
+  /** What `files.pickFolder` answers (default "/tmp/out"; null: cancelled). */
+  folder: string | null;
   /** Tells the plugin's listeners an event happened. */
   emit<K extends PluginEventName>(name: K, event: PluginEvents[K]): void;
   /** Runs a command by full id ("plugin.command"). Throws if there is none. */
@@ -167,6 +182,12 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     openedViews: [],
     refreshedViews: [],
     statusRefreshes: 0,
+    fileTypes: [],
+    exported: [],
+    savedText: [],
+    openPanels: 0,
+    savedAs: [],
+    folder: "/tmp/out",
     emit(name, event) {
       for (const listener of listeners.get(name) ?? []) listener(event);
     },
@@ -229,6 +250,32 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     registerSidebarPanel: (panel) => keep(api.panels, panel),
     registerTransform: (name, transform) => keep(api.transforms, { name, transform: transform as PluginTransforms[PluginTransformName] }),
     registerStyle: (css) => keep(api.styles, css),
+    registerFileType: (spec) => keep(api.fileTypes, spec),
+    files: {
+      types: () => api.fileTypes.map((type) => ({ id: type.id, label: type.label, extensions: type.extensions, pluginId: api.pluginId, writes: !!type.write, opens: !!type.open })),
+      async export(id, options = {}) {
+        const type = api.fileTypes.find((entry) => entry.id === id);
+        if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
+        const output = await type.write(api.docState, { reason: "export", path: null, meta: {}, scope: options.scope ?? "note", whole: api.docState, ...(options.preset ? { preset: options.preset } : {}) });
+        api.exported.push({ type: id, options, output });
+        return true;
+      },
+      async open() {
+        api.openPanels += 1;
+      },
+      async saveText(text, options) {
+        api.savedText.push({ text, extension: options.extension, filename: options.filename });
+        return true;
+      },
+      async saveNoteAs(id) {
+        api.savedAs.push(id);
+        return true;
+      },
+      async pickFolder() {
+        return api.folder;
+      },
+      presets: () => BUILTIN_PRESETS,
+    },
     events: {
       on(name, listener) {
         const list = listeners.get(name) ?? [];

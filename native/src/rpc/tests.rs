@@ -139,3 +139,68 @@ fn queued_and_command_line_files_are_taken_once() {
     assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [note] }));
     assert_eq!(std::fs::read_to_string(home.path("Noter/open.queue")).unwrap(), "");
 }
+
+#[test]
+fn a_plugin_file_type_exports_and_saves_back_what_the_view_rendered() {
+    let home = Home::new("filetypes");
+    let (b, _) = home.backend();
+    // Text, bytes and zip entries, each as `exportRendered` writes them.
+    let text = call(&b, "exportRendered", json!({ "directory": home.path("out"), "filename": "Table.csv", "extension": ".csv", "rendered": { "text": "a,b\n1,2\n" } }));
+    assert_eq!(text["cancelled"], false);
+    assert_eq!(text["message"], "Exported Table.csv");
+    assert_eq!(std::fs::read_to_string(home.path("out/Table.csv")).unwrap(), "a,b\n1,2\n");
+    call(&b, "exportRendered", json!({ "directory": home.path("out"), "filename": "raw", "extension": "bin", "rendered": { "base64": "AAEC" } }));
+    assert_eq!(std::fs::read(home.path("out/raw.bin")).unwrap(), vec![0u8, 1, 2]);
+    call(&b, "exportRendered", json!({ "directory": home.path("out"), "filename": "Doc", "extension": ".docx", "rendered": { "entries": [{ "name": "word/document.xml", "text": "<w:document/>" }] } }));
+    let docx = std::fs::read(home.path("out/Doc.docx")).unwrap();
+    let zipped = crate::zip::unzip(&docx).unwrap();
+    assert_eq!(zipped[0].0, "word/document.xml");
+    // A render that failed writes nothing and says why.
+    let failed = call(&b, "exportRendered", json!({ "directory": home.path("out"), "filename": "x", "extension": ".csv", "rendered": { "error": "No table here." } }));
+    assert_eq!(failed, json!({ "cancelled": true, "path": null, "message": "No table here." }));
+    assert!(!std::path::Path::new(&home.path("out/x.csv")).exists());
+
+    // Save back: the file keeps its own name and extension (no .noter.html).
+    std::fs::write(home.path("data.csv"), "old").unwrap();
+    let saved = call(&b, "saveFile", json!({ "doc": { "title": "data" }, "path": home.path("data.csv"), "format": "csv", "rendered": { "text": "new" } }));
+    assert_eq!(saved["path"], home.path("data.csv"));
+    assert_eq!(saved["message"], "Saved data.csv");
+    assert_eq!(std::fs::read_to_string(home.path("data.csv")).unwrap(), "new");
+    let saved_as = call(&b, "saveFileAs", json!({ "doc": { "title": "data" }, "directory": home.path("as"), "filename": "Copy.noter.html", "format": "csv", "extension": ".tsv", "rendered": { "text": "a\tb" } }));
+    assert_eq!(saved_as["path"], home.path("as/Copy.tsv"));
+    assert_eq!(std::fs::read_to_string(home.path("as/Copy.tsv")).unwrap(), "a\tb");
+    // Without `rendered`, a note is still a note.
+    let note = call(&b, "saveFileAs", json!({ "doc": { "title": "N" }, "directory": home.path("as"), "html": "<p/>" }));
+    assert_eq!(note["path"], home.path("as/N.noter.html"));
+}
+
+#[test]
+fn an_imported_file_says_where_it_came_from_and_view_types_come_as_bytes() {
+    let home = Home::new("sources");
+    let (b, host) = home.backend();
+    std::fs::write(home.path("semi.csv"), "\u{FEFF}name;price\r\napple;1,50\r\npear;2\r\n").unwrap();
+    let opened = call(&b, "openFile", json!({ "path": home.path("semi.csv") }));
+    assert_eq!(opened["path"], Value::Null);
+    let build = &opened["build"];
+    assert_eq!(build["kind"], "blocks");
+    assert_eq!(build["source"], home.path("semi.csv"));
+    assert_eq!(build["meta"], json!({ "delimiter": ";", "bom": true, "whole": true, "crlf": true }));
+    let blocks: Value = serde_json::from_str(build["json"].as_str().unwrap()).unwrap();
+    assert_eq!(blocks["blocks"][0]["rows"][1], json!(["apple", "1,50"]));
+    // A .tsv reads as a table too.
+    std::fs::write(home.path("t.tsv"), "a\tb\n1\t2\n").unwrap();
+    let tsv = call(&b, "openFile", json!({ "path": home.path("t.tsv") }));
+    assert_eq!(tsv["build"]["meta"]["delimiter"], "\t");
+
+    // An extension a plugin reads in the view: its bytes, its name and where it is.
+    std::fs::write(home.path("notes.org"), "* Heading").unwrap();
+    let org = call(&b, "openFile", json!({ "path": home.path("notes.org"), "extensions": ["org"] }));
+    assert_eq!(org["build"], json!({ "kind": "file", "name": "notes.org", "source": home.path("notes.org"), "base64": "KiBIZWFkaW5n" }));
+    // Without the plugin, Noter does not read it.
+    let unknown = call(&b, "openFile", json!({ "path": home.path("notes.org") }));
+    assert_eq!(unknown["doc"], Value::Null);
+    // The open panel offers the plugin's extension.
+    host.take_calls();
+    call(&b, "openFiles", json!({ "extensions": [".org"] }));
+    assert!(host.take_calls()[0].args["allowedFileTypes"].as_str().unwrap().contains("*.org"));
+}

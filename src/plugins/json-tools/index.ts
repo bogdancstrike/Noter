@@ -1,6 +1,6 @@
 /** JSON tools: format, minify, sort keys and validate the selection or the code block; JSON → table. */
 import { definePlugin } from "../../mainview/plugins/api";
-import { rowsToTable } from "../csv-tools";
+import { rowsToTable } from "../csv";
 import { checkJson, formatJson, jsonToRows, minifyJson, sortJsonKeys } from "./json";
 
 export default definePlugin({

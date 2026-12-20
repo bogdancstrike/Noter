@@ -10,7 +10,7 @@ import type { NoterPlugin } from "../mainview/plugins/api";
 import syntaxHighlighting from "./syntax-highlighting";
 import textTools from "./text-tools";
 import insert from "./insert";
-import csvTools from "./csv-tools";
+import csv from "./csv";
 import jsonTools from "./json-tools";
 import encode from "./encode";
 import wordCount from "./word-count";
@@ -48,13 +48,17 @@ import bookmarks from "./bookmarks";
 import tasks from "./tasks";
 import writingGoal from "./writing-goal";
 import developer from "./developer";
+import word from "./word";
+import pdf from "./pdf";
 // noter-cli: imports above
 
 export const BUILTIN_PLUGINS: NoterPlugin[] = [
   syntaxHighlighting,
   textTools,
   insert,
-  csvTools,
+  csv,
+  word,
+  pdf,
   jsonTools,
   encode,
   wordCount,

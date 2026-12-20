@@ -95,6 +95,77 @@ export default definePlugin({
     tableCommand("trim", "Trim cells", "whitespace spaces clean tidy", (table) => t.trimCells(table.rows));
     tableCommand("fill-down", "Fill down", "copy above blanks empty", (table) => t.fillDown(table.rows, table.header));
 
+    /** The column to work on: the caret's, or asked for by its header (or number). */
+    const columnName = (table: TableBlock, col: number) => {
+      const name = t.cellText(table.rows[0]?.cells[col]);
+      return table.header && name ? name : `Column ${col + 1}`;
+    };
+    const pickColumn = async (table: TableBlock, at: number | null, title: string, all: boolean): Promise<number | null | undefined> => {
+      const options = [
+        ...(all ? [{ value: "*", label: "Any column" }] : []),
+        ...Array.from({ length: t.width(table.rows) }, (_, col) => ({ value: String(col), label: columnName(table, col), ...(col === at ? { hint: "the caret's column" } : {}) })),
+      ];
+      // The caret's column first: Enter takes it.
+      if (at !== null) options.sort((a, b) => (a.value === String(at) ? -1 : b.value === String(at) ? 1 : 0));
+      const picked = await api.ui.pick(title, options);
+      if (picked === null) return undefined;
+      return picked === "*" ? null : Number(picked);
+    };
+    const filterCommand = (id: string, title: string, keep: boolean) =>
+      command(id, title, `${keep ? "keep" : "remove delete"} filter rows matching where contains regex`, async () => {
+        const at = here(false);
+        if (!at) return;
+        const caret = t.locate(at.table.rows, api.editor.caret().cellId);
+        const col = await pickColumn(at.table, caret?.col ?? null, keep ? "Keep the rows where…" : "Remove the rows where…", true);
+        if (col === undefined) return;
+        const query = await api.ui.prompt({ title, label: `${col === null ? "Any cell" : columnName(at.table, col)} contains (or /regex/)`, ok: keep ? "Keep" : "Remove" });
+        if (query === null || !query.trim()) return;
+        let rows: TableRow[];
+        try {
+          rows = t.filterRows(at.table.rows, col, query, { keep, header: at.table.header });
+        } catch (error) {
+          api.ui.toast(`Not a valid pattern: ${error instanceof Error ? error.message : String(error)}`, "error");
+          return;
+        }
+        const gone = at.table.rows.length - rows.length;
+        if (!rows.length) {
+          api.ui.toast("No row would be left; nothing was changed");
+          return;
+        }
+        apply(at.table, rows);
+        api.ui.toast(`${gone} row${gone === 1 ? "" : "s"} removed, ${rows.length - (at.table.header ? 1 : 0)} left`, "ok");
+      });
+    filterCommand("filter-keep", "Filter: keep rows matching…", true);
+    filterCommand("filter-remove", "Filter: remove rows matching…", false);
+
+    command("split-column", "Split this column…", "separate divide comma explode text to columns", async () => {
+      const at = here(true);
+      if (!at) return;
+      const separator = await api.ui.prompt({ title: "Split this column", label: "At (a comma, a space, “ - ” …)", value: api.settings.get("splitAt", ","), ok: "Split" });
+      if (separator === null || separator === "") return;
+      api.settings.set("splitAt", separator);
+      const rows = t.splitColumn(at.table.rows, at.col, separator, at.table.header);
+      if (!rows) {
+        api.ui.toast(`No cell in this column holds “${separator}”`);
+        return;
+      }
+      apply(at.table, rows, { row: at.row, col: at.col });
+      api.ui.toast(`Split into ${t.width(rows) - t.width(at.table.rows) + 1} columns`, "ok");
+    });
+    command("merge-columns", "Merge this column with the next…", "join combine concatenate", async () => {
+      const at = here(true);
+      if (!at) return;
+      const joiner = await api.ui.prompt({ title: "Merge with the next column", label: "Joined with", value: api.settings.get("joinWith", " "), ok: "Merge" });
+      if (joiner === null) return;
+      api.settings.set("joinWith", joiner);
+      const rows = t.mergeColumns(at.table.rows, at.col, joiner);
+      if (!rows) {
+        api.ui.toast("This is the last column: there is none after it to merge");
+        return;
+      }
+      apply(at.table, rows, { row: at.row, col: at.col });
+    });
+
     command("toggle-header", "Toggle header row", "heading first row", () => {
       const at = here(false);
       if (at) apply(at.table, at.table.rows, undefined, { header: !at.table.header });

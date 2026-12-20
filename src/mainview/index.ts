@@ -71,6 +71,8 @@ import {
   setLoadedHook,
   setPainter,
   setSaveAsPrompt,
+  setSaveBackConfirm,
+  exportWithType,
   setWorkspaceOpener,
   state,
   plannerOpen,
@@ -88,6 +90,7 @@ import { arrowDelta, nudgeStep } from "../shared/studiogeom";
 import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "../plugins/planner/planner";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "../plugins/planner/pictures";
 import { svgToPng } from "./raster";
+import { fileStem, fileType, fileTypes, openingType, setFileNameDialog, writingType, type FileType } from "./filetypes";
 import { insertBase } from "./baseview";
 import { insertEmbed } from "./embedview";
 import { openGraph } from "./graphview";
@@ -283,9 +286,12 @@ function thisNoteEntries(): MenuEntry[] {
 
 /** File › Export: every format, then the plan formats when the note has a plan. */
 function exportEntries(): MenuEntry[] {
+  // Formats plugins write (filetypes.ts): Word, PDF, CSV … — gone with their plugin.
+  const typed: MenuEntry[] = fileTypes()
+    .filter((type) => type.write && type.exportMenu !== false)
+    .map((type) => ({ label: type.label, hint: type.extensions[0], run: () => void exportTypeDialog(type) }));
   return [
-    { label: "PDF", run: () => void exportAs("pdf") },
-    { label: "Word document", run: () => void exportAs("docx") },
+    ...typed,
     { label: "Markdown (one file)\u2026", run: () => void exportMarkdownFile() },
     { label: "Markdown vault (a folder)\u2026", run: () => void exportMarkdownVault() },
     { label: "JSON", run: () => void exportAs("json") },
@@ -477,7 +483,7 @@ function projectEntries(): MenuEntry[] {
           { label: "Export Excel workbook …", run: () => void exportPlan("xlsx") },
           { label: "Export CSV task list …", run: () => void exportPlan("csv") },
           { label: "Export a picture (PNG, SVG) …", run: () => void exportPlan("picture") },
-          { label: "Export PDF …", run: () => void exportAs("pdf") },
+          { label: "Export PDF …", run: () => exportViaType("pdf", "PDF") },
         ] as MenuEntry[])
       : []),
     { separator: true },
@@ -1383,26 +1389,42 @@ function safeName(value: string): string {
  */
 async function saveAsDialog(): Promise<boolean> {
   const hasPlan = countBlocks(state.doc, "project") > 0;
-  const format = hasPlan ? saveFormat() : "noter";
-  const extension = format === "mspdi" ? ".xml" : ".noter.html";
+  // Formats a plugin saves notes in (Word, CSV …): Save as offers them, and a note saved so keeps the format.
+  const typed = fileTypes().filter((type) => type.write && (type.saveAs ?? !!type.saveBack) && type.id !== "mspdi");
+  const current = saveFormat();
+  const format = current === "mspdi" ? (hasPlan ? "mspdi" : "noter") : typed.some((type) => type.id === current) ? current : "noter";
+  const options = [
+    { value: "noter", label: "Noter note (.noter.html) — everything in the note", extension: ".noter.html" },
+    ...(hasPlan ? [{ value: "mspdi", label: "MS Project XML (.xml) — opens in Microsoft Project", extension: ".xml" }] : []),
+    ...typed.map((type) => ({ value: type.id, label: `${type.label} (${type.extensions[0]})`, extension: type.extensions[0]! })),
+  ];
+  const extension = options.find((option) => option.value === format)?.extension ?? ".noter.html";
   return nameDialog(
     "Save note as",
     `${safeName(state.doc.title)}${extension}`,
     async (dir, name, type) => {
       // A new file in the folder: the explorer lists it (it is read again
       // only now and then otherwise, or when the window comes to the front).
-      if (await file.saveAs(dir, name, type === "mspdi" ? "mspdi" : "noter")) void refreshVault();
+      const chosen = type && options.some((option) => option.value === type) ? type : "noter";
+      if (await file.saveAs(dir, name, chosen)) void refreshVault();
     },
-    hasPlan
-      ? {
-          value: format,
-          options: [
-            { value: "noter", label: "Noter note (.noter.html) — everything in the note", extension: ".noter.html" },
-            { value: "mspdi", label: "MS Project XML (.xml) — opens in Microsoft Project", extension: ".xml" },
-          ],
-        }
-      : undefined,
+    options.length > 1 ? { value: format, options } : undefined,
   );
+}
+
+/** File › Export of a plugin's format: the folder browser and a name, then the type writes. */
+async function exportTypeDialog(type: FileType, scope: "note" | "page" = "note"): Promise<void> {
+  const title = scope === "page" ? currentPage().title || state.doc.title : state.doc.title;
+  await nameDialog(`Export ${type.label}`, `${fileStem(title)}${type.extensions[0]}`, async (dir, name) => {
+    await exportWithType(type, { directory: dir, filename: name, scope });
+  });
+}
+
+/** A format whose plugin is off: say which plugin writes it. */
+function exportViaType(id: string, label: string): void {
+  const type = writingType(id);
+  if (type) void exportTypeDialog(type);
+  else toast(`Turn on the ${label} plugin in Settings › Plugins to export ${label === "PDF" ? "a PDF" : `a ${label} document`}.`, "error");
 }
 
 const EXPORT_TITLE: Partial<Record<ExportFormat, string>> = {
@@ -1563,6 +1585,42 @@ async function exportDiagram(): Promise<void> {
 }
 
 setSaveAsPrompt(saveAsDialog);
+setFileNameDialog(
+  (title, suggestion) =>
+    new Promise((resolve) => {
+      let answered = false;
+      void nameDialog(title, suggestion, async (directory, filename) => {
+        answered = true;
+        resolve({ directory, filename });
+      }).then(() => {
+        if (!answered) resolve(null);
+      });
+    }),
+);
+setSaveBackConfirm(
+  (type, path) =>
+    new Promise((resolve) => {
+      const name = path.split(/[\\/]/).pop() ?? path;
+      const answer = (choice: "save" | "note" | "cancel", close: () => void) => () => {
+        close();
+        resolve(choice);
+      };
+      modal(
+        `Save back to ${name}?`,
+        (close) => [
+          h("div.modal__body", {}, h("p", { text: `Noter writes ${name} again from the note, as ${type.label}.` }), h("p.hint", { text: type.saveBackNote ?? "" })),
+          h(
+            "div.modal__foot",
+            {},
+            h("button.btn.btn--quiet", { text: "Cancel", onClick: answer("cancel", close) }),
+            h("button.btn", { text: "Save as a Noter note\u2026", onClick: answer("note", close) }),
+            h("button.btn.btn--primary", { text: `Save as ${type.extensions[0]}`, onClick: answer("save", close) }),
+          ),
+        ],
+        () => resolve("cancel"),
+      );
+    }),
+);
 setWorkspaceOpener(openWorkspaceFile);
 
 /* ------------------------------------------------------------------ *
@@ -2254,7 +2312,7 @@ window.addEventListener("drop", (event) => {
   void (async () => {
     for (const item of dropped) {
       if (BINARY_PLAN.test(item.name)) await file.dropProject(item);
-      else if (DOCUMENT_FILE.test(item.name)) await file.dropDocument(item);
+      else if (DOCUMENT_FILE.test(item.name) || openingType(item.name)) await file.dropDocument(item);
       else if (isVaultFileName(item.name)) await openDroppedFile(item);
       else await file.openText(await item.text(), item.name);
     }
@@ -2288,7 +2346,8 @@ setPlanPictureExport((blockId, view, format) => {
   else pictureDialog(blockId);
 });
 setPlannerExport((format, blockId) => {
-  if (format === "pdf" || format === "docx") void exportAs(format);
+  if (format === "pdf") exportViaType("pdf", "PDF");
+  else if (format === "docx") exportViaType("docx", "Word");
   else void exportAs(format, blockId);
 });
 

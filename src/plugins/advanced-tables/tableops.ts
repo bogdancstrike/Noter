@@ -185,3 +185,65 @@ export function columnSum(rows: Rows, col: number, header = false): { sum: numbe
   // Rounded so 0.1 + 0.2 reads 0.3.
   return { sum: Math.round(sum * 1e9) / 1e9, count };
 }
+
+/**
+ * Keeps the rows whose cell in `col` (any cell, when `col` is null)
+ * matches: contains `query` (case ignored), or matches it as a /regex/.
+ * `keep: false` removes the matching rows instead. The header stays.
+ */
+export function filterRows(rows: Rows, col: number | null, query: string, options: { keep?: boolean; header?: boolean } = {}): TableRow[] {
+  const keep = options.keep ?? true;
+  const regex = /^\/(.+)\/([a-z]*)$/.exec(query.trim());
+  let test: (text: string) => boolean;
+  if (regex) {
+    const pattern = new RegExp(regex[1]!, regex[2]!.replace(/[gy]/g, ""));
+    test = (text) => pattern.test(text);
+  } else {
+    const needle = query.toLowerCase();
+    test = (text) => text.toLowerCase().includes(needle);
+  }
+  const start = options.header ? 1 : 0;
+  const head = rows.slice(0, start).map((row) => ({ ...row, cells: [...row.cells] }));
+  const body = rows.slice(start).filter((row) => {
+    const texts = col === null ? row.cells.map(cellText) : [cellText(row.cells[col])];
+    return texts.some(test) === keep;
+  });
+  return [...head, ...body.map((row) => ({ ...row, cells: [...row.cells] }))];
+}
+
+/**
+ * Splits column `col` at `separator` into as many columns as the most
+ * pieces any cell has; the header's cell is split the same way (or named
+ * "<name> 2", "<name> 3" when it does not split). Pieces are trimmed.
+ */
+export function splitColumn(rows: Rows, col: number, separator: string, header = false): TableRow[] | null {
+  if (!separator) return null;
+  const pieces = rows.map((row) => cellText(row.cells[col]).split(separator).map((piece) => piece.trim()));
+  const most = Math.max(...pieces.slice(header ? 1 : 0).map((list) => list.length), 1);
+  if (most < 2) return null;
+  return squared(rows).map((row, index) => {
+    let parts = pieces[index]!;
+    if (header && index === 0 && parts.length < most) parts = [parts.join(separator), ...Array.from({ length: most - 1 }, (_, i) => `${parts.join(separator)} ${i + 2}`)];
+    const made = Array.from({ length: most }, (_, i) => ({ id: newId("td"), html: escapeCell(parts[i] ?? "") }));
+    const cells = [...row.cells];
+    cells.splice(col, 1, ...made);
+    return { ...row, cells };
+  });
+}
+
+/** Joins column `col` and the one after it with `joiner` (their words; formatting is dropped). */
+export function mergeColumns(rows: Rows, col: number, joiner: string): TableRow[] | null {
+  if (col + 1 >= width(rows)) return null;
+  return squared(rows).map((row) => {
+    const left = cellText(row.cells[col]);
+    const right = cellText(row.cells[col + 1]);
+    const text = left && right ? `${left}${joiner}${right}` : left || right;
+    const cells = [...row.cells];
+    cells.splice(col, 2, { id: row.cells[col]!.id, html: escapeCell(text) });
+    return { ...row, cells };
+  });
+}
+
+function escapeCell(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}

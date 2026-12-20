@@ -75,8 +75,8 @@ pub fn base64_decode(text: &str) -> Vec<u8> {
  * ------------------------------------------------------------------ */
 
 pub const DOCUMENT_EXTENSIONS: [&str; 4] = [".docx", ".doc", ".rtf", ".pdf"];
-pub const TABLE_EXTENSIONS: [&str; 3] = [".csv", ".xlsx", ".xlsm"];
-const MSPDI_NAME_TOKEN: &str = "@@noter-mspdi-name@@";
+pub const TABLE_EXTENSIONS: [&str; 4] = [".csv", ".tsv", ".xlsx", ".xlsm"];
+pub(crate) const MSPDI_NAME_TOKEN: &str = "@@noter-mspdi-name@@";
 
 /// importfile.ts `isImportable(name)`.
 pub fn is_importable(name: &str) -> bool {
@@ -260,14 +260,24 @@ pub fn import_bytes(b: &Backend, bytes: &[u8], name: &str) -> Result<Imported, S
         ".doc" => import_doc(b, bytes, name, &mut notes).map(|v| (v, false)),
         ".rtf" => import_rtf(b, bytes, name, &mut notes).map(|v| (v, false)),
         ".pdf" => import_pdf(b, bytes, name).map(|v| (v, false)),
-        ".csv" => {
+        ".csv" | ".tsv" => {
             let rows = crate::importsheet::csv_rows(bytes);
-            if crate::importsheet::looks_like_plan(&rows) {
+            if ext == ".csv" && crate::importsheet::looks_like_plan(&rows) {
                 Ok((json!({ "kind": "rows", "name": tools::stem_of(name), "rows": rows }), true))
             } else {
                 let out = crate::importsheet::read_csv(bytes, name);
+                // Kept whole (not cut to the first rows or columns): it can be written back as it came.
+                let whole = out.notes.is_empty();
                 notes.extend(out.notes.iter().cloned());
-                Ok((blocks_recipe(name, out), false))
+                let mut recipe = blocks_recipe(name, out);
+                let text = crate::importsheet::decode_text(bytes);
+                recipe["meta"] = json!({
+                    "delimiter": crate::importsheet::detect_separator(&text).to_string(),
+                    "bom": bytes.starts_with(&[0xEF, 0xBB, 0xBF]),
+                    "whole": whole,
+                    "crlf": text.contains("\r\n"),
+                });
+                Ok((recipe, false))
             }
         }
         ".xlsx" | ".xlsm" => (|| {
@@ -388,7 +398,12 @@ pub(crate) fn open_import(b: &Backend, full: &str) -> Result<Opened, RpcError> {
     let imported = import_path(b, full).map_err(RpcError::Failed)?;
     b.prefs.lock().unwrap().remember(full);
     let message = import_message(&basename(full), &imported);
-    Ok(Opened { path: None, read: Read::Build(imported.build), format: imported.plan.then_some("mspdi"), message: Some(message), succeeds: true, title: None })
+    // Where it came from: a file type that writes its format back (docs/PLUGINS.md, File types) keeps it as the note's file.
+    let mut build = imported.build;
+    if let Some(object) = build.as_object_mut() {
+        object.insert("source".into(), Value::from(full));
+    }
+    Ok(Opened { path: None, read: Read::Build(build), format: imported.plan.then_some("mspdi"), message: Some(message), succeeds: true, title: None })
 }
 
 /// A project file as a plan; MS Project XML keeps its path (saving writes it back).
@@ -677,21 +692,6 @@ fn cancelled_save() -> Value {
     json!({ "cancelled": true, "path": null, "message": "" })
 }
 
-/// Zip entries the view rendered: `{ name, text }` or `{ name, base64 }`.
-fn zip_of(entries: &[Value]) -> Vec<u8> {
-    let names: Vec<Vec<u8>> = entries.iter().map(|entry| entry.get("name").and_then(Value::as_str).unwrap_or("").as_bytes().to_vec()).collect();
-    let datas: Vec<Vec<u8>> = entries
-        .iter()
-        .map(|entry| match entry.get("text").and_then(Value::as_str) {
-            Some(text) => text.as_bytes().to_vec(),
-            None => base64_decode(entry.get("base64").and_then(Value::as_str).unwrap_or("")),
-        })
-        .collect();
-    let names: Vec<&[u8]> = names.iter().map(Vec::as_slice).collect();
-    let datas: Vec<&[u8]> = datas.iter().map(Vec::as_slice).collect();
-    crate::zip::zip_entries(&names, &datas)
-}
-
 const EXPORT_ENDINGS: [&str; 9] = [".html", ".svg", ".json", ".pdf", ".docx", ".xml", ".xlsx", ".csv", ""];
 
 /// `stem.replace(/\.(noter\.)?(html|svg|json|pdf|docx|xml|xlsx|csv)$/i, "")`.
@@ -744,30 +744,7 @@ pub fn export_file(b: &Backend, params: &Value) -> RpcResult {
         return Ok(failed(error.unwrap_or("")));
     }
     let full = resolve(&b.config.cwd, &join(&folder, &format!("{stem}{suffix}")));
-    let written = (|| -> Result<String, String> {
-        jsfs::mkdir_all(&dirname(&full))?;
-        if let Some(error) = error {
-            return Err(error.to_string());
-        }
-        if let Some(entries) = rendered.get("entries").and_then(Value::as_array) {
-            jsfs::write(&full, &zip_of(entries))?;
-            return Ok(full.clone());
-        }
-        if let Some(html) = rendered.get("pdf").and_then(Value::as_str) {
-            let comments = b.prefs.lock().unwrap().settings.print_comments;
-            let page = if comments { rendered.get("pdfComments").and_then(Value::as_str).unwrap_or(html) } else { html };
-            let suffix = if rendered.get("preset").and_then(Value::as_bool) == Some(true) { "-preset" } else { "" };
-            return tools::write_pdf(b, page, &full, suffix);
-        }
-        if let Some(xml) = rendered.get("mspdi").and_then(Value::as_str) {
-            let text = xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", escape_xml(&basename(&full))), 1);
-            jsfs::write(&full, text.as_bytes())?;
-            return Ok(full.clone());
-        }
-        let text = rendered.get("text").and_then(Value::as_str).ok_or_else(|| "the export (from the view's transport) is missing".to_string())?;
-        jsfs::write(&full, text.as_bytes())?;
-        Ok(full.clone())
-    })();
+    let written = super::filetypes::write_rendered(b, &rendered, &full);
     Ok(match written {
         Ok(path) => json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&path)) }),
         Err(message) => failed(&message),
