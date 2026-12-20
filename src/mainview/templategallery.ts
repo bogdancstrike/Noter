@@ -407,6 +407,10 @@ export function templateGallery(options: GalleryOptions): void {
       grid.addEventListener("keydown", onKey);
       search.addEventListener("input", () => {
         query = search.value;
+        // What is typed picks the best match, as each key narrows it: a card
+        // picked at "decision" (Decision log) does not stay picked once
+        // "decision record" names another (Architecture decision record).
+        if (query.trim()) selected = choices()[0] ?? selected;
         paintGrid();
         void paintPreview();
       });

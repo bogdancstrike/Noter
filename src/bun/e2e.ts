@@ -448,6 +448,7 @@ async function handle(request: Request): Promise<unknown> {
  */
 export function handleE2EMessage(msg: string): boolean {
   if (!e2eEnabled() || !msg.startsWith("E2E ")) return false;
+  if (watching) watchdog();
   let request: Request;
   try {
     request = JSON.parse(msg.slice(4)) as Request;
@@ -484,8 +485,20 @@ export function startE2E(window: BrowserWindow): void {
   window.webview.on("dom-ready", () => setTimeout(inject, 1000));
   setTimeout(inject, 8000);
   setTimeout(inject, 20000);
+  watchdog();
+}
+
+/**
+ * Gives up when the scenarios have sent nothing for NOTER_E2E_TIMEOUT
+ * seconds (no bundle ran, or a scenario hangs). Every request starts the
+ * wait again: the whole suite runs far longer than any one silence, and a
+ * fixed limit from the start cut a healthy full run off half way.
+ */
+let watching: ReturnType<typeof setTimeout> | null = null;
+function watchdog(): void {
+  if (watching) clearTimeout(watching);
   const limit = Number(process.env.NOTER_E2E_TIMEOUT || 900) * 1000;
-  setTimeout(() => {
+  watching = setTimeout(() => {
     console.log('E2E-DONE {"passed":0,"failed":1,"timeout":true}');
     process.exit(2);
   }, limit);

@@ -767,6 +767,9 @@ export function openGraph(options: GraphOptions = {}): void {
     chosenRefs = [...options.refs];
   } else if (options.scope) source = options.scope;
   else if (options.pageIds || options.local) source = "note";
+  // Opened afresh (Ctrl G, View › Graph view) with nothing chosen: the open
+  // note, not the pages an earlier "Knowledge graph from these" was made from.
+  else if (source === "chosen") source = "note";
   if (source === "chosen" && !chosenRefs.length) source = "note";
   if (options.reach !== undefined) reach = clamp(Math.round(options.reach), 0, 3);
   if (options.communities?.length) {

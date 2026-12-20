@@ -45,7 +45,7 @@ async function closeRow(t: T, row: HTMLElement): Promise<void> {
 /** Closes every note the earlier scenarios left, keeping the one blank note. */
 async function closeEverything(t: T): Promise<void> {
   await t.escape(2);
-  for (let i = 0; i < 40 && openRows().length > 1; i += 1) await closeRow(t, openRows()[0]!);
+  for (let i = 0; i < 120 && openRows().length > 1; i += 1) await closeRow(t, openRows()[0]!);
 }
 
 scenario("Open notes: every open note is listed (vault ones too) and each closes; closing them all leaves one blank note, listed and in front", async (t) => {

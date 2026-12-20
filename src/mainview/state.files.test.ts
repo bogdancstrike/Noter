@@ -147,6 +147,24 @@ test("closing a tab: a clean one goes at once, the last leaves a blank note, an 
   setClosedHook(() => {});
 });
 
+test("closing the note in front goes back to the note that was in front before it, not its neighbour", async () => {
+  const a = open("A");
+  const b = open("B");
+  const c = open("C"); // A, B, C; C opened from B
+  tabs.select(a.id);
+  const d = open("D"); // right after A: A, D, B, C
+  expect(tabs.list()).toEqual([a, d, b, c]);
+  expect(await tabs.close(d.id)).toBe(true);
+  expect(tabs.activeId()).toBe(a.id); // where one was, not B beside it
+  tabs.select(c.id);
+  tabs.select(b.id);
+  expect(await tabs.close(b.id)).toBe(true);
+  expect(tabs.activeId()).toBe(c.id);
+  expect(await tabs.close(c.id)).toBe(true);
+  expect(tabs.activeId()).toBe(a.id); // B, the one before C, is gone: the one before that
+  await closeAll();
+});
+
 test("closing a dirty tab asks first: cancel keeps it, discard closes it, save writes it", async () => {
   const a = open("A");
   touch();

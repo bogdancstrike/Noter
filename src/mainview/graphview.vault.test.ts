@@ -177,6 +177,16 @@ test("openGraph with refs but none given falls back to the note; scope and reach
   expect(seg("Scope", "This note").getAttribute("aria-pressed")).toBe("true");
 });
 
+test("Ctrl G after a graph made from chosen pages graphs the open note again, not those pages", async () => {
+  openGraph({ refs: [{ kind: "page", note: here(), pageId: "pgD" }], reach: 0, local: false, mode: "links" });
+  await loaded();
+  expect(seg("Scope", "Chosen").getAttribute("aria-pressed")).toBe("true");
+  closeGraph();
+  openGraph({ local: false });
+  await idle();
+  expect(seg("Scope", "This note").getAttribute("aria-pressed")).toBe("true");
+});
+
 test("communities colour the pages, with a key, and the count leaves out the notes", async () => {
   const id = (pageId: string) => refKey({ kind: "page", note: here(), pageId });
   openGraph({

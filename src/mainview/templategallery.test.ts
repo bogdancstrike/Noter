@@ -132,6 +132,12 @@ test("typing a template's name finds it first, before ones that only mention the
   // A name that starts with the words comes before one that only has them.
   type(search, "my check");
   expect(cards()[0]!.textContent).toContain("My checklist");
+  // Typed a key at a time: the card picked at "decision" (Decision log)
+  // gives way once the words name another template better.
+  type(search, "decision");
+  expect(selected().textContent).toContain("Decision log");
+  type(search, "decision record");
+  expect(selected().textContent).toContain("Architecture decision record");
 });
 
 test("typing filters, categories narrow, arrows move and Enter creates; nothing found says so", async () => {
