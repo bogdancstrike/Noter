@@ -1,5 +1,6 @@
 import { findBlock, newGraphPage, pageById } from "../shared/document";
-import { DEFAULT_FORCES, FORCE_LIMITS, ForceSim, normalizeForces, type ForceParams, type SimLink } from "../shared/forcesim";
+import { DEFAULT_FORCES, FORCE_LIMITS, normalizeForces, type ForceParams, type SimLink, type Simulation } from "../shared/forcesim";
+import { loadForceWasm, makeForceSim } from "../shared/forcesimwasm";
 import { groupMatcher, normalizeGroups, type GraphGroup, type GroupSubject } from "../shared/graphgroups";
 import { colourKey, graphHint } from "../shared/graphlegend";
 import { directoryTreeItems, pageLinkKinds, tagLabel, tagNodeId, tagTreeItems, UNTAGGED_ID } from "../shared/graphmodel";
@@ -281,6 +282,42 @@ function noteIndexGraph(doc: NoterDoc, blocks: boolean): { graph: WorkspaceGraph
 }
 const showsTags = () => settings.mode === "tags" || settings.mode === "tagtree" || (settings.mode === "links" && settings.tags);
 
+// The physics in WebAssembly (native/forcesim): loaded once, in the
+// background; until it is (or if it cannot be) the script physics runs,
+// with the same layout.
+void loadForceWasm();
+
+/**
+ * Where the nodes were when a graph was last shown, by graph (its
+ * source, scope and mode: `layoutKey`), then node id: the same graph
+ * opened again starts from its settled layout instead of laying itself
+ * out from scratch (at 20,000 nodes that is seconds of physics saved).
+ * Kept for the session: the last LAYOUTS_KEPT graphs.
+ */
+const layoutCache = new Map<string, Map<string, { x: number; y: number }>>();
+const LAYOUTS_KEPT = 8;
+
+/** Which graph is on screen, for `layoutCache`. */
+function layoutKey(): string {
+  return source === "note" ? JSON.stringify(["note", activeNote().id, settings.mode]) : indexQuery().key;
+}
+
+/** Remembers the shown nodes' positions as graph `key`'s layout (not for the tree layouts, which are fixed). */
+function rememberLayout(key: string, mode: Mode, nodes: readonly { id: string; x: number; y: number }[]): void {
+  if (isTree(mode) || !nodes.length) return;
+  const saved = new Map<string, { x: number; y: number }>();
+  for (const node of nodes) if (Number.isFinite(node.x) && Number.isFinite(node.y)) saved.set(node.id, { x: node.x, y: node.y });
+  layoutCache.delete(key);
+  layoutCache.set(key, saved);
+  // The least recently shown go first.
+  while (layoutCache.size > LAYOUTS_KEPT) layoutCache.delete(layoutCache.keys().next().value!);
+}
+
+/** Forgets the remembered layouts (tests). */
+export function forgetLayouts(): void {
+  layoutCache.clear();
+}
+
 let overlay: HTMLElement | null = null;
 
 /** The pages the open graph is limited to (`openGraph({ pageIds })`), or null for all. Fed to `gather`. */
@@ -332,6 +369,16 @@ export function closeGraph(): void {
  * ------------------------------------------------------------------ */
 
 /** How long and how hard each kind of line pulls, relative to the Forces sliders. */
+/**
+ * Above this many nodes the canvas is drawn by level of detail: culled
+ * to the window, dots batched by colour (one path each instead of one
+ * per dot: measured in WebKitGTK, see src/e2e/scenarios/graph-perf.ts),
+ * small ones as squares, no arrowheads below 0.6×, and at most
+ * LABELS_MAX labels. Smaller graphs are drawn exactly as before.
+ */
+export const BIG_GRAPH = 1500;
+const LABELS_MAX = 300;
+
 const REST: Record<EdgeKind, [number, number]> = {
   link: [1, 1],
   mention: [1, 1],
@@ -360,7 +407,7 @@ function createdOf(page: Parameters<typeof propertyOf>[0]): number {
  * of the note), plus the settings. This is the one data seam: a
  * vault-wide index can later feed it other pages (docs/PLATFORM.md, P0-2).
  */
-function gather(previous: Map<string, SimNode>, pageIds: ReadonlySet<string> | null): GraphData {
+function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds: ReadonlySet<string> | null): GraphData {
   if (source !== "note") {
     if (!indexed) return { nodes: [], edges: [], centre: null, projects: [], pageCount: 0, tagCount: 0 };
     const centre = settings.local ? (localCentre ?? openPageNodeId()) : null;
@@ -733,7 +780,7 @@ export function openGraph(options: GraphOptions = {}): void {
   let data: GraphData = { nodes: [], edges: [], centre: null, projects: [], pageCount: 0, tagCount: 0 };
   /** Each node's neighbours, by index. */
   let adjacent: number[][] = [];
-  let sim: ForceSim | null = null;
+  let sim: (Simulation & { free?(): void }) | null = null;
   /** sim index → node index, and back (−1: not in the simulation). */
   let simNodes: number[] = [];
   let simIndexOf = new Int32Array(0);
@@ -741,6 +788,8 @@ export function openGraph(options: GraphOptions = {}): void {
   let view = { x: 0, y: 0, k: 1 };
   let userMoved = false;
   let lastMode: Mode | null = null;
+  /** The graph on screen (`layoutKey`), whose layout `close` remembers. */
+  let shownKey: string | null = null;
   /**
    * The node picked by a click (today: a tag, whose pages are lit). The
    * one place a pick lives, written only by `selectTag` (and cleared
@@ -1291,7 +1340,7 @@ export function openGraph(options: GraphOptions = {}): void {
       links.push({ source: s, target: t, distance, strength });
     }
     const before = sim;
-    sim = new ForceSim(simNodes.length, links, {
+    sim = makeForceSim(simNodes.length, links, {
       seed: 1,
       params: settings.forces,
       x: simNodes.map((i) => data.nodes[i]!.x),
@@ -1305,6 +1354,7 @@ export function openGraph(options: GraphOptions = {}): void {
       sim.fixed[simIndexOf[dragging]!] = 1;
       sim.alphaTarget = 0.3;
     }
+    before?.free?.();
   }
 
   /** Copies the simulation's positions back onto the nodes. */
@@ -1676,6 +1726,17 @@ export function openGraph(options: GraphOptions = {}): void {
 
     const focusing = !!lit && fade > 0.001;
     const dimmed = 1 - 0.85 * fade;
+    // A big graph is drawn by level of detail (see BIG_GRAPH): only what
+    // the window shows, dots of one colour in one path, far-out dots as
+    // squares, no arrowheads when zoomed out, the biggest labels only.
+    const big = data.nodes.length > BIG_GRAPH;
+    const pad = 40 / k;
+    const wx0 = -view.x / k - pad;
+    const wy0 = -view.y / k - pad;
+    const wx1 = (width - view.x) / k + pad;
+    const wy1 = (height - view.y) / k + pad;
+    const inView = (node: SimNode) => node.x + node.r >= wx0 && node.x - node.r <= wx1 && node.y + node.r >= wy0 && node.y - node.r <= wy1;
+    const offView = (a: SimNode, b: SimNode) => (a.x < wx0 && b.x < wx0) || (a.x > wx1 && b.x > wx1) || (a.y < wy0 && b.y < wy0) || (a.y > wy1 && b.y > wy1);
     const finding = findSet.size > 0 || !!find.value.trim();
     const hotEdge = (edge: SimEdge) => {
       if (!lit) return false;
@@ -1690,6 +1751,7 @@ export function openGraph(options: GraphOptions = {}): void {
       const byKind = new Map<EdgeKind, SimEdge[]>();
       for (const edge of data.edges) {
         if (!isShown(edge.s) || !isShown(edge.t)) continue;
+        if (big && offView(data.nodes[edge.s]!, data.nodes[edge.t]!)) continue;
         if (focusing && hotEdge(edge) !== hot) continue;
         const group = byKind.get(edge.kind);
         if (group) group.push(edge);
@@ -1713,7 +1775,7 @@ export function openGraph(options: GraphOptions = {}): void {
         }
         ctx.stroke();
         // Arrowheads, at the target's rim.
-        if (settings.arrows && (kind === "link" || kind === "mention")) {
+        if (settings.arrows && (kind === "link" || kind === "mention") && !(big && k < 0.6)) {
           const size = (4 + settings.lineWidth * 1.5) / k;
           ctx.fillStyle = ctx.strokeStyle;
           ctx.beginPath();
@@ -1747,8 +1809,18 @@ export function openGraph(options: GraphOptions = {}): void {
       if (focusing && !lit!.has(node.index)) alpha *= dimmed;
       return alpha;
     };
+    /** Big graphs: plain dots wait here, by colour and alpha, and go in one path each. */
+    const batches = new Map<string, SimNode[]>();
     for (const node of data.nodes) {
       if (!isShown(node.index)) continue;
+      if (big && !inView(node)) continue;
+      if (big && node.kind !== "tag" && node.kind !== "block") {
+        const key = `${node.color}|${nodeAlpha(node)}`;
+        const batch = batches.get(key);
+        if (batch) batch.push(node);
+        else batches.set(key, [node]);
+        continue;
+      }
       ctx.globalAlpha = nodeAlpha(node);
       if (node.kind === "tag") {
         const side = node.r * 1.7;
@@ -1780,6 +1852,21 @@ export function openGraph(options: GraphOptions = {}): void {
         ctx.fill();
       }
     }
+    for (const [key, nodes] of batches) {
+      const bar = key.lastIndexOf("|");
+      ctx.fillStyle = key.slice(0, bar);
+      ctx.globalAlpha = Number(key.slice(bar + 1));
+      ctx.beginPath();
+      for (const node of nodes) {
+        // Under a pixel and a half across, a square looks the same and costs less.
+        if (node.r * k < 1.5) ctx.rect(node.x - node.r, node.y - node.r, node.r * 2, node.r * 2);
+        else {
+          ctx.moveTo(node.x + node.r, node.y);
+          ctx.arc(node.x, node.y, node.r, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+    }
 
     // Rings: the open page, the local graph's centre, find matches, the keyboard focus.
     const ring = (node: SimNode, colour: string, widthPx: number, gapPx: number) => {
@@ -1795,6 +1882,7 @@ export function openGraph(options: GraphOptions = {}): void {
     };
     for (const node of data.nodes) {
       if (!isShown(node.index)) continue;
+      if (big && !inView(node)) continue;
       if (findSet.has(node.index)) ring(node, ink.accent, 2.5, 2);
       if (node.id === data.centre) ring(node, ink.accent, 2.5, 2.5);
       const open = isOpenPage(node);
@@ -1824,12 +1912,20 @@ export function openGraph(options: GraphOptions = {}): void {
     ctx.lineJoin = "round";
     ctx.lineWidth = 3;
     ctx.strokeStyle = ink.bg;
+    // Big graphs: the labels of the biggest dots in view (and of whatever stands out), at most LABELS_MAX.
+    let labelled: Set<number> | null = null;
+    if (big && zoomAlpha > 0.03) {
+      const candidates = data.nodes.filter((node) => isShown(node.index) && inView(node));
+      if (candidates.length > LABELS_MAX) labelled = new Set(candidates.sort((a, b) => b.r - a.r || a.index - b.index).slice(0, LABELS_MAX).map((node) => node.index));
+    }
     for (const node of data.nodes) {
       if (!isShown(node.index)) continue;
+      if (big && !inView(node)) continue;
       const isLit = focusing && lit!.has(node.index);
       const special = isLit || findSet.has(node.index) || node.index === hovered || node.index === focused || node.id === selected;
       let alpha = special ? 1 : zoomAlpha * nodeAlpha(node);
       if (alpha < 0.03) continue;
+      if (labelled && !special && !labelled.has(node.index)) continue;
       if (special && focusing && !isLit && !findSet.has(node.index)) alpha *= dimmed;
       const sx = view.x + node.x * k;
       const sy = view.y + node.y * k;
@@ -2507,10 +2603,17 @@ export function openGraph(options: GraphOptions = {}): void {
       if (indexed?.key !== query.key && loading !== query.key) void loadIndexed(query, relayout);
     }
     const modeChanged = lastMode !== settings.mode;
+    if (modeChanged && lastMode !== null && shownKey) rememberLayout(shownKey, lastMode, data.nodes);
     lastMode = settings.mode;
-    const previous = modeChanged ? new Map<string, SimNode>() : new Map(data.nodes.map((node) => [node.id, node]));
+    let previous: ReadonlyMap<string, { x: number; y: number }> = modeChanged ? new Map() : new Map(data.nodes.map((node) => [node.id, node]));
+    // Nothing on screen yet: start from where these nodes were last time.
+    shownKey = layoutKey();
+    const fromCache = !previous.size && !!layoutCache.get(shownKey)?.size;
+    if (fromCache) previous = layoutCache.get(shownKey)!;
     const keptFocus = data.nodes[focused]?.id;
     data = gather(previous, chosen);
+    // Every node is back in its remembered place: the layout is not made again.
+    const remembered = fromCache && data.nodes.length > 0 && data.nodes.every((node) => previous.has(node.id));
     adjacent = data.nodes.map(() => []);
     for (const edge of data.edges) {
       adjacent[edge.s]!.push(edge.t);
@@ -2583,11 +2686,17 @@ export function openGraph(options: GraphOptions = {}): void {
     if (selected) selectTag(data.nodes.find((node) => node.id === selected) ?? null);
     if (modeChanged) userMoved = false;
     const warm = sim && !sim.settled;
-    buildSim(previous.size ? 0.5 : 1);
-    if (relayout || warm || !previous.size) run(previous.size ? 0.5 : 1);
-    else {
-      if (sim) sim.alpha = 0;
+    if (remembered) {
+      // Already laid out: drawn at once, still until something moves it.
+      buildSim(0);
       kick();
+    } else {
+      buildSim(previous.size ? 0.5 : 1);
+      if (relayout || warm || !previous.size) run(previous.size ? 0.5 : 1);
+      else {
+        if (sim) sim.alpha = 0;
+        kick();
+      }
     }
     // The canvas was hidden (the list was showing): it has a size again.
     if (!width) requestAnimationFrame(resize);
@@ -2640,6 +2749,9 @@ export function openGraph(options: GraphOptions = {}): void {
   document.addEventListener("keydown", onKey, true);
 
   function close(): void {
+    if (shownKey) rememberLayout(shownKey, settings.mode, data.nodes);
+    sim?.free?.();
+    sim = null;
     undock();
     cancelAnimationFrame(frame);
     scheduled = false;

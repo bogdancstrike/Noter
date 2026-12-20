@@ -211,3 +211,18 @@ export interface NativeSiteModule {
 export function nativeModule(): NativeSiteModule | null {
   return native() as NativeSiteModule | null;
 }
+
+/** The knowledge base's link resolution (native/src/kb.rs): see `bun/kbnative.ts`. */
+export interface NativeKb {
+  kbUpsert(slots: Uint32Array, nums: Uint32Array, strings: string): boolean;
+  kbRemove(slots: Uint32Array): void;
+  kbClear(): void;
+  kbBuild(order: Uint32Array, siteOf: Uint32Array, sites: number): { from: Uint32Array; to: Uint32Array; kind: Uint8Array; unresolved: Uint32Array; generation: number } | null;
+  kbResolve(generation: number, slot: number, nums: Uint32Array, strings: string): number;
+}
+
+/** The native module when it has the knowledge base (an older build may not), else null. */
+export function nativeKb(): (NativeModule & NativeKb) | null {
+  const found = native() as (NativeModule & NativeKb) | null;
+  return found && typeof found.kbBuild === "function" ? found : null;
+}

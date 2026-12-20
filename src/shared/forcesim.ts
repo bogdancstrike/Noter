@@ -319,12 +319,79 @@ export function makeQuadTree(): QuadTreeHandle {
  * The simulation
  * ------------------------------------------------------------------ */
 
-/** Scales the 0–20 repel slider to d3 many-body strength. */
-const REPEL_SCALE = 30;
-/** Scales the 0–1 centre slider to a per-tick pull. */
-const CENTRE_SCALE = 0.1;
+/**
+ * What the graph view drives: the script simulation (`ForceSim`) and the
+ * WebAssembly one (`shared/forcesimwasm.ts`, the same numbers) both are.
+ */
+export interface Simulation {
+  readonly n: number;
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly vx: Float64Array;
+  readonly vy: Float64Array;
+  /** 1 for a node held in place (being dragged): forces leave it alone. */
+  readonly fixed: Uint8Array;
+  params: ForceParams;
+  theta: number;
+  alpha: number;
+  alphaMin: number;
+  alphaDecay: number;
+  alphaTarget: number;
+  velocityDecay: number;
+  readonly linkCount: number;
+  readonly settled: boolean;
+  reheat(alpha?: number): void;
+  tick(): void;
+  settle(maxTicks?: number): number;
+  energy(): number;
+}
 
-export class ForceSim {
+/** Start positions: the given ones, else a phyllotaxis spiral (even and repeatable). */
+export function startPositions(n: number, options: SimOptions, x: Float64Array, y: Float64Array): void {
+  for (let i = 0; i < n; i += 1) {
+    const sx = options.x?.[i];
+    const sy = options.y?.[i];
+    if (sx !== undefined && sy !== undefined && Number.isFinite(sx) && Number.isFinite(sy)) {
+      x[i] = sx;
+      y[i] = sy;
+    } else {
+      const radius = 10 * Math.sqrt(0.5 + i);
+      const angle = i * Math.PI * (3 - Math.sqrt(5));
+      x[i] = radius * Math.cos(angle);
+      y[i] = radius * Math.sin(angle);
+    }
+  }
+}
+
+/** The links in typed form: self links and out-of-range ends dropped; d3's default strength and bias from the degrees. */
+export function prepareLinks(n: number, links: SimLink[]): { ls: Int32Array; lt: Int32Array; lrest: Float64Array; lstrength: Float64Array; lbias: Float64Array } {
+  const kept = links.filter((link) => link.source !== link.target && link.source >= 0 && link.target >= 0 && link.source < n && link.target < n);
+  const degree = new Float64Array(n);
+  for (const link of kept) {
+    degree[link.source]! += 1;
+    degree[link.target]! += 1;
+  }
+  const m = kept.length;
+  const out = { ls: new Int32Array(m), lt: new Int32Array(m), lrest: new Float64Array(m), lstrength: new Float64Array(m), lbias: new Float64Array(m) };
+  kept.forEach((link, k) => {
+    const ds = degree[link.source]!;
+    const dt = degree[link.target]!;
+    out.ls[k] = link.source;
+    out.lt[k] = link.target;
+    out.lrest[k] = link.distance ?? 1;
+    // d3's default: a link to a busy node pulls more gently.
+    out.lstrength[k] = (link.strength ?? 1) / Math.min(ds, dt);
+    out.lbias[k] = ds / (ds + dt);
+  });
+  return out;
+}
+
+/** Scales the 0–20 repel slider to d3 many-body strength. */
+export const REPEL_SCALE = 30;
+/** Scales the 0–1 centre slider to a per-tick pull. */
+export const CENTRE_SCALE = 0.1;
+
+export class ForceSim implements Simulation {
   readonly n: number;
   readonly x: Float64Array;
   readonly y: Float64Array;
@@ -362,42 +429,13 @@ export class ForceSim {
     this.params = { ...DEFAULT_FORCES, ...options.params };
     this.theta = options.theta ?? 0.9;
     this.random = seededRandom(options.seed ?? 1);
-    for (let i = 0; i < n; i += 1) {
-      const sx = options.x?.[i];
-      const sy = options.y?.[i];
-      if (sx !== undefined && sy !== undefined && Number.isFinite(sx) && Number.isFinite(sy)) {
-        this.x[i] = sx;
-        this.y[i] = sy;
-      } else {
-        // A phyllotaxis spiral: even and repeatable.
-        const radius = 10 * Math.sqrt(0.5 + i);
-        const angle = i * Math.PI * (3 - Math.sqrt(5));
-        this.x[i] = radius * Math.cos(angle);
-        this.y[i] = radius * Math.sin(angle);
-      }
-    }
-    const kept = links.filter((link) => link.source !== link.target && link.source >= 0 && link.target >= 0 && link.source < n && link.target < n);
-    const degree = new Float64Array(n);
-    for (const link of kept) {
-      degree[link.source]! += 1;
-      degree[link.target]! += 1;
-    }
-    const m = kept.length;
-    this.ls = new Int32Array(m);
-    this.lt = new Int32Array(m);
-    this.lrest = new Float64Array(m);
-    this.lstrength = new Float64Array(m);
-    this.lbias = new Float64Array(m);
-    kept.forEach((link, k) => {
-      const ds = degree[link.source]!;
-      const dt = degree[link.target]!;
-      this.ls[k] = link.source;
-      this.lt[k] = link.target;
-      this.lrest[k] = link.distance ?? 1;
-      // d3's default: a link to a busy node pulls more gently.
-      this.lstrength[k] = (link.strength ?? 1) / Math.min(ds, dt);
-      this.lbias[k] = ds / (ds + dt);
-    });
+    startPositions(n, options, this.x, this.y);
+    const prepared = prepareLinks(n, links);
+    this.ls = prepared.ls;
+    this.lt = prepared.lt;
+    this.lrest = prepared.lrest;
+    this.lstrength = prepared.lstrength;
+    this.lbias = prepared.lbias;
   }
 
   get linkCount(): number {

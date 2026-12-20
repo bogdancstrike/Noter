@@ -35,6 +35,9 @@ mod index_tests;
 mod markdown;
 mod render;
 mod site;
+mod kb;
+#[cfg(test)]
+mod kb_tests;
 
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};

@@ -7,7 +7,7 @@
  * `FRESH_MS` so a burst of calls walks the disk once), then answers from
  * the cached, resolved workspace.
  */
-import { occurrences, pageNodeId, scopePages, workspaceActivity, workspaceGraph, workspaceStats, type NoteEntry } from "../shared/workspaceindex";
+import { compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceActivity, workspaceGraph, workspaceStats, type NoteEntry } from "../shared/workspaceindex";
 import type {
   WorkspaceOccurrence,
   WorkspaceOccurrencesParams,
@@ -18,6 +18,10 @@ import { blockSnippet, pageFacts, textSearch } from "../shared/workspacequery";
 import type { WorkspaceSearchParams } from "../shared/types";
 import type { ItemRef } from "../shared/itemref";
 import { library } from "./library";
+import { nativeLinkEngine } from "./kbnative";
+
+// Links are resolved in Rust when the native module is there (same results; bun/kbnative.ts).
+setLinkEngine(nativeLinkEngine());
 
 /** How long a walk of the disk is good for, between queries. */
 export const FRESH_MS = 1500;
@@ -48,7 +52,9 @@ export const workspaceHandlers = {
     const allowed = scope?.length ? scopePages(ws, scope) : null;
     // Without plain-text matches, only notes with a link to the page can hold an occurrence.
     const linking = new Set<NoteEntry>();
-    for (const edge of ws.edges) if (edge.to === targetId) linking.add(ws.pages.get(edge.from)!.entry);
+    const c = compactOf(ws);
+    const site = c.index.get(targetId);
+    if (site !== undefined) for (let i = 0; i < c.to.length; i += 1) if (c.to[i] === site) linking.add(c.sites[c.from[i]!]!.entry);
     const out: WorkspaceOccurrence[] = [];
     for (const entry of ws.entries) {
       if (!text && !linking.has(entry)) continue;

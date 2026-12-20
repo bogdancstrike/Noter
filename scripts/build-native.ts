@@ -72,7 +72,49 @@ export function testNative(log = console.log): boolean {
   return Bun.spawnSync([cargo, "test", "--locked"], { cwd: crate, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
 }
 
+/* ---- the graph's physics in WebAssembly (native/forcesim) ---- */
+
+const wasmCrate = join(crate, "forcesim");
+export const FORCE_WASM = join(crate, "forcesim.wasm");
+
+function newestWasmSource(): number {
+  let newest = 0;
+  const visit = (path: string) => {
+    const info = statSync(path);
+    if (info.isDirectory()) for (const name of readdirSync(path)) visit(join(path, name));
+    else newest = Math.max(newest, info.mtimeMs);
+  };
+  for (const name of ["Cargo.toml", "Cargo.lock", "src"]) if (existsSync(join(wasmCrate, name))) visit(join(wasmCrate, name));
+  return newest;
+}
+
+/**
+ * Builds native/forcesim.wasm (the graph's physics, loaded by the view;
+ * electrobun.config.ts copies it beside index.html). Needs Rust's
+ * wasm32-unknown-unknown target (`rustup target add wasm32-unknown-unknown`);
+ * without it the view runs the script physics, with the same positions.
+ */
+export function buildForceWasm(log = console.log): boolean {
+  if (existsSync(FORCE_WASM) && statSync(FORCE_WASM).mtimeMs >= newestWasmSource()) return true;
+  const cargo = findCargo();
+  if (!cargo) {
+    log("forcesim: Rust (cargo) not found; the graph runs its physics in script (same layout, slower)");
+    return existsSync(FORCE_WASM);
+  }
+  log("forcesim: cargo build --release --target wasm32-unknown-unknown");
+  const built = Bun.spawnSync([cargo, "build", "--release", "--target", "wasm32-unknown-unknown"], { cwd: wasmCrate, stdout: "inherit", stderr: "inherit" });
+  const out = join(wasmCrate, "target", "wasm32-unknown-unknown", "release", "noter_forcesim.wasm");
+  if (built.exitCode !== 0 || !existsSync(out)) {
+    log("forcesim: the build failed (is the wasm32-unknown-unknown target installed? rustup target add wasm32-unknown-unknown); the graph runs its physics in script");
+    return existsSync(FORCE_WASM);
+  }
+  copyFileSync(out, FORCE_WASM);
+  return true;
+}
+
+
 if (import.meta.main) {
   if (process.argv.includes("--test")) process.exit(testNative() ? 0 : 1);
   buildNative();
+  buildForceWasm();
 }

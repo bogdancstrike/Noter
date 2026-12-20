@@ -15,6 +15,7 @@ import "./scenarios/rows-editor";
 import "./scenarios/rows-shell";
 import "./scenarios/rows-writing";
 import "./scenarios/screenshots";
+import "./scenarios/graph-perf";
 
 declare const NOTER_E2E_ONLY: string;
 

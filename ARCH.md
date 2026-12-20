@@ -67,6 +67,7 @@ handlers in `index.ts`)
 | `library.ts` | The app's one `WorkspaceStore`, rooted at the vault folder, `~/Noter` and the recent list (templates left out), and Find in Notes over the notes on disk that are not open, from its per-file search indexes. |
 | `workspace.ts` | The workspace store (docs/PLATFORM.md service 5): one bounded walk keeps, per `.noter.html` or Markdown file, its search index and its workspace entry (`shared/workspaceindex.ts`), re-read only when its mtime or size changes; open notes' live copies (pushed by the view) stand in for their files; the resolved workspace is cached until something changes. |
 | `workspacerpc.ts` | The `workspaceUpdate`, `workspaceGraph`, `workspaceStats`, `workspaceActivity`, `workspaceOccurrences` (with a snippet per occurrence), `workspacePages` (page facts for Analytics) and `workspaceSearch` (page text, for the graph's Find) handlers, spread into `index.ts`. |
+| `kbnative.ts` | The workspace's links resolved in Rust (`native/src/kb.rs`): a mirror of every note's link facts, updated with only the entries that changed, put in front of the script build with `setLinkEngine`; same edges to the letter (differential tests in `kbnative.test.ts`), the script takes over for anything it cannot encode. |
 | `plantuml.ts` | PlantUML code blocks drawn locally: the pinned `plantuml.jar` (downloaded once to `~/.cache/noter/tools`, SHA-256 checked) run by Java, sandboxed, `--svg --pipe`, one at a time with a timeout, cached by hash (`renderPlantUml`). |
 | `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
 | `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
@@ -152,6 +153,7 @@ block editors are described in their sections below.
 | `netinsights.ts` | Network science for Analytics: Louvain communities, modularity, Brandes betweenness (sampled above 2,000 nodes), hubs, bridges, gaps between large clusters, density. |
 | `chartgeom.ts` | Chart geometry: linear scales, nice ticks, line/area/sparkline paths, bar rectangles, day arithmetic, weekly buckets, the calendar grid and its levels. |
 | `forcesim.ts` | The graph's physics: a d3-force–style simulation on typed arrays with Barnes-Hut repulsion; seeded, so a run repeats. |
+| `forcesimwasm.ts` | The same physics in WebAssembly (`native/forcesim`, Rust; `forcesim.wasm` beside the view's page): `loadForceWasm`, and `makeForceSim`, which gives the WebAssembly sim when it loaded and `ForceSim` otherwise. Positions are the script's to the bit. |
 | `graphgroups.ts` | The graph's colour groups: `tag:`, `path:`, `title:` and plain-text queries → colour. |
 | `properties.ts` | Typed page properties (text, number, date, list, checkbox): `coerce` between types, `normalizeProperties` for what is read from disk, lookups. |
 | `bases.ts` | The Bases engine: `runBase` filters, sorts, groups and lays out pages by their properties. |

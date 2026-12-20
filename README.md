@@ -1280,12 +1280,46 @@ process; MB is the peak memory one run adds.
 | Excel import (LibreOffice's) | 50,000 rows | 461 | 1246 | 116 | 342 |
 | Excel export (a table) | 50,000 rows | 223 | 484 | 54 | 200 |
 
+### The knowledge graph
+
+The workspace's links are resolved in Rust as well (`native/src/kb.rs`):
+the module keeps a mirror of every note's link facts, updated with only
+the notes that changed, and hands the edges back as typed arrays; the
+graph, Analytics and backlink queries then run on numbered pages and a
+CSR neighbour array instead of objects per edge. The graph's physics
+runs in WebAssembly (`native/forcesim`, the same steps as
+`src/shared/forcesim.ts`, the same positions to the bit), and a graph
+of more than 1,500 nodes is drawn by level of detail. Measured with
+`bun scripts/bench-graph.ts` (synthetic vaults, 3 pages a note, about 6
+links a page; *before* is the code before this work):
+
+| 100,000 notes (300,000 pages, 1.67 million edges) | Before | TypeScript now | With Rust |
+| --- | ---: | ---: | ---: |
+| Rebuild after a note changed | 4,621 ms | 3,756 ms | **300 ms** |
+| Vault graph (first 5,000 pages) | 154 ms | 40 ms | 52 ms |
+| Vault graph, every page | minutes | 944 ms | 930 ms |
+| Statistics (Analytics) | 1,964 ms | 226 ms | 215 ms |
+| Backlinks of a page | | 3 ms | 3 ms |
+
+| 20,000 notes (60,000 pages) | Before | Now |
+| --- | ---: | ---: |
+| Rebuild after a note changed | 856 ms | **55 ms** (Rust) |
+| Vault graph, every page | 1,303 ms | 160 ms |
+| Statistics | 366 ms | 47 ms |
+
+| Physics, ms a tick (Bun) | Script | WebAssembly |
+| --- | ---: | ---: |
+| 5,000 nodes | 3.5 | **2.6** |
+| 20,000 nodes | 17.5 | **12.0** |
+| 100,000 nodes | 167–295 | **121** |
+
 | Switch | Effect |
 | --- | --- |
 | `NOTER_NATIVE=0` | Use the TypeScript code even when the Rust module is there |
 | `NOTER_TIMING=1` | Print when each step of start-up is reached, in the Bun process and the view |
 | `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The index benchmark above, on a synthetic vault or your own folder |
 | `bun scripts/bench-files.ts [--files N] [--dir DIR]` | The folder walk and Replace benchmark above (20,000 and 100,000 files by default) |
+| `bun scripts/bench-graph.ts [--index\|--sim] [--notes 2000,100000] [--engine script\|native]` | The knowledge graph's benchmark above |
 
 ---
 
