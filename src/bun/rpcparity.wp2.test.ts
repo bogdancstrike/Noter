@@ -9,10 +9,10 @@
  * (a new note), the two sides' files are compared with those masked.
  */
 import { describe, expect, test } from "bun:test";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { emptyDoc, newPage, paragraph, projectBlock, projectDoc } from "../shared/document";
-import { toHtml } from "../shared/serialize";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { parity, rpcNative, snapshot, type CheckOptions, type Parity } from "../../test/helpers/rpcparity";
 

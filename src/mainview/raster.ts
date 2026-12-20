@@ -1,4 +1,4 @@
-import { ganttPages, projectRasterId, renderGantt } from "../plugins/planner/gantt";
+import { isPluginKind, kindFormat } from "../shared/pluginblocks";
 import { renderDiagram } from "../shared/render";
 import { rasterArtFor } from "../shared/iconraster";
 import { renderSequence } from "../shared/sequence";
@@ -81,12 +81,18 @@ export async function docxRasters(doc: NoterDoc): Promise<Record<string, string>
         const svg = block.kind === "diagram" ? renderDiagram(block.diagram) : renderSequence(block.sequence);
         const { width, height } = svgSize(svg);
         queue(block.id, toPng(svgSource(svg), width, height, SCALE));
-      } else if (block.kind === "project") {
-        ganttPages(block.project, 26).forEach(([from, to], run) => {
-          const svg = renderGantt(block.project, { rows: [from, to] }).svg;
-          const { width, height } = svgSize(svg);
-          queue(projectRasterId(block.id, run), toPng(svgSource(svg), width, height, SCALE));
-        });
+      } else if (isPluginKind(block)) {
+        // A plugin's own kind (a plan): the drawings its Word form shows (pluginblocks.ts `pictures`).
+        let pictures: { id: string; svg: string }[] = [];
+        try {
+          pictures = kindFormat(block.kind)?.pictures?.(block) ?? [];
+        } catch (error) {
+          console.error(`${block.kind} block: its pictures failed`, error);
+        }
+        for (const picture of pictures) {
+          const { width, height } = svgSize(picture.svg);
+          queue(picture.id, toPng(svgSource(picture.svg), width, height, SCALE));
+        }
       } else if (block.kind === "graph") {
         const svg = graphSvg(doc, block.pageIds, block.mode, { title: block.caption });
         const { width, height } = svgSize(svg);

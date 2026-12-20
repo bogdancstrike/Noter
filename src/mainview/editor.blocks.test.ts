@@ -5,6 +5,7 @@
  * through its own buttons, fields and keys.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
 import {
   caret,
@@ -19,20 +20,7 @@ import {
   shell,
   toasts,
 } from "../../test/helpers/editor";
-import {
-  code,
-  contents,
-  contentsEntry,
-  cover,
-  coverField,
-  diagramBlock,
-  image,
-  list,
-  paragraph,
-  projectBlock,
-  table,
-} from "../shared/document";
-import { clipOfRows } from "../shared/clip";
+import { code, contents, contentsEntry, cover, coverField, diagramBlock, image, list, paragraph, table } from "../shared/document";import { clipOfRows } from "../shared/clip";
 import { starterProject as exampleProject } from "../plugins/planner/project";
 import { readPicture } from "./editor";
 import { blockRange, canUndo, clipboard, currentPage, state, studio, planner, tablePick, undo } from "./state";

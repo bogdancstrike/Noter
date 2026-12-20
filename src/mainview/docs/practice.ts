@@ -1,6 +1,6 @@
 import { emptyDiagram, fitCanvas } from "../../shared/diagram";
-import { baseBlock, code, diagramBlock, emptyDoc, heading, list, paragraph, projectBlock, quote } from "../../shared/document";
-import { addCard, boardBlock, newSubtask } from "../../shared/kanban";
+import { projectBlock } from "../../plugins/planner/planblock";
+import { baseBlock, code, diagramBlock, emptyDoc, heading, list, paragraph, quote } from "../../shared/document";import { addCard, boardBlock, newSubtask } from "../../shared/kanban";
 import { pageLinkHtml as link } from "../../shared/links";
 import { schedule, starterProject } from "../../plugins/planner/project";
 import { page, props, recordPage, rows, tag } from "../../shared/templatekit";

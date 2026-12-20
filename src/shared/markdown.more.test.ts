@@ -1,26 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  baseBlock,
-  canvasBlock,
-  contents,
-  contentsEntry,
-  cover,
-  coverField,
-  embedBlock,
-  emptyDoc,
-  graphBlock,
-  heading,
-  list,
-  newPage,
-  paragraph,
-  projectBlock,
-  sequenceBlock,
-  table,
-  timeline,
-  timelineBar,
-  timelineRow,
-} from "./document";
-import { addCard, addSubtask, boardBlock } from "./kanban";
+import { projectBlock } from "../plugins/planner/planblock";
+import { baseBlock, canvasBlock, contents, contentsEntry, cover, coverField, embedBlock, emptyDoc, graphBlock, heading, list, newPage, paragraph, sequenceBlock, table, timeline, timelineBar, timelineRow } from "./document";import { addCard, addSubtask, boardBlock } from "./kanban";
 import { diagramBlock } from "./document";
 import { makeNode } from "./diagram";
 import {

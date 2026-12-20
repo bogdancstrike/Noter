@@ -12,10 +12,10 @@
  * from the recent list.
  */
 import { describe, expect, test } from "bun:test";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
 import { lstatSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { emptyDoc, newPage, paragraph, projectBlock, projectDoc } from "../shared/document";
-import { allMatchIds, noteEditOf, type PlannedNote, type ReplaceSpec } from "../shared/replaceplan";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { allMatchIds, noteEditOf, type PlannedNote, type ReplaceSpec } from "../shared/replaceplan";
 import { toHtml } from "../shared/serialize";
 import type { DocPage, NoterDoc } from "../shared/types";
 import { parity, rpcNative, type Parity } from "../../test/helpers/rpcparity";

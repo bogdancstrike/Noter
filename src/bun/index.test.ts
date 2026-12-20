@@ -5,13 +5,13 @@
  * window records what it was asked to do.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { realBun } from "../../test/fakes/backend";
 import { dialogs, windowCalls, windowState, type CapturedRPC } from "../../test/fakes/electrobun-bun";
-import { emptyDoc, newPage, paragraph, projectBlock, projectDoc } from "../shared/document";
-import { BUILTIN_PRESETS } from "../shared/exportpresets";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 

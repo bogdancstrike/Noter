@@ -3,8 +3,8 @@
  * Unit tests: no app is booted, so painters are whatever a test sets.
  */
 import { beforeEach, expect, test } from "bun:test";
-import { diagramBlock, findBlock, heading, paragraph, projectBlock, table } from "../shared/document";
-import { sentToBun } from "../../test/fakes/electrobun-view";
+import { projectBlock } from "../plugins/planner/planblock";
+import { diagramBlock, findBlock, heading, paragraph, table } from "../shared/document";import { sentToBun } from "../../test/fakes/electrobun-view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import {
   activeDiagram,

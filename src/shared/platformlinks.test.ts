@@ -5,9 +5,9 @@
  * plans and diagrams as nodes of the graph.
  */
 import { describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { blockItems, featureName, findItem, itemNoun, withoutItems } from "./blockitems";
-import { canvasBlock, defaultPrint, diagramBlock, newPage, paragraph, projectBlock } from "./document";
-import { makeCaption, makeLink, makeNode } from "./diagram";
+import { canvasBlock, defaultPrint, diagramBlock, newPage, paragraph } from "./document";import { makeCaption, makeLink, makeNode } from "./diagram";
 import { addBlockNodes, indexedGraphData, type SimNode } from "./graphinput";
 import { addCard, boardBlock } from "./kanban";
 import { starterProject } from "../plugins/planner/project";

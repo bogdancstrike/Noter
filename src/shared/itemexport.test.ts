@@ -3,8 +3,8 @@
  * linked pages under it, and the Markdown it makes.
  */
 import { describe, expect, test } from "bun:test";
-import { defaultPrint, newPage, paragraph, projectBlock } from "./document";
-import { itemExportDoc, itemPage } from "./itemexport";
+import { projectBlock } from "../plugins/planner/planblock";
+import { defaultPrint, newPage, paragraph } from "./document";import { itemExportDoc, itemPage } from "./itemexport";
 import { addCard, addComment, boardBlock, newSubtask } from "./kanban";
 import { noteToMarkdown } from "./markdown";
 import { starterProject } from "../plugins/planner/project";

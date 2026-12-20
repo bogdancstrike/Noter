@@ -1,16 +1,13 @@
-import { CONSTRAINT_LABEL, type Project } from "./types";
-import { dayNumber, formatPredecessors, formatResources, isIsoDate, schedule, whenText } from "../plugins/planner/project";
+import { dayNumber, isIsoDate } from "./dates";
 import { escapeXml } from "./xml";
 import type { ZipEntry } from "./docx";
 
 /**
- * A plan as an Excel workbook.
- *
- * Three sheets: the tasks the way Project's own Excel export lays them
- * out, the resources, and the calendar. Dates are real dates, durations
- * real numbers, and the outline is Excel's own row grouping, so a phase
- * folds in Excel the way it does in Project. Written by hand on top of
- * `zip.ts`, like the Word export: SpreadsheetML is a handful of parts.
+ * Excel workbooks, written by hand on top of `zip.ts` like the Word
+ * export: SpreadsheetML is a handful of parts. Dates are real dates,
+ * numbers real numbers, and an outline is Excel's own row grouping.
+ * Tables become sheets here (`tablesXlsxEntries`); the planner plugin
+ * writes a plan's workbook from the same parts (`workbookEntries`).
  */
 
 /** Excel counts days from 30 December 1899; the epoch is day 25569. */
@@ -24,11 +21,11 @@ function columnName(index: number): string {
   return name;
 }
 
-type Cell = { s?: number } & ({ text: string } | { number: number } | { date: string; minutes?: number } | { blank: true });
+export type Cell = { s?: number } & ({ text: string } | { number: number } | { date: string; minutes?: number } | { blank: true });
 
 /** Style ids, in the order `styles()` writes them. */
-const S = { plain: 0, head: 1, date: 2, bold: 3, boldDate: 4, percent: 5, boldPercent: 6, dateTime: 7, boldDateTime: 8, indent: 9 } as const;
-const MAX_INDENT = 8;
+export const S = { plain: 0, head: 1, date: 2, bold: 3, boldDate: 4, percent: 5, boldPercent: 6, dateTime: 7, boldDateTime: 8, indent: 9 } as const;
+export const MAX_INDENT = 8;
 
 function styles(): string {
   const xf = (font: number, fill: number, numFmt: number, extra = "") =>
@@ -66,7 +63,7 @@ function styles(): string {
   );
 }
 
-function indentStyle(level: number, bold: boolean): number {
+export function indentStyle(level: number, bold: boolean): number {
   return S.indent + Math.min(MAX_INDENT - 1, Math.max(0, level - 1)) * 2 + (bold ? 1 : 0);
 }
 
@@ -82,7 +79,7 @@ function cellXml(cell: Cell, ref: string): string {
   return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${escapeXml(cell.text)}</t></is></c>`;
 }
 
-interface Sheet {
+export interface Sheet {
   name: string;
   widths: number[];
   rows: { cells: Cell[]; level?: number }[];
@@ -121,103 +118,9 @@ function definedNames(names: string[]): string {
   return joined ? `<definedNames>${joined}</definedNames>` : "";
 }
 
-const head = (labels: string[]): Cell[] => labels.map((text) => ({ text, s: S.head }));
+export const head = (labels: string[]): Cell[] => labels.map((text) => ({ text, s: S.head }));
 
-/** A plan's workbook, as the parts to zip (bun/xlsx.ts `toXlsx`; the Rust back end for the view). */
-export function projectXlsxEntries(project: Project): ZipEntry[] {
-  const { info } = schedule(project, false);
-  // A date cell, with its time of day when the task has one.
-  const when = (task: Project["tasks"][number], end: boolean, bold: boolean): Cell => {
-    const text = whenText(project, task, end);
-    const match = / (\d{2}):(\d{2})$/.exec(text);
-    const date = end ? task.finish : task.start;
-    if (!match) return { date, s: bold ? S.boldDate : S.date };
-    return { date, minutes: +match[1]! * 60 + +match[2]!, s: bold ? S.boldDateTime : S.dateTime };
-  };
-
-  const tasks: Sheet = {
-    name: "Tasks",
-    header: true,
-    widths: [6, 9, 48, 10, 21, 21, 16, 26, 11, 10, 22, 17, 17, 9, 40],
-    rows: [
-      {
-        cells: head([
-          "ID", "WBS", "Task Name", "Duration (days)", "Start", "Finish", "Predecessors", "Resource Names",
-          "% Complete", "Mode", "Constraint", "Constraint Date", "Deadline", "Critical", "Notes",
-        ]),
-      },
-      ...project.tasks.map((task, i) => {
-        const summary = info[i]!.summary;
-        return {
-          // Excel groups a row under the summary above it by its level.
-          level: task.level - 1,
-          cells: [
-            { number: i + 1 },
-            { text: info[i]!.wbs },
-            { text: task.name, s: indentStyle(task.level, summary) },
-            { number: task.milestone ? 0 : task.duration, s: summary ? S.bold : undefined },
-            when(task, false, summary),
-            when(task, true, summary),
-            { text: formatPredecessors(project, task) },
-            { text: formatResources(project, task) },
-            { number: task.percent / 100, s: summary ? S.boldPercent : S.percent },
-            { text: task.mode === "manual" ? "Manual" : "Auto" },
-            { text: CONSTRAINT_LABEL[task.constraint.type] },
-            task.constraint.date ? { date: task.constraint.date, s: S.date } : { blank: true as const },
-            task.deadline ? { date: task.deadline, s: S.date } : { blank: true as const },
-            { text: info[i]!.late ? "Late" : info[i]!.critical ? "Yes" : "No" },
-            { text: task.notes },
-          ] as Cell[],
-        };
-      }),
-    ],
-  };
-
-  const resources: Sheet = {
-    name: "Resources",
-    header: true,
-    widths: [6, 30, 12, 10, 18, 12],
-    rows: [
-      { cells: head(["ID", "Resource Name", "Type", "Initials", "Group", "Max Units"]) },
-      ...project.resources.map((res, i) => ({
-        cells: [
-          { number: i + 1 },
-          { text: res.name },
-          { text: res.type[0]!.toUpperCase() + res.type.slice(1) },
-          { text: res.initials },
-          { text: res.group },
-          { number: res.maxUnits, s: S.percent },
-        ] as Cell[],
-      })),
-    ],
-  };
-
-  const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const calendar: Sheet = {
-    name: "Calendar",
-    widths: [24, 40],
-    rows: [
-      { cells: [{ text: "Calendar", s: S.head }, { text: project.calendar.name, s: S.head }] },
-      { cells: [{ text: "Project start" }, { date: project.start, s: S.date }] },
-      { cells: [{ text: "Hours per day" }, { number: project.calendar.hoursPerDay }] },
-      {
-        cells: [
-          { text: "Working days" },
-          { text: DAY_NAMES.filter((_, i) => project.calendar.workDays[i]).join(", ") },
-        ],
-      },
-      ...project.calendar.holidays.map((date, i) => ({
-        cells: [{ text: i === 0 ? "Holidays" : "" }, { date, s: S.date }] as Cell[],
-      })),
-      ...project.properties.map((prop) => ({ cells: [{ text: prop.label }, { text: prop.value }] as Cell[] })),
-    ],
-  };
-
-  return workbookEntries([tasks, resources, calendar]);
-}
-
-/** The workbook's parts around its sheets. */
-function workbookEntries(sheets: Sheet[]): ZipEntry[] {
+export function workbookEntries(sheets: Sheet[]): ZipEntry[] {
   return [
     {
       name: "[Content_Types].xml",

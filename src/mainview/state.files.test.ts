@@ -5,10 +5,10 @@
  * the scratch home folder, or to `backend.on` overrides.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { emptyDoc, newPage, paragraph, projectBlock } from "../shared/document";
-import { toMspdi } from "../plugins/planner/mspdi";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { toMspdi } from "../plugins/planner/mspdi";
 import { starterProject } from "../plugins/planner/project";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";

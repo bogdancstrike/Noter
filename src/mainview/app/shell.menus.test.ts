@@ -8,6 +8,7 @@
  * plain buttons.
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { projectBlock } from "../../plugins/planner/planblock";
 import { $, $$, backend, boot, click, key, settle, until } from "../../../test/app";
 import { dialogs, windowCalls } from "../../../test/fakes/electrobun-bun";
 import {
@@ -25,8 +26,7 @@ import {
   toasts,
   topDialog,
 } from "../../../test/helpers/shell";
-import { diagramBlock, paragraph, projectBlock, sequenceBlock, table } from "../../shared/document";
-import { starterProject } from "../../plugins/planner/project";
+import { diagramBlock, paragraph, sequenceBlock, table } from "../../shared/document";import { starterProject } from "../../plugins/planner/project";
 import { settings } from "../settings";
 import { blockRange, blocks, canUndo, currentPage, file, paint, pages, planner, state, studio, tablePick, tabs } from "../state";
 import type { Block } from "../../shared/types";

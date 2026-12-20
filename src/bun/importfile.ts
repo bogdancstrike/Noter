@@ -1,8 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { projectDoc } from "../plugins/planner/planblock";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { paragraph, projectDoc } from "../shared/document";
-import { projectFromRows } from "../plugins/planner/project";
+import { paragraph } from "../shared/document";import { projectFromRows } from "../plugins/planner/project";
 import { escapeHtml } from "../shared/richtext";
 import type { NoterDoc, SaveFormat } from "../shared/types";
 import { noteOf, stemOf } from "./importcommon";

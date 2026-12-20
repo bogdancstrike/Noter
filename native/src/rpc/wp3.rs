@@ -707,14 +707,15 @@ fn export_stem(name: &str) -> String {
     name.to_string()
 }
 
-/// `exportFile`: a side export in a folder; the view rendered it (`rendered`, see shared/rpcshims.ts).
-pub fn export_file(b: &Backend, params: &Value) -> RpcResult {
-    let format = opt_str(params, "format").unwrap_or("");
-    let Some(folder) = picked_folder(b, params) else { return Ok(cancelled_save()) };
-    let title = params.get("doc").and_then(|d| d.get("title")).and_then(Value::as_str).unwrap_or("");
-    let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
-    let stem = export_stem(if !given.is_empty() { given } else if !title.is_empty() { title } else { "note" });
-    let suffix = match format {
+/// The ending of an export's file: a plugin's format says its own (shared/docformats.ts, a plain ".ext"), Noter's are known.
+fn export_suffix(format: &str, extension: Option<&str>) -> String {
+    if let Some(ext) = extension {
+        let plain = ext.len() > 1 && ext.len() <= 16 && ext.starts_with('.') && ext[1..].chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
+        if plain {
+            return ext.to_string();
+        }
+    }
+    match format {
         "html" => ".noter.html",
         "svg" => ".svg",
         "pdf" => ".pdf",
@@ -724,8 +725,19 @@ pub fn export_file(b: &Backend, params: &Value) -> RpcResult {
         "xlsx" => ".xlsx",
         "csv" => ".csv",
         _ => "undefined",
-    };
+    }
+    .to_string()
+}
+
+/// `exportFile`: a side export in a folder; the view rendered it (`rendered`, see shared/rpcshims.ts).
+pub fn export_file(b: &Backend, params: &Value) -> RpcResult {
+    let format = opt_str(params, "format").unwrap_or("");
+    let Some(folder) = picked_folder(b, params) else { return Ok(cancelled_save()) };
+    let title = params.get("doc").and_then(|d| d.get("title")).and_then(Value::as_str).unwrap_or("");
+    let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
+    let stem = export_stem(if !given.is_empty() { given } else if !title.is_empty() { title } else { "note" });
     let rendered = params.get("rendered").cloned().unwrap_or(Value::Null);
+    let suffix = export_suffix(format, rendered.get("extension").and_then(Value::as_str));
     let error = rendered.get("error").and_then(Value::as_str);
     // A preset the view could not check fails before anything is written.
     if rendered.get("stage").and_then(Value::as_str) == Some("preset") {
@@ -910,6 +922,17 @@ mod tests {
         assert_eq!(plan_stem("/x/plan.v2.mpp"), "plan.v2");
         assert_eq!(to_fixed_1(12.25), "12.3");
         assert_eq!(to_fixed_1(13.0), "13.0");
+    }
+
+    #[test]
+    fn an_export_is_named_by_its_format_or_the_ending_its_plugin_gives() {
+        assert_eq!(export_suffix("pdf", None), ".pdf");
+        assert_eq!(export_suffix("mspdi", None), ".xml");
+        assert_eq!(export_suffix("ics", Some(".ics")), ".ics");
+        assert_eq!(export_suffix("mspdi", Some(".xml")), ".xml");
+        // An ending that is not a plain one is not trusted: the known one, or none.
+        assert_eq!(export_suffix("csv", Some("/../x")), ".csv");
+        assert_eq!(export_suffix("odd", Some("")), "undefined");
     }
 
     #[test]

@@ -3,6 +3,13 @@
  * `PluginBlock`): what the printed note, the exports and the word counts
  * need of them, DOM-free.
  *
+ * A plugin may also own a block saved under a top-level kind of its own
+ * (`api.registerBlock({ kind })`): the planner's `"project"` blocks,
+ * whose stored form is older than plugins. Its format is registered
+ * under the kind, and the reader, the printed note, Markdown and Word
+ * ask it here the same way (`blockFormat`); without the plugin such a
+ * block is kept exactly as it was read and prints as a placeholder.
+ *
  * A plugin that registers a block (mainview/plugins/blocks.ts) also
  * registers its *format* here: how the block reads as HTML (the saved
  * file's body, print, PDF), as Markdown and as plain text. Without its
@@ -11,11 +18,27 @@
  * nothing is lost and nothing breaks.
  */
 import { escapeHtml } from "./richtext";
-import type { JsonValue, PluginBlock } from "./types";
+import type { Block, JsonValue, PluginBlock } from "./types";
 import { newId } from "./diagram";
 
+/** A picture of a block that Word needs as a PNG beside its SVG (rasterised in the view; `id` names it). */
+export interface BlockPicture {
+  id: string;
+  svg: string;
+}
+
+/** What a block's Word form is made with (shared/docx.ts), so a plugin's block writes real Word parts. */
+export interface WordParts {
+  /** A drawing as a figure: the SVG, with the PNG rasterised under `id` (see `pictures`). */
+  figure(id: string, svg: string, caption?: string): string;
+  /** A table: the first row a header when `header`; cells are HTML (b, i, a … as the editor writes them). */
+  table(rows: string[][], options?: { header?: boolean; id?: string }): string;
+  /** A paragraph of plain text. */
+  paragraph(text: string, options?: { italic?: boolean; bold?: boolean }): string;
+}
+
 export interface PluginBlockFormat {
-  /** The block type, "<plugin id>.<block id>". */
+  /** The block type, "<plugin id>.<block id>"; or, for a block saved under a kind of its own, that kind ("project"). */
   type: string;
   /** A name for the kind, as menus and placeholders say it ("Callout"). */
   label: string;
@@ -25,6 +48,114 @@ export interface PluginBlockFormat {
   markdown?(block: PluginBlock): string;
   /** The block's words (search, word counts, the fallbacks). Defaults to `block.text`. */
   text?(block: PluginBlock): string;
+}
+
+/** What a block's Markdown form is made with (shared/markdown.ts). */
+export interface MarkdownParts {
+  /** A drawing: kept as an attachment beside the Markdown (a vault export) or inline; returns the Markdown that shows it. */
+  drawing(svg: string, name: string): string;
+  /** A GitHub table; cells are Markdown already (escape them with `cell`). */
+  table(head: string[], rows: string[][]): string;
+  /** Text made safe for a table cell. */
+  cell(text: string): string;
+}
+
+/** The format of a block saved under a top-level kind of a plugin's (`"project"`): its blocks as they are stored. */
+export interface KindBlockFormat {
+  /** The kind, e.g. "project". */
+  type: string;
+  label: string;
+  /** The block as the reader may trust it, from what was read (`id` already checked). Without it the block is kept as read. */
+  normalize?(raw: Record<string, unknown>, id: string): Block;
+  /** The block for the saved file, print and PDF, on a page of the orientation given. */
+  html?(block: Block, page: { orientation: "portrait" | "landscape" }): string;
+  markdown?(block: Block, md: MarkdownParts): string;
+  text?(block: Block): string;
+  /** The block in a Word document, made of Word parts. */
+  docx?(block: Block, word: WordParts): string;
+  /** The drawings Word needs as PNG pictures (each `id` as `figure` is given it). */
+  pictures?(block: Block): BlockPicture[];
+  /** The block as one SVG drawing (File › Export › SVG of a drawing, when it is the one asked for). */
+  svg?(block: Block): string;
+  /** Gives a copy of the block (duplicated, pasted) new ids for its own parts, in place. */
+  renew?(block: Block): void;
+}
+
+/**
+ * Top-level kinds that belong to a plugin. Their blocks are kept exactly
+ * as they were read while their plugin is off (or not installed), and
+ * shown as placeholders; core code never draws or changes them.
+ */
+export const PLUGIN_KINDS: ReadonlyMap<string, { label: string; plugin: string }> = new Map([["project", { label: "Project plan", plugin: "planner" }]]);
+
+const kindFormats = new Map<string, KindBlockFormat>();
+
+/** Registers how a plugin's top-level kind of block reads, prints and exports. */
+export function registerKindFormat(format: KindBlockFormat): () => void {
+  kindFormats.set(format.type, format);
+  for (const listener of listeners) listener();
+  return () => {
+    if (kindFormats.get(format.type) !== format) return;
+    kindFormats.delete(format.type);
+    for (const listener of listeners) listener();
+  };
+}
+
+/** The format registered for a top-level kind (its plugin is on), if any. */
+export function kindFormat(kind: string): KindBlockFormat | undefined {
+  return kindFormats.get(kind);
+}
+
+/** Whether a block is one of a plugin's top-level kinds. */
+export function isPluginKind(block: Pick<Block, "kind">): boolean {
+  return PLUGIN_KINDS.has(block.kind);
+}
+
+/** The words a plugin-kind block carries without its plugin: its caption, else its name. */
+function kindWords(block: Block): string {
+  const raw = block as unknown as Record<string, unknown>;
+  const inner = Object.values(raw).find((value) => value && typeof value === "object" && typeof (value as { name?: unknown }).name === "string") as { name: string } | undefined;
+  const caption = typeof raw.caption === "string" ? raw.caption.trim() : "";
+  return caption || inner?.name?.trim() || "";
+}
+
+/** A name for a plugin kind: its format's label, else the one it is known by. */
+export function kindLabel(kind: string): string {
+  return kindFormats.get(kind)?.label ?? PLUGIN_KINDS.get(kind)?.label ?? kind.replace(/^\w/, (c) => c.toUpperCase());
+}
+
+/** The words of a plugin-kind block. */
+export function kindBlockText(block: Block): string {
+  const format = kindFormats.get(block.kind);
+  if (!format?.text) return kindWords(block);
+  return attempt(() => format.text!(block), () => kindWords(block), block.kind);
+}
+
+/** A plugin-kind block as HTML: its plugin's, else a box with its words naming what it is. */
+export function kindBlockHtml(block: Block, orientation: "portrait" | "landscape" = "portrait"): string {
+  const format = kindFormats.get(block.kind);
+  const label = kindLabel(block.kind);
+  const fallback = () => {
+    const words = kindWords(block);
+    return (
+      `<div class="noter-plugin-block" id="${escapeHtml(block.id)}" data-type="${escapeHtml(block.kind)}">` +
+      `<p class="noter-plugin-block__empty">${escapeHtml(label)}${words ? `: ${escapeHtml(words)}` : ""}</p></div>`
+    );
+  };
+  if (!format?.html) return fallback();
+  return attempt(() => format.html!(block, { orientation }), fallback, block.kind);
+}
+
+/** A plugin-kind block as Markdown: its plugin's, else its words. */
+export function kindBlockMarkdown(block: Block, md: MarkdownParts): string {
+  const format = kindFormats.get(block.kind);
+  const label = kindLabel(block.kind);
+  const fallback = () => {
+    const words = kindWords(block);
+    return `*${label}${words ? `: ${words}` : ""}*`;
+  };
+  if (!format?.markdown) return fallback();
+  return attempt(() => format.markdown!(block, md), fallback, block.kind);
 }
 
 const formats = new Map<string, PluginBlockFormat>();
@@ -64,7 +195,7 @@ export function pluginOfType(type: string): string {
 
 /** A readable name for a type no plugin has registered: "callout.callout" → "Callout". */
 export function typeLabel(type: string): string {
-  const format = formats.get(type);
+  const format = formats.get(type) ?? kindFormats.get(type);
   if (format) return format.label;
   const last = type.slice(type.lastIndexOf(".") + 1) || type || "Plugin block";
   return last.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());

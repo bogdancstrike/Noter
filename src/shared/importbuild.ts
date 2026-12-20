@@ -6,10 +6,9 @@
  * answers (Tauri), and `buildDoc` makes the note with the same factories
  * the Bun process uses, so ids are made the same way (shared/rpcshims.ts).
  */
-import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, projectDoc, quote, table, tableRow } from "./document";
+import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, quote, table, tableRow } from "./document";
 import { docFromHtml } from "./import";
-import { projectFromMspdi } from "../plugins/planner/mspdi";
-import { projectFromCsv, projectFromRows } from "../plugins/planner/project";
+import { missingReader, recipeBuilder } from "./docformats";
 import { escapeHtml } from "./richtext";
 import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "./types";
 import { readBundle, type VaultBundle } from "./vaultread";
@@ -121,12 +120,20 @@ export function buildDoc(recipe: DocRecipe): NoterDoc {
       return noteOf(recipe.name, nativeBlocks(recipe.json, (i) => recipe.pictures?.[i] ?? "").blocks);
     case "text":
       return textNote(recipe.text, recipe.name);
+    // Plans: read by the planner plugin (shared/docformats.ts). Without it
+    // a task list is still a table; a project file says what reads it.
     case "rows":
-      return projectDoc(projectFromRows(recipe.rows, recipe.name, recipe.levels));
     case "csvPlan":
-      return projectDoc(projectFromCsv(recipe.text, recipe.name));
-    case "mspdi":
-      return projectDoc(projectFromMspdi(recipe.xml, recipe.name));
+    case "mspdi": {
+      const build = recipeBuilder(recipe.kind);
+      if (build) return build(recipe);
+      if (recipe.kind === "rows") {
+        const sheet = table(0, 0, "grid");
+        sheet.rows = recipe.rows.map((cells) => tableRow(cells.map(escapeHtml)));
+        return noteOf(recipe.name, [sheet]);
+      }
+      throw new Error(missingReader(recipe.kind));
+    }
     case "html": {
       const doc = docFromHtml(recipe.html, { title: recipe.title });
       if (!doc.pages.length) throw new Error(`${recipe.name} has nothing in it to read.`);

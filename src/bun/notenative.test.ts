@@ -12,6 +12,7 @@
  * Skipped without Rust (the app then reads notes in script).
  */
 import { describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,8 +22,7 @@ import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/notecorp
 import { BASE_OPS, BASE_SCOPES, BASE_VIEWS } from "../shared/bases";
 import { CANVAS_APPSTATE_KEYS } from "../shared/canvas";
 import { emptyDiagram, makeCaption, makeEntity, makeLegend, makeLink, makeNode, makeZone, endpointOn } from "../shared/diagram";
-import { canvasBlock, diagramBlock, emptyDoc, image, newPage, paragraph, projectBlock, sequenceBlock } from "../shared/document";
-import { DEFAULT_COLUMNS } from "../shared/kanban";
+import { canvasBlock, diagramBlock, emptyDoc, image, newPage, paragraph, sequenceBlock } from "../shared/document";import { DEFAULT_COLUMNS } from "../shared/kanban";
 import { NOTE_TEMPLATES, templateSource } from "../shared/notetemplates";
 import { makeRack } from "../shared/rack";
 import { fromHtml, toHtml } from "../shared/serialize";

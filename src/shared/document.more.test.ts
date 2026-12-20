@@ -1,45 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  allDiagrams,
-  baseBlock,
-  blockSummary,
-  canvasBlock,
-  code,
-  contents,
-  countBlocks,
-  cover,
-  coverField,
-  diagramBlock,
-  divider,
-  docWordCount,
-  embedBlock,
-  emptyDoc,
-  findBlock,
-  findDiagram,
-  graphBlock,
-  heading,
-  image,
-  isCanvasPage,
-  list,
-  newBlock,
-  newFolder,
-  pageById,
-  copyBlocks,
-  newCanvasPage,
-  newGraphPage,
-  newPage,
-  pageWordCount,
-  paragraph,
-  projectBlock,
-  projectDoc,
-  quote,
-  sequenceBlock,
-  table,
-  textBlocks,
-  timeline,
-  timelineRow,
-} from "./document";
-import { emptyDiagram, makeCaption, makeEntity, makeNode, makeZone } from "./diagram";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
+import { allDiagrams, baseBlock, blockSummary, canvasBlock, code, contents, countBlocks, cover, coverField, diagramBlock, divider, docWordCount, embedBlock, emptyDoc, findBlock, findDiagram, graphBlock, heading, image, isCanvasPage, list, newBlock, newFolder, pageById, copyBlocks, newCanvasPage, newGraphPage, newPage, pageWordCount, paragraph, quote, sequenceBlock, table, textBlocks, timeline, timelineRow } from "./document";import { emptyDiagram, makeCaption, makeEntity, makeNode, makeZone } from "./diagram";
 import { makeRack, makeRackItem } from "./rack";
 import { emptySequence } from "./sequence";
 import { starterProject } from "../plugins/planner/project";

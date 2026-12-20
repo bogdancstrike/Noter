@@ -1,4 +1,5 @@
 import { isWebAddress } from "../shared/textops";
+import { projectDoc } from "../plugins/planner/planblock";
 import { installRasterArt } from "../shared/iconraster";
 import { RASTER_ART } from "../shared/iconrasterdata";
 import { BrowserView, BrowserWindow, Screen } from "electrobun/bun";
@@ -32,7 +33,6 @@ import {
   readProjectBytes,
   writeProject,
 } from "./projectfiles";
-import { projectDoc } from "../shared/document";
 import { DOCUMENT_EXTENSIONS, importBytes, importMessage, importPath, isImportable, TABLE_EXTENSIONS } from "./importfile";
 import { MIN_WINDOW } from "../shared/windowframe";
 import { takeOpenRequests, watchOpenRequests } from "./openqueue";

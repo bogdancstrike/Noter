@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { emptyDoc, newPage, paragraph, projectBlock } from "../shared/document";
-import { BUILTIN_PRESETS } from "../shared/exportpresets";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { starterProject } from "../plugins/planner/project";
 import { fromHtml } from "../shared/serialize";
 import {

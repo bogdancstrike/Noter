@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { projectDoc } from "../plugins/planner/planblock";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { projectDoc } from "../shared/document";
 import { looksLikeMspdi, projectFromMspdi, toMspdi } from "../plugins/planner/mspdi";
 import { projectFromCsv, projectFromRows, projectToCsv } from "../plugins/planner/project";
 import { readTaskSheet } from "./importsheet";
@@ -183,8 +183,8 @@ export async function openProject(path: string): Promise<NoterDoc> {
  * Writing
  * ------------------------------------------------------------------ */
 
-export { pickProject } from "../shared/exportrender";
-import { pickProject } from "../shared/exportrender";
+export { pickProject } from "../plugins/planner/planblock";
+import { pickProject } from "../plugins/planner/planblock";
 
 export type ProjectFormat = "mspdi" | "xlsx" | "csv";
 

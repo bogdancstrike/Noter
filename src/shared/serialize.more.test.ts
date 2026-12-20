@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { diagramBlock, emptyDoc, newPage, paragraph, projectBlock, sequenceBlock } from "./document";
-import { emptyDiagram, makeNode } from "./diagram";
+import { projectBlock } from "../plugins/planner/planblock";
+import { diagramBlock, emptyDoc, newPage, paragraph, sequenceBlock } from "./document";import { emptyDiagram, makeNode } from "./diagram";
 import { starterProject } from "../plugins/planner/project";
 import { emptySequence } from "./sequence";
+import { normalizeProject } from "../plugins/planner/normalize";
 import {
   DOC_SCRIPT_ID,
   fromHtml,
   isNoterFile,
   normalizeDiagram,
   normalizeDoc,
-  normalizeProject,
   normalizeSequence,
   toHtml,
   toJson,

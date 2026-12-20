@@ -4,9 +4,9 @@
  * and the page its @mention or [[link]] names under it.
  */
 import { afterEach, beforeAll, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { $, backend, boot, settle, until } from "../../test/app";
 import { doc, page } from "../../test/helpers/state-group";
-import { projectBlock } from "../shared/document";
 import { addCard, boardBlock } from "../shared/kanban";
 import { starterProject } from "../plugins/planner/project";
 import { applicableActions } from "./actions";

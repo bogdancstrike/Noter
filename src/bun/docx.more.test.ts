@@ -1,32 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { inflateRawSync } from "node:zlib";
-import {
-  baseBlock,
-  canvasBlock,
-  code,
-  contents,
-  contentsEntry,
-  cover,
-  coverField,
-  diagramBlock,
-  divider,
-  embedBlock,
-  emptyDoc,
-  graphBlock,
-  heading,
-  image,
-  list,
-  newPage,
-  paragraph,
-  projectBlock,
-  quote,
-  sequenceBlock,
-  table,
-  timeline,
-  timelineBar,
-  timelineRow,
-} from "../shared/document";
-import { boardBlock, newCard } from "../shared/kanban";
+import { baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../shared/document";import { boardBlock, newCard } from "../shared/kanban";
 import { starterProject } from "../plugins/planner/project";
 import type { ImageBlock, NoterDoc } from "../shared/types";
 import { pictureSize, toDocx } from "./docx";

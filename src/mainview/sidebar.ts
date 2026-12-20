@@ -32,8 +32,8 @@
  * jump to, as before.
  */
 import { contextContributions } from "./menuregistry";
-import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage, projectBlock } from "../shared/document";
-import { sameNote } from "../shared/itemref";
+import { projectBlock } from "../plugins/planner/planblock";
+import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";import { sameNote } from "../shared/itemref";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
 import { blankProject } from "../plugins/planner/project";
 import { iconSvg } from "../shared/icons";

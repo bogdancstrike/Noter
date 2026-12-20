@@ -16,17 +16,18 @@
  * compared with ids numbered by first appearance.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { diagramBlock, emptyDoc, heading, image, newPage, paragraph, projectBlock, projectDoc, table } from "../shared/document";
-import { docxEntries } from "../shared/docx";
+import { diagramBlock, emptyDoc, heading, image, newPage, paragraph, table } from "../shared/document";import { docxEntries } from "../shared/docx";
 import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { toMspdi } from "../plugins/planner/mspdi";
 import { projectToCsv } from "../plugins/planner/project";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
-import { projectXlsxEntries, tablesXlsxEntries } from "../shared/xlsx";
+import { tablesXlsxEntries } from "../shared/xlsx";
+import { projectXlsxEntries } from "../plugins/planner/planxlsx";
 import { makePdf, PNG } from "../../test/helpers/importfixtures";
 import { parity, rpcNative, snapshot, type CheckOptions, type Parity } from "../../test/helpers/rpcparity";
 import { zip } from "./zip";

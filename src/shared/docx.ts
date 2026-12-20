@@ -1,8 +1,7 @@
 import { findBlock, tableRow } from "./document";
 import { baseText, runBase } from "./bases";
 import { embedPlainLines, embedText, pageTrail } from "./embeds";
-import { ganttPages, projectRasterId, renderGantt } from "../plugins/planner/gantt";
-import { formatDate, formatPredecessors, formatResources, outline } from "../plugins/planner/project";
+import { kindBlockText, kindFormat, kindLabel, type WordParts } from "./pluginblocks";
 import { renderDiagram } from "./render";
 import { sanitizeHtml, TEXT_COLOURS } from "./richtext";
 import { renderSequence } from "./sequence";
@@ -1085,7 +1084,7 @@ class DocxWriter {
         return this.image(block, section);
       case "project":
         this.pendingBookmarks.push(block.id);
-        return this.project(block, section);
+        return this.kindBlock(block, section);
       // Embeds and bases are live views of other pages; Word gets what
       // they show as text (shared/embeds.ts, shared/bases.ts).
       case "embed": {
@@ -1141,41 +1140,26 @@ class DocxWriter {
   }
 
   /**
-   * A plan: the chart as pictures, a page-sized run of rows each, the
-   * same runs the PDF prints, then the task list as a real table that
-   * can be edited and sorted in Word.
+   * A block of a plugin's own kind (a plan): its plugin writes it from
+   * Word parts (pluginblocks.ts `WordParts`); without the plugin, its name.
    */
-  private project(block: ProjectBlock, section: Section): string {
-    const plan = block.project;
-    const charts = ganttPages(plan, 26)
-      .map(([from, to], index) => this.figure(projectRasterId(block.id, index), renderGantt(plan, { rows: [from, to] }).svg, "", section))
-      .join("");
-    const out = outline(plan.tasks);
-    const indent = (level: number) => "\u00a0\u00a0\u00a0".repeat(Math.max(0, level - 1));
-    const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const tasks: TableBlock = {
-      kind: "table",
-      id: `${block.id}-tasks`,
-      header: true,
-      style: "records",
-      rows: [
-        tableRow(["ID", "WBS", "Task", "Duration", "Start", "Finish", "Predecessors", "Resources", "%"]),
-        ...plan.tasks.map((task, i) =>
-          tableRow([
-            String(i + 1),
-            out.wbs[i]!,
-            `${indent(task.level)}${out.summary[i] ? `<b>${escape(task.name)}</b>` : escape(task.name)}`,
-            `${task.milestone ? 0 : task.duration}d`,
-            formatDate(task.start),
-            formatDate(task.finish),
-            formatPredecessors(plan, task),
-            escape(formatResources(plan, task)),
-            `${task.percent}%`,
-          ]),
-        ),
-      ],
-    };
-    return charts + this.table(tasks, section) + (block.caption ? this.p(textRun(block.caption, { italic: true, color: DIM }), {}) : "");
+  private kindBlock(block: Block, section: Section): string {
+    const format = kindFormat(block.kind);
+    if (format?.docx) {
+      const word: WordParts = {
+        figure: (id, svg, caption = "") => this.figure(id, svg, caption, section),
+        table: (rows, options = {}) =>
+          this.table({ kind: "table", id: options.id ?? `${block.id}-table`, header: options.header ?? true, style: "records", rows: rows.map((cells) => tableRow(cells)) }, section),
+        paragraph: (text, options = {}) => this.p(textRun(text, { italic: options.italic, bold: options.bold, ...(options.italic ? { color: DIM } : {}) }), {}),
+      };
+      try {
+        return format.docx(block, word);
+      } catch (error) {
+        console.error(`${block.kind} block: Word export failed`, error);
+      }
+    }
+    const words = kindBlockText(block);
+    return this.p(textRun(`${kindLabel(block.kind)}${words ? `: ${words}` : ""}`, { italic: true, color: DIM }));
   }
 
   /* ------------------------------ sections ---------------------------- */

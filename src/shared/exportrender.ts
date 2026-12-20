@@ -9,13 +9,11 @@
 import { docxEntries, type DocxStyle, type ZipEntry } from "./docx";
 import { applyPreset, EXPORT_FONT_STACK, expandTokens, normalizePreset, tokenContext, type ExportPreset, type PresetSlots, type TokenContext } from "./exportpresets";
 import { presetHtml } from "./exportthemes";
-import { toMspdi } from "../plugins/planner/mspdi";
-import { projectToCsv } from "../plugins/planner/project";
+import { exportFormatSpec, noteFormatSpec, type ExportFormatSpec } from "./docformats";
 import { toBase64 } from "./recolour";
 import { toHtml, toJson, toSvg } from "./serialize";
-import type { ExportFormat, NoterDoc, ProjectBlock } from "./types";
+import type { ExportFormat, NoterDoc } from "./types";
 import { canvasFileText, exportStem, markdownFileText, planMarkdownVault, type VaultWriteOp } from "./vaultwrite";
-import { projectXlsxEntries } from "./xlsx";
 
 /** The formats a preset changes; the others ignore it. */
 export function presetApplies(format: ExportFormat): boolean {
@@ -42,14 +40,6 @@ export function exportPresetDocxStyle(preset: ExportPreset, ctx: TokenContext): 
   };
 }
 
-/** The plan a project export is about: the one named, else the first. */
-export function pickProject(doc: NoterDoc, blockId?: string): ProjectBlock {
-  const plans = doc.pages.flatMap((page) => page.blocks.filter((block): block is ProjectBlock => block.kind === "project"));
-  const found = plans.find((block) => block.id === blockId) ?? plans[0];
-  if (!found) throw new Error("This note has no project plan to write.");
-  return found;
-}
-
 /** The MS Project XML's `<Name>` until the back end knows the file's name (it puts the name in). */
 export const MSPDI_NAME_TOKEN = "@@noter-mspdi-name@@";
 
@@ -57,10 +47,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A plan as MS Project XML, or why not. */
-export function renderMspdi(doc: NoterDoc, blockId?: string): { xml: string } | { error: string } {
+/** A note written in another format it can be saved in (a plan as MS Project XML: docformats.ts), or why not. */
+export function renderNoteFormat(doc: NoterDoc, format: string): { xml: string } | { error: string } {
+  const spec = noteFormatSpec(format);
+  if (!spec) return { error: `Saving as ${format} needs the plugin that writes it: turn it on in Settings › Plugins.` };
   try {
-    return { xml: toMspdi(pickProject(doc, blockId).project, MSPDI_NAME_TOKEN) };
+    return spec.write(doc);
   } catch (error) {
     return { error: errorText(error) };
   }
@@ -83,6 +75,13 @@ export type RenderedExport =
   | { pdf: string; pdfComments?: string; preset?: boolean }
   | { mspdi: string }
   | { error: string; stage: "preset" | "render" };
+
+/** A plugin's export format, rendered, with the file's ending for the back end. */
+function pluginExport(spec: ExportFormatSpec, doc: NoterDoc, targetId?: string): RenderedExport & { extension: string } {
+  const made = spec.render(doc, targetId);
+  if ("entries" in made) return { entries: entriesJson(made.entries), extension: spec.extension };
+  return { ...made, extension: spec.extension };
+}
 
 export function renderExport(params: {
   doc: NoterDoc;
@@ -112,9 +111,10 @@ export function renderExport(params: {
       const pdfComments = toHtml(doc, now, { comments: true });
       return pdfComments === pdf ? { pdf } : { pdf, pdfComments };
     }
-    if (format === "mspdi") return { mspdi: toMspdi(pickProject(doc, diagramId).project, MSPDI_NAME_TOKEN) };
-    if (format === "xlsx") return { entries: entriesJson(projectXlsxEntries(pickProject(doc, diagramId).project)) };
-    if (format === "csv") return { text: `\uFEFF${projectToCsv(pickProject(doc, diagramId).project)}` };
+    // A plugin's format (MS Project XML, Excel, CSV task lists: the planner's).
+    const added = exportFormatSpec(format);
+    if (added) return pluginExport(added, doc, diagramId);
+    if (format === "mspdi" || format === "xlsx" || format === "csv") throw new Error(`Exporting as ${format} needs the Project planner plugin: turn it on in Settings › Plugins.`);
     if (format === "docx") return { entries: entriesJson(docxEntries(doc, { rasters })) };
     return { text: format === "svg" ? toSvg(doc, diagramId) : format === "json" ? toJson(doc) : toHtml(doc) };
   } catch (error) {

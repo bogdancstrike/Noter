@@ -3,7 +3,8 @@
  * runs it too, under Tauri) and zipped here (bun/zip.ts); tables go
  * through the native writer (native/src/xlsx.rs) when it is there.
  */
-import { projectXlsxEntries, tablesXlsxEntries, type TableSheet } from "../shared/xlsx";
+import { tablesXlsxEntries, type TableSheet } from "../shared/xlsx";
+import { projectXlsxEntries } from "../plugins/planner/planxlsx";
 import type { Project } from "../shared/types";
 import { nativeFormat, tryNative } from "./native";
 import { zip } from "./zip";

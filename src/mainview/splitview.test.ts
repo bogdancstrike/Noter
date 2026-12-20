@@ -5,6 +5,7 @@
  * shared/panes.ts.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { newCanvasPage, paragraph } from "../shared/document";
 import { click } from "../../test/app";
 import { backend } from "../../test/fakes/backend";
@@ -26,8 +27,7 @@ import {
   startTabDrag,
 } from "./splitview";
 import { activeNote, edit, file, planner, setPainter, state, studio, tabs } from "./state";
-import { diagramBlock, projectBlock } from "../shared/document";
-
+import { diagramBlock } from "../shared/document";
 ensureHosts();
 
 const host = document.createElement("main");

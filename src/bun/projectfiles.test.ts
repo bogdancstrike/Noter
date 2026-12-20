@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { emptyDoc, newPage, projectBlock, projectDoc } from "../shared/document";
-import { projectFromMspdi, toMspdi } from "../plugins/planner/mspdi";
+import { emptyDoc, newPage } from "../shared/document";import { projectFromMspdi, toMspdi } from "../plugins/planner/mspdi";
 import { formatPredecessors, projectToCsv, schedule, starterProject } from "../plugins/planner/project";
 import { inflateRawSync } from "node:zlib";
 import { dialogFilter } from "./files";

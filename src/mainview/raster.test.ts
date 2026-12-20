@@ -6,8 +6,8 @@
  * it drew.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { canvasBlock, diagramBlock, emptyDoc, graphBlock, image, newPage, paragraph, projectBlock, sequenceBlock } from "../shared/document";
-import { projectRasterId } from "../plugins/planner/gantt";
+import { projectBlock } from "../plugins/planner/planblock";
+import { canvasBlock, diagramBlock, emptyDoc, graphBlock, image, newPage, paragraph, sequenceBlock } from "../shared/document";import { projectRasterId } from "../plugins/planner/gantt";
 import type { NoterDoc } from "../shared/types";
 import { docxRasters, svgToPng } from "./raster";
 

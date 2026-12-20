@@ -1,10 +1,8 @@
-import { pluginBlockHtml } from "./pluginblocks";
+import { kindBlockHtml, pluginBlockHtml } from "./pluginblocks";
 import { canvasMarkup, sanitizeCanvasSvg, svgDataUri } from "./canvas";
 import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage } from "./mdinput";
 import { fieldLabel, runBase } from "./bases";
 import { embedTitle, pageTrail, resolveEmbed, type EmbedResolution } from "./embeds";
-import { ganttPages, renderGantt } from "../plugins/planner/gantt";
-import { projectStats } from "../plugins/planner/project";
 import { renderDiagram } from "./render";
 import { escapeHtml, sanitizeHtml } from "./richtext";
 import { highlightCodeHtml } from "./codehighlight";
@@ -218,37 +216,6 @@ function timelineMarkup(block: TimelineBlock): string {
   );
 }
 
-/* ------------------------------------------------------------------ *
- * Project plans
- *
- * The same chart the planner draws, a page-sized run of rows at a time:
- * a plan of sixty tasks scaled onto one sheet would be unreadable. Each
- * run repeats the dates across the top and is kept whole.
- * ------------------------------------------------------------------ */
-
-/** Rows per printed run, which the sheet's shape decides. */
-const PLAN_ROWS: Record<Orientation, number> = { landscape: 26, portrait: 40 };
-
-function projectMarkup(block: ProjectBlock, orientation: Orientation): string {
-  const project = block.project;
-  const stats = projectStats(project);
-  const runs = ganttPages(project, PLAN_ROWS[orientation], { first: PLAN_ROWS[orientation] - 7 });
-  const charts = runs
-    .map(([from, to]) => `<div class="noter-plan__run">${renderGantt(project, { rows: [from, to] }).svg}</div>`)
-    .join("");
-  const facts =
-    `<p class="noter-plan__facts">${escapeHtml(project.name)} · ${stats.tasks} tasks · ` +
-    `${escapeHtml(stats.start)} → ${escapeHtml(stats.finish)} · ${stats.workdays} working days` +
-    (stats.percent ? ` · ${stats.percent}% complete` : "") +
-    `</p>`;
-  return (
-    `<figure class="noter-figure noter-plan" id="${block.id}">` +
-    facts +
-    charts +
-    (block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "") +
-    `</figure>`
-  );
-}
 
 /* ------------------------------------------------------------------ *
  * Pictures
@@ -425,8 +392,9 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return contentsMarkupBlock(block);
     case "timeline":
       return timelineMarkup(block);
+    // A plugin's own kind (a plan): as its plugin prints it, else a box naming it (pluginblocks.ts).
     case "project":
-      return projectMarkup(block, orientation);
+      return kindBlockHtml(block, orientation);
     case "diagram":
       return (
         `<figure class="noter-figure" id="${block.id}">` +

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { blockItems, diagramElementName, featureName, featureNoun, findItem, itemNoun, withoutItems } from "./blockitems";
-import { canvasBlock, diagramBlock, paragraph, projectBlock } from "./document";
-import { emptyDiagram, makeCaption, makeEntity, makeLegend, makeLink, makeNode, makeZone } from "./diagram";
+import { canvasBlock, diagramBlock, paragraph } from "./document";import { emptyDiagram, makeCaption, makeEntity, makeLegend, makeLink, makeNode, makeZone } from "./diagram";
 import { addCard, boardBlock } from "./kanban";
 import { makeRack } from "./rack";
 import { emptyScene } from "./canvas";

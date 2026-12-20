@@ -26,7 +26,7 @@
 import { sanitizeCanvasSvg } from "./canvas";
 import { emptyDoc } from "./document";
 import { rasterArtFor } from "./iconraster";
-import { renderCanvasExport, renderExport, renderMarkdownExport, renderMspdi } from "./exportrender";
+import { renderCanvasExport, renderExport, renderMarkdownExport, renderNoteFormat } from "./exportrender";
 import { buildDoc, type DocRecipe } from "./importbuild";
 import { safeFileName } from "./markdown";
 import { planFileMoves, planPageRename, type RenameSource } from "./renameplan";
@@ -43,8 +43,8 @@ type Shim = (value: any) => any;
 
 /** A note's page for the Rust writer to put on disk, unless the request is one it does not write a note for. */
 function withPage<P extends { doc: NoterDoc; format?: string }>(params: P): P & { html?: string } {
-  // A plan saved as MS Project XML: the XML, its name left for the back end to put in.
-  return params.format === "mspdi" ? { ...params, mspdi: renderMspdi(params.doc) } : { ...params, html: toHtml(params.doc) };
+  // A note saved in another format (a plan as MS Project XML, docformats.ts): the text, its name left for the back end to put in.
+  return params.format && params.format !== "noter" ? { ...params, mspdi: renderNoteFormat(params.doc, params.format) } : { ...params, html: toHtml(params.doc) };
 }
 
 /** An export's params with what it writes rendered, and the note itself left behind (only its title is read). */

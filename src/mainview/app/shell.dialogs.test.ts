@@ -5,11 +5,11 @@
  * the planner's export hooks, a keymap change, and the explorer command.
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { projectBlock } from "../../plugins/planner/planblock";
 import { $, $$, backend, boot, click, key, settle, type, until } from "../../../test/app";
 import { dialogs } from "../../../test/fakes/electrobun-bun";
 import { button, closeDialogs, closeMenus, dialog, entry, labels, resetShell, toastWith, toasts, topDialog } from "../../../test/helpers/shell";
-import { paragraph, projectBlock } from "../../shared/document";
-import { starterProject } from "../../plugins/planner/project";
+import { paragraph } from "../../shared/document";import { starterProject } from "../../plugins/planner/project";
 import { runCommand } from "../commands";
 import { rebind, resetBinding } from "../keymap";
 import { exportPlanPicture } from "../../plugins/planner/planner";

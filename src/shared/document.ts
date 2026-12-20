@@ -1,11 +1,10 @@
 import { emptyDiagram, newId } from "./diagram";
 import { plainText } from "./richtext";
-import { pluginBlockText, typeLabel } from "./pluginblocks";
+import { isPluginKind, kindBlockText, kindFormat, pluginBlockText, typeLabel } from "./pluginblocks";
 import { canvasText, emptyScene } from "./canvas";
 import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
-import { renameProject, starterProject } from "../plugins/planner/project";
 import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type GraphBlock, type GraphMode, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
 
 /* ------------------------------------------------------------------ *
@@ -182,11 +181,6 @@ export function timeline(columns: string[] = MONTHS): TimelineBlock {
   };
 }
 
-/** A project plan. A new one starts from a small worked plan, as a diagram starts blank. */
-export function projectBlock(project: Project = starterProject(), caption = ""): ProjectBlock {
-  return { kind: "project", id: newId("pj"), caption, project };
-}
-
 /**
  * An embed of a page (`blockId` null) or of one block of it. A new one
  * starts unset and is pointed at its target by a picker.
@@ -216,20 +210,6 @@ export function baseBlock(patch: Partial<Omit<BaseBlock, "kind" | "id">> = {}): 
     boardColumns: [],
     ...patch,
   };
-}
-
-/**
- * A note made from a plan: what opening a project file gives you. One
- * landscape page, since a Gantt chart is wider than it is tall, named
- * after the plan, with the plan's own facts as the caption's place.
- */
-export function projectDoc(project: Project): NoterDoc {
-  const doc = emptyDoc(project.name || "Project");
-  const page = newPage(project.name || "Plan", [projectBlock(project)]);
-  page.orientation = "landscape";
-  page.showTitle = false;
-  doc.pages = [page];
-  return doc;
 }
 
 /** A whiteboard (Excalidraw; shared/canvas.ts). `svg` is filled in the first time it is drawn. */
@@ -297,8 +277,6 @@ export function newBlock(kind: BlockKind): Block {
       return contents();
     case "timeline":
       return timeline();
-    case "project":
-      return projectBlock();
     case "embed":
       return embedBlock();
     case "base":
@@ -387,7 +365,8 @@ export function copyBlocks(blocks: Block[]): Block[] {
     }
     if (block.kind === "diagram") renameDiagram(block.diagram);
     if (block.kind === "sequence") renameSequence(block.sequence);
-    if (block.kind === "project") renameProject(block.project);
+    // A plugin's own kind (a plan) gives its copy's parts new ids itself.
+    if (isPluginKind(block)) kindFormat(block.kind)?.renew?.(block);
     if (block.kind === "board") renameBoard(block);
     // An embed, a base and a graph point at other pages and blocks, not
     // at parts of themselves, so their references are kept as they are.
@@ -544,7 +523,7 @@ export function blockSummary(block: Block): string {
     case "timeline":
       return block.rows.map((row) => row.label).filter(Boolean).slice(0, 6).join(", ");
     case "project":
-      return block.caption || block.project.name;
+      return kindBlockText(block).replace(/\s+/g, " ").trim();
     case "base":
       return block.title;
     case "canvas":

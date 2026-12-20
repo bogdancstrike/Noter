@@ -1,4 +1,5 @@
 import { createTransport } from "./transport";
+import { projectDoc } from "../plugins/planner/planblock";
 import type {
   ListBlock,
   Block,
@@ -19,18 +20,7 @@ import type {
   PageProperty,
 } from "../shared/types";
 import { normalizeProperties } from "../shared/properties";
-import {
-  BLOCK_LABEL,
-  copyBlocks,
-  emptyDoc,
-  findBlock,
-  findDiagram,
-  newBlock,
-  newPage,
-  paragraph,
-  projectDoc,
-} from "../shared/document";
-import { newFolder } from "../shared/document";
+import { BLOCK_LABEL, copyBlocks, emptyDoc, findBlock, findDiagram, newBlock, newPage, paragraph } from "../shared/document";import { newFolder } from "../shared/document";
 import {
   canIndent,
   canOutdent,

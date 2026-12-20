@@ -10,11 +10,11 @@
  * "not ported".
  */
 import { describe, expect, test } from "bun:test";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
 import { mkdirSync, utimesSync, writeFileSync, readdirSync, readFileSync, lstatSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { rpcConstants } from "../../scripts/gen-rpc-constants";
-import { emptyDoc, newPage, paragraph, projectBlock, projectDoc } from "../shared/document";
-import { toHtml } from "../shared/serialize";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { parity, rpcNative, type Parity } from "../../test/helpers/rpcparity";
 
