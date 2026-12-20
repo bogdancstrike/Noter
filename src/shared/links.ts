@@ -151,10 +151,12 @@ function collectPlain(block: Block): string {
 
 /**
  * Turns the first plain mention of `title` in some rich text into a link
- * to the page. Only text outside tags and outside existing links is
- * touched. Returns the markup unchanged when there is no such mention.
+ * to the page (`href`: by default the page of this note; a page of
+ * another note is a `#wiki:Note#Page` link). Only text outside tags and
+ * outside existing links is touched. Returns the markup unchanged when
+ * there is no such mention.
  */
-export function linkMentionInHtml(html: string, page: Pick<DocPage, "id" | "title">): string {
+export function linkMentionInHtml(html: string, page: Pick<DocPage, "id" | "title">, href = `#${page.id}`): string {
   const pattern = titlePattern(page.title);
   if (!pattern) return html;
   const parts = html.split(/(<[^>]+>)/);
@@ -171,17 +173,22 @@ export function linkMentionInHtml(html: string, page: Pick<DocPage, "id" | "titl
     if (!match) continue;
     parts[i] =
       part.slice(0, match.index) +
-      `<a href="#${escapeHtml(page.id)}">${match[0]}</a>` +
+      `<a href="${escapeHtml(href)}">${match[0]}</a>` +
       part.slice(match.index + match[0].length);
     return parts.join("");
   }
   return html;
 }
 
-/** Links an unlinked mention in place. Returns true when the block changed. */
-export function linkMention(block: Block, page: Pick<DocPage, "id" | "title">): boolean {
+/** The href of a link to a page of another note: `[[Note#Page]]`, pending until the workspace resolves it. */
+export function wikiHref(noteTitle: string, pageTitle: string): string {
+  return `#wiki:${encodeURIComponent(`${noteTitle}#${pageTitle}`)}`;
+}
+
+/** Links an unlinked mention in place (`href` as `linkMentionInHtml`). Returns true when the block changed. */
+export function linkMention(block: Block, page: Pick<DocPage, "id" | "title">, href?: string): boolean {
   if (!isMentionable(block)) return false;
-  const next = linkMentionInHtml(block.html, page);
+  const next = linkMentionInHtml(block.html, page, href);
   if (next === block.html) return false;
   block.html = next;
   return true;

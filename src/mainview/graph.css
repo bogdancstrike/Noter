@@ -289,6 +289,8 @@
 }
 
 .graph__swatch--mention,
+.graph__swatch--unlinked,
+.graph__swatch--related,
 .graph__swatch--also {
   width: 16px;
   height: 0;
@@ -298,6 +300,15 @@
 
 .graph__swatch--also {
   border-top: 2px dotted var(--accent);
+}
+
+.graph__swatch--unlinked {
+  border-top-style: dotted;
+}
+
+/* What pages say: a faint long dash (the canvas draws it at a quarter strength). */
+.graph__swatch--related {
+  opacity: 0.55;
 }
 
 .graph__swatch--orphan {

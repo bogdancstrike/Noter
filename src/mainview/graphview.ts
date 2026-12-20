@@ -27,6 +27,8 @@ import { refKey, sameNote, type ItemRef } from "../shared/itemref";
 import type { Snippet } from "../shared/search";
 import type { GraphMode, NoterDoc, WorkspaceOccurrence } from "../shared/types";
 import { indexNote, workspaceGraph as noteGraph, type WorkspaceGraph } from "../shared/workspaceindex";
+import { contentRelations, pageTerms, similarity, type ContentPage } from "../shared/kbcontent";
+import { docUnits, isCommentUnit } from "../shared/search";
 import type { TextHit } from "../shared/workspacequery";
 import { h, menuAt, menuIsOpen, toast, viewClose, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
@@ -144,6 +146,10 @@ interface Prefs {
   mentions: boolean;
   /** Boards, plans, diagrams and drawings as nodes of their own (the Links layout). */
   blocks: boolean;
+  /** What pages say (the Links layout): pages related by content, at least `relatedMin` alike, and unlinked mentions. */
+  related: boolean;
+  relatedMin: number;
+  unlinked: boolean;
   orphans: Orphans;
   arrows: boolean;
   /** Labels fade in from this zoom: −3 (always) … 3 (only close up). */
@@ -170,6 +176,9 @@ const DEFAULT_PREFS: Prefs = {
   links: true,
   mentions: true,
   blocks: false,
+  related: false,
+  relatedMin: 0.2,
+  unlinked: false,
   orphans: "show",
   arrows: false,
   textFade: 0,
@@ -217,6 +226,9 @@ function storedPrefs(): Prefs {
     links: bool("links", DEFAULT_PREFS.links),
     mentions: bool("mentions", DEFAULT_PREFS.mentions),
     blocks: bool("blocks", DEFAULT_PREFS.blocks),
+    related: bool("related", DEFAULT_PREFS.related),
+    relatedMin: num("relatedMin", DEFAULT_PREFS.relatedMin, 0.1, 0.9),
+    unlinked: bool("unlinked", DEFAULT_PREFS.unlinked),
     orphans: raw.orphans === "hide" || raw.orphans === "only" ? raw.orphans : "show",
     arrows: bool("arrows", DEFAULT_PREFS.arrows),
     textFade: num("textFade", DEFAULT_PREFS.textFade, -3, 3),
@@ -245,6 +257,9 @@ function storePrefs(): void {
     links: settings.links,
     mentions: settings.mentions,
     blocks: settings.blocks,
+    related: settings.related,
+    relatedMin: settings.relatedMin,
+    unlinked: settings.unlinked,
     orphans: settings.orphans,
     arrows: settings.arrows,
     textFade: settings.textFade,
@@ -353,7 +368,9 @@ function openPageNodeId(pageId: string | null = state.pageId): string | null {
 function indexQuery(): { key: string; refs: ItemRef[]; depth: number } {
   const refs = source === "chosen" ? chosenRefs : [];
   const depth = source === "chosen" ? reach : 0;
-  return { key: JSON.stringify([source, refs.map(refKey), depth, settings.mode, settings.blocks]), refs, depth };
+  // What pages say is asked for only when shown (the strength is a filter here, not part of the query).
+  const content = settings.mode === "links" ? [settings.related, settings.unlinked] : [false, false];
+  return { key: JSON.stringify([source, refs.map(refKey), depth, settings.mode, settings.blocks, ...content]), refs, depth };
 }
 
 export function graphOpen(): boolean {
@@ -387,6 +404,8 @@ const REST: Record<EdgeKind, [number, number]> = {
   tagtree: [0.75, 0.8],
   also: [0.9, 0.25],
   item: [0.6, 0.6],
+  related: [1.3, 0.15],
+  unlinked: [1.1, 0.35],
 };
 
 
@@ -427,6 +446,9 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
       pinned,
       communities,
       blocks: settings.blocks,
+      related: settings.related,
+      relatedMin: settings.relatedMin,
+      unlinked: settings.unlinked,
     });
   }
   const doc = state.doc;
@@ -540,6 +562,7 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
     if (edge.kind === "link" && settings.links) edges.push(edge);
     if (edge.kind === "mention" && settings.mentions) edges.push(edge);
   }
+  if (mode === "links" && (settings.related || settings.unlinked)) edges.push(...noteContentEdges(doc, pageEdges));
   let treeItems: TreeItem[] | null = null;
   let untagged = false;
   if (mode === "links" && settings.tree) {
@@ -679,6 +702,47 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
     pageCount: nodes.filter((node) => node.kind === "page").length,
     tagCount: nodes.filter((node) => node.kind === "tag").length,
   };
+}
+
+/**
+ * What the open note's pages say ("This note" scope; `shared/kbcontent.ts`
+ * over the note alone): pages related by content (at least the strength
+ * set), and unlinked mentions, leaving out pairs a link already joins.
+ */
+function noteContentEdges(doc: NoterDoc, linked: readonly RawEdge[]): RawEdge[] {
+  const byPage = new Map<string, { titles: string[]; body: string[] }>();
+  for (const unit of docUnits(doc)) {
+    if (isCommentUnit(unit)) continue;
+    let page = byPage.get(unit.pageId);
+    if (!page) byPage.set(unit.pageId, (page = { titles: [], body: [] }));
+    (unit.kind === "title" ? page.titles : page.body).push(unit.text);
+  }
+  const at = new Map(doc.pages.map((page, index) => [page.id, index]));
+  const pages: ContentPage[] = doc.pages.map((page) => {
+    const text = byPage.get(page.id);
+    return { title: page.title || "Untitled page", terms: text ? pageTerms(text.titles, text.body) : null, body: () => text?.body ?? [] };
+  });
+  const pairs = linked.filter((edge) => at.has(edge.from) && at.has(edge.to));
+  const content = contentRelations(pages, { from: pairs.map((edge) => at.get(edge.from)!), to: pairs.map((edge) => at.get(edge.to)!) });
+  const out: RawEdge[] = [];
+  if (settings.related) {
+    const seen = new Set<string>();
+    const { from, to, score } = content.related;
+    for (let i = 0; i < from.length; i += 1) {
+      const a = doc.pages[from[i]!]!.id;
+      const b = doc.pages[to[i]!]!.id;
+      const pair = a < b ? `${a}|${b}` : `${b}|${a}`;
+      const weight = similarity(score[i]!);
+      if (seen.has(pair) || weight < settings.relatedMin) continue;
+      seen.add(pair);
+      out.push({ from: a, to: b, kind: "related", weight });
+    }
+  }
+  if (settings.unlinked) {
+    const { from, to, count } = content.mentions;
+    for (let i = 0; i < from.length; i += 1) out.push({ from: doc.pages[from[i]!]!.id, to: doc.pages[to[i]!]!.id, kind: "unlinked", weight: count[i]! });
+  }
+  return out;
 }
 
 /** Puts each page in its first matching group's colour; the rest keep their project's. */
@@ -908,7 +972,7 @@ export function openGraph(options: GraphOptions = {}): void {
     rebuild(true);
   });
 
-  const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions" | "arrows" | "blocks", hint: string, relayout = true) => {
+  const checkbox = (label: string, key: "tree" | "tags" | "links" | "mentions" | "arrows" | "blocks" | "related" | "unlinked", hint: string, relayout = true) => {
     const input = h("input", { type: "checkbox" }) as HTMLInputElement;
     input.checked = settings[key];
     input.addEventListener("change", () => {
@@ -920,9 +984,16 @@ export function openGraph(options: GraphOptions = {}): void {
     return h("label.graph__field", { title: hint }, input, label);
   };
   const treeBox = checkbox("Tree edges", "tree", "Draw each page's line to its parent page, faintly");
-  const tagsBox = checkbox("Tags", "tags", "Show tags as squares, tied to the pages that carry them");
+  const tagsBox = checkbox("Tags as nodes", "tags", "Show tags as squares, tied to the pages that carry them");
   const linksBox = checkbox("Links", "links", "Draw links between pages (solid lines)");
   const mentionsBox = checkbox("Mentions", "mentions", "Draw @-mentions between pages (dashed lines)");
+  const unlinkedBox = checkbox("Unlinked mentions", "unlinked", "Draw a dotted line from a page whose text names another page's title without linking it (Links layout)");
+  const relatedBox = checkbox("Related by content", "related", "Draw a faint long-dashed line between pages that share distinctive words (Links layout; the strength below sets how alike)");
+  const relatedStrength = slider("Related strength", "How alike two pages must be to draw their line: the cosine similarity of their key terms", 0.1, 0.9, 0.05, () => settings.relatedMin, (value) => {
+    settings.relatedMin = value;
+    persist();
+    rebuild(true);
+  }, (value) => value.toFixed(2));
   const arrowsBox = checkbox("Arrows", "arrows", "Show which way each link points", false);
   const blocksBox = checkbox("Boards and plans", "blocks", "Show boards, plans, diagrams and drawings as diamonds, tied to their page and to the pages their cards, tasks and shapes link to (Links layout)");
 
@@ -1148,6 +1219,8 @@ export function openGraph(options: GraphOptions = {}): void {
       depthWrap,
       reachSlider.el,
       h("div.graph__panelrow", {}, linksBox, mentionsBox),
+      h("div.graph__panelrow", {}, unlinkedBox, relatedBox),
+      relatedStrength.el,
       h("div.graph__panelrow", {}, tagsBox, treeBox),
       h("div.graph__panelrow", {}, blocksBox),
       orphanWrap,
@@ -1703,7 +1776,7 @@ export function openGraph(options: GraphOptions = {}): void {
 
   /* ---- drawing ---- */
   const isShown = (index: number) => !revealed || revealed[index] === 1;
-  const DASH: Partial<Record<EdgeKind, number[]>> = { mention: [5, 3], tree: [3, 3], also: [1, 4], item: [2, 2] };
+  const DASH: Partial<Record<EdgeKind, number[]>> = { mention: [5, 3], tree: [3, 3], also: [1, 4], item: [2, 2], related: [8, 5], unlinked: [1.5, 3] };
 
   /** `roundRect`, where the engine has it (older WebKitGTK does not). */
   const roundRect = (x: number, y: number, w: number, hgt: number, radius: number) => {
@@ -1759,7 +1832,7 @@ export function openGraph(options: GraphOptions = {}): void {
       }
       for (const [kind, edges] of byKind) {
         const tagLine = kind === "tag" || kind === "tagtree" || kind === "also";
-        let alpha = kind === "tree" || kind === "item" ? 0.25 : kind === "tagtree" ? 0.6 : tagLine ? 0.4 : 0.5;
+        let alpha = kind === "tree" || kind === "item" || kind === "related" ? 0.25 : kind === "tagtree" ? 0.6 : tagLine ? 0.4 : 0.5;
         if (finding) alpha *= 0.6;
         if (focusing) alpha = hot ? 0.95 : alpha * dimmed;
         ctx.globalAlpha = alpha;
@@ -2506,6 +2579,10 @@ export function openGraph(options: GraphOptions = {}): void {
       const into = pagesOnly(linesOf("link", "in", node.id));
       const mentions = linesOf("mention", "out", node.id);
       const mentionedBy = linesOf("mention", "in", node.id);
+      const names = linesOf("unlinked", "out", node.id);
+      const namedBy = linesOf("unlinked", "in", node.id);
+      // Related is the same either way round.
+      const related = [...linesOf("related", "out", node.id), ...linesOf("related", "in", node.id)];
       const tagsOf = data.edges.filter((edge) => (edge.kind === "tag" || edge.kind === "also") && edge.to === node.id && edge.from !== UNTAGGED_ID).map((edge) => byIdName.get(edge.from) ?? edge.from);
       return h(
         "li.graph__item",
@@ -2522,6 +2599,9 @@ export function openGraph(options: GraphOptions = {}): void {
         into.length ? h("p.graph__links", {}, h("span", { text: "Linked from: " }), ...joined(into)) : null,
         mentions.length ? h("p.graph__links", {}, h("span", { text: "Mentions: " }), ...joined(mentions)) : null,
         mentionedBy.length ? h("p.graph__links", {}, h("span", { text: "Mentioned by: " }), ...joined(mentionedBy)) : null,
+        names.length ? h("p.graph__links", {}, h("span", { text: "Names without a link: " }), ...joined(names)) : null,
+        namedBy.length ? h("p.graph__links", {}, h("span", { text: "Named without a link by: " }), ...joined(namedBy)) : null,
+        related.length ? h("p.graph__links", {}, h("span", { text: "Related by content: " }), ...joined(related)) : null,
       );
     });
     list.replaceChildren(h("ul.graph__items", { "aria-label": "Pages, tags and their links" }, ...items));
@@ -2544,6 +2624,8 @@ export function openGraph(options: GraphOptions = {}): void {
     const keys: HTMLElement[] = [];
     if (data.tagCount) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--tag", { "aria-hidden": "true" }), "Tag"));
     if (data.edges.some((edge) => edge.kind === "mention")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--mention", { "aria-hidden": "true" }), "@-mention"));
+    if (data.edges.some((edge) => edge.kind === "unlinked")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--unlinked", { "aria-hidden": "true" }), "Unlinked mention"));
+    if (data.edges.some((edge) => edge.kind === "related")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--related", { "aria-hidden": "true" }), "Related by content"));
     if (data.nodes.some((node) => node.kind === "block")) keys.push(h("li", {}, h("span", { text: "◆", "aria-hidden": "true" }), " Board, plan or drawing"));
     if (data.edges.some((edge) => edge.kind === "also")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--also", { "aria-hidden": "true" }), "Also tagged"));
     if (data.nodes.some((node) => node.orphan && node.kind === "page")) keys.push(h("li", {}, h("span.graph__swatch.graph__swatch--orphan", { "aria-hidden": "true" }), "Orphan (no links)"));
@@ -2575,7 +2657,17 @@ export function openGraph(options: GraphOptions = {}): void {
   async function loadIndexed(query: ReturnType<typeof indexQuery>, relayout: boolean): Promise<void> {
     loading = query.key;
     try {
-      const graph = await workspaceGraph({ refs: query.refs, depth: query.depth, mode: settings.mode, tags: true, tree: true, blocks: settings.blocks });
+      const content = settings.mode === "links";
+      const graph = await workspaceGraph({
+        refs: query.refs,
+        depth: query.depth,
+        mode: settings.mode,
+        tags: true,
+        tree: true,
+        blocks: settings.blocks,
+        related: content && settings.related,
+        unlinked: content && settings.unlinked,
+      });
       if (!overlay || loading !== query.key) return;
       indexed = { key: query.key, graph };
       loading = null;
@@ -2643,11 +2735,16 @@ export function openGraph(options: GraphOptions = {}): void {
     depthWrap.hidden = !settings.local;
     tagsBox.hidden = settings.mode !== "links";
     treeBox.hidden = settings.mode !== "links";
+    unlinkedBox.hidden = settings.mode !== "links";
+    relatedBox.hidden = settings.mode !== "links";
+    relatedStrength.el.hidden = settings.mode !== "links" || !settings.related;
     orphanWrap.title =
       settings.mode === "tags" || settings.mode === "tagtree" ? "Orphans here are pages with no tag" : "Orphans are pages no link or mention touches";
 
     const links = data.edges.filter((edge) => edge.kind === "link").length;
     const mentions = data.edges.filter((edge) => edge.kind === "mention").length;
+    const unlinked = data.edges.filter((edge) => edge.kind === "unlinked").length;
+    const related = data.edges.filter((edge) => edge.kind === "related").length;
     const noteCount = source === "note" ? 0 : new Set(data.nodes.map((node) => node.project).filter(Boolean)).size;
     count.textContent = [
       ...(noteCount > 1 && !communities ? [plural(noteCount, "note")] : []),
@@ -2655,6 +2752,8 @@ export function openGraph(options: GraphOptions = {}): void {
       ...(data.tagCount ? [plural(data.tagCount, "tag")] : []),
       plural(links, "link"),
       ...(mentions ? [plural(mentions, "mention")] : []),
+      ...(unlinked ? [plural(unlinked, "unlinked mention")] : []),
+      ...(related ? [`${related} related`] : []),
     ].join(" · ");
     canvas.setAttribute("aria-label", `A ${MODES.find((mode) => mode.id === settings.mode)!.label.toLowerCase()} graph of ${count.textContent}. The List button shows it as a list.`);
     const waiting = source !== "note" && indexed?.key !== indexQuery().key;

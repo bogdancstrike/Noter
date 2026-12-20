@@ -13,6 +13,7 @@
  * surrogate), which the caller searches in script over units it reads
  * back (`units`).
  */
+import type { ContentRelations } from "../shared/kbcontent";
 import { snippetIn, type SearchOptions, type SearchUnit, type Snippet } from "../shared/search";
 import { native } from "./native";
 
@@ -41,7 +42,23 @@ interface RawStore {
   readMarkdown?(paths: string[]): { notes: string[]; slots: Uint32Array };
   textSearch?(words: string[], slots: Uint32Array, scopeAt?: Uint32Array | null, scopePages?: string[] | null): { pages: Uint32Array; pageIds: string[]; blockIds: string[]; hasBlock: Uint8Array; windows: string[] } | null;
   loadShard(path: string, token: number): Uint32Array | null;
+  kbContent?(slots: Uint32Array, pageIds: string, titles: string, from: Uint32Array, to: Uint32Array): RawContent | null;
+  kbReasons?(a: number, b: number): string[];
+  kbContentStats?(): number[];
 }
+
+interface RawContent {
+  relFrom: Uint32Array;
+  relTo: Uint32Array;
+  relScore: Uint32Array;
+  menFrom: Uint32Array;
+  menTo: Uint32Array;
+  menCount: Uint32Array;
+  counted: number;
+}
+
+/** A page with no text in the store (`kbContent`'s slots). */
+export const NO_SLOT = 0xffffffff;
 
 /** One hit: the note (its place in the slots searched), the unit's page, block and kind, its matches and snippet. */
 export interface NativeHit {
@@ -210,6 +227,35 @@ export class NativeSearch {
   /** Writes the units of the notes in `slots` to a shard's units file. */
   saveShard(path: string, token: number, slots: Uint32Array): boolean {
     return this.raw.saveShard(path, token, slots);
+  }
+
+  /**
+   * The knowledge base's content relations (native/src/kbtext.rs) of the
+   * pages given by their note's slot (NO_SLOT: no text here) and page id,
+   * with their titles, the pairs `from`–`to` being linked already: what
+   * `shared/kbcontent.ts` `contentRelations` gives, its reasons from this
+   * store's last build. Null with a module built before it could, or for
+   * ids or titles holding a NUL.
+   */
+  contentRelations(slots: Uint32Array, pageIds: readonly string[], titles: readonly string[], from: Uint32Array, to: Uint32Array): (ContentRelations & { counted: number }) | null {
+    if (!this.raw.kbContent || !this.raw.kbReasons) return null;
+    if (pageIds.some((id) => id.includes("\0")) || titles.some((title) => title.includes("\0") || !title.isWellFormed())) return null;
+    const raw = this.raw.kbContent(slots, pageIds.join("\0"), titles.join("\0"), from, to);
+    if (!raw) return null;
+    const reasons = this.raw.kbReasons.bind(this.raw);
+    return {
+      pages: slots.length,
+      related: { from: raw.relFrom, to: raw.relTo, score: raw.relScore },
+      mentions: { from: raw.menFrom, to: raw.menTo, count: raw.menCount },
+      reasons: (a, b) => reasons(a, b),
+      counted: raw.counted,
+    };
+  }
+
+  /** The content relations' memory: notes counted, terms, bytes (benchmarks). */
+  contentStats(): { notes: number; terms: number; bytes: number } | null {
+    const raw = this.raw.kbContentStats?.();
+    return raw ? { notes: raw[0]!, terms: raw[1]!, bytes: raw[2]! } : null;
   }
 
   /** Reads a shard's units file back: the notes' new slots, in order, or null. */

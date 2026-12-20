@@ -78,6 +78,7 @@ import type { GraphNode } from "./links";
 import { levelOf } from "./pagetree";
 import { plainText } from "./richtext";
 import { blockItems, featureName, featureNoun, withoutItems } from "./blockitems";
+import { similarity, type ContentRelations } from "./kbcontent";
 import { docUnits, isCommentUnit, valueTexts, words as wordsOf, type SearchUnit } from "./search";
 import { pageTags, tagAncestors, tagParent } from "./tags";
 import type { Block, DocPage, GraphMode, NoterDoc, PageProperty } from "./types";
@@ -1057,8 +1058,13 @@ export function scopePages(source: readonly NoteEntry[] | Workspace, refs: reado
  * The graph
  * ------------------------------------------------------------------ */
 
-/** The same edge kinds the graph view draws (graphview.ts `EdgeKind`, less its tree-only "also"). */
-export type WorkspaceEdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "item";
+/**
+ * The same edge kinds the graph view draws (graphview.ts `EdgeKind`, less
+ * its tree-only "also"). "related" and "unlinked" are what pages say
+ * (`shared/kbcontent.ts`): pages related by content, and a page whose
+ * text names another's title without a link.
+ */
+export type WorkspaceEdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "item" | "related" | "unlinked";
 
 /**
  * A node, shaped like the graph view's `SimNode` before layout (no x, y,
@@ -1098,6 +1104,8 @@ export interface WorkspaceEdge {
   from: string;
   to: string;
   kind: WorkspaceEdgeKind;
+  /** A "related" edge's similarity (0–1), an "unlinked" one's count of mentions. */
+  weight?: number;
 }
 
 export interface WorkspaceGraphOptions {
@@ -1119,6 +1127,10 @@ export interface WorkspaceGraphOptions {
    * its cards, tasks or shapes link to. Default false.
    */
   blocks?: boolean;
+  /** Pages related by content, among the kept pages ("related" edges, each pair once; needs `content`). Default false. */
+  related?: boolean;
+  /** Unlinked mentions among the kept pages ("unlinked" edges, from the page whose text names the other; needs `content`). Default false. */
+  unlinked?: boolean;
 }
 
 /** A block node's id: the `refKey` of its block ref. */
@@ -1151,7 +1163,7 @@ function dayTime(day: string | undefined): number {
  * direction, across notes); the links, mentions and page-tree edges
  * among those pages; and their tags.
  */
-export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options: WorkspaceGraphOptions): WorkspaceGraph {
+export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options: WorkspaceGraphOptions, content?: ContentRelations | null): WorkspaceGraph {
   const ws = asWorkspace(source);
   const mode = options.mode ?? "links";
   const depth = Math.max(0, Math.min(5, Math.floor(options.depth ?? 0)));
@@ -1206,6 +1218,28 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
     edges.push({ from: c.ids[f]!, to: c.ids[t]!, kind: c.kind[i] ? "mention" : "link" });
     degreeOf[f]! += 1;
     degreeOf[t]! += 1;
+  }
+  // What pages say (found by the caller over this very workspace: the same page numbers).
+  if (content && content.pages === c.ids.length) {
+    if (options.related) {
+      const seen = new Set<number>();
+      const { from, to, score } = content.related;
+      for (let i = 0; i < from.length; i += 1) {
+        const f = from[i]!;
+        const t = to[i]!;
+        if (!keepSite[f] || !keepSite[t]) continue;
+        const pair = f < t ? f * 0x100000000 + t : t * 0x100000000 + f;
+        if (seen.has(pair)) continue;
+        seen.add(pair);
+        edges.push({ from: c.ids[f]!, to: c.ids[t]!, kind: "related", weight: Math.round(similarity(score[i]!) * 1000) / 1000 });
+      }
+    }
+    if (options.unlinked) {
+      const { from, to, count } = content.mentions;
+      for (let i = 0; i < from.length; i += 1) {
+        if (keepSite[from[i]!] && keepSite[to[i]!]) edges.push({ from: c.ids[from[i]!]!, to: c.ids[to[i]!]!, kind: "unlinked", weight: count[i]! });
+      }
+    }
   }
   if (withTree) {
     for (const k of keptSites) {
