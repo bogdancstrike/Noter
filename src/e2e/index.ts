@@ -10,6 +10,7 @@ import "./scenarios/uitour";
 import "./scenarios/platform";
 import "./scenarios/rows-features";
 import "./scenarios/rows-explorer";
+import "./scenarios/open-notes";
 import "./scenarios/rows-editor";
 import "./scenarios/rows-shell";
 import "./scenarios/rows-writing";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { spotFor, TAIL_SLACK, type SpotRow } from "./writespot";
+import { spotFor, type SpotRow } from "./writespot";
 
 const row = (id: string, kind: string, top: number, bottom: number, empty = false): SpotRow => ({ id, kind, top, bottom, empty });
 
@@ -35,11 +35,19 @@ describe("spotFor: where a click on the page's blank space writes", () => {
     expect(spotFor(both, 38)).toEqual({ focus: "f", at: "start" });
   });
 
-  test("below the last block: its end when it is text and the click is close, else a new paragraph", () => {
-    expect(spotFor([row("p", "paragraph", 0, 20)], 20 + TAIL_SLACK)).toEqual({ focus: "p", at: "end" });
-    expect(spotFor([row("p", "paragraph", 0, 20)], 21 + TAIL_SLACK)).toEqual({ insertAt: 1 });
+  test("below the last block, however far: the end of its last line when it is running text (as in Sublime), else a new paragraph", () => {
+    expect(spotFor([row("p", "paragraph", 0, 20)], 30)).toEqual({ focus: "p", at: "end" });
+    expect(spotFor([row("p", "paragraph", 0, 20)], 900)).toEqual({ focus: "p", at: "end" });
+    expect(spotFor([row("h", "heading", 0, 30)], 600)).toEqual({ focus: "h", at: "end" });
+    expect(spotFor([row("q", "quote", 0, 30)], 600)).toEqual({ focus: "q", at: "end" });
     expect(spotFor([row("c", "code", 0, 100)], 105)).toEqual({ insertAt: 1 });
     expect(spotFor([row("e", "paragraph", 0, 20, true)], 400)).toEqual({ focus: "e", at: "end" });
+  });
+
+  test("below a last list: a new paragraph after it, the way out of the list; an empty paragraph after it is reused", () => {
+    expect(spotFor([row("p", "paragraph", 0, 20), row("l", "list", 30, 90)], 95)).toEqual({ insertAt: 2 });
+    expect(spotFor([row("p", "paragraph", 0, 20), row("l", "list", 30, 90)], 700)).toEqual({ insertAt: 2 });
+    expect(spotFor([row("l", "list", 0, 90), row("e", "paragraph", 100, 120, true)], 700)).toEqual({ focus: "e", at: "end" });
   });
 
   test("a heading and a list are text too", () => {

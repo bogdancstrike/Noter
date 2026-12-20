@@ -1853,12 +1853,12 @@ function canWriteAt(event: MouseEvent): boolean {
   const target = event.target as Element;
   const sheet = target.closest<HTMLElement>(".sheet");
   if (!sheet || !host.contains(sheet)) return false;
-  // Only blank space: not the title area, the footer, the links, or a control.
-  if (target.closest(".sheet__head, .sheet__append, .links, button, input, select, textarea, a, [contenteditable]")) return false;
+  // Only blank space: not the title area, the links, or a control (the
+  // footer's buttons are controls; the space around and below them is the
+  // page's end, where a click goes to the last line, as in Sublime).
+  if (target.closest(".sheet__head, .links, button, input, select, textarea, a, [contenteditable]")) return false;
   const head = sheet.querySelector(".sheet__head")?.getBoundingClientRect();
   if (head && head.height > 0 && event.clientY < head.bottom) return false;
-  const append = sheet.querySelector(".sheet__append")?.getBoundingClientRect();
-  if (append && append.height > 0 && event.clientY > append.top) return false;
   return true;
 }
 
