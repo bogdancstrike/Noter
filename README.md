@@ -37,7 +37,7 @@
 
 ---
 
-![The Payments platform project in Noter: the explorer with vault folders, notes, pages and headings on the left; the overview page with links, @mentions, a status table with coloured tags and a milestone timeline](docs/screenshots/overview.png)
+![Noter with the Payments platform project open: the explorer on the left (vault folders, the open note's directories, pages and the page's headings); the overview page in the middle with links to other pages, @mentions, #tags, a status table with coloured tags and a milestone timeline; review comments on the right, each anchored to the highlighted words it is about](docs/screenshots/hero.png)
 
 ## Why Noter
 
