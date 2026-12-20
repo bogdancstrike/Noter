@@ -26,7 +26,7 @@ import {
   forgetLastClick,
 } from "../../../test/helpers/explorer";
 import { refreshVault } from "../vaultview";
-import { allNotes, state, tabs } from "../state";
+import { allNotes, paint, state, tabs } from "../state";
 import { clearSelection, selection } from "../selection";
 
 let root = "";
@@ -77,6 +77,16 @@ describe("the tree", () => {
     expect(heading().getAttribute("aria-expanded")).toBe("true");
     expect($$(".explorer__open [data-session]", explorer()).length).toBeGreaterThan(0);
     expect(localStorage.getItem("noter.explorer.openNotesFolded")).toBe("0");
+  });
+
+  test("a repaint keeps where Open notes was scrolled (each draws a new group)", async () => {
+    const group = () => $(".explorer__open", explorer());
+    const first = group();
+    first.scrollTop = 37;
+    paint("sidebar");
+    await settle();
+    expect(group()).not.toBe(first);
+    expect(group().scrollTop).toBe(37);
   });
 
   test("shows the open note, then the vault's group with its folders and files", () => {
@@ -198,7 +208,8 @@ describe("listing states", () => {
     // Right-click on the empty part does nothing without a vault.
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     $(".vault__tree").dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+    // No menu of ours (and not the web page's either: the window drops that, index.ts).
+    expect(document.querySelector(".pop")).toBeNull();
     // "Choose a folder…" asks for one; cancelled, nothing changes.
     backend.on("pickFolder", () => ({ path: null }));
     click($(".vault__pick"));
@@ -314,8 +325,20 @@ describe("the keyboard", () => {
     expect(document.activeElement).toBe(rows.at(-1)!);
     key("Home", {}, document.activeElement);
     expect(document.activeElement).toBe(rows[0]!);
-    key("ArrowDown", {}, document.activeElement);
+    // A key's move asks for the focus ring (WebKit leaves it off when script moves the focus).
+    const asked: (FocusOptions | undefined)[] = [];
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+      asked.push(options);
+      return focus.call(this, options);
+    };
+    try {
+      key("ArrowDown", {}, document.activeElement);
+    } finally {
+      HTMLElement.prototype.focus = focus;
+    }
     expect(document.activeElement).toBe(rows[1]!);
+    expect(asked.at(-1)).toMatchObject({ focusVisible: true });
     // Modifier keys are not the tree's.
     expect(key("ArrowDown", { ctrl: true }, document.activeElement)).toBe(true);
     // A key the tree has no use for is left alone.

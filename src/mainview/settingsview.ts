@@ -209,7 +209,10 @@ function newTemplateDialog(close: () => void): void {
       await editTemplate(result.path, title, close);
     };
     name.addEventListener("keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Enter") void accept();
+      if ((event as KeyboardEvent).key !== "Enter") return;
+      // Spent here: the button the focus goes back to must not get it.
+      event.preventDefault();
+      void accept();
     });
     return [
       h(

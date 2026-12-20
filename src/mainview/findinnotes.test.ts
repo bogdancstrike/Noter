@@ -336,10 +336,18 @@ test("the file mask leaves files out", async () => {
   await searched();
   expect($$(".fin__group").some((group) => group.textContent!.includes("Old"))).toBe(false);
   expect(backend.callsTo("searchLibrary").at(-1).mask).toBeTruthy();
-  // Enter in the mask opens the active result.
+  // Enter in the mask searches with it, at once; it never opens a hit.
   type(mask, "");
+  const before = backend.callsTo("searchLibrary").length;
+  key("Enter", {}, mask);
+  expect($(".fin__input")).toBeTruthy();
   await settle(1);
   await searched();
+  expect(backend.callsTo("searchLibrary").length).toBeGreaterThan(before);
+  expect(backend.callsTo("searchLibrary").at(-1).mask).toBeFalsy();
+  key("Enter", {}, mask);
+  await settle(1);
+  expect(document.querySelector(".fin__input")).toBeTruthy();
 });
 
 test("Find in these…: the These items scope searches only the given pages", async () => {

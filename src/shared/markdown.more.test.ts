@@ -187,6 +187,12 @@ describe("writing inline text", () => {
     expect(inlineMd('<a href="https://a.b/c d"></a>', ctx, { br: " " })).toBe("[https://a.b/c d](<https://a.b/c d>)");
   });
 
+  test("a lone no-break space the editor left between words is a plain space; a run of them stays", () => {
+    expect(inlineMd("Deep&nbsp;<b>words</b> here.", ctx, { br: " " })).toBe("Deep **words** here.");
+    expect(inlineMd("a\u00a0b", ctx, { br: " " })).toBe("a b");
+    expect(inlineMd("a&nbsp;&nbsp;&nbsp;b", ctx, { br: " " })).toBe("a\u00a0\u00a0\u00a0b");
+  });
+
   test("code, spans and entities", () => {
     expect(inlineMd("<code>a`b</code>", ctx, { br: " " })).toBe("``a`b``");
     expect(inlineMd("<code>`x</code>", ctx, { br: " " })).toBe("`` `x ``");

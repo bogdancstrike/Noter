@@ -380,7 +380,18 @@ async function handle(request: Request): Promise<unknown> {
           await sleep(60);
         }
       }
-      await sleep(request.hold ?? 60);
+      // WebKitGTK answers drag motion one move at a time and can miss the
+      // last one: a hand never stops dead, so nudge a pixel and back while
+      // holding, and the page hears where the pointer ended. Sideways, so
+      // the nudge never crosses a row's top or bottom edge.
+      // Just before letting go, so a page that changed under a still
+      // pointer (a folded page opening) hears it again too.
+      const hold = request.hold ?? 60;
+      await sleep(Math.max(0, hold - 80));
+      for (const dx of [1, 0]) {
+        moveTo([toX + dx, toY]);
+        await sleep(40);
+      }
       button(1, false);
       break;
     }
@@ -437,6 +448,7 @@ async function handle(request: Request): Promise<unknown> {
  */
 export function handleE2EMessage(msg: string): boolean {
   if (!e2eEnabled() || !msg.startsWith("E2E ")) return false;
+  if (watching) watchdog();
   let request: Request;
   try {
     request = JSON.parse(msg.slice(4)) as Request;
@@ -473,8 +485,20 @@ export function startE2E(window: BrowserWindow): void {
   window.webview.on("dom-ready", () => setTimeout(inject, 1000));
   setTimeout(inject, 8000);
   setTimeout(inject, 20000);
+  watchdog();
+}
+
+/**
+ * Gives up when the scenarios have sent nothing for NOTER_E2E_TIMEOUT
+ * seconds (no bundle ran, or a scenario hangs). Every request starts the
+ * wait again: the whole suite runs far longer than any one silence, and a
+ * fixed limit from the start cut a healthy full run off half way.
+ */
+let watching: ReturnType<typeof setTimeout> | null = null;
+function watchdog(): void {
+  if (watching) clearTimeout(watching);
   const limit = Number(process.env.NOTER_E2E_TIMEOUT || 900) * 1000;
-  setTimeout(() => {
+  watching = setTimeout(() => {
     console.log('E2E-DONE {"passed":0,"failed":1,"timeout":true}');
     process.exit(2);
   }, limit);

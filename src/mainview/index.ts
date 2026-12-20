@@ -1388,7 +1388,9 @@ async function saveAsDialog(): Promise<boolean> {
     "Save note as",
     `${safeName(state.doc.title)}${extension}`,
     async (dir, name, type) => {
-      await file.saveAs(dir, name, type === "mspdi" ? "mspdi" : "noter");
+      // A new file in the folder: the explorer lists it (it is read again
+      // only now and then otherwise, or when the window comes to the front).
+      if (await file.saveAs(dir, name, type === "mspdi" ? "mspdi" : "noter")) void refreshVault();
     },
     hasPlan
       ? {
@@ -2055,8 +2057,10 @@ document.addEventListener("keydown", (event) => {
   const mod = event.metaKey || event.ctrlKey;
   const inText = typing();
 
-  // Ctrl-Tab walks the open notes wherever the caret is.
-  if (event.key === "Tab" && mod) {
+  // Ctrl-Tab walks the open notes wherever the caret is. (With Shift too,
+  // GTK sends ISO_Left_Tab, which WebKitGTK names "Unidentified": the
+  // physical key still says Tab.)
+  if ((event.key === "Tab" || event.code === "Tab") && mod) {
     event.preventDefault();
     tabs.step(event.shiftKey ? -1 : 1);
     return;
@@ -2215,6 +2219,17 @@ document.addEventListener("keydown", (event) => {
 /** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
 const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
 
+// Right-clicking where no menu of ours answers showed WebKit's own page
+// menu (Back, Forward, Reload, Inspect Element): Reload would start the
+// app over. A text field keeps the browser's menu (cut, copy, paste,
+// spelling); everything else gets nothing rather than the web page's.
+window.addEventListener("contextmenu", (event) => {
+  if (event.defaultPrevented) return;
+  const target = event.target as Element | null;
+  if (target?.closest?.("input, textarea, [contenteditable]:not([contenteditable=false])")) return;
+  event.preventDefault();
+});
+
 // Back from a file manager or a terminal: the folder may have changed on
 // disk, so the explorer reads it again (it otherwise reads it only when
 // the sidebar is drawn, and then at most every few seconds).
@@ -2222,6 +2237,9 @@ window.addEventListener("focus", () => void refreshVault());
 // …and while it is in front, the folders the explorer shows are watched (vaultwatch.ts).
 startVaultWatch();
 window.addEventListener("dragover", (event) => event.preventDefault());
+// WebKit takes a newly entered element's answer from dragenter, not from a
+// dragover after it: a drop let go just after crossing into it would be lost.
+window.addEventListener("dragenter", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();
   const dropped = [...(event.dataTransfer?.files ?? [])];

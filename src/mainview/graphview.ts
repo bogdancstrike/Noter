@@ -831,6 +831,9 @@ export function openGraph(options: GraphOptions = {}): void {
     chosenRefs = [...options.refs];
   } else if (options.scope) source = options.scope;
   else if (options.pageIds || options.local) source = "note";
+  // Opened afresh (Ctrl G, View › Graph view) with nothing chosen: the open
+  // note, not the pages an earlier "Knowledge graph from these" was made from.
+  else if (source === "chosen") source = "note";
   if (source === "chosen" && !chosenRefs.length) source = "note";
   if (options.reach !== undefined) reach = clamp(Math.round(options.reach), 0, 3);
   if (options.communities?.length) {
@@ -2743,6 +2746,7 @@ export function openGraph(options: GraphOptions = {}): void {
 
     const links = data.edges.filter((edge) => edge.kind === "link").length;
     const mentions = data.edges.filter((edge) => edge.kind === "mention").length;
+    const blockCount = data.nodes.filter((node) => node.kind === "block").length;
     const unlinked = data.edges.filter((edge) => edge.kind === "unlinked").length;
     const related = data.edges.filter((edge) => edge.kind === "related").length;
     const noteCount = source === "note" ? 0 : new Set(data.nodes.map((node) => node.project).filter(Boolean)).size;
@@ -2750,6 +2754,8 @@ export function openGraph(options: GraphOptions = {}): void {
       ...(noteCount > 1 && !communities ? [plural(noteCount, "note")] : []),
       plural(data.pageCount, "page"),
       ...(data.tagCount ? [plural(data.tagCount, "tag")] : []),
+      // Boards, plans, diagrams and drawings, when Display › Boards and plans draws them.
+      ...(blockCount ? [blockCount === 1 ? "1 board or drawing" : `${blockCount} boards and drawings`] : []),
       plural(links, "link"),
       ...(mentions ? [plural(mentions, "mention")] : []),
       ...(unlinked ? [plural(unlinked, "unlinked mention")] : []),

@@ -31,21 +31,25 @@ const openRow = (label: string) => openRows().find((row) => row.querySelector(".
 
 /** Closes a note from its row; an unsaved one is discarded (the native Save / Discard / Cancel question). */
 async function closeRow(t: T, row: HTMLElement): Promise<void> {
-  const label = row.querySelector(".vault__label")?.textContent?.trim() ?? "";
-  await t.hover(row);
+  // By its note, not its label: many notes are called "Untitled note".
+  const session = row.dataset.session ?? "";
+  const live = () => document.querySelector<HTMLElement>(`#sidebar .vault__row[data-session="${session}"]`) ?? row;
+  await t.hover(live());
   await sleep(150);
   // The row as it is now: hovering can redraw the list.
-  const now = (label && openRow(label)) || row;
-  if (now.querySelector(".vault__dirty")) await t.answerDialogs([{ button: 1 }]);
-  const button = now.querySelector<HTMLElement>(".vault__close")!;
-  await t.click(button);
-  await sleep(250);
+  const now = live();
+  if (now.querySelector(".vault__dirty") || now.classList.contains("is-dirty")) await t.answerDialogs([{ button: 1 }]);
+  const button = now.querySelector<HTMLElement>(".vault__close");
+  // The close button shows on hover; a middle click on the row closes it as well.
+  if (button && visible(button)) await t.click(button);
+  else await t.click(now, { button: "middle" });
+  await t.waitFor(() => !document.querySelector(`#sidebar .vault__row[data-session="${session}"]`) || null, 3000, "the note closed");
 }
 
 /** Closes every note the earlier scenarios left, keeping the one blank note. */
 async function closeEverything(t: T): Promise<void> {
   await t.escape(2);
-  for (let i = 0; i < 40 && openRows().length > 1; i += 1) await closeRow(t, openRows()[0]!);
+  for (let i = 0; i < 120 && openRows().length > 1; i += 1) await closeRow(t, openRows()[0]!);
 }
 
 scenario("Open notes: every open note is listed (vault ones too) and each closes; closing them all leaves one blank note, listed and in front", async (t) => {
@@ -74,9 +78,11 @@ scenario("Open notes: every open note is listed (vault ones too) and each closes
   const fresh = openRows().find((row) => row.classList.contains("vault__row--on"))!;
   t.expect(!!fresh && fresh !== openRow("ON Vault note"), "the new note is the one in front");
   const freshLabel = fresh.querySelector(".vault__label")?.textContent?.trim() ?? "";
+  const freshSession = fresh.dataset.session ?? "";
   await closeRow(t, fresh);
   await t.waitFor(() => (openRows().length === before - 1 && /text of the vault note/.test(sheetText())) || null, 4000, `the new note closed, the vault note in front (${openLabels().join(", ")})`);
-  t.expect(!openLabels().includes(freshLabel) || freshLabel === "ON Vault note", `the closed note is gone from the list (${openLabels().join(", ")})`);
+  // By its note: the blank one left open may be called "Untitled note" too.
+  t.expect(!document.querySelector(`#sidebar .vault__row[data-session="${freshSession}"]`), `the closed note is gone from the list (${freshLabel}; ${openLabels().join(", ")})`);
   t.expect(openRow("ON Vault note")?.classList.contains("vault__row--on") ?? false, "the vault note's row is the one marked in front");
   t.expect(openRows().length === tabCount(), `still one row per open note (${openRows().length} rows, ${tabCount()} tabs)`);
 

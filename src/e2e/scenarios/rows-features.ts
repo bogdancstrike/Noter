@@ -15,8 +15,11 @@ import { freshParagraph } from "./helpers";
 const all = <E extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): E[] => [...root.querySelectorAll<E>(selector)].filter(visible);
 
 /** The first visible element of `selector` whose text is `text` (or matches it). */
-const byText = (selector: string, text: string | RegExp, root: ParentNode = document) => () =>
-  all(selector, root).find((el) => (typeof text === "string" ? el.textContent?.trim() === text : text.test(el.textContent ?? "")));
+/** The element with this text; a visible one first (a view closed earlier can leave a hidden twin behind). */
+const byText = (selector: string, text: string | RegExp, root: ParentNode = document) => () => {
+  const matches = all(selector, root).filter((el) => (typeof text === "string" ? el.textContent?.trim() === text : text.test(el.textContent ?? "")));
+  return matches.find(visible) ?? matches[0];
+};
 
 /** A safe place to click: the status bar (gives the app the keyboard back from a frame). */
 async function home(t: T): Promise<void> {
@@ -274,12 +277,12 @@ scenario("Row 50: Go to page (Ctrl P), heading (Ctrl R), vault file (Ctrl Alt P)
   await t.type("SELECT 1;");
   await sleep(300);
   await command(t, "Highlight as SQL", "Highlight as SQL");
-  // The language is a field on the block (its value, not its text).
-  const languageOf = (el: HTMLElement) => {
-    const field = el.querySelector<HTMLInputElement | HTMLSelectElement>("input[placeholder=language], select, [aria-label*=anguage]");
-    return (field && "value" in field ? field.value : "") || el.getAttribute("data-lang") || "";
+  // The block's language field (an input, a select or a label) says SQL.
+  const language = (el: HTMLElement) => {
+    const field = el.querySelector<HTMLElement>("input, select, .code__lang, [aria-label*=anguage]");
+    return (field as HTMLInputElement | null)?.value || field?.textContent || el.getAttribute("data-lang") || "";
   };
-  await t.waitFor(() => all(".sheet .blk--code").find((el) => /^sql$/i.test(languageOf(el))), 3000, "the code block highlighted as SQL");
+  await t.waitFor(() => all(".sheet .blk--code").find((el) => /^sql$/i.test(language(el).trim())), 3000, `the code block highlighted as SQL (${all(".sheet .blk--code").map(language).join(", ")})`);
 });
 
 /* ------------------------------------------------------------------ *
@@ -399,7 +402,10 @@ scenario("Row 17: a Decision log base: grouped by status, search, filter, sort, 
   await t.click(await t.waitFor(byText(".modal button", "+ Add a filter"), 2000));
   const fieldPick = await t.waitFor(() => all<HTMLSelectElement>(".modal select[aria-label=Field]")[0], 2000, "the Field select");
   fieldPick.focus();
-  for (let i = 0; i < 12 && fieldPick.isConnected && fieldPick.value !== "status"; i++) await t.key("Down");
+  // Typing a field's name picks it (↓ on a closed select opens WebKitGTK's own popup list instead).
+  await t.type("status");
+  await t.waitFor(() => all<HTMLSelectElement>(".modal select[aria-label=Field]")[0]?.value === "status" || null, 2000, `status picked (${all<HTMLSelectElement>(".modal select[aria-label=Field]")[0]?.value})`);
+  await sleep(200);
   const valueBox = await t.waitFor(() => all<HTMLInputElement>(".modal input.bfil__value")[0], 2000);
   t.equal(all<HTMLSelectElement>(".modal select[aria-label=Field]")[0]?.value, "status", "filter on status");
   await t.click(valueBox);
@@ -491,10 +497,19 @@ scenario("Row 64: a Kanban board: add cards, drag between columns, card detail w
   await t.type("design, backend");
   await t.key("Tab");
   await sleep(300);
-  // A deadline, typed into the date field (month, day, year).
+  // A deadline, typed into the date field (month, day, year). A click opens
+  // WebKitGTK's own calendar popover, which takes the keys (a day is picked
+  // there with the pointer); the keyboard reaches the field itself, as Shift
+  // Tab back from Labels would. WebKitGTK's field does not move on to the
+  // next part by itself after two digits: → does.
   const date = await t.waitFor(".kbd input.kbd__date", 2000);
-  await t.click(date);
-  await t.type("12312026");
+  (date as HTMLInputElement).focus();
+  await sleep(150);
+  for (const part of ["12", "Right", "31", "Right", "2026"]) {
+    if (part === "Right") await t.key("Right");
+    else await t.type(part);
+    await sleep(60);
+  }
   await t.key("Tab");
   await sleep(300);
   t.log(`deadline field: ${(date as HTMLInputElement).value}`);
@@ -526,10 +541,13 @@ scenario("Row 80: tab menu › Close all asks about each unsaved note in turn; C
   await t.type("second unsaved");
   await sleep(600);
   const tabs = () => all("#tabs [role=tab]");
-  const unsaved = () => tabs().filter((tab) => /unsaved changes/.test(tab.getAttribute("aria-label") ?? ""));
+  // The open notes as the explorer lists them: the tab bar hides itself
+  // when one note is left, so it cannot count the last one.
+  const notes = () => all("#sidebar .vault__row[data-session]");
+  const unsaved = () => notes().filter((row) => row.classList.contains("is-dirty"));
   await t.waitFor(() => unsaved().length >= 2 || null, 3000, "two unsaved notes");
   const dirty = unsaved().length;
-  const total = tabs().length;
+  const total = notes().length;
   t.log(`tabs: ${tabs().map((tab) => tab.getAttribute("aria-label")).join(" | ")}`);
   await t.rightClick(tabs()[0]!);
   await t.waitFor(() => t.menu(), 2000, "the tab's menu");
@@ -544,12 +562,12 @@ scenario("Row 80: tab menu › Close all asks about each unsaved note in turn; C
   t.log(`asked: ${asked.map((dialog) => `${dialog.message} [${dialog.detail}] ${dialog.buttons.join("/")}`).join(" ; ")}`);
   t.equal(asked.length, 2, "asked twice: once per unsaved note, until Cancel");
   t.expect(asked.every((dialog) => /^Save this note before closing/.test(dialog.message)) && asked[0]!.buttons.join() === "Save,Discard,Cancel", "Save / Discard / Cancel");
-  t.expect(tabs().length >= 2 && tabs().length < total, `the notes after Cancel stay open (${tabs().length} of ${total})`);
+  t.expect(notes().length >= 1 && notes().length < total && unsaved().length === dirty - 1, `the notes after Cancel stay open (${notes().length} of ${total})`);
   // File › Close all notes: Discard for each one left.
   await t.answerDialogs(Array.from({ length: dirty - 1 }, () => ({ button: 1 })));
   await barMenu(t, "File");
   await t.click(await t.waitFor(menuItem("Close all notes"), 2000));
-  await t.waitFor(() => tabs().length === 0 || null, 4000, "every note closed");
+  await t.waitFor(() => (tabs().length === 0 && notes().length === 1 && !unsaved().length) || null, 4000, "every note closed");
   const second = await t.dialogs();
   t.equal(second.length, dirty - 1, "asked once for each unsaved note left");
   // One empty note is left.
@@ -764,11 +782,27 @@ scenario("Row 72: knowledge graph: node menu, double-click local graph, Shift-cl
   await t.waitFor(() => pagesShown() < whole || null, 3000, `the local graph (${graphCount()})`);
   await t.click(await t.waitFor(byText(".graph__bar button", "All"), 2000));
   await t.waitFor(() => pagesShown() === whole || null, 3000, "All again");
-  // Shift-click two nodes: picked; their menu makes a graph page.
+  // Shift-click two nodes: picked; their menu makes a graph page. (Network is
+  // still picked from the right-click and the double-click: Shift-click
+  // would take it out, so Escape lets go of the picks first.)
+  const status = () => document.querySelector(".graph__sr[role=status]")?.textContent ?? "";
+  // (Escape lets go of one thing at a time: the panel of where a page is
+  // mentioned first, then the picks. The picks are the shared Selection,
+  // whose bar the explorer shows.)
+  const picksShown = () => [...document.querySelectorAll<HTMLElement>(".selbar")].some((bar) => visible(bar) && /selected/.test(bar.textContent ?? ""));
+  for (let i = 0; i < 2 && picksShown(); i++) {
+    canvas.focus();
+    await t.key("Escape");
+    await sleep(250);
+  }
+  await t.waitFor(() => !picksShown() || null, 2000, "the picks let go");
+  t.expect(document.querySelector(".graph__canvas"), "the graph still open");
   const a = await centreOn(t, "Overview");
   await t.click(a, { mods: ["shift"] });
+  await t.waitFor(() => /^1 selected/.test(status()) || null, 2000, `Overview picked (${status()})`);
   const b = await centreOn(t, "Network");
   await t.click(b, { mods: ["shift"] });
+  await t.waitFor(() => /^2 selected/.test(status()) || null, 2000, `two picked (${status()})`);
   await t.click(b, { button: "right" });
   await t.waitFor(() => t.menu(), 2000, "the picked nodes' menu");
   const bulk = menuLabels(t);
@@ -792,8 +826,10 @@ scenario("Row 72: knowledge graph: node menu, double-click local graph, Shift-cl
   await t.key("Right");
   await t.key("Right");
   await t.waitFor(() => slider.value !== was || null, 2000, "the slider to move");
-  // Animate: the timelapse runs.
-  const animate = await t.waitFor(byText("#graph-display button", "Animate"), 2000);
+  // Animate (in the Display section): the timelapse runs.
+  const displaySection = all("#graph-display details").find((el) => /^Display/.test(el.querySelector("summary")?.textContent?.trim() ?? ""));
+  if (displaySection && !(displaySection as HTMLDetailsElement).open) await t.click(displaySection.querySelector("summary")!);
+  const animate = await t.waitFor(() => { const el = byText("#graph-display button", "Animate")(); return el && visible(el) ? el : null; }, 2000, "Animate");
   await t.click(animate);
   await t.waitFor(() => animate.getAttribute("aria-pressed") === "true" || null, 2000, "Animate running");
   await t.shot("row72-animate");
@@ -961,8 +997,12 @@ scenario("Row 87: diagram studio: drag a shape onto the canvas, click to add, do
   // A click adds one at the middle of the view.
   await t.click(all("#palette button.shape")[1]!);
   await t.waitFor(() => studioShapes().length === start + 2 || null, 3000, "a clicked shape added");
-  // A double-click on empty canvas adds a box there.
-  await t.click([Math.round(canvas.left + canvas.width * 0.75), Math.round(canvas.top + canvas.height * 0.8)], { double: true });
+  // A double-click on the empty page (the drawing's white sheet, #scene) adds a box there.
+  const scene = document.querySelector<SVGSVGElement>("#scene")!.getBoundingClientRect();
+  const left = Math.max(scene.left, canvas.left);
+  const right = Math.min(scene.right, canvas.right);
+  const bottom = Math.min(scene.bottom, canvas.bottom);
+  await t.click([Math.round(left + (right - left) * 0.8), Math.round(bottom - 40)], { double: true });
   await t.waitFor(() => studioShapes().length === start + 3 || null, 3000, "a double-click adds a box");
   await t.escape(1);
   await sleep(300);
@@ -1006,7 +1046,7 @@ scenario("Row 87: diagram studio: drag a shape onto the canvas, click to add, do
   await t.shot("row87-studio");
   await closeStudio(t);
   // The page shows the new shapes.
-  await t.waitFor(() => all("#doc .dgm__canvas [data-id], #doc .dgm svg [data-id]").length >= start + 3 || null, 3000, "the shapes on the page");
+  await t.waitFor(() => all("#doc .dgm__canvas g.el, #doc .dgm__canvas [data-id]").length >= start + 3 || null, 3000, "the shapes on the page");
 });
 
 /* ------------------------------------------------------------------ *
@@ -1335,23 +1375,25 @@ const codeText = (content: HTMLElement) => [...content.querySelectorAll(".cm-lin
 scenario("Row 91: built-in plugins at work: sort lines, evaluate, smart quotes, regex replace after a prompt, extract to a page", async (t) => {
   await onePane(t);
   // Lines: Sort lines on the code block the caret is in.
-  const code = await codeBlock(t, "banana\napple\ncherry");
+  await codeBlock(t, "banana\napple\ncherry");
+  // A command draws the block again: the fields are looked up each time.
+  const code = () => all(".sheet .blk--code .cm-content").at(-1) ?? document.body;
+  const para = () => all(".sheet .blk--paragraph [contenteditable]").at(-1) ?? document.body;
   await command(t, "Sort lines (A", "Sort lines (A");
-  // The sort repaints the block: read the code block on the page now, not the one typed into.
-  const lastCode = () => (code.isConnected ? code : all(".sheet .blk--code .cm-content").at(-1)) ?? code;
-  await t.waitFor(() => codeText(lastCode()) === "apple\nbanana\ncherry" || null, 3000, "the lines sorted");
+  await t.waitFor(() => codeText(code()) === "apple\nbanana\ncherry" || null, 3000, `sorted (${codeText(code())})`);
   // Calculator: the selection evaluated.
   let field = await freshParagraph(t);
   await t.type("2+3*4");
   await selectAllIn(t, field);
   await command(t, "Evaluate selection", "Evaluate selection");
-  await t.waitFor(() => (field.textContent ?? "").trim() === "14" || null, 3000, `evaluated (${field.textContent})`);
+  await t.waitFor(() => (para().textContent ?? "").trim() === "14" || null, 3000, `evaluated (${para().textContent})`);
   // Typography: smart quotes.
   field = await freshParagraph(t);
   await t.type('She said "hi"');
   await selectAllIn(t, field);
-  await command(t, "smart quotes", "smart quotes"); // "→" has no X key to type
-  await t.waitFor(() => /“hi”/.test(field.textContent ?? "") || null, 3000, `smart quotes (${field.textContent})`);
+  // (→ cannot be typed on the test keyboard: the words find it.)
+  await command(t, "straight smart quotes", "smart quotes");
+  await t.waitFor(() => /“hi”/.test(para().textContent ?? "") || null, 3000, `smart quotes (${para().textContent})`);
   // Regex: two prompts, then only the selected words change.
   field = await freshParagraph(t);
   await t.type("cat bat rat");
@@ -1372,7 +1414,7 @@ scenario("Row 91: built-in plugins at work: sort lines, evaluate, smart quotes, 
   await sleep(200);
   await t.key("ctrl+a");
   await t.type("o\n");
-  await t.waitFor(() => (field.textContent ?? "").trim() === "cat bot rat" || null, 3000, `only the selection changed (${field.textContent})`);
+  await t.waitFor(() => (para().textContent ?? "").trim() === "cat bot rat" || null, 3000, `only the selection changed (${para().textContent})`);
   // Note refactor: the selection becomes a page of its own, a link left behind.
   field = await freshParagraph(t);
   await t.type("Retry budget");
@@ -1423,10 +1465,20 @@ scenario("Row 79: planner: right-click menus on rows, headers, bars and the empt
     const b = bar.getBoundingClientRect();
     t.expect((await menuOf([Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)], "a bar")).length >= 3, "the bar's menu");
   } else t.log("no bar in view");
+  // The task's details (opened with the task) take the room under the sheet: closed first.
+  const details = all("#planner button").find((el) => el.textContent?.trim() === "Details" && el.getAttribute("aria-pressed") === "true");
+  if (details) {
+    await t.click(details);
+    await sleep(300);
+  }
   const last = planRows().at(-1)!.getBoundingClientRect();
   const sheet = document.querySelector<HTMLElement>("#planner [role=grid], #planner .pl-sheet") ?? planRows()[0]!.parentElement!;
   const below = Math.min(sheet.getBoundingClientRect().bottom - 10, last.bottom + 60);
-  if (below > last.bottom + 8) t.expect((await menuOf([Math.round(last.left + 80), Math.round(below)], "the empty sheet")).length >= 1, "the empty sheet's menu");
+  // Only where the point is the sheet's own empty part (the details panel may fill the rest).
+  const spot: [number, number] = [Math.round(last.left + 80), Math.round(below)];
+  const under = document.elementFromPoint(...spot);
+  if (below > last.bottom + 8 && under && sheet.contains(under) && !under.closest(".pl-row")) t.expect((await menuOf(spot, "the empty sheet")).length >= 1, "the empty sheet's menu");
+  else t.log(`no empty sheet in view under the rows (${under?.className})`);
   // Drag a task onto the middle of another: it goes inside it.
   const leaves = planRows().filter((row) => !row.classList.contains("pl-row--summary") && row.getAttribute("aria-level") !== "1");
   const moved = leaves[0]!.dataset.task!;
@@ -1484,6 +1536,10 @@ function inFrame(frame: HTMLElement, fx: number, fy: number): [number, number] {
 scenario("Row 34: a canvas block: draw shapes, an arrow and text in Excalidraw; the picture on the page; export PNG, SVG, HTML, PDF", async (t) => {
   await onePane(t);
   await freshParagraph(t);
+  // A line of words first: a page that is nothing but one drawing is a canvas page (the whole area), not a block on a page.
+  await t.type("The checkout sketch");
+  await t.key("Return");
+  await sleep(200);
   await slash(t, "Canvas");
   await t.click(await t.waitFor(byText("#doc button", /Open canvas/), 4000, "Open canvas"));
   const frame = (await t.waitFor("iframe.canvas-frame", 10000)) as HTMLIFrameElement;
@@ -1632,7 +1688,10 @@ scenario("Row 85: one explorer (notes › pages › headings), one Selection wit
   t.expect(!all("#sidebar [role=tab]").some((el) => /^(Pages|Files)$/.test(el.textContent?.trim() ?? "")), "no Pages/Files tabs");
   const headings = all("#sidebar .tree__row").filter((row) => !row.hasAttribute("data-page") || row.matches("[data-heading], .tree__row--heading"));
   t.log(`explorer: ${all("#sidebar .vault__row, #sidebar .tree__row").slice(0, 12).map((el) => el.textContent?.trim().slice(0, 24)).join(" | ")}`);
-  t.expect(all("#sidebar .tree__row").some((row) => /A datacentre, as it is built/.test(row.textContent ?? "")), "the open page's headings in the tree");
+  // The headings show under the open page while the head's "Headings under the open page" is on (an earlier run may have turned it off).
+  const headingsButton = document.querySelector<HTMLElement>('#sidebar [aria-label="Headings under the open page"]');
+  if (headingsButton?.getAttribute("aria-pressed") === "false") await t.click(headingsButton);
+  await t.waitFor(() => all("#sidebar .outline__row, #sidebar .tree__row").some((row) => /A datacentre, as it is built/.test(row.textContent ?? "")) || null, 2000, "the open page's headings in the tree");
   void headings;
   // The Selection: Ctrl+click two pages; the bar's actions are the page menu's.
   await t.click(await t.waitFor(pageRow("Overview"), 2000), { mods: ["ctrl"] });
@@ -1647,6 +1706,7 @@ scenario("Row 85: one explorer (notes › pages › headings), one Selection wit
   await t.key("ctrl+shift+f");
   const input = await t.waitFor("input.fin__input", 3000);
   await t.click(input);
+  await t.key("ctrl+a"); // the last search is remembered: type over it
   await t.type("flatter Network set");
   const hit = await t.waitFor(() => all(".fin__row").find((row) => /flatter Network set/i.test(row.textContent ?? "")), 6000, "a hit");
   await t.click(hit);
@@ -1687,6 +1747,7 @@ scenario("Row 90: a comment is found by Find in notes and its hit opens the thre
   await t.key("ctrl+shift+f");
   const input = await t.waitFor("input.fin__input", 3000);
   await t.click(input);
+  await t.key("ctrl+a"); // the last search is remembered: type over it
   await t.type("Zanzibar");
   const hit = await t.waitFor(() => all(".fin__row").find((row) => /Zanzibar/.test(row.textContent ?? "")), 6000, "the comment's hit");
   t.log(`hit: ${hit.textContent?.trim()}`);
@@ -1695,11 +1756,19 @@ scenario("Row 90: a comment is found by Find in notes and its hit opens the thre
   await t.escape(2);
   // The graph: boards as nodes (Display › Boards and plans).
   await openGraph(t);
-  const before = graphCount();
-  await t.click(await t.waitFor(byText(".graph__bar button", "Display"), 2000));
+  if (!visible(document.querySelector("#graph-display") ?? document.body) || document.querySelector<HTMLElement>("#graph-display")?.hidden) {
+    await t.click(await t.waitFor(byText(".graph__bar button", "Display"), 2000, "the graph's Display button"));
+  }
   const box = await t.waitFor(() => all("#graph-display label").find((el) => /Boards and plans/.test(el.textContent ?? "")), 2000, "Boards and plans");
   const check = box.querySelector<HTMLInputElement>("input")!;
-  if (!check.checked) await t.click(check);
+  // (The setting is remembered: start from off, so turning it on shows the change.)
+  if (check.checked) {
+    await t.click(check);
+    await t.waitFor(() => !check.checked || null, 2000, "Boards and plans off");
+    await sleep(600);
+  }
+  const before = graphCount();
+  await t.click(check);
   await t.waitFor(() => graphCount() !== before || /board|plan|block/i.test(graphCount()) || null, 3000, `the board counted (${before} → ${graphCount()})`);
   t.log(`graph: ${before} → ${graphCount()}`);
   await closeGraph(t);

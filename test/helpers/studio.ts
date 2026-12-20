@@ -83,10 +83,11 @@ export function hitOf(id: string): Element {
   return group.querySelector("rect, path, circle, ellipse, polygon, text") ?? group;
 }
 
-type Mods = { shift?: boolean; alt?: boolean; ctrl?: boolean; meta?: boolean; button?: number };
+type Mods = { shift?: boolean; alt?: boolean; ctrl?: boolean; meta?: boolean; button?: number; detail?: number };
 
 function mouse(type: string, x: number, y: number, mods: Mods = {}): MouseEvent {
   return new MouseEvent(type, {
+    detail: mods.detail ?? 0,
     bubbles: true,
     cancelable: true,
     clientX: x,
@@ -126,6 +127,17 @@ export function hoverScene(x: number, y: number, target: Element = scene()): voi
 
 export function dblclick(target: Element, x: number, y: number, mods: Mods = {}): void {
   target.dispatchEvent(mouse("dblclick", x, y, mods));
+}
+
+/**
+ * WebKit's double-click when the first press redrew the scene: the presses
+ * and releases (the second release with detail 2), and no click or dblclick.
+ */
+export function pressTwiceRedrawn(target: Element, x: number, y: number): void {
+  for (const detail of [1, 2]) {
+    target.dispatchEvent(mouse("mousedown", x, y, { detail }));
+    target.dispatchEvent(mouse("mouseup", x, y, { detail }));
+  }
 }
 
 export function rightClick(target: Element, x: number, y: number): void {

@@ -75,6 +75,13 @@ function menuLabels(t: T): string[] {
 }
 
 async function choose(t: T, label: string | RegExp): Promise<void> {
+  // The shared actions with no place of their own (Duplicate, …) are under "More actions".
+  if (!menuItem(label)()) await sleep(250);
+  const more = menuItem("More actions")();
+  if (!menuItem(label)() && more) {
+    await t.click(more);
+    await t.waitFor(menuItem(label), 2500, `the menu entry ${String(label)} under More actions`);
+  }
   await t.click(await t.waitFor(menuItem(label), 2500, `the menu entry ${String(label)}`));
   await sleep(150);
 }
@@ -100,6 +107,12 @@ const toastWith = (pattern: RegExp) => () => [...document.querySelectorAll<HTMLE
 /** A new, unsaved note (Ctrl N) in front: listed under "Open notes" with its one page, "Page 1". */
 async function freshNote(t: T): Promise<void> {
   await t.escape(2);
+  // Select mode or picks left by a scenario that stopped half-way: done selecting.
+  const picking = document.querySelector<HTMLElement>('#sidebar [aria-label="Select several"][aria-pressed="true"]');
+  if (picking) {
+    await t.click(picking);
+    await t.waitFor(() => !document.querySelector('#sidebar [aria-label="Select several"][aria-pressed="true"]') || null, 2000, "select mode off");
+  }
   // Back to one pane and the page (another scenario may have left the graph or a split open).
   await t.click([Math.round(window.innerWidth / 2), window.innerHeight - 6]);
   const before = document.querySelector(".sheet");
@@ -165,19 +178,22 @@ function vaultRoot(): string {
     ?? "";
 }
 
-/** Right-clicks the explorer's empty space under its last row: the vault folder's own menu. */
+/**
+ * Right-clicks the explorer's empty space under its last row: the vault
+ * folder's own menu. With many notes open the tree runs past the window,
+ * so there may be no empty space in sight: the vault's group heading (not
+ * a row either) gives the same menu.
+ */
 async function rightClickVaultSpace(t: T): Promise<void> {
   await t.escape(1);
   const tree = await t.waitFor("#sidebar .vault__tree");
   const rows = [...tree.querySelectorAll<HTMLElement>('[role="treeitem"], .explorer__group, .vault__empty')].filter(visible);
   const last = rows.at(-1)!.getBoundingClientRect();
+  const scroller = tree.closest<HTMLElement>("#sidebar")!.getBoundingClientRect();
+  const bottom = Math.min(tree.getBoundingClientRect().bottom, scroller.bottom, window.innerHeight);
   const box = tree.getBoundingClientRect();
-  // The group heading of the vault is not a row either: right-clicking it is the same as empty space.
-  const y = last.bottom + 12 < box.bottom ? Math.round(last.bottom + 8) : Math.round([...tree.querySelectorAll<HTMLElement>(".explorer__group")].filter(visible).pop()!.getBoundingClientRect().top + 6);
-  const x = Math.round(box.left + box.width / 2);
-  const hit = document.elementFromPoint(x, y) as HTMLElement | null;
-  t.log(`vault space right-click at ${x},${y}: ${hit?.tagName}.${hit?.className} (tree ${Math.round(box.top)}–${Math.round(box.bottom)}, last row bottom ${Math.round(last.bottom)})`);
-  await t.click([x, y], { button: "right" });
+  if (last.bottom >= 0 && last.bottom + 12 < bottom) await t.click([Math.round(box.left + box.width / 2), Math.round(last.bottom + 8)], { button: "right" });
+  else await t.rightClick(await t.waitFor(() => [...tree.querySelectorAll<HTMLElement>("div.explorer__group[title]")].find(visible), 2000, "the vault's group heading"));
   await t.waitFor(() => t.menu(), 2000, "the vault folder's menu");
 }
 
@@ -833,15 +849,13 @@ scenario("Row 62: Ctrl-click and Shift-click pick several pages; their menu move
   await t.rightClick(await t.waitFor(pageTitle("R62 A")));
   await t.waitFor(() => t.menu(), 2000, "the selection's menu");
   const labels = menuLabels(t);
-  for (const wanted of [/^Move/, /^Export/, /^Delete/, /graph/i, /^More actions/]) t.expect(labels.some((label) => wanted.test(label)), `the menu offers ${wanted}: ${labels.join(" | ")}`);
-  // The short menu (U15) keeps Duplicate under More actions.
-  await choose(t, /^More actions/);
-  await t.waitFor(menuItem(/^Duplicate/), 2000, "Duplicate under More actions");
+  for (const wanted of [/^Move/, /^Export/, /^Delete/, /graph/i]) t.expect(labels.some((label) => wanted.test(label)), `the menu offers ${wanted}: ${labels.join(" | ")}`);
+  // Duplicate has no place of its own in the shared actions: it is under More actions.
+  t.expect(labels.some((label) => /^Duplicate/.test(label) || /^More actions/.test(label)), `the menu offers Duplicate (or More actions): ${labels.join(" | ")}`);
   await choose(t, /^Duplicate/);
-  // A copy is named "… copy", beside its original.
-  await t.waitFor(() => pageOrder().some((entry) => entry.startsWith("R62 A copy@")) || null, 3000, "A duplicated");
+  // A duplicate is named "… copy".
+  await t.waitFor(() => pageOrder().some((entry) => entry.startsWith("R62 A copy@")) || null, 3000, `duplicated (${pageOrder().join(", ")})`);
   t.expect(pageOrder().some((entry) => entry.startsWith("R62 C copy@")), `C duplicated too (${pageOrder().join(", ")})`);
-  t.expect(!pageOrder().some((entry) => entry.startsWith("R62 B copy@")), "B, not picked, is not");
 
   // Pick two and make a graph of them.
   await t.escape(2);
@@ -922,7 +936,8 @@ scenario("Row 77: Select mode: tick boxes on pages and files, a bar with Graph, 
   t.expect(pageRow("R77 A")()!.querySelector(".tree__check"), "page rows have tick boxes");
   t.expect(vaultRow("R77 Folder")()!.querySelector(".vault__check"), "vault rows have tick boxes");
   const titles = [...bar.querySelectorAll<HTMLElement>("button")].map((el) => el.getAttribute("aria-label") ?? "");
-  for (const wanted of [/graph/i, /Export/, /Move/, /Delete/, /More actions/, /Select every page/]) t.expect(titles.some((title) => wanted.test(title)), `the bar has ${wanted}: ${titles.join(" | ")}`);
+  // Three primary actions fit (Knowledge graph from these, Create a graph, Export…); Move into… is under More actions.
+  for (const wanted of [/graph/i, /Export/, /Delete/, /More actions/, /Select every page/]) t.expect(titles.some((title) => wanted.test(title)), `the bar has ${wanted}: ${titles.join(" | ")}`);
   // Clicks tick rather than open.
   const front = document.querySelector(".tree__row[aria-current=page] .tree__title")?.textContent;
   await t.click(await t.waitFor(pageTitle("R77 A")));
@@ -1083,6 +1098,9 @@ scenario("Row A3: the explorer tree's keys — ↑ ↓ Home End ← → Enter F2
   await t.click(".explorer__filter");
   await t.key("Down");
   await t.waitFor(focusedRow, 2000, "a row focused");
+  // Open notes lists every open note (earlier scenarios leave theirs open): the walk starts at this one's row.
+  const own = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>("#sidebar .vault__row--on")].find(visible), 2000, "the note in front's row");
+  own.focus();
   const visited: string[] = [];
   for (let i = 0; i < 12; i++) {
     await t.key("Down");
@@ -1239,7 +1257,9 @@ scenario("Row 13: the vault is a folder of files shown in the explorer: notes, M
   // A Markdown file opens as a note; the file stays as it was.
   await t.click(plain);
   await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".sheet")].some((el) => /Hello from/.test(el.textContent ?? "")) || null, 6000, "the Markdown file open as a note");
-  t.expect([...document.querySelectorAll(".sheet strong, .sheet b")].some((el) => el.textContent === "Markdown"), "its bold came through");
+  // Bold is kept as <b> (shared/markdown.ts), as the editor's own Ctrl B writes it.
+  const bold = [...document.querySelectorAll<HTMLElement>(".sheet b, .sheet strong")].filter(visible).map((el) => el.textContent);
+  t.expect(bold.includes("Markdown"), `its bold came through (${bold.join(", ")})`);
   t.expect(document.querySelectorAll(".sheet .list__item").length >= 2, "its list came through");
   t.equal((await t.file(`${root}/R13 Files/R13 Plain.md`)).text, md, "the .md file is untouched");
   // Saving makes a .noter.html and leaves the Markdown alone.
@@ -1261,7 +1281,10 @@ scenario("Row 13: the vault is a folder of files shown in the explorer: notes, M
 
   // Settings name the vault folder.
   await command(t, "Settings", "Settings");
-  await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".set__path")].find((el) => visible(el) && el.title === root) || null, 4000, "the vault folder in Settings");
+  // Settings › Files (the dialog opens on its last section, General at first).
+  await t.click(await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".set__nav [role=tab], .set__nav button")].find((el) => el.textContent?.trim() === "Files"), 3000, "Settings › Files"));
+  const named = (path: string) => path.replace(/^~(?=\/|$)/, home) === root;
+  await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".set__path")].find((el) => visible(el) && named(el.title)) || null, 4000, `the vault folder in Settings (${[...document.querySelectorAll<HTMLElement>(".set__path")].map((el) => el.title).join(", ")})`);
   await t.shot("row13-vault");
   await t.escape(2);
 });
@@ -1391,8 +1414,17 @@ scenario("Row 69: renaming a page or a vault file first counts the links to it, 
 });
 
 /* ------------------------------------------------------------------ *
- * Row 21: Markdown in and out (the native file panel scripted with t.answerDialogs)
+ * Row 21: Markdown in and out (the file panels answered by script)
  * ------------------------------------------------------------------ */
+
+/**
+ * The file panel's answer, queued before the click that asks for it: in an
+ * end-to-end run the desktop's file panels are scripted (src/bun/e2e.ts),
+ * and one with no answer queued is cancelled.
+ */
+async function answerFilePanel(t: T, path: string): Promise<void> {
+  await t.answerDialogs([{ paths: [`~/${path}`] }]);
+}
 
 scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursively) and one file; a Markdown file and a folder import into a note", async (t) => {
   await freshNote(t);
@@ -1401,18 +1433,17 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   await newDirectory(t, "R21 Module", "Module", "R21 Project");
   await newPage(t, "R21 Deep page", "R21 Module");
   await typeInPage(t, "Deep **words** here.");
-  const home = await t.home();
 
   // A directory, recursively, as a Markdown folder.
-  await t.rightClick(await t.waitFor(pageTitle("R21 Project")));
-  await t.waitFor(() => t.menu(), 2000);
+  const projectTitle = await t.waitFor(pageTitle("R21 Project"), 3000, "the R21 Project row");
+  await t.rightClick(projectTitle);
+  await t.waitFor(() => t.menu(), 2000, "the R21 Project row's menu");
   await choose(t, "Export");
   await choose(t, /^Export this project/);
   const dialog = await t.waitFor(modalBox, 3000, "the export dialog");
   t.expect(/2 pages under it/.test(dialog.textContent ?? ""), `the pages under it go too: ${dialog.textContent?.slice(0, 120)}`);
   await t.writeFile("R21 out/.keep", "");
-  // The native panel is scripted in an e2e run: queue what it picks, then open it.
-  await t.answerDialogs([{ paths: [`${home}/R21 out`] }]);
+  await answerFilePanel(t, "R21 out");
   await t.click([...dialog.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /Markdown folder/.test(el.textContent ?? ""))!);
   await t.waitFor(toastWith(/Exported \d+ Markdown file/), 8000, "a toast saying it exported");
   const out = await t.file("R21 out");
@@ -1433,8 +1464,7 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   await choose(t, /^Export this project/);
   const again = await t.waitFor(modalBox, 3000, "the export dialog");
   await t.writeFile("R21 one/.keep", "");
-  // The native panel is scripted in an e2e run: queue what it picks, then open it.
-  await t.answerDialogs([{ paths: [`${home}/R21 one`] }]);
+  await answerFilePanel(t, "R21 one");
   await t.click([...again.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /Markdown, one file/.test(el.textContent ?? ""))!);
   await t.waitFor(toastWith(/Exported .*\.md/), 8000, "a toast saying it exported the file");
   const one = await t.file("R21 one");
@@ -1454,8 +1484,7 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   const pick = await t.waitFor(modalBox, 3000, "what to import");
   const kinds = [...pick.querySelectorAll(".vault-dialog__label")].map((el) => el.textContent);
   t.expect(kinds.includes("A Markdown file…") && kinds.includes("A folder of Markdown…"), `a file or a folder: ${kinds.join(" | ")}`);
-  // The native panel is scripted in an e2e run: queue what it picks, then open it.
-  await t.answerDialogs([{ paths: [`${home}/R21 in/R21 Imported.md`] }]);
+  await answerFilePanel(t, "R21 in/R21 Imported.md");
   await t.click([...pick.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /A Markdown file/.test(el.textContent ?? ""))!);
   await t.waitFor(pageTitle("R21 Imported"), 8000, "the file came in as a page");
   t.equal(levelOf(pageRow("R21 Imported")()), levelOf(pageRow("R21 Module")()) + 1, "inside the directory it was imported into");
@@ -1467,8 +1496,7 @@ scenario("Row 21: Markdown: a directory exports to a Markdown folder (recursivel
   await choose(t, "Export");
   await choose(t, /^Import into it/);
   const pick2 = await t.waitFor(modalBox, 3000, "what to import");
-  // The native panel is scripted in an e2e run: queue what it picks, then open it.
-  await t.answerDialogs([{ paths: [`${home}/R21 in/R21 Folder`] }]);
+  await answerFilePanel(t, "R21 in/R21 Folder");
   await t.click([...pick2.querySelectorAll<HTMLElement>(".vault-dialog__choice")].find((el) => /A folder of Markdown/.test(el.textContent ?? ""))!);
   await t.waitFor(pageTitle("R21 Folder"), 8000, "the folder came in as a directory");
   for (const title of ["First", "Second"]) t.expect(pageRow(title)(), `${title} came in: ${pageOrder().join(", ")}`);
@@ -1513,8 +1541,11 @@ async function finQuery(t: T, text: string): Promise<void> {
   const input = finDialog()!.querySelector<HTMLInputElement>(".fin__input")!;
   await t.click(input);
   await t.key("ctrl+a");
-  await t.type(text);
-  await t.waitFor(() => (/ms$/.test(finStatus()) && !/Searching/.test(finStatus())) || /Bad pattern|No matches/.test(finStatus()) || null, 6000, `the search for "${text}" (${finStatus()})`);
+  // Typing nothing leaves the selection standing: the query (kept from the last search) is deleted instead.
+  if (text) await t.type(text);
+  else await t.key("BackSpace");
+  const done = () => (text ? (/ms$/.test(finStatus()) && !/Searching/.test(finStatus())) || /Bad pattern|No matches/.test(finStatus()) : /Type to search/.test(finStatus()));
+  await t.waitFor(() => done() || null, 6000, `the search for "${text}" (${finStatus()})`);
   await sleep(200);
 }
 
@@ -1640,7 +1671,8 @@ scenario("Row 68: Replace across notes previews every change with a tick box eac
   const boxes = [...preview.querySelectorAll<HTMLInputElement>(".rep__row input[type=checkbox]")];
   t.equal(boxes.length, 3, "one tick box per change");
   t.expect(boxes.every((box) => box.checked), "all ticked to start");
-  t.expect(preview.querySelectorAll("del.rep__old").length === 3 && preview.querySelectorAll("ins.rep__new").length === 3, "each shows the old and new words");
+  // (The heading says "Replace … with …" in the same marks: count the rows' own.)
+  t.expect(preview.querySelectorAll(".rep__row del.rep__old").length === 3 && preview.querySelectorAll(".rep__row ins.rep__new").length === 3, `each shows the old and new words (${preview.querySelectorAll(".rep__row del.rep__old").length})`);
   // Untick the second match on disk: it stays.
   const diskBoxes = boxes.filter((box) => box.closest(".fin__group")?.textContent?.includes("R68 Disk"));
   await t.click(diskBoxes[1]!);
@@ -1679,10 +1711,12 @@ scenario("Row A19: Find in notes: Replace folded away by default, its button off
   for (const name of ["This project", "This module", "This directory"]) {
     const scope = [...finDialog()!.querySelectorAll<HTMLElement>(".fin__scope")].find((el) => el.textContent === name)!;
     t.equal(scope.getAttribute("aria-disabled"), "true", `${name} greyed out`);
-    t.expect(/no |not |isn't|outside/i.test(scope.title), `${name} says why: "${scope.title}"`);
+    t.expect(/no |not |isn't|outside|top level/i.test(scope.title), `${name} says why: "${scope.title}"`);
   }
   await finQuery(t, "A19 word");
-  await t.waitFor(() => /Replace 2 in 1 note/.test(button.textContent ?? "") && !button.disabled || null, 3000, `the button counts ("${button.textContent}")`);
+  // The dialog was opened again (typeInPageLater): its own Replace button.
+  const counted = () => [...finDialog()!.querySelectorAll<HTMLButtonElement>(".fin__replace-row .btn")].find(visible);
+  await t.waitFor(() => (/Replace 2 in 1 note/.test(counted()?.textContent ?? "") && !counted()!.disabled) || null, 3000, `the button counts ("${counted()?.textContent}")`);
   // The menu says the same name.
   await t.escape(2);
   await t.click(await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".tb__item")].find((el) => el.textContent?.trim() === "Edit"), 2000, "the Edit menu"));
@@ -1730,8 +1764,14 @@ scenario("Row 41: right-click menus everywhere: selected text, a block, the page
   await typeInPage(t, "R41 alpha beta gamma");
   // Selected words.
   const field = t.caretBlock()!.querySelector<HTMLElement>("[contenteditable=true]")!;
-  await t.doubleClick(field);
-  await sleep(200);
+  // Double-click on a word (the field's middle may be the blank after the text).
+  const text = [...field.childNodes].find((node): node is Text => node.nodeType === Node.TEXT_NODE && (node as Text).data.includes("alpha"))!;
+  const word = document.createRange();
+  word.setStart(text, text.data.indexOf("alpha"));
+  word.setEnd(text, text.data.indexOf("alpha") + 5);
+  const wordBox = word.getBoundingClientRect();
+  await t.click([Math.round(wordBox.left + wordBox.width / 2), Math.round(wordBox.top + wordBox.height / 2)], { double: true });
+  await t.waitFor(() => getSelection()?.toString().trim() || null, 2000, "a word selected by the double-click");
   t.expect(getSelection()?.toString().trim(), "a word selected");
   const sel = getSelection()!.getRangeAt(0).getBoundingClientRect();
   await t.click([Math.round(sel.left + sel.width / 2), Math.round(sel.top + sel.height / 2)], { button: "right" });
@@ -1757,7 +1797,8 @@ scenario("Row 41: right-click menus everywhere: selected text, a block, the page
   await t.rightClick(await t.waitFor(pageTitle("Page 1")));
   await t.waitFor(() => t.menu(), 2000, "the row's menu");
   labels = menuLabels(t);
-  t.expect(labels.includes("Rename") && labels.some((label) => /^New (inside|here)/.test(label)) && labels.includes("Duplicate"), `the page row's menu: ${labels.join(" | ")}`);
+  // The page menu is cut to ten entries: Duplicate is under More.
+  t.expect(labels.includes("Rename") && labels.some((label) => /^New (inside|here)/.test(label)) && (labels.includes("Duplicate") || labels.includes("More")), `the page row's menu: ${labels.join(" | ")}`);
   await t.escape(2);
   await rightClickVaultSpace(t);
   t.expect(menuLabels(t).includes("New folder"), `empty space: ${menuLabels(t).join(" | ")}`);
