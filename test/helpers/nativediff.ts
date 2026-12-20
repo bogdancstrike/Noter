@@ -9,7 +9,7 @@
 import { test } from "bun:test";
 import { buildNative } from "../../scripts/build-native";
 import { blocksFromNative, noteOf } from "../../src/bun/importcommon";
-import { NATIVE_FALLBACK, nativeFormat, type NativeFormats } from "../../src/bun/native";
+import { NATIVE_FALLBACK, nativeFormat, type NativeDoc, type NativeFormats } from "../../src/bun/native";
 import type { NoterDoc } from "../../src/shared/types";
 
 const built = buildNative(() => {});
@@ -40,8 +40,8 @@ export function outcome(call: () => unknown): Outcome {
 }
 
 /** A native reader's note, as the Bun side makes it from the reader's JSON. */
-export function nativeNote(json: string, name: string): { doc: NoterDoc; notes: string[] } {
-  const out = blocksFromNative(json);
+export function nativeNote(answer: string | NativeDoc, name: string): { doc: NoterDoc; notes: string[] } {
+  const out = blocksFromNative(answer);
   return { doc: noteOf(name, out.blocks), notes: out.notes };
 }
 

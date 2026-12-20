@@ -8,7 +8,7 @@
 //! pictures. Text is kept in UTF-16 as the script keeps it, so `\u`
 //! surrogate pairs come together the same way.
 
-use crate::importcommon::{heading_html, picture_block, plural, Block, InlineBuilder, Out, RunStyle};
+use crate::importcommon::{heading_html, picture_block, plural, Block, InlineBuilder, NativeDoc, Out, RunStyle};
 use crate::js::{self, Fallible};
 use encoding_rs::Encoding;
 use napi::bindgen_prelude::Uint8Array;
@@ -322,7 +322,7 @@ impl Reader {
                 };
                 self.open_list = Some(at);
                 if let Block::List { items, .. } = &mut self.out[at] {
-                    items.push((html, self.para.list_level.min(3.0) as u8));
+                    items.push((html, self.para.list_level.min(3.0)));
                 }
             } else {
                 self.open_list = None;
@@ -693,10 +693,10 @@ pub fn read_rtf(source: &[u8], name: &str) -> Fallible<Out> {
     Ok(out)
 }
 
-/// An RTF file as blocks, as JSON (`{ blocks, notes }`).
+/// An RTF file as blocks: `{ blocks, notes }` as JSON, and the pictures' bytes.
 #[napi(js_name = "rtfImport")]
-pub fn rtf_import(bytes: Uint8Array, name: String) -> napi::Result<String> {
-    read_rtf(&bytes, &name).map(|out| out.json()).map_err(napi::Error::from_reason)
+pub fn rtf_import(bytes: Uint8Array, name: String) -> napi::Result<NativeDoc> {
+    read_rtf(&bytes, &name).map(Out::into_native).map_err(napi::Error::from_reason)
 }
 
 #[cfg(test)]
@@ -733,7 +733,7 @@ mod tests {
             vec![
                 Block::Heading { html: "Big".into(), level: 1 },
                 Block::Heading { html: "Mid".into(), level: 2 },
-                Block::List { style: "ordered", items: vec![("one".into(), 0), ("two".into(), 0)] },
+                Block::List { style: "ordered", items: vec![("one".into(), 0.0), ("two".into(), 0.0)] },
                 p("<a href=\"https://x.y\">site</a>"),
                 Block::Table { rows: vec![vec!["a".into(), "b".into()]] },
                 p("after"),
@@ -744,7 +744,7 @@ mod tests {
     #[test]
     fn pictures_and_errors() {
         let out = read_rtf(br"{\rtf1 {\pict\pngblip 89504e47}{\pict\wmetafile8 0102}\par}", "t").unwrap();
-        assert_eq!(out.blocks, vec![Block::Image { src: "data:image/png;base64,iVBORw==".into(), alt: "".into() }]);
+        assert_eq!(out.blocks, vec![Block::Image { mime: "image/png", data: vec![0x89, 0x50, 0x4e, 0x47], alt: "".into() }]);
         assert_eq!(out.notes, vec!["1 picture in a format Noter cannot show left out"]);
         assert_eq!(read_rtf(b"hello", "x.rtf").unwrap_err(), "x.rtf is not an RTF file.");
         assert_eq!(read_rtf(br"{\rtf1 \constructor}", "x").unwrap_err(), js::FALLBACK);

@@ -1,7 +1,8 @@
 import { heading, list, listItem, paragraph, quote, table, tableRow } from "../shared/document";
 import { child, children, parseXml, type XmlElement } from "../shared/xml";
 import type { Block, ListBlock, ListStyle, NoterDoc } from "../shared/types";
-import { headingHtml, InlineBuilder, noteOf, pictureBlock, pictureType, plural, type RunStyle } from "./importcommon";
+import { blocksFromNative, headingHtml, InlineBuilder, noteOf, pictureBlock, pictureType, plural, type RunStyle } from "./importcommon";
+import { nativeFormat, tryNative } from "./native";
 import { unzip } from "./zip";
 
 /**
@@ -15,6 +16,9 @@ import { unzip } from "./zip";
  * tables become table blocks with the first row as the header. Anything
  * it does not know is read for its text and nothing more, and it never
  * throws on an odd part — only on a file that is not a .docx at all.
+ *
+ * It runs in native code (native/src/importdocx.rs) when the module is
+ * there, with the same answer; `readDocxScript` is the script's own.
  */
 
 interface StyleInfo {
@@ -336,6 +340,15 @@ function partsOf(bytes: Uint8Array, name: string): Map<string, Uint8Array> {
  * worth telling the reader, such as pictures in a kind the view cannot show.
  */
 export function readDocx(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
+  const native = nativeFormat("docxImport");
+  const json = native ? tryNative(() => native(bytes, name)) : null;
+  if (json === null) return readDocxScript(bytes, name, notes);
+  const out = blocksFromNative(json);
+  notes.push(...out.notes);
+  return noteOf(name, out.blocks);
+}
+
+export function readDocxScript(bytes: Uint8Array, name: string, notes: string[] = []): NoterDoc {
   const parts = partsOf(bytes, name);
   const text = (path: string) => {
     const data = parts.get(path);

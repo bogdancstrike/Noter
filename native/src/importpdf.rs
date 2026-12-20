@@ -1036,7 +1036,7 @@ pub fn pdf_text_blocks(pages: &[String]) -> Vec<Block> {
             };
             open = Some(at);
             if let Block::List { items, .. } = &mut blocks[at] {
-                items.push((js::escape_html(&text[cut..]), 0));
+                items.push((js::escape_html(&text[cut..]), 0.0));
             }
         }
     }
@@ -1127,8 +1127,8 @@ mod tests {
             blocks,
             vec![
                 Block::Paragraph { html: "a".into() },
-                Block::List { style: "bullet", items: vec![("one".into(), 0), ("two".into(), 0)] },
-                Block::List { style: "ordered", items: vec![("three".into(), 0)] },
+                Block::List { style: "bullet", items: vec![("one".into(), 0.0), ("two".into(), 0.0)] },
+                Block::List { style: "ordered", items: vec![("three".into(), 0.0)] },
                 Block::Divider,
                 Block::Paragraph { html: "&lt;b&gt;".into() },
             ]

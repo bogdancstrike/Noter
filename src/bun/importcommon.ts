@@ -146,13 +146,21 @@ export type NativeBlock =
   | { k: "q"; html: string }
   | { k: "l"; style: ListStyle; items: [string, number][] }
   | { k: "t"; rows: string[][] }
-  | { k: "i"; src: string; alt: string }
+  | { k: "i"; mime: string; alt: string }
   | { k: "hr" };
 
-/** A native reader's answer: its blocks, made into the editor's, and its notes for the reader. */
-export function blocksFromNative(json: string): { blocks: Block[]; notes: string[] } {
+/**
+ * A native reader's answer: its blocks, made into the editor's, and its
+ * notes for the reader. Pictures come beside the JSON, as bytes in the
+ * order of their blocks, and get their data URI here as the script's do
+ * (one cut out of the JSON would be a slower two-byte string whenever the
+ * text has a letter beyond Latin-1).
+ */
+export function blocksFromNative(answer: string | { json: string; pictures: Uint8Array[] }): { blocks: Block[]; notes: string[] } {
+  const { json, pictures } = typeof answer === "string" ? { json: answer, pictures: [] } : answer;
   const out = JSON.parse(json) as { blocks: NativeBlock[]; notes: string[] };
   const blocks: Block[] = [];
+  let picture = 0;
   for (const spec of out.blocks) {
     switch (spec.k) {
       case "p":
@@ -177,7 +185,7 @@ export function blocksFromNative(json: string): { blocks: Block[]; notes: string
         break;
       }
       case "i":
-        blocks.push(image(spec.src, spec.alt));
+        blocks.push(image(`data:${spec.mime};base64,${toBase64(pictures[picture++] ?? new Uint8Array())}`, spec.alt));
         break;
       case "hr":
         blocks.push(divider());

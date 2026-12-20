@@ -6,9 +6,15 @@
 //! A reader returns its blocks as JSON without ids ([`Out`]); the Bun
 //! side (`blocksFromNative` in importcommon.ts) makes each one with the
 //! same factories the script readers use, so ids are made the same way.
+//! Pictures travel beside the JSON as their own bytes, and the Bun side
+//! makes their data URIs as the script does: a data URI taken out of a
+//! JSON text with any non-Latin-1 letter in it is a two-byte string, which
+//! every later look at the picture (the image factory's check among them)
+//! reads several times slower.
 
 use crate::js::{self, Fallible};
-use base64::Engine;
+use napi::bindgen_prelude::Buffer;
+use napi_derive::napi;
 use serde::Serialize;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -21,11 +27,17 @@ pub enum Block {
     #[serde(rename = "q")]
     Quote { html: String },
     #[serde(rename = "l")]
-    List { style: &'static str, items: Vec<(String, u8)> },
+    List { style: &'static str, items: Vec<(String, f64)> },
     #[serde(rename = "t")]
     Table { rows: Vec<Vec<String>> },
+    /// A picture: its bytes go beside the JSON (see [`NativeDoc`]), in the order of the blocks.
     #[serde(rename = "i")]
-    Image { src: String, alt: String },
+    Image {
+        mime: &'static str,
+        #[serde(skip)]
+        data: Vec<u8>,
+        alt: String,
+    },
     #[serde(rename = "hr")]
     Divider,
 }
@@ -41,6 +53,27 @@ impl Out {
     pub fn json(&self) -> String {
         serde_json::to_string(self).expect("blocks serialise")
     }
+
+    /// The answer as the Bun side takes it: the JSON, and each picture's bytes in block order.
+    pub fn into_native(mut self) -> NativeDoc {
+        let json = self.json();
+        let pictures = self
+            .blocks
+            .iter_mut()
+            .filter_map(|block| match block {
+                Block::Image { data, .. } => Some(Buffer::from(std::mem::take(data))),
+                _ => None,
+            })
+            .collect();
+        NativeDoc { json, pictures }
+    }
+}
+
+/// A reader's answer handed to the Bun side: `{ blocks, notes }` as JSON, and the pictures' bytes.
+#[napi(object)]
+pub struct NativeDoc {
+    pub json: String,
+    pub pictures: Vec<Buffer>,
 }
 
 /// The look of a stretch of text.
@@ -193,14 +226,12 @@ pub fn picture_type(name: &str) -> Option<&'static str> {
 }
 
 /// An image block from a picture's bytes (`pictureBlock`), or None when the view cannot show its kind.
-pub fn picture_block(bytes: &[u8], mime: Option<&str>, alt: &str) -> Option<Block> {
+pub fn picture_block(bytes: &[u8], mime: Option<&'static str>, alt: &str) -> Option<Block> {
     let mime = mime?;
     if bytes.is_empty() {
         return None;
     }
-    let mut src = format!("data:{mime};base64,");
-    base64::engine::general_purpose::STANDARD.encode_string(bytes, &mut src);
-    Some(Block::Image { src, alt: alt.to_string() })
+    Some(Block::Image { mime, data: bytes.to_vec(), alt: alt.to_string() })
 }
 
 /// A heading's rich text without a bold that covers all of it (`headingHtml`).
@@ -275,7 +306,7 @@ mod tests {
         assert_eq!(picture_type("word/media/a.JPEG"), Some("image/jpeg"));
         assert_eq!(picture_type("a.emf"), None);
         assert_eq!(picture_type("noext"), None);
-        assert_eq!(picture_block(b"abc", Some("image/png"), "alt"), Some(Block::Image { src: "data:image/png;base64,YWJj".into(), alt: "alt".into() }));
+        assert_eq!(picture_block(b"abc", Some("image/png"), "alt"), Some(Block::Image { mime: "image/png", data: b"abc".to_vec(), alt: "alt".into() }));
         assert_eq!(picture_block(b"", Some("image/png"), ""), None);
         assert_eq!(heading_html("<b>Title</b>".into()), "Title");
         assert_eq!(heading_html("<b>a</b> <b>b</b>".into()), "<b>a</b> <b>b</b>");

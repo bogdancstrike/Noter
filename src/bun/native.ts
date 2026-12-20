@@ -78,6 +78,12 @@ export function nativeWordTable(): WordTable | null {
  * importrtf.rs, importdocx.rs, importpdf.rs, xlsx.rs). Readers answer in
  * JSON; each may be missing from a module built before it existed.
  */
+/** A reader's answer with pictures: `{ blocks, notes }` as JSON, and each picture's bytes in block order. */
+export interface NativeDoc {
+  json: string;
+  pictures: Uint8Array[];
+}
+
 export interface NativeFormats {
   zipPack(names: Uint8Array[], datas: Uint8Array[]): Uint8Array;
   /** A stored entry's bytes are `bytes.subarray(start, end)`; a deflated one's come inflated in `data`. */
@@ -88,8 +94,8 @@ export interface NativeFormats {
   xlsxSheets(bytes: Uint8Array, name: string, taskOnly: boolean): string;
   xlsxIsPlan(bytes: Uint8Array, name: string): boolean;
   xlsxImport(bytes: Uint8Array, name: string): string;
-  rtfImport(bytes: Uint8Array, name: string): string;
-  docxImport(bytes: Uint8Array, name: string): string;
+  rtfImport(bytes: Uint8Array, name: string): NativeDoc;
+  docxImport(bytes: Uint8Array, name: string): NativeDoc;
   pdfImport(bytes: Uint8Array, name: string): string;
   pdfPagesText(bytes: Uint8Array): string;
   pdfTextImport(pages: string[]): string;
