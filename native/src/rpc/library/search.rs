@@ -186,7 +186,7 @@ pub fn search_library(store: &Store, ws: &Workspace, params: &Value, cwd: &str) 
         }
         let mut pages = None;
         if let Some(scope) = &in_scope {
-            let ids: Vec<String> = record.entry.pages.iter().filter(|page| scope.contains(&page_node_id(&record.entry.note, &page.page_id))).map(|page| page.page_id.clone()).collect();
+            let ids: Vec<String> = record.entry.pages.iter().filter(|page| scope.contains(&page_node_id(&record.entry.note, &page.page_id()))).map(|page| page.page_id().to_owned()).collect();
             if ids.is_empty() {
                 continue;
             }

@@ -124,10 +124,11 @@ pub struct Feature {
     pub items: f64,
 }
 
-/// `PageEntry`, less `note` (its note's) and `properties` (read for the dates, then let go).
+/// `PageEntry`, less `note` (its note's) and `properties` (read for the dates, then let go), as
+/// the readers give it and the index on disk keeps it; held packed (`PageEntry`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageEntry {
+pub struct PageWire {
     pub page_id: String,
     pub title: String,
     pub trail: Vec<String>,
@@ -150,6 +151,321 @@ pub struct PageEntry {
     /// The created day came from a property (else the file's day).
     #[serde(default)]
     pub created_from_property: bool,
+}
+
+/* ------------------------------------------------------------------ *
+ * A page as the store holds it: every string of the page in one
+ * buffer (the same string kept once), the lists as spans into it.
+ * A vault's pages hold mostly short strings (block ids, link texts,
+ * tags): kept one allocation each they cost several times their bytes.
+ * ------------------------------------------------------------------ */
+
+/// A piece of a page's text; `NONE` for a string that is not there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    at: u32,
+    len: u32,
+}
+
+const NONE: Span = Span { at: u32::MAX, len: 0 };
+
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Page,
+    File,
+    Wiki,
+    Mention,
+}
+
+/// A link as held: what it goes to (`a`, `b` as `Target`'s fields), its block, text and item.
+#[derive(Clone, Debug)]
+struct Link {
+    kind: Kind,
+    a: Span,
+    b: Span,
+    block: Span,
+    text: Span,
+    item: Span,
+}
+
+#[derive(Clone, Debug)]
+struct PackedHeading {
+    block: Span,
+    text: Span,
+    level: Value,
+}
+
+#[derive(Clone, Debug)]
+struct PackedFeature {
+    block: Span,
+    kind: Span,
+    title: Span,
+    items: f64,
+}
+
+/// Where a link goes, borrowed from a page (`Target`'s fields).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TargetRef<'a> {
+    Page { page_id: &'a str },
+    File { path: &'a str, page_id: Option<&'a str> },
+    Wiki { note: Option<&'a str>, page: &'a str },
+    Mention { text: &'a str },
+}
+
+/// A link of a page, borrowed.
+#[derive(Clone, Copy, Debug)]
+pub struct LinkRef<'a> {
+    pub to: TargetRef<'a>,
+    pub block_id: &'a str,
+    pub text: &'a str,
+    pub item: Option<&'a str>,
+}
+
+/// A heading of a page, borrowed.
+pub struct HeadingRef<'a> {
+    pub block_id: &'a str,
+    pub text: &'a str,
+    pub level: &'a Value,
+}
+
+/// A feature block of a page, borrowed.
+pub struct FeatureRef<'a> {
+    pub block_id: &'a str,
+    pub kind: &'a str,
+    pub title: &'a str,
+    pub items: f64,
+}
+
+/// A page of a note as the store holds it (`PageWire`, packed).
+#[derive(Clone, Debug)]
+pub struct PageEntry {
+    text: Box<str>,
+    page_id: Span,
+    title: Span,
+    parent_id: Span,
+    created: Span,
+    updated: Span,
+    pub level: f64,
+    pub folder: bool,
+    /// The created day came from a property (else the file's day).
+    pub created_from_property: bool,
+    trail: Box<[Span]>,
+    tags: Box<[Span]>,
+    block_ids: Box<[Span]>,
+    headings: Box<[PackedHeading]>,
+    /// Links, then mentions, then embeds; `ends` closes the first two.
+    links: Box<[Link]>,
+    ends: [u32; 2],
+    features: Box<[PackedFeature]>,
+}
+
+/// Packs a page's strings, each distinct one once.
+struct Packer<'w> {
+    text: String,
+    seen: rustc_hash::FxHashMap<&'w str, Span>,
+}
+
+impl<'w> Packer<'w> {
+    fn put(&mut self, s: &'w str) -> Span {
+        if let Some(&span) = self.seen.get(s) {
+            return span;
+        }
+        let span = Span { at: self.text.len() as u32, len: s.len() as u32 };
+        self.text.push_str(s);
+        self.seen.insert(s, span);
+        span
+    }
+
+    fn opt(&mut self, s: Option<&'w str>) -> Span {
+        s.map_or(NONE, |s| self.put(s))
+    }
+
+    fn link(&mut self, link: &'w PageLink) -> Link {
+        let (kind, a, b) = match &link.to {
+            Target::Page { page_id } => (Kind::Page, self.put(page_id), NONE),
+            Target::File { path, page_id } => (Kind::File, self.put(path), self.opt(page_id.as_deref())),
+            Target::Wiki { note, page } => (Kind::Wiki, self.opt(note.as_deref()), self.put(page)),
+            Target::Mention { text } => (Kind::Mention, self.put(text), NONE),
+        };
+        Link { kind, a, b, block: self.put(&link.block_id), text: self.put(&link.text), item: self.opt(link.item.as_deref()) }
+    }
+}
+
+impl From<PageWire> for PageEntry {
+    fn from(wire: PageWire) -> PageEntry {
+        PageEntry::pack(&wire)
+    }
+}
+
+impl PageEntry {
+    pub fn pack(w: &PageWire) -> PageEntry {
+        let mut p = Packer { text: String::new(), seen: Default::default() };
+        let page_id = p.put(&w.page_id);
+        let title = p.put(&w.title);
+        let parent_id = p.opt(w.parent_id.as_deref());
+        let created = p.put(&w.created);
+        let updated = p.put(&w.updated);
+        let trail = w.trail.iter().map(|t| p.put(t)).collect();
+        let tags = w.tags.iter().map(|t| p.put(t)).collect();
+        let block_ids = w.block_ids.iter().map(|b| p.put(b)).collect();
+        let headings = w.headings.iter().map(|h| PackedHeading { block: p.put(&h.block_id), text: p.put(&h.text), level: h.level.clone() }).collect();
+        let mut links: Vec<Link> = Vec::with_capacity(w.links.len() + w.mentions.len() + w.embeds.len());
+        links.extend(w.links.iter().map(|l| p.link(l)));
+        let first = links.len() as u32;
+        links.extend(w.mentions.iter().map(|l| p.link(l)));
+        let second = links.len() as u32;
+        links.extend(w.embeds.iter().map(|l| p.link(l)));
+        let features = w.features.iter().map(|f| PackedFeature { block: p.put(&f.block_id), kind: p.put(&f.kind), title: p.put(&f.title), items: f.items }).collect();
+        PageEntry {
+            text: p.text.into_boxed_str(),
+            page_id,
+            title,
+            parent_id,
+            created,
+            updated,
+            level: w.level,
+            folder: w.folder,
+            created_from_property: w.created_from_property,
+            trail,
+            tags,
+            block_ids,
+            headings,
+            links: links.into_boxed_slice(),
+            ends: [first, second],
+            features,
+        }
+    }
+
+    fn get(&self, span: Span) -> &str {
+        &self.text[span.at as usize..(span.at + span.len) as usize]
+    }
+
+    fn opt(&self, span: Span) -> Option<&str> {
+        (span != NONE).then(|| self.get(span))
+    }
+
+    pub fn page_id(&self) -> &str {
+        self.get(self.page_id)
+    }
+
+    pub fn title(&self) -> &str {
+        self.get(self.title)
+    }
+
+    pub fn parent_id(&self) -> Option<&str> {
+        self.opt(self.parent_id)
+    }
+
+    pub fn created(&self) -> &str {
+        self.get(self.created)
+    }
+
+    pub fn updated(&self) -> &str {
+        self.get(self.updated)
+    }
+
+    pub fn trail(&self) -> impl ExactSizeIterator<Item = &str> + '_ {
+        self.trail.iter().map(|&s| self.get(s))
+    }
+
+    pub fn tags(&self) -> impl ExactSizeIterator<Item = &str> + '_ {
+        self.tags.iter().map(|&s| self.get(s))
+    }
+
+    pub fn has_tags(&self) -> bool {
+        !self.tags.is_empty()
+    }
+
+    pub fn block_ids(&self) -> impl ExactSizeIterator<Item = &str> + '_ {
+        self.block_ids.iter().map(|&s| self.get(s))
+    }
+
+    pub fn headings(&self) -> impl ExactSizeIterator<Item = HeadingRef<'_>> + '_ {
+        self.headings.iter().map(|h| HeadingRef { block_id: self.get(h.block), text: self.get(h.text), level: &h.level })
+    }
+
+    pub fn features(&self) -> impl ExactSizeIterator<Item = FeatureRef<'_>> + '_ {
+        self.features.iter().map(|f| FeatureRef { block_id: self.get(f.block), kind: self.get(f.kind), title: self.get(f.title), items: f.items })
+    }
+
+    fn link(&self, link: &Link) -> LinkRef<'_> {
+        let to = match link.kind {
+            Kind::Page => TargetRef::Page { page_id: self.get(link.a) },
+            Kind::File => TargetRef::File { path: self.get(link.a), page_id: self.opt(link.b) },
+            Kind::Wiki => TargetRef::Wiki { note: self.opt(link.a), page: self.get(link.b) },
+            Kind::Mention => TargetRef::Mention { text: self.get(link.a) },
+        };
+        LinkRef { to, block_id: self.get(link.block), text: self.get(link.text), item: self.opt(link.item) }
+    }
+
+    /// Links (0), mentions (1) or embeds (2).
+    pub fn group(&self, group: usize) -> impl ExactSizeIterator<Item = LinkRef<'_>> + '_ {
+        let [first, second] = self.ends.map(|e| e as usize);
+        let range = match group {
+            0 => 0..first,
+            1 => first..second,
+            _ => second..self.links.len(),
+        };
+        self.links[range].iter().map(|l| self.link(l))
+    }
+
+    pub fn links(&self) -> impl ExactSizeIterator<Item = LinkRef<'_>> + '_ {
+        self.group(0)
+    }
+
+    pub fn mentions(&self) -> impl ExactSizeIterator<Item = LinkRef<'_>> + '_ {
+        self.group(1)
+    }
+
+    pub fn embeds(&self) -> impl ExactSizeIterator<Item = LinkRef<'_>> + '_ {
+        self.group(2)
+    }
+
+    /// Back to the wire form (the index on disk).
+    pub fn to_wire(&self) -> PageWire {
+        let owned = |l: LinkRef<'_>| PageLink {
+            to: match l.to {
+                TargetRef::Page { page_id } => Target::Page { page_id: page_id.to_owned() },
+                TargetRef::File { path, page_id } => Target::File { path: path.to_owned(), page_id: page_id.map(str::to_owned) },
+                TargetRef::Wiki { note, page } => Target::Wiki { note: note.map(str::to_owned), page: page.to_owned() },
+                TargetRef::Mention { text } => Target::Mention { text: text.to_owned() },
+            },
+            block_id: l.block_id.to_owned(),
+            text: l.text.to_owned(),
+            item: l.item.map(str::to_owned),
+        };
+        PageWire {
+            page_id: self.page_id().to_owned(),
+            title: self.title().to_owned(),
+            trail: self.trail().map(str::to_owned).collect(),
+            parent_id: self.parent_id().map(str::to_owned),
+            level: self.level,
+            folder: self.folder,
+            tags: self.tags().map(str::to_owned).collect(),
+            properties: None,
+            headings: self.headings().map(|h| Heading { block_id: h.block_id.to_owned(), text: h.text.to_owned(), level: h.level.clone() }).collect(),
+            block_ids: self.block_ids().map(str::to_owned).collect(),
+            links: self.links().map(owned).collect(),
+            mentions: self.mentions().map(owned).collect(),
+            embeds: self.embeds().map(owned).collect(),
+            features: self.features().map(|f| Feature { block_id: f.block_id.to_owned(), kind: f.kind.to_owned(), title: f.title.to_owned(), items: f.items }).collect(),
+            created: self.created().to_owned(),
+            updated: self.updated().to_owned(),
+            created_from_property: self.created_from_property,
+        }
+    }
+}
+
+impl Serialize for PageEntry {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.to_wire().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for PageEntry {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<PageEntry, D::Error> {
+        PageWire::deserialize(d).map(|w| PageEntry::pack(&w))
+    }
 }
 
 /// `NoteEntry`.
@@ -184,7 +500,7 @@ pub struct OutlinePage {
 pub struct ReadNote {
     pub outline: Outline,
     pub title: String,
-    pub pages: Vec<PageEntry>,
+    pub pages: Vec<PageWire>,
 }
 
 /* ------------------------------------------------------------------ *
@@ -334,7 +650,7 @@ fn date_property(properties: Option<&serde_json::Map<String, Value>>, keys: &[&s
 }
 
 /// `datePage`: a page's dates from its properties, else the file's day.
-pub fn date_page(page: &mut PageEntry, file_day: &str) {
+pub fn date_page(page: &mut PageWire, file_day: &str) {
     let created = date_property(page.properties.as_ref(), &CREATED_KEYS);
     let updated = date_property(page.properties.as_ref(), &UPDATED_KEYS);
     page.created_from_property = created.is_some();
