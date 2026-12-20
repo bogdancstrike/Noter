@@ -212,7 +212,8 @@ export class T {
   async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number } = {}): Promise<void> {
     const a = Array.isArray(from) ? from : await this.centre(from);
     const b = Array.isArray(to) ? to : await this.centre(to);
-    await send("drag", { from: a, to: b, ...(options.hold ? { hold: options.hold } : {}) });
+    // A beat over the target before letting go: GTK drops only where the page has answered the last move.
+    await send("drag", { from: a, to: b, hold: options.hold ?? 250 });
   }
 
   /**
@@ -230,8 +231,12 @@ export class T {
   private async centre(target: string | Element): Promise<[number, number]> {
     const el = await this.waitFor(target);
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // Measured now and again after the scroll settles; a repaint that
+    // replaced the element meanwhile (its twin drawn in the same place)
+    // leaves the first measure, not the detached element's 0,0.
+    let rect = el.getBoundingClientRect();
     await sleep(30);
-    const rect = el.getBoundingClientRect();
+    if (el.isConnected) rect = el.getBoundingClientRect();
     return [rect.left + rect.width / 2, rect.top + rect.height / 2];
   }
 
