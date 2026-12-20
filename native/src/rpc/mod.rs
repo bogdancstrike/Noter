@@ -1,0 +1,169 @@
+//! The back end's RPC handlers in Rust: one entry point,
+//! [`Backend::dispatch`], answering the requests the view sends
+//! (`AppRPC["bun"]["requests"]`, src/shared/types.ts) as the Bun handlers
+//! do (src/bun/index.ts and the `*rpc.ts` modules), on the same files.
+//!
+//! - The Tauri app (desktop/) exposes `dispatch` as its single `rpc`
+//!   command; messages to the view go out through [`Host::send`].
+//! - The Node-API module exposes the same `dispatch` (`node.rs`), so the
+//!   parity tests (src/bun/rpcparity.test.ts) run every ported request
+//!   against the TypeScript handler and this one under `bun test`, on two
+//!   throwaway homes, and compare answers and the files left behind.
+//!
+//! Everything the operating system does for a handler (dialogs, the
+//! window, opening a URL, the Trash, the desktop's colour scheme) goes
+//! through [`Host`], so a test answers it from queues and records it.
+//!
+//! A request not ported yet answers [`RpcError::NotPorted`]; see
+//! docs/TAURI-MIGRATION.md for the work packages that port the rest.
+
+pub mod collate;
+pub mod files;
+pub mod host;
+pub mod jsfs;
+pub mod settings;
+pub mod vault;
+#[cfg(test)]
+mod tests;
+
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub use host::{Host, MessageBox, OpenDialog, RecordingHost};
+
+/// Why a request got no answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RpcError {
+    /// No Rust handler for this request yet (the Bun one still answers it).
+    NotPorted(String),
+    /// The params did not have the request's shape.
+    BadParams(String),
+    /// The handler failed where the TypeScript one throws (the view's request rejects).
+    Failed(String),
+}
+
+impl std::fmt::Display for RpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RpcError::NotPorted(what) => write!(f, "not ported: {what}"),
+            RpcError::BadParams(why) => write!(f, "bad params: {why}"),
+            RpcError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for RpcError {}
+
+pub type RpcResult = Result<Value, RpcError>;
+
+/// How the back end starts: where home is, the command line, the environment it reads.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Config {
+    /// The home folder (`os.homedir()`); `~/Noter` is under it.
+    pub home: String,
+    /// The process's command line (`process.argv`: the runtime, the script, then the arguments).
+    pub argv: Vec<String>,
+    /// The working folder relative paths resolve against (`process.cwd()`); home when empty.
+    pub cwd: String,
+    /// The OS user's name (`os.userInfo().username`); asked of the system when empty.
+    pub user_name: String,
+}
+
+type Handler = fn(&Backend, &Value) -> RpcResult;
+
+/// The handlers ported so far, by request name.
+const HANDLERS: &[(&str, Handler)] = &[
+    ("fileInfo", files::file_info),
+    ("clearRecent", files::clear_recent),
+    ("settings", files::settings),
+    ("updateSettings", files::update_settings),
+    ("homeDirectory", files::home_directory),
+    ("listDirectory", files::list_directory),
+    ("openFile", files::open_file),
+    ("openFiles", files::open_files),
+    ("saveFile", files::save_file),
+    ("saveFileAs", files::save_file_as),
+    ("takeOpenRequests", files::take_open_requests),
+    ("setTitle", files::set_title),
+    ("windowFrame", files::window_frame),
+    ("pickFolder", files::pick_folder),
+    ("listVault", vault::list_vault),
+];
+
+/// The names of the requests this back end answers.
+pub fn ported() -> Vec<&'static str> {
+    HANDLERS.iter().map(|(name, _)| *name).collect()
+}
+
+/// The back end: its configuration, the host, and the state the Bun process keeps in memory.
+pub struct Backend {
+    pub home: PathBuf,
+    pub config: Config,
+    pub host: Box<dyn Host>,
+    /// ~/Noter/preferences.json as read at start, kept and written back (bun/files.ts).
+    pub prefs: Mutex<files::Prefs>,
+}
+
+impl Backend {
+    pub fn new(mut config: Config, host: Box<dyn Host>) -> Backend {
+        if config.home.is_empty() {
+            config.home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        }
+        if config.cwd.is_empty() {
+            config.cwd = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| config.home.clone());
+        }
+        if config.user_name.is_empty() {
+            config.user_name = files::os_user_name();
+        }
+        let home = PathBuf::from(&config.home);
+        let prefs = files::Prefs::read(&home, &config);
+        Backend { home, config, host, prefs: Mutex::new(prefs) }
+    }
+
+    /// `~/Noter`.
+    pub fn root_dir(&self) -> String {
+        jsfs::join(&self.config.home, "Noter")
+    }
+
+    /// Answers one request: `params` and the answer are JSON.
+    pub fn dispatch(&self, method: &str, params: &str) -> Result<String, RpcError> {
+        let handler = HANDLERS.iter().find(|(name, _)| *name == method).map(|(_, h)| *h).ok_or_else(|| RpcError::NotPorted(method.to_string()))?;
+        let params: Value = if params.trim().is_empty() { Value::Object(Default::default()) } else { serde_json::from_str(params).map_err(|e| RpcError::BadParams(e.to_string()))? };
+        let answer = handler(self, &params)?;
+        Ok(serde_json::to_string(&answer).expect("a JSON value serialises"))
+    }
+
+    /// `dispatch` with the answer as one JSON envelope, for transports that carry no errors of their own:
+    /// `{"ok":true,"value":…}` or `{"ok":false,"error":"…","notPorted":bool}`.
+    pub fn dispatch_envelope(&self, method: &str, params: &str) -> String {
+        match self.dispatch(method, params) {
+            Ok(value) => format!("{{\"ok\":true,\"value\":{value}}}"),
+            Err(error) => serde_json::json!({ "ok": false, "error": error.to_string(), "notPorted": matches!(error, RpcError::NotPorted(_)) }).to_string(),
+        }
+    }
+
+    /// A message from the view (`logToBun`); the Bun process prints it.
+    pub fn message(&self, name: &str, payload: &Value) {
+        if name == "logToBun" {
+            if let Some(msg) = payload.get("msg").and_then(Value::as_str) {
+                if !msg.starts_with("STARTUP ") {
+                    eprintln!("[view] {msg}");
+                }
+            }
+        }
+    }
+}
+
+/* ---- reading params ---- */
+
+pub(crate) fn opt_str<'a>(params: &'a Value, key: &str) -> Option<&'a str> {
+    params.get(key).and_then(Value::as_str)
+}
+
+pub(crate) fn req_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcError> {
+    opt_str(params, key).ok_or_else(|| RpcError::BadParams(format!("`{key}` must be a string")))
+}
+
+pub mod node;

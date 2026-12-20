@@ -1,0 +1,509 @@
+{
+  "themePreferences": [
+    "system",
+    "light",
+    "dark"
+  ],
+  "schemeIds": [
+    "default",
+    "graphite",
+    "nord",
+    "solarized",
+    "forest",
+    "rose"
+  ],
+  "fonts": [
+    "system",
+    "humanist",
+    "serif",
+    "mono",
+    "rounded"
+  ],
+  "defaultLook": {
+    "accent": "",
+    "scheme": "default",
+    "uiFont": "system",
+    "pageFont": "system",
+    "pageSize": 15.5,
+    "lineHeight": 1.62,
+    "corners": "soft",
+    "density": "comfortable",
+    "darkPage": "dark",
+    "highlight": ""
+  },
+  "themeIds": [
+    "clean",
+    "corporate",
+    "academic",
+    "technical",
+    "minimal"
+  ],
+  "presetFormats": [
+    "pdf",
+    "docx",
+    "html",
+    "md"
+  ],
+  "exportFonts": [
+    "sans",
+    "serif",
+    "mono",
+    "humanist",
+    "slab"
+  ],
+  "themeBases": {
+    "clean": {
+      "id": "",
+      "name": "Clean",
+      "format": "pdf",
+      "theme": "clean",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "sans",
+        "body": "sans",
+        "size": 11
+      },
+      "accent": "#2563eb",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "{title}",
+        "centre": "",
+        "right": ""
+      },
+      "footer": {
+        "left": "",
+        "centre": "{page}",
+        "right": ""
+      },
+      "toc": false,
+      "numberedHeadings": false,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    "corporate": {
+      "id": "",
+      "name": "Corporate",
+      "format": "pdf",
+      "theme": "corporate",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "sans",
+        "body": "humanist",
+        "size": 10.5
+      },
+      "accent": "#0f4c81",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "{project}",
+        "centre": "",
+        "right": "{title}"
+      },
+      "footer": {
+        "left": "{author}",
+        "centre": "",
+        "right": "Page {page} of {pages}"
+      },
+      "toc": true,
+      "numberedHeadings": false,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    "academic": {
+      "id": "",
+      "name": "Academic",
+      "format": "pdf",
+      "theme": "academic",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "serif",
+        "body": "serif",
+        "size": 11
+      },
+      "accent": "#7f1d1d",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "",
+        "centre": "{title}",
+        "right": ""
+      },
+      "footer": {
+        "left": "",
+        "centre": "{page}",
+        "right": ""
+      },
+      "toc": true,
+      "numberedHeadings": true,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    "technical": {
+      "id": "",
+      "name": "Technical",
+      "format": "pdf",
+      "theme": "technical",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "mono",
+        "body": "sans",
+        "size": 10
+      },
+      "accent": "#0e7490",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "{project}",
+        "centre": "",
+        "right": "{date}"
+      },
+      "footer": {
+        "left": "{title}",
+        "centre": "",
+        "right": "{page} / {pages}"
+      },
+      "toc": true,
+      "numberedHeadings": true,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    "minimal": {
+      "id": "",
+      "name": "Minimal",
+      "format": "pdf",
+      "theme": "minimal",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 28,
+        "right": 28,
+        "bottom": 30,
+        "left": 28
+      },
+      "fonts": {
+        "heading": "sans",
+        "body": "serif",
+        "size": 11.5
+      },
+      "accent": "#111827",
+      "cover": {
+        "enabled": false,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "",
+        "centre": "",
+        "right": ""
+      },
+      "footer": {
+        "left": "",
+        "centre": "{page}",
+        "right": ""
+      },
+      "toc": false,
+      "numberedHeadings": false,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    }
+  },
+  "builtinPresets": [
+    {
+      "id": "builtin-clean",
+      "name": "Clean",
+      "format": "pdf",
+      "theme": "clean",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "sans",
+        "body": "sans",
+        "size": 11
+      },
+      "accent": "#2563eb",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "{title}",
+        "centre": "",
+        "right": ""
+      },
+      "footer": {
+        "left": "",
+        "centre": "{page}",
+        "right": ""
+      },
+      "toc": false,
+      "numberedHeadings": false,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    {
+      "id": "builtin-corporate",
+      "name": "Corporate",
+      "format": "pdf",
+      "theme": "corporate",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "sans",
+        "body": "humanist",
+        "size": 10.5
+      },
+      "accent": "#0f4c81",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "{project}",
+        "centre": "",
+        "right": "{title}"
+      },
+      "footer": {
+        "left": "{author}",
+        "centre": "",
+        "right": "Page {page} of {pages}"
+      },
+      "toc": true,
+      "numberedHeadings": false,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    {
+      "id": "builtin-academic",
+      "name": "Academic",
+      "format": "pdf",
+      "theme": "academic",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "serif",
+        "body": "serif",
+        "size": 11
+      },
+      "accent": "#7f1d1d",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "",
+        "centre": "{title}",
+        "right": ""
+      },
+      "footer": {
+        "left": "",
+        "centre": "{page}",
+        "right": ""
+      },
+      "toc": true,
+      "numberedHeadings": true,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    {
+      "id": "builtin-technical",
+      "name": "Technical",
+      "format": "pdf",
+      "theme": "technical",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 22,
+        "right": 20,
+        "bottom": 24,
+        "left": 20
+      },
+      "fonts": {
+        "heading": "mono",
+        "body": "sans",
+        "size": 10
+      },
+      "accent": "#0e7490",
+      "cover": {
+        "enabled": true,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "{project}",
+        "centre": "",
+        "right": "{date}"
+      },
+      "footer": {
+        "left": "{title}",
+        "centre": "",
+        "right": "{page} / {pages}"
+      },
+      "toc": true,
+      "numberedHeadings": true,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    },
+    {
+      "id": "builtin-minimal",
+      "name": "Minimal",
+      "format": "pdf",
+      "theme": "minimal",
+      "paper": "A4",
+      "orientation": "portrait",
+      "margins": {
+        "top": 28,
+        "right": 28,
+        "bottom": 30,
+        "left": 28
+      },
+      "fonts": {
+        "heading": "sans",
+        "body": "serif",
+        "size": 11.5
+      },
+      "accent": "#111827",
+      "cover": {
+        "enabled": false,
+        "title": "",
+        "subtitle": "",
+        "author": "",
+        "date": "",
+        "logo": ""
+      },
+      "header": {
+        "left": "",
+        "centre": "",
+        "right": ""
+      },
+      "footer": {
+        "left": "",
+        "centre": "{page}",
+        "right": ""
+      },
+      "toc": false,
+      "numberedHeadings": false,
+      "pageBreakBefore": "page",
+      "includeComments": false,
+      "watermark": ""
+    }
+  ],
+  "defaultPresetId": "builtin-clean",
+  "logoMaxChars": 300000,
+  "projectExtensions": [
+    ".mpp",
+    ".mpt",
+    ".mpx",
+    ".xer",
+    ".pmxml",
+    ".pp",
+    ".pod",
+    ".gan",
+    ".planner",
+    ".sdef",
+    ".fts",
+    ".prx",
+    ".ppx",
+    ".cdpx",
+    ".cdpz"
+  ],
+  "fileExt": ".noter.html",
+  "noterExt": ".noter"
+}
