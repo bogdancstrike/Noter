@@ -256,8 +256,15 @@ scenario("Row 38: the window's WM_CLASS is the one every Noter .desktop file nam
   t.expect(classes.length >= 2, `a WM_CLASS on the app window (${wmClass})`);
   const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
   // GNOME matches StartupWMClass against the class (second string), then the instance.
-  t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
-  t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
+  if ("__TAURI_INTERNALS__" in window) {
+    // The Tauri build: its package's entry gets the class named on noter.desktop's "# Tauri build" line
+    // (packaging/linux/build-deb.sh --tauri); scripts/install-desktop.sh starts the checkout's Electrobun build.
+    const tauriClass = packagedDesktop.match(/^# Tauri build[^\n]*StartupWMClass=(\S+)/m)?.[1];
+    t.equal(tauriClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Tauri build");
+  } else {
+    t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
+    t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
+  }
   t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");
   const title = await t.windowProperty("WM_NAME").catch((error: Error) => error.message);
   t.log(`WM_NAME ${title}`);

@@ -13,6 +13,11 @@ description = "Noter on Tauri: the same view pages over the system WebKit, with 
 name = "noter-tauri"
 path = "src/main.rs"
 
+[features]
+# The packaged build (packaging/linux/build-deb.sh --tauri): Tauri's production mode, the
+# view pages served from the binary through its own protocol, no dev server looked for.
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
