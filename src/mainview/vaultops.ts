@@ -19,12 +19,12 @@ import { ancestors, insertUnder, subtree } from "../shared/pagetree";
 import { normalizeDoc } from "../shared/serialize";
 import type { DiagramBlock, DocPage, NoterDoc, VaultPick } from "../shared/types";
 import { h, modal, toast } from "./dom";
-import { docxRasters } from "./raster";
+import { writingType } from "./filetypes";
 import { ensureExportStyle, presetPicker, rememberPreset } from "./exportsettings";
 import { iconSvg } from "../shared/icons";
 import { registerCommand } from "./commands";
 import type { ExportPreset } from "../shared/exportpresets";
-import { edit, file, paint, rpc, state } from "./state";
+import { edit, exportWithType, file, paint, rpc, state } from "./state";
 
 /** The note in front, as it would be saved (fields written back, tidied). */
 function snapshot(doc: NoterDoc = state.doc): NoterDoc {
@@ -195,10 +195,18 @@ export async function exportSubtree(pageId: string | string[], format: BranchFor
 async function exportDocAs(doc: NoterDoc, format: BranchFormat, preset?: ExportPreset): Promise<void> {
   if (format === "markdown") return exportMarkdownVault(doc);
   if (format === "markdown-file") return exportMarkdownFile(doc);
-  if (format === "pdf") toast("Rendering the PDF…", "info");
-  const rasters = format === "docx" ? await docxRasters(doc) : undefined;
+  // PDF and Word are the pdf and word plugins' file types (filetypes.ts): with the plugin off, say so.
+  if (format === "pdf" || format === "docx") {
+    const type = writingType(format);
+    if (!type) {
+      toast(`Turn on the ${format === "pdf" ? "PDF" : "Word"} plugin in Settings › Plugins to export ${format === "pdf" ? "a PDF" : "a Word document"}.`, "error");
+      return;
+    }
+    await exportWithType(type, { doc, filename: doc.title, ...(preset ? { preset } : {}) });
+    return;
+  }
   const project = state.doc.title;
-  const result = await rpc.exportFile({ doc, format: format === "noter" ? "html" : format, filename: doc.title, rasters, preset, project });
+  const result = await rpc.exportFile({ doc, format: "html", filename: doc.title, preset, project });
   toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
 }
 
@@ -209,7 +217,8 @@ async function exportDocAs(doc: NoterDoc, format: BranchFormat, preset?: ExportP
  */
 function exportChoices(close: () => void, run: (format: BranchFormat, preset: ExportPreset) => void, note: string): HTMLElement[] {
   ensureExportStyle();
-  const buttons = BRANCH_FORMATS.map((option) => {
+  // PDF and Word only while their plugins are on.
+  const buttons = BRANCH_FORMATS.filter((option) => (option.value === "pdf" || option.value === "docx" ? !!writingType(option.value) : true)).map((option) => {
     const button = h(
       "button.vault-dialog__choice",
       {

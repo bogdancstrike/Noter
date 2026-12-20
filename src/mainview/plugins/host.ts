@@ -13,7 +13,7 @@
  */
 import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { h, modal, toast } from "../dom";
-import { edit, rpc, setDocHooks, state } from "../state";
+import { blockRange, edit, exportWithType, file as files, rpc, setDocHooks, state } from "../state";
 import { allCommands, registerCommand, runCommand } from "../commands";
 import { registerAction } from "../actions";
 import { languages, registerLanguage } from "../codelangs";
@@ -47,6 +47,8 @@ import {
   type SettingsAPI,
 } from "./api";
 import { startupRequest } from "../rpcretry";
+import { currentPresets } from "../exportsettings";
+import { askFileName, fileStem, fileType, fileTypes, registerFileType as addFileType, type FileTypeSpec } from "../filetypes";
 import type { NoterDoc } from "../../shared/types";
 
 export type PluginOrigin = "builtin" | "user";
@@ -457,6 +459,86 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       });
     },
     registerStyle: (css) => keep(addStyle(plugin.id, css)),
+    registerFileType(spec) {
+      // The type's own functions, each shielded: a throw is the plugin's, reported under it.
+      const wrapped: FileTypeSpec = {
+        ...spec,
+        ...(typeof spec.open === "function"
+          ? {
+              open: (input) => {
+                try {
+                  return (spec.open as Exclude<FileTypeSpec["open"], "native" | undefined>)(input);
+                } catch (error) {
+                  report(record, `file type ${spec.id} open`, error);
+                  throw error;
+                }
+              },
+            }
+          : {}),
+        ...(spec.write
+          ? {
+              write: async (doc, ctx) => {
+                try {
+                  return await spec.write!(doc, ctx);
+                } catch (error) {
+                  report(record, `file type ${spec.id} write`, error);
+                  throw error;
+                }
+              },
+            }
+          : {}),
+      };
+      return keep(addFileType(wrapped, { pluginId: plugin.id, pluginName: plugin.name }));
+    },
+    files: {
+      types: () => fileTypes().map((type) => ({ id: type.id, label: type.label, extensions: [...type.extensions], pluginId: type.pluginId, writes: !!type.write, opens: !!type.open })),
+      async export(id, options = {}) {
+        const type = fileType(id);
+        if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
+        const scope = options.scope ?? "note";
+        const page = state.doc.pages.find((entry) => entry.id === (options.pageId ?? state.pageId));
+        const blockIds = scope === "selection" ? (blockRange.active() ? blockRange.ids() : state.blockId ? [state.blockId] : []) : undefined;
+        if (scope === "selection" && !blockIds?.length) throw new Error("Select some blocks first (or put the caret in one).");
+        const title = scope === "note" ? state.doc.title : page?.title || state.doc.title;
+        let directory = options.directory;
+        let filename = options.filename;
+        if (!filename) {
+          const where = scope === "note" ? "" : scope === "page" ? " (this page)" : " (the selection)";
+          const asked = await askFileName(`Export ${type.label}${where}`, `${fileStem(title)}${type.extensions[0]}`);
+          if (!asked) return false;
+          directory = asked.directory || undefined;
+          filename = asked.filename;
+        }
+        return exportWithType(type, { ...options, scope, ...(blockIds ? { blockIds } : {}), ...(directory ? { directory } : {}), filename });
+      },
+      open: () => files.open(),
+      async saveText(text, options) {
+        let directory = options.directory;
+        let filename = options.filename;
+        if (!options.directory) {
+          const extension = options.extension.startsWith(".") ? options.extension : `.${options.extension}`;
+          const suggestion = filename.toLowerCase().endsWith(extension.toLowerCase()) ? filename : `${fileStem(filename)}${extension}`;
+          const asked = await askFileName(options.title ?? "Save as", suggestion);
+          if (!asked) return false;
+          directory = asked.directory || undefined;
+          filename = asked.filename;
+        }
+        const result = await rpc.exportRendered({ rendered: { text }, extension: options.extension, filename, ...(directory ? { directory } : {}) });
+        toast(result.message || "Cancelled", result.cancelled ? (result.message ? "error" : "info") : "ok");
+        return !result.cancelled;
+      },
+      async saveNoteAs(id) {
+        const type = fileType(id);
+        if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
+        const asked = await askFileName(`Save note as ${type.label}`, `${fileStem(state.doc.title)}${type.extensions[0]}`);
+        if (!asked) return false;
+        return files.saveAs(asked.directory || undefined, asked.filename, type.id);
+      },
+      async pickFolder() {
+        return (await rpc.pickFolder({})).path;
+      },
+      presets: () => currentPresets(),
+    },
     events: {
       on(name, listener) {
         return keep(onAppEvent(name, shield(record, `event ${name}`, listener, undefined)));

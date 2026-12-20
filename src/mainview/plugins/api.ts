@@ -13,8 +13,20 @@ import type { NoteTemplate } from "../../shared/templatekit";
 import type { CodeLanguage, CodeLanguageSpec } from "../codelangs";
 import type { ItemRef, NoteKey, TextRange } from "../../shared/itemref";
 import type { ActionContext, ActionGroup } from "../actions";
+import type { FileOpenInfo, FileOutput, FileTypeSpec, FileWriteContext, WriteScope } from "../filetypes";
+import type { FileInput } from "../../shared/filereaders";
+import type { ExportPreset } from "../../shared/exportpresets";
 
 export type { ActionContext, ActionGroup, CodeLanguage, CodeLanguageSpec, ItemRef, JsonValue, NoteKey, NoteTemplate, TextRange };
+export type { ExportPreset, FileInput, FileOpenInfo, FileOutput, FileWriteContext, WriteScope };
+
+/**
+ * A file type (docs/PLUGINS.md, File types): extensions, how a file of it
+ * opens (Noter's own reader, or the plugin's from the bytes), whether it
+ * is saved back to, and how a note is written in it. Word, CSV and PDF
+ * are built-in plugins of this kind.
+ */
+export type PluginFileType = FileTypeSpec;
 
 /**
  * The version of this contract. A plugin may say which one it was
@@ -26,8 +38,9 @@ export type { ActionContext, ActionGroup, CodeLanguage, CodeLanguageSpec, ItemRe
  *   1  commands, actions, languages, templates, page badges
  *   2  blocks, menus, context menus, views, settings sections, status bar
  *      items, sidebar panels, events and transforms, key bindings, styles
+ *   3  file types (`registerFileType`) and `files` (export, open, save text)
  */
-export const PLUGIN_API_VERSION = 2;
+export const PLUGIN_API_VERSION = 3;
 
 /**
  * Something to do with picked things (docs/PLATFORM.md, Actions). It
@@ -557,6 +570,39 @@ export interface PluginTransforms {
 export type PluginTransformName = keyof PluginTransforms;
 
 /* ------------------------------------------------------------------ *
+ * Files
+ * ------------------------------------------------------------------ */
+
+/** Where an export goes and what it takes: the folder and name are asked for unless given. */
+export interface FileExportOptions {
+  /** The whole note (default), the page in front (or `pageId`), or the selected blocks (else the block the caret is in). */
+  scope?: WriteScope;
+  pageId?: string;
+  /** With `scope: "page"`: the pages under it too. */
+  withChildren?: boolean;
+  preset?: ExportPreset;
+  directory?: string;
+  filename?: string;
+}
+
+export interface FilesAPI {
+  /** The file types registered now (every plugin's). */
+  types(): { id: string; label: string; extensions: string[]; pluginId: string; writes: boolean; opens: boolean }[];
+  /** Writes the note, a page or the selection as a type's file (`registerFileType`'s `write`). False when cancelled or failed. */
+  export(type: string, options?: FileExportOptions): Promise<boolean>;
+  /** The open panel, offering every file Noter and its plugins open. */
+  open(): Promise<void>;
+  /** Writes text as a file beside the note (a table as CSV): asks for the folder and name unless given. */
+  saveText(text: string, options: { extension: string; filename: string; title?: string; directory?: string }): Promise<boolean>;
+  /** Save as, in a type's format (the note then saves back in it, as an opened .docx does). False when cancelled. */
+  saveNoteAs(type: string): Promise<boolean>;
+  /** Asks for a folder (the system's panel). Null when cancelled. */
+  pickFolder(): Promise<string | null>;
+  /** The export presets (Settings › Export): themes, covers, headers and footers for PDF and Word. */
+  presets(): ExportPreset[];
+}
+
+/* ------------------------------------------------------------------ *
  * The API
  * ------------------------------------------------------------------ */
 
@@ -612,6 +658,15 @@ export interface PluginAPI {
   registerTransform<K extends PluginTransformName>(name: K, transform: PluginTransforms[K]): Disposer;
   /** Adds CSS to the app (themes, the look of the plugin's blocks and views). Use the app's variables (`var(--accent)`) to follow the theme. */
   registerStyle(css: string): Disposer;
+  /**
+   * Adds a file type: its files open (Noter's reader, or the plugin's
+   * `open(file)`), may be saved back to, and are offered in File ›
+   * Export and Save as when `write` is given. The id is the format's,
+   * not prefixed ("docx"); a clash with another plugin's is an error.
+   */
+  registerFileType(spec: PluginFileType): Disposer;
+  /** Exports, opens and writes files (see `registerFileType`). */
+  files: FilesAPI;
   /** Listens to what happens in the app. */
   events: { on<K extends PluginEventName>(name: K, listener: (event: PluginEvents[K]) => void): Disposer };
   views: ViewsAPI;

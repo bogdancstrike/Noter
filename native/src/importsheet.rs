@@ -35,21 +35,55 @@ pub fn decode_text(bytes: &[u8]) -> String {
     utf8
 }
 
-/// `parseCsv`: the separator is whichever of , ; tab the first line has most of.
-pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
-    let first_line = match text.find('\n') {
-        Some(at) => text[..at].strip_suffix('\r').unwrap_or(&text[..at]),
-        None => text,
-    };
+/// The separator: whichever of , ; tab | the first lines have most of outside quotes, the same number
+/// on each line counting for more (a comma inside "a, b" or a decimal comma is not a column).
+pub fn detect_separator(text: &str) -> char {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    let mut quoted = false;
+    for ch in text.chars() {
+        if ch == '"' {
+            quoted = !quoted;
+            continue;
+        }
+        if !quoted && (ch == '\n' || ch == '\r') {
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+                if lines.len() >= 10 {
+                    break;
+                }
+            }
+            continue;
+        }
+        if !quoted {
+            line.push(ch);
+        }
+    }
+    if !line.is_empty() && lines.len() < 10 {
+        lines.push(line);
+    }
     let mut separator = ',';
-    let mut best = 0;
-    for candidate in [',', ';', '\t'] {
-        let count = first_line.matches(candidate).count();
-        if count > best {
-            best = count;
+    let mut best = 0usize;
+    for candidate in [',', ';', '\t', '|'] {
+        let counts: Vec<usize> = lines.iter().map(|l| l.matches(candidate).count()).collect();
+        let first = counts.first().copied().unwrap_or(0);
+        if first == 0 {
+            continue;
+        }
+        let steady = counts.iter().filter(|&&c| c == first).count();
+        // Columns on the first line, weighted by how many lines agree.
+        let score = first * 4 + steady * 8;
+        if score > best {
+            best = score;
             separator = candidate;
         }
     }
+    separator
+}
+
+/// `parseCsv`: the separator found by `detect_separator`; quotes as RFC 4180 has them.
+pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let separator = detect_separator(text);
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut cell = String::new();
@@ -522,6 +556,20 @@ mod tests {
         assert!(rows("").is_empty());
         // Ties go to the comma, then the semicolon.
         assert_eq!(rows("a,b;c\n")[0], vec!["a", "b;c"]);
+    }
+
+    #[test]
+    fn the_separator_is_found_outside_quotes_and_by_agreement() {
+        assert_eq!(detect_separator("a|b|c\n1|2|3\n"), '|');
+        assert_eq!(rows("a|b\n1|2"), vec![vec!["a", "b"], vec!["1", "2"]]);
+        // Commas inside quotes are not columns: the semicolons are.
+        assert_eq!(detect_separator("\"x, y, z\";b\n\"1, 2\";3\n"), ';');
+        // Decimal commas: the semicolon agrees on every line.
+        assert_eq!(detect_separator("name;price\napple;1,50\npear;2\n"), ';');
+        assert_eq!(detect_separator("a\tb\tc\n1\t2\t3"), '\t');
+        assert_eq!(detect_separator("one column\nonly"), ',');
+        // A UTF-8 byte order mark is dropped before reading.
+        assert_eq!(csv_rows(b"\xEF\xBB\xBFa,b\n1,2"), vec![vec!["a", "b"], vec!["1", "2"]]);
     }
 
     #[test]

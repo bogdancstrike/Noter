@@ -20,6 +20,7 @@
  *   opened again later the same way the last session is (a note already
  *   open is brought forward, not read again).
  */
+import { viewExtensions } from "./filetypes";
 import { toast } from "./dom";
 import { startupRequest } from "./rpcretry";
 import { announceRestoredDrafts, restoreDraftRecord } from "./drafts";
@@ -142,13 +143,13 @@ async function reopenTabs(session: SessionRecord | null, missing: string[], draf
       // Open already (a workspace opened over open notes): bring it forward, keep its edits.
       tabs.select(tabs.list().find((note) => note.path === tab.path)!.id);
     } else if (tab.path) {
-      const opened = await rpc.openFile({ path: tab.path }).catch(() => null);
+      const opened = await rpc.openFile({ path: tab.path, extensions: viewExtensions() }).catch(() => null);
       if (!opened?.doc) {
         gone.push(tab.path);
         reopened.push(null);
         continue;
       }
-      reopenNote(opened.doc, opened.path, opened.format ?? tab.format);
+      reopenNote(opened.doc, opened.path, opened.format ?? tab.format, opened.source, opened.meta);
     } else {
       reopened.push(null); // an unsaved note whose draft is gone (or drafts are off)
       continue;

@@ -1755,14 +1755,31 @@ export interface OpenResult {
   message: string;
   /** How a save should write it back; a note when absent. */
   format?: SaveFormat;
+  /** The file a document was read from (a Word, CSV, PDF … import, which has no `path`): a file type may save back to it. */
+  source?: string;
+  /** What the reader found out about the file (a CSV's delimiter), for its file type. */
+  meta?: Record<string, JsonValue>;
 }
 
 /** What one Open command brought back: the app opens a tab per note. */
 export interface OpenManyResult {
   cancelled: boolean;
-  opened: { path: string | null; doc: NoterDoc; format?: SaveFormat }[];
+  opened: { path: string | null; doc: NoterDoc; format?: SaveFormat; source?: string; meta?: Record<string, JsonValue> }[];
   message: string;
 }
+
+/**
+ * A file a file type rendered in the view, for the back end to write
+ * (shared/exportrender.ts, mainview/filetypes.ts): text, bytes (base64),
+ * zip entries (an Office file), a page to print as a PDF, or why not.
+ */
+export type RenderedFile =
+  | { text: string }
+  | { base64: string }
+  | { entries: { name: string; text?: string; base64?: string }[] }
+  | { pdf: string; pdfComments?: string; preset?: boolean }
+  | { mspdi: string }
+  | { error: string; stage?: "preset" | "render" };
 
 export interface SaveResult {
   cancelled: boolean;
@@ -1784,7 +1801,7 @@ export type ExportFormat = "html" | "svg" | "json" | "pdf" | "docx" | "mspdi" | 
  * the file back in the format it came in (as far as that can be done:
  * `.mpp` comes back as XML).
  */
-export type SaveFormat = "noter" | "mspdi";
+export type SaveFormat = "noter" | "mspdi" | (string & {});
 
 /**
  * A picture chosen from disk, already turned into a data URI: the
@@ -2019,9 +2036,10 @@ export type AppRPC = {
       fileInfo: { params: Record<string, never>; response: FileInfo };
       /** Forgets the recent notes (File › Open recent › Clear the list). */
       clearRecent: { params: Record<string, never>; response: { ok: boolean } };
-      openFile: { params: { path?: string }; response: OpenResult };
+      /** `extensions`: what plugins' file types read in the view (offered in the panel, sent back as bytes). */
+      openFile: { params: { path?: string; extensions?: string[] }; response: OpenResult };
       /** The Open dialog, which takes several files at once. */
-      openFiles: { params: { paths?: string[] }; response: OpenManyResult };
+      openFiles: { params: { paths?: string[]; extensions?: string[] }; response: OpenManyResult };
       openSample: { params: Record<string, never>; response: OpenResult };
       /** Reads a plain HTML file as a note, rather than one Noter wrote. */
       importFile: { params: { path?: string }; response: OpenResult };
@@ -2029,9 +2047,10 @@ export type AppRPC = {
        * The view owns the open documents, so it says which file this
        * one belongs to; a note with no path comes back needing Save as.
        */
-      saveFile: { params: { doc: NoterDoc; path: string | null; format?: SaveFormat }; response: SaveResult };
+      /** With `rendered` (a plugin's file type: Word, CSV …), that is what is written, at `path` as named. */
+      saveFile: { params: { doc: NoterDoc; path: string | null; format?: SaveFormat; rendered?: RenderedFile }; response: SaveResult };
       saveFileAs: {
-        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat };
+        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat; rendered?: RenderedFile; extension?: string };
         response: SaveResult;
       };
       /**
@@ -2049,6 +2068,11 @@ export type AppRPC = {
        * `bytes` is the file, base64.
        */
       openDocument: { params: { bytes: string; name: string }; response: OpenResult };
+      /** A plugin's file type, rendered by the view: written as `<filename><extension>` in the folder (asked for when not given). */
+      exportRendered: {
+        params: { rendered: RenderedFile; extension: string; filename: string; directory?: string };
+        response: SaveResult;
+      };
       exportFile: {
         params: {
           doc: NoterDoc;
