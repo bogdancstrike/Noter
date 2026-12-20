@@ -5,7 +5,9 @@
  *
  * - `planReplaceInFiles`: the preview's matches in the library's notes,
  *   in scope (refs: folders, notes, pages; none: everywhere), through
- *   the File mask, leaving out the open notes' paths.
+ *   the File mask, leaving out the open notes' paths. The files are
+ *   searched in Rust first, on every core (`replacenative.ts`), and only
+ *   those with a match are planned in script.
  * - `replaceInFiles` / `undoReplace`: see `replacefiles.ts`.
  * - `planRenameInFiles`: the link edits a page rename or a file move
  *   needs in the library's notes (`shared/renameplan.ts`). For a page,
@@ -16,9 +18,10 @@ import { resolve } from "node:path";
 import { compileMask } from "../shared/glob";
 import { planFileMoves, planPageRename, type RenameSource } from "../shared/renameplan";
 import { planDocReplace, planMarkdownReplace, type NoteEdit, type PlanRenameParams, type PlanReplaceParams, type PlanReplaceResult } from "../shared/replaceplan";
-import { occurrences, pageNodeId, scopePages } from "../shared/workspaceindex";
+import { occurrences, pageNodeId, scopePages, type Workspace } from "../shared/workspaceindex";
 import { library } from "./library";
 import { lastReplaceId, replaceInFiles, undoReplace } from "./replacefiles";
+import { nativeCounts } from "./replacenative";
 import { readNoteFile, type FileRecord } from "./workspace";
 
 /** Matches planned at most, across files. */
@@ -50,14 +53,24 @@ function sourceOf(record: FileRecord): RenameSource | null {
   }
 }
 
-export function planReplaceInLibrary({ spec, exclude, mask, refs }: PlanReplaceParams): PlanReplaceResult {
+export function planReplaceInLibrary(params: PlanReplaceParams): PlanReplaceResult {
   library.refresh();
+  return planReplaceInRecords(library.records(), library.workspace(), params);
+}
+
+/**
+ * The plan over a library's records. The files in scope are first
+ * counted on every core (`replacenative.ts`); the planner reads only
+ * those with a match, or all of them without the native module.
+ */
+export function planReplaceInRecords(records: readonly FileRecord[], workspace: Workspace, { spec, exclude, mask, refs }: PlanReplaceParams): PlanReplaceResult {
   const skip = new Set(exclude.map((path) => resolve(path)));
   const passes = compileMask(mask);
-  const inScope = refs?.length ? scopePages(library.workspace(), refs) : null;
+  const inScope = refs?.length ? scopePages(workspace, refs) : null;
   const out: PlanReplaceResult = { notes: [], fileCount: 0, truncated: false };
   let total = 0;
-  for (const record of library.records()) {
+  const candidates: { record: FileRecord; pageIds: Set<string> | null }[] = [];
+  for (const record of records) {
     if (skip.has(record.path) || !passes(record.path)) continue;
     let pageIds: Set<string> | null = null;
     if (inScope) {
@@ -66,7 +79,18 @@ export function planReplaceInLibrary({ spec, exclude, mask, refs }: PlanReplaceP
       // Every page of the note: the whole file (a Markdown file is one piece of text).
       if (pageIds.size === record.entry.pages.length) pageIds = null;
     }
+    candidates.push({ record, pageIds });
+  }
+  const counts = nativeCounts(
+    spec,
+    candidates.map(({ record, pageIds }) => ({ path: record.path, markdown: isMarkdown(record.path), pageIds: pageIds ? [...pageIds] : null })),
+    MAX_MATCHES,
+  );
+  for (let at = 0; at < candidates.length; at += 1) {
+    const { record, pageIds } = candidates[at]!;
     out.fileCount += 1;
+    // None there (the native count never says 0 where the planner would find one).
+    if (counts && counts[at] === 0) continue;
     const source = sourceOf(record);
     if (!source) continue;
     let fields;

@@ -278,3 +278,5 @@ pub fn word_at(id: u32) -> String {
 
 // The vault's folder walk (src/bun/vault.ts).
 mod walk;
+// Replace across notes: counting matches in note files (src/bun/replacerpc.ts).
+mod replace;
