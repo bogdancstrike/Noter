@@ -896,8 +896,9 @@ input.switch:checked::after {
   line-height: 1.45;
 }
 
+/* One width for every setting's list, so their right edges line up. */
 .set__control select {
-  min-width: 200px;
+  width: 220px;
 }
 
 .set__inline {
@@ -1564,6 +1565,9 @@ body.settings-open #doc {
 
 #settings-page .set__body {
   overflow-y: auto;
+  /* The scrollbar's room is kept on short sections too, so the content
+     (and the Docs button) does not shift sideways between sections. */
+  scrollbar-gutter: stable;
   padding: 8px 28px 40px;
 }
 
@@ -2689,9 +2693,12 @@ body.sidebar-hidden .side-resizer {
   height: 24px;
 }
 
+/* The row's "+" and "⋯" show on hover: their 24px target overlaps the
+   row's padding (negative margins), so the row never grows or jumps. */
 .tree__act {
   width: 24px;
   height: 24px;
+  margin: -2px 0;
 }
 
 /* The fold caret and the note twisty keep their look, with a 24px

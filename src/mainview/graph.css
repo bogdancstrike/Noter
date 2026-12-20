@@ -768,6 +768,8 @@
   width: 100%;
   border: none;
   border-top: 1px solid var(--ink-line);
+  /* Square: the field's rounded corners bent its top rule short of the card's sides. */
+  border-radius: 0;
   background: var(--paper);
   color: var(--ink-dim);
   font: inherit;

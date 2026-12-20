@@ -174,3 +174,18 @@ test("one page graph says so; pictures are kept and the oldest are let go", asyn
   type(caption, "late");
   expect(findBlock(state.doc, block.id)).toBeNull();
 });
+
+test("a note of one page: the pages button says \"1 page…\", not \"All 1 pages…\"", async () => {
+  const before = [...state.doc.pages];
+  const only = newPage("Only page", [paragraph("p")]);
+  edit((doc) => void doc.pages.splice(0, doc.pages.length, only), "sidebar");
+  state.pageId = only.id;
+  await settle();
+  runCommand("menu.insert.graph");
+  await settle();
+  const block = only.blocks.find((x) => x.kind === "graph") as GraphBlock;
+  expect(block.pageIds).toBeNull();
+  expect(barButton(live(block.id), /page/).textContent).toBe("1 page…");
+  edit((doc) => void doc.pages.splice(0, doc.pages.length, ...before), "sidebar");
+  await settle();
+});
