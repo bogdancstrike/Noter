@@ -29,7 +29,7 @@
 import { blockMarkup, type MarkupContext } from "../shared/blocks";
 import { CANVAS_PRINT_CSS } from "../shared/canvas";
 import { codeTokenCss } from "../shared/codehighlight";
-import { languageFor, loadLanguage } from "../shared/codelangs";
+import { languageFor, languageNow, loadLanguage } from "../shared/codelangs";
 import { blockSummary } from "../shared/document";
 import { pageTrail } from "../shared/embeds";
 import { EXPORT_FONT_STACK } from "../shared/exportpresets";
@@ -76,7 +76,9 @@ const SELF_CONTAINED = new Set<Block["kind"]>(["diagram", "sequence", "canvas", 
 
 function draw(block: Block, orientation: "portrait" | "landscape", context: MarkupContext): string {
   if (!SELF_CONTAINED.has(block.kind)) return blockMarkup(block, orientation, context);
-  const key = `${orientation}\u0000${JSON.stringify(block)}`;
+  // Code drawn before its grammar loaded is plain: not the same drawing.
+  const grammar = block.kind === "code" && languageNow(block.language) ? "1" : "0";
+  const key = `${orientation}${grammar}\u0000${JSON.stringify(block)}`;
   const known = drawn.get(key);
   if (known !== undefined) return known;
   const html = blockMarkup(block, orientation, context);
@@ -166,12 +168,18 @@ export function buildSiteRust(notes: readonly SiteNote[], options: SiteOptions):
     assets: { siteJs: SITE_JS, codeCss: codeTokenCss("pre"), richCss: richTextCss(), canvasCss: CANVAS_PRINT_CSS, fonts: EXPORT_FONT_STACK },
   };
   let built: ReturnType<NonNullable<typeof native.buildSite>>;
+  const timing = process.env.NOTER_SITE_TIMING === "1";
+  const t0 = performance.now();
+  let t1 = t0;
   try {
-    built = native.buildSite(notes.map(nativeNote), JSON.stringify(meta));
+    const lean = notes.map(nativeNote);
+    t1 = performance.now();
+    built = native.buildSite(lean, JSON.stringify(meta));
   } catch (error) {
     console.warn(`site build: the Rust builder failed (${error instanceof Error ? error.message : String(error)}); building in script`);
     return null;
   }
+  const t2 = performance.now();
   const base64 = new Set(built.base64);
   const files: SiteBytes[] = built.paths.map((path, index) => (base64.has(index) ? { path, content: built.contents[index]!.toString("latin1"), encoding: "base64" } : { path, content: built.contents[index]! }));
   const manifest = JSON.parse(textOf(files[files.length - 1]!.content)) as SiteManifest;
@@ -182,6 +190,7 @@ export function buildSiteRust(notes: readonly SiteNote[], options: SiteOptions):
     const svg = siteGraphSvg(manifest.pages.map((page) => ({ title: page.title, url: page.path })), built.tops, edges);
     graph.content = textOf(graph.content).replace(GRAPH_MARK, () => svg);
   }
+  if (timing) console.error(`site build: notes drawn and to JSON ${Math.round(t1 - t0)} ms, Rust ${Math.round(t2 - t1)} ms, graph and the rest ${Math.round(performance.now() - t2)} ms`);
   return { files, manifest, engine: "rust" };
 }
 

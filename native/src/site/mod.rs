@@ -867,18 +867,19 @@ pub fn build(notes: &[Note], meta: &Meta) -> Built {
     }
     let link_count = edges.len() / 2;
 
-    // Every page, in parallel.
-    let pages: Vec<(String, String)> = order
-        .par_iter()
+    // Every page, in parallel; each body is let go once its page is made.
+    let pages: Vec<(String, String)> = bodies
+        .into_par_iter()
         .enumerate()
-        .map(|(i, &at)| {
+        .map(|(i, body)| {
+            let at = order[i];
             let node = &nodes[at];
             let mut nav = String::new();
             if !frame.nav_script {
                 let trail = ancestors(&nodes, at);
                 nav_tree(&mut nav, &nodes, &tree, Some(at), &trail, &node.url);
             }
-            let body = &bodies[i];
+            let body = &body;
             let empty = match node.page {
                 None => true,
                 Some((note, index)) => notes[note].doc.pages[index].blocks.is_empty(),
@@ -933,6 +934,7 @@ pub fn build(notes: &[Note], meta: &Meta) -> Built {
         })
         .collect();
 
+    drop(into);
     let mut files: Vec<SiteFile> = Vec::with_capacity(pages.len() + media_files.len() + 8);
 
     // The home page: the title, the line under it, the top of the tree.

@@ -35,6 +35,12 @@
  *   (it is what marks the folder as a site Noter may overwrite) and
  *   removes the files the previous build listed that this one does not.
  * - Self-contained: no CDN, no fonts fetched, no trackers.
+ * - Big sites: past NAV_INLINE_MAX pages the navigation tree is written
+ *   once, to assets/nav.js, not into every page; the graph page draws the
+ *   GRAPH_MAX_NODES most linked pages.
+ * - Rust builds the same site byte for byte (native/src/site, called by
+ *   bun/sitebuild.ts, held to this file by bun/sitebuild.test.ts): a change
+ *   here is a change there.
  */
 import { pageMarkup } from "./blocks";
 import { CANVAS_PRINT_CSS } from "./canvas";
