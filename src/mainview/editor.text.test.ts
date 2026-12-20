@@ -292,10 +292,23 @@ describe("pasting into text", () => {
     expect(html).not.toContain("data-comment");
   });
 
-  test("plain text is escaped, its line breaks kept in a multi-line field", async () => {
+  test("plain text lines are escaped and become a line each (no caret in the field: at its end)", async () => {
     const [p] = await page(paragraph("x"));
+    window.getSelection()?.removeAllRanges();
     field(p!.id).dispatchEvent(pasteEvent({ "text/plain": "a < b & c\nnext" }));
-    expect(cmds.calls.at(-1)).toEqual(["insertHTML", "a &lt; b &amp; c<br>next"]);
+    expect(currentPage().blocks.map((block) => ("html" in block ? block.html : block.kind))).toEqual(["xa &lt; b &amp; c", "next"]);
+    // One undo step.
+    undo();
+    expect(currentPage().blocks.map((block) => ("html" in block ? block.html : block.kind))).toEqual(["x"]);
+  });
+
+  test("lines pasted into a table cell stay in that cell", async () => {
+    const [t] = await page(table(2, 2));
+    const cell = $(`#doc [data-block="${t!.id}"] [data-cell]`);
+    cell.dispatchEvent(pasteEvent({ "text/plain": "one\ntwo" }));
+    expect(currentPage().blocks.length).toBe(1);
+    // A cell is one line: the lines go in side by side, no block is made.
+    expect(cmds.calls.at(-1)?.[1]).toBe("one two");
   });
 
   test("in a one-line field (the title) line breaks become spaces", async () => {

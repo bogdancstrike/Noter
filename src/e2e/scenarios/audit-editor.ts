@@ -732,11 +732,41 @@ scenario("Audit: pasting several lines of plain text into the middle of a line",
   await lines(t, "start end");
   await caretAt(t, 0, 6);
   await t.key("ctrl+shift+v");
-  await sleep(400);
-  t.log(`after a plain paste of three lines: [${describe()}]`);
-  const all3 = texts().join("\n");
-  t.expect(all3.includes("AAA") && all3.includes("BBB") && all3.includes("CCC"), `every pasted line is there (have [${describe()}])`);
-  t.expect(all3.indexOf("start") < all3.indexOf("AAA") && all3.indexOf("CCC") < all3.indexOf("end"), `in order around the caret (have [${describe()}])`);
+  // Row 128.4: a line each; the first joins the words before the caret, the words after follow the last.
+  await expectTexts(t, ["start AAA", "BBB", "CCCend"], "a plain paste of three lines");
+  await expectCaret(t, 2, 3, "the caret after the last line pasted");
+});
+
+scenario("Audit: Ctrl V of plain lines makes a line each; one line goes in inline; Ctrl Z takes the paste back at once", async (t) => {
+  await copyText(t, "one\ntwo\nthree");
+  await freshParagraph(t);
+  await t.key("ctrl+v");
+  await expectTexts(t, ["one", "two", "three"], "three lines pasted");
+  await expectKinds(t, ["paragraph", "paragraph", "paragraph"], "plain lines");
+  await expectCaret(t, 2, 5, "the caret at the end of the last");
+  await t.key("ctrl+z");
+  await expectTexts(t, [""], "one Ctrl Z takes it all back");
+  await copyText(t, "solo words");
+  await caretAt(t, 0, 0);
+  await t.key("ctrl+v");
+  await expectTexts(t, ["solo words"], "a single line pasted inline");
+  await expectCaret(t, 0, 10, "the caret after it");
+});
+
+scenario("Audit: lines pasted into a list are an item each; into a code block they stay lines of the code", async (t) => {
+  await copyText(t, "beta\ngamma");
+  await freshParagraph(t);
+  await t.type("- alpha");
+  await expectKinds(t, ["list"], "a list");
+  await t.type("\n");
+  await t.key("ctrl+v");
+  await expectTexts(t, ["alpha|beta|gamma"], "an item for each pasted line");
+  await freshParagraph(t);
+  await t.type("```\n");
+  await t.waitFor(() => inCode() || null, 3000, "the caret in a code block");
+  await t.key("ctrl+v");
+  await t.waitFor(() => texts().includes("beta\ngamma") || null, 3000, `the code holds the lines (have [${describe()}])`);
+  t.expect(kinds().filter((kind) => kind === "code").length === 1 && !texts().includes("gamma"), `one code block, no line made of the paste (have [${describe()}])`);
 });
 
 scenario("Audit: Ctrl C on selected words copies just those words", async (t) => {

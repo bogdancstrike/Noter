@@ -511,7 +511,7 @@ function editable(options: EditableOptions): HTMLElement {
   attachAutocomplete(el);
   // Markdown as you type, and Markdown paste (markdowninput.ts); before the
   // field's own handlers, so a conversion replaces their Enter or Backspace.
-  attachMarkdown(el, { write: options.onWrite, focus: focusBlock, multiline: !!options.multiline });
+  attachMarkdown(el, { write: options.onWrite, focus: focusBlock, focusAt: focusBlockAt, multiline: !!options.multiline });
 
   el.addEventListener("beforeinput", () => {
     // The first edit after arriving in a field is the undo point.
