@@ -96,7 +96,7 @@ export const GENERATED_API_VERSION = 2;
  * same text is valid JavaScript (a user plugin) and TypeScript (a
  * built-in one). `NAME` and `ID` are filled in.
  */
-const SNIPPETS: Record<PluginKind, string> = {
+export const SNIPPETS: Record<PluginKind, string> = {
   command: `
     // A palette command (Ctrl+Shift+P) that works on the selected text (or the
     // whole field, or the code block the caret is in, when nothing is selected).
@@ -275,7 +275,7 @@ const SNIPPETS: Record<PluginKind, string> = {
 };
 
 /** The example grammar a user plugin's "command" kind also shows (a built-in imports CodeMirror instead). */
-function languageSnippet(name: string, id: string): string {
+export function languageSnippet(name: string, id: string): string {
   return `
     // A code-block language. \`load\` returns a grammar: here a tiny
     // CodeMirror stream parser (a plain object with a \`token\` function,
@@ -301,7 +301,7 @@ function languageSnippet(name: string, id: string): string {
 `;
 }
 
-function activateBody(name: string, id: string, kinds: PluginKind[], user: boolean): string {
+export function activateBody(name: string, id: string, kinds: PluginKind[], user: boolean): string {
   const fill = (text: string) => text.replace(/NAME/g, name.replace(/["\\]/g, "")).replace(/\bID\./g, `${id}.`);
   return kinds
     .map((kind) => fill(SNIPPETS[kind]) + (kind === "command" && user ? languageSnippet(name, id) : ""))

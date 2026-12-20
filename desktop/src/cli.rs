@@ -15,30 +15,82 @@ use std::collections::HashMap;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
-pub const HELP: &str = r#"noter — Noter's command-line tools
-
-Usage:
-  noter generate plugin <name> [options]   scaffold a plugin
-  noter plugin list                        list your plugins
-  noter plugin path                        print the plugins folder
-  noter --help                             this text
-
-Options for generate plugin:
-  --builtin        make a built-in plugin in a source checkout
-                   (src/plugins/<id>/index.ts, added to src/plugins/index.ts)
-  --dir <folder>   where user plugins live (default: ~/Noter/plugins,
-                   or $NOTER_PLUGINS_DIR)
-  --repo <folder>  the source checkout for --builtin (default: found from
-                   the current folder upwards)
-  --id <id>        the plugin id (default: made from the name)
-  --force          overwrite files that exist
-
-After generating a user plugin, run "Plugins: Reload" from the command
-palette (Ctrl+Shift+P) in Noter. See docs/PLUGINS.md."#;
+pub const HELP: &str = include_str!("../templates/help.txt");
 
 const PLUGIN_JS: &str = include_str!("../templates/plugin.js.txt");
 const PLUGIN_README: &str = include_str!("../templates/README.md.txt");
 const BUILTIN_TS: &str = include_str!("../templates/builtin.ts.txt");
+const BUILTIN_LANG: &str = include_str!("../templates/builtin-lang.txt");
+const LANGUAGE: &str = include_str!("../templates/language.txt");
+
+/// What a generated plugin can start with (`--kind`), in src/cli/noter.ts's order, with each kind's example.
+pub const KINDS: &[(&str, &str)] = &[
+    ("command", include_str!("../templates/kinds/command.txt")),
+    ("block", include_str!("../templates/kinds/block.txt")),
+    ("view", include_str!("../templates/kinds/view.txt")),
+    ("menu", include_str!("../templates/kinds/menu.txt")),
+    ("context-menu", include_str!("../templates/kinds/context-menu.txt")),
+    ("settings", include_str!("../templates/kinds/settings.txt")),
+    ("status", include_str!("../templates/kinds/status.txt")),
+    ("panel", include_str!("../templates/kinds/panel.txt")),
+    ("events", include_str!("../templates/kinds/events.txt")),
+];
+
+/// "block,view" → [block, view]; "all" → every kind; nothing → [command] (`pluginKinds`).
+pub fn plugin_kinds(value: Option<&str>) -> Result<Vec<&'static str>, String> {
+    let Some(value) = value.filter(|v| !v.is_empty()) else { return Ok(vec!["command"]) };
+    let asked: Vec<String> = value.split(',').map(|part| part.trim().to_lowercase()).filter(|part| !part.is_empty()).collect();
+    if asked.iter().any(|kind| kind == "all") {
+        return Ok(KINDS.iter().map(|(kind, _)| *kind).collect());
+    }
+    let unknown: Vec<&str> = asked.iter().map(String::as_str).filter(|kind| !KINDS.iter().any(|(k, _)| k == kind)).collect();
+    if !unknown.is_empty() {
+        let all: Vec<&str> = KINDS.iter().map(|(kind, _)| *kind).collect();
+        return Err(format!("unknown --kind {} (one or more of: {}, or all)", unknown.join(", "), all.join(", ")));
+    }
+    let mut out: Vec<&'static str> = Vec::new();
+    for kind in &asked {
+        let known = KINDS.iter().find(|(k, _)| k == kind).map(|(k, _)| *k).expect("checked above");
+        if !out.contains(&known) {
+            out.push(known);
+        }
+    }
+    Ok(out)
+}
+
+/// A kind's example filled as `activateBody` does: NAME → the name without `"` and `\`, then `ID.` at a word start → `<id>.`.
+fn fill_snippet(text: &str, name: &str, id: &str) -> String {
+    let named = text.replace("NAME", &name.replace(['"', '\\'], ""));
+    let mut out = String::with_capacity(named.len());
+    let mut rest = named.as_str();
+    while let Some(at) = rest.find("ID.") {
+        // The character before, in the text as filled so far (JavaScript's ASCII `\b`).
+        let before = if at > 0 { rest[..at].chars().next_back() } else { out.chars().next_back() };
+        out.push_str(&rest[..at]);
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+            out.push_str("ID.");
+        } else {
+            out.push_str(id);
+            out.push('.');
+        }
+        rest = &rest[at + 3..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The body of `activate(api)`: each kind's example (a user plugin's "command" adds the example grammar).
+fn activate_body(name: &str, id: &str, kinds: &[&str], user: bool) -> String {
+    let mut body = String::new();
+    for kind in kinds {
+        let snippet = KINDS.iter().find(|(k, _)| k == kind).map(|(_, text)| *text).unwrap_or("");
+        body.push_str(&fill_snippet(snippet, name, id));
+        if *kind == "command" && user {
+            body.push_str(&fill(LANGUAGE, name, id, "", true));
+        }
+    }
+    body.strip_prefix('\n').map(str::to_string).unwrap_or(body)
+}
 
 /// `JSON.stringify` of a string (serde_json escapes the same characters, the same way).
 fn js_string(value: &str) -> String {
@@ -59,16 +111,20 @@ fn fill(template: &str, name: &str, id: &str, folder: &str, js: bool) -> String 
     out.replace("@@QNAME@@", &name.replace('"', "'")).replace("@@FOLDER@@", folder).replace("@@ID@@", id).replace("@@NAME@@", name)
 }
 
-pub fn user_plugin_source(name: &str, id: &str) -> String {
-    fill(PLUGIN_JS, name, id, "", true)
+pub fn user_plugin_source(name: &str, id: &str, kinds: &[&str]) -> String {
+    fill(PLUGIN_JS, name, id, "", true).replacen("@@BODY@@", &activate_body(name, id, kinds, true), 1)
 }
 
 pub fn user_plugin_readme(name: &str, id: &str, folder: &str) -> String {
     fill(PLUGIN_README, name, id, folder, false)
 }
 
-pub fn builtin_plugin_source(name: &str, id: &str) -> String {
-    fill(BUILTIN_TS, name, id, "", true)
+pub fn builtin_plugin_source(name: &str, id: &str, kinds: &[&str]) -> String {
+    let mut body = activate_body(name, id, kinds, false);
+    if kinds.contains(&"command") {
+        body.push_str(BUILTIN_LANG);
+    }
+    fill(BUILTIN_TS, name, id, "", true).replacen("@@BODY@@", &body, 1)
 }
 
 /// "My JSON Tools!" → "my-json-tools".
@@ -150,12 +206,12 @@ pub struct Scaffolded {
     pub listed: Option<String>,
 }
 
-pub fn scaffold_user_plugin(name: &str, dir: Option<&str>, id: Option<&str>, force: bool) -> Result<Scaffolded, String> {
+pub fn scaffold_user_plugin(name: &str, dir: Option<&str>, id: Option<&str>, force: bool, kinds: &[&str]) -> Result<Scaffolded, String> {
     let id = plugin_id(id.unwrap_or(name))?;
     let folder = jsfs::join(&jsfs::resolve(&cwd(), &dir.map(str::to_string).unwrap_or_else(default_plugins_dir)), &id);
     let script = jsfs::join(&folder, "plugin.js");
     let readme = jsfs::join(&folder, "README.md");
-    write_new(&script, &user_plugin_source(name, &id), force)?;
+    write_new(&script, &user_plugin_source(name, &id, kinds), force)?;
     write_new(&readme, &user_plugin_readme(name, &id, &folder), force)?;
     Ok(Scaffolded { id, files: vec![script, readme], listed: None })
 }
@@ -214,7 +270,7 @@ pub fn add_to_plugin_list(source: &str, id: &str) -> Result<String, String> {
     Ok(out.replacen(&format!("{indent}{LIST_MARK}"), &format!("{indent}{name},\n{indent}{LIST_MARK}"), 1))
 }
 
-pub fn scaffold_builtin_plugin(name: &str, repo: Option<&str>, id: Option<&str>, force: bool) -> Result<Scaffolded, String> {
+pub fn scaffold_builtin_plugin(name: &str, repo: Option<&str>, id: Option<&str>, force: bool, kinds: &[&str]) -> Result<Scaffolded, String> {
     let repo = match repo {
         Some(repo) => Some(jsfs::resolve(&cwd(), repo)),
         None => find_repo(&cwd()),
@@ -226,7 +282,7 @@ pub fn scaffold_builtin_plugin(name: &str, repo: Option<&str>, id: Option<&str>,
     let id = plugin_id(id.unwrap_or(name))?;
     let file = jsfs::join(&jsfs::join(&jsfs::join(&repo, "src/plugins"), &id), "index.ts");
     let updated = add_to_plugin_list(&std::fs::read_to_string(&list).map_err(|e| e.to_string())?, &id)?;
-    write_new(&file, &builtin_plugin_source(name, &id), force)?;
+    write_new(&file, &builtin_plugin_source(name, &id, kinds), force)?;
     std::fs::write(&list, updated).map_err(|e| e.to_string())?;
     Ok(Scaffolded { id, files: vec![file], listed: Some(list) })
 }
@@ -284,7 +340,7 @@ pub fn parse_args(argv: &[String]) -> Result<(Vec<String>, HashMap<String, Optio
                 Some(inline) => {
                     flags.insert(key, Some(inline.to_string()));
                 }
-                None if ["dir", "repo", "id"].contains(&key.as_str()) => {
+                None if ["dir", "repo", "id", "kind"].contains(&key.as_str()) => {
                     let value = argv.get(i + 1).ok_or_else(|| format!("--{key} needs a value"))?;
                     flags.insert(key, Some(value.clone()));
                     i += 1;
@@ -327,8 +383,10 @@ pub fn main(argv: &[String], out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str
                 err("noter: generate plugin needs a name, e.g. noter generate plugin \"My tools\"");
                 return Ok(Some(2));
             }
+            // Read before anything is written, as the TypeScript evaluates `pluginKinds` first.
+            let kinds = plugin_kinds(str_flag("kind"))?;
             if flag("builtin") {
-                let made = scaffold_builtin_plugin(&name, str_flag("repo"), str_flag("id"), flag("force"))?;
+                let made = scaffold_builtin_plugin(&name, str_flag("repo"), str_flag("id"), flag("force"), &kinds)?;
                 out(&format!("Created built-in plugin \"{}\":", made.id));
                 for file in &made.files {
                     out(&format!("  {file}"));
@@ -336,7 +394,7 @@ pub fn main(argv: &[String], out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str
                 out(&format!("  listed in {}", made.listed.unwrap_or_default()));
                 out("Restart `bun run dev` to load it.");
             } else {
-                let made = scaffold_user_plugin(&name, str_flag("dir"), str_flag("id"), flag("force"))?;
+                let made = scaffold_user_plugin(&name, str_flag("dir"), str_flag("id"), flag("force"), &kinds)?;
                 out(&format!("Created plugin \"{}\":", made.id));
                 for file in &made.files {
                     out(&format!("  {file}"));
@@ -431,12 +489,30 @@ mod tests {
 
     #[test]
     fn templates_fill_every_placeholder() {
-        let source = user_plugin_source("Quote \"it\"", "quote-it");
+        let source = user_plugin_source("Quote \"it\"", "quote-it", &["command"]);
         assert!(!source.contains("@@"));
         assert!(source.contains("name: \"Quote \\\"it\\\"\","));
         assert!(source.contains("description: \"What Quote 'it' does, in one line.\","));
         assert!(source.contains("label: \"Quote \\\"it\\\" (example language)\","));
         assert!(!user_plugin_readme("A", "a", "/f").contains("@@"));
-        assert!(!builtin_plugin_source("A", "a").contains("@@"));
+        assert!(!builtin_plugin_source("A", "a", &["command"]).contains("@@"));
+        let all = plugin_kinds(Some("all")).unwrap();
+        assert!(!user_plugin_source("A", "a", &all).contains("@@"));
+    }
+
+    #[test]
+    fn kinds_as_the_typescript_reads_them() {
+        let listed: Vec<&str> = include_str!("../templates/kinds.txt").lines().collect();
+        assert_eq!(KINDS.iter().map(|(k, _)| *k).collect::<Vec<_>>(), listed, "desktop/templates/kinds.txt lists another set: add the kind to KINDS");
+        assert_eq!(plugin_kinds(None).unwrap(), ["command"]);
+        assert_eq!(plugin_kinds(Some("")).unwrap(), ["command"]);
+        assert_eq!(plugin_kinds(Some(" Block, view,block ,")).unwrap(), ["block", "view"]);
+        assert_eq!(plugin_kinds(Some("view,ALL")).unwrap().len(), KINDS.len());
+        assert!(plugin_kinds(Some("block,nope,x")).unwrap_err().starts_with("unknown --kind nope, x (one or more of: command, block"));
+    }
+
+    #[test]
+    fn snippets_fill_name_and_id_as_activate_body_does() {
+        assert_eq!(fill_snippet("NAME: 'ID.x' fooID.y ID.", "A \"b\" \\c", "my-id"), "A b c: 'my-id.x' fooID.y my-id.");
     }
 }

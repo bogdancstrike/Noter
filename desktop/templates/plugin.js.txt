@@ -11,11 +11,14 @@
  */
 
 /**
+ * @typedef {() => void} Disposer  every register… call returns one; everything is undone for you when the plugin is turned off
+ *
  * @typedef {object} Command
- * @property {string} id         unique within this plugin; the full id is "@@ID@@.<id>"
+ * @property {string} id         unique within this plugin; the full id is "<plugin id>.<id>"
  * @property {string} title      what the palette shows
  * @property {string} [category] shown before the title (default: the plugin's name)
  * @property {string | string[]} [keywords] extra words the palette matches
+ * @property {string} [keys]     a key that runs it: "Mod+Alt+K" (Mod is Ctrl, Cmd on a Mac)
  * @property {string} [shortcut] shown beside the command (display only)
  * @property {string} [icon]     SVG markup, or an icon id like "lucide:hash"
  * @property {() => boolean} [when] offer the command only while this is true
@@ -27,8 +30,7 @@
  * @property {string[]} [aliases]
  * @property {string[]} [extensions]  e.g. [".tf"]
  * @property {string[]} [filenames]   e.g. ["Justfile"]
- * @property {() => any | Promise<any>} [load]  a CodeMirror LanguageSupport,
- *   Language or StreamLanguage; omit for plain text
+ * @property {() => any | Promise<any>} [load]  a CodeMirror LanguageSupport, Language or StreamLanguage, or a bare stream parser; omit for plain text
  *
  * @typedef {object} Action  something to do with picked things (ItemRefs; see docs/PLATFORM.md)
  * @property {string} id
@@ -40,14 +42,86 @@
  * @property {string} [hint]
  * @property {number} [primary]  a place in the selection bar
  *
+ * @typedef {object} BlockContext
+ * @property {string} id      the block's id in the note
+ * @property {string} type    "<plugin id>.<block id>"
+ * @property {any} data       a copy of the block's data
+ * @property {HTMLElement} el the empty element to draw into
+ * @property {(next: any) => void} update  new data (or a function of the data): one undo step, drawn again
+ * @property {(next: any) => void} set     the same while typing: not drawn again
+ * @property {() => void} select
+ *
+ * @typedef {object} Block  a kind of block (docs/PLUGINS.md, Blocks)
+ * @property {string} id
+ * @property {string} title
+ * @property {string} [icon]
+ * @property {string} [hint]
+ * @property {string} [keywords]
+ * @property {string} [group]   the picker group (default "Plugins")
+ * @property {() => any} create
+ * @property {() => any} [sample]
+ * @property {(ctx: BlockContext) => void | (() => void)} render
+ * @property {(data: any) => string} [text]      its words: search, word counts, fallbacks
+ * @property {(data: any) => string} [html]      printed, PDF, the saved file
+ * @property {(data: any) => string} [markdown]  Markdown export
+ * @property {(ctx: BlockContext) => MenuItem[]} [menu]
+ *
+ * @typedef {object} MenuItem
+ * @property {string} [label]
+ * @property {string} [command]  a command's full id, run when chosen
+ * @property {() => void | Promise<void>} [run]
+ * @property {MenuItem[] | (() => MenuItem[])} [submenu]
+ * @property {string} [icon]
+ * @property {string} [hint]
+ * @property {string} [shortcut]
+ * @property {boolean} [checked]
+ * @property {boolean} [disabled]
+ * @property {boolean} [danger]
+ * @property {boolean} [separator]
+ *
+ * @typedef {{where: string, path: string | null, noteId: string, pageId: string | null, blockId: string | null, block: any, selection: string}} ContextMenuContext
+ *
+ * @typedef {object} ContextMenuItem
+ * @property {string} [label]
+ * @property {string} [command]
+ * @property {(ctx: ContextMenuContext) => boolean} [when]
+ * @property {(ctx: ContextMenuContext) => void | Promise<void>} [run]
+ * @property {MenuItem[] | ((ctx: ContextMenuContext) => MenuItem[])} [submenu]
+ * @property {string} [icon]
+ * @property {string} [hint]
+ *
+ * @typedef {object} View
+ * @property {string} id
+ * @property {string} title
+ * @property {string} [icon]
+ * @property {() => any} [initialState]
+ * @property {(ctx: {el: HTMLElement, state: any, setState(next: any): void, mode: "panel" | "page", close(): void}) => void | (() => void)} render
+ * @property {(state: any) => string} [html]
+ * @property {(state: any) => string} [text]
+ *
+ * @typedef {{key: string, label: string, hint?: string, type: "toggle" | "text" | "number" | "select", default: any, placeholder?: string, multiline?: boolean, min?: number, max?: number, step?: number, options?: {value: string, label: string}[]}} SettingField
+ *
  * @typedef {object} PluginAPI
  * @property {string} pluginId
- * @property {(command: Command) => () => void} registerCommand
- * @property {(action: Action) => () => void} registerAction
- * @property {(language: Language) => () => void} registerLanguage
+ * @property {number} apiVersion  the plugin API this Noter has
+ * @property {(command: Command) => Disposer} registerCommand
+ * @property {(action: Action) => Disposer} registerAction
+ * @property {(language: Language) => Disposer} registerLanguage
  * @property {() => {id: string, label: string, aliases: string[]}[]} languages
- * @property {(template: any) => () => void} registerTemplate
- * @property {(badge: (page: any, doc: any) => string | null) => () => void} registerPageBadge  a label in every page header
+ * @property {(template: any) => Disposer} registerTemplate
+ * @property {(badge: (page: any, doc: any) => string | null) => Disposer} registerPageBadge  a label in every page header
+ * @property {(block: Block) => Disposer} registerBlock
+ * @property {(menu: "file" | "edit" | "insert" | "project" | "view" | string, item: MenuItem | (() => MenuItem[])) => Disposer} registerMenuItem
+ * @property {(menu: {id: string, title: string, items: MenuItem[] | (() => MenuItem[])}) => Disposer} registerMenu
+ * @property {(where: string | string[], item: ContextMenuItem) => Disposer} registerContextMenuItem  "editor" | "block" | "page" | "tab" | "pane"
+ * @property {(view: View) => Disposer} registerView
+ * @property {(spec: {title?: string, description?: string, fields: SettingField[]}) => Disposer} registerSettings
+ * @property {(item: {id: string, text(): string | null, title?: string | (() => string), run?(): void, align?: "left" | "right", order?: number}) => Disposer} registerStatusItem
+ * @property {(panel: {id: string, title: string, icon?: string, order?: number, when?(): boolean, render(ctx: {el: HTMLElement, refresh(): void}): void | (() => void)}) => Disposer} registerSidebarPanel
+ * @property {(name: "before-save" | "after-open", transform: (doc: any, info: {path: string | null, format: string}) => void) => Disposer} registerTransform
+ * @property {(css: string) => Disposer} registerStyle
+ * @property {{ on(name: "note-open" | "note-close" | "note-switch" | "page-change" | "change" | "save" | "selection-change", listener: (event: any) => void): Disposer }} events
+ * @property {{ open(id: string, options?: {state?: any, asPage?: boolean}): void, close(id: string): void, isOpen(id: string): boolean, refresh(id: string): void }} views
  * @property {{
  *   field(): "input" | "code" | "rich" | null,
  *   selection(): string,
@@ -60,7 +134,7 @@
  *   caret(): {blockId: string | null, itemId: string | null, cellId: string | null},
  * }} editor
  * @property {{
- *   doc(): any, page(): any, block(): any, codeBlock(): any, tableBlock(): any,
+ *   doc(): any, path(): string | null, page(): any, block(): any, codeBlock(): any, tableBlock(): any,
  *   edit(mutate: (doc: any) => void): void,
  *   findBlock(id: string): any,
  *   insertBlocks(blocks: any[], afterId?: string | null): void,
@@ -84,8 +158,9 @@
  *   copy(text: string): Promise<boolean>,
  *   readClipboard(): Promise<string>,
  *   showHtml(title: string, html: string): void,
+ *   refreshStatus(): void,
  * }} ui
- * @property {{ get<T>(key: string, fallback: T): T, set(key: string, value: any): void, remove(key: string): void, keys(): string[] }} settings
+ * @property {{ get<T>(key: string, fallback?: T): T, set(key: string, value: any): void, remove(key: string): void, keys(): string[], onChange(listener: (key: string, value: any) => void): Disposer }} settings
  * @property {{ run(id: string): Promise<boolean>, list(): {id: string, title: string, category?: string}[] }} commands
  * @property {(...args: any[]) => void} log
  *
@@ -93,6 +168,8 @@
  * @property {string} id
  * @property {string} name
  * @property {string} version
+ * @property {number} [apiVersion]  the plugin API it was written for; a newer one than Noter's is refused
+ * @property {boolean} [enabledByDefault]  false: installed but off until turned on in Settings › Plugins
  * @property {string} [description]
  * @property {string} [author]
  * @property {(api: PluginAPI) => void | Promise<void>} activate
@@ -104,70 +181,14 @@ export default {
   id: "@@ID@@",
   name: "@@NAME@@",
   version: "0.1.0",
+  apiVersion: 2,
   description: "What @@QNAME@@ does, in one line.",
 
   activate(api) {
-    // A command that works on the selected text (or the whole field, or
-    // the code block the caret is in, when nothing is selected).
-    api.registerCommand({
-      id: "shout",
-      title: "Shout the selection",
-      keywords: "upper case example",
-      run: () => {
-        if (!api.editor.transformSelection((text) => text.toUpperCase() + "!")) {
-          api.ui.toast("Select some text first");
-        }
-      },
-    });
-
-    // A command that asks for something and inserts it at the caret.
-    api.registerCommand({
-      id: "greet",
-      title: "Insert a greeting…",
-      run: async () => {
-        const name = await api.ui.prompt({ title: "Greeting", label: "Who?", value: api.settings.get("name", "world") });
-        if (name === null) return;
-        api.settings.set("name", name);
-        api.editor.insertText(`Hello, ${name}!`);
-      },
-    });
-
-    // A command offered only while the caret is in a code block.
-    api.registerCommand({
-      id: "count-lines",
-      title: "Count lines in this code block",
-      when: () => api.document.codeBlock() !== null,
-      run: () => {
-        const block = api.document.codeBlock();
-        if (block) api.ui.toast(`${block.text.split("\n").length} lines`);
-      },
-    });
-
-    // A code-block language. `load` returns a grammar: here a tiny
-    // CodeMirror stream parser (a plain object with a `token` function,
-    // which Noter wraps for you). It is called once, the first time a code
-    // block uses the language. Omit `load` for plain text with a name.
-    api.registerLanguage({
-      id: "@@ID@@-lang",
-      label: "@@NAME@@ (example language)",
-      aliases: [],
-      extensions: [".@@ID@@"],
-      load: () => ({
-        name: "@@ID@@-lang",
-        token(stream) {
-          if (stream.match(/#.*/)) return "comment";
-          if (stream.match(/"(?:[^"\\]|\\.)*"?/)) return "string";
-          if (stream.match(/\d+(\.\d+)?/)) return "number";
-          if (stream.match(/[A-Z][A-Z_]+\b/)) return "keyword";
-          stream.next();
-          return null;
-        },
-      }),
-    });
-  },
+@@BODY@@  },
 
   deactivate() {
-    // Commands, languages and templates are removed for you. Clear your
+    // Everything registered through `api` is removed for you. Clear your
     // own timers and listeners here.
   },
 };

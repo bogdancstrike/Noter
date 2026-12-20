@@ -67,6 +67,12 @@ describe.skipIf(!existsSync(binary))("noter-tauri --cli writes what src/cli/note
     ["quotes, accents, a backslash and a tab in the name", (dir) => ["g", "plugin", 'Crème "brûlée" \\ \tx', "--dir", join(dir, "p")]],
     ["--id and --dir=", () => ["generate", "plugin", "Anything", "--id", "42 things", "--dir=rel/plugins"]],
     ["plugin new", () => ["plugin", "new", "Hello", "World"]],
+    ["--kind all", () => ["generate", "plugin", 'All "kinds" \\ ID.x', "--kind", "all"]],
+    ["--kind=block,view and repeats", () => ["generate", "plugin", "Some kinds", "--kind= Block,view,block,"]],
+    ["each kind alone", () => ["generate", "plugin", "One", "--kind", "events"]],
+    ["--kind without command", () => ["generate", "plugin", "No command", "--kind", "menu,status,panel,settings,context-menu"]],
+    ["--kind unknown", () => ["generate", "plugin", "Bad", "--kind", "block,nope,x"]],
+    ["--kind with no value", () => ["generate", "plugin", "Bad", "--kind"]],
     ["exists without --force", () => ["generate", "plugin", "Hello"], oldHello],
     ["exists with --force", () => ["generate", "plugin", "Hello", "--force"], oldHello],
     ["no name", () => ["generate", "plugin"]],
@@ -106,6 +112,15 @@ describe.skipIf(!existsSync(binary))("noter-tauri --cli writes what src/cli/note
       },
     ],
     // --repo at a folder that is no checkout (never found upwards: the scratch space is inside this checkout).
+    [
+      "--builtin --kind all",
+      (dir) => ["generate", "plugin", "Every point", "--builtin", "--kind", "all", "--repo", join(dir, "checkout")],
+      (dir) => {
+        mkdirSync(join(dir, "checkout", "src", "plugins"), { recursive: true });
+        writeFileSync(join(dir, "checkout", "package.json"), "{}");
+        writeFileSync(join(dir, "checkout", "src", "plugins", "index.ts"), "// noter-cli: imports above\nexport const B = [\n  // noter-cli: plugins above\n];\n");
+      },
+    ],
     ["--builtin outside a checkout", (dir) => ["generate", "plugin", "X", "--builtin", "--repo", dir]],
   ];
   for (const [name, args, setup] of cases) {

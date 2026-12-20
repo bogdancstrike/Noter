@@ -1,0 +1,22 @@
+
+    // A code-block language. `load` returns a grammar: here a tiny
+    // CodeMirror stream parser (a plain object with a `token` function,
+    // which Noter wraps for you). It is called once, the first time a code
+    // block uses the language. Omit `load` for plain text with a name.
+    api.registerLanguage({
+      id: "@@ID@@-lang",
+      label: "@@NAME@@ (example language)",
+      aliases: [],
+      extensions: [".@@ID@@"],
+      load: () => ({
+        name: "@@ID@@-lang",
+        token(stream) {
+          if (stream.match(/#.*/)) return "comment";
+          if (stream.match(/"(?:[^"\\]|\\.)*"?/)) return "string";
+          if (stream.match(/\d+(\.\d+)?/)) return "number";
+          if (stream.match(/[A-Z][A-Z_]+\b/)) return "keyword";
+          stream.next();
+          return null;
+        },
+      }),
+    });

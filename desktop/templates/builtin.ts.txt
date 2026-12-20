@@ -5,34 +5,9 @@ export default definePlugin({
   id: "@@ID@@",
   name: "@@NAME@@",
   version: "0.1.0",
+  apiVersion: 2,
   description: "What @@QNAME@@ does, in one line.",
 
   activate(api) {
-    api.registerCommand({
-      id: "shout",
-      title: "Shout the selection",
-      keywords: "upper case example",
-      run: () => {
-        if (!api.editor.transformSelection((text) => text.toUpperCase() + "!")) {
-          api.ui.toast("Select some text first");
-        }
-      },
-    });
-
-    api.registerCommand({
-      id: "count-lines",
-      title: "Count lines in this code block",
-      when: () => api.document.codeBlock() !== null,
-      run: () => {
-        const block = api.document.codeBlock();
-        if (block) api.ui.toast(`${block.text.split("\n").length} lines`);
-      },
-    });
-
-    // A language: import a grammar and register it, e.g.
-    //   import { StreamLanguage } from "@codemirror/language";
-    //   import { tcl } from "@codemirror/legacy-modes/mode/tcl";
-    //   api.registerLanguage({ id: "tcl", label: "Tcl", extensions: [".tcl"],
-    //     load: () => StreamLanguage.define(tcl) });
-  },
+@@BODY@@  },
 });

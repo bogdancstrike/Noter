@@ -1,0 +1,20 @@
+
+    // A view of its own over the document area, like Settings: opened from a
+    // menu or a command, with a state of its own. "Keep as a page" makes it a
+    // page of the note (saved, in its tab, in split view).
+    api.registerView({
+      id: "overview",
+      title: "NAME overview",
+      icon: "lucide:layout-grid",
+      initialState: () => ({ clicks: 0 }),
+      render(ctx) {
+        const heading = document.createElement("h2");
+        heading.textContent = api.document.doc().pages.length + " pages in this note";
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = "Clicked " + ctx.state.clicks + " times";
+        button.onclick = () => ctx.setState((state) => ({ clicks: state.clicks + 1 }));
+        ctx.el.append(heading, button);
+      },
+    });
+    api.registerCommand({ id: "open-overview", title: "Open the NAME overview", run: () => api.views.open("overview") });
