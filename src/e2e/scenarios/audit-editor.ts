@@ -468,11 +468,11 @@ scenario("Audit: Ctrl Z after Enter split a line puts it back together; Ctrl Shi
   await lines(t, "hello world");
   await caretAt(t, 0, 5);
   await t.key("Return");
-  await expectTexts(t, ["hello", "world"], "split");
+  await expectTexts(t, ["hello", " world"], "split");
   await t.key("ctrl+z");
   await expectTexts(t, ["hello world"], "Ctrl Z joins it again");
   await t.key("ctrl+shift+z");
-  await expectTexts(t, ["hello", "world"], "Ctrl Shift Z splits it again");
+  await expectTexts(t, ["hello", " world"], "Ctrl Shift Z splits it again");
 });
 
 scenario("Audit: Ctrl Z after Backspace joined two lines splits them again", async (t) => {
