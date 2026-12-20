@@ -1,24 +1,28 @@
 /**
- * Notes to build sites from, for the differential tests of the Rust site
- * builder (src/bun/sitebuild.test.ts) and the benchmark
- * (scripts/bench-site.ts):
+ * Notes for the differential tests of the Rust note reader and note index
+ * (src/bun/notenative.test.ts, noteindex.test.ts) and the note benchmark
+ * (scripts/bench-notes.ts):
  *
  * - `everyKindNotes()`: every block kind, and the edge cases of each —
  *   nested lists, header rows, code in several languages and in none,
  *   callouts and badges, embeds of pages and blocks (missing, looping,
- *   too deep), links to pages, blocks and pages not published, pictures
- *   as data URIs, Unicode, right-to-left text and emoji, markup to
- *   sanitise and text to escape, empty pages, cover pages, slugs that
- *   collide or are reserved.
+ *   too deep), links to pages, blocks and missing pages, pictures as
+ *   data URIs, Unicode, right-to-left text and emoji, markup to sanitise
+ *   and text to escape, empty pages, cover pages, titles that collide.
  * - `generatedVault(pages)`: a deterministic vault of that many pages,
  *   notes of five pages each, linking to each other, mostly text with
  *   some code, tables, pictures and embeds.
  */
-import { analyticsBlock, baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, projectBlock, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../../src/shared/document";
+import { baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, projectBlock, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../../src/shared/document";
 import { emptyDiagram, makeNode } from "../../src/shared/diagram";
 import { addCard, boardBlock as newBoard } from "../../src/shared/kanban";
-import type { SiteNote } from "../../src/shared/sitebuilder";
 import type { Block, BoardBlock, DocPage, ListBlock, NoterDoc } from "../../src/shared/types";
+
+/** A note of the corpus: its title and document. */
+export interface CorpusNote {
+  title: string;
+  doc: NoterDoc;
+}
 
 /** A 1×1 PNG. */
 export const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -40,7 +44,7 @@ function listOf(style: ListBlock["style"], items: [string, number, boolean?][]):
 /** Markup a paste could bring: everything the sanitiser keeps, renames, drops or escapes. */
 export const TRICKY_HTML = [
   `<b>bold</b> <strong>strong</strong> <em>em</em> <i>i</i> <u>u</u> <s>s</s> <del>del</del> <ins>ins</ins> <var>v</var> <kbd>k</kbd> <samp>s</samp> <sub>2</sub><sup>3</sup>`,
-  `<a href="#pgGuide">a page</a>, <a href="#blQuote">a block</a>, <a href="#pgGone">a page not published</a>, <a href="#nowhere">an anchor</a>, <a href='#pgInstall'>single quotes</a>`,
+  `<a href="#pgGuide">a page</a>, <a href="#blQuote">a block</a>, <a href="#pgGone">a missing page</a>, <a href="#nowhere">an anchor</a>, <a href='#pgInstall'>single quotes</a>`,
   `<a href="javascript:alert(1)">bad</a> <a href=" https://example.com/a?b=1&c=2 ">spaced</a> <a HREF="HTTP://X.COM">caps</a> <a href="mailto:a@b.c">mail</a> <a href="file:///tmp/x">file</a> <a href="/abs">abs</a> <a href="./rel">rel</a> <a href="#pgGuide" class="mention">@Guide</a>`,
   `<span class="c-red tag tag-blue badge junk">kept classes</span> <span class="nothing">dropped span</span> <span>bare</span> <mark class="hl-amber">hl</mark> <mark class="hl-nope">mark</mark> <code class="full x">code</code>`,
   `<span class="cmt" data-c="th_1-x">anchored</span> <span class="cmt" data-c="bad id!">not an anchor</span>`,
@@ -69,7 +73,7 @@ function boardBlock(): BoardBlock {
 }
 
 /** Every block kind and its edge cases, in a few notes (one of them is only a cover). */
-export function everyKindNotes(): SiteNote[] {
+export function everyKindNotes(): CorpusNote[] {
   const diagram = emptyDiagram();
   diagram.elements.push(makeNode({ x: 10, y: 10, label: "A node" }) as never);
   const blocks: Block[] = [
@@ -131,7 +135,6 @@ export function everyKindNotes(): SiteNote[] {
     withId(canvasBlock(undefined, "A canvas", CLEAN_SVG), "cvCanvas"),
     withId(canvasBlock(undefined, ""), "cvEmpty"),
     withId(graphBlock(null, "links"), "grGraph"),
-    withId(analyticsBlock("note", "overview"), "anStats"),
     withId(baseBlock({ title: "All pages" }), "bsInline"),
   ];
   const chain = (n: number) => page(`pgChain${n}`, `Chain ${n}`, [{ ...embedBlock(`pgChain${n + 1}`), id: `emChain${n}` }, withId(paragraph(`chain ${n}`), `pChain${n}`)], 1);
@@ -202,13 +205,13 @@ function random(seed: number): () => number {
 }
 
 /** A vault of `pages` pages: notes of five (an overview and four under it), linking across notes. */
-export function generatedVault(pages: number, seed = 42): SiteNote[] {
+export function generatedVault(pages: number, seed = 42): CorpusNote[] {
   const rand = random(seed);
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
   const words = (n: number) => Array.from({ length: n }, () => pick(WORDS)).join(" ");
   const noteCount = Math.ceil(pages / 5);
   const pageId = (note: number, at: number) => `pg${note}x${at}`;
-  const notes: SiteNote[] = [];
+  const notes: CorpusNote[] = [];
   let made = 0;
   for (let n = 0; n < noteCount; n += 1) {
     const docPages: DocPage[] = [];

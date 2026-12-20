@@ -145,10 +145,6 @@ async function clean(t: T): Promise<void> {
   await closePopups(t);
   if (all(".set__tab").length) await t.key("ctrl+comma");
   if (all(".docs__chapters").length) await t.key("shift+F1");
-  if (all(".an__tabs").length) {
-    const close = all<HTMLElement>("button[aria-label^='Close'], button").find((el) => el.closest(".an, [aria-label=Analytics]") && /close/i.test(`${el.getAttribute("aria-label") ?? ""} ${el.title} ${el.textContent}`));
-    if (close) await t.click(close);
-  }
   for (let i = 0; i < 4 && all(".pane").length > 1; i++) {
     await t.key("ctrl+alt+w");
     await sleep(350);
@@ -263,7 +259,7 @@ scenario("Screenshots: selection, knowledge graph and reveal", async (t) => {
   }
   await t.waitFor(() => all(".selbar__count")[0], 3000, "the selection bar");
   await snap(t, "flow-1-selection", 300);
-  await t.click(await t.waitFor(".selbar [data-action='analytics.knowledge-graph']", 2000));
+  await t.click(await t.waitFor(".selbar [data-action='graph.from-these']", 2000));
   const findBox = await t.waitFor(".graph__find", 8000);
   await sleep(2500);
   await snap(t, "flow-2-graph", 300);
@@ -308,24 +304,8 @@ scenario("Screenshots: knowledge graph", async (t) => {
 });
 
 /* ------------------------------------------------------------------ *
- * Analytics, bases, boards, plans
+ * Bases, boards, plans
  * ------------------------------------------------------------------ */
-
-scenario("Screenshots: analytics", async (t) => {
-  await demoNote(t);
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
-  await sleep(1500);
-  await snap(t, "analytics-overview", 300);
-  for (const [tab, name] of [["Activity", "analytics-activity"], ["Network", "analytics-network"], ["Health", "analytics-health"]] as const) {
-    const button = byText(".an__tabs [role=tab]", new RegExp(tab))();
-    if (!button) continue;
-    await t.click(button);
-    await sleep(1000);
-    await snap(t, name, 300);
-  }
-  await clean(t);
-});
 
 scenario("Screenshots: properties and bases", async (t) => {
   await demoNote(t);
@@ -564,7 +544,7 @@ scenario("Screenshots: new page menu and template gallery", async (t) => {
 });
 
 /* ------------------------------------------------------------------ *
- * Settings, export, publish, documentation
+ * Settings, export, documentation
  * ------------------------------------------------------------------ */
 
 scenario("Screenshots: settings", async (t) => {
@@ -587,15 +567,11 @@ scenario("Screenshots: settings", async (t) => {
   await clean(t);
 });
 
-scenario("Screenshots: export and publish dialogs", async (t) => {
+scenario("Screenshots: export dialog", async (t) => {
   await demoNote(t);
   await command(t, "Export with a preset", "Export with a preset");
   await t.waitFor("dialog[open], .modal", 4000);
   await snap(t, "export-dialog", 800);
-  await clean(t);
-  await command(t, "Publish this note as a static site", "Publish this note");
-  await t.waitFor("dialog[open], .modal", 4000);
-  await snap(t, "publish-dialog", 800);
   await clean(t);
 });
 
@@ -691,11 +667,6 @@ scenario("Screenshots: dark theme", async (t) => {
   await t.waitFor(".graph__canvas", 6000);
   await sleep(2500);
   await snap(t, "dark-graph", 300);
-  await clean(t);
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
-  await sleep(1500);
-  await snap(t, "dark-analytics", 300);
   await clean(t);
   await openPage(t, "Checkout HLD");
   await t.click(await t.waitFor(byText("#doc button", /Edit diagram/), 4000, "Edit diagram"));

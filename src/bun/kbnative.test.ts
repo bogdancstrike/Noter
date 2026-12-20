@@ -13,9 +13,7 @@ import { syntheticEntries } from "../../scripts/bench-graph";
 import {
   buildWorkspace,
   setLinkEngine,
-  workspaceActivity,
   workspaceGraph,
-  workspaceStats,
   type NoteEntry,
   type PageEntry,
   type PageLink,
@@ -47,9 +45,7 @@ function page(note: NoteEntry["note"], pageId: string, title: string, extra: Par
     links: [],
     mentions: [],
     embeds: [],
-    threads: { open: 0, resolved: 0 },
     features: [],
-    words: 1,
     ...extra,
   };
 }
@@ -136,8 +132,6 @@ function queries(ws: Workspace, entries: NoteEntry[]) {
   for (const refs of refsList) {
     for (const depth of [0, 2]) for (const blocks of [false, true]) out.push(workspaceGraph(ws, { refs, depth, blocks, maxNodes: 50 }));
     out.push(workspaceGraph(ws, { refs, mode: "tags" }));
-    out.push(workspaceStats(ws, { refs, top: 5 }));
-    out.push(workspaceActivity(ws, { refs }));
   }
   return out;
 }

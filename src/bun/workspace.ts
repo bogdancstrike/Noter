@@ -174,12 +174,11 @@ export function nativeRecord(json: string, path: string, mtime: number, size: nu
 /*
  * The store keeps an entry for every page of the vault (500,000 at 100,000
  * notes), and most of a page's lists are empty: one shared, frozen empty
- * list, record and thread count stand in for them all. Entries are
+ * list and record stand in for them all. Entries are
  * replaced, never edited, once kept (bun/kbnative.ts relies on it too).
  */
 const NO_ITEMS: never[] = Object.freeze([]) as never[];
 const NO_PROPERTIES: Record<string, never> = Object.freeze({});
-const NO_THREADS = Object.freeze({ open: 0, resolved: 0 });
 const LIST_KEYS = ["trail", "tags", "headings", "blockIds", "links", "mentions", "embeds", "features"] as const;
 
 /** Shares the empty lists of a kept entry's pages (see above); the entry itself. */
@@ -194,7 +193,6 @@ export function compactEntry(entry: NoteEntry): NoteEntry {
       }
       if (empty) page.properties = NO_PROPERTIES;
     }
-    if (page.threads.open === 0 && page.threads.resolved === 0) page.threads = NO_THREADS as PageEntry["threads"];
   }
   return entry;
 }

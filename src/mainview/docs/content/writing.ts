@@ -19,7 +19,7 @@ export const writing: DocChapter = {
 | --- | --- |
 | **Text** | Text (a paragraph), Heading 1, 2 and 3, Quote (with who said it), Code |
 | **Lists and tables** | Bulleted list, Numbered list, To-do list, Table |
-| **Visuals** | Diagram, Sequence diagram, PlantUML diagram, C4 model (Structurizr), Canvas, Graph, Analytics, Image, Timeline |
+| **Visuals** | Diagram, Sequence diagram, PlantUML diagram, C4 model (Structurizr), Canvas, Graph, Image, Timeline |
 | **Planning** | Project plan, Kanban board, Base |
 | **Linking** | Embed a page or block, Contents |
 | **Layout** | Divider, Cover |
