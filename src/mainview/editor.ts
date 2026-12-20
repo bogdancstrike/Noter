@@ -1959,8 +1959,8 @@ function besideBlock(blockId: string, x: number, y: number): boolean {
 /** True when a press here is on the sheet's blank space, where writeAnywhere writes. */
 function canWriteAt(event: MouseEvent): boolean {
   const target = event.target as Element;
-  const sheet = target.closest<HTMLElement>(".sheet");
-  if (!sheet || !host.contains(sheet)) return false;
+  const sheet = sheetAt(event);
+  if (!sheet) return false;
   // Only blank space: not the title area, the links, or a control (the
   // footer's buttons are controls; the space around and below them is the
   // page's end, where a click goes to the last line, as in Sublime).
@@ -1970,10 +1970,37 @@ function canWriteAt(event: MouseEvent): boolean {
   return true;
 }
 
+/**
+ * The page a press is on: the sheet under it, or, beside the page (the
+ * grey around the paper in paper mode), the sheet level with it, so a
+ * click there writes on that line as a click in the page's margin does.
+ */
+function sheetAt(event: MouseEvent): HTMLElement | null {
+  const target = event.target as Element;
+  const inside = target.closest<HTMLElement>(".sheet");
+  if (inside) return host.contains(inside) ? inside : null;
+  if (!host.contains(target) || !(target instanceof HTMLElement)) return null;
+  // Not the scroll bar: a press there is the scroll bar's.
+  const frame = target.getBoundingClientRect();
+  if (target.clientWidth && event.clientX - frame.left - target.clientLeft >= target.clientWidth) return null;
+  let best: HTMLElement | null = null;
+  let bestDistance = Infinity;
+  for (const sheet of target.querySelectorAll<HTMLElement>(".sheet")) {
+    if (sheet.parentElement?.closest(".sheet")) continue;
+    const box = sheet.getBoundingClientRect();
+    if (!box.height || event.clientY < box.top || event.clientY > box.bottom) continue;
+    const distance = event.clientX < box.left ? box.left - event.clientX : event.clientX > box.right ? event.clientX - box.right : 0;
+    if (distance < bestDistance) {
+      best = sheet;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
 function writeAnywhere(event: MouseEvent): boolean {
   if (!canWriteAt(event)) return false;
-  const target = event.target as Element;
-  const sheet = target.closest<HTMLElement>(".sheet")!;
+  const sheet = sheetAt(event)!;
   const page = currentPage();
   const rows: SpotRow[] = [...sheet.querySelectorAll<HTMLElement>(".sheet__blocks > .blk")].map((shell) => {
     const model = page.blocks.find((entry) => entry.id === shell.dataset.block);

@@ -236,6 +236,20 @@ describe("a click on the page's blank space writes there", () => {
     expect(state.blockId).toBe(blocks[1]!.id);
   });
 
+  test("beside the page (paper mode's grey): on the line level with the press", async () => {
+    const blocks = await page(paragraph("one"), paragraph("two"));
+    layout(blocks);
+    const sheet = $("#doc .sheet");
+    const real = sheet.getBoundingClientRect.bind(sheet);
+    rects.push([sheet, real]);
+    (sheet as { getBoundingClientRect: unknown }).getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600, left: 100, right: 700, width: 600, x: 100, y: 0 }) as DOMRect;
+    const doc = $("#doc");
+    doc.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 750, clientY: 260 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: 750, clientY: 260 }));
+    expect(kinds()).toEqual(["paragraph", "paragraph"]);
+    expect(blockOf(active())).toBe(blocks[1]!.id);
+  });
+
   test("below a last list: a new line after it, out of the list; then again, that same empty line", async () => {
     const blocks = await page(paragraph("text"), list("todo"));
     layout(blocks);

@@ -185,6 +185,9 @@ test("↑ ↓ PageUp PageDown walk the results; Enter opens one and closes; Ctrl
   await until(() => !document.querySelector(".modal--find"), 2000, "the dialog to close");
   // The Find bar is primed: F3 carries on with the query.
   expect(JSON.parse(localStorage.getItem("noter.find") ?? "{}").query ?? "walrus").toBe("walrus");
+  // The caret is in the block found (the second line), not left on nothing.
+  await until(() => (document.activeElement as HTMLElement | null)?.isContentEditable || null, 2000, "the caret in the page");
+  expect(document.activeElement?.textContent).toBe("walrus line 1");
 });
 
 test("a click opens a result; Ctrl click picks its page; right-click offers Open, keep this list", async () => {
