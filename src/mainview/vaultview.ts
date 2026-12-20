@@ -87,6 +87,16 @@ let labelCount = 0;
 const hosts = new Set<HTMLElement>();
 /** The explorer's filter: narrows files and the open note's pages. */
 let filter = "";
+/** Whether the explorer's "Open notes" group is folded (remembered across starts). */
+const OPEN_FOLDED_KEY = "noter.explorer.openNotesFolded";
+let openNotesFolded = (() => {
+  try {
+    return localStorage.getItem(OPEN_FOLDED_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+
 /** Open notes whose pages are folded away under their row (by session id). */
 const foldedNotes = new Set<string>();
 /** The open note's path the folders were last opened for, so they open once and can then be closed. */
@@ -329,8 +339,37 @@ function render(host: HTMLElement): void {
   // Open notes that are not in the vault come first, each expandable like a vault note.
   const openList = openNotesList().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
   if (openList.length) {
-    tree.append(h("div.explorer__group", { text: "Open notes", role: "presentation" }));
-    for (const note of openList) addSessionRow(tree, note, insideVault(note.path));
+    // A heading that folds the group (remembered), and the group in its own
+    // scroll area: with many notes open the vault's folders stay in view.
+    const shut = openNotesFolded && !filter.trim();
+    tree.append(
+      h(
+        "button.explorer__group.explorer__group--fold",
+        {
+          type: "button",
+          "aria-expanded": String(!shut),
+          onClick: () => {
+            openNotesFolded = !openNotesFolded;
+            try {
+              localStorage.setItem(OPEN_FOLDED_KEY, openNotesFolded ? "1" : "0");
+            } catch {
+              /* private mode: only for this session */
+            }
+            repaintHosts();
+          },
+        },
+        h("span.explorer__fold", { html: ICON.chevron, class: shut ? "" : "is-open", "aria-hidden": "true" }),
+        h("span", { text: "Open notes" }),
+        h("span.explorer__count", { text: String(openList.length) }),
+      ),
+    );
+    if (!shut) {
+      const group = h("div.explorer__open", { role: "group", "aria-label": "Open notes" });
+      for (const note of openList) addSessionRow(group, note, insideVault(note.path));
+      tree.append(group);
+      // The note in front stays in sight inside the group's own scroll.
+      requestAnimationFrame(() => group.querySelector<HTMLElement>(".vault__row--on")?.scrollIntoView({ block: "nearest" }));
+    }
   }
 
   if (failure) tree.append(h("p.vault__empty", { text: `Could not list the vault folder: ${failure}` }));

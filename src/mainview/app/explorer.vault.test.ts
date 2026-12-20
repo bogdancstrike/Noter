@@ -60,8 +60,31 @@ function explorer(): HTMLElement {
 }
 
 describe("the tree", () => {
+  test("Open notes folds from its heading (remembered) and scrolls on its own", async () => {
+    const heading = () => $(".explorer__group--fold", explorer());
+    expect(heading().getAttribute("aria-expanded")).toBe("true");
+    expect($(".explorer__count", heading()).textContent).toBe(String($$(".explorer__open [data-session]", explorer()).length));
+    expect($(".explorer__open", explorer()).getAttribute("role")).toBe("group");
+    heading().click();
+    await settle();
+    expect(heading().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("#sidebar .explorer__open")).toBeNull();
+    expect(localStorage.getItem("noter.explorer.openNotesFolded")).toBe("1");
+    // The vault's folders are still there.
+    expect(fileRow(p("Projects"))).toBeTruthy();
+    heading().click();
+    await settle();
+    expect(heading().getAttribute("aria-expanded")).toBe("true");
+    expect($$(".explorer__open [data-session]", explorer()).length).toBeGreaterThan(0);
+    expect(localStorage.getItem("noter.explorer.openNotesFolded")).toBe("0");
+  });
+
   test("shows the open note, then the vault's group with its folders and files", () => {
-    const groups = $$(".explorer__group", explorer()).map((el) => el.textContent);
+    // The Open notes heading carries a fold arrow and a count beside its name.
+    const groups = $$(".explorer__group", explorer()).map((el) => {
+      const count = el.querySelector(".explorer__count");
+      return count ? el.textContent!.slice(0, -count.textContent!.length) : el.textContent;
+    });
     expect(groups).toEqual(["Open notes", "Noter"]);
     const projects = fileRow(p("Projects"))!;
     expect(projects.getAttribute("role")).toBe("treeitem");
@@ -186,7 +209,7 @@ describe("listing states", () => {
     backend.on("listVault", () => ({ root: "/srv/Empty", exists: true, tree: [], truncated: false }));
     await refreshVault();
     expect($(".vault__tree").textContent).toContain("No notes here yet");
-    expect($(".vault__tree .explorer__group:last-of-type").textContent).toBe("Empty");
+    expect($(".vault__tree .explorer__group[title]").textContent).toBe("Empty");
 
     backend.on("listVault", () => ({
       root: "/srv/Big",

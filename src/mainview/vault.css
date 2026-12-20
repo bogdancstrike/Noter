@@ -211,6 +211,59 @@
   color: var(--muted);
 }
 
+/* "Open notes": a heading that folds the group, and the group in its own
+   scroll area so the vault's folders stay in view with many notes open. */
+.explorer__group--fold {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.explorer__group--fold:hover {
+  color: var(--text);
+}
+
+.explorer__group--fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.explorer__fold {
+  display: inline-flex;
+  width: 12px;
+  transition: transform 0.12s ease;
+}
+
+.explorer__fold svg {
+  width: 12px;
+  height: 12px;
+}
+
+.explorer__fold.is-open {
+  transform: rotate(90deg);
+}
+
+.explorer__count {
+  margin-left: auto;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.explorer__open {
+  display: grid;
+  gap: 1px;
+  max-height: 40vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* The page tree sits under its note's row, one step in from it. */
 .explorer__pages {
   margin-left: calc(var(--base, 0) * 14px + 8px);
