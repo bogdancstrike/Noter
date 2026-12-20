@@ -155,7 +155,11 @@ impl Host for TauriHost {
         }
     }
     fn set_page_zoom(&self, zoom: f64) -> bool {
-        self.window().is_some_and(|window| window.set_zoom(zoom).is_ok())
+        let took = self.window().is_some_and(|window| window.set_zoom(zoom).is_ok());
+        if took {
+            crate::e2e::zoom_set(zoom);
+        }
+        took
     }
     fn open_external(&self, target: &str) -> bool {
         std::process::Command::new("xdg-open").arg(target).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()

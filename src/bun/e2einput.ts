@@ -19,7 +19,8 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
 export type Point = [number, number];
-export type Frame = { x: number; y: number; width: number; height: number };
+/** Where the page is on screen; `zoom` is the page zoom (the Tauri app's interface size), 1 when absent. */
+export type Frame = { x: number; y: number; width: number; height: number; zoom?: number };
 
 /** The requests carried out here (the in-page harness's ops, src/e2e/harness.ts). */
 export type InputRequest =
@@ -244,7 +245,9 @@ export async function shot(name: string, frame: Frame | null, dir = "shots"): Pr
 export async function perform(request: InputRequest, frame: () => Frame): Promise<unknown> {
   const toScreen = (px: number, py: number): Point => {
     const at = frame();
-    return [at.x + px, at.y + py];
+    // Page coordinates are CSS pixels: with the page zoomed, each is `zoom` screen pixels.
+    const zoom = at.zoom ?? 1;
+    return [at.x + px * zoom, at.y + py * zoom];
   };
   switch (request.op) {
     case "key":

@@ -136,11 +136,28 @@ fn heard() {
 
 /// Where the page is on screen (its top-left, and its size), for the driver's input.
 fn page_frame(app: &AppHandle) -> Value {
-    let Some(window) = window(app) else { return json!({ "x": 0, "y": 0, "width": 0, "height": 0 }) };
+    let Some(window) = window(app) else { return json!({ "x": 0, "y": 0, "width": 0, "height": 0, "zoom": 1.0 }) };
     let scale = window.scale_factor().unwrap_or(1.0);
     let at = window.inner_position().map(|p| p.to_logical::<f64>(scale)).unwrap_or_default();
     let size = window.inner_size().map(|s| s.to_logical::<f64>(scale)).unwrap_or_default();
-    json!({ "x": at.x, "y": at.y, "width": size.width, "height": size.height })
+    // The page zoom: page coordinates are CSS pixels, the screen's are that many times larger.
+    json!({ "x": at.x, "y": at.y, "width": size.width, "height": size.height, "zoom": zoom() })
+}
+
+/// The page zoom the window was last given (`setPageZoom`, the interface size); Tauri has no
+/// getter. Stored as f64 bits; 0 means never set, i.e. 1.
+static ZOOM: AtomicU64 = AtomicU64::new(0);
+
+/// Called by the host once the window took a page zoom.
+pub fn zoom_set(zoom: f64) {
+    ZOOM.store(zoom.to_bits(), Ordering::Relaxed);
+}
+
+fn zoom() -> f64 {
+    match ZOOM.load(Ordering::Relaxed) {
+        0 => 1.0,
+        bits => f64::from_bits(bits),
+    }
 }
 
 /// The window's frame as the back end's host reports it (`windowSetFrame` works in the same terms).
@@ -193,9 +210,9 @@ pub fn handle_message(app: &AppHandle, msg: &str) -> bool {
             ack(app, id, None, Some(&Value::Array(seen)));
         }
         "frame" => {
-            // No zoom getter in Tauri; null means "cannot say" to the scenarios (the zoom itself works).
+            // The zoom last set, as Electrobun's getPageZoom() answers: a test can tell the interface size took.
             let mut frame = host_frame(app);
-            frame["zoom"] = Value::Null;
+            frame["zoom"] = json!(zoom());
             ack(app, id, None, Some(&frame));
         }
         "restart" => {
@@ -297,6 +314,15 @@ pub fn home_path(path: &str, home: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_zoom_is_one_until_the_window_takes_another() {
+        assert_eq!(zoom(), 1.0);
+        zoom_set(1.1);
+        assert_eq!(zoom(), 1.1);
+        zoom_set(1.0);
+        assert_eq!(zoom(), 1.0);
+    }
 
     #[test]
     fn the_bundle_runs_once_per_document() {
