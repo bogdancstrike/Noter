@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { paragraph } from "../../shared/document";
+import { heading, list, newPage, paragraph } from "../../shared/document";
+import { brokenLinks, internalMarkdownLink } from "./links";
 import { activateAll, docWith, fakeApi, fieldOf, type FakeField } from "../fakeapi";
 import links from "./index";
 
@@ -76,5 +77,42 @@ describe("links commands", () => {
     const text = await setup(fieldOf("[a](u) b", "code"));
     await text.run("link-tools.remove");
     expect(text.field!.text).toBe("a b");
+  });
+});
+
+describe("links inside the note", () => {
+  test("broken links: missing pages and blocks, empty hrefs; list items and cells count as targets", async () => {
+    const target = newPage("Target", [heading("Here", 1)]);
+    const items = list("bullet", ["one"]);
+    const { doc, page } = docWith([
+      paragraph(`ok <a href="#${target.id}">T</a> <a href="#${target.blocks[0]!.id}">H</a> <a href="#${items.items[0]!.id}">I</a> <a href="https://x.org">web</a>`),
+      paragraph(`gone <a href="#pgmissing">Old page</a> and <a href="">nothing</a>`),
+      items,
+    ]);
+    doc.pages.push(target);
+    expect(brokenLinks(doc)).toEqual([
+      { pageId: page.id, blockId: page.blocks[1]!.id, target: "#pgmissing", text: "Old page" },
+      { pageId: page.id, blockId: page.blocks[1]!.id, target: "", text: "nothing" },
+    ]);
+    const api = await activateAll(fakeApi({ doc, picks: ["0"] }), links);
+    await api.run("link-tools.broken");
+    expect(api.pickTitles.at(-1)).toBe("2 broken links: pick one to go to it");
+    expect(api.visited.at(-1)).toEqual({ pageId: page.id, blockId: page.blocks[1]!.id });
+    const clean = await activateAll(fakeApi(), links);
+    await clean.run("link-tools.broken");
+    expect(clean.toasts.at(-1)).toEqual({ message: "No broken links in this note", kind: "ok" });
+  });
+
+  test("copy a link to the block or the page, and link to a heading", async () => {
+    const { doc, page } = docWith([heading("Risks [draft]", 1), paragraph("text")], "Design");
+    const field = fieldOf("see ", "rich", 4);
+    const api = await activateAll(fakeApi({ doc, field, caret: { blockId: page.blocks[0]!.id }, picks: [page.blocks[0]!.id] }), links);
+    await api.run("link-tools.copy-block-link");
+    expect(api.clipboard).toBe(`[Risks \\[draft\\]](#${page.blocks[0]!.id})`);
+    await api.run("link-tools.copy-page-link");
+    expect(api.clipboard).toBe(`[Design](#${page.id})`);
+    expect(internalMarkdownLink("x", "  ")).toBe("[link](#x)");
+    await api.run("link-tools.link-heading");
+    expect(api.field!.text).toContain(`<a href="#${page.blocks[0]!.id}">Risks [draft]</a>`);
   });
 });

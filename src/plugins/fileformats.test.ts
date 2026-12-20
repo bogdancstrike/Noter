@@ -119,7 +119,7 @@ describe("csv", () => {
     expect(tsvType).toMatchObject({ id: "tsv", extensions: [".tsv"] });
     const block = grid([["name", "price"], ["apple", "1.50"]]);
     const { doc } = docWith([block]);
-    const info = { name: "a.csv", path: "/a.csv", meta: { delimiter: ";", whole: true } as Record<string, never> };
+    const info = { name: "a.csv", path: "/a.csv", meta: { delimiter: ";", whole: true } as Record<string, string | boolean> };
     csvType!.afterOpen!(doc, info);
     expect(block.header).toBe(true);
     expect(info.meta).toMatchObject({ header: true });

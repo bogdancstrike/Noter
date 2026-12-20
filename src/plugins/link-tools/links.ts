@@ -5,7 +5,7 @@
  */
 import { decodeEntities } from "../../shared/htmltext";
 import { escapeHtml, plainText } from "../../shared/richtext";
-import type { Block } from "../../shared/types";
+import type { Block, NoterDoc } from "../../shared/types";
 
 /** A web or mail address on its own: `https://…`, `http://…`, `mailto:…`. */
 export function isUrl(text: string): boolean {
@@ -115,4 +115,67 @@ export function linksMarkdownList(links: readonly FoundLink[]): string {
     lines.push(`- ${markdownLink(link.text || link.href, link.href)}`);
   }
   return lines.join("\n");
+}
+
+/* ------------------------------------------------------------------ *
+ * Links inside the note
+ * ------------------------------------------------------------------ */
+
+export interface BrokenLink {
+  pageId: string;
+  blockId: string;
+  /** What the link points at ("#pg…", "#h…", or "" for an empty link). */
+  target: string;
+  text: string;
+}
+
+const ANCHOR = /<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
+
+/** Every id in the note: pages, blocks and whatever they hold (list items, cells). */
+function idsOf(doc: NoterDoc): Set<string> {
+  const ids = new Set<string>();
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") {
+      const id = (value as { id?: unknown }).id;
+      if (typeof id === "string") ids.add(id);
+      Object.values(value).forEach(walk);
+    }
+  };
+  walk(doc.pages);
+  return ids;
+}
+
+/** Each stored string of a block that holds a link. */
+function linkStrings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    if (value.includes("href=")) out.push(value);
+  } else if (Array.isArray(value)) value.forEach((entry) => linkStrings(entry, out));
+  else if (value && typeof value === "object") Object.values(value).forEach((entry) => linkStrings(entry, out));
+  return out;
+}
+
+/** Links to a page or block that is not in the note (deleted, or pasted from another note), and empty links. */
+export function brokenLinks(doc: NoterDoc): BrokenLink[] {
+  const ids = idsOf(doc);
+  const found: BrokenLink[] = [];
+  for (const page of doc.pages) {
+    for (const block of page.blocks) {
+      for (const text of linkStrings(block)) {
+        for (const match of text.matchAll(ANCHOR)) {
+          const href = match[1]!.trim();
+          const words = match[2]!.replace(/<[^>]*>/g, "").trim();
+          const broken = href === "" || href === "#" || (href.startsWith("#") && !ids.has(decodeURIComponent(href.slice(1))));
+          if (broken) found.push({ pageId: page.id, blockId: block.id, target: href, text: words });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+/** A Markdown link to a page or a block of the note: `[words](#id)`. */
+export function internalMarkdownLink(id: string, words: string): string {
+  const label = words.replace(/\s+/g, " ").trim().slice(0, 80) || "link";
+  return `[${label.replace(/([[\]])/g, "\\$1")}](#${id})`;
 }

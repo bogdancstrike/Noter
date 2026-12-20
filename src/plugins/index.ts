@@ -50,6 +50,9 @@ import writingGoal from "./writing-goal";
 import developer from "./developer";
 import word from "./word";
 import pdf from "./pdf";
+import adr from "./adr";
+import headings from "./headings";
+import sections from "./sections";
 // noter-cli: imports above
 
 export const BUILTIN_PLUGINS: NoterPlugin[] = [
@@ -95,6 +98,9 @@ export const BUILTIN_PLUGINS: NoterPlugin[] = [
   bookmarks,
   tasks,
   writingGoal,
+  adr,
+  headings,
+  sections,
   developer,
   // noter-cli: plugins above
 ];
