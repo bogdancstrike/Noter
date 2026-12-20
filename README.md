@@ -1374,8 +1374,9 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 **Share of the code in Rust:** 17,701 of 137,459 lines (12.9%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
 and counts tests too: by that measure Rust is 7.4% (the generated
-`src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
-`.gitattributes` so it no longer counts as TypeScript).
+`src/shared/icons.ts` and `src/shared/iconrasterdata.ts`, 7.8 MB of icon
+data, are marked as generated in `.gitattributes` so they no longer count
+as TypeScript).
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where

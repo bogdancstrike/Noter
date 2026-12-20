@@ -78,10 +78,12 @@ function readNow(): boolean {
   if (art) return true;
   if (windowMode || typeof (globalThis as { Bun?: unknown }).Bun === "undefined") return false;
   // A computed name, so the view's bundler leaves the table out of the
-  // main bundle (the window never runs this line: it has no Bun).
+  // main bundle (the window never runs this line: it has no Bun). Plain
+  // `require`, not `import.meta`: the e2e scenarios are injected as a
+  // classic script, where `import.meta` does not parse.
   const name = "./iconrasterdata";
   try {
-    const mod = import.meta.require(name) as { RASTER_ART: Record<string, RasterArt> };
+    const mod = require(name) as { RASTER_ART: Record<string, RasterArt> };
     installRasterArt(mod.RASTER_ART);
   } catch {
     return false;
