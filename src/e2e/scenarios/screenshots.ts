@@ -212,16 +212,6 @@ scenario("Screenshots: page editor", async (t) => {
   await demoNote(t);
   await openPage(t, "Payments platform");
   await snap(t, "overview");
-  // The README's first picture: the explorer, a page of text, links, @mentions, tags and a
-  // table, and its review threads beside it.
-  const toggle = all(".sheet__comments")[0];
-  if (toggle && toggle.getAttribute("aria-pressed") !== "true") await t.click(toggle);
-  if (await t.waitFor(".cmt-card", 4000).catch(() => null)) {
-    await snap(t, "hero", 800);
-    const open = all(".sheet__comments")[0];
-    if (open && open.getAttribute("aria-pressed") === "true") await t.click(open);
-    await sleep(300);
-  }
   // A design page: properties, a C4 model, Mermaid, a diagram, tables.
   await openPage(t, "Checkout HLD");
   await snap(t, "page-hld");
@@ -449,6 +439,22 @@ scenario("Screenshots: split view", async (t) => {
   await t.waitFor(".tiling__hint", 3000);
   await snap(t, "split-picker", 400);
   await clean(t);
+});
+
+scenario("Screenshots: hero (an ADR being written, with review comments)", async (t) => {
+  await setTheme(t, "light");
+  await demoNote(t);
+  await openPage(t, "ADR-004: Card vault through the provider");
+  const toggle = all(".sheet__comments")[0];
+  if (toggle && toggle.getAttribute("aria-pressed") !== "true") await t.click(toggle);
+  await t.waitFor(() => document.querySelector(".cmt-card"), 4000, "the ADR's review threads");
+  await t.waitFor(() => document.querySelector("#doc .mmd svg"), 6000, "the card-flow diagram drawn");
+  // From "Context" down: the commented paragraphs and the drawn card flow in one view.
+  const context = all("#doc [data-block]").find((block) => /^\s*Context\s*$/.test(block.textContent ?? ""));
+  if (context) scrollDocTo(context, 24);
+  await snap(t, "hero", 900);
+  const open = all(".sheet__comments")[0];
+  if (open && open.getAttribute("aria-pressed") === "true") await t.click(open);
 });
 
 scenario("Screenshots: review comments", async (t) => {

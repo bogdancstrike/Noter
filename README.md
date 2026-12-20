@@ -37,7 +37,7 @@
 
 ---
 
-![Noter with the Payments platform project open: the explorer on the left (vault folders, the open note's directories, pages and the page's headings); the overview page in the middle with links to other pages, @mentions, #tags, a status table with coloured tags and a milestone timeline; review comments on the right, each anchored to the highlighted words it is about](docs/screenshots/hero.png)
+![An architecture decision record being written in Noter: the explorer on the left with the project's folders, its ADR pages and this page's sections; the ADR in the middle with its Context and Decision paragraphs, words under review highlighted, an @mention, inline code and a sequence diagram drawn from Mermaid; the review comments on the right, each beside the words it is about](docs/screenshots/hero.png)
 
 ## Why Noter
 
