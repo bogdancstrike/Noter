@@ -288,27 +288,29 @@ const showsTags = () => settings.mode === "tags" || settings.mode === "tagtree" 
 void loadForceWasm();
 
 /**
- * Where the nodes were when a graph was last shown, by mode, then node
- * id: a graph opened again starts from its settled layout instead of
- * laying itself out from scratch (at 20,000 nodes that is seconds of
- * physics saved). Kept for the session; capped so a huge vault cannot
- * make it grow without end.
+ * Where the nodes were when a graph was last shown, by graph (its
+ * source, scope and mode: `layoutKey`), then node id: the same graph
+ * opened again starts from its settled layout instead of laying itself
+ * out from scratch (at 20,000 nodes that is seconds of physics saved).
+ * Kept for the session: the last LAYOUTS_KEPT graphs.
  */
-const layoutCache = new Map<Mode, Map<string, { x: number; y: number }>>();
-const LAYOUT_CACHE_MAX = 250_000;
+const layoutCache = new Map<string, Map<string, { x: number; y: number }>>();
+const LAYOUTS_KEPT = 8;
 
-/** Remembers the shown nodes' positions for `mode`. */
-function rememberLayout(mode: Mode, nodes: readonly { id: string; x: number; y: number }[]): void {
+/** Which graph is on screen, for `layoutCache`. */
+function layoutKey(): string {
+  return source === "note" ? JSON.stringify(["note", activeNote().id, settings.mode]) : indexQuery().key;
+}
+
+/** Remembers the shown nodes' positions as graph `key`'s layout (not for the tree layouts, which are fixed). */
+function rememberLayout(key: string, mode: Mode, nodes: readonly { id: string; x: number; y: number }[]): void {
   if (isTree(mode) || !nodes.length) return;
-  let saved = layoutCache.get(mode);
-  if (!saved) layoutCache.set(mode, (saved = new Map()));
-  for (const node of nodes) {
-    if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) continue;
-    saved.delete(node.id);
-    saved.set(node.id, { x: node.x, y: node.y });
-  }
-  // Too many: the least recently shown go.
-  if (saved.size > LAYOUT_CACHE_MAX) for (const id of [...saved.keys()].slice(0, saved.size - LAYOUT_CACHE_MAX)) saved.delete(id);
+  const saved = new Map<string, { x: number; y: number }>();
+  for (const node of nodes) if (Number.isFinite(node.x) && Number.isFinite(node.y)) saved.set(node.id, { x: node.x, y: node.y });
+  layoutCache.delete(key);
+  layoutCache.set(key, saved);
+  // The least recently shown go first.
+  while (layoutCache.size > LAYOUTS_KEPT) layoutCache.delete(layoutCache.keys().next().value!);
 }
 
 /** Forgets the remembered layouts (tests). */
@@ -786,6 +788,8 @@ export function openGraph(options: GraphOptions = {}): void {
   let view = { x: 0, y: 0, k: 1 };
   let userMoved = false;
   let lastMode: Mode | null = null;
+  /** The graph on screen (`layoutKey`), whose layout `close` remembers. */
+  let shownKey: string | null = null;
   /**
    * The node picked by a click (today: a tag, whose pages are lit). The
    * one place a pick lives, written only by `selectTag` (and cleared
@@ -2599,12 +2603,13 @@ export function openGraph(options: GraphOptions = {}): void {
       if (indexed?.key !== query.key && loading !== query.key) void loadIndexed(query, relayout);
     }
     const modeChanged = lastMode !== settings.mode;
-    if (modeChanged && lastMode !== null) rememberLayout(lastMode, data.nodes);
+    if (modeChanged && lastMode !== null && shownKey) rememberLayout(shownKey, lastMode, data.nodes);
     lastMode = settings.mode;
     let previous: ReadonlyMap<string, { x: number; y: number }> = modeChanged ? new Map() : new Map(data.nodes.map((node) => [node.id, node]));
     // Nothing on screen yet: start from where these nodes were last time.
-    const fromCache = !previous.size && !!layoutCache.get(settings.mode)?.size;
-    if (fromCache) previous = layoutCache.get(settings.mode)!;
+    shownKey = layoutKey();
+    const fromCache = !previous.size && !!layoutCache.get(shownKey)?.size;
+    if (fromCache) previous = layoutCache.get(shownKey)!;
     const keptFocus = data.nodes[focused]?.id;
     data = gather(previous, chosen);
     // Every node is back in its remembered place: the layout is not made again.
@@ -2744,7 +2749,7 @@ export function openGraph(options: GraphOptions = {}): void {
   document.addEventListener("keydown", onKey, true);
 
   function close(): void {
-    rememberLayout(settings.mode, data.nodes);
+    if (shownKey) rememberLayout(shownKey, settings.mode, data.nodes);
     sim?.free?.();
     sim = null;
     undock();
