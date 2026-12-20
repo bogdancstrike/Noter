@@ -314,16 +314,31 @@ function isTextField(el: Element | null): boolean {
   );
 }
 
+/** Where the caret was in a text field that opened the menu, to put it back on Escape. */
+let openerRange: Range | null = null;
+
 /**
  * The focus back where the menu was opened from. The opener may have
  * been repainted while the menu was open; its stand-in (same id, or same
  * `data-key` for a tree row) takes it then.
  */
 function giveFocusBack(opener: HTMLElement | null): void {
-  if (!opener || isTextField(opener)) return;
+  if (!opener) return;
   // Something already took it (a dialog, the editor's caret): leave it there.
   const now = document.activeElement;
   if (now && now !== document.body && now.isConnected) return;
+  // A text field that lent the focus to the menu's filter (the "/" picker)
+  // gets it back, with the caret where it was.
+  if (isTextField(opener)) {
+    if (!opener.isConnected) return;
+    opener.focus({ preventScroll: true });
+    if (openerRange && opener.contains(openerRange.startContainer)) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(openerRange);
+    }
+    return;
+  }
   let target: HTMLElement | null = opener.isConnected ? opener : null;
   if (!target && opener.id) target = document.getElementById(opener.id);
   if (!target && opener.dataset.key) target = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(opener.dataset.key)}"]`);
@@ -541,6 +556,8 @@ export function menu(anchor: HTMLElement, entries: MenuEntry[], options: MenuOpt
   anchor.setAttribute("aria-expanded", "true");
   const focused = document.activeElement;
   const opener = focused instanceof HTMLElement && focused !== document.body && !anchor.contains(focused) && isTextField(focused) ? focused : anchor;
+  const selection = window.getSelection();
+  openerRange = isTextField(opener) && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
 
   const pop = buildMenu(entries, options, false, opener);
   const box = anchor.getBoundingClientRect();

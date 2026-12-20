@@ -1779,6 +1779,8 @@ function blockModKey(event: KeyboardEvent, key: string, inText: boolean): boolea
     case "d":
       if (!state.blockId) return false;
       blocks.duplicate(state.blockId);
+      // Writing goes on in the copy (the sheet was rebuilt under the caret).
+      if (inText && state.blockId) focusBlock(state.blockId, "end");
       return true;
     default:
       return false;

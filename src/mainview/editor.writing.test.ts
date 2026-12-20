@@ -143,12 +143,26 @@ describe("the arrows run on across blocks", () => {
     expect(kinds()).toEqual(["paragraph", "code", "paragraph"]);
   });
 
-  test("not past the first line of a text page: ↑ there stays the engine's", async () => {
+  test("↑ on the first line of a text page goes up into the title; ↓ on the title comes back", async () => {
     const [a] = await page(paragraph("one"));
     field(a!.id).focus();
     caret(field(a!.id), "start");
-    expect(key("ArrowUp", {}, field(a!.id))).toBe(true);
+    expect(key("ArrowUp", {}, field(a!.id))).toBe(false);
     expect(kinds()).toEqual(["paragraph"]);
+    expect(active()?.classList.contains("sheet__title")).toBe(true);
+    expect(key("ArrowDown", {}, active())).toBe(false);
+    expect(blockOf(active())).toBe(a!.id);
+  });
+
+  test("the title keeps & and < as words", async () => {
+    await page(paragraph("one"));
+    const title = $("#doc .sheet__title");
+    title.focus();
+    title.textContent = "R&D <draft>";
+    title.dispatchEvent(new Event("input"));
+    expect(currentPage().title).toBe("R&D <draft>");
+    title.dispatchEvent(new Event("blur"));
+    expect(currentPage().title).toBe("R&D <draft>");
   });
 });
 
