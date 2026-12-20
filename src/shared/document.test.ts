@@ -236,7 +236,9 @@ describe("blocks as HTML", () => {
     const block = list("bullet", ["one", "two"]);
     block.items[1]!.indent = 1;
     const html = blockMarkup(block);
-    expect(html).toContain("<ul><li>one</li><ul><li>two</li></ul></ul>");
+    // The outermost list carries the block's id (a link to the block lands on it); the nested one does not repeat it.
+    expect(html).toContain(`<ul id="${block.id}"><li>one</li><ul><li>two</li></ul></ul>`);
+    expect(html.split(`id="${block.id}"`).length - 1).toBe(1);
   });
 
   test("a table keeps its header row", () => {

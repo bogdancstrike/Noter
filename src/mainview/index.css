@@ -3324,7 +3324,9 @@ body.gantt-dragging--to * {
 
 .gantt__bars {
   display: grid;
-  gap: 0 2px;
+  /* Bars stacked in one lane get the same space between them as the
+     saved file and the website give (6px), not 0. */
+  gap: 6px 2px;
   min-height: 26px;
   align-items: center;
   background: repeating-linear-gradient(

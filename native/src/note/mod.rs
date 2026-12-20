@@ -17,6 +17,7 @@
 //! readers with ids matched by their order of first use.
 
 pub mod diagram;
+pub mod index;
 pub mod js;
 pub mod json;
 pub mod norm;
@@ -135,4 +136,25 @@ pub fn note_constants() -> String {
     all.extend(parts::constants());
     let value = json::J::Obj(all.into_iter().map(|(name, list)| (std::borrow::Cow::Borrowed(name), json::J::Arr(list.iter().map(|s| json::J::s(*s)).collect()))).collect());
     json::to_string(&value)
+}
+
+/// One note's text read and indexed as the workspace store keeps it (for the tests):
+/// `{"doc":…,"record":…}`, the normalised document and `index::index_doc`'s JSON with
+/// its units, made from that very document; "" where the note is the script's to read.
+#[napi]
+pub fn note_index_text(text: String, path: String) -> String {
+    let read = || -> Result<String, Bail> {
+        let source = doc_text(&text).ok_or(Bail)?;
+        let raw = json::parse(source)?;
+        let doc = norm::normalize_doc(&raw)?.ok_or(Bail)?;
+        let (record, _) = index::index_doc(&doc, &path, true)?;
+        let mut out = String::with_capacity(record.len() + source.len() + 32);
+        out.push_str("{\"doc\":");
+        json::write(&mut out, &doc);
+        out.push_str(",\"record\":");
+        out.push_str(&record);
+        out.push('}');
+        Ok(out)
+    };
+    read().unwrap_or_default()
 }

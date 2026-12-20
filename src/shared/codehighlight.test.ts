@@ -132,7 +132,7 @@ describe("static highlighting", () => {
   test("the saved block carries the spans and its language, and imports back", () => {
     const block = code("x = 1  # one", "python");
     const markup = blockMarkup(block);
-    expect(markup).toContain('<pre data-lang="python">');
+    expect(markup).toContain(`<pre id="${block.id}" data-lang="python">`);
     expect(markup).toContain('<span class="tok-comment">');
     const back = docFromHtml(`<html><body>${markup}</body></html>`);
     const found = back.pages.flatMap((p) => p.blocks).find((b) => b.kind === "code");

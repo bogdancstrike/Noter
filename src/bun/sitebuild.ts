@@ -36,7 +36,7 @@ import { EXPORT_FONT_STACK } from "../shared/exportpresets";
 import type { NoteKey } from "../shared/itemref";
 import { diagramLanguage } from "../shared/mdinput";
 import { richTextCss } from "../shared/richtext";
-import { buildSite, SITE_JS, siteGraphSvg, type SiteManifest, type SiteNote, type SiteOptions } from "../shared/sitebuilder";
+import { buildSite, localizeNoteLinks, SITE_JS, siteGraphSvg, type SiteManifest, type SiteNote, type SiteOptions } from "../shared/sitebuilder";
 import { notesUnder, pagesOf, resolveSiteNotes, titleFor, type SiteReader } from "../shared/sitesources";
 import type { Block, DocPage, NoterDoc, SiteBuildOptions, SiteSelection } from "../shared/types";
 import { nativeModule } from "./native";
@@ -172,7 +172,8 @@ export function buildSiteRust(notes: readonly SiteNote[], options: SiteOptions):
   const t0 = performance.now();
   let t1 = t0;
   try {
-    const lean = notes.map(nativeNote);
+    // The same links between notes made page links as the script builder makes them.
+    const lean = localizeNoteLinks(notes).map(nativeNote);
     t1 = performance.now();
     built = native.buildSite(lean, JSON.stringify(meta));
   } catch (error) {

@@ -18,7 +18,7 @@ fn inline(out: &mut String, html: &str) {
     out.push_str(&sanitize_html(html));
 }
 
-fn list_markup(out: &mut String, style: &str, items: &[ListItem]) {
+fn list_markup(out: &mut String, id: &str, style: &str, items: &[ListItem]) {
     let tag = if style == "ordered" { "ol" } else { "ul" };
     let class_name = match style {
         "todo" => " class=\"noter-todo\"",
@@ -26,11 +26,19 @@ fn list_markup(out: &mut String, style: &str, items: &[ListItem]) {
         _ => "",
     };
     let mut depth: f64 = 0.0;
+    // The id names the outermost list only (a nested one opens while depth is still 0).
+    let named = std::cell::Cell::new(false);
     let open = |out: &mut String, depth: f64| {
         out.push('<');
         out.push_str(tag);
         if depth == 0.0 {
             out.push_str(class_name);
+        }
+        if !named.get() {
+            out.push_str(" id=\"");
+            out.push_str(id);
+            out.push('"');
+            named.set(true);
         }
         out.push('>');
     };
@@ -328,18 +336,22 @@ pub fn block_markup(out: &mut String, block: &Block, orientation: &str, context:
             out.push_str(&tag);
             out.push('>');
         }
-        Block::Paragraph { html, .. } => {
+        Block::Paragraph { id, html } => {
             let html = sanitize_html(html);
             if !html.is_empty() {
-                out.push_str("<p>");
+                out.push_str("<p id=\"");
+                out.push_str(id);
+                out.push_str("\">");
                 out.push_str(&html);
                 out.push_str("</p>");
             }
         }
-        Block::List { style, items, .. } => list_markup(out, style, items),
-        Block::Table { header, style, rows, .. } => {
+        Block::List { id, style, items } => list_markup(out, id, style, items),
+        Block::Table { id, header, style, rows } => {
             out.push_str("<div class=\"noter-table noter-table--");
             out.push_str(style);
+            out.push_str("\" id=\"");
+            out.push_str(id);
             out.push_str("\"><table>");
             let body = if *header && !rows.is_empty() {
                 out.push_str("<thead><tr>");
@@ -365,8 +377,10 @@ pub fn block_markup(out: &mut String, block: &Block, orientation: &str, context:
             }
             out.push_str("</tbody></table></div>");
         }
-        Block::Quote { html, cite, .. } => {
-            out.push_str("<blockquote>");
+        Block::Quote { id, html, cite } => {
+            out.push_str("<blockquote id=\"");
+            out.push_str(id);
+            out.push_str("\">");
             inline(out, html);
             if !cite.is_empty() {
                 out.push_str("<cite>");
@@ -375,8 +389,10 @@ pub fn block_markup(out: &mut String, block: &Block, orientation: &str, context:
             }
             out.push_str("</blockquote>");
         }
-        Block::Code { text, language, .. } => {
-            out.push_str("<pre");
+        Block::Code { id, text, language } => {
+            out.push_str("<pre id=\"");
+            push_escaped(out, id);
+            out.push('"');
             if !language.is_empty() {
                 out.push_str(" data-lang=\"");
                 push_escaped(out, language);
