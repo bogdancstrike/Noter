@@ -848,7 +848,11 @@ function askForLink(): void {
       typed();
     };
     input.addEventListener("keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Enter") apply();
+      if ((event as KeyboardEvent).key !== "Enter") return;
+      // The Enter is the dialog's: left to the engine, it would land in the
+      // line once the words are picked again and replace them with a break.
+      event.preventDefault();
+      apply();
     });
     setTimeout(() => input.focus(), 20);
     return [
@@ -2265,6 +2269,16 @@ function tableBlock(block: TableBlock): HTMLElement {
         },
         onPaste: (event) => pasteInCell(block, rowIndex, columnIndex, event),
         onKey: (event) => {
+          // Esc leaves the cell with the table picked, as Esc in any line
+          // picks its block (picked words are let go first).
+          if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !escHidToolbar.has(event)) {
+            event.preventDefault();
+            event.stopPropagation();
+            const selection = window.getSelection();
+            if (selection && !selection.isCollapsed) selection.collapseToEnd();
+            else pickBlock(block.id);
+            return;
+          }
           // Ctrl Enter: a new row under this one (Ctrl Shift Enter: above).
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();

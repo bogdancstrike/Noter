@@ -402,6 +402,9 @@ function onPaste(field: HTMLElement, hooks: MarkdownHooks, event: ClipboardEvent
   if (!text) return false;
 
   if (looksLikeMarkdown(text)) return pasteBlocks(field, hooks, text);
+  // Plain prose in paragraphs (blank lines between): a line each, as a
+  // notes app does, not one line holding the whole text.
+  if (hooks.multiline && /\n[ \t]*\n/.test(text.replace(/\r\n?/g, "\n").trim())) return pasteParagraphs(field, hooks, text);
   if (!/[\r\n]/.test(text.trim()) && hasInlineMarkdown(text)) {
     document.execCommand("insertHTML", false, inlineHtml(text.trim()));
     return true;
@@ -409,14 +412,28 @@ function onPaste(field: HTMLElement, hooks: MarkdownHooks, event: ClipboardEvent
   return false;
 }
 
+/** Plain text with blank lines between its paragraphs: a line (paragraph block) each. */
+function pasteParagraphs(field: HTMLElement, hooks: MarkdownHooks, text: string): boolean {
+  const chunks = text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n[ \t]*\n/)
+    .map((chunk) => chunk.replace(/^\n+|\n+$/g, ""))
+    .filter((chunk) => chunk.trim());
+  return putBlocks(field, hooks, chunks.map((chunk) => paragraph(literalHtml(chunk, true))), "text");
+}
+
 /** Markdown text as blocks, in place of an empty paragraph or after the field's block. */
 function pasteBlocks(field: HTMLElement, hooks: MarkdownHooks, text: string): boolean {
-  const site = siteOf(field);
-  if (!site || !["paragraph", "heading", "quote", "list"].includes(site.block.kind)) return false;
   // A blank line first, so a leading `---` is a rule rather than front matter.
   const [page] = markdownToPages(`\n${text}`, "");
   resolveWikiLinks([page!], state.doc.pages);
-  const fresh = page!.blocks;
+  return putBlocks(field, hooks, page!.blocks, "Markdown");
+}
+
+/** Blocks in place of an empty paragraph or after the field's block; the caret at the end of the last. */
+function putBlocks(field: HTMLElement, hooks: MarkdownHooks, fresh: Block[], from: string): boolean {
+  const site = siteOf(field);
+  if (!site || !["paragraph", "heading", "quote", "list"].includes(site.block.kind)) return false;
   if (!fresh.length) return false;
 
   hooks.write(field.innerHTML);
@@ -428,7 +445,7 @@ function pasteBlocks(field: HTMLElement, hooks: MarkdownHooks, text: string): bo
   state.blockId = last.id;
   if (last.kind === "paragraph" || last.kind === "heading" || last.kind === "quote") hooks.focus(last.id, "end");
   else if (last.kind === "list") hooks.focus(last.id, "end", last.items[last.items.length - 1]?.id);
-  toast(`Pasted ${fresh.length} block${fresh.length === 1 ? "" : "s"} from Markdown`, "ok");
+  toast(`Pasted ${fresh.length} block${fresh.length === 1 ? "" : "s"} from ${from}`, "ok");
   return true;
 }
 

@@ -1493,35 +1493,62 @@ export const blocks = {
   convert(id: string, kind: BlockKind): void {
     const site = findBlock(state.doc, id);
     if (!site || site.block.kind === kind) return;
-    const text = textOf(site.block);
-    const replacement = newBlock(kind);
-    replacement.id = site.block.id;
-    if (replacement.kind === "heading" || replacement.kind === "paragraph" || replacement.kind === "quote") {
-      replacement.html = text;
-    } else if (replacement.kind === "list") {
-      replacement.items = [{ id: `li${Math.random().toString(36).slice(2, 8)}`, html: text, indent: 0, done: false }];
-    } else if (replacement.kind === "code") {
-      replacement.text = text.replace(/<[^>]+>/g, "");
-    }
+    const blocks = convertBlock(site.block, kind);
     edit(() => {
-      site.page.blocks[site.index] = replacement;
+      site.page.blocks.splice(site.index, 1, ...blocks);
     }, "doc", "sidebar");
   },
 };
 
-function textOf(block: Block): string {
-  switch (block.kind) {
-    case "heading":
-    case "paragraph":
-    case "quote":
-      return block.html;
-    case "list":
-      return block.items[0]?.html ?? "";
-    case "code":
-      return block.text;
-    default:
-      return "";
+/** Rich text as the plain lines a code block holds: breaks as new lines, entities as characters. */
+function codeTextOf(html: string): string {
+  const holder = document.createElement("div");
+  holder.innerHTML = html.replace(/<br\s*\/?>/gi, "\n");
+  return (holder.textContent ?? "").replace(/\u00a0/g, " ");
+}
+
+/** Plain lines as rich text: escaped, each line break a <br>. */
+function richTextOf(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>");
+}
+
+/**
+ * A block turned into another kind (the handle menu's Turn into, the
+ * text menu's Turn into ›), keeping every word: a list becomes one line
+ * per item (and a code block one item per line), code going to text is
+ * escaped, text going to code loses its markup but not its characters.
+ * The first block keeps the id.
+ */
+export function convertBlock(block: Block, kind: BlockKind): Block[] {
+  const lines: string[] =
+    block.kind === "list"
+      ? block.items.map((item) => item.html)
+      : block.kind === "code"
+        ? block.text.split("\n").map(richTextOf)
+        : block.kind === "heading" || block.kind === "paragraph" || block.kind === "quote"
+          ? [block.html]
+          : [""];
+  if (!lines.length) lines.push("");
+  const make = (html: string, first: boolean): Block => {
+    const replacement = newBlock(kind);
+    if (first) replacement.id = block.id;
+    if (replacement.kind === "heading" || replacement.kind === "paragraph" || replacement.kind === "quote") replacement.html = html;
+    return replacement;
+  };
+  if (kind === "heading" || kind === "paragraph" || kind === "quote") {
+    // Code stays one block, its lines as breaks; a list gives a line per item.
+    if (block.kind === "code") return [make(lines.join("<br>"), true)];
+    return lines.map((html, index) => make(html, index === 0));
   }
+  const replacement = make("", true);
+  if (replacement.kind === "list") {
+    const from = block.kind === "list" ? block.items : lines.map((html) => ({ html, indent: 0, done: false }));
+    replacement.items = from.map((item) => ({ id: `li${Math.random().toString(36).slice(2, 8)}`, html: item.html, indent: item.indent, done: item.done }));
+    if (!replacement.items.length) replacement.items = [{ id: `li${Math.random().toString(36).slice(2, 8)}`, html: "", indent: 0, done: false }];
+  } else if (replacement.kind === "code") {
+    replacement.text = lines.map(codeTextOf).join("\n");
+  }
+  return [replacement];
 }
 
 /* ------------------------------------------------------------------ *

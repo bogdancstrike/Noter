@@ -114,7 +114,7 @@ import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, t
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
-import { paintVault, setExplorerHooks } from "./vaultview";
+import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
 import "./analyticsactions";
 import { openAnalytics } from "./analyticsview";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
@@ -2136,6 +2136,10 @@ document.addEventListener("keydown", (event) => {
 /** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
 const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
 
+// Back from a file manager or a terminal: the folder may have changed on
+// disk, so the explorer reads it again (it otherwise reads it only when
+// the sidebar is drawn, and then at most every few seconds).
+window.addEventListener("focus", () => void refreshVault());
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();

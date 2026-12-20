@@ -55,3 +55,17 @@ describe("links on picked words", () => {
     expect($(".modal").textContent).toContain("Add a link");
   });
 });
+
+test("Enter in the link dialog is the dialog's: it does not reach the line", async () => {
+  const [p] = await page(paragraph("visit example now"));
+  const el = field(p!.id);
+  el.focus();
+  selectText(el, 6, 13);
+  key("k", { ctrl: true }, el);
+  await settle();
+  const input = document.querySelector<HTMLInputElement>(".modal input")!;
+  input.value = "https://example.com";
+  commands = recordCommands(true);
+  expect(key("Enter", {}, input)).toBe(false);
+  expect(commands.calls).toContainEqual(["createLink", "https://example.com"]);
+});

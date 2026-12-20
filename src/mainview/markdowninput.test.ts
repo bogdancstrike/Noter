@@ -387,6 +387,20 @@ describe("pasting plain text", () => {
     expect($$(".toast").some((el) => el.textContent === "Pasted 1 block from Markdown")).toBe(true);
   });
 
+  test("plain prose in paragraphs lands as a line each; lines inside a paragraph stay breaks", async () => {
+    const p = paragraph();
+    await pageWith(p);
+    expect(pasteEvent(fieldOf(p.id), { "text/plain": "First para\nstill first\n\nSecond & <last>\n\n\n" })).toBe(false);
+    expect(kinds()).toEqual(["paragraph", "paragraph"]);
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["First para<br>still first", "Second &amp; &lt;last&gt;"]);
+    expect($$(".toast").some((el) => el.textContent === "Pasted 2 blocks from text")).toBe(true);
+    // Lines with no blank line between keep the ordinary paste (breaks in one line).
+    const q = paragraph();
+    await pageWith(q);
+    pasteEvent(fieldOf(q.id), { "text/plain": "a\nb\nc" });
+    expect(kinds()).toEqual(["paragraph"]);
+  });
+
   test("Markdown into a block that takes no blocks keeps the ordinary paste", async () => {
     const l = list("bullet", ["a"]);
     await pageWith(l);

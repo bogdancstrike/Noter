@@ -35,7 +35,7 @@ import {
 import { clipOfRows } from "../shared/clip";
 import { starterProject as exampleProject } from "../shared/project";
 import { readPicture } from "./editor";
-import { canUndo, clipboard, currentPage, state, studio, planner, tablePick, undo } from "./state";
+import { blockRange, canUndo, clipboard, currentPage, state, studio, planner, tablePick, undo } from "./state";
 import type { ListBlock, TableBlock } from "../shared/types";
 
 let cmds: ReturnType<typeof recordCommands>;
@@ -183,6 +183,17 @@ describe("lists", () => {
 });
 
 describe("tables", () => {
+  test("Esc in a cell picks the table, as Esc in a line picks its block", async () => {
+    const t = table(2, 2);
+    await page(paragraph("before"), t);
+    const cellId = t.rows[0]!.cells[0]!.id;
+    const cell = $(`[data-block="${t.id}"] [data-cell="${cellId}"]`);
+    cell.focus();
+    caret(cell, "end");
+    expect(key("Escape", {}, cell)).toBe(false);
+    expect(blockRange.ids()).toEqual([t.id]);
+  });
+
   test("grips pick a row or a column; Shift extends; the pick bar acts and drops", async () => {
     const t = table(3, 3);
     await page(t);
