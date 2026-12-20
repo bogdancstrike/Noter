@@ -303,7 +303,7 @@ function projectNote(now: Date, people: People): Project {
     goals,
     heading("Status", 2),
     rows([
-      ["Workstream", "Owner", "Status", "Next"],
+      ["Area", "Owner", "Status", "Next"],
       [link(checkout), "Tomás", tag("On track", "green"), link(checkoutHld)],
       [link(ledger), "Priya", tag("At risk", "orange"), link(recon)],
       [link(testPlan), "Jonas", tag("In progress", "blue"), link(board)],
@@ -330,6 +330,15 @@ function projectNote(now: Date, people: People): Project {
     })(),
     quote("If a customer presses Pay twice, they pay once. Everything else follows from that.", "Tomás, kickoff"),
   ];
+
+  // Review threads on the overview's goals: the README's first picture shows them beside the page.
+  comment(overview, goals, "cards and wallets", [
+    ["Jonas Berg", "Wallets in 1.4 or 1.5? The BRD still says 1.4.", daysAgo(now, 1, 10)],
+    ["Maya Chen", "1.5, after the provider's hosted fields. Updating the BRD today.", daysAgo(now, 1, 12)],
+  ]);
+  comment(overview, goals, "payouts to merchants", [
+    ["Priya Nair", "Daily payouts need the ledger migration first: see the Reconciliation runbook.", daysAgo(now, 1, 16)],
+  ]);
 
   // Filled in after the HLD, so the embed can point at its quality table.
 
