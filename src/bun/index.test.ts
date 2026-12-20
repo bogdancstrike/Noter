@@ -598,9 +598,9 @@ describe("settings, templates, drafts and the session", () => {
 });
 
 describe("Find in Notes and the view's log", () => {
-  test("searchLibrary finds words in notes saved under ~/Noter", () => {
+  test("searchLibrary finds words in notes saved under ~/Noter (after a background refresh)", async () => {
     writeNote(join(homedir(), "Noter", "searchable.noter.html"), noteDoc("Searchable", "the zebracorn grazes"));
-    const result = call.searchLibrary({ query: "zebracorn", options: {}, exclude: [] });
+    const result = await call.searchLibrary({ query: "zebracorn", options: {}, exclude: [] });
     expect(result.matchCount).toBe(1);
     expect(result.rows[0].path).toBe(join(homedir(), "Noter", "searchable.noter.html"));
   });

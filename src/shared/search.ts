@@ -292,7 +292,70 @@ export interface SearchIndex {
   postings: Uint32Array;
 }
 
+/** Scratch space for `buildIndex`, grown as needed and reused: one (word, unit) pair per slot. */
+let pairs = new Float64Array(4096);
+
+/** Units per note an index can number (pairs are packed as word * UNIT_SPAN + unit). */
+const UNIT_SPAN = 2 ** 21;
+
 export function buildIndex(units: SearchUnit[]): SearchIndex {
+  if (units.length >= UNIT_SPAN) return buildIndexSlow(units);
+  // Every (word, unit) pair as one number, sorted natively: the words come
+  // out ascending, each with its units ascending; repeats sit side by side.
+  let count = 0;
+  for (let unit = 0; unit < units.length; unit += 1) {
+    for (const word of words(units[unit]!.text)) {
+      if (count === pairs.length) {
+        const grown = new Float64Array(pairs.length * 2);
+        grown.set(pairs);
+        pairs = grown;
+      }
+      pairs[count++] = wordId(word) * UNIT_SPAN + unit;
+    }
+  }
+  const sorted = pairs.subarray(0, count).sort();
+  let distinctPairs = 0;
+  let distinctWords = 0;
+  let lastPair = -1;
+  let lastWord = -1;
+  for (let i = 0; i < count; i += 1) {
+    const pair = sorted[i]!;
+    if (pair === lastPair) continue;
+    lastPair = pair;
+    distinctPairs += 1;
+    const word = Math.floor(pair / UNIT_SPAN);
+    if (word !== lastWord) {
+      lastWord = word;
+      distinctWords += 1;
+    }
+  }
+  const ids = new Uint32Array(distinctWords);
+  const starts = new Uint32Array(distinctWords + 1);
+  const postings = new Uint32Array(distinctPairs);
+  let w = -1;
+  let at = 0;
+  lastPair = -1;
+  lastWord = -1;
+  for (let i = 0; i < count; i += 1) {
+    const pair = sorted[i]!;
+    if (pair === lastPair) continue;
+    lastPair = pair;
+    const word = Math.floor(pair / UNIT_SPAN);
+    if (word !== lastWord) {
+      lastWord = word;
+      w += 1;
+      ids[w] = word;
+      starts[w] = at;
+    }
+    postings[at++] = pair - word * UNIT_SPAN;
+  }
+  starts[distinctWords] = at;
+  if (pairs.length > 1 << 20) pairs = new Float64Array(4096); // let a huge note's scratch go
+  return { units, words: ids, starts, postings };
+}
+
+/** The same index for a note of two million units or more (never seen; kept correct). */
+function buildIndexSlow(units: SearchUnit[]): SearchIndex {
   const lists = new Map<number, number[]>();
   let total = 0;
   units.forEach((unit, index) => {

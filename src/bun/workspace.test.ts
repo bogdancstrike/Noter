@@ -91,3 +91,71 @@ describe("the workspace store", () => {
     expect(store.entries().map((entry) => entry.title).sort()).toEqual(["A", "m"]);
   });
 });
+
+describe("the index kept on disk", () => {
+  const searchable = (store: WorkspaceStore, word: string) =>
+    store.records().filter((record) => record.index.words.length && record.units.some((unit) => unit.text.includes(word))).map((record) => record.outline.title);
+
+  test("a new store reads the index back: only changed files are read again, deleted ones dropped", async () => {
+    const root = scratch();
+    const cache = scratch();
+    for (let i = 0; i < 40; i += 1) put(join(root, `d${i % 3}`, `n${i}.md`), `# N${i}\n\nword${i} shared text`);
+    put(join(root, "a.noter.html"), toHtml(note("A", [newPage("Alpha", [paragraph("alpha words")])])));
+    const first = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    expect(first.refresh()).toMatchObject({ files: 41, read: 41 });
+    await first.flush();
+
+    const again = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    expect(again.refresh()).toMatchObject({ files: 41, read: 0, unchanged: 41 });
+    expect(searchable(again, "alpha words")).toEqual(["A"]);
+    expect(again.workspace().entries.length).toBe(41);
+    expect(again.workspace().edges.length).toBe(0);
+
+    put(join(root, "d0", "n0.md"), "# N0\n\nchanged since, and longer");
+    unlinkSync(join(root, "d1", "n1.md"));
+    expect(again.refresh()).toMatchObject({ files: 40, read: 1, removed: 1 });
+    await again.flush();
+
+    const third = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    expect(third.refresh()).toMatchObject({ files: 40, read: 0, unchanged: 40 });
+    expect(searchable(third, "changed since")).toEqual(["n0"]);
+  });
+
+  test("a shard written by another build is ignored: its notes are read again", async () => {
+    const root = scratch();
+    const cache = scratch();
+    for (let i = 0; i < 10; i += 1) put(join(root, `n${i}.md`), `# N${i}`);
+    const first = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    first.refresh();
+    await first.flush();
+    const { readdirSync, readFileSync } = await import("node:fs");
+    for (const name of readdirSync(cache)) {
+      const shard = JSON.parse(readFileSync(join(cache, name), "utf8"));
+      writeFileSync(join(cache, name), JSON.stringify({ ...shard, stamp: "older build" }));
+    }
+    writeFileSync(join(cache, "workspace-0.json"), "{ broken");
+    const again = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    expect(again.refresh()).toMatchObject({ files: 10, read: 10 });
+  });
+
+  test("an async refresh is shared by its callers, matches the sync one, and the request's own refresh reuses it", async () => {
+    const root = scratch();
+    for (let i = 0; i < 60; i += 1) put(join(root, `n${i}.md`), `# N${i}\n\n[[N${(i + 1) % 60}]] text ${i}`);
+    const store = new WorkspaceStore(() => ({ roots: [root] }));
+    const [one, two] = await Promise.all([store.refreshAsync(), store.refreshAsync()]);
+    expect(one).toBe(two);
+    expect(one).toMatchObject({ files: 60, read: 60 });
+    // In the same turn, the sync refresh of the request is skipped …
+    expect(store.refresh()).toBeNull();
+    // … and in the next one it walks the disk again.
+    await new Promise((done) => setTimeout(done, 1));
+    expect(store.refresh()).toMatchObject({ files: 60, read: 0, unchanged: 60 });
+
+    const sync = new WorkspaceStore(() => ({ roots: [root] }));
+    sync.refresh();
+    expect(store.workspace().entries.map((e) => e.title).sort()).toEqual(sync.workspace().entries.map((e) => e.title).sort());
+    expect(store.workspace().edges.length).toBe(sync.workspace().edges.length);
+    expect(store.workspace().edges.length).toBe(60);
+    expect(store.refreshAsync(60_000)).resolves.toBeNull();
+  });
+});

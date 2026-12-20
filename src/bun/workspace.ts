@@ -23,7 +23,7 @@
  * tests run it on a temporary folder; `library.ts` holds the app's one
  * store, rooted at the vault folder, ~/Noter and the recent list.
  */
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { defaultPrint } from "../shared/document";
 import { sameNote, type NoteKey } from "../shared/itemref";
@@ -79,6 +79,10 @@ export interface RefreshStats {
   ms: number;
 }
 
+function emptyStats(): RefreshStats {
+  return { files: 0, read: 0, unchanged: 0, removed: 0, failed: 0, ms: 0 };
+}
+
 /** Whether a file name is a note the workspace reads. */
 export function isWorkspaceNote(name: string): boolean {
   return /\.(noter\.html|md|markdown)$/i.test(name);
@@ -94,16 +98,71 @@ export function readNoteFile(path: string): NoterDoc | null {
   return fromHtml(text);
 }
 
+/*
+ * The index on disk
+ * -----------------
+ * With a cache folder, what was read is kept there between runs, so a
+ * start-up reads back the index instead of every note: only files whose
+ * mtime or size changed since are read again. It is cut into
+ * `CACHE_SHARDS` files by a hash of the path, so a change rewrites one
+ * small shard, not the whole index; each is written to a temporary file
+ * and renamed over the old one. A shard written by another build (or
+ * format) is ignored: its notes are read again, once.
+ */
+const CACHE_SHARDS = 64;
+const CACHE_FORMAT = 1;
+/** How long after a change the cache is written (changes in between share one write). */
+const SAVE_DELAY_MS = 2000;
+/** How long an async refresh works before it lets other work run. */
+const SLICE_MS = 25;
+
+/** What a cache shard was written by: the format, the document version and this build. */
+function cacheStamp(): string {
+  let build = 0;
+  try {
+    build = statSync(import.meta.path).mtimeMs;
+  } catch {
+    /* no file to stamp by */
+  }
+  return `${CACHE_FORMAT}:${DOC_VERSION}:${build}`;
+}
+
+function shardOf(path: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < path.length; i += 1) hash = Math.imul(hash ^ path.charCodeAt(i), 0x01000193) >>> 0;
+  return hash % CACHE_SHARDS;
+}
+
+/** One note as a shard keeps it (the search index is rebuilt from the units). */
+type CachedFile = Omit<FileRecord, "index">;
+
+interface CacheShard {
+  stamp: string;
+  files: CachedFile[];
+}
+
+const nextTask = () => new Promise<void>((done) => setTimeout(done, 0));
+
 export class WorkspaceStore {
   private readonly files = new Map<string, FileRecord>();
   private readonly open = new Map<string, OpenRecord>();
   private built: Workspace | null = null;
   /** -Infinity: never refreshed (performance.now() starts near 0, so 0 would skip the first refreshes). */
   private lastRefresh = -Infinity;
+  /** The refresh under way in the background, which every caller shares. */
+  private running: Promise<RefreshStats | null> | null = null;
+  /** Set when an async refresh has just finished: the sync refresh of the same request is skipped. */
+  private settled = false;
+  private cacheLoaded = false;
+  private readonly dirty = new Set<number>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saving: Promise<void> | null = null;
 
   constructor(
     private readonly sources: () => StoreSources,
     private readonly limits: StoreLimits = DEFAULT_LIMITS,
+    /** Where the index is kept between runs; null keeps it in memory only. */
+    private readonly cacheDir: string | null = null,
   ) {}
 
   /** Every note file under the roots plus the extra files, as absolute paths. */
@@ -160,28 +219,68 @@ export class WorkspaceStore {
   /**
    * Brings the files up to date: a walk and a `stat` per file, a read
    * only for files that changed. With `maxAge`, a refresh younger than
-   * that many milliseconds is reused (null is returned).
+   * that many milliseconds is reused (null is returned). Right after an
+   * async refresh (`refreshAsync`), in the same turn of the event loop,
+   * it is reused too.
    */
   refresh(maxAge = 0): RefreshStats | null {
     const started = performance.now();
+    if (this.settled) return null;
     if (maxAge > 0 && started - this.lastRefresh < maxAge) return null;
-    const stats: RefreshStats = { files: 0, read: 0, unchanged: 0, removed: 0, failed: 0, ms: 0 };
+    this.loadCache();
+    const stats = emptyStats();
+    for (const _ of this.steps(stats));
+    return this.finish(stats, started);
+  }
+
+  /**
+   * The same refresh, in slices: it lets other work run every few
+   * milliseconds, so a first index of a big vault never freezes the app.
+   * Concurrent callers share one refresh.
+   */
+  refreshAsync(maxAge = 0): Promise<RefreshStats | null> {
+    if (this.running) return this.running;
+    const started = performance.now();
+    if (maxAge > 0 && started - this.lastRefresh < maxAge) return Promise.resolve(null);
+    const run = async (): Promise<RefreshStats> => {
+      await this.loadCacheAsync();
+      const stats = emptyStats();
+      let slice = performance.now();
+      for (const _ of this.steps(stats)) {
+        if (performance.now() - slice < SLICE_MS) continue;
+        await nextTask();
+        slice = performance.now();
+      }
+      return this.finish(stats, started);
+    };
+    this.running = run().finally(() => {
+      this.running = null;
+      // The callers waiting on it go on in this turn; the sync refreshes
+      // they make reuse it. The next turn walks the disk again.
+      this.settled = true;
+      setTimeout(() => (this.settled = false), 0);
+    });
+    return this.running;
+  }
+
+  /** The work of a refresh, one file at a time (yields between files). */
+  private *steps(stats: RefreshStats): Generator<void, void, void> {
     const paths = this.listFiles();
+    yield;
     const present = new Set(paths);
     for (const path of [...this.files.keys()]) {
       if (present.has(path)) continue;
-      this.files.delete(path);
+      this.drop(path);
       stats.removed += 1;
-      this.built = null;
     }
     for (const path of paths) {
       let info;
       try {
         info = statSync(path);
       } catch {
-        if (this.files.delete(path)) {
+        if (this.files.has(path)) {
+          this.drop(path);
           stats.removed += 1;
-          this.built = null;
         }
         continue;
       }
@@ -190,9 +289,8 @@ export class WorkspaceStore {
         stats.unchanged += 1;
         continue;
       }
-      this.built = null;
       if (info.size > this.limits.maxBytes) {
-        this.files.delete(path);
+        this.drop(path);
         stats.failed += 1;
         continue;
       }
@@ -201,17 +299,123 @@ export class WorkspaceStore {
         if (!doc) throw new Error("not a note");
         const units = docUnits(doc);
         const entry = indexNote(doc, { path, noteId: "" }, { path, mtime: info.mtimeMs, size: info.size }, units);
-        this.files.set(path, { path, mtime: info.mtimeMs, size: info.size, outline: outlineOf(doc), units, index: buildIndex(units), entry });
+        this.keep({ path, mtime: info.mtimeMs, size: info.size, outline: outlineOf(doc), units, index: buildIndex(units), entry });
         stats.read += 1;
       } catch {
-        this.files.delete(path);
+        this.drop(path);
         stats.failed += 1;
       }
+      yield;
     }
+  }
+
+  private finish(stats: RefreshStats, started: number): RefreshStats {
     stats.files = this.files.size;
     this.lastRefresh = performance.now();
     stats.ms = this.lastRefresh - started;
+    if (this.dirty.size) this.scheduleSave();
     return stats;
+  }
+
+  private keep(record: FileRecord): void {
+    this.files.set(record.path, record);
+    this.built = null;
+    this.dirty.add(shardOf(record.path));
+  }
+
+  private drop(path: string): void {
+    if (!this.files.delete(path)) return;
+    this.built = null;
+    this.dirty.add(shardOf(path));
+  }
+
+  /* ---------------------------- the cache ---------------------------- */
+
+  private shardPath(shard: number): string {
+    return join(this.cacheDir!, `workspace-${shard}.json`);
+  }
+
+  /** Reads one shard into the store; a missing, broken or foreign one is ignored. */
+  private loadShard(shard: number, stamp: string): void {
+    let cached: CacheShard;
+    try {
+      cached = JSON.parse(readFileSync(this.shardPath(shard), "utf8")) as CacheShard;
+    } catch {
+      return;
+    }
+    if (cached.stamp !== stamp || !Array.isArray(cached.files)) return;
+    for (const file of cached.files) {
+      if (this.files.has(file.path) || shardOf(file.path) !== shard) continue;
+      this.files.set(file.path, { ...file, index: buildIndex(file.units) });
+    }
+    this.built = null;
+  }
+
+  private loadCache(): void {
+    if (this.cacheLoaded || !this.cacheDir) return;
+    this.cacheLoaded = true;
+    const stamp = cacheStamp();
+    for (let shard = 0; shard < CACHE_SHARDS; shard += 1) this.loadShard(shard, stamp);
+  }
+
+  private async loadCacheAsync(): Promise<void> {
+    if (this.cacheLoaded || !this.cacheDir) return;
+    this.cacheLoaded = true;
+    const stamp = cacheStamp();
+    for (let shard = 0; shard < CACHE_SHARDS; shard += 1) {
+      this.loadShard(shard, stamp);
+      await nextTask();
+    }
+  }
+
+  private scheduleSave(): void {
+    if (!this.cacheDir || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.save();
+    }, SAVE_DELAY_MS);
+    (this.saveTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** Writes the shards that changed, one per turn of the event loop. */
+  private save(): Promise<void> {
+    if (this.saving) return this.saving.then(() => this.save());
+    if (!this.cacheDir || !this.dirty.size) return Promise.resolve();
+    const run = async () => {
+      const stamp = cacheStamp();
+      try {
+        mkdirSync(this.cacheDir!, { recursive: true });
+      } catch {
+        return;
+      }
+      while (this.dirty.size) {
+        const shard = this.dirty.values().next().value!;
+        this.dirty.delete(shard);
+        const files: CachedFile[] = [];
+        for (const record of this.files.values()) {
+          if (shardOf(record.path) !== shard) continue;
+          const { index: _index, ...kept } = record;
+          files.push(kept);
+        }
+        const target = this.shardPath(shard);
+        try {
+          writeFileSync(`${target}.tmp`, JSON.stringify({ stamp, files } satisfies CacheShard));
+          renameSync(`${target}.tmp`, target);
+        } catch {
+          /* a full disk or a folder gone: the next change tries again */
+        }
+        await nextTask();
+      }
+    };
+    this.saving = run().finally(() => (this.saving = null));
+    return this.saving;
+  }
+
+  /** Writes what is waiting to be written now (on quit, and for the tests). */
+  async flush(): Promise<void> {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    await this.save();
   }
 
   /** The files as last refreshed (for search). */

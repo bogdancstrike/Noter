@@ -15,21 +15,49 @@
  * mostly pictures, is skipped); it skips hidden folders, the templates folder (templates are not notes) and anything
  * that is not a `.noter.html` or Markdown file.
  */
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { compileMask, type PathMask } from "../shared/glob";
 import type { ItemRef } from "../shared/itemref";
 import { pageNodeId, scopePages } from "../shared/workspaceindex";
 import { query, rowsOf, type LibrarySearchResult, type SearchOptions } from "../shared/search";
 import { fileInfo, getSettings, ROOT_DIR } from "./files";
 import { TEMPLATES_DIR } from "./usertemplates";
+import { noterCacheDir } from "./uvproject";
 import { WorkspaceStore } from "./workspace";
 
-/** The app's one store: the vault folder, ~/Noter and the recent list. */
-export const library = new WorkspaceStore(() => ({
-  roots: [getSettings().vaultFolder, ROOT_DIR],
-  files: fileInfo().recent,
-  skip: [TEMPLATES_DIR],
-}));
+/**
+ * The app's one store: the vault folder, ~/Noter and the recent list,
+ * its index kept between runs in ~/.cache/noter/index.
+ */
+export const library = new WorkspaceStore(
+  () => ({
+    roots: [getSettings().vaultFolder, ROOT_DIR],
+    files: fileInfo().recent,
+    skip: [TEMPLATES_DIR],
+  }),
+  undefined,
+  join(noterCacheDir(), "index"),
+);
+
+/**
+ * A request handler that reads the library, made to bring the store up
+ * to date first in the background (`refreshAsync`, in slices), so the
+ * app keeps answering — saving, opening, typing — while a big vault is
+ * read; the handler's own refresh then reuses that one.
+ */
+export function afterRefresh<P, R>(handler: (params: P) => R, maxAge = 0): (params: P) => Promise<Awaited<R>> {
+  return async (params: P): Promise<Awaited<R>> => {
+    await library.refreshAsync(maxAge);
+    return (await handler(params)) as Awaited<R>;
+  };
+}
+
+/** The same for several handlers of an object, by name. */
+export function refreshingHandlers<T extends Record<string, (params: never) => unknown>>(handlers: T, names: (keyof T)[], maxAge = 0): T {
+  const out = { ...handlers };
+  for (const name of names) out[name] = afterRefresh(handlers[name] as unknown as (params: unknown) => unknown, maxAge) as unknown as T[typeof name];
+  return out;
+}
 
 /**
  * Searches the library. `exclude` names files the view already searched

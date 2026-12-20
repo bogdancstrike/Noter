@@ -20,7 +20,7 @@ import type { ItemRef } from "../shared/itemref";
 import { library } from "./library";
 
 /** How long a walk of the disk is good for, between queries. */
-const FRESH_MS = 1500;
+export const FRESH_MS = 1500;
 const DEFAULT_OCCURRENCES = 500;
 
 function current() {

@@ -35,14 +35,14 @@ import { DOCUMENT_EXTENSIONS, importBytes, importMessage, importPath, isImportab
 import { MIN_WINDOW } from "../shared/windowframe";
 import { takeOpenRequests, watchOpenRequests } from "./openqueue";
 import { systemScheme, watchSystemScheme } from "./appearance";
-import { searchLibrary } from "./library";
+import { afterRefresh, library, refreshingHandlers, searchLibrary } from "./library";
 import { discardDraft, listDrafts, saveDraft } from "./drafts";
 import { loadSession, openWorkspace, saveSession, saveWorkspace } from "./session";
 import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DIR } from "./usertemplates";
 import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
 import { vaultHandlers } from "./vaultrpc";
-import { workspaceHandlers } from "./workspacerpc";
+import { FRESH_MS, workspaceHandlers } from "./workspacerpc";
 import { replaceHandlers } from "./replacerpc";
 import { publishHandlers } from "./publishrpc";
 import { normalizePreset, type ExportPreset } from "../shared/exportpresets";
@@ -170,6 +170,8 @@ let maximized = false;
  * the window needs the handlers, so one of the two is a forward reference.
  */
 let win: BrowserWindow;
+
+type LibrarySearchParams = AppRPC["bun"]["requests"]["searchLibrary"]["params"];
 
 const rpc = BrowserView.defineRPC<AppRPC>({
   maxRequestTime: 60_000,
@@ -676,16 +678,20 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       },
 
       /* Find in Notes, over the notes saved on disk */
-      searchLibrary: ({ query, options, exclude, limit, mask, refs }) => searchLibrary(query, options, exclude, limit, mask, refs),
+      searchLibrary: afterRefresh(({ query, options, exclude, limit, mask, refs }: LibrarySearchParams) => searchLibrary(query, options, exclude, limit, mask, refs)),
 
       /* Markdown vaults and JSON Canvas */
       ...vaultHandlers,
 
       /* The workspace index */
-      ...workspaceHandlers,
+      ...refreshingHandlers(
+        workspaceHandlers,
+        ["workspaceGraph", "workspaceStats", "workspaceActivity", "workspaceOccurrences", "workspacePages", "workspaceSearch"],
+        FRESH_MS,
+      ),
 
       /* Replace across notes and link-safe rename, on disk */
-      ...replaceHandlers,
+      ...refreshingHandlers(replaceHandlers, ["planReplaceInFiles", "planRenameInFiles"]),
 
       /* Publish as a static site (bun/publish.ts) */
       ...publishHandlers,
@@ -770,6 +776,11 @@ function isMaximized(): boolean {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+// The workspace index is read (or read back from ~/.cache/noter/index) in
+// the background soon after start, so the first search, graph or
+// rename finds it ready.
+setTimeout(() => void library.refreshAsync().catch(() => {}), 1500).unref?.();
 
 // The "System" theme follows the desktop while the window is open.
 watchSystemScheme((scheme) => rpc.send.systemScheme({ scheme }));
