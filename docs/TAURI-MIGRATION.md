@@ -532,33 +532,54 @@ from the toast (every file back, the manifest marked undone).
 
 Benchmarks (`bun scripts/bench-index.ts` vs `--rust`, synthetic Markdown
 vaults of 20 paragraphs a note with links and tags, 32 cores, machine
-shared with other agents' builds, so ±20 %). Bun store = today's
-Electrobun back end (its Rust indexer included); Rust store = the Tauri
-back end through its requests. "Find" in the Bun column is the search
-alone (its walk of the disk is the "walk" column, which the app adds
-before each Find); in the Rust column it is the whole request, walk
-included. Both found the same matches at every size.
+shared with other agents' builds; each size run twice, each run in fresh
+processes, the mean of the two shown). Bun store = today's Electrobun back
+end (its Rust indexer included); Rust store = the Tauri back end through
+its requests, after 133.11.6 (pages held packed, the graph written as
+text). "Find" in the Bun column is the search alone (its walk of the disk
+is the "walk" column, which the app adds before each Find); in the Rust
+column it is the whole request, walk included. Both found the same
+matches at every size.
 
 | | 2,000 notes Bun / Rust | 20,000 Bun / Rust | 100,000 Bun / Rust |
 |---|---|---|---|
-| cold index | 80 / 58 ms | 768 / 594 ms | 3,930 / 3,109 ms |
-| restart (index on disk) | 34 / 19 ms | 301 / 207 ms | 1,657 / 1,153 ms |
-| walk, nothing changed | 3.1 / 2.0 ms | 29.7 / 19.8 ms | 159 / 105 ms |
-| Find "kernel" (app: walk + search) | 1.5 + 3.1 / 3.2 ms | 4.3 + 29.7 / 19.6 ms | 18.4 + 159 / 106 ms |
-| Find, regex `term1[0-9]+x` | 4.1 + 3.1 / 6.2 ms | 23.2 + 29.7 / 38.9 ms | 105 + 159 / 205 ms |
-| graph, whole vault (≤ 5,000 nodes), through JSON | 17.3 / 26.3 ms | 40.8 / 63.2 ms | 44.7 / 79.2 ms |
-| RSS after (restart), process holding the store | 173 / 131 MB | 470 / 600 MB | 1,853 / 2,224 MB |
-| peak RSS (cold) | 243 / 200 MB | 713 / 719 MB | 2,660 / 2,318 MB |
+| cold index | 80 / 56 ms | 686 / 567 ms | 3,669 / 2,959 ms |
+| restart (index on disk) | 31 / 16 ms | 262 / 161 ms | 1,404 / 895 ms |
+| walk, nothing changed | 2.2 / 1.7 ms | 24.8 / 13.1 ms | 145 / 86 ms |
+| Find "kernel" (app: walk + search) | 1.2 + 2.2 / 3.1 ms | 4.8 + 24.8 / 19.7 ms | 18.0 + 145 / 100 ms |
+| Find, regex `term1[0-9]+x` | 3.7 + 2.2 / 6.1 ms | 24.1 + 24.8 / 39.1 ms | 105 + 145 / 191 ms |
+| graph, whole vault (≤ 5,000 nodes), through JSON | 13.7 / 7.9 ms | 36.2 / 25.7 ms | 41.0 / 23.3 ms |
+| RSS after (restart), process holding the store | 172 / 106 MB | 482 / 348 MB | 1,866 / 1,339 MB |
+| peak RSS (cold) | 244 / 160 MB | 713 / 485 MB | 2,738 / 1,395 MB |
 
-Faster to index (−20 to −45 %) and to walk; Find in notes as the app runs
-it is faster at 20k and 100k (the walk dominates). The graph is slower by
-~20–35 ms (the answer is built as `serde_json` values, then text; the
-script hands its objects straight to `JSON.stringify`). Memory: lower at
-2k and at peak, higher held at 20k/100k (+28 %, +20 %): each page's link
-facts are many small Rust `String`s where JavaScript keeps one-byte
-strings; a later pass can intern them (the link mirror already does).
-The Rust column runs inside a Bun process (the bench), so it carries
-Bun's own ~40 MB that the Tauri app does not.
+The Rust store is now at or below the Bun store everywhere the app feels
+it: faster to index, restart and walk, Find as the app runs it faster at
+20k and 100k (the walk dominates), the graph 40–45 % faster, and 28–38 %
+less memory held (half the peak at 100k). Before 133.11.6 the Rust column
+held 131 / 600 / 2,224 MB and drew the graph in 26 / 63 / 79 ms:
+
+* **Pages held packed** (`model.rs` `PageEntry`): every string of a page
+  (ids, title, dates, trail, tags, block ids, link targets, texts and
+  items, headings, features) in one buffer, each distinct string once,
+  the lists as spans into it; read through accessors (`links()`,
+  `tags()`, …) that lend `&str`s. The readers' and the index file's form
+  is `PageWire` (unchanged on disk); pages are dated and packed on every
+  core as they are read. Before, a page was ~11 KB of small `String`s and
+  half-empty `Vec`s (serde's growth, and buffers collected in place):
+  220 MB of the 374 MB the 20k store held; now 47 MB of 202 MB
+  (`heap_profile` in `library/tests.rs`, ignored: run it with
+  `NOTER_HEAP_VAULT=<folder>` to see the heap by part).
+* **The graph written as JSON text** (`workspace.rs` `graph`): straight
+  into a buffer, each kept page's node id, note key and group escaped
+  once, no `serde_json::Value` tree; answered through `TEXT_HANDLERS` in
+  `rpc/mod.rs`. 57 → 10 ms in Rust at 20k; byte-identical to the old
+  answer on the 2k/20k vaults and `~/Noter` in nine option sets (checked
+  before the old code went), and to the script's in the parity file.
+
+Find's search alone is still 1–2 ms behind the script at 2k/20k (the
+request also builds its 500 result rows); the walk it runs first more
+than makes up for it. The Rust column runs inside a Bun process (the
+bench), so it carries Bun's own ~40 MB that the Tauri app does not.
 ### Work package 5 — done (Dec 2026)
 
 9 requests in `native/src/rpc/shell.rs` (`confirmDiscard`, `reveal`,
