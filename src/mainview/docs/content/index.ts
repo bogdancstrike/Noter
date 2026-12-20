@@ -5,7 +5,7 @@
  */
 import type { DocChapter } from "../types";
 import { gettingStarted, theWindow } from "./basics";
-import { cli, files, plugins, troubleshooting } from "./extend";
+import { cli, files, howItWorks, plugins, troubleshooting } from "./extend";
 import { graph, importExport, projects, search, splitView, templates } from "./organise";
 import { pageTypes, pagesChapter } from "./pages";
 import { keyboard, personalize, settingsChapter } from "./settings";
@@ -30,6 +30,7 @@ export const CHAPTERS: DocChapter[] = [
   keyboard,
   plugins,
   cli,
+  howItWorks,
   files,
   troubleshooting,
 ];
