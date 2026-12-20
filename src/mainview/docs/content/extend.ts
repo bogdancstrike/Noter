@@ -16,7 +16,7 @@ export const plugins: DocChapter = {
     {
       id: "overview",
       title: "What plugins are",
-      body: `A **plugin** adds commands to the [command palette](doc:search/palette), languages to code blocks, and templates to the gallery. Some ship with Noter; you can write your own, each one JavaScript file.
+      body: `A **plugin** can add to every part of Noter: commands to the [command palette](doc:search/palette) (with keys), blocks of its own in a page, entries and whole menus in the menu bar, right-click entries, views over the document, a section of Settings, status-bar items, sidebar panels, and changes as notes are opened and saved. Some ship with Noter (the Callout block, the Tasks view, Bookmarks, the writing goal are plugins); you can write your own, each one JavaScript file.
 
 - Plugins are turned on and off in [Settings › Plugins](doc:settings/plugins), or with *Plugins: List installed* in the palette.
 - Your own live in \`~/Noter/plugins/<id>/plugin.js\`. *Plugins: Reload* reads them again after you change them; *Plugins: Open plugins folder* shows the folder.
@@ -97,7 +97,7 @@ Then:
 2. Type *My tools* in the palette: the example commands are there (*Shout the selection*, *Insert a greeting…*, *Count lines in this code block*), and an example code language.
 3. Open \`plugin.js\` in any editor, change it, and run **Plugins: Reload** again.
 
-The id is made from the name (\`My tools\` → \`my-tools\`); \`--id\` picks another. \`--force\` overwrites existing files. Every option is in [Terminal commands](doc:cli/plugins). The palette command *Plugins: How to write a plugin* shows a short version of this.`,
+The id is made from the name (\`My tools\` → \`my-tools\`); \`--id\` picks another. \`--kind block\` (or \`view\`, \`menu\`, \`context-menu\`, \`settings\`, \`status\`, \`panel\`, \`events\`, several with commas, or \`all\`) starts from examples of those extension points. \`--force\` overwrites existing files. Every option is in [Terminal commands](doc:cli/plugins). The palette command *Plugins: How to write a plugin* shows a short version of this.`,
     },
     {
       id: "example",
@@ -149,7 +149,7 @@ Run **Plugins: Reload**, then type *team* in the palette: *Team notes: Insert my
 Things to know:
 
 - A user plugin must be **one file**: it cannot import other files or npm packages. Everything comes through \`api\`.
-- \`shortcut\` on a command is shown in the palette but does not bind keys.
+- \`keys: "Mod+Alt+K"\` on a command binds the key (Mod is Ctrl); it is listed in [Settings › Keyboard](doc:settings/keyboard). A key already taken is left unbound and reported in Settings › Plugins. \`shortcut\` is display only.
 - \`api.document.edit(mutate)\` changes the note as **one undo step**.
 - Plugin settings (\`api.settings\`) are kept per plugin and survive restarts.
 - A plugin that throws gets an error toast and shows its error in Settings › Plugins; the rest of Noter carries on.`,
@@ -162,7 +162,16 @@ Things to know:
 | Member | What it does |
 | --- | --- |
 | \`api.pluginId\` | The plugin's id. |
-| \`api.registerCommand(cmd)\` | Adds a palette command: \`{ id, title, category?, keywords?, shortcut?, icon?, hint?, when?, run }\`. The id gets the plugin's id in front. \`when()\` hides it while false. \`icon\` is SVG or an icon id such as \`lucide:hash\`. Returns a function that removes it. |
+| \`api.apiVersion\` | The plugin API this Noter has (2). A plugin's own \`apiVersion\` says which it was written for; a newer one is refused. |
+| \`api.registerCommand(cmd)\` | Adds a palette command: \`{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }\`. The id gets the plugin's id in front. \`when()\` hides it while false. \`keys\` binds a key. \`icon\` is SVG or an icon id such as \`lucide:hash\`. Returns a function that removes it. |
+| \`api.registerBlock(spec)\` | A block of its own: see *Extension points* below. |
+| \`api.registerMenuItem(menu, item)\`, \`registerMenu(menu)\` | An entry at the end of File, Edit, Insert, Project or View; a menu of its own. |
+| \`api.registerContextMenuItem(where, item)\` | A right-click entry: \`"editor"\`, \`"block"\`, \`"page"\`, \`"tab"\` or \`"pane"\`. |
+| \`api.registerView(spec)\`, \`api.views.open(id, { asPage? })\`, \`close\`, \`isOpen\`, \`refresh\` | A view over the document, or kept as a page. |
+| \`api.registerSettings({ fields })\` | Its own section of Settings. |
+| \`api.registerStatusItem(item)\`, \`registerSidebarPanel(panel)\` | A status-bar label or button; a sidebar panel. |
+| \`api.events.on(name, fn)\`, \`api.registerTransform(name, fn)\` | What happens (\`"note-open"\`, \`"page-change"\`, \`"change"\`, \`"save"\` …); changes \`"before-save"\` and \`"after-open"\`. |
+| \`api.registerStyle(css)\` | CSS for the app. |
 | \`api.registerLanguage(spec)\` | Adds a code-block language: \`{ id, label, aliases?, extensions?, filenames?, load? }\`. \`load()\` returns a CodeMirror language, or a plain stream parser (\`{ name, token(stream, state), startState? }\`). |
 | \`api.languages()\` | The known languages. |
 | \`api.registerTemplate(t)\` | Adds a note template: \`{ id, name, description, icon, category, keywords?, build(ctx) }\` returning \`{ title, pages }\`. |
@@ -174,6 +183,7 @@ Things to know:
 | \`api.editor.insertHtml(html)\` | Puts formatted text where the selection is (its plain text in code). Escape outside text with \`escapeHtml\`. |
 | \`api.editor.caret()\` | Where the caret is: \`{ blockId, itemId, cellId }\` (list item and table cell ids, or \`null\`). |
 | \`api.document.doc()\`, \`page()\`, \`block()\` | The open note, page and block (read-only views). |
+| \`api.document.path()\` | The open note's file, or \`null\` before it is saved. |
 | \`api.document.codeBlock()\`, \`tableBlock()\` | The current block if it is code or a table, else \`null\`. |
 | \`api.document.edit(mutate)\` | Changes the note as one undo step, then repaints. |
 | \`api.document.findBlock(id)\`, \`insertBlocks(blocks, afterId?)\`, \`replaceBlock(id, blocks)\` | Find, insert and replace blocks. |
@@ -188,11 +198,54 @@ Things to know:
 | \`api.ui.pick(title, items)\` | A quick pick like the palette over \`{ value, label, hint? }\`; the chosen value or \`null\`. |
 | \`api.ui.show(title, textOrElement)\`, \`api.ui.copy(text)\` | A dialog; copy to the clipboard. |
 | \`api.ui.showHtml(title, html)\`, \`api.ui.readClipboard()\` | A dialog showing markup (escape outside text); the clipboard's text. |
-| \`api.settings.get(key, fallback)\`, \`set\`, \`remove\`, \`keys\` | Settings kept for this plugin. |
+| \`api.ui.refreshStatus()\` | Works the status bar's items out again. |
+| \`api.settings.get(key, fallback?)\`, \`set\`, \`remove\`, \`keys\`, \`onChange\` | Settings kept for this plugin (\`get\` without a fallback gives its field's default). |
 | \`api.commands.run(id)\`, \`list()\` | Run or list any command, menu commands and other plugins' included. |
 | \`api.log(...)\` | Logs to the console, tagged with the plugin's id. |
 
 **Lifecycle**: at start Noter activates the built-in plugins, then reads \`~/Noter/plugins/*/plugin.js\` (or \`plugin.mjs\`, at most 2 MB each). Turning a plugin off calls its \`deactivate()\` and removes everything it registered. *Plugins: Reload* deactivates all of them and loads them again.`,
+    },
+    {
+      id: "extension-points",
+      title: "Extension points: blocks, menus, views, settings and more",
+      body: `What a plugin adds looks and behaves like Noter's own: Noter's blocks, menus and status counts go through the same registries. Every \`register…\` returns a function that undoes it, everything is undone when the plugin is turned off, and a throw inside a plugin is caught and listed under it in [Settings › Plugins](doc:settings/plugins).
+
+A **block** of its own, in the \`/\` picker and Insert:
+
+\`\`\`js
+api.registerBlock({
+  id: "counter",
+  title: "Counter",
+  create: () => ({ count: 0 }),
+  render(ctx) {
+    const button = document.createElement("button");
+    button.textContent = "Clicked " + ctx.data.count + " times";
+    button.onclick = () => ctx.update((data) => ({ count: data.count + 1 })); // one undo step
+    ctx.el.append(button);
+  },
+  text: (data) => "Clicked " + data.count + " times", // search, print, export
+});
+\`\`\`
+
+It is saved in the note as the plugin's data and moves, copies and undoes like any block. Without the plugin it stays, shown as a placeholder with its words, and is saved as it was.
+
+A **view**, opened from a **menu** of the plugin's own:
+
+\`\`\`js
+api.registerView({ id: "board", title: "Board", render(ctx) { ctx.el.textContent = "…"; } });
+api.registerMenu({ id: "menu", title: "My tools", items: [{ label: "Open the board", run: () => api.views.open("board") }] });
+\`\`\`
+
+A view shows over the document like Settings; *Keep as a page* makes it a page of the note, in its tab and in split view.
+
+A **section of Settings**, and a **status-bar item** that shows a setting:
+
+\`\`\`js
+api.registerSettings({ fields: [{ key: "goal", type: "number", label: "Goal", default: 1000 }] });
+api.registerStatusItem({ id: "goal", text: () => "Goal: " + api.settings.get("goal") });
+\`\`\`
+
+Also: \`registerMenuItem\` (File, Edit, Insert, Project, View), \`registerContextMenuItem\` (the text, a block, a page, a tab, a split pane), \`registerSidebarPanel\`, \`events.on\`, \`registerTransform\` and \`registerStyle\`. *noter generate plugin "My tools" --kind all* writes a working example of each. The built-in Callout, Tasks, Bookmarks, Writing goal and Developer plugins are bigger examples.`,
     },
     {
       id: "builtin-dev",

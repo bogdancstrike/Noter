@@ -97,6 +97,15 @@ export default {
 };
 `;
 
+/** README.md › Plugins' block example, as written there: the docs must keep working. */
+const README_BLOCK = (() => {
+  const readme = readFileSync(join(import.meta.dir, "..", "..", "..", "README.md"), "utf8");
+  const start = readme.indexOf("// ~/Noter/plugins/counter-block/plugin.js");
+  const end = readme.indexOf("```", start);
+  if (start < 0 || end < 0) throw new Error("README.md lost its block example");
+  return readme.slice(start, end);
+})();
+
 const kitchen = () => (globalThis as { __kitchen?: any }).__kitchen;
 const record = (id: string) => installedPlugins().find((entry) => entry.id === id)!;
 
@@ -105,6 +114,7 @@ beforeAll(async () => {
   for (const [id, source] of [
     ["kitchen", KITCHEN],
     ["future", `export default { id: "future", name: "Future", version: "1.0.0", apiVersion: 99, activate() {} };`],
+    ["counter-block", README_BLOCK],
   ]) {
     mkdirSync(join(FOLDER, id!), { recursive: true });
     writeFileSync(join(FOLDER, id!, "plugin.js"), source!);
@@ -194,6 +204,30 @@ describe("blocks", () => {
     const back = fromHtml(html)!;
     const read = back.pages.flatMap((page) => page.blocks).find((entry) => entry.id === block.id) as PluginBlock;
     expect(read).toEqual({ kind: "plugin", id: block.id, type: "kitchen.counter", data: { n: 7 }, text: "Count 7" });
+  });
+});
+
+describe("README's block example", () => {
+  test("loads, is in the picker, draws, counts as an undo step, and has its menu entry", async () => {
+    expect(record("counter-block").active).toBe(true);
+    const choice = blockChoiceGroups().flatMap((group) => group.choices).find((entry) => entry.label === "Counter" && entry.make().kind === "plugin" && (entry.make() as PluginBlock).type === "counter-block.counter");
+    expect(choice).toBeDefined();
+    const block = choice!.make() as PluginBlock;
+    expect(block.data).toEqual({ count: 0 });
+    documentApi.insertBlocks([block]);
+    await settle();
+    const button = await until(() => shell(block.id).querySelector<HTMLButtonElement>(".pblock button"));
+    expect(button.textContent).toBe("Clicked 0 times");
+    click(button);
+    await settle();
+    const live = () => currentPage().blocks.find((entry) => entry.id === block.id) as PluginBlock;
+    expect(live().data).toEqual({ count: 1 });
+    expect(live().text).toBe("Clicked 1 times");
+    undo();
+    await settle();
+    expect(live().data).toEqual({ count: 0 });
+    contextMenu(shell(block.id).querySelector(".pblock")!);
+    expect(labels(pops().at(-1)!)).toContain("Back to zero");
   });
 });
 
@@ -314,7 +348,8 @@ describe("turning the plugin off", () => {
     expect($$("#tb-menu-kitchen")).toHaveLength(0);
     expect($("#statusbar").textContent).not.toContain("Kitchen");
     expect($$(".side-panel").some((el) => el.textContent?.includes("Shelf"))).toBe(false);
-    expect(blockChoiceGroups().some((group) => group.choices.some((choice) => choice.label === "Counter"))).toBe(false);
+    const kitchenChoices = () => blockChoiceGroups().flatMap((group) => group.choices).filter((choice) => (choice.make() as PluginBlock).type?.startsWith("kitchen."));
+    expect(kitchenChoices()).toEqual([]);
     const placeholder = shell(block.id).querySelector(".pblock--missing")!;
     expect(placeholder.textContent).toContain("Count 9");
     const read = fromHtml(toHtml(state.doc))!.pages.flatMap((page) => page.blocks).find((entry) => entry.id === block.id);
