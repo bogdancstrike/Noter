@@ -58,8 +58,17 @@ refresh_user_caches() {
   gtk-update-icon-cache -q -t -f "$user_icons" >/dev/null 2>&1 || true
 }
 
+# Whether a Noter of this user is running for this home folder: a test
+# run (NOTER_E2E, under a virtual screen with a home of its own) watches
+# another queue and does not count, or clicking Noter while tests run
+# would do nothing.
 noter_running() {
-  pgrep -u "$(id -u)" -f "^$user_app/bin/launcher|^/opt/noter/bin/launcher|Noter[^ ]*/bin/launcher|electrobun dev" >/dev/null 2>&1
+  for pid in $(pgrep -u "$(id -u)" -f "^$user_app/bin/launcher|^/opt/noter/bin/launcher|Noter[^ ]*/bin/launcher|electrobun dev" 2>/dev/null); do
+    [ -r "/proc/$pid/environ" ] || continue
+    tr '\0' '\n' < "/proc/$pid/environ" | grep -q '^NOTER_E2E=' && continue
+    tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "HOME=$HOME" && return 0
+  done
+  return 1
 }
 
 user_uninstall() {
