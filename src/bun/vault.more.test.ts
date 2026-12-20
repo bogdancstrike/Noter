@@ -218,6 +218,25 @@ describe("writing", () => {
     expect(readFileSync(join(result.folder, "B", "Notes.md"), "utf8")).toContain("[[A/Notes|the other]]");
   });
 
+  test("a branch exported on its own: its top page's folder is the export's folder, not one more inside it", () => {
+    const doc = emptyDoc("Project");
+    const top = newPage("Project", [paragraph("Project words")], "content", 0);
+    const module = newPage("Module", [paragraph("Module words")], "content", 1);
+    const deep = newPage("Deep", [paragraph("Deep words")], "content", 2);
+    doc.pages = [top, module, deep];
+    const out = scratch();
+    const result = writeMarkdownVault(doc, out);
+    expect(result.folder).toBe(join(out, "Project"));
+    expect(readFileSync(join(out, "Project", "Project.md"), "utf8")).toContain("Project words");
+    expect(readFileSync(join(out, "Project", "Module", "Deep.md"), "utf8")).toContain("Deep words");
+    expect(existsSync(join(out, "Project", "Project", "Module"))).toBe(false);
+    // A note whose one top page has another name keeps that page's folder.
+    const other = emptyDoc("Notes");
+    other.pages = [newPage("Project", [paragraph("p")], "content", 0), newPage("Module", [paragraph("m")], "content", 1)];
+    const elsewhere = writeMarkdownVault(other, scratch());
+    expect(existsSync(join(elsewhere.folder, "Project", "Module.md"))).toBe(true);
+  });
+
   test("the whole note as one Markdown file", () => {
     const doc = emptyDoc("One");
     doc.pages = [newPage("First", [paragraph("Hello <b>world</b>")])];

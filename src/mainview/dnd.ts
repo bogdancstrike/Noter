@@ -103,6 +103,20 @@ function hideTreeMarker(): void {
 
 const titleOf = (pageId: string) => state.doc.pages.find((page) => page.id === pageId)?.title || "Untitled";
 
+/**
+ * After the tree is drawn again under a held drag (a folded page opening):
+ * the marker for where it lands and the faded dragged row, on the new rows.
+ * The pointer may not move again before the drop, so the drop still lands
+ * where the marker said.
+ */
+function redrawTreeMarks(): void {
+  if (!payload || payload.type !== "page") return;
+  document.getElementById(`tree-${payload.pageId}`)?.classList.add("is-dragged");
+  if (target?.kind !== "tree") return;
+  const row = sideHost?.querySelector<HTMLElement>(`.page[data-page="${CSS.escape(target.pageId)}"]`);
+  if (row) showTreeMarker(row, target.placement, true);
+}
+
 /** Draws the marker for dropping on `row` with `placement`. */
 function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "inside", ok: boolean): void {
   const tree = row.closest<HTMLElement>(".tree");
@@ -150,7 +164,10 @@ function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "insid
     if (expandFor !== pageId) {
       clearTimeout(expandTimer);
       expandFor = pageId;
-      expandTimer = window.setTimeout(() => pages.toggleCollapsed(pageId, false), 650);
+      expandTimer = window.setTimeout(() => {
+        pages.toggleCollapsed(pageId, false);
+        redrawTreeMarks();
+      }, 650);
     }
   } else if (expandFor && expandFor !== pageId) {
     clearTimeout(expandTimer);
@@ -231,11 +248,21 @@ export function mountDnd(sheet: HTMLElement, sidebar: HTMLElement): void {
   sideHost = sidebar;
   for (const host of [sheet, sidebar]) {
     host.addEventListener("dragover", (event) => over(event, host), true);
+    // WebKit takes the answer to the drag's entering a new element from
+    // dragenter, not from a dragover after it: let go just after crossing
+    // into another row and nothing was dropped, unless dragenter says yes too.
+    host.addEventListener("dragenter", (event) => over(event, host), true);
     host.addEventListener("drop", (event) => drop(event), true);
     host.addEventListener("dragleave", (event) => {
       if (!payload) return;
+      // A row taken away by a repaint is not the pointer leaving (it may
+      // not have moved): the target stays.
+      if (!(event.target as Node | null)?.isConnected) return;
       const into = event.relatedTarget as Node | null;
       if (into && host.contains(into)) return;
+      // WebKitGTK gives no relatedTarget, and leaves the old row after
+      // entering the new one: only a pointer outside the host has left it.
+      if (!into && inside(host, event)) return;
       target = null;
       showLine(null);
       clearTreeMarks();
@@ -245,6 +272,12 @@ export function mountDnd(sheet: HTMLElement, sidebar: HTMLElement): void {
   document.addEventListener("dragend", finish);
   // Not the drag's own events: those carry the stale state this works around.
   for (const type of ["keydown", "keyup", "pointerdown", "mousedown", "dragstart"]) document.addEventListener(type, follow as EventListener, true);
+}
+
+/** Whether a drag event's pointer is over `host` (its edge counts as outside). */
+function inside(host: HTMLElement, event: DragEvent): boolean {
+  const box = host.getBoundingClientRect();
+  return event.clientX > box.left && event.clientX < box.right && event.clientY > box.top && event.clientY < box.bottom;
 }
 
 /* ------------------------------------------------------------------ *

@@ -302,6 +302,10 @@ function nodeMatches(node: VaultNode): boolean {
 
 function render(host: HTMLElement): void {
   onRendered();
+  // The open notes' own scroll, as the old group had it: the new one starts there, not at the top.
+  const oldGroup = host.querySelector<HTMLElement>(".explorer__open");
+  if (oldGroup) openScroll = oldGroup.scrollTop;
+  let openGroup: HTMLElement | null = null;
   // The tree had the keys, or had them until a repaint or a closed input dropped them to <body>.
   const active = document.activeElement;
   const hadTreeFocus = !!host.querySelector(".vault__tree")?.contains(active) || ((!active || active === document.body) && treeOwnsFocus);
@@ -380,6 +384,9 @@ function render(host: HTMLElement): void {
     );
   if (!keptHead) host.append(head);
   else if (!sameHead(keptHead, head)) keptHead.replaceWith(head);
+  // The filter box sticks just under the head (vault.css).
+  const headHeight = host.querySelector<HTMLElement>(":scope > .vault__head")?.offsetHeight ?? 0;
+  if (headHeight) host.style.setProperty("--explorer-head", `${headHeight}px`);
   host.append(h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput));
 
   const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
@@ -415,8 +422,7 @@ function render(host: HTMLElement): void {
       const group = h("div.explorer__open", { role: "group", "aria-label": "Open notes" });
       for (const note of openList) addSessionRow(group, note, insideVault(note.path));
       tree.append(group);
-      // The note in front stays in sight inside the group's own scroll.
-      requestAnimationFrame(() => group.querySelector<HTMLElement>(".vault__row--on")?.scrollIntoView({ block: "nearest" }));
+      openGroup = group;
     }
   }
 
@@ -436,12 +442,15 @@ function render(host: HTMLElement): void {
     tree.append(h("div.explorer__group", { text: baseName(listing.root), role: "presentation", title: listing.root }));
     // Below the last row: back to the vault's top folder.
     const top = listing.root;
-    tree.addEventListener("dragover", (event) => {
+    // dragenter answers too: WebKit takes a new element's answer from it (dnd.ts).
+    const overTop = (event: DragEvent) => {
       if (!dragging || !canDrop(dragging, top)) return;
       event.preventDefault();
       clearDropMarks();
       tree.classList.add("drop-inside");
-    });
+    };
+    tree.addEventListener("dragover", overTop);
+    tree.addEventListener("dragenter", overTop);
     tree.addEventListener("dragleave", (event) => {
       if (!tree.contains(event.relatedTarget as Node | null)) tree.classList.remove("drop-inside");
     });
@@ -456,6 +465,7 @@ function render(host: HTMLElement): void {
     if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
   host.append(tree);
+  if (openGroup) keepOpenGroup(openGroup);
   const bar = selectionBar("files", selectAllPages);
   if (bar) host.append(bar);
 
@@ -466,7 +476,7 @@ function render(host: HTMLElement): void {
     filterInput.focus();
     filterInput.setSelectionRange(filter.length, filter.length);
   } else if (hadTreeFocus && stop && !tree.contains(document.activeElement)) {
-    stop.focus({ preventScroll: true });
+    focusRow(stop);
     stop.scrollIntoView({ block: "nearest" });
   }
 }
@@ -518,6 +528,50 @@ document.addEventListener("focusin", (event) => {
   focusKey = row.dataset.key;
   for (const other of treeRows(tree)) other.tabIndex = other === row ? 0 : -1;
 });
+
+/** The open notes group's scroll, kept across repaints (each draws a new group). */
+let openScroll = 0;
+/** The note and page in front when the group last brought them into sight. */
+let openFront = "";
+
+/**
+ * The open notes group scrolls where it was; when another note or page
+ * comes to the front, it scrolls just enough to show the note's row and
+ * its open page's row (its pages are drawn under it, in the group). Only
+ * the group scrolls: the sidebar stays where it is, and a repaint that
+ * changes nothing in front (a directory unfolding, a drag) moves nothing.
+ */
+function keepOpenGroup(group: HTMLElement): void {
+  group.scrollTop = openScroll;
+  const front = `${tabs.activeId()}|${state.pageId}`;
+  if (front === openFront) return;
+  openFront = front;
+  const note = group.querySelector<HTMLElement>(".vault__row--on");
+  const page = group.querySelector<HTMLElement>('.tree__row[aria-current="page"]');
+  for (const row of [note, page]) {
+    if (!row) continue;
+    const box = row.getBoundingClientRect();
+    const frame = group.getBoundingClientRect();
+    if (box.top < frame.top) group.scrollTop -= frame.top - box.top;
+    else if (box.bottom > frame.bottom) group.scrollTop += Math.min(box.bottom - frame.bottom, box.top - frame.top);
+  }
+  openScroll = group.scrollTop;
+}
+
+/** Whether the last input was a key (not the pointer): the tree's own focus moves then show their ring. */
+let byKeys = false;
+window.addEventListener("keydown", () => (byKeys = true), true);
+window.addEventListener("pointerdown", () => (byKeys = false), true);
+
+/**
+ * Focuses a tree row from script (a key's move, or the focus given back
+ * after a repaint): with the ring when the keyboard is in use, which
+ * WebKit would otherwise leave off when the focus comes from <body> (a
+ * repaint, or a rename's field gone).
+ */
+function focusRow(row: HTMLElement): void {
+  row.focus({ preventScroll: true, focusVisible: byKeys } as FocusOptions);
+}
 
 // A click anywhere else means the keyboard has left the tree, even where nothing takes the focus.
 document.addEventListener("mousedown", (event) => {
@@ -786,7 +840,7 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
       startRename(node);
     }
   });
-  row.addEventListener("dragover", (event) => {
+  const overRow = (event: DragEvent) => {
     const into = dropFolder(node);
     if (!dragging || !into || !(draggingMany.length ? draggingMany.some((path) => canDrop(path, into)) : canDrop(dragging, into))) return;
     event.preventDefault();
@@ -794,7 +848,9 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     clearDropMarks();
     // Over a file, the drop goes to the folder holding it: mark that folder's row.
     markFolder(into);
-  });
+  };
+  row.addEventListener("dragover", overRow);
+  row.addEventListener("dragenter", overRow);
   row.addEventListener("drop", (event) => {
     const into = dropFolder(node);
     if (!dragging || !into) return;
@@ -885,7 +941,7 @@ function onTreeKey(event: KeyboardEvent): void {
   if (!move) return;
   if ("focus" in move) {
     const target = rows[move.focus]!;
-    target.focus({ preventScroll: true });
+    focusRow(target);
     target.scrollIntoView({ block: "nearest" });
   } else {
     setRowOpen(row, "expand" in move);

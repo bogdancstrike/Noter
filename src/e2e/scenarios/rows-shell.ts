@@ -114,341 +114,347 @@ async function saveNew(t: T, stem: string): Promise<string> {
 async function savedSettings(t: T): Promise<Record<string, unknown>> {
   const text = (await t.file("~/Noter/preferences.json")).text;
   try {
-    return ((text ? JSON.parse(text) : {}) as { settings?: Record<string, unknown> }).settings ?? {};
-  } catch {
-    return {}; // caught mid-write
-  }
-}
-
-/** Waits for an async check (a file on disk) to come true. */
-async function until(t: T, check: () => Promise<boolean>, ms: number, what: string): Promise<void> {
-  const started = performance.now();
-  for (;;) {
-    if (await check()) return;
-    if (performance.now() - started > ms) t.expect(false, `timed out waiting for ${what}`);
-    await sleep(200);
-  }
-}
-
-/** Draft files (~/Noter/drafts/*.json) whose text has `words`. */
-async function draftsWith(t: T, words: string): Promise<string[]> {
-  const folder = await t.file("~/Noter/drafts");
-  const found: string[] = [];
-  for (const name of folder.entries.filter((entry) => entry.endsWith(".json"))) {
-    const draft = await t.file(`~/Noter/drafts/${name}`);
-    if (draft.text?.includes(words)) found.push(name);
-  }
-  return found;
-}
-
-/** Clicks the title bar's × (the app's own close button). */
-async function closeWindow(t: T): Promise<void> {
-  await t.escape(2);
-  await t.click(".tb__win--close");
-}
-
-/* ---------------------------- contrast ---------------------------- */
-
-type RGBA = [number, number, number, number];
-
-function parseColour(value: string): RGBA | null {
-  const rgb = value.match(/rgba?\(([^)]+)\)/);
-  if (rgb) {
-    const parts = rgb[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
-    return [parts[0]!, parts[1]!, parts[2]!, parts[3] ?? 1];
-  }
-  const srgb = value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
-  if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255, srgb[4] ? Number(srgb[4]) : 1];
-  return null;
-}
-
-function over(top: RGBA, bottom: RGBA): RGBA {
-  const a = top[3];
-  return [top[0] * a + bottom[0] * (1 - a), top[1] * a + bottom[1] * (1 - a), top[2] * a + bottom[2] * (1 - a), 1];
-}
-
-function luminance([r, g, b]: RGBA): number {
-  const channel = (c: number) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-function ratio(a: RGBA, b: RGBA): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** The colour behind `el`, its ancestors' backgrounds laid over each other; null under a picture or gradient. */
-function backdrop(el: Element): RGBA | null {
-  const layers: RGBA[] = [];
-  for (let node: Element | null = el; node; node = node.parentElement) {
-    const style = getComputedStyle(node);
-    if (style.backgroundImage !== "none" && !style.backgroundImage.startsWith("url(")) return null;
-    const colour = parseColour(style.backgroundColor);
-    if (colour && colour[3] > 0) {
-      layers.push(colour);
-      if (colour[3] >= 1) break;
+      return ((text ? JSON.parse(text) : {}) as { settings?: Record<string, unknown> }).settings ?? {};
+    } catch {
+      return {}; // caught mid-write
     }
   }
-  let result: RGBA = [255, 255, 255, 1];
-  for (const layer of layers.reverse()) result = over(layer, result);
-  return result;
-}
 
-function opacityOf(el: Element): number {
-  let value = 1;
-  for (let node: Element | null = el; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
-  return value;
-}
-
-/** Every visible piece of text under `root` that reads below WCAG AA (4.5:1, 3:1 for large text). */
-function contrastFailures(root: ParentNode): string[] {
-  const out: string[] = [];
-  for (const el of root.querySelectorAll<HTMLElement>("*")) {
-    const text = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? "").join("").trim();
-    if (!text || !visible(el)) continue;
-    if (el.closest("[disabled], [aria-disabled=true], svg, .sheet [style*=color], .chip, .tag, mark, kbd + kbd")) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth) continue;
-    const style = getComputedStyle(el);
-    const colour = parseColour(style.color);
-    const behind = backdrop(el);
-    if (!colour || !behind) continue;
-    const ink = over([colour[0], colour[1], colour[2], colour[3] * opacityOf(el)], behind);
-    const size = parseFloat(style.fontSize);
-    const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-    const got = ratio(ink, behind);
-    if (got < (large ? 3 : 4.5)) out.push(`"${text.slice(0, 40)}" ${got.toFixed(2)}:1 (${el.className || el.tagName.toLowerCase()})`);
-    // A13: no text smaller than 11 px (rounding allowed).
-    if (size < 10.95) out.push(`"${text.slice(0, 40)}" is ${size}px (${el.className || el.tagName.toLowerCase()})`);
-  }
-  return out;
-}
-
-/* ------------------------------------------------------------------ *
- * Row 75: the window opens bigger (run first, before anything resizes it)
- * ------------------------------------------------------------------ */
-
-scenario("Row 75: the window opens at 80% of the screen (at most 1600×1000), centred", async (t) => {
-  const frame = await t.frame();
-  const sw = screen.availWidth;
-  const sh = screen.availHeight;
-  // bun/index.ts startFrame: 80% wide, 85% tall, within 1100–1600 × 760–1000 and the screen.
-  const width = Math.min(sw, Math.max(1100, Math.min(1600, Math.round(sw * 0.8))));
-  const height = Math.min(sh, Math.max(760, Math.min(1000, Math.round(sh * 0.85))));
-  t.log(`screen ${sw}×${sh}, frame ${JSON.stringify(frame)}, inner ${innerWidth}×${innerHeight}`);
-  t.equal([frame.width, frame.height], [width, height], "the first window's size");
-  t.expect(Math.abs(frame.x - (sw - width) / 2) <= 2 && Math.abs(frame.y - (sh - height) / 2) <= 2, `centred (${frame.x}, ${frame.y})`);
-  // The page fills the window: the app draws its own title bar.
-  t.expect(Math.abs(innerWidth - frame.width) <= 2 && Math.abs(innerHeight - frame.height) <= 2, `the page fills the window (${innerWidth}×${innerHeight})`);
-});
-
-/* ------------------------------------------------------------------ *
- * Row 38: the dock shows the Noter logo
- * ------------------------------------------------------------------ */
-
-scenario("Row 38: the window's WM_CLASS is the one every Noter .desktop file names", async (t) => {
-  const wmClass = await t.windowProperty("WM_CLASS");
-  t.log(wmClass);
-  const classes = [...wmClass.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
-  t.expect(classes.length >= 2, `a WM_CLASS on the app window (${wmClass})`);
-  const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
-  // GNOME matches StartupWMClass against the class (second string), then the instance.
-  if ("__TAURI_INTERNALS__" in window) {
-    // The Tauri build: its package's entry gets the class named on noter.desktop's "# Tauri build" line
-    // (packaging/linux/build-deb.sh --tauri); scripts/install-desktop.sh starts the checkout's Electrobun build.
-    const tauriClass = packagedDesktop.match(/^# Tauri build[^\n]*StartupWMClass=(\S+)/m)?.[1];
-    t.equal(tauriClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Tauri build");
-  } else {
-    t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
-    t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
-  }
-  t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");
-  const title = await t.windowProperty("WM_NAME").catch((error: Error) => error.message);
-  t.log(`WM_NAME ${title}`);
-});
-
-/* ------------------------------------------------------------------ *
- * Row 5: Light / Dark / System, System by default
- * ------------------------------------------------------------------ */
-
-scenario("Row 5: System is the default; View › Theme switches Light and Dark at once and keeps the choice", async (t) => {
-  await t.escape(2);
-  // A fresh home: nothing saved yet, or no theme saved (System).
-  const saved = (await savedSettings(t)).theme;
-  t.expect(!saved || saved === "system", `no theme chosen yet (${saved})`);
-  await menuPath(t, "View", "Theme");
-  const system = await t.waitFor(() => menuEntry("System"), 2000, "the System entry");
-  t.equal(system.getAttribute("aria-checked"), "true", "System is ticked");
-  t.equal(menuEntry("Light")?.getAttribute("aria-checked"), "false", "Light is not ticked");
-  await t.escape(2);
-
-  const page = () => getComputedStyle(document.body).backgroundColor;
-  const chrome = () => getComputedStyle(document.querySelector("#titlebar")!).backgroundColor;
-  for (const theme of ["dark", "light"] as const) {
-    await setTheme(t, theme);
-    await t.waitFor(() => document.documentElement.dataset.theme === theme || null, 2000, `data-theme=${theme}`);
-    const bar = parseColour(chrome())!;
-    const lum = luminance(bar);
-    t.expect(theme === "dark" ? lum < 0.1 : lum > 0.6, `the title bar is ${theme} (${chrome()}, body ${page()})`);
-    t.equal(getComputedStyle(document.documentElement).colorScheme, theme, "color-scheme follows (native controls, scrollbars)");
-    await until(t, async () => (await savedSettings(t)).theme === theme, 4000, `"${theme}" saved in preferences.json`);
-    await t.shot(`row5-${theme}`);
-  }
-  // Settings › Appearance shows the same choice.
-  await t.click("text=Settings");
-  await t.waitFor("#settings-page", 4000);
-  await sleep(300);
-  t.log(`settings text has Theme: ${/Theme/.test(document.body.innerText)}`);
-  await t.escape(2);
-  await setTheme(t, "system");
-  await t.waitFor(() => ["light", "dark"].includes(document.documentElement.dataset.theme ?? "") || null, 2000, "a resolved theme");
-  await until(t, async () => (await savedSettings(t)).theme === "system", 4000, "System saved");
-});
-
-/* ------------------------------------------------------------------ *
- * Row 6, A13, A17: accessibility and contrast, in both themes
- * ------------------------------------------------------------------ */
-
-for (const theme of ["light", "dark"] as const) {
-  scenario(`Row 6: contrast — no text under 4.5:1 on the start page, a page with blocks, Settings (${theme}, A13/A17)`, async (t) => {
-    await t.escape(2);
-    await setTheme(t, theme);
-    const report: string[] = [];
-    report.push(...contrastFailures(document.querySelector("#app")!).map((line) => `start: ${line}`));
-    // A page with blocks: the sample note's Overview.
-    const overview = () => [...document.querySelectorAll<HTMLElement>(".tree__row[data-page] .tree__title")].find((el) => visible(el) && el.textContent?.trim() === "Overview");
-    if (!overview()) await menuPath(t, "File", "New", "The sample note");
-    await t.click(await t.waitFor(overview, 6000, "the sample note's Overview"));
-    await t.waitFor(() => document.querySelectorAll(".sheet [data-block]").length > 3 || null, 6000, "blocks");
-    await sleep(400);
-    report.push(...contrastFailures(document.querySelector("#app")!).map((line) => `page: ${line}`));
-    // A17: the page follows the dark theme on screen ("Follow theme" is the default).
-    if (theme === "dark") {
-      const paper = parseColour(getComputedStyle(document.querySelector(".sheet")!).backgroundColor);
-      const behind = backdrop(document.querySelector(".sheet")!)!;
-      t.expect(luminance(paper && paper[3] > 0 ? paper : behind) < 0.2, `A17: the page is dark in the dark theme (${getComputedStyle(document.querySelector(".sheet")!).backgroundColor})`);
+  /** Waits for an async check (a file on disk) to come true. */
+  async function until(t: T, check: () => Promise<boolean>, ms: number, what: string): Promise<void> {
+    const started = performance.now();
+    for (;;) {
+      if (await check()) return;
+      if (performance.now() - started > ms) t.expect(false, `timed out waiting for ${what}`);
+      await sleep(200);
     }
-    await t.click("text=Settings");
-    const settings = await t.waitFor("#settings-page", 4000);
-    await sleep(300);
-    report.push(...contrastFailures(settings).map((line) => `settings: ${line}`));
-    await t.shot(`row6-${theme}-settings`);
-    await t.escape(2);
-    // The graph.
-    await menuPath(t, "View", "Graph view");
-    const graph = await t.waitFor(".graph", 4000);
-    await sleep(800);
-    report.push(...contrastFailures(graph).map((line) => `graph: ${line}`));
-    await t.shot(`row6-${theme}-graph`);
-    await t.escape(2);
-    await t.waitGone(".graph", 3000);
-    // A17: in the dark theme the planner's sheet and Gantt are dark too.
-    if (theme === "dark") {
-      await menuPath(t, "File", "New", "Project plan");
-      const planner = await t.waitFor("#planner", 4000);
-      await sleep(600);
-      const light = [...planner.querySelectorAll<HTMLElement>("*")].filter((el) => {
-        if (!visible(el)) return false;
-        const bg = parseColour(getComputedStyle(el).backgroundColor);
-        const r = el.getBoundingClientRect();
-        return bg && bg[3] > 0.9 && luminance(bg) > 0.6 && r.width * r.height > 20000;
-      });
-      t.expect(!light.length, `A17: no large white areas in the dark planner (${light.map((el) => el.className).slice(0, 5).join(", ")})`);
-      report.push(...contrastFailures(planner).map((line) => `planner: ${line}`));
-      await t.shot("row6-dark-planner");
-      await t.escape(3);
+  }
+
+  /** Draft files (~/Noter/drafts/*.json) whose text has `words`. */
+  async function draftsWith(t: T, words: string): Promise<string[]> {
+    const folder = await t.file("~/Noter/drafts");
+    const found: string[] = [];
+    for (const name of folder.entries.filter((entry) => entry.endsWith(".json"))) {
+      const draft = await t.file(`~/Noter/drafts/${name}`);
+      if (draft.text?.includes(words)) found.push(name);
     }
-    for (const line of report) t.log(line);
-    t.expect(!report.length, `${report.length} pieces of text below AA (see the log)`);
+    return found;
+  }
+
+  /** Clicks the title bar's × (the app's own close button). */
+  async function closeWindow(t: T): Promise<void> {
+    await t.escape(2);
+    await t.click(".tb__win--close");
+  }
+
+  /* ---------------------------- contrast ---------------------------- */
+
+  type RGBA = [number, number, number, number];
+
+  function parseColour(value: string): RGBA | null {
+    const rgb = value.match(/rgba?\(([^)]+)\)/);
+    if (rgb) {
+      const parts = rgb[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+      return [parts[0]!, parts[1]!, parts[2]!, parts[3] ?? 1];
+    }
+    const srgb = value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
+    if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255, srgb[4] ? Number(srgb[4]) : 1];
+    return null;
+  }
+
+  function over(top: RGBA, bottom: RGBA): RGBA {
+    const a = top[3];
+    return [top[0] * a + bottom[0] * (1 - a), top[1] * a + bottom[1] * (1 - a), top[2] * a + bottom[2] * (1 - a), 1];
+  }
+
+  function luminance([r, g, b]: RGBA): number {
+    const channel = (c: number) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  }
+
+  function ratio(a: RGBA, b: RGBA): number {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  /** The colour behind `el`, its ancestors' backgrounds laid over each other; null under a picture or gradient. */
+  function backdrop(el: Element): RGBA | null {
+    const layers: RGBA[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none" && !style.backgroundImage.startsWith("url(")) return null;
+      const colour = parseColour(style.backgroundColor);
+      if (colour && colour[3] > 0) {
+        layers.push(colour);
+        if (colour[3] >= 1) break;
+      }
+    }
+    let result: RGBA = [255, 255, 255, 1];
+    for (const layer of layers.reverse()) result = over(layer, result);
+    return result;
+  }
+
+  function opacityOf(el: Element): number {
+    let value = 1;
+    for (let node: Element | null = el; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
+    return value;
+  }
+
+  /** Every visible piece of text under `root` that reads below WCAG AA (4.5:1, 3:1 for large text). */
+  function contrastFailures(root: ParentNode): string[] {
+    const out: string[] = [];
+    for (const el of root.querySelectorAll<HTMLElement>("*")) {
+      const text = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? "").join("").trim();
+      if (!text || !visible(el)) continue;
+      if (el.closest("[disabled], [aria-disabled=true], svg, .sheet [style*=color], .chip, .tag, mark, kbd + kbd")) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth) continue;
+      const style = getComputedStyle(el);
+      const colour = parseColour(style.color);
+      const behind = backdrop(el);
+      if (!colour || !behind) continue;
+      const ink = over([colour[0], colour[1], colour[2], colour[3] * opacityOf(el)], behind);
+      const size = parseFloat(style.fontSize);
+      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+      const got = ratio(ink, behind);
+      if (got < (large ? 3 : 4.5)) out.push(`"${text.slice(0, 40)}" ${got.toFixed(2)}:1 (${el.className || el.tagName.toLowerCase()})`);
+      // A13: no text smaller than 11 px (rounding allowed).
+      if (size < 10.95) out.push(`"${text.slice(0, 40)}" is ${size}px (${el.className || el.tagName.toLowerCase()})`);
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Row 75: the window opens bigger (run first, before anything resizes it)
+   * ------------------------------------------------------------------ */
+
+  scenario("Row 75: the window opens at 80% of the screen (at most 1600×1000), centred", async (t) => {
+    const frame = await t.frame();
+    const sw = screen.availWidth;
+    const sh = screen.availHeight;
+    // bun/index.ts startFrame: 80% wide, 85% tall, within 1100–1600 × 760–1000 and the screen.
+    const width = Math.min(sw, Math.max(1100, Math.min(1600, Math.round(sw * 0.8))));
+    const height = Math.min(sh, Math.max(760, Math.min(1000, Math.round(sh * 0.85))));
+    t.log(`screen ${sw}×${sh}, frame ${JSON.stringify(frame)}, inner ${innerWidth}×${innerHeight}`);
+    t.equal([frame.width, frame.height], [width, height], "the first window's size");
+    t.expect(Math.abs(frame.x - (sw - width) / 2) <= 2 && Math.abs(frame.y - (sh - height) / 2) <= 2, `centred (${frame.x}, ${frame.y})`);
+    // The page fills the window: the app draws its own title bar.
+    t.expect(Math.abs(innerWidth - frame.width) <= 2 && Math.abs(innerHeight - frame.height) <= 2, `the page fills the window (${innerWidth}×${innerHeight})`);
   });
-}
 
-scenario("Row 6: the menu bar works from the keyboard alone, with ARIA state", async (t) => {
-  await t.escape(2);
-  const file = document.querySelector<HTMLElement>("#tb-menu-file")!;
-  t.equal(file.getAttribute("aria-haspopup"), "menu", "the File button says it opens a menu");
-  t.equal(file.getAttribute("aria-expanded"), "false", "closed");
-  await t.click(file);
-  await t.waitFor(() => t.menu(), 2000, "the File menu");
-  t.equal(file.getAttribute("aria-expanded"), "true", "open");
-  // Focus is in the menu, on its first entry (A4).
-  const active = () => document.activeElement as HTMLElement | null;
-  t.expect(t.menu()!.contains(active()) || t.menu() === active(), `focus moved into the menu (${active()?.className})`);
-  await t.key("Down");
-  await t.key("Right");
-  // → on an entry without a submenu moves to the next menu in the bar (Edit).
-  await sleep(200);
-  const edit = document.querySelector<HTMLElement>("#tb-menu-edit")!;
-  const editOpen = edit.getAttribute("aria-expanded") === "true";
-  t.log(`after → : edit expanded ${editOpen}, file expanded ${file.getAttribute("aria-expanded")}`);
-  await t.key("Escape");
-  await t.key("Escape");
-  await t.waitFor(() => !t.menu() || null, 2000, "Escape to close the menus");
-  t.equal(file.getAttribute("aria-expanded"), "false", "File is closed again");
-  // Every visible button in the chrome has a name.
-  const unnamed = [...document.querySelectorAll<HTMLElement>("#app button")].filter(
-    (b) => visible(b) && !(b.getAttribute("aria-label") || b.textContent?.trim() || b.title || b.getAttribute("aria-labelledby")),
-  );
-  t.expect(!unnamed.length, `every button has a name (${unnamed.map((b) => b.className).join(", ")})`);
-});
+  /* ------------------------------------------------------------------ *
+   * Row 38: the dock shows the Noter logo
+   * ------------------------------------------------------------------ */
 
-/* ------------------------------------------------------------------ *
- * A10: the title bar
- * ------------------------------------------------------------------ */
+  scenario("Row 38: the window's WM_CLASS is the one every Noter .desktop file names", async (t) => {
+    const wmClass = await t.windowProperty("WM_CLASS");
+    t.log(wmClass);
+    const classes = [...wmClass.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+    t.expect(classes.length >= 2, `a WM_CLASS on the app window (${wmClass})`);
+    const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
+    // GNOME matches StartupWMClass against the class (second string), then the instance.
+    if ("__TAURI_INTERNALS__" in window) {
+      // The Tauri build: its package's entry gets the class named on noter.desktop's "# Tauri build" line
+      // (packaging/linux/build-deb.sh --tauri); scripts/install-desktop.sh starts the checkout's Electrobun build.
+      const tauriClass = packagedDesktop.match(/^# Tauri build[^\n]*StartupWMClass=(\S+)/m)?.[1];
+      t.equal(tauriClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Tauri build");
+    } else {
+      t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
+      t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
+    }
+    t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");
+    const title = await t.windowProperty("WM_NAME").catch((error: Error) => error.message);
+    t.log(`WM_NAME ${title}`);
+  });
 
-scenario("A10: the title bar shows the note's title, \"Not saved\" with no file, and one named unsaved dot", async (t) => {
-  await freshParagraph(t);
-  let bar = titleBar();
-  t.equal(bar.path, "Not saved", "the path slot of a note with no file");
-  t.expect(!bar.title.includes("*") && !bar.path.includes("*"), `no "*" (${bar.title} · ${bar.path})`);
-  await t.type("A10 words");
-  await t.waitFor(() => titleBar().dirty || null, 3000, "the unsaved dot");
-  const dot = document.querySelector<HTMLElement>(".tb__dirty")!;
-  t.equal([dot.getAttribute("role"), dot.getAttribute("aria-label"), dot.title], ["img", "Unsaved changes", "Unsaved changes"], "the dot is named");
-  t.equal(document.querySelectorAll(".tb__dirty").length, 1, "one unsaved marker in the bar");
-  bar = titleBar();
-  t.expect(!/\*/.test(`${bar.title}${bar.path}`), "still no \"*\"");
-  // The window's own title (the desktop's task list) carries the note's name.
-  const name = await t.windowProperty("WM_NAME");
-  t.log(`WM_NAME ${name}; document.title ${document.title}`);
-  await t.shot("a10-titlebar");
-});
+  /* ------------------------------------------------------------------ *
+   * Row 5: Light / Dark / System, System by default
+   * ------------------------------------------------------------------ */
 
-/* ------------------------------------------------------------------ *
- * Row 43: Ctrl Shift P from anywhere
- * ------------------------------------------------------------------ */
+  scenario("Row 5: System is the default; View › Theme switches Light and Dark at once and keeps the choice", async (t) => {
+    await t.escape(2);
+    // A fresh home: nothing saved yet, or no theme saved (System).
+    // In the whole suite an earlier scenario (the UI tour) may have chosen
+    // one: System is put back first, and must then show as ticked.
+    const saved = (await savedSettings(t)).theme;
+    if (saved && saved !== "system") {
+      t.log(`a theme was chosen earlier (${saved}): back to System first`);
+      await setTheme(t, "system");
+      await until(t, async () => (await savedSettings(t)).theme === "system", 4000, "System saved");
+    }
+    await menuPath(t, "View", "Theme");
+    const system = await t.waitFor(() => menuEntry("System"), 2000, "the System entry");
+    t.equal(system.getAttribute("aria-checked"), "true", "System is ticked");
+    t.equal(menuEntry("Light")?.getAttribute("aria-checked"), "false", "Light is not ticked");
+    await t.escape(2);
 
-scenario("Row 43: Ctrl Shift P opens the command palette from the page, the title, the explorer filter and a menu", async (t) => {
-  const open = async (where: string) => {
-    t.log(`Ctrl Shift P from ${where}`);
-    await t.key("ctrl+shift+p");
-    const input = await t.waitFor(".cmdp__input", 3000).catch(() => null);
-    t.expect(input, `the palette opens from ${where}`);
-    t.expect(document.activeElement === input, `the palette's field has the focus (from ${where})`);
+    const page = () => getComputedStyle(document.body).backgroundColor;
+    const chrome = () => getComputedStyle(document.querySelector("#titlebar")!).backgroundColor;
+    for (const theme of ["dark", "light"] as const) {
+      await setTheme(t, theme);
+      await t.waitFor(() => document.documentElement.dataset.theme === theme || null, 2000, `data-theme=${theme}`);
+      const bar = parseColour(chrome())!;
+      const lum = luminance(bar);
+      t.expect(theme === "dark" ? lum < 0.1 : lum > 0.6, `the title bar is ${theme} (${chrome()}, body ${page()})`);
+      t.equal(getComputedStyle(document.documentElement).colorScheme, theme, "color-scheme follows (native controls, scrollbars)");
+      await until(t, async () => (await savedSettings(t)).theme === theme, 4000, `"${theme}" saved in preferences.json`);
+      await t.shot(`row5-${theme}`);
+    }
+    // Settings › Appearance shows the same choice.
+    await t.click("text=Settings");
+    await t.waitFor("#settings-page", 4000);
+    await sleep(300);
+    t.log(`settings text has Theme: ${/Theme/.test(document.body.innerText)}`);
+    await t.escape(2);
+    await setTheme(t, "system");
+    await t.waitFor(() => ["light", "dark"].includes(document.documentElement.dataset.theme ?? "") || null, 2000, "a resolved theme");
+    await until(t, async () => (await savedSettings(t)).theme === "system", 4000, "System saved");
+  });
+
+  /* ------------------------------------------------------------------ *
+   * Row 6, A13, A17: accessibility and contrast, in both themes
+   * ------------------------------------------------------------------ */
+
+  for (const theme of ["light", "dark"] as const) {
+    scenario(`Row 6: contrast — no text under 4.5:1 on the start page, a page with blocks, Settings (${theme}, A13/A17)`, async (t) => {
+      await t.escape(2);
+      await setTheme(t, theme);
+      const report: string[] = [];
+      report.push(...contrastFailures(document.querySelector("#app")!).map((line) => `start: ${line}`));
+      // A page with blocks: the sample note's Overview.
+      const overview = () => [...document.querySelectorAll<HTMLElement>(".tree__row[data-page] .tree__title")].find((el) => visible(el) && el.textContent?.trim() === "Overview");
+      if (!overview()) await menuPath(t, "File", "New", "The sample note");
+      await t.click(await t.waitFor(overview, 6000, "the sample note's Overview"));
+      await t.waitFor(() => document.querySelectorAll(".sheet [data-block]").length > 3 || null, 6000, "blocks");
+      await sleep(400);
+      report.push(...contrastFailures(document.querySelector("#app")!).map((line) => `page: ${line}`));
+      // A17: the page follows the dark theme on screen ("Follow theme" is the default).
+      if (theme === "dark") {
+        const paper = parseColour(getComputedStyle(document.querySelector(".sheet")!).backgroundColor);
+        const behind = backdrop(document.querySelector(".sheet")!)!;
+        t.expect(luminance(paper && paper[3] > 0 ? paper : behind) < 0.2, `A17: the page is dark in the dark theme (${getComputedStyle(document.querySelector(".sheet")!).backgroundColor})`);
+      }
+      await t.click("text=Settings");
+      const settings = await t.waitFor("#settings-page", 4000);
+      await sleep(300);
+      report.push(...contrastFailures(settings).map((line) => `settings: ${line}`));
+      await t.shot(`row6-${theme}-settings`);
+      await t.escape(2);
+      // The graph.
+      await menuPath(t, "View", "Graph view");
+      const graph = await t.waitFor(".graph", 4000);
+      await sleep(800);
+      report.push(...contrastFailures(graph).map((line) => `graph: ${line}`));
+      await t.shot(`row6-${theme}-graph`);
+      await t.escape(2);
+      await t.waitGone(".graph", 3000);
+      // A17: in the dark theme the planner's sheet and Gantt are dark too.
+      if (theme === "dark") {
+        await menuPath(t, "File", "New", "Project plan");
+        const planner = await t.waitFor("#planner", 4000);
+        await sleep(600);
+        const light = [...planner.querySelectorAll<HTMLElement>("*")].filter((el) => {
+          if (!visible(el)) return false;
+          const bg = parseColour(getComputedStyle(el).backgroundColor);
+          const r = el.getBoundingClientRect();
+          return bg && bg[3] > 0.9 && luminance(bg) > 0.6 && r.width * r.height > 20000;
+        });
+        t.expect(!light.length, `A17: no large white areas in the dark planner (${light.map((el) => el.className).slice(0, 5).join(", ")})`);
+        report.push(...contrastFailures(planner).map((line) => `planner: ${line}`));
+        await t.shot("row6-dark-planner");
+        await t.escape(3);
+      }
+      for (const line of report) t.log(line);
+      t.expect(!report.length, `${report.length} pieces of text below AA (see the log)`);
+    });
+  }
+
+  scenario("Row 6: the menu bar works from the keyboard alone, with ARIA state", async (t) => {
+    await t.escape(2);
+    const file = document.querySelector<HTMLElement>("#tb-menu-file")!;
+    t.equal(file.getAttribute("aria-haspopup"), "menu", "the File button says it opens a menu");
+    t.equal(file.getAttribute("aria-expanded"), "false", "closed");
+    await t.click(file);
+    await t.waitFor(() => t.menu(), 2000, "the File menu");
+    t.equal(file.getAttribute("aria-expanded"), "true", "open");
+    // Focus is in the menu, on its first entry (A4).
+    const active = () => document.activeElement as HTMLElement | null;
+    t.expect(t.menu()!.contains(active()) || t.menu() === active(), `focus moved into the menu (${active()?.className})`);
+    await t.key("Down");
+    await t.key("Right");
+    // → on an entry without a submenu moves to the next menu in the bar (Edit).
+    await sleep(200);
+    const edit = document.querySelector<HTMLElement>("#tb-menu-edit")!;
+    const editOpen = edit.getAttribute("aria-expanded") === "true";
+    t.log(`after → : edit expanded ${editOpen}, file expanded ${file.getAttribute("aria-expanded")}`);
     await t.key("Escape");
-    await t.waitGone(".cmdp__input", 2000);
-  };
-  const field = await freshParagraph(t);
-  await t.type("palette");
-  await open("a paragraph");
-  t.expect(field.textContent?.includes("palette") && !field.textContent.includes("P"), `the key typed nothing into the page (${field.textContent})`);
-  await t.click(".sheet__title");
-  await open("the page title");
-  await t.click(".explorer__filter");
-  await open("the explorer filter");
-  await t.click("#tb-menu-view");
-  await t.waitFor(() => t.menu(), 2000, "the View menu");
-  await open("an open menu");
-  // With Caps Lock on, the letter is P, not p: still the palette (caught by physical key).
-  await t.click(field);
-  await t.key("Caps_Lock");
-  try {
-    await open("a paragraph with Caps Lock on");
-  } finally {
+    await t.key("Escape");
+    await t.waitFor(() => !t.menu() || null, 2000, "Escape to close the menus");
+    t.equal(file.getAttribute("aria-expanded"), "false", "File is closed again");
+    // Every visible button in the chrome has a name.
+    const unnamed = [...document.querySelectorAll<HTMLElement>("#app button")].filter(
+      (b) => visible(b) && !(b.getAttribute("aria-label") || b.textContent?.trim() || b.title || b.getAttribute("aria-labelledby")),
+    );
+    t.expect(!unnamed.length, `every button has a name (${unnamed.map((b) => b.className).join(", ")})`);
+  });
+
+  /* ------------------------------------------------------------------ *
+   * A10: the title bar
+   * ------------------------------------------------------------------ */
+
+  scenario("A10: the title bar shows the note's title, \"Not saved\" with no file, and one named unsaved dot", async (t) => {
+    await freshParagraph(t);
+    let bar = titleBar();
+    t.equal(bar.path, "Not saved", "the path slot of a note with no file");
+    t.expect(!bar.title.includes("*") && !bar.path.includes("*"), `no "*" (${bar.title} · ${bar.path})`);
+    await t.type("A10 words");
+    await t.waitFor(() => titleBar().dirty || null, 3000, "the unsaved dot");
+    const dot = document.querySelector<HTMLElement>(".tb__dirty")!;
+    t.equal([dot.getAttribute("role"), dot.getAttribute("aria-label"), dot.title], ["img", "Unsaved changes", "Unsaved changes"], "the dot is named");
+    t.equal(document.querySelectorAll(".tb__dirty").length, 1, "one unsaved marker in the bar");
+    bar = titleBar();
+    t.expect(!/\*/.test(`${bar.title}${bar.path}`), "still no \"*\"");
+    // The window's own title (the desktop's task list) carries the note's name.
+    const name = await t.windowProperty("WM_NAME");
+    t.log(`WM_NAME ${name}; document.title ${document.title}`);
+    await t.shot("a10-titlebar");
+  });
+
+  /* ------------------------------------------------------------------ *
+   * Row 43: Ctrl Shift P from anywhere
+   * ------------------------------------------------------------------ */
+
+  scenario("Row 43: Ctrl Shift P opens the command palette from the page, the title, the explorer filter and a menu", async (t) => {
+    const open = async (where: string) => {
+      t.log(`Ctrl Shift P from ${where}`);
+      await t.key("ctrl+shift+p");
+      const input = await t.waitFor(".cmdp__input", 3000).catch(() => null);
+      t.expect(input, `the palette opens from ${where}`);
+      t.expect(document.activeElement === input, `the palette's field has the focus (from ${where})`);
+      await t.key("Escape");
+      await t.waitGone(".cmdp__input", 2000);
+    };
+    const field = await freshParagraph(t);
+    await t.type("palette");
+    await open("a paragraph");
+    t.expect(field.textContent?.includes("palette") && !field.textContent.includes("P"), `the key typed nothing into the page (${field.textContent})`);
+    await t.click(".sheet__title");
+    await open("the page title");
+    await t.click(".explorer__filter");
+    await open("the explorer filter");
+    await t.click("#tb-menu-view");
+    await t.waitFor(() => t.menu(), 2000, "the View menu");
+    await open("an open menu");
+    // With Caps Lock on, the letter is P, not p: still the palette (caught by physical key).
+    await t.click(field);
     await t.key("Caps_Lock");
+    try {
+      await open("a paragraph with Caps Lock on");
+  } finally {
+      await t.key("Caps_Lock");
   }
 });
 
@@ -475,13 +481,16 @@ scenario("Row 10: the planner leaves the tabs and the explorer on screen; a page
   const sr = side.getBoundingClientRect();
   t.expect(side.contains(document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2)), "nothing covers the explorer");
   await t.shot("row10-planner");
-  // A tab click works while the planner is open.
+  // A tab click works while the planner is open. (The plan's tab is the
+  // one in front now: with many notes open it is not the last one.)
+  const planNote = tabs.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.dataset.note ?? "";
   const other = [...tabs.querySelectorAll<HTMLElement>("[role=tab]")].find((tab) => tab.getAttribute("aria-selected") !== "true")!;
   await t.click(other);
   await t.waitFor(() => !visible(planner) || null, 3000, "the planner to give way to the other tab");
   // Back to the plan's tab: the planner shows again, then a click on its page in the explorer leaves it.
-  const planTab = [...tabs.querySelectorAll<HTMLElement>("[role=tab]")].pop()!;
-  await t.click(planTab);
+  const planTab = () => tabs.querySelector<HTMLElement>(`[role=tab][data-note="${planNote}"]`);
+  await t.click(await t.waitFor(planTab, 2000, "the plan's tab"));
+  await t.waitFor(() => planTab()?.getAttribute("aria-selected") === "true" || null, 3000, "the plan's tab in front");
   await sleep(400);
   if (!visible(planner)) {
     await t.click("#tb-menu-project");
@@ -552,14 +561,22 @@ scenario("Row 29: the edge and corner grips resize the window; it stops at 640×
   await t.drag([x, y], [x - 2000, y - 2000]);
   await sleep(600);
   now = await t.frame();
+  // Whatever fails at the smallest size, the window goes back to its size
+  // after: the scenarios after this one need the whole window.
+  try {
   t.equal([now.width, now.height], [640, 420], "the smallest window");
   await sleep(300);
   t.expect(document.documentElement.scrollWidth <= innerWidth + 1, `no sideways scroll at 640 px (${document.documentElement.scrollWidth})`);
-  const close = document.querySelector<HTMLElement>(".tb__win--close")!.getBoundingClientRect();
-  t.expect(close.right <= innerWidth + 1 && close.width > 0, "the close button is still in the window");
+  // A full window (many notes open) can take a moment to lay out again.
+  const closeInside = () => {
+    const close = document.querySelector<HTMLElement>(".tb__win--close")!.getBoundingClientRect();
+    return close.right <= innerWidth + 1 && close.width > 0;
+  };
+  await t.waitFor(() => closeInside() || null, 3000, `the close button still in the window (${document.querySelector(".tb__win--close")!.getBoundingClientRect().right} of ${innerWidth})`);
   const menuButton = [...document.querySelectorAll<HTMLElement>(".tb__item")].filter(visible).map((b) => b.textContent).join(",");
   t.log(`menu bar at 640 px: ${menuButton}`);
   await t.shot("row29-smallest");
+  } finally {
   // North-west corner back out to the first size and place.
   [x, y] = gripAt("se");
   await t.drag([x, y], [x + (start.x + start.width - (now.x + now.width)), y + (start.y + start.height - (now.y + now.height))]);
@@ -570,6 +587,7 @@ scenario("Row 29: the edge and corner grips resize the window; it stops at 640×
   await t.drag([x, y], [x - (now.x - start.x), y - (now.y - start.y)]);
   await sleep(600);
   now = await t.frame();
+  }
   t.expect(Math.abs(now.width - start.width) <= 3 && Math.abs(now.height - start.height) <= 3, `back to ${start.width}×${start.height} (${now.width}×${now.height})`);
   t.expect(Math.abs(now.x - start.x) <= 3 && Math.abs(now.y - start.y) <= 3, `back at (${start.x}, ${start.y}) (${now.x}, ${now.y})`);
 });

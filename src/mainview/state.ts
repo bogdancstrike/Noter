@@ -285,6 +285,16 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
 
 const sessions: Session[] = [newSession(emptyDoc(), null)];
 let activeSessionId = sessions[0]!.id;
+/** The notes that were in front before, most recent last: closing the front note goes back to the one before it. */
+let frontBefore: string[] = [];
+
+/** Puts the note `id` in front, remembering the one it replaces. */
+function bringToFront(id: string): void {
+  if (id === activeSessionId) return;
+  frontBefore = frontBefore.filter((entry) => entry !== activeSessionId && entry !== id);
+  frontBefore.push(activeSessionId);
+  activeSessionId = id;
+}
 
 /** The pages folded shut in the sidebar, for the note in front. */
 export function collapsedPages(): Set<string> {
@@ -1690,7 +1700,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter")
       already.dirty = false;
       already.past.length = 0;
       already.future.length = 0;
-      activeSessionId = already.id;
+      bringToFront(already.id);
       settleOpened();
       return already;
     }
@@ -1718,7 +1728,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter")
 
   const session = newSession(doc, path, format);
   sessions.splice(sessions.indexOf(current) + 1, 0, session);
-  activeSessionId = session.id;
+  bringToFront(session.id);
   settleOpened();
   return session;
 }
@@ -1762,7 +1772,7 @@ export const tabs = {
   select(id: string): void {
     if (sessions.some((session) => session.id === id)) navigated();
     if (id === activeSessionId || !sessions.some((session) => session.id === id)) return;
-    activeSessionId = id;
+    bringToFront(id);
     void refreshTitle();
     paint();
   },
@@ -1795,14 +1805,35 @@ export const tabs = {
     sessions.splice(at, 1);
     onClosed(session);
     if (!sessions.length) sessions.push(newSession(emptyDoc(), null));
+    frontBefore = frontBefore.filter((entry) => entry !== id && sessions.some((other) => other.id === entry));
     if (activeSessionId === id) {
-      activeSessionId = sessions[Math.min(at, sessions.length - 1)]!.id;
+      // Back to the note that was in front before this one (a note opened
+      // and closed again returns to where one was), else its neighbour.
+      activeSessionId = frontBefore.pop() ?? sessions[Math.min(at, sessions.length - 1)]!.id;
     }
     void refreshTitle();
     paint();
     return true;
   },
 };
+
+/**
+ * Closes every note but the one in front, unsaved ones too and without
+ * asking (their drafts go, as a discarded note's do). Only the end-to-end
+ * harness calls it (through `__noterCloseOthers`), so a long run does not
+ * pile up hundreds of notes from earlier scenarios. Returns how many went.
+ */
+export function closeOtherNotesQuietly(): number {
+  const keep = activeNote();
+  const gone = sessions.filter((session) => session !== keep);
+  sessions.splice(0, sessions.length, keep);
+  for (const session of gone) onClosed(session);
+  frontBefore = [];
+  void refreshTitle();
+  paint();
+  return gone.length;
+}
+(globalThis as { __noterCloseOthers?: () => number }).__noterCloseOthers = closeOtherNotesQuietly;
 
 /** Run after a document opens, so the shell can settle the view. */
 let onLoaded: () => void = () => {};
@@ -2026,7 +2057,8 @@ export const file = {
     onChange(activeNote()); // saved: its draft goes
     void refreshRecent();
     void refreshTitle();
-    paint("chrome");
+    // The explorer too: the note's row loses its unsaved dot and takes the file's name.
+    paint("chrome", "sidebar");
     toast(result.message, "ok");
     runHook("saved", () => docHooks.saved(activeNote()));
     return true;
@@ -2047,7 +2079,8 @@ export const file = {
     onChange(activeNote()); // saved: its draft goes
     void refreshRecent();
     void refreshTitle();
-    paint("chrome");
+    // The explorer too: the note's row loses its unsaved dot and takes the file's name.
+    paint("chrome", "sidebar");
     toast(result.message, "ok");
     runHook("saved", () => docHooks.saved(activeNote()));
     return true;

@@ -967,7 +967,9 @@ export function insertHereEntries(): MenuEntry[] {
 /** Every block the picker offers, for a menu (the menubar's Insert): put after the block in hand. */
 export function blockPickerMenuEntries(): MenuEntry[] {
   const id = state.blockId && currentPage().blocks.some((entry) => entry.id === state.blockId) ? state.blockId : null;
-  return blockPickerEntries({ afterId: id ?? currentPage().blocks.at(-1)?.id ?? null, replaceId: null, opened: openPicked, embed: insertEmbed }).map(
+  // On an empty line (the caret on it), the block takes that line's place,
+  // as "/" typed there does; `blocks.place` replaces only a blank paragraph.
+  return blockPickerEntries({ afterId: id ?? currentPage().blocks.at(-1)?.id ?? null, replaceId: id, opened: openPicked, embed: insertEmbed }).map(
     ({ preview, ...entry }) => (void preview, entry),
   );
 }
@@ -982,7 +984,7 @@ export function openBlockPicker(): void {
     (id && host.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"] .blk__add`)) ||
     host.querySelector<HTMLElement>(".sheet__add");
   if (!anchor) return;
-  insertMenu(anchor, id ?? currentPage().blocks.at(-1)?.id ?? null);
+  insertMenu(anchor, id ?? currentPage().blocks.at(-1)?.id ?? null, id);
 }
 
 function insertMenu(anchor: HTMLElement, afterId: string | null, replaceId: string | null = null): void {

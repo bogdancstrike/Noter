@@ -259,6 +259,10 @@ body {
      only one note is open, and an absent child must leave its row empty
      rather than shuffle everything below it up one. */
   grid-template-rows: var(--titlebar-h) auto 1fr var(--status-h);
+  /* One column the window's width, never wider: a row that asks for more
+     (a long tab bar, a full title bar) scrolls or shrinks inside it
+     rather than pushing the window's buttons past its edge. */
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -428,6 +432,9 @@ body.sidebar-hidden #sidebar {
 .tb__menu {
   display: flex;
   align-items: stretch;
+  /* The menus give way before the window's buttons do. */
+  min-width: 0;
+  overflow: hidden;
 }
 
 .tb__item {
@@ -493,6 +500,7 @@ body.sidebar-hidden #sidebar {
 
 .tb__controls {
   display: flex;
+  flex: none;
 }
 
 .tb__win {

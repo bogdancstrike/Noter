@@ -177,6 +177,16 @@ test("openGraph with refs but none given falls back to the note; scope and reach
   expect(seg("Scope", "This note").getAttribute("aria-pressed")).toBe("true");
 });
 
+test("Ctrl G after a graph made from chosen pages graphs the open note again, not those pages", async () => {
+  openGraph({ refs: [{ kind: "page", note: here(), pageId: "pgD" }], reach: 0, local: false, mode: "links" });
+  await loaded();
+  expect(seg("Scope", "Chosen").getAttribute("aria-pressed")).toBe("true");
+  closeGraph();
+  openGraph({ local: false });
+  await idle();
+  expect(seg("Scope", "This note").getAttribute("aria-pressed")).toBe("true");
+});
+
 test("communities colour the pages, with a key, and the count leaves out the notes", async () => {
   const id = (pageId: string) => refKey({ kind: "page", note: here(), pageId });
   openGraph({
@@ -257,6 +267,9 @@ test("Boards and plans: a board is a diamond tied to its page and to the pages i
   await idle();
   expect(JSON.parse(localStorage.getItem("noter.graph.prefs")!).blocks).toBe(true);
   expect(labels()).toContain("Tasks");
+  // The count above the graph counts it too.
+  const counted = () => [...graph().querySelectorAll(".graph__count")].map((el) => el.textContent ?? "").find((text) => /page/.test(text)) ?? "";
+  expect(counted()).toContain("1 board or drawing");
   // The key names the diamond.
   expect($("#graph-key-list").textContent).toContain("Board, plan or drawing");
   // Its menu.
@@ -289,6 +302,7 @@ test("Boards and plans: a board is a diamond tied to its page and to the pages i
   click(byText("Boards and plans", "label.graph__field", graph()).querySelector("input")!);
   await loaded();
   expect(labels()).not.toContain("Tasks");
+  expect(counted()).not.toContain("board");
   state.pageId = "pgA";
 });
 

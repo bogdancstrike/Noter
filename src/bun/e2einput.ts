@@ -299,7 +299,18 @@ export async function perform(request: InputRequest, frame: () => Frame): Promis
           await sleep(60);
         }
       }
-      await sleep(request.hold ?? 60);
+      // WebKitGTK answers drag motion one move at a time and can miss the
+      // last one: a hand never stops dead, so nudge a pixel and back while
+      // holding, and the page hears where the pointer ended. Sideways, so
+      // the nudge never crosses a row's top or bottom edge.
+      // Just before letting go, so a page that changed under a still
+      // pointer (a folded page opening) hears it again too.
+      const hold = request.hold ?? 60;
+      await sleep(Math.max(0, hold - 80));
+      for (const dx of [1, 0]) {
+        moveTo([toX + dx, toY]);
+        await sleep(40);
+      }
       button(1, false);
       break;
     }

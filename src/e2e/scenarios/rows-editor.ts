@@ -787,10 +787,13 @@ async function textMenuOn(t: T, field: HTMLElement, word: string): Promise<void>
 }
 
 scenario("Row 54: right-click on selected words: Highlight, Bold, Italic, Link to a page, Format ›, Cut, Copy, Paste, Delete, Search ›, Turn into ›, Block ›", async (t) => {
-  const field = await freshParagraph(t);
+  const first = await freshParagraph(t);
   await t.type("alpha bravo charlie delta echo foxtrot golf");
+  // Each change draws the block again: the field is looked up each time.
+  const live = () => all(".sheet .blk--paragraph [contenteditable]").find((el) => el.textContent?.includes("golf")) ?? first;
+  const field = { get innerHTML() { return live().innerHTML; }, querySelector: (q: string) => live().querySelector(q), querySelectorAll: (q: string) => live().querySelectorAll(q) };
   await sleep(200);
-  await textMenuOn(t, field, "alpha");
+  await textMenuOn(t, live(), "alpha");
   const labels = menuLabels(t);
   const order = ["Highlight", "Bold", "Italic", "Link to a page…", "Format", "Cut", "Copy", "Paste", "Delete", "Search for", "Turn into", "Block"];
   let last = -1;
@@ -803,13 +806,13 @@ scenario("Row 54: right-click on selected words: Highlight, Bold, Italic, Link t
   // Each one does its job.
   await chooseEntry(t, "Highlight");
   await t.waitFor(() => field.querySelector("mark")?.textContent === "alpha" || null, 2000, `alpha highlighted (${field.innerHTML})`);
-  await textMenuOn(t, field, "bravo");
+  await textMenuOn(t, live(), "bravo");
   await chooseEntry(t, "Bold");
   await t.waitFor(() => [...field.querySelectorAll("b, strong")].some((el) => el.textContent === "bravo") || null, 2000, `bravo bold (${field.innerHTML})`);
-  await textMenuOn(t, field, "charlie");
+  await textMenuOn(t, live(), "charlie");
   await chooseEntry(t, "Italic");
   await t.waitFor(() => [...field.querySelectorAll("i, em")].some((el) => el.textContent === "charlie") || null, 2000, `charlie italic (${field.innerHTML})`);
-  await textMenuOn(t, field, "delta");
+  await textMenuOn(t, live(), "delta");
   await chooseEntry(t, "Format");
   await chooseEntry(t, "Inline code");
   await t.waitFor(() => field.querySelector("code")?.textContent === "delta" || null, 2000, `delta as code (${field.innerHTML})`);

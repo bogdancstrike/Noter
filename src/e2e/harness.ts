@@ -217,7 +217,8 @@ export class T {
   async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number; slow?: boolean } = {}): Promise<void> {
     const a = Array.isArray(from) ? from : await this.centre(from);
     const b = Array.isArray(to) ? to : await this.centre(to);
-    await send("drag", { from: a, to: b, ...(options.hold ? { hold: options.hold } : {}), ...(options.slow ? { slow: true } : {}) });
+    // A beat over the target before letting go: GTK drops only where the page has answered the last move.
+    await send("drag", { from: a, to: b, hold: options.hold ?? 250, ...(options.slow ? { slow: true } : {}) });
   }
 
   /**
@@ -235,8 +236,12 @@ export class T {
   private async centre(target: string | Element): Promise<[number, number]> {
     const el = await this.waitFor(target);
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // Measured now and again after the scroll settles; a repaint that
+    // replaced the element meanwhile (its twin drawn in the same place)
+    // leaves the first measure, not the detached element's 0,0.
+    let rect = el.getBoundingClientRect();
     await sleep(30);
-    const rect = el.getBoundingClientRect();
+    if (el.isConnected) rect = el.getBoundingClientRect();
     return [rect.left + rect.width / 2, rect.top + rect.height / 2];
   }
 
@@ -300,6 +305,9 @@ export function scenario(name: string, run: (t: T) => Promise<void>): void {
   scenarios.push({ name, run });
 }
 
+/** More open notes than this and the harness closes the others before a scenario. */
+const OPEN_NOTES_KEPT = 12;
+
 /** Runs every registered scenario (or those whose name contains NOTER_E2E_ONLY), reporting each. */
 export async function runAll(only?: string): Promise<void> {
   const t = new T();
@@ -328,6 +336,16 @@ export async function runAll(only?: string): Promise<void> {
       t.restarted = true;
     } else {
       t.restarted = false;
+    }
+    // A long run piles up the notes earlier scenarios opened, and a window
+    // with a hundred open notes is not what a scenario means to test: past
+    // a handful, all but the note in front are closed (unsaved ones without
+    // asking) before the next scenario starts (task 89.1).
+    const closeOthers = (window as { __noterCloseOthers?: () => number }).__noterCloseOthers;
+    if (closeOthers && !t.restarted && document.querySelectorAll("#tabs [role=tab]").length > OPEN_NOTES_KEPT) {
+      const closed = closeOthers();
+      t.log(`closed ${closed} notes left open by earlier scenarios`);
+      await sleep(300);
     }
     const started = performance.now();
     try {

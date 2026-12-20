@@ -19,6 +19,7 @@ use noter_native::rpc::{MessageBox, OpenDialog};
 use serde_json::{json, Value};
 use std::io::BufRead;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::webview::PageLoadEvent;
@@ -95,11 +96,16 @@ pub fn start(app: &AppHandle) {
             inject(&app);
         });
     }
+    // Gives up after NOTER_E2E_TIMEOUT seconds of silence from the scenarios (no bundle ran, or one hangs);
+    // every request starts the wait again, as bun/e2e.ts's watchdog: the suite runs far longer than any silence.
     let limit = std::env::var("NOTER_E2E_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(900);
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(limit));
-        println!("E2E-DONE {{\"passed\":0,\"failed\":1,\"timeout\":true}}");
-        std::process::exit(2);
+    heard();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if now_secs().saturating_sub(LAST_HEARD.load(Ordering::Relaxed)) >= limit {
+            println!("E2E-DONE {{\"passed\":0,\"failed\":1,\"timeout\":true}}");
+            std::process::exit(2);
+        }
     });
     let app = app.clone();
     std::thread::spawn(move || {
@@ -115,6 +121,17 @@ pub fn start(app: &AppHandle) {
             ack(&app, id, error, answer.get("value"));
         }
     });
+}
+
+/// When the scenarios last sent a request (seconds since the epoch).
+static LAST_HEARD: AtomicU64 = AtomicU64::new(0);
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn heard() {
+    LAST_HEARD.store(now_secs(), Ordering::Relaxed);
 }
 
 /// Where the page is on screen (its top-left, and its size), for the driver's input.
@@ -141,6 +158,7 @@ pub fn handle_message(app: &AppHandle, msg: &str) -> bool {
         return false;
     }
     let Some(text) = msg.strip_prefix("E2E ") else { return false };
+    heard();
     let request: Value = match serde_json::from_str(text) {
         Ok(value) => value,
         Err(_) => {

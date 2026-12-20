@@ -87,7 +87,7 @@ Every move is one undo step (\`Ctrl Z\`).`,
 
 Files and folders of the vault are picked the same way (\`Ctrl\`- and \`Shift\`-click), and one selection can hold pages and files together.
 
-While things are selected, a bar at the foot of the sidebar says what ("3 pages, 1 file selected") and offers the actions that fit: for pages **Create a graph from them**, **Export…**, **Move into…** and **Delete…**; for files **Move into…**, **Copy the paths**, **Open** and **Delete…**; **More actions** has the rest (Show them in the graph view, Duplicate, Copy links, Clear the selection). Right-clicking a selected row gives the same menu, and so does the command palette's **Selection** group. \`Esc\` or the **×** ends the selection. Deleting files moves them to the Trash, after the same confirmation.`,
+While things are selected, a bar at the foot of the sidebar says what ("3 pages, 1 file selected") and offers the actions that fit: for pages **Knowledge graph from these**, **Create a graph from them**, **Export…** and **Delete…**; for files **Knowledge graph from these**, **Move into…** and **Delete…**; **More actions** has the rest (Move into… for pages, Show them in the graph view, Duplicate, Copy links, Clear the selection). Right-clicking a selected row gives the same menu, and so does the command palette's **Selection** group. \`Esc\` or the **×** ends the selection. Deleting files moves them to the Trash, after the same confirmation.`,
     },
     {
       id: "deleting",

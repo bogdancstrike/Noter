@@ -586,6 +586,19 @@ describe("Insert", () => {
     expect(currentPage().blocks.length).toBe(11);
   });
 
+  test("on an empty line the block takes its place; on a line with words it goes in under it", async () => {
+    const [a, empty] = await sheet(paragraph("Above the table"), paragraph(""));
+    state.blockId = empty!.id;
+    menuPath("Insert", "Table");
+    await settle();
+    expect(currentPage().blocks.map((b) => b.kind)).toEqual(["paragraph", "table"]);
+    expect(currentPage().blocks[0]!.id).toBe(a!.id);
+    state.blockId = a!.id;
+    menuPath("Insert", "Quote");
+    await settle();
+    expect(currentPage().blocks.map((b) => b.kind)).toEqual(["paragraph", "quote", "table"]);
+  });
+
   test("starter drawings and sequences are added with a word", async () => {
     await sheet(paragraph("A"));
     for (const [label, said] of [
@@ -966,5 +979,29 @@ describe("every menu entry is a palette command", () => {
     }
     expect(toasts().filter((t) => /failed|error/i.test(t))).toEqual([]);
     blockRange.clear(false);
+  });
+});
+
+describe("the web page's own menu and drops", () => {
+  test("a right-click where no menu of ours answers gets nothing, not WebKit's Back / Reload / Inspect menu; text fields keep theirs", () => {
+    const bare = document.createElement("div");
+    document.body.appendChild(bare);
+    const onBare = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    bare.dispatchEvent(onBare);
+    expect(onBare.defaultPrevented).toBe(true);
+    for (const field of [document.createElement("input"), document.createElement("textarea"), Object.assign(document.createElement("div"), { contentEditable: "true" })]) {
+      document.body.appendChild(field);
+      const onField = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      field.dispatchEvent(onField);
+      expect(onField.defaultPrevented).toBe(false);
+      field.remove();
+    }
+    bare.remove();
+  });
+
+  test("the window takes a drag's entering, as it takes its moving (WebKit asks dragenter where it is let go)", () => {
+    const enter = new Event("dragenter", { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
   });
 });

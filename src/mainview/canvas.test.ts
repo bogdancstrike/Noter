@@ -9,6 +9,7 @@ import { $, boot, key, settle } from "../../test/app";
 import {
   dblclick,
   down,
+  pressTwiceRedrawn,
   dragOn,
   drawn,
   hitOf,
@@ -517,6 +518,21 @@ test("double-clicking the empty page adds a box and names it; not with another t
   dblclick(scene(), 600, 600);
   expect(live().elements.length).toBe(1);
   state.dia.tool = "select";
+});
+
+test("a double-click whose first press redrew the scene (WebKit sends no dblclick then) still adds one box", async () => {
+  await openDiagram();
+  pressTwiceRedrawn(scene(), 300, 300);
+  await new Promise((done) => setTimeout(done, 5));
+  expect(live().elements.length).toBe(1);
+  expect(state.dia.editing).toBe(live().elements[0]!.id);
+  key("Escape", {}, inline());
+  // With the dblclick as well, still one box, not two.
+  pressTwiceRedrawn(scene(), 600, 300);
+  dblclick(scene(), 600, 300);
+  await new Promise((done) => setTimeout(done, 5));
+  expect(live().elements.length).toBe(2);
+  key("Escape", {}, inline());
 });
 
 /* ------------------------------------------------------------------ *

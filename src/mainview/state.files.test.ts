@@ -19,6 +19,7 @@ import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../te
 import {
   activeNote,
   allNotes,
+  closeOtherNotesQuietly,
   canUndo,
   edit,
   file,
@@ -145,6 +146,43 @@ test("closing a tab: a clean one goes at once, the last leaves a blank note, an 
   expect(tabs.list()[0]).not.toBe(a);
   expect(state.doc.title).toBe("Untitled note");
   setClosedHook(() => {});
+});
+
+test("closing the note in front goes back to the note that was in front before it, not its neighbour", async () => {
+  const a = open("A");
+  const b = open("B");
+  const c = open("C"); // A, B, C; C opened from B
+  tabs.select(a.id);
+  const d = open("D"); // right after A: A, D, B, C
+  expect(tabs.list()).toEqual([a, d, b, c]);
+  expect(await tabs.close(d.id)).toBe(true);
+  expect(tabs.activeId()).toBe(a.id); // where one was, not B beside it
+  tabs.select(c.id);
+  tabs.select(b.id);
+  expect(await tabs.close(b.id)).toBe(true);
+  expect(tabs.activeId()).toBe(c.id);
+  expect(await tabs.close(c.id)).toBe(true);
+  expect(tabs.activeId()).toBe(a.id); // B, the one before C, is gone: the one before that
+  await closeAll();
+});
+
+test("the end-to-end harness's quiet close keeps only the note in front, asking nothing", async () => {
+  const closed: Session[] = [];
+  setClosedHook((n) => closed.push(n));
+  const a = open("A");
+  touch();
+  const b = open("B");
+  const c = open("C");
+  tabs.select(b.id);
+  const asked = backend.callsTo("confirmDiscard").length;
+  expect(closeOtherNotesQuietly()).toBe(2);
+  expect(tabs.list()).toEqual([b]);
+  expect(tabs.activeId()).toBe(b.id);
+  expect(closed).toEqual([a, c]);
+  expect(backend.callsTo("confirmDiscard").length).toBe(asked);
+  expect((globalThis as { __noterCloseOthers?: unknown }).__noterCloseOthers).toBe(closeOtherNotesQuietly);
+  setClosedHook(() => {});
+  await closeAll();
 });
 
 test("closing a dirty tab asks first: cancel keeps it, discard closes it, save writes it", async () => {
