@@ -35,8 +35,9 @@ mod index_tests;
 mod markdown;
 mod note;
 mod render;
-mod site;
 mod kb;
+// The back end's RPC handlers (src/rpc): the Tauri app's, and the parity tests' through Node-API.
+pub mod rpc;
 #[cfg(test)]
 mod kb_tests;
 // The knowledge base's content relations: unlinked mentions and related pages (kbtext.rs).

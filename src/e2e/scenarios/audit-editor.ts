@@ -968,7 +968,6 @@ const SLASH_KINDS: [string, string][] = [
   ["contents", "contents"],
   ["cover", "cover"],
   ["graph", "graph"],
-  ["analytics", "analytics"],
 ];
 
 for (const [query, kind] of SLASH_KINDS) {

@@ -10,7 +10,7 @@
  *   bun scripts/bench-graph.ts --sim           only the physics
  *   --notes 2000,100000   the vault sizes; --engine script|native   one link engine (memory is then its own)
  */
-import { buildWorkspace, compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceActivity, workspaceGraph, workspaceStats, type NoteEntry, type PageEntry, type PageLink } from "../src/shared/workspaceindex";
+import { buildWorkspace, compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceGraph, type NoteEntry, type PageEntry, type PageLink } from "../src/shared/workspaceindex";
 import { ForceSim, type SimLink } from "../src/shared/forcesim";
 
 /** `notes` synthetic note entries, 3 pages each, ~8 links per page (wiki, page, file, mention), tags, dates. */
@@ -62,9 +62,7 @@ export function syntheticEntries(notes: number, seed = 1): NoteEntry[] {
         links,
         mentions,
         embeds,
-        threads: { open: 0, resolved: 0 },
         features: rand() < 0.1 ? [{ blockId: `b${p}_m`, kind: "board", title: "Board", items: 3 }] : [],
-        words: 100 + pick(900),
         created: day,
         updated: day,
         createdFrom: dated ? "property" : "file",
@@ -119,8 +117,6 @@ async function benchIndex(notes: number, engine: "script" | "native"): Promise<v
   time("  JSON.stringify of it", () => JSON.stringify(gAll), 3);
   time("workspaceGraph (one note, depth 2)", () => workspaceGraph(ws, { refs: [{ kind: "note", note: entries[5]!.note }], depth: 2 }));
   time("workspaceGraph (vault, blocks)", () => workspaceGraph(ws, { refs: [], blocks: true }), 3);
-  time("workspaceStats (vault)", () => workspaceStats(ws, { refs: [] }));
-  time("workspaceActivity (vault)", () => workspaceActivity(ws, {}));
   // As the workspaceOccurrences handler does: every note linking to the target, its links resolved.
   const target = entries[3]!.pages[0]!;
   const targetId = pageNodeId(target.note, target.pageId);

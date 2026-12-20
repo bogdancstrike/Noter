@@ -8,8 +8,8 @@ This document is the contract every feature builds on. A feature that keeps its 
 
 ```
           ┌──────────────────────────── surfaces ─────────────────────────────┐
-          │ Explorer · Editor · Graph · Search results · Base/Board · Analytics │
-          │ · Backlinks · Command palette · Split panes · Hover preview         │
+          │ Explorer · Editor · Graph · Search results · Base/Board · Backlinks │
+          │ · Command palette · Split panes · Hover preview                     │
           └──────┬───────────────┬───────────────┬───────────────┬──────────┘
                  │ refs          │ select        │ actions       │ reveal
           ┌──────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐
@@ -68,7 +68,7 @@ interface Action {
 - **Surfaces never hand-build their action lists.** Each asks `actionsFor(ctx)`, which returns the right-click menu, the selection bar, the command palette group "Selection" and the graph node menu, all grouped and ordered the same way.
 - **Core actions:**
   - **Open:** Open, Open to the side (split view), Reveal in explorer.
-  - **Create:** Knowledge graph from these, Analytics for these, Board from these.
+  - **Create:** Knowledge graph from these, Board from these.
   - **Organise:** Move into…, Duplicate, Rename, Tag…
   - **Share:** Export…, Copy link(s).
   - **Danger:** Delete…, always confirmed.
@@ -80,16 +80,16 @@ interface Action {
   - opens the note (a tab), selects the page, scrolls the block into view and flashes it;
   - with `highlight`, marks the matching text, using a CSS Custom Highlight (`::highlight(noter-reveal)`) with a `<mark>` fallback, until the next click or Esc;
   - with several matches, also shows a small "1 of N ↑↓" chip.
-- **Used by:** graph nodes ("show me the files and highlight the text"), search results, backlinks, unlinked mentions, analytics drill-downs, the hover preview's "Open", board cards and the sidebar outline. `navigate.ts goTo` becomes a thin wrapper of `reveal`.
+- **Used by:** graph nodes ("show me the files and highlight the text"), search results, backlinks, unlinked mentions, the hover preview's "Open", board cards and the sidebar outline. `navigate.ts goTo` becomes a thin wrapper of `reveal`.
 
 ### 5. Workspace index — the vault-wide model
 
 - **Where:** `src/bun/library.ts` grows into it; the shared shapes go in `src/shared/workspaceindex.ts`.
-- **What it holds:** for every note in the vault (and every open note, from the view's live copy), per page: title, directory path, tags, properties, headings, outgoing links, mentions and embeds, word count, and created and updated dates. Per file, it also holds the mtime. It is the existing search index, grown sideways.
+- **What it holds:** for every note in the vault (and every open note, from the view's live copy), per page: title, directory path, tags, properties, headings, outgoing links, mentions and embeds, and created and updated dates. Per file, it also holds the mtime. It is the existing search index, grown sideways.
 - **Updates:** incremental, keyed by path, mtime and size. Open notes push their live state on change, debounced.
 - **Reading files:** changed Markdown files are read natively (`native/src/markdown/`, Rust, on every core, in ~15 ms batches) into exactly the records the TypeScript pipeline makes (`markdownToPages` → `docUnits` → `indexNote`; held to it by `src/bun/nativemarkdown.test.ts`); script reads them without the module or with `NOTER_NATIVE=0`. `.noter.html` notes are read a batch at a time by the Rust note reader (`native/src/note/`, `src/bun/notenative.ts`: the same document as `fromHtml`, held to it by `src/bun/notenative.test.ts`; what it declines is read with `fromHtml`), their search units and entries then made in script. The walk, the stats and the 256 cache shards yield, so a 100,000-note vault keeps the app responsive.
-- **RPCs:** `workspaceGraph({ refs, mode, depth, tags?, tree?, maxNodes? })`, `workspaceStats({ refs, from?, to?, top? })`, `workspaceActivity({ from?, to?, refs? })`, `workspaceOccurrences({ target, scope?, text?, limit? })` and `workspaceUpdate({ note, doc, open? })` (the view's push), plus search, which already exists. Dates: a page's `created`/`updated` (or `date`, `modified`…) property, else the file's mtime (`createdFrom`/`updatedFrom` say which).
-- **Consumers:** search, the graph (every note, not just the open one), backlinks across notes, analytics, the hover preview and the explorer's counts.
+- **RPCs:** `workspaceGraph({ refs, mode, depth, tags?, tree?, maxNodes? })`, `workspaceOccurrences({ target, scope?, text?, limit? })` and `workspaceUpdate({ note, doc, open? })` (the view's push), plus search, which already exists. Dates: a page's `created`/`updated` (or `date`, `modified`…) property, else the file's mtime (`createdFrom`/`updatedFrom` say which).
+- **Consumers:** search, the graph (every note, not just the open one), backlinks across notes, the hover preview and the explorer's counts.
 
 ### 6. One explorer (`src/mainview/vaultview.ts`, replaces the Pages/Files tabs)
 
@@ -105,17 +105,16 @@ interface Action {
 2. Right-click, then **Knowledge graph from these**. The graph opens, built from the workspace index across all four: their pages, links, mentions and tags.
 3. Type in the graph's Find box. Nodes filter and highlight, and Enter cycles through them.
 4. Click a node. The note opens in the side pane (split view) at that page, with the text that links to or mentions the clicked node highlighted. A "where it appears" list steps through every place.
-5. Shift-click more nodes, then use the same right-click actions: Export, Board from these, Analytics for these.
-6. **Analytics for these** shows the same selection's stats; clicking any chart element reveals the pages behind it.
+5. Shift-click more nodes, then use the same right-click actions: Export, Board from these.
+6. *(Analytics for these, the selection's stats, was removed in 143.)*
 
 ### As implemented (P0-4)
 
-- **Steps 1–2.** `src/mainview/analyticsactions.ts` registers **Knowledge graph from these** (`analytics.knowledge-graph`, primary in the selection bar) and **Analytics for these** (`analytics.for`) for any selection, and starts `startWorkspaceSync()`. The first calls `openGraph({ refs })`.
+- **Steps 1–2.** `src/mainview/graphactions.ts` registers **Knowledge graph from these** (`graph.from-these`, primary in the selection bar) for any selection, and starts `startWorkspaceSync()`. It calls `openGraph({ refs })`.
 - **The graph's scope.** A Scope control in the graph's bar: **This note** (the open note, drawn from the document as before), **Vault** (every note) and **Chosen** (the refs it was opened with, plus pages within **Reach** links, 0–3). Vault and Chosen read `workspaceGraph` and map it onto the simulation with `indexedGraphData` (`src/shared/graphinput.ts`, pure and tested): colour by note, pages outside the chosen ones dimmer, the filters (orphans, words, hidden, local) on top.
 - **Step 3.** Find matches titles at once and, after a short pause, page text through `workspaceSearch` (Bun side, `src/shared/workspacequery.ts`); everything else dims. Enter and Shift Enter step through the matches and centre each.
 - **Step 4.** A click on a page node goes through one function, `revealNode`: the graph docks to the left half and `reveal(ref, { pane: "side", highlight })` opens the page in the right pane, highlighting the Find term (else the page title). The **Where it's mentioned** panel lists `workspaceOccurrences` grouped by note › page, with the matched text marked; a click reveals that block with it highlighted. Esc closes the panel, then undocks, then closes the graph.
-- **Step 5.** Node picks go to the Selection (`from: "graph"`); a node's or the picks' right-click menu ends with `actionsFor` (**More actions**), so Export, Analytics for these and the rest are there.
-- **Step 6.** `src/mainview/analyticsview.ts`: Overview, Activity, Network and Health for the vault or the chosen refs (a chip says which). Every list item reveals its page, a week's bar lists its pages, a tag filters the dashboard, Health's **Select all** fills the Selection, and Network's **Show in graph** opens the graph with those pages coloured by cluster.
+- **Step 5.** Node picks go to the Selection (`from: "graph"`); a node's or the picks' right-click menu ends with `actionsFor` (**More actions**), so Export and the rest are there.
 
 ## Integration matrix
 
@@ -126,7 +125,7 @@ island there; **n/a** means the column does not apply. Columns:
 - **(a) Selection:** what you pick goes into the one Selection.
 - **(b) Actions:** its right-click menu offers `actionsFor()`.
 - **(c) Reveal:** it opens things through `reveal()`, at the exact place and highlighted.
-- **(d) Index:** its content is in the workspace index, so search, the graph, backlinks and analytics see it.
+- **(d) Index:** its content is in the workspace index, so search, the graph and backlinks see it.
 - **(e) Links:** `[[links]]`, @mentions and embeds work to it and from it.
 - **(f) Palette:** its main actions are in the command palette.
 
@@ -142,12 +141,11 @@ the state after it, joined by **→**.
 | Diagram studio (`studio*.ts`, `studioitems.ts`) | No → **Yes**: shapes and labelled connectors are items (`noun: "shape"`); two or more picked shapes are copied into the Selection (`from: "studio"`) and back | No → **Yes**: `platformMenu` around the shape and connector menus (shared verbs, then the studio's own, Delete last) | n/a → **Yes**: Reveal on a shape opens the studio with it picked and centred (`registerItemReveal("diagram")`) | Partly → **Yes**: labels are searchable; links are filed under their shape | Partly → **Yes**: `[[links]]` and @Title in labels count; **Open linked page** | Partly → **Yes**: Insert, Export › SVG, **Go to a card, task or shape…** |
 | Drawing / Excalidraw canvas pages (`canvasview/`, `canvaspage.ts`) | No → **Yes**: text, frames and linked elements are items (`noun: "element"`); the iframe reports picks (`pick` message) and two or more go into the Selection (`from: "drawing"`) | No → **Yes**: the drawing's menu has **Actions for the selection…** (`platformMenu` over the frame) | Partly → **Yes**: Reveal on an element opens the drawing with it selected and scrolled to (`reveal` message) | Partly → **Yes**: text is searchable; an element's text and link are indexed under it | No → **Yes**: `[[links]]` and @Title in text, and `[[…]]` as an element's link | Partly → **Yes**: a new page of that kind, Insert, **Go to a card, task or shape…** |
 | Knowledge graph (`graphview.ts`) | Yes | Yes: `platformMenu` with the graph's own Open, Show local graph and Copy link in the shared slots | Yes (side pane, highlight) | Yes | Yes: tag nodes, links and mentions; links from cards, tasks, shapes and elements → plus **Boards and plans** (Display › Filters): each board, plan, diagram and drawing is a ◆ node joined to its page and to the pages its items link to (`addBlockNodes`, also in "This note") | Yes |
-| Analytics (`analyticsview.ts`) | Yes (Health › Select all) → **Yes**: every page row picks with Ctrl or Shift click (`wirePick`) | Partly → **Yes**: every page row has the shared menu | Yes | Yes → plus open comment threads per page | n/a | Yes |
-| Review comments (`commentsview.ts`) | No: a thread is a block ref with a range | Its own thread menu (right for it) | Yes (**Go to a comment…**) → plus a Find in notes hit or an Analytics row opens the thread (`showThreadsAt`) | No → **Yes**: remarks are search units (`kind: "comment"`), `threads` counts are in the index, and Analytics shows **Open comments** | No → **Partly**: `[[links]]` in remarks count, on the anchored block | Yes |
+| Review comments (`commentsview.ts`) | No: a thread is a block ref with a range | Its own thread menu (right for it) | Yes (**Go to a comment…**) → plus a Find in notes hit opens the thread (`showThreadsAt`) | No → **Yes**: remarks are search units (`kind: "comment"`) | No → **Partly**: `[[links]]` in remarks count, on the anchored block | Yes |
 | Find in notes and Replace (`findinnotes.ts`, `replaceacross.ts`) | No → **Yes**: Ctrl or Shift click picks a result's page (`wirePick`) | No → **Yes**: right-click a result for the shared menu | Yes | Yes → also finds comments and card descriptions → **Replace edits review comments too** (`replaceableFields`, same preview and undo) | n/a | Yes |
 | Backlinks and mentions (`pageheader.ts`) | No → **Yes** for rows from other notes and for items | No → **Yes** for rows from other notes and for items | Yes → a link in a card reveals that card | This note only → **plus "Linked from … in other notes"** from the index (`workspaceOccurrences`) → **plus the cards, tasks, shapes and elements of this note that link or @mention the page** (`itemBacklinks`), each revealing the item | Yes | n/a |
 | Split view (`splitview.ts`) | n/a | Its own tab menu; **Open to the side** is a core action, now offered on cards, tasks, base rows and backlinks too | Yes (`pane: "side"`) | n/a | n/a | Yes (`split.right`, View › Split view) |
-| Export presets and publishing | n/a | Yes (`core.export`, `export.publish-site`) → **Export… on pages and notes of any note**, open or only on disk (`exportNotesDialog`, `pagesFromNotes`); **Export the card… / task…**; **Export the shapes… / elements…** (a picture of just them with Markdown beside it) | n/a | n/a | n/a | Yes |
+| Export presets | n/a | Yes (`core.export`) → **Export… on pages and notes of any note**, open or only on disk (`exportNotesDialog`, `pagesFromNotes`); **Export the card… / task…**; **Export the shapes… / elements…** (a picture of just them with Markdown beside it) | n/a | n/a | n/a | Yes |
 | Templates | n/a | No → **Yes**: a gallery card's right-click menu (Create from it, a saved template's file actions, Remove); **Apply template…** on one or many pages (`page.apply-template`) | n/a | n/a | n/a | Yes (`note.template`) |
 | Command palette | Yes (the "Selection" group) | Yes | Yes (`go.*`) | Yes | n/a | n/a |
 | Hover preview | No | No → **Yes**: right-click (or "⋯") for the shared menu of the page, block or note shown | Yes | n/a | Yes | n/a |
@@ -184,10 +182,9 @@ the state after it, joined by **→**.
   - Base table rows and cards (`baseview.ts`).
   - The planner's task menus (`plannermenus.ts`).
   - Comment hits in Find in notes (`findinnotes.ts`).
-  - **Open comments** in Analytics › Overview (`analyticsview.ts`).
   - Backlinks from other notes (`pageheader.ts`).
 - **Tests:**
-  - `src/shared/integration.test.ts`: item refs, `blockItems`, links in cards, tasks and comments, thread counts, occurrences with items, and comment and description search.
+  - `src/shared/integration.test.ts`: item refs, `blockItems`, links in cards, tasks and comments, occurrences with items, and comment and description search.
   - `src/mainview/actions.test.ts`: which actions apply to cards and tasks.
 
 ### What integration pass 2 added
@@ -198,7 +195,7 @@ the state after it, joined by **→**.
 - **In-note item backlinks**: `itemBacklinks(doc, note, pageId)` lists the items of a note that link to one of its pages; the page's **Linked from** shows them, each revealing the item.
 - **Picks mirrored into the Selection**: the planner (`syncPlanPick`), the studio (`syncStudioPick`) and drawings (`onPick`) copy two or more picks (the planner also one Ctrl pick) into the Selection, and clear it again when the pick collapses; a Selection of their items picks them back. One click on a task or shape stays local, so moving the cursor never takes over the app-wide Selection.
 - **Reveal at a shape or element**: `registerItemReveal("diagram")` (`studioitems.ts`) and `registerItemReveal("canvas")` (`canvaspage.ts`, the iframe's `reveal` message).
-- **Rows like explorer rows**: Find in notes results and Analytics page rows use `wirePick`.
+- **Rows like explorer rows**: Find in notes results use `wirePick`.
 - **Replace across notes edits comments**, with the same preview and one undo.
 - **Export on pages of any note**: `CoreOps.exportRefs`; each note is read from its tab or from disk (`readForImport`) and its pages put together (`pagesFromNotes`: one note as is, several under a directory each).
 - **The selection bar names items**: "2 cards, 1 task" (`describePicks`).
@@ -262,5 +259,5 @@ every surface: count ("2 cards, 1 page"), the ranked actions, More, Done.
 | P0-1 | ItemRef, Selection, Actions, Reveal (with highlight). Migrate sidebar and Files multi-select, graph node click, search results, backlinks, outline click, board cards | Every right-click menu and the selection bar come from `actionsFor`; every "open" goes through `reveal`; tests pass. **Built** (`shared/itemref.ts`, `shared/occurrences.ts`, `selection.ts`, `actions.ts`, `reveal.ts`, `platform.ts`); explorer selection and menus, the palette's "Selection" group, outline, Find in Notes, backlinks, mentions, embeds and `goTo` migrated; plugin `registerAction`. Left: the graph's `openNode` seam and node picks (graph agent), board cards' picks (they open through `goTo` already) |
 | P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index. **Index built** (`shared/workspaceindex.ts`, `bun/workspace.ts`, `bun/workspacerpc.ts`, `mainview/workspace.ts`; tests pass; 500 notes: about 300 ms cold, under 1 ms warm, a graph 3–50 ms). Search reads it; the graph view, backlinks across notes and `startWorkspaceSync()` at start-up are wired in P0-4 |
 | P0-3 | One explorer (Pages + Files merged) | One tree, no tabs; every row an ItemRef; drag and drop between notes. **Built in `vaultview.ts`** (one tree, no tabs, "Open notes", the open note's page tree under its row, one filter, rows as ItemRefs). Left: pages of notes not in front (needs P0-2's index), dropping a page onto another note |
-| P0-4 | The flagship flow end to end, plus Analytics on the same services | The six steps above pass in the preview and the app. **Built** (see "As implemented" above; `graphview.ts`, `analyticsview.ts`, `analyticscharts.ts`, `analyticsactions.ts`; pure and tested: `shared/graphinput.ts`, `shared/netinsights.ts`, `shared/chartgeom.ts`, `shared/vaulthealth.ts`, `shared/workspacequery.ts`; RPCs `workspacePages` and `workspaceSearch`). Checked in the browser preview; not yet in the packaged app. No 3D view |
+| P0-4 | The flagship flow end to end, plus Analytics on the same services | The six steps above pass in the preview and the app. **Built** (see "As implemented" above; `graphview.ts`, `graphactions.ts`; pure and tested: `shared/graphinput.ts`, `shared/workspacequery.ts`; RPCs `workspacePages` and `workspaceSearch`). Analytics was removed in 143. Checked in the browser preview; not yet in the packaged app. No 3D view |
 | P0-5 | Integration pass (TASKS row 90): cards, tasks, shapes, drawing elements and comments become platform content | See "Integration matrix", "Menus" and "What remains" above. **Built** (passes 1 and 2); checked in the real app by the `Platform:` e2e scenarios |

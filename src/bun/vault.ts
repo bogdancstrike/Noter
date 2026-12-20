@@ -43,6 +43,7 @@ import { toHtml } from "../shared/serialize";
 import { DOC_VERSION, type Block, type DocPage, type NoterDoc, type VaultListing, type VaultNode } from "../shared/types";
 import { imageExtensions, readImage, rememberRecent } from "./files";
 import { readNotePath } from "./notenative";
+import { nativeFunction } from "./native";
 import { entriesInOrder, NAME_ORDER, SCAN_ALL, SCAN_LIST, scanFolder, STAT_DIR, STAT_FILE, STAT_NONE, TYPE_DIR, TYPE_FILE, TYPE_LINK, type FolderScan } from "./vaultwalk";
 
 /* ------------------------------------------------------------------ *
@@ -330,6 +331,39 @@ function takeKind(page: DocPage): string {
  * note: folders → directory pages, files → pages, in the explorer's
  * order (folders first, then by name).
  */
+/**
+ * The vault's Markdown files read natively (native/src/markdown/import.rs),
+ * on every core, before the walk: each file's page as JSON under the title
+ * the walk gives a note (its file name), or "" where the script reads it
+ * (pictures, embeds, anything the native reader leaves to it). Null
+ * without the module.
+ */
+function nativeImportPages(root: string, scan: FolderScan | null): Map<string, { title: string; json: string }> | null {
+  const read = nativeFunction<(paths: string[], titles: string[]) => string[]>("readMarkdownPages");
+  if (!read) return null;
+  const list = scan ? scannedLister(scan, root) : scriptLister();
+  const paths: string[] = [];
+  const titles: string[] = [];
+  const visit = (dir: string) => {
+    const listed = list(dir);
+    if (!listed) return;
+    for (const name of listed.names) {
+      if (listed.dirs.has(name)) visit(join(dir, name));
+      else if (isMarkdownPath(name)) {
+        paths.push(join(dir, name));
+        titles.push(stem(name));
+      }
+    }
+  };
+  visit(root);
+  const pages = read(paths, titles);
+  const out = new Map<string, { title: string; json: string }>();
+  paths.forEach((path, i) => {
+    if (pages[i]) out.set(path, { title: titles[i]!, json: pages[i]! });
+  });
+  return out;
+}
+
 export function readVaultFolder(path: string): { doc: NoterDoc; stats: VaultReadStats } {
   const root = resolve(path);
   const scan = scanFolder(root, SCAN_ALL);
@@ -337,9 +371,12 @@ export function readVaultFolder(path: string): { doc: NoterDoc; stats: VaultRead
   const stats: VaultReadStats = { pages: 0, folders: 0, pictures: 0, missing: 0, unresolved: 0, skippedFiles: 0 };
   let files = 0;
   const list = scan ? scannedLister(scan, root) : scriptLister();
+  const native = nativeImportPages(root, scan);
 
   // A file that cannot be read (a dangling link, no permission) is counted, not fatal.
   const readablePage = (path: string, title: string): DocPage | null => {
+    const read = native?.get(path);
+    if (read && read.title === title) return JSON.parse(read.json) as DocPage;
     try {
       return markdownPage(path, title, index);
     } catch {

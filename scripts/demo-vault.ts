@@ -297,13 +297,53 @@ function projectNote(now: Date, people: People): Project {
       "Superseded by an asynchronous score with a hold window.", `See ${link(checkoutHld)}.`),
   ];
 
-  /* Overview ------------------------------------------------------- */
+  /* ADR-004, written out: the README's first picture -------------- */
+  {
+    const vault = adrs[3]!;
+    const context = paragraph("Today the checkout API receives full card numbers. That puts every service, log and backup that touches them in PCI DSS scope: a yearly audit of the whole platform, and the risk that one stray log line leaks a card.");
+    const decision = paragraph(`Use the provider's <b>hosted fields</b>: the card form is served by the provider inside our page, the shopper's card goes straight to them, and we keep only a <code>card_token</code>. Refunds and repeat payments use the token. Owner ${team(people.maya)}.`);
+    const flow = code(`sequenceDiagram
+  participant S as Shopper
+  participant W as Checkout web
+  participant P as Card provider
+  participant A as Checkout API
+  S->>W: Enter card in hosted fields
+  W->>P: Card number (never touches us)
+  P-->>W: card_token
+  W->>A: Pay with card_token
+  A->>P: Authorise token
+  P-->>A: approved`, "mermaid");
+    (flow as { hideSource?: boolean }).hideSource = true;
+    const options = list("bullet", ["<b>Hosted fields from the provider</b>: chosen, smallest PCI scope", "Our own vault: full control, PCI level 1 audits every year", "Redirect to the provider's page: simplest, but shoppers leave the checkout"]);
+    vault.blocks = [
+      heading("Context", 2),
+      context,
+      heading("Decision", 2),
+      decision,
+      heading("How a card flows", 3),
+      flow,
+      heading("Options considered", 2),
+      options,
+      heading("Consequences", 2),
+      rows([["Impact", "Consequence"], [tag("Good", "green"), "PCI scope shrinks to the checkout page (SAQ A)"], [tag("Bad", "red"), "Wallets wait for the provider's hosted fields"], [tag("Neutral", "grey"), "Card data migration with the provider's import tool"]]),
+      paragraph(`Raised in ${noteLink(PROJECT_FILE, REVIEW_FILE, null, "the architecture review")}. Related: ${link(adrs[0]!)}, ${link(checkoutHld)}. #pci`),
+    ];
+    comment(vault, context, "a yearly audit of the whole platform", [
+      ["Jonas Berg", "Do we have the auditor's quote? It would make the cost argument concrete.", daysAgo(now, 2, 10)],
+      ["Maya Chen", "About 40k a year for the full platform, under 5k for SAQ A. Adding it to the appendix.", daysAgo(now, 2, 13)],
+    ]);
+    comment(vault, decision, "hosted fields", [
+      ["Tomás Ortega", "Hosted fields add ~120 ms to the first render. Still inside the 300 ms budget, but worth a load test.", daysAgo(now, 1, 15)],
+    ]);
+  }
+
+  /* Overview ------------------------------------------------------- */  /* Overview ------------------------------------------------------- */
   const goals = paragraph(`Replace the legacy payment gateway with a platform we own: one ${link(checkout)} that takes cards and wallets, a double-entry ${link(ledger)}, and payouts to merchants. Owner ${team(people.maya)}; architecture ${team(people.tomas)}. #payments #roadmap`);
   overview.blocks = [
     goals,
     heading("Status", 2),
     rows([
-      ["Area", "Owner", "Status", "Next"],
+      ["Workstream", "Owner", "Status", "Next"],
       [link(checkout), "Tomás", tag("On track", "green"), link(checkoutHld)],
       [link(ledger), "Priya", tag("At risk", "orange"), link(recon)],
       [link(testPlan), "Jonas", tag("In progress", "blue"), link(board)],
@@ -330,15 +370,6 @@ function projectNote(now: Date, people: People): Project {
     })(),
     quote("If a customer presses Pay twice, they pay once. Everything else follows from that.", "Tomás, kickoff"),
   ];
-
-  // Review threads on the overview's goals: the README's first picture shows them beside the page.
-  comment(overview, goals, "cards and wallets", [
-    ["Jonas Berg", "Wallets in 1.4 or 1.5? The BRD still says 1.4.", daysAgo(now, 1, 10)],
-    ["Maya Chen", "1.5, after the provider's hosted fields. Updating the BRD today.", daysAgo(now, 1, 12)],
-  ]);
-  comment(overview, goals, "payouts to merchants", [
-    ["Priya Nair", "Daily payouts need the ledger migration first: see the Reconciliation runbook.", daysAgo(now, 1, 16)],
-  ]);
 
   // Filled in after the HLD, so the embed can point at its quality table.
 

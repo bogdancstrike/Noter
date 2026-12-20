@@ -37,7 +37,7 @@
 
 ---
 
-![Noter with the Payments platform project open: the explorer on the left (vault folders, the open note's directories, pages and the page's headings); the overview page in the middle with links to other pages, @mentions, #tags, a status table with coloured tags and a milestone timeline; review comments on the right, each anchored to the highlighted words it is about](docs/screenshots/hero.png)
+![An architecture decision record being written in Noter: the explorer on the left with the project's folders, its ADR pages and this page's sections; the ADR in the middle with its Context and Decision paragraphs, words under review highlighted, an @mention, inline code and a sequence diagram drawn from Mermaid; the review comments on the right, each beside the words it is about](docs/screenshots/hero.png)
 
 ## Why Noter
 
@@ -68,8 +68,8 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | Page editor: properties, C4 model, Mermaid | Explorer: folders › notes › pages › headings |
 | --- | --- |
 | [![Checkout HLD page with typed properties (type, status, owner, version, tags) and a C4 container diagram drawn from Structurizr DSL](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![The explorer tree: vault folders, the Payments platform note unfolded into its directories, pages and the open page's headings](docs/screenshots/explorer.png)](docs/screenshots/explorer.png) |
-| **Knowledge graph with "Where it's mentioned"** | **Analytics: overview** |
-| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![Analytics overview: notes, pages, words, links and tags with trends, and charts of words over time and top tags](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) |
+| **Knowledge graph with "Where it's mentioned"** | **Base: every ADR by status** |
+| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
 | **Kanban board** | **Planner: Gantt chart** |
 | [![Release 1.4 board with four columns, labelled cards, deadlines and subtask progress](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![The planner with a task sheet and Gantt chart: phases, links, progress and a milestone](docs/screenshots/planner-gantt.png)](docs/screenshots/planner-gantt.png) |
 | **Diagram studio** | **Drawing page (Excalidraw)** |
@@ -84,7 +84,7 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | [![Settings, Export: a preset's theme, paper, fonts, cover and header with a live preview of the cover and a page](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The offline documentation: chapters on the left, a chapter with sections and pictures on the right](docs/screenshots/documentation.png)](docs/screenshots/documentation.png) |
 
 **Light and dark.** System, Light or Dark (View › Theme); the page, the
-graph, boards, Analytics, the studio and drawings all follow.
+graph, boards, the studio and drawings all follow.
 
 | Light | Dark |
 | --- | --- |
@@ -93,8 +93,6 @@ graph, boards, Analytics, the studio and drawings all follow.
 | [![Kanban board in the light theme](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![Kanban board in the dark theme](docs/screenshots/dark-kanban.png)](docs/screenshots/dark-kanban.png) |
 | **Light** | **Dark** |
 | [![Knowledge graph of the note in the light theme](docs/screenshots/graph-note.png)](docs/screenshots/graph-note.png) | [![Knowledge graph in the dark theme](docs/screenshots/dark-graph.png)](docs/screenshots/dark-graph.png) |
-| **Light** | **Dark** |
-| [![Analytics overview in the light theme](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics overview in the dark theme](docs/screenshots/dark-analytics.png)](docs/screenshots/dark-analytics.png) |
 | **Light** | **Dark** |
 | [![Diagram studio in the light theme](docs/screenshots/diagram-studio.png)](docs/screenshots/diagram-studio.png) | [![Diagram studio in the dark theme](docs/screenshots/dark-studio.png)](docs/screenshots/dark-studio.png) |
 | **Light** | **Dark** |
@@ -215,10 +213,9 @@ anything takes you to the exact place, with the text highlighted.
 - **Explorer.** Expand a note to see its pages and headings. Select a
   heading to jump there, or use the filter to narrow the tree.
 - **Cards, tasks, shapes and drawing elements** work like pages:
-  - `Ctrl`-click or `Shift`-click a card, a base row, a search result or
-    an Analytics row to add it to the selection; pick several tasks in
-    the planner, shapes in a diagram or elements in a drawing and they
-    join it too. The bar says what is picked ("2 cards, 1 page").
+  - `Ctrl`-click or `Shift`-click a card, a base row or a search result
+    to add it to the selection; pick several tasks in the planner, shapes
+    in a diagram or elements in a drawing and they join it too. The bar says what is picked ("2 cards, 1 page").
   - Right-click any of them for the same menu, in the same order
     everywhere: **Open**, **Open to the side**, **Open linked page**,
     **Show in graph**, **Copy link**, then what the feature adds, then
@@ -253,7 +250,6 @@ anything takes you to the exact place, with the text highlighted.
   - **Export…**, **Show in graph** and **Copy link** work on pages of
     any note, open or not (a link to another note's page reads
     `[[Note#Page]]`).
-  - **Analytics › Overview** lists the pages with open review comments.
 
 ### Writing
 
@@ -282,7 +278,6 @@ for more actions. The **+** beside the handle inserts a block below it.
 | **Timeline** | A simple Gantt strip: named columns, a bar per row, a "you are here" marker; bars drag and stretch. |
 | **Project plan** | A full Microsoft Project-style schedule. See [Project planning](#project-planning-microsoft-project). |
 | **Canvas** | An Excalidraw whiteboard inside the page. |
-| **Analytics** | A piece of the Analytics dashboard in the page: KPI tiles with trends, the activity calendar or the health score, of this note or the whole vault; printed as a dated snapshot. |
 | **Image** | Dropped, pasted or chosen; the bytes are stored in the note. Width, alignment, frame, rounded corners, alt text, caption. |
 | **Embed** | Another page, or one block of it, shown live in place. |
 | **Base** | A database view over pages and their properties. |
@@ -620,23 +615,6 @@ Settings › Templates customises them:
     Open, Pin, Hide, Copy link, Reveal in sidebar and every shared action.
   - **Animate** shows the pages appearing in order.
   - Full keyboard use (arrow keys go from dot to dot), and a list view.
-| Analytics: overview | Analytics: activity |
-| --- | --- |
-| [![Analytics overview: KPI tiles with trends and charts](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics activity: a year-long calendar heatmap, active days and streaks](docs/screenshots/analytics-activity.png)](docs/screenshots/analytics-activity.png) |
-| **Analytics: network** | **Analytics: health** |
-| [![Analytics network: clusters, gaps between them, hubs and bridges](docs/screenshots/analytics-network.png)](docs/screenshots/analytics-network.png) | [![Analytics health: a score out of 100 and lists of orphans, broken links, untagged and stale pages](docs/screenshots/analytics-health.png)](docs/screenshots/analytics-health.png) |
-
-- **Analytics** (View › Analytics, the palette, or **Analytics for these**
-  on a selection), for the vault or the chosen notes:
-  - **Overview**: notes, pages, words, links, tags and orphans with their
-    trend; words over time, pages per week, top tags, most linked pages.
-  - **Activity**: a calendar heatmap of the last year, streaks; click a
-    day for its pages.
-  - **Network**: clusters, gaps between them (ideas to connect), hubs and
-    bridges, each shown in the graph with a click.
-  - **Health**: a score out of 100 from orphans, broken links, untagged,
-    empty, stale and duplicate pages, each a list you can open or select.
-  - Hand-drawn SVG charts, each with a "View as table" toggle; all local.
 - **JSON Canvas**: import `.canvas` files as diagrams, export a diagram as
   `.canvas`.
 - **Daily notes**: today's page under a *Journal* directory (`Ctrl Alt D`,
@@ -859,13 +837,15 @@ here?** checks Java and the reader. The full guide is
   JSON Canvas, other Noter notes, and project files. Drop files on the
   window to open them.
 
-#### Export presets and publishing
+#### Export presets
 
 | Settings › Export: a preset and its preview | Another theme (Corporate) |
 | --- | --- |
 | [![Settings, Export: a preset's theme, paper, fonts, cover, header and footer, with a live preview](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The same preview in the Corporate theme](docs/screenshots/export-theme.png)](docs/screenshots/export-theme.png) |
-| **File › Export with a preset…** | **Publish as a static site…** |
-| [![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png) | [![The publish dialog: site title, theme, subpages and the output folder](docs/screenshots/publish-dialog.png)](docs/screenshots/publish-dialog.png) |
+
+**File › Export with a preset…**
+
+[![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png)
 
 - **Export presets** (Settings › Export): saved profiles with a theme
   (Clean, Corporate, Academic, Technical, Minimal), paper, margins and
@@ -877,12 +857,6 @@ here?** checks Java and the reader. The full guide is
   select; the default is chosen first, then the last one used. PDF gets
   it all (WeasyPrint `@page` margin boxes); Word gets the page, fonts,
   colours, cover text, contents and header/footer fields.
-- **Publish as a static site** (right-click pages or notes, or the
-  palette): an MkDocs-like documentation site in a folder: one page per
-  page with the tree as folders, a navigation tree, "On this page",
-  breadcrumbs, previous/next, client-side search, light and dark, the
-  Docs, Book or Minimal theme (or a preset's look). Self-contained: no
-  CDN or trackers, works offline and from `file://`.
 
 ### Appearance and the app
 
@@ -1059,8 +1033,7 @@ CPU and memory, indexing the whole workspace for search, runs in a
 **Rust** module the Bun process loads (Node-API), on every core
 ([Performance](#performance)): search and the index, reading notes and
 Markdown, Word/Excel/PDF/RTF/CSV/zip, the vault walk and Replace across
-files, the website and knowledge-base builder, the knowledge graph, and
-the graph physics (WebAssembly, in the view).
+files, the knowledge graph, and the graph physics (WebAssembly, in the view).
 
 **Moving to Tauri.** Noter is moving from Electrobun to
 [Tauri 2](https://tauri.app), with the whole back end in Rust in place
@@ -1112,6 +1085,21 @@ flowchart LR
 | `tools/` | uv projects for WeasyPrint and MPXJ, set up on first use. |
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
 | `scripts/` | Icon generation, the sample note, the demo vault and screenshots, end-to-end runs, desktop integration for a checkout. |
+
+**Moving to Tauri.** The back end is being rewritten in Rust and the
+shell moved from Electrobun to [Tauri v2](https://v2.tauri.app) (same
+WebKitGTK, no Bun process: about 190 MB per instance instead of 317 MB
+in the first measurement). Until every request is ported, the Electrobun
+app above is the one built and shipped. The Rust back end answers through
+one entry point (`native/src/rpc`, `Backend::dispatch`), the Tauri app is
+`desktop/`, the view reaches either through `src/mainview/transport.ts`,
+and parity tests hold each ported request to its TypeScript handler. Plan,
+inventory and progress: [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
+
+| Folder | What lives there (Tauri, in progress) |
+| --- | --- |
+| `native/src/rpc/` | The view's requests answered in Rust, one handler per request, the OS behind a `Host` trait. Built into Bun's module too, for the parity tests. |
+| `desktop/` | The Tauri app: one window, the `rpc` command, native panels, single instance. Its own cargo workspace (needs the WebKitGTK dev packages). |
 
 The saved file is a normal web page: one `<section>` per page, blocks as
 the tags they mean, diagrams as inline SVG drawn by the same code as the
@@ -1165,17 +1153,17 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | File formats | 2026-12-20 | Reads Word, PDF, RTF, CSV and Excel files; writes zips (Word export) and table workbooks |
 | Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
 | Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
-| Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
 | Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
-| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
+| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
 | Knowledge-base content relations | 2026-12-20 | Counts each page's words in the notes' text already kept by Find in notes (only changed notes again, a batch at a time), weighs them (TF-IDF), finds related pages through an inverted index of key terms and unlinked mentions of titles, on every core |
 | Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
+| Folder import | 2026-12-20 | Reads the Markdown files of a folder being imported (File › Import folder) into pages on every core before the walk; files with pictures or embeds are read in script, against the vault's files |
 
-**Share of the code in Rust:** 20,309 of 145,118 lines (14.0%), tests and
+**Share of the code in Rust:** 17,701 of 137,459 lines (12.9%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 8.3% (the generated
+and counts tests too: by that measure Rust is 7.4% (the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
@@ -1294,26 +1282,6 @@ The explorer asks for the listing with the stamp of the one it shows, and
 an unchanged vault answers in a few bytes instead of sending the whole tree
 again (14 MB of JSON for 100,000 files).
 
-**Websites and knowledge bases (Publish, Serve on localhost)**
-
-`bun scripts/bench-site.ts`: generated knowledge bases, notes already
-read, each build in its own process. Both builders give the same bytes
-(one SHA-256 over every file) at every size. The build now runs in the
-Bun process, not in the window, and the view sends only the selection.
-
-| Pages | TypeScript | Rust | Memory, TypeScript | Memory, Rust | Site size |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,000 | 110 ms | **61 ms** | 187 MB | **150 MB** | 10 MB |
-| 20,000 | 652 ms | **258 ms** | 723 MB | **524 MB** | 103 MB |
-| 100,000 | 3,234 ms | **1,077 ms** | 3,114 MB | **2,263 MB** | 519 MB |
-
-From a folder on disk (20,000 notes, 100,000 pages) the whole build takes
-2.3 s with Rust, 4.5 s without. Before this work a site that size could
-not be built: every page carried the whole navigation, so the output grew
-with the square of the page count. Past 500 pages the navigation is now
-one script all pages share, and the graph page shows the 500 most-linked
-pages.
-
 **Reading notes (`.noter.html`)**
 
 `bun scripts/bench-notes.ts`: generated notes (five pages each, every
@@ -1330,7 +1298,6 @@ TypeScript.
 | Index, 20,000 notes | 4,998 ms | **3,256 ms** | 1,088 MB | **761 MB** |
 | Index, 100,000 notes | 24,882 ms | **17,589 ms** | 3,648 MB | **3,117 MB** |
 | Open one note (64 MB, 17,568 blocks) | 114 ms | **65 ms** | 994 MB | **644 MB** |
-| Site from disk, 20,000 notes | 2,528 ms | **1,873 ms** | 2,294 MB | **2,034 MB** |
 
 With the search units kept in Rust as well (Find in notes, above), the
 index of these notes takes 320 ms, 3,173 ms and 16,118 ms (peak 166 MB,
@@ -1433,7 +1400,7 @@ process; MB is the peak memory one run adds.
 The workspace's links are resolved in Rust as well (`native/src/kb.rs`):
 the module keeps a mirror of every note's link facts, updated with only
 the notes that changed, and hands the edges back as typed arrays; the
-graph, Analytics and backlink queries then run on numbered pages and a
+graph and backlink queries then run on numbered pages and a
 CSR neighbour array instead of objects per edge. The graph's physics
 runs in WebAssembly (`native/forcesim`, the same steps as
 `src/shared/forcesim.ts`, the same positions to the bit), and a graph
@@ -1446,7 +1413,6 @@ links a page; *before* is the code before this work):
 | Rebuild after a note changed | 4,621 ms | 3,756 ms | **300 ms** |
 | Vault graph (first 5,000 pages) | 154 ms | 40 ms | 52 ms |
 | Vault graph, every page | minutes | 944 ms | 930 ms |
-| Statistics (Analytics) | 1,964 ms | 226 ms | 215 ms |
 | Backlinks of a page | | 3 ms | 3 ms |
 
 | 20,000 notes (60,000 pages) | Before | Now |
@@ -1460,6 +1426,56 @@ links a page; *before* is the code before this work):
 | 5,000 nodes | 3.5 | **2.6** |
 | 20,000 nodes | 17.5 | **12.0** |
 | 100,000 nodes | 167–295 | **121** |
+
+**Start-up, memory and the window**
+
+Measured in the real app with `bun scripts/bench-startup.ts` (the
+built app under Xvfb, the demo vault, median of 5 restarts; memory is
+each process's resident size after 10 s idle). *Ready* is when the view
+has painted the restored session.
+
+| Start-up | Before | Now |
+| --- | ---: | ---: |
+| First layout of the window | 416 ms | **63 ms** |
+| View ready (demo vault) | 1,236 ms | **679 ms** |
+| View ready, a 20 MB note open | 4,735 ms | **3,110 ms** |
+| Window process, a 20 MB note open | 1,716 MB | **615 MB** |
+| Bun process, a 20 MB note open | 598 MB | **494 MB** |
+| Window process, idle (demo vault) | 304 MB | **281 MB** |
+
+- **Fonts.** WebKitGTK looks up every family of a font stack through
+  fontconfig, the ones this machine lacks as slowly as the rest, before
+  the first layout. The window now drops from its stacks the families
+  it measured as missing (`src/mainview/fontprune.ts`; measured once in
+  idle time and kept until the font folders change), which draws the
+  same text to the pixel.
+- **Messages between the Bun process and the window.** Electrobun's
+  base64 made an array of one string per byte for every message; a
+  patch (`patches/electrobun@1.18.1.patch`) decodes and encodes in one
+  pass, 14 MB in 2–10 ms instead of 103 ms and a 772 MB spike.
+- **The window's scripts in ASCII.** WebKit keeps a script in two bytes
+  a character when one character is outside Latin-1; the build rewrites
+  them as ASCII escapes (`scripts/ascii-views.ts`, checked to parse to
+  the same syntax tree and values), 23 MB less in the window.
+
+**Folder import and Markdown export**
+
+Import reads the folder's Markdown files in Rust
+(`native/src/markdown/import.rs`, the workspace reader's parser giving
+whole pages), on every core, and gives the same pages as the script
+(`src/bun/vaultimport.native.test.ts`). Export stays in TypeScript: it
+was slow because of two algorithms (the page titles mapped again for
+every page; every character of the text looked at for escapes), now
+fixed. Measured with `bun scripts/bench-import.ts` (best of 3, each in a
+fresh process):
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Import a folder of 2,000 notes | 917 ms | **130 ms** (Rust) |
+| Import a folder of 20,000 notes | 4,595 ms, peak 1,288 MB | **1,032 ms**, peak 992 MB (Rust) |
+| Export 20,200 pages as a folder of Markdown | 30,523 ms, peak 2,122 MB | **1,510 ms** |
+| Export 20,200 pages as one Markdown file | 3,480 ms | **1,315 ms** |
+| Export 2,200 pages as a folder | 552 ms | **190 ms** |
 
 **What pages say: related pages and unlinked mentions**
 
@@ -1494,6 +1510,8 @@ and kept until the vault changes.
 | `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The index benchmark above, on a synthetic vault or your own folder |
 | `bun scripts/bench-files.ts [--files N] [--dir DIR]` | The folder walk and Replace benchmark above (20,000 and 100,000 files by default) |
 | `bun scripts/bench-graph.ts [--index\|--sim] [--notes 2000,100000] [--engine script\|native]` | The knowledge graph's benchmark above |
+| `bun scripts/bench-import.ts [--notes N]` | Folder import and Markdown export above (2,000 and 20,000 notes by default) |
+| `bun scripts/bench-startup.ts [--runs N] [--notes N] [--big MB] [--idle]` | Start-up and memory of the real app above (needs a build and `xvfb-run`) |
 | `bun scripts/bench-kbcontent.ts [--notes N --engine rust\|script]` | Related pages and unlinked mentions, above |
 | `NOTER_NATIVE_TIMING=1` | Also prints the phases of the Rust content relations (vectors, related, mentions) |
 

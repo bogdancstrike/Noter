@@ -1,0 +1,200 @@
+#!/usr/bin/env bun
+/**
+ * Start-up time and idle memory of the real app (the last `electrobun
+ * build`, build/dev-linux-x64), under Xvfb with a throwaway HOME: the demo
+ * vault (scripts/demo-vault.ts, its main note open), plus N synthetic
+ * Markdown notes in the vault when asked.
+ *
+ *   bun scripts/bench-startup.ts                    demo vault, 3 starts
+ *   bun scripts/bench-startup.ts --notes 100000     plus 100,000 notes (made once in the temp folder)
+ *   bun scripts/bench-startup.ts --runs 5 --idle 20 starts, and seconds to wait before the memory sample
+ *
+ * Prints each start's NOTER_TIMING steps (ms since the Bun process
+ * started), then the medians, then the resident memory (RSS, and PSS where
+ * the kernel gives it) of every process of the app once it has been idle
+ * for `--idle` seconds: the Bun process, WebKit's web and network
+ * processes, the launcher.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const root = resolve(import.meta.dir, "..");
+const args = process.argv.slice(2);
+const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const notes = Number(arg("--notes") ?? 0);
+const runs = Number(arg("--runs") ?? 3);
+const idle = Number(arg("--idle") ?? 8);
+/** With --big N: the note open at start is a generated one of about N MB (many pages of text and tables). */
+const bigMb = Number(arg("--big") ?? 0);
+const launcher = join(root, "build", "dev-linux-x64", "Noter-dev", "bin", "launcher");
+if (!existsSync(launcher)) throw new Error(`No app build at ${launcher}: run \`bunx electrobun build\` first`);
+
+/** `count` Markdown notes, 20 paragraphs each, links and tags, in 200 folders (as bench-index.ts makes them). */
+function bulk(count: number): string {
+  const dir = join(tmpdir(), `noter-startup-${count}`);
+  if (existsSync(join(dir, "done"))) return dir;
+  mkdirSync(dir, { recursive: true });
+  const words = "alpha beta gamma delta oauth kernel rust bun webview index search token parser graph canvas zone node link".split(" ");
+  for (let i = 0; i < 3000; i += 1) words.push(`term${i.toString(36)}${["x", "qa", "lo", "mi"][i % 4]}`);
+  for (let i = 0; i < count; i += 1) {
+    let text = `# Note ${i}\n\n`;
+    for (let p = 0; p < 20; p += 1) {
+      let line = "";
+      for (let k = 0; k < 25; k += 1) line += `${words[(i * 7919 + p * 131 + k * k * 17) % words.length]} `;
+      text += `${line} [[Note ${(i + p * 37) % count}]] #tag${p % 9}\n\n`;
+    }
+    const folder = join(dir, `d${i % 200}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `n${i}.md`), text);
+  }
+  writeFileSync(join(dir, "done"), "");
+  return dir;
+}
+
+/** Every process under `pid` (itself included). */
+function tree(pid: number): number[] {
+  const children = new Map<number, number[]>();
+  for (const name of readdirSync("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const stat = readFileSync(`/proc/${name}/stat`, "utf8");
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid)!.push(Number(name));
+    } catch {
+      /* gone */
+    }
+  }
+  const out: number[] = [];
+  const visit = (p: number) => {
+    out.push(p);
+    for (const c of children.get(p) ?? []) visit(c);
+  };
+  visit(pid);
+  return out;
+}
+
+function memory(pid: number): { name: string; rss: number; pss: number }[] {
+  const out: { name: string; rss: number; pss: number }[] = [];
+  for (const p of tree(pid)) {
+    try {
+      const name = readFileSync(`/proc/${p}/comm`, "utf8").trim();
+      if (["xvfb-run", "Xvfb", "dbus-run-sessio", "dbus-daemon", "sh"].includes(name)) continue;
+      const rss = Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${p}/status`, "utf8"))?.[1] ?? 0) / 1024;
+      let pss = 0;
+      try {
+        pss = Number(/Pss:\s+(\d+)/.exec(readFileSync(`/proc/${p}/smaps_rollup`, "utf8"))?.[1] ?? 0) / 1024;
+      } catch {
+        /* not readable */
+      }
+      out.push({ name, rss, pss });
+    } catch {
+      /* gone */
+    }
+  }
+  return out;
+}
+
+const base = join(tmpdir(), `noter-startup-home-${process.pid}`);
+const extra = notes ? bulk(notes) : null;
+const steps = new Map<string, number[]>();
+let lastMemory: { name: string; rss: number; pss: number }[] = [];
+rmSync(base, { recursive: true, force: true });
+mkdirSync(join(base, "Notes"), { recursive: true });
+const { writeDemoVault } = await import("./demo-vault");
+writeDemoVault(join(base, "Notes"), { settingsDir: join(base, "Noter") });
+if (bigMb) {
+  const { emptyDoc, newPage, paragraph } = await import("../src/shared/document");
+  const { toHtml } = await import("../src/shared/serialize");
+  const doc = emptyDoc("Big note");
+  const words = "alpha beta gamma delta kernel parser graph canvas zone node link token".split(" ");
+  let size = 0;
+  doc.pages = [];
+  for (let p = 0; size < bigMb * 1e6; p += 1) {
+    const blocks = [];
+    for (let b = 0; b < 200; b += 1) {
+      let text = `<b>Page ${p}</b> paragraph ${b}: `;
+      for (let w = 0; w < 40; w += 1) text += `${words[(p * 31 + b * 7 + w * w) % words.length]} `;
+      blocks.push(paragraph(text));
+      size += text.length + 80;
+    }
+    doc.pages.push(newPage(`Page ${p}`, blocks));
+  }
+  const path = join(base, "Notes", "Big note.noter.html");
+  writeFileSync(path, toHtml(doc));
+  writeFileSync(join(base, "Noter", "session.json"), JSON.stringify({ version: 1, active: 0, tabs: [{ path, draft: null, format: "noter", pageId: doc.pages[0]!.id }], savedAt: new Date().toISOString() }));
+}
+// The bulk notes are linked in (a symlinked folder is walked as the vault's own).
+if (extra) await Bun.spawn(["ln", "-s", extra, join(base, "Notes", "bulk")]).exited;
+// One HOME for every run: the first start is a first run (no index on disk, nothing
+// in the web view's storage); the others are ordinary restarts.
+for (let run = 0; run < runs; run += 1) {
+  const proc = Bun.spawn(["setsid", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", launcher], {
+    cwd: root,
+    env: { ...process.env, HOME: base, NOTER_TIMING: "1", LIBGL_ALWAYS_SOFTWARE: "1", WEBKIT_DISABLE_DMABUF_RENDERER: "1", GTK_A11Y: "none" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const seen: [string, number][] = [];
+  let ready = false;
+  const read = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    let rest = "";
+    for await (const chunk of stream) {
+      rest += decoder.decode(chunk, { stream: true });
+      const lines = rest.split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        const m = /\[startup\]\s+(\d+) ms\s+(.*)$/.exec(line);
+        if (!m) continue;
+        const step = m[2]!.replace(/\(\d+ ms after/, "(… after");
+        seen.push([step, Number(m[1])]);
+        if (step.startsWith("view: ready")) ready = true;
+      }
+    }
+  };
+  void read(proc.stdout);
+  void read(proc.stderr);
+  const deadline = Date.now() + 120_000;
+  while (!ready && Date.now() < deadline) await Bun.sleep(50);
+  await Bun.sleep(idle * 1000);
+  lastMemory = memory(proc.pid);
+  // setsid made the app's processes a group of their own: end all of them.
+  for (const p of tree(proc.pid)) {
+    try {
+      process.kill(p, "SIGKILL");
+    } catch {
+      /* gone */
+    }
+  }
+  try {
+    process.kill(-proc.pid, "SIGKILL");
+  } catch {
+    /* gone */
+  }
+  await Promise.race([proc.exited, Bun.sleep(3000)]);
+  console.log(`run ${run + 1}${run === 0 ? " (first run)" : ""}:`);
+  for (const [step, ms] of seen) {
+    console.log(`  ${String(ms).padStart(6)} ms  ${step}`);
+    if (run > 0 || runs === 1) {
+      if (!steps.has(step)) steps.set(step, []);
+      steps.get(step)!.push(ms);
+    }
+  }
+  if (!ready) console.log("  (the view never said it was ready)");
+}
+rmSync(base, { recursive: true, force: true });
+
+const median = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]!;
+console.log(`\nmedian of the warm starts${notes ? ` (${notes} extra notes)` : ""}:`);
+for (const [step, list] of steps) console.log(`  ${String(median(list)).padStart(6)} ms  ${step}`);
+console.log(`\nmemory after ${idle} s idle (last run):`);
+let rss = 0;
+let pss = 0;
+for (const m of lastMemory) {
+  console.log(`  ${m.name.padEnd(18)} RSS ${m.rss.toFixed(0).padStart(5)} MB   PSS ${m.pss.toFixed(0).padStart(5)} MB`);
+  rss += m.rss;
+  pss += m.pss;
+}
+console.log(`  ${"total".padEnd(18)} RSS ${rss.toFixed(0).padStart(5)} MB   PSS ${pss.toFixed(0).padStart(5)} MB`);
