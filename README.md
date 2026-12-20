@@ -1174,9 +1174,9 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
 | Folder import | 2026-12-20 | Reads the Markdown files of a folder being imported (File › Import folder) into pages on every core before the walk; files with pictures or embeds are read in script, against the vault's files |
 
-**Share of the code in Rust:** 20,309 of 145,118 lines (14.0%), tests and
+**Share of the code in Rust:** 20,444 of 145,875 lines (14.0%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 8.3% (the generated
+and counts tests too: by that measure Rust is 8.0% (Rust, TypeScript and CSS; the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
