@@ -769,6 +769,26 @@ scenario("Audit: lines pasted into a list are an item each; into a code block th
   t.expect(kinds().filter((kind) => kind === "code").length === 1 && !texts().includes("gamma"), `one code block, no line made of the paste (have [${describe()}])`);
 });
 
+scenario("Audit: right-click › Paste puts the clipboard in with no permission prompt, and the page keeps answering", async (t) => {
+  // Copied in the app itself: the clipboard's owner is this very window, the case that could block.
+  await copyText(t, "from the menu");
+  await lines(t, "start ");
+  await caretAt(t, 0, "end");
+  await t.rightClick(shells()[0]!.querySelector<HTMLElement>(".rt")!);
+  await t.waitFor(() => t.menu(), 2000, "the text menu");
+  await chooseEntry(t, "Paste");
+  await expectTexts(t, ["start from the menu"], "pasted from the menu");
+  // No WebKit permission dialog held the page: typing goes on at once.
+  await t.type("!");
+  await expectTexts(t, ["start from the menu!"], "the page still takes keys");
+  // Lines from the menu become lines, as with Ctrl V.
+  await copyText(t, "l1\nl2");
+  await caretAt(t, 0, "end");
+  await t.rightClick(shells()[0]!.querySelector<HTMLElement>(".rt")!);
+  await chooseEntry(t, "Paste as plain text");
+  await expectTexts(t, ["start from the menu!l1", "l2"], "plain lines from the menu");
+});
+
 scenario("Audit: Ctrl C on selected words copies just those words", async (t) => {
   await lines(t, "alpha beta gamma");
   await caretAt(t, 0, 6);

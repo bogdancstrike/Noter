@@ -1172,7 +1172,7 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
         ]
       : []),
     { label: "Paste", icon: ic("lucide:clipboard"), shortcut: keyLabel("edit.paste"), run: () => void pasteText(field) },
-    ...(rich ? [{ label: "Paste as plain text", shortcut: formatShortcut("Mod+Shift+V"), run: () => void pastePlainText(field) }] : []),
+    ...(rich ? [{ label: "Paste as plain text", shortcut: formatShortcut("Mod+Shift+V"), run: () => void pasteText(field, true) }] : []),
     ...(picked
       ? [{ label: "Delete", icon: ic("lucide:x"), shortcut: "Del", run: () => runFormat("delete") }]
       : [{ label: "Select all", shortcut: keyLabel("edit.selectAll"), run: () => selectAllIn(field) }]),
@@ -1270,24 +1270,55 @@ function selectAllIn(field: HTMLElement): void {
 }
 
 /**
- * Paste from a menu, where there is no paste event to read. The engine
- * may refuse a scripted paste; the async clipboard is then the way in,
- * and failing that the person is told the keys that always work.
+ * The clipboard's text for a menu's Paste, read by the Bun process
+ * (bun/clipboard.ts). Never the engine's own clipboard calls: WebKitGTK
+ * answers them with a permission prompt that holds the page. Capped, so
+ * a clipboard owner that never answers cannot hold the page either.
  */
-async function pasteText(field: HTMLElement): Promise<void> {
-  field.focus();
-  if (document.execCommand("paste")) return;
+async function readClipboard(): Promise<string | null> {
   try {
-    const text = await navigator.clipboard.readText();
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
-      field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, "end");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    } else {
-      document.execCommand("insertHTML", false, escapeText(text));
-    }
+    const answer = await Promise.race([
+      rpc.clipboardText({}),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+    return answer && typeof answer.text === "string" ? answer.text : null;
   } catch {
-    toast(`Press ${modKey}+V to paste here`, "info");
+    return null;
   }
+}
+
+/**
+ * Paste from a menu, where there is no paste event to read: the text is
+ * read on the Bun side and goes in as a paste event would bring it (so
+ * lines become lines, a web address over words links them…); failing
+ * that the person is told the keys that always work.
+ */
+async function pasteText(field: HTMLElement, plain = false): Promise<void> {
+  const selection = window.getSelection();
+  const range = selection?.rangeCount && field.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+  const text = await readClipboard();
+  if (text === null) {
+    toast(`Press ${modKey}+V to paste here`, "info");
+    return;
+  }
+  if (!text || !field.isConnected) return;
+  field.focus();
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  if (range) {
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  // Paste as plain text: the next paste is literal, as after Ctrl Shift V.
+  if (plain) pastePlainText(field);
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: (type: string) => (type === "text/plain" ? text : ""), types: ["text/plain"] },
+  });
+  if (field.dispatchEvent(event)) document.execCommand("insertHTML", false, escapeText(text));
 }
 
 /** The block's own menu, hung off its handle as a click would open it. */

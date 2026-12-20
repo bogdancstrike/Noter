@@ -42,6 +42,7 @@ import { deleteTemplate, listTemplates, readTemplate, saveTemplate, TEMPLATES_DI
 import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
 import { vaultHandlers } from "./vaultrpc";
+import { clipboardHandlers } from "./clipboard";
 import { FRESH_MS, workspaceHandlers } from "./workspacerpc";
 import { replaceHandlers } from "./replacerpc";
 import { publishHandlers } from "./publishrpc";
@@ -693,6 +694,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       /* Markdown vaults and JSON Canvas */
       ...vaultHandlers,
+
+      /* The clipboard for the menus' Paste (bun/clipboard.ts) */
+      ...clipboardHandlers,
 
       /* The workspace index */
       ...refreshingHandlers(
