@@ -1622,7 +1622,7 @@ body.dragging .blk__gutter {
   padding: 3px;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-menu);
   box-shadow: var(--shadow);
   z-index: 130;
 }

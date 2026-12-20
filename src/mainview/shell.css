@@ -1825,7 +1825,7 @@ body.window-resizing * {
   padding: 4px;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-menu);
   box-shadow: var(--shadow);
   color: var(--text);
   font-size: 13px;
