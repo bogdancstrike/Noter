@@ -1,7 +1,8 @@
 /**
  * The explorer: one tree for everything (docs/PLATFORM.md, service 6).
  *
- *   Open notes                       notes open from outside the vault, and unsaved ones
+ *   Open notes                       every open note, in tab order (vault ones too: they
+ *                                    unfold in the vault below), each with a close button
  *     Note › its pages and directories
  *   vault folders › notes            the vault folder (Settings' `vaultFolder`, ~/Noter
  *     the open note › its pages      unless changed; an Obsidian vault works as well)
@@ -203,9 +204,13 @@ function insideVault(path: string | null): boolean {
   return !!path && !!root && (path.startsWith(`${root}/`) || path.startsWith(`${root}\\`));
 }
 
-/** Notes open from outside the vault, and unsaved ones: listed above the vault. */
-function outsideNotes(): Session[] {
-  return allNotes().filter((note) => !insideVault(note.path));
+/**
+ * Every open note, in tab order: listed above the vault, so what is open
+ * is always there to see and close. (Listing only the notes from outside
+ * the vault left the group empty while a vault note was open.)
+ */
+function openNotesList(): Session[] {
+  return [...allNotes()];
 }
 
 /** The note in front, if it lives in the vault: its folders open by themselves (once per note). */
@@ -319,10 +324,10 @@ function render(host: HTMLElement): void {
   const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
 
   // Open notes that are not in the vault come first, each expandable like a vault note.
-  const outside = outsideNotes().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
-  if (outside.length) {
+  const openList = openNotesList().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
+  if (openList.length) {
     tree.append(h("div.explorer__group", { text: "Open notes", role: "presentation" }));
-    for (const note of outside) addSessionRow(tree, note);
+    for (const note of openList) addSessionRow(tree, note, insideVault(note.path));
   }
 
   if (failure) tree.append(h("p.vault__empty", { text: `Could not list the vault folder: ${failure}` }));
@@ -538,9 +543,15 @@ function frontNote(note: Session): void {
   if (note.id !== tabs.activeId()) tabs.select(note.id);
 }
 
-/** A row for an open note that is not in the vault ("Open notes"). */
-function addSessionRow(tree: HTMLElement, note: Session): void {
+/**
+ * A row for an open note ("Open notes"). A note from outside the vault
+ * unfolds its pages here; one in the vault (`inVault`) unfolds them in
+ * the vault tree below, so its row here only brings it forward or closes
+ * it. A middle-click closes it too, as on a tab.
+ */
+function addSessionRow(tree: HTMLElement, note: Session, inVault = false): void {
   const front = note.id === tabs.activeId();
+  const unfolds = front && !inVault;
   const ref: ItemRef = { kind: "note", note: noteKeyOf(note) };
   const label = rowLabel(noteLabel(note));
   const row = h(
@@ -549,9 +560,9 @@ function addSessionRow(tree: HTMLElement, note: Session): void {
       role: "treeitem",
       "aria-level": "1",
       "aria-current": front ? "page" : null,
-      "aria-expanded": front ? String(!foldedNotes.has(note.id)) : null,
+      "aria-expanded": unfolds ? String(!foldedNotes.has(note.id)) : null,
       "aria-selected": String(front || isSelected(ref)),
-      class: [front ? "vault__row--on" : "", isSelected(ref) ? "is-selected" : "", note.dirty ? "is-dirty" : ""].filter(Boolean).join(" "),
+      class: [front ? "vault__row--on" : "", isSelected(ref) ? "is-selected" : "", note.dirty ? "is-dirty" : "", inVault ? "vault__row--invault" : ""].filter(Boolean).join(" "),
       title: `${noteLabel(note)}\n${note.path ?? "Not saved to a file yet"}${note.dirty ? "\nUnsaved changes" : ""}`,
       "aria-labelledby": label.id,
       "aria-description": note.dirty ? "Unsaved changes" : null,
@@ -567,15 +578,30 @@ function addSessionRow(tree: HTMLElement, note: Session): void {
         setSelectionAnchor(ref);
         frontNote(note);
       },
+      onAuxclick: (event: MouseEvent) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        void tabs.close(note.id);
+      },
     },
-    noteTwisty(note),
+    inVault ? h("span.vault__twisty", { "aria-hidden": "true" }) : noteTwisty(note),
     pickBox(ref, noteLabel(note), (range) => select([ref], { from: "files", mode: range ? "add" : "toggle" })),
     h("span.vault__icon", { html: ICON.note }),
     label,
     note.dirty ? h("span.vault__dirty", { text: "•", "aria-hidden": "true" }) : null,
+    h("span.vault__close", {
+      role: "button",
+      html: iconSvg("lucide:x", 12),
+      title: `Close ${noteLabel(note)}`,
+      "aria-label": `Close ${noteLabel(note)}`,
+      onClick: (event: MouseEvent) => {
+        event.stopPropagation();
+        void tabs.close(note.id);
+      },
+    }),
   );
   tree.append(row);
-  if (front && !foldedNotes.has(note.id)) pagesUnder(tree, 1);
+  if (unfolds && !foldedNotes.has(note.id)) pagesUnder(tree, 1);
 }
 
 function addRow(tree: HTMLElement, node: VaultNode, level: number): void {

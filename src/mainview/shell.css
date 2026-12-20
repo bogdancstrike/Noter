@@ -2612,6 +2612,36 @@ body.sidebar-hidden .side-resizer {
   color: var(--accent);
 }
 
+/* "Open notes": each row's close button, shown on hover, on the focused
+   row and on the note in front; a vault note's row is a plain switch. */
+.vault__close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  border-radius: 4px;
+  color: var(--muted, currentColor);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.vault__row:hover > .vault__close,
+.vault__row:focus-visible > .vault__close,
+.vault__row--on > .vault__close {
+  opacity: 0.75;
+}
+
+.vault__close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.vault__row--invault .vault__icon {
+  opacity: 0.7;
+}
+
 /* A16: a tab is a wrapper holding the tab button and, beside it, its
    close button. The wrapper keeps the old .tab look; the button inside
    is bare and takes the whole tab but the close button. */

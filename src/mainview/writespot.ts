@@ -10,10 +10,12 @@
  *     is a few pixels of the same flow of text: the nearer one takes the
  *     caret, at its end above the click or its start below it.
  *   - Next to anything else (code, a table, a diagram, a picture, a
- *     divider…), or past either end of the page, a new paragraph is
- *     made there: the way to write before a code block at the top of a
- *     page, or between two pictures.
- *   - Just below a last text block (within a line) is still that block.
+ *     divider…), or above the first block, a new paragraph is made
+ *     there: the way to write before a code block at the top of a page,
+ *     or between two pictures.
+ *   - Anywhere below a last paragraph, heading or quote (the page's end,
+ *     its footer) is the end of its last line, as in Sublime; below a
+ *     last list, or a block of any other kind, a new paragraph.
  */
 
 /** A top-level block as measured on screen. */
@@ -34,8 +36,12 @@ export type Spot =
 /** The kinds that are running text: clicking between two of them stays in the text. */
 export const FLOW_KINDS: ReadonlySet<string> = new Set(["paragraph", "heading", "quote", "list"]);
 
-/** How far below a last text block a click still means "the end of it". */
-export const TAIL_SLACK = 28;
+/**
+ * The kinds a click anywhere below the last block goes into, at the end of
+ * its last line. A list is not one of them: clicking below a list is how
+ * to leave it and write a paragraph after it.
+ */
+export const TAIL_KINDS: ReadonlySet<string> = new Set(["paragraph", "heading", "quote"]);
 
 export function spotFor(rows: readonly SpotRow[], y: number): Spot {
   if (!rows.length) return { insertAt: 0 };
@@ -54,8 +60,11 @@ export function spotFor(rows: readonly SpotRow[], y: number): Spot {
   if (emptyBelow) return { focus: below!.id, at: "start" };
 
   if (!below) {
-    // Below the last block.
-    if (FLOW_KINDS.has(above!.kind) && y - above!.bottom <= TAIL_SLACK) return { focus: above!.id, at: "end" };
+    // Below the last block, however far (the footer, the empty end of the
+    // page): the end of its last line when it is running text, as in
+    // Sublime; below a list (the way out of it) or anything else, a new
+    // paragraph to write in.
+    if (TAIL_KINDS.has(above!.kind)) return { focus: above!.id, at: "end" };
     return { insertAt: rows.length };
   }
   if (!above) return { insertAt: 0 };

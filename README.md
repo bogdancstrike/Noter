@@ -11,6 +11,7 @@
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
   <img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-000000?logo=bun&logoColor=white">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-native%20indexer-B7410E?logo=rust&logoColor=white">
   <img alt="Electrobun" src="https://img.shields.io/badge/Electrobun-1.18-5A45FF">
   <img alt="WebKitGTK" src="https://img.shields.io/badge/WebKitGTK-webview-4A86CF?logo=webkit&logoColor=white">
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707">
@@ -29,6 +30,7 @@
   <a href="#documentation">Docs</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#development">Development</a> ·
+  <a href="#performance">Performance</a> ·
   <a href="https://github.com/bogdancstrike/Noter">GitHub</a>
 </p>
 
@@ -1029,7 +1031,10 @@ and a **WebKitGTK webview** joined by a typed RPC channel (`AppRPC` in
 `src/shared/types.ts`). The view owns the open document and all editing,
 with no UI framework; the Bun process owns the window and the file
 system. The document crosses to Bun only when something is written, so
-typing and dragging never wait on a round trip.
+typing and dragging never wait on a round trip. The work that is heavy on
+CPU and memory, indexing the whole workspace for search, runs in a
+**Rust** module the Bun process loads (Node-API), on every core
+([Performance](#performance)).
 
 ```mermaid
 flowchart LR
@@ -1042,12 +1047,14 @@ flowchart LR
   end
   subgraph Bun["Bun process"]
     BN["bun/<br/>window, dialogs, files, vault,<br/>library index, drafts, plugins"]
+    RS["native/ (Rust, Node-API)<br/>word index, packing,<br/>batches on every core"]
   end
   Tools["tools/pdf (WeasyPrint)<br/>tools/mpp (MPXJ)"]
   Disk[("~/Noter,<br/>.noter.html files")]
   MV <-- "typed RPC" --> BN
   MV --- SH
   BN --- SH
+  BN --> RS
   MV <-- "postMessage" --> CV
   BN --> Tools
   BN --> Disk
@@ -1060,6 +1067,7 @@ flowchart LR
 | `src/canvasview/` | The Excalidraw view, bundled separately so React stays out of the main bundle. |
 | `src/bun/` | Window, native dialogs, files and settings under `~/Noter`, vault I/O, the on-disk search index, drafts, PDF and Word export, project-file reading. |
 | `src/plugins/` | The built-in plugins. |
+| `native/` | The Rust module (napi-rs, rayon): cuts text into words, numbers them and packs each note's search index, many notes at once on every core. Optional: without it the TypeScript code gives the same results. |
 | `src/cli/` | The `noter` command-line tool (one dependency-free file). |
 | `tools/` | uv projects for WeasyPrint and MPXJ, set up on first use. |
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
@@ -1082,6 +1090,7 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
+| The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs)); `cd native && cargo test` runs its unit tests |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
@@ -1094,6 +1103,55 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 
 Work in progress and its status is tracked in
 [`docs/TASKS.md`](docs/TASKS.md).
+
+---
+
+## Performance
+
+The heavy lifting on the Bun side is in Rust where it pays: a Node-API
+module in [`native/`](native/) cuts text into words, numbers them and
+packs each note's search index, a batch of notes on every core. It is
+built with the app when Rust is installed (`scripts/build-native.ts`,
+run by Electrobun's `preBuild`); without it, the same code in TypeScript
+runs instead, with the same results (differential tests in
+`src/bun/native.test.ts`, Rust unit tests with `cargo test` in `native/`).
+
+The workspace index has **no cap** on notes or folder depth. It is kept on
+disk between runs (`~/.cache/noter/index`, 64 shards, rewritten only where
+something changed) and refreshed in the background in 25 ms slices, so a
+big vault never freezes the app.
+
+Measured with `bun scripts/bench-index.ts` (synthetic Markdown vaults,
+each figure in a fresh process; *before* is the code before this work,
+with its 2,000-file cap lifted for the comparison):
+
+**2,000 notes**
+
+| | Before | TypeScript now | With Rust |
+| --- | ---: | ---: | ---: |
+| Cold index | 1,585 ms | 654 ms | **579 ms** |
+| Restart (index already on disk) | 1,537 ms | 231 ms | **154 ms** |
+| Find in Notes, a rare word | 14.4 ms | 3.1 ms | **2.6 ms** |
+| Find in Notes, a common word | 76.3 ms | 68.4 ms | **38.6 ms** |
+| Memory (RSS) | 580 MB | 164 MB | **151 MB** |
+
+**20,000 notes**
+
+| | Before | TypeScript now | With Rust |
+| --- | ---: | ---: | ---: |
+| Cold index | 15,473 ms | 5,906 ms | **4,905 ms** |
+| Restart (index already on disk) | 15,106 ms | 1,702 ms | **880 ms** |
+| Find in Notes, a rare word | 155.6 ms | 30.7 ms | **28.1 ms** |
+| Find in Notes, a common word | 824.5 ms | 367 ms | 413 ms |
+| Memory (RSS) | 3,411 MB | 743 MB | **583 MB** |
+
+While the index refreshes, the app never waits more than about 34 ms.
+
+| Switch | Effect |
+| --- | --- |
+| `NOTER_NATIVE=0` | Use the TypeScript indexer even when the Rust module is there |
+| `NOTER_TIMING=1` | Print when each step of start-up is reached, in the Bun process and the view |
+| `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The benchmark above, on a synthetic vault or your own folder |
 
 ---
 

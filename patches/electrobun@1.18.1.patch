@@ -1,0 +1,121 @@
+diff --git a/dist/api/bun/proc/native.ts b/dist/api/bun/proc/native.ts
+index f0f6c2532ba2eb467ec1d452a25c835b6db72661..d3069927c384508ed70ffc38a90eda455f45a28f 100644
+--- a/dist/api/bun/proc/native.ts
++++ b/dist/api/bun/proc/native.ts
+@@ -73,6 +73,15 @@ import {
+ import { BrowserWindow } from "../core/BrowserWindow";
+ import { GpuWindow } from "../core/GpuWindow";
+ 
++// Noter patch: under Bun 1.4 a threadsafe callback's `cstring` argument can
++// arrive already converted to a string; new CString(string) throws "ptr must
++// be a number" and the message (an RPC request from the view) was dropped.
++function asCString(value: unknown): CString | string {
++	if (typeof value === "string") return value;
++	if (value === null || value === undefined) return "";
++	return new CString(value as Pointer);
++}
++
+ function getWindowPtr(winId: number) {
+ 	return (
+ 		BrowserWindow.getById(winId)?.ptr ?? GpuWindow.getById(winId)?.ptr ?? null
+@@ -2036,7 +2045,7 @@ const windowKeyCallback = new JSCallback(
+ 
+ const getMimeType = new JSCallback(
+ 	(filePath) => {
+-		const _filePath = new CString(filePath).toString();
++		const _filePath = asCString(filePath).toString();
+ 		const mimeType = Bun.file(_filePath).type; // || "application/octet-stream";
+ 
+ 		// For this usecase we generally don't want the charset included in the mimetype
+@@ -2074,7 +2083,7 @@ const globalShortcutHandlers = new Map<string, () => void>();
+ if (native) {
+ 	const urlOpenCallback = new JSCallback(
+ 		(urlPtr) => {
+-			const url = new CString(urlPtr).toString();
++			const url = asCString(urlPtr).toString();
+ 			const handler = electrobunEventEmitter.events.app.openUrl;
+ 			const event = handler({ url });
+ 			electrobunEventEmitter.emitEvent(event);
+@@ -2111,7 +2120,7 @@ if (native) {
+ 
+ 	const globalShortcutCallback = new JSCallback(
+ 		(acceleratorPtr) => {
+-			const accelerator = new CString(acceleratorPtr).toString();
++			const accelerator = asCString(acceleratorPtr).toString();
+ 			const handler = globalShortcutHandlers.get(accelerator);
+ 			if (handler) handler();
+ 		},
+@@ -2505,8 +2514,8 @@ const webviewEventJSCallback = new JSCallback(
+ 
+ 		try {
+ 			// Convert cstring pointers to actual strings
+-			eventName = new CString(_eventName).toString();
+-			detail = new CString(_detail).toString();
++			eventName = asCString(_eventName).toString();
++			detail = asCString(_detail).toString();
+ 		} catch (err) {
+ 			console.error("[webviewEventJSCallback] Error converting strings:", err);
+ 			console.error("[webviewEventJSCallback] Raw values:", {
+@@ -2528,7 +2537,7 @@ const webviewEventJSCallback = new JSCallback(
+ const bunBridgePostmessageHandler = new JSCallback(
+ 	(id, msg) => {
+ 		try {
+-			const msgStr = new CString(msg);
++			const msgStr = asCString(msg);
+ 
+ 			if (!msgStr.length) {
+ 				return;
+@@ -2564,7 +2573,7 @@ const bunBridgePostmessageHandler = new JSCallback(
+ const eventBridgeHandler = new JSCallback(
+ 	(_id: number, msg: number) => {
+ 		try {
+-			const message = new CString(msg as unknown as Pointer);
++			const message = asCString(msg as unknown as Pointer);
+ 			const rawMessage = message.toString().trim();
+ 			if (!rawMessage || (rawMessage[0] !== "{" && rawMessage[0] !== "[")) {
+ 				return;
+@@ -2593,7 +2602,7 @@ const eventBridgeHandler = new JSCallback(
+ const internalBridgeHandler = new JSCallback(
+ 	(_id: number, msg: number) => {
+ 		try {
+-			const batchMessage = new CString(msg as unknown as Pointer);
++			const batchMessage = asCString(msg as unknown as Pointer);
+ 			const jsonBatch = JSON.parse(batchMessage.toString());
+ 
+ 			if (jsonBatch.id === "webviewEvent") {
+@@ -2650,7 +2659,7 @@ const internalBridgeHandler = new JSCallback(
+ 			});
+ 		} catch (err) {
+ 			console.error("error in internalBridgeHandler: ", err);
+-			// console.log('msgStr: ', id, new CString(msg));
++			// console.log('msgStr: ', id, asCString(msg));
+ 		}
+ 	},
+ 	{
+@@ -2664,7 +2673,7 @@ const trayItemHandler = new JSCallback(
+ 	(id, action) => {
+ 		// Note: Some invisible character that doesn't appear in .length
+ 		// is causing issues
+-		const actionString = (new CString(action).toString() || "").trim();
++		const actionString = (asCString(action).toString() || "").trim();
+ 
+ 		// Use shared deserialization method
+ 		const { action: actualAction, data } = deserializeMenuAction(actionString);
+@@ -2688,7 +2697,7 @@ const trayItemHandler = new JSCallback(
+ 
+ const applicationMenuHandler = new JSCallback(
+ 	(id, action) => {
+-		const actionString = new CString(action).toString();
++		const actionString = asCString(action).toString();
+ 
+ 		// Use shared deserialization method
+ 		const { action: actualAction, data } = deserializeMenuAction(actionString);
+@@ -2711,7 +2720,7 @@ const applicationMenuHandler = new JSCallback(
+ 
+ const contextMenuHandler = new JSCallback(
+ 	(_id, action) => {
+-		const actionString = new CString(action).toString();
++		const actionString = asCString(action).toString();
+ 
+ 		// Use shared deserialization method
+ 		const { action: actualAction, data } = deserializeMenuAction(actionString);

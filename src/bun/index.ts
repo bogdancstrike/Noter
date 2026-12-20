@@ -173,6 +173,17 @@ let win: BrowserWindow;
 
 type LibrarySearchParams = AppRPC["bun"]["requests"]["searchLibrary"]["params"];
 
+/**
+ * Start-up timing: with NOTER_TIMING=1 the app prints when each step of
+ * its start was reached, in milliseconds since the Bun process started
+ * (the view's steps arrive as `STARTUP <step>` log lines).
+ */
+const TIMING = process.env.NOTER_TIMING === "1";
+function startupMark(step: string): void {
+  if (TIMING) console.log(`[startup] ${performance.now().toFixed(0).padStart(6)} ms  ${step}`);
+}
+startupMark("bun: code loaded");
+
 const rpc = BrowserView.defineRPC<AppRPC>({
   maxRequestTime: 60_000,
   handlers: {
@@ -699,6 +710,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
     messages: {
       logToBun: ({ msg }: { msg: string }) => {
         if (handleE2EMessage(msg)) return;
+        if (msg.startsWith("STARTUP ")) return startupMark(`view: ${msg.slice(8)}`);
         console.log(`[view] ${msg}`);
       },
     },
@@ -749,6 +761,8 @@ win = new BrowserWindow({
   titleBarStyle: nativeFrame ? "default" : "hidden",
   rpc,
 });
+
+startupMark("bun: window created");
 
 // Only in a test run (NOTER_E2E): drives the app with real input (bun/e2e.ts).
 startE2E(win);

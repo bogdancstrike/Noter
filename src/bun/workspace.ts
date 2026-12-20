@@ -28,10 +28,14 @@ import { basename, join, resolve } from "node:path";
 import { defaultPrint } from "../shared/document";
 import { sameNote, type NoteKey } from "../shared/itemref";
 import { markdownToPages } from "../shared/markdown";
-import { buildIndex, docUnits, outlineOf, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
+import { buildIndex, buildIndexes, docUnits, outlineOf, setWordTable, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
 import { fromHtml } from "../shared/serialize";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
 import { buildWorkspace, indexNote, type NoteEntry, type Workspace } from "../shared/workspaceindex";
+import { nativeWordTable } from "./native";
+
+// The Bun process indexes with the native word table when it has one.
+setWordTable(nativeWordTable());
 
 export interface StoreLimits {
   maxDepth: number;
@@ -344,10 +348,9 @@ export class WorkspaceStore {
       return;
     }
     if (cached.stamp !== stamp || !Array.isArray(cached.files)) return;
-    for (const file of cached.files) {
-      if (this.files.has(file.path) || shardOf(file.path) !== shard) continue;
-      this.files.set(file.path, { ...file, index: buildIndex(file.units) });
-    }
+    const fresh = cached.files.filter((file) => !this.files.has(file.path) && shardOf(file.path) === shard);
+    const indexes = buildIndexes(fresh.map((file) => file.units));
+    fresh.forEach((file, i) => this.files.set(file.path, { ...file, index: indexes[i]! }));
     this.built = null;
   }
 

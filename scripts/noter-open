@@ -16,8 +16,20 @@ for file in "$@"; do
 done
 
 # Already running (or told not to start it): the queue is enough.
+# Whether a Noter of this user is running for this home folder: a test
+# run (NOTER_E2E, under a virtual screen with a home of its own) watches
+# another queue and does not count, or clicking Noter while tests run
+# would do nothing.
+noter_running() {
+  for pid in $(pgrep -u "$(id -u)" -f "Noter[^ ]*/bin/launcher|electrobun dev" 2>/dev/null); do
+    [ -r "/proc/$pid/environ" ] || continue
+    tr '\0' '\n' < "/proc/$pid/environ" | grep -q '^NOTER_E2E=' && continue
+    tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "HOME=$HOME" && return 0
+  done
+  return 1
+}
 [ -n "$NOTER_NO_LAUNCH" ] && exit 0
-if pgrep -u "$(id -u)" -f "Noter[^ ]*/bin/launcher|electrobun dev" >/dev/null 2>&1; then
+if noter_running; then
   exit 0
 fi
 

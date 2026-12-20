@@ -80,6 +80,7 @@ import {
   undo,
   windowChrome,
   DOCUMENT_FILE,
+  log as logToBun,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
@@ -2295,10 +2296,12 @@ setLoadedHook(() => {
 });
 
 // The frameless window's edges and corners resize it (layout.ts).
+logToBun(`STARTUP script ran (${performance.now().toFixed(0)} ms after the page began loading)`);
 mountResizeGrips();
 mountSidebarResizer(document.getElementById("sidebar")!);
 attachHoverPreview(); // Ctrl + hover over a link previews its page (hoverpreview.ts).
 paint();
+logToBun("STARTUP first paint");
 
 // First run gets the sample note so the app opens with something to
 // look at; after that it starts on a blank page.
@@ -2326,4 +2329,5 @@ void (async () => {
     for (const path of paths) await file.open(path);
   } else if (info.firstRun && !restored) await file.sample();
   else paint();
+  logToBun("STARTUP ready (settings, session and files)");
 })();

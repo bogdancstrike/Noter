@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { EditorView } from "@codemirror/view";
 import { $, boot, key, settle } from "../../test/app";
 import { caret, field, page } from "../../test/helpers/editor";
-import { code, divider, paragraph } from "../shared/document";
+import { code, divider, list, paragraph } from "../shared/document";
 import type { Block } from "../shared/types";
 import { blockRange, currentPage, state, undo } from "./state";
 
@@ -203,12 +203,34 @@ describe("a click on the page's blank space writes there", () => {
     expect(kinds()).toEqual(["code", "paragraph"]);
   });
 
-  test("the title area and the footer are not blank space", async () => {
+  test("the title area and the footer's buttons are not blank space", async () => {
     const blocks = await page(code("x", "js"));
     layout(blocks);
     press(40);
-    press(100 + 110 + 220);
+    const add = $("#doc .sheet__append .sheet__add");
+    add.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientY: 330 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientY: 330 }));
     expect(kinds()).toEqual(["code"]);
+  });
+
+  test("anywhere below the last line of text, even past the footer: the caret at its end, as in Sublime", async () => {
+    const blocks = await page(paragraph("one"), paragraph("the last line"));
+    layout(blocks);
+    press(100 + 2 * 110 + 400);
+    expect(kinds()).toEqual(["paragraph", "paragraph"]);
+    expect(blockOf(active())).toBe(blocks[1]!.id);
+    expect(state.blockId).toBe(blocks[1]!.id);
+  });
+
+  test("below a last list: a new line after it, out of the list; then again, that same empty line", async () => {
+    const blocks = await page(paragraph("text"), list("todo"));
+    layout(blocks);
+    press(100 + 2 * 110 + 30);
+    expect(kinds()).toEqual(["paragraph", "list", "paragraph"]);
+    expect(blockOf(active())).toBe(currentPage().blocks[2]!.id);
+    layout(currentPage().blocks);
+    press(100 + 3 * 110 + 300);
+    expect(kinds()).toEqual(["paragraph", "list", "paragraph"]);
   });
 });
 
