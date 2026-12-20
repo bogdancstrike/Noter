@@ -39,3 +39,24 @@ test("a folder that cannot be listed saves nothing and says so", async () => {
   await toastWith("Could not read the folder to save in");
   expect(backend.callsTo("saveFileAs")).toHaveLength(0);
 });
+
+test("after Save as the explorer reads the folder again and the note's row loses its unsaved dot", async () => {
+  const { edit } = await import("../state");
+  const { paragraph } = await import("../../shared/document");
+  edit((d) => void d.pages[0]!.blocks.push(paragraph("words")));
+  await settle();
+  backend.on("listDirectory", () => ({ path: "/home/me/Noter", parent: "/home/me", entries: [] }));
+  backend.on("saveFileAs", ({ directory, filename }: { directory: string; filename: string }) => ({
+    cancelled: false,
+    path: `${directory}/${filename}`,
+    message: `Saved ${filename}`,
+  }));
+  const listed = backend.callsTo("listVault").length;
+  menuPath("File", "Save as…");
+  const dlg = await dialog("Save note as");
+  await settle();
+  click(button(dlg, "Save"));
+  await until(() => backend.callsTo("saveFileAs").length > 0);
+  await until(() => backend.callsTo("listVault").length > listed);
+  await until(() => !document.querySelector("#sidebar .vault__row--on.is-dirty"));
+});

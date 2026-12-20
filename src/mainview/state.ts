@@ -1965,7 +1965,8 @@ export const file = {
     onChange(activeNote()); // saved: its draft goes
     void refreshRecent();
     void refreshTitle();
-    paint("chrome");
+    // The explorer too: the note's row loses its unsaved dot and takes the file's name.
+    paint("chrome", "sidebar");
     toast(result.message, "ok");
     return true;
   },
@@ -1984,7 +1985,8 @@ export const file = {
     onChange(activeNote()); // saved: its draft goes
     void refreshRecent();
     void refreshTitle();
-    paint("chrome");
+    // The explorer too: the note's row loses its unsaved dot and takes the file's name.
+    paint("chrome", "sidebar");
     toast(result.message, "ok");
     return true;
   },

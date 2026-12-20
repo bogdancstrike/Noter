@@ -1322,7 +1322,9 @@ async function saveAsDialog(): Promise<boolean> {
     "Save note as",
     `${safeName(state.doc.title)}${extension}`,
     async (dir, name, type) => {
-      await file.saveAs(dir, name, type === "mspdi" ? "mspdi" : "noter");
+      // A new file in the folder: the explorer lists it (it is read again
+      // only now and then otherwise, or when the window comes to the front).
+      if (await file.saveAs(dir, name, type === "mspdi" ? "mspdi" : "noter")) void refreshVault();
     },
     hasPlan
       ? {

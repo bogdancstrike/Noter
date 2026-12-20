@@ -587,6 +587,19 @@ describe("Insert", () => {
     expect(currentPage().blocks.length).toBe(11);
   });
 
+  test("on an empty line the block takes its place; on a line with words it goes in under it", async () => {
+    const [a, empty] = await sheet(paragraph("Above the table"), paragraph(""));
+    state.blockId = empty!.id;
+    menuPath("Insert", "Table");
+    await settle();
+    expect(currentPage().blocks.map((b) => b.kind)).toEqual(["paragraph", "table"]);
+    expect(currentPage().blocks[0]!.id).toBe(a!.id);
+    state.blockId = a!.id;
+    menuPath("Insert", "Quote");
+    await settle();
+    expect(currentPage().blocks.map((b) => b.kind)).toEqual(["paragraph", "quote", "table"]);
+  });
+
   test("starter drawings and sequences are added with a word", async () => {
     await sheet(paragraph("A"));
     for (const [label, said] of [
