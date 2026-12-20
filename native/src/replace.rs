@@ -921,16 +921,3 @@ pub fn html_visible_text(html: String, include_links: bool) -> Option<String> {
 #[path = "replace_tests.rs"]
 mod tests;
 
-/// EXPERIMENT: the document JSON of a note file.
-#[napi]
-pub fn note_json_of_file(path: String) -> Option<String> {
-    let bytes = std::fs::read(&path).ok()?;
-    let source = String::from_utf8_lossy(&bytes);
-    document_json(&source).map(str::to_owned)
-}
-
-/// EXPERIMENT: many at once.
-#[napi]
-pub fn note_jsons_of_files(paths: Vec<String>) -> Vec<String> {
-    paths.par_iter().map(|path| note_json_of_file(path.clone()).unwrap_or_default()).collect()
-}

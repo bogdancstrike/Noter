@@ -1147,11 +1147,38 @@ with its 2,000-file cap lifted for the comparison):
 
 While the index refreshes, the app never waits more than about 34 ms.
 
+The vault's folder walk and the search half of **Replace across notes** are
+in Rust too. The walk (the explorer's listing, the picture index of an
+import) reads every folder and `stat`s its entries on every core, each real
+folder once, and sorts names in the app's collator order; Replace reads and
+searches every note in scope on every core, and the planner in TypeScript
+reads only the notes with a match. Both give exactly what the TypeScript
+does (differential tests in `src/bun/vault.native.test.ts` and
+`src/bun/replace.native.test.ts`). A pattern the Rust `regex` crate would
+read otherwise than JavaScript (lookaround, backreferences) is planned in
+TypeScript over every file, as before. Measured with
+`bun scripts/bench-files.ts` (warm, best of three):
+
+| | 20,000 files: TypeScript | Rust | 100,000 files: TypeScript | Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Explorer listing | 25 ms | **7 ms** | 136 ms | **35 ms** |
+| Picture index of an import | 27 ms | **8 ms** | 138 ms | **45 ms** |
+| Replace: a rare word | 2,246 ms | **121 ms** | 13,725 ms | **608 ms** |
+| Replace: a regular expression | 2,626 ms | **126 ms** | 11,485 ms | **603 ms** |
+| Replace: whole words | 2,323 ms | **122 ms** | 11,872 ms | **633 ms** |
+| Replace: a word in every note (stops at 5,000 matches) | 33 ms | 37 ms | 39 ms | 54 ms |
+| Replace: a lookbehind (TypeScript both) | 2,248 ms | 2,443 ms | 11,421 ms | 11,890 ms |
+
+The explorer asks for the listing with the stamp of the one it shows, and
+an unchanged vault answers in a few bytes instead of sending the whole tree
+again (14 MB of JSON for 100,000 files).
+
 | Switch | Effect |
 | --- | --- |
-| `NOTER_NATIVE=0` | Use the TypeScript indexer even when the Rust module is there |
+| `NOTER_NATIVE=0` | Use the TypeScript indexer, folder walk and Replace search even when the Rust module is there |
 | `NOTER_TIMING=1` | Print when each step of start-up is reached, in the Bun process and the view |
-| `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The benchmark above, on a synthetic vault or your own folder |
+| `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The index benchmark above, on a synthetic vault or your own folder |
+| `bun scripts/bench-files.ts [--files N] [--dir DIR]` | The folder walk and Replace benchmark above (20,000 and 100,000 files by default) |
 
 ---
 
