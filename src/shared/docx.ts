@@ -9,6 +9,7 @@ import { renderSequence } from "./sequence";
 import { graphSvg } from "./graphsvg";
 import { cardDone, columnCards } from "./kanban";
 import type {
+  CommentThread,
   Block,
   ContentsBlock,
   CoverBlock,
@@ -71,6 +72,14 @@ export interface DocxStyle {
   header?: { left: string; centre: string; right: string };
   footer?: { left: string; centre: string; right: string };
 }
+
+/** The Callout plugin's kinds (src/plugins/callout): the bar's colour, the wash behind, the default title. */
+const CALLOUT_TONES: Record<string, { bar: string; wash: string; label: string }> = {
+  note: { bar: "2563EB", wash: "EFF6FF", label: "Note" },
+  tip: { bar: "16A34A", wash: "F0FDF4", label: "Tip" },
+  warning: { bar: "D97706", wash: "FFFBEB", label: "Warning" },
+  danger: { bar: "DC2626", wash: "FEF2F2", label: "Danger" },
+};
 
 /* ------------------------------------------------------------------ *
  * Units and small helpers
@@ -421,6 +430,9 @@ class DocxWriter {
   private readonly nums: string[] = [];
   private numCount = 1; // 1 is the shared bullet instance
   usesPageRefs = false;
+  /** Review threads by id (shared/comments.ts), and those whose span was written: they become Word comments. */
+  private readonly threads = new Map<string, CommentThread>();
+  private readonly commentIds = new Map<string, number>();
 
   constructor(private readonly doc: NoterDoc, options: DocxOptions) {
     this.print = doc.print;
@@ -430,6 +442,7 @@ class DocxWriter {
     this.style = options.style ?? {};
     // Every page and heading can be pointed at, so bookmarks exist up
     // front: a contents entry may refer forward to a page not yet written.
+    for (const page of doc.pages) for (const thread of page.threads ?? []) if (thread.comments.length) this.threads.set(thread.id, thread);
     for (const page of doc.pages) {
       this.bookmarkName(page.id);
       for (const block of page.blocks) if (block.kind === "heading") this.bookmarkName(block.id);
@@ -475,7 +488,7 @@ class DocxWriter {
   private segments(html: string, base: RunStyle, size: number): Segment[] {
     const source = sanitizeHtml(html);
     const segments: Segment[] = [];
-    const stack: { name: string; style: RunStyle; line: "para" | "indent" | null }[] = [];
+    const stack: { name: string; style: RunStyle; line: "para" | "indent" | null; comment?: number }[] = [];
     let current: Segment = { indent: false, runs: [] };
 
     const style = () => stack[stack.length - 1]?.style ?? base;
@@ -500,6 +513,9 @@ class DocxWriter {
       if (closing) {
         const at = stack.map((entry) => entry.name).lastIndexOf(name);
         if (at === -1) continue;
+        // A review comment's span ends: its range closes and its mark goes after it.
+        for (const entry of stack.slice(at).reverse())
+          if (entry.comment !== undefined) current.runs.push(`<w:commentRangeEnd w:id="${entry.comment}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${entry.comment}"/></w:r>`);
         const ended = stack.slice(at).some((entry) => entry.line);
         stack.length = at;
         if (ended) flush();
@@ -570,7 +586,17 @@ class DocxWriter {
           if (line) flush();
           break;
       }
-      stack.push({ name, style: next, line });
+      // A review comment's anchor (`<span class="cmt" data-c>`): a Word comment over the same words.
+      let comment: number | undefined;
+      if (name === "span" && classes.includes("cmt")) {
+        const thread = this.threads.get(/data-c="([^"]*)"/.exec(match[3] ?? "")?.[1] ?? "");
+        if (thread && !this.commentIds.has(thread.id)) {
+          comment = this.commentIds.size;
+          this.commentIds.set(thread.id, comment);
+          current.runs.push(`<w:commentRangeStart w:id="${comment}"/>`);
+        }
+      }
+      stack.push({ name, style: next, line, ...(comment !== undefined ? { comment } : {}) });
       if (line) current.indent = indented();
     }
     flush();
@@ -1035,6 +1061,43 @@ class DocxWriter {
     );
   }
 
+  /* ------------------------------- callouts ----------------------------- */
+
+  /** The Callout plugin's box: a coloured bar and wash, its title in bold, then its words. */
+  private callout(data: unknown): string {
+    const raw = (data && typeof data === "object" ? data : {}) as { tone?: string; title?: string; body?: string };
+    const tone = raw.tone && CALLOUT_TONES[raw.tone] ? raw.tone : "note";
+    const { bar, wash, label } = CALLOUT_TONES[tone]!;
+    const props: PPr = { border: border("left", bar, 24, 8), shade: wash, left: 160, right: 160, keepNext: true, after: 0 };
+    const lines = (raw.body ?? "").replace(/\r\n?/g, "\n").split("\n");
+    const title = (raw.title ?? "").trim() || label;
+    return (
+      this.p(textRun(title, { bold: true, color: bar }), { ...props, before: this.base * 0.5 * 20 }) +
+      lines.map((line, index) => this.p(textRun(line, {}), { ...props, keepNext: index < lines.length - 1, after: index === lines.length - 1 ? this.base * 0.75 * 20 : 0 })).join("")
+    );
+  }
+
+  /* ------------------------------- comments ----------------------------- */
+
+  /** word/comments.xml: each thread whose words were written, its replies as further paragraphs. */
+  private commentsPart(): string | null {
+    if (!this.commentIds.size) return null;
+    const entries = [...this.commentIds].map(([threadId, id]) => {
+      const thread = this.threads.get(threadId)!;
+      const first = thread.comments[0]!;
+      const initials = first.author.split(/\s+/).filter(Boolean).map((word) => word[0]!.toUpperCase()).join("").slice(0, 3) || "N";
+      const paragraphs = thread.comments.map((comment, index) => {
+        const who = index ? textRun(`${comment.author}: `, { bold: true }) : "";
+        const mark = index ? "" : `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:annotationRef/></w:r>`;
+        return `<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>${mark}${who}${textRun(comment.text.replace(/[*`]/g, ""), {})}</w:p>`;
+      });
+      if (thread.resolved) paragraphs.push(`<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>${textRun(`Resolved by ${thread.resolved.by}`, { italic: true })}</w:p>`);
+      const date = /^\d{4}-\d{2}-\d{2}T/.test(first.at) ? ` w:date="${xml(first.at.replace(/\.\d+Z$/, "Z"))}"` : "";
+      return `<w:comment w:id="${id}" w:author="${xml(first.author || "Noter")}" w:initials="${xml(initials)}"${date}>${paragraphs.join("")}</w:comment>`;
+    });
+    return part("w:comments", entries.join(""));
+  }
+
   /* ------------------------------- blocks ----------------------------- */
 
   private block(block: Block, section: Section): string {
@@ -1117,6 +1180,7 @@ class DocxWriter {
         return this.figure(block.id, graphSvg(this.doc, block.pageIds, block.mode, { title: block.caption }), block.caption, section);
       // A plugin's block: its words (the plugin's own look is HTML, which Word does not take).
       case "plugin":
+        if (block.type === "callout.callout") return this.callout(block.data);
         return block.text
           .split(/\n{2,}/)
           .map((part) => part.trim())
@@ -1301,10 +1365,12 @@ class DocxWriter {
     const document = part("w:document", `<w:body>${body.join("")}</w:body>`);
     const styles = this.styles();
     const numbering = this.numbering();
+    const comments = this.commentsPart();
 
     this.rel("styles", "styles.xml");
     this.rel("numbering", "numbering.xml");
     this.rel("settings", "settings.xml");
+    if (comments) this.rel("comments", "comments.xml");
 
     const mediaTypes = new Set(this.media.map((entry) => entry.name.split(".").pop()!));
     const contentTypes =
@@ -1322,6 +1388,7 @@ class DocxWriter {
       `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
       `<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>` +
       `<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>` +
+      (comments ? `<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>` : "") +
       headerFiles
         .map(
           (file) =>
@@ -1376,6 +1443,7 @@ class DocxWriter {
       { name: "word/styles.xml", data: styles },
       { name: "word/numbering.xml", data: numbering },
       { name: "word/settings.xml", data: settings },
+      ...(comments ? [{ name: "word/comments.xml", data: comments }] : []),
       ...headerFiles,
       ...this.media,
     ];
@@ -1445,6 +1513,10 @@ class DocxWriter {
       toc(2) +
       toc(3) +
       toc(4) +
+      `<w:style w:type="paragraph" w:styleId="CommentText"><w:name w:val="annotation text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/>` +
+      `<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>` +
+      `<w:style w:type="character" w:styleId="CommentReference"><w:name w:val="annotation reference"/><w:uiPriority w:val="99"/>` +
+      `<w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>` +
       `<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/>` +
       `<w:rPr><w:color w:val="${this.accent}"/></w:rPr></w:style>` +
       `</w:styles>`

@@ -37,6 +37,9 @@ struct Context<'p> {
     rels: HashMap<String, Rel>,
     media: HashMap<&'p str, &'p [u8]>,
     skipped_pictures: usize,
+    /// Footnotes and endnotes by id ("f2", "e1"), as rich text; and those cited, in the order the text cites them.
+    notes: HashMap<String, String>,
+    cited: Vec<String>,
 }
 
 fn key(value: f64) -> u64 {
@@ -313,6 +316,13 @@ fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, ba
                             // One UTF-16 unit, a surrogate included, as String.fromCodePoint gives it.
                             text.add(&[code as u16], &style);
                         }
+                    } else if name == "footnoteReference" || name == "endnoteReference" {
+                        // A note's mark: its number in the text, the note itself at the end of the document.
+                        let key = format!("{}{}", &name[..1], part.attr("id").unwrap_or(""));
+                        if let Some(note) = ctx.notes.get(&key).cloned() {
+                            ctx.cited.push(note);
+                            text.add_str(&format!("[{}]", ctx.cited.len()), &style);
+                        }
                     } else if name == "drawing" || name == "pict" || name == "object" {
                         let found = pictures(ctx, part);
                         after.extend(found);
@@ -524,13 +534,40 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
         rels: read_rels(rels_doc.as_ref().map(|d| d.root())),
         media,
         skipped_pictures: 0,
+        notes: HashMap::default(),
+        cited: Vec::new(),
     };
+    // Footnotes and endnotes: each one's paragraphs as one line of rich text.
+    for (path, prefix, tag) in [("word/footnotes.xml", "f", "footnote"), ("word/endnotes.xml", "e", "endnote")] {
+        let source = text(path);
+        let Ok(Some(doc)) = parse(source.as_deref()) else { continue };
+        for note in doc.root().children_named(tag) {
+            // The separators Word keeps there are not notes.
+            if note.attr("type").is_some_and(|t| t != "normal") {
+                continue;
+            }
+            let mut lines = Vec::new();
+            for p in note.children_named("p") {
+                let read = read_paragraph(&mut ctx, p);
+                if !read.text.empty() {
+                    lines.push(read.text.html()?);
+                }
+            }
+            if !lines.is_empty() {
+                ctx.notes.insert(format!("{prefix}{}", note.attr("id").unwrap_or("")), lines.join(" "));
+            }
+        }
+    }
     let root = parse(document_xml.as_deref())?;
     let body = child(root.as_ref().map(|d| d.root()), "body");
-    let blocks = match body {
+    let mut blocks = match body {
         Some(body) => read_body(&mut ctx, body)?,
         None => Vec::new(),
     };
+    if !ctx.cited.is_empty() {
+        blocks.push(Block::Divider);
+        blocks.push(Block::List { style: "ordered", items: ctx.cited.drain(..).map(|note| (note, 0.0)).collect() });
+    }
     let mut out = Out { blocks, notes: Vec::new() };
     if ctx.skipped_pictures > 0 {
         out.notes.push(format!("{} in a format Noter cannot show (EMF, WMF, TIFF) left out", plural(ctx.skipped_pictures, "picture")));
@@ -567,6 +604,27 @@ mod tests {
 
     fn p(html: &str) -> Block {
         Block::Paragraph { html: html.into() }
+    }
+
+    #[test]
+    fn footnotes_and_endnotes_are_numbered_and_listed_at_the_end() {
+        let body = r#"<w:p><w:r><w:t>Claim</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:t> and more</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r><w:r><w:footnoteReference w:id="9"/></w:r></w:p>"#;
+        let footnotes = format!(r#"<w:footnotes {W}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> See </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>the paper</w:t></w:r></w:p></w:footnote></w:footnotes>"#);
+        let endnotes = format!(r#"<w:endnotes {W}><w:endnote w:id="1"><w:p><w:r><w:t>Last word.</w:t></w:r></w:p></w:endnote></w:endnotes>"#);
+        let file = docx(body, "", "", "", &[("word/footnotes.xml", footnotes.as_bytes()), ("word/endnotes.xml", endnotes.as_bytes())]);
+        let out = read_docx(&file, "n.docx").unwrap();
+        assert_eq!(out.blocks.len(), 3);
+        assert_eq!(out.blocks[0], p("Claim[1] and more[2]"));
+        assert_eq!(out.blocks[1], Block::Divider);
+        match &out.blocks[2] {
+            Block::List { style, items } => {
+                assert_eq!(*style, "ordered");
+                assert_eq!(items.len(), 2);
+                assert!(items[0].0.contains("See") && items[0].0.contains("<i>the paper</i>"), "{}", items[0].0);
+                assert_eq!(items[1].0, "Last word.");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
