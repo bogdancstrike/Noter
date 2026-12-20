@@ -1333,6 +1333,35 @@ async function closeAllNotes(t: T): Promise<void> {
   await sleep(400);
 }
 
+scenario("Audit: with many notes open each tab keeps a readable width, the bar scrolls (the wheel too) and the tab in front is in view", async (t) => {
+  await closeAllNotes(t);
+  for (let i = 1; i <= 14; i++) {
+    await freshParagraph(t);
+    await t.type(`many ${i}`);
+  }
+  await t.waitFor(() => tabNames().length >= 14 || null, 6000, `14 tabs (have ${tabNames().length})`);
+  await sleep(300);
+  const bar = document.querySelector<HTMLElement>("#tabs")!;
+  const widths = [...bar.querySelectorAll<HTMLElement>(".tab")].map((tab) => Math.round(tab.getBoundingClientRect().width));
+  t.log(`tab widths: ${widths.join(", ")}; bar ${bar.clientWidth} of ${bar.scrollWidth}`);
+  t.expect(widths.every((w) => w >= 88), `no tab squeezed below ~90 px (widths ${widths.join(", ")})`);
+  t.expect(bar.scrollWidth > bar.clientWidth, "the bar scrolls sideways");
+  const inView = () => {
+    const front = bar.querySelector<HTMLElement>(".tab--on")!.getBoundingClientRect();
+    const box = bar.getBoundingClientRect();
+    return front.left >= box.left - 1 && front.right <= box.right + 1;
+  };
+  t.expect(inView(), "the tab in front (the newest) is in view");
+  // Ctrl 1: the first note to the front, its tab scrolled into view.
+  await t.key("ctrl+1");
+  await t.waitFor(() => (frontTab() === tabNames()[0] && inView()) || null, 2000, `the first tab in front and in view (scroll ${bar.scrollLeft})`);
+  const before = bar.scrollLeft;
+  await t.click(bar.querySelector<HTMLElement>(".tab:nth-child(3)")!, { button: "wheelDown" });
+  await t.click(bar.querySelector<HTMLElement>(".tab:nth-child(3)")!, { button: "wheelDown" });
+  await t.waitFor(() => bar.scrollLeft > before || null, 2000, `the wheel scrolled the tabs (scroll ${bar.scrollLeft}, was ${before})`);
+  await closeAllNotes(t);
+});
+
 scenario("Audit: three notes, the middle tab closed: tabs, explorer and the page stay in step", async (t) => {
   await closeAllNotes(t);
   for (const name of ["Sync A", "Sync B", "Sync C"]) {

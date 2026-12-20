@@ -286,6 +286,8 @@ body.sidebar-hidden #sidebar {
 
 #tabs {
   grid-row: 2;
+  /* The tabs' offsets are measured from the bar (showFrontTab in index.ts). */
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 2px;
@@ -310,7 +312,9 @@ body.sidebar-hidden #sidebar {
   align-items: center;
   gap: 6px;
   flex: 0 1 auto;
-  min-width: 0;
+  /* Many tabs: each keeps room for a readable name and the bar scrolls
+     sideways (the wheel scrolls it too) rather than squeezing them to nothing. */
+  min-width: var(--tab-min, 90px);
   max-width: 220px;
   padding: 0 6px 0 10px;
   border: 0;
@@ -369,6 +373,11 @@ body.sidebar-hidden #sidebar {
 }
 
 .tabs__new {
+  /* Stays at the bar's right end while the tabs scroll under it. */
+  position: sticky;
+  right: 0;
+  flex: none;
+  background: var(--panel);
   align-self: center;
   width: 22px;
   height: 20px;

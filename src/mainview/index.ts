@@ -800,7 +800,33 @@ function paintTabs(): void {
   );
   // ← → repaint the tabs: the keyboard stays on the one in front.
   if (hadFocus) tabbar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  // With more tabs than fit, the one in front is scrolled into the bar.
+  showFrontTab();
 }
+
+/** Scrolls the tab bar so the tab in front is in view (the nearest edge, no jump when it already is). */
+function showFrontTab(): void {
+  const front = tabbar.querySelector<HTMLElement>(".tab--on");
+  if (!front || tabbar.scrollWidth <= tabbar.clientWidth) return;
+  const plus = tabbar.querySelector<HTMLElement>(".tabs__new")?.offsetWidth ?? 0;
+  const left = front.offsetLeft;
+  const right = left + front.offsetWidth;
+  if (left < tabbar.scrollLeft) tabbar.scrollLeft = Math.max(0, left - 6);
+  else if (right > tabbar.scrollLeft + tabbar.clientWidth - plus) tabbar.scrollLeft = right - tabbar.clientWidth + plus + 6;
+}
+
+// A mouse wheel over the tabs scrolls them sideways (a vertical wheel has nowhere else to go there).
+tabbar.addEventListener(
+  "wheel",
+  (event) => {
+    if (tabbar.scrollWidth <= tabbar.clientWidth) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    tabbar.scrollLeft += event.deltaMode === 1 ? delta * 30 : delta;
+  },
+  { passive: false },
+);
 
 /**
  * The menu bar shows one item as current: the menu that is open, or
