@@ -11,7 +11,7 @@ bun run build        # electrobun build — packages into build/
 bun test             # all tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
 bun run typecheck    # tsc --noEmit
-bun run icons        # regenerate src/shared/icons.ts
+bun run icons        # regenerate src/shared/icons.ts (from samples/*.zip|pptx and topology-bench.zip; needs tools/pdf synced for Pillow)
 bun run sample       # regenerate examples/sample.noter.html
 
 cd tools/pdf && uv sync       # the PDF exporter, once
