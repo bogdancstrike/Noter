@@ -1693,8 +1693,13 @@ scenario("Audit: Ctrl F with no matches says so; Ctrl H replace all is one Ctrl 
   await t.waitFor(() => /No results|0 of 0|No matches/.test(document.querySelector("#findbar .findbar__count")?.textContent ?? "") || null, 2000, `no results shown (${document.querySelector("#findbar .findbar__count")?.textContent})`);
   await t.key("ctrl+a");
   await t.type("plum");
+  // Ctrl H folds the Replace row in and out, and the bar remembers it:
+  // an earlier scenario may have left it out already.
+  const replaceField = () => [...document.querySelectorAll<HTMLInputElement>("#findbar .findbar__input")].filter(visible)[1] || null;
+  const wasOut = !!replaceField();
   await t.key("ctrl+h");
-  await t.waitFor(() => [...document.querySelectorAll<HTMLInputElement>("#findbar .findbar__input")].filter(visible)[1] || null, 2000, "the replace field");
+  if (wasOut) await t.key("ctrl+h");
+  await t.waitFor(replaceField, 2000, "the replace field");
   await t.type("pear");
   await t.key("ctrl+alt+Return");
   await expectTexts(t, ["pear pear pear", "pear again"], "replaced everywhere on the page");

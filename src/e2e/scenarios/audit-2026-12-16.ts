@@ -109,8 +109,13 @@ scenario("Row A9: the palette with no query lists core commands first; \"theme\"
   await t.waitFor(".cmdp__input", 2000);
   await sleep(300);
   const titles = () => all(".cmdp__row").map((el) => (el.querySelector(".cmdp__title, .cmdp__label")?.textContent ?? el.textContent ?? "").trim());
-  const first = titles().slice(0, 20);
-  t.log(`first rows: ${first.join(" | ")}`);
+  // The commands used recently come first, badged "recent" (earlier
+  // scenarios in a long run used many): the core ones lead after them.
+  const rest = all(".cmdp__row")
+    .filter((el) => !el.querySelector(".cmdp__badge"))
+    .map((el) => (el.querySelector(".cmdp__title, .cmdp__label")?.textContent ?? el.textContent ?? "").trim());
+  const first = rest.slice(0, 20);
+  t.log(`first rows after the recent ones: ${first.join(" | ")}`);
   for (const core of ["New note", "Page…", "Find in notes", "Settings"]) {
     t.expect(first.some((title) => title.includes(core)), `"${core}" among the first rows`);
   }
