@@ -128,18 +128,19 @@ describe("reading", () => {
     expect(doc.pages.find((page) => page.title === "Board")!.orientation).toBe("landscape");
   });
 
-  test("an import stops at the file limit and says how many were left out", () => {
+  test("an import has no file cap: every note is read, nothing left out", () => {
     const root = scratch();
-    // Folders are read first: A uses up the whole allowance.
-    for (let i = 0; i < VAULT_FILE_LIMIT; i += 1) put(root, `A/n${i}.md`, "x");
-    put(root, "B.md", "B's folder note, over the limit");
-    put(root, "B/inner.md", "over the limit");
-    put(root, "zz.md", "over the limit");
+    for (let i = 0; i < 2100; i += 1) put(root, `A/n${i}.md`, "x");
+    put(root, "B.md", "B's folder note");
+    put(root, "B/inner.md", "inside B");
+    put(root, "zz.md", "last");
     put(root, "zz.canvas", CANVAS);
     const read = readVaultSource(root);
-    expect(read.doc.pages.length).toBe(VAULT_FILE_LIMIT + 1); // + the A folder page
-    expect(read.doc.pages.map((page) => page.title)).not.toContain("B");
-    expect(read.message).toMatch(/^Read noter-vault-more-\w+: 2001 pages, 1 folder, 4 files over the 2000-file limit left out\./);
+    // A and B folder pages, 2,100 notes in A, B's inner note, zz.md and zz.canvas.
+    expect(read.doc.pages.length).toBe(2 + 2100 + 1 + 2);
+    expect(read.doc.pages.map((page) => page.title)).toContain("B");
+    expect(read.message).toMatch(/^Read noter-vault-more-\w+: 2105 pages, 2 folders\./);
+    expect(read.message).not.toMatch(/left out/);
   });
 
   test("a folder with nothing to read is refused", () => {
@@ -246,7 +247,7 @@ describe("writing", () => {
 });
 
 describe("the explorer's listing", () => {
-  test("a missing root; links, locked folders and very deep trees", () => {
+  test("a missing root; links, locked folders, very deep trees and links back up the tree", () => {
     const root = scratch();
     expect(listVault(join(root, "nope"))).toEqual({ root: join(root, "nope"), exists: false, tree: [], truncated: false });
     symlinkSync(join(root, "gone.md"), join(root, "dangling.md"));
@@ -254,18 +255,27 @@ describe("the explorer's listing", () => {
     let deep = root;
     for (let i = 0; i < 10; i += 1) deep = join(deep, `l${i}`);
     put(deep, "deep.md", "x");
+    symlinkSync(root, join(root, "l0", "back"));
     const listing = listVault(root);
-    expect(listing.truncated).toBe(true);
+    expect(listing.truncated).toBe(false);
     expect(listing.tree.map((node) => node.name)).toEqual(["l0", "Locked"]);
     expect(listing.tree[1]!.children).toEqual([]);
+    // Ten levels down, nothing cut off.
+    let node = listing.tree[0]!;
+    for (let i = 1; i < 10; i += 1) node = node.children!.find((child) => child.name === `l${i}`)!;
+    expect(node.children!.map((child) => child.name)).toEqual(["deep.md"]);
+    // The link back to the root is a folder listed empty, not a loop.
+    expect(listing.tree[0]!.children!.find((child) => child.name === "back")).toMatchObject({ kind: "folder", children: [] });
   });
 
-  test("at most 5000 entries", () => {
+  test("no cap on entries; files that are not notes are left out", () => {
     const root = scratch();
     for (let i = 0; i < 5001; i += 1) writeFileSync(join(root, `n${i}.md`), "");
+    writeFileSync(join(root, "picture.png"), "");
     const listing = listVault(root);
-    expect(listing.truncated).toBe(true);
-    expect(listing.tree).toHaveLength(5000);
+    expect(listing.truncated).toBe(false);
+    expect(listing.tree).toHaveLength(5001);
+    expect(listing.tree.slice(0, 3).map((node) => node.name)).toEqual(["n0.md", "n1.md", "n2.md"]);
   });
 
   test("new folders, and names that are taken", () => {

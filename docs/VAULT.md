@@ -61,8 +61,10 @@ How a folder is read:
 - `.canvas` files become pages with a drawing.
 - `.obsidian/`, `.git/` and every other hidden file or folder are skipped. A
   folder with no notes anywhere in it is left out.
-- Limits: 2,000 notes, and 150 MB of pictures (12 MB per picture). The
-  message after the import says what was not found and what was left out.
+- No cap on notes or depth: the whole folder is read, each folder once by
+  its real path (a link back up the tree cannot loop). Pictures are embedded
+  up to 150 MB in all (12 MB per picture). The message after the import says
+  what was not found and which pictures stayed links.
 
 ### Exporting
 

@@ -404,7 +404,7 @@ What Markdown cannot hold does not come back: a drawing returns as a picture, ta
 - a folder's own text is its *folder note* (\`Projects/Projects.md\`, or \`Projects.md\` beside it); \`kind: Project\` in its front matter names the directory's kind;
 - wikilinks to pages in the import become page links; links to notes that were not imported stay as text, so they still work when exported again;
 - \`.canvas\` files become drawings; \`.obsidian/\`, \`.git/\` and hidden files are skipped;
-- limits: 2,000 notes and 150 MB of pictures (12 MB each). A message afterwards says what was left out.
+- no cap on notes or depth: the whole folder is read. Pictures are embedded up to 150 MB in all (12 MB each); a message afterwards says which were left as links.
 
 **File › Export as Markdown vault** writes a folder named after the note, ready to open in Obsidian: directories and pages with sub-pages become folders with a folder note, a directory's kind goes in its front matter.
 

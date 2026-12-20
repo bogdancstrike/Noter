@@ -32,7 +32,7 @@
  * And the vault explorer's listing (`listVault`) and its two creating
  * commands (`createInVault`).
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { canvasJson, canvasToDiagram, diagramToCanvas } from "../shared/jsoncanvas";
 import { markdownToPages, noteToMarkdown, pageToMarkdown, resolveWikiLinks, safeFileName, type MarkdownAttachment, type MarkdownReadOptions } from "../shared/markdown";
@@ -73,12 +73,25 @@ function skipped(name: string): boolean {
   return name.startsWith(".") || name === "node_modules" || name === "__pycache__";
 }
 
-/** Most Markdown files one import reads. */
-export const VAULT_FILE_LIMIT = 2000;
+/** Most Markdown files one import reads: no cap, the whole folder is read. */
+export const VAULT_FILE_LIMIT = Infinity;
 /** Total bytes of pictures one import embeds; past it, embeds stay as text. */
 export const VAULT_PICTURE_BUDGET = 150 * 1024 * 1024;
-/** How many directory entries the walks look at before giving up. */
-const WALK_LIMIT = 50_000;
+/**
+ * Whether a folder was walked already, by its real path: a link back up
+ * the tree is walked once, never in a loop. Walks have no depth or size cap.
+ */
+function firstVisit(seen: Set<string>, dir: string): boolean {
+  let real: string;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    return false;
+  }
+  if (seen.has(real)) return false;
+  seen.add(real);
+  return true;
+}
 
 /* ------------------------------------------------------------------ *
  * Reading
@@ -88,8 +101,11 @@ function stem(path: string): string {
   return basename(path).replace(/\.(md|markdown|canvas)$/i, "");
 }
 
+/** One collator for every sort: `localeCompare` with options builds one per comparison. */
+const NAME_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 function sortNames(names: string[]): string[] {
-  return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  return names.sort(NAME_ORDER.compare);
 }
 
 /** Pictures and canvases a set of notes can embed, by lower-case file name. */
@@ -104,9 +120,9 @@ interface FileIndex {
 function indexFiles(root: string): FileIndex {
   const byName = new Map<string, string[]>();
   const wanted = new Set([...imageExtensions(), ".canvas"]);
-  let seen = 0;
-  const walk = (dir: string, depth: number) => {
-    if (depth > 12 || seen > WALK_LIMIT) return;
+  const seen = new Set<string>();
+  const walk = (dir: string) => {
+    if (!firstVisit(seen, dir)) return;
     let names: string[];
     try {
       names = readdirSync(dir);
@@ -114,7 +130,6 @@ function indexFiles(root: string): FileIndex {
       return;
     }
     for (const name of names) {
-      seen += 1;
       if (skipped(name)) continue;
       const full = join(dir, name);
       let stats;
@@ -123,14 +138,16 @@ function indexFiles(root: string): FileIndex {
       } catch {
         continue;
       }
-      if (stats.isDirectory()) walk(full, depth + 1);
+      if (stats.isDirectory()) walk(full);
       else if (wanted.has(extname(name).toLowerCase())) {
         const key = name.toLowerCase();
-        byName.set(key, [...(byName.get(key) ?? []), full]);
+        const known = byName.get(key);
+        if (known) known.push(full);
+        else byName.set(key, [full]);
       }
     }
   };
-  walk(root, 0);
+  walk(root);
   return { root, byName, budget: VAULT_PICTURE_BUDGET, pictures: 0, missing: 0 };
 }
 
@@ -247,24 +264,29 @@ export function readVaultFolder(path: string): { doc: NoterDoc; stats: VaultRead
   const index = indexFiles(root);
   const stats: VaultReadStats = { pages: 0, folders: 0, pictures: 0, missing: 0, unresolved: 0, skippedFiles: 0 };
   let files = 0;
+  const seen = new Set<string>();
 
   const walk = (dir: string, level: number): DocPage[] => {
+    if (!firstVisit(seen, dir)) return [];
     let names: string[];
     try {
       names = sortNames(readdirSync(dir).filter((name) => !skipped(name)));
     } catch {
       return [];
     }
-    const isDir = (name: string) => {
-      try {
-        return statSync(join(dir, name)).isDirectory();
-      } catch {
-        return false;
-      }
-    };
-    const folders = names.filter(isDir);
-    const notes = names.filter((name) => !isDir(name) && isMarkdownPath(name));
-    const canvases = names.filter((name) => !isDir(name) && isCanvasPath(name));
+    // One stat per name (a link is followed to what it points at).
+    const dirs = new Set(
+      names.filter((name) => {
+        try {
+          return statSync(join(dir, name)).isDirectory();
+        } catch {
+          return false;
+        }
+      }),
+    );
+    const folders = names.filter((name) => dirs.has(name));
+    const notes = names.filter((name) => !dirs.has(name) && isMarkdownPath(name));
+    const canvases = names.filter((name) => !dirs.has(name) && isCanvasPath(name));
     const consumed = new Set<string>();
     const pages: DocPage[] = [];
 
@@ -505,10 +527,6 @@ export function exportTarget(folder: string, name: string, extension: string): s
  * The vault explorer
  * ------------------------------------------------------------------ */
 
-/** How deep the explorer's listing goes, and how many entries it holds at most. */
-const LIST_DEPTH = 8;
-const LIST_LIMIT = 5000;
-
 function kindOfFile(name: string): VaultNode["kind"] | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".noter.html") || lower.endsWith(".noter.json")) return "note";
@@ -517,48 +535,60 @@ function kindOfFile(name: string): VaultNode["kind"] | null {
   return null;
 }
 
-/** The notes under a folder, as a tree: folders first, then by name. */
+/**
+ * The notes under a folder, as a tree: folders first, then by name. The
+ * whole tree, however deep or big (the view draws only open folders);
+ * only folders and notes are `stat`ed, a link back up the tree is listed
+ * as an empty folder.
+ */
 export function listVault(root: string): VaultListing {
   const full = resolve(root);
   if (!existsSync(full)) return { root: full, exists: false, tree: [], truncated: false };
-  let count = 0;
-  let truncated = false;
-  const walk = (dir: string, depth: number): VaultNode[] => {
-    let names: string[];
+  const seen = new Set<string>();
+  const walk = (dir: string): VaultNode[] => {
+    if (!firstVisit(seen, dir)) return [];
+    let items;
     try {
-      names = sortNames(readdirSync(dir).filter((name) => !skipped(name)));
+      items = readdirSync(dir, { withFileTypes: true }).filter((item) => !skipped(item.name));
     } catch {
       return [];
     }
+    const kinds = new Map<string, VaultNode["kind"]>();
+    for (const item of items) {
+      const kind = item.isDirectory() ? "folder" : item.isFile() ? kindOfFile(item.name) : item.isSymbolicLink() ? "link" : null;
+      if (kind) kinds.set(item.name, kind as VaultNode["kind"]);
+    }
     const folders: VaultNode[] = [];
     const notes: VaultNode[] = [];
-    for (const name of names) {
-      if (count >= LIST_LIMIT) {
-        truncated = true;
-        break;
-      }
+    for (const name of sortNames([...kinds.keys()])) {
       const path = join(dir, name);
+      let kind: VaultNode["kind"] | null = kinds.get(name)!;
+      if (kind === "folder" || kind === ("link" as VaultNode["kind"])) {
+        let stats;
+        try {
+          stats = statSync(path);
+        } catch {
+          continue; // a dangling link, or one we may not follow
+        }
+        kind = stats.isDirectory() ? "folder" : stats.isFile() ? kindOfFile(name) : null;
+        if (kind === "folder") {
+          folders.push({ name, path, kind, mtime: stats.mtimeMs, children: walk(path) });
+          continue;
+        }
+        if (kind) notes.push({ name, path, kind, mtime: stats.mtimeMs });
+        continue;
+      }
       let stats;
       try {
         stats = statSync(path);
       } catch {
         continue;
       }
-      if (stats.isDirectory()) {
-        count += 1;
-        const children = depth < LIST_DEPTH ? walk(path, depth + 1) : [];
-        if (depth >= LIST_DEPTH) truncated = true;
-        folders.push({ name, path, kind: "folder", mtime: stats.mtimeMs, children });
-      } else {
-        const kind = kindOfFile(name);
-        if (!kind) continue;
-        count += 1;
-        notes.push({ name, path, kind, mtime: stats.mtimeMs });
-      }
+      notes.push({ name, path, kind, mtime: stats.mtimeMs });
     }
     return [...folders, ...notes];
   };
-  return { root: full, exists: true, tree: walk(full, 0), truncated };
+  return { root: full, exists: true, tree: walk(full), truncated: false };
 }
 
 /** Whether `path` is `root` or inside it. */

@@ -80,6 +80,25 @@ describe("walking", () => {
     expect(found).not.toContain(join(deep, "deep.md"));
     expect(found).toHaveLength(6);
   });
+
+  test("by default there is no cap: every note at any depth is found", () => {
+    const root = scratch();
+    for (let i = 0; i < 2100; i += 1) put(join(root, `f${i % 7}`, `n${i}.md`), "x");
+    let deep = root;
+    for (let i = 0; i < 12; i += 1) deep = join(deep, `d${i}`);
+    put(join(deep, "deep.md"), "x");
+    const found = new WorkspaceStore(() => ({ roots: [root] })).listFiles();
+    expect(found).toHaveLength(2101);
+    expect(found).toContain(join(deep, "deep.md"));
+  });
+
+  test("a link back up the tree, and roots that overlap, are walked once", () => {
+    const root = scratch();
+    put(join(root, "a", "one.md"), "x");
+    symlinkSync(root, join(root, "a", "loop"));
+    const found = new WorkspaceStore(() => ({ roots: [root, join(root, "a")] })).listFiles();
+    expect(found).toEqual([join(root, "a", "one.md")]);
+  });
 });
 
 describe("refreshing", () => {

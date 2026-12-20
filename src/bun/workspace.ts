@@ -4,9 +4,10 @@
  * (`shared/workspaceindex.ts`), plus the live copies of the notes open
  * in the view (docs/PLATFORM.md, service 5).
  *
- * - **Files.** `refresh()` walks the roots (bounded: depth, file count,
- *   file size; hidden folders, `node_modules` and the `skip` folders left
- *   out), `stat`s each note file and re-reads only those whose
+ * - **Files.** `refresh()` walks the roots (no cap on depth or file
+ *   count; each folder once by its real path, so links cannot loop; a file
+ *   over `maxBytes` is skipped; hidden folders, `node_modules` and the
+ *   `skip` folders left out), `stat`s each note file and re-reads only those whose
  *   modification time or size changed; files that are gone are dropped.
  *   `.noter.html` notes are read with `fromHtml`; `.md`/`.markdown` files
  *   as one page each (`markdownToPages`), without their pictures and with
@@ -22,7 +23,7 @@
  * tests run it on a temporary folder; `library.ts` holds the app's one
  * store, rooted at the vault folder, ~/Noter and the recent list.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { defaultPrint } from "../shared/document";
 import { sameNote, type NoteKey } from "../shared/itemref";
@@ -39,7 +40,8 @@ export interface StoreLimits {
   maxBytes: number;
 }
 
-export const DEFAULT_LIMITS: StoreLimits = { maxDepth: 5, maxFiles: 2000, maxBytes: 40 * 1024 * 1024 };
+/** No cap on files or depth: the whole vault is indexed, however big. */
+export const DEFAULT_LIMITS: StoreLimits = { maxDepth: Infinity, maxFiles: Infinity, maxBytes: 40 * 1024 * 1024 };
 
 export interface StoreSources {
   /** Folders walked for notes. */
@@ -108,13 +110,24 @@ export class WorkspaceStore {
     const { roots, files = [], skip = [] } = this.sources();
     const skipped = new Set(skip.map((path) => resolve(path)));
     const found = new Set<string>();
-    for (const root of new Set(roots.map((path) => resolve(path)))) this.walk(root, skipped, found, 0);
+    // Folders already walked, by real path: a link back up the tree (or two
+    // roots that overlap) is walked once, never in a loop.
+    const seen = new Set<string>();
+    for (const root of new Set(roots.map((path) => resolve(path)))) this.walk(root, skipped, found, 0, seen);
     for (const path of files) if (isWorkspaceNote(path) && found.size < this.limits.maxFiles) found.add(resolve(path));
     return [...found];
   }
 
-  private walk(dir: string, skip: ReadonlySet<string>, out: Set<string>, depth: number): void {
+  private walk(dir: string, skip: ReadonlySet<string>, out: Set<string>, depth: number, seen: Set<string>): void {
     if (depth > this.limits.maxDepth || out.size >= this.limits.maxFiles) return;
+    let real = dir;
+    try {
+      real = realpathSync(dir);
+    } catch {
+      return;
+    }
+    if (seen.has(real)) return;
+    seen.add(real);
     let items;
     try {
       items = readdirSync(dir, { withFileTypes: true });
@@ -139,7 +152,7 @@ export class WorkspaceStore {
           /* a broken link */
         }
       }
-      if (folder) this.walk(full, skip, out, depth + 1);
+      if (folder) this.walk(full, skip, out, depth + 1, seen);
     }
   }
 

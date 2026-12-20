@@ -11,9 +11,8 @@
  * the file's modification time or size changes, so a second search over
  * the same library reads nothing from disk but a `stat` per file.
  *
- * The walk is bounded (depth, file count, file size) so a home folder
- * full of other things cannot make a search slow; it skips hidden
- * folders, the templates folder (templates are not notes) and anything
+ * The walk has no cap on depth or file count (only a file over 40 MB,
+ * mostly pictures, is skipped); it skips hidden folders, the templates folder (templates are not notes) and anything
  * that is not a `.noter.html` or Markdown file.
  */
 import { resolve } from "node:path";
