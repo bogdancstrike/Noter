@@ -4,7 +4,7 @@
  * "doc" painter, as index.ts does; the layout model itself is
  * shared/panes.ts.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test, beforeAll } from "bun:test";
 import { state as ui, planner } from "../plugins/planner/bridge";
 import { projectBlock } from "../plugins/planner/planblock";
 import { newCanvasPage, paragraph } from "../shared/document";
@@ -29,6 +29,10 @@ import {
 } from "./splitview";
 import { activeNote, edit, file, setPainter, state, studio, tabs } from "./state";
 import { diagramBlock } from "../shared/document";
+import { plannerOn } from "../../test/helpers/plannerplugin";
+
+// The planner is a built-in plugin: on, as at boot.
+beforeAll(plannerOn);
 ensureHosts();
 
 const host = document.createElement("main");

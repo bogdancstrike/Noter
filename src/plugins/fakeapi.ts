@@ -366,7 +366,8 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
         api.formatExports.push({ id, ...(exportOptions.target ? { target: exportOptions.target } : {}) });
       },
       async saveImage(data, imageOptions) {
-        api.images.push({ format: imageOptions.format, filename: imageOptions.filename, data });
+        const drawn = typeof data === "function" ? await data() : data;
+        api.images.push({ format: imageOptions.format, filename: imageOptions.filename, data: drawn ?? "" });
       },
     },
     events: {
@@ -579,6 +580,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
         api.statusRefreshes += 1;
       },
       showShortcuts() {},
+      modeOpening() {},
       get kit(): UIKit {
         throw new Error("ui.kit needs the app (a DOM): test the plugin's drawing in the app tests");
       },

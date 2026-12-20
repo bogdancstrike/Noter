@@ -79,6 +79,13 @@ export interface KindBlockFormat {
   svg?(block: Block): string;
   /** Gives a copy of the block (duplicated, pasted) new ids for its own parts, in place. */
   renew?(block: Block): void;
+  /** Counted in the status bar as this ("plan": "2 plans"). */
+  noun?: string;
+}
+
+/** The registered kind formats (their plugins are on). */
+export function kindFormats(): KindBlockFormat[] {
+  return [...kindFormatMap.values()];
 }
 
 /**
@@ -88,22 +95,22 @@ export interface KindBlockFormat {
  */
 export const PLUGIN_KINDS: ReadonlyMap<string, { label: string; plugin: string }> = new Map([["project", { label: "Project plan", plugin: "planner" }]]);
 
-const kindFormats = new Map<string, KindBlockFormat>();
+const kindFormatMap = new Map<string, KindBlockFormat>();
 
 /** Registers how a plugin's top-level kind of block reads, prints and exports. */
 export function registerKindFormat(format: KindBlockFormat): () => void {
-  kindFormats.set(format.type, format);
+  kindFormatMap.set(format.type, format);
   for (const listener of listeners) listener();
   return () => {
-    if (kindFormats.get(format.type) !== format) return;
-    kindFormats.delete(format.type);
+    if (kindFormatMap.get(format.type) !== format) return;
+    kindFormatMap.delete(format.type);
     for (const listener of listeners) listener();
   };
 }
 
 /** The format registered for a top-level kind (its plugin is on), if any. */
 export function kindFormat(kind: string): KindBlockFormat | undefined {
-  return kindFormats.get(kind);
+  return kindFormatMap.get(kind);
 }
 
 /** Whether a block is one of a plugin's top-level kinds. */
@@ -121,19 +128,19 @@ function kindWords(block: Block): string {
 
 /** A name for a plugin kind: its format's label, else the one it is known by. */
 export function kindLabel(kind: string): string {
-  return kindFormats.get(kind)?.label ?? PLUGIN_KINDS.get(kind)?.label ?? kind.replace(/^\w/, (c) => c.toUpperCase());
+  return kindFormatMap.get(kind)?.label ?? PLUGIN_KINDS.get(kind)?.label ?? kind.replace(/^\w/, (c) => c.toUpperCase());
 }
 
 /** The words of a plugin-kind block. */
 export function kindBlockText(block: Block): string {
-  const format = kindFormats.get(block.kind);
+  const format = kindFormatMap.get(block.kind);
   if (!format?.text) return kindWords(block);
   return attempt(() => format.text!(block), () => kindWords(block), block.kind);
 }
 
 /** A plugin-kind block as HTML: its plugin's, else a box with its words naming what it is. */
 export function kindBlockHtml(block: Block, orientation: "portrait" | "landscape" = "portrait"): string {
-  const format = kindFormats.get(block.kind);
+  const format = kindFormatMap.get(block.kind);
   const label = kindLabel(block.kind);
   const fallback = () => {
     const words = kindWords(block);
@@ -148,7 +155,7 @@ export function kindBlockHtml(block: Block, orientation: "portrait" | "landscape
 
 /** A plugin-kind block as Markdown: its plugin's, else its words. */
 export function kindBlockMarkdown(block: Block, md: MarkdownParts): string {
-  const format = kindFormats.get(block.kind);
+  const format = kindFormatMap.get(block.kind);
   const label = kindLabel(block.kind);
   const fallback = () => {
     const words = kindWords(block);
@@ -195,7 +202,7 @@ export function pluginOfType(type: string): string {
 
 /** A readable name for a type no plugin has registered: "callout.callout" → "Callout". */
 export function typeLabel(type: string): string {
-  const format = formats.get(type) ?? kindFormats.get(type);
+  const format = formats.get(type) ?? kindFormatMap.get(type);
   if (format) return format.label;
   const last = type.slice(type.lastIndexOf(".") + 1) || type || "Plugin block";
   return last.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());

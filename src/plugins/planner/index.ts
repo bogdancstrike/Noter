@@ -32,7 +32,7 @@ import {
   revealTask,
 } from "./glue";
 import { projectBlock } from "./planblock";
-import { mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
+import { mountPlanner, paintPlanner, plannerKey, setPlannerHelp, setPlanPictureExport, setPlannerExport } from "./planner";
 import css from "./planner.css" with { type: "text" };
 import { blankProject, schedule, starterProject } from "./project";
 import { PLANNER_SHORTCUTS } from "./shortcuts";
@@ -84,6 +84,7 @@ function register(api: PluginAPI): void {
     pictures: (block) => PLAN_FORMAT.pictures!(block),
     svg: (block) => PLAN_FORMAT.svg!(block),
     renew: (block) => PLAN_FORMAT.renew!(block),
+    noun: "plan",
   });
 
   // The planner over the whole window, one per note.
@@ -120,6 +121,7 @@ function register(api: PluginAPI): void {
     if (format === "pdf" || format === "docx") exportNoteAs(format);
     else if (format === "mspdi" || format === "xlsx" || format === "csv") exportPlanAs(format, blockId);
   });
+  setPlannerHelp(() => api.ui.showShortcuts("planner"));
   setPlanPictureExport((blockId, view, format) => {
     if (view && format) void exportPicture(blockId, view, format);
     else pictureDialog(blockId);
@@ -156,12 +158,14 @@ function register(api: PluginAPI): void {
     hint: "Gantt: tasks, links, resources",
     icon: "lucide:calendar-clock",
     run: async () => {
-      const title = await api.ui.prompt({ title: "New project plan", label: "Name", value: "Plan" });
+      const title = await api.ui.prompt({ title: "New project plan", label: "Name", value: "Plan", ok: "Create" });
       if (title === null) return;
       api.workspace.addPages([planPage(title.trim() || "Plan")]);
     },
   });
   for (const group of PLANNER_SHORTCUTS) api.registerShortcuts(group);
+  api.registerCommand({ id: "shortcuts", title: "Planner keyboard shortcuts", category: "Help", keywords: "keys hotkeys gantt", icon: "lucide:keyboard", run: () => api.ui.showShortcuts("planner") });
+  api.registerMenuItem("view", { label: "Planner keyboard shortcuts", hint: "F1 inside the planner", command: "planner.shortcuts" });
   api.registerItemReveal("project", revealTask);
   api.registerPracticePage("Launch schedule", () => {
     const page = newPage("Launch schedule", [projectBlock(practicePlan())]);

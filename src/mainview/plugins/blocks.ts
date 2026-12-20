@@ -69,6 +69,7 @@ export interface BlockType {
   pictures?(data: any): BlockPicture[];
   svg?(data: any): string;
   renew?(data: any): void;
+  noun?: string;
   /** A failure inside the plugin's code: reported against the plugin. */
   failed(where: string, error: unknown): void;
 }
@@ -349,6 +350,7 @@ function registerKindBlockType(spec: BlockType): () => void {
       ...(spec.pictures ? { pictures: shielded("pictures", (block: Block) => spec.pictures!(block)) } : {}),
       ...(spec.svg ? { svg: shielded("svg", (block: Block) => spec.svg!(block)) } : {}),
       ...(spec.renew ? { renew: shielded("renew", (block: Block) => spec.renew!(block)) } : {}),
+      ...(spec.noun ? { noun: spec.noun } : {}),
     }),
   );
   const contextFor = (block: Block) => kindBlockContext(spec, block, document.createElement("div"));

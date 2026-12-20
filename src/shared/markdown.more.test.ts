@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { projectBlock } from "../plugins/planner/planblock";
 import { baseBlock, canvasBlock, contents, contentsEntry, cover, coverField, embedBlock, emptyDoc, graphBlock, heading, list, newPage, paragraph, sequenceBlock, table, timeline, timelineBar, timelineRow } from "./document";import { addCard, addSubtask, boardBlock } from "./kanban";
 import { diagramBlock } from "./document";
@@ -21,6 +21,12 @@ import {
   wikiTitle,
 } from "./markdown";
 import type { Block, DocPage, NoterDoc, ParagraphBlock } from "./types";
+import { installPlanFormats } from "../plugins/planner/formats";
+
+// Plans read, print and export through the planner plugin's formats: on, as in the app.
+let uninstallPlanFormats: () => void = () => {};
+beforeAll(() => void (uninstallPlanFormats = installPlanFormats()));
+afterAll(() => uninstallPlanFormats());
 
 function docOf(...pages: DocPage[]): NoterDoc {
   const doc = emptyDoc("Note");

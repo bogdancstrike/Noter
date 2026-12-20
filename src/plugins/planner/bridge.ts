@@ -165,6 +165,8 @@ export const planner = {
   open(blockId: string): void {
     const site = findBlock(state.doc, blockId);
     if (!site || site.block.kind !== "project") return;
+    // The studio (and any other mode) gives way.
+    app().ui.modeOpening("planner");
     const ui = state.plan;
     ui.blockId = blockId;
     ui.selection = [];

@@ -1,5 +1,5 @@
 import { createTransport } from "./transport";
-import { closeModes, modeOpen, paintModes } from "./modes";
+import { closeModes, modeOpen, paintModes, setModeOpening } from "./modes";
 import { noteFormatSpec, textOpener } from "../shared/docformats";
 import { kindFormat, onPluginBlockFormats, PLUGIN_KINDS } from "../shared/pluginblocks";
 import type {
@@ -1589,6 +1589,12 @@ export const studio = {
   },
 };
 
+// A mode opening (the planner): the studio and any other mode give way.
+setModeOpening((id) => {
+  if (studioOpen()) studio.close();
+  closeModes(id);
+});
+
 /** The page setup a note prints with. */
 export function setPrint(patch: Partial<PrintSetup>): void {
   edit((doc) => {
@@ -1996,7 +2002,7 @@ export const file = {
   async save(): Promise<boolean> {
     const writer = state.path ? writingType(activeNote().format) : null;
     if (writer && !(await agreeToSaveBack(activeNote(), writer))) return false;
-    if (state.path && noteFormatSpec(activeNote().format) && !writer) warnPlanOnly();
+    if (state.path && noteFormatSpec(activeNote().format) && !writer) warnPlanOnly(activeNote().format);
     if (state.path) runHook("before-save", () => docHooks.beforeSave(activeNote()));
     const doc = forSaving();
     const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: state.path, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
@@ -2021,7 +2027,7 @@ export const file = {
 
   async saveAs(directory?: string, filename?: string, format: SaveFormat = activeNote().format): Promise<boolean> {
     const writer = writingType(format);
-    if (noteFormatSpec(format) && !writer) warnPlanOnly();
+    if (noteFormatSpec(format) && !writer) warnPlanOnly(format);
     runHook("before-save", () => docHooks.beforeSave(activeNote()));
     const doc = forSaving();
     const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
@@ -2173,10 +2179,10 @@ async function agreeToSaveBack(note: Session, type: FileType): Promise<boolean> 
  */
 const warned = new Set<string>();
 
-function warnPlanOnly(): void {
+function warnPlanOnly(format: SaveFormat): void {
   const note = activeNote();
   if (warned.has(note.id)) return;
-  const message = noteFormatSpec(note.format)?.warn?.(note.doc) ?? null;
+  const message = noteFormatSpec(format)?.warn?.(note.doc) ?? null;
   if (message) {
     warned.add(note.id);
     toast(message, "info");

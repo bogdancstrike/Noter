@@ -59,7 +59,7 @@ describe("canvas and graph pages", () => {
 describe("newBlock", () => {
   const kinds: BlockKind[] = [
     "heading", "list", "table", "quote", "code", "divider", "diagram", "image", "sequence",
-    "cover", "contents", "timeline", "project", "embed", "base", "canvas", "graph", "board", "paragraph",
+    "cover", "contents", "timeline", "embed", "base", "canvas", "graph", "board", "paragraph",
   ];
   test.each(kinds)("makes a %s block", (kind) => {
     expect(newBlock(kind).kind).toBe(kind);

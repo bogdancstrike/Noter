@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { projectBlock } from "./planblock";
 import { toDocx } from "../../bun/docx";
 import { blockMarkup } from "../../shared/blocks";
@@ -6,6 +6,12 @@ import { copyBlocks, emptyDoc, newPage } from "../../shared/document";import { d
 import { addLink, dayNumber, insertRecurring, makeTask, schedule, starterProject } from "./project";
 import { fromHtml, toHtml } from "../../shared/serialize";
 import type { Project } from "../../shared/types";
+import { installPlanFormats } from "./formats";
+
+// Plans read, print and export through the planner plugin's formats: on, as in the app.
+let uninstallPlanFormats: () => void = () => {};
+beforeAll(() => void (uninstallPlanFormats = installPlanFormats()));
+afterAll(() => uninstallPlanFormats());
 
 const MON = "2026-10-05";
 

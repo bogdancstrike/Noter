@@ -90,7 +90,8 @@ import { discardDialog } from "./discard";
 import { modeHint, modeKey, setShortcutSheet } from "./modes";
 import { fileDropFor } from "./filedrops";
 import { noteFormatSpecs } from "../shared/docformats";
-import { fileStem, fileType, fileTypes, openingType, setFileNameDialog, writingType, type FileType } from "./filetypes";
+import { kindFormats } from "../shared/pluginblocks";
+import { fileStem, fileType, fileTypes, openingType, setFileNameDialog, setSaveAsDialog, writingType, type FileType } from "./filetypes";
 import { insertBase } from "./baseview";
 import { insertEmbed } from "./embedview";
 import { openGraph } from "./graphview";
@@ -942,7 +943,14 @@ registerStatusItem({
     if (hint) return hint;
     if (studioOpen()) return "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans";
     const words = docWordCount(state.doc);
-    return `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams`;
+    // Plugins' kinds of block that count themselves (the planner's plans), while their plugin is on.
+    const counted = kindFormats()
+      .filter((format) => format.noun)
+      .map((format) => [countBlocks(state.doc, format.type as BlockKind), format.noun!] as const)
+      .filter(([count]) => count > 0)
+      .map(([count, noun]) => ` · ${count} ${noun}${count === 1 ? "" : "s"}`)
+      .join("");
+    return `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams${counted}`;
   },
 });
 
@@ -1313,7 +1321,7 @@ function safeName(value: string): string {
  * holding a plan as MS Project XML; Word, CSV …); one that came from
  * such a file starts on that choice.
  */
-async function saveAsDialog(): Promise<boolean> {
+async function saveAsDialog(initial?: string): Promise<boolean> {
   // Formats a plugin saves whole notes in (docformats.ts: the planner's MS Project XML), when the note suits them.
   const noteFormats = noteFormatSpecs().filter((spec) => {
     try {
@@ -1325,7 +1333,8 @@ async function saveAsDialog(): Promise<boolean> {
   // Formats a plugin saves notes in (Word, CSV …): Save as offers them, and a note saved so keeps the format.
   const typed = fileTypes().filter((type) => type.write && (type.saveAs ?? !!type.saveBack) && !noteFormatSpecs().some((spec) => spec.id === type.id));
   const current = saveFormat();
-  const format = noteFormats.some((spec) => spec.id === current) || typed.some((type) => type.id === current) ? current : "noter";
+  const wanted = initial ?? current;
+  const format = noteFormats.some((spec) => spec.id === wanted) || typed.some((type) => type.id === wanted) ? wanted : "noter";
   const options = [
     { value: "noter", label: "Noter note (.noter.html) — everything in the note", extension: ".noter.html" },
     ...noteFormats.map((spec) => ({ value: spec.id, label: `${spec.label} (${spec.extension})${spec.hint ? ` — ${spec.hint}` : ""}`, extension: spec.extension })),
@@ -1655,6 +1664,8 @@ function shortcutSheet(surface?: string): void {
 }
 
 setShortcutSheet((surface) => shortcutSheet(surface));
+// A plugin's "Save as <its format>" (the planner's MS Project XML): the Save as dialog, on that format.
+setSaveAsDialog((format) => saveAsDialog(format));
 
 /**
  * Copy, cut, paste and duplicate for whole blocks: what the studio

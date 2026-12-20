@@ -48,7 +48,7 @@ import {
 } from "./api";
 import { startupRequest } from "../rpcretry";
 import { currentPresets } from "../exportsettings";
-import { registerMode as addMode } from "../modes";
+import { modeOpening, registerMode as addMode } from "../modes";
 import { registerSurfaceGroup } from "../surfacekeys";
 import { registerItemReveal } from "../reveal";
 import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "../selection";
@@ -56,7 +56,7 @@ import { registerFileDrop } from "../filedrops";
 import { registerPracticePage } from "../docs/practice";
 import { exportFormatSpec, noteFormatSpec, registerExportFormat, registerNoteFormat, registerRecipe, registerTextOpener } from "../../shared/docformats";
 import type { ExportFormat } from "../../shared/types";
-import { askFileName, fileStem, fileType, fileTypes, registerFileType as addFileType, type FileTypeSpec } from "../filetypes";
+import { askFileName, saveAsDialogOn, fileStem, fileType, fileTypes, registerFileType as addFileType, type FileTypeSpec } from "../filetypes";
 import type { NoterDoc } from "../../shared/types";
 
 export type PluginOrigin = "builtin" | "user";
@@ -357,6 +357,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
           ...(spec.pictures ? { pictures: (data) => spec.pictures!(data) } : {}),
           ...(spec.svg ? { svg: (data) => spec.svg!(data) } : {}),
           ...(spec.renew ? { renew: (data) => spec.renew!(data) } : {}),
+          ...(spec.noun ? { noun: spec.noun } : {}),
           failed: (where, error) => report(record, `block ${type} ${where}`, error),
         }),
       );
@@ -606,13 +607,8 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         return !result.cancelled;
       },
       async saveNoteAs(id) {
-        // A format a plugin saves whole notes in (MS Project XML).
-        const noteFormat = noteFormatSpec(id);
-        if (noteFormat) {
-          const asked = await askFileName(`Save note as ${noteFormat.label}`, `${fileStem(state.doc.title)}${noteFormat.extension}`);
-          if (!asked) return false;
-          return files.saveAs(asked.directory || undefined, asked.filename, id);
-        }
+        // A format a plugin saves whole notes in (MS Project XML): the Save as dialog, on that format.
+        if (noteFormatSpec(id)) return saveAsDialogOn(id);
         const type = fileType(id);
         if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
         const asked = await askFileName(`Save note as ${type.label}`, `${fileStem(state.doc.title)}${type.extensions[0]}`);
@@ -633,7 +629,12 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       async saveImage(data, options) {
         const asked = await askFileName(options.title, options.filename);
         if (!asked) return;
-        const result = await rpc.exportImage({ data, format: options.format, ...(asked.directory ? { directory: asked.directory } : {}), filename: asked.filename });
+        const drawn = typeof data === "function" ? await data() : data;
+        if (!drawn) {
+          toast("The picture could not be drawn.", "error");
+          return;
+        }
+        const result = await rpc.exportImage({ data: drawn, format: options.format, ...(asked.directory ? { directory: asked.directory } : {}), filename: asked.filename });
         toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
       },
     },
@@ -656,7 +657,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     },
     editor: editorApi,
     document: documentApi,
-    ui: { ...uiApi, refreshStatus },
+    ui: { ...uiApi, refreshStatus, modeOpening: (id) => modeOpening(fullId(plugin, id)) },
     workspace: workspaceApi,
     settings,
     commands: {
@@ -759,10 +760,28 @@ async function importSource(source: string): Promise<unknown> {
 
 async function loadBuiltins(): Promise<void> {
   for (const plugin of BUILTIN_PLUGINS) {
+    // Already started on its own (`startBuiltin`): kept as it is.
+    if (records.get(plugin.id)?.active) continue;
     const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, problems: [], disposers: [] };
     records.set(plugin.id, record);
     if (isPluginEnabled(plugin.id)) await activate(record);
   }
+}
+
+/**
+ * Starts one built-in plugin on its own, before (or without) the rest:
+ * for tests of a part of the app that needs it (the planner) without
+ * booting the whole app. `startPlugins` leaves it as it is.
+ */
+export async function startBuiltin(id: string): Promise<void> {
+  const plugin = BUILTIN_PLUGINS.find((entry) => entry.id === id);
+  if (!plugin) throw new Error(`no built-in plugin ${id}`);
+  let record = records.get(id);
+  if (!record) {
+    record = { id, origin: "builtin", plugin, active: false, problems: [], disposers: [] };
+    records.set(id, record);
+  }
+  if (!record.active) await activate(record);
 }
 
 async function loadUserPlugins(): Promise<void> {

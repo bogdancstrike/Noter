@@ -118,12 +118,8 @@ export async function exportPicture(blockId: string, view: PlanView, format: "pn
   const project = site.block.project;
   const open = state.plan.blockId === blockId;
   const svg = planPicture(project, view, { filter: open ? state.plan.filter : "", month: open ? state.plan.month : null });
-  const data = format === "svg" ? svg : await svgToPng(svg, 2);
-  if (!data) {
-    toast("The picture could not be drawn.", "error");
-    return;
-  }
-  await pluginApi().files.saveImage(data, {
+  // A PNG is drawn once the name is chosen (when it cannot be, the person is told).
+  await pluginApi().files.saveImage(format === "svg" ? svg : () => svgToPng(svg, 2), {
     format,
     title: `Export ${PLAN_VIEW_LABEL[view].toLowerCase()} as ${format.toUpperCase()}`,
     filename: `${fileSafe(project.name)} - ${PLAN_VIEW_LABEL[view]}.${format}`,
@@ -267,7 +263,6 @@ export function projectMenu(): PluginMenuItem[] {
         ] as PluginMenuItem[])
       : []),
     { separator: true },
-    { label: "Planner keyboard shortcuts", hint: "F1 inside the planner", run: () => pluginApi().ui.showShortcuts("planner") },
     { label: "Can Noter open .mpp files here?", run: () => projectToolsDialog() },
   ];
 }

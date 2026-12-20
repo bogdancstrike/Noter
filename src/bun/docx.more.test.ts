@@ -1,10 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { projectBlock } from "../plugins/planner/planblock";
 import { inflateRawSync } from "node:zlib";
 import { baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../shared/document";import { boardBlock, newCard } from "../shared/kanban";
 import { starterProject } from "../plugins/planner/project";
 import type { ImageBlock, NoterDoc } from "../shared/types";
 import { pictureSize, toDocx } from "./docx";
+import { installPlanFormats } from "../plugins/planner/formats";
+
+// Plans read, print and export through the planner plugin's formats: on, as in the app.
+// (Installed as the file loads: the Word document below is written once, before the tests.)
+const uninstallPlanFormats = installPlanFormats();
+afterAll(() => uninstallPlanFormats());
 
 /** Every part of the package, as text (media as latin1 so bytes survive). */
 function unzip(bytes: Uint8Array): Map<string, string> {

@@ -91,9 +91,10 @@ export function paintModes(): void {
   for (const entry of modes) guarded(entry.spec, "paint", () => entry.spec.paint(), undefined);
 }
 
-/** Shuts whatever mode is open (another page, the studio, a note closed). */
-export function closeModes(): void {
+/** Shuts whatever mode is open (another page, the studio, a note closed), but `except`. */
+export function closeModes(except?: string): void {
   for (const entry of modes) {
+    if (entry.spec.id === except) continue;
     if (guarded(entry.spec, "isOpen", () => entry.spec.isOpen(), false)) guarded(entry.spec, "close", () => entry.spec.close(), undefined);
   }
 }
@@ -112,6 +113,17 @@ export function modeHint(): string | null {
 
 export function registeredModes(): readonly ModeSpec[] {
   return modes.map((entry) => entry.spec);
+}
+
+/** Called as a mode opens: the studio (and any other mode) gives way. Set by index.ts. */
+let opening: (id: string) => void = (id) => closeModes(id);
+
+export function setModeOpening(handler: (id: string) => void): void {
+  opening = handler;
+}
+
+export function modeOpening(id: string): void {
+  opening(id);
 }
 
 /** The shortcut sheet (index.ts), for `api.ui.showShortcuts`: everything, or one surface's keys. */

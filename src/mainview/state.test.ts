@@ -2,12 +2,16 @@
  * state.ts: the open note, painting, history, and the page operations.
  * Unit tests: no app is booted, so painters are whatever a test sets.
  */
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, test, beforeAll } from "bun:test";
 import { state as ui, planner, activeProject } from "../plugins/planner/bridge";
 import { projectBlock } from "../plugins/planner/planblock";
 import { diagramBlock, findBlock, heading, paragraph, table } from "../shared/document";import { sentToBun } from "../../test/fakes/electrobun-view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import { activeDiagram, activeNote, begin, canRedo, canUndo, clipboard, collapsedPages, commit, currentPage, edit, file, live, log, onNoteChange, paint, pages, redo, refit, renameDoc, setChangeHook, setPaintedHook, setPainter, setPrint, state, studio, studioOpen, typed, undo, type Pane, type Session, modeOpen } from "./state";
+import { plannerOn } from "../../test/helpers/plannerplugin";
+
+// The planner is a built-in plugin: on, as at boot.
+beforeAll(plannerOn);
 
 ensureHosts();
 
@@ -215,7 +219,8 @@ test("undo leaves a page, studio or planner that no longer exists", async () => 
   undo();
   expect(state.pageId).toBe(a.id);
   expect(state.dia.blockId).toBeNull();
-  expect(ui.plan.blockId).toBeNull();
+  // The plan went with the page: the planner is not open over it (its paint shuts it).
+  expect(modeOpen()).toBe(false);
 });
 
 test("undo of a deleted page brings it back to the front; redo of a new page too", async () => {
@@ -530,7 +535,7 @@ test("the studio opens only on a diagram, fits an auto-fit canvas on close, and 
   planner.open(proj.id);
   expect(studioOpen()).toBe(false); // the planner closes the studio
   expect(ui.plan.selection).toEqual([]);
-  expect(state.blockId).toBe(proj.id);
+  expect(modeOpen()).toBe(true);
   planner.close();
   expect(modeOpen()).toBe(false);
   // A plan id that names a table is no plan.

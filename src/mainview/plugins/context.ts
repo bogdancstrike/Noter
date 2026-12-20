@@ -23,7 +23,7 @@ import { itemRefOf, platformMenu } from "../itemactions";
 import { announce, clear, closeMenu, menu, menuAt, select } from "../dom";
 import { closeDatePicker, dateField, datePickerOpen, focusDatePicker, openDatePicker } from "../datepicker";
 import { svgToPng } from "../raster";
-import { showShortcuts } from "../modes";
+import { modeOpening, showShortcuts } from "../modes";
 import { findBlock } from "../../shared/document";
 import { transformBlockText } from "../../shared/htmltext";
 import { plainText } from "../../shared/richtext";
@@ -468,6 +468,7 @@ export const uiApi: UIAPI = {
   showHtml,
   refreshStatus,
   showShortcuts: (surface) => showShortcuts(surface),
+  modeOpening: (id) => modeOpening(id),
   kit: {
     h,
     clear,

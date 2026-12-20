@@ -286,6 +286,17 @@ export function setFileNameDialog(asker: FileNameAsker): void {
   askName = asker;
 }
 
+/** The app's Save as dialog, starting on a save format (index.ts installs it). */
+let saveAsOn: (format: string) => Promise<boolean> = async () => false;
+
+export function setSaveAsDialog(dialog: (format: string) => Promise<boolean>): void {
+  saveAsOn = dialog;
+}
+
+export function saveAsDialogOn(format: string): Promise<boolean> {
+  return saveAsOn(format);
+}
+
 export function askFileName(title: string, suggestion: string): Promise<{ directory: string; filename: string } | null> {
   return askName(title, suggestion);
 }

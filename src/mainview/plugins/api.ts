@@ -291,6 +291,8 @@ export interface UIAPI {
   showHtml(title: string, html: string): void;
   /** Works out the status bar's items again now (they are refreshed as the note changes; call this for a timer). */
   refreshStatus(): void;
+  /** Say so as your mode opens (`registerMode`, its id without the plugin's): the diagram studio and any other mode shut. */
+  modeOpening(id: string): void;
   /** The keyboard shortcut sheet: everything, or one surface's own keys (`registerShortcuts`). */
   showShortcuts(surface?: string): void;
   /**
@@ -475,6 +477,8 @@ export interface PluginBlockSpec<D = any> {
   svg?(data: D): string;
   /** Gives a copy of the block (duplicate, paste) new ids for its own parts, in place. */
   renew?(data: D): void;
+  /** A kind block counted in the status bar as this ("plan": "· 2 plans"). */
+  noun?: string;
 }
 
 /* ------------------------------------------------------------------ *
@@ -765,8 +769,12 @@ export interface FilesAPI {
   presets(): ExportPreset[];
   /** Asks for the folder and name, then writes a side export in a format added with `registerExportFormat` (of the block `target`, e.g. one plan). */
   exportFormat(id: string, options?: { target?: string; title?: string; filename?: string }): Promise<void>;
-  /** Asks for the folder and name, then writes a picture (`data`: SVG text, or a PNG data URI). */
-  saveImage(data: string, options: { format: "png" | "svg"; title: string; filename: string }): Promise<void>;
+  /**
+   * Asks for the folder and name, then writes a picture (`data`: SVG text,
+   * or a PNG data URI; or a function that draws it once the name is
+   * chosen, null when it could not be drawn).
+   */
+  saveImage(data: string | (() => Promise<string | null>), options: { format: "png" | "svg"; title: string; filename: string }): Promise<void>;
 }
 
 /* ------------------------------------------------------------------ *

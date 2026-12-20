@@ -4,7 +4,7 @@
  * messages the Bun side sends. RPC goes to the real Bun handlers over
  * the scratch home folder, or to `backend.on` overrides.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test, beforeAll } from "bun:test";
 import { state as ui } from "../plugins/planner/bridge";
 import { dropProject, newPlan, openProjectFile } from "../plugins/planner/glue";
 import { projectBlock } from "../plugins/planner/planblock";
@@ -19,6 +19,10 @@ import { dialogs } from "../../test/fakes/electrobun-bun";
 import { sendToView } from "../../test/fakes/electrobun-view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import { activeNote, allNotes, closeOtherNotesQuietly, canUndo, edit, file, fileName, noteLabel, onSystemScheme, reopenNote, restoreDraft, saveFormat, setBeforeQuit, setClosedHook, setLoadedHook, setQuittingHook, setSaveAsPrompt, state, tabs, undo, windowChrome, type Session, modeOpen } from "./state";
+import { plannerOn } from "../../test/helpers/plannerplugin";
+
+// The planner is a built-in plugin: on, as at boot.
+beforeAll(plannerOn);
 
 ensureHosts();
 

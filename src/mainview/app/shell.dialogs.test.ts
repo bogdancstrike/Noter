@@ -144,7 +144,8 @@ describe("the shortcut sheet", () => {
   });
 
   test("the planner's sheet has only its keys, and a way to all of them; Close closes", async () => {
-    runCommand("menu.view.planner-keyboard-shortcuts");
+    // The planner plugin's command (and View › Planner keyboard shortcuts).
+    runCommand("planner.shortcuts");
     const dlg = await dialog("Planner keyboard shortcuts");
     const count = $$(".shortcuts__group", dlg).length;
     click(button(dlg, "All of Noter's shortcuts"));
