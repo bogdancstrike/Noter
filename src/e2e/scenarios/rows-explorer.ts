@@ -1316,16 +1316,19 @@ scenario("Row 131: what pages say: Related pages with their shared words at a pa
   await t.waitFor(".graph__canvas", 6000);
   await sleep(800);
   await t.click(await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".graph__bar button")].find((el) => visible(el) && el.textContent?.trim() === "Display"), 2000, "Display"));
-  const box = (label: string) => () => [...document.querySelectorAll<HTMLLabelElement>("#graph-display label.graph__field")].find((el) => visible(el) && el.textContent?.trim() === label)?.querySelector<HTMLInputElement>("input") ?? null;
+  // The labels are clicked (a click on a label ticks its box; the box itself may be drawn without a size).
+  const box = (label: string) => () => [...document.querySelectorAll<HTMLLabelElement>("#graph-display label.graph__field")].find((el) => visible(el) && el.textContent?.trim() === label) ?? null;
+  const ticked = (label: HTMLLabelElement) => label.querySelector<HTMLInputElement>("input")?.checked === true;
   const count = () => [...document.querySelectorAll<HTMLElement>(".graph__count")].map((el) => el.textContent ?? "").join(" ");
   const unlinked = await t.waitFor(box("Unlinked mentions"), 3000, "Unlinked mentions");
   const related = await t.waitFor(box("Related by content"), 3000, "Related by content");
   t.expect(box("Tags as nodes")(), "Tags as nodes");
-  if (unlinked.checked) await t.click(unlinked);
-  if (related.checked) await t.click(related);
+  if (ticked(unlinked)) await t.click(unlinked);
+  if (ticked(related)) await t.click(related);
   await sleep(400);
   t.expect(!/related|unlinked/.test(count()), `off: ${count()}`);
   await t.click(unlinked);
+  await t.waitFor(() => ticked(unlinked) || null, 2000, "Unlinked mentions ticked");
   await t.waitFor(() => /1 unlinked mention/.test(count()) || null, 4000, `an unlinked mention counted (${count()})`);
   await t.click(related);
   await t.waitFor(() => /\d+ related/.test(count()) || null, 4000, `related lines counted (${count()})`);
