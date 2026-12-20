@@ -472,20 +472,41 @@ scenario("Screenshots: split view", async (t) => {
   await clean(t);
 });
 
-scenario("Screenshots: hero (an ADR being written, with review comments)", async (t) => {
+scenario("Screenshots: hero (a decision about Noter itself, with measured numbers and review comments)", async (t) => {
   await setTheme(t, "light");
-  await demoNote(t);
-  await openPage(t, "ADR-004: Card vault through the provider");
+  await clean(t);
+  // The "Noter" note (Projects/Noter.noter.html): Noter's own architecture and decisions, opened from the explorer.
+  const tab = byText("#tabs [role=tab]", /^\s*Noter\b/)();
+  if (tab) {
+    if (tab.getAttribute("aria-selected") !== "true") await t.click(tab);
+  } else {
+    const row = () => all(".vault__row[data-path]").find((el) => (el as HTMLElement).dataset.path?.endsWith("/Projects/Noter.noter.html")) as HTMLElement | undefined ?? null;
+    if (!row()) {
+      const projects = all(".vault__row[data-path]").find((el) => el.querySelector(".vault__label")?.textContent?.trim() === "Projects") as HTMLElement | undefined;
+      if (projects && projects.getAttribute("aria-expanded") !== "true") await t.click(projects);
+    }
+    await t.click(await t.waitFor(row, 8000, "the Noter note in the explorer"));
+  }
+  await t.waitFor(pageRow("Decisions"), 10000, "the Noter note's pages");
+  await openPage(t, "ADR-002: Move the back end to Rust and Tauri");
   const toggle = all(".sheet__comments")[0];
   if (toggle && toggle.getAttribute("aria-pressed") !== "true") await t.click(toggle);
   await t.waitFor(() => document.querySelector(".cmt-card"), 4000, "the ADR's review threads");
-  await t.waitFor(() => document.querySelector("#doc .mmd svg"), 6000, "the card-flow diagram drawn");
-  // From "Context" down: the commented paragraphs and the drawn card flow in one view.
+  // From "Context" down: the commented paragraphs and the table of measured numbers in one view.
   const context = all("#doc [data-block]").find((block) => /^\s*Context\s*$/.test(block.textContent ?? ""));
   if (context) scrollDocTo(context, 24);
+  // No notification in the picture ("Opened Noter.noter.html" fades on its own).
+  await t.waitFor(() => !all(".toast").some((el) => (el as HTMLElement).offsetParent) || null, 8000, "the notifications gone").catch(() => null);
+  await sleep(400);
   await snap(t, "hero", 900);
   const open = all(".sheet__comments")[0];
   if (open && open.getAttribute("aria-pressed") === "true") await t.click(open);
+  // Closed again, so the next pictures show only the project note's tab.
+  await t.key("ctrl+w");
+  await sleep(500);
+  await t.escape(1);
+  const payments = byText("#tabs [role=tab]", /Payments platform/)();
+  if (payments && payments.getAttribute("aria-selected") !== "true") await t.click(payments);
 });
 
 scenario("Screenshots: review comments", async (t) => {

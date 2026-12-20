@@ -11,6 +11,7 @@ import { backend } from "../../test/fakes/backend";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import { announceRestoredDrafts, flushDrafts, restoreDraftRecord, restoreDrafts, startDrafts } from "./drafts";
 import { activeNote, edit, file, state, tabs, undo, windowChrome } from "./state";
+import { changeSettings } from "./settings";
 
 ensureHosts();
 
@@ -166,4 +167,39 @@ test("no drafts: nothing is restored or announced", async () => {
   expect(toasts()).toEqual([]);
   announceRestoredDrafts(1);
   expect(lastToast()).toBe("Restored 1 unsaved note from last time. Save to keep the changes.");
+});
+
+test("turning drafts off applies at once: the open notes' drafts go, none is written, quitting asks; on again writes them", async () => {
+  file.openDoc(doc([page("T")], "Toggle"));
+  const note = activeNote();
+  touch();
+  await flushDrafts();
+  expect(onDisk()).toContain(`${note.draftKey}.json`);
+
+  await changeSettings({ drafts: false });
+  await settle();
+  expect(backend.callsTo("discardDraft").map((p) => p.key)).toContain(note.draftKey);
+  expect(onDisk()).not.toContain(`${note.draftKey}.json`);
+
+  // No draft for later edits, flushed or not.
+  const before = backend.callsTo("saveDraft").length;
+  touch("off");
+  await flushDrafts();
+  await new Promise((r) => setTimeout(r, 850));
+  expect(backend.callsTo("saveDraft").length).toBe(before);
+
+  // Quitting offers the unsaved note for saving (here: cancelled, so the window stays).
+  backend.on("confirmDiscard", () => ({ choice: "cancel" }));
+  backend.on("windowControl", () => ({ maximized: false }));
+  await windowChrome.control("close");
+  expect(backend.callsTo("confirmDiscard").length).toBe(1);
+  expect(backend.callsTo("windowControl").filter((p) => p.action === "close")).toEqual([]);
+
+  // On again: the unsaved note's draft is written straight away.
+  await changeSettings({ drafts: true });
+  await settle();
+  expect(backend.callsTo("saveDraft").map((p) => p.key)).toContain(note.draftKey);
+  expect(onDisk()).toContain(`${note.draftKey}.json`);
+  backend.on("confirmDiscard", () => ({ choice: "discard" }));
+  await tabs.close(note.id);
 });

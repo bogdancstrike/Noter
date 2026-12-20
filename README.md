@@ -37,7 +37,7 @@
 
 ---
 
-![An architecture decision record being written in Noter: the explorer on the left with the project's folders, its ADR pages and this page's sections; the ADR in the middle with its Context and Decision paragraphs, words under review highlighted, an @mention, inline code and a sequence diagram drawn from Mermaid; the review comments on the right, each beside the words it is about](docs/screenshots/hero.png)
+[![Noter writing a decision about itself: ADR-002 "Move the back end to Rust and Tauri" with its context and decision, a table of measured numbers before and after (cold index of 20,000 notes 15.5 s → 1.1 s, index memory 3.4 GB → 567 MB, one window 317 MB → 190 MB), review comments on the figures in the margin, and the note's pages and headings in the explorer](docs/screenshots/hero.png)](docs/screenshots/hero.png)
 
 ## Why Noter
 
@@ -972,7 +972,7 @@ here?** checks Java and the reader. The full guide is
 
 | Settings › Appearance | Settings › Personalization |
 | --- | --- |
-| [![Settings, Appearance: theme, interface zoom and page width](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| [![Settings, Appearance: theme, interface size, page width, page colour on screen and Restore the defaults](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
 | **Settings › Keyboard** | **A narrow document area** |
 | [![Settings, Keyboard: every shortcut with a filter, its keys and where its button is](docs/screenshots/settings-keyboard.png)](docs/screenshots/settings-keyboard.png) | [![The page in a narrow document area: the text column, tables and diagrams reflow](docs/screenshots/narrow.png)](docs/screenshots/narrow.png) |
 
