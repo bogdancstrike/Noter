@@ -38,7 +38,9 @@ export const plugins: DocChapter = {
 | **Syntax highlighting** | *Highlight as* any language, *Choose highlighting language…* (a picker), *Remove highlighting*, *Detect language and highlight*, *Code: Insert code block…*. They act on the selection (selected text becomes a code block), else the code block you are in, else every code block on the page. Adds about 30 languages: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
 | **Text tools** | Sort lines (A→Z, Z→A, natural), unique, reverse lines or characters, trim, remove blank lines; UPPER, lower, Title, Sentence, camelCase, PascalCase, snake case, CONSTANT case, kebab-case; slugify. |
 | **Insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum. |
-| **CSV tools** | *CSV: Convert CSV to table* (the delimiter is detected); *Table: Export as CSV / TSV / Markdown table / SQL INSERT statements*. |
+| **CSV** | Opens **.csv** and **.tsv** files as a table (the delimiter, quotes, a UTF-8 BOM and the header row are worked out) and saves them back the same way. *CSV: Open a CSV file…*, *Save the note as a CSV file…*, *Convert CSV to table*, *Export base as CSV…*, *Copy base as a table below it*; in a table, *Copy as CSV*, *Copy as TSV*, *Copy as Markdown table*, *Save as a CSV / TSV file…*, *Export as … SQL INSERT statements*. |
+| **Word** | Opens **.docx** (with footnotes), .doc and .rtf; a .docx is saved back as .docx (Noter asks once whether that is what you want, since some things do not fit in Word). *Word: Open…*, *Export note…*, *Export page…*, *Export page with its subpages…*, *Export selected blocks…*, *Export note with a preset…*, *Save note as a Word document…*. Review comments become Word comments; callouts, tables, pictures and the preset's header and footer are kept. |
+| **PDF** | Opens **.pdf** (headings found by type size, paragraphs joined over page breaks, running heads and page numbers left out) and exports. *PDF: Open…*, *Export note…*, *Export page…*, *Export page with its subpages…*, *Export selected blocks…*, *Export note with a preset…*, *Export each page as PDF…*, *Page size…*, *Orientation of this page…*, *Orientation of every page…*, *Margins…*. |
 | **JSON tools** | Format, minify, sort keys, validate; an array of objects to a table. |
 | **Encode** | Base64, URL and HTML encode and decode; SHA-1, SHA-256 and SHA-512 of the selection. |
 | **Word count** | Words, characters, lines, paragraphs, reading and speaking time of the selection, the page or the note. |
@@ -50,16 +52,16 @@ export const plugins: DocChapter = {
 | **Align** (Sublime's Alignment) | Line up the selected lines on =, :, commas, pipes, any text, or every occurrence of it. |
 | **Markdown** (Markdown Table Formatter) | Format a Markdown table, sort a list with its sub-items, toggle task boxes, bullets to numbers and back, renumber, heading level up or down, remove Markdown formatting. |
 | **Outliner** (Obsidian Outliner) | In a list: move an item up or down with its children, indent and outdent, sort, toggle done, check or uncheck all, remove done items or move them to the bottom, convert the list's style, copy it as Markdown. |
-| **Table tools** (Obsidian Advanced Tables) | In a table: insert, delete and move rows and columns, sort by the column, transpose, remove duplicate or empty rows, trim cells, fill down, toggle the header row, sum the column. |
+| **Table tools** (Obsidian Advanced Tables) | In a table: insert, delete and move rows and columns, sort by the column, transpose, remove duplicate or empty rows, trim cells, fill down, toggle the header row, sum the column; keep or remove rows matching text or a /regex/, split a column, merge a column with the next. |
 | **Linter** (Obsidian Linter) | Lint the page or the note (skipped heading levels, stray spaces, empty paragraphs, items and rows, code without a language, very long paragraphs); fix them as one undo step. |
 | **Note refactor** (Obsidian Note Refactor) | Extract the selection or the block to a new linked page, split a page at its headings, merge the next page in. |
 | **Copy as** | The page, the note, the block or the selection as Markdown, HTML or plain text; a [[link]] to the page. |
-| **Links** | Paste a URL over the selection as a link, link the selection, bare URLs to Markdown links and back, list the page's links, remove links. |
+| **Links** | Paste a URL over the selection as a link, link the selection, bare URLs to Markdown links and back, list the page's links, remove links; *Check for broken links in this note*, *Copy a link to this block*, *Copy a link to this page*, *Link to a heading…*. |
 | **Daily notes** (Obsidian Daily Notes) | Previous and next daily note, open or make the daily note for any day ("yesterday", "+3", a date), tomorrow's, insert a link to one. |
 | **Random** (Obsidian Random Note) | Open a random page, a random page with a tag, or a random note from the vault. |
 | **Tags** (Obsidian Tag Wrangler) | Rename or merge a tag (nested tags follow) in this note as one undo step, or in every note through Replace across notes' preview; list tags; add or remove a page's tag. |
 | **Statistics** (Vault Statistics, Reading Time) | Note and page statistics (words, reading time, blocks, links, tags, to-dos, code languages); the reading time (on) and to-do progress (off) in the page header. |
-| **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. |
+| **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. In a diagram block: show or hide its source, draw a code block as Mermaid, PlantUML or C4, copy the diagram as SVG or save it as a file. |
 | **Regex** (RegReplace) | A regex tester over the selection (matches and groups highlighted), replace with a regex, extract or count matches, escape text for a regex. |
 | **Compare** (Sublimerge, Compare Side-By-Side) | Compare the selection with the clipboard, this block or page with another, or two texts: a line diff with the changed words marked; copy it as a unified diff. |
 | **Data formats** (Pretty JSON, Indent XML) | Format or minify XML and HTML, JSON to YAML and back (a documented subset of YAML), JSON to TypeScript interfaces, query strings to JSON and back, wrap or unwrap a JSON string. |
@@ -70,7 +72,10 @@ export const plugins: DocChapter = {
 | **Date format** (Templater) | Insert the date in any moment-style format (formats remembered), the ISO week, the start or end of the week; reformat the ISO dates in the selection; set the default format. |
 | **Timestamps** (Epoch Converter) | Unix to ISO 8601 and back (seconds or milliseconds), show a moment every way (local, UTC, relative), insert now in any form. |
 | **Colors** (ColorHelper) | Convert colours between hex, rgb() and hsl(), cycle the format, lighten, darken, invert, mix two, WCAG contrast with swatches, a random colour. |
-| **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |`,
+| **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
+| **ADR** (adr-tools) | *New decision record…* (the next number, beside the other ADRs or under Decisions), *Set the status of this ADR…*, *Supersede this ADR with a new one…* (links both ways), *Go to a decision record…*, *Insert an index of the decision records*; the status shows in the ADR's page header. |
+| **Headings** (Number Headings) | Number the headings on this page or every page (1, 1.1, 1.1.1) and take the numbers off; promote or demote every heading; *Insert a table of contents*; *Insert links to this page's headings*; copy the page's or note's outline as Markdown; next and previous heading. |
+| **Sections** | A heading and the blocks under it: move it up or down, sort the sections at its level, duplicate, delete, or move it to another page. |`
     },
     {
       id: "generate",
