@@ -228,6 +228,7 @@ Updated after every task.
 | 153 | Plugin framework for everything: blocks, menus, views, context menus, settings sections, sidebar/status bar, hooks, real shortcuts; built-ins moved onto it, new features as plugins, generator templates per kind (user: "The app should be fully extensible and modifiable via plugins… you should add new features via the plugin framework") | IN PROGRESS | A helper is building it; sub-rows 153.x as it lands |
 | 155 | Real-app suite triage: the scenarios that failed in the full run fixed one by one (cause per scenario) | IN PROGRESS | Final whole-suite run: 107 passed, 0 failed so far; merged when it reports |
 | 156 | TASKS.md reconciled: every old IN PROGRESS row checked against unit and real-app tests, marked DONE with evidence, kept open with what's missing, or marked STANDING/REMOVED (user: "also keep docs/TASKS.md up to date") | IN PROGRESS | A helper runs the e2e scenarios per row |
+| 157 | README › Architecture rewritten for Tauri and Rust: window / shell / Rust core, a diagram with Tauri as the shell (Electrobun dotted, until the switch) and the core's modules, a sequence diagram of one request (window → transport → Tauri → Backend::dispatch → disk), one folder table (desktop/, native/rpc, src/bun as the reference) (user: "update README's architecture diagrams etc (from bun to tauri, rust)") | DONE | Both diagrams parsed by the bundled Mermaid; badges and the Bun install steps change at the switch (row 148) |
 
 ## Audit — 2026-12-16
 
