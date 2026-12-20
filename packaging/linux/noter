@@ -8,11 +8,16 @@
 #                              scaffold ~/Noter/plugins/<id>/plugin.js
 #   noter plugin list          list your plugins (--help-cli for more)
 #
-# This is the installed twin of scripts/noter-open. The files are not
-# passed on the command line: their absolute paths are appended to
-# ~/Noter/open.queue (src/bun/openqueue.ts). A Noter that is already
-# running watches that file and opens each path in a new tab; otherwise
-# Noter is started and takes the queue as soon as its window is ready.
+# The installed app is the Tauri build (bin/noter-tauri in the prefix), one
+# instance per session by itself: the files go on its command line, and a
+# Noter already running gets them and the new process ends at once. Its
+# command-line tools are `noter-tauri --cli`, no Bun needed.
+#
+# An Electrobun install (bin/launcher, build-deb.sh --electrobun, until it is
+# removed) does not get the files on the command line: their absolute paths
+# are appended to ~/Noter/open.queue (src/bun/openqueue.ts), which a running
+# Noter watches; otherwise Noter is started and takes the queue when ready.
+# This is the installed twin of scripts/noter-open.
 #
 # Environment:
 #   NOTER_NO_LAUNCH=1   only queue the files, never start Noter
@@ -21,6 +26,7 @@
 
 prefix="${NOTER_PREFIX:-/opt/noter}"
 launcher="$prefix/bin/launcher"
+tauri="$prefix/bin/noter-tauri"
 queue="$HOME/Noter/open.queue"
 
 case "$1" in
@@ -30,6 +36,8 @@ case "$1" in
     exit 0
     ;;
   generate|plugin|--help-cli)
+    # The Tauri build answers them itself (desktop/src/cli.rs).
+    [ -x "$tauri" ] && exec "$tauri" --cli "$@"
     # The command-line tools (`noter generate plugin <name>`, `noter plugin
     # list`): src/cli/noter.ts, shipped in the bundle, run on its own bun.
     cli="$prefix/Resources/app/cli/noter.ts"
@@ -42,6 +50,26 @@ case "$1" in
     exec "$bun" "$cli" "$@"
     ;;
 esac
+
+# The Tauri build: files on its command line (absolute, since it starts in
+# bin/), and its single instance does the rest. Only queued when told to.
+if [ -x "$tauri" ]; then
+  if [ -n "$NOTER_NO_LAUNCH" ]; then
+    mkdir -p "$HOME/Noter"
+    for file in "$@"; do
+      [ -f "$file" ] && realpath "$file" >> "$queue"
+    done
+    exit 0
+  fi
+  # The files that exist, made absolute, in place of the arguments (POSIX: no arrays).
+  for file in "$@"; do
+    shift
+    [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
+  done
+  cd "$prefix/bin" || exit 1
+  nohup "$tauri" "$@" >/dev/null 2>&1 &
+  exit 0
+fi
 
 mkdir -p "$HOME/Noter"
 for file in "$@"; do

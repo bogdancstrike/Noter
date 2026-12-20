@@ -2153,12 +2153,14 @@ dependencies = [
  "gtk",
  "napi",
  "noter-native",
+ "regex",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
+ "unicode-normalization",
 ]
 
 [[package]]

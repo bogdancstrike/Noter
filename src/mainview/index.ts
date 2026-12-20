@@ -106,7 +106,7 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
-import { changeSettings, fontStamp, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings, settingsSaved } from "./settings";
+import { changeSettings, fontStamp, interfaceSize, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings, settingsSaved } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
 import { applyCachedFontPruning, refreshFontPruning } from "./fontprune";
@@ -589,7 +589,7 @@ function themeEntries(): MenuEntry[] {
 
 /** Interface zoom by a step; 0 resets to 100%. */
 function zoomInterface(step: number): void {
-  const next = step === 0 ? 1 : Math.round((settings().uiZoom + step) * 100) / 100;
+  const next = step === 0 ? 1 : Math.round((interfaceSize() + step) * 100) / 100;
   void setInterfaceSize(next);
 }
 

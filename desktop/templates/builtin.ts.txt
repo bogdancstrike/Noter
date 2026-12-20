@@ -1,0 +1,13 @@
+/** @@NAME@@: what it does, in a line. */
+import { definePlugin } from "../../mainview/plugins/api";
+
+export default definePlugin({
+  id: "@@ID@@",
+  name: "@@NAME@@",
+  version: "0.1.0",
+  apiVersion: 2,
+  description: "What @@QNAME@@ does, in one line.",
+
+  activate(api) {
+@@BODY@@  },
+});

@@ -1,0 +1,39 @@
+
+    // A palette command (Ctrl+Shift+P) that works on the selected text (or the
+    // whole field, or the code block the caret is in, when nothing is selected).
+    // `keys` binds a key to it ("Mod" is Ctrl, or Cmd on a Mac); a key already
+    // taken is reported in Settings › Plugins and left unbound.
+    api.registerCommand({
+      id: "shout",
+      title: "Shout the selection",
+      keywords: "upper case example",
+      keys: "Mod+Alt+Shift+U",
+      run: () => {
+        if (!api.editor.transformSelection((text) => text.toUpperCase() + "!")) {
+          api.ui.toast("Select some text first");
+        }
+      },
+    });
+
+    // A command that asks for something and inserts it at the caret.
+    api.registerCommand({
+      id: "greet",
+      title: "Insert a greeting…",
+      run: async () => {
+        const name = await api.ui.prompt({ title: "Greeting", label: "Who?", value: api.settings.get("name", "world") });
+        if (name === null) return;
+        api.settings.set("name", name);
+        api.editor.insertText("Hello, " + name + "!");
+      },
+    });
+
+    // A command offered only while the caret is in a code block.
+    api.registerCommand({
+      id: "count-lines",
+      title: "Count lines in this code block",
+      when: () => api.document.codeBlock() !== null,
+      run: () => {
+        const block = api.document.codeBlock();
+        if (block) api.ui.toast(block.text.split("\n").length + " lines");
+      },
+    });

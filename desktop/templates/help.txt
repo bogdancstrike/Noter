@@ -1,0 +1,23 @@
+noter — Noter's command-line tools
+
+Usage:
+  noter generate plugin <name> [options]   scaffold a plugin
+  noter plugin list                        list your plugins
+  noter plugin path                        print the plugins folder
+  noter --help                             this text
+
+Options for generate plugin:
+  --builtin        make a built-in plugin in a source checkout
+                   (src/plugins/<id>/index.ts, added to src/plugins/index.ts)
+  --dir <folder>   where user plugins live (default: ~/Noter/plugins,
+                   or $NOTER_PLUGINS_DIR)
+  --repo <folder>  the source checkout for --builtin (default: found from
+                   the current folder upwards)
+  --id <id>        the plugin id (default: made from the name)
+  --kind <kinds>   what it starts with, comma-separated (default: command):
+                   command, block, view, menu, context-menu, settings,
+                   status, panel, events — or all
+  --force          overwrite files that exist
+
+After generating a user plugin, run "Plugins: Reload" from the command
+palette (Ctrl+Shift+P) in Noter. See docs/PLUGINS.md.
