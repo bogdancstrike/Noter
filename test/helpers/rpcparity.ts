@@ -29,6 +29,10 @@ export interface RustBackend {
   queueOpen(paths: string[]): void;
   queueMessage(button: number): void;
   takeHostCalls(): string;
+  /** What the clipboard holds (`null`: it cannot be read). */
+  setClipboard(text: string | null): void;
+  /** The shell's quit hook: every watcher stopped. */
+  quit(): void;
 }
 
 interface RpcNative {

@@ -120,6 +120,20 @@ test("quitting writes every pending draft and asks nothing; so does the page unl
   expect(backend.callsTo("saveDraft").length).toBe(2);
 });
 
+test("drafts that cannot be written: quitting asks about the unsaved note instead of staying open", async () => {
+  file.openDoc(doc([page("F")], "Failing drafts"));
+  touch();
+  backend.on("saveDraft", () => {
+    throw new Error("not ported");
+  });
+  backend.on("confirmDiscard", () => ({ choice: "discard" }));
+  backend.on("windowControl", () => ({ maximized: false }));
+  await windowChrome.control("close");
+  // Every dirty note is asked about (earlier tests leave theirs open too), this one among them.
+  expect(backend.callsTo("confirmDiscard").some((p) => String(p.detail).includes("Failing drafts"))).toBe(true);
+  expect(backend.callsTo("windowControl")).toEqual([{ action: "close" }]);
+});
+
 test("drafts come back at start as unsaved tabs, compared with their file when there is one", async () => {
   // Leave two drafts on disk: one of a saved file, one of a new note.
   const folder = join(home, "drafted");

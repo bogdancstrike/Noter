@@ -46,6 +46,18 @@ impl NodeBackend {
         self.host.message.lock().unwrap().push_back(button as usize);
     }
 
+    /// What the clipboard holds (`null`: it cannot be read).
+    #[napi]
+    pub fn set_clipboard(&self, text: Option<String>) {
+        *self.host.clipboard.lock().unwrap() = text;
+    }
+
+    /// The shell's quit hook: every watcher stopped.
+    #[napi]
+    pub fn quit(&self) {
+        self.backend.shell.quit();
+    }
+
     /// What was asked of the host since the last call, as JSON: `[{ method, args }]`.
     #[napi]
     pub fn take_host_calls(&self) -> String {

@@ -125,7 +125,7 @@ Contents: [Architecture](#architecture) · [Inventory](#inventory) ·
   canvas iframe); `isAppPage()` lets forcesim's wasm load under both.
 * Drag regions: the app's own bar has `electrobun-webkit-app-region-drag`
   classes; with the system frame (default on Linux) they do nothing. For
-  `NOTER_FRAME=app` under Tauri add `data-tauri-drag-region` (WP5).
+  `NOTER_FRAME=app` under Tauri the bar also has `data-tauri-drag-region="deep"` (WP5 ✅).
 
 ---
 
@@ -179,13 +179,13 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | workspaceGraph / workspaceOccurrences / workspaceSearch | workspacerpc.ts **AR** | library + `shared/workspaceindex` | kb, SearchStore | 4 |
 | planReplaceInFiles / planRenameInFiles | replacerpc.ts **AR** | library, candidate reads | replace | 4 |
 | replaceInFiles / undoReplace / lastReplace | replacerpc.ts | `~/.cache/noter/replace-undo/<id>`, atomic writes, mtime checks | | 4 |
-| confirmDiscard | index.ts:507 | **Dlg** question (Save/Discard/Cancel) | | 5 |
-| reveal / openUrl | index.ts:564, 566 | `xdg-open` | | 5 |
-| windowControl | index.ts:575 | **Win** minimise/maximise/close + exit | | 5 |
-| windowResizeStart / windowSetFrame | index.ts:666–676 | **Win** frame, `MIN_WINDOW` | | 5 |
-| setPageZoom | index.ts:677 | **Win** zoom (no-op in Electrobun GTK; works in Tauri) | | 5 |
-| clipboardText | clipboard.ts | the system clipboard's text for the menus' Paste | | 5 |
-| watchVault | index.ts (vaultwatch.ts) | watches the folders the explorer shows; sends `vaultChanged` | | 5 |
+| confirmDiscard | index.ts:507 | **Dlg** question (Save/Discard/Cancel) | | 5 ✅ |
+| reveal / openUrl | index.ts:564, 566 | `xdg-open` | | 5 ✅ |
+| windowControl | index.ts:575 | **Win** minimise/maximise/close + exit | | 5 ✅ |
+| windowResizeStart / windowSetFrame | index.ts:666–676 | **Win** frame, `MIN_WINDOW` | | 5 ✅ |
+| setPageZoom | index.ts:677 | **Win** zoom (no-op in Electrobun GTK; works in Tauri) | | 5 ✅ |
+| clipboardText | clipboard.ts | the system clipboard's text for the menus' Paste | | 5 ✅ |
+| watchVault | index.ts (vaultwatch.ts) | watches the folders the explorer shows; sends `vaultChanged` | | 5 ✅ |
 | workspaceRelated | workspacerpc.ts **AR** | related pages by key terms (knowledge base) | | 4 |
 | ~~workspaceStats / workspaceActivity / workspacePages~~ | workspacerpc.ts | Analytics | | **removed** |
 | ~~publishSite / serveSite / serveSelection / stopServing / servedSites~~ | publishrpc.ts | Publish as website, `Bun.serve` | site | **removed** |
@@ -200,9 +200,9 @@ checks use it), it joins WP4.
 
 | Message | Direction | Today | Tauri |
 |---|---|---|---|
-| `openPaths {paths}` | back end → view | open-queue watcher (`fs.watch ~/Noter`) + `win.activate()` | single-instance callback ✅; queue watcher WP5 |
-| `systemScheme {scheme}` | back end → view | `gsettings monitor` child | `WindowEvent::ThemeChanged` ✅ (+ gsettings monitor WP5 for GNOME's own setting) |
-| `vaultChanged {}` | back end → view | `bun/vaultwatch.ts` (files came or went in a shown folder) | WP5 (`notify`) |
+| `openPaths {paths}` | back end → view | open-queue watcher (`fs.watch ~/Noter`) + `win.activate()` | single-instance callback ✅; queue watcher ✅ (`rpc/watch.rs` `QueueWatch`) |
+| `systemScheme {scheme}` | back end → view | `gsettings monitor` child | `gsettings monitor` child ✅ (`SchemeWatch`, ended at quit) + `WindowEvent::ThemeChanged` ✅; the window's theme follows too |
+| `vaultChanged {}` | back end → view | `bun/vaultwatch.ts` (files came or went in a shown folder) | ✅ `rpc/watch.rs` `FolderWatch` (`notify`) |
 | `command {name}` | back end → view | never sent | — |
 | `logToBun {msg}` | view → back end | `STARTUP …` lines, e2e `E2E {…}` | `rpc_message` ✅ (e2e: WP6) |
 
@@ -230,9 +230,9 @@ checks use it), it joins WP4.
 
 ### Background work at start
 
-preferences read (Rust: `Backend::new` ✅) · open-queue watcher (WP5) ·
+preferences read (Rust: `Backend::new` ✅) · open-queue watcher (✅ WP5) ·
 library warm-up 1.5 s after start + debounced cache saves (WP4) ·
-appearance watcher (WP5) · PlantUML jar download on demand (WP3 ✅: a thread running `curl`).
+appearance watcher (✅ WP5) · PlantUML jar download on demand (✅ WP3: a thread running `curl`).
 
 ### End-to-end harness (`scripts/e2e.ts`, `src/bun/e2e.ts`, `src/e2e/`)
 
@@ -272,7 +272,7 @@ needs 5; 7 needs 6.
 | **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
 | **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
 
-Order: **1 (done) → 2 (done) ∥ 5 → 3 (done) ∥ 4 → 6 → 7 → switch.**
+Order: **1 (done) → 2 (done) ∥ 5 (done) → 3 (done) ∥ 4 → 6 → 7 → switch.**
 
 ### Work package 2 — done (Dec 2026)
 
@@ -348,7 +348,7 @@ exports), `wp3vault.rs` (Markdown, canvases, folders) and `wp3tools.rs`
 (the programs outside the app: LibreOffice, catdoc, pdftotext, uv +
 WeasyPrint, uv + MPXJ, Java + PlantUML), plus the other kinds of
 `openFile`/`openFiles` and MSPDI in `saveFile`/`saveFileAs` (files.rs
-hands them over); **coverage 44/65**. `src/bun/rpcparity.wp3.test.ts`
+hands them over); **coverage 44/65** with WP2, **53/65** with WP2 and WP5. `src/bun/rpcparity.wp3.test.ts`
 (33 tests, 360+ comparisons); Rust tests in the three modules (14). In the
 real app: `scripts/tauri-check-wp3.sh` (below).
 
@@ -424,6 +424,123 @@ Known differences, accepted:
 * PlantUML: an SVG that sanitizes to nothing is cached on the Rust side
   (the answer is the same: no picture).
 
+### Work package 5 — done (Dec 2026)
+
+9 requests in `native/src/rpc/shell.rs` (`confirmDiscard`, `reveal`,
+`openUrl`, `windowControl`, `windowResizeStart`, `windowSetFrame`,
+`setPageZoom`, `clipboardText`, `watchVault`) and the watchers in
+`native/src/rpc/watch.rs`; **coverage 41/65** with WP2.
+`src/bun/rpcparity.wp5.test.ts` (12 tests, 140+ comparisons: answers, the
+window calls, the opener, the clipboard, and the `vaultChanged` messages
+counted after real file changes on both homes); cargo tests in
+`watch.rs` and `shell.rs` (14: batching of 500 events into one, rapid
+churn on disk, a deleted watched folder, folders with dots, the 200 cap,
+the root filter, the queue's settle time, the scheme monitor and its
+half-minute fallback, the window's saved place). In the real app:
+`scripts/tauri-shell-check.sh` (below).
+
+Decisions:
+
+* **Host** gained `clipboard_text()` (`Some("")` empty, `None` unreadable)
+  and `messenger()` — a `Fn(name, payload)` the watchers keep, since they
+  outlive the request that started them. The recording host records
+  `setFrame`/`setPageZoom` and starts with the Electrobun fake's frame
+  (10, 20, 1200 × 800). Its `calls` are an `Arc` so the watchers' messages
+  land there too.
+* **`Backend::shell`** (`shell::Shell`) keeps the toggle's `maximized`
+  (index.ts answers the last toggle, not the window, for minimise), the
+  explorer's `FolderWatch` (made on the first non-empty `watchVault`), the
+  queue and scheme watchers, and `quit()` (the quit hook: watches dropped,
+  the `gsettings monitor` child killed — the Bun build `unref`s it, and
+  copies outlive the app, reparented to systemd).
+* **The watcher** (`FolderWatch`): one `notify` watcher, a non-recursive
+  watch per folder, `EventKindMask::CORE` (no open/close events: reading
+  a note never counts — as Node's inotify mask), the first listable event
+  starts a 250 ms clock and the rest ride along, at most 200 folders,
+  only folders inside the vault root. The watcher's event thread and
+  `set()` never hold the same lock (notify's `watch()` waits on that
+  thread).
+* **Fixed in both back ends:** a deleted folder whose name has a dot
+  ("v1.2") was taken for a file and only showed at the next focus
+  refresh; each watched folder now remembers the folders it holds (read
+  when the watch starts, updated by events), so one that goes is told
+  whatever its name. And a deleted *watched* folder lets its watch go
+  (Node gives no error on Linux; the TypeScript watcher kept a dead one
+  and counted it).
+* **Closing.** The desktop's close button is held (`prevent_close`) and
+  becomes `command {name:"close"}` to the view, which runs its own close:
+  the unsaved-notes question (or the drafts), the session, then
+  `windowControl close` → `destroy()` (not `close()`, which would come
+  back as a close request). If the page sends no request within 3 s of
+  the close request (a hung page), the window goes anyway. View side:
+  a second close while the questions are up asks nothing more, and a
+  `beforeQuit` hook that fails (drafts that cannot be written) falls back
+  to asking about each unsaved note instead of leaving the window open.
+* **Clipboard** read through GTK on the main thread
+  (`gtk::Clipboard::wait_for_text`, 1.8 s cap) — no WebKit permission
+  prompt; `gtk = "0.19"` is the GTK tauri already links.
+* **The window's place and size** are kept in `~/Noter/window.json`
+  (written when the window goes; maximised kept as a flag) and restored
+  if a screen still shows its title bar (clamped to that screen, at least
+  `MIN_WINDOW`); else the first start's frame. The Electrobun build always
+  centres.
+* **Theme.** The scheme watcher sets the window's theme as well as
+  sending `systemScheme`, so the page's `prefers-color-scheme` and GTK's
+  own widgets (dialogs, cursor) follow; `ThemeChanged` and the watcher
+  share one "last sent" so the view is told once per change.
+* **Edges and drag.** With `NOTER_FRAME=app` the window has no
+  decorations; tao itself resizes it from the outer 5 px (asking the
+  window manager, `_NET_WM_MOVERESIZE`), the view's grips still work
+  inside that (corners: `windowSetFrame`). The bar is a
+  `data-tauri-drag-region="deep"` (buttons excluded; double click
+  maximises); capabilities `core:window:allow-start-dragging` and
+  `allow-internal-toggle-maximize`.
+* **Zoom works** under Tauri (`set_zoom`), unlike Electrobun's GTK webview.
+* No fullscreen action, native menus, tray or global shortcuts: the app
+  has none. WM_CLASS is `noter-tauri` / `Noter-tauri` (checked with
+  `xprop`), the desktop entry's `StartupWMClass` for WP7.
+* `NOTER_RPC_LOG=1` prints every request and message to the view (the
+  shell check reads them).
+
+Known differences, accepted:
+
+* `windowSetFrame`/`setPageZoom` with a param that is not a number answer
+  bad params; the Bun handler sets a `NaN` frame.
+* A watched folder whose own attributes change: Node reports its own
+  name (a change); notify's event for the folder itself is ignored unless
+  it went.
+
+### Shell check
+
+```sh
+bun scripts/build-views.ts && (cd desktop && cargo build --release)
+scripts/tauri-shell-check.sh "$(mktemp -d)"
+```
+
+Runs the app twice on a throwaway home under Xvfb with its own D-Bus
+session and runtime folder made before that session starts (so
+`gsettings set` writes the throwaway home's dconf, never the person's),
+a minimal EWMH window manager and XTest input (`scripts/xdrive.py`,
+python-xlib in a uv venv under `build/tauri/`), a recording `xdg-open`
+on `PATH`. 29 checks, screenshots `NN-*.png`, logs `app-*.log`,
+`wm.log`, `results.txt`:
+
+1. system frame — the first frame (1280 × 850, centred); a file made
+   outside is listed again within a second (watcher ~260 ms + listing);
+   settings and hidden files set nothing off; *Show in file manager* hands
+   the folder to `xdg-open`; the context menu's Paste reads the clipboard
+   (text pasted, no prompt); the desktop's dark setting reaches the page
+   and back (~20 ms); a file in `open.queue` opens (~160 ms); a second
+   launch hands its file over and quits (~20–70 ms); the window manager's
+   close asks about the unsaved note in a native dialog, Cancel keeps the
+   window, Discard closes it and the app; `window.json` written; no
+   `gsettings monitor` left;
+2. own bar (`NOTER_FRAME=app`) — the window comes back where it was; the
+   bar's maximise and restore; a corner grip resizes (1200×800 →
+   1100×700); the edge and the bar ask the window manager to resize/move;
+   Ctrl + zooms (uiZoom +0.1); minimise, and a second launch brings the
+   window back with its file; the bar's close quits; no child left.
+
 ## Parity tests
 
 `test/helpers/rpcparity.ts` + `src/bun/rpcparity.test.ts` (the template).
@@ -447,7 +564,7 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
-  (`RPC parity: 44/65 requests answered by the Rust back end`), fails if a
+  (`RPC parity: 53/65 requests answered by the Rust back end`), fails if a
   ported request was never checked, and checks every other request
   answers `notPorted`. A package with its own test file adds its own
   `expect(ported ⊆ checked)` for its names and lists them in `const COVERS =
@@ -486,6 +603,7 @@ instance, 20 s after start, one note open, same Xvfb:
 |---|---|---|---|---|---|
 | Electrobun (Bun 1.4.5) | 194 MB (Bun + GTK) | 111 MB | 13 MB | gsettings 0.6 MB | **316–320 MB** |
 | Tauri | 68–78 MB (Rust + GTK) | 111–147 MB | 11–12 MB | glycin svg loader 5–7 MB (first runs) | **186–228 MB** |
+| Tauri after WP2 + WP5 (watchers running) | 64 MB | 102–117 MB | 10 MB | gsettings monitor 0.6 MB | **177–191 MB** (3 runs) |
 
 ## The switch
 

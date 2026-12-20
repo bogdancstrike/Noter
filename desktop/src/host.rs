@@ -3,8 +3,10 @@
 //! the view (the `noter://message` event), and the few commands the Bun
 //! process ran (`xdg-open`, `gio trash`).
 
-use noter_native::rpc::host::Frame;
+use noter_native::rpc::host::{Frame, Messenger};
 use noter_native::rpc::{Host, MessageBox, OpenDialog};
+use std::sync::Arc;
+use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
@@ -99,6 +101,9 @@ impl Host for TauriHost {
     }
 
     fn send(&self, name: &str, payload: Value) {
+        if crate::shell::rpc_log() {
+            println!("[message] {name}");
+        }
         let _ = self.app.emit(MESSAGE_EVENT, json!({ "name": name, "payload": payload }));
     }
 
@@ -121,9 +126,7 @@ impl Host for TauriHost {
         self.window().and_then(|window| window.is_maximized().ok()).unwrap_or(false)
     }
     fn close(&self) {
-        if let Some(window) = self.window() {
-            let _ = window.close();
-        }
+        shell::close(self)
     }
     fn activate(&self) {
         if let Some(window) = self.window() {
@@ -150,9 +153,51 @@ impl Host for TauriHost {
     fn open_external(&self, target: &str) -> bool {
         std::process::Command::new("xdg-open").arg(target).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
     }
+    fn clipboard_text(&self) -> Option<String> {
+        shell::clipboard_text(self)
+    }
+    fn messenger(&self) -> Messenger {
+        shell::messenger(self)
+    }
     fn move_to_trash(&self, path: &str) -> Result<(), String> {
         // `gio trash`, as the Bun process ran it, with its messages.
         noter_native::rpc::wp2::vaultops::gio_trash(path)
+    }
+}
+
+/// Work package 5, the shell: what the window and the desktop do for its handlers.
+mod shell {
+    use super::*;
+
+    /// The view settled its questions (`windowControl` close): the window goes without asking
+    /// again (`destroy`, not `close`, which would come back as a close request), and with it the app.
+    pub fn close(host: &TauriHost) {
+        if let Some(window) = host.window() {
+            let _ = window.destroy();
+        }
+    }
+
+    /// The clipboard's text through GTK, on the main thread: `""` when it holds no text, `None`
+    /// when it cannot be read in time (the view gives up after 2 s too).
+    pub fn clipboard_text(host: &TauriHost) -> Option<String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        host.app
+            .run_on_main_thread(move || {
+                let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+                let _ = tx.send(clipboard.wait_for_text().map(|text| text.to_string()).unwrap_or_default());
+            })
+            .ok()?;
+        rx.recv_timeout(Duration::from_millis(1800)).ok()
+    }
+
+    pub fn messenger(host: &TauriHost) -> Messenger {
+        let app = host.app.clone();
+        Arc::new(move |name: &str, payload: Value| {
+            if crate::shell::rpc_log() {
+                println!("[message] {name}");
+            }
+            let _ = app.emit(MESSAGE_EVENT, json!({ "name": name, "payload": payload }));
+        })
     }
 }
 
