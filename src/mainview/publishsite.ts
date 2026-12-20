@@ -14,15 +14,15 @@
  * vaultops.ts re-exports `publishSiteDialog`; publishactions.ts offers it
  * as an action and in the palette.
  */
-import { siteOptionsFromPreset, buildSite, SITE_THEMES, SITE_THEME_LABEL, type SiteNote, type SiteOptions, type SiteThemeId } from "../shared/sitebuilder";
+import { siteOptionsFromPreset, SITE_THEMES, SITE_THEME_LABEL, type SiteThemeId } from "../shared/sitebuilder";
 import { findPreset } from "../shared/exportpresets";
 import type { ItemRef, NoteKey } from "../shared/itemref";
 import { subtree } from "../shared/pagetree";
 import { normalizeDoc } from "../shared/serialize";
-import type { DocPage, NoterDoc } from "../shared/types";
+import type { DocPage, NoterDoc, SiteBuildOptions, SiteSelection } from "../shared/types";
 import { h, modal, toast } from "./dom";
 import { currentPresets, ensureExportStyle } from "./exportsettings";
-import { serveKnowledgeBase, siteNotesFor } from "./knowledgebase";
+import { selectionOf, serveKnowledgeBase } from "./knowledgebase";
 import { rpc, state, tabs } from "./state";
 
 const FOLDER_KEY = "noter.publish.folder";
@@ -159,9 +159,9 @@ export function publishSiteDialog(given: string[] | NoteKey[] | ItemRef[], openi
       return true;
     };
 
-    const options = (): SiteOptions => {
+    const options = (): SiteBuildOptions => {
       const [kind, id] = theme.value.split(":") as [string, string];
-      const base: SiteOptions = { title: title.value.trim() || "Documentation", builtAt: new Date(), knowledgeBase: knowledge.checked };
+      const base: SiteBuildOptions = { title: title.value.trim() || "Documentation", builtAt: new Date().toISOString(), knowledgeBase: knowledge.checked };
       if (kind === "preset") return { ...base, ...siteOptionsFromPreset(findPreset(presets, id)) };
       return { ...base, theme: id as SiteThemeId };
     };
@@ -171,28 +171,20 @@ export function publishSiteDialog(given: string[] | NoteKey[] | ItemRef[], openi
       publish.disabled = true;
       after.replaceChildren();
       try {
-        await step(10, "Reading the notes…");
-        const notes: SiteNote[] = [];
+        // The Bun process reads, builds and writes the site (bun/sitebuild.ts):
+        // only the selection and the open notes' live copies cross over.
+        let selection: SiteSelection;
         if (pageMode) {
           const doc = pagesDoc(target, subpages.checked);
-          if (doc) notes.push({ title: title.value, doc });
-        } else if (isRefs(target)) {
-          notes.push(...(await siteNotesFor(target)).notes);
-        } else {
-          for (const [index, key] of (target as NoteKey[]).entries()) {
-            await step(10 + Math.round((30 * index) / target.length), `Reading note ${index + 1} of ${target.length}…`);
-            const doc = await noteDoc(key);
-            if (doc) notes.push({ title: doc.title, doc });
+          if (!doc) {
+            status.textContent = "There is nothing to publish.";
+            return;
           }
-        }
-        if (!notes.length) {
-          status.textContent = "There is nothing to publish.";
-          return;
-        }
-        await step(45, "Building the pages…");
-        const site = buildSite(notes, options());
-        await step(70, `Writing ${site.files.length} files…`);
-        let result = await rpc.publishSite({ files: site.files, folder });
+          selection = { notes: [{ title: title.value, doc }] };
+        } else selection = selectionOf(refsOf(target));
+        await step(30, "Building the pages…");
+        const settings = options();
+        let result = await rpc.publishSite({ selection, options: settings, folder });
         if (result.needsConfirm) {
           const yes = await confirmOverwrite(folder);
           if (!yes) {
@@ -200,7 +192,14 @@ export function publishSiteDialog(given: string[] | NoteKey[] | ItemRef[], openi
             bar.hidden = true;
             return;
           }
-          result = await rpc.publishSite({ files: site.files, folder, overwrite: true });
+          await step(30, "Building the pages…");
+          result = await rpc.publishSite({ selection, options: settings, folder, overwrite: true });
+        }
+        for (const warning of result.warnings ?? []) toast(warning, "error");
+        if (result.cancelled && result.pages === 0 && !result.needsConfirm && result.message === "There is nothing to publish.") {
+          status.textContent = result.message;
+          bar.hidden = true;
+          return;
         }
         if (result.cancelled) {
           status.textContent = result.message || "Not published.";
@@ -208,13 +207,15 @@ export function publishSiteDialog(given: string[] | NoteKey[] | ItemRef[], openi
           if (result.message) toast(result.message, "error");
           return;
         }
-        await step(100, `${result.message}: ${site.manifest.pages.length} page${site.manifest.pages.length === 1 ? "" : "s"}.`);
+        const pages = result.pages ?? 0;
         toast(result.message, "ok");
         const where = result.folder ?? folder;
+        // Everything in place before the status says so (tests and screen readers go by it).
         after.append(
           h("button.btn", { text: "Open in browser", onClick: () => void rpc.reveal({ path: `${where}/index.html` }) }),
           h("button.btn.btn--quiet", { text: "Reveal in file manager", onClick: () => void rpc.reveal({ path: where }) }),
         );
+        await step(100, `${result.message}: ${pages} page${pages === 1 ? "" : "s"}.`);
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : String(error);
         toast(status.textContent, "error");

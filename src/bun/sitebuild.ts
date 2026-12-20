@@ -193,15 +193,16 @@ export function buildSiteBytes(notes: readonly SiteNote[], options: SiteOptions)
   return { files: site.files, manifest: site.manifest, engine: "script" };
 }
 
-/** Reads a selection on this side: open notes from their live copies, the rest from disk. */
-export function bunReader(selection: SiteSelection): SiteReader {
+/** Reads a selection on this side: open notes from their live copies, the rest from disk; `warnings` collects the notes that could not be read. */
+export function bunReader(selection: SiteSelection, warnings: string[] = []): SiteReader {
   const open = selection.open ?? [];
   const live = (note: NoteKey) => open.find((entry) => (note.noteId && entry.noteId === note.noteId) || (note.path && entry.path === note.path))?.doc ?? null;
   const read = (path: string | null): NoterDoc | null => {
     if (!path) return null;
     try {
       return readForImport(path).doc;
-    } catch {
+    } catch (error) {
+      warnings.push(`Could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
   };
@@ -217,24 +218,25 @@ export function bunReader(selection: SiteSelection): SiteReader {
 }
 
 /** A selection's notes, title and sources. */
-export async function selectionNotes(selection: SiteSelection): Promise<{ notes: SiteNote[]; sources: string[]; title: string }> {
+export async function selectionNotes(selection: SiteSelection): Promise<{ notes: SiteNote[]; sources: string[]; title: string; warnings: string[] }> {
   const refs = selection.refs ?? [];
+  const warnings: string[] = [];
   const given = (selection.notes ?? []).map((note) => ({ title: note.title, doc: note.doc }));
-  const resolved = refs.length ? await resolveSiteNotes(refs, bunReader(selection)) : { notes: [], sources: new Set<string>() };
+  const resolved = refs.length ? await resolveSiteNotes(refs, bunReader(selection, warnings)) : { notes: [], sources: new Set<string>() };
   const notes = [...given, ...resolved.notes];
-  return { notes, sources: [...resolved.sources], title: refs.length ? titleFor(refs, notes) : given[0]?.title || "Documentation" };
+  return { notes, sources: [...resolved.sources], title: refs.length ? titleFor(refs, notes) : given[0]?.title || "Documentation", warnings };
 }
 
-/** Builds a selection: notes read, grammars loaded, the site built. Null when it has no pages. */
+/** Builds a selection: notes read, grammars loaded, the site built (null when the selection has no notes). */
 export async function buildSelection(
   selection: SiteSelection,
   given: SiteBuildOptions,
-): Promise<{ built: BuiltBytes; title: string; sources: string[]; ms: number } | null> {
+): Promise<{ built: BuiltBytes | null; title: string; sources: string[]; warnings: string[]; ms: number }> {
   const started = performance.now();
-  const { notes, sources, title } = await selectionNotes(selection);
-  if (!notes.length) return null;
+  const { notes, sources, title, warnings } = await selectionNotes(selection);
+  if (!notes.length) return { built: null, title, sources, warnings, ms: 0 };
   await loadGrammars(notes);
   const options = siteOptions(given, given.title?.trim() || title);
   const built = buildSiteBytes(notes, options);
-  return { built, title: options.title, sources, ms: Math.round(performance.now() - started) };
+  return { built, title: options.title, sources, warnings, ms: Math.round(performance.now() - started) };
 }

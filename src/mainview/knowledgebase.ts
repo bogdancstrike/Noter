@@ -12,12 +12,17 @@
  * - While a site is served, editing a note it was built from builds it
  *   again (after a pause in typing) and its open pages reload themselves.
  * - The status bar shows the served sites: open, copy the link, stop.
+ * - The site is built in the Bun process (`serveSelection`,
+ *   bun/sitebuild.ts, Rust when it is loaded): this side sends the
+ *   selection and the live copies of the open notes it touches, never the
+ *   built files. Should that fail, it is built here as before (`buildSite`)
+ *   and the files sent (`serveSite`).
  */
 import { iconSvg } from "../shared/icons";
 import type { ItemRef, NoteKey } from "../shared/itemref";
-import { subtree } from "../shared/pagetree";
-import { buildSite, type SiteFile, type SiteNote } from "../shared/sitebuilder";
-import type { DocPage, NoterDoc, ServedSite, VaultNode } from "../shared/types";
+import { buildSite, type SiteNote } from "../shared/sitebuilder";
+import { notesUnder, pagesOf, resolveSiteNotes, titleFor } from "../shared/sitesources";
+import type { ServedSite, SiteSelection } from "../shared/types";
 import { registerAction } from "./actions";
 import { registerCommand } from "./commands";
 import { h, menu, toast, type MenuEntry } from "./dom";
@@ -47,108 +52,81 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-/** The notes (.noter.html and .md) under a vault folder, at any depth, in the listing's order. */
-export function notesUnder(nodes: readonly VaultNode[], out: string[] = []): string[] {
-  for (const node of nodes) {
-    if (node.kind === "note" || node.kind === "markdown") out.push(node.path);
-    else if (node.kind === "folder" && node.children) notesUnder(node.children, out);
-  }
-  return out;
-}
-
-/** A copy of a note with only these pages, each with its subtree; null when none is there. */
-export function pagesOf(doc: NoterDoc, ids: readonly string[]): NoterDoc | null {
-  const pages: DocPage[] = [];
-  for (const id of ids) {
-    const run = subtree(doc.pages, id);
-    if (!run.length) continue;
-    const base = run[0]!.level ?? 0;
-    pages.push(...run.map((page) => ({ ...page, level: (page.level ?? 0) - base })));
-  }
-  return pages.length ? { ...doc, pages } : null;
-}
-
-function keyOf(note: NoteKey): string {
-  return note.path ?? note.noteId ?? "";
-}
+export { notesUnder, pagesOf, titleFor };
 
 /**
- * The notes a selection makes a site of: pages (grouped by note, each
- * with its subtree), whole notes, and every note under a folder. Open
- * notes give their live copy (unsaved changes included).
+ * The notes a selection makes a site of (shared/sitesources.ts), read on
+ * this side: pages of the note in front from its live copy, open notes
+ * from theirs, the rest through the RPC. The fallback when the Bun
+ * process cannot build it.
  */
 export async function siteNotesFor(refs: readonly ItemRef[]): Promise<{ notes: SiteNote[]; sources: Set<string> }> {
-  const notes: SiteNote[] = [];
-  const sources = new Set<string>();
-  const seen = new Set<string>();
-  const pagesByNote = new Map<string, { note: NoteKey; ids: string[] }>();
-  for (const ref of refs) {
-    if (ref.kind !== "page") continue;
-    const key = keyOf(ref.note);
-    if (!pagesByNote.has(key)) pagesByNote.set(key, { note: ref.note, ids: [] });
-    pagesByNote.get(key)!.ids.push(ref.pageId);
-  }
-  const add = (doc: NoterDoc | null, note: NoteKey) => {
-    if (!doc) return;
-    notes.push({ title: doc.title, doc });
-    if (note.noteId) sources.add(note.noteId);
-    if (note.path) sources.add(note.path);
-  };
-  for (const { note, ids } of pagesByNote.values()) {
-    const front = note.noteId === tabs.activeId() || (!!note.path && note.path === state.path);
-    if (front) add(pagesDoc(ids, true), note);
-    else {
+  return resolveSiteNotes(refs, {
+    pages: async (note, ids) => {
+      const front = note.noteId === tabs.activeId() || (!!note.path && note.path === state.path);
+      if (front) return pagesDoc(ids, true);
       const doc = await noteDoc(note);
-      add(doc ? pagesOf(doc, ids) : null, note);
-    }
-    seen.add(keyOf(note));
-  }
-  const whole = async (note: NoteKey) => {
-    const key = keyOf(note);
-    if (!key || seen.has(key)) return;
-    seen.add(key);
-    add(await noteDoc(note), note);
+      return doc ? pagesOf(doc, ids) : null;
+    },
+    note: (note) => noteDoc(note),
+    folder: async (path) => notesUnder((await rpc.listVault({ path })).tree),
+    openAt: (path) => tabs.list().find((session) => session.path === path)?.id ?? "",
+  });
+}
+
+/** Whether `path` is `folder` or inside it. */
+function within(folder: string, path: string): boolean {
+  const base = folder.replace(/[\\/]+$/, "");
+  return path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);
+}
+
+/** A selection for the Bun process: the refs, and the live copies of the open notes they touch (unsaved edits included). */
+export function selectionOf(refs: readonly ItemRef[]): SiteSelection {
+  const touches = (session: { id: string; path: string | null }) =>
+    refs.some((ref) =>
+      ref.kind === "folder"
+        ? !!session.path && within(ref.path, session.path)
+        : "note" in ref && ((!!ref.note.noteId && ref.note.noteId === session.id) || (!!ref.note.path && ref.note.path === session.path)),
+    );
+  return {
+    refs: [...refs],
+    open: tabs
+      .list()
+      .filter(touches)
+      .map((session) => ({ noteId: session.id, path: session.path, doc: session.doc })),
   };
-  for (const ref of refs) {
-    if (ref.kind === "note") await whole(ref.note);
-    else if (ref.kind === "folder") {
-      const listing = await rpc.listVault({ path: ref.path });
-      for (const path of notesUnder(listing.tree)) {
-        const open = tabs.list().find((session) => session.path === path);
-        await whole({ path, noteId: open?.id ?? "" });
-      }
-    }
-  }
-  return { notes, sources };
 }
 
-/** A title for a selection's site. */
-export function titleFor(refs: readonly ItemRef[], notes: readonly SiteNote[]): string {
-  if (refs.length === 1) {
-    const ref = refs[0]!;
-    if (ref.kind === "folder") return ref.path.split(/[\\/]/).pop() || "Knowledge base";
-    if (ref.kind === "page" && notes[0]) return notes[0].doc.pages[0]?.title || notes[0].title;
-    if (notes[0]) return notes[0].title;
-  }
-  return "Knowledge base";
+interface Built {
+  site: ServedSite;
+  title: string;
+  sources: Set<string>;
+  pages: number;
 }
 
-async function build(refs: readonly ItemRef[]): Promise<{ files: SiteFile[]; title: string; sources: Set<string>; pages: number } | null> {
-  const { notes, sources } = await siteNotesFor(refs);
-  if (!notes.length) return null;
-  const title = titleFor(refs, notes);
-  const site = buildSite(notes, { title, knowledgeBase: true });
-  return { files: site.files, title, sources, pages: site.manifest.pages.length };
+/** Builds and serves a selection: in the Bun process, else here. Null when it has no pages. */
+async function buildAndServe(refs: readonly ItemRef[], id?: string): Promise<Built | null> {
+  try {
+    const made = await rpc.serveSelection({ selection: selectionOf(refs), options: { knowledgeBase: true }, id });
+    if (!made.site) return null;
+    return { site: made.site, title: made.title, sources: new Set(made.sources), pages: made.pages };
+  } catch {
+    const { notes, sources } = await siteNotesFor(refs);
+    if (!notes.length) return null;
+    const title = titleFor(refs, notes);
+    const site = buildSite(notes, { title, knowledgeBase: true });
+    return { site: await rpc.serveSite({ files: site.files, title, id }), title, sources, pages: site.manifest.pages.length };
+  }
 }
 
 /** Builds the selection as a knowledge base and serves it on localhost; opens it in the browser. */
 export async function serveKnowledgeBase(refs: readonly ItemRef[], options: { open?: boolean } = {}): Promise<ServedSite | null> {
-  const built = await build(refs);
+  const built = await buildAndServe(refs);
   if (!built) {
     toast("There is nothing to serve: the selection has no pages.", "error");
     return null;
   }
-  const site = await rpc.serveSite({ files: built.files, title: built.title });
+  const site = built.site;
   served.push({ site, refs: [...refs], sources: built.sources });
   changed();
   toast(`Serving “${site.title}” (${plural(built.pages, "page")}) at ${site.url}`, "ok");
@@ -166,9 +144,10 @@ export async function stopServing(id: string): Promise<void> {
 
 /** Builds a served site again (its open pages reload). */
 export async function rebuildServed(entry: Served): Promise<void> {
-  const built = await build(entry.refs);
+  if (!served.includes(entry)) return;
+  const built = await buildAndServe(entry.refs, entry.site.id);
   if (!built || !served.includes(entry)) return;
-  entry.site = await rpc.serveSite({ files: built.files, title: built.title, id: entry.site.id });
+  entry.site = built.site;
   entry.sources = built.sources;
 }
 

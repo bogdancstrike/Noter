@@ -29,6 +29,9 @@ import type { NoterDoc } from "../shared/types";
 import { nativeModule } from "./native";
 import { buildSelection, buildSiteBytes, buildSiteRust, loadGrammars, nativeNote, textOf, type BuiltBytes } from "./sitebuild";
 import { readForImport } from "./vault";
+import { publishHandlers } from "./publishrpc";
+import { LIVE_RELOAD, stopSite } from "./siteserver";
+import { readFileSync, existsSync } from "node:fs";
 
 const root = resolve(import.meta.dir, "..", "..");
 const ready = buildNative(() => {});
@@ -190,16 +193,66 @@ describe("a selection, read in the Bun process", () => {
     const live: NoterDoc = { ...alpha, pages: [{ ...alpha.pages[0]!, blocks: [paragraph("alpha, unsaved")] }, alpha.pages[1]!] };
 
     const whole = await buildSelection({ refs: [{ kind: "folder", path: folder }], open: [{ noteId: "n1", path: join(folder, "Alpha.noter.html"), doc: live }] }, { knowledgeBase: true, builtAt: BUILT_AT.toISOString() });
-    expect(whole!.title).toBe("vault");
-    expect(whole!.sources.sort()).toEqual([join(folder, "Alpha.noter.html"), join(folder, "deeper", "Beta.md"), "n1"].sort());
-    const text = whole!.built.files.map((file) => textOf(file.content)).join("\n");
+    expect(whole.title).toBe("vault");
+    expect(whole.sources.sort()).toEqual([join(folder, "Alpha.noter.html"), join(folder, "deeper", "Beta.md"), "n1"].sort());
+    const text = whole.built!.files.map((file) => textOf(file.content)).join("\n");
     expect(text).toContain("alpha, unsaved");
     expect(text).not.toContain("alpha on disk");
     expect(text).toContain("beta text");
 
     const pages = await buildSelection({ refs: [{ kind: "page", note: { path: join(folder, "Alpha.noter.html"), noteId: "" }, pageId: "pgA" }] }, {});
-    expect(pages!.title).toBe("Alpha page");
-    expect(pages!.built.manifest.pages.map((page) => page.title)).toEqual(["Alpha page", "Alpha child"]);
-    expect(await buildSelection({ refs: [{ kind: "folder", path: join(scratch, "nothing-here") }] }, {})).toBeNull();
+    expect(pages.title).toBe("Alpha page");
+    expect(pages.built!.manifest.pages.map((page) => page.title)).toEqual(["Alpha page", "Alpha child"]);
+    expect((await buildSelection({ refs: [{ kind: "folder", path: join(scratch, "nothing-here") }] }, {})).built).toBeNull();
+    const gone = await buildSelection({ refs: [{ kind: "note", note: { path: join(scratch, "gone.noter.html"), noteId: "" } }] }, {});
+    expect(gone.built).toBeNull();
+    expect(gone.warnings[0]).toStartWith(`Could not read ${join(scratch, "gone.noter.html")}`);
+  });
+});
+
+describe("serving and publishing what was built here", () => {
+  test("serveSelection: built and served from bytes (the live-reload script put in when a page is asked for); a site stopped meanwhile stays stopped", async () => {
+    const folder = join(scratch, "served");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "Gamma.noter.html"), toHtml({ ...emptyDoc("Gamma"), pages: [{ ...newPage("Gamma page", [paragraph("gamma text"), { kind: "image", id: "im1", src: "data:image/png;base64,iVBORw0KGgo=", alt: "", caption: "", width: 100, align: "center", radius: 0, border: false }]), id: "pgG" }] }));
+    const made = await publishHandlers.serveSelection({ selection: { refs: [{ kind: "folder", path: folder }] }, options: { knowledgeBase: true } });
+    try {
+      expect(made.site).not.toBeNull();
+      expect(made.engine).toBe(native?.buildSite ? "rust" : "script");
+      expect(made.pages).toBe(1);
+      const page = await (await fetch(`${made.site!.url}gamma-page/index.html`)).text();
+      expect(page).toContain("gamma text");
+      expect(page).toContain(LIVE_RELOAD);
+      const media = page.match(/src="\.\.\/(assets\/media\/[0-9a-f]+\.png)"/)![1]!;
+      const png = new Uint8Array(await (await fetch(`${made.site!.url}${media}`)).arrayBuffer());
+      expect([...png.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      expect((await fetch(`${made.site!.url}graph.html`)).status).toBe(200);
+    } finally {
+      stopSite(made.site!.id);
+    }
+    const stopped = await publishHandlers.serveSelection({ selection: { refs: [{ kind: "folder", path: folder }] }, options: {}, id: made.site!.id });
+    expect(stopped.site).toBeNull();
+  });
+
+  test("publishSite with a selection: asks about a folder with other files before building, then writes the bytes", async () => {
+    const source = join(scratch, "pub-src");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(join(source, "Delta.noter.html"), toHtml({ ...emptyDoc("Delta"), pages: [{ ...newPage("Delta page", [paragraph("delta ü text")]), id: "pgD" }] }));
+    const out = join(scratch, "pub-out");
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, "mine.txt"), "x");
+    const selection = { refs: [{ kind: "folder" as const, path: source }] };
+    const ask = await publishHandlers.publishSite({ selection, options: { title: "Pub" }, folder: out });
+    expect(ask.needsConfirm).toBe(true);
+    expect(existsSync(join(out, "index.html"))).toBe(false);
+    const done = await publishHandlers.publishSite({ selection, options: { title: "Pub", builtAt: BUILT_AT.toISOString() }, folder: out, overwrite: true });
+    expect(done.cancelled).toBe(false);
+    expect(done.pages).toBe(1);
+    expect(readFileSync(join(out, "delta-page", "index.html"), "utf8")).toContain("delta ü text");
+    expect(JSON.parse(readFileSync(join(out, "site.json"), "utf8")).builtAt).toBe(BUILT_AT.toISOString());
+    expect(readFileSync(join(out, "mine.txt"), "utf8")).toBe("x");
+    const nothing = await publishHandlers.publishSite({ selection: { refs: [{ kind: "note", note: { path: join(source, "gone.md"), noteId: "" } }] }, options: {}, folder: out });
+    expect(nothing).toMatchObject({ cancelled: true, pages: 0, message: "There is nothing to publish." });
+    expect(nothing.warnings![0]).toContain("gone.md");
   });
 });

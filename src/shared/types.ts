@@ -1930,6 +1930,8 @@ export interface SelectionServed {
   pages: number;
   /** Note ids and paths it was built from (an edit to one builds it again). */
   sources: string[];
+  /** Notes that could not be read. */
+  warnings: string[];
   /** Which builder made it, and how long it took (milliseconds). */
   engine: "rust" | "script";
   ms: number;
@@ -2109,8 +2111,14 @@ export type AppRPC = {
        * `overwrite` is set (bun/publish.ts).
        */
       publishSite: {
-        params: { files: SiteFile[]; folder?: string; overwrite?: boolean };
-        response: PublishResult;
+        /**
+         * The built `files`, or a `selection` (and `options`) the Bun process
+         * builds itself (bun/sitebuild.ts; `needsConfirm` is answered before
+         * building). `pages` and `warnings` (notes that could not be read)
+         * come back for a selection.
+         */
+        params: { files?: SiteFile[]; selection?: SiteSelection; options?: SiteBuildOptions; folder?: string; overwrite?: boolean };
+        response: PublishResult & { pages?: number; warnings?: string[] };
       };
       /**
        * Serves a built site on http://127.0.0.1:<a free port>/ until it is
@@ -2125,11 +2133,6 @@ export type AppRPC = {
        * selection and the open notes' live copies, never the built files.
        */
       serveSelection: { params: { selection: SiteSelection; options: SiteBuildOptions; id?: string }; response: SelectionServed };
-      /** The same build, written into a folder (bun/publish.ts rules; `needsConfirm` is answered before building). */
-      publishSelection: {
-        params: { selection: SiteSelection; options: SiteBuildOptions; folder: string; overwrite?: boolean };
-        response: PublishResult & { pages: number };
-      };
       /** Stops serving a site. */
       stopServing: { params: { id: string }; response: { stopped: boolean } };
       /** The sites being served. */
