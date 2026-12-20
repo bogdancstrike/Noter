@@ -12,7 +12,9 @@
  *   `.noter.html` notes are read with `fromHtml`; `.md`/`.markdown` files
  *   as one page each (`markdownToPages`), without their pictures and with
  *   their `[[links]]` left pending, so the workspace resolves them across
- *   files.
+ *   files. Markdown files are read by the native reader when it is built
+ *   (native/src/markdown/, Rust: many files at once on every core, the
+ *   same records; `nativeRecord`), else in script.
  * - **Open notes.** `setOpen(note, doc)` records the view's live copy of
  *   an open note (keyed by its session id); while it is held it stands in
  *   for the file at the same path. `setOpen(note, null)` lets it go.
