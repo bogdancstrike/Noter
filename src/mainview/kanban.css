@@ -678,7 +678,7 @@
 }
 
 .modal.kbd__viewermodal {
-  width: min(1000px, 94vw);
+  width: min(var(--modal-w-xl), 94vw);
 }
 
 .kbd__viewer {

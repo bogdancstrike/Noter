@@ -125,6 +125,34 @@
      wash rather than a solid block of colour (U6). */
   --selected: color-mix(in srgb, var(--accent) 16%, var(--panel));
   --selected-ink: var(--text);
+
+  /* Dialogs: one family. Every modal (dom.ts modal()), Find in notes,
+     the Replace preview and the command palette take these, so they
+     share one corner, one inset, one header and footer, one button
+     size and one shadow. Controls inside take --radius-control. */
+  --radius-modal: 12px;
+  --radius-control: var(--radius);
+  --modal-pad-x: 20px;
+  --modal-pad-y: var(--space-4);
+  --modal-gap: var(--space-3);
+  --modal-w: 560px;
+  --modal-w-wide: 860px;
+  --modal-w-xl: 980px;
+  --modal-max-h: 86vh;
+  --modal-shadow: var(--shadow-lg);
+  --modal-bg: var(--panel);
+  /* The strip under the header and above the footer. */
+  --modal-band: var(--panel);
+  /* A text field's own surface: sunk below the dialog in the dark
+     theme, white paper in the light one. */
+  --field-bg: var(--bg);
+  /* Buttons in a dialog's footer and its rows: one height, one inset,
+     one gap between them. */
+  --btn-h: 30px;
+  --btn-pad-x: 14px;
+  --btn-gap: var(--space-2);
+  /* A small square icon button (find options, steppers, ×). */
+  --icon-btn: 26px;
 }
 
 :root[data-theme="light"] {
@@ -166,6 +194,7 @@
   --chip-ink: #1e293b;
   --mark: rgba(255, 200, 0, 0.45);
   --mark-current: rgba(255, 140, 0, 0.7);
+  --field-bg: var(--raised);
 }
 
 /* Motion is a nicety: none at all for those who asked for none. */
@@ -2617,36 +2646,119 @@ input[type="range"]:focus-visible {
   background: var(--backdrop);
   display: grid;
   place-items: center;
+  padding: var(--space-5);
   z-index: 140;
 }
 
+/* One dialog family (the --modal-* tokens): the same corner, inset,
+   header, footer and buttons for every dialog in the app. */
 .modal {
-  width: min(560px, 92vw);
-  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  width: min(var(--modal-w), 92vw);
+  max-width: 100%;
+  max-height: var(--modal-max-h);
+  background: var(--modal-bg);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--modal-shadow);
   overflow: hidden;
+  font-size: var(--fs-md);
 }
 
 .modal__head {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line);
+  flex: none;
+  padding: var(--modal-pad-y) var(--modal-pad-x) var(--space-3);
+  font-size: var(--fs-title);
   font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .modal__body {
-  padding: 14px 16px;
-  max-height: 62vh;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-1) var(--modal-pad-x) var(--modal-pad-y);
+  max-height: 64vh;
   overflow: auto;
+  line-height: 1.45;
 }
 
 .modal__foot {
+  flex: none;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
+  align-items: center;
+  gap: var(--btn-gap);
+  padding: var(--space-3) var(--modal-pad-x);
+  border-top: 1px solid var(--line-soft);
+  background: var(--modal-band);
+}
+
+/* No stray margin at a body's top or bottom edge: the padding is the inset. */
+.modal__body > :first-child {
+  margin-top: 0;
+}
+
+.modal__body > :last-child {
+  margin-bottom: 0;
+}
+
+/* A group of buttons inside a foot that also holds a hint. */
+.modal__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--btn-gap);
+  margin-left: auto;
+}
+
+/* Buttons in a dialog: one height and inset; the footer's are a touch
+   wider so "Cancel" and "OK" read as a pair, not as chips. */
+.modal .btn {
+  min-height: var(--btn-h);
+  padding: 0 var(--btn-pad-x);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-sm);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.modal .btn--tiny,
+.modal .btn--small {
+  min-height: 24px;
+  padding: 0 var(--space-2);
+}
+
+.modal__foot .btn {
+  min-width: 76px;
+}
+
+.modal .btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Text fields in a dialog sit on their own surface (white in the light
+   theme), the same height as its buttons. */
+.modal :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .switch), select, textarea) {
+  background: var(--field-bg);
+  border-radius: var(--radius-control);
+}
+
+.modal :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .switch), select) {
+  min-height: var(--btn-h);
+}
+
+.modal .field {
+  margin-bottom: var(--modal-gap);
+}
+
+.modal .field > label {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
 }
 
 .browser {
@@ -2715,10 +2827,13 @@ input[type="range"]:focus-visible {
   background: var(--raised);
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  padding: 8px 12px;
+  border-radius: var(--radius-menu);
+  padding: 10px var(--space-4) 10px var(--space-3);
   box-shadow: var(--shadow);
-  max-width: 380px;
+  max-width: 400px;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .toast--ok {
