@@ -10,11 +10,17 @@
  *   its draft removed at once; so does a note closed without saving.
  * - Quitting writes every pending draft and closes without asking.
  * - Starting up restores every draft as a tab, still marked unsaved.
+ * - The setting (Settings › General › Keep unsaved work as drafts) is
+ *   read at each step, so turning it off or on applies at once: off, no
+ *   draft is written, the open notes' drafts are removed and quitting
+ *   asks about unsaved notes again.
  */
 import { toast } from "./dom";
 import { startupRequest } from "./rpcretry";
+import { onSettingsChange, settings } from "./settings";
 import {
   allNotes,
+  askBeforeQuitting,
   paint,
   restoreDraft,
   rpc,
@@ -50,7 +56,7 @@ function forget(note: Session): void {
 }
 
 function noteChanged(note: Session): void {
-  if (!note.dirty) {
+  if (!note.dirty || !settings().drafts) {
     forget(note);
     return;
   }
@@ -59,23 +65,39 @@ function noteChanged(note: Session): void {
   timers.set(note.draftKey, setTimeout(() => void write(note), QUIET_MS));
 }
 
-/** Writes every pending draft now. */
+/** Writes every pending draft now (nothing with drafts turned off). */
 export async function flushDrafts(): Promise<void> {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
+  if (!settings().drafts) return;
   await Promise.all(allNotes().filter((note) => note.dirty).map(write));
 }
 
-/** Starts keeping drafts. Call once, at boot. */
+let started = false;
+
+/**
+ * Starts keeping drafts. Call once, at boot, whatever the setting: each
+ * step reads it, so it can be turned on or off while Noter runs.
+ */
 export function startDrafts(): void {
+  if (started) return;
+  started = true;
   setChangeHook(noteChanged);
   setClosedHook(forget);
   setBeforeQuit(async () => {
+    // Drafts off: every unsaved note is offered for saving, as without them.
+    if (!settings().drafts) return askBeforeQuitting();
     await flushDrafts();
     return true;
   });
   // A last chance if the window goes some other way (the desktop closing it).
   window.addEventListener("beforeunload", () => void flushDrafts());
+  onSettingsChange((next, previous) => {
+    if (next.drafts === previous.drafts) return;
+    if (next.drafts) void flushDrafts();
+    // Turned off: the drafts of the open notes would never come back, so they go now.
+    else for (const note of allNotes()) forget(note);
+  });
 }
 
 /**

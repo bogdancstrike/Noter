@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 /// An environment variable as the back end sees it: the configuration's (tests) over the process's.
 pub fn env(b: &Backend, name: &str) -> Option<String> {
-    b.config.env.get(name).cloned().or_else(|| std::env::var(name).ok())
+    b.env.get(name).cloned().or_else(|| std::env::var(name).ok())
 }
 
 fn is_executable(path: &str) -> bool {
@@ -130,7 +130,7 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
     };
     let mut child = Command::new(&resolved);
     child.args(&command[1..]);
-    if let Some(path) = b.config.env.get("PATH") {
+    if let Some(path) = b.env.get("PATH") {
         child.env("PATH", path);
     }
     for (key, value) in &options.env {
@@ -151,14 +151,18 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
             let _ = pipe.write_all(&bytes);
         }))
     });
+    // Each pipe read to its end on a thread; a stopped program's grandchildren may hold a pipe open, so
+    // after a timeout the output is taken only as far as it came.
     let reader = |pipe: Option<Box<dyn Read + Send>>| {
+        let (send, receive) = std::sync::mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || {
             let mut out = Vec::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut out);
             }
-            out
-        })
+            let _ = send.send(out);
+        });
+        receive
     };
     let out_thread = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let err_thread = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
@@ -181,11 +185,12 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    if let Some(writer) = writer {
+    let take = |receive: std::sync::mpsc::Receiver<Vec<u8>>| if timed_out { receive.recv_timeout(Duration::from_millis(500)).unwrap_or_default() } else { receive.recv().unwrap_or_default() };
+    let stdout = take(out_thread);
+    let stderr = take(err_thread);
+    if let (Some(writer), false) = (writer, timed_out) {
         let _ = writer.join();
     }
-    let stdout = out_thread.join().unwrap_or_default();
-    let stderr = err_thread.join().unwrap_or_default();
     use std::os::unix::process::ExitStatusExt;
     let code = status.map(|status| status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))).unwrap_or(-1);
     RunResult { code, stdout, stderr, timed_out, error: None }
@@ -576,9 +581,11 @@ fn jar_or_status(b: &Backend) -> Result<String, PlantAnswer> {
         state.downloading = true;
         // The download needs the host's PATH and home only: a copy of what it reads.
         let config = b.config.clone();
+        let vars = b.env.clone();
         let target = jar.clone();
         std::thread::spawn(move || {
-            let worker = Backend::new(config, Box::new(super::super::RecordingHost::default()));
+            let mut worker = Backend::new(config, Box::new(super::super::RecordingHost::default()));
+            worker.env = vars;
             let outcome = download(&worker, &target);
             let mut state = plant_state().lock().unwrap();
             if let Err(why) = outcome {
@@ -717,8 +724,10 @@ mod tests {
     fn backend(env: &[(&str, &str)]) -> Backend {
         let home = std::env::temp_dir().join(format!("noter-wp3tools-{}", now_base36()));
         std::fs::create_dir_all(&home).unwrap();
-        let config = Config { home: home.to_string_lossy().into(), cwd: home.to_string_lossy().into(), user_name: "me".into(), env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() };
-        Backend::new(config, Box::new(RecordingHost::default()))
+        let config = Config { home: home.to_string_lossy().into(), cwd: home.to_string_lossy().into(), user_name: "me".into(), ..Default::default() };
+        let mut backend = Backend::new(config, Box::new(RecordingHost::default()));
+        backend.env = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        backend
     }
 
     #[test]
