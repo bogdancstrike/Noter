@@ -130,3 +130,39 @@ describe("the app's own pages", () => {
     expect(isAppPage({ location: { protocol: "http:" } })).toBe(false);
   });
 });
+
+describe("a note written over Tauri with raster icons (row 130.8)", () => {
+  test("the save waits for the icon sets, so the page carries the pictures, never the placeholder", async () => {
+    const { resetRasterArtForTests, setRasterLoader, PENDING_ART } = await import("../shared/iconraster");
+    const { RASTER_ART } = await import("../shared/iconrasterdata");
+    const { diagramBlock } = await import("../shared/document");
+    const { makeNode } = await import("../shared/diagram");
+    // As the window: the pictures not loaded yet, and a loader that takes a while.
+    resetRasterArtForTests(true);
+    let loads = 0;
+    setRasterLoader(async () => {
+      loads += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return RASTER_ART;
+    });
+    try {
+      const tauri = fakeTauri(() => ({ ok: true, path: "/n.noter.html" }));
+      const transport = createTransport(noMessages);
+      const doc = emptyDoc("Devices");
+      const diagram = diagramBlock();
+      diagram.diagram.elements = [makeNode({ label: "R", icon: "classic:router" })];
+      doc.pages = [newPage("Devices", [diagram])];
+      await transport.request.saveFile({ doc, path: "/n.noter.html", format: "noter" } as never);
+      const sent = tauri.calls.find((call) => call.cmd === TAURI_RPC_COMMAND)!.args.params as { html: string };
+      expect(loads).toBe(1);
+      expect(sent.html).toContain(RASTER_ART["classic:router"]!.body.slice(0, 120));
+      expect(sent.html).not.toContain(PENDING_ART);
+      // A request with nothing to render does not load them.
+      resetRasterArtForTests(true);
+      await transport.request.fileInfo({});
+      expect(loads).toBe(1);
+    } finally {
+      resetRasterArtForTests(false);
+    }
+  });
+});
