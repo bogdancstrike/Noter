@@ -1,0 +1,188 @@
+/**
+ * Find in notes over the library in Rust (native/src/searchstore.rs):
+ * the notes' search units are kept in Rust memory instead of as script
+ * objects, and a query runs over them on every core with the results of
+ * `shared/search.ts` `query` note after note (the differential tests,
+ * `nativesearch.test.ts`, hold it to that).
+ *
+ * What stays in script: compiling the query first (so a pattern's error
+ * is JavaScript's own message), cutting the snippet from the piece of
+ * text Rust sends (`snippetIn`, the same code as `snippetOf`), the rows
+ * (`rowsOf`, which need the note's outline), and any query Rust cannot
+ * read alike (a lookbehind, a backreference, a query with a lone
+ * surrogate), which the caller searches in script over units it reads
+ * back (`units`).
+ */
+import { snippetIn, type SearchOptions, type SearchUnit, type Snippet } from "../shared/search";
+import { native } from "./native";
+
+/** No block id, in `put`'s lengths. */
+const NO_BLOCK = 0xffffffff;
+
+interface RawFound {
+  matchCount: number;
+  hits: Uint32Array;
+  windows: string[];
+  pageIds: string[];
+  blockIds: string[];
+  hasBlock: Uint8Array;
+  kinds: string[];
+}
+
+interface RawStore {
+  put(strings: string, lens: Uint32Array): number;
+  remove(slot: number): void;
+  clear(): void;
+  stats(): number[];
+  unitsJson(slot: number): string;
+  search(query: string, caseSensitive: boolean, wholeWord: boolean, regex: boolean, slots: Uint32Array, keep: number, scopeAt?: Uint32Array | null, scopePages?: string[] | null): RawFound | null;
+  supports(query: string, caseSensitive: boolean, wholeWord: boolean, regex: boolean): boolean;
+  saveShard(path: string, token: number, slots: Uint32Array): boolean;
+  readMarkdown?(paths: string[]): { notes: string[]; slots: Uint32Array };
+  loadShard(path: string, token: number): Uint32Array | null;
+}
+
+/** One hit: the note (its place in the slots searched), the unit's page, block and kind, its matches and snippet. */
+export interface NativeHit {
+  place: number;
+  unit: Pick<SearchUnit, "pageId" | "blockId" | "kind">;
+  count: number;
+  snippet: Snippet;
+}
+
+export interface NativeFound {
+  hits: NativeHit[];
+  matchCount: number;
+}
+
+/** A note's units as `put` takes them (four strings a unit, one after the other), or null when one is not well-formed text. */
+function pack(units: readonly SearchUnit[]): { strings: string; lens: Uint32Array } | null {
+  const parts: string[] = [];
+  const lens = new Uint32Array(units.length * 4);
+  units.forEach((unit, i) => {
+    parts.push(unit.pageId, unit.blockId ?? "", unit.kind, unit.text);
+    lens[i * 4] = unit.pageId.length;
+    lens[i * 4 + 1] = unit.blockId === null ? NO_BLOCK : unit.blockId.length;
+    lens[i * 4 + 2] = unit.kind.length;
+    lens[i * 4 + 3] = unit.text.length;
+  });
+  const strings = parts.join("");
+  // A lone surrogate would reach Rust as U+FFFD: such a note is kept and searched in script.
+  return strings.isWellFormed() ? { strings, lens } : null;
+}
+
+/** The library's units in Rust: one per WorkspaceStore, let go with it. */
+export class NativeSearch {
+  private constructor(private readonly raw: RawStore) {}
+
+  /** A new store, or null without the native module (or one built before it had the search). */
+  static create(): NativeSearch | null {
+    const Store = native()?.SearchStore as (new () => RawStore) | undefined;
+    if (typeof Store !== "function") return null;
+    try {
+      return new NativeSearch(new Store());
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keeps a note's units; its slot, or -1 when they stay in script (text that is not well-formed). */
+  put(units: readonly SearchUnit[]): number {
+    const packed = pack(units);
+    return packed ? this.raw.put(packed.strings, packed.lens) : -1;
+  }
+
+  remove(slot: number): void {
+    if (slot >= 0) this.raw.remove(slot);
+  }
+
+  clear(): void {
+    this.raw.clear();
+  }
+
+  /** How many notes it holds and their bytes. */
+  stats(): { notes: number; bytes: number } {
+    const [notes = 0, bytes = 0] = this.raw.stats();
+    return { notes, bytes };
+  }
+
+  /** A note's units, read back (a fresh copy each time; none for a slot let go). */
+  units(slot: number): SearchUnit[] {
+    return JSON.parse(this.raw.unitsJson(slot)) as SearchUnit[];
+  }
+
+  /** Whether `search` runs this query (else the script must). */
+  supports(text: string, options: SearchOptions): boolean {
+    return text.isWellFormed() && this.raw.supports(text, options.caseSensitive, options.wholeWord, options.regex);
+  }
+
+  /**
+   * Runs a query over the notes in `slots`, in order, `keep` hits at most;
+   * `scopes[i]`, when given, limits note i to those pages. Null when the
+   * query is one only the script reads right.
+   */
+  search(text: string, options: SearchOptions, slots: Uint32Array, keep: number, scopes?: (readonly string[] | null)[] | null): NativeFound | null {
+    if (!text.isWellFormed()) return null;
+    let scopeAt: Uint32Array | null = null;
+    let scopePages: string[] | null = null;
+    if (scopes?.some((scope) => scope)) {
+      if (scopes.some((scope) => !scope)) return this.searchMixed(text, options, slots, keep, scopes);
+      scopeAt = new Uint32Array(slots.length + 1);
+      scopePages = [];
+      for (let i = 0; i < slots.length; i += 1) {
+        for (const page of scopes[i]!) scopePages.push(page);
+        scopeAt[i + 1] = scopePages.length;
+      }
+    }
+    const raw = this.raw.search(text, options.caseSensitive, options.wholeWord, options.regex, slots, keep, scopeAt, scopePages);
+    if (!raw) return null;
+    const hits: NativeHit[] = [];
+    for (let i = 0; i < raw.windows.length; i += 1) {
+      const at = i * 7;
+      const [place, , count, base, length, start, end] = raw.hits.subarray(at, at + 7) as unknown as number[];
+      hits.push({
+        place: place!,
+        unit: { pageId: raw.pageIds[i]!, blockId: raw.hasBlock[i] ? raw.blockIds[i]! : null, kind: raw.kinds[i]! },
+        count: count!,
+        snippet: snippetIn(raw.windows[i]!, base!, length!, [start!, end!]),
+      });
+    }
+    return { hits, matchCount: raw.matchCount };
+  }
+
+  /** Scoped and unscoped notes together: each run of the same kind on its own, in order. */
+  private searchMixed(text: string, options: SearchOptions, slots: Uint32Array, keep: number, scopes: (readonly string[] | null)[]): NativeFound | null {
+    const out: NativeFound = { hits: [], matchCount: 0 };
+    let from = 0;
+    while (from < slots.length) {
+      const scoped = !!scopes[from];
+      let to = from + 1;
+      while (to < slots.length && !!scopes[to] === scoped) to += 1;
+      const part = this.search(text, options, slots.subarray(from, to), Math.max(0, keep - out.hits.length), scoped ? scopes.slice(from, to) : null);
+      if (!part) return null;
+      out.matchCount += part.matchCount;
+      for (const hit of part.hits) out.hits.push({ ...hit, place: hit.place + from });
+      from = to;
+    }
+    return out;
+  }
+
+  /**
+   * Reads Markdown notes with the native reader, their units kept here:
+   * each note's JSON without its units ("" where the script must read it)
+   * and its slot. Null with a module built before it could.
+   */
+  readMarkdown(paths: string[]): { notes: string[]; slots: Uint32Array } | null {
+    return this.raw.readMarkdown ? this.raw.readMarkdown(paths) : null;
+  }
+
+  /** Writes the units of the notes in `slots` to a shard's units file. */
+  saveShard(path: string, token: number, slots: Uint32Array): boolean {
+    return this.raw.saveShard(path, token, slots);
+  }
+
+  /** Reads a shard's units file back: the notes' new slots, in order, or null. */
+  loadShard(path: string, token: number): Uint32Array | null {
+    return this.raw.loadShard(path, token);
+  }
+}

@@ -343,17 +343,22 @@ pub fn translate_js(pattern: &str, case_sensitive: bool) -> Option<String> {
     Translator { chars: pattern.chars().collect(), at: 0, case_sensitive, _src: pattern }.translate()
 }
 
-/// A query compiled as `shared/search.ts` `compilePattern` compiles it.
+/// A query compiled as `shared/search.ts` `compilePattern` compiles it. A clone has its own
+/// cache (a thread searching with its own clone does not wait on the others).
+#[derive(Clone)]
 pub struct Matcher {
     regex: Regex,
     whole_word: bool,
+    case_sensitive: bool,
 }
 
-fn word_char(ch: char) -> bool {
-    static WORD: OnceLock<Regex> = OnceLock::new();
-    let word = WORD.get_or_init(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("the word class compiles"));
+/// Whether `ch` is in `[\p{L}\p{N}_]`; without case, as JavaScript's `i` reads the class (its
+/// members' case foldings too: U+0345, which folds to ι, is a word character then).
+fn word_char(ch: char, case_sensitive: bool) -> bool {
+    static WORD: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [exact, folded] = WORD.get_or_init(|| [Regex::new(r"^[\p{L}\p{N}_]$").expect("the word class compiles"), Regex::new(r"(?i)^[\p{L}\p{N}_]$").expect("the word class compiles")]);
     let mut buffer = [0u8; 4];
-    word.is_match(ch.encode_utf8(&mut buffer))
+    (if case_sensitive { exact } else { folded }).is_match(ch.encode_utf8(&mut buffer))
 }
 
 impl Matcher {
@@ -368,28 +373,46 @@ impl Matcher {
         let core = if case_sensitive { format!("(?:{source})") } else { format!("(?i:{source})") };
         // The look-ahead `(?![\p{L}\p{N}_])` as a character taken (or the end): the same choice
         // among the pattern's alternatives as a backtracking engine makes; the match ends before it.
-        let pattern = if whole_word { format!(r"({core})(?:[^\p{{L}}\p{{N}}_]|\z)") } else { core };
+        // Without case the class is read as JavaScript's `i` reads it (see `word_char`).
+        let after = if case_sensitive { r"[^\p{L}\p{N}_]" } else { r"(?i:[^\p{L}\p{N}_])" };
+        let pattern = if whole_word { format!(r"({core})(?:{after}|\z)") } else { core };
         let regex = RegexBuilder::new(&pattern).size_limit(64 << 20).dfa_size_limit(64 << 20).build().ok()?;
-        Some(Matcher { regex, whole_word })
+        Some(Matcher { regex, whole_word, case_sensitive })
     }
 
     /// Every match in `text` (byte offsets) as `replace.ts` `findAll` finds them: from the
     /// start, each after the last, empty ones skipped (the search goes on one character later).
     pub fn find_all(&self, text: &str) -> Vec<(usize, usize)> {
         let mut found = Vec::new();
+        self.find_each(text, MAX_FOUND, |start, end| found.push((start, end)));
+        found
+    }
+
+    /// The same, the first `limit` matches handed to `found` one by one; how many there were.
+    pub fn find_each(&self, text: &str, limit: usize, mut found: impl FnMut(usize, usize)) -> usize {
+        let mut count = 0;
         let mut at = 0;
         let step = |at: usize| at + text[at..].chars().next().map_or(1, char::len_utf8);
-        while at <= text.len() && found.len() < MAX_FOUND {
+        while at <= text.len() && count < limit {
             let (start, end) = if self.whole_word {
-                let Some(caps) = self.regex.captures_at(text, at) else { break };
-                let core = caps.get(1).expect("the core group");
-                let before = text[..core.start()].chars().next_back();
-                if before.is_some_and(word_char) {
+                let Some(whole) = self.regex.find_at(text, at) else { break };
+                // The core is the match less the character taken after it, unless the match
+                // reaches the end (that character, or `\z`): only then are the groups needed.
+                let core = if whole.end() < text.len() {
+                    let last = text[..whole.end()].chars().next_back().map_or(0, char::len_utf8);
+                    (whole.start(), whole.end() - last)
+                } else {
+                    let Some(caps) = self.regex.captures_at(text, at) else { break };
+                    let core = caps.get(1).expect("the core group");
+                    (core.start(), core.end())
+                };
+                let before = text[..core.0].chars().next_back();
+                if before.is_some_and(|ch| word_char(ch, self.case_sensitive)) {
                     // The look-behind failed here: the next match starts later.
-                    at = step(core.start());
+                    at = step(core.0);
                     continue;
                 }
-                (core.start(), core.end())
+                core
             } else {
                 let Some(found) = self.regex.find_at(text, at) else { break };
                 (found.start(), found.end())
@@ -398,10 +421,11 @@ impl Matcher {
                 at = step(start);
                 continue;
             }
-            found.push((start, end));
+            found(start, end);
+            count += 1;
             at = end;
         }
-        found
+        count
     }
 }
 

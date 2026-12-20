@@ -308,3 +308,5 @@ pub fn word_at(id: u32) -> String {
 mod walk;
 // Replace across notes: counting matches in note files (src/bun/replacerpc.ts).
 mod replace;
+// Find in notes over the library: the units in Rust memory, searched on every core (src/bun/nativesearch.ts).
+mod searchstore;

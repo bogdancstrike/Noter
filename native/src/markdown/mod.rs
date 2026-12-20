@@ -81,6 +81,24 @@ pub fn title_of(path: &str) -> &str {
 
 /// A Markdown file's text as the store reads it, for the note at `path`.
 pub fn read_note(source: &str, path: &str) -> R<Note> {
+    let (json, _, units) = read_parts(source, path, true)?;
+    Ok(Note { json, texts: units.into_iter().map(|unit| unit.text).collect() })
+}
+
+/// The same with the units apart (the native search keeps them: `searchstore.rs`): the
+/// note's JSON with `"units":[]`, its page's id and its units.
+pub fn read_note_units(source: &str, path: &str) -> R<(String, String, Vec<entry::Unit>)> {
+    read_parts(source, path, false)
+}
+
+/// Reads a Markdown file's text from `path` (`read_note_units`).
+pub fn read_path_units(path: &str) -> R<(String, String, Vec<entry::Unit>)> {
+    let bytes = std::fs::read(path).map_err(|_| Bail)?;
+    let source = String::from_utf8(bytes).map_err(|_| Bail)?;
+    read_note_units(&source, path)
+}
+
+fn read_parts(source: &str, path: &str, units_in_json: bool) -> R<(String, String, Vec<entry::Unit>)> {
     let title = title_of(path);
     let (data, text) = frontmatter::parse_front_matter(source)?;
     if text.contains("<!-- comments\n") {
@@ -123,6 +141,7 @@ pub fn read_note(source: &str, path: &str) -> R<Note> {
     ]);
     let unit_values: Vec<V> = units
         .iter()
+        .filter(|_| units_in_json)
         .map(|unit| {
             V::obj(vec![
                 ("pageId", V::s(&page_id)),
@@ -142,7 +161,7 @@ pub fn read_note(source: &str, path: &str) -> R<Note> {
     json.push_str(",\"pages\":[");
     json::write(&mut json, &page);
     json.push_str("]}");
-    Ok(Note { json, texts: units.into_iter().map(|unit| unit.text).collect() })
+    Ok((json, page_id, units))
 }
 
 fn read_path(path: &str) -> R<Note> {

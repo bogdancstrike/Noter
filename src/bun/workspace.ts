@@ -28,13 +28,30 @@
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { defaultPrint } from "../shared/document";
-import { sameNote, type NoteKey } from "../shared/itemref";
+import { compileMask, type PathMask } from "../shared/glob";
+import { sameNote, type ItemRef, type NoteKey } from "../shared/itemref";
 import { markdownToPages } from "../shared/markdown";
-import { buildIndex, buildIndexes, docUnits, outlineOf, setWordTable, wordTable, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
+import {
+  buildIndex,
+  buildIndexes,
+  compileMatcher,
+  docUnits,
+  outlineOf,
+  query,
+  rowsOf,
+  setWordTable,
+  wordTable,
+  type LibrarySearchResult,
+  type NoteOutline,
+  type SearchIndex,
+  type SearchOptions,
+  type SearchUnit,
+} from "../shared/search";
 import { fromHtml } from "../shared/serialize";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
-import { buildWorkspace, datePage, dayOf, indexNote, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
+import { buildWorkspace, datePage, dayOf, indexNote, pageNodeId, scopePages, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
+import { NativeSearch } from "./nativesearch";
 
 // The Bun process indexes with the native word table when it has one.
 setWordTable(nativeWordTable());
@@ -65,10 +82,17 @@ export interface FileRecord {
   size: number;
   /** The note's title and pages, for result rows (the whole note is not kept: memory). */
   outline: NoteOutline;
-  units: SearchUnit[];
-  index: SearchIndex;
+  /**
+   * The note's search units. Kept in script without the native search;
+   * with it they live in Rust memory (`nativesearch.ts`) and each read
+   * gives a fresh copy (none once the file was read again or dropped).
+   */
+  readonly units: SearchUnit[];
   entry: NoteEntry;
 }
+
+/** A record as read, before the store keeps its units. */
+type ReadRecord = Omit<FileRecord, "units"> & { units: SearchUnit[] };
 
 interface OpenRecord {
   entry: NoteEntry;
@@ -123,7 +147,7 @@ interface NativeNote {
  * make (the differential tests hold them to it), the pages' dates added
  * here (a local day, and `Date.parse` for a date property).
  */
-export function nativeRecord(json: string, path: string, mtime: number, size: number, index: (units: SearchUnit[]) => SearchIndex): FileRecord {
+export function nativeRecord(json: string, path: string, mtime: number, size: number): ReadRecord {
   const read = JSON.parse(json) as NativeNote;
   const note = { path, noteId: "" };
   const fileDay = dayOf(mtime);
@@ -132,7 +156,7 @@ export function nativeRecord(json: string, path: string, mtime: number, size: nu
     datePage(page, fileDay);
   }
   const entry: NoteEntry = { note, title: read.title, path, mtime, size, pages: read.pages };
-  return { path, mtime, size, outline: read.outline, units: read.units, index: index(read.units), entry };
+  return { path, mtime, size, outline: read.outline, units: read.units, entry };
 }
 
 /** A file to (re)read: where it is and what `stat` said. */
@@ -157,21 +181,26 @@ const BATCH_MS = 15;
  * format) is ignored: its notes are read again, once.
  */
 const CACHE_SHARDS = 256;
-const CACHE_FORMAT = 2;
+/**
+ * 3: with the native search a shard's units are not in its JSON but in a
+ * units file beside it that Rust writes and reads (`workspace-N.units`),
+ * stamped with the JSON's `token`, so a pair from two writes is ignored.
+ */
+const CACHE_FORMAT = 3;
 /** How long after a change the cache is written (changes in between share one write). */
 const SAVE_DELAY_MS = 2000;
 /** How long an async refresh works before it lets other work run. */
 const SLICE_MS = 25;
 
-/** What a cache shard was written by: the format, the document version and this build. */
-function cacheStamp(): string {
+/** What a cache shard was written by: the format, the document version, this build, and where the units are kept. */
+function cacheStamp(units: "rust" | "script"): string {
   let build = 0;
   try {
     build = statSync(import.meta.path).mtimeMs;
   } catch {
     /* no file to stamp by */
   }
-  return `${CACHE_FORMAT}:${DOC_VERSION}:${build}`;
+  return `${CACHE_FORMAT}:${DOC_VERSION}:${build}:${units}`;
 }
 
 function shardOf(path: string): number {
@@ -180,12 +209,14 @@ function shardOf(path: string): number {
   return hash % CACHE_SHARDS;
 }
 
-/** One note as a shard keeps it (the search index is rebuilt from the units). */
-type CachedFile = Omit<FileRecord, "index">;
+/** One note as a shard keeps it (the search index is rebuilt from the units; with the native search they are in the units file). */
+type CachedFile = Omit<FileRecord, "units"> & { units?: SearchUnit[] };
 
 interface CacheShard {
   stamp: string;
   files: CachedFile[];
+  /** The units file's stamp (native search only). */
+  token?: number;
 }
 
 const nextTask = () => new Promise<void>((done) => setTimeout(done, 0));
@@ -204,6 +235,12 @@ export class WorkspaceStore {
   private readonly dirty = new Set<number>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saving: Promise<void> | null = null;
+  /** Where the files' search units live when the native module has the search (else here, in script). */
+  private readonly native: NativeSearch | null = NativeSearch.create();
+  /** A record's slot in the native search. */
+  private readonly slots = new WeakMap<FileRecord, number>();
+  /** A record's search index, for records searched in script. */
+  private readonly indexes = new WeakMap<FileRecord, SearchIndex>();
 
   constructor(
     private readonly sources: () => StoreSources,
@@ -379,15 +416,28 @@ export class WorkspaceStore {
     if (!files.length) return;
     const markdown = native ? files.filter((file) => isMarkdown(file.path)) : [];
     const done = new Map<string, FileRecord>();
-    if (native && markdown.length) {
+    // With the native search, the reader hands it the units itself (they never come to script).
+    const own = native && markdown.length ? (this.native?.readMarkdown(markdown.map((file) => file.path)) ?? null) : null;
+    if (own) {
+      markdown.forEach((file, i) => {
+        const json = own.notes[i]!;
+        if (!json) return;
+        try {
+          done.set(file.path, this.nativeRecord(nativeRecord(json, file.path, file.mtime, file.size), own.slots[i]!));
+        } catch {
+          this.native!.remove(own.slots[i]!); // read again in script below
+        }
+      });
+    } else if (native && markdown.length) {
       const read = native.readMarkdownFiles(markdown.map((file) => file.path));
-      // The packed indexes are in the native word table: used when it is the table in use.
-      const packed = wordTable().name === "native" ? splitBatch(read, markdown.length) : null;
+      // The packed indexes are in the native word table: used when it is the table in use (and the units are searched in script).
+      const packed = !this.native && wordTable().name === "native" ? splitBatch(read, markdown.length) : null;
       markdown.forEach((file, i) => {
         const json = read.notes[i]!;
         if (!json) return;
         try {
-          done.set(file.path, nativeRecord(json, file.path, file.mtime, file.size, (units) => (packed ? { units, table: wordTable(), ...packed[i]! } : buildIndex(units))));
+          const record = nativeRecord(json, file.path, file.mtime, file.size);
+          done.set(file.path, this.adopt(record, packed ? { units: record.units, table: wordTable(), ...packed[i]! } : undefined));
         } catch {
           /* read again in script below */
         }
@@ -406,7 +456,7 @@ export class WorkspaceStore {
         if (!doc) throw new Error("not a note");
         const units = docUnits(doc);
         const entry = indexNote(doc, { path, noteId: "" }, { path, mtime, size }, units);
-        this.keep({ path, mtime, size, outline: outlineOf(doc), units, index: buildIndex(units), entry });
+        this.keep(this.adopt({ path, mtime, size, outline: outlineOf(doc), units, entry }));
         stats.read += 1;
       } catch {
         this.drop(path);
@@ -425,14 +475,55 @@ export class WorkspaceStore {
     return stats;
   }
 
+  /**
+   * The record the store keeps for one read: its units handed to the
+   * native search when there is one (the record reads them back from
+   * there), else kept with their index (built now, unless given).
+   */
+  private adopt(read: ReadRecord, index?: SearchIndex): FileRecord {
+    const slot = this.native ? this.native.put(read.units) : -1;
+    if (slot < 0) {
+      this.indexes.set(read, index ?? buildIndex(read.units));
+      return read;
+    }
+    return this.nativeRecord(read, slot);
+  }
+
+  /** A record whose units are in the native search at `slot` (same keys, same order as one read). */
+  private nativeRecord({ path, mtime, size, outline, entry }: Omit<FileRecord, "units">, slot: number): FileRecord {
+    const native = this.native!;
+    const record: FileRecord = {
+      path,
+      mtime,
+      size,
+      outline,
+      get units() {
+        return native.units(slot);
+      },
+      entry,
+    };
+    this.slots.set(record, slot);
+    return record;
+  }
+
+  /** Lets a record's units go from the native search. */
+  private release(record: FileRecord | undefined): void {
+    const slot = record ? this.slots.get(record) : undefined;
+    if (slot !== undefined) this.native?.remove(slot);
+  }
+
   private keep(record: FileRecord): void {
+    const old = this.files.get(record.path);
+    if (old && old !== record) this.release(old);
     this.files.set(record.path, record);
     this.built = null;
     this.dirty.add(shardOf(record.path));
   }
 
   private drop(path: string): void {
+    const old = this.files.get(path);
     if (!this.files.delete(path)) return;
+    this.release(old);
     this.built = null;
     this.dirty.add(shardOf(path));
   }
@@ -441,6 +532,15 @@ export class WorkspaceStore {
 
   private shardPath(shard: number): string {
     return join(this.cacheDir!, `workspace-${shard}.json`);
+  }
+
+  /** The shard's units file (native search). */
+  private unitsPath(shard: number): string {
+    return join(this.cacheDir!, `workspace-${shard}.units`);
+  }
+
+  private stamp(): string {
+    return cacheStamp(this.native ? "rust" : "script");
   }
 
   /** Reads one shard into the store; a missing, broken or foreign one is ignored. */
@@ -452,23 +552,45 @@ export class WorkspaceStore {
       return;
     }
     if (cached.stamp !== stamp || !Array.isArray(cached.files)) return;
-    const fresh = cached.files.filter((file) => !this.files.has(file.path) && shardOf(file.path) === shard);
-    const indexes = buildIndexes(fresh.map((file) => file.units));
-    fresh.forEach((file, i) => this.files.set(file.path, { ...file, index: indexes[i]! }));
+    const isFresh = (file: CachedFile) => !this.files.has(file.path) && shardOf(file.path) === shard;
+    if (this.native) {
+      // The units straight into Rust memory, from the units file written with this JSON.
+      if (typeof cached.token !== "number") return;
+      const slots = this.native.loadShard(this.unitsPath(shard), cached.token);
+      if (!slots) return;
+      if (slots.length !== cached.files.length) {
+        for (const slot of slots) this.native.remove(slot);
+        return;
+      }
+      cached.files.forEach((file, i) => {
+        const { units: _units, ...kept } = file;
+        if (isFresh(file)) this.files.set(file.path, this.nativeRecord(kept, slots[i]!));
+        else this.native!.remove(slots[i]!);
+      });
+      this.built = null;
+      return;
+    }
+    const fresh = cached.files.filter((file) => isFresh(file) && Array.isArray(file.units));
+    const indexes = buildIndexes(fresh.map((file) => file.units!));
+    fresh.forEach((file, i) => {
+      const record = { ...file, units: file.units! };
+      this.indexes.set(record, indexes[i]!);
+      this.files.set(file.path, record);
+    });
     this.built = null;
   }
 
   private loadCache(): void {
     if (this.cacheLoaded || !this.cacheDir) return;
     this.cacheLoaded = true;
-    const stamp = cacheStamp();
+    const stamp = this.stamp();
     for (let shard = 0; shard < CACHE_SHARDS; shard += 1) this.loadShard(shard, stamp);
   }
 
   private async loadCacheAsync(): Promise<void> {
     if (this.cacheLoaded || !this.cacheDir) return;
     this.cacheLoaded = true;
-    const stamp = cacheStamp();
+    const stamp = this.stamp();
     let slice = performance.now();
     for (let shard = 0; shard < CACHE_SHARDS; shard += 1) {
       this.loadShard(shard, stamp);
@@ -492,7 +614,7 @@ export class WorkspaceStore {
     if (this.saving) return this.saving.then(() => this.save());
     if (!this.cacheDir || !this.dirty.size) return Promise.resolve();
     const run = async () => {
-      const stamp = cacheStamp();
+      const stamp = this.stamp();
       try {
         mkdirSync(this.cacheDir!, { recursive: true });
       } catch {
@@ -502,15 +624,27 @@ export class WorkspaceStore {
         const shard = this.dirty.values().next().value!;
         this.dirty.delete(shard);
         const files: CachedFile[] = [];
+        const slots: number[] = [];
         for (const record of this.files.values()) {
           if (shardOf(record.path) !== shard) continue;
-          const { index: _index, ...kept } = record;
-          files.push(kept);
+          const slot = this.slots.get(record);
+          if (this.native && slot !== undefined) {
+            const { path, mtime, size, outline, entry } = record;
+            files.push({ path, mtime, size, outline, entry });
+            slots.push(slot);
+          } else if (!this.native) {
+            files.push({ ...record });
+          }
+          // (With the native search, a note kept in script — text that is not well-formed — is read again next time.)
         }
         const target = this.shardPath(shard);
         try {
-          writeFileSync(`${target}.tmp`, JSON.stringify({ stamp, files } satisfies CacheShard));
-          renameSync(`${target}.tmp`, target);
+          // The units file first: the JSON names it by its token, so a crash between the two leaves a pair that is ignored.
+          const token = this.native ? Math.floor(Math.random() * 0x100000000) : undefined;
+          if (token === undefined || this.native!.saveShard(this.unitsPath(shard), token, Uint32Array.from(slots))) {
+            writeFileSync(`${target}.tmp`, JSON.stringify({ stamp, files, ...(token !== undefined ? { token } : {}) } satisfies CacheShard));
+            renameSync(`${target}.tmp`, target);
+          }
         } catch {
           /* a full disk or a folder gone: the next change tries again */
         }
@@ -531,6 +665,90 @@ export class WorkspaceStore {
   /** The files as last refreshed (for search). */
   records(): FileRecord[] {
     return [...this.files.values()];
+  }
+
+  /** How many notes' units the native search holds, and their bytes (null without it). */
+  nativeStats(): { notes: number; bytes: number } | null {
+    return this.native?.stats() ?? null;
+  }
+
+  /**
+   * Find in notes over the files as they are (no refresh): `query` on each
+   * note's units in turn, as `bun/library.ts` `searchLibrary` describes,
+   * `limit` rows at most, every match counted. With the native search the
+   * notes it holds are searched in Rust (on every core, the same results);
+   * a query it cannot read alike, and a note kept in script, are searched
+   * here.
+   */
+  search(text: string, options: SearchOptions, exclude: readonly string[] = [], limit = 500, mask?: PathMask | null, refs?: ItemRef[] | null): LibrarySearchResult {
+    const skip = new Set(exclude.map((path) => resolve(path)));
+    const passes = compileMask(mask);
+    const result: LibrarySearchResult = { rows: [], matchCount: 0, fileCount: 0, truncated: false };
+    const inScope = refs?.length ? scopePages(this.workspace(), refs) : null;
+    const chosen: { record: FileRecord; pageIds: Set<string> | null }[] = [];
+    for (const record of this.files.values()) {
+      if (skip.has(record.path) || !passes(record.path)) continue;
+      let pageIds: Set<string> | null = null;
+      if (inScope) {
+        pageIds = new Set(record.entry.pages.filter((page) => inScope.has(pageNodeId(record.entry.note, page.pageId))).map((page) => page.pageId));
+        if (!pageIds.size) continue;
+      }
+      chosen.push({ record, pageIds });
+    }
+    if (!chosen.length) return result;
+    // A pattern that does not compile is reported by the first note looked at (as `query` would).
+    const matcher = compileMatcher(text, options);
+    if ("error" in matcher) return { ...result, fileCount: 1, error: matcher.error };
+    result.fileCount = chosen.length;
+    if (!text) return result;
+    const native = this.native && Number.isFinite(limit) && this.native.supports(text, options) ? this.native : null;
+    const room = () => Math.max(0, limit - result.rows.length);
+    let at = 0;
+    while (at < chosen.length) {
+      const slot = native ? this.slots.get(chosen[at]!.record) : undefined;
+      if (native && slot !== undefined) {
+        // A run of notes the native search holds, in one go.
+        const run: typeof chosen = [];
+        const slots: number[] = [];
+        for (; at < chosen.length; at += 1) {
+          const next = this.slots.get(chosen[at]!.record);
+          if (next === undefined) break;
+          run.push(chosen[at]!);
+          slots.push(next);
+        }
+        const keep = Math.min(0xffffffff, Math.ceil(room()));
+        const found = native.search(text, options, Uint32Array.from(slots), keep, inScope ? run.map((item) => [...item.pageIds!]) : null);
+        if (!found) throw new Error("the native search declined a query it supports");
+        result.matchCount += found.matchCount;
+        let from = 0;
+        while (from < found.hits.length) {
+          let to = from + 1;
+          while (to < found.hits.length && found.hits[to]!.place === found.hits[from]!.place) to += 1;
+          const { path, outline } = run[found.hits[from]!.place]!.record;
+          result.rows.push(...rowsOf(outline, found.hits.slice(from, to).map((hit) => ({ unit: hit.unit, ranges: { length: hit.count }, snippet: hit.snippet })), path, path));
+          from = to;
+        }
+        // `query`'s own rule, note by note: some note was cut short once the rows reach the limit.
+        result.truncated ||= result.rows.length >= limit;
+        continue;
+      }
+      const { record, pageIds } = chosen[at]!;
+      at += 1;
+      const found = query(this.indexOf(record, options), text, options, pageIds, room());
+      result.matchCount += found.matchCount;
+      result.truncated ||= found.truncated;
+      result.rows.push(...rowsOf(record.outline, found.hits, record.path, record.path));
+    }
+    return result;
+  }
+
+  /** A record's search index for `query` in script (built now for units the native search holds: a regular expression needs none). */
+  private indexOf(record: FileRecord, options: SearchOptions): SearchIndex {
+    const known = this.indexes.get(record);
+    if (known) return known;
+    const units = record.units;
+    if (options.regex) return { units, table: wordTable(), words: new Uint32Array(0), starts: new Uint32Array(1), postings: new Uint32Array(0) };
+    return buildIndex(units);
   }
 
   /**

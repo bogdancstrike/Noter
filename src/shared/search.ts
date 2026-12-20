@@ -622,22 +622,32 @@ export interface UnitHit {
 }
 
 /** A line of context around the first match, trimmed at word boundaries. */
-export function snippetOf(text: string, [start, end]: [number, number], room = 48): Snippet {
+export function snippetOf(text: string, range: [number, number], room = 48): Snippet {
+  return snippetIn(text, 0, text.length, range, room);
+}
+
+/**
+ * `snippetOf` cut from a piece of the text: `piece` is the text from
+ * offset `base` on, `length` the whole text's length. The piece must hold
+ * the text from `start - room` to one past `end + 2 room` (or its ends):
+ * all the snippet reads. The native search sends only that piece.
+ */
+export function snippetIn(piece: string, base: number, length: number, [start, end]: [number, number], room = 48): Snippet {
   const flat = (value: string) => value.replace(/\s+/g, " ");
   let from = Math.max(0, start - room);
   if (from > 0) {
-    const space = text.indexOf(" ", from);
-    if (space !== -1 && space < start) from = space + 1;
+    const space = piece.indexOf(" ", from - base);
+    if (space !== -1 && space + base < start) from = space + base + 1;
   }
-  let to = Math.min(text.length, end + room * 2);
-  if (to < text.length) {
-    const space = text.lastIndexOf(" ", to);
-    if (space > end) to = space;
+  let to = Math.min(length, end + room * 2);
+  if (to < length) {
+    const space = piece.lastIndexOf(" ", to - base);
+    if (space !== -1 && space + base > end) to = space + base;
   }
   return {
-    before: (from > 0 ? "…" : "") + flat(text.slice(from, start)),
-    match: flat(text.slice(start, end)),
-    after: flat(text.slice(end, to)) + (to < text.length ? "…" : ""),
+    before: (from > 0 ? "…" : "") + flat(piece.slice(from - base, start - base)),
+    match: flat(piece.slice(start - base, end - base)),
+    after: flat(piece.slice(end - base, to - base)) + (to < length ? "…" : ""),
   };
 }
 
@@ -717,7 +727,14 @@ export function outlineOf(doc: NoterDoc): NoteOutline {
   return { title: doc.title, pages: doc.pages.map((page) => ({ id: page.id, title: page.title, level: page.level })) };
 }
 
-export function rowsOf(doc: NoteOutline, hits: UnitHit[], source: string, path: string | null): SearchRow[] {
+/** What `rowsOf` reads of a hit: the unit's place, how many matches (`ranges.length`) and the snippet. */
+export interface RowHit {
+  unit: Pick<SearchUnit, "pageId" | "blockId" | "kind">;
+  ranges: { length: number };
+  snippet: Snippet;
+}
+
+export function rowsOf(doc: NoteOutline, hits: readonly RowHit[], source: string, path: string | null): SearchRow[] {
   const titles = new Map<string, string>();
   const trails = new Map<string, string[]>();
   const stack: string[] = [];

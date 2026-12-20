@@ -6,7 +6,7 @@
  * each is replaced by its order of first use).
  */
 import { markdownToPages } from "../shared/markdown";
-import { buildIndex, docUnits, outlineOf } from "../shared/search";
+import { docUnits, outlineOf } from "../shared/search";
 import { defaultPrint } from "../shared/document";
 import { DOC_VERSION } from "../shared/types";
 import { indexNote } from "../shared/workspaceindex";
@@ -28,8 +28,7 @@ export function scriptRecord(text: string, path: string) {
 export function nativeRecordOf(native: NativeMarkdown, text: string, path: string) {
   const json = native.readMarkdownText(text, path);
   if (!json) return null;
-  const { index: _index, ...record } = nativeRecord(json, path, MTIME, text.length, (units) => buildIndex(units));
-  return record;
+  return nativeRecord(json, path, MTIME, text.length);
 }
 
 /** A record as JSON with its ids (page and block ids) numbered in order of first use. */
