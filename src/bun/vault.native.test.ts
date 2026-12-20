@@ -13,7 +13,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildNative } from "../../scripts/build-native";
-import { indexFiles, listVault, readMarkdownFile, readVaultFolder } from "./vault";
+import { indexFiles, listVault, readMarkdownFile, readVaultFolder, stampedListing } from "./vault";
 import { collatorRanks, NAME_ORDER, nativeWalk, useNativeWalk } from "./vaultwalk";
 import { nativeFunction } from "./native";
 
@@ -230,6 +230,25 @@ describe("the native vault walk against the script walk", () => {
       expect([...order].map((at) => names[at])).toEqual([...names].sort(NAME_ORDER.compare));
     }
     expect(sortNames(["a", "é"], ranks)).toBeNull();
+  });
+
+  test("a listing asked again with its stamp comes back unchanged, without its tree, until something changes", () => {
+    const root = temp();
+    put(root, "a.md", "# A\n");
+    const first = stampedListing(listVault(root));
+    expect(first.stamp).toBeTruthy();
+    expect(first.tree.length).toBe(1);
+    const again = stampedListing(listVault(root), first.stamp);
+    expect(again).toEqual({ root: first.root, exists: true, tree: [], truncated: false, stamp: first.stamp, unchanged: true });
+    put(root, "b.md", "# B\n");
+    const changed = stampedListing(listVault(root), first.stamp);
+    expect(changed.unchanged).toBeUndefined();
+    expect(changed.tree.length).toBe(2);
+    expect(changed.stamp).not.toBe(first.stamp);
+    // Another folder with the same names is another listing.
+    const other = temp();
+    put(other, "a.md", "# A\n");
+    expect(stampedListing(listVault(other)).stamp).not.toBe(first.stamp);
   });
 
   test("NOTER_NATIVE off or no module: the script walk", () => {

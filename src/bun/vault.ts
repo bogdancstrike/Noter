@@ -661,6 +661,17 @@ export function listVault(root: string): VaultListing {
   return { root: full, exists: true, tree: walk(full), truncated: false };
 }
 
+/**
+ * The listing with its stamp (a hash of all it holds); when that is the
+ * stamp the asker already has, only `unchanged` goes back, not the tree
+ * (100,000 files are megabytes over the view's socket).
+ */
+export function stampedListing(listing: VaultListing, known?: string): VaultListing {
+  const stamp = `${listing.tree.length}.${Bun.hash(`${listing.root}\0${JSON.stringify(listing.tree)}`).toString(36)}`;
+  if (known && known === stamp) return { root: listing.root, exists: listing.exists, tree: [], truncated: listing.truncated, stamp, unchanged: true };
+  return { ...listing, stamp };
+}
+
 /** `listVault`'s tree from the native walk: the script walk below, step by step, on what the walk read. */
 function listScanned(scan: FolderScan, root: string): VaultNode[] {
   const seen = new Set<number>();

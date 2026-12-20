@@ -1917,6 +1917,14 @@ export interface VaultListing {
   tree: VaultNode[];
   /** The walk stopped at its depth or count cap. */
   truncated: boolean;
+  /**
+   * What the listing holds, in a few characters: asked again with it,
+   * the Bun process answers `unchanged` (and no tree) when nothing
+   * changed, so a big vault's listing is not sent again and again.
+   */
+  stamp?: string;
+  /** The listing is the one `stamp` named: keep it (`tree` is empty). */
+  unchanged?: boolean;
 }
 
 /** What the vault file pickers choose. `note` is a .noter.html, for importing into a note. */
@@ -2195,7 +2203,7 @@ export type AppRPC = {
         response: SaveResult;
       };
       /** The Files explorer's tree; the vault folder from the settings when no path is given. */
-      listVault: { params: { path?: string }; response: VaultListing };
+      listVault: { params: { path?: string; stamp?: string }; response: VaultListing };
       /** A blank note or a folder inside the vault, under a free name. */
       vaultCreate: {
         params: { folder: string; kind: "note" | "folder"; name: string };

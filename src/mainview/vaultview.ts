@@ -130,7 +130,10 @@ function refresh(): Promise<void> {
   if (fetching) return fetching;
   fetching = (async () => {
     try {
-      listing = await startupRequest(() => rpc.listVault({}));
+      // With the stamp of what is shown: an unchanged vault answers in a few bytes.
+      const known = listing?.exists ? listing.stamp : undefined;
+      const next = await startupRequest(() => rpc.listVault(known ? { stamp: known } : {}));
+      if (!(next.unchanged && listing && next.root === listing.root && next.stamp === listing.stamp)) listing = next;
       failure = "";
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
