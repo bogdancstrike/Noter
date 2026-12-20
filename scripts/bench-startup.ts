@@ -25,6 +25,8 @@ const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1
 const notes = Number(arg("--notes") ?? 0);
 const runs = Number(arg("--runs") ?? 3);
 const idle = Number(arg("--idle") ?? 8);
+/** With --big N: the note open at start is a generated one of about N MB (many pages of text and tables). */
+const bigMb = Number(arg("--big") ?? 0);
 const launcher = join(root, "build", "dev-linux-x64", "Noter-dev", "bin", "launcher");
 if (!existsSync(launcher)) throw new Error(`No app build at ${launcher}: run \`bunx electrobun build\` first`);
 
@@ -102,6 +104,27 @@ rmSync(base, { recursive: true, force: true });
 mkdirSync(join(base, "Notes"), { recursive: true });
 const { writeDemoVault } = await import("./demo-vault");
 writeDemoVault(join(base, "Notes"), { settingsDir: join(base, "Noter") });
+if (bigMb) {
+  const { emptyDoc, newPage, paragraph } = await import("../src/shared/document");
+  const { toHtml } = await import("../src/shared/serialize");
+  const doc = emptyDoc("Big note");
+  const words = "alpha beta gamma delta kernel parser graph canvas zone node link token".split(" ");
+  let size = 0;
+  doc.pages = [];
+  for (let p = 0; size < bigMb * 1e6; p += 1) {
+    const blocks = [];
+    for (let b = 0; b < 200; b += 1) {
+      let text = `<b>Page ${p}</b> paragraph ${b}: `;
+      for (let w = 0; w < 40; w += 1) text += `${words[(p * 31 + b * 7 + w * w) % words.length]} `;
+      blocks.push(paragraph(text));
+      size += text.length + 80;
+    }
+    doc.pages.push(newPage(`Page ${p}`, blocks));
+  }
+  const path = join(base, "Notes", "Big note.noter.html");
+  writeFileSync(path, toHtml(doc));
+  writeFileSync(join(base, "Noter", "session.json"), JSON.stringify({ version: 1, active: 0, tabs: [{ path, draft: null, format: "noter", pageId: doc.pages[0]!.id }], savedAt: new Date().toISOString() }));
+}
 // The bulk notes are linked in (a symlinked folder is walked as the vault's own).
 if (extra) await Bun.spawn(["ln", "-s", extra, join(base, "Notes", "bulk")]).exited;
 // One HOME for every run: the first start is a first run (no index on disk, nothing

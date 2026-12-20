@@ -185,10 +185,34 @@ function startupMark(step: string): void {
 }
 startupMark("bun: code loaded");
 
+/**
+ * With NOTER_TIMING=1, every request of the first 20 seconds that takes
+ * 20 ms or more is printed too (when it was asked, how long it took), so a
+ * slow start can be traced to the request that held the Bun process up.
+ */
+function timedRequests<T>(requests: T): T {
+  if (!TIMING) return requests;
+  const out: Record<string, (...args: never[]) => unknown> = {};
+  for (const [name, handler] of Object.entries(requests as Record<string, (...args: never[]) => unknown>)) {
+    out[name] = (...args: never[]) => {
+      const asked = performance.now();
+      const report = () => {
+        const took = performance.now() - asked;
+        if (took >= 20 && asked < 20_000) startupMark(`request ${name}: ${took.toFixed(0)} ms (asked at ${asked.toFixed(0)})`);
+      };
+      const result = handler(...args);
+      if (result instanceof Promise) return result.finally(report);
+      report();
+      return result;
+    };
+  }
+  return out as T;
+}
+
 const rpc = BrowserView.defineRPC<AppRPC>({
   maxRequestTime: 60_000,
   handlers: {
-    requests: {
+    requests: timedRequests({
       fileInfo: (): FileInfo => fileInfo(),
       clearRecent: () => {
         clearRecent();
@@ -707,7 +731,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       /* Publish as a static site (bun/publish.ts) */
       ...publishHandlers,
-    },
+    }),
     messages: {
       logToBun: ({ msg }: { msg: string }) => {
         if (handleE2EMessage(msg)) return;
