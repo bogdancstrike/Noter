@@ -16,7 +16,8 @@ import {
   type NoterDoc,
 } from "../shared/types";
 import { docFromHtml } from "../shared/import";
-import { fromHtml, toHtml, toJson, toSvg } from "../shared/serialize";
+import { toHtml, toJson, toSvg } from "../shared/serialize";
+import { readNoteBytes, readNotePath } from "./notenative";
 import { toDocx } from "./docx";
 import { writePdf } from "./pdf";
 import { PROJECT_EXTENSIONS, writeProject } from "./projectfiles";
@@ -101,8 +102,7 @@ export function pathExists(path: string): boolean {
  * never lands in the recent list.
  */
 export function readDoc(path: string, remember = true): NoterDoc {
-  const source = readFileSync(path, "utf8");
-  const doc = fromHtml(source);
+  const doc = readNotePath(path);
   if (!doc) {
     throw new Error(`${basename(path)} does not carry a Noter document.`);
   }
@@ -119,9 +119,10 @@ export function readDoc(path: string, remember = true): NoterDoc {
  * untitled note, so saving it never writes over the source.
  */
 export function importDoc(path: string): NoterDoc {
-  const source = readFileSync(path, "utf8");
-  const embedded = fromHtml(source);
+  const bytes = readFileSync(path);
+  const embedded = readNoteBytes(bytes);
   if (embedded) return embedded;
+  const source = bytes.toString("utf8");
   const doc = docFromHtml(source, { title: basename(path).replace(/\.[^.]+$/, "") });
   if (!doc.pages.length) throw new Error(`${basename(path)} has nothing in it to read.`);
   return doc;

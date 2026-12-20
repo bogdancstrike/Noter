@@ -39,9 +39,10 @@ import { markdownToPages, noteToMarkdown, pageToMarkdown, resolveWikiLinks, safe
 import { defaultPrint, diagramBlock, emptyDoc, newPage, paragraph } from "../shared/document";
 import { hasChildren, isFolder, normalizeLevels } from "../shared/pagetree";
 import { isBlank } from "../shared/richtext";
-import { fromHtml, toHtml } from "../shared/serialize";
+import { toHtml } from "../shared/serialize";
 import { DOC_VERSION, type Block, type DocPage, type NoterDoc, type VaultListing, type VaultNode } from "../shared/types";
 import { imageExtensions, readImage, rememberRecent } from "./files";
+import { readNotePath } from "./notenative";
 import { entriesInOrder, NAME_ORDER, SCAN_ALL, SCAN_LIST, scanFolder, STAT_DIR, STAT_FILE, STAT_NONE, TYPE_DIR, TYPE_FILE, TYPE_LINK, type FolderScan } from "./vaultwalk";
 
 /* ------------------------------------------------------------------ *
@@ -454,7 +455,8 @@ export function readVaultSource(path: string): { doc: NoterDoc; message: string 
 export function readForImport(path: string): { doc: NoterDoc; message: string } {
   const full = resolve(path);
   if (/\.(noter\.html|html|htm|noter\.json|json)$/i.test(full)) {
-    const doc = fromHtml(readFileSync(full, "utf8"));
+    // In Rust where it can be (notenative.ts): the site builder reads every note of a selection through here.
+    const doc = readNotePath(full);
     if (!doc) throw new Error(`${basename(full)} does not carry a Noter document.`);
     return { doc, message: `Imported ${basename(full)}` };
   }

@@ -9,7 +9,8 @@
  *   over `maxBytes` is skipped; hidden folders, `node_modules` and the
  *   `skip` folders left out), `stat`s each note file and re-reads only those whose
  *   modification time or size changed; files that are gone are dropped.
- *   `.noter.html` notes are read with `fromHtml`; `.md`/`.markdown` files
+ *   `.noter.html` notes are read with `fromHtml` (in Rust, a batch at a time
+ *   on every core, when the module is built: notenative.ts); `.md`/`.markdown` files
  *   as one page each (`markdownToPages`), without their pictures and with
  *   their `[[links]]` left pending, so the workspace resolves them across
  *   files. Markdown files are read by the native reader when it is built
@@ -31,10 +32,10 @@ import { defaultPrint } from "../shared/document";
 import { sameNote, type NoteKey } from "../shared/itemref";
 import { markdownToPages } from "../shared/markdown";
 import { buildIndex, buildIndexes, docUnits, outlineOf, setWordTable, wordTable, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
-import { fromHtml } from "../shared/serialize";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
 import { buildWorkspace, datePage, dayOf, indexNote, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
+import { readNotePath, readNotePaths } from "./notenative";
 
 // The Bun process indexes with the native word table when it has one.
 setWordTable(nativeWordTable());
@@ -96,12 +97,12 @@ export function isWorkspaceNote(name: string): boolean {
 
 /** Reads a note file into a document, or null when it is not one. */
 export function readNoteFile(path: string): NoterDoc | null {
-  const text = readFileSync(path, "utf8");
   if (/\.(md|markdown)$/i.test(path)) {
+    const text = readFileSync(path, "utf8");
     const title = basename(path).replace(/\.(md|markdown)$/i, "");
     return { version: DOC_VERSION, title, print: defaultPrint(), pages: markdownToPages(text, title) };
   }
-  return fromHtml(text);
+  return readNotePath(path);
 }
 
 /** Whether a path is a Markdown note (the native reader's). */
@@ -393,6 +394,14 @@ export class WorkspaceStore {
         }
       });
     }
+    // The batch's own notes (.noter.html) read at once, in Rust where it can.
+    const html = files.filter((file) => !done.has(file.path) && !isMarkdown(file.path));
+    const read = new Map<string, NoterDoc | null>();
+    if (html.length > 1) {
+      readNotePaths(html.map((file) => file.path)).forEach((doc, i) => {
+        if (doc !== undefined) read.set(html[i]!.path, doc);
+      });
+    }
     for (const file of files) {
       const record = done.get(file.path);
       if (record) {
@@ -402,7 +411,7 @@ export class WorkspaceStore {
       }
       const { path, mtime, size } = file;
       try {
-        const doc = readNoteFile(path);
+        const doc = read.has(path) ? read.get(path)! : readNoteFile(path);
         if (!doc) throw new Error("not a note");
         const units = docUnits(doc);
         const entry = indexNote(doc, { path, noteId: "" }, { path, mtime, size }, units);

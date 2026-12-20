@@ -16,7 +16,7 @@
  *   it (a later edit is not undone; that file is reported instead). The
  *   newest 30 batches are kept.
  *
- * A `.noter.html` note is read with `fromHtml`, changed in its document
+ * A `.noter.html` note is read with `fromHtml` (in Rust where it can be, notenative.ts), changed in its document
  * model and written with `toHtml`, the way the app saves; a Markdown
  * file is changed in its raw text.
  */
@@ -24,7 +24,8 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, rea
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { applyChanges, applyTextChanges, type FileRefusal, type NoteEdit, type ReplaceFilesResult, type UndoReplaceResult } from "../shared/replaceplan";
-import { fromHtml, toHtml } from "../shared/serialize";
+import { toHtml } from "../shared/serialize";
+import { readNoteText } from "./notenative";
 
 export const UNDO_ROOT = join(homedir(), ".cache", "noter", "replace-undo");
 const KEEP_BATCHES = 30;
@@ -109,7 +110,7 @@ function plan(edit: NoteEdit, path: string): { before: string; after: string; mt
     if (after === null) return { reason: "The file's text is not what the preview read." };
     return { before, after, mtime: info.mtimeMs };
   }
-  const doc = fromHtml(before);
+  const doc = readNoteText(before);
   if (!doc) return { reason: "The file does not carry a Noter document." };
   const result = applyChanges(doc, edit.changes);
   if (!result.ok) return { reason: "Some of the text changed since the preview." };
