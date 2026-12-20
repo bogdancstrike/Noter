@@ -103,7 +103,8 @@ test("answers carry a value; fs writes stay in the home folder; a restart is ann
   startE2E(window);
   handlers.get("dom-ready")!();
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  expect(scripts[0]).toStartWith('window.__e2eResume = "Row 24: tabs come back";\nwindow.__bundle = 1;');
+  // Wrapped so each document runs it once; the resume name comes first inside.
+  expect(scripts[0]).toContain('window.__noterE2EStarted=true;\nwindow.__e2eResume = "Row 24: tabs come back";\nwindow.__bundle = 1;');
 
   handleE2EMessage('E2E {"op":"frame","id":20}');
   handleE2EMessage('E2E {"op":"fs","id":21,"action":"write","path":"~/Notes/x.md","text":"# X"}');
@@ -151,4 +152,21 @@ test("outside an end-to-end run the real dialogs answer", async () => {
   dialogs.message.push(1);
   expect((await showMessageBox({ message: "Sure?", buttons: ["Yes", "No"] })).response).toBe(1);
   expect(takeDialogs()).toEqual([]);
+});
+
+test("the scenario bundle runs once per document however often it is injected", () => {
+  const { e2eGuarded } = require("./e2e") as typeof import("./e2e");
+  const page = { __noterE2EStarted: false as boolean, runs: 0 };
+  const code = e2eGuarded("window.runs += 1;");
+  const run = new Function("window", code);
+  run(page);
+  run(page);
+  run(page);
+  expect(page.runs).toBe(1);
+  // A new document (its own window) runs it again.
+  const next = { __noterE2EStarted: false as boolean, runs: 0 };
+  run(next);
+  expect(next.runs).toBe(1);
+  // A bundle with `export` inside a string still parses.
+  expect(() => new Function("window", e2eGuarded("var s = `export default {}`;"))).not.toThrow();
 });
