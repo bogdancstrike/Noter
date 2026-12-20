@@ -2,6 +2,7 @@ import { PALETTE, isBox, isLinkable, linkGeometry, type Hue } from "../shared/di
 import { diagramElementName } from "../shared/blockitems";
 import { findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
+import { rasterArtFor } from "../shared/iconraster";
 import { LAYOUTS } from "../shared/layout";
 import { renderDiagram } from "../shared/render";
 import { ALIGN_LABEL, type AlignHow } from "../shared/studiogeom";
@@ -540,10 +541,12 @@ function editLinkLabel(link: LinkElement): void {
   });
 }
 
-/** The drawing as a standalone SVG, as the file would have it. */
-function drawingSvg(): string | null {
+/** The drawing as a standalone SVG, as the file would have it (raster icons loaded first). */
+async function drawingSvg(): Promise<string | null> {
   const d = diagram();
-  return d ? renderDiagram(d) : null;
+  if (!d) return null;
+  await rasterArtFor(d);
+  return renderDiagram(d);
 }
 
 function drawingName(): string {
@@ -553,7 +556,7 @@ function drawingName(): string {
 }
 
 async function exportPicture(format: "svg" | "png"): Promise<void> {
-  const svg = drawingSvg();
+  const svg = await drawingSvg();
   if (!svg) return;
   const data = format === "svg" ? svg : await svgToPng(svg, 2);
   if (!data) {
@@ -565,7 +568,7 @@ async function exportPicture(format: "svg" | "png"): Promise<void> {
 }
 
 async function copySvg(): Promise<void> {
-  const svg = drawingSvg();
+  const svg = await drawingSvg();
   if (!svg) return;
   try {
     await navigator.clipboard.writeText(svg);

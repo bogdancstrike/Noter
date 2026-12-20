@@ -1,5 +1,6 @@
 import { ganttPages, projectRasterId, renderGantt } from "../shared/gantt";
 import { renderDiagram } from "../shared/render";
+import { rasterArtFor } from "../shared/iconraster";
 import { renderSequence } from "../shared/sequence";
 import { graphSvg } from "../shared/graphsvg";
 import type { NoterDoc } from "../shared/types";
@@ -63,6 +64,8 @@ function svgSize(svg: string): { width: number; height: number } {
 const NATIVE = /^data:image\/(png|jpe?g|gif|bmp)[;,]/i;
 
 export async function docxRasters(doc: NoterDoc): Promise<Record<string, string>> {
+  // Every icon drawn as it is, never the placeholder of a picture still loading.
+  await rasterArtFor(doc);
   const jobs: Promise<void>[] = [];
   const out: Record<string, string> = {};
   const queue = (id: string, work: Promise<string | null>) =>

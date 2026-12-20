@@ -25,6 +25,7 @@
  */
 import { sanitizeCanvasSvg } from "./canvas";
 import { emptyDoc } from "./document";
+import { rasterArtFor } from "./iconraster";
 import { renderCanvasExport, renderExport, renderMarkdownExport, renderMspdi } from "./exportrender";
 import { buildDoc, type DocRecipe } from "./importbuild";
 import { safeFileName } from "./markdown";
@@ -211,6 +212,11 @@ export const AFTER: Partial<Record<RequestName, Shim>> = {
 };
 
 /** `params` as the Rust back end wants them. */
+/** Whether the view renders something for this request before sending it (`BEFORE`). */
+export function needsPage(method: string): boolean {
+  return !!BEFORE[method as RequestName];
+}
+
 export function before(method: string, params: unknown): unknown {
   const shim = BEFORE[method as RequestName];
   return shim ? shim(params) : params;
@@ -319,8 +325,11 @@ function planRename(params: PlanRenameParams, answer: unknown): unknown {
 async function replaceFiles(params: { edits: NoteEdit[]; label?: string }, answer: unknown, call: Call): Promise<unknown> {
   const render = (answer as { $render?: (SentSource & { index: number; stamp: string })[] })?.$render;
   if (!render) return answer;
-  const rendered = render.map(({ index, stamp, ...source }) => {
-    const doc = docOf(source);
+  const docs = render.map((source) => docOf(source));
+  // Their raster icons drawn as they are, not the placeholder of pictures still loading.
+  await rasterArtFor(docs);
+  const rendered = render.map(({ index, stamp, ...source }, at) => {
+    const doc = docs[at];
     if (!doc) return { index, stamp, reason: "The file does not carry a Noter document." };
     const result = applyChanges(doc, params.edits[index]!.changes);
     if (!result.ok) return { index, stamp, reason: "Some of the text changed since the preview." };

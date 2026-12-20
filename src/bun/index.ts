@@ -1,4 +1,6 @@
 import { isWebAddress } from "../shared/textops";
+import { installRasterArt } from "../shared/iconraster";
+import { RASTER_ART } from "../shared/iconrasterdata";
 import { BrowserView, BrowserWindow, Screen } from "electrobun/bun";
 import { handleE2EMessage, openFileDialog, showMessageBox, startE2E } from "./e2e";
 import { existsSync, writeFileSync } from "node:fs";
@@ -63,6 +65,10 @@ import type {
   SaveResult,
   WindowAction,
 } from "../shared/types";
+
+// The raster icon sets' pictures, for every note, PDF and Word file this
+// process writes (bundled, it cannot read them on demand: shared/iconraster.ts).
+installRasterArt(RASTER_ART);
 
 const APP_NAME = "Noter";
 
