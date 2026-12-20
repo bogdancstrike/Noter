@@ -32,12 +32,12 @@
   position: fixed;
   z-index: 50; /* under the studio and the planner, which cover #doc */
   display: grid;
-  gap: 4px;
-  padding: 5px 8px;
+  gap: var(--space-1);
+  padding: 6px var(--space-3);
   background: var(--panel);
   border-bottom: 1px solid var(--line);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .findbar[hidden],
@@ -56,7 +56,7 @@ body.findbar-open #doc {
 .findbar__row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -64,59 +64,82 @@ body.findbar-open #doc {
   display: none;
 }
 
+/* Replace lines up under the find field: past the ⇄ toggle and its gap. */
 .findbar__row--replace {
-  padding-left: 28px;
+  gap: var(--space-2);
+  padding-left: calc(var(--icon-btn) + var(--space-1));
 }
 
 .findbar__row--replace .findbar__input {
-  max-width: 420px;
+  flex: 0 1 420px;
+  min-width: 160px;
+  height: 28px;
+  background: var(--field-bg);
+}
+
+.findbar__row--replace .btn {
   height: 26px;
+  padding: 0 10px;
 }
 
 .findbar__field {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 2px;
   flex: 0 1 420px;
   min-width: 160px;
-  background: var(--bg);
+  background: var(--field-bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding-right: 2px;
+  border-radius: var(--radius-control);
+  padding-right: 3px;
 }
 
 .findbar__field:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .findbar__field input {
+  flex: 1;
   border: 0;
   background: transparent;
-  height: 24px;
-  padding: 3px 6px;
+  height: 26px;
+  padding: 3px var(--space-2);
 }
 
 .findbar__field input:focus {
   border: 0;
 }
 
+/* The engine's clear button for a search field: the theme's ink, and
+   apart from the option toggles beside it. */
+.findbar__field input::-webkit-search-cancel-button {
+  margin-right: var(--space-1);
+  opacity: 0.6;
+}
+
 .findbar__field:has(input[aria-invalid="true"]),
 .findbar--none .findbar__field {
   border-color: var(--danger, var(--accent));
+  box-shadow: none;
 }
 
 .findbar__btn {
   flex: none;
-  min-width: 24px;
-  height: 22px;
-  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--icon-btn);
+  height: var(--icon-btn);
+  padding: 0 var(--space-1);
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-dim);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1;
+  cursor: default;
 }
 
 .findbar__btn:hover {
@@ -129,9 +152,13 @@ body.findbar-open #doc {
   outline-offset: -1px;
 }
 
+/* Match case, Words, Regex: small square toggles inside the field. */
 .findbar__toggle {
+  min-width: 24px;
+  height: 22px;
   font-family: var(--mono);
   font-size: 11px;
+  font-weight: 600;
 }
 
 .findbar__toggle[aria-pressed="true"] {
@@ -141,13 +168,14 @@ body.findbar-open #doc {
 }
 
 .findbar__expand[aria-expanded="true"] {
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .findbar__count {
   flex: none;
   min-width: 74px;
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -184,18 +212,26 @@ body.findbar-open #doc {
 
 /* --------------------------- Find in Notes --------------------------- */
 
+/* The dialog family's frame (--modal-*), at its widest. The query sits
+   on top with the Replace toggle before it; Replace, when shown, lines
+   up under the query; then a small form of where to look (Search in,
+   Folder, File mask) with its labels in one column; then the status
+   and the results, which take the rest of the height. */
 .modal.modal--find {
-  width: min(980px, 94vw);
-  display: flex;
-  flex-direction: column;
-  max-height: 86vh;
+  width: min(var(--modal-w-xl), 94vw);
+  height: min(760px, var(--modal-max-h));
+}
+
+/* The Replace preview shares the frame but is only as tall as its list. */
+.modal.modal--find:has(.rep) {
+  height: auto;
 }
 
 .fin {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 8px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--modal-pad-x) var(--space-3);
   min-height: 0;
   flex: 1;
 }
@@ -203,38 +239,121 @@ body.findbar-open #doc {
 .fin__line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
+}
+
+/* The query and the replace rows: [toggle] [field] [action]. */
+.fin__line--query,
+.fin__replace-row {
+  display: grid;
+  grid-template-columns: var(--icon-btn) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fin__line--query > .fin__field {
+  grid-column: 2 / 4;
+}
+
+/* "Replace" is the field's placeholder; its label stays for screen readers. */
+.fin__replace-row > .fin__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.fin__replace-row > .fin__field {
+  grid-column: 2;
+}
+
+.fin__replace-row > .btn {
+  grid-column: 3;
+}
+
+.fin .findbar__expand {
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  font-size: var(--fs-lg);
 }
 
 .fin__field {
   flex: 1 1 auto;
   max-width: none;
+  min-width: 0;
 }
 
-.fin__field .fin__input {
-  height: 30px;
-  font-size: 14px;
+.fin .findbar__field {
+  min-height: 34px;
+  padding: 0 var(--space-1) 0 0;
+  background: var(--field-bg);
+  border-radius: var(--radius-control);
+}
+
+.modal .fin__field .fin__input,
+.modal .fin__field .fin__replace {
+  min-height: 32px;
+  padding: 0 var(--space-2) 0 10px;
+  font-size: var(--fs-lg);
+  background: transparent;
+}
+
+/* Where to look: labels in one column, controls in the other. */
+.fin__options {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  padding: var(--space-1) 0 0 calc(var(--icon-btn) + var(--space-2));
+}
+
+.fin__options > .fin__line {
+  display: contents;
+}
+
+.fin__options > .fin__line[hidden] {
+  display: none;
+}
+
+.fin__options > .fin__line > :not(.fin__label) {
+  min-width: 0;
+}
+
+.fin__pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fin__pick > input {
+  flex: 1;
 }
 
 .fin__scopes {
   display: flex;
   flex-wrap: wrap;
+  justify-self: start;
   gap: 2px;
   padding: 2px;
-  background: var(--bg);
+  background: var(--field-bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .fin__scope {
+  min-height: 26px;
   border: 0;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   color: var(--text-dim);
   font: inherit;
-  font-size: 12px;
-  padding: 4px 10px;
+  font-size: var(--fs-sm);
+  padding: 0 10px;
 }
 
 .fin__scope:hover {
@@ -245,6 +364,7 @@ body.findbar-open #doc {
 .fin__scope[aria-checked="true"] {
   background: var(--accent-soft);
   color: var(--accent);
+  font-weight: 600;
 }
 
 .fin__scope:focus-visible {
@@ -252,30 +372,26 @@ body.findbar-open #doc {
   outline-offset: -2px;
 }
 
-.fin__line--fields {
-  display: grid;
-  grid-template-columns: auto minmax(120px, 1fr) auto minmax(120px, 1fr) auto;
-}
-
 .fin__label {
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 
 .fin__mask {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .fin__confirm {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 6px 10px;
   border: 1px solid var(--accent);
   background: var(--accent-soft);
-  border-radius: var(--radius);
-  font-size: 12px;
+  border-radius: var(--radius-control);
+  font-size: var(--fs-sm);
 }
 
 .fin__confirm[hidden] {
@@ -287,20 +403,27 @@ body.findbar-open #doc {
 }
 
 .fin__status {
+  margin-top: var(--space-1);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   min-height: 16px;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin__status--error {
+  color: var(--danger);
 }
 
 .fin__list {
   flex: 1;
-  min-height: 240px;
-  max-height: 56vh;
+  min-height: 160px;
   overflow: auto;
-  background: var(--bg);
+  background: var(--field-bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   outline: none;
 }
 
@@ -312,23 +435,28 @@ body.findbar-open #doc {
   border-top: 1px solid var(--line);
 }
 
+/* A note: its title, where it is saved, and how many matches. */
 .fin__note {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 10px;
-  background: var(--raised);
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--fs-sm);
 }
 
 .fin__note-title {
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 45%;
 }
 
 .fin__path {
@@ -340,8 +468,17 @@ body.findbar-open #doc {
   direction: rtl;
   text-align: left;
   color: var(--muted);
-  font-family: var(--mono);
   font-size: 11px;
+}
+
+/* direction: rtl puts the ellipsis at the path's start (its end is what
+   tells two notes apart), but on its own it also moves the leading "/"
+   to the far end; marks around the text keep it a left-to-right run. */
+.fin__path::before,
+.fin__path::after,
+.browser__path::before,
+.browser__path::after {
+  content: "\200E";
 }
 
 .fin__hint {
@@ -354,39 +491,47 @@ body.findbar-open #doc {
 .fin__count,
 .fin__times {
   flex: none;
-  padding: 0 6px;
-  border-radius: 9px;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
   background: var(--hover);
   color: var(--text-dim);
   font-size: 11px;
+  line-height: 16px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
+/* The page trail: note › page, above the page's matches. */
 .fin__page {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px;
-  padding: 6px 10px 2px 18px;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3) 2px var(--space-4);
   color: var(--text-dim);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .fin__crumb--page {
   color: var(--text);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .fin__sep {
   color: var(--muted);
 }
 
+/* A match: its kind, the line with the match marked, and how often. */
 .fin__row {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 3px 10px 3px 26px;
-  font-size: 12.5px;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  margin: 0 var(--space-1);
+  padding: 2px var(--space-2) 2px var(--space-4);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-md);
   cursor: default;
 }
 
@@ -400,9 +545,13 @@ body.findbar-open #doc {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+.fin__group > .fin__row:last-child {
+  margin-bottom: var(--space-1);
+}
+
 .fin__kind {
   flex: none;
-  width: 58px;
+  width: 64px;
   color: var(--muted);
   font-size: 11px; /* A13: no text under 11px */
   text-transform: uppercase;
@@ -430,7 +579,7 @@ body.findbar-open #doc {
 }
 
 .fin__empty {
-  padding: 24px;
+  padding: var(--space-6) var(--space-5);
   text-align: center;
   color: var(--muted);
 }
@@ -441,8 +590,13 @@ body.findbar-open #doc {
 }
 
 .fin__keys {
+  flex: 1 1 0;
+  min-width: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------
@@ -514,19 +668,8 @@ mark.reveal-mark {
 
 /* ------------------------- Replace across notes ------------------------- */
 
-.fin__line--mask {
-  display: grid;
-  grid-template-columns: auto minmax(120px, 1fr);
-}
-
-.fin__replace-row,
-.fin__folder-row {
-  display: grid;
-  grid-template-columns: auto minmax(160px, 1fr) auto;
-}
-
 .fin__replace-row[hidden],
-.fin__folder-row[hidden],
+.fin__options > .fin__folder-row[hidden],
 .fin__scope[hidden] {
   display: none;
 }
@@ -536,12 +679,13 @@ mark.reveal-mark {
 }
 
 .rep__what {
-  font-size: 13px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
   color: var(--text-dim);
 }
 
 .rep__summary {
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -608,9 +752,11 @@ mark.reveal-mark {
 
 .rename-links {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  max-width: 560px;
+  gap: var(--space-2);
+}
+
+.rename-links p {
+  margin: 0;
 }
 
 .rename-links details {
@@ -648,4 +794,10 @@ mark.reveal-mark {
   color: var(--muted);
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* An empty list (no query yet, nothing found) says so in its middle. */
+.fin__list:has(> .fin__empty:only-child) {
+  display: grid;
+  place-items: center;
 }

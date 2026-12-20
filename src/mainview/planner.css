@@ -1520,7 +1520,7 @@ body.pl-dragging * {
   padding: 10px;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-menu);
   box-shadow: var(--pl-shadow);
   color: var(--text);
   outline: none;

@@ -377,17 +377,21 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     "div.fin__line.fin__folder-row",
     { hidden: scope !== "folder" },
     h("label.fin__label", { for: `${prefix}-folder`, text: "Folder" }),
-    folderInput,
-    h("button.btn", {
-      type: "button",
-      text: "Choose…",
-      onClick: async () => {
-        const picked = await rpc.pickFolder({});
-        if (!picked.path) return;
-        folderInput.value = folder = picked.path;
-        schedule(0);
-      },
-    }),
+    h(
+      "div.fin__pick",
+      {},
+      folderInput,
+      h("button.btn", {
+        type: "button",
+        text: "Choose…",
+        onClick: async () => {
+          const picked = await rpc.pickFolder({});
+          if (!picked.path) return;
+          folderInput.value = folder = picked.path;
+          schedule(0);
+        },
+      }),
+    ),
   );
 
   /** The scope as the search and the replace use it. */
@@ -595,7 +599,10 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     }
     if (!rows.length && lastText && lastOutcome && !lastOutcome.error) {
       list.appendChild(h("div.fin__empty", { text: "Nothing found." }));
+    } else if (!rows.length && !lastText) {
+      list.appendChild(h("div.fin__empty.fin__empty--idle", { text: "Matches show here, grouped by note and page." }));
     }
+    status.classList.toggle("fin__status--error", !!lastOutcome?.error);
     setActive(Math.max(0, active), false);
     updateReplaceButton();
   };
@@ -761,19 +768,23 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
         "div.fin",
         {},
         h(
-          "div.fin__line",
+          "div.fin__line.fin__line--query",
           {},
           replaceShown,
           h("div.findbar__field.fin__field", {}, input, makeToggle("caseSensitive", "Match case", "Cc", "Alt+C"), makeToggle("wholeWord", "Words", "W", "Alt+W"), makeToggle("regex", "Regex", ".*", "Alt+X")),
         ),
         replaceRow,
-        h("div.fin__line", {}, scopeGroup),
-        folderRow,
         h(
-          "div.fin__line.fin__line--mask",
+          "div.fin__options",
           {},
-          h("label.fin__label", { for: `${prefix}-mask`, text: "File mask" }),
-          maskInput,
+          h("div.fin__line.fin__line--scope", {}, h("span.fin__label", { text: "Search in", "aria-hidden": "true" }), scopeGroup),
+          folderRow,
+          h(
+            "div.fin__line.fin__line--mask",
+            {},
+            h("label.fin__label", { for: `${prefix}-mask`, text: "File mask" }),
+            maskInput,
+          ),
         ),
         status,
         live,
