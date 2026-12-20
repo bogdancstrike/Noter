@@ -356,7 +356,7 @@ Nothing changes in how you use Noter: the same commands, the same files. If the 
 
 - **The window stays the same.** Tauri uses the same web view on Linux, so the editor, explorer, graph and drawings run unchanged.
 - **One way in.** Every request the window makes goes through one Rust entry point (\`dispatch\`), which answers it under Bun now and under Tauri after the switch. Each answer is checked against today's on a test vault before anything changes.
-- **Less memory.** The Bun process itself goes, about 200 MB of a typical session.
+- **Less memory.** The Bun process itself goes, about 200 MB of a typical session. The first Tauri build already opens the vault and its notes on the same screen; the rest of the engine is being moved over piece by piece.
 - **No break in between.** The Electrobun app stays what is built and installed until every feature works under Tauri. Your notes, settings and vault are the same files either way.`,
     },
     {

@@ -23,7 +23,7 @@ export const gettingStarted: DocChapter = {
 Everything stays in a **local vault of plain files** on your computer (\`~/Noter\`, or an Obsidian vault). A note is one \`.noter.html\` file, an ordinary web page with the note's data inside it: open it in any browser, print it, or open it in Noter again to keep editing. Markdown files in the vault open too. Pictures and drawings are stored inside the file, so there is no folder of attachments to lose. There is no account, no cloud and no telemetry. How it fits together: [How Noter works](doc:how-it-works/overview).
 
 Try [the illustrated tutorials](doc:tutorials) with an editable practice note.`,
-      screenshot: { name: "hero", caption: "A project overview in the vault: links, @mentions and tags in the text, a status table, a timeline, and two review threads beside the words they are about." },
+      screenshot: { name: "hero", caption: "An ADR being written: Context and Decision paragraphs, an @mention, a Mermaid sequence diagram, and review threads in the margin beside the words they are about." },
     },
     {
       id: "draft-to-review",
