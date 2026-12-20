@@ -43,6 +43,7 @@ import { listPlugins } from "./plugins";
 import { isVaultSource, readVaultSource } from "./vault";
 import { vaultHandlers } from "./vaultrpc";
 import { clipboardHandlers } from "./clipboard";
+import { FolderWatch } from "./vaultwatch";
 import { FRESH_MS, workspaceHandlers } from "./workspacerpc";
 import { replaceHandlers } from "./replacerpc";
 import { publishHandlers } from "./publishrpc";
@@ -171,6 +172,16 @@ let maximized = false;
  * the window needs the handlers, so one of the two is a forward reference.
  */
 let win: BrowserWindow;
+
+/** The explorer's live refresh (bun/vaultwatch.ts): the folders it shows, while the window is in front. */
+const vaultWatch = new FolderWatch(() => {
+  try {
+    rpc.send.vaultChanged({});
+  } catch {
+    /* the view is gone: nothing to tell */
+  }
+});
+process.on("exit", () => vaultWatch.close());
 
 type LibrarySearchParams = AppRPC["bun"]["requests"]["searchLibrary"]["params"];
 
@@ -697,6 +708,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 
       /* The clipboard for the menus' Paste (bun/clipboard.ts) */
       ...clipboardHandlers,
+
+      /* The explorer's live refresh: the folders it shows, [] when the window is in the back */
+      watchVault: ({ folders }: { folders: string[] }) => ({
+        watching: vaultWatch.set(Array.isArray(folders) ? folders : [], getSettings().vaultFolder),
+      }),
 
       /* The workspace index */
       ...refreshingHandlers(

@@ -1535,6 +1535,19 @@ scenario("Audit: a saved note moves from Open notes to its vault folder, and its
   t.log(`the saved note's rows: ${all<HTMLElement>(".vault__row--note").filter((el) => el.textContent?.includes("audit-saved")).map((el) => el.className).join(" | ")}`);
 });
 
+scenario("Audit: a note another program writes into the vault folder is listed within about a second, with no focus change", async (t) => {
+  const has = (name: string) => all(".vault__row").some((row) => row.textContent?.includes(name));
+  // The explorer has drawn the vault (its root is watched from then on).
+  await t.waitFor(() => all(".vault__row").length > 0 || null, 4000, "the vault listed");
+  await sleep(500);
+  const start = performance.now();
+  await t.writeFile("~/Noter/live-watch.md", "# Live\n\nwords\n");
+  await t.waitFor(() => has("live-watch") || null, 2500, "the new file listed by the watch alone");
+  t.log(`listed after ${Math.round(performance.now() - start)} ms`);
+  await t.writeFile("~/Noter/Live folder/inside.md", "# Inside\n");
+  await t.waitFor(() => has("Live folder") || null, 2500, "a new folder listed too");
+});
+
 scenario("Audit: a note written to the vault folder on disk shows up in the explorer, and one deleted goes", async (t) => {
   await t.writeFile("~/Noter/from-disk.md", "# From disk\n\nwords\n");
   const has = () => all(".vault__row").some((row) => row.textContent?.includes("from-disk"));

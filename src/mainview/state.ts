@@ -91,6 +91,13 @@ export function onSystemScheme(listener: (scheme: ColorScheme) => void): void {
   schemeListeners.push(listener);
 }
 
+const vaultListeners: (() => void)[] = [];
+
+/** Called when the Bun process sees files come or go in a watched vault folder (vaultwatch.ts). */
+export function onVaultChanged(listener: () => void): void {
+  vaultListeners.push(listener);
+}
+
 const rpcConfig = Electroview.defineRPC<AppRPC>({
   // Requests that open a native dialog stay outstanding for as long as
   // the person stands in front of it. A deadline would only lose the reply.
@@ -105,6 +112,10 @@ const rpcConfig = Electroview.defineRPC<AppRPC>({
         void (async () => {
           for (const path of paths) await file.open(path);
         })();
+      },
+      // A file came or went in a vault folder the explorer shows (bun/vaultwatch.ts).
+      vaultChanged: () => {
+        for (const listener of vaultListeners) listener();
       },
       // The desktop switched between light and dark (see bun/appearance.ts).
       systemScheme: ({ scheme }: { scheme: ColorScheme }) => {

@@ -116,6 +116,7 @@ import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./s
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
 import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
+import { startVaultWatch } from "./vaultwatch";
 import "./analyticsactions";
 import { openAnalytics } from "./analyticsview";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
@@ -2173,6 +2174,8 @@ const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|pp
 // disk, so the explorer reads it again (it otherwise reads it only when
 // the sidebar is drawn, and then at most every few seconds).
 window.addEventListener("focus", () => void refreshVault());
+// …and while it is in front, the folders the explorer shows are watched (vaultwatch.ts).
+startVaultWatch();
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();
