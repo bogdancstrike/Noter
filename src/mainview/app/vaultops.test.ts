@@ -156,6 +156,8 @@ describe("exporting", () => {
   test("a branch in every format", async () => {
     backend.on("exportMarkdown", ({ mode }) => ({ cancelled: false, path: "/x", message: `md ${mode}` }));
     backend.on("exportFile", ({ format }) => ({ cancelled: false, path: "/x", message: `file ${format}` }));
+    // PDF and Word are the pdf and word plugins': rendered in the view, written by the back end.
+    backend.on("exportRendered", ({ extension }) => ({ cancelled: false, path: null, message: `file ${extension.slice(1)}` }));
     await exportSubtree(top.id, "markdown");
     await exportSubtree(top.id, "markdown-file");
     await exportSubtree(top.id, "noter");
@@ -163,20 +165,26 @@ describe("exporting", () => {
     await exportSubtree(top.id, "docx");
     expect(backend.callsTo("exportMarkdown").map((c) => c.mode)).toEqual(["vault", "file"]);
     const files = backend.callsTo("exportFile");
-    expect(files.map((c) => c.format)).toEqual(["html", "pdf", "docx"]);
+    expect(files.map((c) => c.format)).toEqual(["html"]);
     expect(files[0].project).toBe("Ops test");
     expect(files[0].filename).toBe("Top");
+    const rendered = backend.callsTo("exportRendered");
+    expect(rendered.map((c) => [c.extension, c.filename, Object.keys(c.rendered)[0]])).toEqual([
+      [".pdf", "Top", "pdf"],
+      [".docx", "Top", "entries"],
+    ]);
     expect(toasts()).toContain("Rendering the PDF…");
     expect(toasts()).toContain("file docx");
     backend.on("exportFile", () => ({ cancelled: true, path: null, message: "" }));
     await exportSubtree(top.id, "noter");
     expect(toasts()).toContain("Export cancelled");
     await exportSubtree("missing", "pdf");
-    expect(backend.callsTo("exportFile")).toHaveLength(4);
+    expect(backend.callsTo("exportFile")).toHaveLength(2);
+    expect(backend.callsTo("exportRendered")).toHaveLength(2);
   });
 
   test("the Export dialog for a branch: the note, the preset, the formats", async () => {
-    backend.on("exportFile", ({ format, preset }) => ({ cancelled: false, path: "/x", message: `file ${format} ${preset?.id ?? ""}` }));
+    backend.on("exportRendered", ({ extension }) => ({ cancelled: false, path: null, message: `file ${extension}` }));
     exportSubtreeDialog(top.id);
     const dialog = await until(topDialog, 2000, "export dialog");
     expect(dialog.textContent).toContain("Export “Top”");
@@ -188,9 +196,10 @@ describe("exporting", () => {
     const select = $("select", dialog) as HTMLSelectElement;
     select.dispatchEvent(new Event("change"));
     click(buttons.find((b) => b.dataset.format === "pdf")!);
-    await until(() => backend.callsTo("exportFile").length, 2000, "export");
+    await until(() => backend.callsTo("exportRendered").length, 2000, "export");
     expect(topDialog()).toBeNull();
-    expect(backend.callsTo("exportFile")[0].preset).toBeTruthy();
+    // The preset is applied in the view: the PDF comes printed in its look.
+    expect(backend.callsTo("exportRendered")[0].rendered.preset).toBe(true);
 
     exportSubtreeDialog([child.id, other.id]);
     const several = await until(topDialog, 2000, "export dialog");

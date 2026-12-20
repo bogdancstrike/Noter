@@ -19,7 +19,7 @@ describe("writeRendered (the Electrobun twin of exportRendered)", () => {
 
   test("exportRendered names the file with its extension once, and a cancelled folder writes nothing", async () => {
     const done = await exportRendered({ rendered: { text: "x" }, extension: "csv", filename: "Prices.csv", directory: dir }, async () => null);
-    expect(done).toEqual({ cancelled: false, path: null, message: "Exported Prices.csv" });
+    expect(done).toEqual({ cancelled: false, path: join(dir, "Prices.csv"), message: "Exported Prices.csv" });
     expect(readFileSync(join(dir, "Prices.csv"), "utf8")).toBe("x");
     expect(await exportRendered({ rendered: { text: "x" }, extension: ".csv", filename: "n" }, async () => null)).toEqual({ cancelled: true, path: null, message: "" });
     expect((await exportRendered({ rendered: { error: "bad" }, extension: ".csv", filename: "n", directory: dir }, async () => null)).message).toBe("bad");

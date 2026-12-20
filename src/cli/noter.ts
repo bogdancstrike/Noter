@@ -89,7 +89,7 @@ export function pluginKinds(value?: string): PluginKind[] {
 }
 
 /** The API version the generated plugins are written for (mainview/plugins/api.ts PLUGIN_API_VERSION). */
-export const GENERATED_API_VERSION = 2;
+export const GENERATED_API_VERSION = 3;
 
 /**
  * Each kind's example, as the body of `activate(api)`. Written so the
@@ -424,6 +424,8 @@ export const PLUGIN_JSDOC = `/**
  * @property {(panel: {id: string, title: string, icon?: string, order?: number, when?(): boolean, render(ctx: {el: HTMLElement, refresh(): void}): void | (() => void)}) => Disposer} registerSidebarPanel
  * @property {(name: "before-save" | "after-open", transform: (doc: any, info: {path: string | null, format: string}) => void) => Disposer} registerTransform
  * @property {(css: string) => Disposer} registerStyle
+ * @property {(spec: {id: string, label: string, extensions: string[], icon?: string, open?: "native" | ((file: {name: string, path: string | null, bytes: Uint8Array, text(): string}) => any), afterOpen?(doc: any, info: {name: string, path: string | null, meta: any}): void, saveBack?: boolean | ((info: any) => boolean), saveBackNote?: string, write?(doc: any, ctx: {reason: "save" | "export", path: string | null, meta: any, preset?: any, scope: "note" | "page" | "selection", whole: any}): {text: string} | {bytes: Uint8Array} | {entries: {name: string, data: string | Uint8Array}[]} | {printHtml: string, preset?: boolean} | Promise<any>, exportMenu?: boolean, saveAs?: boolean}) => Disposer} registerFileType  a file format: what it opens, how a note is written to it (see docs/PLUGINS.md › File types)
+ * @property {{ types(): {id: string, label: string, extensions: string[], pluginId: string, writes: boolean, opens: boolean}[], export(type: string, options?: {scope?: "note" | "page" | "selection", pageId?: string, withChildren?: boolean, preset?: any, directory?: string, filename?: string}): Promise<boolean>, open(): Promise<void>, saveText(text: string, options: {extension: string, filename: string, title?: string, directory?: string}): Promise<boolean>, saveNoteAs(type: string): Promise<boolean>, pickFolder(): Promise<string | null>, presets(): any[] }} files
  * @property {{ on(name: "note-open" | "note-close" | "note-switch" | "page-change" | "change" | "save" | "selection-change", listener: (event: any) => void): Disposer }} events
  * @property {{ open(id: string, options?: {state?: any, asPage?: boolean}): void, close(id: string): void, isOpen(id: string): boolean, refresh(id: string): void }} views
  * @property {{

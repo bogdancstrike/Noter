@@ -287,8 +287,11 @@ function thisNoteEntries(): MenuEntry[] {
 /** File › Export: every format, then the plan formats when the note has a plan. */
 function exportEntries(): MenuEntry[] {
   // Formats plugins write (filetypes.ts): Word, PDF, CSV … — gone with their plugin.
+  // PDF and Word first, as File › Export has always had them; then any other plugin's formats.
+  const rank = (id: string) => ({ pdf: 0, docx: 1 })[id] ?? 2;
   const typed: MenuEntry[] = fileTypes()
     .filter((type) => type.write && type.exportMenu !== false)
+    .sort((a, b) => rank(a.id) - rank(b.id))
     .map((type) => ({ label: type.label, hint: type.extensions[0], run: () => void exportTypeDialog(type) }));
   return [
     ...typed,
@@ -1389,9 +1392,10 @@ function safeName(value: string): string {
  */
 async function saveAsDialog(): Promise<boolean> {
   const hasPlan = countBlocks(state.doc, "project") > 0;
-  // Formats a plugin saves notes in (Word, CSV …): Save as offers them, and a note saved so keeps the format.
-  const typed = fileTypes().filter((type) => type.write && (type.saveAs ?? !!type.saveBack) && type.id !== "mspdi");
+  // Formats a plugin saves notes in: Save as offers those that ask to be offered (`saveAs`) and the
+  // one the note came from (a .docx opened here), and a note saved so keeps the format.
   const current = saveFormat();
+  const typed = fileTypes().filter((type) => type.write && type.id !== "mspdi" && (type.saveAs === true || (type.id === current && type.saveAs !== false && !!type.saveBack)));
   const format = current === "mspdi" ? (hasPlan ? "mspdi" : "noter") : typed.some((type) => type.id === current) ? current : "noter";
   const options = [
     { value: "noter", label: "Noter note (.noter.html) — everything in the note", extension: ".noter.html" },

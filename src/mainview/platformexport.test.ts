@@ -57,12 +57,14 @@ test("pages of a note behind the front one: its open document, those pages only"
 });
 
 test("several notes: each under a directory named after it; a whole note wins over some of its pages", async () => {
-  backend.on("exportFile", () => ({ cancelled: true, path: null, message: "" }));
+  backend.on("exportRendered", () => ({ cancelled: true, path: null, message: "" }));
   const box = await exportWith([pageRef(first, 0), { kind: "note", note: noteKeyOf(first) }, pageRef(second, 1)]);
   expect(box.textContent).toMatch(/from 2 notes, each under a directory named after it/);
   click(byText("PDF", "button", box));
-  await until(() => backend.callsTo("exportFile").length, 2000, "exportFile");
-  const titles = backend.callsTo("exportFile")[0].doc.pages.map((entry: { title: string }) => entry.title);
+  await until(() => backend.callsTo("exportRendered").length, 2000, "exportRendered");
+  // The pdf plugin printed the gathered pages: their titles are in the HTML it rendered.
+  const html = String(backend.callsTo("exportRendered")[0].rendered.pdf);
+  const titles = ["First", "Intro", "Design", "Second", "Risks", "Plan"].filter((title) => html.includes(`>${title}<`));
   // First whole (both pages), then Second's Risks only.
   expect(titles).toEqual(expect.arrayContaining(["First", "Intro", "Design", "Second", "Risks"]));
   expect(titles).not.toContain("Plan");
