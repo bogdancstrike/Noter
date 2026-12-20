@@ -19,12 +19,17 @@ function save(api: PluginAPI, items: Bookmark[]): void {
   api.settings.set("items", items);
 }
 
-/** The note in front's path, its title, and a page's title, for a new bookmark. */
+/** A note's name as the explorer shows its file: "Plans" for ~/Noter/Plans.noter.html. */
+export function noteName(path: string): string {
+  const file = path.split(/[\\/]/).pop() || path;
+  return file.replace(/\.noter(\.html)?$/i, "") || file;
+}
+
+/** A page of the note in front, for a new bookmark. */
 function bookmarkFor(api: PluginAPI, path: string | null, pageId: string): Bookmark | null {
   if (!path) return null;
-  const doc = api.document.doc();
-  const page = doc.pages.find((entry) => entry.id === pageId);
-  return { path, pageId, title: page?.title || "Untitled page", note: doc.title || path.split("/").pop() || path };
+  const page = api.document.doc().pages.find((entry) => entry.id === pageId);
+  return { path, pageId, title: page?.title || "Untitled page", note: noteName(path) };
 }
 
 function toggle(api: PluginAPI, path: string | null, pageId: string | null): void {
@@ -177,7 +182,7 @@ export default definePlugin({
       if (!path) return;
       const items = list(api);
       const doc = api.document.doc();
-      const next = retitled(items, path, new Map(doc.pages.map((page) => [page.id, page.title || "Untitled page"])), doc.title || path);
+      const next = retitled(items, path, new Map(doc.pages.map((page) => [page.id, page.title || "Untitled page"])), noteName(path));
       if (JSON.stringify(next) !== JSON.stringify(items)) save(api, next);
     });
 

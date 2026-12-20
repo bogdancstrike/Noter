@@ -22,6 +22,7 @@ import { clear, h, viewClose } from "../dom";
 import { onNoteChange, pages, paint, state } from "../state";
 import type { ViewContext } from "./api";
 import { registerBlockType } from "./blocks";
+import { onAppEvent } from "../appevents";
 
 export interface ViewType {
   /** "<plugin id>.<view id>": also the type of the block that keeps it as a page. */
@@ -89,10 +90,18 @@ function viewBar(view: ViewType, ...buttons: (HTMLElement | null)[]): HTMLElemen
 
 /* ------------------------------ as a panel ------------------------------ */
 
+/** A field being typed in (not a checkbox, a button or a radio). */
+function typingIn(target: EventTarget | null): boolean {
+  const el = target instanceof HTMLElement ? target : null;
+  if (!el) return false;
+  if (el.closest("textarea, select, [contenteditable]:not([contenteditable=false])")) return true;
+  return el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(el.type);
+}
+
 function onKey(event: KeyboardEvent): void {
   if (event.key !== "Escape" || !panel || document.querySelector("#modal-root .backdrop, .pop")) return;
-  // Escape in a field of the view is the field's.
-  if ((event.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return;
+  // Escape in a text field of the view is the field's.
+  if (typingIn(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
   closeViewPanel();
@@ -182,10 +191,15 @@ onNoteChange(() => {
   if (redrawTimer) clearTimeout(redrawTimer);
   redrawTimer = setTimeout(() => {
     redrawTimer = null;
-    // Not under the person's fingers: a field of the view keeps its focus.
-    if (panel && !panel.root.contains(document.activeElement)) paintPanel();
+    // Not under the person's fingers: a text field of the view keeps its focus and what is typed.
+    if (panel && !(panel.root.contains(document.activeElement) && typingIn(document.activeElement))) paintPanel();
   }, 200);
 });
+
+// Another note in front (a tab, a new note, one opened): the panel was about the note it
+// was opened over, so it closes and the note shows.
+onAppEvent("note-switch", () => closeViewPanel());
+onAppEvent("note-open", () => closeViewPanel());
 
 /* ------------------------------ as a page ------------------------------ */
 

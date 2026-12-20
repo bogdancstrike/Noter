@@ -54,7 +54,7 @@ describe("bookmarks plugin", () => {
       api.contextItems.filter((entry) => entry.where.includes(where) && (entry.item.when?.(ctx(where, api.pathState, page.id)) ?? true)).map((entry) => entry.item);
     expect(offered("page").map((item) => item.label)).toEqual(["Bookmark"]);
     await offered("page")[0]!.run!(ctx("page", api.pathState, page.id));
-    expect(api.settings.get<unknown>("items")).toEqual([{ path: "/notes/a.noter.html", pageId: page.id, title: "Plan", note: "My note" }]);
+    expect(api.settings.get<unknown>("items")).toEqual([{ path: "/notes/a.noter.html", pageId: page.id, title: "Plan", note: "a" }]);
     expect(offered("editor").map((item) => item.label)).toEqual(["Remove the bookmark"]);
     await offered("editor")[0]!.run!(ctx("editor", api.pathState, page.id));
     expect(api.settings.get<unknown>("items")).toEqual([]);
