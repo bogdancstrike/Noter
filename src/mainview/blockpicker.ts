@@ -171,7 +171,6 @@ const CHOICES: Choice[] = [
   },
   { label: "Drawing", group: "Visuals", icon: "lucide:pen-line", hint: "Freehand canvas: sketch, shapes, arrows, hand-drawn style", keywords: "canvas excalidraw sketch whiteboard draw drawing pen freehand doodle", make: () => newBlock("canvas") },
   { label: "Graph", group: "Visuals", icon: "lucide:share-2", hint: "The pages of the note and the links between them", keywords: "graph network map links tags tree mindmap", make: () => newBlock("graph") },
-  { label: "Analytics", group: "Visuals", icon: "lucide:chart-column", hint: "Pages, words, links, activity and health, live", keywords: "analytics dashboard stats statistics metrics kpi chart activity heatmap health insights", make: () => newBlock("analytics") },
   { label: "Image", group: "Visuals", icon: "lucide:image", hint: "A picture from a file or the clipboard", keywords: "picture photo screenshot png", make: () => newBlock("image") },
   { label: "Timeline", group: "Visuals", icon: "lucide:milestone", hint: "Milestones along a line", keywords: "roadmap milestones history", make: () => newBlock("timeline") },
 

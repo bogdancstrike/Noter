@@ -94,7 +94,7 @@ While things are selected, a bar at the foot of the sidebar says what ("3 pages,
       title: "Deleting",
       body: `**Delete…** in the page menu, \`Delete\` in the tree, or Delete on the selection bar. Noter always asks first, naming what will go and warning when pages inside it go too ("This also deletes the 4 pages inside it"). **Cancel** has the focus, so Enter is safe.
 
-A delete is one undo step: \`Ctrl Z\` brings the pages back. Nothing is removed from disk until you save.`,
+A delete is one undo step: \`Ctrl Z\` brings the pages back, opens the page that came back and marks it in the explorer. Nothing is removed from disk until you save.`,
     },
     {
       id: "page-menu",
@@ -128,6 +128,7 @@ A delete is one undo step: \`Ctrl Z\` brings the pages back. Nothing is removed 
 - The header: **+** (New note file, New folder, besides the kinds of page) and **⋯** (Refresh, Reveal in file manager, Change vault folder).
 - Right-click a folder for New note, New folder, New from a template, Rename, Show in file manager, Copy the path; a file for Open, Rename, Show in file manager, Copy the path, Open to the side, Move into… and Delete….
 - Drag files and folders onto a folder to move them on disk. Double-click or \`F2\` renames.
+- The list keeps up with the disk: files that other programs add, remove or rename appear within about a second while Noter is in front (very large vaults, over 10,000 files, are read again when the window comes to the front instead). **⋯ › Refresh** reads the folder at once.
 - Keys: \`↑\` \`↓\` move, \`→\` opens a folder, \`←\` closes it, Enter opens.
 
 \`Ctrl Alt P\` opens any file of the vault by name, from anywhere.`,

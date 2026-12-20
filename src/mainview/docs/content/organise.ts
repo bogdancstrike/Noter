@@ -17,7 +17,9 @@ export const templates: DocChapter = {
 
 - **File › New note from a template…** (\`Ctrl Shift T\`) opens the gallery: search, categories on the left, and a preview of the pages, headings and properties on the right. Pick one, name the note, press Enter. Tick **Use for every new note** to make it what \`Ctrl N\` makes.
 - **New page from a template**: **+ › Page** opens the same gallery for one page (Blank is selected first). See [New page from a template](doc:templates/new-page).
-- **Quick create**: the common ones (ADR, HLD, LLD, test case, meeting notes, runbook) are one click away in the "+" and right-click menus of the sidebar.`,
+- **Quick create**: the common ones (ADR, HLD, LLD, test case, meeting notes, runbook) are one click away in the "+" and right-click menus of the sidebar.
+
+The architecture templates are the heart of it: **Architecture decision record** (MADR, numbered for you), **Decision log** (every ADR by status), **High-level** and **Low-level design**, **Architecture documentation (arc42)**, **Design doc / RFC**, **API specification**, **Threat model (STRIDE)**, **Business requirements (BRD)**, **Runbook** and **Incident postmortem**, beside test plans, meetings and planning pages.`,
     },
     {
       id: "built-in",
@@ -138,7 +140,7 @@ The counter shows "3 of 12", and every match on the page is highlighted. The sea
 
 **Renaming keeps links.** When you rename a page that other pages link to by its title (\`[[Old]]\`, \`[[Note#Old]]\`, \`@Old\`, a link that reads "Old"), Noter first says how many links point to it: **Update links** (the default), **Rename only** or **Cancel**, with the list of links folded below. Renaming or moving a file or folder in the explorer does the same for links to it. Updated links can be undone like a replace.
 
-It is fast because every note has a word index, rebuilt only when the note changes (open notes in the app, saved notes keyed by their modification time).`,
+It is fast because every note has a word index, rebuilt only when the note changes (open notes in the app, saved notes keyed by their modification time). Saved notes are read and searched by Noter's Rust engine on every core, so even a vault of 100,000 notes answers words, partial words and regular expressions in well under a second.`,
       screenshot: { name: "find-in-notes", caption: "Find in notes searched for idempotency key: results grouped by note and page, each with its kind (text, code, table, board card)." },
     },
     {
@@ -180,7 +182,7 @@ export const graph: DocChapter = {
   id: "graph",
   title: "Graph view",
   icon: "lucide:share-2",
-  summary: "The note's pages and links as a live map, and graph pages that print.",
+  summary: "The knowledge graph: pages, links, mentions, tags and related pages as a live map, and graph pages that print.",
   sections: [
     {
       id: "graph-view",
@@ -207,7 +209,7 @@ Each page is a dot, sized by how many links touch it and coloured by its top-lev
 
 | Layout | Shows |
 | --- | --- |
-| **Links** | A live force layout of pages and their links; tags can be added |
+| **Links** | A live force layout of pages and their links; tags, unlinked mentions and related pages can be added |
 | **Tags** | Tags as squares, tied to the pages that carry them |
 | **Tree by tags** | A left-to-right tree: tags are branches (\`a\` above \`a/b\`), pages the leaves; untagged pages hang from *Untagged* |
 | **Tree by directories** | The page tree: Project › Module › Page |
@@ -219,12 +221,14 @@ Click a tag to list its pages and light them up. **Find** lights up matching pag
       title: "The Display panel",
       body: `Everything else is in the **Display** panel, in sections you can fold:
 
-- **Filters**: narrow the dots by title; show, hide, or show only the **orphans** (pages no link touches); tree edges, links and mentions on or off.
+- **Filters**: narrow the dots by title; show, hide, or show only the **orphans** (pages no link touches); tree edges, links and mentions on or off; **Tags as nodes**.
+- **What pages say** (in Filters, the Links layout): **Unlinked mentions** draws a dotted line from a page whose text names another page's title without linking it; **Related by content** draws a faint long-dashed line between pages that share distinctive words, and **Related strength** sets how alike they must be (0.1 to 0.9). Both are off until you tick them, count in the bar, and widen the local graph. *Related* compares each page's twenty most telling words (words frequent on the page and rare in the vault, common words of eight languages left out); pages already linked are not drawn twice.
 - **Groups**: colour groups, each a query and a colour; a page takes the colour of the first group it matches. Queries: \`tag:#x\`, \`path:Project/Module\`, \`title:text\` or plain text; \`-term\` excludes. Right-click a dot for *Colour its pages (new group)*, *Show local graph*, *Reveal in sidebar* and *Copy link*.
 - **Display**: dot and line sizes, arrows, when labels fade as you zoom out, and **Animate**, which grows the graph page by page.
 - **Forces**: how strongly dots repel and links pull, for a tighter or looser layout.
 
 These settings are remembered. If your system asks for reduced motion, the layout settles before it is shown and nothing moves on its own.`,
+      screenshot: { name: "graph-mentions", caption: "The vault's graph found ADR-001; Where it's mentioned lists every place that links to it, and the page itself is open on the right." },
     },
     {
       id: "graph-pages",
@@ -235,23 +239,6 @@ These settings are remembered. If your system asks for reduced motion, the layou
 - The layout options match the graph view's.
 - Click a dot to go to that page; **Open in graph view** shows the same pages in the live graph.
 - Selecting pages in the sidebar and choosing **Create a graph from them** makes a graph page of them and their sub-pages.`,
-    },
-    {
-      id: "analytics",
-      title: "Analytics",
-      body: `**View › Analytics**, the palette (*Analytics*, *Activity map*, *Network insights*, *Vault health*), or **Analytics for these** on a selection opens a dashboard over the document area. A chip shows its scope: the whole vault or what you chose.
-
-| Tab | Shows |
-| --- | --- |
-| **Overview** | Notes, pages, words, links, tags and orphans with their trend; words over time; pages created and updated per week; top tags; the most linked pages |
-| **Activity** | A calendar of the last year, darker on busier days; streaks and the busiest day |
-| **Network** | Clusters of pages that link to each other, gaps between clusters (ideas to connect), hubs and bridges |
-| **Health** | A score out of 100 and lists: orphans, broken links, untagged, empty, stale (not updated for a number of days you choose) and duplicate titles |
-
-Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or the **×** at the top right returns to the note. Everything is computed on this computer.
-
-To keep a piece of it in a page, add an **Analytics block** (**/ › Analytics**, under *Visuals*). Its bar picks the scope (**This note** or **Whole vault**) and the section: **Overview** (pages, words, links, tags and orphans, each with its 26-week trend), **Activity** (the year's calendar, smaller) or **Health** (the score and what each check found). **Open Analytics** opens the full dashboard on the same pages and tab. The numbers are live in Noter; the saved file, a PDF, Word and Markdown get a dated snapshot of the note's own numbers (a whole-vault block is named there instead, as one note cannot know the vault).`,
-      screenshot: { name: "analytics-overview", caption: "Analytics for a whole vault: totals with their trend, words over time, pages per week, top tags and the most linked pages." },
     },
   ],
 };
@@ -416,7 +403,6 @@ You can also point the **Files** tab at an Obsidian vault ([Settings › Files](
       body: `From a page's menu in the sidebar (**Export and import ›**), or **Export…** with several pages selected:
 
 - **Export this page and everything under it**: as a Markdown folder, one Markdown file, a note of its own (\`.noter.html\`, with this page at the top), a PDF or a Word document, with an [export preset](doc:import-export/presets). This is how to export a directory recursively.
-- **Publish as a static site…**: the pages as a documentation website. See [Publish as a static site](doc:import-export/static-site).
 - **Import into it…**: a folder of Markdown (it becomes a directory under the page), a Markdown file, another Noter note (all its pages, in their tree) or a JSON Canvas. The pages land under the page you chose, as one undo step.`,
     },
     {
@@ -435,21 +421,6 @@ You can also point the **Files** tab at an Obsidian vault ([Settings › Files](
 - **Header and footer**: three slots each (left, centre, right) with tokens \`{title}\` \`{page}\` \`{pages}\` \`{date}\` \`{author}\` \`{project}\`. *{project}* is the note an exported branch came from. The cover has neither.
 - **PDF** gets everything. **Word** gets the page, fonts, colours, the cover text, a contents page and the header and footer (page numbers as Word fields); the logo, watermark, numbered headings and the theme's decorations are PDF and HTML only. **Markdown** ignores the theme.
 - *File › Export with a preset…* (also in the palette) exports the whole note this way.`,
-    },
-    {
-      id: "static-site",
-      title: "Publish as a static site",
-      body: `Turn notes into a documentation website, much like MkDocs. Select pages (each comes with everything under it) or notes, right-click, **Publish as a static site…**; or run *File: Publish this note as a static site…* in the palette.
-
-The dialog asks for the site title, the theme (**Docs**, **Book**, **Minimal**, or the look of an export preset), whether to include subpages, and the output folder. **Publish** writes:
-
-- \`index.html\`, a home page with the contents, and one page per page as \`<folder>/<page>/index.html\`, the page tree as folders;
-- on every page: the navigation tree on the left, *On this page* (its headings) on the right, breadcrumbs, previous and next;
-- a search box (press \`/\`), light and dark (follows the system, with a toggle);
-- links between pages as links between the site's pages; pictures and the cached pictures of Mermaid, PlantUML, C4 and Excalidraw drawings as files under \`assets/media\`;
-- \`site.json\`, the list of what was written.
-
-The site is self-contained: no web fonts, no CDN, no trackers; it works offline and opened straight from disk. Publishing again into the same folder updates it and removes pages that are gone. A folder that has other files is only written to after you confirm. When it is done, **Open in browser** shows it.`,
     },
     {
       id: "json-canvas",
@@ -488,7 +459,7 @@ export const splitView: DocChapter = {
       title: "What split view is",
       body: `Split view shows several pages at once: two pages side by side, the same page twice, or pages from different notes. Write the low-level design while reading the high-level one.
 
-The pane you work in (the **active** pane) has the editor, and the sidebar follows it. The other panes show their page read-only and keep up as you type in any of them; click one to make it active. The layout comes back with the session.`,
+The pane you work in (the **active** pane) has the editor, and the sidebar follows it. The other panes show their page read-only and keep up as you type in any of them; click one to make it active. The click keeps that pane where it was scrolled and puts the caret where you clicked. The layout comes back with the session.`,
     },
     {
       id: "splitting",
@@ -511,7 +482,7 @@ Hold \`Shift\` while dragging a page to drop its blocks between blocks instead, 
     {
       id: "panes",
       title: "Panes",
-      body: `Each pane has a header with its page's name and a menu: maximise (and restore), swap, split, close.
+      body: `Each pane has a header with its page's name and a menu: maximise (and restore), swap, split, close. Right-click the header for the same menu, with **Close pane** in it.
 
 - Drag a divider to resize the panes; double-click it for half and half; or focus it with Tab and use the arrow keys.
 - \`Ctrl Alt W\` closes the active pane (\`Ctrl W\` still closes the note).

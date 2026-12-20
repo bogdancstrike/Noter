@@ -27,7 +27,7 @@ const words = (el: HTMLElement): string => {
   const code = el.querySelector(".cm-content");
   if (code) return [...code.querySelectorAll(".cm-line")].map((line) => line.textContent ?? "").join("\n");
   const items = el.querySelectorAll(".list__text");
-  if (items.length) return [...items].map((item) => item.textContent ?? "").join("|");
+  if (items.length) return [...items].map((item) => (item.textContent ?? "").replace(/\u00a0/g, " ")).join("|");
   return (el.querySelector(".rt")?.textContent ?? "").replace(/\u00a0/g, " ");
 };
 const texts = () => shells().map(words);
@@ -168,11 +168,32 @@ scenario("Audit: Enter in the middle of a line splits it; the caret starts the s
   await lines(t, "hello world");
   await caretAt(t, 0, 5);
   await t.key("Return");
-  // The space at the seam is dropped (a line never starts with one).
-  await expectTexts(t, ["hello", "world"], "split at the caret");
+  // The space at the seam is kept (row 128.2): the new line starts with it.
+  await expectTexts(t, ["hello", " world"], "split at the caret");
   await expectCaret(t, 1, 0, "the caret at the start of the new line");
   await t.type("X");
-  await expectTexts(t, ["hello", "Xworld"], "typing goes on in the second half");
+  await expectTexts(t, ["hello", "X world"], "typing goes on in the second half");
+});
+
+scenario("Audit: Enter then Backspace at the same place gives back exactly the line, space and all", async (t) => {
+  await lines(t, "split here please");
+  for (const at of [5, 6]) {
+    await caretAt(t, 0, at);
+    await t.key("Return");
+    await t.waitFor(() => shells().length === 2 || null, 2000, `split at ${at} (have [${describe()}])`);
+    t.expect(texts().join("") === "split here please", `split at ${at}: no character lost (have [${describe()}])`);
+    await t.key("BackSpace");
+    await expectTexts(t, ["split here please"], `joined back after the split at ${at}`);
+    await expectCaret(t, 0, at, `the caret back at ${at}`);
+  }
+  // A list item too.
+  await t.key("ctrl+a");
+  await t.type("- one two");
+  await expectKinds(t, ["list"], "a list");
+  await t.key("End");
+  for (let i = 0; i < 4; i++) await t.key("Left");
+  await t.key("Return");
+  await expectTexts(t, ["one| two"], "the item split, the space kept");
 });
 
 scenario("Audit: Enter at the end of a line opens an empty line below; at the start, one above", async (t) => {
@@ -388,20 +409,32 @@ scenario("Audit: ← at the start of a line goes to the end of the line above, �
  * Selecting across blocks
  * ------------------------------------------------------------------ */
 
-scenario("Audit: Shift ↓ from one line into the next, then typing, replaces the words across both", async (t) => {
-  await lines(t, "alpha one", "beta two", "gamma");
+scenario("Audit: Shift ↓ past a line's end picks it and the next as blocks; again grows, Shift ↑ shrinks; Delete removes them", async (t) => {
+  await lines(t, "alpha one", "beta two", "gamma", "delta");
   await caretAt(t, 0, 6);
   await t.key("shift+Down");
-  await sleep(150);
-  t.log(`selection: ${JSON.stringify(getSelection()?.toString())}, picked ${picked().length}`);
-  await t.type("X");
-  await sleep(300);
-  t.log(`after typing: [${describe()}]`);
-  // Either the words are replaced across the lines (a text editor), or the
-  // lines are picked as blocks and the key does nothing harmful; never are
-  // words lost from the line that was not selected.
-  t.expect(texts().at(-1) === "gamma", `the third line is untouched (have [${describe()}])`);
-  t.expect(texts().join("").includes("alpha"), `the words before the selection stay (have [${describe()}])`);
+  await t.waitFor(() => picked().length === 2 || null, 2000, `two blocks picked (have ${picked().length}, selection ${JSON.stringify(getSelection()?.toString())})`);
+  t.expect(!focusInText(), "the words are let go: the blocks are the selection");
+  await t.key("shift+Down");
+  await t.waitFor(() => picked().length === 3 || null, 2000, `three picked (have ${picked().length})`);
+  await t.key("shift+Up");
+  await t.waitFor(() => picked().length === 2 || null, 2000, `back to two (have ${picked().length})`);
+  await t.key("Delete");
+  await expectTexts(t, ["gamma", "delta"], "the two picked lines removed");
+  await t.key("ctrl+z");
+  await expectTexts(t, ["alpha one", "beta two", "gamma", "delta"], "Ctrl Z brings them back");
+});
+
+scenario("Audit: Shift ↑ from a line's first line picks it and the line above; Esc lets go and nothing is lost", async (t) => {
+  await lines(t, "one", "two", "three");
+  await caretAt(t, 2, 2);
+  await t.key("shift+Up");
+  await t.waitFor(() => picked().length === 2 || null, 2000, `two picked (have ${picked().length})`);
+  await t.key("shift+Up");
+  await t.waitFor(() => picked().length === 3 || null, 2000, `three picked (have ${picked().length})`);
+  await t.key("Escape");
+  await t.waitFor(() => picked().length === 0 || null, 2000, `none picked after Esc (have ${picked().length})`);
+  await expectTexts(t, ["one", "two", "three"], "every line kept");
 });
 
 scenario("Audit: Ctrl A in a line selects its words; a second Ctrl A picks every block; Delete clears the page", async (t) => {
@@ -435,11 +468,11 @@ scenario("Audit: Ctrl Z after Enter split a line puts it back together; Ctrl Shi
   await lines(t, "hello world");
   await caretAt(t, 0, 5);
   await t.key("Return");
-  await expectTexts(t, ["hello", "world"], "split");
+  await expectTexts(t, ["hello", " world"], "split");
   await t.key("ctrl+z");
   await expectTexts(t, ["hello world"], "Ctrl Z joins it again");
   await t.key("ctrl+shift+z");
-  await expectTexts(t, ["hello", "world"], "Ctrl Shift Z splits it again");
+  await expectTexts(t, ["hello", " world"], "Ctrl Shift Z splits it again");
 });
 
 scenario("Audit: Ctrl Z after Backspace joined two lines splits them again", async (t) => {
@@ -699,11 +732,61 @@ scenario("Audit: pasting several lines of plain text into the middle of a line",
   await lines(t, "start end");
   await caretAt(t, 0, 6);
   await t.key("ctrl+shift+v");
-  await sleep(400);
-  t.log(`after a plain paste of three lines: [${describe()}]`);
-  const all3 = texts().join("\n");
-  t.expect(all3.includes("AAA") && all3.includes("BBB") && all3.includes("CCC"), `every pasted line is there (have [${describe()}])`);
-  t.expect(all3.indexOf("start") < all3.indexOf("AAA") && all3.indexOf("CCC") < all3.indexOf("end"), `in order around the caret (have [${describe()}])`);
+  // Row 128.4: a line each; the first joins the words before the caret, the words after follow the last.
+  await expectTexts(t, ["start AAA", "BBB", "CCCend"], "a plain paste of three lines");
+  await expectCaret(t, 2, 3, "the caret after the last line pasted");
+});
+
+scenario("Audit: Ctrl V of plain lines makes a line each; one line goes in inline; Ctrl Z takes the paste back at once", async (t) => {
+  await copyText(t, "one\ntwo\nthree");
+  await freshParagraph(t);
+  await t.key("ctrl+v");
+  await expectTexts(t, ["one", "two", "three"], "three lines pasted");
+  await expectKinds(t, ["paragraph", "paragraph", "paragraph"], "plain lines");
+  await expectCaret(t, 2, 5, "the caret at the end of the last");
+  await t.key("ctrl+z");
+  await expectTexts(t, [""], "one Ctrl Z takes it all back");
+  await copyText(t, "solo words");
+  await caretAt(t, 0, 0);
+  await t.key("ctrl+v");
+  await expectTexts(t, ["solo words"], "a single line pasted inline");
+  await expectCaret(t, 0, 10, "the caret after it");
+});
+
+scenario("Audit: lines pasted into a list are an item each; into a code block they stay lines of the code", async (t) => {
+  await copyText(t, "beta\ngamma");
+  await freshParagraph(t);
+  await t.type("- alpha");
+  await expectKinds(t, ["list"], "a list");
+  await t.type("\n");
+  await t.key("ctrl+v");
+  await expectTexts(t, ["alpha|beta|gamma"], "an item for each pasted line");
+  await freshParagraph(t);
+  await t.type("```\n");
+  await t.waitFor(() => inCode() || null, 3000, "the caret in a code block");
+  await t.key("ctrl+v");
+  await t.waitFor(() => texts().includes("beta\ngamma") || null, 3000, `the code holds the lines (have [${describe()}])`);
+  t.expect(kinds().filter((kind) => kind === "code").length === 1 && !texts().includes("gamma"), `one code block, no line made of the paste (have [${describe()}])`);
+});
+
+scenario("Audit: right-click › Paste puts the clipboard in with no permission prompt, and the page keeps answering", async (t) => {
+  // Copied in the app itself: the clipboard's owner is this very window, the case that could block.
+  await copyText(t, "from the menu");
+  await lines(t, "start ");
+  await caretAt(t, 0, "end");
+  await t.rightClick(shells()[0]!.querySelector<HTMLElement>(".rt")!);
+  await t.waitFor(() => t.menu(), 2000, "the text menu");
+  await chooseEntry(t, "Paste");
+  await expectTexts(t, ["start from the menu"], "pasted from the menu");
+  // No WebKit permission dialog held the page: typing goes on at once.
+  await t.type("!");
+  await expectTexts(t, ["start from the menu!"], "the page still takes keys");
+  // Lines from the menu become lines, as with Ctrl V.
+  await copyText(t, "l1\nl2");
+  await caretAt(t, 0, "end");
+  await t.rightClick(shells()[0]!.querySelector<HTMLElement>(".rt")!);
+  await chooseEntry(t, "Paste as plain text");
+  await expectTexts(t, ["start from the menu!l1", "l2"], "plain lines from the menu");
 });
 
 scenario("Audit: Ctrl C on selected words copies just those words", async (t) => {
@@ -809,17 +892,43 @@ scenario("Audit: Ctrl Z right after a Markdown conversion gives back the typed m
   await t.waitFor(() => (kinds()[0] === "paragraph" && texts()[0] === "# ") || null, 2000, `the marker back as text (have [${describe()}])`);
 });
 
-scenario("Audit: the handle menu's Turn into heading, quote, list and text keep the words", async (t) => {
+/** The submenu's entries, top to bottom (the last menu open). */
+const subLabels = () => {
+  const pop = [...document.querySelectorAll<HTMLElement>(".pop")].filter(visible).at(-1);
+  return pop ? [...pop.querySelectorAll<HTMLElement>("[role^=menuitem]")].filter(visible).map((el) => (el.querySelector(".pop__label")?.textContent ?? el.textContent ?? "").trim()) : [];
+};
+
+scenario("Audit: the handle menu's Turn into › heading, quote, list and text keep the words", async (t) => {
   await lines(t, "shape shifter");
-  for (const [entry, kind] of [["Turn into heading", "heading"], ["Turn into quote", "quote"], ["Turn into list", "list"], ["Turn into text", "paragraph"]] as const) {
+  for (const [entry, kind] of [["Heading", "heading"], ["Quote", "quote"], ["List", "list"], ["Text", "paragraph"]] as const) {
     const block = shells()[0]!;
     await t.hover(block.querySelector(".rt")!);
     await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
     await t.waitFor(() => t.menu(), 2000, "the block menu");
+    await chooseEntry(t, "Turn into");
+    await t.waitFor(() => subLabels().includes(entry) || null, 2000, `Turn into › ${entry} (have ${subLabels().join(", ")})`);
     await chooseEntry(t, entry);
     await expectKinds(t, [kind], `Turn into › ${entry}`);
     await t.waitFor(() => texts()[0] === "shape shifter" || null, 2000, `the words kept after ${entry} (have [${describe()}])`);
   }
+});
+
+scenario("Audit: the handle menu and the right-click text menu show the same Turn into › entries in the same order", async (t) => {
+  await lines(t, "same words");
+  const block = shells()[0]!;
+  await t.hover(block.querySelector(".rt")!);
+  await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+  await chooseEntry(t, "Turn into");
+  await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the handle's Turn into ›");
+  const fromHandle = subLabels();
+  await t.escape(2);
+  await caretAt(t, 0, 2);
+  await t.rightClick(block.querySelector<HTMLElement>(".rt")!);
+  await t.waitFor(() => t.menu(), 2000, "the text menu");
+  await chooseEntry(t, "Turn into");
+  await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the text menu's Turn into ›");
+  t.equal(subLabels(), fromHandle, "one Turn into ›, same entries, same order");
+  await t.escape(2);
 });
 
 scenario("Audit: a three-item list turned into Text keeps every item's words", async (t) => {
@@ -829,7 +938,9 @@ scenario("Audit: a three-item list turned into Text keeps every item's words", a
   const block = shells()[0]!;
   await t.hover(block.querySelector(".rt")!);
   await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
-  await chooseEntry(t, "Turn into text");
+  await chooseEntry(t, "Turn into");
+  await t.waitFor(() => subLabels().includes("Text") || null, 2000, "Turn into › Text");
+  await chooseEntry(t, "Text");
   await sleep(300);
   const joined = texts().join(" ");
   t.log(`list → text: [${describe()}]`);
@@ -857,7 +968,6 @@ const SLASH_KINDS: [string, string][] = [
   ["contents", "contents"],
   ["cover", "cover"],
   ["graph", "graph"],
-  ["analytics", "analytics"],
 ];
 
 for (const [query, kind] of SLASH_KINDS) {
@@ -963,7 +1073,8 @@ scenario("Audit: Enter in the middle of a list item splits it at the caret", asy
   for (let i = 0; i < 5; i++) await t.key("Right");
   await t.key("Return");
   await t.waitFor(() => items().length === 2 || null, 2000, "two items");
-  t.equal(items().map((el) => el.textContent), ["hello", "world"], "the item split at the caret");
+  // The space at the split is kept (row 128.2), at the start of the new item.
+  t.equal(items().map((el) => (el.textContent ?? "").replace(/\u00a0/g, " ")), ["hello", " world"], "the item split at the caret");
 });
 
 scenario("Audit: Backspace at the start of a list item with words turns it into a line, splitting the list", async (t) => {
@@ -1242,6 +1353,35 @@ async function closeAllNotes(t: T): Promise<void> {
   await sleep(400);
 }
 
+scenario("Audit: with many notes open each tab keeps a readable width, the bar scrolls (the wheel too) and the tab in front is in view", async (t) => {
+  await closeAllNotes(t);
+  for (let i = 1; i <= 14; i++) {
+    await freshParagraph(t);
+    await t.type(`many ${i}`);
+  }
+  await t.waitFor(() => tabNames().length >= 14 || null, 6000, `14 tabs (have ${tabNames().length})`);
+  await sleep(300);
+  const bar = document.querySelector<HTMLElement>("#tabs")!;
+  const widths = [...bar.querySelectorAll<HTMLElement>(".tab")].map((tab) => Math.round(tab.getBoundingClientRect().width));
+  t.log(`tab widths: ${widths.join(", ")}; bar ${bar.clientWidth} of ${bar.scrollWidth}`);
+  t.expect(widths.every((w) => w >= 88), `no tab squeezed below ~90 px (widths ${widths.join(", ")})`);
+  t.expect(bar.scrollWidth > bar.clientWidth, "the bar scrolls sideways");
+  const inView = () => {
+    const front = bar.querySelector<HTMLElement>(".tab--on")!.getBoundingClientRect();
+    const box = bar.getBoundingClientRect();
+    return front.left >= box.left - 1 && front.right <= box.right + 1;
+  };
+  t.expect(inView(), "the tab in front (the newest) is in view");
+  // Ctrl 1: the first note to the front, its tab scrolled into view.
+  await t.key("ctrl+1");
+  await t.waitFor(() => (frontTab() === tabNames()[0] && inView()) || null, 2000, `the first tab in front and in view (scroll ${bar.scrollLeft})`);
+  const before = bar.scrollLeft;
+  await t.click(bar.querySelector<HTMLElement>(".tab:nth-child(3)")!, { button: "wheelDown" });
+  await t.click(bar.querySelector<HTMLElement>(".tab:nth-child(3)")!, { button: "wheelDown" });
+  await t.waitFor(() => bar.scrollLeft > before || null, 2000, `the wheel scrolled the tabs (scroll ${bar.scrollLeft}, was ${before})`);
+  await closeAllNotes(t);
+});
+
 scenario("Audit: three notes, the middle tab closed: tabs, explorer and the page stay in step", async (t) => {
   await closeAllNotes(t);
   for (const name of ["Sync A", "Sync B", "Sync C"]) {
@@ -1317,8 +1457,9 @@ scenario("Audit: a page deleted while in front: another page is shown and marked
   await t.click([Math.round(window.innerWidth / 2), window.innerHeight - 6]);
   await t.key("ctrl+z");
   await t.waitFor(() => pageRows().includes("Doomed page") || null, 3000, "Ctrl Z brings it back");
-  await sleep(200);
-  t.log(`after undo: in front "${currentRow()}", sheet has doomed words ${document.querySelector(".sheet")?.textContent?.includes("doomed words")}`);
+  // Row 128.3: the page brought back is the one in front, shown and marked.
+  await t.waitFor(() => currentRow() === "Doomed page" || null, 3000, `the restored page marked in the explorer (marked "${currentRow()}")`);
+  await t.waitFor(() => document.querySelector(".sheet")?.textContent?.includes("doomed words") || null, 3000, "the restored page on the sheet");
   inStep(t, "after Ctrl Z");
 });
 
@@ -1392,6 +1533,19 @@ scenario("Audit: a saved note moves from Open notes to its vault folder, and its
   const inFolder = () => all<HTMLElement>(".vault__row--note").find((el) => el.textContent?.includes("audit-saved") && el.matches(".vault__row--invault, :not([data-session])"));
   await t.waitFor(() => inFolder() ?? null, 4000, "the note listed as the vault's file");
   t.log(`the saved note's rows: ${all<HTMLElement>(".vault__row--note").filter((el) => el.textContent?.includes("audit-saved")).map((el) => el.className).join(" | ")}`);
+});
+
+scenario("Audit: a note another program writes into the vault folder is listed within about a second, with no focus change", async (t) => {
+  const has = (name: string) => all(".vault__row").some((row) => row.textContent?.includes(name));
+  // The explorer has drawn the vault (its root is watched from then on).
+  await t.waitFor(() => all(".vault__row").length > 0 || null, 4000, "the vault listed");
+  await sleep(500);
+  const start = performance.now();
+  await t.writeFile("~/Noter/live-watch.md", "# Live\n\nwords\n");
+  await t.waitFor(() => has("live-watch") || null, 2500, "the new file listed by the watch alone");
+  t.log(`listed after ${Math.round(performance.now() - start)} ms`);
+  await t.writeFile("~/Noter/Live folder/inside.md", "# Inside\n");
+  await t.waitFor(() => has("Live folder") || null, 2500, "a new folder listed too");
 });
 
 scenario("Audit: a note written to the vault folder on disk shows up in the explorer, and one deleted goes", async (t) => {

@@ -9,7 +9,6 @@ import { escapeHtml, sanitizeHtml } from "./richtext";
 import { highlightCodeHtml } from "./codehighlight";
 import { renderSequence } from "./sequence";
 import { graphSvg } from "./graphsvg";
-import { analyticsMarkup } from "./analyticsblock";
 import { cardDone, columnCards, subtaskProgress } from "./kanban";
 import type {
   BaseBlock,
@@ -57,7 +56,12 @@ function listMarkup(block: ListBlock): string {
   const out: string[] = [];
   let depth = 0;
 
-  const openList = () => out.push(`<${tag}${depth === 0 ? className : ""}>`);
+  // The id names the outermost list only (a nested one opens while depth is still 0, so it cannot go by depth).
+  let named = false;
+  const openList = () => {
+    out.push(`<${tag}${depth === 0 ? className : ""}${named ? "" : ` id="${block.id}"`}>`);
+    named = true;
+  };
   const closeList = () => out.push(`</${tag}>`);
 
   const itemMarkup = (item: ListItem): string => {
@@ -105,7 +109,7 @@ function tableMarkup(block: TableBlock): string {
     .map((row) => `<tr>${row.cells.map((cell) => `<td>${inline(cell.html)}</td>`).join("")}</tr>`)
     .join("");
   return (
-    `<div class="noter-table noter-table--${block.style}">` +
+    `<div class="noter-table noter-table--${block.style}" id="${block.id}">` +
     `<table>${head}<tbody>${rows}</tbody></table></div>`
   );
 }
@@ -384,7 +388,7 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
     }
     case "paragraph": {
       const html = inline(block.html);
-      return html ? `<p>${html}</p>` : "";
+      return html ? `<p id="${block.id}">${html}</p>` : "";
     }
     case "list":
       return listMarkup(block);
@@ -392,7 +396,7 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return tableMarkup(block);
     case "quote":
       return (
-        `<blockquote>${inline(block.html)}` +
+        `<blockquote id="${block.id}">${inline(block.html)}` +
         (block.cite ? `<cite>${escapeHtml(block.cite)}</cite>` : "") +
         `</blockquote>`
       );
@@ -409,7 +413,7 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
         }
       }
       return (
-        `<pre${block.language ? ` data-lang="${escapeHtml(block.language)}"` : ""}>` +
+        `<pre id="${escapeHtml(block.id)}"${block.language ? ` data-lang="${escapeHtml(block.language)}"` : ""}>` +
         `<code>${highlightCodeHtml(block.text, block.language)}</code></pre>`
       );
     case "divider":
@@ -446,8 +450,6 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return canvasMarkup(block);
     case "graph":
       return graphMarkup(block, context);
-    case "analytics":
-      return analyticsMarkup(block, context?.doc);
     case "board":
       return boardMarkup(block);
   }

@@ -11,6 +11,9 @@ export default {
   scripts: {
     // Builds native/noter_native.node when Rust is installed (scripts/build-native.ts).
     preBuild: "scripts/build-native.ts",
+    // The views' scripts in ASCII, so WebKit keeps their text in one byte a
+    // character instead of two (23 MB less for the main view; scripts/ascii-views.ts).
+    postBuild: "scripts/ascii-views.ts",
   },
   build: {
     // Release builds (`--env=canary|stable`) also write update artifacts;
@@ -65,7 +68,6 @@ export default {
       // the UX audit's stay in the repository (scripts/doc-screenshots.ts).
       ...docScreenshotCopies(import.meta.dir),
       "src/mainview/docs.css": "views/mainview/docs.css",
-      "src/mainview/analytics.css": "views/mainview/analytics.css",
       "src/mainview/icon.png": "views/mainview/icon.png",
       // Mermaid's own prebuilt bundle, loaded only when a Mermaid code
       // block is shown (mermaidview.ts), so the main bundle stays small.

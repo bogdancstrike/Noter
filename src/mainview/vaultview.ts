@@ -166,6 +166,53 @@ export function paintVault(host: HTMLElement): void {
   if (!fetching && Date.now() - fetchedAt > STALE_MS) void refresh();
 }
 
+/** Called whenever the explorer draws (vaultwatch.ts follows the folders it shows). */
+let onRendered: () => void = () => {};
+
+export function setVaultRenderedHook(hook: () => void): void {
+  onRendered = hook;
+}
+
+const sizes = new WeakMap<VaultListing, number>();
+
+/** How many files and folders a listing holds (counted once per listing). */
+function listingSize(of: VaultListing): number {
+  let size = sizes.get(of);
+  if (size === undefined) {
+    size = 0;
+    const stack = [...of.tree];
+    while (stack.length) {
+      const node = stack.pop()!;
+      size += 1;
+      if (node.children) for (const child of node.children) stack.push(child);
+    }
+    sizes.set(of, size);
+  }
+  return size;
+}
+
+/**
+ * The folders the explorer shows: the vault's root and every open folder
+ * under it (an open folder inside a closed one is not shown). Null when
+ * there is nothing listed, or when the vault holds more than `limit`
+ * files and folders: so big a vault is not watched, the window's focus
+ * refreshes it instead.
+ */
+export function shownVaultFolders(limit: number): string[] | null {
+  if (!listing?.exists || !listing.root) return null;
+  if (listingSize(listing) > limit) return null;
+  const folders = [listing.root];
+  const walk = (nodes: VaultNode[]) => {
+    for (const node of nodes) {
+      if (node.kind !== "folder" || !open.has(node.path)) continue;
+      folders.push(node.path);
+      if (node.children) walk(node.children);
+    }
+  };
+  walk(listing.tree);
+  return folders;
+}
+
 /** Forces a fresh listing, e.g. after saving a note into the vault. */
 export function refreshVault(): Promise<void> {
   fetchedAt = 0;
@@ -254,6 +301,7 @@ function nodeMatches(node: VaultNode): boolean {
 }
 
 function render(host: HTMLElement): void {
+  onRendered();
   // The open notes' own scroll, as the old group had it: the new one starts there, not at the top.
   const oldGroup = host.querySelector<HTMLElement>(".explorer__open");
   if (oldGroup) openScroll = oldGroup.scrollTop;

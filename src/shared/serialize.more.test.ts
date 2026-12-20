@@ -11,6 +11,7 @@ import {
   normalizeDoc,
   normalizeProject,
   normalizeSequence,
+  toHtml,
   toJson,
   toSvg,
 } from "./serialize";
@@ -64,6 +65,18 @@ describe("reading saved notes, more", () => {
     const blocks = doc.pages[0]!.blocks;
     expect(blocks.map((b) => b.kind)).toEqual(["heading", "paragraph"]);
     expect(blocks[0]!.kind === "heading" && blocks[0]!.level).toBe(2);
+  });
+  test("an old note's analytics block (a kind Noter no longer has) is dropped, and the note still saves and reads", () => {
+    const old = {
+      version: 3,
+      title: "Old",
+      pages: [{ id: "pgA", title: "Stats", blocks: [{ kind: "paragraph", id: "p1", html: "before" }, { kind: "analytics", id: "anl1", scope: "note", section: "overview", caption: "" }, { kind: "paragraph", id: "p2", html: "after" }] }],
+    };
+    const html = `<html><body><script type="application/json" id="${DOC_SCRIPT_ID}">${JSON.stringify(old)}</script></body></html>`;
+    const doc = fromHtml(html)!;
+    expect(doc.pages[0]!.blocks.map((b) => b.kind)).toEqual(["paragraph", "paragraph"]);
+    expect(toJson(doc)).not.toContain("analytics");
+    expect(fromHtml(toHtml(doc))!.pages[0]!.blocks).toHaveLength(2);
   });
 });
 

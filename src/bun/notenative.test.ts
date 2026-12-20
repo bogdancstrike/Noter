@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildNative } from "../../scripts/build-native";
 import { corrupt, prefixes } from "../../test/helpers/nativediff";
-import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/sitecorpus";
+import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/notecorpus";
 import { BASE_OPS, BASE_SCOPES, BASE_VIEWS } from "../shared/bases";
 import { CANVAS_APPSTATE_KEYS } from "../shared/canvas";
 import { emptyDiagram, makeCaption, makeEntity, makeLegend, makeLink, makeNode, makeZone, endpointOn } from "../shared/diagram";
@@ -149,6 +149,29 @@ describe("the native note reader", () => {
     expect(result.differences).toEqual([]);
     // Only the bare texts that are not an object, which the script finds no document in.
     expect(result.declined).toBe(3);
+  });
+
+  maybe("drops an analytics block (a kind Noter no longer has) from an old note, alike", () => {
+    const old = {
+      version: 3,
+      title: "Old",
+      pages: [
+        {
+          id: "pgA",
+          title: "Stats",
+          blocks: [
+            { kind: "paragraph", id: "p1", html: "before" },
+            { kind: "analytics", id: "anl1", scope: "vault", section: "health", caption: "Health" },
+            { kind: "paragraph", id: "p2", html: "after" },
+          ],
+        },
+      ],
+    };
+    const text = asNoteText(old);
+    expect(tally([text, JSON.stringify(old)]).differences).toEqual([]);
+    const native = readNoteText(text)!;
+    expect(native.pages[0]!.blocks.map((block) => block.id)).toEqual(["p1", "p2"]);
+    expect(fromHtml(text)!.pages[0]!.blocks.map((block) => block.id)).toEqual(["p1", "p2"]);
   });
 
   maybe("finds the document as the script's pattern does", () => {

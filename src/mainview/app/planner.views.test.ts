@@ -525,3 +525,13 @@ describe("helpers the shell calls", () => {
     expect(names().length).toBe(7);
   });
 });
+
+describe("the task sheet's cells", () => {
+  test("a value is in a span that can end in an ellipsis, and the whole value shows on hover", () => {
+    const cell = $(`.pl-row[data-task="${id("Design")}"] .pl-cell[data-field="start"]`);
+    const text = cell.querySelector(".pl-cell__text")!;
+    expect(text.textContent).toBe(cell.textContent);
+    expect(text.textContent!.length).toBeGreaterThan(0);
+    expect(cell.title).toBe(text.textContent);
+  });
+});

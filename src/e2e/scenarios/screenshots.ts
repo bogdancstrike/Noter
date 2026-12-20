@@ -145,10 +145,6 @@ async function clean(t: T): Promise<void> {
   await closePopups(t);
   if (all(".set__tab").length) await t.key("ctrl+comma");
   if (all(".docs__chapters").length) await t.key("shift+F1");
-  if (all(".an__tabs").length) {
-    const close = all<HTMLElement>("button[aria-label^='Close'], button").find((el) => el.closest(".an, [aria-label=Analytics]") && /close/i.test(`${el.getAttribute("aria-label") ?? ""} ${el.title} ${el.textContent}`));
-    if (close) await t.click(close);
-  }
   for (let i = 0; i < 4 && all(".pane").length > 1; i++) {
     await t.key("ctrl+alt+w");
     await sleep(350);
@@ -263,7 +259,7 @@ scenario("Screenshots: selection, knowledge graph and reveal", async (t) => {
   }
   await t.waitFor(() => all(".selbar__count")[0], 3000, "the selection bar");
   await snap(t, "flow-1-selection", 300);
-  await t.click(await t.waitFor(".selbar [data-action='analytics.knowledge-graph']", 2000));
+  await t.click(await t.waitFor(".selbar [data-action='graph.from-these']", 2000));
   const findBox = await t.waitFor(".graph__find", 8000);
   await sleep(2500);
   await snap(t, "flow-2-graph", 300);
@@ -307,25 +303,52 @@ scenario("Screenshots: knowledge graph", async (t) => {
   await clean(t);
 });
 
-/* ------------------------------------------------------------------ *
- * Analytics, bases, boards, plans
- * ------------------------------------------------------------------ */
-
-scenario("Screenshots: analytics", async (t) => {
+scenario("Screenshots: knowledge base (what pages say)", async (t) => {
+  await setTheme(t, "light");
   await demoNote(t);
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
+  // A page's foot: what links here, the notes that name it without a link (Link it), related pages and their shared words.
+  await openPage(t, "Checkout HLD");
+  const foot = await t.waitFor(() => all("#doc .links__related .links__row")[0]?.closest(".links") ?? null, 12000, "related pages at the page's foot").catch(() => null);
+  const links = (foot as Element | null) ?? all("#doc .links")[0];
+  if (links) {
+    // Unlinked mentions opened (each with Link it), then the view from there down to Related pages.
+    const unlinked = byText("#doc .links button, #doc .links summary", /Unlinked mentions/i)();
+    if (unlinked) {
+      await t.click(unlinked);
+      await sleep(500);
+      scrollDocTo(unlinked, 90);
+    } else scrollDocTo(links, 120);
+    await snap(t, "kb-page-foot", 900);
+  }
+  // The vault graph with the lines drawn from what pages say: unlinked mentions (dotted), related by content (dashed).
+  await t.key("ctrl+g");
+  await t.waitFor(".graph__canvas", 8000);
+  const vault = byText(".graph button, button", "Vault")();
+  if (vault) await t.click(vault);
   await sleep(1500);
-  await snap(t, "analytics-overview", 300);
-  for (const [tab, name] of [["Activity", "analytics-activity"], ["Network", "analytics-network"], ["Health", "analytics-health"]] as const) {
-    const button = byText(".an__tabs [role=tab]", new RegExp(tab))();
-    if (!button) continue;
-    await t.click(button);
-    await sleep(1000);
-    await snap(t, name, 300);
+  const display = byText(".graph__bar button", /^\s*Display\s*$/)();
+  if (display) {
+    await t.click(display);
+    const label = (text: string) => all("#graph-display label.graph__field").find((el) => el.textContent?.trim() === text) as HTMLLabelElement | undefined;
+    for (const name of ["Unlinked mentions", "Related by content"]) {
+      const box = label(name);
+      if (box && box.querySelector<HTMLInputElement>("input")?.checked !== true) await t.click(box);
+      await sleep(300);
+    }
+    await sleep(2500);
+    await snap(t, "kb-graph-relations", 400);
+    // Off again, so the other pictures keep the default graph.
+    for (const name of ["Unlinked mentions", "Related by content"]) {
+      const box = label(name);
+      if (box && box.querySelector<HTMLInputElement>("input")?.checked === true) await t.click(box);
+    }
   }
   await clean(t);
 });
+
+/* ------------------------------------------------------------------ *
+ * Bases, boards, plans
+ * ------------------------------------------------------------------ */
 
 scenario("Screenshots: properties and bases", async (t) => {
   await demoNote(t);
@@ -434,11 +457,35 @@ scenario("Screenshots: split view", async (t) => {
   const lld = pageRow("Checkout LLD")();
   if (lld) await t.click(lld);
   await snap(t, "split-view", 1200);
+  // Right-click a pane's header: the pane's own menu (Close pane, maximise, move…).
+  const head = all(".pane__head")[1] ?? all(".pane__head")[0];
+  if (head) {
+    const r = head.getBoundingClientRect();
+    await t.click([Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)], { button: "right" });
+    if (await t.waitFor(() => t.menu(), 2000).catch(() => null)) await snap(t, "split-pane-menu", 400);
+    await t.escape(1);
+  }
   await clean(t);
   await command(t, "Split view", "Split view…");
   await t.waitFor(".tiling__hint", 3000);
   await snap(t, "split-picker", 400);
   await clean(t);
+});
+
+scenario("Screenshots: hero (an ADR being written, with review comments)", async (t) => {
+  await setTheme(t, "light");
+  await demoNote(t);
+  await openPage(t, "ADR-004: Card vault through the provider");
+  const toggle = all(".sheet__comments")[0];
+  if (toggle && toggle.getAttribute("aria-pressed") !== "true") await t.click(toggle);
+  await t.waitFor(() => document.querySelector(".cmt-card"), 4000, "the ADR's review threads");
+  await t.waitFor(() => document.querySelector("#doc .mmd svg"), 6000, "the card-flow diagram drawn");
+  // From "Context" down: the commented paragraphs and the drawn card flow in one view.
+  const context = all("#doc [data-block]").find((block) => /^\s*Context\s*$/.test(block.textContent ?? ""));
+  if (context) scrollDocTo(context, 24);
+  await snap(t, "hero", 900);
+  const open = all(".sheet__comments")[0];
+  if (open && open.getAttribute("aria-pressed") === "true") await t.click(open);
 });
 
 scenario("Screenshots: review comments", async (t) => {
@@ -548,7 +595,7 @@ scenario("Screenshots: new page menu and template gallery", async (t) => {
 });
 
 /* ------------------------------------------------------------------ *
- * Settings, export, publish, documentation
+ * Settings, export, documentation
  * ------------------------------------------------------------------ */
 
 scenario("Screenshots: settings", async (t) => {
@@ -571,15 +618,11 @@ scenario("Screenshots: settings", async (t) => {
   await clean(t);
 });
 
-scenario("Screenshots: export and publish dialogs", async (t) => {
+scenario("Screenshots: export dialog", async (t) => {
   await demoNote(t);
   await command(t, "Export with a preset", "Export with a preset");
   await t.waitFor("dialog[open], .modal", 4000);
   await snap(t, "export-dialog", 800);
-  await clean(t);
-  await command(t, "Publish this note as a static site", "Publish this note");
-  await t.waitFor("dialog[open], .modal", 4000);
-  await snap(t, "publish-dialog", 800);
   await clean(t);
 });
 
@@ -675,11 +718,6 @@ scenario("Screenshots: dark theme", async (t) => {
   await t.waitFor(".graph__canvas", 6000);
   await sleep(2500);
   await snap(t, "dark-graph", 300);
-  await clean(t);
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
-  await sleep(1500);
-  await snap(t, "dark-analytics", 300);
   await clean(t);
   await openPage(t, "Checkout HLD");
   await t.click(await t.waitFor(byText("#doc button", /Edit diagram/), 4000, "Edit diagram"));

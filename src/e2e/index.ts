@@ -7,6 +7,7 @@ import { runAll } from "./harness";
 import "./scenarios/smoke";
 import "./scenarios/markdown";
 import "./scenarios/uitour";
+import "./scenarios/uiaudit";
 import "./scenarios/platform";
 import "./scenarios/rows-features";
 import "./scenarios/rows-explorer";

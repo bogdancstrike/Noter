@@ -15,6 +15,7 @@
  * them from the sim each time rather than keeping them.
  */
 import { DEFAULT_FORCES, ForceSim, prepareLinks, startPositions, type ForceParams, type SimLink, type SimOptions, type Simulation } from "./forcesim";
+import { isAppPage } from "./viewurl";
 
 /** The file's name, beside the view's index.html (and in native/ in the source tree). */
 export const FORCE_WASM_FILE = "forcesim.wasm";
@@ -48,8 +49,8 @@ export function loadForceWasm(bytes?: BufferSource): Promise<boolean> {
       if (typeof WebAssembly !== "object") return false;
       let source = bytes;
       if (!source) {
-        // Only inside the app (views://): a test's page (http://localhost/) has nothing to fetch.
-        if (typeof fetch !== "function" || typeof location === "undefined" || location.protocol !== "views:") return false;
+        // Only inside the app (views://, or the Tauri app's own origin): a test's page (http://localhost/) has nothing to fetch.
+        if (typeof fetch !== "function" || typeof location === "undefined" || !isAppPage()) return false;
         const response = await fetch(new URL(FORCE_WASM_FILE, location.href).href);
         if (!response.ok) return false;
         source = await response.arrayBuffer();

@@ -1,0 +1,204 @@
+/**
+ * RPC parity: one request sent to the TypeScript handler (bun/index.ts,
+ * loaded with the Electrobun fakes) and to the Rust one (native/src/rpc,
+ * through the native module's `RpcBackend`), each on its own throwaway
+ * home seeded with the same files; the answers, what each asked of the
+ * window and the panels, and the files each left behind must match.
+ * See docs/TAURI-MIGRATION.md › "Parity tests" for how to add a case.
+ *
+ *   const p = await parity((home) => writeFileSync(join(home, "a.noter.html"), …));
+ *   await p.check("openFile", { path: "~/a.noter.html" });
+ *
+ * Paths: write `~` for the home folder in params and panel answers; it
+ * becomes each side's own home, and each side's home becomes `~` again in
+ * what is compared.
+ */
+import { expect } from "bun:test";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { buildNative } from "../../scripts/build-native";
+import { native } from "../../src/bun/native";
+import { after, before } from "../../src/shared/rpcshims";
+import { realBun } from "../fakes/backend";
+import { dialogs, windowCalls, type CapturedRPC } from "../fakes/electrobun-bun";
+
+/** The Rust back end as the native module exports it (native/src/rpc/node.rs). */
+export interface RustBackend {
+  dispatch(method: string, params: string): string;
+  queueOpen(paths: string[]): void;
+  queueMessage(button: number): void;
+  takeHostCalls(): string;
+}
+
+interface RpcNative {
+  RpcBackend: new (config: string, scheme: string, nativeFrame: boolean) => RustBackend;
+  rpcPorted(): string[];
+  rpcConstants(): string;
+}
+
+const built = buildNative(() => {});
+
+/** The native module with the RPC back end, or null (no Rust here, or an older module). */
+export function rpcNative(): RpcNative | null {
+  const found = built ? (native() as Partial<RpcNative> | null) : null;
+  return found?.RpcBackend && found.rpcPorted ? (found as RpcNative) : null;
+}
+
+export interface CheckOptions {
+  /** Answers for the Open panels the request shows, oldest first (`[]`: cancelled). */
+  open?: string[][];
+  /** Answers for the questions it asks (the button's index). */
+  message?: number[];
+  /** Leave `mtime` fields out of the comparison (files written during the test differ in time between the two homes). */
+  ignoreMtime?: boolean;
+  /** Fields to leave out of the answers, wherever they are (e.g. `stamp`). */
+  ignore?: string[];
+}
+
+export interface Outcome {
+  answer: unknown;
+  host: unknown[];
+}
+
+/** Every string in `value` with `from` swapped for `to` where it starts a path. */
+function swapHome(value: unknown, from: string, to: string): unknown {
+  if (typeof value === "string") {
+    if (value === from) return to;
+    return value.split(`${from}/`).join(`${to}/`);
+  }
+  if (Array.isArray(value)) return value.map((item) => swapHome(item, from, to));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, swapHome(item, from, to)]));
+  return value;
+}
+
+/** `~` in a test's params made into this side's home. */
+function materialize(value: unknown, home: string): unknown {
+  if (typeof value === "string") return value === "~" ? home : value.startsWith("~/") ? home + value.slice(1) : value;
+  if (Array.isArray(value)) return value.map((item) => materialize(item, home));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, materialize(item, home)]));
+  return value;
+}
+
+/** A saved note's "saved at" minute, which two writes a moment apart may not share. */
+const STAMP = /\d{4}-\d\d-\d\d \d\d:\d\d/g;
+
+function strip(value: unknown, keys: string[]): unknown {
+  if (Array.isArray(value)) return value.map((item) => strip(item, keys));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)).map(([key, item]) => [key, strip(item, keys)]));
+  return value;
+}
+
+/** Every file under a home (caches aside) with its text, home swapped for `~`. */
+export function snapshot(home: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const visit = (dir: string) => {
+    for (const name of readdirSync(dir).sort()) {
+      const full = join(dir, name);
+      const rel = relative(home, full);
+      if (rel === ".cache" || rel === ".config" || rel === ".local") continue;
+      const info = lstatSync(full, { throwIfNoEntry: false });
+      if (!info) continue;
+      if (info.isSymbolicLink()) out[rel] = `-> ${readlinkSync(full).split(home).join("~")}`;
+      else if (info.isDirectory()) {
+        out[`${rel}/`] = "";
+        visit(full);
+      } else out[rel] = readFileSync(full, "utf8").split(home).join("~").replace(STAMP, "<saved>");
+    }
+  };
+  visit(home);
+  return out;
+}
+
+export interface Parity {
+  tsHome: string;
+  rustHome: string;
+  ts: CapturedRPC;
+  rust: RustBackend;
+  /** Requests that went through `check` (the coverage report lists the ported ones that never did). */
+  checked: Set<string>;
+  /** Sends one request to both, expects the same answer, host calls and files; returns the TypeScript side's (home as `~`). */
+  check(method: string, params?: unknown, options?: CheckOptions): Promise<Outcome>;
+  /** Each side's answer, without comparing (for answers that legitimately differ, e.g. a stamp). */
+  both(method: string, params?: unknown, options?: CheckOptions): Promise<{ ts: Outcome; rust: Outcome }>;
+  /** Writes the same files into both homes (after start, e.g. a note made between two requests). */
+  seed(write: (home: string) => void): void;
+}
+
+/**
+ * Seeds both homes with `seed`, then starts both back ends (the
+ * TypeScript one reads ~/Noter/preferences.json as it loads, so the seed
+ * comes first). Call once per test file, before anything imports bun/files.ts.
+ */
+export async function parity(seed: (home: string) => void = () => {}): Promise<Parity> {
+  const rpcModule = rpcNative();
+  if (!rpcModule) throw new Error("the native module with the RPC back end is not built (bun scripts/build-native.ts)");
+  const tsHome = homedir();
+  const rustHome = mkdtempSync(join(tmpdir(), "noter-parity-rust-"));
+  for (const home of [tsHome, rustHome]) {
+    mkdirSync(home, { recursive: true });
+    seed(home);
+  }
+  const ts = await realBun();
+  // As bun/index.ts decides it.
+  const nativeFrame = process.platform === "linux" && process.env.NOTER_FRAME !== "app" && !process.env.NOTER_E2E;
+  const rust = new rpcModule.RpcBackend(JSON.stringify({ home: rustHome, argv: process.argv, cwd: process.cwd() }), "light", nativeFrame);
+  const checked = new Set<string>();
+
+  async function runTs(method: string, params: unknown, options: CheckOptions): Promise<Outcome> {
+    dialogs.reset();
+    const firstWindowCall = windowCalls.length;
+    for (const answer of options.open ?? []) dialogs.open.push(materialize(answer, tsHome) as string[]);
+    dialogs.message.push(...(options.message ?? []));
+    const handler = (ts.handlers.requests as Record<string, (p: unknown) => unknown>)[method];
+    if (!handler) throw new Error(`no TypeScript handler for ${method}`);
+    // Through JSON both ways, as the RPC carries them.
+    const answer = JSON.parse(JSON.stringify((await handler(JSON.parse(JSON.stringify(materialize(params, tsHome))))) ?? null));
+    const host = [
+      ...dialogs.calls.map((entry) => ({ method: entry.kind === "open" ? "openFileDialog" : "showMessageBox", args: entry.options })),
+      ...windowCalls.slice(firstWindowCall).map((entry) => ({ method: entry.method, args: entry.args.length === 1 ? entry.args[0] : entry.args.length ? entry.args : null })),
+    ];
+    return swapHome({ answer, host }, tsHome, "~") as Outcome;
+  }
+
+  function runRust(method: string, params: unknown, options: CheckOptions): Outcome {
+    rust.takeHostCalls();
+    for (const answer of options.open ?? []) rust.queueOpen(materialize(answer, rustHome) as string[]);
+    for (const button of options.message ?? []) rust.queueMessage(button);
+    const sent = before(method, JSON.parse(JSON.stringify(materialize(params, rustHome))));
+    const envelope = JSON.parse(rust.dispatch(method, JSON.stringify(sent))) as { ok: boolean; value?: unknown; error?: string };
+    if (!envelope.ok) throw new Error(`Rust ${method}: ${envelope.error}`);
+    const answer = after(method, envelope.value);
+    const host = JSON.parse(rust.takeHostCalls()) as { method: string; args: unknown }[];
+    // Electrobun's fake answers an empty panel with [""]; both mean "cancelled".
+    return swapHome({ answer, host }, rustHome, "~") as Outcome;
+  }
+
+  async function both(method: string, params: unknown = {}, options: CheckOptions = {}) {
+    checked.add(method);
+    const tsOut = await runTs(method, params, options);
+    const rustOut = runRust(method, params, options);
+    return { ts: tsOut, rust: rustOut };
+  }
+
+  return {
+    tsHome,
+    rustHome,
+    ts,
+    rust,
+    checked,
+    both,
+    seed(write) {
+      write(tsHome);
+      write(rustHome);
+    },
+    async check(method, params = {}, options = {}) {
+      const { ts: tsOut, rust: rustOut } = await both(method, params, options);
+      const keys = [...(options.ignore ?? []), ...(options.ignoreMtime ? ["mtime"] : [])];
+      expect(strip(rustOut.answer, keys)).toEqual(strip(tsOut.answer, keys) as never);
+      expect(rustOut.host).toEqual(tsOut.host as never);
+      expect(snapshot(rustHome)).toEqual(snapshot(tsHome));
+      return tsOut;
+    },
+  };
+}

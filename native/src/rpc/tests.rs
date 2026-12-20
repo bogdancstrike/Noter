@@ -1,0 +1,141 @@
+//! The dispatch and the handlers on a throwaway home. The byte-for-byte
+//! comparison with the TypeScript handlers is src/bun/rpcparity.test.ts.
+
+use super::*;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+struct Home {
+    dir: String,
+}
+
+impl Home {
+    fn new(tag: &str) -> Home {
+        let dir = std::env::temp_dir().join(format!("noter-rpc-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Home { dir: dir.to_string_lossy().into_owned() }
+    }
+    fn backend(&self) -> (Backend, Arc<RecordingHost>) {
+        let host = Arc::new(RecordingHost::new("light", true));
+        let config = Config { home: self.dir.clone(), cwd: self.dir.clone(), user_name: "ada".into(), argv: vec![] };
+        (Backend::new(config, Box::new(host.clone())), host)
+    }
+    fn path(&self, rel: &str) -> String {
+        format!("{}/{rel}", self.dir)
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn call(b: &Backend, method: &str, params: Value) -> Value {
+    serde_json::from_str(&b.dispatch(method, &params.to_string()).unwrap()).unwrap()
+}
+
+const NOTE: &str = r#"<!doctype html><html><body><script type="application/json" id="noter-document">{"version":2,"title":"Alpha","pages":[{"id":"p1","title":"One","blocks":[]}]}</script></body></html>"#;
+
+#[test]
+fn a_request_not_ported_says_so() {
+    let home = Home::new("np");
+    let (b, _) = home.backend();
+    assert_eq!(b.dispatch("workspaceGraph", "{}"), Err(RpcError::NotPorted("workspaceGraph".into())));
+    let envelope: Value = serde_json::from_str(&b.dispatch_envelope("workspaceGraph", "{}")).unwrap();
+    assert_eq!(envelope["notPorted"], true);
+    assert!(matches!(b.dispatch("setTitle", "{not json"), Err(RpcError::BadParams(_))));
+}
+
+#[test]
+fn settings_are_kept_and_written_back() {
+    let home = Home::new("settings");
+    let (b, _) = home.backend();
+    let first = call(&b, "settings", json!({}));
+    assert_eq!(first["settings"]["vaultFolder"], home.path("Noter"));
+    assert_eq!(first["system"], "light");
+    let changed = call(&b, "updateSettings", json!({ "theme": "dark", "uiZoom": 1.234 }));
+    assert_eq!(changed["settings"]["theme"], "dark");
+    assert_eq!(changed["settings"]["uiZoom"], 1.23);
+    // A second back end reads what the first wrote.
+    let (again, _) = home.backend();
+    assert_eq!(call(&again, "settings", json!({}))["settings"]["theme"], "dark");
+    assert_eq!(call(&again, "fileInfo", json!({})), json!({ "recent": [], "firstRun": true }));
+}
+
+#[test]
+fn a_note_opens_saves_and_is_remembered() {
+    let home = Home::new("open");
+    let (b, host) = home.backend();
+    std::fs::write(home.path("a.noter.html"), NOTE).unwrap();
+    let opened = call(&b, "openFile", json!({ "path": "a.noter.html" }));
+    assert_eq!(opened["cancelled"], false);
+    assert_eq!(opened["path"], home.path("a.noter.html"));
+    assert_eq!(opened["doc"]["title"], "Alpha");
+    assert_eq!(opened["message"], "Opened a.noter.html");
+    assert_eq!(host.take_calls()[0].args, json!("Noter  a.noter.html"));
+    assert_eq!(call(&b, "fileInfo", json!({}))["recent"], json!([home.path("a.noter.html")]));
+
+    let saved = call(&b, "saveFileAs", json!({ "doc": { "title": "Beta" }, "directory": home.path("out"), "html": "<p>page</p>" }));
+    assert_eq!(saved["path"], home.path("out/Beta.noter.html"));
+    assert_eq!(std::fs::read_to_string(home.path("out/Beta.noter.html")).unwrap(), "<p>page</p>");
+    assert_eq!(call(&b, "saveFile", json!({ "doc": {}, "path": null }))["needsSaveAs"], true);
+
+    let missing = call(&b, "openFile", json!({ "path": "/no/such.noter.html" }));
+    assert_eq!(missing["message"], "ENOENT: no such file or directory, open '/no/such.noter.html'");
+    std::fs::write(home.path("plain.html"), "<p>hi</p>").unwrap();
+    assert_eq!(call(&b, "openFile", json!({ "path": home.path("plain.html") }))["message"], "plain.html does not carry a Noter document.");
+    assert!(matches!(b.dispatch("openFile", &json!({ "path": home.path("x.md") }).to_string()), Err(RpcError::NotPorted(_))));
+}
+
+#[test]
+fn a_cancelled_panel_opens_nothing() {
+    let home = Home::new("panel");
+    let (b, host) = home.backend();
+    assert_eq!(call(&b, "openFile", json!({})), json!({ "cancelled": true, "path": null, "doc": null, "message": "" }));
+    let calls = host.take_calls();
+    assert_eq!(calls[0].method, "openFileDialog");
+    assert!(calls[0].args["allowedFileTypes"].as_str().unwrap().contains("*.noter.html,*.NOTER.HTML"));
+    host.open.lock().unwrap().push_back(vec![home.path("f")]);
+    assert_eq!(call(&b, "pickFolder", json!({})), json!({ "path": home.path("f") }));
+}
+
+#[test]
+fn the_vault_lists_folders_first_in_name_order() {
+    let home = Home::new("vault");
+    let (b, _) = home.backend();
+    let root = home.path("Noter");
+    std::fs::create_dir_all(format!("{root}/b folder")).unwrap();
+    std::fs::create_dir_all(format!("{root}/.hidden")).unwrap();
+    for name in ["item 10.md", "Item 2.md", "x.txt", "n.noter.html", "b folder/c.canvas"] {
+        std::fs::write(format!("{root}/{name}"), "").unwrap();
+    }
+    std::os::unix::fs::symlink(&root, format!("{root}/b folder/loop")).unwrap();
+    let listing = call(&b, "listVault", json!({}));
+    let names: Vec<&str> = listing["tree"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["b folder", "Item 2.md", "item 10.md", "n.noter.html"]);
+    let inner = &listing["tree"][0]["children"];
+    assert_eq!(inner[0]["name"], "loop");
+    assert_eq!(inner[1]["name"], "c.canvas");
+    assert_eq!(inner[0]["children"], json!([]));
+    let stamp = listing["stamp"].as_str().unwrap();
+    assert!(stamp.starts_with("4."));
+    let again = call(&b, "listVault", json!({ "stamp": stamp }));
+    assert_eq!(again["unchanged"], true);
+    assert_eq!(again["tree"], json!([]));
+}
+
+#[test]
+fn queued_and_command_line_files_are_taken_once() {
+    let home = Home::new("queue");
+    let host = Arc::new(RecordingHost::new("light", true));
+    let note = home.path("q.noter.html");
+    std::fs::write(&note, NOTE).unwrap();
+    std::fs::create_dir_all(home.path("Noter")).unwrap();
+    std::fs::write(home.path("Noter/open.queue"), format!("{note}\n/gone.noter.html\n")).unwrap();
+    let config = Config { home: home.dir.clone(), cwd: home.dir.clone(), user_name: "ada".into(), argv: vec!["noter".into(), "app".into(), "q.noter.html".into(), "--flag".into(), "index.js".into()] };
+    let b = Backend::new(config, Box::new(host));
+    assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [note] }));
+    assert_eq!(std::fs::read_to_string(home.path("Noter/open.queue")).unwrap(), "");
+}

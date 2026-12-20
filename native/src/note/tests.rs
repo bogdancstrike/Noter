@@ -90,3 +90,67 @@ fn declines_a_project_and_a_cut_surrogate_pair() {
     let cut = format!(r#"{{"version":5,"title":"T","pages":[{{"id":"pg1","title":"P","folderKind":"{kind}","blocks":[]}}]}}"#);
     assert!(read_text(&cut).is_err());
 }
+
+
+/// The record `index::index_doc` makes of a document given as JSON, or None where it declines.
+fn indexed(text: &str, path: &str) -> Option<String> {
+    let raw = parse(text).ok()?;
+    let doc = norm::normalize_doc(&raw).ok()??;
+    index::index_doc(&doc, path, true).ok().map(|(json, _)| json)
+}
+
+#[test]
+fn indexes_links_tags_and_headings() {
+    let text = r##"{"title":" T ","pages":[{"id":"pgA","title":"A","properties":[{"key":"Tags","value":["one","One"," two "]},{"key":"1","value":"x"},{"key":"b","value":2},{"key":"B","value":3}],"blocks":[{"kind":"paragraph","id":"p1","html":"hello <a href=\"#pgB\">B</a> <a href=\"#p2\">self</a> [[X|y]] #tag <span class=\"tag\">Chip x</span>"},{"kind":"heading","id":"h","level":2,"html":" <b>Head</b> "}]},{"id":"pgB","title":"","level":1,"blocks":[{"kind":"paragraph","id":"p2","html":"<a class=\"mention\" href=\"../o.md#pg9\">@O</a>"}]}]}"##;
+    let json = indexed(text, "/v/d/n.noter.html").unwrap();
+    // (The reader names an untitled page "Page 2", trims list values and keeps the first of two keys alike.)
+    assert!(json.starts_with(r#"{"outline":{"title":" T ","pages":[{"id":"pgA","title":"A","level":0},{"id":"pgB","title":"Page 2","level":1}]},"units":[{"pageId":"pgA","blockId":null,"kind":"title","text":"A"},{"pageId":"pgA","blockId":"p1","kind":"paragraph","text":"hello B self [[X|y]] #tag Chip x"}"#), "{json}");
+    // Tags: the property's first, then chips and #words in the text; properties lower-cased, index keys first.
+    assert!(json.contains(r#""title":"T","pages":[{"note":null,"pageId":"pgA","title":"A","trail":[],"parentId":null,"level":0,"folder":false,"tags":["one","two","Chip-x","tag"],"properties":{"1":"x","tags":["one","One","two"],"b":2}"#), "{json}");
+    assert!(json.contains(r#""headings":[{"blockId":"h","text":"Head","level":2}]"#), "{json}");
+    // A link to a block of another page goes to that page; a mention is filed apart.
+    assert!(json.contains(r#""links":[{"to":{"kind":"page","pageId":"pgB"},"blockId":"p1","text":"B"},{"to":{"kind":"page","pageId":"pgB"},"blockId":"p1","text":"self"},{"to":{"kind":"wiki","page":"X"},"blockId":"p1","text":"[[X|y]]"}]"#), "{json}");
+    assert!(json.contains(r#""features":[]},{"note":null,"pageId":"pgB","title":"Page 2","trail":["A"],"parentId":"pgA","level":1"#), "{json}");
+    assert!(json.contains(r#""mentions":[{"to":{"kind":"file","path":"/v/o.md","pageId":"pg9"},"blockId":"p2","text":"@O"}]"#), "{json}");
+}
+
+#[test]
+fn files_the_links_of_cards_shapes_and_drawings_under_their_items() {
+    let text = r##"{"title":"I","pages":[{"id":"pgA","title":"A","blocks":[
+        {"kind":"board","id":"bd","title":"","columns":[{"id":"c","title":"Col [[Colink]]"}],"cards":[{"id":"k1","title":"Ask @Ann Lee about [[Plan]]","column":"c","description":"<a class=\"mention\" href=\"#pgB\">@Ann</a>"}]},
+        {"kind":"diagram","id":"dg","caption":"Cap","diagram":{"elements":[{"kind":"node","id":"n1","label":"N [[Shape link]]"},{"kind":"link","id":"l1","label":" ","from":{"nodeId":"n1"},"to":{"nodeId":"n1"}}]}},
+        {"kind":"canvas","id":"cv","caption":"","scene":{"elements":[{"id":"e1","type":"text","text":"@Who"},{"id":"e2","type":"rectangle"},{"id":"e3","type":"text","text":"gone","isDeleted":true}]},"svg":""}
+    ]},{"id":"pgB","title":"B","blocks":[]}]}"##;
+    let json = indexed(text, "/v/n.noter.html").unwrap();
+    assert!(json.contains(r#"{"to":{"kind":"wiki","page":"Plan"},"blockId":"bd","text":"[[Plan]]","item":"k1"}"#), "{json}");
+    assert!(json.contains(r#"{"to":{"kind":"wiki","page":"Colink"},"blockId":"bd","text":"[[Colink]]"}"#), "{json}");
+    assert!(json.contains(r#"{"to":{"kind":"page","pageId":"pgB"},"blockId":"bd","text":"@Ann","item":"k1"}"#), "{json}");
+    // "@Ann Lee…" starts with the picker's "@Ann": not a second mention.
+    assert!(!json.contains(r#""text":"@Ann Lee about [[Plan]]""#), "{json}");
+    assert!(json.contains(r#"{"to":{"kind":"wiki","page":"Shape link"},"blockId":"dg","text":"[[Shape link]]","item":"n1"}"#), "{json}");
+    assert!(json.contains(r#"{"to":{"kind":"mention","text":"Who"},"blockId":"cv","text":"@Who","item":"e1"}"#), "{json}");
+    assert!(json.contains(r#""features":[{"blockId":"bd","kind":"board","title":"Board","items":1},{"blockId":"dg","kind":"diagram","title":"Cap","items":1},{"blockId":"cv","kind":"canvas","title":"Drawing","items":1}]"#), "{json}");
+}
+
+#[test]
+fn declines_what_the_script_reads_otherwise() {
+    let note = |extra: &str| format!(r#"{{"title":"T","pages":[{{"id":"pgA","title":"A"{extra}}}]}}"#);
+    assert!(indexed(&note(""), "/v/n.noter.html").is_some());
+    // `plainText` finds `&constructor;` on Object.prototype.
+    assert!(indexed(&note(r#","blocks":[{"kind":"board","id":"b","title":"","columns":[],"cards":[{"id":"k","title":"a &constructor; b","column":"x"}]}]"#), "/v/n.noter.html").is_none());
+    // A key JavaScript would make the record's prototype.
+    assert!(indexed(&note(r#","properties":[{"key":"__Proto__","value":"x"}]"#), "/v/n.noter.html").is_none());
+    // Characters newer than Rust's Unicode tables.
+    assert!(indexed(r#"{"title":"T","pages":[{"id":"pgA","title":"A ͸"}]}"#, "/v/n.noter.html").is_none());
+    // A `file:` address the URL parser would rewrite; a plain one is read.
+    let link = |href: &str| note(&format!(r#","blocks":[{{"kind":"paragraph","id":"p","html":"<a href=\"{href}\">x</a>"}}]"#));
+    for href in ["file:///a/../b.md", "file://host/b.md", "file:///b.md?x", "file:///a%2E/b.md", "file:///a|b.md", "file:/b.md"] {
+        assert!(indexed(&link(href), "/v/n.noter.html").is_none(), "{href}");
+    }
+    let json = indexed(&link("file:///home/m%20e/x.noter.html#pg3"), "/v/n.noter.html").unwrap();
+    assert!(json.contains(r#"{"to":{"kind":"file","path":"/home/m e/x.noter.html","pageId":"pg3"},"blockId":"p","text":"x"}"#), "{json}");
+    let json = indexed(&link("file:///home/Ünï x.md"), "/v/n.noter.html").unwrap();
+    assert!(json.contains(r#"{"to":{"kind":"file","path":"/home/Ünï x.md"},"blockId":"p","text":"x"}"#), "{json}");
+    // With a `%` as well, only what the parser keeps as it is.
+    assert!(indexed(&link("file:///home/%20Ünï.md"), "/v/n.noter.html").is_none());
+}

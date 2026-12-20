@@ -1326,6 +1326,52 @@ scenario("Row 14: [[ links a page (]] takes the best match), the linked page lis
   await t.shot("row14-links");
 });
 
+scenario("Row 131: what pages say: Related pages with their shared words at a page's foot, and the graph's Unlinked mentions and Related by content lines", async (t) => {
+  await freshNote(t);
+  await newPage(t, "R131 Tomatoes");
+  await typeInPage(t, "Growing tomatoes needs compost, mulch and steady watering in the greenhouse.");
+  await newPage(t, "R131 Peppers");
+  await typeInPage(t, "Peppers like compost and mulch; the greenhouse keeps them warm with steady watering.");
+  await newPage(t, "R131 Diary");
+  await typeInPage(t, "Today I planted the R131 Peppers beside the shed.");
+  // The page's foot: Related pages, from the workspace index (asked once the edits reached it).
+  await openPage(t, "R131 Tomatoes");
+  await sleep(9000);
+  await openPage(t, "R131 Diary");
+  await openPage(t, "R131 Tomatoes");
+  const row = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".links__related .links__row")].find((el) => visible(el) && el.textContent?.includes("R131 Peppers")), 8000, "R131 Peppers among the related pages");
+  t.expect(/Shares: .*compost/.test(row.textContent ?? ""), `the shared words: ${row.textContent}`);
+  await t.shot("row131-related");
+  // The graph: both options in the Display panel, off at first, then drawn and counted.
+  await t.key("ctrl+g");
+  await t.waitFor(".graph__canvas", 6000);
+  await sleep(800);
+  await t.click(await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".graph__bar button")].find((el) => visible(el) && el.textContent?.trim() === "Display"), 2000, "Display"));
+  // The labels are clicked (a click on a label ticks its box; the box itself may be drawn without a size).
+  const box = (label: string) => () => [...document.querySelectorAll<HTMLLabelElement>("#graph-display label.graph__field")].find((el) => visible(el) && el.textContent?.trim() === label) ?? null;
+  const ticked = (label: HTMLLabelElement) => label.querySelector<HTMLInputElement>("input")?.checked === true;
+  const count = () => [...document.querySelectorAll<HTMLElement>(".graph__count")].map((el) => el.textContent ?? "").join(" ");
+  const unlinked = await t.waitFor(box("Unlinked mentions"), 3000, "Unlinked mentions");
+  const related = await t.waitFor(box("Related by content"), 3000, "Related by content");
+  t.expect(box("Tags as nodes")(), "Tags as nodes");
+  if (ticked(unlinked)) await t.click(unlinked);
+  if (ticked(related)) await t.click(related);
+  await sleep(400);
+  t.expect(!/related|unlinked/.test(count()), `off: ${count()}`);
+  await t.click(unlinked);
+  await t.waitFor(() => ticked(unlinked) || null, 2000, "Unlinked mentions ticked");
+  await t.waitFor(() => /1 unlinked mention/.test(count()) || null, 4000, `an unlinked mention counted (${count()})`);
+  await t.click(related);
+  await t.waitFor(() => /\d+ related/.test(count()) || null, 4000, `related lines counted (${count()})`);
+  t.expect([...document.querySelectorAll<HTMLElement>("#graph-display .graph__slider")].some((el) => visible(el) && /Related strength/.test(el.textContent ?? "")), "the strength slider shows");
+  await sleep(1200);
+  await t.shot("row131-graph");
+  await t.click(related);
+  await t.click(unlinked);
+  await t.escape(2);
+  await t.waitGone(".graph__canvas");
+});
+
 scenario("Row 69: renaming a page or a vault file first counts the links to it, then updates them all", async (t) => {
   await freshNote(t);
   await newPage(t, "R69 Target");

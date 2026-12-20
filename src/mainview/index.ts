@@ -40,7 +40,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
+import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, growItemPick, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -82,7 +82,6 @@ import {
   DOCUMENT_FILE,
   log as logToBun,
 } from "./state";
-import { servedIndicator } from "./knowledgebase";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
 import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
@@ -107,18 +106,19 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
-import { changeSettings, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings } from "./settings";
+import { changeSettings, fontStamp, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
+import { applyCachedFontPruning, refreshFontPruning } from "./fontprune";
 import { onPageTone } from "./pagetone";
 import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, trackOverlayFrame } from "./layout";
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
 import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
-import "./analyticsactions";
-import { openAnalytics } from "./analyticsview";
-import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
+import { startVaultWatch } from "./vaultwatch";
+import "./graphactions";
+import { exportNoteDialog, exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerCommand, registerShellCommands } from "./commands";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
@@ -289,7 +289,6 @@ function exportEntries(): MenuEntry[] {
     { label: "JSON Canvas of a drawing\u2026", run: () => void exportCanvasDialog() },
     { separator: true },
     { label: "With a preset\u2026", run: () => exportNoteDialog() },
-    { label: "Publish as a static site\u2026", run: () => publishSiteDialog([{ path: state.path, noteId: tabs.activeId() }]) },
     ...(countBlocks(state.doc, "project")
       ? ([
           { separator: true },
@@ -540,7 +539,6 @@ function viewEntries(): MenuEntry[] {
     { separator: true },
     { label: "Graph view", shortcut: keyLabel("graph"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
     { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
-    { label: "Analytics", run: () => openAnalytics() },
     { separator: true },
     { label: "Theme", hint: THEME_LABEL[themePreference()], submenu: themeEntries },
     { separator: true },
@@ -800,7 +798,33 @@ function paintTabs(): void {
   );
   // ← → repaint the tabs: the keyboard stays on the one in front.
   if (hadFocus) tabbar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  // With more tabs than fit, the one in front is scrolled into the bar.
+  showFrontTab();
 }
+
+/** Scrolls the tab bar so the tab in front is in view (the nearest edge, no jump when it already is). */
+function showFrontTab(): void {
+  const front = tabbar.querySelector<HTMLElement>(".tab--on");
+  if (!front || tabbar.scrollWidth <= tabbar.clientWidth) return;
+  const plus = tabbar.querySelector<HTMLElement>(".tabs__new")?.offsetWidth ?? 0;
+  const left = front.offsetLeft;
+  const right = left + front.offsetWidth;
+  if (left < tabbar.scrollLeft) tabbar.scrollLeft = Math.max(0, left - 6);
+  else if (right > tabbar.scrollLeft + tabbar.clientWidth - plus) tabbar.scrollLeft = right - tabbar.clientWidth + plus + 6;
+}
+
+// A mouse wheel over the tabs scrolls them sideways (a vertical wheel has nowhere else to go there).
+tabbar.addEventListener(
+  "wheel",
+  (event) => {
+    if (tabbar.scrollWidth <= tabbar.clientWidth) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    tabbar.scrollLeft += event.deltaMode === 1 ? delta * 30 : delta;
+  },
+  { passive: false },
+);
 
 /**
  * The menu bar shows one item as current: the menu that is open, or
@@ -948,7 +972,6 @@ function paintStatus(): void {
   statusbar.append(
     h("span.status__file", { text: state.path ?? "Not saved yet" }),
     h("span.status__spacer"),
-    ...[servedIndicator()].filter((el): el is HTMLElement => !!el),
     h("span.status__hint", {
       text: plannerOpen()
         ? "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents"
@@ -2085,6 +2108,11 @@ document.addEventListener("keydown", (event) => {
       paint("doc");
       return;
     }
+    if (event.shiftKey && !mod && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      growItemPick(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
   }
 
   if (blockRange.active()) {
@@ -2157,6 +2185,8 @@ window.addEventListener("contextmenu", (event) => {
 // disk, so the explorer reads it again (it otherwise reads it only when
 // the sidebar is drawn, and then at most every few seconds).
 window.addEventListener("focus", () => void refreshVault());
+// …and while it is in front, the folders the explorer shows are watched (vaultwatch.ts).
+startVaultWatch();
 window.addEventListener("dragover", (event) => event.preventDefault());
 // WebKit takes a newly entered element's answer from dragenter, not from a
 // dragover after it: a drop let go just after crossing into it would be lost.
@@ -2186,6 +2216,8 @@ window.addEventListener("drop", (event) => {
  * ------------------------------------------------------------------ */
 
 applyCachedTheme();
+// Font stacks without the families this machine lacks, before the first layout (fontprune.ts).
+applyCachedFontPruning();
 applyCachedLook();
 restoreSidebar();
 trackOverlayFrame(docHost);
@@ -2340,6 +2372,7 @@ void (async () => {
   } catch (error) {
     console.error("Settings could not be read", error);
   }
+  logToBun("STARTUP settings applied");
   void startPlugins().catch((error) => console.error("Plugins failed to start", error));
   // Last time's tabs come back (session.ts), unsaved notes from their
   // drafts (Sublime's hot exit); with sessions off, just the drafts.
@@ -2347,6 +2380,7 @@ void (async () => {
   if (settings().drafts) startDrafts();
   if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
   else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
+  logToBun("STARTUP session restored");
   startSession();
   const info = await startupRequest(() => rpc.fileInfo({}));
   // A file opened from the desktop wins over the welcome note.
@@ -2356,4 +2390,6 @@ void (async () => {
   } else if (info.firstRun && !restored) await file.sample();
   else paint();
   logToBun("STARTUP ready (settings, session and files)");
+  // Which font families the engine skips, asked again only when the machine's fonts changed.
+  refreshFontPruning(fontStamp());
 })();

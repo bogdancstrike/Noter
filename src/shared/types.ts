@@ -1,19 +1,10 @@
 import type { Look } from "./personalize";
 import type { ExportPreset } from "./exportpresets";
-import type { SiteFile } from "./sitebuilder";
 import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
 import type { ItemRef, NoteKey } from "./itemref";
-import type {
-  ActivityOptions,
-  LinkOccurrence,
-  WorkspaceActivity,
-  WorkspaceGraph,
-  WorkspaceGraphOptions,
-  WorkspaceStats,
-  WorkspaceStatsOptions,
-} from "./workspaceindex";
+import type { LinkOccurrence, WorkspaceGraph, WorkspaceGraphOptions } from "./workspaceindex";
 import type { SavedPaneLayout } from "./panes";
 import type { PageFact, TextHit } from "./workspacequery";
 
@@ -756,7 +747,6 @@ export type BlockKind =
   | "base"
   | "canvas"
   | "graph"
-  | "analytics"
   | "board";
 
 export interface HeadingBlock {
@@ -1358,7 +1348,6 @@ export type Block =
   | BaseBlock
   | CanvasBlock
   | GraphBlock
-  | AnalyticsBlock
   | BoardBlock;
 
 /** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
@@ -1433,33 +1422,6 @@ export interface GraphBlock {
   id: string;
   pageIds: string[] | null;
   mode: GraphMode;
-  caption: string;
-}
-
-/** What an analytics block counts: the pages of the note it is in, or every note of the vault. */
-export type AnalyticsScope = "note" | "vault";
-
-/** Which part of the Analytics dashboard an analytics block shows. */
-export type AnalyticsSection = "overview" | "activity" | "health";
-
-export const ANALYTICS_SCOPES: AnalyticsScope[] = ["note", "vault"];
-export const ANALYTICS_SECTIONS: AnalyticsSection[] = ["overview", "activity", "health"];
-
-export const ANALYTICS_SCOPE_LABEL: Record<AnalyticsScope, string> = { note: "This note", vault: "Whole vault" };
-export const ANALYTICS_SECTION_LABEL: Record<AnalyticsSection, string> = { overview: "Overview", activity: "Activity", health: "Health" };
-
-/**
- * A piece of the Analytics dashboard in a page (mainview/analyticsblock.ts):
- * KPI tiles, the activity calendar or the health score. Like a graph
- * block it stores only the choice; the numbers are read live from the
- * workspace index, and the saved file prints a snapshot of the note's
- * own numbers (`shared/analyticsblock.ts`).
- */
-export interface AnalyticsBlock {
-  kind: "analytics";
-  id: string;
-  scope: AnalyticsScope;
-  section: AnalyticsSection;
   caption: string;
 }
 
@@ -1886,71 +1848,6 @@ export interface AppSettings {
   defaultPreset: string;
 }
 
-/** A site served on this machine (see `bun/siteserver.ts`). */
-export interface ServedSite {
-  id: string;
-  title: string;
-  /** http://127.0.0.1:<port>/ */
-  url: string;
-  /** When it started, in milliseconds since the epoch. */
-  started: number;
-  /** HTML pages it has. */
-  pages: number;
-}
-
-/**
- * What a site is built from, read by the Bun process (bun/sitebuild.ts,
- * shared/sitesources.ts): a selection of pages, notes and folders, the
- * live copies of the open notes it touches (unsaved edits included), and
- * notes given whole (the publish dialog's pages of the note in front).
- */
-export interface SiteSelection {
-  refs?: ItemRef[];
-  open?: { noteId: string; path: string | null; doc: NoterDoc }[];
-  notes?: { title: string; doc: NoterDoc }[];
-}
-
-/** `SiteOptions` as they cross the RPC: the date as ISO text; no title means the selection's (`titleFor`). */
-export interface SiteBuildOptions {
-  title?: string;
-  theme?: "docs" | "book" | "minimal";
-  accent?: string;
-  headingFont?: ExportPreset["fonts"]["heading"];
-  bodyFont?: ExportPreset["fonts"]["body"];
-  description?: string;
-  builtAt?: string;
-  knowledgeBase?: boolean;
-}
-
-/** A selection built and served. */
-export interface SelectionServed {
-  /** Null when the selection had no pages. */
-  site: ServedSite | null;
-  title: string;
-  pages: number;
-  /** Note ids and paths it was built from (an edit to one builds it again). */
-  sources: string[];
-  /** Notes that could not be read. */
-  warnings: string[];
-  /** Which builder made it, and how long it took (milliseconds). */
-  engine: "rust" | "script";
-  ms: number;
-}
-
-/** What publishing a static site did (see `bun/publish.ts`). */
-export interface PublishResult {
-  cancelled: boolean;
-  /** The folder written to (or the one that needs confirming). */
-  folder: string | null;
-  /** The folder has files and no site.json: ask before writing over it. */
-  needsConfirm?: boolean;
-  files: number;
-  bytes: number;
-  /** Files of the previous build this one no longer has, removed. */
-  removed: number;
-  message: string;
-}
-
 /** One entry of the Files explorer: a folder, or a note it can open. */
 export interface VaultNode {
   name: string;
@@ -2050,6 +1947,33 @@ export interface WorkspaceOccurrence extends LinkOccurrence {
   snippet?: { before: string; match: string; after: string };
 }
 
+/** `workspaceRelated`: what a page's words tie it to (shared/kbcontent.ts). */
+export interface WorkspaceRelatedParams {
+  target: { note: NoteKey; pageId: string };
+  /** At most this many unlinked mentions. Default 200. */
+  limit?: number;
+}
+
+/** A page related to another by content. */
+export interface RelatedPage {
+  note: NoteKey;
+  pageId: string;
+  title: string;
+  noteTitle: string;
+  /** Cosine similarity of their key terms, 0–1. */
+  score: number;
+  /** The key terms they share, heaviest first: the reason. */
+  terms: string[];
+}
+
+export interface WorkspaceRelated {
+  /** Pages related by content, best first. */
+  related: RelatedPage[];
+  /** Places in other pages whose text names this page's title without a link ("text" occurrences). */
+  mentions: WorkspaceOccurrence[];
+  truncated: boolean;
+}
+
 /** `workspaceSearch`: pages whose text holds every word (the graph's Find). */
 export interface WorkspaceSearchParams {
   query: string;
@@ -2113,39 +2037,6 @@ export type AppRPC = {
         response: SaveResult;
       };
       /**
-       * Writes a built static site (shared/sitebuilder.ts) into a folder
-       * (asked for when absent). A non-empty folder without a site.json
-       * from an earlier publish is refused with `needsConfirm` unless
-       * `overwrite` is set (bun/publish.ts).
-       */
-      publishSite: {
-        /**
-         * The built `files`, or a `selection` (and `options`) the Bun process
-         * builds itself (bun/sitebuild.ts; `needsConfirm` is answered before
-         * building). `pages` and `warnings` (notes that could not be read)
-         * come back for a selection.
-         */
-        params: { files?: SiteFile[]; selection?: SiteSelection; options?: SiteBuildOptions; folder?: string; overwrite?: boolean };
-        response: PublishResult & { pages?: number; warnings?: string[] };
-      };
-      /**
-       * Serves a built site on http://127.0.0.1:<a free port>/ until it is
-       * stopped or Noter quits (bun/siteserver.ts). With `id`, replaces that
-       * site's files; its pages open in a browser reload themselves.
-       */
-      serveSite: { params: { files: SiteFile[]; title: string; id?: string }; response: ServedSite };
-      /**
-       * Builds a site from a selection in the Bun process (bun/sitebuild.ts:
-       * Rust when the native module is loaded, else the script builder) and
-       * serves it; with `id`, replaces that site's files. The view sends the
-       * selection and the open notes' live copies, never the built files.
-       */
-      serveSelection: { params: { selection: SiteSelection; options: SiteBuildOptions; id?: string }; response: SelectionServed };
-      /** Stops serving a site. */
-      stopServing: { params: { id: string }; response: { stopped: boolean } };
-      /** The sites being served. */
-      servedSites: { params: {}; response: { sites: ServedSite[] } };
-      /**
        * A picture the view made of a plan: SVG as text, PNG as a data URI
        * (only the view can draw one). Written where the person chooses.
        */
@@ -2197,7 +2088,7 @@ export type AppRPC = {
       windowControl: { params: { action: WindowAction }; response: { maximized: boolean } };
 
       /* Settings and appearance */
-      settings: { params: Record<string, never>; response: { settings: AppSettings; system: ColorScheme } };
+      settings: { params: Record<string, never>; response: { settings: AppSettings; system: ColorScheme; fontStamp?: string } };
       updateSettings: { params: Partial<AppSettings>; response: { settings: AppSettings } };
 
       /* Templates people saved (built-in ones live in the view) */
@@ -2249,16 +2140,14 @@ export type AppRPC = {
       workspaceUpdate: { params: WorkspaceUpdateParams; response: { ok: boolean } };
       /** The graph across notes for a set of refs (empty: the whole workspace). */
       workspaceGraph: { params: WorkspaceGraphOptions; response: WorkspaceGraph };
-      /** Counts, top tags, most linked pages and activity for a set of refs. */
-      workspaceStats: { params: WorkspaceStatsOptions; response: WorkspaceStats };
-      /** Pages created and updated per day, every day of the range: a calendar heatmap. */
-      workspaceActivity: { params: ActivityOptions; response: WorkspaceActivity };
       /** Where a page is linked, mentioned or embedded across the workspace, for Reveal. */
       workspaceOccurrences: { params: WorkspaceOccurrencesParams; response: { occurrences: WorkspaceOccurrence[]; truncated: boolean } };
-      /** One flat record per page in scope (shared/workspacequery.ts), for Analytics and the health checks. */
+      /** One flat record per page in scope (shared/workspacequery.ts): titles of pages of notes on disk. */
       workspacePages: { params: { refs: ItemRef[] }; response: { pages: PageFact[] } };
       /** Pages whose text holds every word of a query, with a snippet: the graph's Find over page text. */
       workspaceSearch: { params: WorkspaceSearchParams; response: { hits: TextHit[]; truncated: boolean } };
+      /** Pages related by content and unlinked mentions of a page, across the workspace. */
+      workspaceRelated: { params: WorkspaceRelatedParams; response: WorkspaceRelated };
 
       /* Markdown vaults and JSON Canvas (see bun/vault.ts, docs/VAULT.md).
        * A .md, a .canvas or a folder also opens through openFile. */
@@ -2278,6 +2167,10 @@ export type AppRPC = {
       };
       /** The Files explorer's tree; the vault folder from the settings when no path is given. */
       listVault: { params: { path?: string; stamp?: string }; response: VaultListing };
+      /** The system clipboard's text, read natively: a menu's Paste without the engine's permission prompt (bun/clipboard.ts). */
+      clipboardText: { params: Record<string, never>; response: { text: string | null } };
+      /** Watches these vault folders (the root and the open ones) for files coming and going; [] stops (bun/vaultwatch.ts). */
+      watchVault: { params: { folders: string[] }; response: { watching: number } };
       /** A blank note or a folder inside the vault, under a free name. */
       vaultCreate: {
         params: { folder: string; kind: "note" | "folder"; name: string };
@@ -2322,6 +2215,8 @@ export type AppRPC = {
       command: { name: string };
       /** Files opened from the desktop while Noter runs: each opens in a tab. */
       openPaths: { paths: string[] };
+      /** A file or folder came, went or was renamed in a watched vault folder: list it again. */
+      vaultChanged: Record<string, never>;
       /** The desktop switched between light and dark. */
       systemScheme: { scheme: ColorScheme };
     };

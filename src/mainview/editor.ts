@@ -49,7 +49,6 @@ import { exportPlanPicture } from "./planner";
 import { timelineBlockView } from "./timelineview";
 import { baseBlockView } from "./baseview";
 import { graphBlockView } from "./graphblock";
-import { analyticsBlockView } from "./analyticsblock";
 import { boardBlockView } from "./kanban";
 import { canvasBlockView, mountCanvasPage } from "./canvaspage";
 import { isCanvasPage } from "../shared/canvas";
@@ -71,6 +70,7 @@ import {
 import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
 import { formatShortcut, keyLabel, withKey } from "./keymap";
 import { onScreen } from "./pagetone";
+import { joinHtml, splitAtCaret } from "./caretsplit";
 import {
   begin,
   blockRange,
@@ -510,7 +510,7 @@ function editable(options: EditableOptions): HTMLElement {
   attachAutocomplete(el);
   // Markdown as you type, and Markdown paste (markdowninput.ts); before the
   // field's own handlers, so a conversion replaces their Enter or Backspace.
-  attachMarkdown(el, { write: options.onWrite, focus: focusBlock, multiline: !!options.multiline });
+  attachMarkdown(el, { write: options.onWrite, focus: focusBlock, focusAt: focusBlockAt, multiline: !!options.multiline });
 
   el.addEventListener("beforeinput", () => {
     // The first edit after arriving in a field is the undo point.
@@ -914,7 +914,6 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   base: "lucide:database",
   canvas: "lucide:pen-line",
   graph: "lucide:share-2",
-  analytics: "lucide:chart-column",
   board: "lucide:columns-3",
 };
 
@@ -996,7 +995,6 @@ function blockMenu(anchor: HTMLElement, block: Block): void {
 /** What a block offers, from its handle or a right-click on it. */
 function blockMenuEntries(block: Block): MenuEntry[] {
   if (blockRange.has(block.id) && blockRange.ids().length > 1) return rangeMenuEntries();
-  const convertible: BlockKind[] = ["paragraph", "heading", "list", "quote", "code"];
   return [
     ...(block.kind === "heading"
       ? ([1, 2, 3] as const).map((level) => ({
@@ -1019,14 +1017,8 @@ function blockMenuEntries(block: Block): MenuEntry[] {
         }))
       : []),
     { separator: true },
-    ...(convertible.includes(block.kind)
-      ? convertible
-          .filter((kind) => kind !== block.kind)
-          .map((kind) => ({
-            label: `Turn into ${BLOCK_LABEL[kind].toLowerCase()}`,
-            run: () => blockOps.convert(block.id, kind),
-          }))
-      : []),
+    // The same "Turn into ›" as the right-click text menu: one wording, same entries, same order.
+    ...turnIntoEntry(block, false),
     ...(block.kind === "diagram" ? [{ label: "Open in the studio", run: () => studio.open(block.id) }] : []),
     ...(block.kind === "embed"
       ? [
@@ -1180,7 +1172,7 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
         ]
       : []),
     { label: "Paste", icon: ic("lucide:clipboard"), shortcut: keyLabel("edit.paste"), run: () => void pasteText(field) },
-    ...(rich ? [{ label: "Paste as plain text", shortcut: formatShortcut("Mod+Shift+V"), run: () => void pastePlainText(field) }] : []),
+    ...(rich ? [{ label: "Paste as plain text", shortcut: formatShortcut("Mod+Shift+V"), run: () => void pasteText(field, true) }] : []),
     ...(picked
       ? [{ label: "Delete", icon: ic("lucide:x"), shortcut: "Del", run: () => runFormat("delete") }]
       : [{ label: "Select all", shortcut: keyLabel("edit.selectAll"), run: () => selectAllIn(field) }]),
@@ -1195,8 +1187,7 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
     },
   );
 
-  const turnInto = convertEntries(block);
-  if (turnInto.length) entries.push({ label: "Turn into", icon: ic("lucide:repeat"), submenu: () => turnInto });
+  entries.push(...turnIntoEntry(block));
   if (block.kind === "table") {
     const cells = cellMenuEntries(block, field).filter((entry) => !entry.group);
     if (cells.length) entries.push({ label: "Table", icon: ic("lucide:table"), submenu: () => cells });
@@ -1215,6 +1206,14 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
     ],
   });
   return entries;
+}
+
+/** "Turn into ›", in the block's handle menu and the text menu alike; none for a block that turns into nothing. */
+function turnIntoEntry(block: Block, icon = true): MenuEntry[] {
+  const turnInto = convertEntries(block);
+  if (!turnInto.length) return [];
+  // The icon only where the menu's other entries have theirs (the text menu does, the handle's does not).
+  return [{ label: "Turn into", ...(icon ? { icon: iconSvg("lucide:repeat", 14) } : {}), submenu: () => turnInto }];
 }
 
 /** "Turn into …" for the text kinds, minus what the block already is. */
@@ -1271,24 +1270,55 @@ function selectAllIn(field: HTMLElement): void {
 }
 
 /**
- * Paste from a menu, where there is no paste event to read. The engine
- * may refuse a scripted paste; the async clipboard is then the way in,
- * and failing that the person is told the keys that always work.
+ * The clipboard's text for a menu's Paste, read by the Bun process
+ * (bun/clipboard.ts). Never the engine's own clipboard calls: WebKitGTK
+ * answers them with a permission prompt that holds the page. Capped, so
+ * a clipboard owner that never answers cannot hold the page either.
  */
-async function pasteText(field: HTMLElement): Promise<void> {
-  field.focus();
-  if (document.execCommand("paste")) return;
+async function readClipboard(): Promise<string | null> {
   try {
-    const text = await navigator.clipboard.readText();
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
-      field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, "end");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    } else {
-      document.execCommand("insertHTML", false, escapeText(text));
-    }
+    const answer = await Promise.race([
+      rpc.clipboardText({}),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+    return answer && typeof answer.text === "string" ? answer.text : null;
   } catch {
-    toast(`Press ${modKey}+V to paste here`, "info");
+    return null;
   }
+}
+
+/**
+ * Paste from a menu, where there is no paste event to read: the text is
+ * read on the Bun side and goes in as a paste event would bring it (so
+ * lines become lines, a web address over words links them…); failing
+ * that the person is told the keys that always work.
+ */
+async function pasteText(field: HTMLElement, plain = false): Promise<void> {
+  const selection = window.getSelection();
+  const range = selection?.rangeCount && field.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+  const text = await readClipboard();
+  if (text === null) {
+    toast(`Press ${modKey}+V to paste here`, "info");
+    return;
+  }
+  if (!text || !field.isConnected) return;
+  field.focus();
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  if (range) {
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  // Paste as plain text: the next paste is literal, as after Ctrl Shift V.
+  if (plain) pastePlainText(field);
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: (type: string) => (type === "text/plain" ? text : ""), types: ["text/plain"] },
+  });
+  if (field.dispatchEvent(event)) document.execCommand("insertHTML", false, escapeText(text));
 }
 
 /** The block's own menu, hung off its handle as a click would open it. */
@@ -1415,6 +1445,7 @@ function textBlock(block: Block): HTMLElement {
         return;
       }
       if (arrowAcross(event, node, block.id)) return;
+      if (shiftAcross(event, node, block.id)) return;
       if (event.key === "Backspace" && plain && !isEmpty(node) && atStart(node) && joinBackward(block, node)) {
         // Handled: not on to the window's keys, which would delete a block just picked.
         event.preventDefault();
@@ -1780,7 +1811,20 @@ function moveAcross(fromId: string, dir: -1 | 1, x?: number): boolean {
 function onEdgeLine(el: HTMLElement, up: boolean): boolean {
   const selection = window.getSelection();
   if (!selection || !selection.rangeCount || !selection.isCollapsed) return false;
-  const range = selection.getRangeAt(0);
+  return edgeLineAt(el, selection.getRangeAt(0), up);
+}
+
+/** True when the moving end of the selection (where Shift ↑ ↓ carry it from) is on the first or last line of `el`. */
+function focusOnEdgeLine(el: HTMLElement, up: boolean): boolean {
+  const selection = window.getSelection();
+  if (!selection || !selection.focusNode || !el.contains(selection.focusNode)) return false;
+  const range = document.createRange();
+  range.setStart(selection.focusNode, selection.focusOffset);
+  range.collapse(true);
+  return edgeLineAt(el, range, up);
+}
+
+function edgeLineAt(el: HTMLElement, range: Range, up: boolean): boolean {
   const caret = range.getClientRects()[0];
   const box = el.getBoundingClientRect();
   if (!caret || box.height === 0) {
@@ -1829,6 +1873,72 @@ function arrowAcross(event: KeyboardEvent, node: HTMLElement, blockId: string): 
 }
 
 /**
+ * Shift ↑ ↓ past the first or last line of a block: the selection grows
+ * into whole blocks, this one and the one above or below picked (as a
+ * mouse drag across blocks picks them, and as in Notion). Shift ↑ ↓
+ * again grow or shrink the run (index.ts); Esc or a plain arrow leaves it.
+ * True when it picked.
+ */
+function shiftAcross(event: KeyboardEvent, node: HTMLElement, blockId: string): boolean {
+  if (!isShiftArrow(event)) return false;
+  const up = event.key === "ArrowUp";
+  if (!focusOnEdgeLine(node, up)) return false;
+  if (!pickAcross(blockId, up ? -1 : 1)) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
+function isShiftArrow(event: KeyboardEvent): boolean {
+  return (
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    (event.key === "ArrowUp" || event.key === "ArrowDown")
+  );
+}
+
+/** Picks `blockId` and its neighbour above (-1) or below (1). False at the page's edge, where the field keeps the key. */
+function pickAcross(blockId: string, dir: -1 | 1): boolean {
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === blockId);
+  const neighbour = at === -1 ? undefined : page.blocks[at + dir];
+  if (!neighbour) return false;
+  settleField();
+  window.getSelection()?.removeAllRanges();
+  if (itemRange.clear()) markItems();
+  blockRange.set(blockId, neighbour.id);
+  host.querySelector<HTMLElement>(`[data-block="${CSS.escape(neighbour.id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  return true;
+}
+
+/**
+ * Shift ↑ ↓ with list items picked: the run grows or shrinks by an item;
+ * past the list's first or last item it becomes whole blocks, the list
+ * and the block beyond it. True when the key was used.
+ */
+export function growItemPick(dir: -1 | 1): boolean {
+  const listId = itemRange.blockId();
+  const anchor = itemRange.anchor();
+  const head = itemRange.head();
+  const model = currentPage().blocks.find((entry) => entry.id === listId);
+  if (!listId || !anchor || !head || !model || model.kind !== "list") return false;
+  const at = model.items.findIndex((item) => item.id === head);
+  const next = model.items[at + dir];
+  if (next) {
+    itemRange.set(listId, anchor, next.id);
+    markItems();
+    host.querySelector<HTMLElement>(`[data-item="${CSS.escape(next.id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+    return true;
+  }
+  pickAcross(listId, dir);
+  return true;
+}
+
+/**
  * Enter in a paragraph, heading or quote: the words after the caret go
  * on into a new paragraph below. At the very start of a line with words
  * in it, an empty line opens above and the caret stays with the words.
@@ -1845,17 +1955,8 @@ function splitText(block: Block & { html: string }, node: HTMLElement): void {
     focusBlock(block.id, "start");
     return;
   }
-  const selection = window.getSelection();
-  if (selection && selection.rangeCount && !selection.isCollapsed) selection.getRangeAt(0).deleteContents();
-  let rest = "";
-  if (selection && selection.rangeCount && node.contains(selection.anchorNode)) {
-    const range = selection.getRangeAt(0).cloneRange();
-    range.setEnd(node, node.childNodes.length);
-    const holder = document.createElement("div");
-    holder.appendChild(range.extractContents());
-    rest = isBlank(holder.innerHTML) ? "" : sanitizeHtml(holder.innerHTML);
-  }
-  const kept = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+  // The space at the split stays, on whichever side it falls (caretsplit.ts).
+  const { kept, rest } = splitAtCaret(node);
   const fresh = paragraph(rest);
   edit(() => {
     block.html = kept;
@@ -1883,7 +1984,7 @@ function joinBackward(block: Block & { html: string }, node: HTMLElement): boole
   const offset = textLength(target.html);
   const words = sanitizeHtml(node.innerHTML);
   edit(() => {
-    target.html = isBlank(target.html) ? words : target.html + words;
+    target.html = joinHtml(target.html, words);
     page.blocks.splice(at, 1);
   }, "doc", "sidebar");
   state.blockId = target.id;
@@ -1901,7 +2002,7 @@ function joinForward(block: Block & { html: string }, node: HTMLElement): boolea
   const here = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
   const offset = textLength(here);
   edit(() => {
-    block.html = here + (isBlank(words) ? "" : words);
+    block.html = joinHtml(here, words);
     page.blocks.splice(at + 1, 1);
   }, "doc", "sidebar");
   focusBlockAt(block.id, offset);
@@ -2074,6 +2175,26 @@ function listBlock(block: ListBlock): HTMLElement {
             }
           }
         }
+        if (isShiftArrow(event) && focusOnEdgeLine(node, event.key === "ArrowUp")) {
+          // Shift ↑ ↓ past an item's edge: the items picked, this one and the next; past the list's edge, whole blocks.
+          const dir = event.key === "ArrowUp" ? -1 : 1;
+          const neighbour = block.items[index + dir];
+          if (neighbour) {
+            event.preventDefault();
+            event.stopPropagation();
+            settleField();
+            window.getSelection()?.removeAllRanges();
+            if (blockRange.clear(false)) markPicked();
+            itemRange.set(block.id, item.id, neighbour.id);
+            markItems();
+            return;
+          }
+          if (pickAcross(block.id, dir)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+        }
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
           if (isEmpty(node)) {
@@ -2097,20 +2218,8 @@ function listBlock(block: ListBlock): HTMLElement {
             focusBlock(line.id, "start");
             return;
           }
-          // The words after the caret go on into the new item (a selection is replaced).
-          const selection = window.getSelection();
-          if (selection && selection.rangeCount && !selection.isCollapsed && node.contains(selection.anchorNode)) {
-            selection.getRangeAt(0).deleteContents();
-          }
-          let rest = "";
-          if (selection && selection.rangeCount && node.contains(selection.anchorNode)) {
-            const range = selection.getRangeAt(0).cloneRange();
-            range.setEnd(node, node.childNodes.length);
-            const holder = document.createElement("div");
-            holder.appendChild(range.extractContents());
-            rest = isBlank(holder.innerHTML) ? "" : sanitizeHtml(holder.innerHTML);
-          }
-          const kept = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+          // The words after the caret go on into the new item (a selection is replaced), the space at the split kept.
+          const { kept, rest } = splitAtCaret(node);
           const fresh = { id: `li${Math.random().toString(36).slice(2, 8)}`, html: rest, indent: item.indent, done: false };
           edit(() => {
             item.html = kept;
@@ -2606,6 +2715,17 @@ function codeBlock(block: CodeBlock): HTMLElement {
     // The arrows run on out of the first and last lines, like any text;
     // Backspace in an empty block takes the block away.
     onKey: (event) => {
+      if (isShiftArrow(event)) {
+        // Shift ↑ ↓ from the first or last line: the block and its neighbour picked, as from a line.
+        const view = editor.view;
+        const head = view.state.doc.lineAt(view.state.selection.main.head).number;
+        const up = event.key === "ArrowUp";
+        if ((up ? head === 1 : head === view.state.doc.lines) && pickAcross(block.id, up ? -1 : 1)) {
+          event.preventDefault();
+          return true;
+        }
+        return false;
+      }
       if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
       const view = editor.view;
       const range = view.state.selection.main;
@@ -3390,8 +3510,6 @@ function blockView(block: Block): HTMLElement {
       return blockShell(block, canvasBlockView(block));
     case "graph":
       return blockShell(block, graphBlockView(block));
-    case "analytics":
-      return blockShell(block, analyticsBlockView(block));
     case "board":
       return blockShell(block, boardBlockView(block));
   }

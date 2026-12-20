@@ -43,8 +43,16 @@ export function settings(): Readonly<AppSettings> {
 export async function loadSettings(): Promise<ColorScheme> {
   // Asked again if lost while the app starts (rpcretry.ts).
   const result = await startupRequest(() => rpc.settings({}));
+  stamp = result.fontStamp ?? "";
   apply(result.settings);
   return result.system;
+}
+
+let stamp = "";
+
+/** The Bun side's stamp of the machine's fonts (bun/fonts.ts), "" until the settings came. */
+export function fontStamp(): string {
+  return stamp;
 }
 
 /** Changes some settings, saves them and tells every listener. */

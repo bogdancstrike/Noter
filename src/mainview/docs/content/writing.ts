@@ -8,18 +8,18 @@ export const writing: DocChapter = {
   id: "writing",
   title: "Writing",
   icon: "lucide:pen-line",
-  summary: "Blocks, Markdown as you type, tables, code, diagrams, links, properties and bases.",
+  summary: "Blocks, writing anywhere on the page, Markdown, code, diagrams as code, links, review comments, properties and bases.",
   sections: [
     {
       id: "blocks",
       title: "Blocks",
-      body: `A page is a stack of **blocks**. The kinds:
+      body: `A page is a stack of **blocks**: the words of a design document, its diagrams, and the tables and lists around them. The kinds:
 
 | Group | Blocks |
 | --- | --- |
 | **Text** | Text (a paragraph), Heading 1, 2 and 3, Quote (with who said it), Code |
 | **Lists and tables** | Bulleted list, Numbered list, To-do list, Table |
-| **Visuals** | Diagram, Sequence diagram, PlantUML diagram, C4 model (Structurizr), Canvas, Graph, Analytics, Image, Timeline |
+| **Visuals** | Diagram, Sequence diagram, PlantUML diagram, C4 model (Structurizr), Canvas, Graph, Image, Timeline |
 | **Planning** | Project plan, Kanban board, Base |
 | **Linking** | Embed a page or block, Contents |
 | **Layout** | Divider, Cover |
@@ -28,7 +28,7 @@ Headings make the page's outline in the sidebar and the contents of a printed fi
 
 At the foot of the page, choose **Text**, **Heading**, **To-do**, **Table**, **Code** or **Diagram** to add it immediately. These buttons reuse a trailing empty paragraph. **Add a block** opens the full picker. Try [editing the launch brief](doc:tutorials/brief).
 
-Hover a block to see its grip **⠿** (drag to move) and a **+** (add a block below). Right-click a block for insert below, copy, duplicate, delete, turn into, and more.`,
+Hover a block to see its grip **⠿** (drag to move) and a **+** (add a block below). Right-click a block for insert below, copy, duplicate, delete, **Turn into ›**, and more.`,
     },
     {
       id: "block-picker",
@@ -40,6 +40,17 @@ Hover a block to see its grip **⠿** (drag to move) and a **+** (add a block be
 - The entry under the pointer or the arrow keys is **previewed** beside the menu, drawn exactly as it will look.
 
 Diagrams, plans and canvases open their editor as soon as they are inserted; the other blocks take the caret.`,
+    },
+    {
+      id: "write-anywhere",
+      title: "Writing anywhere on the page",
+      body: `The page behaves like one long document, as in a text editor:
+
+- **Click on empty space to write there**: above the first block, between two blocks, beside a code block or a picture, or anywhere below the last block. A new line opens where you clicked (an empty line already there is reused).
+- **Enter** splits a line at the caret, and keeps the space at the split: Enter then Backspace at the same place gives back exactly the text you had. At the start of a line, Enter opens a line above.
+- **Backspace** at the start of a line joins it to the text above; above a code block or a picture it picks that block first, and a second Backspace deletes it. **Delete** at the end of a line joins the line below.
+- **↑ ↓ ← →** run on across blocks, list items, code blocks and dividers, and keep the column. \`Ctrl Home\` and \`Ctrl End\` go to the start and end of the page.
+- A click in a block's margin lands on that line, or picks the block when there is nowhere to type.`,
     },
     {
       id: "markdown",
@@ -70,10 +81,12 @@ Diagrams, plans and canvases open their editor as soon as they are inserted; the
       id: "paste",
       title: "Pasting",
       body: `- **Markdown**: plain text with Markdown structure (headings, lists, fences, tables, rules) comes in as real blocks. A single line keeps its inline formatting.
+- **Plain lines**: each pasted line becomes a line of its own. The first joins the words before the caret, and the rest of the line follows the last; in a list each line becomes an item. Code blocks and table cells keep the text as it is.
 - **From web pages and word processors**: anything pasted is cleaned down to the small set of formatting Noter writes, so a note never carries markup it cannot show.
 - **Spreadsheet cells** pasted into a table cell fill the cells from there on, growing the table as needed.
 - **Pictures** pasted with \`Ctrl V\` become image blocks.
 - \`Ctrl Shift V\` pastes the clipboard as plain text, exactly as it is.
+- **Right-click › Paste** and **Paste as plain text** do the same as the keys, with no permission prompt.
 - Copied **blocks** paste below the block you are in (\`Ctrl V\` when no text is selected). See [Moving and copying blocks](doc:writing/moving-blocks).`,
     },
     {
@@ -81,7 +94,7 @@ Diagrams, plans and canvases open their editor as soon as they are inserted; the
       title: "Formatting text",
       body: `Select some words and a small toolbar appears: bold, italic, underline, strike, inline code, a link, **text colour** (nine colours), **highlight** (a coloured wash) and **tag** (a coloured chip, for a status, a version or a host name). \`Ctrl B\`, \`Ctrl I\` and \`Ctrl U\` work too.
 
-Right-click on selected words: Highlight, Bold, Italic, **Link to a page…**, then Cut, Copy, Paste and Delete, with rarer things one level down: **Format ›**, **Search ›** (search every note for the words), **Turn into ›** (heading, quote, list…), and the block's own menu.`,
+Right-click on selected words: Highlight, Bold, Italic, **Link to a page…**, then Cut, Copy, Paste and Delete, with rarer things one level down: **Format ›**, **Search ›** (search every note for the words), **Turn into ›** (heading, quote, list…), and the block's own menu. **Turn into ›** is the same submenu, with the same entries in the same order, as in the block's grip menu. With no words selected, the right-click menu starts with **Paste**, **Paste as plain text** and **Select all**.`,
     },
     {
       id: "lists",
@@ -162,6 +175,7 @@ While the caret is in a code block, the app keys still work for saving, opening,
 - The saved file, the PDF and the other exports show the picture.
 
 A Mermaid flowchart can also be turned into editable shapes on a canvas: see [Drawing](doc:page-types/drawing).`,
+      screenshot: { name: "diagrams-as-code", caption: "A Mermaid flowchart in an HLD: the source on top, the drawing under it, and a studio diagram of the deployment below." },
     },
     {
       id: "plantuml",
@@ -234,9 +248,11 @@ A **timeline** is a simple Gantt strip: named columns, a bar per row and a "you 
 - Or select words and choose **Link to a page…** from the right-click menu or the toolbar.
 - \`Ctrl\`-click a link to follow it. Hold \`Ctrl\` over it to [preview](doc:writing/hover-preview) the page.
 - **Backlinks**: at the foot of every page, the pages that link to it.
-- **Unlinked mentions**: pages whose text has this page's title without a link; **Link it** turns the mention into a link.
+- **Unlinked mentions**: pages whose text has this page's title without a link, in this note and in the other notes of the vault; **Link it** turns the mention into a link (for another note it opens that note at the mention and makes a \`[[Note#Page]]\` link there).
+- **Related pages**: pages that share this page's most telling words, best first, each with the words it shares ("Shares: ledger, payout…"; hover for how alike they are, click to open). They come from the whole vault and are found again as you write, so a new ADR soon shows the designs it belongs with.
 
-Links to web addresses: select the words and use the link button, or type \`[text](https://…)\`. Links also come in from Markdown and Obsidian vaults: see [Obsidian](doc:import-export/obsidian).`,
+Links to web addresses: select the words and use the link button, or type \`[text](https://…)\`. Links also come in from Markdown and Obsidian vaults: see [Obsidian](doc:import-export/obsidian). The same links, mentions and relations draw the [graph view](doc:graph/display).`,
+      screenshot: { name: "backlinks", caption: "The foot of Checkout HLD: the seven places in this note that link to it, then one in another note of the vault." },
     },
     {
       id: "mentions",
@@ -328,6 +344,8 @@ Tags can nest with a slash (\`#area/network\`). The [graph view](doc:graph/modes
       title: "Moving and copying blocks",
       body: `- **Drag** a block by its grip **⠿** to move it; drop it on a page in the sidebar to send it there. Hold \`Ctrl\` to copy instead.
 - **Pick several**: drag across blocks, or \`Shift\`-click; \`Ctrl A\` (twice while typing) picks every block on the page. \`Delete\` removes the pick, \`Esc\` drops it.
+- **With the keyboard**: \`Shift ↓\` or \`Shift ↑\` at the edge of a block picks it and its neighbour, as a drag across them would; press again to grow or shrink the run. In a list it picks items one by one first, then the list and the next block. \`Esc\` picks the block the caret is in; then \`↑\` \`↓\` move the pick and Enter goes back to writing.
+- **Move and delete**: \`Alt Shift ↑\` / \`↓\` moves the block (or the picked blocks), with the caret kept in place; \`Ctrl Shift Backspace\` deletes it.
 - With no text selected, \`Ctrl C\` and \`Ctrl X\` copy or cut the block the caret is in (or the picked blocks), and \`Ctrl V\` pastes them below, even in a note in another tab. \`Ctrl D\` duplicates.
 - Rows, list items, blocks and pages turn into one another where they land: rows dropped in a list become items, a page dropped between blocks pours its blocks in.
 
@@ -336,7 +354,9 @@ Every drop or paste is one undo step.`,
     {
       id: "undo",
       title: "Undo and redo",
-      body: `\`Ctrl Z\` undoes, \`Ctrl Shift Z\` (or \`Ctrl Y\`) redoes. A spell of typing is one step, as is each drop, paste, move, delete, replace-all and plugin command. Each note has its own history. Undoing back to the saved state clears the unsaved mark (and its draft).`,
+      body: `\`Ctrl Z\` undoes, \`Ctrl Shift Z\` (or \`Ctrl Y\`) redoes. A spell of typing is one step, as is each drop, paste, move, delete, replace-all and plugin command. Each note has its own history. Undoing back to the saved state clears the unsaved mark (and its draft).
+
+\`Ctrl Z\` after deleting a page brings it back and to the front, marked in the explorer, so you see what came back. Redo after undoing a new page makes it again.`,
     },
   ],
 };

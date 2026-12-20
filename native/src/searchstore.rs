@@ -58,7 +58,7 @@ struct Unit {
     ascii: bool,
 }
 
-struct Note {
+pub(crate) struct Note {
     text: Box<str>,
     ids: Box<str>,
     /// Each page id's range in `ids`.
@@ -420,6 +420,39 @@ pub struct SearchStore {
     kinds: Vec<String>,
     kind_of: HashMap<String, u32>,
     live: u32,
+    /// The knowledge base's content relations over these notes (kbtext.rs).
+    content: crate::kbtext::StoreContent,
+}
+
+/// What the knowledge base's content relations (kbtext.rs) read of the store.
+impl Note {
+    /// Calls `found` with each unit's page (index), kind (store kind id) and text, in order.
+    pub(crate) fn each_unit(&self, mut found: impl FnMut(u32, u32, &str)) {
+        for (i, unit) in self.units.iter().enumerate() {
+            found(unit.page, unit.kind, self.unit_text(i));
+        }
+    }
+
+    /// How many pages the note's units name.
+    pub(crate) fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// The index of the page with id `id`.
+    pub(crate) fn page_index(&self, id: &str) -> Option<u32> {
+        (0..self.pages.len() as u32).find(|&page| self.page_id(page) == id)
+    }
+}
+
+impl SearchStore {
+    /// The notes, the kind ids, and the content relations' own state (kbtext.rs).
+    pub(crate) fn content_parts(&mut self) -> (&[Option<Note>], &HashMap<String, u32>, &mut crate::kbtext::StoreContent) {
+        (&self.notes, &self.kind_of, &mut self.content)
+    }
+
+    pub(crate) fn content(&self) -> &crate::kbtext::StoreContent {
+        &self.content
+    }
 }
 
 impl SearchStore {
@@ -527,7 +560,7 @@ impl SearchStore {
 impl SearchStore {
     #[napi(constructor)]
     pub fn new() -> Self {
-        SearchStore { notes: Vec::new(), kinds: Vec::new(), kind_of: HashMap::default(), live: 0 }
+        SearchStore { notes: Vec::new(), kinds: Vec::new(), kind_of: HashMap::default(), live: 0, content: Default::default() }
     }
 
     /// Keeps a note's units; its slot (slots are never reused: a stale one reads as no units).
@@ -569,6 +602,53 @@ impl SearchStore {
         MarkdownUnits { notes, slots: slots.into() }
     }
 
+    /// Reads Noter notes (`.noter.html`) on every core and indexes them in Rust
+    /// (native/src/note/index.rs), their units kept here: each note's JSON with no units
+    /// ("" where the script must read the file) and its slot (`NO_SLOT` for those).
+    #[napi]
+    pub fn read_notes(&mut self, paths: Vec<String>) -> MarkdownUnits {
+        let read: Vec<Option<(String, NoteBuilder, Vec<String>)>> = paths
+            .par_iter()
+            .map(|path| {
+                let bytes = std::fs::read(path).ok()?;
+                let source = std::str::from_utf8(&bytes).ok()?;
+                let mut builder = NoteBuilder::new();
+                let mut kinds: Vec<String> = Vec::new();
+                let json = crate::note::index::index_source(source, path, false, |page, block, kind, text| {
+                    let local = match kinds.iter().position(|known| known == kind) {
+                        Some(at) => at,
+                        None => {
+                            kinds.push(kind.to_owned());
+                            kinds.len() - 1
+                        }
+                    };
+                    builder.push(page, block, local as u32, text);
+                })
+                .ok()?;
+                (builder.text.len() <= u32::MAX as usize / 2 && builder.ids.len() <= u32::MAX as usize / 2).then_some((json, builder, kinds))
+            })
+            .collect();
+        let mut notes = Vec::with_capacity(read.len());
+        let mut slots = Vec::with_capacity(read.len());
+        for note in read {
+            match note {
+                Some((json, mut builder, kinds)) => {
+                    let global: Vec<u32> = kinds.iter().map(|kind| self.kind(kind)).collect();
+                    for unit in builder.units.iter_mut() {
+                        unit.kind = global[unit.kind as usize];
+                    }
+                    notes.push(json);
+                    slots.push(self.add(builder.finish()));
+                }
+                None => {
+                    notes.push(String::new());
+                    slots.push(NO_SLOT);
+                }
+            }
+        }
+        MarkdownUnits { notes, slots: slots.into() }
+    }
+
     /// Lets a note's units go.
     #[napi]
     pub fn remove(&mut self, slot: u32) {
@@ -577,6 +657,7 @@ impl SearchStore {
                 self.live -= 1;
             }
         }
+        self.content.forget(slot);
     }
 
     /// Lets every note go.
@@ -584,6 +665,7 @@ impl SearchStore {
     pub fn clear(&mut self) {
         self.notes.iter_mut().for_each(|entry| *entry = None);
         self.live = 0;
+        self.content.forget_all();
     }
 
     /// How many notes it holds, and their bytes (tests, benchmarks).
