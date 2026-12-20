@@ -103,7 +103,7 @@ test("the four layouts: tags, tree by tags (with Untagged), tree by directories;
   expect(labels()).toEqual(expect.arrayContaining(["#red", "#red/dark", "#blue", "Alpha", "Gamma"]));
   expect(count()).toMatch(/tags?/);
   // Tags and Tree edges are Links-only options.
-  expect(field("Tags").closest("label")!.hidden).toBe(true);
+  expect(field("Tags as nodes").closest("label")!.hidden).toBe(true);
   // Same button again: nothing changes.
   click(seg("Layout", "Tags"));
   click(seg("Layout", "Tree by tags"));
@@ -167,7 +167,7 @@ test("Filters: title filter, links, mentions, tags, tree edges, orphans; Escape 
   await idle();
   expect(count()).toContain("1 mention");
 
-  const tags = field("Tags");
+  const tags = field("Tags as nodes");
   click(tags);
   await idle();
   expect(labels()).toEqual(expect.arrayContaining(["#red", "#blue"]));
@@ -295,7 +295,7 @@ test("Groups colour pages by query, with a key; the key folds away", async () =>
 
 test("List shows pages, tags and their links as buttons; a page button shows it beside the graph", async () => {
   await open({ mode: "links" });
-  click(field("Tags"));
+  click(field("Tags as nodes"));
   click(byText("List", "button", graph()));
   await idle();
   const list = $(".graph__list");
@@ -313,7 +313,7 @@ test("List shows pages, tags and their links as buttons; a page button shows it 
   await idle();
   expect(graph().classList.contains("graph--docked")).toBe(true);
   expect(state.pageId).toBe("pgB");
-  click(field("Tags"));
+  click(field("Tags as nodes"));
   click(byText("List", "button", graph()));
   await idle();
   expect($(".graph__stage").hidden).toBe(false);

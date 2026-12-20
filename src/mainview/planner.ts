@@ -1293,7 +1293,11 @@ function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElem
         cell.classList.add("pl-cell--id");
         cell.title = "Drag to move the task and its subtasks: before, after, or onto another task to put it inside";
       } else {
-        cell.textContent = cellText(project, task, column.field, i, entry);
+        // In a span, so a value wider than its column ends in "…" (a flex
+        // cell's bare text is cut off mid-letter); the whole value on hover.
+        const text = cellText(project, task, column.field, i, entry);
+        cell.appendChild(h("span.pl-cell__text", { text }));
+        if (text) cell.title = text;
       }
       row.appendChild(cell);
     }

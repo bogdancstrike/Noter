@@ -37,6 +37,7 @@ import {
   buildIndexes,
   compileMatcher,
   docUnits,
+  isCommentUnit,
   outlineOf,
   query,
   rowsOf,
@@ -51,9 +52,10 @@ import {
 } from "../shared/search";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
 import { TextSearchRun, textSearchWords, type TextHit } from "../shared/workspacequery";
-import { buildWorkspace, datePage, dayOf, indexNote, pageNodeId, scopePages, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
+import { contentRelations, pageTerms, type ContentPage, type ContentRelations, type PageTerms } from "../shared/kbcontent";
+import { buildWorkspace, compactOf, datePage, dayOf, indexNote, pageNodeId, scopePages, type CompactGraph, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
-import { NativeSearch } from "./nativesearch";
+import { NativeSearch, NO_SLOT } from "./nativesearch";
 import { nativeNoteReader, readNotePath, readNotePaths } from "./notenative";
 
 /** Whether `.noter.html` notes are indexed in Rust (off with NOTER_NATIVE_NOTE_INDEX=0, or without the native note reader). */
@@ -105,6 +107,8 @@ type ReadRecord = Omit<FileRecord, "units"> & { units: SearchUnit[] };
 interface OpenRecord {
   entry: NoteEntry;
   units: SearchUnit[];
+  /** Its units' slot in the native search, once the content relations asked (not searched: Find reads open notes in script). */
+  slot?: number;
 }
 
 /** What one `refresh` did; the tests and the timing script read it. */
@@ -277,6 +281,10 @@ export class WorkspaceStore {
   private readonly slots = new WeakMap<FileRecord, number>();
   /** A record's search index, for records searched in script. */
   private readonly indexes = new WeakMap<FileRecord, SearchIndex>();
+  /** The content relations (`relations`) and the workspace they were found in. */
+  private content: { ws: Workspace; relations: ContentRelations; engine: "rust" | "script" } | null = null;
+  /** A note's page terms in script, by its units (a note read again has new units). */
+  private readonly termsOf = new WeakMap<readonly SearchUnit[], Map<string, { terms: PageTerms; body: string[] }>>();
 
   constructor(
     private readonly sources: () => StoreSources,
@@ -861,10 +869,8 @@ export class WorkspaceStore {
   setOpen(note: NoteKey, doc: NoterDoc | null): void {
     if (!note.noteId) return;
     this.built = null;
-    if (!doc) {
-      this.open.delete(note.noteId);
-      return;
-    }
+    this.letGoOpen(note.noteId);
+    if (!doc) return;
     const key: NoteKey = { path: note.path ? resolve(note.path) : null, noteId: note.noteId };
     const units = docUnits(doc);
     const known = key.path ? this.files.get(key.path) : undefined;
@@ -872,14 +878,97 @@ export class WorkspaceStore {
     this.open.set(note.noteId, { entry: indexNote(doc, key, file, units), units });
   }
 
+  private letGoOpen(noteId: string): void {
+    const record = this.open.get(noteId);
+    if (!record) return;
+    this.open.delete(noteId);
+    if (record.slot !== undefined) this.native?.remove(record.slot);
+  }
+
   /** Lets go of every open note not in `noteIds` (the view's tabs). */
   keepOpen(noteIds: readonly string[]): void {
     const keep = new Set(noteIds);
     for (const id of [...this.open.keys()]) {
       if (keep.has(id)) continue;
-      this.open.delete(id);
+      this.letGoOpen(id);
       this.built = null;
     }
+  }
+
+  /**
+   * What pages say (`shared/kbcontent.ts`): pages related by content and
+   * unlinked mentions of titles, numbered as the workspace's compact graph
+   * numbers its pages (`compactOf`). Found again only after something
+   * changed. In Rust when the native search holds the text (it reads the
+   * text where it lies, and counts only the notes it has not seen), else
+   * in script; the same results either way.
+   */
+  relations(): ContentRelations {
+    const ws = this.workspace();
+    if (this.content?.ws === ws) return this.content.relations;
+    const c = compactOf(ws);
+    const rust = this.native ? this.nativeRelations(c) : null;
+    const relations = rust ?? this.scriptRelations(c);
+    this.content = { ws, relations, engine: rust ? "rust" : "script" };
+    return relations;
+  }
+
+  /** Which engine found the last relations (tests, benchmarks). */
+  relationsEngine(): "rust" | "script" | null {
+    return this.content?.engine ?? null;
+  }
+
+  private nativeRelations(c: CompactGraph): ContentRelations | null {
+    const slotOf = new Map<NoteEntry, number>();
+    for (const record of this.files.values()) {
+      const slot = this.slots.get(record);
+      if (slot !== undefined) slotOf.set(record.entry, slot);
+    }
+    for (const record of this.open.values()) {
+      // An open note's text goes where the files' is, the first time it is asked for (let go with the note).
+      if (record.slot === undefined) {
+        const slot = this.native!.put(record.units);
+        if (slot >= 0) record.slot = slot;
+      }
+      if (record.slot !== undefined) slotOf.set(record.entry, record.slot);
+    }
+    const slots = Uint32Array.from(c.sites, (site) => slotOf.get(site.entry) ?? NO_SLOT);
+    return this.native!.contentRelations(
+      slots,
+      c.sites.map((site) => site.page.pageId),
+      c.sites.map((site) => site.page.title),
+      c.from,
+      c.to,
+    );
+  }
+
+  private scriptRelations(c: CompactGraph): ContentRelations {
+    const unitsOf = new Map<NoteEntry, readonly SearchUnit[]>();
+    for (const record of this.files.values()) unitsOf.set(record.entry, record.units);
+    for (const record of this.open.values()) unitsOf.set(record.entry, record.units);
+    const pages: ContentPage[] = c.sites.map((site) => {
+      const units = unitsOf.get(site.entry);
+      const page = units ? this.pageTerms(units).get(site.page.pageId) : undefined;
+      return { title: site.page.title, terms: page?.terms ?? null, body: () => page?.body ?? [] };
+    });
+    return contentRelations(pages, { from: c.from, to: c.to });
+  }
+
+  /** A note's pages' terms (title units, body units; comments left out), kept by its units. */
+  private pageTerms(units: readonly SearchUnit[]): Map<string, { terms: PageTerms; body: string[] }> {
+    const known = this.termsOf.get(units);
+    if (known) return known;
+    const byPage = new Map<string, { titles: string[]; body: string[] }>();
+    for (const unit of units) {
+      if (isCommentUnit(unit)) continue;
+      let page = byPage.get(unit.pageId);
+      if (!page) byPage.set(unit.pageId, (page = { titles: [], body: [] }));
+      (unit.kind === "title" ? page.titles : page.body).push(unit.text);
+    }
+    const out = new Map<string, { terms: PageTerms; body: string[] }>();
+    for (const [pageId, page] of byPage) out.set(pageId, { terms: pageTerms(page.titles, page.body), body: page.body });
+    this.termsOf.set(units, out);
+    return out;
   }
 
   /** Every note: the open ones' live copies, and the files no open note stands in for. */

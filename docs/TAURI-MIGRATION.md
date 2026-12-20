@@ -130,7 +130,7 @@ Contents: [Architecture](#architecture) · [Inventory](#inventory) ·
 
 ## Inventory
 
-### Requests (`AppRPC["bun"]["requests"]`, 69 today)
+### Requests (`AppRPC["bun"]["requests"]`, 72 today)
 
 `ROOT` = `~/Noter`, `CACHE` = `$XDG_CACHE_HOME/noter`. **Dlg** native
 panel, **Win** window call, **N** the Rust module already covers (part
@@ -183,6 +183,9 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | windowControl | index.ts:575 | **Win** minimise/maximise/close + exit | | 5 |
 | windowResizeStart / windowSetFrame | index.ts:666–676 | **Win** frame, `MIN_WINDOW` | | 5 |
 | setPageZoom | index.ts:677 | **Win** zoom (no-op in Electrobun GTK; works in Tauri) | | 5 |
+| clipboardText | clipboard.ts | the system clipboard's text for the menus' Paste | | 5 |
+| watchVault | index.ts (vaultwatch.ts) | watches the folders the explorer shows; sends `vaultChanged` | | 5 |
+| workspaceRelated | workspacerpc.ts **AR** | related pages by key terms (knowledge base) | | 4 |
 | ~~workspaceStats / workspaceActivity / workspacePages~~ | workspacerpc.ts | Analytics | | **removed** |
 | ~~publishSite / serveSite / serveSelection / stopServing / servedSites~~ | publishrpc.ts | Publish as website, `Bun.serve` | site | **removed** |
 
@@ -198,6 +201,7 @@ checks use it), it joins WP4.
 |---|---|---|---|
 | `openPaths {paths}` | back end → view | open-queue watcher (`fs.watch ~/Noter`) + `win.activate()` | single-instance callback ✅; queue watcher WP5 |
 | `systemScheme {scheme}` | back end → view | `gsettings monitor` child | `WindowEvent::ThemeChanged` ✅ (+ gsettings monitor WP5 for GNOME's own setting) |
+| `vaultChanged {}` | back end → view | `bun/vaultwatch.ts` (files came or went in a shown folder) | WP5 (`notify`) |
 | `command {name}` | back end → view | never sent | — |
 | `logToBun {msg}` | view → back end | `STARTUP …` lines, e2e `E2E {…}` | `rpc_message` ✅ (e2e: WP6) |
 
@@ -262,8 +266,8 @@ needs 5; 7 needs 6.
 | **1 ✅** Files, settings, recent, vault listing | the 15 above | — | `rpcparity.test.ts`: 20 cases, 280+ comparisons (answers, host calls, files) |
 | **2** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
 | **3** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
-| **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
-| **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom; open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
+| **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
+| **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
 | **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
 | **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
 
@@ -292,7 +296,7 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
-  (`RPC parity: 15/69 requests answered by the Rust back end`), fails if a
+  (`RPC parity: 15/72 requests answered by the Rust back end`), fails if a
   ported request was never checked, and checks every other request
   answers `notPorted`. A package with its own test file adds its own
   `expect(ported ⊆ checked)` for its names.

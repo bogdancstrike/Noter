@@ -6,7 +6,8 @@
  * menu paste with its fallbacks.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { $, $$, boot, click, key, settle, until } from "../../test/app";
+import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
+import { Utils } from "../../test/fakes/electrobun-bun";
 import {
   caret,
   clearToasts,
@@ -80,12 +81,34 @@ describe("the block menu", () => {
     click(handle(h1!.id));
     const labels = menuLabels();
     expect(labels.slice(0, 3)).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
-    expect(labels).toContain("Turn into text");
-    expect(labels).not.toContain("Turn into heading");
+    // One "Turn into ›" submenu, as in the text menu: the other kinds, in the same order.
+    expect(labels).toContain("Turn into");
+    expect(labels.filter((label) => label.startsWith("Turn into"))).toEqual(["Turn into"]);
     click(entry("Heading 3"));
     expect((currentPage().blocks[0] as HeadingBlock).level).toBe(3);
-    await viaHandle(h1!.id, "Turn into quote");
+    click(handle(h1!.id));
+    click(entry("Turn into"));
+    expect(menuLabels(true)).toEqual(["Text", "List", "Quote", "Code"]);
+    click(entry("Quote", true));
+    await settle();
     expect(kinds()[0]).toBe("quote");
+  });
+
+  test("the handle menu's Turn into › and the text menu's are the same entries in the same order", async () => {
+    for (const make of [() => paragraph("words"), () => heading("Head", 2), () => quote("said"), () => list("bullet", ["x"])]) {
+      const [b] = await page(make(), paragraph("after"));
+      click(handle(b!.id));
+      click(entry("Turn into"));
+      const fromHandle = menuLabels(true);
+      await closeMenus();
+      const el = field(b!.id, b!.kind === "list" ? (b as ListBlock).items[0]!.id : undefined);
+      caret(el, "end");
+      rightClick(el);
+      click(entry("Turn into"));
+      expect(menuLabels(true)).toEqual(fromHandle);
+      expect(fromHandle.length).toBe(4);
+      await closeMenus();
+    }
   });
 
   test("a list offers its styles", async () => {
@@ -534,36 +557,52 @@ describe("the text field's menu", () => {
     expect(menuLabels()).toContain("Open in the studio");
   });
 
-  test("Paste: the engine's paste when it works; else the clipboard API; else a hint", async () => {
+  test("Paste reads the clipboard on the Bun side (no scripted paste, no permission prompt) and pastes it as a paste event would", async () => {
     const [p] = await page(paragraph("x"));
-    const run = async () => {
+    const run = async (label = "Paste") => {
       const el = field(p!.id);
+      el.focus();
       caret(el, "end");
       rightClick(el);
-      click(entry("Paste"));
+      click(entry(label));
+      await until(() => backend.callsTo("clipboardText").length > calls);
+      calls = backend.callsTo("clipboardText").length;
       await settle();
     };
-    // The engine takes it.
+    let calls = backend.callsTo("clipboardText").length;
     cmds.restore();
-    const ok = recordCommands((name) => name === "paste");
-    await run();
-    expect(ok.calls.map(([name]) => name)).toEqual(["paste"]);
-    ok.restore();
-    // The engine refuses: the async clipboard, inserted as HTML.
     cmds = recordCommands();
-    const clip = navigator.clipboard as { readText?: () => Promise<string> };
-    const realRead = clip.readText;
-    clip.readText = async () => "a <b> & c";
+    Utils.clipboardWriteText("a <b> & c");
+    await run();
+    // Neither the engine's paste nor its clipboard API is asked: both prompt on WebKitGTK.
+    expect(cmds.calls.map(([name]) => name)).not.toContain("paste");
+    expect(cmds.calls).toContainEqual(["insertHTML", "a &lt;b&gt; &amp; c"]);
+    // Lines become lines, as a Ctrl V of them does.
+    Utils.clipboardWriteText("one\ntwo");
+    await run();
+    expect(currentPage().blocks.map((block) => ("html" in block ? block.html : ""))).toEqual(["xone", "two"]);
+    // Paste as plain text: Markdown marks stay literal.
+    await page(paragraph("y"));
+    Utils.clipboardWriteText("**not bold**");
+    const q = currentPage().blocks[0]!;
+    const el = field(q.id);
+    el.focus();
+    caret(el, "end");
+    rightClick(el);
+    click(entry("Paste as plain text"));
+    await until(() => backend.callsTo("clipboardText").length > calls);
+    await settle();
+    expect(cmds.calls).toContainEqual(["insertHTML", "**not bold**"]);
+    // A clipboard that cannot be read: the keys that always work.
+    backend.on("clipboardText", () => ({ text: null }));
     try {
-      await run();
-      expect(cmds.calls).toContainEqual(["insertHTML", "a &lt;b&gt; &amp; c"]);
-      clip.readText = async () => {
-        throw new Error("denied");
-      };
-      await run();
+      const again = field(q.id);
+      caret(again, "end");
+      rightClick(again);
+      click(entry("Paste"));
       await until(() => toasts().some((t) => /to paste here/.test(t)));
     } finally {
-      clip.readText = realRead;
+      backend.off("clipboardText");
     }
   });
 
@@ -691,18 +730,12 @@ describe("every kind of block, and the odd corners", () => {
     expect(menuLabels()).not.toContain("Paste as plain text");
     click(entry("Select all"));
     expect(document.activeElement).toBe(input());
-    const clip = navigator.clipboard as { readText?: () => Promise<string> };
-    const realRead = clip.readText;
-    clip.readText = async () => "XY";
-    try {
-      const el = input();
-      el.setSelectionRange(0, 0);
-      rightClick(el);
-      click(entry("Paste"));
-      await until(() => el.value.startsWith("XY"));
-    } finally {
-      clip.readText = realRead;
-    }
+    Utils.clipboardWriteText("XY");
+    const el = input();
+    el.setSelectionRange(0, 0);
+    rightClick(el);
+    click(entry("Paste"));
+    await until(() => el.value.startsWith("XY"));
   });
 
   test("a list item's paste: a copied paragraph is words, a copied table goes in as items", async () => {

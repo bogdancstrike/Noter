@@ -11,8 +11,9 @@
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
   <img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-000000?logo=bun&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-native%20indexer-B7410E?logo=rust&logoColor=white">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-native%20core-B7410E?logo=rust&logoColor=white">
   <img alt="Electrobun" src="https://img.shields.io/badge/Electrobun-1.18-5A45FF">
+  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2%20(in%20progress)-24C8DB?logo=tauri&logoColor=white">
   <img alt="WebKitGTK" src="https://img.shields.io/badge/WebKitGTK-webview-4A86CF?logo=webkit&logoColor=white">
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707">
   <img alt="Excalidraw" src="https://img.shields.io/badge/Excalidraw-0.18-6965DB">
@@ -564,6 +565,24 @@ Settings › Templates customises them:
   *Link to a page…* from the text menu; every page lists its
   **backlinks** (also from other notes in the vault) and **unlinked
   mentions**, with **Link it** to turn a mention into a link.
+- **What pages say, not only their links** (as Obsidian's unlinked
+  mentions and "related notes"):
+  - **Unlinked mentions** from the whole vault: a page whose text names
+    this page's title (whole words, any case) without linking it is
+    listed at the page's foot with **Link it**; for another note it opens
+    that note at the mention and makes a `[[Note#Page]]` link.
+  - **Related pages**, best first, each with the words it shares
+    ("Shares: compost, mulch, greenhouse"): pages whose most telling
+    words are alike. Each page keeps its 20 key terms (TF-IDF: frequent
+    on the page, rare in the vault; words of 3 to 40 letters; common
+    words of English, Romanian, French, German, Spanish, Italian,
+    Portuguese and Dutch left out); two pages are related when their
+    key-term vectors' cosine is at least 0.1 and they share at least two
+    terms, up to 8 a page, pages already linked left out. Candidates come
+    from an inverted index of key terms, never every pair.
+  - The same in Rust (over the text the search store already holds, only
+    changed notes counted again) and in TypeScript, the same to the bit:
+    the logarithm is plain arithmetic and scores are integers.
 - **Hover preview**: hold `Ctrl` (`Cmd`) over a `[[link]]`, an
   `@mention` or a backlink to see the page's title, where it sits and
   its first blocks in a popover, with **Open**; a link to another note
@@ -585,6 +604,10 @@ Settings › Templates customises them:
     sized by their links, line thickness, arrows, labels that fade in as
     you zoom.
   - Colour **groups** (`tag:#x`, `path:Project/Module`, `title:…`).
+  - **Tags as nodes**, and two kinds of lines from what pages say:
+    **Unlinked mentions** (dotted) and **Related by content** (faint long
+    dashes, with a **Related strength** slider from 0.1 to 0.9), both in
+    Display › Filters, off until ticked.
   - **Scope**: this note, the whole **vault**, or the notes and pages you
     chose (**Knowledge graph from these** on a selection), with a Reach of
     0–3 links around them.
@@ -1034,7 +1057,23 @@ system. The document crosses to Bun only when something is written, so
 typing and dragging never wait on a round trip. The work that is heavy on
 CPU and memory, indexing the whole workspace for search, runs in a
 **Rust** module the Bun process loads (Node-API), on every core
-([Performance](#performance)).
+([Performance](#performance)): search and the index, reading notes and
+Markdown, Word/Excel/PDF/RTF/CSV/zip, the vault walk and Replace across
+files, the website and knowledge-base builder, the knowledge graph, and
+the graph physics (WebAssembly, in the view).
+
+**Moving to Tauri.** Noter is moving from Electrobun to
+[Tauri 2](https://tauri.app), with the whole back end in Rust in place
+of the Bun process. The window stays the same: Tauri uses the same
+WebKitGTK webview on Linux, so the editor, explorer, graph and drawing
+run unchanged, and the gain is the Bun process itself (measured: about
+480 MB for one instance today, of which Bun is 213 MB). One Rust
+`dispatch(method, params)` answers every request, called from Bun
+through Node-API until the switch and from Tauri after it, so each
+request is checked against the TypeScript answer on a test vault before
+anything changes. Electrobun stays what is built and installed until
+every feature works under Tauri. The plan and its progress:
+[`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
 
 ```mermaid
 flowchart LR
@@ -1146,11 +1185,12 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
 | Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
+| Knowledge-base content relations | 2026-12-20 | Counts each page's words in the notes' text already kept by Find in notes (only changed notes again, a batch at a time), weighs them (TF-IDF), finds related pages through an inverted index of key terms and unlinked mentions of titles, on every core |
 | Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
 
-**Share of the code in Rust:** 19,479 of 142,427 lines (13.7%), tests and
+**Share of the code in Rust:** 20,309 of 145,118 lines (14.0%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 7.8% (the generated
+and counts tests too: by that measure Rust is 8.3% (the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
@@ -1436,6 +1476,32 @@ links a page; *before* is the code before this work):
 | 20,000 nodes | 17.5 | **12.0** |
 | 100,000 nodes | 167–295 | **121** |
 
+**What pages say: related pages and unlinked mentions**
+
+Measured with `bun scripts/bench-kbcontent.ts` (synthetic vaults: 3 pages
+a note, about 120 words a page from a 40,000-word vocabulary, each note
+leaning on a topic, titles named in other pages' text; each figure in a
+fresh process, on a busy machine). *After one edit* is the next build
+once one note changed: only that note's words are counted again, the
+weights and the similarities are worked out again for all. Memory is
+what the content state adds to the process (the text itself is already
+there for Find in notes). Both engines find the same pairs.
+
+| Notes (pages) | | First build | After one edit | Memory (RSS) | Related pairs | Unlinked mentions |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2,000 (6,000) | TypeScript | 373 ms | 233 ms | 205 MB | 28,348 | 4,804 |
+| | Rust | **54 ms** | **16 ms** | **55 MB** | 28,348 | 4,804 |
+| 20,000 (60,000) | TypeScript | 7,568 ms | 6,326 ms | 1,374 MB | 480,000 | 47,968 |
+| | Rust | **617 ms** | **281 ms** | **202 MB** | 480,000 | 47,968 |
+| 100,000 (300,000) | TypeScript | 179,575 ms | 137,634 ms | 9,303 MB | 2,400,000 | 240,551 |
+| | Rust | **5,093 ms** | **3,142 ms** | **889 MB** | 2,400,000 | 240,551 |
+
+At 100,000 notes the Rust build's time goes mostly to unlinked mentions
+(about 2.2 s: the pages whose words include a title's rarest word are
+read again for the whole title); the vectors take 0.1 s and the related
+pages 0.7 s. They are worked out when the graph or a page's foot asks,
+and kept until the vault changes.
+
 | Switch | Effect |
 | --- | --- |
 | `NOTER_NATIVE=0` | Use the TypeScript code even when the Rust module is there |
@@ -1443,6 +1509,8 @@ links a page; *before* is the code before this work):
 | `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The index benchmark above, on a synthetic vault or your own folder |
 | `bun scripts/bench-files.ts [--files N] [--dir DIR]` | The folder walk and Replace benchmark above (20,000 and 100,000 files by default) |
 | `bun scripts/bench-graph.ts [--index\|--sim] [--notes 2000,100000] [--engine script\|native]` | The knowledge graph's benchmark above |
+| `bun scripts/bench-kbcontent.ts [--notes N --engine rust\|script]` | Related pages and unlinked mentions, above |
+| `NOTER_NATIVE_TIMING=1` | Also prints the phases of the Rust content relations (vectors, related, mentions) |
 
 ---
 

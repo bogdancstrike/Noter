@@ -35,7 +35,7 @@
  *
  * The rules themselves are DOM-free, in `shared/mdinput.ts`.
  */
-import { findBlock, newPage, paragraph } from "../shared/document";
+import { findBlock, listItem, newPage, paragraph } from "../shared/document";
 import { markdownToPages, parseInline, resolveWikiLinks } from "../shared/markdown";
 import {
   blockFromMarker,
@@ -51,6 +51,7 @@ import {
 } from "../shared/mdinput";
 import { escapeHtml, sanitizeHtml } from "../shared/richtext";
 import type { Block, DocPage, ListBlock } from "../shared/types";
+import { joinHtml, splitAtCaret } from "./caretsplit";
 import { toast } from "./dom";
 import { blocks, clipboard, edit, state, undo } from "./state";
 
@@ -59,6 +60,8 @@ export interface MarkdownHooks {
   write: (html: string) => void;
   /** Puts the caret in a block, or an item or cell of it, after the sheet is rebuilt. */
   focus: (blockId: string, at?: "start" | "end", itemId?: string) => void;
+  /** Puts the caret `offset` characters into a block's text (an item's, given `itemId`). */
+  focusAt?: (blockId: string, offset: number, itemId?: string) => void;
   /** The field takes line breaks; a single-line field gets spaces instead. */
   multiline: boolean;
 }
@@ -392,7 +395,9 @@ function onPaste(field: HTMLElement, hooks: MarkdownHooks, event: ClipboardEvent
     const own = clipboard.recognise(data);
     const id = field.closest<HTMLElement>("[data-block]")?.dataset.block;
     if (own) blocks.paste(id ?? undefined);
-    else document.execCommand("insertHTML", false, literalHtml(data.getData("text/plain"), hooks.multiline));
+    else if (!(takesLines(field, hooks) && pasteLines(field, hooks, data.getData("text/plain")))) {
+      document.execCommand("insertHTML", false, literalHtml(data.getData("text/plain"), hooks.multiline));
+    }
     return true;
   }
 
@@ -402,9 +407,16 @@ function onPaste(field: HTMLElement, hooks: MarkdownHooks, event: ClipboardEvent
   if (!text) return false;
 
   if (looksLikeMarkdown(text)) return pasteBlocks(field, hooks, text);
-  // Plain prose in paragraphs (blank lines between): a line each, as a
-  // notes app does, not one line holding the whole text.
-  if (hooks.multiline && /\n[ \t]*\n/.test(text.replace(/\r\n?/g, "\n").trim())) return pasteParagraphs(field, hooks, text);
+  // Plain lines, with or without blank lines between them: a line
+  // (paragraph block, or list item) each, as Notion does, not breaks
+  // inside one line.
+  if (takesLines(field, hooks) && pasteLines(field, hooks, text)) return true;
+  const one = textLines(text);
+  if (one.length === 1 && /[\r\n]/.test(text)) {
+    // One line and a line ending (copied from a terminal, say): just the line, inline.
+    document.execCommand("insertHTML", false, hasInlineMarkdown(one[0]!) ? inlineHtml(one[0]!.trim()) : escapeHtml(one[0]!));
+    return true;
+  }
   if (!/[\r\n]/.test(text.trim()) && hasInlineMarkdown(text)) {
     document.execCommand("insertHTML", false, inlineHtml(text.trim()));
     return true;
@@ -412,14 +424,80 @@ function onPaste(field: HTMLElement, hooks: MarkdownHooks, event: ClipboardEvent
   return false;
 }
 
-/** Plain text with blank lines between its paragraphs: a line (paragraph block) each. */
-function pasteParagraphs(field: HTMLElement, hooks: MarkdownHooks, text: string): boolean {
-  const chunks = text
+/** A field that pasted lines become lines of: a multi-line text field, or a list item (an item each). */
+function takesLines(field: HTMLElement, hooks: MarkdownHooks): boolean {
+  return hooks.multiline || !!field.dataset.item;
+}
+
+/** The lines of pasted text with any words on them (blank lines between paragraphs dropped). */
+function textLines(text: string): string[] {
+  return text
     .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n/)
-    .map((chunk) => chunk.replace(/^\n+|\n+$/g, ""))
-    .filter((chunk) => chunk.trim());
-  return putBlocks(field, hooks, chunks.map((chunk) => paragraph(literalHtml(chunk, true))), "text");
+    .split("\n")
+    .filter((line) => line.trim());
+}
+
+/**
+ * Two or more lines of plain text pasted at the caret: the first goes on
+ * the caret's line, each other one becomes a line of its own (a list
+ * item in a list), and the words that were after the caret follow the
+ * last one, where the caret ends up. One undo step. Code blocks and
+ * table cells are not text lines: they keep the newlines.
+ */
+function pasteLines(field: HTMLElement, hooks: MarkdownHooks, text: string): boolean {
+  const lines = textLines(text);
+  if (lines.length < 2) return false;
+  const site = siteOf(field);
+  if (!site) return false;
+  const kind = site.block.kind;
+  if (kind !== "paragraph" && kind !== "heading" && kind !== "quote" && kind !== "list") return false;
+
+  // No caret in the field (a menu's paste): the lines go at its end.
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || !field.contains(selection.anchorNode)) {
+    const range = document.createRange();
+    range.selectNodeContents(field);
+    range.collapse(false);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  hooks.write(field.innerHTML);
+  const halves = splitAtCaret(field);
+  // The caret pads of inline formatting are not words.
+  const kept = halves.kept.replace(new RegExp(ZWSP, "g"), "");
+  const rest = halves.rest.replace(new RegExp(ZWSP, "g"), "");
+  const html = lines.map((line) => escapeHtml(line));
+  const first = joinHtml(kept, html[0]!);
+  const last = joinHtml(html[html.length - 1]!, rest);
+  const offset = lines[lines.length - 1]!.length;
+  const middle = html.slice(1, -1);
+
+  if (site.block.kind === "list") {
+    const list = site.block;
+    const item = list.items[site.item!]!;
+    const fresh = [...middle, last].map((entry) => listItem(entry, item.indent));
+    edit(() => {
+      item.html = first;
+      list.items.splice(site.item! + 1, 0, ...fresh);
+    }, "doc");
+    state.blockId = list.id;
+    const end = fresh[fresh.length - 1]!;
+    if (hooks.focusAt) hooks.focusAt(list.id, offset, end.id);
+    else hooks.focus(list.id, "end", end.id);
+    return true;
+  }
+
+  const block = site.block;
+  const fresh = [...middle, last].map((entry) => paragraph(entry));
+  edit(() => {
+    block.html = first;
+    site.page.blocks.splice(site.index + 1, 0, ...fresh);
+  }, "doc", "sidebar");
+  const end = fresh[fresh.length - 1]!;
+  state.blockId = end.id;
+  if (hooks.focusAt) hooks.focusAt(end.id, offset);
+  else hooks.focus(end.id, "end");
+  return true;
 }
 
 /** Markdown text as blocks, in place of an empty paragraph or after the field's block. */

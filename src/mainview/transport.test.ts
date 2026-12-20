@@ -48,7 +48,7 @@ afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
 });
 
-const noMessages: MessageHandlers = { command: () => {}, openPaths: () => {}, systemScheme: () => {} };
+const noMessages: MessageHandlers = { command: () => {}, openPaths: () => {}, vaultChanged: () => {}, systemScheme: () => {} };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the transport over Tauri", () => {
@@ -100,7 +100,7 @@ describe("the transport over Tauri", () => {
   test("the back end's messages reach the view's handlers; the view's go out as `rpc_message`", async () => {
     const tauri = fakeTauri(() => null);
     const got: unknown[] = [];
-    const transport = createTransport({ command: (p) => got.push(["command", p]), openPaths: (p) => got.push(["openPaths", p]), systemScheme: (p) => got.push(["systemScheme", p]) });
+    const transport = createTransport({ command: (p) => got.push(["command", p]), openPaths: (p) => got.push(["openPaths", p]), vaultChanged: (p) => got.push(["vaultChanged", p]), systemScheme: (p) => got.push(["systemScheme", p]) });
     await tick();
     expect(tauri.calls.some((call) => call.cmd === "plugin:event|listen" && call.args.event === TAURI_MESSAGE_EVENT)).toBe(true);
     tauri.emit(TAURI_MESSAGE_EVENT, { name: "openPaths", payload: { paths: ["/a.noter.html"] } });

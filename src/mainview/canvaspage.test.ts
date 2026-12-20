@@ -140,8 +140,11 @@ test("exports from the cached picture while no canvas is showing: SVG, HTML, PDF
 
   // An empty canvas has nothing to export, in any format.
   await exportCanvas(empty.id, "svg");
+  expect(toasts().filter((t) => t === "The canvas is empty.").length).toBe(1);
   await exportCanvas(empty.id, "pdf");
-  expect(toasts().filter((t) => t === "The canvas is empty.").length).toBe(2);
+  // Said again: the toast showing it is restarted, not doubled.
+  expect(toasts().filter((t) => t === "The canvas is empty.").length).toBe(1);
+  expect(toasts().at(-1)).toBe("The canvas is empty.");
   expect(images.length).toBe(2);
   // Not a canvas: nothing at all.
   await exportCanvas("nope", "svg");

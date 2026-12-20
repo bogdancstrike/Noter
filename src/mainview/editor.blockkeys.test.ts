@@ -8,7 +8,7 @@ import { EditorView } from "@codemirror/view";
 import { $, boot, key, settle } from "../../test/app";
 import { caret, field, page } from "../../test/helpers/editor";
 import { code, divider, list, paragraph } from "../shared/document";
-import { blockRange, currentPage, state, undo } from "./state";
+import { blockRange, currentPage, itemRange, state, undo } from "./state";
 
 beforeAll(async () => {
   await boot();
@@ -183,5 +183,102 @@ describe("a click beside a block", () => {
     press($(`#doc [data-block="${d!.id}"] .blk__gutter`), 60, 150);
     expect(blockRange.ids()).toEqual([d!.id]);
     expect(state.blockId).toBe(d!.id);
+  });
+});
+
+describe("Shift ↑ ↓ past a block's edge picks whole blocks", () => {
+  const picked = () => blockRange.ids();
+
+  test("from a line's last line: this block and the next; again grows, back shrinks, Esc lets go", async () => {
+    const [a, b, c] = await page(paragraph("one"), paragraph("two"), paragraph("three"));
+    field(a!.id).focus();
+    caret(field(a!.id), 1);
+    expect(key("ArrowDown", { shift: true }, field(a!.id))).toBe(false);
+    expect(picked()).toEqual([a!.id, b!.id]);
+    // The words are no longer the selection: the blocks are.
+    expect(active()?.isContentEditable ?? false).toBe(false);
+    key("ArrowDown", { shift: true }, document.body);
+    expect(picked()).toEqual([a!.id, b!.id, c!.id]);
+    // Past the end nothing changes.
+    key("ArrowDown", { shift: true }, document.body);
+    expect(picked()).toEqual([a!.id, b!.id, c!.id]);
+    key("ArrowUp", { shift: true }, document.body);
+    key("ArrowUp", { shift: true }, document.body);
+    expect(picked()).toEqual([a!.id]);
+    key("Escape", {}, document.body);
+    expect(picked()).toEqual([]);
+  });
+
+  test("Shift ↑ from a line's first line picks it and the block above; a selection's moving end counts", async () => {
+    const [a, b] = await page(paragraph("one"), paragraph("two words"));
+    const el = field(b!.id);
+    el.focus();
+    // Words selected from the end back to the middle: the moving end is on the first (only) line.
+    const range = document.createRange();
+    range.setStart(el.firstChild!, 3);
+    range.setEnd(el.firstChild!, 9);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(key("ArrowUp", { shift: true }, el)).toBe(false);
+    expect(picked()).toEqual([a!.id, b!.id]);
+    // Delete takes the picked blocks away, as after a drag across them.
+    key("Delete", {}, document.body);
+    expect(currentPage().blocks.length).toBe(1);
+    undo();
+    expect(ids()).toEqual([a!.id, b!.id]);
+  });
+
+  test("at the page's edge the field keeps the key (the engine selects to the line's end)", async () => {
+    const [a, b] = await page(paragraph("one"), paragraph("two"));
+    field(b!.id).focus();
+    caret(field(b!.id), 1);
+    expect(key("ArrowDown", { shift: true }, field(b!.id))).toBe(true);
+    field(a!.id).focus();
+    caret(field(a!.id), 1);
+    expect(key("ArrowUp", { shift: true }, field(a!.id))).toBe(true);
+    expect(picked()).toEqual([]);
+  });
+
+  test("in a line with several lines, Shift ↓ on an inner line is the engine's", async () => {
+    const [a] = await page(paragraph("first<br>second"), paragraph("next"));
+    field(a!.id).focus();
+    caret(field(a!.id), 2);
+    expect(key("ArrowDown", { shift: true }, field(a!.id))).toBe(true);
+    expect(picked()).toEqual([]);
+  });
+
+  test("in a list: items are picked one by one, then past the list the list and the next block", async () => {
+    const l = list("bullet", ["i1", "i2", "i3"]);
+    const [, after] = await page(l, paragraph("after"));
+    const [i1, i2, i3] = l.items;
+    const first = field(l.id, i1!.id);
+    first.focus();
+    caret(first, 1);
+    expect(key("ArrowDown", { shift: true }, first)).toBe(false);
+    expect(itemRange.ids()).toEqual([i1!.id, i2!.id]);
+    expect($(`#doc [data-item="${i2!.id}"]`).closest("li")?.classList.contains("list__item--picked")).toBe(true);
+    key("ArrowDown", { shift: true }, document.body);
+    expect(itemRange.ids()).toEqual([i1!.id, i2!.id, i3!.id]);
+    key("ArrowDown", { shift: true }, document.body);
+    expect(itemRange.active()).toBe(false);
+    expect(picked()).toEqual([l.id, after!.id]);
+  });
+
+  test("from a code block's last line, and from the last item of a list", async () => {
+    const [c, p] = await page(code("x = 1\ny = 2", "python"), paragraph("below"));
+    await settle(1);
+    const view = codeView(c!.id);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    expect(key("ArrowDown", { shift: true }, view.contentDOM)).toBe(false);
+    expect(picked()).toEqual([c!.id, p!.id]);
+
+    const l = list("todo", ["only"]);
+    const [above] = await page(paragraph("above"), l);
+    const item = field(l.id, l.items[0]!.id);
+    item.focus();
+    caret(item, 0);
+    expect(key("ArrowUp", { shift: true }, item)).toBe(false);
+    expect(picked()).toEqual([above!.id, l.id]);
   });
 });

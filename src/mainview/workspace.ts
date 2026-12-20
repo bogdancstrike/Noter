@@ -19,7 +19,7 @@
  * Reveal.
  */
 import type { ItemRef, NoteKey } from "../shared/itemref";
-import type { WorkspaceOccurrence, WorkspaceSearchParams } from "../shared/types";
+import type { WorkspaceOccurrence, WorkspaceRelated, WorkspaceRelatedParams, WorkspaceSearchParams } from "../shared/types";
 import type { PageFact, TextHit } from "../shared/workspacequery";
 import type {
   ActivityOptions,
@@ -131,4 +131,10 @@ export async function workspacePages(refs: ItemRef[]): Promise<PageFact[]> {
 export async function workspaceSearch(params: WorkspaceSearchParams): Promise<{ hits: TextHit[]; truncated: boolean }> {
   await flushWorkspace();
   return rpc.workspaceSearch(params);
+}
+
+/** Pages related to a page by content (with the shared terms) and the places in other pages that name its title without a link. */
+export async function workspaceRelated(params: WorkspaceRelatedParams): Promise<WorkspaceRelated> {
+  await flushWorkspace();
+  return rpc.workspaceRelated(params);
 }
