@@ -19,7 +19,7 @@ const source = readFileSync(PATH, "utf8");
 const KINDS: Record<BlockKind, true> = {
   heading: true, paragraph: true, list: true, table: true, quote: true, code: true,
   divider: true, diagram: true, image: true, sequence: true, cover: true, contents: true,
-  timeline: true, project: true, embed: true, base: true, canvas: true, graph: true, board: true,
+  timeline: true, project: true, embed: true, base: true, canvas: true, graph: true, board: true, plugin: true,
 };
 
 /** The document as stored, before the reader drops or fills anything in. */

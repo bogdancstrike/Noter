@@ -61,7 +61,7 @@ const STRINGS = [
 ];
 
 const ENUMS: Record<string, string[]> = {
-  kind: ["heading", "paragraph", "list", "table", "quote", "code", "divider", "diagram", "image", "sequence", "cover", "contents", "timeline", "embed", "base", "board", "canvas", "graph", "analytics", "nope"],
+  kind: ["heading", "paragraph", "list", "table", "quote", "code", "divider", "diagram", "image", "sequence", "cover", "contents", "timeline", "embed", "base", "board", "canvas", "graph", "plugin", "analytics", "nope"],
   style: ["bullet", "ordered", "todo", "plain", "grid", "records", "flat", "rows", "corner", "titlebar"],
   role: ["content", "front", "cover"],
   orientation: ["portrait", "landscape"],
@@ -260,6 +260,11 @@ export class RandomDocs {
         break;
       case "canvas":
         block.scene = this.scene();
+        break;
+      // A plugin's block: any JSON as its data (kept whole), its words as text.
+      case "plugin":
+        if (this.chance(0.9)) block.type = this.pick(["callout.callout", "x.y", "", 3]);
+        if (this.chance(0.8)) block.data = this.chance(0.7) ? { tone: this.value(), items: this.many(3, () => this.value()), "2": this.value(), nested: { html: this.rich(), text: this.value() } } : this.value();
         break;
       case "graph":
         block.pageIds = this.chance(0.8) ? this.many(5, () => this.pick(["pg0", "pg1", "pgGone", "", "pg0", 3])) : this.value();

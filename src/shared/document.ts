@@ -1,5 +1,6 @@
 import { emptyDiagram, newId } from "./diagram";
 import { plainText } from "./richtext";
+import { pluginBlockText, typeLabel } from "./pluginblocks";
 import { canvasText, emptyScene } from "./canvas";
 import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
@@ -31,7 +32,13 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   canvas: "Canvas",
   graph: "Graph",
   board: "Kanban board",
+  plugin: "Plugin block",
 };
+
+/** What a block is called: its kind's name, or for a plugin's block the name its plugin gives it. */
+export function blockLabel(block: Block): string {
+  return block.kind === "plugin" ? typeLabel(block.type) : BLOCK_LABEL[block.kind];
+}
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
   return { kind: "heading", id: newId("h"), level, html };
@@ -546,6 +553,8 @@ export function blockSummary(block: Block): string {
       return block.caption;
     case "board":
       return boardSummary(block);
+    case "plugin":
+      return pluginBlockText(block).replace(/\s+/g, " ").trim();
     // An embed's words belong to the page it shows; counting them here
     // would count them twice.
     case "embed":

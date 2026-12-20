@@ -716,13 +716,24 @@ priority and hides hints in narrow windows.
 | Plugin commands in the palette | Settings › Plugins |
 | --- | --- |
 | [![The palette filtered to sort lines: commands of the line-tools and text-tools plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Settings, Plugins: every built-in plugin with its description, command count and an on/off switch, and a filter](docs/screenshots/settings-plugins.png)](docs/screenshots/settings-plugins.png) |
+| **A plugin's block: a Callout (and a to-do list) on a page** | **A plugin's view: View › Tasks** |
+| [![A page with a to-do list and a Warning callout titled Freeze on Thursday, drawn by the callout plugin](docs/screenshots/plugin-block.png)](docs/screenshots/plugin-block.png) | [![The Tasks view over the document: every to-do of the note by page, with Open, Done and All filters and Keep as a page](docs/screenshots/plugin-view.png)](docs/screenshots/plugin-view.png) |
+| **A plugin's own section of Settings (and its status-bar item)** | |
+| [![Settings, Writing goal under Plugin settings: a switch, a number and a choice drawn from the plugin's fields; the goal in the status bar](docs/screenshots/settings-plugin-section.png)](docs/screenshots/settings-plugin-section.png) | |
 
-- A small **plugin API**: register palette commands, code-block
-  languages, note templates and page-header labels; read and edit the
-  selection (every cursor of a code block too) or the document as one
-  undo step; open pages and vault files, replace across notes with a
-  preview; prompts, pickers, toasts and per-plugin settings.
-- **36 built-in plugins**, inspired by Sublime Text packages and
+- A **plugin API that reaches every part of the app**: palette commands
+  with real key bindings, **blocks of their own** in a page (in the `/`
+  picker, saved in the note, kept as a placeholder when the plugin is
+  off), entries and **whole menus in the menu bar**, right-click entries
+  (text, block, page, tab, split pane), **views** that open over the
+  document or become a page (tabs, split view), a **section of Settings**
+  drawn from a few fields, **status-bar items**, **sidebar panels**,
+  events, save/open transforms and CSS; plus code-block languages, note
+  templates, page-header labels, actions over picked pages, and the
+  selection, the note (one undo step), the vault and dialogs to work
+  with. Noter's own blocks, menus and status counts go through the same
+  registries, so what a plugin adds looks exactly like them.
+- **41 built-in plugins**, inspired by Sublime Text packages and
   Obsidian community plugins. Each is one group in the palette (type its
   name) and one switch in **Settings › Plugins**; text commands work on
   the selection, else the block, else the last code block, as one undo
@@ -766,17 +777,24 @@ priority and hides hints in narrow windows.
   | `timestamps` | Unix ↔ ISO 8601, a timestamp shown every way, now in any form |
   | `color-tools` | Hex ↔ rgb() ↔ hsl(), lighten, darken, invert, mix, WCAG contrast |
   | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
+  | `callout` | A **block**: note, tip, warning or danger box (`/callout`); Markdown `> [!note]` callouts read and written |
+  | `tasks` | A **view** (View › Tasks): every to-do of the note by page, ticked off in place; keep it as a page |
+  | `bookmarks` | A **sidebar panel** of bookmarked pages; Bookmark in the page, text and tab menus |
+  | `writing-goal` | A word target in the **status bar**, set in **Settings › Writing goal** |
+  | `developer` | A **Developer menu** (off until turned on): live event log, every command's id, reload plugins |
 
 #### What a plugin is
 
 A plugin is **one JavaScript file** (an ES module) that adds things to
-Noter: commands in the palette, actions in the right-click menus over
-picked pages, code-block languages, note templates, labels in page
-headers. It works through a small API (the selection, the open note as
-one undo step, pages and vault files, prompts, pickers and toasts), so it
-needs no build step and no dependencies. Noter's own extras (Sort lines,
-Markdown tables, the calculator, daily notes, …) are plugins written the
-same way.
+Noter: commands (with keys), blocks in a page, menu bar entries and
+menus, right-click entries, views, a Settings section, status-bar items,
+sidebar panels, reactions to what happens (a note opened, a page
+changed, a save) and CSS. It works through one API (`api`), so it needs
+no build step and no dependencies. Noter's own extras (Sort lines,
+Markdown tables, the calculator, callouts, the Tasks view, bookmarks, …)
+are plugins written the same way, and what a plugin adds looks and
+behaves like Noter's own: its block is in the same picker, undoes and
+moves like any block; its menu sits in the same menu bar.
 
 #### Using plugins
 
@@ -789,8 +807,13 @@ same way.
 - **Turn one off or on:** **Settings › Plugins** lists every plugin with
   its description and an on/off switch (or the palette's **Plugins: List
   installed**). Turning one off removes everything it added at once.
-- **Per-plugin options** live under the plugin in Settings, when it has
-  any.
+- **Per-plugin options:** a plugin with settings has its own section in
+  **Settings**, under "Plugin settings" (and a **Settings** button on its
+  row in Settings › Plugins). What went wrong while it ran (a block that
+  would not draw, a key already taken) is listed under it there.
+- **Its blocks without it:** turn a plugin off and its blocks stay in
+  your notes as placeholders showing their words, saved exactly as they
+  were; turn it on and they are drawn again.
 
 #### Installing a plugin
 
@@ -802,8 +825,9 @@ same way.
    version and name from the command line.
 
 To remove one, delete its folder and reload. A plugin that fails to load
-(a syntax error, a throw while starting, an id already taken) shows an
-error and stays off; the rest of Noter carries on.
+(a syntax error, a throw while starting, an id already taken, a newer
+`apiVersion` than this Noter has) shows an error and stays off; the rest
+of Noter carries on.
 
 **A plugin runs with Noter's rights** (it can read and change your
 notes): install only plugins whose code you have read or trust.
@@ -820,7 +844,10 @@ Bun), with the same files and output.
 
 This writes `~/Noter/plugins/my-tools/plugin.js` with example commands
 and a README. Run **Plugins: Reload**, type "My tools" in the palette,
-edit the file, reload again. The smallest useful plugin:
+edit the file, reload again. `--kind block` (or `view`, `menu`,
+`context-menu`, `settings`, `status`, `panel`, `events`, several with
+commas, or `all`) starts from an example of those instead. The smallest
+useful plugin:
 
 ```js
 // ~/Noter/plugins/my-tools/plugin.js
@@ -857,21 +884,73 @@ export default {
 };
 ```
 
-What the API offers, in short (the full reference, with every option, is
-in [`docs/PLUGINS.md`](docs/PLUGINS.md)):
+A **block of its own**: a counter in the `/` picker, saved in the note,
+one undo step per click, printed and exported as its words:
+
+```js
+// ~/Noter/plugins/counter-block/plugin.js
+export default {
+  id: "counter-block",
+  name: "Counter block",
+  version: "0.1.0",
+  apiVersion: 2,
+
+  activate(api) {
+    api.registerBlock({
+      id: "counter",                         // its type in the note: "counter-block.counter"
+      title: "Counter",                      // its name in the "/" picker and Insert
+      icon: "lucide:plus",
+      create: () => ({ count: 0 }),          // a new block's data
+      render(ctx) {                          // drawn again after every change and undo
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = `Clicked ${ctx.data.count} times`;
+        button.onclick = () => ctx.update((data) => ({ count: data.count + 1 })); // one undo step
+        ctx.el.append(button);
+      },
+      text: (data) => `Clicked ${data.count} times`,   // search, word count, print and export
+      menu: (ctx) => [{ label: "Back to zero", run: () => ctx.update({ count: 0 }) }],
+    });
+  },
+};
+```
+
+Every extension point, at a glance (the full reference, with every
+option and an example of each, is in [`docs/PLUGINS.md`](docs/PLUGINS.md)):
+
+| Extension point | Call | Where it shows |
+| --- | --- | --- |
+| Commands and keys | `registerCommand({ id, title, keys?, run })` | the palette; a key from `keys`, listed (and changeable) in Settings › Keyboard |
+| Blocks | `registerBlock({ id, title, create, render, text?, html?, markdown?, menu? })` | the `/` picker and Insert; saved in the note; a placeholder without the plugin |
+| Menus | `registerMenuItem("file" \| "edit" \| "insert" \| "project" \| "view", item)`, `registerMenu({ id, title, items })` | the end of a menu bar menu; a menu of its own after View |
+| Right-click menus | `registerContextMenuItem("editor" \| "block" \| "page" \| "tab" \| "pane", item)` | in the text, a block's menu, a page's menu, a tab, a split pane's header |
+| Views | `registerView({ id, title, render })`, `views.open(id, { asPage? })` | over the document like Settings, or a page of the note (tabs, split view) |
+| Settings | `registerSettings({ fields: [{ key, type: "toggle" \| "text" \| "number" \| "select", … }] })` | its own section of Settings; `settings.get(key)` reads it |
+| Status bar | `registerStatusItem({ id, text, run? })` | a label or button in the status bar |
+| Sidebar | `registerSidebarPanel({ id, title, render })` | a folding panel under the explorer |
+| Events | `events.on("note-open" \| "page-change" \| "change" \| "save" \| …, fn)` | — |
+| Transforms | `registerTransform("before-save" \| "after-open", fn)` | changes a note as it is saved or opened |
+| Styles | `registerStyle(css)` | the app's look (use its CSS variables) |
+| Actions | `registerAction({ id, title, group, appliesTo, run })` | right-click menus over picked pages, the selection bar |
+| Others | `registerLanguage`, `registerTemplate`, `registerPageBadge` | code blocks, the template gallery, page headers |
+
+And what it works with:
 
 | Area | Calls |
 | --- | --- |
-| Adding things | `registerCommand`, `registerAction`, `registerLanguage` (a CodeMirror language or a plain stream parser), `registerTemplate` (a note template in the gallery), `registerPageBadge` |
 | The text being edited | `editor.selection()`, `replaceSelection`, `insertText`, `insertHtml`, `transformSelection(fn)`, `transformSelections(fn)` (every cursor of a multi-cursor selection) |
-| The open note | `document.doc()` / `page()` / `block()`, `edit(mutate)` (one undo step), `insertBlocks`, `replaceBlock`, `transformPageText`, `focus` |
+| The open note | `document.doc()` / `path()` / `page()` / `block()`, `edit(mutate)` (one undo step), `insertBlocks`, `replaceBlock`, `transformPageText`, `focus` |
 | The vault | `workspace.goTo`, `addPages`, `vaultFiles()`, `openFile`, `recentFiles()`, `replaceAcross` (with Find in notes' preview and undo) |
-| Talking to the user | `ui.toast`, `ui.prompt`, `ui.pick` (a quick pick), `ui.show` / `showHtml`, `ui.copy`, `ui.readClipboard` |
-| Its own data | `settings.get` / `set` / `remove` / `keys` (per plugin), `commands.run` / `list`, `log` |
+| Talking to the user | `ui.toast`, `ui.prompt`, `ui.pick` (a quick pick), `ui.show` / `showHtml`, `ui.copy`, `ui.readClipboard`, `ui.refreshStatus` |
+| Its own data | `settings.get` / `set` / `remove` / `keys` / `onChange` (per plugin), `commands.run` / `list`, `log` |
 
 Rules of thumb: one file, no `import` of other files or npm packages
-(everything comes through `api`); do the work in `activate` and let
-Noter undo it (turning a plugin off removes what it registered); use
+(everything comes through `api`); set `apiVersion: 2` (the API it was
+written for; a plugin asking for a newer one than the app has is
+refused); do the work in `activate` and let Noter undo it (every
+`register…` returns an undo, and turning a plugin off removes everything
+it registered); a throw inside your plugin is caught and shown on it,
+never breaking Noter or other plugins; use
 `deactivate()` only for your own timers and listeners; escape text that
 came from a note before showing it as HTML (`escapeHtml`). The generated
 file carries the API as JSDoc, so `// @ts-check` in an editor type-checks

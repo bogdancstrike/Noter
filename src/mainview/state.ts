@@ -428,9 +428,27 @@ export function paint(...panes: Pane[]): void {
     }
   }
   onPainted();
+  for (const listener of [...paintListeners]) {
+    try {
+      listener(panes.length ? panes : ALL);
+    } catch (error) {
+      console.error("a paint listener failed", error);
+    }
+  }
 }
 
 let onPainted: () => void = () => {};
+const paintListeners = new Set<(panes: Pane[]) => void>();
+
+/**
+ * Called after every paint with the panes painted, besides the one
+ * session hook: plugin blocks let go of the views a repaint took away,
+ * and plugin events see the note and page in front change.
+ */
+export function onPaint(listener: (panes: Pane[]) => void): () => void {
+  paintListeners.add(listener);
+  return () => paintListeners.delete(listener);
+}
 
 /**
  * Called after every paint. Opening, closing or switching a tab and
@@ -1662,6 +1680,7 @@ async function fileBase64(item: File): Promise<string> {
 export const DOCUMENT_FILE = /\.(docx|doc|rtf|pdf|csv|xlsx|xlsm)$/i;
 
 function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter"): Session {
+  runHook("after-open", () => docHooks.afterOpen(doc, { path, format }));
   if (path) {
     const already = sessions.find((session) => session.path === path);
     if (already) {
@@ -1834,7 +1853,41 @@ async function guardEvery(action: string): Promise<boolean> {
  * on the way in: tidy markup, no surprises in the file.
  */
 function forSaving(): NoterDoc {
-  return normalizeDoc(JSON.parse(JSON.stringify(state.doc))) ?? state.doc;
+  const doc = normalizeDoc(JSON.parse(JSON.stringify(state.doc))) ?? state.doc;
+  try {
+    docHooks.printing(doc);
+  } catch (error) {
+    console.error("preparing the note for print failed", error);
+  }
+  return doc;
+}
+
+/**
+ * What the plugin host does at a note's moments (plugins/host.ts):
+ * `beforeSave` changes the note in front just before it is written (as
+ * one undo step), `afterOpen` a document just read, before it is shown,
+ * `saved` hears that a note was written, and `printing` dresses the copy
+ * that is written (a plugin block's printed look).
+ */
+export interface DocHooks {
+  beforeSave(note: Session): void;
+  afterOpen(doc: NoterDoc, info: { path: string | null; format: SaveFormat }): void;
+  saved(note: Session): void;
+  printing(doc: NoterDoc): void;
+}
+
+const docHooks: DocHooks = { beforeSave: () => {}, afterOpen: () => {}, saved: () => {}, printing: () => {} };
+
+export function setDocHooks(hooks: Partial<DocHooks>): void {
+  Object.assign(docHooks, hooks);
+}
+
+function runHook(name: string, run: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    console.error(`${name} failed`, error);
+  }
 }
 
 export const file = {
@@ -1960,6 +2013,7 @@ export const file = {
   /** Returns true when the note ended up on disk. */
   async save(): Promise<boolean> {
     if (state.path && activeNote().format === "mspdi") warnPlanOnly();
+    if (state.path) runHook("before-save", () => docHooks.beforeSave(activeNote()));
     const result = await rpc.saveFile({ doc: forSaving(), path: state.path, format: activeNote().format });
     if (result.needsSaveAs) return saveAsPrompt();
     if (result.cancelled) {
@@ -1974,11 +2028,13 @@ export const file = {
     void refreshTitle();
     paint("chrome");
     toast(result.message, "ok");
+    runHook("saved", () => docHooks.saved(activeNote()));
     return true;
   },
 
   async saveAs(directory?: string, filename?: string, format: SaveFormat = activeNote().format): Promise<boolean> {
     if (format === "mspdi") warnPlanOnly();
+    runHook("before-save", () => docHooks.beforeSave(activeNote()));
     const result = await rpc.saveFileAs({ doc: forSaving(), directory, filename, format });
     if (result.cancelled) {
       if (result.message) toast(result.message, "error");
@@ -1993,6 +2049,7 @@ export const file = {
     void refreshTitle();
     paint("chrome");
     toast(result.message, "ok");
+    runHook("saved", () => docHooks.saved(activeNote()));
     return true;
   },
 

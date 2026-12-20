@@ -43,6 +43,11 @@ import dateFormat from "./date-format";
 import timestamps from "./timestamps";
 import colorTools from "./color-tools";
 import idGenerator from "./id-generator";
+import callout from "./callout";
+import bookmarks from "./bookmarks";
+import tasks from "./tasks";
+import writingGoal from "./writing-goal";
+import developer from "./developer";
 // noter-cli: imports above
 
 export const BUILTIN_PLUGINS: NoterPlugin[] = [
@@ -82,5 +87,10 @@ export const BUILTIN_PLUGINS: NoterPlugin[] = [
   timestamps,
   colorTools,
   idGenerator,
+  callout,
+  bookmarks,
+  tasks,
+  writingGoal,
+  developer,
   // noter-cli: plugins above
 ];

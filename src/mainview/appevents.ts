@@ -1,0 +1,90 @@
+/**
+ * What happens in the app, for anyone to listen to (plugins:
+ * `api.events.on`): notes opened, closed and switched, pages changed,
+ * notes changed and saved, the selection changed. The state (state.ts)
+ * says when a note changes or is saved and when anything is drawn; this
+ * works out from that which note and page are in front, and tells the
+ * listeners. A listener that throws is logged and the others still hear.
+ */
+import type { PluginEventName, PluginEvents } from "./plugins/api";
+import { activeNote, onNoteChange, onPaint, state, tabs } from "./state";
+
+type Listener<K extends PluginEventName> = (event: PluginEvents[K]) => void;
+
+const listeners = new Map<PluginEventName, Set<Listener<PluginEventName>>>();
+
+export function onAppEvent<K extends PluginEventName>(name: K, listener: Listener<K>): () => void {
+  const set = listeners.get(name) ?? new Set();
+  set.add(listener as Listener<PluginEventName>);
+  listeners.set(name, set);
+  start();
+  return () => set.delete(listener as Listener<PluginEventName>);
+}
+
+export function emitAppEvent<K extends PluginEventName>(name: K, event: PluginEvents[K]): void {
+  for (const listener of [...(listeners.get(name) ?? [])]) {
+    try {
+      listener(event);
+    } catch (error) {
+      console.error(`a listener of "${name}" failed`, error);
+    }
+  }
+}
+
+let started = false;
+let known = new Map<string, string | null>();
+let front = "";
+let page = "";
+let changeTimer: ReturnType<typeof setTimeout> | null = null;
+let selectionTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSelection = "";
+
+/** Compares the open notes and the one in front with what was seen last. */
+function look(): void {
+  const now = new Map(tabs.list().map((note) => [note.id, note.path] as const));
+  for (const [id, path] of now) if (!known.has(id)) emitAppEvent("note-open", { noteId: id, path });
+  for (const [id, path] of known) if (!now.has(id)) emitAppEvent("note-close", { noteId: id, path });
+  known = now;
+  const note = activeNote();
+  if (note.id !== front) {
+    const first = front === "";
+    front = note.id;
+    if (!first) emitAppEvent("note-switch", { noteId: note.id, path: note.path });
+  }
+  const at = `${note.id}/${state.pageId}`;
+  if (at !== page) {
+    page = at;
+    emitAppEvent("page-change", { noteId: note.id, pageId: state.pageId });
+  }
+}
+
+function start(): void {
+  if (started) return;
+  started = true;
+  // The notes open now are not news: only later ones are.
+  known = new Map(tabs.list().map((note) => [note.id, note.path] as const));
+  front = activeNote().id;
+  page = `${front}/${state.pageId}`;
+  onPaint(look);
+  onNoteChange((note) => {
+    if (changeTimer) clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => {
+      changeTimer = null;
+      emitAppEvent("change", { noteId: note.id, path: note.path });
+    }, 120);
+  });
+  if (typeof document !== "undefined") {
+    document.addEventListener("selectionchange", () => {
+      if (selectionTimer) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(() => {
+        selectionTimer = null;
+        const text = window.getSelection()?.toString() ?? "";
+        if (text === lastSelection) return;
+        lastSelection = text;
+        const anchor = window.getSelection()?.anchorNode ?? null;
+        const el = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
+        emitAppEvent("selection-change", { text, blockId: el?.closest<HTMLElement>("[data-block]")?.dataset.block ?? null });
+      }, 120);
+    });
+  }
+}

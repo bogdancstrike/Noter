@@ -15,17 +15,32 @@ import { emptyDoc, findBlock, newPage } from "../shared/document";
 import { transformBlockText } from "../shared/htmltext";
 import { plainText } from "../shared/richtext";
 import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
-import type {
-  Caret,
-  CodeLanguage,
-  Disposer,
-  FieldKind,
-  NoterPlugin,
-  PageBadge,
-  PluginAction,
-  PluginAPI,
-  PluginCommand,
-  PromptOptions,
+import {
+  PLUGIN_API_VERSION,
+  type Caret,
+  type CodeLanguage,
+  type ContextMenuWhere,
+  type Disposer,
+  type FieldKind,
+  type MenuId,
+  type NoterPlugin,
+  type PageBadge,
+  type PluginAction,
+  type PluginAPI,
+  type PluginBlockSpec,
+  type PluginCommand,
+  type PluginContextMenuItem,
+  type PluginEventName,
+  type PluginEvents,
+  type PluginMenu,
+  type PluginMenuItem,
+  type PluginSettingsSpec,
+  type PluginSidebarPanel,
+  type PluginStatusItem,
+  type PluginTransformName,
+  type PluginTransforms,
+  type PluginViewSpec,
+  type PromptOptions,
 } from "../mainview/plugins/api";
 
 export interface FakeField {
@@ -41,6 +56,8 @@ export interface FakeField {
 export interface FakeOptions {
   field?: FakeField | null;
   doc?: NoterDoc;
+  /** The note in front's file (default: none, never saved). */
+  path?: string | null;
   /** The page in front (default: the first). */
   pageId?: string;
   caret?: Partial<Caret>;
@@ -70,6 +87,8 @@ export const FAKE_LANGUAGES: CodeLanguage[] = [
 export interface FakeAPI extends PluginAPI {
   field: FakeField | null;
   docState: NoterDoc;
+  /** The note in front's file; `workspace.openFile` sets it. */
+  pathState: string | null;
   pageId: string;
   caretState: Caret;
   toasts: { message: string; kind: string }[];
@@ -86,6 +105,25 @@ export interface FakeAPI extends PluginAPI {
   opened: string[];
   replaced: { spec: { query: string; replacement: string; regex?: boolean }; scope: string }[];
   focused: { blockId: string; itemId?: string }[];
+  /** What the plugin registered beyond commands and actions, in order. */
+  blocks: PluginBlockSpec[];
+  menuItems: { menu: MenuId; item: PluginMenuItem | (() => PluginMenuItem[]) }[];
+  menus: PluginMenu[];
+  contextItems: { where: ContextMenuWhere[]; item: PluginContextMenuItem }[];
+  viewSpecs: PluginViewSpec[];
+  settingsSpecs: PluginSettingsSpec[];
+  statusItems: PluginStatusItem[];
+  panels: PluginSidebarPanel[];
+  transforms: { name: PluginTransformName; transform: PluginTransforms[PluginTransformName] }[];
+  styles: string[];
+  /** Views opened with `views.open`, in order. */
+  openedViews: { id: string; options?: { state?: unknown; asPage?: boolean } }[];
+  /** `views.refresh` calls, by view id. */
+  refreshedViews: string[];
+  /** Status bar refreshes asked for. */
+  statusRefreshes: number;
+  /** Tells the plugin's listeners an event happened. */
+  emit<K extends PluginEventName>(name: K, event: PluginEvents[K]): void;
   /** Runs a command by full id ("plugin.command"). Throws if there is none. */
   run(id: string): Promise<void>;
   /** The selected text of the fake field. */
@@ -103,10 +141,38 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
   const picks = [...(options.picks ?? [])];
   const settings = new Map<string, unknown>();
   const languages = [...(options.languages ?? FAKE_LANGUAGES)];
+  const listeners = new Map<PluginEventName, ((event: unknown) => void)[]>();
+  const settingListeners: ((key: string, value: unknown) => void)[] = [];
+  /** Removes `item` from `list` (a registration's disposer). */
+  const keep = <T>(list: T[], item: T): Disposer => {
+    list.push(item);
+    return () => {
+      const at = list.indexOf(item);
+      if (at !== -1) list.splice(at, 1);
+    };
+  };
   const api: FakeAPI = {
     pluginId,
+    apiVersion: PLUGIN_API_VERSION,
+    blocks: [],
+    menuItems: [],
+    menus: [],
+    contextItems: [],
+    viewSpecs: [],
+    settingsSpecs: [],
+    statusItems: [],
+    panels: [],
+    transforms: [],
+    styles: [],
+    openedViews: [],
+    refreshedViews: [],
+    statusRefreshes: 0,
+    emit(name, event) {
+      for (const listener of listeners.get(name) ?? []) listener(event);
+    },
     field: options.field ?? null,
     docState: doc,
+    pathState: options.path ?? null,
     pageId: options.pageId ?? doc.pages[0]!.id,
     caretState: { blockId: null, itemId: null, cellId: null, ...options.caret },
     toasts: [],
@@ -152,6 +218,33 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     registerPageBadge(badge: PageBadge): Disposer {
       api.badges.push(badge);
       return () => api.badges.splice(api.badges.indexOf(badge), 1);
+    },
+    registerBlock: (spec) => keep(api.blocks, spec as PluginBlockSpec),
+    registerMenuItem: (menu, item) => keep(api.menuItems, { menu, item }),
+    registerMenu: (menu) => keep(api.menus, menu),
+    registerContextMenuItem: (where, item) => keep(api.contextItems, { where: Array.isArray(where) ? where : [where], item }),
+    registerView: (spec) => keep(api.viewSpecs, spec as PluginViewSpec),
+    registerSettings: (spec) => keep(api.settingsSpecs, spec),
+    registerStatusItem: (item) => keep(api.statusItems, item),
+    registerSidebarPanel: (panel) => keep(api.panels, panel),
+    registerTransform: (name, transform) => keep(api.transforms, { name, transform: transform as PluginTransforms[PluginTransformName] }),
+    registerStyle: (css) => keep(api.styles, css),
+    events: {
+      on(name, listener) {
+        const list = listeners.get(name) ?? [];
+        listeners.set(name, list);
+        return keep(list, listener as (event: unknown) => void);
+      },
+    },
+    views: {
+      open(id, viewOptions) {
+        api.openedViews.push({ id, ...(viewOptions ? { options: viewOptions } : {}) });
+      },
+      close() {},
+      isOpen: (id) => api.openedViews.some((entry) => entry.id === id),
+      refresh(id) {
+        api.refreshedViews.push(id);
+      },
     },
 
     editor: {
@@ -227,6 +320,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
 
     document: {
       doc: () => api.docState,
+      path: () => api.pathState,
       page(): DocPage {
         return api.docState.pages.find((page) => page.id === api.pageId) ?? api.docState.pages[0]!;
       },
@@ -308,6 +402,9 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       async readClipboard(): Promise<string> {
         return api.clipboard;
       },
+      refreshStatus(): void {
+        api.statusRefreshes += 1;
+      },
     },
 
     workspace: {
@@ -328,6 +425,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       vaultFiles: async () => [...(options.vault ?? [])],
       async openFile(path: string): Promise<void> {
         api.opened.push(path);
+        api.pathState = path;
       },
       async replaceAcross(spec, scope = "everywhere"): Promise<void> {
         api.replaced.push({ spec, scope });
@@ -335,12 +433,18 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     },
 
     settings: {
-      get<T>(key: string, fallback: T): T {
-        return settings.has(key) ? (settings.get(key) as T) : fallback;
+      get<T>(key: string, fallback?: T): T {
+        if (settings.has(key)) return settings.get(key) as T;
+        if (fallback !== undefined) return fallback;
+        // As in the app: the default of the field registerSettings gave it.
+        for (const spec of api.settingsSpecs) for (const field of spec.fields) if (field.key === key) return field.default as T;
+        return undefined as T;
       },
       set(key: string, value: unknown): void {
         settings.set(key, value);
+        for (const listener of [...settingListeners]) listener(key, value);
       },
+      onChange: (listener) => keep(settingListeners, listener),
       remove(key: string): void {
         settings.delete(key);
       },

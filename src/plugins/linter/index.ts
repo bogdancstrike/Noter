@@ -84,5 +84,24 @@ export default definePlugin({
       keywords: "tidy clean format headings spaces empty every page",
       run: () => fix(api, api.document.doc().pages.map((page) => page.id)),
     });
+    // Fix on save: off unless turned on in Settings › Linter.
+    api.registerSettings({
+      fields: [
+        {
+          key: "fixOnSave",
+          type: "toggle",
+          label: "Fix on save",
+          hint: "Tidy every page as the note is saved (stray spaces, empty paragraphs, skipped heading levels). Undo takes it back.",
+          default: false,
+        },
+      ],
+    });
+    api.registerTransform("before-save", (doc) => {
+      if (!api.settings.get("fixOnSave", false)) return;
+      for (const page of doc.pages) {
+        const fixed = fixBlocks(page.blocks).blocks;
+        if (fixed.length) page.blocks = fixed;
+      }
+    });
   },
 });

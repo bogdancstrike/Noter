@@ -254,6 +254,8 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
             };
             J::obj([("kind", J::s("graph")), ("id", id), ("pageIds", page_ids), ("mode", J::s(one_of(get("mode"), GRAPH_MODES, "links"))), ("caption", str_j(get("caption")))])
         }
+        // A plugin's block is kept whole, plugin or no plugin: its data is the plugin's business.
+        "plugin" => J::obj([("kind", J::s("plugin")), ("id", id), ("type", str_j(get("type"))), ("data", get("data").cloned().unwrap_or(J::Null)), ("text", str_j(get("text")))]),
         _ => return Ok(None),
     };
     Ok(Some(block))

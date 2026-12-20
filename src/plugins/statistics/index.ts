@@ -34,6 +34,15 @@ export default definePlugin({
       },
     });
 
+    // Its own section of Settings: the two header labels.
+    api.registerSettings({
+      description: "Labels this plugin adds to every page header's meta line, after the word count.",
+      fields: [
+        { key: "readingTime", type: "toggle", label: "Reading time", hint: "“4 min read”, at 230 words a minute", default: true },
+        { key: "todoProgress", type: "toggle", label: "To-do progress", hint: "“3/5 done”, for pages with to-do lists", default: false },
+      ],
+    });
+
     // The header labels, each kept on or off in the plugin's settings.
     const labels = [
       { key: "readingTime", id: "toggle-reading-time", title: "reading time", fallback: true, badge: readingTimeLabel },
@@ -50,6 +59,10 @@ export default definePlugin({
         }
       };
       apply();
+      // Settings › Statistics, or the command below: the label follows at once.
+      api.settings.onChange((key) => {
+        if (key === label.key) apply();
+      });
       api.registerCommand({
         id: label.id,
         title: `Show or hide the ${label.title} in the page header`,
@@ -57,7 +70,6 @@ export default definePlugin({
         run: () => {
           const on = !api.settings.get(label.key, label.fallback);
           api.settings.set(label.key, on);
-          apply();
           api.ui.toast(`The ${label.title} is ${on ? "shown" : "hidden"} in the page header`, "ok");
         },
       });

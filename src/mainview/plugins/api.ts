@@ -8,13 +8,26 @@
  * `~/Noter/plugins/<id>/plugin.js` that default-export the same shape.
  * `src/mainview/plugins/host.ts` loads both. See docs/PLUGINS.md.
  */
-import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../../shared/types";
+import type { Block, CodeBlock, DocPage, JsonValue, NoterDoc, TableBlock } from "../../shared/types";
 import type { NoteTemplate } from "../../shared/templatekit";
 import type { CodeLanguage, CodeLanguageSpec } from "../codelangs";
 import type { ItemRef, NoteKey, TextRange } from "../../shared/itemref";
 import type { ActionContext, ActionGroup } from "../actions";
 
-export type { ActionContext, ActionGroup, CodeLanguage, CodeLanguageSpec, ItemRef, NoteKey, NoteTemplate, TextRange };
+export type { ActionContext, ActionGroup, CodeLanguage, CodeLanguageSpec, ItemRef, JsonValue, NoteKey, NoteTemplate, TextRange };
+
+/**
+ * The version of this contract. A plugin may say which one it was
+ * written for (`apiVersion`): one newer than the app's is refused with a
+ * clear message ("needs a newer Noter"), so an old app never half-runs a
+ * plugin that relies on calls it does not have. Raised when calls are
+ * added; a change that breaks plugins would be a new major contract.
+ *
+ *   1  commands, actions, languages, templates, page badges
+ *   2  blocks, menus, context menus, views, settings sections, status bar
+ *      items, sidebar panels, events and transforms, key bindings, styles
+ */
+export const PLUGIN_API_VERSION = 2;
 
 /**
  * Something to do with picked things (docs/PLATFORM.md, Actions). It
@@ -60,8 +73,16 @@ export interface PluginCommand {
   category?: string;
   /** Extra words the palette's filter matches. */
   keywords?: string | string[];
-  /** Shown beside the command. Display only: it does not bind the keys. */
+  /** Shown beside the command. Display only: use `keys` to bind a key. */
   shortcut?: string;
+  /**
+   * A key that runs the command from anywhere, as an accelerator:
+   * "Mod+Alt+K" (Mod is Ctrl, or Cmd on a Mac; then Alt, Shift, one key).
+   * It is listed in Settings › Keyboard, where it can be rebound, and
+   * shown beside the command. A key another command already has is not
+   * bound: the clash is reported in Settings › Plugins.
+   */
+  keys?: string;
   /** SVG markup, or an icon id from shared/icons.ts such as "lucide:hash". */
   icon?: string;
   /** A quieter second line. */
@@ -123,6 +144,8 @@ export interface Caret {
 export interface DocumentAPI {
   /** The note in front. Read it freely; change it only through `edit`. */
   doc(): NoterDoc;
+  /** Its file, or null while it has never been saved. */
+  path(): string | null;
   /** The page being edited. */
   page(): DocPage;
   /** The block the caret is in, or that is selected. */
@@ -218,20 +241,331 @@ export interface UIAPI {
    * from the note or the user with `escapeHtml`.
    */
   showHtml(title: string, html: string): void;
+  /** Works out the status bar's items again now (they are refreshed as the note changes; call this for a timer). */
+  refreshStatus(): void;
+}
+
+/* ------------------------------------------------------------------ *
+ * Blocks
+ * ------------------------------------------------------------------ */
+
+/**
+ * What a plugin block's `render` is given. The block's data is the
+ * plugin's own JSON, saved in the note; change it only through `update`
+ * (or `set` while typing), so it is saved, undone and redone like any
+ * other change.
+ */
+export interface BlockContext<D = JsonValue> {
+  /** The block's id in the note. */
+  readonly id: string;
+  /** Its type, "<plugin id>.<block id>". */
+  readonly type: string;
+  /** A copy of the block's data as it is now. */
+  readonly data: D;
+  /** The empty element to draw into. It is the block's body: the handle, drag and drop and the menu are Noter's. */
+  readonly el: HTMLElement;
+  /** Changes the data as one undo step and draws the block again. Give the new data, or a function that changes (or returns) it. */
+  update(next: D | ((data: D) => D | void)): void;
+  /**
+   * Changes the data without drawing again, for a field being typed in
+   * (the element already shows it). One undo step covers the typing
+   * until the block is drawn again.
+   */
+  set(next: D | ((data: D) => D | void)): void;
+  /** Marks the block as the one in hand (its outline), as clicking beside it does. */
+  select(): void;
+}
+
+/** One of a plugin's block types, offered in the `/` picker and Insert. */
+export interface PluginBlockSpec<D = any> {
+  /** Unique within the plugin; the block's type is "<plugin id>.<id>". */
+  id: string;
+  /** Its name in the picker, menus and placeholders: "Callout". */
+  title: string;
+  /** SVG markup, or an icon id such as "lucide:info". */
+  icon?: string;
+  /** One line under the name in the picker. */
+  hint?: string;
+  /** Extra words the picker's filter matches. */
+  keywords?: string;
+  /** The picker group: "Text", "Lists and tables", "Visuals", "Planning", "Linking", "Layout" or a new name (default "Plugins"). */
+  group?: string;
+  /** The data a new block starts with. */
+  create(): D;
+  /** A filled-in example for the picker's preview (default: `create()`). */
+  sample?(): D;
+  /**
+   * Draws the block into `ctx.el`. Called again whenever the block is
+   * drawn (after an `update`, an undo, a repaint of the page); may return
+   * a function that cleans up (timers, listeners) before the next draw.
+   */
+  render(ctx: BlockContext<D>): void | (() => void);
+  /** The block's words: what search finds, word counts count and the fallbacks print. Kept with the block, so they work without the plugin. */
+  text?(data: D): string;
+  /** The block as HTML for print, PDF and the saved file. Escape what came from the note (`escapeHtml`). Default: its `text`. */
+  html?(data: D): string;
+  /** The block as Markdown (export, Copy as Markdown, a Markdown note). Default: its `text`. */
+  markdown?(data: D): string;
+  /** Extra entries for the block's menu (its handle, and a right-click on it). */
+  menu?(ctx: BlockContext<D>): PluginMenuItem[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Menus
+ * ------------------------------------------------------------------ */
+
+/** One entry of a menu: the menu bar's, a right-click menu, a block's. */
+export interface PluginMenuItem {
+  /** What it says. Not needed for a `separator`. */
+  label?: string;
+  /** A command to run by full id ("my-tools.shout", "menu.file.save"); its key is shown beside the entry. */
+  command?: string;
+  /** What it does, when it is not a command. */
+  run?: () => void | Promise<void>;
+  /** A nested menu, opened beside the entry. */
+  submenu?: PluginMenuItem[] | (() => PluginMenuItem[]);
+  /** SVG markup, or an icon id such as "lucide:star". */
+  icon?: string;
+  /** A quieter second line. */
+  hint?: string;
+  /** Shown at the right. Display only (a `command`'s own key is shown without it). */
+  shortcut?: string;
+  /** One of a set of choices, and the one in use: shown with ✓. */
+  checked?: boolean;
+  /** Greyed out. */
+  disabled?: boolean;
+  /** Drawn in the danger colour. It must confirm before it changes anything. */
+  danger?: boolean;
+  /** A line between entries. */
+  separator?: boolean;
+}
+
+/** The menu bar's menus a plugin can add to, or a menu of its own ("<plugin id>.<menu id>"). */
+export type MenuId = "file" | "edit" | "insert" | "project" | "view" | (string & {});
+
+/** A menu of the plugin's own in the menu bar, after View. */
+export interface PluginMenu {
+  /** Unique within the plugin; the menu's id is "<plugin id>.<id>". */
+  id: string;
+  /** Its name in the menu bar: "Tools". */
+  title: string;
+  /** Its entries, worked out each time it opens. */
+  items: PluginMenuItem[] | (() => PluginMenuItem[]);
+}
+
+/** The right-click menus a plugin can add to. */
+export type ContextMenuWhere =
+  /** In a text field of the page (with the words selected, if any). */
+  | "editor"
+  /** A block's menu: its handle, or a right-click on a block that is not text. */
+  | "block"
+  /** A page's menu: the page header, and the page's row in the explorer. */
+  | "page"
+  /** A tab of the tab bar (a note). */
+  | "tab"
+  /** A pane's header in split view. */
+  | "pane";
+
+/** Where a right-click menu was opened. Fields that do not apply are null. */
+export interface ContextMenuContext {
+  where: ContextMenuWhere;
+  /** The note's file, or null when it has not been saved. */
+  path: string | null;
+  /** The note's id in this window (tabs, panes). */
+  noteId: string;
+  pageId: string | null;
+  blockId: string | null;
+  block: Block | null;
+  /** The selected words ("" when nothing is selected). */
+  selection: string;
+}
+
+/** An entry for right-click menus: shown where `when` says (default: always). */
+export interface PluginContextMenuItem extends Omit<PluginMenuItem, "run" | "submenu"> {
+  when?(ctx: ContextMenuContext): boolean;
+  run?(ctx: ContextMenuContext): void | Promise<void>;
+  submenu?: PluginMenuItem[] | ((ctx: ContextMenuContext) => PluginMenuItem[]);
+}
+
+/* ------------------------------------------------------------------ *
+ * Views
+ * ------------------------------------------------------------------ */
+
+/** What a view's `render` is given. */
+export interface ViewContext<S = JsonValue> {
+  /** The empty element to draw into: the whole document area, under the view's title bar. */
+  readonly el: HTMLElement;
+  /** The view's state (kept with the page when it is kept as one; for the session otherwise). */
+  readonly state: S;
+  /** Changes the state and draws the view again (one undo step when the view is a page of the note). */
+  setState(next: S | ((state: S) => S | void)): void;
+  /** "panel": over the document area, like Settings; "page": kept as a page of the note (tabs, split view, saved). */
+  readonly mode: "panel" | "page";
+  /** Closes the view (a panel) or leaves its page. */
+  close(): void;
+}
+
+/** A full view of the plugin's own, opened from a menu or a command ("a new page in the menu"). */
+export interface PluginViewSpec<S = any> {
+  /** Unique within the plugin; the view's id is "<plugin id>.<id>". */
+  id: string;
+  /** Its title bar's name: "Tasks". */
+  title: string;
+  /** SVG markup, or an icon id such as "lucide:list-checks". */
+  icon?: string;
+  /** The state a new view starts with. */
+  initialState?(): S;
+  /** Draws the view. Called on opening, after `setState`, and as the note changes; may return a cleanup. */
+  render(ctx: ViewContext<S>): void | (() => void);
+  /** The view as HTML when it is a page shown read-only (another split pane) or printed. */
+  html?(state: S): string;
+  /** The view as words (search, word count) when it is a page. */
+  text?(state: S): string;
+}
+
+export interface ViewsAPI {
+  /**
+   * Opens one of the plugin's views by its id. `asPage` keeps it as a
+   * page of the note in front (found again if it is already one): saved
+   * with the note, in its tab, draggable into a split pane.
+   */
+  open(id: string, options?: { state?: unknown; asPage?: boolean }): void;
+  /** Closes the view's panel, if it is open. */
+  close(id: string): void;
+  /** Whether the view's panel is open. */
+  isOpen(id: string): boolean;
+  /** Draws the view again where it shows (its panel, or its page in front), e.g. when data it shows from elsewhere changed. */
+  refresh(id: string): void;
+}
+
+/* ------------------------------------------------------------------ *
+ * Settings
+ * ------------------------------------------------------------------ */
+
+interface SettingBase {
+  /** The key `api.settings.get(key)` reads. */
+  key: string;
+  label: string;
+  /** A quieter line under the label. */
+  hint?: string;
+}
+
+/** One setting in the plugin's section of Settings. */
+export type SettingField =
+  | (SettingBase & { type: "toggle"; default: boolean })
+  | (SettingBase & { type: "text"; default: string; placeholder?: string; multiline?: boolean })
+  | (SettingBase & { type: "number"; default: number; min?: number; max?: number; step?: number })
+  | (SettingBase & { type: "select"; default: string; options: { value: string; label: string }[] });
+
+/** The plugin's own section in Settings: drawn from this, saved per plugin as each control changes. */
+export interface PluginSettingsSpec {
+  /** The section's name in Settings' list (default: the plugin's name). */
+  title?: string;
+  /** A paragraph at the top of the section. */
+  description?: string;
+  fields: SettingField[];
 }
 
 /** Per-plugin settings, kept in localStorage under "noter.plugin.<id>.". Values are JSON. */
 export interface SettingsAPI {
-  get<T>(key: string, fallback: T): T;
+  /** A setting's value; without one, `fallback`, else the default its field in `registerSettings` gives. */
+  get<T>(key: string, fallback?: T): T;
   set(key: string, value: unknown): void;
   remove(key: string): void;
   keys(): string[];
+  /** Called when one of the plugin's settings changes (in Settings, or by `set`). The status bar is drawn again after it by itself. */
+  onChange(listener: (key: string, value: unknown) => void): Disposer;
 }
+
+/* ------------------------------------------------------------------ *
+ * The status bar and the sidebar
+ * ------------------------------------------------------------------ */
+
+/** A short label in the status bar, worked out as the note changes. */
+export interface PluginStatusItem {
+  /** Unique within the plugin. */
+  id: string;
+  /** What it says now; null or "" hides it. */
+  text(): string | null;
+  /** Its tooltip. */
+  title?: string | (() => string);
+  /** Makes it a button. */
+  run?(): void | Promise<void>;
+  /** Which end of the bar (default "right", before the counts). */
+  align?: "left" | "right";
+  /** Lower first (default 0). */
+  order?: number;
+}
+
+/** A section of the sidebar, under the explorer, that the plugin draws. */
+export interface PluginSidebarPanel {
+  /** Unique within the plugin. */
+  id: string;
+  title: string;
+  /** SVG markup, or an icon id such as "lucide:bookmark". */
+  icon?: string;
+  /** Draws the panel's body into `ctx.el`; may return a cleanup. `ctx.refresh()` draws it again. */
+  render(ctx: { el: HTMLElement; refresh(): void }): void | (() => void);
+  /** Whether the panel shows now (default: always). Asked again as the sidebar is drawn and after any of the plugin's settings changes. */
+  when?(): boolean;
+  /** Lower first (default 0). */
+  order?: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * Events and transforms
+ * ------------------------------------------------------------------ */
+
+/** What happens in the app, and what each event tells. */
+export interface PluginEvents {
+  /** A note was opened (or made) in a tab. */
+  "note-open": { noteId: string; path: string | null };
+  /** A tab was closed. */
+  "note-close": { noteId: string; path: string | null };
+  /** Another tab came to the front. */
+  "note-switch": { noteId: string; path: string | null };
+  /** Another page came to the front. */
+  "page-change": { noteId: string; pageId: string };
+  /** The note in front changed (typing included; called a moment after the last change). */
+  change: { noteId: string; path: string | null };
+  /** A note was written to disk. */
+  save: { noteId: string; path: string };
+  /** The selected text changed (a moment after the selection settles). */
+  "selection-change": { text: string; blockId: string | null };
+}
+
+export type PluginEventName = keyof PluginEvents;
+
+/** Changes made to a document at a moment of its life. */
+export interface PluginTransforms {
+  /**
+   * Just before a note is written: change `doc` in place (a "modified"
+   * date, a tidy-up). The change is one undo step and is what is saved.
+   */
+  "before-save": (doc: NoterDoc, info: { path: string | null; format: string }) => void;
+  /**
+   * Just after a note is opened or made in a tab, before it is shown:
+   * change `doc` in place, e.g. turn imported Markdown that means one of
+   * the plugin's blocks ("> [!NOTE]") into that block. `path` is the
+   * note's file, or null for a note made from an import (Markdown, Word,
+   * PDF …), a template or New; `format` is "noter" or "mspdi". The change
+   * is part of the note as opened (it does not mark it unsaved).
+   */
+  "after-open": (doc: NoterDoc, info: { path: string | null; format: string }) => void;
+}
+
+export type PluginTransformName = keyof PluginTransforms;
+
+/* ------------------------------------------------------------------ *
+ * The API
+ * ------------------------------------------------------------------ */
 
 export interface PluginAPI {
   /** The plugin's own id. */
   readonly pluginId: string;
-  /** Adds a palette command. Its id is prefixed with the plugin id. */
+  /** The version of this contract the app has (`PLUGIN_API_VERSION`). */
+  readonly apiVersion: number;
+  /** Adds a palette command. Its id is prefixed with the plugin id. With `keys`, the key runs it. */
   registerCommand(command: PluginCommand): Disposer;
   /**
    * Adds an action over picked things (ItemRefs): offered in every
@@ -254,6 +588,33 @@ export interface PluginAPI {
   registerTemplate(template: NoteTemplate): Disposer;
   /** Adds a label to every page header's meta line (after the word count), worked out per page. */
   registerPageBadge(badge: PageBadge): Disposer;
+  /**
+   * Adds a kind of block: in the `/` picker and Insert, drawn and edited
+   * by the plugin, saved in the note as the plugin's JSON. Without the
+   * plugin the block is kept, shown as a placeholder with its words.
+   */
+  registerBlock<D = any>(spec: PluginBlockSpec<D>): Disposer;
+  /** Adds an entry (or several, worked out each time) to a menu of the menu bar. */
+  registerMenuItem(menu: MenuId, item: PluginMenuItem | (() => PluginMenuItem[])): Disposer;
+  /** Adds a menu of its own to the menu bar. */
+  registerMenu(menu: PluginMenu): Disposer;
+  /** Adds an entry to right-click menus: in the text, on a block, a page, a tab or a split pane's header. */
+  registerContextMenuItem(where: ContextMenuWhere | ContextMenuWhere[], item: PluginContextMenuItem): Disposer;
+  /** Adds a full view (a page of its own in the document area), opened with `views.open`. */
+  registerView<S = any>(spec: PluginViewSpec<S>): Disposer;
+  /** Gives the plugin a section of its own in Settings, drawn from `fields`. */
+  registerSettings(spec: PluginSettingsSpec): Disposer;
+  /** Adds a label (or button) to the status bar. */
+  registerStatusItem(item: PluginStatusItem): Disposer;
+  /** Adds a section to the sidebar, under the explorer. */
+  registerSidebarPanel(panel: PluginSidebarPanel): Disposer;
+  /** Changes documents at a moment of their life: just before saving, just after opening. */
+  registerTransform<K extends PluginTransformName>(name: K, transform: PluginTransforms[K]): Disposer;
+  /** Adds CSS to the app (themes, the look of the plugin's blocks and views). Use the app's variables (`var(--accent)`) to follow the theme. */
+  registerStyle(css: string): Disposer;
+  /** Listens to what happens in the app. */
+  events: { on<K extends PluginEventName>(name: K, listener: (event: PluginEvents[K]) => void): Disposer };
+  views: ViewsAPI;
   editor: EditorAPI;
   document: DocumentAPI;
   ui: UIAPI;
@@ -276,7 +637,11 @@ export interface NoterPlugin {
   version: string;
   description?: string;
   author?: string;
-  /** Register commands, languages and templates here. May be async. */
+  /** The `PLUGIN_API_VERSION` it was written for (default 1). A newer one than the app's is refused. */
+  apiVersion?: number;
+  /** False: installed but off until turned on in Settings › Plugins (default true). */
+  enabledByDefault?: boolean;
+  /** Register commands, blocks, menus and the rest here. May be async. */
   activate(api: PluginAPI): void | Promise<void>;
   /** Anything registered through the api is undone without this; use it for your own timers, listeners. */
   deactivate?(): void | Promise<void>;

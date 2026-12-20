@@ -10,6 +10,10 @@ export default definePlugin({
   description: "Format, minify, sort keys and validate JSON; turn an array of objects into a table.",
 
   activate(api) {
+    api.registerSettings({
+      title: "JSON",
+      fields: [{ key: "indent", type: "number", label: "Indentation", hint: "Spaces per level when formatting or sorting keys", default: 2, min: 0, max: 8, step: 1 }],
+    });
     const transform = (id: string, title: string, keywords: string, fn: (text: string) => string) =>
       api.registerCommand({
         id,

@@ -1,5 +1,6 @@
 import {
   BLOCK_LABEL,
+  blockLabel,
   blockSummary,
   contentsEntry,
   coverField,
@@ -18,6 +19,9 @@ import { openFindInNotes } from "./findinnotes";
 import { addPropertyButton, breadcrumb, linksPanel, propertiesPanel } from "./pageheader";
 import { pageBadgeText, setPageBadgeRefresh } from "./pagebadges";
 import { blockPickerEntries } from "./blockpicker";
+import { blockEditor, blockKey, fullPageBlock, onBlocksChanged, registerBlockEditor } from "./blockregistry";
+import { contextContributions } from "./menuregistry";
+import { missingBlockView } from "./plugins/blocks";
 import { pageMenuEntries } from "./sidebar";
 import { fitCanvas } from "../shared/diagram";
 import { autoLayout, LAYOUTS, type LayoutKind } from "../shared/layout";
@@ -72,6 +76,7 @@ import { formatShortcut, keyLabel, withKey } from "./keymap";
 import { onScreen } from "./pagetone";
 import { joinHtml, splitAtCaret } from "./caretsplit";
 import {
+  activeNote,
   begin,
   blockRange,
   itemRange,
@@ -915,6 +920,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   canvas: "lucide:pen-line",
   graph: "lucide:share-2",
   board: "lucide:columns-3",
+  plugin: "lucide:plug",
 };
 
 /** Once a picked block is down: drawings and plans open in their editor, the rest take the caret. */
@@ -1040,7 +1046,21 @@ function blockMenuEntries(block: Block): MenuEntry[] {
     { label: "Select every block", shortcut: keyLabel("edit.selectAll"), run: () => blockRange.all() },
     { separator: true },
     { label: "Delete", className: "danger", run: () => blockOps.remove(block.id) },
+    // The block's own (a plugin block's menu), then what plugins add to every block's.
+    ...ownMenu(block),
+    ...contextContributions("block", menuContext(block, "")),
   ];
+}
+
+/** What a block's editor adds to its menu (a plugin's block, through `menu`), after a line. */
+function ownMenu(block: Block): MenuEntry[] {
+  const own = blockEditor(blockKey(block))?.menu?.(block) ?? [];
+  return own.length ? [{ separator: true }, ...own] : [];
+}
+
+/** Where a right-click happened, as menu contributions are told it (menuregistry.ts). */
+function menuContext(block: Block | null, selection: string) {
+  return { path: state.path, noteId: activeNote().id, pageId: currentPage().id, blockId: block?.id ?? null, block, selection };
 }
 
 /** What a run of picked blocks offers. */
@@ -1203,6 +1223,7 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
       { label: "Delete the block", className: "danger", run: () => blockOps.remove(block.id) },
     ],
   });
+  entries.push(...contextContributions("editor", menuContext(block, text)));
   return entries;
 }
 
@@ -1360,7 +1381,7 @@ function pasteEntries(block: Block): MenuEntry[] {
 function blockShell(block: Block, body: HTMLElement): HTMLElement {
   const handle = h("button.blk__handle", {
     title: "Block options — drag to move, Ctrl-drag to copy",
-    "aria-label": `Options for ${BLOCK_LABEL[block.kind]}`,
+    "aria-label": `Options for ${blockLabel(block)}`,
     "aria-haspopup": "menu",
     html: iconSvg("lucide:grip-vertical", 16),
     draggable: "true",
@@ -3472,45 +3493,50 @@ function imageBlockView(block: ImageBlock): HTMLElement {
  * The sheet
  * ------------------------------------------------------------------ */
 
+/**
+ * Noter's own kinds of block, each registered with the block registry
+ * (blockregistry.ts) the way a plugin's block is: the editor draws
+ * every block by asking the registry.
+ */
+function core<K extends Block["kind"]>(kind: K, view: (block: Extract<Block, { kind: K }>) => HTMLElement): void {
+  registerBlockEditor({ key: kind, view: (block) => view(block as Extract<Block, { kind: K }>) });
+}
+
+core("heading", textBlock);
+core("paragraph", textBlock);
+core("quote", textBlock);
+core("list", listBlock);
+core("table", tableBlock);
+core("code", codeBlock);
+core("divider", () => h("hr.rule"));
+core("diagram", diagramBlockView);
+core("image", imageBlockView);
+core("sequence", sequenceBlockView);
+core("cover", coverBlockView);
+core("contents", contentsBlockView);
+core("timeline", timelineBlockView);
+core("project", projectBlockView);
+core("embed", embedBlockView);
+core("base", baseBlockView);
+core("canvas", canvasBlockView);
+core("graph", graphBlockView);
+core("board", boardBlockView);
+
+// A block kind coming or going (a plugin turned on or off): the page is drawn again with it.
+onBlocksChanged(() => {
+  if (host?.isConnected) paint("doc");
+});
+
 function blockView(block: Block): HTMLElement {
-  switch (block.kind) {
-    case "heading":
-    case "paragraph":
-    case "quote":
-      return blockShell(block, textBlock(block));
-    case "list":
-      return blockShell(block, listBlock(block));
-    case "table":
-      return blockShell(block, tableBlock(block));
-    case "code":
-      return blockShell(block, codeBlock(block));
-    case "divider":
-      return blockShell(block, h("hr.rule"));
-    case "diagram":
-      return blockShell(block, diagramBlockView(block));
-    case "image":
-      return blockShell(block, imageBlockView(block));
-    case "sequence":
-      return blockShell(block, sequenceBlockView(block));
-    case "cover":
-      return blockShell(block, coverBlockView(block));
-    case "contents":
-      return blockShell(block, contentsBlockView(block));
-    case "timeline":
-      return blockShell(block, timelineBlockView(block));
-    case "project":
-      return blockShell(block, projectBlockView(block));
-    case "embed":
-      return blockShell(block, embedBlockView(block));
-    case "base":
-      return blockShell(block, baseBlockView(block));
-    case "canvas":
-      return blockShell(block, canvasBlockView(block));
-    case "graph":
-      return blockShell(block, graphBlockView(block));
-    case "board":
-      return blockShell(block, boardBlockView(block));
+  const editor = blockEditor(blockKey(block));
+  let body: HTMLElement;
+  try {
+    body = editor ? editor.view(block) : missingBlockView(block);
+  } catch (error) {
+    console.error(`drawing a ${blockKey(block)} block failed`, error);
+    body = h("div.pblock__broken", { role: "alert", text: `This ${blockLabel(block).toLowerCase()} could not be drawn: ${error instanceof Error ? error.message : String(error)}` });
   }
+  return blockShell(block, body);
 }
 
 /** Append in one click, using the same placement and undo path as the picker. */
@@ -3547,6 +3573,13 @@ export function paintDoc(): void {
   // A canvas page is the whiteboard edge to edge, not a sheet (mainview/canvaspage.ts).
   if (isCanvasPage(page)) {
     mountCanvasPage(host, page);
+    return;
+  }
+  // A view kept as a page (a plugin's): the view, edge to edge, in place of the sheet.
+  const whole = fullPageBlock(page.blocks);
+  if (whole) {
+    clear(host);
+    host.appendChild(whole.editor.view(whole.block));
     return;
   }
   const index = state.doc.pages.findIndex((entry) => entry.id === page.id);

@@ -31,6 +31,7 @@
  * Under the page in front, its headings and drawings make an outline to
  * jump to, as before.
  */
+import { contextContributions } from "./menuregistry";
 import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage, projectBlock } from "../shared/document";
 import { sameNote } from "../shared/itemref";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
@@ -64,7 +65,7 @@ import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
 import { openRowMenu } from "./rowmenu";
-import { clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
+import { activeNote, clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
 import { pagesFor, templateGallery } from "./templategallery";
 
 /* ------------------------------------------------------------------ *
@@ -688,6 +689,8 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
     },
     { label: page.showTitle ? "Hide the title in print" : "Print the title", run: () => pages.toggleTitle(page.id) },
   ];
+  // What plugins add to a page's menu, after the page's own entries.
+  own.push(...contextContributions("page", { path: state.path, noteId: activeNote().id, pageId: page.id, blockId: null, block: null, selection: "" }));
   return platformMenu([pageRef(page.id)], "pages", {
     own,
     // The page's own Duplicate and "Export this page and its sub-pages…" stand for the shared ones.

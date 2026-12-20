@@ -1,3 +1,4 @@
+import { pluginBlockHtml } from "./pluginblocks";
 import { canvasMarkup, sanitizeCanvasSvg, svgDataUri } from "./canvas";
 import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage } from "./mdinput";
 import { fieldLabel, runBase } from "./bases";
@@ -452,6 +453,9 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return graphMarkup(block, context);
     case "board":
       return boardMarkup(block);
+    // A plugin's block: as its plugin draws it for print, else its words (shared/pluginblocks.ts).
+    case "plugin":
+      return pluginBlockHtml(block);
   }
 }
 

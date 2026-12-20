@@ -13,16 +13,41 @@
  */
 import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { h, modal, toast } from "../dom";
-import { rpc } from "../state";
+import { edit, rpc, setDocHooks, state } from "../state";
 import { allCommands, registerCommand, runCommand } from "../commands";
 import { registerAction } from "../actions";
 import { languages, registerLanguage } from "../codelangs";
 import { registerNoteTemplate } from "../../shared/notetemplates";
 import { BUILTIN_PLUGINS } from "../../plugins";
 import { registerPageBadge } from "../pagebadges";
+import { registerKeyCommand } from "../keymap";
+import { contributeToContextMenu, contributeToMenu, registerTopMenu } from "../menuregistry";
+import { refreshStatus, registerStatusItem } from "../statusitems";
+import { paintPanels, registerSidebarPanel } from "../sidebarpanels";
+import { onAppEvent, emitAppEvent } from "../appevents";
+import { pluginBlockHtml } from "../../shared/pluginblocks";
+import { pluginBlockFormat } from "../../shared/pluginblocks";
 import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
-import type { CodeLanguageSpec, Disposer, NoterPlugin, PluginAction, PluginAPI, PluginCommand, SettingsAPI } from "./api";
+import { registerBlockType } from "./blocks";
+import { openViewPage, openViewPanel, closeViewPanel, refreshView, registerViewType, viewPanelOpen } from "./views";
+import { fieldDefault, registerSettingsSection } from "./settingssections";
+import { guarded, toMenuEntries, toMenuEntry, type Failed } from "./menuitems";
+import {
+  PLUGIN_API_VERSION,
+  type CodeLanguageSpec,
+  type ContextMenuContext,
+  type Disposer,
+  type NoterPlugin,
+  type PluginAction,
+  type PluginAPI,
+  type PluginCommand,
+  type PluginSettingsSpec,
+  type PluginTransformName,
+  type PluginTransforms,
+  type SettingsAPI,
+} from "./api";
 import { startupRequest } from "../rpcretry";
+import type { NoterDoc } from "../../shared/types";
 
 export type PluginOrigin = "builtin" | "user";
 
@@ -34,6 +59,8 @@ export interface PluginRecord {
   path?: string;
   active: boolean;
   error?: string;
+  /** What went wrong while it ran (a throw in a block's drawing, a key already taken), oldest first; the last 20. */
+  problems: string[];
   disposers: Disposer[];
 }
 
@@ -42,45 +69,109 @@ let started: Promise<void> | null = null;
 let pluginFolder = "";
 
 const DISABLED_KEY = "noter.plugins.disabled";
+/** Built-ins that start off (`enabledByDefault: false`) and were turned on. */
+const ENABLED_KEY = "noter.plugins.enabled";
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const MAX_PROBLEMS = 20;
 
 /* ---------- enabled / disabled ---------- */
 
-function disabledIds(): Set<string> {
+function idSet(key: string): Set<string> {
   try {
-    const raw = JSON.parse(localStorage.getItem(DISABLED_KEY) ?? "[]");
+    const raw = JSON.parse(localStorage.getItem(key) ?? "[]");
     return new Set(Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : []);
   } catch {
     return new Set();
   }
 }
 
-function setDisabled(id: string, disabled: boolean): void {
-  const ids = disabledIds();
-  if (disabled) ids.add(id);
-  else ids.delete(id);
+function writeSet(key: string, ids: Set<string>): void {
   try {
-    localStorage.setItem(DISABLED_KEY, JSON.stringify([...ids]));
+    localStorage.setItem(key, JSON.stringify([...ids]));
   } catch {
     /* not persisted; still applied for this run */
   }
 }
 
+function disabledIds(): Set<string> {
+  return idSet(DISABLED_KEY);
+}
+
+function setDisabled(id: string, disabled: boolean): void {
+  const off = idSet(DISABLED_KEY);
+  const on = idSet(ENABLED_KEY);
+  if (disabled) {
+    off.add(id);
+    on.delete(id);
+  } else {
+    off.delete(id);
+    on.add(id);
+  }
+  writeSet(DISABLED_KEY, off);
+  writeSet(ENABLED_KEY, on);
+}
+
+/** Whether a plugin runs: turned off by the person, or off by default and not turned on. */
 export function isPluginEnabled(id: string): boolean {
-  return !disabledIds().has(id);
+  if (disabledIds().has(id)) return false;
+  const plugin = records.get(id)?.plugin ?? BUILTIN_PLUGINS.find((entry) => entry.id === id);
+  return plugin?.enabledByDefault === false ? idSet(ENABLED_KEY).has(id) : true;
+}
+
+/* ---------- problems ---------- */
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Notes a failure inside a running plugin: kept on its record (Settings › Plugins), logged, and for things done on request, shown. */
+function report(record: PluginRecord, where: string, error: unknown, show = false): void {
+  const text = `${where}: ${message(error)}`;
+  record.problems.push(text);
+  if (record.problems.length > MAX_PROBLEMS) record.problems.splice(0, record.problems.length - MAX_PROBLEMS);
+  console.error(`plugin ${record.id}: ${where} failed`, error);
+  if (show) toast(`${record.plugin?.name ?? record.id}: ${message(error)}`, "error");
+}
+
+/** Wraps a function of the plugin's so a throw is reported and `fallback` returned instead. */
+function shield<A extends unknown[], R>(record: PluginRecord, where: string, run: (...args: A) => R, fallback: R): (...args: A) => R {
+  return (...args: A) => {
+    try {
+      return run(...args);
+    } catch (error) {
+      report(record, where, error);
+      return fallback;
+    }
+  };
 }
 
 /* ---------- the api each plugin gets ---------- */
 
-function settingsFor(pluginId: string): SettingsAPI {
+const settingsListeners = new Map<string, Set<(key: string, value: unknown) => void>>();
+const settingsSpecs = new Map<string, PluginSettingsSpec>();
+
+function settingsFor(pluginId: string, record?: PluginRecord): SettingsAPI {
   const prefix = `noter.plugin.${pluginId}.`;
+  const tell = (key: string, value: unknown) => {
+    for (const listener of [...(settingsListeners.get(pluginId) ?? [])]) {
+      try {
+        listener(key, value);
+      } catch (error) {
+        if (record) report(record, `settings.onChange(${key})`, error);
+      }
+    }
+    // Status items and sidebar panels often follow a setting: they are asked again without each plugin asking.
+    refreshStatus();
+    paintPanels();
+  };
   return {
-    get<T>(key: string, fallback: T): T {
+    get<T>(key: string, fallback?: T): T {
+      const given = fallback !== undefined ? fallback : (fieldDefault(settingsSpecs.get(pluginId), key) as T);
       try {
         const raw = localStorage.getItem(prefix + key);
-        return raw === null ? fallback : (JSON.parse(raw) as T);
+        return raw === null ? given : (JSON.parse(raw) as T);
       } catch {
-        return fallback;
+        return given;
       }
     },
     set(key: string, value: unknown): void {
@@ -89,9 +180,11 @@ function settingsFor(pluginId: string): SettingsAPI {
       } catch (error) {
         console.warn(`plugin ${pluginId}: could not save setting ${key}`, error);
       }
+      tell(key, value);
     },
     remove(key: string): void {
       localStorage.removeItem(prefix + key);
+      tell(key, undefined);
     },
     keys(): string[] {
       const out: string[] = [];
@@ -101,7 +194,80 @@ function settingsFor(pluginId: string): SettingsAPI {
       }
       return out;
     },
+    onChange(listener): Disposer {
+      const set = settingsListeners.get(pluginId) ?? new Set();
+      settingsListeners.set(pluginId, set);
+      set.add(listener);
+      return () => set.delete(listener);
+    },
   };
+}
+
+/* ---------- transforms ---------- */
+
+const transforms: { name: PluginTransformName; record: PluginRecord; run: PluginTransforms[PluginTransformName] }[] = [];
+
+/** Runs the plugins' transforms of one kind over `doc`, each one's throw reported and its half-done change kept out. */
+function runTransforms(name: PluginTransformName, doc: NoterDoc, info: { path: string | null; format: string }): boolean {
+  let changed = false;
+  for (const entry of transforms.filter((transform) => transform.name === name)) {
+    const before = JSON.stringify(doc);
+    const trial = JSON.parse(before) as NoterDoc;
+    try {
+      entry.run(trial, info);
+    } catch (error) {
+      report(entry.record, name, error, true);
+      continue;
+    }
+    const after = JSON.stringify(trial);
+    if (after === before) continue;
+    changed = true;
+    // In place: the caller holds `doc`.
+    for (const key of Object.keys(doc)) delete (doc as unknown as Record<string, unknown>)[key];
+    Object.assign(doc, JSON.parse(after));
+  }
+  return changed;
+}
+
+setDocHooks({
+  beforeSave(note) {
+    if (!transforms.some((entry) => entry.name === "before-save")) return;
+    const trial = JSON.parse(JSON.stringify(note.doc)) as NoterDoc;
+    if (!runTransforms("before-save", trial, { path: note.path, format: note.format })) return;
+    // One undo step, and what is saved.
+    edit((doc) => {
+      for (const key of Object.keys(doc)) delete (doc as unknown as Record<string, unknown>)[key];
+      Object.assign(doc, trial);
+    }, "doc", "sidebar", "chrome");
+  },
+  afterOpen(doc, info) {
+    if (transforms.some((entry) => entry.name === "after-open")) runTransforms("after-open", doc, info);
+  },
+  saved(note) {
+    if (note.path) emitAppEvent("save", { noteId: note.id, path: note.path });
+  },
+  // The copy written to disk carries each plugin block's printed look, for the back end's print and PDF.
+  printing(doc) {
+    for (const page of doc.pages) {
+      for (const block of page.blocks) {
+        if (block.kind === "plugin" && pluginBlockFormat(block.type)?.html) block.printed = pluginBlockHtml(block);
+      }
+    }
+  },
+});
+
+/* ---------- styles ---------- */
+
+function addStyle(pluginId: string, css: string): Disposer {
+  const style = document.createElement("style");
+  style.dataset.plugin = pluginId;
+  style.textContent = String(css);
+  document.head.appendChild(style);
+  return () => style.remove();
+}
+
+function fullId(plugin: NoterPlugin, id: string): string {
+  return id.startsWith(`${plugin.id}.`) ? id : `${plugin.id}.${id}`;
 }
 
 function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
@@ -113,25 +279,206 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       dispose();
     };
   };
+  const failed: Failed = (where, error) => report(record, where, error, true);
+  const quiet: Failed = (where, error) => report(record, where, error);
+  const settings = settingsFor(plugin.id, record);
   return {
     pluginId: plugin.id,
+    apiVersion: PLUGIN_API_VERSION,
     registerCommand(command: PluginCommand): Disposer {
-      const id = command.id.startsWith(`${plugin.id}.`) ? command.id : `${plugin.id}.${command.id}`;
-      return keep(registerCommand({ ...command, id, category: command.category ?? plugin.name }));
+      const id = fullId(plugin, command.id);
+      const category = command.category ?? plugin.name;
+      const undo: Disposer[] = [];
+      undo.push(
+        registerCommand({
+          ...command,
+          id,
+          category,
+          ...(command.when ? { when: shield(record, `${id} when`, command.when, false) } : {}),
+        }),
+      );
+      if (command.keys) {
+        const bound = registerKeyCommand({
+          id,
+          title: `${category}: ${command.title}`,
+          group: `Plugin: ${plugin.name}`,
+          keys: command.keys,
+          button: `Command palette › ${category}: ${command.title}`,
+        });
+        if (bound.problem) report(record, `key of “${command.title}”`, bound.problem);
+        undo.push(bound.dispose);
+      }
+      return keep(() => undo.reverse().forEach((step) => step()));
     },
     registerAction(action: PluginAction): Disposer {
-      const id = action.id.startsWith(`${plugin.id}.`) ? action.id : `${plugin.id}.${action.id}`;
-      return keep(registerAction({ ...action, id }));
+      const id = fullId(plugin, action.id);
+      return keep(registerAction({ ...action, id, appliesTo: shield(record, `${id} appliesTo`, (ctx) => action.appliesTo(ctx), false) }));
     },
     registerLanguage: (spec) => keep(registerLanguage(withStreamParsers(spec))),
     languages: () => languages(),
     registerTemplate: (template) => keep(registerNoteTemplate(template)),
-    registerPageBadge: (badge) => keep(registerPageBadge(badge)),
+    registerPageBadge: (badge) => keep(registerPageBadge(shield(record, "page badge", badge, null))),
+    registerBlock(spec) {
+      const type = fullId(plugin, spec.id);
+      return keep(
+        registerBlockType({
+          type,
+          title: spec.title,
+          icon: spec.icon,
+          hint: spec.hint,
+          keywords: spec.keywords,
+          group: spec.group,
+          pick: true,
+          create: () => spec.create(),
+          ...(spec.sample ? { sample: () => spec.sample!() } : {}),
+          render: (ctx) => spec.render(ctx),
+          ...(spec.text ? { text: (data) => spec.text!(data) } : {}),
+          ...(spec.html ? { html: (data) => spec.html!(data) } : {}),
+          ...(spec.markdown ? { markdown: (data) => spec.markdown!(data) } : {}),
+          ...(spec.menu ? { menu: (ctx) => toMenuEntries(spec.menu!(ctx), failed) } : {}),
+          failed: (where, error) => report(record, `block ${type} ${where}`, error),
+        }),
+      );
+    },
+    registerMenuItem(menu, item) {
+      const target = ["file", "edit", "insert", "project", "view"].includes(menu) ? menu : fullId(plugin, menu);
+      return keep(
+        contributeToMenu(target, () => {
+          try {
+            return typeof item === "function" ? toMenuEntries(item(), failed) : [toMenuEntry(item, failed)];
+          } catch (error) {
+            quiet(`menu ${menu}`, error);
+            return [];
+          }
+        }),
+      );
+    },
+    registerMenu(menu) {
+      const id = fullId(plugin, menu.id);
+      return keep(
+        registerTopMenu({
+          id,
+          title: menu.title,
+          entries: () => {
+            try {
+              return toMenuEntries(typeof menu.items === "function" ? menu.items() : menu.items, failed);
+            } catch (error) {
+              quiet(`menu ${id}`, error);
+              return [];
+            }
+          },
+        }),
+      );
+    },
+    registerContextMenuItem(where, item) {
+      const places = Array.isArray(where) ? where : [where];
+      const undo = places.map((place) =>
+        contributeToContextMenu(place, (ctx: ContextMenuContext) => {
+          if (item.when && !shield(record, `context menu “${item.label ?? ""}” when`, item.when, false)(ctx)) return [];
+          const { when, run, submenu, ...rest } = item;
+          void when;
+          return [
+            toMenuEntry(
+              {
+                ...rest,
+                ...(submenu ? { submenu: () => (typeof submenu === "function" ? submenu(ctx) : submenu) } : {}),
+                ...(run ? { run: () => run(ctx) } : {}),
+              },
+              failed,
+            ),
+          ];
+        }),
+      );
+      return keep(() => undo.forEach((step) => step()));
+    },
+    registerView(spec) {
+      const id = fullId(plugin, spec.id);
+      return keep(
+        registerViewType({
+          id,
+          title: spec.title,
+          icon: spec.icon,
+          initialState: () => (spec.initialState ? spec.initialState() : null),
+          render: (ctx) => spec.render(ctx),
+          ...(spec.html ? { html: (data) => spec.html!(data) } : {}),
+          ...(spec.text ? { text: (data) => spec.text!(data) } : {}),
+          failed: (where, error) => report(record, `view ${id} ${where}`, error),
+        }),
+      );
+    },
+    registerSettings(spec) {
+      settingsSpecs.set(plugin.id, spec);
+      const undo = registerSettingsSection({
+        pluginId: plugin.id,
+        title: spec.title ?? plugin.name,
+        spec,
+        get: (key) => settings.get(key),
+        set: (key, value) => settings.set(key, value),
+      });
+      return keep(() => {
+        if (settingsSpecs.get(plugin.id) === spec) settingsSpecs.delete(plugin.id);
+        undo();
+      });
+    },
+    registerStatusItem(item) {
+      return keep(
+        registerStatusItem({
+          ...item,
+          id: fullId(plugin, item.id),
+          text: shield(record, `status item ${item.id}`, () => item.text(), null),
+          ...(item.run ? { run: () => guarded(failed, `status item ${item.id}`, () => item.run!()) } : {}),
+        }),
+      );
+    },
+    registerSidebarPanel(panel) {
+      return keep(
+        registerSidebarPanel({
+          ...panel,
+          id: fullId(plugin, panel.id),
+          ...(panel.when ? { when: shield(record, `sidebar panel ${panel.id} when`, () => panel.when!(), false) } : {}),
+          render: (ctx) => {
+            try {
+              return panel.render(ctx);
+            } catch (error) {
+              quiet(`sidebar panel ${panel.id}`, error);
+              throw error;
+            }
+          },
+        }),
+      );
+    },
+    registerTransform(name, transform) {
+      if (name !== "before-save" && name !== "after-open") throw new Error(`There is no transform “${String(name)}” (before-save, after-open)`);
+      const entry = { name, record, run: transform as PluginTransforms[PluginTransformName] };
+      transforms.push(entry);
+      return keep(() => {
+        const at = transforms.indexOf(entry);
+        if (at !== -1) transforms.splice(at, 1);
+      });
+    },
+    registerStyle: (css) => keep(addStyle(plugin.id, css)),
+    events: {
+      on(name, listener) {
+        return keep(onAppEvent(name, shield(record, `event ${name}`, listener, undefined)));
+      },
+    },
+    views: {
+      open(id, options = {}) {
+        const view = fullId(plugin, id);
+        if (options.asPage) openViewPage(view, options.state);
+        else openViewPanel(view, options.state);
+      },
+      close(id) {
+        if (viewPanelOpen(fullId(plugin, id))) closeViewPanel();
+      },
+      isOpen: (id) => viewPanelOpen(fullId(plugin, id)),
+      refresh: (id) => refreshView(fullId(plugin, id)),
+    },
     editor: editorApi,
     document: documentApi,
-    ui: uiApi,
+    ui: { ...uiApi, refreshStatus },
     workspace: workspaceApi,
-    settings: settingsFor(plugin.id),
+    settings,
     commands: {
       run: (id) => runCommand(id),
       list: () => allCommands().map(({ id, title, category }) => ({ id, title, category })),
@@ -162,10 +509,6 @@ function withStreamParsers(spec: CodeLanguageSpec): CodeLanguageSpec {
 
 /* ---------- activation ---------- */
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function validate(value: unknown, where: string): NoterPlugin {
   const plugin = value as Partial<NoterPlugin> | null;
   if (!plugin || typeof plugin !== "object") throw new Error(`${where} does not export a plugin (export default { id, name, version, activate })`);
@@ -173,6 +516,12 @@ function validate(value: unknown, where: string): NoterPlugin {
     throw new Error(`${where}: "id" must be lower-case letters, digits, ".", "_" or "-"`);
   }
   if (typeof plugin.activate !== "function") throw new Error(`${where}: "activate" must be a function`);
+  if (plugin.apiVersion !== undefined && (typeof plugin.apiVersion !== "number" || !Number.isFinite(plugin.apiVersion))) {
+    throw new Error(`${where}: "apiVersion" must be a number`);
+  }
+  if ((plugin.apiVersion ?? 1) > PLUGIN_API_VERSION) {
+    throw new Error(`${where} needs a newer Noter (plugin API ${plugin.apiVersion}; this one has ${PLUGIN_API_VERSION})`);
+  }
   return {
     ...plugin,
     name: typeof plugin.name === "string" && plugin.name ? plugin.name : plugin.id,
@@ -184,6 +533,7 @@ async function activate(record: PluginRecord): Promise<void> {
   const plugin = record.plugin;
   if (!plugin || record.active) return;
   record.error = undefined;
+  record.problems = [];
   try {
     await plugin.activate.call(plugin, apiFor(record, plugin));
     record.active = true;
@@ -228,11 +578,10 @@ async function importSource(source: string): Promise<unknown> {
 }
 
 async function loadBuiltins(): Promise<void> {
-  const disabled = disabledIds();
   for (const plugin of BUILTIN_PLUGINS) {
-    const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, disposers: [] };
+    const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, problems: [], disposers: [] };
     records.set(plugin.id, record);
-    if (!disabled.has(plugin.id)) await activate(record);
+    if (isPluginEnabled(plugin.id)) await activate(record);
   }
 }
 
@@ -245,9 +594,8 @@ async function loadUserPlugins(): Promise<void> {
     return;
   }
   pluginFolder = listing.folder;
-  const disabled = disabledIds();
   for (const file of listing.plugins) {
-    const record: PluginRecord = { id: file.id, origin: "user", plugin: null, path: file.path, active: false, disposers: [] };
+    const record: PluginRecord = { id: file.id, origin: "user", plugin: null, path: file.path, active: false, problems: [], disposers: [] };
     try {
       if (file.error || file.source === undefined) throw new Error(file.error ?? "could not be read");
       const plugin = validate(await importSource(file.source), `${file.id}/plugin.js`);
@@ -263,7 +611,7 @@ async function loadUserPlugins(): Promise<void> {
       continue;
     }
     records.set(record.id, record);
-    if (!disabled.has(record.id)) await activate(record);
+    if (isPluginEnabled(record.id)) await activate(record);
   }
 }
 
@@ -282,8 +630,7 @@ export async function reloadPlugins(): Promise<void> {
   await started;
   for (const record of records.values()) await deactivate(record);
   for (const [key, record] of [...records]) if (record.origin === "user") records.delete(key);
-  const disabled = disabledIds();
-  for (const record of records.values()) if (!disabled.has(record.id)) await activate(record);
+  for (const record of records.values()) if (isPluginEnabled(record.id)) await activate(record);
   await loadUserPlugins();
   const users = [...records.values()].filter((record) => record.origin === "user");
   toast(`Plugins reloaded: ${users.filter((r) => r.active).length} of yours running`, "ok");
@@ -396,9 +743,11 @@ function howTo(): void {
       "(in a checkout of the source: bun run noter generate plugin \"My tools\")",
       "",
       "Then run “Plugins: Reload” here. Its commands appear in this palette.",
+      "--kind block (view, menu, context-menu, settings, status, panel, events, or all)",
+      "starts from examples of blocks, menus, views, settings and the rest.",
       "",
       "export default {",
-      "  id: \"my-tools\", name: \"My tools\", version: \"0.1.0\",",
+      "  id: \"my-tools\", name: \"My tools\", version: \"0.1.0\", apiVersion: 2,",
       "  activate(api) {",
       "    api.registerCommand({ id: \"shout\", title: \"Shout\",",
       "      run: () => api.editor.transformSelection((t) => t.toUpperCase()) });",

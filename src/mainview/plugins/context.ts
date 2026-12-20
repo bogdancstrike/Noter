@@ -12,6 +12,7 @@
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { h, modal, toast } from "../dom";
+import { refreshStatus } from "../statusitems";
 import { captureFocus, quickPick, restoreFocus } from "../commandpalette";
 import { focusBlock } from "../editor";
 import { goTo } from "../navigate";
@@ -224,6 +225,7 @@ function settleFocus(): void {
 
 export const documentApi: DocumentAPI = {
   doc: (): NoterDoc => state.doc,
+  path: () => state.path,
   page: () => currentPage(),
   block(): Block | null {
     // The block the focused field is in, else the one last selected.
@@ -431,4 +433,4 @@ function showHtml(title: string, html: string): void {
   show(title, box);
 }
 
-export const uiApi: UIAPI = { toast, prompt, pick, show, copy, readClipboard, showHtml };
+export const uiApi: UIAPI = { toast, prompt, pick, show, copy, readClipboard, showHtml, refreshStatus };

@@ -9,8 +9,12 @@ The palette remembers what was selected before it opened. A command like
 "Text: Sort lines" works on the text you selected, and Escape leaves
 everything as it was.
 
-**Plugins** add commands, code-block languages and note templates. Some
-ship with Noter. You can write your own as one JavaScript file each.
+**Plugins** extend every part of Noter: commands and keys, blocks of
+their own in a page, entries in the menu bar and in right-click menus,
+whole views, sections of Settings, the status bar and the sidebar, and
+what happens as notes are opened and saved (see
+[Extension points](#extension-points)). Some ship with Noter. You can
+write your own as one JavaScript file each.
 
 ## Writing a plugin
 
@@ -21,7 +25,10 @@ bun run noter generate plugin "My tools"    # in a source checkout
 
 That creates `~/Noter/plugins/my-tools/plugin.js` and a README. In Noter,
 run **Plugins: Reload** from the palette, then type "My tools": the example
-commands are listed. Edit `plugin.js` and reload again.
+commands are listed. Edit `plugin.js` and reload again. `--kind block`
+(or `view`, `menu`, `context-menu`, `settings`, `status`, `panel`,
+`events`, several with commas, or `all`) starts from an example of those
+extension points instead.
 
 A plugin is an ES module whose default export is a `NoterPlugin`:
 
@@ -30,6 +37,7 @@ export default {
   id: "my-tools",            // lower-case letters, digits, . _ -
   name: "My tools",          // the palette category for its commands
   version: "0.1.0",
+  apiVersion: 2,             // the plugin API it was written for
   description: "What it does",
 
   activate(api) {
@@ -61,15 +69,21 @@ A plugin runs with the same rights as Noter. **Only install plugins you trust.**
    activates everything that is enabled.
 4. Turning a plugin off (in **Plugins: List installed** or Settings ›
    Plugins) calls `deactivate()`. It also removes everything the plugin
-   registered through `api`: commands, languages and templates. Use
-   `deactivate` only for your own timers and listeners.
+   registered through `api`: commands, keys, blocks' drawing (the blocks
+   stay in the notes), menus, views, settings sections, status items,
+   panels, listeners, transforms and styles. Use `deactivate` only for
+   your own timers and listeners.
 
-A plugin that fails (a syntax error, a throw in `activate`, or an id already
-taken) gets an error toast, and the error shows in **Plugins: List installed**.
-The rest of the app and the other plugins carry on. A command that throws
-shows its message in a toast.
+A plugin that fails (a syntax error, a throw in `activate`, an id already
+taken, or a newer `apiVersion` than the app's) gets an error toast, and the
+error shows in **Settings › Plugins**. The rest of the app and the other
+plugins carry on. A command that throws shows its message in a toast;
+what fails later while it runs (a block that cannot be drawn, a key already
+taken, a listener that throws) is listed under the plugin there too.
 
 Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
+A plugin with `enabledByDefault: false` (the Developer tools) is installed
+but off until turned on (`noter.plugins.enabled`).
 
 ### API reference
 
@@ -78,7 +92,8 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | | |
 | --- | --- |
 | `api.pluginId` | The plugin's id. |
-| `api.registerCommand(cmd)` | Adds a palette command. `cmd` is `{ id, title, category?, keywords?, shortcut?, icon?, hint?, when?, run }`. The id is prefixed with `"<plugin id>."`. `category` defaults to the plugin's name. `when()` hides the command while it returns false. `shortcut` is display only: it does not bind the keys. `icon` is SVG markup or an icon id such as `"lucide:hash"`. Returns a disposer. |
+| `api.apiVersion` | The plugin API this Noter has (2). |
+| `api.registerCommand(cmd)` | Adds a palette command. `cmd` is `{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }`. The id is prefixed with `"<plugin id>."`. `category` defaults to the plugin's name. `when()` hides the command while it returns false. `keys` binds a key to it (see [Commands and keys](#commands-and-keys)); `shortcut` is display only. `icon` is SVG markup or an icon id such as `"lucide:hash"`. Returns a disposer. |
 | `api.registerAction(action)` | Adds an action over picked things (docs/PLATFORM.md, Actions): `{ id, title, group, appliesTo(ctx), run(ctx), icon?, hint?, shortcut?, keywords?, primary?, danger?, order? }`. `ctx` is `{ selection, focus, surface }`: `selection` is the picked items as ItemRefs (`{ kind: "page", note, pageId }`, `{ kind: "note", note: { path, noteId } }`, `{ kind: "folder", path }`, … see `src/shared/itemref.ts`), `focus` the open page, `surface` who asks (`"pages"`, `"files"`, `"palette"`, `"graph"`). `group` is one of `open`, `create`, `view`, `organise`, `share`, `danger` and decides where it sits; `appliesTo` decides whether it is offered and should be cheap. The action shows up at once in every right-click menu over picked things, in a single row's menu, in the command palette's **Selection** group and, with a `primary` rank, in the selection bar. A `danger` action must ask before it changes anything. The id is prefixed with `"<plugin id>."`. Returns a disposer. |
 | `api.registerLanguage(spec)` | Adds a code-block language: `{ id, label, aliases?, extensions?, filenames?, load? }`. `load()` returns a CodeMirror `LanguageSupport`, `Language` or `StreamLanguage`. A plain JS plugin can return a bare **stream parser** instead (`{ name, token(stream, state), startState? }`), and Noter wraps it. `load` runs once, the first time a block uses the language. Without `load`, the language is plain text with a name. Returns a disposer. |
 | `api.languages()` | The known languages: `{ id, label, aliases, extensions, filenames }[]`. |
@@ -93,6 +108,7 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | `api.editor.insertHtml(html)` | Puts markup where the selection is: formatted in a text block, as its plain text in a code block or input. The markup is the plugin's own: escape anything from outside with `escapeHtml`. |
 | `api.editor.caret()` | Where the caret is: `{ blockId, itemId, cellId }`, the list item or table cell ids when it is in one (otherwise `null`). |
 | `api.document.doc()` / `page()` / `block()` | The open note, the current page, and the current block (read-only views). |
+| `api.document.path()` | The open note's file, or `null` while it has never been saved. |
 | `api.document.codeBlock()` / `tableBlock()` | The current block if it is a code block or a table, otherwise `null`. |
 | `api.document.edit(mutate)` | Changes the note as **one undo step** and repaints. Inside `mutate`, look blocks up again by id. |
 | `api.document.findBlock(id)` | `{ page, block, index }` or `null`. |
@@ -114,7 +130,16 @@ Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 | `api.ui.copy(text)` | Copies text to the clipboard. Resolves to whether it worked. |
 | `api.ui.readClipboard()` | The clipboard's text (`""` when it cannot be read). |
 | `api.ui.showHtml(title, html)` | Shows markup (a report, a table, a diff) in a dialog. Escape anything from the note or the user with `escapeHtml`. |
-| `api.settings.get(key, fallback)` / `set(key, value)` / `remove(key)` / `keys()` | Per-plugin settings, stored as JSON under `noter.plugin.<id>.`. |
+| `api.ui.refreshStatus()` | Works out the status bar's items again. |
+| `api.settings.get(key, fallback?)` / `set(key, value)` / `remove(key)` / `keys()` / `onChange(listener)` | Per-plugin settings, stored as JSON under `noter.plugin.<id>.`. Without a fallback, `get` gives the default of the field `registerSettings` declared. `onChange` hears changes made in Settings and by `set`. |
+| `api.registerBlock(spec)` | A block of its own: see [Blocks](#blocks). |
+| `api.registerMenuItem(menu, item)` / `registerMenu(menu)` | Menu bar entries and menus: see [Menus](#menus). |
+| `api.registerContextMenuItem(where, item)` | Right-click entries: see [Right-click menus](#right-click-menus). |
+| `api.registerView(spec)` / `api.views.open(id, { state?, asPage? })` / `close(id)` / `isOpen(id)` / `refresh(id)` | Views: see [Views](#views). |
+| `api.registerSettings(spec)` | A section of Settings: see [Settings](#settings). |
+| `api.registerStatusItem(item)` / `registerSidebarPanel(panel)` | See [Status bar and sidebar](#status-bar-and-sidebar). |
+| `api.events.on(name, listener)` / `api.registerTransform(name, fn)` | See [Events and transforms](#events-and-transforms). |
+| `api.registerStyle(css)` | CSS for the app: see [Styles](#styles). |
 | `api.commands.run(id)` / `list()` | Runs or lists any command, including menu commands (`menu.file.save`, …) and other plugins' commands. |
 | `api.log(...)` | `console.log`, tagged with the plugin id. |
 
@@ -168,11 +193,271 @@ expect(api.edits).toBe(0); // document edits, each one undo step
 
 `src/plugins/registry.test.ts` activates every built-in plugin and checks
 that ids are well formed and every palette entry is unique.
+`src/mainview/plugins/extensions.test.ts` drives every extension point in
+the booted app through one user plugin; `src/e2e/scenarios/pluginpoints.ts`
+does the same in the real app.
+
+## Extension points
+
+Everything Noter shows can be added to by a plugin, and what a plugin adds
+looks and behaves like Noter's own: its blocks sit in the same picker, its
+menu entries in the same menus, its settings in the same Settings page.
+Noter's own blocks, menus and status counts go through the same registries
+(`mainview/blockregistry.ts`, `menuregistry.ts`, `statusitems.ts`,
+`sidebarpanels.ts`), so a plugin is not a second-class citizen.
+
+Three rules hold for every point:
+
+- **Every `register…` returns a disposer**, and everything a plugin registered
+  is undone when it is turned off or reloaded. `deactivate` is only for your
+  own timers and listeners.
+- **A plugin's failure stays its own.** A throw in a render, a menu, a status
+  item or a listener is caught, shown where it happened (a red box in place of
+  a block, a toast for something you clicked) and listed under the plugin in
+  **Settings › Plugins**. The app and the other plugins carry on.
+- **Ids are the plugin's.** Every id (`"counter"`) becomes `"<plugin id>.counter"`.
+
+| Point | Call | Built-in plugins using it |
+| --- | --- | --- |
+| Palette commands (with keys) | `registerCommand` | all of them; Callout binds a key |
+| Actions over picked things | `registerAction` | Bookmarks |
+| Code-block languages | `registerLanguage` | Syntax highlighting |
+| Note templates | `registerTemplate` | — (see `shared/notetemplates.ts`) |
+| Page-header labels | `registerPageBadge` | Statistics |
+| Blocks | `registerBlock` | Callout |
+| Menu bar entries and menus | `registerMenuItem`, `registerMenu` | Tasks (View › Tasks), Developer (a menu of its own) |
+| Right-click menus | `registerContextMenuItem`, a block's `menu` | Bookmarks (page, text, tab), Callout (its block menu) |
+| Views | `registerView`, `views.open` | Tasks, Developer |
+| Settings sections | `registerSettings` | Statistics, Date format, JSON, Linter, Writing goal |
+| Status bar | `registerStatusItem` | Writing goal (and Noter's own counts) |
+| Sidebar panels | `registerSidebarPanel` | Bookmarks |
+| Events | `events.on` | Bookmarks, Writing goal, Developer |
+| Transforms | `registerTransform` | Linter (fix on save), Callout (Markdown callouts on import) |
+| Styles | `registerStyle` | Callout, Tasks, Bookmarks, Developer |
+
+`noter generate plugin "<name>" --kind all` writes a working example of
+each of these into one `plugin.js`.
+
+### Commands and keys
+
+```js
+api.registerCommand({
+  id: "shout",
+  title: "Shout the selection",
+  keys: "Mod+Alt+Shift+U", // Mod is Ctrl (Cmd on a Mac)
+  run: () => api.editor.transformSelection((text) => text.toUpperCase() + "!"),
+});
+```
+
+`keys` binds the key for real: it is listed in **Settings › Keyboard**
+(under "Plugin: <name>") where it can be changed like Noter's own. A key
+that is already taken, cannot be bound, or would fire while typing (no
+Ctrl, Alt or function key) is left unbound and reported on the plugin in
+**Settings › Plugins**. `shortcut` is still accepted, as display only.
+
+### Blocks
+
+A block of the plugin's own: offered in the `/` picker, **Insert** and the
+"+" menus (under `group`, default "Plugins"), drawn and edited by the
+plugin, saved in the `.noter.html` note as the plugin's JSON.
+
+```js
+api.registerBlock({
+  id: "counter",
+  title: "Counter",
+  icon: "lucide:plus",
+  create: () => ({ count: 0 }),
+  render(ctx) {
+    const button = document.createElement("button");
+    button.textContent = "Clicked " + ctx.data.count + " times";
+    button.onclick = () => ctx.update((data) => ({ count: data.count + 1 }));
+    ctx.el.append(button);
+  },
+  text: (data) => "Clicked " + data.count + " times",
+  markdown: (data) => "**Clicked " + data.count + " times**",
+  menu: (ctx) => [{ label: "Back to zero", run: () => ctx.update({ count: 0 }) }],
+});
+```
+
+- `render(ctx)` draws into `ctx.el` (the handle, drag and drop and the
+  block's menu are Noter's). It runs again after every change, undo and
+  repaint; return a function to clean up timers before the next one.
+- `ctx.update(next)` changes the data as **one undo step** and draws again.
+  `ctx.set(next)` is for a field being typed in: it changes the data
+  without drawing again, one undo step per run of typing.
+- In the note the block is `{ kind: "plugin", id, type: "<plugin>.counter",
+  data, text }`. `text` is what `text(data)` returned at the last change:
+  search, the word count, the outline and Word export read it, so they work
+  without the plugin (and in the Rust back end, which never runs plugins).
+- `html(data)` is the block printed, in PDF and in the saved file (escape
+  what came from the note); without it the text is printed. `markdown(data)`
+  is its Markdown export; without it the text is.
+- Copy and paste, drag and drop, duplicate, move to another page and undo
+  work as for any block: they move the data.
+- **The plugin turned off, or never installed:** the block stays in the
+  note, shown as a placeholder with its words ("Counter — its plugin
+  (my-tools) is off or not installed"), and is saved exactly as it was read.
+  Turn the plugin on and it draws again. Both note readers (TypeScript
+  `shared/serialize.ts` and Rust `native/src/note/norm.rs`) keep it whole.
+
+### Menus
+
+```js
+// An entry at the end of File, Edit, Insert, Project or View.
+api.registerMenuItem("view", { label: "Tasks", icon: "lucide:list-checks", command: "tasks.open" });
+// Or entries worked out each time the menu opens.
+api.registerMenuItem("file", () => recent.map((path) => ({ label: path, run: () => api.workspace.openFile(path) })));
+// A menu of its own in the menu bar, after View (also in the compact "Menu").
+api.registerMenu({
+  id: "menu",
+  title: "Developer",
+  items: [
+    { label: "Event log", run: () => api.views.open("events") },
+    { separator: true },
+    { label: "More", submenu: [{ label: "Reload plugins", command: "plugins.reload" }] },
+  ],
+});
+```
+
+An entry runs `run`, or a command by its full id (`command`), whose key
+is then shown beside it. Entries take `icon`, `hint`, `shortcut`,
+`checked`, `disabled`, `danger`, `separator` and `submenu`.
+
+### Right-click menus
+
+```js
+api.registerContextMenuItem(["page", "editor"], {
+  label: "Bookmark",
+  when: (ctx) => !!ctx.pageId,
+  run: (ctx) => bookmark(ctx.path, ctx.pageId),
+});
+```
+
+`where` is `"editor"` (in a text field, with the selection in
+`ctx.selection`), `"block"` (a block's menu: its handle, or a right-click
+on a block that is not text), `"page"` (the page header and the page's
+row in the explorer), `"tab"` or `"pane"` (a split pane's header). `ctx`
+is `{ where, path, noteId, pageId, blockId, block, selection }`. A
+plugin block's own entries come from its spec's `menu(ctx)`. For actions
+over several picked things (the explorer's selection), use
+`registerAction`.
+
+### Views
+
+A page of its own in the document area, like the graph or Settings: a
+board, a dashboard, an inspector.
+
+```js
+api.registerView({
+  id: "tasks",
+  title: "Tasks",
+  initialState: () => ({ filter: "open" }),
+  render(ctx) {
+    // ctx.el, ctx.state, ctx.setState(next), ctx.mode ("panel" | "page"), ctx.close()
+  },
+  text: (state) => "…", // its words, when it is kept as a page (search)
+});
+api.registerCommand({ id: "open", title: "Open the tasks", run: () => api.views.open("tasks") });
+```
+
+`views.open(id)` shows it over the document area (Escape or × closes it);
+the state lasts for the session and the view is drawn again as the note
+changes. Its **Keep as a page** button (or `views.open(id, { asPage: true })`)
+makes it a page of the note: saved with it (the state is the page's block
+data), in its tab, in split view, undoable, and "Open as a panel" again.
+`views.refresh(id)` draws it again when something it shows changed
+elsewhere; `views.close(id)` and `views.isOpen(id)` do what they say.
+
+### Settings
+
+```js
+api.registerSettings({
+  description: "The goal shows in the status bar.",
+  fields: [
+    { key: "enabled", type: "toggle", label: "Show the goal", default: true },
+    { key: "goal", type: "number", label: "Target", default: 1000, min: 1, step: 50 },
+    { key: "scope", type: "select", label: "Counts", default: "note", options: [{ value: "note", label: "The note" }, { value: "page", label: "The page" }] },
+    { key: "title", type: "text", label: "Title", default: "", placeholder: "…" },
+  ],
+});
+api.settings.get("goal");               // the saved value, else the field's default
+api.settings.onChange((key, value) => { /* follow a change made in Settings */ });
+```
+
+The section is listed in **Settings** under "Plugin settings" (and from
+the plugin's row in **Settings › Plugins**), drawn with Noter's own
+controls, and saved per plugin (`noter.plugin.<id>.<key>`) as each control
+changes. `text` takes `multiline`; `number` takes `min`, `max`, `step`.
+
+### Status bar and sidebar
+
+```js
+api.registerStatusItem({
+  id: "progress",
+  text: () => words() + " words",      // null or "" hides it
+  title: "Writing goal",
+  run: () => api.commands.run("writing-goal.set"), // optional: a button
+  align: "right",
+});
+api.registerSidebarPanel({
+  id: "bookmarks",
+  title: "Bookmarks",
+  render({ el, refresh }) {
+    el.textContent = "…";
+    return api.settings.onChange(() => refresh()); // a cleanup, run before the next draw
+  },
+});
+```
+
+Status items are worked out again whenever the app repaints, after any of
+the plugin's settings changes, and on `api.ui.refreshStatus()`. A sidebar
+panel sits under the explorer, folds (remembered) and is drawn again on
+`refresh()`; with `when()`, it shows only while that is true (asked again
+as the sidebar is drawn and after any of the plugin's settings changes:
+Bookmarks shows once there is a bookmark).
+
+### Events and transforms
+
+```js
+api.events.on("page-change", ({ noteId, pageId }) => {});
+// "note-open", "note-close", "note-switch", "page-change", "change", "save", "selection-change"
+
+api.registerTransform("before-save", (doc, { path, format }) => {
+  doc.title = doc.title.trim(); // one undo step; what is saved
+});
+api.registerTransform("after-open", (doc, { path, format }) => {
+  // a note opened or made in a tab (path null for imports, templates, New)
+});
+```
+
+`change` and `selection-change` come a moment after the last change, not
+on every keystroke. `before-save` runs on Save and Save as; `after-open`
+before the note is shown, so a plugin can turn imported Markdown that
+means one of its blocks (`> [!note]`) into that block, as Callout does.
+
+### Styles
+
+```js
+api.registerStyle(".callout { border-left: 4px solid var(--accent); }");
+```
+
+CSS for the app, removed when the plugin is turned off. Use the app's
+variables (`--accent`, `--text`, `--text-dim`, `--panel`, `--line`,
+`--radius`, `--danger`) to follow the theme. A plugin block is
+`<div class="pblock" data-type="<plugin>.<id>">`.
+
+### API version
+
+`apiVersion` in the plugin says which plugin API it was written for
+(`PLUGIN_API_VERSION` in `api.ts`, now **2**; plugins without one are taken
+as 1, which still loads). A plugin asking for a newer API than the app has
+is refused, saying which it needs. `api.apiVersion` is the app's.
+
 
 ## The CLI
 
 ```
-noter generate plugin <name> [--builtin] [--dir <folder>] [--repo <folder>] [--id <id>] [--force]
+noter generate plugin <name> [--kind <kinds>] [--builtin] [--dir <folder>] [--repo <folder>] [--id <id>] [--force]
 noter plugin new <name>       same as generate plugin
 noter plugin list             your plugins: id, version, name, file
 noter plugin path             the plugins folder
@@ -187,7 +472,7 @@ use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 
 ## Built-in plugins
 
-There are 36. Each is one switch in **Settings › Plugins** (with a filter
+There are 41. Each is one switch in **Settings › Plugins** (with a filter
 and each plugin's number of commands) and one group in the palette: type
 its name ("Lines", "Outliner", "Colors" …) to see all it offers. Text
 commands work on the selection, else the whole block or field the caret
@@ -202,7 +487,7 @@ plugins (named after each).
 | **text-tools** | Sort lines (A→Z, Z→A, natural order), unique lines, reverse lines or characters, trim whitespace, remove blank lines, UPPER, lower, Title, Sentence, camelCase, PascalCase, snake_case, CONSTANT_CASE, kebab-case, slugify. |
 | **insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum (one paragraph or N). |
 | **csv-tools** | `CSV: Convert CSV to table` (from the selection or a code block; the delimiter is detected). `Table: Export as CSV / TSV / Markdown table / SQL INSERT statements` (added as a code block under the table, and copied). |
-| **json-tools** | Format, minify, sort keys, validate; convert an array of objects to a table. |
+| **json-tools** | Format, minify, sort keys, validate; convert an array of objects to a table. The indentation is set in Settings › JSON. |
 | **encode** | Base64, URL and HTML encode/decode; SHA-1, SHA-256 and SHA-512 of the selection. |
 | **word-count** | Words, characters, lines, paragraphs, reading and speaking time of the selection, the page or the whole note. |
 | **Lines** (Sublime's Sort Lines, Filter Lines) | Shuffle, join (with a space or any separator), split on a separator, sort by length or numerically, unique ignoring case, remove adjacent duplicates, trim trailing whitespace, collapse blank lines, number lines and take numbers or bullets off, add a prefix or suffix, keep or remove lines matching text or a /regex/, duplicate lines. |
@@ -214,14 +499,14 @@ plugins (named after each).
 | **Markdown** (Markdown Table Formatter) | Format a Markdown table, sort a list with its sub-items, toggle task boxes, bullets to numbers and back, renumber, heading level up or down, remove Markdown formatting. |
 | **Outliner** (Obsidian Outliner) | In a list: move an item up or down with its children, indent and outdent, sort, toggle done, check or uncheck all, remove done items or move them to the bottom, convert the list's style, copy it as Markdown. |
 | **Table tools** (Obsidian Advanced Tables) | In a table: insert, delete and move rows and columns, sort by the column, transpose, remove duplicate or empty rows, trim cells, fill down, toggle the header row, sum the column. |
-| **Linter** (Obsidian Linter) | Lint the page or the note (skipped heading levels, stray spaces, empty paragraphs, items and rows, code without a language, very long paragraphs); fix them as one undo step. |
+| **Linter** (Obsidian Linter) | Lint the page or the note (skipped heading levels, stray spaces, empty paragraphs, items and rows, code without a language, very long paragraphs); fix them as one undo step; fix on save (Settings › Linter, off by default). |
 | **Note refactor** (Obsidian Note Refactor) | Extract the selection or the block to a new linked page, split a page at its headings, merge the next page in. |
 | **Copy as** | The page, the note, the block or the selection as Markdown, HTML or plain text; a [[link]] to the page. |
 | **Links** | Paste a URL over the selection as a link, link the selection, bare URLs to Markdown links and back, list the page's links, remove links. |
 | **Daily notes** (Obsidian Daily Notes) | Previous and next daily note, open or make the daily note for any day ("yesterday", "+3", a date), tomorrow's, insert a link to one. |
 | **Random** (Obsidian Random Note) | Open a random page, a random page with a tag, or a random note from the vault. |
 | **Tags** (Obsidian Tag Wrangler) | Rename or merge a tag (nested tags follow) in this note as one undo step, or in every note through Replace across notes' preview; list tags; add or remove a page's tag. |
-| **Statistics** (Vault Statistics, Reading Time) | Note and page statistics (words, reading time, blocks, links, tags, to-dos, code languages); the reading time (on) and to-do progress (off) in the page header. |
+| **Statistics** (Vault Statistics, Reading Time) | Note and page statistics (words, reading time, blocks, links, tags, to-dos, code languages); the reading time (on) and to-do progress (off) in the page header, switched in Settings › Statistics. |
 | **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. |
 | **Regex** (RegReplace) | A regex tester over the selection (matches and groups highlighted), replace with a regex, extract or count matches, escape text for a regex. |
 | **Compare** (Sublimerge, Compare Side-By-Side) | Compare the selection with the clipboard, this block or page with another, or two texts: a line diff with the changed words marked; copy it as a unified diff. |
@@ -234,6 +519,11 @@ plugins (named after each).
 | **Timestamps** (Epoch Converter) | Unix to ISO 8601 and back (seconds or milliseconds), show a moment every way (local, UTC, relative), insert now in any form. |
 | **Colors** (ColorHelper) | Convert colours between hex, rgb() and hsl(), cycle the format, lighten, darken, invert, mix two, WCAG contrast with swatches, a random colour. |
 | **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
+| **Callout** (Obsidian and GitHub callouts) | A block: a note, tip, warning or danger box with a title and words, in the `/` picker under Text and Insert; its kind changed from its menu or its button. `Insert a callout` (Ctrl+Alt+Shift+C) wraps the selected words. Printed in colour; Markdown `> [!warning] Title`, and imported Markdown callouts come back as callouts. |
+| **Tasks** (Obsidian Tasks) | View › Tasks: every to-do of the note by page, open, done or all, ticked off in place (one undo step), a click to go to one; "Keep as a page" adds it to the note. |
+| **Bookmarks** (Obsidian Bookmarks) | Bookmark a page from its menu, the text's right-click menu, a tab's menu or the explorer's selection; a Bookmarks panel in the sidebar opens them (any saved note), follows renames, removes them. |
+| **Writing goal** (Better Word Count goals) | A word target for the note or the page, its progress in the status bar (click to change it), a toast when it is reached; set in Settings › Writing goal. |
+| **Developer** (off until turned on) | A Developer menu for plugin writers: a live event log, every command with its id, reload the plugins, open their folder. |
 
 ## More plugin ideas
 
@@ -244,3 +534,6 @@ plugins (named after each).
 - **Time zones**: convert a time between zones.
 - **Spaced repetition**: flashcards from `question :: answer` lines.
 - **Kanban from a list**: turn a list with headings into a board.
+- **Embeds**: a block showing a YouTube video or a web page (`registerBlock` with an `<iframe>`).
+- **Pomodoro**: a status-bar timer (`registerStatusItem` and `ui.refreshStatus`).
+- **Themes**: a whole look as `registerStyle` over the app's CSS variables, with a settings section to choose.
