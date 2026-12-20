@@ -17,7 +17,9 @@ export const templates: DocChapter = {
 
 - **File › New note from a template…** (\`Ctrl Shift T\`) opens the gallery: search, categories on the left, and a preview of the pages, headings and properties on the right. Pick one, name the note, press Enter. Tick **Use for every new note** to make it what \`Ctrl N\` makes.
 - **New page from a template**: **+ › Page** opens the same gallery for one page (Blank is selected first). See [New page from a template](doc:templates/new-page).
-- **Quick create**: the common ones (ADR, HLD, LLD, test case, meeting notes, runbook) are one click away in the "+" and right-click menus of the sidebar.`,
+- **Quick create**: the common ones (ADR, HLD, LLD, test case, meeting notes, runbook) are one click away in the "+" and right-click menus of the sidebar.
+
+The architecture templates are the heart of it: **Architecture decision record** (MADR, numbered for you), **Decision log** (every ADR by status), **High-level** and **Low-level design**, **Architecture documentation (arc42)**, **Design doc / RFC**, **API specification**, **Threat model (STRIDE)**, **Business requirements (BRD)**, **Runbook** and **Incident postmortem**, beside test plans, meetings and planning pages.`,
     },
     {
       id: "built-in",
@@ -138,7 +140,7 @@ The counter shows "3 of 12", and every match on the page is highlighted. The sea
 
 **Renaming keeps links.** When you rename a page that other pages link to by its title (\`[[Old]]\`, \`[[Note#Old]]\`, \`@Old\`, a link that reads "Old"), Noter first says how many links point to it: **Update links** (the default), **Rename only** or **Cancel**, with the list of links folded below. Renaming or moving a file or folder in the explorer does the same for links to it. Updated links can be undone like a replace.
 
-It is fast because every note has a word index, rebuilt only when the note changes (open notes in the app, saved notes keyed by their modification time).`,
+It is fast because every note has a word index, rebuilt only when the note changes (open notes in the app, saved notes keyed by their modification time). Saved notes are read and searched by Noter's Rust engine on every core, so even a vault of 100,000 notes answers words, partial words and regular expressions in well under a second.`,
       screenshot: { name: "find-in-notes", caption: "Find in notes searched for idempotency key: results grouped by note and page, each with its kind (text, code, table, board card)." },
     },
     {
@@ -180,7 +182,7 @@ export const graph: DocChapter = {
   id: "graph",
   title: "Graph view",
   icon: "lucide:share-2",
-  summary: "The note's pages and links as a live map, and graph pages that print.",
+  summary: "The knowledge graph: pages, links, mentions, tags and related pages as a live map, and graph pages that print.",
   sections: [
     {
       id: "graph-view",
@@ -226,6 +228,7 @@ Click a tag to list its pages and light them up. **Find** lights up matching pag
 - **Forces**: how strongly dots repel and links pull, for a tighter or looser layout.
 
 These settings are remembered. If your system asks for reduced motion, the layout settles before it is shown and nothing moves on its own.`,
+      screenshot: { name: "graph-mentions", caption: "The vault's graph found ADR-001; Where it's mentioned lists every place that links to it, and the page itself is open on the right." },
     },
     {
       id: "graph-pages",
@@ -456,7 +459,7 @@ export const splitView: DocChapter = {
       title: "What split view is",
       body: `Split view shows several pages at once: two pages side by side, the same page twice, or pages from different notes. Write the low-level design while reading the high-level one.
 
-The pane you work in (the **active** pane) has the editor, and the sidebar follows it. The other panes show their page read-only and keep up as you type in any of them; click one to make it active. The layout comes back with the session.`,
+The pane you work in (the **active** pane) has the editor, and the sidebar follows it. The other panes show their page read-only and keep up as you type in any of them; click one to make it active. The click keeps that pane where it was scrolled and puts the caret where you clicked. The layout comes back with the session.`,
     },
     {
       id: "splitting",
@@ -479,7 +482,7 @@ Hold \`Shift\` while dragging a page to drop its blocks between blocks instead, 
     {
       id: "panes",
       title: "Panes",
-      body: `Each pane has a header with its page's name and a menu: maximise (and restore), swap, split, close.
+      body: `Each pane has a header with its page's name and a menu: maximise (and restore), swap, split, close. Right-click the header for the same menu, with **Close pane** in it.
 
 - Drag a divider to resize the panes; double-click it for half and half; or focus it with Tab and use the arrow keys.
 - \`Ctrl Alt W\` closes the active pane (\`Ctrl W\` still closes the note).
