@@ -129,7 +129,14 @@ pub fn clear_recent(b: &Backend, _: &Value) -> RpcResult {
 
 pub fn settings(b: &Backend, _: &Value) -> RpcResult {
     let prefs = b.prefs.lock().unwrap();
-    Ok(json!({ "settings": prefs.settings, "system": b.host.system_scheme() }))
+    Ok(json!({ "settings": prefs.settings, "system": b.host.system_scheme(), "fontStamp": font_stamp(&b.config.home) }))
+}
+
+/// bun/fonts.ts `fontStamp()`: the modification times of the folders fonts and fontconfig's caches
+/// live in, one text ("-" for a folder that is not there); the view prunes its font stacks again when it changes.
+pub fn font_stamp(home: &str) -> String {
+    let folders = ["/usr/share/fonts".to_string(), "/usr/local/share/fonts".into(), "/var/cache/fontconfig".into(), join(home, ".local/share/fonts"), join(home, ".fonts"), join(home, ".cache/fontconfig")];
+    folders.iter().map(|folder| std::fs::metadata(folder).map_or_else(|_| "-".to_string(), |meta| format!("{}", jsfs::js_round(jsfs::mtime_ms(&meta))))).collect::<Vec<_>>().join(",")
 }
 
 pub fn update_settings(b: &Backend, change: &Value) -> RpcResult {

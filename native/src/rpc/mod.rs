@@ -24,6 +24,7 @@ pub mod host;
 pub mod jsfs;
 pub mod settings;
 pub mod vault;
+pub mod wp2;
 #[cfg(test)]
 mod tests;
 
@@ -91,6 +92,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("windowFrame", files::window_frame),
     ("pickFolder", files::pick_folder),
     ("listVault", vault::list_vault),
+    ("openSample", wp2::sample::open_sample), ("saveDraft", wp2::drafts::save_draft), ("discardDraft", wp2::drafts::discard_draft), ("listDrafts", wp2::drafts::list_drafts), ("saveSession", wp2::session::save_session), ("loadSession", wp2::session::load_session), ("saveWorkspace", wp2::session::save_workspace), ("openWorkspace", wp2::session::open_workspace), ("listTemplates", wp2::templates::list_templates), ("readTemplate", wp2::templates::read_template), ("saveTemplate", wp2::templates::save_template), ("deleteTemplate", wp2::templates::delete_template), ("listPlugins", wp2::plugins::list_plugins), ("vaultCreate", wp2::vaultops::vault_create), ("vaultMove", wp2::vaultops::vault_move), ("vaultRename", wp2::vaultops::vault_rename), ("vaultTrash", wp2::vaultops::vault_trash),
 ];
 
 /// The names of the requests this back end answers.
