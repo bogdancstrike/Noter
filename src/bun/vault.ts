@@ -42,6 +42,7 @@ import { isBlank } from "../shared/richtext";
 import { fromHtml, toHtml } from "../shared/serialize";
 import { DOC_VERSION, type Block, type DocPage, type NoterDoc, type VaultListing, type VaultNode } from "../shared/types";
 import { imageExtensions, readImage, rememberRecent } from "./files";
+import { entriesInOrder, NAME_ORDER, SCAN_ALL, SCAN_LIST, scanFolder, STAT_DIR, STAT_FILE, STAT_NONE, TYPE_DIR, TYPE_FILE, TYPE_LINK, type FolderScan } from "./vaultwalk";
 
 /* ------------------------------------------------------------------ *
  * What counts as what
@@ -101,15 +102,13 @@ function stem(path: string): string {
   return basename(path).replace(/\.(md|markdown|canvas)$/i, "");
 }
 
-/** One collator for every sort: `localeCompare` with options builds one per comparison. */
-const NAME_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 function sortNames(names: string[]): string[] {
   return names.sort(NAME_ORDER.compare);
 }
 
 /** Pictures and canvases a set of notes can embed, by lower-case file name. */
-interface FileIndex {
+export interface FileIndex {
   root: string;
   byName: Map<string, string[]>;
   budget: number;
@@ -117,9 +116,34 @@ interface FileIndex {
   missing: number;
 }
 
-function indexFiles(root: string): FileIndex {
+export function indexFiles(root: string, scan: FolderScan | null = scanFolder(root, SCAN_ALL)): FileIndex {
   const byName = new Map<string, string[]>();
   const wanted = new Set([...imageExtensions(), ".canvas"]);
+  const add = (name: string, full: string) => {
+    const key = name.toLowerCase();
+    const known = byName.get(key);
+    if (known) known.push(full);
+    else byName.set(key, [full]);
+  };
+  if (scan) {
+    // The native walk, replayed in the script walk's order (readdir's, depth first).
+    const visited = new Set<number>();
+    const replay = (d: number, dir: string) => {
+      if (visited.has(d)) return;
+      visited.add(d);
+      for (let e = scan.entryAt[d]!; e < scan.entryAt[d + 1]!; e += 1) {
+        const stat = scan.stats[e]!;
+        if (stat === STAT_NONE) continue;
+        const name = scan.names[e]!;
+        const full = join(dir, name);
+        if (stat === STAT_DIR) {
+          if (scan.children[e]! >= 0) replay(scan.children[e]!, full);
+        } else if (wanted.has(extname(name).toLowerCase())) add(name, full);
+      }
+    };
+    if (scan.count) replay(0, root);
+    return { root, byName, budget: VAULT_PICTURE_BUDGET, pictures: 0, missing: 0 };
+  }
   const seen = new Set<string>();
   const walk = (dir: string) => {
     if (!firstVisit(seen, dir)) return;
@@ -139,12 +163,7 @@ function indexFiles(root: string): FileIndex {
         continue;
       }
       if (stats.isDirectory()) walk(full);
-      else if (wanted.has(extname(name).toLowerCase())) {
-        const key = name.toLowerCase();
-        const known = byName.get(key);
-        if (known) known.push(full);
-        else byName.set(key, [full]);
-      }
+      else if (wanted.has(extname(name).toLowerCase())) add(name, full);
     }
   };
   walk(root);
@@ -216,6 +235,57 @@ function noteOf(title: string, pages: DocPage[]): NoterDoc {
   return { version: DOC_VERSION, title: title || "Untitled note", print: defaultPrint(), pages: normalizeLevels(pages) };
 }
 
+/** A folder's entries, sorted, and which are folders; null when it was seen already or cannot be read. */
+type Lister = (dir: string) => { names: string[]; dirs: Set<string> } | null;
+
+/** The script walk's: `readdir`, then one `stat` per name (a link is followed to what it points at). */
+function scriptLister(): Lister {
+  const seen = new Set<string>();
+  return (dir) => {
+    if (!firstVisit(seen, dir)) return null;
+    let names: string[];
+    try {
+      names = sortNames(readdirSync(dir).filter((name) => !skipped(name)));
+    } catch {
+      return null;
+    }
+    const dirs = new Set(
+      names.filter((name) => {
+        try {
+          return statSync(join(dir, name)).isDirectory();
+        } catch {
+          return false;
+        }
+      }),
+    );
+    return { names, dirs };
+  };
+}
+
+/** The same from the native walk: folders are known by number, a path by the folder it was listed in. */
+function scannedLister(scan: FolderScan, root: string): Lister {
+  const seen = new Set<number>();
+  const numbers = new Map<string, number>();
+  if (scan.count) numbers.set(root, 0);
+  return (dir) => {
+    const d = numbers.get(dir);
+    if (d === undefined || d < 0 || seen.has(d)) return null;
+    seen.add(d);
+    if (!scan.listed[d]) return null;
+    const names: string[] = [];
+    const dirs = new Set<string>();
+    for (const e of entriesInOrder(scan, d)) {
+      const name = scan.names[e]!;
+      names.push(name);
+      if (scan.stats[e] === STAT_DIR) {
+        dirs.add(name);
+        numbers.set(join(dir, name), scan.children[e]!);
+      }
+    }
+    return { names, dirs };
+  };
+}
+
 /** One `.md` file as a note. Pictures beside it (or in its folder's tree) come in. */
 export function readMarkdownFile(path: string): NoterDoc {
   const full = resolve(path);
@@ -261,29 +331,26 @@ function takeKind(page: DocPage): string {
  */
 export function readVaultFolder(path: string): { doc: NoterDoc; stats: VaultReadStats } {
   const root = resolve(path);
-  const index = indexFiles(root);
+  const scan = scanFolder(root, SCAN_ALL);
+  const index = indexFiles(root, scan);
   const stats: VaultReadStats = { pages: 0, folders: 0, pictures: 0, missing: 0, unresolved: 0, skippedFiles: 0 };
   let files = 0;
-  const seen = new Set<string>();
+  const list = scan ? scannedLister(scan, root) : scriptLister();
+
+  // A file that cannot be read (a dangling link, no permission) is counted, not fatal.
+  const readablePage = (path: string, title: string): DocPage | null => {
+    try {
+      return markdownPage(path, title, index);
+    } catch {
+      stats.missing += 1;
+      return null;
+    }
+  };
 
   const walk = (dir: string, level: number): DocPage[] => {
-    if (!firstVisit(seen, dir)) return [];
-    let names: string[];
-    try {
-      names = sortNames(readdirSync(dir).filter((name) => !skipped(name)));
-    } catch {
-      return [];
-    }
-    // One stat per name (a link is followed to what it points at).
-    const dirs = new Set(
-      names.filter((name) => {
-        try {
-          return statSync(join(dir, name)).isDirectory();
-        } catch {
-          return false;
-        }
-      }),
-    );
+    const listed = list(dir);
+    if (!listed) return [];
+    const { names, dirs } = listed;
     const folders = names.filter((name) => dirs.has(name));
     const notes = names.filter((name) => !dirs.has(name) && isMarkdownPath(name));
     const canvases = names.filter((name) => !dirs.has(name) && isCanvasPath(name));
@@ -303,7 +370,7 @@ export function readVaultFolder(path: string): { doc: NoterDoc; stats: VaultRead
         consumed.add(beside);
         if (files < VAULT_FILE_LIMIT) {
           files += 1;
-          note = markdownPage(join(dir, beside), folder, index);
+          note = readablePage(join(dir, beside), folder);
         } else stats.skippedFiles += 1;
       }
       if (!children.length && !note) continue;
@@ -323,7 +390,8 @@ export function readVaultFolder(path: string): { doc: NoterDoc; stats: VaultRead
       }
       files += 1;
       const full = join(dir, name);
-      const page = markdownPage(full, stem(name), index) as DocPage & { _from?: string };
+      const page = readablePage(full, stem(name)) as (DocPage & { _from?: string }) | null;
+      if (!page) continue;
       // Remembered for the parent's folder-note check, dropped below.
       page._from = full;
       page.level = level;
@@ -544,6 +612,8 @@ function kindOfFile(name: string): VaultNode["kind"] | null {
 export function listVault(root: string): VaultListing {
   const full = resolve(root);
   if (!existsSync(full)) return { root: full, exists: false, tree: [], truncated: false };
+  const scan = scanFolder(full, SCAN_LIST);
+  if (scan) return { root: full, exists: true, tree: listScanned(scan, full), truncated: false };
   const seen = new Set<string>();
   const walk = (dir: string): VaultNode[] => {
     if (!firstVisit(seen, dir)) return [];
@@ -589,6 +659,37 @@ export function listVault(root: string): VaultListing {
     return [...folders, ...notes];
   };
   return { root: full, exists: true, tree: walk(full), truncated: false };
+}
+
+/** `listVault`'s tree from the native walk: the script walk below, step by step, on what the walk read. */
+function listScanned(scan: FolderScan, root: string): VaultNode[] {
+  const seen = new Set<number>();
+  const walk = (d: number, dir: string): VaultNode[] => {
+    if (d < 0 || seen.has(d)) return [];
+    seen.add(d);
+    const folders: VaultNode[] = [];
+    const notes: VaultNode[] = [];
+    // In the collator's order; the entries the script walk keeps (a folder, a link, a file it lists).
+    for (const e of entriesInOrder(scan, d)) {
+      const type = scan.types[e]!;
+      const name = scan.names[e]!;
+      const kind = type === TYPE_DIR ? "folder" : type === TYPE_FILE ? kindOfFile(name) : type === TYPE_LINK ? "link" : null;
+      if (!kind) continue;
+      const stat = scan.stats[e]!;
+      if (stat === STAT_NONE) continue; // a dangling link, or one we may not follow; or a file gone since its readdir
+      const path = join(dir, name);
+      const mtime = scan.mtimes[e]!;
+      if (kind === "folder" || kind === "link") {
+        const real = stat === STAT_DIR ? "folder" : stat === STAT_FILE ? kindOfFile(name) : null;
+        if (real === "folder") folders.push({ name, path, kind: real, mtime, children: walk(scan.children[e]!, path) });
+        else if (real) notes.push({ name, path, kind: real, mtime });
+        continue;
+      }
+      notes.push({ name, path, kind, mtime });
+    }
+    return [...folders, ...notes];
+  };
+  return scan.count ? walk(0, root) : [];
 }
 
 /** Whether `path` is `root` or inside it. */

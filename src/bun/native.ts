@@ -72,3 +72,33 @@ export function nativeWordTable(): WordTable | null {
   }
   return loaded;
 }
+
+/* ------------------------------------------------------------------ *
+ * The rest of the native module: whatever it exports, for the modules
+ * that use it beside the word table (vault walk, replace across files).
+ * ------------------------------------------------------------------ */
+
+let exportsLoaded: Record<string, unknown> | null | undefined;
+
+/** The native module's exports, or null when it is missing, broken or turned off (NOTER_NATIVE=0). */
+export function nativeExports(): Record<string, unknown> | null {
+  if (exportsLoaded !== undefined) return exportsLoaded;
+  exportsLoaded = null;
+  if (process.env.NOTER_NATIVE === "0") return exportsLoaded;
+  for (const path of nativeCandidates()) {
+    if (!existsSync(path)) continue;
+    try {
+      exportsLoaded = require(path) as Record<string, unknown>;
+      break;
+    } catch {
+      /* built for another system, or broken: try the next, else go without */
+    }
+  }
+  return exportsLoaded;
+}
+
+/** One native function by name, or null (an older module may not have it). */
+export function nativeFunction<F extends (...args: never[]) => unknown>(name: string): F | null {
+  const found = nativeExports()?.[name];
+  return typeof found === "function" ? (found as F) : null;
+}
