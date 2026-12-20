@@ -14,13 +14,13 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Utils, windowCalls, windowState } from "../../test/fakes/electrobun-bun";
 import { parity, rpcNative, type Parity } from "../../test/helpers/rpcparity";
-import { CHECKED_ELSEWHERE } from "../../test/helpers/rpcpackages";
 
 const available = rpcNative() !== null;
 const run = available ? test : test.skip;
 
 /** The requests this package ports (the coverage check below). */
-const WP5 = CHECKED_ELSEWHERE.wp5!;
+const COVERS = ["confirmDiscard", "reveal", "openUrl", "windowControl", "windowResizeStart", "windowSetFrame", "setPageZoom", "clipboardText", "watchVault"];
+const WP5 = COVERS;
 
 function seed(home: string): void {
   const vault = join(home, "Noter");

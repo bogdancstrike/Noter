@@ -10,14 +10,13 @@
  * "not ported".
  */
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, utimesSync, writeFileSync, readdirSync, lstatSync, symlinkSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync, readdirSync, readFileSync, lstatSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { rpcConstants } from "../../scripts/gen-rpc-constants";
 import { emptyDoc, newPage, paragraph, projectBlock, projectDoc } from "../shared/document";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { parity, rpcNative, type Parity } from "../../test/helpers/rpcparity";
-import { checkedElsewhere } from "../../test/helpers/rpcpackages";
 
 const available = rpcNative() !== null;
 const run = available ? test : test.skip;
@@ -251,13 +250,25 @@ describe("RPC parity: the Files explorer", () => {
   });
 });
 
+/**
+ * The requests a work package's own parity file checks (`src/bun/rpcparity.<package>.test.ts`,
+ * which lists them in `const COVERS = [...]` and checks each itself).
+ */
+function checkedElsewhere(): Set<string> {
+  const names = new Set<string>();
+  for (const file of readdirSync(import.meta.dir).filter((name) => /^rpcparity\..+\.test\.ts$/.test(name))) {
+    const listed = /const COVERS = (\[[^\]]*\])/.exec(readFileSync(join(import.meta.dir, file), "utf8"))?.[1];
+    for (const name of listed ? (JSON.parse(listed) as string[]) : []) names.add(name);
+  }
+  return names;
+}
+
 describe("RPC parity: coverage", () => {
   run("every ported request is checked here; the rest say they are not ported", () => {
     const all = Object.keys(p.ts.handlers.requests).sort();
     const ported = rpcNative()!.rpcPorted().sort();
     for (const name of ported) expect(all).toContain(name);
-    const elsewhere = checkedElsewhere();
-    expect(ported.filter((name) => !p.checked.has(name) && !elsewhere.has(name))).toEqual([]);
+    expect(ported.filter((name) => !p.checked.has(name) && !checkedElsewhere().has(name))).toEqual([]);
     for (const name of all.filter((name) => !ported.includes(name))) {
       const envelope = JSON.parse(p.rust.dispatch(name, "{}"));
       expect({ name, notPorted: envelope.notPorted }).toEqual({ name, notPorted: true });

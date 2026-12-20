@@ -4,6 +4,7 @@
 //! See docs/TAURI-MIGRATION.md; the Electrobun app stays the shipped one
 //! until every request is ported.
 
+mod devscript;
 mod host;
 mod shell;
 
@@ -109,6 +110,9 @@ fn main() {
                 .theme(Some(theme));
             if let Some((x, y)) = at {
                 window = window.position(x, y);
+            }
+            if let Some(script) = devscript::script() {
+                window = window.initialization_script(&script);
             }
             let window = window.build()?;
             if maximized {
