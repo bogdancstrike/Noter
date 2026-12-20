@@ -132,7 +132,25 @@ Updated after every task.
 | 114 | Open notes in the explorer (user: "i can close all pages from open notes but still have an open page and the Open pages shows empty") | DONE | Every open note is listed (vault ones too) with a close button; middle-click closes. Tested: unit suites; e2e scenario open-notes.ts (to run in the real app) |
 | 115 | Click on the page's empty end (user: "i click on empty space, somewhere near the footer. I expect the cursor to be moved on last line, as it would happen in Sublime"; "i can't click outside the list items now to add new text or blocks") | DONE | Anywhere below the last block: end of a last paragraph/heading/quote; below a list or other block a new line (an empty one reused); footer buttons stay buttons. Tested: writespot.test.ts, editor.writing.test.ts |
 | 116 | README: Rust, benchmarks before/after (user) | DONE | Badge, architecture, native/ folder, Performance section with tables; GitHub About description and topics updated |
-| 117 | Editor, platform and UX audit with many edge cases, page editor feel (user) | IN PROGRESS | Audit with real-app scenarios under way |
+| 117 | Editor, platform and UX audit with many edge cases, page editor feel (user) | DONE | src/e2e/scenarios/audit-editor.ts: 120+ real-app scenarios (typing, Enter/Backspace/Delete, splits and joins, selections, cut/copy/paste, undo/redo, Markdown starts, Turn into, every / kind, lists, links, title, clicks on the page, paper mode, many blocks, tabs and explorer in step, save, Find, Find in notes, palette, Settings); the fixes are rows 117.1–117.18. Tested: bun run e2e --only "Audit:" |
+| 117.1 | Ctrl Z in a line undoes what the note did (a split by Enter, a join by Backspace, a block moved or deleted), not only the field's own typing | DONE | editor.ts historyKey, index.ts. Tested: editor.writing.test.ts, shell.keys.test.ts, e2e Audit undo scenarios |
+| 117.2 | Ctrl Shift V froze the page behind WebKitGTK's "This page is requesting additional permissions" prompt | DONE | The key is left to the engine, whose paste goes in as plain text (markdowninput.ts plainPasteKey). Tested: markdowninput.test.ts, e2e Audit paste |
+| 117.3 | Enter in the middle of a list item splits it at the caret; Enter on an empty item ends the list there (an indented one steps out first) | DONE | editor.ts list Enter. Tested: editor.blocks.test.ts, e2e Audit lists |
+| 117.4 | Backspace on an empty first line or first list item, and Delete on picked blocks, left the focus nowhere | DONE | editor.ts, state.ts blockRange.remove picks the block in their place. Tested: editor.writing.test.ts, state.blocks.test.ts, e2e |
+| 117.5 | Esc in the / picker gave the caret to nothing | DONE | dom.ts giveFocusBack restores the opener field and its range. Tested: dom.test.ts, e2e |
+| 117.6 | A divider from the / picker left nowhere to type | DONE | openPicked: a line under it (or the empty one there); other blocks with no text are picked. Tested: editor.text.test.ts, e2e |
+| 117.7 | Ctrl D in a line lost the caret | DONE | index.ts: the caret goes to the copy. Tested: e2e |
+| 117.8 | The page title showed & and < as entities in the explorer ("R&amp;D") | DONE | editor.ts title escaped in, decoded out. Tested: editor.writing.test.ts, e2e |
+| 117.9 | ↑ on the first line goes into the title; ↓ on the title comes back | DONE | editor.ts moveAcross, title onKey. Tested: editor.writing.test.ts, e2e |
+| 117.10 | Ctrl K on picked words asks for a web address; Enter in that dialog no longer replaces the words with a break | DONE | editor.ts handleFormatKeys, askForLink. Tested: editor.links.test.ts, e2e |
+| 117.11 | A web address pasted over picked words links them | DONE | editor.ts paste. Tested: editor.links.test.ts, e2e |
+| 117.12 | Turn into kept only a list's first item (and lost code's characters) | DONE | state.ts convertBlock: a line per item, code escaped and back. Tested: state.blocks.test.ts, e2e |
+| 117.13 | Plain prose pasted with blank lines between paragraphs landed as one line | DONE | markdowninput.ts pasteParagraphs: a line each. Tested: markdowninput.test.ts, e2e (60 lines) |
+| 117.14 | Esc in a table cell did nothing | DONE | Picks the table, as Esc in a line picks its block. Tested: editor.blocks.test.ts, e2e |
+| 117.15 | Closing Settings left the focus on nothing | DONE | settingsview.ts gives the caret back to the line. Tested: settingsview.test.ts, e2e |
+| 117.16 | A file added or deleted in the vault folder outside the app did not show | DONE | index.ts: the explorer reads the folder again when the window comes back to the front. Tested: explorer.refocus.test.ts, e2e |
+| 117.17 | A result opened from Find in notes left the focus on nothing | DONE | findinnotes.ts: the caret in the block found. Tested: findinnotes.test.ts, e2e |
+| 117.18 | In paper mode a click in the grey beside the page did nothing | DONE | editor.ts sheetAt: the line level with the click. Tested: editor.writing.test.ts, e2e |
 | 118 | Dialogs and modals: clean, uniform rounding and spacing, the Ctrl Shift F panel (user) | IN PROGRESS | Shared tokens and one radius for every dialog under way |
 
 ## Audit — 2026-12-16

@@ -208,11 +208,14 @@ export class T {
    * `hold` keeps the button down that many ms at `to` before the release
    * (a hover that opens a folded row, or time to look at a drop marker:
    * start the drag without awaiting it and watch the page meanwhile).
+   * `slow` moves in many small, paced steps and nudges the pointer at
+   * `to` before the release: what a native (HTML) drag and drop needs,
+   * whose session starts only after the first moves.
    */
-  async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number } = {}): Promise<void> {
+  async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number; slow?: boolean } = {}): Promise<void> {
     const a = Array.isArray(from) ? from : await this.centre(from);
     const b = Array.isArray(to) ? to : await this.centre(to);
-    await send("drag", { from: a, to: b, ...(options.hold ? { hold: options.hold } : {}) });
+    await send("drag", { from: a, to: b, ...(options.hold ? { hold: options.hold } : {}), ...(options.slow ? { slow: true } : {}) });
   }
 
   /**
