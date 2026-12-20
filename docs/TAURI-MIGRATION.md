@@ -276,7 +276,7 @@ Order: **1 (done) → 2 (done) ∥ 5 → 3 ∥ 4 → 6 → 7 → switch.**
 ### Work package 2 — done (Dec 2026)
 
 17 requests in `native/src/rpc/wp2/` (`drafts`, `session`, `templates`,
-`plugins`, `vaultops`, `sample`); **coverage 32/72**.
+`plugins`, `vaultops`, `sample`); **coverage 32/65**.
 `src/bun/rpcparity.wp2.test.ts` (21 tests, 370+ comparisons) and
 `native/src/rpc/wp2/tests.rs` (12). In the real app:
 `scripts/tauri-check-wp2.sh` (below).
@@ -363,7 +363,7 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
-  (`RPC parity: 32/72 requests answered by the Rust back end`), fails if a
+  (`RPC parity: 32/65 requests answered by the Rust back end`), fails if a
   ported request was never checked, and checks every other request
   answers `notPorted`. A package with its own test file adds its own
   `expect(ported ⊆ checked)` for its names and lists them in `const COVERS =
