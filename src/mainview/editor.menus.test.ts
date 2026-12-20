@@ -80,12 +80,34 @@ describe("the block menu", () => {
     click(handle(h1!.id));
     const labels = menuLabels();
     expect(labels.slice(0, 3)).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
-    expect(labels).toContain("Turn into text");
-    expect(labels).not.toContain("Turn into heading");
+    // One "Turn into ›" submenu, as in the text menu: the other kinds, in the same order.
+    expect(labels).toContain("Turn into");
+    expect(labels.filter((label) => label.startsWith("Turn into"))).toEqual(["Turn into"]);
     click(entry("Heading 3"));
     expect((currentPage().blocks[0] as HeadingBlock).level).toBe(3);
-    await viaHandle(h1!.id, "Turn into quote");
+    click(handle(h1!.id));
+    click(entry("Turn into"));
+    expect(menuLabels(true)).toEqual(["Text", "List", "Quote", "Code"]);
+    click(entry("Quote", true));
+    await settle();
     expect(kinds()[0]).toBe("quote");
+  });
+
+  test("the handle menu's Turn into › and the text menu's are the same entries in the same order", async () => {
+    for (const make of [() => paragraph("words"), () => heading("Head", 2), () => quote("said"), () => list("bullet", ["x"])]) {
+      const [b] = await page(make(), paragraph("after"));
+      click(handle(b!.id));
+      click(entry("Turn into"));
+      const fromHandle = menuLabels(true);
+      await closeMenus();
+      const el = field(b!.id, b!.kind === "list" ? (b as ListBlock).items[0]!.id : undefined);
+      caret(el, "end");
+      rightClick(el);
+      click(entry("Turn into"));
+      expect(menuLabels(true)).toEqual(fromHandle);
+      expect(fromHandle.length).toBe(4);
+      await closeMenus();
+    }
   });
 
   test("a list offers its styles", async () => {

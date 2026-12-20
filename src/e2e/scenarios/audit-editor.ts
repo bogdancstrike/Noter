@@ -872,17 +872,43 @@ scenario("Audit: Ctrl Z right after a Markdown conversion gives back the typed m
   await t.waitFor(() => (kinds()[0] === "paragraph" && texts()[0] === "# ") || null, 2000, `the marker back as text (have [${describe()}])`);
 });
 
-scenario("Audit: the handle menu's Turn into heading, quote, list and text keep the words", async (t) => {
+/** The submenu's entries, top to bottom (the last menu open). */
+const subLabels = () => {
+  const pop = [...document.querySelectorAll<HTMLElement>(".pop")].filter(visible).at(-1);
+  return pop ? [...pop.querySelectorAll<HTMLElement>("[role^=menuitem]")].filter(visible).map((el) => (el.querySelector(".pop__label")?.textContent ?? el.textContent ?? "").trim()) : [];
+};
+
+scenario("Audit: the handle menu's Turn into › heading, quote, list and text keep the words", async (t) => {
   await lines(t, "shape shifter");
-  for (const [entry, kind] of [["Turn into heading", "heading"], ["Turn into quote", "quote"], ["Turn into list", "list"], ["Turn into text", "paragraph"]] as const) {
+  for (const [entry, kind] of [["Heading", "heading"], ["Quote", "quote"], ["List", "list"], ["Text", "paragraph"]] as const) {
     const block = shells()[0]!;
     await t.hover(block.querySelector(".rt")!);
     await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
     await t.waitFor(() => t.menu(), 2000, "the block menu");
+    await chooseEntry(t, "Turn into");
+    await t.waitFor(() => subLabels().includes(entry) || null, 2000, `Turn into › ${entry} (have ${subLabels().join(", ")})`);
     await chooseEntry(t, entry);
     await expectKinds(t, [kind], `Turn into › ${entry}`);
     await t.waitFor(() => texts()[0] === "shape shifter" || null, 2000, `the words kept after ${entry} (have [${describe()}])`);
   }
+});
+
+scenario("Audit: the handle menu and the right-click text menu show the same Turn into › entries in the same order", async (t) => {
+  await lines(t, "same words");
+  const block = shells()[0]!;
+  await t.hover(block.querySelector(".rt")!);
+  await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+  await chooseEntry(t, "Turn into");
+  await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the handle's Turn into ›");
+  const fromHandle = subLabels();
+  await t.escape(2);
+  await caretAt(t, 0, 2);
+  await t.rightClick(block.querySelector<HTMLElement>(".rt")!);
+  await t.waitFor(() => t.menu(), 2000, "the text menu");
+  await chooseEntry(t, "Turn into");
+  await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the text menu's Turn into ›");
+  t.equal(subLabels(), fromHandle, "one Turn into ›, same entries, same order");
+  await t.escape(2);
 });
 
 scenario("Audit: a three-item list turned into Text keeps every item's words", async (t) => {
@@ -892,7 +918,9 @@ scenario("Audit: a three-item list turned into Text keeps every item's words", a
   const block = shells()[0]!;
   await t.hover(block.querySelector(".rt")!);
   await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
-  await chooseEntry(t, "Turn into text");
+  await chooseEntry(t, "Turn into");
+  await t.waitFor(() => subLabels().includes("Text") || null, 2000, "Turn into › Text");
+  await chooseEntry(t, "Text");
   await sleep(300);
   const joined = texts().join(" ");
   t.log(`list → text: [${describe()}]`);

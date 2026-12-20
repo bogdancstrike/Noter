@@ -995,7 +995,6 @@ function blockMenu(anchor: HTMLElement, block: Block): void {
 /** What a block offers, from its handle or a right-click on it. */
 function blockMenuEntries(block: Block): MenuEntry[] {
   if (blockRange.has(block.id) && blockRange.ids().length > 1) return rangeMenuEntries();
-  const convertible: BlockKind[] = ["paragraph", "heading", "list", "quote", "code"];
   return [
     ...(block.kind === "heading"
       ? ([1, 2, 3] as const).map((level) => ({
@@ -1018,14 +1017,8 @@ function blockMenuEntries(block: Block): MenuEntry[] {
         }))
       : []),
     { separator: true },
-    ...(convertible.includes(block.kind)
-      ? convertible
-          .filter((kind) => kind !== block.kind)
-          .map((kind) => ({
-            label: `Turn into ${BLOCK_LABEL[kind].toLowerCase()}`,
-            run: () => blockOps.convert(block.id, kind),
-          }))
-      : []),
+    // The same "Turn into ›" as the right-click text menu: one wording, same entries, same order.
+    ...turnIntoEntry(block, false),
     ...(block.kind === "diagram" ? [{ label: "Open in the studio", run: () => studio.open(block.id) }] : []),
     ...(block.kind === "embed"
       ? [
@@ -1194,8 +1187,7 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
     },
   );
 
-  const turnInto = convertEntries(block);
-  if (turnInto.length) entries.push({ label: "Turn into", icon: ic("lucide:repeat"), submenu: () => turnInto });
+  entries.push(...turnIntoEntry(block));
   if (block.kind === "table") {
     const cells = cellMenuEntries(block, field).filter((entry) => !entry.group);
     if (cells.length) entries.push({ label: "Table", icon: ic("lucide:table"), submenu: () => cells });
@@ -1214,6 +1206,14 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
     ],
   });
   return entries;
+}
+
+/** "Turn into ›", in the block's handle menu and the text menu alike; none for a block that turns into nothing. */
+function turnIntoEntry(block: Block, icon = true): MenuEntry[] {
+  const turnInto = convertEntries(block);
+  if (!turnInto.length) return [];
+  // The icon only where the menu's other entries have theirs (the text menu does, the handle's does not).
+  return [{ label: "Turn into", ...(icon ? { icon: iconSvg("lucide:repeat", 14) } : {}), submenu: () => turnInto }];
 }
 
 /** "Turn into …" for the text kinds, minus what the block already is. */
