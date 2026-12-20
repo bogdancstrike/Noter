@@ -13,7 +13,7 @@ import { makeWorkbook } from "../../test/helpers/importfixtures";
 import { readWorkbook, readSheets } from "../shared/xlsxread";
 import { starterProject } from "../shared/project";
 import { csvIsPlan, csvRows, csvRowsScript, looksLikePlan, readCsv, readCsvScript, readTaskSheet, readXlsx, readXlsxScript, workbookIsPlan, workbookIsPlanScript, workbookParts } from "./importsheet";
-import { nativeFormat } from "./native";
+import { nativeFormat, unpackRows } from "./native";
 import { tablesToXlsx, toXlsx } from "./xlsx";
 import { zip } from "./zip";
 
@@ -107,7 +107,7 @@ describe("native CSV reader", () => {
   nativeTest("csvImport")("every CSV reads into the same rows, table and notes", () => {
     for (const file of CSV) {
       const bytes = typeof file === "string" ? utf8(file) : file;
-      expect(JSON.parse(rows!(bytes))).toEqual(csvRowsScript(bytes));
+      expect(unpackRows(rows!(bytes))).toEqual(csvRowsScript(bytes));
       expect(nativeFormat("csvIsPlan")!(bytes)).toBe(looksLikePlan(csvRowsScript(bytes)));
       const script = outcome(() => {
         const notes: string[] = [];
@@ -121,11 +121,11 @@ describe("native CSV reader", () => {
     const pieces = [",", ";", "\t", '"', '""', "\r", "\n", "\r\n", "a", "bc", " ", "é", "😀", "<&>", "\uFEFF", "\u00a0"];
     for (const text of fuzz(99, 3000, pieces, 50)) {
       const bytes = utf8(text);
-      expect({ text, rows: JSON.parse(rows!(bytes)) }).toEqual({ text, rows: csvRowsScript(bytes) });
+      expect({ text, rows: unpackRows(rows!(bytes)) }).toEqual({ text, rows: csvRowsScript(bytes) });
     }
     for (const text of fuzz(7, 500, ["a", ",", "\n", "\xe9", "\x80", "\xff", '"'], 30)) {
       const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0));
-      expect({ text, rows: JSON.parse(rows!(bytes)) }).toEqual({ text, rows: csvRowsScript(bytes) });
+      expect({ text, rows: unpackRows(rows!(bytes)) }).toEqual({ text, rows: csvRowsScript(bytes) });
     }
   });
 

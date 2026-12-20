@@ -20,16 +20,51 @@ const DOS_DATE: u16 = ((2020 - 1980) << 9) | (1 << 5) | 1;
 
 /// `deflateRawSync(raw)`: raw deflate at zlib's default level.
 pub fn deflate_raw(raw: &[u8]) -> Vec<u8> {
+    deflate_piece(raw, &[], true)
+}
+
+/// The size of the pieces a large entry is deflated in, each on its own core.
+const PIECE: usize = 1 << 20;
+/// How much of the text before a piece it may refer back to (deflate's whole window).
+const WINDOW: usize = 32 * 1024;
+
+/// Raw deflate of one piece of a longer text: primed with the text just
+/// before it, and ending on a byte boundary (a sync flush) unless it is
+/// the last, so the pieces one after another are one deflate stream, as
+/// pigz makes them.
+fn deflate_piece(raw: &[u8], before: &[u8], last: bool) -> Vec<u8> {
     let mut compress = Compress::new(Compression::new(6), false);
+    if !before.is_empty() {
+        compress.set_dictionary(before).expect("a dictionary is accepted before any input");
+    }
+    let flush = if last { FlushCompress::Finish } else { FlushCompress::Sync };
     let mut out = Vec::with_capacity(raw.len() / 2 + 64);
     loop {
-        let before = compress.total_in() as usize;
-        let status = compress.compress_vec(&raw[before..], &mut out, FlushCompress::Finish).expect("deflate cannot fail on memory input");
-        if status == Status::StreamEnd {
+        let before_in = compress.total_in() as usize;
+        let status = compress.compress_vec(&raw[before_in..], &mut out, flush).expect("deflate cannot fail on memory input");
+        let done = if last { status == Status::StreamEnd } else { compress.total_in() as usize == raw.len() && out.len() < out.capacity() };
+        if done {
             return out;
         }
         out.reserve(out.capacity().max(1024));
     }
+}
+
+/// Raw deflate of a whole entry: a large one in pieces on every core.
+fn deflate_entry(raw: &[u8]) -> Vec<u8> {
+    if raw.len() <= 2 * PIECE {
+        return deflate_raw(raw);
+    }
+    let count = raw.len().div_ceil(PIECE);
+    let pieces: Vec<Vec<u8>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let start = i * PIECE;
+            let end = (start + PIECE).min(raw.len());
+            deflate_piece(&raw[start..end], &raw[start.saturating_sub(WINDOW)..start], i + 1 == count)
+        })
+        .collect();
+    pieces.concat()
 }
 
 /// Inflates raw (`zlib_header` false) or zlib-wrapped data. `partial` keeps
@@ -62,7 +97,7 @@ pub struct Packed {
 }
 
 fn pack(raw: &[u8]) -> Packed {
-    let packed = deflate_raw(raw);
+    let packed = deflate_entry(raw);
     // Pictures are already compressed: storing them saves making them larger.
     let stored = packed.len() >= raw.len();
     Packed { stored, body: if stored { raw.to_vec() } else { packed }, crc: crc32fast::hash(raw), raw_len: raw.len() }
@@ -250,6 +285,25 @@ pub fn zip_read(bytes: Uint8Array) -> napi::Result<Vec<ZipEntryOut>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_entry_deflated_in_pieces_is_one_stream() {
+        let mut text = Vec::new();
+        let mut seed = 7u32;
+        while text.len() < 5 * PIECE + 12345 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            text.extend_from_slice(format!("<row r=\"{}\"><c><v>{}</v></c></row>", text.len(), seed % 1000).as_bytes());
+        }
+        let packed = deflate_entry(&text);
+        assert_eq!(inflate(&packed, false, false).unwrap(), text);
+        // Primed with the text before each piece, it packs nearly as small as one stream.
+        let whole = deflate_raw(&text);
+        assert!(packed.len() < whole.len() + whole.len() / 50, "{} vs {}", packed.len(), whole.len());
+        let zipped = zip_entries(&[b"big.xml"], &[&text]);
+        assert_eq!(unzip(&zipped).unwrap()[0].1.as_ref(), text.as_slice());
+    }
 
     #[test]
     fn round_trips_stored_and_deflated_entries() {

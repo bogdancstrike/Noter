@@ -8,7 +8,7 @@ use crate::importcommon::{Block, Out};
 use crate::js::{self, Fallible};
 use crate::xml::{self, child, children, Element};
 use crate::zip;
-use napi::bindgen_prelude::Uint8Array;
+use napi::bindgen_prelude::{Uint32Array, Uint8Array};
 use napi_derive::napi;
 use rustc_hash::FxHashMap as HashMap;
 use serde::Serialize;
@@ -439,10 +439,33 @@ fn napi_error(message: String) -> napi::Error {
     napi::Error::from_reason(message)
 }
 
-/// The rows of a CSV file, as JSON (`string[][]`).
+/// Rows packed for the trip to Bun: every cell one after another in one
+/// text, and the shape beside it: for each row its number of cells, then
+/// each cell's length in UTF-16 units. Cutting 400,000 cells out of one
+/// string is several times quicker for Bun than parsing them out of JSON.
+#[napi(object)]
+pub struct PackedRows {
+    pub text: String,
+    pub shape: Uint32Array,
+}
+
+fn pack_rows(rows: &[Vec<String>]) -> PackedRows {
+    let mut text = String::with_capacity(rows.iter().flatten().map(String::len).sum());
+    let mut shape = Vec::with_capacity(rows.len() + rows.iter().map(Vec::len).sum::<usize>());
+    for row in rows {
+        shape.push(row.len() as u32);
+        for cell in row {
+            shape.push(js::utf16_len(cell) as u32);
+            text.push_str(cell);
+        }
+    }
+    PackedRows { text, shape: shape.into() }
+}
+
+/// The rows of a CSV file, packed (see [`PackedRows`]).
 #[napi(js_name = "csvRows")]
-pub fn csv_rows_napi(bytes: Uint8Array) -> String {
-    serde_json::to_string(&csv_rows(&bytes)).expect("rows serialise")
+pub fn csv_rows_napi(bytes: Uint8Array) -> PackedRows {
+    pack_rows(&csv_rows(&bytes))
 }
 
 /// Whether a CSV file is a task list the plan reader should take.

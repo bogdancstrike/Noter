@@ -84,11 +84,34 @@ export interface NativeDoc {
   pictures: Uint8Array[];
 }
 
+/** Rows in one text: for each row its number of cells, then each cell's length (UTF-16 units). */
+export interface PackedRows {
+  text: string;
+  shape: Uint32Array;
+}
+
+/** The rows back out of their packed text. */
+export function unpackRows({ text, shape }: PackedRows): string[][] {
+  const rows: string[][] = [];
+  let at = 0;
+  for (let i = 0; i < shape.length; ) {
+    const count = shape[i++]!;
+    const row: string[] = new Array(count);
+    for (let c = 0; c < count; c += 1) {
+      const end = at + shape[i++]!;
+      row[c] = text.slice(at, end);
+      at = end;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 export interface NativeFormats {
   zipPack(names: Uint8Array[], datas: Uint8Array[]): Uint8Array;
   /** A stored entry's bytes are `bytes.subarray(start, end)`; a deflated one's come inflated in `data`. */
   zipRead(bytes: Uint8Array): { name: string; data?: Uint8Array; start: number; end: number }[];
-  csvRows(bytes: Uint8Array): string;
+  csvRows(bytes: Uint8Array): PackedRows;
   csvIsPlan(bytes: Uint8Array): boolean;
   csvImport(bytes: Uint8Array, name: string): string;
   xlsxSheets(bytes: Uint8Array, name: string, taskOnly: boolean): string;
@@ -99,7 +122,8 @@ export interface NativeFormats {
   pdfImport(bytes: Uint8Array, name: string): string;
   pdfPagesText(bytes: Uint8Array): string;
   pdfTextImport(pages: string[]): string;
-  xlsxTableSheet(rowsJson: string, header: boolean): Uint8Array;
+  /** `tablesToXlsx` from the tables as JSON; the workbook's bytes. */
+  xlsxTables(tablesJson: string): Uint8Array;
 }
 
 /** The message of a native error that means "the script reader must answer this one" (js.rs FALLBACK). */

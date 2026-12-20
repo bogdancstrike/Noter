@@ -22,6 +22,7 @@ mod importpdf;
 mod importrtf;
 mod importsheet;
 mod js;
+mod xlsx;
 mod xml;
 mod zip;
 

@@ -4,7 +4,7 @@ import { escapeHtml } from "../shared/richtext";
 import { readSheets, readWorkbook, type Sheet } from "../shared/xlsxread";
 import type { Block, NoterDoc } from "../shared/types";
 import { blocksFromNative, noteOf } from "./importcommon";
-import { nativeFormat, tryNative } from "./native";
+import { nativeFormat, tryNative, unpackRows } from "./native";
 import { unzip } from "./zip";
 
 /**
@@ -70,7 +70,7 @@ function decodeText(bytes: Uint8Array): string {
 /** The rows of a CSV file. */
 export function csvRows(bytes: Uint8Array): string[][] {
   const native = nativeFormat("csvRows");
-  return native ? (JSON.parse(native(bytes)) as string[][]) : csvRowsScript(bytes);
+  return native ? unpackRows(native(bytes)) : csvRowsScript(bytes);
 }
 
 export function csvRowsScript(bytes: Uint8Array): string[][] {
