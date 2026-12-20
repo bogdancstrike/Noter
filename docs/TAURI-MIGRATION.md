@@ -275,7 +275,7 @@ needs 5; 7 needs 6.
 | **4 ✅** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspacePages, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
 | **6 ✅ harness** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | **Built** (see [E2E on Tauri](#e2e-on-tauri)): `bun run e2e --tauri`; the app injects the bundle and relays requests, `scripts/e2e-driver.ts` does the X11 input and shots beside it with the same code as the Electrobun side (`src/bun/e2einput.ts`). Left: every scenario green on both builds, as the other packages land |
-| **7 ✅ ready** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | **Built** (see [Packaging the Tauri build](#packaging-the-tauri-build)): `build-deb.sh --tauri`, `install.sh [--user] --tauri`, the same wrapper for both, `noter-tauri --cli` for the CLI (no Bun at run time), `StartupWMClass=Noter-tauri`; Electrobun stays the default until the switch |
+| **7 ✅ ready** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | **Built** (see [Packaging the Tauri build](#packaging-the-tauri-build)): the default of `build-deb.sh` and `install.sh [--user]` (`--electrobun` for the old build until it is removed), the same wrapper for both, `noter-tauri --cli` for the CLI (no Bun at run time), `StartupWMClass=Noter-tauri`; upgrading an Electrobun install keeps ~/Noter (checked) |
 
 Order: **1 (done) → 2 (done) ∥ 5 (done) → 3 (done) ∥ 4 (done) → 6 → 7 → switch.**
 
@@ -729,47 +729,70 @@ BLOCKERS_PLACEHOLDER
 
 ## Packaging the Tauri build
 
+The Tauri build is what `install.sh` builds and installs (user, Dec 2026:
+"update the readme.md and install.sh to install the tauri version").
+
 ```sh
-packaging/linux/build-deb.sh --tauri          # build/tauri/noter_<version>_<arch>.deb
-./install.sh --tauri | --user --tauri [--skip-build] [--uninstall]
+packaging/linux/build-deb.sh                  # build/noter_<version>_<arch>.deb (Tauri)
+./install.sh | --user [--skip-build] [--uninstall] [--build-only]
+./install.sh --electrobun …                   # the old build, build/electrobun/…, until it is removed
 ```
 
 * Build: `bun scripts/build-views.ts` (Bun only as a build tool, for the
-  view pages) and `cargo build --release --features custom-protocol` in
-  `desktop/` with `--target-dir build/tauri/target` (Tauri's production
-  mode: pages served from the binary; the dev build in `desktop/target` that
-  e2e uses is not touched).
+  view pages, and to read the resource list from `electrobun.config.ts`)
+  and `cargo build --release --features custom-protocol` in `desktop/` with
+  `--target-dir build/tauri/target` (Tauri's production mode: pages served
+  from the binary; the dev build in `desktop/target` that e2e uses is not
+  touched). `--skip-build` repackages the last binary and needs no Rust.
+* Package version `<package.json version>+<UTC build time>`: every build
+  upgrades the installed one, the Electrobun `0.1.0` included; install.sh
+  passes `--allow-downgrades` to apt for the way back (`--electrobun`).
 * `/opt/noter/bin/noter-tauri` + `/opt/noter/Resources/app/{examples,tools/pdf,tools/mpp}`
   (every `electrobun.config.ts` copy outside `views/`, `bun/`, `cli/`), the
-  Electrobun bundle's layout: **a ported handler that needs a bundled file
-  (openSample's `examples/sample.noter.html`, the uv projects) finds it as
-  Bun does, `../Resources/app/…` from the working folder (the wrapper starts
-  the app in `bin/`), or beside `std::env::current_exe()`'s folder.**
+  Electrobun bundle's layout: **a handler that needs a bundled file
+  (openSample's `examples/sample.noter.html`, the uv projects) finds it
+  `../Resources/app/…` from the working folder (the wrapper starts the app
+  in `bin/`), or beside `std::env::current_exe()`'s folder.**
 * Wrapper (`packaging/linux/noter`, one file for both builds): with
   `bin/noter-tauri` present it runs `noter-tauri --cli …` for `generate`,
   `plugin`, `--help-cli`, and otherwise starts `noter-tauri <absolute files>`
   in `bin/`; the single instance hands the files to an open window.
-  `NOTER_NO_LAUNCH=1` still only queues (`~/Noter/open.queue`, read at start
-  by `takeOpenRequests`; the live queue watcher is WP5).
+  `NOTER_NO_LAUNCH=1` still only queues (`~/Noter/open.queue`, taken at
+  start and watched while the app runs). Without `bin/noter-tauri` (an
+  Electrobun install) it starts `bin/launcher` as before.
 * CLI: `desktop/src/cli.rs` — `generate plugin` (`--dir`, `--id`,
-  `--force`, `--builtin`/`--repo`), `plugin list|ls|path|new|generate`,
+  `--force`, `--builtin`/`--repo`, `--kind`), `plugin list|ls|path|new|generate`,
   `--help-cli`; templates generated from `src/cli/noter.ts` by
   `scripts/gen-cli-templates.ts` into `desktop/templates/`;
-  `src/cli/noter.tauri.test.ts` fails when they are stale and compares 17
+  `src/cli/noter.tauri.test.ts` fails when they are stale and compares 24
   cases through both generators (files, stdout, stderr, exit code).
 * Desktop entry `StartupWMClass=Noter-tauri` (GTK's class for the program
-  `noter-tauri`; GNOME matches the class); MIME, icons, postinst/postrm
+  `noter-tauri`; GNOME matches the class); `--electrobun` writes in the class
+  from the entry's `# Electrobun build` line. MIME, icons, postinst/postrm
   unchanged. Depends from dpkg-shlibdeps: libc6, libcairo2, libdbus-1-3,
   libgcc-s1, libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64,
   libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libwebkit2gtk-4.1-0.
-* **Size: 27.4 MB .deb / 36.6 MB installed** vs 73.2 MB / 179 MB for the
-  Electrobun package (`bin/bun` alone is 107 MB).
-* Checked (Dec 2026): `install.sh --user --tauri --skip-build` into a
-  throwaway HOME; the installed `noter generate plugin`/`plugin list` with no
-  Bun on PATH; launched through the installed wrapper under Xvfb with a note
-  (window title `Noter  My sample.noter.html`, the note shown); a second
-  `noter other.noter.html` handed its note to the window and ended (one
-  process, title changed).
+* **Size: 28.1 MB .deb / 39 MB installed** (every request ported) vs
+  73.9 MB / 179 MB for the Electrobun package (`bin/bun` alone is 107 MB).
+* Checked (Dec 2026), all in throwaway homes under Xvfb:
+  * fresh `install.sh --user`: the installed `noter generate plugin` /
+    `plugin list` with no Bun on PATH; launched through the installed wrapper
+    with a note (title `Noter  My sample.noter.html`); a second
+    `noter other.noter.html` handed its note to the window and ended (one
+    process, title changed);
+  * **upgrade over Electrobun, per user**: the Electrobun package installed
+    with `--user --electrobun`, run for real with a note (it wrote
+    `session.json`, `preferences.json`), a draft tab and the dark theme
+    added; then `./install.sh --user --skip-build`: `~/.local/opt/noter`
+    replaced (no `launcher`, `bun`), the menu entry's class `Noter-tauri`,
+    `~/Noter` byte-identical; the wrapper with no arguments started the Tauri
+    app, which reopened both tabs (the note and the draft with its unsaved
+    text) in the dark theme; `noter generate plugin` worked;
+  * **upgrade over Electrobun, system package**: in a scratch dpkg root
+    (`dpkg --root … --unpack`, no sudo), 0.1.0 (Electrobun) then
+    0.1.0+<stamp> (Tauri): "Unpacking noter (0.1.0+…) over (0.1.0)", the
+    Electrobun files (launcher, bun, the .so files) removed, `bin/noter-tauri`
+    and `Resources/app/{examples,tools}` in place.
 
 ## Parity tests
 
@@ -840,13 +863,16 @@ instance, 20 s after start, one note open, same Xvfb:
 ## The switch
 
 When: every request ported (coverage = all minus removed), WP6 scenarios
-green on Tauri, memory re-measured with a large vault. Then: install.sh
-and build-deb build the Tauri app (make `--tauri` the default: `tauri=1`
-in both scripts, Electrobun behind a flag or gone; noter.desktop's
-`StartupWMClass=` becomes `Noter-tauri`, the `# Tauri build` line and Row
-38's branch go; scripts/install-desktop.sh's class too; e2e's default
-`--app tauri`; README/packaging README drop the Electrobun wording; row 148
-drops Bun from install.sh's checks except as the views' build tool); `src/bun/` handlers, `electrobun`,
+green on Tauri, memory re-measured with a large vault. **Done (Dec 2026,
+row 133.13.5):** install.sh and build-deb.sh build the Tauri app by default
+(`--electrobun` for the old one), noter.desktop's `StartupWMClass=` is
+`Noter-tauri` (the Electrobun class is in its `# Electrobun build` line, for
+`--electrobun` and Row 38's Electrobun branch), README and the packaging
+README describe the Tauri build. **Left, with the removal:** the
+`--electrobun` flag and that line, scripts/install-desktop.sh's class (the
+checkout's entry still starts the Electrobun dev build), e2e's default
+`--app tauri`, `bun run dev`; row 148
+drops Bun from install.sh's checks except as the views' build tool; `src/bun/` handlers, `electrobun`,
 `patches/`, `rpcretry.ts`'s retries and the Electroview branch of
 `transport.ts` go; napi becomes an optional feature of `native/` and the
 TS fallbacks of the native readers are dropped where the view does not
