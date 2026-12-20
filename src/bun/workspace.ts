@@ -154,8 +154,8 @@ const BATCH_MS = 15;
  * and renamed over the old one. A shard written by another build (or
  * format) is ignored: its notes are read again, once.
  */
-const CACHE_SHARDS = 64;
-const CACHE_FORMAT = 1;
+const CACHE_SHARDS = 256;
+const CACHE_FORMAT = 2;
 /** How long after a change the cache is written (changes in between share one write). */
 const SAVE_DELAY_MS = 2000;
 /** How long an async refresh works before it lets other work run. */
@@ -212,18 +212,25 @@ export class WorkspaceStore {
 
   /** Every note file under the roots plus the extra files, as absolute paths. */
   listFiles(): string[] {
+    const paths: string[] = [];
+    for (const _ of this.listing(paths));
+    return paths;
+  }
+
+  /** `listFiles` a folder at a time (yields between folders), into `paths`. */
+  private *listing(paths: string[]): Generator<void, void, void> {
     const { roots, files = [], skip = [] } = this.sources();
     const skipped = new Set(skip.map((path) => resolve(path)));
     const found = new Set<string>();
     // Folders already walked, by real path: a link back up the tree (or two
     // roots that overlap) is walked once, never in a loop.
     const seen = new Set<string>();
-    for (const root of new Set(roots.map((path) => resolve(path)))) this.walk(root, skipped, found, 0, seen);
+    for (const root of new Set(roots.map((path) => resolve(path)))) yield* this.walk(root, skipped, found, 0, seen);
     for (const path of files) if (isWorkspaceNote(path) && found.size < this.limits.maxFiles) found.add(resolve(path));
-    return [...found];
+    paths.push(...found);
   }
 
-  private walk(dir: string, skip: ReadonlySet<string>, out: Set<string>, depth: number, seen: Set<string>): void {
+  private *walk(dir: string, skip: ReadonlySet<string>, out: Set<string>, depth: number, seen: Set<string>): Generator<void, void, void> {
     if (depth > this.limits.maxDepth || out.size >= this.limits.maxFiles) return;
     let real = dir;
     try {
@@ -239,6 +246,7 @@ export class WorkspaceStore {
     } catch {
       return; // a folder we may not read, or one that is gone
     }
+    yield;
     for (const item of items) {
       const name = item.name;
       if (name.startsWith(".") || name === "node_modules") continue;
@@ -257,7 +265,7 @@ export class WorkspaceStore {
           /* a broken link */
         }
       }
-      if (folder) this.walk(full, skip, out, depth + 1, seen);
+      if (folder) yield* this.walk(full, skip, out, depth + 1, seen);
     }
   }
 
@@ -315,7 +323,8 @@ export class WorkspaceStore {
    * at a time in script.
    */
   private *steps(stats: RefreshStats): Generator<void, void, void> {
-    const paths = this.listFiles();
+    const paths: string[] = [];
+    yield* this.listing(paths);
     yield;
     const present = new Set(paths);
     for (const path of [...this.files.keys()]) {
@@ -326,7 +335,10 @@ export class WorkspaceStore {
     const native = nativeMarkdown();
     let pending: Changed[] = [];
     let batch = 32;
+    let checked = 0;
     for (const path of paths) {
+      // A stat is quick, but a big vault has many: let other work in now and then.
+      if (++checked % 512 === 0) yield;
       let info;
       try {
         info = statSync(path);
@@ -455,9 +467,12 @@ export class WorkspaceStore {
     if (this.cacheLoaded || !this.cacheDir) return;
     this.cacheLoaded = true;
     const stamp = cacheStamp();
+    let slice = performance.now();
     for (let shard = 0; shard < CACHE_SHARDS; shard += 1) {
       this.loadShard(shard, stamp);
+      if (performance.now() - slice < SLICE_MS) continue;
       await nextTask();
+      slice = performance.now();
     }
   }
 
