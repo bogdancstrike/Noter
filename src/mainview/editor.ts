@@ -920,7 +920,7 @@ const BLOCK_ICON: Record<BlockKind, string> = {
   canvas: "lucide:pen-line",
   graph: "lucide:share-2",
   board: "lucide:columns-3",
-  plugin: "lucide:puzzle",
+  plugin: "lucide:plug",
 };
 
 /** Once a picked block is down: drawings and plans open in their editor, the rest take the caret. */

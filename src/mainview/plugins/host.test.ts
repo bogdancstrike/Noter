@@ -114,7 +114,8 @@ describe("startup", () => {
     for (const plugin of BUILTIN_PLUGINS) {
       const entry = record(plugin.id);
       expect(entry.origin).toBe("builtin");
-      expect(entry.active).toBe(plugin.id !== "word-count");
+      // Off: the one turned off here, and those off until turned on (the developer tools).
+      expect(entry.active).toBe(plugin.id !== "word-count" && plugin.enabledByDefault !== false);
     }
     expect(isPluginEnabled("word-count")).toBe(false);
     expect(isPluginEnabled("text-tools")).toBe(true);

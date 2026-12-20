@@ -225,6 +225,7 @@ function settleFocus(): void {
 
 export const documentApi: DocumentAPI = {
   doc: (): NoterDoc => state.doc,
+  path: () => state.path,
   page: () => currentPage(),
   block(): Block | null {
     // The block the focused field is in, else the one last selected.

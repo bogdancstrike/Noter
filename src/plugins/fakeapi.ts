@@ -56,6 +56,8 @@ export interface FakeField {
 export interface FakeOptions {
   field?: FakeField | null;
   doc?: NoterDoc;
+  /** The note in front's file (default: none, never saved). */
+  path?: string | null;
   /** The page in front (default: the first). */
   pageId?: string;
   caret?: Partial<Caret>;
@@ -85,6 +87,8 @@ export const FAKE_LANGUAGES: CodeLanguage[] = [
 export interface FakeAPI extends PluginAPI {
   field: FakeField | null;
   docState: NoterDoc;
+  /** The note in front's file; `workspace.openFile` sets it. */
+  pathState: string | null;
   pageId: string;
   caretState: Caret;
   toasts: { message: string; kind: string }[];
@@ -114,6 +118,8 @@ export interface FakeAPI extends PluginAPI {
   styles: string[];
   /** Views opened with `views.open`, in order. */
   openedViews: { id: string; options?: { state?: unknown; asPage?: boolean } }[];
+  /** `views.refresh` calls, by view id. */
+  refreshedViews: string[];
   /** Status bar refreshes asked for. */
   statusRefreshes: number;
   /** Tells the plugin's listeners an event happened. */
@@ -159,12 +165,14 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     transforms: [],
     styles: [],
     openedViews: [],
+    refreshedViews: [],
     statusRefreshes: 0,
     emit(name, event) {
       for (const listener of listeners.get(name) ?? []) listener(event);
     },
     field: options.field ?? null,
     docState: doc,
+    pathState: options.path ?? null,
     pageId: options.pageId ?? doc.pages[0]!.id,
     caretState: { blockId: null, itemId: null, cellId: null, ...options.caret },
     toasts: [],
@@ -234,6 +242,9 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       },
       close() {},
       isOpen: (id) => api.openedViews.some((entry) => entry.id === id),
+      refresh(id) {
+        api.refreshedViews.push(id);
+      },
     },
 
     editor: {
@@ -309,6 +320,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
 
     document: {
       doc: () => api.docState,
+      path: () => api.pathState,
       page(): DocPage {
         return api.docState.pages.find((page) => page.id === api.pageId) ?? api.docState.pages[0]!;
       },
@@ -413,6 +425,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       vaultFiles: async () => [...(options.vault ?? [])],
       async openFile(path: string): Promise<void> {
         api.opened.push(path);
+        api.pathState = path;
       },
       async replaceAcross(spec, scope = "everywhere"): Promise<void> {
         api.replaced.push({ spec, scope });

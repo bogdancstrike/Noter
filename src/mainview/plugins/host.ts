@@ -29,7 +29,7 @@ import { pluginBlockHtml } from "../../shared/pluginblocks";
 import { pluginBlockFormat } from "../../shared/pluginblocks";
 import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
 import { registerBlockType } from "./blocks";
-import { openViewPage, openViewPanel, closeViewPanel, registerViewType, viewPanelOpen } from "./views";
+import { openViewPage, openViewPanel, closeViewPanel, refreshView, registerViewType, viewPanelOpen } from "./views";
 import { fieldDefault, registerSettingsSection } from "./settingssections";
 import { guarded, toMenuEntries, toMenuEntry, type Failed } from "./menuitems";
 import {
@@ -160,6 +160,8 @@ function settingsFor(pluginId: string, record?: PluginRecord): SettingsAPI {
         if (record) report(record, `settings.onChange(${key})`, error);
       }
     }
+    // Status items often show a setting: the bar follows without each plugin asking.
+    refreshStatus();
   };
   return {
     get<T>(key: string, fallback?: T): T {
@@ -468,6 +470,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         if (viewPanelOpen(fullId(plugin, id))) closeViewPanel();
       },
       isOpen: (id) => viewPanelOpen(fullId(plugin, id)),
+      refresh: (id) => refreshView(fullId(plugin, id)),
     },
     editor: editorApi,
     document: documentApi,

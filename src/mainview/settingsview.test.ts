@@ -39,7 +39,10 @@ describe("the Settings page", () => {
     expect(document.body.classList.contains("settings-open")).toBe(true);
     expect($$(".set__tab", page()!).map((el) => el.textContent?.trim())).toEqual([
       "General", "Appearance", "Personalization", "Templates", "Files", "Export", "Plugins", "Keyboard",
+      // Under "Plugin settings": the sections built-in plugins add (registerSettings), by name.
+      "Date format", "JSON", "Linter", "Statistics", "Writing goal",
     ]);
+    expect($(".set__navhead", page()!).textContent).toBe("Plugin settings");
     expect(tab("General").getAttribute("aria-selected")).toBe("true");
     expect($(".set__title", page()!).textContent).toBe("General");
 
@@ -78,8 +81,9 @@ describe("the Settings page", () => {
     key("ArrowUp", {}, nav);
     key("ArrowUp", {}, nav);
     expect($(".set__title", page()!).textContent).toBe("General");
+    // Up from the first wraps to the last: the plugins' sections come after Noter's own.
     key("ArrowUp", {}, nav);
-    expect(tab("Keyboard").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Writing goal").getAttribute("aria-selected")).toBe("true");
     key("ArrowDown", {}, nav);
     expect(tab("General").getAttribute("aria-selected")).toBe("true");
     // Other keys are left alone.

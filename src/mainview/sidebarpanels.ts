@@ -102,7 +102,7 @@ function mount(panel: SidebarPanel): HTMLElement {
   const head = h(
     "button.side-panel__head",
     { type: "button", "aria-expanded": String(!fold), title: fold ? `Show ${panel.title}` : `Fold ${panel.title}` },
-    h("span.side-panel__chevron", { html: iconSvg(fold ? "lucide:chevron-right" : "lucide:chevron-down", 13), "aria-hidden": "true" }),
+    h("span.side-panel__chevron", { text: fold ? "\u25b8" : "\u25be", "aria-hidden": "true" }),
     panel.icon ? h("span.side-panel__icon", { html: panel.icon.trimStart().startsWith("<") ? panel.icon : iconSvg(panel.icon, 14), "aria-hidden": "true" }) : null,
     h("span.side-panel__title", { text: panel.title }),
   );
@@ -112,7 +112,7 @@ function mount(panel: SidebarPanel): HTMLElement {
     body.hidden = shut;
     head.setAttribute("aria-expanded", String(!shut));
     head.title = shut ? `Show ${panel.title}` : `Fold ${panel.title}`;
-    head.querySelector(".side-panel__chevron")!.innerHTML = iconSvg(shut ? "lucide:chevron-right" : "lucide:chevron-down", 13);
+    head.querySelector(".side-panel__chevron")!.textContent = shut ? "\u25b8" : "\u25be";
     setFolded(panel.id, shut);
   });
   const entry = { root, cleanup: undefined as (() => void) | undefined };

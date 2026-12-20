@@ -885,7 +885,7 @@ function paintChrome(): void {
   };
   const menuButton = (label: string, entries: () => MenuEntry[]) => {
     // An id, so the focus finds its way back after a repaint of the bar (dom.ts giveFocusBack).
-    const id = `tb-menu-${label.toLowerCase()}`;
+    const id = `tb-menu-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
     const button = h("button.tb__item", { id, text: label, "aria-haspopup": "menu", "aria-expanded": "false" });
     // Before the button takes the focus: where the caret was, for Edit's commands.
     button.addEventListener("mousedown", () => {

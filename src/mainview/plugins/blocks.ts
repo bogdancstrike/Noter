@@ -172,7 +172,7 @@ export function missingBlockView(block: Block): HTMLElement {
     h(
       "div.pblock__missing-head",
       {},
-      h("span", { html: iconSvg("lucide:puzzle", 14), "aria-hidden": "true" }),
+      h("span", { html: iconSvg("lucide:plug", 14), "aria-hidden": "true" }),
       h("span", { text: `${typeLabel(type)} — its plugin (${type.includes(".") ? type.slice(0, type.lastIndexOf(".")) : type}) is off or not installed` }),
     ),
     text ? h("div.pblock__missing-text", { text }) : null,
@@ -230,7 +230,7 @@ export function registerBlockType(kind: BlockType): () => void {
       registerBlockChoice({
         label: kind.title,
         group: kind.group ?? "Plugins",
-        icon: kind.icon ?? "lucide:puzzle",
+        icon: kind.icon ?? "lucide:plug",
         hint: kind.hint ?? "",
         keywords: kind.keywords ?? "",
         make: make(() => kind.create()),

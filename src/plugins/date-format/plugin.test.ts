@@ -51,3 +51,12 @@ describe("date-format plugin", () => {
     expect(block.html).toBe("<i>02.01.2026</i>");
   });
 });
+
+describe("date-format settings", () => {
+  test("the default format is a text setting that the default-format insert uses", async () => {
+    const api = await setup({ field: fieldOf("", "rich", 0) });
+    expect(api.settingsSpecs[0]!.fields[0]).toMatchObject({ key: "default", type: "text", default: "YYYY-MM-DD" });
+    api.settings.set("default", "YYYY");
+    expect(api.settings.get<unknown>("default")).toBe("YYYY");
+  });
+});

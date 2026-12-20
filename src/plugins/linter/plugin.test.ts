@@ -48,3 +48,23 @@ describe("linter commands", () => {
     expect((other.blocks[0] as { html: string }).html).toBe("a");
   });
 });
+
+describe("linter fix on save", () => {
+  test("off by default: the note is saved as it is", async () => {
+    const { api } = await setup();
+    expect(api.settingsSpecs[0]!.fields[0]).toMatchObject({ key: "fixOnSave", type: "toggle", default: false });
+    const before = structuredClone(api.docState);
+    const transform = api.transforms.find((entry) => entry.name === "before-save")!.transform as (doc: unknown, info: unknown) => void;
+    transform(api.docState, { path: "/a", format: "noter" });
+    expect(api.docState).toEqual(before);
+  });
+
+  test("turned on: every page is tidied as it is saved", async () => {
+    const { api, other } = await setup();
+    api.settings.set("fixOnSave", true);
+    const transform = api.transforms.find((entry) => entry.name === "before-save")!.transform as (doc: unknown, info: unknown) => void;
+    transform(api.docState, { path: "/a", format: "noter" });
+    expect(api.docState.pages[0]!.blocks.map((block) => (block.kind === "heading" ? block.level : null))).toEqual([1, 2, null]);
+    expect(other.blocks.map((block) => (block.kind === "paragraph" ? block.html : ""))).toEqual(["a", "<i>&lt;tag&gt;</i>"]);
+  });
+});

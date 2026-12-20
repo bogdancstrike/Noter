@@ -100,5 +100,18 @@ export default definePlugin({
         api.ui.toast(`Dates will be written as ${formatDate(new Date(), format)}`, "ok");
       },
     });
+    // The default format is also a setting of its own in Settings › Date format.
+    api.registerSettings({
+      fields: [
+        {
+          key: "default",
+          type: "text",
+          label: "Default format",
+          hint: "Moment-style: YYYY-MM-DD, dddd D MMMM YYYY, HH:mm …; what “Insert date (default format)” writes",
+          placeholder: "YYYY-MM-DD",
+          default: "YYYY-MM-DD",
+        },
+      ],
+    });
   },
 });

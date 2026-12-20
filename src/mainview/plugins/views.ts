@@ -19,7 +19,7 @@ import { iconSvg } from "../../shared/icons";
 import { jsonValue, pluginBlock } from "../../shared/pluginblocks";
 import type { JsonValue, PluginBlock } from "../../shared/types";
 import { clear, h, viewClose } from "../dom";
-import { onNoteChange, pages, state } from "../state";
+import { onNoteChange, pages, paint, state } from "../state";
 import type { ViewContext } from "./api";
 import { registerBlockType } from "./blocks";
 
@@ -48,7 +48,7 @@ interface OpenPanel {
 let panel: OpenPanel | null = null;
 
 function iconOf(icon: string | undefined, size: number): string {
-  if (!icon) return iconSvg("lucide:layout-panel-top", size);
+  if (!icon) return iconSvg("lucide:panel-top", size);
   return icon.trimStart().startsWith("<") ? icon : iconSvg(icon, size);
 }
 
@@ -163,6 +163,12 @@ export function closeViewPanel(): void {
   open.root.remove();
   document.body.classList.remove("view-open");
   document.removeEventListener("keydown", onKey, true);
+}
+
+/** Draws a view again where it shows: its panel, or its page when that is the page in front. */
+export function refreshView(id: string): void {
+  if (panel?.id === id) paintPanel();
+  else if (viewPageOf(id)?.id === state.pageId) paint("doc");
 }
 
 export function viewPanelOpen(id?: string): boolean {

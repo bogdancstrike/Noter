@@ -144,6 +144,8 @@ export interface Caret {
 export interface DocumentAPI {
   /** The note in front. Read it freely; change it only through `edit`. */
   doc(): NoterDoc;
+  /** Its file, or null while it has never been saved. */
+  path(): string | null;
   /** The page being edited. */
   page(): DocPage;
   /** The block the caret is in, or that is selected. */
@@ -432,6 +434,8 @@ export interface ViewsAPI {
   close(id: string): void;
   /** Whether the view's panel is open. */
   isOpen(id: string): boolean;
+  /** Draws the view again where it shows (its panel, or its page in front), e.g. when data it shows from elsewhere changed. */
+  refresh(id: string): void;
 }
 
 /* ------------------------------------------------------------------ *
@@ -469,7 +473,7 @@ export interface SettingsAPI {
   set(key: string, value: unknown): void;
   remove(key: string): void;
   keys(): string[];
-  /** Called when one of the plugin's settings changes (in Settings, or by `set`). */
+  /** Called when one of the plugin's settings changes (in Settings, or by `set`). The status bar is drawn again after it by itself. */
   onChange(listener: (key: string, value: unknown) => void): Disposer;
 }
 
@@ -538,9 +542,12 @@ export interface PluginTransforms {
    */
   "before-save": (doc: NoterDoc, info: { path: string | null; format: string }) => void;
   /**
-   * Just after a note is read from a file, before it is shown: change
-   * `doc` in place, e.g. turn Markdown that means one of the plugin's
-   * blocks ("> [!NOTE]") into that block. `format` is "noter", "markdown", ….
+   * Just after a note is opened or made in a tab, before it is shown:
+   * change `doc` in place, e.g. turn imported Markdown that means one of
+   * the plugin's blocks ("> [!NOTE]") into that block. `path` is the
+   * note's file, or null for a note made from an import (Markdown, Word,
+   * PDF …), a template or New; `format` is "noter" or "mspdi". The change
+   * is part of the note as opened (it does not mark it unsaved).
    */
   "after-open": (doc: NoterDoc, info: { path: string | null; format: string }) => void;
 }

@@ -721,7 +721,7 @@ export function openSettings(section: Section = lastSection): void {
     const plugged = settingsSections();
     const all: { id: Section; label: string; icon: string }[] = [
       ...SECTIONS.map((entry) => ({ id: entry as Section, label: entry as string, icon: SECTION_ICON[entry] })),
-      ...plugged.map((section) => ({ id: `plugin:${section.pluginId}` as Section, label: section.title, icon: "lucide:puzzle" })),
+      ...plugged.map((section) => ({ id: `plugin:${section.pluginId}` as Section, label: section.title, icon: "lucide:plug" })),
     ];
     for (const [index, { id: entry, label, icon }] of all.entries()) {
       if (index === SECTIONS.length) nav.appendChild(h("div.set__navhead", { text: "Plugin settings" }));
