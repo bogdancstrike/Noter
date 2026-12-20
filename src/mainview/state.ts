@@ -2128,7 +2128,12 @@ export function setSaveAsPrompt(prompt: () => Promise<boolean>): void {
  * is offered for saving; with drafts on (`drafts.ts`), nothing is asked
  * and the drafts bring the unsaved notes back next time.
  */
-let beforeQuit: () => Promise<boolean> = () => guardEvery("quitting");
+let beforeQuit: () => Promise<boolean> = () => askBeforeQuitting();
+
+/** The default before quitting: every unsaved note offered for saving, one at a time. */
+export function askBeforeQuitting(): Promise<boolean> {
+  return guardEvery("quitting");
+}
 
 export function setBeforeQuit(hook: () => Promise<boolean>): void {
   beforeQuit = hook;

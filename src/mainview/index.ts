@@ -107,7 +107,7 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
-import { changeSettings, fontStamp, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings } from "./settings";
+import { changeSettings, fontStamp, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings, settingsSaved } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
 import { applyCachedFontPruning, refreshFontPruning } from "./fontprune";
@@ -2331,6 +2331,8 @@ function applySettings(next: AppSettings, previous: AppSettings | null): void {
   if (!previous || next.theme !== previous.theme) setThemePreference(next.theme);
   if (!previous ? next.uiZoom !== 1 : next.uiZoom !== previous.uiZoom) void applyZoom(next.uiZoom);
   document.body.classList.toggle("page-paper", next.pageWidth === "paper");
+  // Another vault folder: the explorer lists it now, not at its next refresh.
+  if (previous && next.vaultFolder !== previous.vaultFolder) void settingsSaved().then(() => refreshVault());
   if (previous) paint();
 }
 onSettingsChange((next, previous) => applySettings(next, previous));
@@ -2364,7 +2366,8 @@ void (async () => {
   // Last time's tabs come back (session.ts), unsaved notes from their
   // drafts (Sublime's hot exit); with sessions off, just the drafts.
   let restored = 0;
-  if (settings().drafts) startDrafts();
+  // Always started: it reads the setting at each step, so turning drafts on or off applies at once.
+  startDrafts();
   if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
   else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
   logToBun("STARTUP session restored");
