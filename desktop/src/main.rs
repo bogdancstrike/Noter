@@ -94,6 +94,8 @@ fn main() {
             let host = TauriHost { app: app.handle().clone(), native_frame };
             let config = Config { argv: backend_argv(std::env::args().skip(1)), ..Config::default() };
             let backend = Arc::new(Backend::new(config, Box::new(host)));
+            // The library is indexed in the background a moment after start, as bun/index.ts does.
+            noter_native::rpc::library::warm_up(&backend);
             app.manage(AppState(backend.clone()));
             app.manage(shell::ShellState::new(&backend));
             // Where the window was last time, if a screen still shows it; else most of the main screen, centred.

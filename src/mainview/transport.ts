@@ -15,7 +15,7 @@
 import { Electroview } from "electrobun/view";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { after, before } from "../shared/rpcshims";
+import { after, before, settle } from "../shared/rpcshims";
 import { isTauri } from "../shared/viewurl";
 
 export { isAppPage, isTauri, viewUrl } from "../shared/viewurl";
@@ -46,8 +46,9 @@ export const TAURI_MESSAGE_EVENT = "noter://message";
 export function tauriTransport(messages: MessageHandlers): Transport {
   const request = new Proxy({} as RequestProxy, {
     get: (_target, method: string) => async (params?: unknown) => {
-      const answer = await invoke(TAURI_RPC_COMMAND, { method, params: before(method, params ?? {}) });
-      return after(method, answer);
+      const sent = before(method, params ?? {});
+      const answer = await invoke(TAURI_RPC_COMMAND, { method, params: sent });
+      return after(method, await settle(method, sent, answer, (step, more) => invoke(TAURI_RPC_COMMAND, { method: step, params: more })));
     },
   });
   void listen<{ name: keyof ViewMessages; payload: never }>(TAURI_MESSAGE_EVENT, (event) => {
