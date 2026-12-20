@@ -731,7 +731,21 @@ open in Xvfb.
 
 ### What blocks the scenarios on Tauri
 
-BLOCKERS_PLACEHOLDER
+Latest (Dec 2026, everything merged, `bun run e2e --tauri`): **full run 358
+passed, 4 failed of 362; no request is not ported.** The four rerun in a fresh
+batch: three pass (UI tour: light split view and comments; Row 57; Row A9:
+long-run flakes), one fails again:
+
+| Scenario | On Tauri | Why |
+| --- | --- | --- |
+| Platform: drawing elements are picked into the Selection, and Go to opens the drawing at one | fails (fresh batch too) | Ctrl A in the drawing selects both elements and the Selection bar says "2 elements selected", but the click on its More actions button shows it pressed and no menu opens ("timed out waiting for the selection's menu"). Passes on Electrobun. Likely the canvas frame (same origin under Tauri) giving up the focus as the click lands closes the menu as it opens; not yet confirmed. |
+
+Batches before that (fresh, Tauri): Audit group 139/139; Settings audit +
+UI tour split view 9/9 (after the page-zoom fix); Rows 23/24/29/32/96/100-103/A5/A9/A26
++ Documentation pictures 18/19, then Row 29 fixed (2/2); UI tour 24/24 after the
+canvas passes Ctrl P / Ctrl Shift P up. History: first full run (before WP2-5)
+245 passed / 99 failed with many not-ported requests; run 6 (all merged, before
+these fixes) 256/106.
 
 ## Packaging the Tauri build
 
