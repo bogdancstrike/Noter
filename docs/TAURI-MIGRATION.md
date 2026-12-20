@@ -115,7 +115,8 @@ Contents: [Architecture](#architecture) · [Inventory](#inventory) ·
   transport runs them on the view's side, only under Tauri:
   `BEFORE.saveFile/saveFileAs` add `html: toHtml(doc)`; `AFTER.openFile/
   openFiles` read `docText` (a note the Rust reader declines — plans,
-  values it cannot carry) with `fromHtml`. Criteria for a shim: pure
+  values it cannot carry) with `fromHtml`; work packages 2 and 3 add
+  theirs (listed in their sections). Criteria for a shim: pure
   function of the params, already in the view bundle (or cheap to add),
   no file system. The parity tests go through the same shims. A shim may
   later be replaced by a Rust port (the parity test stays the same).
@@ -146,10 +147,10 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | homeDirectory | index.ts:562 | `ROOT` if it exists, else `$HOME` | | 1 ✅ |
 | listDirectory | index.ts:560 | readdir + stat (in-app file dialogs), `localeCompare` | | 1 ✅ |
 | pickFolder | index.ts:558 | **Dlg** folder | | 1 ✅ |
-| openFile | index.ts:199 | **Dlg**, `readAny`: note / .md .canvas folder / docx… / plans; recent; **Win** title | note reader, formats | 1 ✅ notes; 3 the rest |
-| openFiles | index.ts:222 | as openFile, several | same | 1 ✅ notes; 3 the rest |
-| saveFile | index.ts:366 | writes note (`toHtml`) or MSPDI; recent; **Win** title | | 1 ✅ notes; 3 MSPDI |
-| saveFileAs | index.ts:378 | **Dlg** folder, as saveFile | | 1 ✅ notes; 3 MSPDI |
+| openFile | index.ts:199 | **Dlg**, `readAny`: note / .md .canvas folder / docx… / plans; recent; **Win** title | note reader, formats | 1 ✅ notes; 3 ✅ the rest |
+| openFiles | index.ts:222 | as openFile, several | same | 1 ✅ notes; 3 ✅ the rest |
+| saveFile | index.ts:366 | writes note (`toHtml`) or MSPDI; recent; **Win** title | | 1 ✅ notes; 3 ✅ MSPDI |
+| saveFileAs | index.ts:378 | **Dlg** folder, as saveFile | | 1 ✅ notes; 3 ✅ MSPDI |
 | takeOpenRequests | index.ts:490 | reads+empties `ROOT/open.queue`, argv files | | 1 ✅ |
 | setTitle | index.ts:568 | **Win** setTitle | | 1 ✅ |
 | windowFrame | index.ts:565 | `NOTER_FRAME`, `NOTER_E2E` | | 1 ✅ |
@@ -162,17 +163,17 @@ of) it, **AR** waits for a library refresh first (`afterRefresh`).
 | listPlugins | index.ts:597 | `ROOT/plugins/<id>/plugin.(m)js`, 2 MB cap | | 2 ✅ |
 | vaultCreate / vaultMove / vaultRename | vaultrpc.ts:121–147 | mkdir, empty note (`toHtml(emptyDoc)` → shim), rename (never overwrite) | | 2 ✅ |
 | vaultTrash | vaultrpc.ts:156 | `gio trash` (Tauri host: `wp2::vaultops::gio_trash`) | | 2 ✅ |
-| importFile | index.ts:249 | **Dlg**, embedded doc else `docFromHtml` (shim) | note reader | 3 |
-| openProject | index.ts:273 | **Dlg**, base64 drop to tmp, uv + Python + MPXJ (Java) | xlsx | 3 |
-| openDocument | index.ts:329 | base64 drop; soffice / catdoc / pdftotext | formats | 3 |
-| exportFile | index.ts:405 | **Dlg**; html/svg/json (shims), docx (`toDocx`), pdf (WeasyPrint via uv), mspdi/xlsx/csv, presets | zip, xlsx | 3 |
-| exportImage | index.ts:451 | **Dlg**; svg/png/html + optional .md | | 3 |
-| exportMarkdown / exportCanvas | vaultrpc.ts:68, 98 | **Dlg**; .md files + attachments / .canvas | | 3 |
-| readForImport | vaultrpc.ts:60 | note or Markdown/canvas/folder; recent | note, markdown, walk | 3 |
-| pickVaultSource | vaultrpc.ts:48 | **Dlg** filtered per kind | | 3 |
-| pickImage | index.ts:532 | **Dlg**, data URI, 12 MB cap | | 3 |
-| projectTools | index.ts:495 | `which java/uv`, `tools/mpp/.venv` | | 3 |
-| renderPlantUml | index.ts:493 | jar download (SHA-256) to `CACHE/tools`, `java … --pipe`, LRU, queue | | 3 |
+| importFile | index.ts:249 | **Dlg**, embedded doc else `docFromHtml` (shim) | note reader || 3 ✅ |
+| openProject | index.ts:273 | **Dlg**, base64 drop to tmp, uv + Python + MPXJ (Java) | xlsx || 3 ✅ |
+| openDocument | index.ts:329 | base64 drop; soffice / catdoc / pdftotext | formats || 3 ✅ |
+| exportFile | index.ts:405 | **Dlg**; html/svg/json (shims), docx (`toDocx`), pdf (WeasyPrint via uv), mspdi/xlsx/csv, presets | zip, xlsx || 3 ✅ |
+| exportImage | index.ts:451 | **Dlg**; svg/png/html + optional .md | || 3 ✅ |
+| exportMarkdown / exportCanvas | vaultrpc.ts:68, 98 | **Dlg**; .md files + attachments / .canvas | || 3 ✅ |
+| readForImport | vaultrpc.ts:60 | note or Markdown/canvas/folder; recent | note, markdown, walk || 3 ✅ |
+| pickVaultSource | vaultrpc.ts:48 | **Dlg** filtered per kind | || 3 ✅ |
+| pickImage | index.ts:532 | **Dlg**, data URI, 12 MB cap | || 3 ✅ |
+| projectTools | index.ts:495 | `which java/uv`, `tools/mpp/.venv` | || 3 ✅ |
+| renderPlantUml | index.ts:493 | jar download (SHA-256) to `CACHE/tools`, `java … --pipe`, LRU, queue | || 3 ✅ |
 | searchLibrary | index.ts:692 **AR** | library walk + read, `CACHE/index` shards | SearchStore, readers | 4 |
 | workspaceUpdate | workspacerpc.ts:36 | open notes' live copies (memory) | | 4 |
 | workspaceGraph / workspaceOccurrences / workspaceSearch | workspacerpc.ts **AR** | library + `shared/workspaceindex` | kb, SearchStore | 4 |
@@ -231,7 +232,7 @@ checks use it), it joins WP4.
 
 preferences read (Rust: `Backend::new` ✅) · open-queue watcher (WP5) ·
 library warm-up 1.5 s after start + debounced cache saves (WP4) ·
-appearance watcher (WP5) · PlantUML jar download on demand (WP3).
+appearance watcher (WP5) · PlantUML jar download on demand (WP3 ✅: a thread running `curl`).
 
 ### End-to-end harness (`scripts/e2e.ts`, `src/bun/e2e.ts`, `src/e2e/`)
 
@@ -265,13 +266,13 @@ needs 5; 7 needs 6.
 |---|---|---|---|
 | **1 ✅** Files, settings, recent, vault listing | the 15 above | — | `rpcparity.test.ts`: 20 cases, 280+ comparisons (answers, host calls, files) |
 | **2 ✅** Sessions, drafts, templates, plugins, vault ops, sample | openSample, drafts ×3, session ×4, templates ×4, listPlugins, vaultCreate/Move/Rename/Trash | WP1 | same harness; tmp+rename writes compared as files; `vaultCreate`'s empty note through a BEFORE shim (`toHtml(emptyDoc(name))`); `vaultTrash` through `Host::move_to_trash` (recorded) |
-| **3** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
+| **3 ✅** Open/import/export formats | openFile/openFiles other kinds, importFile, openDocument, openProject, readForImport, pickVaultSource, saveFile MSPDI, exportFile, exportImage, exportMarkdown, exportCanvas, pickImage, projectTools, renderPlantUml | WP1 | readers already in Rust (`importdocx/rtf/pdf/sheet`, `markdown`, `walk`): call them directly, keep the existing differential tests; renderers (`toSvg`, `toJson`, `toDocx`, Markdown/canvas writers, `docFromHtml`) as BEFORE/AFTER shims first, Rust later; child processes (soffice, catdoc, pdftotext, uv/WeasyPrint, uv/MPXJ, java) with `std::process::Command`, compared on fixtures where the tool is installed, skipped otherwise |
 | **4** Workspace index, search, replace | searchLibrary, workspaceUpdate, workspaceGraph, workspaceOccurrences, workspaceSearch, workspaceRelated, planReplaceInFiles, planRenameInFiles, replaceInFiles, undoReplace, lastReplace | WP1 | the index pieces are in Rust (`searchstore`, `kb`, `replace`, note index); port `bun/workspace.ts`/`library.ts` orchestration (walk, refresh, cache shards, `afterRefresh`) to a `Library` on `Backend` with its own thread; graph/occurrence computation (`shared/workspaceindex.ts`) ported or kept view-side over data from Rust (decide by size); parity on the existing `rpc.test.ts` library fixtures, results compared after sorting where order is unspecified |
 | **5** Shell: window, panels, desktop | confirmDiscard, reveal, openUrl, windowControl, windowResizeStart, windowSetFrame, setPageZoom, clipboardText, watchVault (+ `vaultChanged`); open-queue watcher, gsettings scheme watcher, `data-tauri-drag-region` for `NOTER_FRAME=app`, WM_CLASS/app id | WP1 | handlers through `Host` (RecordingHost in parity: same calls, same answers); the watchers with `notify`/a `gsettings monitor` child, tested in Rust; the real window checked with `scripts/tauri-smoke.sh` |
 | **6** E2E on Tauri | run `src/e2e` scenarios against `noter-tauri` | WP5 | keep the runner (Bun) and the in-page harness; in the app: `NOTER_E2E` → inject the bundle with `WebviewWindow::eval` on page load, relay `E2E {…}` lines to stdout, take acks on stdin (or a socket) and `eval("__e2eAck(…)")`; move X11 input (XTest) and ffmpeg shots into the runner process (they are X11-level, not in-app); the same scenarios must pass on both builds before the switch |
 | **7** Packaging | `.deb`/`install.sh` for the Tauri build | WP6 | `cargo tauri build` (or our script) into `/opt/noter`; wrapper keeps the queue for old launchers but relies on single instance; desktop entry `StartupWMClass=noter-tauri`; MIME unchanged; port `src/cli/noter.ts` to a `noter-tauri` subcommand (no Bun at run time); deps from `dpkg-shlibdeps` (libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 only if a tray is added) |
 
-Order: **1 (done) → 2 (done) ∥ 5 → 3 ∥ 4 → 6 → 7 → switch.**
+Order: **1 (done) → 2 (done) ∥ 5 → 3 (done) ∥ 4 → 6 → 7 → switch.**
 
 ### Work package 2 — done (Dec 2026)
 
@@ -340,6 +341,89 @@ Known differences, accepted:
   damaged (no tabs) in Rust; JavaScript would keep it. Paths and page ids
   never hold one.
 
+### Work package 3 — done (Dec 2026)
+
+12 requests in `native/src/rpc/wp3.rs` (handlers, documents, plans,
+exports), `wp3vault.rs` (Markdown, canvases, folders) and `wp3tools.rs`
+(the programs outside the app: LibreOffice, catdoc, pdftotext, uv +
+WeasyPrint, uv + MPXJ, Java + PlantUML), plus the other kinds of
+`openFile`/`openFiles` and MSPDI in `saveFile`/`saveFileAs` (files.rs
+hands them over); **coverage 44/65**. `src/bun/rpcparity.wp3.test.ts`
+(33 tests, 360+ comparisons); Rust tests in the three modules (14). In the
+real app: `scripts/tauri-check-wp3.sh` (below).
+
+How it is split:
+
+* **Opening: the readers in Rust, the note made by the view.** The Rust
+  readers that Bun already called through Node-API (`importdocx`,
+  `importrtf`, `importpdf`, `importsheet`, `markdown::import`, `walk`)
+  read the file; the answer carries a *recipe* (`build`: blocks + pictures,
+  text, task rows, a CSV plan, MS Project XML, an HTML page, or a vault
+  bundle) and `AFTER` makes the note with the same factories the Bun side
+  uses (`shared/importbuild.ts` `buildDoc`), so ids, defaults and plans
+  come out the same. A recipe that does not build is the open's failure,
+  worded by the very code that throws on the Bun side.
+* **Markdown, canvases and folders** are read by `shared/vaultread.ts`
+  (moved out of `bun/vault.ts`; the Bun side runs it over the disk,
+  `diskFs`). Rust gathers what that code will ask for (`VaultBundle`: the
+  walk, the pages the native reader reads whole, the texts it leaves to
+  the script, canvases, `stat`s, the embedded pictures as data URIs) and
+  the view reads the bundle (`bundleFs`). Each Markdown text is searched
+  for references generously (`![[…]]`, `![…](…)`, `<img src>`, both
+  decoded and not) and each is resolved as `findFile` does.
+* **Exports: rendered by the view, written by Rust.** `BEFORE.exportFile`
+  renders by format (`shared/exportrender.ts`: HTML, SVG, JSON, the page
+  to print — with and without comments, Rust picks by the setting —, Word
+  and Excel parts as zip entries, MS Project XML, CSV, presets);
+  `BEFORE.exportMarkdown` sends the vault's plan (`shared/vaultwrite.ts`
+  `planMarkdownVault`: mkdir / write / attachment steps) or one file's
+  text; `BEFORE.exportCanvas` the `.canvas` text. Rust picks the folder,
+  finds the free name, zips (`crate::zip`), prints the PDF and writes; the
+  doc itself is not sent (only its title). The MS Project XML is rendered
+  with a placeholder name that Rust replaces with the file's name.
+  `shared/docx.ts` and `shared/xlsx.ts` (moved from `bun/`) give zip
+  entries; `bun/docx.ts`/`bun/xlsx.ts` zip them as before.
+* **PlantUML**: Rust runs the jar (same command, 20 s timeout, LRU of
+  200, one render at a time), downloads it with `curl` on first use
+  (checked against the pinned SHA-256, a hand-written SHA-256 in Rust),
+  and `AFTER.renderPlantUml` sanitizes the SVG as the Bun side does.
+* **Programs**: the same command lines, timeouts (90 s LibreOffice, 30 s
+  catdoc, 60 s pdftotext, 20 s PlantUML) and messages; Bun's spawn errors
+  are reproduced (`Executable not found in $PATH: "x"`, `ENOENT: …
+  posix_spawn '…'`, code 143 for a stopped program). Tools are found
+  relative to the working folder as on the Bun side (`tools/pdf`,
+  `tools/mpp`, `../Resources/app/tools`, `build/tools`); WP7 must put
+  `tools/` where the Tauri build looks.
+* **Environment**: `Backend::env` holds variables over the process's for
+  the programs it runs (the parity tests set `NOTER_PLANTUML_JAR`;
+  `parity(seed, { env })`): Bun's own `process.env` changes never reach
+  the native module.
+* **Prediction**: where the Bun handler would throw before its side
+  effects (a canvas that is not JSON Canvas, MS Project XML that does not
+  parse, a folder with nothing to read), Rust predicts it and neither
+  remembers the file nor sets the title; the view still builds the recipe
+  so the message is the script's own.
+* **Real app**: `scripts/tauri-check-wp3.sh` starts the app with a `.docx`
+  and a `.md` on the command line (both open in tabs, remembered), exports
+  the note as PDF through the in-app name dialog (real WeasyPrint) and as
+  a Markdown vault through GTK's folder panel, and opens a folder of
+  Markdown through the same panel. The panels are answered with XTest
+  (`scripts/tauri-checks/xtype.py`, under Xvfb only): Enter in the
+  starting folder, or a folder's name typed — never a long path, which
+  races GTK's location completion.
+
+Known differences, accepted:
+
+* Inputs only the *script* readers take (a native reader's FALLBACK: a
+  workbook or PDF construct the Rust reader declines) answer "… could not
+  be read here: it holds something only the script reader takes in."
+  The Bun side reads them with its script reader.
+* Pictures embedded by a vault are shipped up to ~200 MB in all (the
+  script's budget is 150 MB on the pages it reads); a vault beyond that
+  shows its last pictures as missing.
+* PlantUML: an SVG that sanitizes to nothing is cached on the Rust side
+  (the answer is the same: no picture).
+
 ## Parity tests
 
 `test/helpers/rpcparity.ts` + `src/bun/rpcparity.test.ts` (the template).
@@ -363,7 +447,7 @@ await p.check("listVault", {}, { ignore: ["stamp"] });     // fields that legiti
 * Generate fixture bytes **once** outside `seed` (`toHtml` makes fresh
   ids each call). Use `utimes` for exact `mtime`s, or `ignoreMtime`.
 * The coverage test (last in the file) lists ported/total
-  (`RPC parity: 32/65 requests answered by the Rust back end`), fails if a
+  (`RPC parity: 44/65 requests answered by the Rust back end`), fails if a
   ported request was never checked, and checks every other request
   answers `notPorted`. A package with its own test file adds its own
   `expect(ported ⊆ checked)` for its names and lists them in `const COVERS =
