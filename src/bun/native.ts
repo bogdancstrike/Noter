@@ -146,23 +146,24 @@ export interface NativeFormats {
 /** The message of a native error that means "the script reader must answer this one" (js.rs FALLBACK). */
 export const NATIVE_FALLBACK = "\u0000noter-native-fallback";
 
-let loadedModule: Record<string, unknown> | null | undefined;
+// The same file the word table loads (require caches it: one module in memory).
+let rawModule: Record<string, unknown> | null | undefined;
 
 /** The native module itself, or null when it is missing, broken or turned off (NOTER_NATIVE=0). */
 export function native(): Record<string, unknown> | null {
-  if (loadedModule !== undefined) return loadedModule;
-  loadedModule = null;
-  if (process.env.NOTER_NATIVE === "0") return loadedModule;
+  if (rawModule !== undefined) return rawModule;
+  rawModule = null;
+  if (process.env.NOTER_NATIVE === "0") return rawModule;
   for (const path of nativeCandidates()) {
     if (!existsSync(path)) continue;
     try {
-      loadedModule = require(path) as Record<string, unknown>;
+      rawModule = require(path) as Record<string, unknown>;
       break;
     } catch {
       /* built for another system, or broken: try the next, else go without */
     }
   }
-  return loadedModule;
+  return rawModule;
 }
 
 /** One file-format function of the native module, or null when there is none (an older build, or no module). */
