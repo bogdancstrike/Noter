@@ -263,7 +263,7 @@ scenario("Screenshots: selection, knowledge graph and reveal", async (t) => {
   }
   await t.waitFor(() => all(".selbar__count")[0], 3000, "the selection bar");
   await snap(t, "flow-1-selection", 300);
-  await t.click(await t.waitFor(".selbar [data-action='analytics.knowledge-graph']", 2000));
+  await t.click(await t.waitFor(".selbar [data-action='graph.from-these']", 2000));
   const findBox = await t.waitFor(".graph__find", 8000);
   await sleep(2500);
   await snap(t, "flow-2-graph", 300);

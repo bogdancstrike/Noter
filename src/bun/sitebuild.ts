@@ -18,9 +18,8 @@
  * passed on as markup (`nativeNote`): diagrams (render.ts), sequence
  * diagrams (sequence.ts), project plans (gantt.ts, project.ts; drawn for
  * both orientations, as an embed on a landscape page draws it landscape),
- * canvases (canvas.ts), graph blocks (graphsvg.ts), analytics
- * (analyticsblock.ts), bases (bases.ts, a query over the note), and code
- * in a language with a grammar (the Lezer parsers of codelangs.ts).
+ * canvases (canvas.ts), graph blocks (graphsvg.ts), bases (bases.ts, a
+ * query over the note), and code in a language with a grammar (the Lezer parsers of codelangs.ts).
  * Everything else — text, lists, tables, quotes, covers, contents,
  * timelines, pictures, embeds, boards, the whole site around them — is
  * Rust. The graph page's picture (a force layout, `siteGraphSvg`) is drawn

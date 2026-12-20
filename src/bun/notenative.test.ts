@@ -151,6 +151,29 @@ describe("the native note reader", () => {
     expect(result.declined).toBe(3);
   });
 
+  maybe("drops an analytics block (a kind Noter no longer has) from an old note, alike", () => {
+    const old = {
+      version: 3,
+      title: "Old",
+      pages: [
+        {
+          id: "pgA",
+          title: "Stats",
+          blocks: [
+            { kind: "paragraph", id: "p1", html: "before" },
+            { kind: "analytics", id: "anl1", scope: "vault", section: "health", caption: "Health" },
+            { kind: "paragraph", id: "p2", html: "after" },
+          ],
+        },
+      ],
+    };
+    const text = asNoteText(old);
+    expect(tally([text, JSON.stringify(old)]).differences).toEqual([]);
+    const native = readNoteText(text)!;
+    expect(native.pages[0]!.blocks.map((block) => block.id)).toEqual(["p1", "p2"]);
+    expect(fromHtml(text)!.pages[0]!.blocks.map((block) => block.id)).toEqual(["p1", "p2"]);
+  });
+
   maybe("finds the document as the script's pattern does", () => {
     const doc = `{"title":"T","pages":[{"id":"pgA"}]}`;
     const texts = [

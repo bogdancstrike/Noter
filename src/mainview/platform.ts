@@ -278,7 +278,7 @@ function stillThere(ref: ItemRef): boolean {
   if (!hasNote(ref)) return true;
   const session = sessionFor(ref.note);
   if (ref.kind === "note") return !!session || !!ref.note.path;
-  // A page of a note that is only on disk (Analytics, the vault graph) is
+  // A page of a note that is only on disk (the vault graph) is
   // still real: the workspace index knows it, and the actions that take
   // vault refs work on it. Only an unsaved note that was closed is gone.
   if (!session) return !!ref.note.path;

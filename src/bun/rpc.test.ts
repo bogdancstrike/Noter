@@ -188,11 +188,7 @@ describe("workspace handlers", () => {
     expect(graph.edges.length).toBeGreaterThanOrEqual(2);
   });
 
-  test("stats, activity and page facts cover the library", () => {
-    const stats = workspaceHandlers.workspaceStats({ refs: [] });
-    expect(JSON.stringify(stats)).toContain("Target page");
-    const activity = workspaceHandlers.workspaceActivity({});
-    expect(activity.from).not.toBe("");
+  test("page facts cover the library", () => {
     const pages = workspaceHandlers.workspacePages({ refs: [] }).pages;
     expect(pages.map((page: { title: string }) => page.title)).toEqual(expect.arrayContaining(["Target page", "Other", "Links", "gamma"]));
     expect(workspaceHandlers.workspacePages({ refs: undefined as never }).pages.length).toBe(pages.length);

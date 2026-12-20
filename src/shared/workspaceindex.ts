@@ -17,9 +17,7 @@
  *   id (`PageLink.item`, see `shared/blockitems.ts`), so a card's
  *   `[[link]]` is a link of its page like any other, and knows its card;
  * - `[[links]]` in review comments count, on the block the thread is
- *   anchored to; `threads` counts the page's open and resolved threads;
- * - its word count (the words search indexes: `shared/search.ts`;
- *   comments are not the page's words);
+ *   anchored to;
  * - created and updated days (see "Dates" below).
  *
  * Link targets (`PageTarget`)
@@ -78,7 +76,7 @@ import type { GraphNode } from "./links";
 import { levelOf } from "./pagetree";
 import { plainText } from "./richtext";
 import { blockItems, featureName, featureNoun, withoutItems } from "./blockitems";
-import { docUnits, isCommentUnit, valueTexts, words as wordsOf, type SearchUnit } from "./search";
+import { docUnits, valueTexts, type SearchUnit } from "./search";
 import { pageTags, tagAncestors, tagParent } from "./tags";
 import type { Block, DocPage, GraphMode, NoterDoc, PageProperty } from "./types";
 
@@ -145,11 +143,8 @@ export interface PageEntry {
   links: PageLink[];
   mentions: PageLink[];
   embeds: PageLink[];
-  /** Review comment threads on the page (only those with a remark): still open, and resolved. */
-  threads: { open: number; resolved: number };
   /** Its boards, plans, diagrams and drawings (blocks with items: shared/blockitems.ts), for the graph's block nodes. */
   features: FeatureEntry[];
-  words: number;
   /** Local day, `YYYY-MM-DD`. */
   created?: string;
   updated?: string;
@@ -197,12 +192,6 @@ const pad = (value: number) => String(value).padStart(2, "0");
 export function dayOf(time: number): string {
   const date = new Date(time);
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/** The day after (or before, with -1) a `YYYY-MM-DD` day. */
-function shiftDay(day: string, by: number): string {
-  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
-  return dayOf(new Date(y, m - 1, d + by, 12).getTime());
 }
 
 /** A property value as a day, or null when it does not read as a date. */
@@ -373,11 +362,9 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
   const mtime = file?.mtime ?? Date.now();
   const fileDay = dayOf(mtime);
 
-  // Words per page, from the same units search indexes.
-  const wordCount = new Map<string, number>();
+  // The `[[…]]` texts per block, from the same units search indexes.
   const plainByBlock = new Map<string, string[]>();
   for (const unit of units ?? docUnits(doc)) {
-    if (!isCommentUnit(unit)) wordCount.set(unit.pageId, (wordCount.get(unit.pageId) ?? 0) + wordsOf(unit.text).length);
     if (unit.blockId && unit.text.includes("[[")) {
       const list = plainByBlock.get(unit.blockId) ?? [];
       list.push(unit.text);
@@ -413,9 +400,7 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
       links: [],
       mentions: [],
       embeds: [],
-      threads: threadCounts(page),
       features: [],
-      words: wordCount.get(page.id) ?? 0,
     };
     readBlocks(page, entry, path, pageOfBlock, plainByBlock, doc);
     datePage(entry, fileDay);
@@ -437,12 +422,6 @@ export function datePage(entry: PageEntry, fileDay: string): void {
   entry.createdFrom = created ? "property" : "file";
   entry.updated = updated ?? fileDay;
   entry.updatedFrom = updated ? "property" : "file";
-}
-
-function threadCounts(page: DocPage): { open: number; resolved: number } {
-  const out = { open: 0, resolved: 0 };
-  for (const thread of page.threads ?? []) if (thread.comments.length) out[thread.resolved ? "resolved" : "open"] += 1;
-  return out;
 }
 
 /** The links and mentions in `value`'s markup (`<a href>`) and `[[…]]` typed in its text, for one block (and item). */
@@ -1348,199 +1327,6 @@ export function workspaceGraph(source: readonly NoteEntry[] | Workspace, options
     tagCount: nodes.length - kept.length - blockCount,
     truncated,
   };
-}
-
-/* ------------------------------------------------------------------ *
- * Stats and activity
- * ------------------------------------------------------------------ */
-
-/** An inclusive day range, `YYYY-MM-DD`; either end may be left open. */
-export interface DayRange {
-  from?: string;
-  to?: string;
-}
-
-export interface WorkspaceStatsOptions extends DayRange {
-  /** What to count (see `scopePages`); empty: the whole workspace. */
-  refs: ItemRef[];
-  /** How many top tags and most linked pages to list. Default 10. */
-  top?: number;
-}
-
-export interface PageCount {
-  ref: ItemRef;
-  title: string;
-  noteTitle: string;
-  count: number;
-}
-
-export interface DayCount {
-  day: string;
-  created: number;
-  updated: number;
-}
-
-export interface WorkspaceStats {
-  counts: {
-    notes: number;
-    pages: number;
-    words: number;
-    /** Distinct page → page links and mentions out of the scope's pages. */
-    links: number;
-    /** Distinct tags on the scope's pages (as written; nested ones count once each). */
-    tags: number;
-    /** Pages in scope that no link or mention touches, anywhere in the workspace. */
-    orphans: number;
-    /** Links out of the scope's pages whose target was not found. */
-    unresolved: number;
-  };
-  topTags: { name: string; count: number }[];
-  /** By distinct pages linking to them from anywhere in the workspace. */
-  mostLinked: PageCount[];
-  /** Words of the pages created each day (by `created`), and the running total, within the range. */
-  wordsOverTime: { day: string; words: number; total: number }[];
-  /** Pages created and updated per day, within the range (days with none left out). */
-  perDay: DayCount[];
-  /** Where the dates came from: pages dated by a property, and by the file. */
-  dated: { property: number; file: number };
-}
-
-const inRange = (day: string | undefined, range: DayRange) => !!day && (!range.from || day >= range.from) && (!range.to || day <= range.to);
-
-/** Counts, top tags, the most linked pages and activity over time for a set of refs. */
-export function workspaceStats(source: readonly NoteEntry[] | Workspace, options: WorkspaceStatsOptions): WorkspaceStats {
-  const ws = asWorkspace(source);
-  const top = Math.max(1, options.top ?? 10);
-  const scope = options.refs.length ? scopePages(ws, options.refs) : compactOf(ws).ids;
-  const notes = new Set<NoteEntry>();
-  const tagCounts = new Map<string, { name: string; count: number }>();
-  let words = 0;
-  let orphans = 0;
-  let unresolved = 0;
-  const dated = { property: 0, file: 0 };
-  const sites: PageSite[] = [];
-  const siteNumbers: number[] = [];
-  const c = compactOf(ws);
-  const inScope = new Uint8Array(c.ids.length);
-  for (const id of scope) {
-    const site = ws.pages.get(id);
-    if (!site) continue;
-    const k = c.index.get(id)!;
-    inScope[k] = 1;
-    sites.push(site);
-    siteNumbers.push(k);
-    notes.add(site.entry);
-    words += site.page.words;
-    if (c.start[k + 1] === c.start[k]) orphans += 1;
-    dated[site.page.createdFrom === "property" ? "property" : "file"] += 1;
-    for (const tag of site.page.tags) {
-      const key = tag.toLowerCase();
-      const known = tagCounts.get(key) ?? { name: tag, count: 0 };
-      known.count += 1;
-      tagCounts.set(key, known);
-    }
-    // Counted when the workspace was built: its links that found no page.
-    unresolved += c.unresolved[k]!;
-  }
-  let links = 0;
-  for (let i = 0; i < c.from.length; i += 1) links += inScope[c.from[i]!]!;
-
-  const mostLinked = sites
-    .map((site, at) => ({ site, count: c.inbound[siteNumbers[at]!]! }))
-    .filter((item) => item.count > 0)
-    .sort((a, b) => b.count - a.count || a.site.order - b.site.order)
-    .slice(0, top)
-    .map(({ site, count }) => ({ ref: { kind: "page", note: site.entry.note, pageId: site.page.pageId } as ItemRef, title: site.page.title, noteTitle: site.entry.title, count }));
-
-  const perDay = new Map<string, DayCount>();
-  const wordsByDay = new Map<string, number>();
-  for (const { page } of sites) {
-    if (inRange(page.created, options)) {
-      const day = perDay.get(page.created!) ?? { day: page.created!, created: 0, updated: 0 };
-      day.created += 1;
-      perDay.set(page.created!, day);
-      wordsByDay.set(page.created!, (wordsByDay.get(page.created!) ?? 0) + page.words);
-    }
-    if (inRange(page.updated, options)) {
-      const day = perDay.get(page.updated!) ?? { day: page.updated!, created: 0, updated: 0 };
-      day.updated += 1;
-      perDay.set(page.updated!, day);
-    }
-  }
-  let total = 0;
-  const wordsOverTime = [...wordsByDay.keys()].sort().map((day) => {
-    total += wordsByDay.get(day)!;
-    return { day, words: wordsByDay.get(day)!, total };
-  });
-
-  return {
-    counts: { notes: notes.size, pages: sites.length, words, links, tags: tagCounts.size, orphans, unresolved },
-    topTags: [...tagCounts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, top),
-    mostLinked,
-    wordsOverTime,
-    perDay: [...perDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
-    dated,
-  };
-}
-
-export interface ActivityOptions extends DayRange {
-  /** Only these (see `scopePages`); left out or empty: the whole workspace. */
-  refs?: ItemRef[];
-}
-
-export interface WorkspaceActivity {
-  /** The days covered, inclusive. Empty strings when there is nothing to show. */
-  from: string;
-  to: string;
-  /** Every day from `from` to `to`, in order, zeros included: a calendar heatmap's cells. */
-  days: { day: string; created: number; updated: number; total: number }[];
-  /** The largest `total`, for the colour scale. */
-  max: number;
-}
-
-/** The most days a heatmap is given (ten years). */
-const MAX_DAYS = 3660;
-
-/**
- * Pages created and updated per day, every day of the range, for a
- * calendar heatmap. An open end of the range is the first (or last) day
- * any page has; the span is capped at ten years, counting back from `to`.
- */
-export function workspaceActivity(source: readonly NoteEntry[] | Workspace, options: ActivityOptions = {}): WorkspaceActivity {
-  const ws = asWorkspace(source);
-  const scope = options.refs?.length ? scopePages(ws, options.refs) : compactOf(ws).ids;
-  const counts = new Map<string, { created: number; updated: number }>();
-  let first = "";
-  let last = "";
-  for (const id of scope) {
-    const page = ws.pages.get(id)?.page;
-    if (!page) continue;
-    for (const [day, field] of [
-      [page.created, "created"],
-      [page.updated, "updated"],
-    ] as const) {
-      if (!day) continue;
-      const count = counts.get(day) ?? { created: 0, updated: 0 };
-      count[field] += 1;
-      counts.set(day, count);
-      if (!first || day < first) first = day;
-      if (!last || day > last) last = day;
-    }
-  }
-  const to = options.to ?? last;
-  let from = options.from ?? first;
-  if (!from || !to || from > to) return { from: "", to: "", days: [], max: 0 };
-  const floor = shiftDay(to, -(MAX_DAYS - 1));
-  if (from < floor) from = floor;
-  const days: WorkspaceActivity["days"] = [];
-  let max = 0;
-  for (let day = from; day <= to; day = shiftDay(day, 1)) {
-    const count = counts.get(day) ?? { created: 0, updated: 0 };
-    const total = count.created + count.updated;
-    max = Math.max(max, total);
-    days.push({ day, created: count.created, updated: count.updated, total });
-  }
-  return { from, to, days, max };
 }
 
 /* ------------------------------------------------------------------ *

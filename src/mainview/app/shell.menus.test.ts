@@ -786,7 +786,7 @@ describe("View", () => {
     studio.close();
   });
 
-  test("Theme, interface size, the sidebar, graphs, analytics, the palette and the sheets", async () => {
+  test("Theme, interface size, the sidebar, graphs, the palette and the sheets", async () => {
     const { changeSettings } = await import("../settings");
     const themes = openSub(openMenu("View"), "Theme");
     expect(labels(themes)).toEqual(["Light", "Dark", "System"]);
@@ -810,7 +810,7 @@ describe("View", () => {
     menuPath("View", "Show or hide the sidebar");
     menuPath("View", "Show or hide the sidebar");
     expect(hidden()).toBe(was);
-    for (const label of ["Graph view", "Local graph", "Analytics", "Command palette"]) {
+    for (const label of ["Graph view", "Local graph", "Command palette"]) {
       menuPath("View", label);
       await settle();
       key("Escape");

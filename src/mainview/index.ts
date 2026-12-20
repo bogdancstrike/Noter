@@ -117,8 +117,7 @@ import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
 import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
 import { startVaultWatch } from "./vaultwatch";
-import "./analyticsactions";
-import { openAnalytics } from "./analyticsview";
+import "./graphactions";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
 import { registerCommand, registerShellCommands } from "./commands";
@@ -541,7 +540,6 @@ function viewEntries(): MenuEntry[] {
     { separator: true },
     { label: "Graph view", shortcut: keyLabel("graph"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: false }) },
     { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: studioOpen() || plannerOpen(), run: () => openGraph({ local: true }) },
-    { label: "Analytics", run: () => openAnalytics() },
     { separator: true },
     { label: "Theme", hint: THEME_LABEL[themePreference()], submenu: themeEntries },
     { separator: true },

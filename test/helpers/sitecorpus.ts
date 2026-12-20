@@ -14,7 +14,7 @@
  *   notes of five pages each, linking to each other, mostly text with
  *   some code, tables, pictures and embeds.
  */
-import { analyticsBlock, baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, projectBlock, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../../src/shared/document";
+import { baseBlock, canvasBlock, code, contents, contentsEntry, cover, coverField, diagramBlock, divider, embedBlock, emptyDoc, graphBlock, heading, image, list, newPage, paragraph, projectBlock, quote, sequenceBlock, table, timeline, timelineBar, timelineRow } from "../../src/shared/document";
 import { emptyDiagram, makeNode } from "../../src/shared/diagram";
 import { addCard, boardBlock as newBoard } from "../../src/shared/kanban";
 import type { SiteNote } from "../../src/shared/sitebuilder";
@@ -131,7 +131,6 @@ export function everyKindNotes(): SiteNote[] {
     withId(canvasBlock(undefined, "A canvas", CLEAN_SVG), "cvCanvas"),
     withId(canvasBlock(undefined, ""), "cvEmpty"),
     withId(graphBlock(null, "links"), "grGraph"),
-    withId(analyticsBlock("note", "overview"), "anStats"),
     withId(baseBlock({ title: "All pages" }), "bsInline"),
   ];
   const chain = (n: number) => page(`pgChain${n}`, `Chain ${n}`, [{ ...embedBlock(`pgChain${n + 1}`), id: `emChain${n}` }, withId(paragraph(`chain ${n}`), `pChain${n}`)], 1);

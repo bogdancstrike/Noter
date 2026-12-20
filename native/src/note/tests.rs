@@ -100,7 +100,7 @@ fn indexed(text: &str, path: &str) -> Option<String> {
 }
 
 #[test]
-fn indexes_links_tags_headings_and_words() {
+fn indexes_links_tags_and_headings() {
     let text = r##"{"title":" T ","pages":[{"id":"pgA","title":"A","properties":[{"key":"Tags","value":["one","One"," two "]},{"key":"1","value":"x"},{"key":"b","value":2},{"key":"B","value":3}],"blocks":[{"kind":"paragraph","id":"p1","html":"hello <a href=\"#pgB\">B</a> <a href=\"#p2\">self</a> [[X|y]] #tag <span class=\"tag\">Chip x</span>"},{"kind":"heading","id":"h","level":2,"html":" <b>Head</b> "}]},{"id":"pgB","title":"","level":1,"blocks":[{"kind":"paragraph","id":"p2","html":"<a class=\"mention\" href=\"../o.md#pg9\">@O</a>"}]}]}"##;
     let json = indexed(text, "/v/d/n.noter.html").unwrap();
     // (The reader names an untitled page "Page 2", trims list values and keeps the first of two keys alike.)
@@ -110,7 +110,7 @@ fn indexes_links_tags_headings_and_words() {
     assert!(json.contains(r#""headings":[{"blockId":"h","text":"Head","level":2}]"#), "{json}");
     // A link to a block of another page goes to that page; a mention is filed apart.
     assert!(json.contains(r#""links":[{"to":{"kind":"page","pageId":"pgB"},"blockId":"p1","text":"B"},{"to":{"kind":"page","pageId":"pgB"},"blockId":"p1","text":"self"},{"to":{"kind":"wiki","page":"X"},"blockId":"p1","text":"[[X|y]]"}]"#), "{json}");
-    assert!(json.contains(r#""words":10},{"note":null,"pageId":"pgB","title":"Page 2","trail":["A"],"parentId":"pgA","level":1"#), "{json}");
+    assert!(json.contains(r#""features":[]},{"note":null,"pageId":"pgB","title":"Page 2","trail":["A"],"parentId":"pgA","level":1"#), "{json}");
     assert!(json.contains(r#""mentions":[{"to":{"kind":"file","path":"/v/o.md","pageId":"pg9"},"blockId":"p2","text":"@O"}]"#), "{json}");
 }
 

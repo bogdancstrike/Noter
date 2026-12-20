@@ -21,14 +21,7 @@
 import type { ItemRef, NoteKey } from "../shared/itemref";
 import type { WorkspaceOccurrence, WorkspaceSearchParams } from "../shared/types";
 import type { PageFact, TextHit } from "../shared/workspacequery";
-import type {
-  ActivityOptions,
-  WorkspaceActivity,
-  WorkspaceGraph,
-  WorkspaceGraphOptions,
-  WorkspaceStats,
-  WorkspaceStatsOptions,
-} from "../shared/workspaceindex";
+import type { WorkspaceGraph, WorkspaceGraphOptions } from "../shared/workspaceindex";
 import { allNotes, onNoteChange, rpc, type Session } from "./state";
 
 const PUSH_DELAY_MS = 600;
@@ -96,18 +89,6 @@ export async function workspaceGraph(options: WorkspaceGraphOptions): Promise<Wo
   return rpc.workspaceGraph(options);
 }
 
-/** Counts, top tags, the most linked pages and activity for a set of refs. */
-export async function workspaceStats(options: WorkspaceStatsOptions): Promise<WorkspaceStats> {
-  await flushWorkspace();
-  return rpc.workspaceStats(options);
-}
-
-/** Pages created and updated per day, every day of the range (a calendar heatmap). */
-export async function workspaceActivity(options: ActivityOptions = {}): Promise<WorkspaceActivity> {
-  await flushWorkspace();
-  return rpc.workspaceActivity(options);
-}
-
 /**
  * Where a page is linked, mentioned or embedded, across the workspace (or
  * inside `scope`), in reading order: each item names a note, page and
@@ -121,7 +102,7 @@ export async function workspaceOccurrences(
   return rpc.workspaceOccurrences({ target, ...options });
 }
 
-/** One flat record per page in scope (empty refs: every page), for Analytics and the health checks. */
+/** One flat record per page in scope (empty refs: every page), to find a page of a note on disk by its title. */
 export async function workspacePages(refs: ItemRef[]): Promise<PageFact[]> {
   await flushWorkspace();
   return (await rpc.workspacePages({ refs })).pages;

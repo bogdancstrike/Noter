@@ -12,7 +12,7 @@ import { addBlockNodes, indexedGraphData, type SimNode } from "./graphinput";
 import { addCard, boardBlock } from "./kanban";
 import { starterProject } from "./project";
 import { DOC_VERSION, type DocPage, type NoterDoc } from "./types";
-import { blockNodeId, buildWorkspace, indexNote, itemBacklinks, itemLinks, mentionPrefixes, occurrences, pageNodeId, workspaceGraph, workspaceStats } from "./workspaceindex";
+import { blockNodeId, buildWorkspace, indexNote, itemBacklinks, itemLinks, mentionPrefixes, occurrences, pageNodeId, workspaceGraph } from "./workspaceindex";
 
 const NOTE = { path: "/v/a.noter.html", noteId: "" };
 const OTHER_NOTE = { path: "/v/b.noter.html", noteId: "" };
@@ -147,7 +147,6 @@ describe("@mentions typed in plain fields", () => {
     const entry = indexNote(doc("A", [page]), NOTE);
     expect(entry.pages[0]!.mentions.length).toBe(1);
     expect(buildWorkspace([entry]).unresolved).toBe(0);
-    expect(workspaceStats([entry], { refs: [] }).counts.unresolved).toBe(0);
   });
 
   test("occurrences of a page mentioned in a card highlight the title as typed, and name the card", () => {

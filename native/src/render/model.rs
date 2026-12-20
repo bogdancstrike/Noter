@@ -243,7 +243,7 @@ pub enum Block {
         cards: Vec<KanbanCard>,
     },
     /// Drawn by TypeScript: diagrams, sequences, plans, canvases, graphs,
-    /// analytics, bases and highlighted code.
+    /// bases and highlighted code.
     Pre {
         #[serde(default)]
         id: String,

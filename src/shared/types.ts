@@ -5,15 +5,7 @@ import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
 import type { ItemRef, NoteKey } from "./itemref";
-import type {
-  ActivityOptions,
-  LinkOccurrence,
-  WorkspaceActivity,
-  WorkspaceGraph,
-  WorkspaceGraphOptions,
-  WorkspaceStats,
-  WorkspaceStatsOptions,
-} from "./workspaceindex";
+import type { LinkOccurrence, WorkspaceGraph, WorkspaceGraphOptions } from "./workspaceindex";
 import type { SavedPaneLayout } from "./panes";
 import type { PageFact, TextHit } from "./workspacequery";
 
@@ -756,7 +748,6 @@ export type BlockKind =
   | "base"
   | "canvas"
   | "graph"
-  | "analytics"
   | "board";
 
 export interface HeadingBlock {
@@ -1358,7 +1349,6 @@ export type Block =
   | BaseBlock
   | CanvasBlock
   | GraphBlock
-  | AnalyticsBlock
   | BoardBlock;
 
 /** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
@@ -1433,33 +1423,6 @@ export interface GraphBlock {
   id: string;
   pageIds: string[] | null;
   mode: GraphMode;
-  caption: string;
-}
-
-/** What an analytics block counts: the pages of the note it is in, or every note of the vault. */
-export type AnalyticsScope = "note" | "vault";
-
-/** Which part of the Analytics dashboard an analytics block shows. */
-export type AnalyticsSection = "overview" | "activity" | "health";
-
-export const ANALYTICS_SCOPES: AnalyticsScope[] = ["note", "vault"];
-export const ANALYTICS_SECTIONS: AnalyticsSection[] = ["overview", "activity", "health"];
-
-export const ANALYTICS_SCOPE_LABEL: Record<AnalyticsScope, string> = { note: "This note", vault: "Whole vault" };
-export const ANALYTICS_SECTION_LABEL: Record<AnalyticsSection, string> = { overview: "Overview", activity: "Activity", health: "Health" };
-
-/**
- * A piece of the Analytics dashboard in a page (mainview/analyticsblock.ts):
- * KPI tiles, the activity calendar or the health score. Like a graph
- * block it stores only the choice; the numbers are read live from the
- * workspace index, and the saved file prints a snapshot of the note's
- * own numbers (`shared/analyticsblock.ts`).
- */
-export interface AnalyticsBlock {
-  kind: "analytics";
-  id: string;
-  scope: AnalyticsScope;
-  section: AnalyticsSection;
   caption: string;
 }
 
@@ -2249,13 +2212,9 @@ export type AppRPC = {
       workspaceUpdate: { params: WorkspaceUpdateParams; response: { ok: boolean } };
       /** The graph across notes for a set of refs (empty: the whole workspace). */
       workspaceGraph: { params: WorkspaceGraphOptions; response: WorkspaceGraph };
-      /** Counts, top tags, most linked pages and activity for a set of refs. */
-      workspaceStats: { params: WorkspaceStatsOptions; response: WorkspaceStats };
-      /** Pages created and updated per day, every day of the range: a calendar heatmap. */
-      workspaceActivity: { params: ActivityOptions; response: WorkspaceActivity };
       /** Where a page is linked, mentioned or embedded across the workspace, for Reveal. */
       workspaceOccurrences: { params: WorkspaceOccurrencesParams; response: { occurrences: WorkspaceOccurrence[]; truncated: boolean } };
-      /** One flat record per page in scope (shared/workspacequery.ts), for Analytics and the health checks. */
+      /** One flat record per page in scope (shared/workspacequery.ts): titles of pages of notes on disk. */
       workspacePages: { params: { refs: ItemRef[] }; response: { pages: PageFact[] } };
       /** Pages whose text holds every word of a query, with a snippet: the graph's Find over page text. */
       workspaceSearch: { params: WorkspaceSearchParams; response: { hits: TextHit[]; truncated: boolean } };

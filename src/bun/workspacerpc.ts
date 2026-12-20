@@ -7,13 +7,13 @@
  * `FRESH_MS` so a burst of calls walks the disk once), then answers from
  * the cached, resolved workspace.
  */
-import { compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceActivity, workspaceGraph, workspaceStats, type NoteEntry } from "../shared/workspaceindex";
+import { compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceGraph, type NoteEntry } from "../shared/workspaceindex";
 import type {
   WorkspaceOccurrence,
   WorkspaceOccurrencesParams,
   WorkspaceUpdateParams,
 } from "../shared/types";
-import type { ActivityOptions, WorkspaceGraphOptions, WorkspaceStatsOptions } from "../shared/workspaceindex";
+import type { WorkspaceGraphOptions } from "../shared/workspaceindex";
 import { blockSnippet, pageFacts } from "../shared/workspacequery";
 import type { WorkspaceSearchParams } from "../shared/types";
 import type { ItemRef } from "../shared/itemref";
@@ -40,10 +40,6 @@ export const workspaceHandlers = {
   },
 
   workspaceGraph: (options: WorkspaceGraphOptions) => workspaceGraph(current(), options),
-
-  workspaceStats: (options: WorkspaceStatsOptions) => workspaceStats(current(), options),
-
-  workspaceActivity: (options: ActivityOptions) => workspaceActivity(current(), options),
 
   workspaceOccurrences: ({ target, scope, text = false, limit = DEFAULT_OCCURRENCES }: WorkspaceOccurrencesParams) => {
     const ws = current();

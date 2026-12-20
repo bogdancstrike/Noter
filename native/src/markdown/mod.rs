@@ -122,12 +122,7 @@ fn read_parts(source: &str, path: &str, units_in_json: bool) -> R<(String, Strin
     let page_id = new_id("pg");
     let properties = frontmatter::properties_of(data);
     let units = entry::page_units(page_title, &blocks);
-    let mut scratch = Vec::with_capacity(64);
-    let mut words = 0;
-    for unit in &units {
-        crate::each_word(&unit.text, &mut scratch, |_| words += 1);
-    }
-    let page = entry::page_entry(&page_id, page_title, &properties, &blocks, &units, words, path)?;
+    let page = entry::page_entry(&page_id, page_title, &properties, &blocks, &units, path)?;
     let note_title = match trim(title) {
         "" => match entry::stem_of(path) {
             stem if stem.is_empty() => "Untitled note".to_owned(),

@@ -717,7 +717,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       /* The workspace index */
       ...refreshingHandlers(
         workspaceHandlers,
-        ["workspaceGraph", "workspaceStats", "workspaceActivity", "workspaceOccurrences", "workspacePages", "workspaceSearch"],
+        ["workspaceGraph", "workspaceOccurrences", "workspacePages", "workspaceSearch"],
         FRESH_MS,
       ),
 

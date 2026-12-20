@@ -1318,7 +1318,7 @@ input[type="search"] {
   user-select: none;
 }
 
-/* A row in the one Selection (Ctrl or Shift click, `wirePick`): a backlink, a Find in notes result, an Analytics list row. docs/PLATFORM.md. */
+/* A row in the one Selection (Ctrl or Shift click, `wirePick`): a backlink, a Find in notes result. docs/PLATFORM.md. */
 .links__row.is-picked,
 .fin__row.is-picked,
 .an__pagelink.is-picked {
