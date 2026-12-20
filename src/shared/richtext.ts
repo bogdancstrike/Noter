@@ -190,7 +190,11 @@ export function commentAnchorId(attrs: string): string | null {
   return THREAD_ID.test(id) ? id : null;
 }
 
+const HTML_SPECIAL = /[&<>"]/;
+
 export function escapeHtml(value: string): string {
+  // Most text has nothing to escape: one scan instead of four replaces.
+  if (!HTML_SPECIAL.test(value)) return value;
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

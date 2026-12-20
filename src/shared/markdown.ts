@@ -1426,11 +1426,18 @@ export function parseInline(source: string): string {
       }
     }
 
-    out += escapeHtml(c);
-    i += 1;
+    // A run of characters none of the branches above react to is plain
+    // text: escaped as one piece, not a character at a time.
+    let end = i + 1;
+    while (end < src.length && !INLINE_SPECIAL.has(src[end]!)) end += 1;
+    out += escapeHtml(src.slice(i, end));
+    i = end;
   }
   return out;
 }
+
+/** Every character `parseInline` may treat as more than text. */
+const INLINE_SPECIAL = new Set(["\\", "\n", "`", "%", "[", "!", "<", "*", "_", "~", "=", "#", "&"]);
 
 const DELIMITERS: [string, string][] = [
   ["**", "b"],
