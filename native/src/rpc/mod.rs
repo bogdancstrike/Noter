@@ -25,6 +25,7 @@ pub mod jsfs;
 pub mod settings;
 pub mod shell;
 pub mod vault;
+pub mod wp3;
 pub mod watch;
 pub mod wp2;
 #[cfg(test)]
@@ -94,6 +95,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("windowFrame", files::window_frame),
     ("pickFolder", files::pick_folder),
     ("listVault", vault::list_vault),
+    ("importFile", wp3::import_file), ("openDocument", wp3::open_document), ("openProject", wp3::open_project), ("readForImport", wp3::read_for_import), ("pickVaultSource", wp3::pick_vault_source), ("pickImage", wp3::pick_image), ("projectTools", wp3::project_tools), ("renderPlantUml", wp3::render_plantuml), ("exportFile", wp3::export_file), ("exportImage", wp3::export_image), ("exportMarkdown", wp3::export_markdown), ("exportCanvas", wp3::export_canvas),
     ("confirmDiscard", shell::confirm_discard),
     ("reveal", shell::reveal),
     ("openUrl", shell::open_url),
@@ -118,6 +120,8 @@ pub struct Backend {
     pub host: Box<dyn Host>,
     /// ~/Noter/preferences.json as read at start, kept and written back (bun/files.ts).
     pub prefs: Mutex<files::Prefs>,
+    /// Environment variables over the process's for the programs it runs (wp3tools.rs): the parity tests' PATH, XDG_CACHE_HOME, NOTER_PLANTUML_JAR.
+    pub env: std::collections::HashMap<String, String>,
     /// The window's state and the watchers (work package 5).
     pub shell: shell::Shell,
 }
@@ -135,7 +139,7 @@ impl Backend {
         }
         let home = PathBuf::from(&config.home);
         let prefs = files::Prefs::read(&home, &config);
-        Backend { home, config, host, prefs: Mutex::new(prefs), shell: Default::default() }
+        Backend { home, config, host, prefs: Mutex::new(prefs), env: Default::default(), shell: Default::default() }
     }
 
     /// `~/Noter`.

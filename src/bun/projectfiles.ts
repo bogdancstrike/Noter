@@ -183,13 +183,8 @@ export async function openProject(path: string): Promise<NoterDoc> {
  * Writing
  * ------------------------------------------------------------------ */
 
-/** The plan a project export is about: the one named, else the first. */
-export function pickProject(doc: NoterDoc, blockId?: string): ProjectBlock {
-  const plans = doc.pages.flatMap((page) => page.blocks.filter((block): block is ProjectBlock => block.kind === "project"));
-  const found = plans.find((block) => block.id === blockId) ?? plans[0];
-  if (!found) throw new Error("This note has no project plan to write.");
-  return found;
-}
+export { pickProject } from "../shared/exportrender";
+import { pickProject } from "../shared/exportrender";
 
 export type ProjectFormat = "mspdi" | "xlsx" | "csv";
 

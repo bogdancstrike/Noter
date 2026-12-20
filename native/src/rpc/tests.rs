@@ -86,7 +86,7 @@ fn a_note_opens_saves_and_is_remembered() {
     assert_eq!(missing["message"], "ENOENT: no such file or directory, open '/no/such.noter.html'");
     std::fs::write(home.path("plain.html"), "<p>hi</p>").unwrap();
     assert_eq!(call(&b, "openFile", json!({ "path": home.path("plain.html") }))["message"], "plain.html does not carry a Noter document.");
-    assert!(matches!(b.dispatch("openFile", &json!({ "path": home.path("x.md") }).to_string()), Err(RpcError::NotPorted(_))));
+    assert_eq!(call(&b, "openFile", json!({ "path": home.path("x.md") }))["message"], format!("ENOENT: no such file or directory, open '{}'", home.path("x.md")));
 }
 
 #[test]
