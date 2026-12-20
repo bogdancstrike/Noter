@@ -487,6 +487,11 @@ body.sidebar-hidden #sidebar {
    Popup menus
    ------------------------------------------------------------------ */
 
+/* Stacking, one order for the whole app (lowest first): views and
+   overlays (graph 150, tiling 410, the palette 1000), dialogs (.backdrop
+   1100), floating helpers (hover cards, the format bar, autocomplete, the
+   date picker: 4000), menus (.pop 5000, their preview 5001), toasts
+   (6000). A menu is never under the view or the dialog it opened from. */
 .pop {
   position: fixed;
   min-width: 210px;
@@ -497,7 +502,7 @@ body.sidebar-hidden #sidebar {
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow);
   padding: var(--space-1);
-  z-index: 120;
+  z-index: 5000;
 }
 
 .pop button {
@@ -1595,7 +1600,7 @@ body.dragging .blk__gutter {
   border: 1px solid var(--line);
   border-radius: 7px;
   box-shadow: var(--shadow);
-  z-index: 130;
+  z-index: 4000;
 }
 
 .fmt__btn {
@@ -1726,6 +1731,30 @@ body.dragging .blk__gutter {
 
 .status__spacer {
   flex: 1;
+}
+
+/* A site served on localhost (knowledgebase.ts): a quiet pill; a click
+   lists the sites with Open, Copy the link and Stop. */
+.status__served {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 12px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status__served:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.status__served span {
+  display: inline-flex;
 }
 
 /* ------------------------------------------------------------------
@@ -2617,7 +2646,7 @@ input[type="range"]:focus-visible {
   background: var(--backdrop);
   display: grid;
   place-items: center;
-  z-index: 140;
+  z-index: 1100;
 }
 
 .modal {
@@ -2708,7 +2737,7 @@ input[type="range"]:focus-visible {
   bottom: 38px;
   display: grid;
   gap: 8px;
-  z-index: 150;
+  z-index: 6000;
 }
 
 .toast {

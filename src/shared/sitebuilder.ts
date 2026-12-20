@@ -40,6 +40,7 @@ import { pageMarkup } from "./blocks";
 import { CANVAS_PRINT_CSS } from "./canvas";
 import { codeTokenCss } from "./codehighlight";
 import { EXPORT_FONT_STACK, type ExportFont, type ExportPreset } from "./exportpresets";
+import { GRAPH_PALETTE, layoutGraph, layoutSvg, type GraphDataEdge, type GraphDataNode } from "./graphsvg";
 import { escapeHtml, plainText, richTextCss } from "./richtext";
 import type { DocPage, NoterDoc } from "./types";
 
@@ -66,6 +67,12 @@ export interface SiteOptions {
   /** A line under the title on the home page. */
   description?: string;
   builtAt?: Date;
+  /**
+   * A knowledge base: each page lists the pages that link to it ("Linked
+   * from"), and graph.html draws the pages and their links (each dot opens
+   * its page), linked from the home page and the top bar.
+   */
+  knowledgeBase?: boolean;
 }
 
 export interface SiteFile {
@@ -407,6 +414,7 @@ function layout(frame: Frame, at: string, title: string, main: string, nav: stri
 <input type="search" id="site-q" placeholder="Search (press /)" aria-label="Search the site" autocomplete="off" aria-controls="site-results" />
 <ul id="site-results" class="site-results" role="listbox" aria-label="Search results" hidden></ul>
 </div>
+${options.knowledgeBase ? `<a class="site-graph" href="${root}graph.html" title="The knowledge graph">Graph</a>` : ""}
 <button class="site-mode" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
 </header>
 <div class="site-body">
@@ -429,6 +437,51 @@ ${toc}
  * ------------------------------------------------------------------ */
 
 /** Builds the whole site. Notes with no pages are left out. */
+/** The links between a site's pages, by index in `order`: each page's sources, the edges, and how many. */
+function siteLinks(order: SiteNode[], bodies: string[]): { into: Map<number, Set<number>>; edges: [number, number][]; count: number } {
+  const byUrl = new Map(order.map((node, index) => [node.url, index]));
+  const into = new Map<number, Set<number>>();
+  const edges: [number, number][] = [];
+  const seen = new Set<string>();
+  bodies.forEach((body, from) => {
+    const base = `https://site.invalid/${order[from]!.url}`;
+    for (const match of body.matchAll(/href="([^"#?]+)(?:[#?][^"]*)?"/g)) {
+      let path: string;
+      try {
+        path = decodeURI(new URL(match[1]!.replace(/&amp;/g, "&"), base).pathname.slice(1));
+      } catch {
+        continue;
+      }
+      const to = byUrl.get(path);
+      if (to === undefined || to === from || seen.has(`${from}>${to}`)) continue;
+      seen.add(`${from}>${to}`);
+      edges.push([from, to]);
+      if (!into.has(to)) into.set(to, new Set());
+      into.get(to)!.add(from);
+    }
+  });
+  return { into, edges, count: edges.length };
+}
+
+/** The knowledge graph as SVG: one dot per page (coloured by its top section), its links between them. */
+function siteGraphSvg(order: SiteNode[], edges: [number, number][]): string {
+  const top = (node: SiteNode) => {
+    let at = node;
+    while (at.parent) at = at.parent;
+    return at;
+  };
+  const tops = [...new Set(order.map(top))];
+  const nodes: GraphDataNode[] = order.map((node, index) => ({
+    id: String(index),
+    kind: "page",
+    title: node.title,
+    color: GRAPH_PALETTE[tops.indexOf(top(node)) % GRAPH_PALETTE.length]!,
+  }));
+  const links: GraphDataEdge[] = edges.map(([from, to]) => ({ from: String(from), to: String(to), kind: "link" }));
+  const layout = layoutGraph({ mode: "links", nodes, edges: links, tree: null });
+  return layoutSvg(layout, { title: "Knowledge graph", href: (id) => order[Number(id)]!.url });
+}
+
 export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
   const frame: Frame = {
     options: { ...options, title: options.title.trim() || notes[0]?.title || "Documentation", theme: options.theme ?? "docs" },
@@ -443,17 +496,28 @@ export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
   const files: SiteFile[] = [];
   const index: { t: string; u: string; h: string[]; x: string }[] = [];
 
+  const bodies = order.map((node) => {
+    const own = byDoc.get(node.doc) ?? new Map<string, Target>();
+    return media.extract(rewriteLinks(contentOf(node), node, own, allMaps), node.url);
+  });
+  // A knowledge base: who links to whom, from the links the pages kept.
+  const links = frame.options.knowledgeBase ? siteLinks(order, bodies) : null;
+
   order.forEach((node, at) => {
     const trail = new Set(ancestorsOf(node));
     const nav = navTree(frame.tree, node, trail, node.url);
-    const own = byDoc.get(node.doc) ?? new Map<string, Target>();
-    let body = rewriteLinks(contentOf(node), node, own, allMaps);
-    body = media.extract(body, node.url);
+    const body = bodies[at]!;
     const empty = !node.page || !node.page.blocks.length;
+    const from = links ? [...(links.into.get(at) ?? [])].map((index) => order[index]!) : [];
     const main =
       crumbs(node, node.url, frame.options.title) +
       `<article class="site-content" id="top"><h1>${escapeHtml(node.title)}</h1>${body}` +
       (empty ? childList(node, node.url) : "") +
+      (from.length
+        ? `<aside class="site-backlinks" aria-label="Linked from"><h2>Linked from</h2><ul>${from
+            .map((other) => `<li><a href="${relativeUrl(node.url, other.url)}">${escapeHtml(other.title)}</a></li>`)
+            .join("")}</ul></aside>`
+        : "") +
       `</article>` +
       pager(order[at - 1] ?? null, order[at + 1] ?? null, node.url);
     files.push({ path: node.url, content: layout(frame, node.url, node.title, main, nav, tocList(node.headings)) });
@@ -474,9 +538,17 @@ export function buildSite(notes: SiteNote[], options: SiteOptions): BuiltSite {
     `<article class="site-content site-home" id="top"><h1>${escapeHtml(frame.options.title)}</h1>` +
     (frame.options.description ? `<p class="site-lede">${escapeHtml(frame.options.description)}</p>` : "") +
     (order.length ? `<p><a class="site-start" href="${order[0]!.url}">Start reading: ${escapeHtml(order[0]!.title)} →</a></p>` : `<p>Nothing to show yet.</p>`) +
+    (links && order.length ? `<p><a class="site-start" href="graph.html">The knowledge graph: ${order.length} page${order.length === 1 ? "" : "s"}, ${links.count} link${links.count === 1 ? "" : "s"} →</a></p>` : "") +
     (sections ? `<h2>Contents</h2><ul class="site-cards">${sections}</ul>` : "") +
     `</article>`;
   files.unshift({ path: "index.html", content: layout(frame, "index.html", frame.options.title, homeMain, homeNav, "") });
+  if (links) {
+    const graphMain =
+      `<article class="site-content site-graph-page" id="top"><h1>Knowledge graph</h1>` +
+      `<p class="site-lede">${order.length} page${order.length === 1 ? "" : "s"} and ${links.count} link${links.count === 1 ? "" : "s"} between them. Each dot opens its page.</p>` +
+      `<div class="site-graph-canvas">${siteGraphSvg(order, links.edges)}</div></article>`;
+    files.push({ path: "graph.html", content: layout(frame, "graph.html", "Knowledge graph", graphMain, navTree(frame.tree, null, new Set(), "graph.html"), "") });
+  }
 
   files.push({ path: "assets/site.css", content: siteCss(frame.options) });
   files.push({ path: "assets/site.js", content: SITE_JS });
@@ -553,6 +625,15 @@ a { color: var(--accent); }
 .site-results mark { background: var(--mark); color: inherit; }
 .site-results .site-none { padding: 8px 10px; color: var(--dim); }
 .site-menu, .site-mode { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; width: 34px; height: 34px; font-size: 16px; cursor: pointer; }
+.site-graph { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 14px; }
+.site-graph:hover { border-color: var(--accent); color: var(--accent); }
+.site-backlinks { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
+.site-backlinks h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+.site-backlinks ul { margin: 0; padding-left: 18px; }
+.site-graph-canvas { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 12px; }
+.site-graph-canvas svg { display: block; max-width: none; height: auto; }
+.site-graph-canvas .ngraph__node:hover circle { stroke: var(--accent); stroke-width: 3; }
+[data-theme="dark"] .site-graph-canvas .ngraph__label { fill: var(--ink); }
 .site-menu { display: none; }
 
 /* Three columns */

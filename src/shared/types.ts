@@ -1886,6 +1886,18 @@ export interface AppSettings {
   defaultPreset: string;
 }
 
+/** A site served on this machine (see `bun/siteserver.ts`). */
+export interface ServedSite {
+  id: string;
+  title: string;
+  /** http://127.0.0.1:<port>/ */
+  url: string;
+  /** When it started, in milliseconds since the epoch. */
+  started: number;
+  /** HTML pages it has. */
+  pages: number;
+}
+
 /** What publishing a static site did (see `bun/publish.ts`). */
 export interface PublishResult {
   cancelled: boolean;
@@ -2063,6 +2075,16 @@ export type AppRPC = {
         params: { files: SiteFile[]; folder?: string; overwrite?: boolean };
         response: PublishResult;
       };
+      /**
+       * Serves a built site on http://127.0.0.1:<a free port>/ until it is
+       * stopped or Noter quits (bun/siteserver.ts). With `id`, replaces that
+       * site's files; its pages open in a browser reload themselves.
+       */
+      serveSite: { params: { files: SiteFile[]; title: string; id?: string }; response: ServedSite };
+      /** Stops serving a site. */
+      stopServing: { params: { id: string }; response: { stopped: boolean } };
+      /** The sites being served. */
+      servedSites: { params: {}; response: { sites: ServedSite[] } };
       /**
        * A picture the view made of a plan: SVG as text, PNG as a data URI
        * (only the view can draw one). Written where the person chooses.

@@ -415,7 +415,7 @@ body:not(.sidebar-hidden) .side__rail {
 
 .pop-preview {
   position: fixed;
-  z-index: 121;
+  z-index: 5001;
   width: 320px;
   max-height: 360px;
   overflow: hidden;
@@ -1816,7 +1816,7 @@ body.window-resizing * {
  * ------------------------------------------------------------------ */
 .ac {
   position: fixed;
-  z-index: 130;
+  z-index: 4000;
   min-width: 220px;
   max-width: 380px;
   max-height: 300px;

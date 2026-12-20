@@ -358,6 +358,8 @@ const EDGE_STYLE: Record<GraphEdgeKind, string> = {
 export interface GraphSvgOptions {
   /** The picture's accessible name; a summary by default. */
   title?: string;
+  /** Where a page node links to; `#<page id>` by default (a site gives each page its URL). */
+  href?: (id: string) => string;
 }
 
 function plural(n: number, word: string): string {
@@ -404,8 +406,9 @@ export function layoutSvg(layout: GraphLayout, options: GraphSvgOptions = {}): s
       : `x="${node.x}" y="${round(node.y + node.r + FONT + 2)}" text-anchor="middle"`;
     if (node.kind === "page") {
       const id = escapeHtml(node.id);
+      const href = escapeHtml(options.href ? options.href(node.id) : `#${node.id}`);
       out.push(
-        `<a class="ngraph__node" href="#${id}" data-page="${id}"><title>${full}</title>` +
+        `<a class="ngraph__node" href="${href}" data-page="${id}"><title>${full}</title>` +
           `<circle cx="${node.x}" cy="${node.y}" r="${round(node.r)}" fill="${escapeHtml(node.color)}" stroke="#ffffff" stroke-width="1.5"/>` +
           `<text class="ngraph__label" ${labelAt} fill="${INK}">${text}</text></a>`,
       );

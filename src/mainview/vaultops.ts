@@ -23,6 +23,7 @@ import { docxRasters } from "./raster";
 import { ensureExportStyle, presetPicker, rememberPreset } from "./exportsettings";
 // Registers "Publish as a static site…" (an action) and the export commands.
 import "./publishactions";
+import "./knowledgebase";
 import type { ExportPreset } from "../shared/exportpresets";
 import { edit, file, paint, rpc, state } from "./state";
 

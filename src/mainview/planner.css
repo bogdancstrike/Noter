@@ -1515,7 +1515,7 @@ body.pl-dragging * {
 
 .dp {
   position: fixed;
-  z-index: 300;
+  z-index: 4000;
   width: 268px;
   padding: 10px;
   background: var(--raised);

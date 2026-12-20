@@ -82,6 +82,7 @@ import {
   DOCUMENT_FILE,
   log as logToBun,
 } from "./state";
+import { servedIndicator } from "./knowledgebase";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
 import { discardDialog, setPlannerHelp, mountPlanner, paintPlanner, plannerKey, setPlanPictureExport, setPlannerExport } from "./planner";
@@ -947,6 +948,7 @@ function paintStatus(): void {
   statusbar.append(
     h("span.status__file", { text: state.path ?? "Not saved yet" }),
     h("span.status__spacer"),
+    ...[servedIndicator()].filter((el): el is HTMLElement => !!el),
     h("span.status__hint", {
       text: plannerOpen()
         ? "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents"
