@@ -45,6 +45,9 @@ export default {
       // script below; without Rust it is missing and the app indexes in
       // script (electrobun logs that it could not copy it).
       "native/noter_native.node": "bun/noter_native.node",
+      // The graph's physics in WebAssembly (native/forcesim), built by the
+      // same preBuild script; without it the view runs the script physics.
+      "native/forcesim.wasm": "views/mainview/forcesim.wasm",
       "src/mainview/index.html": "views/mainview/index.html",
       "src/mainview/index.css": "views/mainview/index.css",
       "src/mainview/search.css": "views/mainview/search.css",

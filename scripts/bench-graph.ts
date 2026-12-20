@@ -161,7 +161,7 @@ async function benchSim(sizes: number[]): Promise<void> {
   let wasm: ((n: number, links: SimLink[]) => SimLike) | null = null;
   try {
     const mod = await import("../src/shared/forcesimwasm");
-    const ok = await mod.loadForceWasm();
+    const ok = await mod.loadForceWasm(await Bun.file(new URL("../native/forcesim.wasm", import.meta.url).pathname).arrayBuffer());
     if (ok) wasm = (n, links) => mod.makeForceSim(n, links, { seed: 1 }) as unknown as SimLike;
   } catch {
     /* not built yet */
@@ -174,7 +174,7 @@ async function benchSim(sizes: number[]): Promise<void> {
       const t0 = performance.now();
       const sim = make();
       const built = performance.now() - t0;
-      const ticks = n > 10000 ? 60 : 200;
+      const ticks = n > 50000 ? 20 : n > 10000 ? 60 : 200;
       const t1 = performance.now();
       for (let i = 0; i < ticks; i += 1) sim.tick();
       const per = (performance.now() - t1) / ticks;
@@ -207,6 +207,6 @@ if (import.meta.main) {
   if (all || args.includes("--index")) for (const n of sizesArg ?? [2000, 20000, 100000]) for (const engine of ["script", "native"] as const) await benchIndex(n, engine);
   if (all || args.includes("--sim")) {
     console.log("\nforce simulation");
-    await benchSim([500, 5000, 20000]);
+    await benchSim([500, 5000, 20000, 100000]);
   }
 }
