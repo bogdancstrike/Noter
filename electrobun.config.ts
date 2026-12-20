@@ -35,6 +35,12 @@ export default {
       },
       // The canvas page: Excalidraw (React) in a view of its own, shown in
       // an <iframe>, so none of it enters the main bundle. docs/CANVAS.md.
+      // The raster icon sets' pictures (6 MB of base64), a script of their
+      // own the main view loads the first time one is drawn
+      // (mainview/iconsets.ts, shared/iconraster.ts): −25 MB at start.
+      iconsets: {
+        entrypoint: "src/iconsets/index.ts",
+      },
       canvasview: {
         entrypoint: "src/canvasview/index.ts",
         splitting: true,

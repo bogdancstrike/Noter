@@ -75,20 +75,32 @@ function tree(pid: number): number[] {
   return out;
 }
 
-function memory(pid: number): { name: string; rss: number; pss: number }[] {
-  const out: { name: string; rss: number; pss: number }[] = [];
+type Memory = { name: string; rss: number; pss: number; uss: number };
+
+/**
+ * Each process's RSS, PSS and USS (its private pages: Private_Clean +
+ * Private_Dirty). PSS splits shared pages among every process mapping
+ * them, so other WebKit apps running beside the bench move it; USS does
+ * not, and is the figure to compare between builds.
+ */
+function memory(pid: number): Memory[] {
+  const out: Memory[] = [];
   for (const p of tree(pid)) {
     try {
       const name = readFileSync(`/proc/${p}/comm`, "utf8").trim();
       if (["xvfb-run", "Xvfb", "dbus-run-sessio", "dbus-daemon", "sh"].includes(name)) continue;
       const rss = Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${p}/status`, "utf8"))?.[1] ?? 0) / 1024;
       let pss = 0;
+      let uss = 0;
       try {
-        pss = Number(/Pss:\s+(\d+)/.exec(readFileSync(`/proc/${p}/smaps_rollup`, "utf8"))?.[1] ?? 0) / 1024;
+        const rollup = readFileSync(`/proc/${p}/smaps_rollup`, "utf8");
+        const kb = (field: string) => Number(new RegExp(`^${field}:\\s+(\\d+)`, "m").exec(rollup)?.[1] ?? 0);
+        pss = kb("Pss") / 1024;
+        uss = (kb("Private_Clean") + kb("Private_Dirty")) / 1024;
       } catch {
         /* not readable */
       }
-      out.push({ name, rss, pss });
+      out.push({ name, rss, pss, uss });
     } catch {
       /* gone */
     }
@@ -99,7 +111,9 @@ function memory(pid: number): { name: string; rss: number; pss: number }[] {
 const base = join(tmpdir(), `noter-startup-home-${process.pid}`);
 const extra = notes ? bulk(notes) : null;
 const steps = new Map<string, number[]>();
-let lastMemory: { name: string; rss: number; pss: number }[] = [];
+let lastMemory: Memory[] = [];
+/** Each warm run's memory, by process name, for the medians. */
+const memories: Memory[][] = [];
 rmSync(base, { recursive: true, force: true });
 mkdirSync(join(base, "Notes"), { recursive: true });
 const { writeDemoVault } = await import("./demo-vault");
@@ -160,6 +174,7 @@ for (let run = 0; run < runs; run += 1) {
   while (!ready && Date.now() < deadline) await Bun.sleep(50);
   await Bun.sleep(idle * 1000);
   lastMemory = memory(proc.pid);
+  if (run > 0 || runs === 1) memories.push(lastMemory);
   // setsid made the app's processes a group of their own: end all of them.
   for (const p of tree(proc.pid)) {
     try {
@@ -192,9 +207,16 @@ for (const [step, list] of steps) console.log(`  ${String(median(list)).padStart
 console.log(`\nmemory after ${idle} s idle (last run):`);
 let rss = 0;
 let pss = 0;
+let uss = 0;
 for (const m of lastMemory) {
-  console.log(`  ${m.name.padEnd(18)} RSS ${m.rss.toFixed(0).padStart(5)} MB   PSS ${m.pss.toFixed(0).padStart(5)} MB`);
+  console.log(`  ${m.name.padEnd(18)} RSS ${m.rss.toFixed(0).padStart(5)} MB   PSS ${m.pss.toFixed(0).padStart(5)} MB   USS ${m.uss.toFixed(0).padStart(5)} MB`);
   rss += m.rss;
   pss += m.pss;
+  uss += m.uss;
 }
-console.log(`  ${"total".padEnd(18)} RSS ${rss.toFixed(0).padStart(5)} MB   PSS ${pss.toFixed(0).padStart(5)} MB`);
+console.log(`  ${"total".padEnd(18)} RSS ${rss.toFixed(0).padStart(5)} MB   PSS ${pss.toFixed(0).padStart(5)} MB   USS ${uss.toFixed(0).padStart(5)} MB`);
+console.log(`\nmemory after ${idle} s idle, median of the warm starts:`);
+for (const name of [...new Set(memories.flat().map((m) => m.name))]) {
+  const of = (pick: (m: Memory) => number) => median(memories.map((list) => list.filter((m) => m.name === name).reduce((sum, m) => sum + pick(m), 0)));
+  console.log(`  ${name.padEnd(18)} RSS ${of((m) => m.rss).toFixed(0).padStart(5)} MB   PSS ${of((m) => m.pss).toFixed(0).padStart(5)} MB   USS ${of((m) => m.uss).toFixed(0).padStart(5)} MB`);
+}

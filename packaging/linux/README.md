@@ -1,9 +1,10 @@
 # Noter as a Debian/Ubuntu package
 
 Everything needed to turn this checkout into `build/noter_<version>_<arch>.deb`
-and install it system-wide. Nothing here is needed for development
-(`bun run dev`), and nothing in `src/` knows about it except the small
-read-only fallback described under [Read-only install](#read-only-install).
+and install it system-wide or per user. The package holds the Tauri app
+(`desktop/`): no Bun at run time, the whole back end in Rust. Nothing in `src/`
+knows about it except the small read-only fallback described under
+[Read-only install](#read-only-install).
 
 ## Quick start
 
@@ -17,25 +18,66 @@ Without root (per-user, under `~/.local`):
 
 ```bash
 ./install.sh --user                # build, then install or update in ~/.local
-./install.sh --user --skip-build   # reinstall the last build without rebuilding
+./install.sh --user --skip-build   # reinstall the last build without rebuilding (no Rust needed)
 ./install.sh --user --uninstall    # take it out again
 ```
 
-`--skip-build` works with every mode and reuses the last stable build.
+`--skip-build` works with every mode and reuses the last build.
+`--electrobun` builds and installs the old Electrobun app instead
+(`build/electrobun/noter_<version>_<arch>.deb`), until it is removed.
 
 Or by hand:
 
 ```bash
 packaging/linux/build-deb.sh                 # builds the app and the .deb
-packaging/linux/build-deb.sh --skip-build    # repackage the last stable build
+packaging/linux/build-deb.sh --skip-build    # repackage the last build
 sudo apt install ./build/noter_0.1.0_amd64.deb
 sudo apt remove noter
 ```
 
-Building needs `bun`, `dpkg-deb` and `tar`, plus `zstd` (or Bun unpacks the
-tarball itself). With `dpkg-shlibdeps` (package `dpkg-dev`) the Depends line is
-computed exactly; without it a hand-checked list is used. `ffmpeg` or Python
-with Pillow, if present, add the smaller icon sizes. No root is needed to build.
+Building needs Rust ([rustup.rs](https://rustup.rs); `cargo` on the `PATH` or in
+`~/.cargo/bin`), the WebKitGTK 4.1 development files
+(`libwebkit2gtk-4.1-dev`), `dpkg-deb`, and Bun as a build tool: it bundles the
+view pages and reads the resource list from `electrobun.config.ts` (both go with
+row 148). With `dpkg-shlibdeps` (package `dpkg-dev`) the Depends line is computed
+exactly; without it a hand-checked list is used. `ffmpeg` or Python with Pillow,
+if present, add the smaller icon sizes. No root is needed to build.
+
+## The Tauri package
+
+* Build: `bun scripts/build-views.ts`, then `cargo build --release --features
+  custom-protocol` in `desktop/`, in `build/tauri/target` (the e2e's dev build
+  in `desktop/target` is left alone). The pages are embedded in the binary.
+* Version: `<package.json version>+<UTC build time>` (e.g.
+  `0.1.0+20261220215810`), so apt takes every new build over the installed one,
+  the Electrobun `0.1.0` included; install.sh passes `--allow-downgrades` so
+  going back with `--electrobun` works too.
+* Layout: `/opt/noter/bin/noter-tauri`, and `/opt/noter/Resources/app/` with
+  `examples/` and `tools/{pdf,mpp}` (the `electrobun.config.ts` copies outside
+  `views/`, `bun/` and `cli/`), as in the Electrobun bundle, so
+  `../Resources/app/…` from `bin/` finds them.
+* The wrapper (`noter`) passes the files on the command line and the app's
+  single instance hands them to a window already open (the new process ends at
+  once); `NOTER_NO_LAUNCH=1` still only appends to `~/Noter/open.queue`, which
+  the app reads at start and watches while it runs. `noter generate|plugin|--help-cli`
+  run `noter-tauri --cli`. Without `bin/noter-tauri` in the prefix (an
+  Electrobun install) it starts `bin/launcher` as before.
+* Desktop entry: `StartupWMClass=Noter-tauri` (GTK names the window after the
+  program). `--electrobun` writes in the class from the entry's
+  `# Electrobun build` line instead. MIME types and icons unchanged.
+* Upgrading over an Electrobun install: apt (or install.sh --user, which
+  replaces `~/.local/opt/noter` whole) swaps the app tree; `~/Noter`
+  (preferences, session, drafts, templates, plugins, the open queue) is the
+  same folder for both builds and is not touched, so the open tabs, unsaved
+  drafts and settings carry over. Checked both ways in a throwaway HOME and
+  a scratch dpkg root (docs/TAURI-MIGRATION.md › Packaging).
+* Depends (dpkg-shlibdeps): libc6, libcairo2, libdbus-1-3, libgcc-s1,
+  libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64, libjavascriptcoregtk-4.1-0,
+  libsoup-3.0-0, libwebkit2gtk-4.1-0. No libayatana-appindicator3 (no tray), no
+  procps, no libstdc++.
+* Size (0.1.0, Dec 2026): **28.1 MB** `.deb`, 39 MB installed (one 38.5 MB
+  binary), against 73.9 MB and 179 MB for the Electrobun package (Bun alone is
+  107 MB of it).
 
 ## What goes where
 

@@ -1,0 +1,9 @@
+
+    // A label in the status bar, worked out again as the note changes (or
+    // api.ui.refreshStatus()); with run, it is a button.
+    api.registerStatusItem({
+      id: "pages",
+      text: () => api.document.doc().pages.length + " pages",
+      title: "Pages in this note",
+      run: () => api.ui.toast(api.document.doc().title || "Untitled note"),
+    });

@@ -1,0 +1,16 @@
+
+    // A section of the sidebar, under the explorer, that the plugin draws.
+    api.registerSidebarPanel({
+      id: "recent",
+      title: "Recent notes",
+      icon: "lucide:hash",
+      render({ el }) {
+        for (const path of api.workspace.recentFiles().slice(0, 5)) {
+          const row = document.createElement("button");
+          row.className = "btn btn--quiet";
+          row.textContent = path.split("/").pop() || path;
+          row.onclick = () => void api.workspace.openFile(path);
+          el.append(row);
+        }
+      },
+    });

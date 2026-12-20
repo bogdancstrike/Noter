@@ -6,10 +6,11 @@
 # (shared-mime-info defines it; Noter is offered in "Open with", never
 # made the default).
 # StartupWMClass is what ties the running window to this entry in the
-# dock (so it shows Icon=noter): Electrobun's GTK wrapper hardcodes the
-# window's WM_CLASS as "ElectrobunKitchenSink-dev", in every build and
-# channel. The window is X11 (XWayland) even on a Wayland session.
+# dock (so it shows Icon=noter): GTK names the Tauri window after the
+# program, WM_CLASS "noter-tauri", "Noter-tauri"; GNOME matches the class.
+# The window is X11 (XWayland) even on a Wayland session.
 # Check with `xprop WM_CLASS`, then click the Noter window.
+# Electrobun build (build-deb.sh --electrobun writes this in, until it is removed): StartupWMClass=ElectrobunKitchenSink-dev
 Version=1.0
 Type=Application
 Name=Noter
@@ -19,7 +20,7 @@ Exec=noter %F
 TryExec=noter
 Icon=noter
 Terminal=false
-StartupWMClass=ElectrobunKitchenSink-dev
+StartupWMClass=Noter-tauri
 Categories=Office;ProjectManagement;
 Keywords=notes;diagram;network;rack;gantt;project;mpp;
 MimeType=application/vnd.ms-project;application/x-mpx;application/x-noter-note;application/x-primavera-xer;application/x-projectlibre;application/x-ganttproject;text/markdown;

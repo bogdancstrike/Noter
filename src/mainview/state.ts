@@ -72,6 +72,7 @@ import { docFromHtml } from "../shared/import";
 import { looksLikeMspdi, projectFromMspdi } from "../shared/mspdi";
 import { blankProject, projectFromCsv, starterProject } from "../shared/project";
 import { fromHtml, normalizeDoc } from "../shared/serialize";
+import { snapshot, thaw } from "../shared/snapshot";
 import { toast } from "./dom";
 import { docxRasters } from "./raster";
 import { docForScope, fileStem, openingType, openRefusal, renderWith, savesBack, viewExtensions, writingType, type FileType, type WriteScope } from "./filetypes";
@@ -481,21 +482,25 @@ export function setPaintedHook(hook: () => void): void {
 /* ------------------------------------------------------------------ *
  * History
  *
- * Whole-document snapshots, diagrams included. Notes are small, and an
- * undo that always restores exactly what was on screen is worth more
- * than a clever diff.
+ * Whole-document snapshots, diagrams included: an undo always restores
+ * exactly what was on screen. Each snapshot shares with the one before
+ * it every page, block and string that did not change
+ * (shared/snapshot.ts), so a step of a 20 MB note costs what changed,
+ * not 20 MB; the snapshots are never changed, and an undo or redo puts
+ * back a copy of one (`thaw`).
  * ------------------------------------------------------------------ */
 
 const LIMIT = 120;
 
-function clone(doc: NoterDoc): NoterDoc {
-  return JSON.parse(JSON.stringify(doc)) as NoterDoc;
+/** The note as a snapshot, sharing what is unchanged with `near` (the snapshot it is likely closest to). */
+function clone(doc: NoterDoc, near?: NoterDoc): NoterDoc {
+  return snapshot(doc, near);
 }
 
 /** Records the state to come back to. Call once before a change. */
 export function begin(): void {
   const note = activeNote();
-  note.past.push(clone(note.doc));
+  note.past.push(clone(note.doc, note.past.at(-1)));
   if (note.past.length > LIMIT) note.past.shift();
   note.future.length = 0;
 }
@@ -593,16 +598,16 @@ export function undo(): void {
   const note = activeNote();
   const previous = note.past.pop();
   if (!previous) return;
-  note.future.push(clone(note.doc));
-  restore(previous);
+  note.future.push(clone(note.doc, previous));
+  restore(thaw(previous));
 }
 
 export function redo(): void {
   const note = activeNote();
   const next = note.future.pop();
   if (!next) return;
-  note.past.push(clone(note.doc));
-  restore(next);
+  note.past.push(clone(note.doc, next));
+  restore(thaw(next));
 }
 
 /* ------------------------------------------------------------------ *

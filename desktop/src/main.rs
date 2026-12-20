@@ -4,7 +4,9 @@
 //! See docs/TAURI-MIGRATION.md; the Electrobun app stays the shipped one
 //! until every request is ported.
 
+mod cli;
 mod devscript;
+mod e2e;
 mod host;
 mod shell;
 
@@ -30,14 +32,24 @@ async fn rpc(state: tauri::State<'_, AppState>, shell: tauri::State<'_, shell::S
     let backend = state.0.clone();
     let params = params.to_string();
     let answer = tauri::async_runtime::spawn_blocking(move || backend.dispatch(&method, &params)).await.map_err(|e| e.to_string())?;
-    let text = answer.map_err(|e| e.to_string())?;
+    let text = answer.map_err(|e| {
+        // Said once per request, so a test run can tell which scenario met which unported request (scripts/e2e.ts).
+        if matches!(e, noter_native::rpc::RpcError::NotPorted(_)) {
+            eprintln!("[rpc] {e}");
+        }
+        e.to_string()
+    })?;
     RawValue::from_string(text).map_err(|e| e.to_string())
 }
 
 /// The view's messages (`logToBun`).
 #[tauri::command]
-fn rpc_message(state: tauri::State<'_, AppState>, name: String, payload: Value) {
+fn rpc_message(app: tauri::AppHandle, state: tauri::State<'_, AppState>, name: String, payload: Value) {
     if name == "logToBun" {
+        // An end-to-end request (desktop/src/e2e.rs), not a view log.
+        if payload.get("msg").and_then(Value::as_str).is_some_and(|msg| e2e::handle_message(&app, msg)) {
+            return;
+        }
         if let Some(msg) = payload.get("msg").and_then(Value::as_str) {
             if std::env::var("NOTER_TIMING").as_deref() == Ok("1") || !msg.starts_with("STARTUP ") {
                 println!("[view] {msg}");
@@ -71,6 +83,11 @@ fn start_frame(app: &tauri::App) -> (f64, f64, Option<(f64, f64)>) {
 }
 
 fn main() {
+    // `noter-tauri --cli generate plugin …`: the command-line tools, no window (the `noter` wrapper's subcommands).
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--cli") {
+        cli::run(&args[2..]);
+    }
     // As bun/index.ts: the system draws the frame on Linux unless NOTER_FRAME=app (or a test run).
     let native_frame = std::env::var("NOTER_FRAME").as_deref() != Ok("app") && std::env::var_os("NOTER_E2E").is_none();
     tauri::Builder::default()
@@ -116,12 +133,15 @@ fn main() {
             if let Some(script) = devscript::script() {
                 window = window.initialization_script(&script);
             }
+            // A test run (NOTER_E2E): the scenario bundle goes in after each page load.
+            window = window.on_page_load(|window, payload| e2e::on_page_load(&window, payload.event()));
             let window = window.build()?;
             if maximized {
                 let _ = window.maximize();
             }
             // The open queue and the desktop's light/dark setting, watched while the app runs.
             shell::start_watchers(app.handle(), &backend);
+            e2e::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| shell::window_event(window, event))

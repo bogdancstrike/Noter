@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Desktop notes with diagrams: nodes, links, zones and icons, saved as standalone HTML with the document JSON embedded.",
   "scripts": {
+    "app": "bun scripts/build-views.ts && cd desktop && cargo run --release",
     "dev": "electrobun dev",
     "build": "electrobun build",
     "icons": "bun scripts/build-icons.ts",

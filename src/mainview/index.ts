@@ -1,6 +1,7 @@
 import { noteFocusBeforeMenu, sublimeEditEntries } from "./editmenu";
 import { BLOCK_LABEL, blockSummary, countBlocks, docWordCount, findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
+import { installRasterIcons } from "./iconsets";
 import { plainText } from "../shared/richtext";
 import {
   PAGE_ROLES,
@@ -109,7 +110,7 @@ import { defaultNoteChoice, docFor, templateGallery } from "./templategallery";
 import { closeSettings, openSettings, setSettingsHooks, settingsOpen } from "./settingsview";
 import { practiceNote } from "./docs/practice";
 import { closeDocs, docsOpen, openDocs, registerDocsCommands, setDocsHooks } from "./docsview";
-import { changeSettings, fontStamp, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings, settingsSaved } from "./settings";
+import { changeSettings, fontStamp, interfaceSize, loadSettings, NO_ZOOM, onSettingsChange, setInterfaceSize, settings, settingsSaved } from "./settings";
 import { applyCachedTheme, initTheme, setDesktopScheme, setThemePreference, themePreference } from "./theme";
 import { applyCachedLook, initLook } from "./personalize";
 import { applyCachedFontPruning, refreshFontPruning } from "./fontprune";
@@ -595,7 +596,7 @@ function themeEntries(): MenuEntry[] {
 
 /** Interface zoom by a step; 0 resets to 100%. */
 function zoomInterface(step: number): void {
-  const next = step === 0 ? 1 : Math.round((settings().uiZoom + step) * 100) / 100;
+  const next = step === 0 ? 1 : Math.round((interfaceSize() + step) * 100) / 100;
   void setInterfaceSize(next);
 }
 
@@ -2366,6 +2367,8 @@ setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 // The page turned dark or white: its drawings change colour with it (U20).
 onPageTone(() => paint("doc"));
+// The raster icon sets load on first use; what was drawn without them is drawn again.
+installRasterIcons(() => paint());
 
 // The shared services' app side (platform.ts): core actions, the palette's "Selection" group.
 installPlatform({ exportPages: (ids) => exportSubtreeDialog(ids) });

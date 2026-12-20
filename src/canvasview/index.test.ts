@@ -336,10 +336,13 @@ describe("the canvas view", () => {
 
     expect(press({ key: "S", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
     expect(press({ key: "Tab", metaKey: true }).defaultPrevented).toBe(true);
-    await until(() => posted.length === 2);
+    // The command palette and Go to page.
+    expect(press({ key: "P", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+    await until(() => posted.length === 3);
     expect(take()).toEqual([
       { type: "key", key: "S", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false },
       { type: "key", key: "Tab", ctrlKey: false, shiftKey: false, metaKey: true, altKey: false },
+      { type: "key", key: "P", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false },
     ]);
   });
 });

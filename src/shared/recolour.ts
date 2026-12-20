@@ -1,3 +1,4 @@
+import { PENDING_ART } from "./iconraster";
 import type { IconDef } from "./icons";
 
 /* ------------------------------------------------------------------ *
@@ -170,6 +171,8 @@ export function recolouredBody(icon: IconDef, colour: string, state?: string): s
   const key = `${icon.id}|${state ?? ""}|${colour.toLowerCase()}`;
   if (cache.has(key)) return cache.get(key)!;
   const body = (state && icon.states?.[state]) || icon.body;
+  // The pictures are still loading (shared/iconraster.ts): nothing to keep.
+  if (body === PENDING_ART) return null;
   let result: string | null;
   if (icon.render === "color") {
     result = recolourSvg(body, colour);

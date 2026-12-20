@@ -10,10 +10,9 @@
 
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
-  <img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-000000?logo=bun&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-native%20core-B7410E?logo=rust&logoColor=white">
-  <img alt="Electrobun" src="https://img.shields.io/badge/Electrobun-1.18-5A45FF">
-  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2%20(in%20progress)-24C8DB?logo=tauri&logoColor=white">
+  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-back%20end-B7410E?logo=rust&logoColor=white">
+  <img alt="Bun" src="https://img.shields.io/badge/Bun-build%20%26%20test%20tool-000000?logo=bun&logoColor=white">
   <img alt="WebKitGTK" src="https://img.shields.io/badge/WebKitGTK-webview-4A86CF?logo=webkit&logoColor=white">
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707">
   <img alt="Excalidraw" src="https://img.shields.io/badge/Excalidraw-0.18-6965DB">
@@ -140,21 +139,32 @@ Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
 ./install.sh --build-only        # only build build/noter_<version>_<arch>.deb
 ```
 
-The package installs the app in `/opt/noter`, a `noter` command, a menu
-entry, the icon and file associations (`.noter.html`, `.mpp`, `.mpt`,
-`.mpx`). Building needs `bun`, `dpkg-deb` and `tar`. Details:
+Noter is a [Tauri 2](https://tauri.app) app: the system WebKitGTK shows the
+pages, and the whole back end (files, the vault, search, formats, the
+knowledge graph) is Rust in the same process. Nothing runs on Bun once it is
+installed: the package is 28 MB (39 MB installed). It puts the app in
+`/opt/noter`, a `noter` command, a menu entry, the icon and file
+associations (`.noter.html`, `.mpp`, `.mpt`, `.mpx`), and replaces an
+earlier install (the Electrobun one included); `~/Noter` (settings, the
+session, drafts, templates, plugins) and your notes are kept as they are.
+
+Building needs Rust ([rustup.rs](https://rustup.rs)), the WebKitGTK 4.1
+development files (`sudo apt install libwebkit2gtk-4.1-dev build-essential`),
+`dpkg-deb`, and Bun, which is only the build and test tool: it bundles the
+view pages and runs the tests. Details:
 [`packaging/linux/README.md`](packaging/linux/README.md).
+`--electrobun` still builds the old Electrobun app, until it is removed.
 
 ### From source
 
 ```bash
 git clone https://github.com/bogdancstrike/Noter.git && cd Noter
 bun install
-bun run dev          # build and launch the app
+bun run app          # build the view pages and run the Tauri app (cargo run --release in desktop/)
 bun test             # the test suite
+bun run e2e --tauri  # the real-app scenarios against the Tauri app, under Xvfb
 bun run coverage     # coverage over all of src/ (docs/TESTING.md)
 bun run typecheck    # tsc --noEmit
-bun run build        # package into build/
 ```
 
 Optional helpers, each set up once (a built app does it itself on first use):
@@ -171,6 +181,9 @@ scripts/install-desktop.sh   # a checkout in the app menu; .mpp and .noter.html 
 noter generate plugin "My tools"            # installed app
 bun run noter generate plugin "My tools"    # source checkout
 ```
+
+The installed Tauri build answers these itself (`noter-tauri --cli`, no
+Bun), with the same files and output.
 
 The first run opens a sample note, so there is something to look at
 before there is anything to save.
@@ -828,6 +841,9 @@ noter generate plugin "My tools"            # installed app
 bun run noter generate plugin "My tools"    # source checkout
 ```
 
+The installed Tauri build answers these itself (`noter-tauri --cli`, no
+Bun), with the same files and output.
+
 This writes `~/Noter/plugins/my-tools/plugin.js` with example commands
 and a README. Run **Plugins: Reload**, type "My tools" in the palette,
 edit the file, reload again. `--kind block` (or `view`, `menu`,
@@ -1228,7 +1244,7 @@ view owns the open document and all editing, with no UI framework; the
 document crosses to the core only when something is written, so typing
 and dragging never wait on a round trip.
 
-The shell is moving from [Electrobun](https://electrobun.dev) (a Bun
+The shell has moved from [Electrobun](https://electrobun.dev) (a Bun
 process) to [**Tauri 2**](https://tauri.app). The window is the same
 webview in both, so the gain is the Bun process itself: one instance
 with one note open measured **190 MB under Tauri against 317 MB** under
@@ -1236,9 +1252,10 @@ Electrobun. Every request the window sends goes through one Rust entry
 point, `Backend::dispatch(method, params)` in `native/src/rpc/`, which
 both shells call, and each request is ported only once a parity test
 holds its answer, its dialogs and the files it writes to the TypeScript
-handler's on the same test vault. Electrobun stays what is built and
-installed until every feature passes under Tauri; then Bun goes away as a
-runtime dependency. Plan and progress:
+handler's on the same test vault. Every request is ported, and
+`./install.sh` builds and installs the Tauri app: Bun is no longer needed
+to run Noter, only to build and test it, and the Electrobun shell is
+being removed. Plan and progress:
 [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
 
 ```mermaid
@@ -1322,17 +1339,18 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 
 | Task | How |
 | --- | --- |
-| Run the app | `bun run dev` |
+| Run the app | `bun run app`: the view pages (`bun scripts/build-views.ts`) and the Tauri app (`cargo run --release` in `desktop/`); `bun run dev` still runs the old Electrobun build |
 | Tests | `bun test` (one by name: `bun test -t "name"`); the whole app runs in process under happy-dom ([TESTING.md](docs/TESTING.md)) |
 | Coverage | `bun run coverage`: lines and functions over all of `src/` ([TESTING.md](docs/TESTING.md#coverage)) |
-| End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
+| End-to-end tests | `bun run e2e --tauri`: scenarios in the real Tauri app under Xvfb (`bun run e2e` on the Electrobun build, until it goes) ([TESTING.md](docs/TESTING.md#end-to-end-tests), [TAURI-MIGRATION.md](docs/TAURI-MIGRATION.md#e2e-on-tauri)) |
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
 | The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs its Rust tests (`cargo test`) |
 | Time the folder walk and Replace | `bun scripts/bench-files.ts`: script against native on 20,000 and 100,000 files |
 | Time the file formats | `bun scripts/bench-formats.ts` (`--case docx`, `--impl ts\|native`): script against native on large generated files |
-| Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` ([details](packaging/linux/README.md)) |
+| Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` (the Tauri app; [details](packaging/linux/README.md)) |
+| The Tauri app | `desktop/` (its own cargo workspace): `cd desktop && cargo build --release` after `bun scripts/build-views.ts`; `cargo test` for its tests (the e2e bridge, the `noter` CLI) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |
 | Add a code language | One line in `src/shared/codelangs.ts`, or `api.registerLanguage` ([CODE-BLOCKS.md](docs/CODE-BLOCKS.md)) |
@@ -1374,8 +1392,9 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 **Share of the code in Rust:** 17,701 of 137,459 lines (12.9%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
 and counts tests too: by that measure Rust is 7.4% (the generated
-`src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
-`.gitattributes` so it no longer counts as TypeScript).
+`src/shared/icons.ts` and `src/shared/iconrasterdata.ts`, 7.8 MB of icon
+data, are marked as generated in `.gitattributes` so they no longer count
+as TypeScript).
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where

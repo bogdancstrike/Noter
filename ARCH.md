@@ -11,7 +11,7 @@ bun run build        # electrobun build — packages into build/
 bun test             # all tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
 bun run typecheck    # tsc --noEmit
-bun run icons        # regenerate src/shared/icons.ts (from samples/*.zip|pptx and topology-bench.zip; needs tools/pdf synced for Pillow)
+bun run icons        # regenerate src/shared/icons.ts and iconrasterdata.ts (from samples/*.zip|pptx and topology-bench.zip; needs tools/pdf synced for Pillow)
 bun run sample       # regenerate examples/sample.noter.html
 
 cd tools/pdf && uv sync       # the PDF exporter, once
@@ -488,7 +488,16 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
 - `src/shared/icons.ts` — 1538 icons inlined (ids are `set:name`, e.g.
   `lucide:router`, `iso:switch-core`, `cisco:l3-switch`, `classic:router`,
   `secadc:waf`), so a saved note needs
-  no network. Do not hand-edit: change the catalogues in
+  no network. The raster sets' pictures (`ciscopng`, `classic`: 6 MB of
+  base64) are written apart, to `src/shared/iconrasterdata.ts`: `icons.ts`
+  keeps their names, groups, view boxes and status names, and their `body`
+  and `states` are getters over that table (`shared/iconraster.ts`). Bun
+  (the back end, tests) reads the table at once; the window loads it as a
+  script of its own (`views/iconsets/index.js`, src/iconsets/) the first
+  time one of those icons is drawn, draws an empty group meanwhile and
+  repaints when it is in, and anything it writes out (a save or export under
+  Tauri, a picture export, Word rasters) waits for it first
+  (`rasterArtFor`). Do not hand-edit: change the catalogues in
   `scripts/build-icons.ts` and run `bun run icons`. It reports names it could
   not find and drops duplicate ids. The `iso` set is drawn in that script from
   an isometric box primitive plus a couple of glyph helpers — add a device there

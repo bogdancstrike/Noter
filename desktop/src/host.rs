@@ -40,6 +40,10 @@ pub fn filter_extensions(globs: &str) -> Vec<String> {
 
 impl Host for TauriHost {
     fn open_dialog(&self, options: &OpenDialog) -> Vec<String> {
+        // A test run answers panels from its script (desktop/src/e2e.rs); a GTK modal would stall it.
+        if let Some(paths) = crate::e2e::scripted_open(options) {
+            return paths;
+        }
         let mut dialog = self.app.dialog().file();
         if !options.starting_folder.is_empty() {
             dialog = dialog.set_directory(&options.starting_folder);
@@ -65,6 +69,9 @@ impl Host for TauriHost {
     }
 
     fn message_box(&self, options: &MessageBox) -> usize {
+        if let Some(button) = crate::e2e::scripted_message(options) {
+            return button;
+        }
         let text = if options.detail.is_empty() { options.message.clone() } else { format!("{}\n\n{}", options.message, options.detail) };
         let mut dialog = self.app.dialog().message(text).title(&options.title);
         if let Some(window) = self.window() {
@@ -148,7 +155,11 @@ impl Host for TauriHost {
         }
     }
     fn set_page_zoom(&self, zoom: f64) -> bool {
-        self.window().is_some_and(|window| window.set_zoom(zoom).is_ok())
+        let took = self.window().is_some_and(|window| window.set_zoom(zoom).is_ok());
+        if took {
+            crate::e2e::zoom_set(zoom);
+        }
+        took
     }
     fn open_external(&self, target: &str) -> bool {
         std::process::Command::new("xdg-open").arg(target).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()

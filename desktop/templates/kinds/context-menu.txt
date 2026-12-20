@@ -1,0 +1,12 @@
+
+    // Right-click entries: "editor" (in the text), "block", "page", "tab" or
+    // "pane" (a split pane's header). `when` decides if it is offered there.
+    api.registerContextMenuItem("editor", {
+      label: "Count the selected words",
+      when: (ctx) => ctx.selection.trim() !== "",
+      run: (ctx) => api.ui.toast(ctx.selection.trim().split(" ").filter(Boolean).length + " words"),
+    });
+    api.registerContextMenuItem(["block", "page"], {
+      label: "Copy its id",
+      run: (ctx) => void api.ui.copy(ctx.blockId || ctx.pageId || ""),
+    });

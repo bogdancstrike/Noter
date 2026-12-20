@@ -1,0 +1,6 @@
+
+    // A language: import a grammar and register it, e.g.
+    //   import { StreamLanguage } from "@codemirror/language";
+    //   import { tcl } from "@codemirror/legacy-modes/mode/tcl";
+    //   api.registerLanguage({ id: "tcl", label: "Tcl", extensions: [".tcl"],
+    //     load: () => StreamLanguage.define(tcl) });
