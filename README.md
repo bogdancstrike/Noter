@@ -1172,10 +1172,11 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
 | Knowledge-base content relations | 2026-12-20 | Counts each page's words in the notes' text already kept by Find in notes (only changed notes again, a batch at a time), weighs them (TF-IDF), finds related pages through an inverted index of key terms and unlinked mentions of titles, on every core |
 | Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
+| Folder import | 2026-12-20 | Reads the Markdown files of a folder being imported (File › Import folder) into pages on every core before the walk; files with pictures or embeds are read in script, against the vault's files |
 
-**Share of the code in Rust:** 20,309 of 145,118 lines (14.0%), tests and
+**Share of the code in Rust:** 20,444 of 145,875 lines (14.0%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 8.3% (the generated
+and counts tests too: by that measure Rust is 8.0% (Rust, TypeScript and CSS; the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
@@ -1461,6 +1462,56 @@ links a page; *before* is the code before this work):
 | 20,000 nodes | 17.5 | **12.0** |
 | 100,000 nodes | 167–295 | **121** |
 
+**Start-up, memory and the window**
+
+Measured in the real app with `bun scripts/bench-startup.ts` (the
+built app under Xvfb, the demo vault, median of 5 restarts; memory is
+each process's resident size after 10 s idle). *Ready* is when the view
+has painted the restored session.
+
+| Start-up | Before | Now |
+| --- | ---: | ---: |
+| First layout of the window | 416 ms | **63 ms** |
+| View ready (demo vault) | 1,236 ms | **679 ms** |
+| View ready, a 20 MB note open | 4,735 ms | **3,110 ms** |
+| Window process, a 20 MB note open | 1,716 MB | **615 MB** |
+| Bun process, a 20 MB note open | 598 MB | **494 MB** |
+| Window process, idle (demo vault) | 304 MB | **281 MB** |
+
+- **Fonts.** WebKitGTK looks up every family of a font stack through
+  fontconfig, the ones this machine lacks as slowly as the rest, before
+  the first layout. The window now drops from its stacks the families
+  it measured as missing (`src/mainview/fontprune.ts`; measured once in
+  idle time and kept until the font folders change), which draws the
+  same text to the pixel.
+- **Messages between the Bun process and the window.** Electrobun's
+  base64 made an array of one string per byte for every message; a
+  patch (`patches/electrobun@1.18.1.patch`) decodes and encodes in one
+  pass, 14 MB in 2–10 ms instead of 103 ms and a 772 MB spike.
+- **The window's scripts in ASCII.** WebKit keeps a script in two bytes
+  a character when one character is outside Latin-1; the build rewrites
+  them as ASCII escapes (`scripts/ascii-views.ts`, checked to parse to
+  the same syntax tree and values), 23 MB less in the window.
+
+**Folder import and Markdown export**
+
+Import reads the folder's Markdown files in Rust
+(`native/src/markdown/import.rs`, the workspace reader's parser giving
+whole pages), on every core, and gives the same pages as the script
+(`src/bun/vaultimport.native.test.ts`). Export stays in TypeScript: it
+was slow because of two algorithms (the page titles mapped again for
+every page; every character of the text looked at for escapes), now
+fixed. Measured with `bun scripts/bench-import.ts` (best of 3, each in a
+fresh process):
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Import a folder of 2,000 notes | 917 ms | **130 ms** (Rust) |
+| Import a folder of 20,000 notes | 4,595 ms, peak 1,288 MB | **1,032 ms**, peak 992 MB (Rust) |
+| Export 20,200 pages as a folder of Markdown | 30,523 ms, peak 2,122 MB | **1,510 ms** |
+| Export 20,200 pages as one Markdown file | 3,480 ms | **1,315 ms** |
+| Export 2,200 pages as a folder | 552 ms | **190 ms** |
+
 **What pages say: related pages and unlinked mentions**
 
 Measured with `bun scripts/bench-kbcontent.ts` (synthetic vaults: 3 pages
@@ -1494,6 +1545,8 @@ and kept until the vault changes.
 | `bun scripts/bench-index.ts [--notes N] [--source DIR]` | The index benchmark above, on a synthetic vault or your own folder |
 | `bun scripts/bench-files.ts [--files N] [--dir DIR]` | The folder walk and Replace benchmark above (20,000 and 100,000 files by default) |
 | `bun scripts/bench-graph.ts [--index\|--sim] [--notes 2000,100000] [--engine script\|native]` | The knowledge graph's benchmark above |
+| `bun scripts/bench-import.ts [--notes N]` | Folder import and Markdown export above (2,000 and 20,000 notes by default) |
+| `bun scripts/bench-startup.ts [--runs N] [--notes N] [--big MB] [--idle]` | Start-up and memory of the real app above (needs a build and `xvfb-run`) |
 | `bun scripts/bench-kbcontent.ts [--notes N --engine rust\|script]` | Related pages and unlinked mentions, above |
 | `NOTER_NATIVE_TIMING=1` | Also prints the phases of the Rust content relations (vectors, related, mentions) |
 

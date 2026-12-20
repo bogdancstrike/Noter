@@ -2224,7 +2224,7 @@ export type AppRPC = {
       windowControl: { params: { action: WindowAction }; response: { maximized: boolean } };
 
       /* Settings and appearance */
-      settings: { params: Record<string, never>; response: { settings: AppSettings; system: ColorScheme } };
+      settings: { params: Record<string, never>; response: { settings: AppSettings; system: ColorScheme; fontStamp?: string } };
       updateSettings: { params: Partial<AppSettings>; response: { settings: AppSettings } };
 
       /* Templates people saved (built-in ones live in the view) */
