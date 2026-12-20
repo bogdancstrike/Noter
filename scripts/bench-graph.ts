@@ -8,6 +8,7 @@
  *   bun scripts/bench-graph.ts                 everything
  *   bun scripts/bench-graph.ts --index         only the index queries
  *   bun scripts/bench-graph.ts --sim           only the physics
+ *   --notes 2000,100000   the vault sizes; --engine script|native   one link engine (memory is then its own)
  */
 import { buildWorkspace, compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceActivity, workspaceGraph, workspaceStats, type NoteEntry, type PageEntry, type PageLink } from "../src/shared/workspaceindex";
 import { ForceSim, type SimLink } from "../src/shared/forcesim";
@@ -204,7 +205,10 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const all = !args.includes("--index") && !args.includes("--sim");
   const sizesArg = args.includes("--notes") ? args[args.indexOf("--notes") + 1]!.split(",").map(Number) : null;
-  if (all || args.includes("--index")) for (const n of sizesArg ?? [2000, 20000, 100000]) for (const engine of ["script", "native"] as const) await benchIndex(n, engine);
+  if (all || args.includes("--index")) {
+    const engines = args.includes("--engine") ? [args[args.indexOf("--engine") + 1] as "script" | "native"] : (["script", "native"] as const);
+    for (const n of sizesArg ?? [2000, 20000, 100000]) for (const engine of engines) await benchIndex(n, engine);
+  }
   if (all || args.includes("--sim")) {
     console.log("\nforce simulation");
     await benchSim([500, 5000, 20000, 100000]);
