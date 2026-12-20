@@ -569,6 +569,9 @@ body.sidebar-hidden #sidebar {
 
 .pop__icon {
   display: inline-flex;
+  flex: none;
+  justify-content: center;
+  min-width: 16px;
   color: var(--text-dim);
 }
 
@@ -739,6 +742,16 @@ body.sidebar-hidden #sidebar {
 }
 .outline__row--dg {
   color: var(--accent);
+}
+/* A drawing sits one step in from the heading of its section. */
+.outline__row--in-h1 {
+  padding-left: 14px;
+}
+.outline__row--in-h2 {
+  padding-left: 24px;
+}
+.outline__row--in-h3 {
+  padding-left: 34px;
 }
 
 /* ------------------------------------------------------------------
@@ -922,8 +935,10 @@ body.sidebar-hidden #sidebar {
 }
 
 /* "Write, or press / for a block" is for a blank page only: an empty
-   line left on purpose among others stays empty. */
-.sheet__blocks > .blk:not(:only-child) .para.rt--empty::before {
+   line left on purpose among others stays empty. An empty quote (it
+   shares the paragraph's class) still says "Quote": without it a new
+   quote was a blank tinted bar. */
+.sheet__blocks > .blk:not(:only-child) .para.rt--empty:not(blockquote)::before {
   content: none;
 }
 
@@ -1008,7 +1023,7 @@ blockquote.rt {
 
 .list--todo .list__item {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -1023,7 +1038,9 @@ blockquote.rt {
   display: grid;
   place-items: center;
   cursor: default;
-  transform: translateY(2px);
+  /* Centred on the first line of the text, whatever the font size (a
+     baseline-aligned empty box sat a few pixels high). */
+  font: inherit; /* so 1lh is the text's line (see shell.css) */
   padding: 0;
 }
 
@@ -1088,7 +1105,8 @@ blockquote.rt {
   margin-left: 14px;
   overflow-x: auto;
   gap: 6px;
-  margin-top: 3px;
+  /* The same 8px under the block as every other block's toolbar. */
+  margin-top: 8px;
   opacity: 0;
   transition: opacity 0.1s ease;
 }
@@ -1598,6 +1616,23 @@ body.dragging .blk__gutter {
 .seq__text--name {
   flex: none;
   width: 130px;
+}
+
+/* The lists in a lifeline or a step (kind, from, to, arrow) sit in the
+   row at their own width and the fields' size, not one per line. */
+.seq__actor select,
+.seq__step select,
+.seq__guard select {
+  flex: none;
+  width: auto;
+  background-color: var(--paper);
+  border: 1px solid var(--ink-line);
+  color: var(--ink);
+  border-radius: var(--radius);
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 8px;
+  font-size: 12.5px;
 }
 
 .seq__fragment {
@@ -2339,7 +2374,10 @@ body.studio-dragging * {
   display: none;
 }
 
-.field > label {
+/* A field's caption: a <label>, or a plain first <span> where there is
+   no one control to point at (Output folder, Format). */
+.field > label,
+.field > span:first-child:not([class]) {
   font-size: 11px;
   color: var(--muted);
 }
@@ -2363,9 +2401,38 @@ select {
   width: 100%;
 }
 
+/* Tick boxes and radios keep their own size: the rule above stretched
+   them to 100% with min-width 0, so beside a word in a flex row (the
+   graph's Display › Filters) they shrank to nothing. Element-level, so
+   any component's own class rule still wins. */
+input:where([type="checkbox"], [type="radio"]) {
+  width: auto;
+  flex: none;
+  padding: 0;
+}
+
 textarea {
   resize: vertical;
   line-height: 1.4;
+}
+
+/* Every drop-down list drawn by the theme, not the engine: WebKitGTK
+   paints a grey 36px GTK button in either theme, taller than the fields
+   and buttons beside it. A small caret in the text's colour instead; the
+   list keeps the size its own padding and font give it, like a field.
+   (:root raises it over the per-component rules that set `background`.) */
+:root select:not([multiple]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 24px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 12px center,
+    right 7px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
 }
 
 input:focus,
@@ -2787,18 +2854,21 @@ input[type="range"]:focus-visible {
 
 /* Text fields in a dialog sit on their own surface (white in the light
    theme), the same height as its buttons. */
-.modal :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .switch), select, textarea) {
+.modal :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .switch), select, textarea),
+#settings-page select {
   background: var(--field-bg);
   border-radius: var(--radius-control);
 }
 
-.modal :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .switch), select) {
+.modal :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .switch), select),
+#settings-page select {
   min-height: var(--btn-h);
 }
 
 /* Selects drawn by the theme, not the engine (WebKitGTK paints a grey
    GTK button in either theme): the field's surface and a small caret. */
-.modal select:not([multiple]) {
+.modal select:not([multiple]),
+#settings-page select:not([multiple]) {
   -webkit-appearance: none;
   appearance: none;
   padding-right: 28px;
@@ -2824,7 +2894,8 @@ input[type="range"]:focus-visible {
   margin-bottom: var(--modal-gap);
 }
 
-.modal .field > label {
+.modal .field > label,
+.modal .field > span:first-child:not([class]) {
   font-size: var(--fs-sm);
   color: var(--text-dim);
 }
@@ -2962,8 +3033,15 @@ input[type="range"]:focus-visible {
   color: var(--ink);
 }
 
+/* A list or a colour in a block's toolbar (timeline marker, contents
+   depth, cover stripe, picture alignment): its own width, the toolbar's
+   size, never a line of its own. */
 .blk__bar select,
-.blk__bar input[type="color"] {
+.blk__bar input[type="color"],
+.dgm__bar select,
+.dgm__bar input[type="color"] {
+  width: auto;
+  flex: none;
   font: inherit;
   font-size: 12px;
   border: 1px solid var(--ink-line);
@@ -2971,6 +3049,13 @@ input[type="range"]:focus-visible {
   background: var(--page-sunk);
   color: var(--ink-dim);
   padding: 2px 4px;
+}
+
+.blk__bar input[type="color"],
+.dgm__bar input[type="color"],
+.gantt__span input[type="color"] {
+  width: 32px;
+  height: 24px;
 }
 
 .blk__hint,
@@ -3002,6 +3087,8 @@ input[type="range"]:focus-visible {
   letter-spacing: -0.02em;
   line-height: 1.2;
   margin: 22px 20px 6px;
+  /* Level with the subtitle's and the fields' text (their 8px padding and 1px border). */
+  padding: 0 9px;
   outline: none;
 }
 
@@ -3053,6 +3140,11 @@ input[type="range"]:focus-visible {
 .cover .blk__input:focus {
   background: var(--paper);
   border-color: var(--accent);
+}
+
+/* The cover's toolbar keeps the card's 20px inset, off its border. */
+.cover > .blk__bar {
+  margin: 12px 20px 0;
 }
 
 .cover__field .btn {
@@ -3198,15 +3290,19 @@ input[type="range"]:focus-visible {
   grid-column: 1;
 }
 
+/* The month names sit over the bars' columns: the head leaves the rows'
+   tool column (92px and its 6px gap) empty, so its 1fr is the bars'. */
 .gantt__head {
   display: flex;
   gap: 4px;
   align-items: center;
+  padding-right: calc(92px + 6px);
 }
 
 .gantt__corner {
   width: 150px;
   flex: none;
+  margin-right: 2px;
 }
 
 .gantt__col {
@@ -3401,6 +3497,14 @@ body.gantt-dragging--to * {
   gap: 4px;
   font-size: 12px;
   color: var(--ink-dim);
+}
+
+.gantt__span > span {
+  white-space: nowrap;
+}
+
+.gantt__span select {
+  width: auto;
 }
 
 .gantt__span select,
