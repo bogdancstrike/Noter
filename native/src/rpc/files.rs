@@ -129,7 +129,7 @@ pub fn clear_recent(b: &Backend, _: &Value) -> RpcResult {
 
 pub fn settings(b: &Backend, _: &Value) -> RpcResult {
     let prefs = b.prefs.lock().unwrap();
-    Ok(json!({ "settings": prefs.settings, "system": b.host.system_scheme() }))
+    Ok(json!({ "settings": prefs.settings, "system": b.host.system_scheme(), "fontStamp": super::shell::font_stamp(&b.config.home) }))
 }
 
 pub fn update_settings(b: &Backend, change: &Value) -> RpcResult {

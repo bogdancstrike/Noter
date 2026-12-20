@@ -123,3 +123,41 @@ test("only what the explorer lists counts: the app's own settings and session fi
   mkdirSync(join(root, "New folder"));
   expect(await told).toBe(true);
 });
+
+test("a folder with a dot in its name that goes is a change, as one made while watched", async () => {
+  const root = folder();
+  mkdirSync(join(root, "v1.2"));
+  expect(listable(root, "gone.v2")).toBe(false);
+  expect(listable(root, "gone.v2", new Set(["gone.v2"]))).toBe(true);
+  const { watch, next } = watcher();
+  watch.set([root], root);
+  let told = next();
+  rmSync(join(root, "v1.2"), { recursive: true });
+  expect(await told).toBe(true);
+  told = next();
+  mkdirSync(join(root, "made.later"));
+  expect(await told).toBe(true);
+  await Bun.sleep(100);
+  told = next();
+  rmSync(join(root, "made.later"), { recursive: true });
+  expect(await told).toBe(true);
+  // A file with the same kind of name still is not.
+  writeFileSync(join(root, "data.v3"), "x");
+  await Bun.sleep(100);
+  told = next(400);
+  rmSync(join(root, "data.v3"));
+  expect(await told).toBe(false);
+});
+
+test("a watched folder that is deleted lets its watch go", async () => {
+  const root = folder();
+  mkdirSync(join(root, "Old.notes"));
+  const { watch, next } = watcher();
+  expect(watch.set([root, join(root, "Old.notes")], root)).toBe(2);
+  const told = next();
+  rmSync(join(root, "Old.notes"), { recursive: true });
+  expect(await told).toBe(true);
+  await Bun.sleep(100);
+  expect(watch.folders()).toEqual([root]);
+  expect(watch.set([root, join(root, "Old.notes")], root)).toBe(1);
+});

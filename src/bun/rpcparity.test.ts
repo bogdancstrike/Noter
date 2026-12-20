@@ -17,6 +17,7 @@ import { emptyDoc, newPage, paragraph, projectBlock, projectDoc } from "../share
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { parity, rpcNative, type Parity } from "../../test/helpers/rpcparity";
+import { checkedElsewhere } from "../../test/helpers/rpcpackages";
 
 const available = rpcNative() !== null;
 const run = available ? test : test.skip;
@@ -253,7 +254,8 @@ describe("RPC parity: coverage", () => {
     const all = Object.keys(p.ts.handlers.requests).sort();
     const ported = rpcNative()!.rpcPorted().sort();
     for (const name of ported) expect(all).toContain(name);
-    expect(ported.filter((name) => !p.checked.has(name))).toEqual([]);
+    const elsewhere = checkedElsewhere();
+    expect(ported.filter((name) => !p.checked.has(name) && !elsewhere.has(name))).toEqual([]);
     for (const name of all.filter((name) => !ported.includes(name))) {
       const envelope = JSON.parse(p.rust.dispatch(name, "{}"));
       expect({ name, notPorted: envelope.notPorted }).toEqual({ name, notPorted: true });

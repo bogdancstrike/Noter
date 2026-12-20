@@ -23,7 +23,9 @@ pub mod files;
 pub mod host;
 pub mod jsfs;
 pub mod settings;
+pub mod shell;
 pub mod vault;
+pub mod watch;
 #[cfg(test)]
 mod tests;
 
@@ -91,6 +93,15 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("windowFrame", files::window_frame),
     ("pickFolder", files::pick_folder),
     ("listVault", vault::list_vault),
+    ("confirmDiscard", shell::confirm_discard),
+    ("reveal", shell::reveal),
+    ("openUrl", shell::open_url),
+    ("windowControl", shell::window_control),
+    ("windowResizeStart", shell::window_resize_start),
+    ("windowSetFrame", shell::window_set_frame),
+    ("setPageZoom", shell::set_page_zoom),
+    ("clipboardText", shell::clipboard_text),
+    ("watchVault", shell::watch_vault),
 ];
 
 /// The names of the requests this back end answers.
@@ -105,6 +116,8 @@ pub struct Backend {
     pub host: Box<dyn Host>,
     /// ~/Noter/preferences.json as read at start, kept and written back (bun/files.ts).
     pub prefs: Mutex<files::Prefs>,
+    /// The window's state and the watchers (work package 5).
+    pub shell: shell::Shell,
 }
 
 impl Backend {
@@ -120,7 +133,7 @@ impl Backend {
         }
         let home = PathBuf::from(&config.home);
         let prefs = files::Prefs::read(&home, &config);
-        Backend { home, config, host, prefs: Mutex::new(prefs) }
+        Backend { home, config, host, prefs: Mutex::new(prefs), shell: Default::default() }
     }
 
     /// `~/Noter`.
