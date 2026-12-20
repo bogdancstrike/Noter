@@ -151,12 +151,8 @@ impl Host for TauriHost {
         std::process::Command::new("xdg-open").arg(target).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
     }
     fn move_to_trash(&self, path: &str) -> Result<(), String> {
-        let out = std::process::Command::new("gio").args(["trash", "--", path]).output().map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        }
+        // `gio trash`, as the Bun process ran it, with its messages.
+        noter_native::rpc::wp2::vaultops::gio_trash(path)
     }
 }
 
