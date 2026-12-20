@@ -7,6 +7,7 @@
 #   ./install.sh --user             install for this user only, in ~/.local (no root)
 #   ./install.sh --user --uninstall remove that per-user install
 #   --skip-build                    reuse the last build instead of rebuilding
+#   --verbose                       show the whole build log (it goes to build/install.log otherwise)
 #   ./install.sh -h | --help        this help
 #
 # The package puts the app in /opt/noter, a `noter` command in /usr/bin,
@@ -19,9 +20,10 @@ set -eu
 repo="$(cd "$(dirname "$0")" && pwd)"
 mode=install
 user=0
+verbose=0
 build_args=""
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
 
 for arg in "$@"; do
   case "$arg" in
@@ -29,14 +31,82 @@ for arg in "$@"; do
     --uninstall) mode=uninstall ;;
     --user) user=1 ;;
     --skip-build) build_args="--skip-build" ;;
+    --verbose) verbose=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "install.sh: unknown option: $arg" >&2; echo >&2; usage >&2; exit 2 ;;
   esac
 done
 
-# Headings in bold on a terminal, plain when piped to a file.
-if [ -t 1 ]; then bold="$(printf '\033[1m')" plain="$(printf '\033[0m')"; else bold="" plain=""; fi
+# ---------------------------------------------------------------- the look
+# Colours, symbols and a spinner on a terminal; plain lines when piped to
+# a file or with NO_COLOR set.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  esc="$(printf '\033')"
+  bold="$esc[1m" dim="$esc[2m" plain="$esc[0m"
+  accent="$esc[38;5;209m" green="$esc[32m" red="$esc[31m" yellow="$esc[33m"
+  fancy=1
+else
+  bold="" dim="" plain="" accent="" green="" red="" yellow=""
+  fancy=0
+fi
+step_no=0
+step_total=1
+
+banner() {
+  printf '\n'
+  printf '  %s╭─────────────────────────────────────────────╮%s\n' "$accent" "$plain"
+  printf '  %s│%s  %s◆ N O T E R%s                                %s│%s\n' "$accent" "$plain" "$bold" "$plain" "$accent" "$plain"
+  printf '  %s│%s  %snotes · diagrams · plans · knowledge base%s  %s│%s\n' "$accent" "$plain" "$dim" "$plain" "$accent" "$plain"
+  printf '  %s╰─────────────────────────────────────────────╯%s\n' "$accent" "$plain"
+}
+# A numbered step: "[2/3] Installing into ~/.local".
+step() {
+  step_no=$((step_no + 1))
+  printf '\n%s[%s/%s]%s %s%s%s\n' "$accent" "$step_no" "$step_total" "$plain" "$bold" "$*" "$plain"
+}
+ok() { printf '  %s✓%s %s\n' "$green" "$plain" "$*"; }
+note() { printf '  %s•%s %s\n' "$dim" "$plain" "$*"; }
+warn() { printf '  %s!%s %s\n' "$yellow" "$plain" "$*"; }
+fail() { printf '  %s✗%s %s\n' "$red" "$plain" "$*" >&2; }
+# A heading for the plain flows (uninstall, the system package).
 say() { printf '\n%s%s%s\n' "$bold" "$*" "$plain"; }
+
+# Runs a long command with a spinner and the time it took, its output in
+# build/install.log (shown in full with --verbose or when not on a
+# terminal); on failure, the end of the log.
+run_quiet() {
+  label="$1"
+  shift
+  if [ "$verbose" -eq 1 ] || [ "$fancy" -eq 0 ]; then
+    "$@"
+    return
+  fi
+  log="$repo/build/install.log"
+  mkdir -p "$repo/build"
+  : >"$log"
+  started="$(date +%s)"
+  "$@" >>"$log" 2>&1 &
+  pid=$!
+  i=0
+  while kill -0 "$pid" 2>/dev/null; do
+    case $((i % 10)) in
+      0) frame="⠋" ;; 1) frame="⠙" ;; 2) frame="⠹" ;; 3) frame="⠸" ;; 4) frame="⠼" ;;
+      5) frame="⠴" ;; 6) frame="⠦" ;; 7) frame="⠧" ;; 8) frame="⠇" ;; *) frame="⠏" ;;
+    esac
+    i=$((i + 1))
+    printf '\r  %s%s%s %s %s%ss%s ' "$accent" "$frame" "$plain" "$label" "$dim" "$(($(date +%s) - started))" "$plain"
+    sleep 0.1
+  done
+  if wait "$pid"; then status=0; else status=$?; fi
+  printf '\r%s[K' "$esc"
+  if [ "$status" -eq 0 ]; then
+    ok "$label ${dim}($(($(date +%s) - started))s)${plain}"
+  else
+    fail "$label failed. The end of $log:"
+    tail -n 30 "$log" >&2
+    exit "$status"
+  fi
+}
 
 # ---------------------------------------------------------------- per-user install
 # Everything under ~/.local, nothing needs root. Only these paths are ever
@@ -105,7 +175,7 @@ user_install() {
     exit 1
   fi
 
-  say "Installing Noter $version into ~/.local"
+  step "Installing Noter $version into ~/.local"
   # Replace the previous app tree, and only that. A running Noter keeps
   # the files it has open (Linux unlinks them, it does not pull them away),
   # so it carries on, and the new version takes over at its next start.
@@ -131,22 +201,27 @@ user_install() {
   cp "$stage/usr/share/mime/packages/noter.xml" "$user_mime/packages/noter.xml"
   cp -R "$stage/usr/share/icons/hicolor/." "$user_icons/"
 
+  ok "the app in ${dim}$user_app${plain}"
+  ok "the ${bold}noter${plain} command in ${dim}$user_bin${plain}"
+
+  step "Adding Noter to the desktop"
   refresh_user_caches
   rm -rf "$stage"
+  ok "the applications menu"
+  ok ".noter.html, .mpp, .mpt and .mpx files open in Noter"
 
-  say "Noter $version is installed in ~/.local."
-  echo "App:      $user_app"
-  echo "Command:  $user_bin"
-  echo "Menu:     $user_desktop"
+  printf '\n  %s╭─ Noter %s is installed ───────────────────────╮%s\n' "$green" "$version" "$plain"
+  printf '  %s│%s  Start it from the applications menu, or run %snoter%s\n' "$green" "$plain" "$bold" "$plain"
+  printf '  %s╰───────────────────────────────────────────────────╯%s\n' "$green" "$plain"
   case ":$PATH:" in
     *":$local_root/bin:"*) ;;
-    *) echo "Note: ~/.local/bin is not on your PATH; the menu entry works regardless." ;;
+    *) warn "~/.local/bin is not on your PATH; the menu entry works regardless." ;;
   esac
   if noter_running; then
-    echo "Noter is running: the new version applies the next time you start it."
+    warn "Noter is running: the new version applies the next time you start it."
   fi
   if ! command -v uv >/dev/null 2>&1; then
-    echo "Optional: .mpp files and PDF export need uv:  curl -LsSf https://astral.sh/uv/install.sh | sh"
+    note "Optional: .mpp files and PDF export need uv:  curl -LsSf https://astral.sh/uv/install.sh | sh"
   fi
   exit 0
 }
@@ -182,26 +257,37 @@ if ! command -v bun >/dev/null 2>&1; then
   exit 1
 fi
 
-say "Building the Noter package"
+banner
+if [ "$user" -eq 1 ]; then step_total=3; elif [ "$mode" = build ]; then step_total=1; else step_total=2; fi
+step "Building the Noter package"
 # shellcheck disable=SC2086  # empty, or the one flag
-"$repo/packaging/linux/build-deb.sh" $build_args
+if [ -n "$build_args" ]; then
+  run_quiet "Packaging the last build" "$repo/packaging/linux/build-deb.sh" $build_args
+else
+  run_quiet "Building (Bun, the Rust indexer, the app bundle, the .deb)" "$repo/packaging/linux/build-deb.sh"
+fi
 
 version="$(cd "$repo" && bun -e 'console.log(require("./package.json").version)')"
 arch="$(dpkg --print-architecture)"
 deb="$repo/build/noter_${version}_${arch}.deb"
-[ -f "$deb" ] || { echo "install.sh: expected $deb, but it is not there." >&2; exit 1; }
+[ -f "$deb" ] || { fail "expected $deb, but it is not there."; exit 1; }
+if dpkg-deb -c "$deb" 2>/dev/null | grep -q "noter_native.node"; then
+  ok "the Rust search indexer is in (native/)"
+else
+  warn "no Rust toolchain: the app indexes in script (same results, slower). https://rustup.rs"
+fi
 
 if [ "$user" -eq 1 ] && [ "$mode" = install ]; then
   user_install "$deb"
 fi
 
 if [ "$mode" = build ]; then
-  say "Package ready: $deb"
-  echo "Install it later with:  sudo apt install $deb"
+  ok "package ready: ${bold}$deb${plain}"
+  note "install it later with:  sudo apt install $deb"
   exit 0
 fi
 
-say "Installing $(basename "$deb") (you may be asked for your password)"
+step "Installing $(basename "$deb") (you may be asked for your password)"
 # apt resolves the dependencies; plain dpkg is the fallback for systems
 # whose apt cannot install a local file.
 if ! $sudo apt install -y "$deb"; then
