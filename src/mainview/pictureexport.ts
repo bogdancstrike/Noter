@@ -17,6 +17,7 @@ import { svgDataUri } from "../shared/canvas";
 import { findBlock } from "../shared/document";
 import { isItemRef, type ItemRef } from "../shared/itemref";
 import { renderDiagram } from "../shared/render";
+import { rasterArtFor } from "../shared/iconraster";
 import { fileStem, itemsMarkdown, subDiagram, type ExportedItem } from "../shared/shapeexport";
 import type { Block } from "../shared/types";
 import { drawingShowing, elementsPicture } from "./canvaspage";
@@ -63,6 +64,7 @@ async function picture(block: Block, refs: BlockItemRef[], format: "svg" | "png"
   if (block.kind === "diagram") {
     const cut = subDiagram(block.diagram, ids);
     if (!cut) return null;
+    await rasterArtFor(cut);
     const svg = renderDiagram(cut);
     return format === "svg" ? svg : await svgToPng(svg, 2);
   }

@@ -15,7 +15,8 @@
 import { Electroview } from "electrobun/view";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { after, before, settle } from "../shared/rpcshims";
+import { rasterArtFor } from "../shared/iconraster";
+import { after, before, needsPage, settle } from "../shared/rpcshims";
 import { isTauri } from "../shared/viewurl";
 
 export { isAppPage, isTauri, viewUrl } from "../shared/viewurl";
@@ -46,6 +47,8 @@ export const TAURI_MESSAGE_EVENT = "noter://message";
 export function tauriTransport(messages: MessageHandlers): Transport {
   const request = new Proxy({} as RequestProxy, {
     get: (_target, method: string) => async (params?: unknown) => {
+      // A note or export written here (toHtml, renders) draws its raster icons, not their placeholder.
+      if (needsPage(method)) await rasterArtFor(params);
       const sent = before(method, params ?? {});
       const answer = await invoke(TAURI_RPC_COMMAND, { method, params: sent });
       return after(method, await settle(method, sent, answer, (step, more) => invoke(TAURI_RPC_COMMAND, { method: step, params: more })));

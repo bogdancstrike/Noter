@@ -1,6 +1,7 @@
 import { noteFocusBeforeMenu, sublimeEditEntries } from "./editmenu";
 import { BLOCK_LABEL, blockSummary, countBlocks, docWordCount, findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
+import { installRasterIcons } from "./iconsets";
 import { plainText } from "../shared/richtext";
 import {
   PAGE_ROLES,
@@ -2307,6 +2308,8 @@ setPainter("planner", paintPlanner);
 setPainter("inspector", paintInspector);
 // The page turned dark or white: its drawings change colour with it (U20).
 onPageTone(() => paint("doc"));
+// The raster icon sets load on first use; what was drawn without them is drawn again.
+installRasterIcons(() => paint());
 
 // The shared services' app side (platform.ts): core actions, the palette's "Selection" group.
 installPlatform({ exportPages: (ids) => exportSubtreeDialog(ids) });
