@@ -2,7 +2,7 @@
  * state.ts: blocks, the clipboard, table picks and operations, pasting
  * into tables and lists, and runs of whole blocks.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { code, divider, findBlock, heading, image, list, paragraph, quote, table, tableRow } from "../shared/document";
 import type { Block, ListBlock, TableBlock } from "../shared/types";
 import { clearToasts, dataTransfer, doc, ensureHosts, lastToast, page } from "../../test/helpers/state-group";
@@ -11,6 +11,7 @@ import {
   blockRange,
   blocks,
   clipboard,
+  convertBlock,
   currentPage,
   dropEmptyTable,
   file,
@@ -499,4 +500,29 @@ test("copy, cut, duplicate, move, paste over and remove a run", () => {
   blockRange.all();
   clipboard.hold({ kind: "blocks", blocks: [] });
   expect(blockRange.paste()).toBe(false);
+});
+
+describe("convertBlock keeps every word", () => {
+  test("a list turned into text: one line per item, the first keeping the id", () => {
+    const l = list("bullet", ["one", "<b>two</b>", "three"]);
+    const out = convertBlock(l, "paragraph");
+    expect(out.map((b) => (b as { html: string }).html)).toEqual(["one", "<b>two</b>", "three"]);
+    expect(out.map((b) => b.kind)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    expect(out[0]!.id).toBe(l.id);
+  });
+
+  test("text to code keeps its characters; code to text is escaped, lines as breaks", () => {
+    const toCode = convertBlock(paragraph("a &amp; b &lt;c&gt;<br>next"), "code");
+    expect((toCode[0] as { text: string }).text).toBe("a & b <c>\nnext");
+    const back = convertBlock(code("x < 1 && y\nz"), "paragraph");
+    expect(back.length).toBe(1);
+    expect((back[0] as { html: string }).html).toBe("x &lt; 1 &amp;&amp; y<br>z");
+  });
+
+  test("a list to code: one line per item; code to a list: one item per line", () => {
+    const toCode = convertBlock(list("bullet", ["a", "b &amp; c"]), "code");
+    expect((toCode[0] as { text: string }).text).toBe("a\nb & c");
+    const toList = convertBlock(code("one\ntwo"), "list");
+    expect((toList[0] as { items: { html: string }[] }).items.map((item) => item.html)).toEqual(["one", "two"]);
+  });
 });

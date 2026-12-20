@@ -182,7 +182,9 @@ async function goTo(row: SearchRow, text: string, options: SearchOptions): Promi
     if (await reveal(ref)) showThreadsAt(row.pageId, row.blockId, highlight);
     return;
   }
-  if (await reveal(ref, { highlight })) primeFindBar(text, options);
+  // The caret goes to the block found, so the keyboard carries on there
+  // (the dialog that had it is gone; it was left on nothing).
+  if (await reveal(ref, { highlight, caret: !!row.blockId })) primeFindBar(text, options);
 }
 
 /* ------------------------------------------------------------------ *
