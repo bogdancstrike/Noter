@@ -208,6 +208,7 @@ Updated after every task.
 | 133.5 | Work package 1 ported: fileInfo, clearRecent, settings, updateSettings, homeDirectory, listDirectory, pickFolder, openFile/openFiles (notes), saveFile/saveFileAs (notes), takeOpenRequests, setTitle, windowFrame, listVault | DONE | parity tests green; other file kinds answer "not ported" (work package 3) |
 | 133.6 | The Tauri app (desktop/): window, rpc command, message event, panels, single instance, desktop scheme, CSP; views built by scripts/build-views.ts | DONE | Built and run under Xvfb (scripts/tauri-smoke.sh): explorer shown, note opened, same screen as Electrobun; a second instance hands its file over; PSS 186–228 MB vs 316–320 MB for the Electrobun build |
 | 133.7 | Work packages 2–7 (sessions/drafts/templates/plugins/vault ops; formats; workspace index/search/replace; shell; e2e on Tauri; packaging) and the switch | TO DO | docs/TAURI-MIGRATION.md › Work packages |
+| 148 | After the switch to Tauri: remove Bun as a dependency everywhere (install.sh's check, build scripts, package.json runtime, README install steps); keep it only as a dev tool if the view build still needs it, and say so (user: "after tauri migration finishes, remove the Bun dependency check from install.sh and project, etc.") | TODO | Waits for work packages 2–7 (row 133.7) and the switch |
 
 ## Audit — 2026-12-16
 
