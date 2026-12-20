@@ -176,7 +176,7 @@ scrolling and keeps every verb one level deep.
 **Done.** `platformMenu(…, { compact })` (itemactions.ts): ten entries —
 Open, Open to the side, Show in graph, Copy link, Rename, New ›, Move and
 copy › (up/down/in/out, Duplicate, Copy, Paste, Move into…), Export ›
-(the branch export, Import into it, Publish…), More › (graphs, analytics (removed in 143),
+(the branch export, Import into it, Publish… (removed in 144)), More › (graphs, analytics (removed in 143),
 Find/Replace, directory and print settings, plugins), Delete. "Open local
 graph" is gone (Show in graph covers it). Checked by the e2e scenario
 "Platform: a page row's menu is short…" (no scroll, order, Delete last).
@@ -284,7 +284,7 @@ is a 15 px title with no rule; the body has no stray first/last margin;
 the footer is a quiet band with buttons 8 px apart (`.modal__actions`
 groups them when the foot also holds a hint); tick boxes keep their own
 size; selects are drawn by the theme; a button beside a field (Choose…,
-Manage presets…) is as tall as the field; Publish no longer leaves empty
+Manage presets…) is as tall as the field; Publish (removed in 144) no longer leaves empty
 grid slots (status, actions) as a blank band above its footer. Popovers (menus, autocomplete,
 date picker, formatting bar) share the smaller `--radius-menu`.
 **Accepted when** the UI tour's dialog checks pass in both themes:

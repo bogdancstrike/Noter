@@ -73,9 +73,6 @@ handlers in `index.ts`)
 | `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
 | `projectfiles.ts`, `pdf.ts`, `docx.ts`, `xlsx.ts`, `zip.ts` | Project files through MPXJ, the PDF export through WeasyPrint, the Word and Excel exports, and the zip they are written with. |
 | `presetexport.ts` | Exporting with an export preset: the themed PDF (`presetHtml` through `writeHtmlPdf`), Word (`applyPreset` plus `DocxStyle`: heading font and colour, three-slot header/footer with PAGE/NUMPAGES fields), the themed HTML note. |
-| `publish.ts`, `publishrpc.ts` | "Publish as a static site": `writeSite` writes the built files into a folder (safe relative paths only; a non-empty folder without a Noter `site.json` needs confirming; files the previous build listed and this one dropped are removed); the `publishSite` (built files, or a selection built here) and `serveSelection` handlers, spread into `index.ts`. |
-| `sitebuild.ts` | Sites built in the Bun process from a selection (pages, notes, folders, plus the open notes' live copies the view sends): notes read from disk, the block kinds that stay in script drawn (diagrams, sequences, plans, canvases, graphs, bases, highlighted code), the rest built by Rust (`native/src/site`, `native/src/render`), `shared/sitebuilder.ts` as the fallback; the same files byte for byte (`sitebuild.test.ts`). |
-| `siteserver.ts` | A built site served on 127.0.0.1 from memory (text or bytes), the Host checked, GET and HEAD only, the live-reload script put into pages. |
 
 **`src/mainview/`** (the webview; no framework, `dom.ts` provides `h()`,
 menus, modals and toasts; `state.ts` the store, sessions and undo; `index.ts`
@@ -93,9 +90,8 @@ boots and wires everything)
 | `platform.ts` | The app side of the platform services: refs for what is open (`pageRef`, `fileRef`, `activeNoteKey`, `sessionFor`), `currentContext`, the selection bar, the selection menu and a row menu's shared entries, the delete confirmation, and `installPlatform` (core actions over the app, the palette's "Selection" group). |
 | `navigate.ts` | `goTo(pageId, blockId)` and `followHref(href)` for read-only markup: thin wrappers of `reveal`. |
 | `kanban.ts` | Kanban boards in the editor: the board block (cards are its own tasks, `shared/kanban.ts`) and a base in its board layout (cards are pages), with drag between columns and the card details dialog; styles in `kanban.css`. |
-| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch or the note with a preset (`exportSubtreeDialog`, `exportNoteDialog`), importing into the open note; re-exports `publishSiteDialog`. |
+| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch or the note with a preset (`exportSubtreeDialog`, `exportNoteDialog`), importing into the open note, and the palette's "Export with a preset…" and "Export presets". |
 | `exportsettings.ts` | Settings › Export: the export presets (add, duplicate, rename, delete, default) and an editor in groups, with a live preview of the cover and a sample page in an iframe; the export dialogs' Preset select, the last used preset. |
-| `publishsite.ts`, `publishactions.ts` | The "Publish as a static site" dialog (title, theme, subpages, folder, progress) over `shared/sitebuilder.ts` and the `publishSite` RPC; the platform action and the palette commands for it, export with a preset and Settings › Export. |
 | `templategallery.ts` | One dialog for New note (Ctrl N) and New page: Blank (the default for pages) or a template from the registry, plugins or `~/Noter/templates`; filter, keyboard, a preview of pages, headings and properties. |
 | `settings.ts` | The view's copy of the settings the Bun process owns: `settings()`, `changeSettings`, `onSettingsChange`. |
 | `settingsview.ts` | The Settings dialog (Ctrl ,): General, Appearance, Templates, Files, Export, Plugins, Keyboard; every control saves at once. Customising a built-in template writes an editable copy to `~/Noter/templates/builtin-<id>.noter.html`. |
@@ -135,8 +131,6 @@ block editors are described in their sections below.
 | `types.ts` | The whole model and the `AppRPC` contract. |
 | `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
 | `exportpresets.ts`, `exportthemes.ts` | Export presets (`AppSettings.exportPresets`): the model, normalising, header/footer tokens, `applyPreset` (print setup, cover and contents pages); the five themes as CSS for paged media (`@page` margin boxes, cover page), `presetHtml` for the PDF and `previewHtml` for Settings. |
-| `sitebuilder.ts` | The static site: notes in, files out (`index.html`, a page per page in folders by the tree, navigation, "On this page", breadcrumbs, prev/next, search index and script, light/dark, Docs/Book/Minimal themes, media files, `site.json`; past 500 pages the navigation in `assets/nav.js`, the graph page drawing the 500 most linked). Pure; the reference the Rust builder is held to. |
-| `sitesources.ts` | A selection (pages, notes, folders) resolved into the notes a site is built from, the same on the view's side and Bun's. |
 | `personalize.ts`, `themecontrast.ts` | The look (accent, scheme, fonts, the page's colour on screen) as CSS variables, with the WCAG arithmetic (`contrast`, `ensureContrast`, `readableAccent`, `darkPageVars`); `themecontrast.ts` reads the stylesheets' tokens (`cssVars`, `resolveColour`) so `themecontrast.test.ts` holds both themes, both pages, every accent and scheme to AA. |
 | `paths.ts` | Paths as people read them (`tildePath`: `~` for the home folder). |
 | `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |

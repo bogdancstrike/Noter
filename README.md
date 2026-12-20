@@ -815,13 +815,15 @@ here?** checks Java and the reader. The full guide is
   JSON Canvas, other Noter notes, and project files. Drop files on the
   window to open them.
 
-#### Export presets and publishing
+#### Export presets
 
 | Settings › Export: a preset and its preview | Another theme (Corporate) |
 | --- | --- |
 | [![Settings, Export: a preset's theme, paper, fonts, cover, header and footer, with a live preview](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The same preview in the Corporate theme](docs/screenshots/export-theme.png)](docs/screenshots/export-theme.png) |
-| **File › Export with a preset…** | **Publish as a static site…** |
-| [![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png) | [![The publish dialog: site title, theme, subpages and the output folder](docs/screenshots/publish-dialog.png)](docs/screenshots/publish-dialog.png) |
+
+**File › Export with a preset…**
+
+[![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png)
 
 - **Export presets** (Settings › Export): saved profiles with a theme
   (Clean, Corporate, Academic, Technical, Minimal), paper, margins and
@@ -833,12 +835,6 @@ here?** checks Java and the reader. The full guide is
   select; the default is chosen first, then the last one used. PDF gets
   it all (WeasyPrint `@page` margin boxes); Word gets the page, fonts,
   colours, cover text, contents and header/footer fields.
-- **Publish as a static site** (right-click pages or notes, or the
-  palette): an MkDocs-like documentation site in a folder: one page per
-  page with the tree as folders, a navigation tree, "On this page",
-  breadcrumbs, previous/next, client-side search, light and dark, the
-  Docs, Book or Minimal theme (or a preset's look). Self-contained: no
-  CDN or trackers, works offline and from `file://`.
 
 ### Appearance and the app
 
@@ -1015,8 +1011,7 @@ CPU and memory, indexing the whole workspace for search, runs in a
 **Rust** module the Bun process loads (Node-API), on every core
 ([Performance](#performance)): search and the index, reading notes and
 Markdown, Word/Excel/PDF/RTF/CSV/zip, the vault walk and Replace across
-files, the website and knowledge-base builder, the knowledge graph, and
-the graph physics (WebAssembly, in the view).
+files, the knowledge graph, and the graph physics (WebAssembly, in the view).
 
 **Moving to Tauri.** Noter is moving from Electrobun to
 [Tauri 2](https://tauri.app), with the whole back end in Rust in place
@@ -1121,16 +1116,15 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | File formats | 2026-12-20 | Reads Word, PDF, RTF, CSV and Excel files; writes zips (Word export) and table workbooks |
 | Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
 | Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
-| Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
 | Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
-| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
+| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
 | Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings) in Rust from the note it read, on every core; the document never becomes a script object |
 
-**Share of the code in Rust:** 19,457 of 140,456 lines (13.9%), tests and
+**Share of the code in Rust:** 16,887 of 135,409 lines (12.5%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 8.0% (the generated
+and counts tests too: by that measure Rust is 7.2% (the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
@@ -1249,26 +1243,6 @@ The explorer asks for the listing with the stamp of the one it shows, and
 an unchanged vault answers in a few bytes instead of sending the whole tree
 again (14 MB of JSON for 100,000 files).
 
-**Websites and knowledge bases (Publish, Serve on localhost)**
-
-`bun scripts/bench-site.ts`: generated knowledge bases, notes already
-read, each build in its own process. Both builders give the same bytes
-(one SHA-256 over every file) at every size. The build now runs in the
-Bun process, not in the window, and the view sends only the selection.
-
-| Pages | TypeScript | Rust | Memory, TypeScript | Memory, Rust | Site size |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,000 | 110 ms | **61 ms** | 187 MB | **150 MB** | 10 MB |
-| 20,000 | 652 ms | **258 ms** | 723 MB | **524 MB** | 103 MB |
-| 100,000 | 3,234 ms | **1,077 ms** | 3,114 MB | **2,263 MB** | 519 MB |
-
-From a folder on disk (20,000 notes, 100,000 pages) the whole build takes
-2.3 s with Rust, 4.5 s without. Before this work a site that size could
-not be built: every page carried the whole navigation, so the output grew
-with the square of the page count. Past 500 pages the navigation is now
-one script all pages share, and the graph page shows the 500 most-linked
-pages.
-
 **Reading notes (`.noter.html`)**
 
 `bun scripts/bench-notes.ts`: generated notes (five pages each, every
@@ -1285,7 +1259,6 @@ TypeScript.
 | Index, 20,000 notes | 4,998 ms | **3,256 ms** | 1,088 MB | **761 MB** |
 | Index, 100,000 notes | 24,882 ms | **17,589 ms** | 3,648 MB | **3,117 MB** |
 | Open one note (64 MB, 17,568 blocks) | 114 ms | **65 ms** | 994 MB | **644 MB** |
-| Site from disk, 20,000 notes | 2,528 ms | **1,873 ms** | 2,294 MB | **2,034 MB** |
 
 With the search units kept in Rust as well (Find in notes, above), the
 index of these notes takes 320 ms, 3,173 ms and 16,118 ms (peak 166 MB,
