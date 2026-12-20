@@ -183,10 +183,10 @@ fn files_past_the_planners_cap_are_left_to_it() {
     let all = count_files(&query, &files, None);
     assert_eq!(all.len(), 601);
     assert_eq!((all[0], all[3], all[600]), (2, 0, UNDECIDED));
-    // 2 matches a file: the first batch (256 files) holds more than 100, so the rest is not read.
+    // 2 matches a file: the first batch holds more than 100, so the rest is not read.
     let capped = count_files(&query, &files, Some(100));
-    assert_eq!(capped[..256], all[..256]);
-    assert!(capped[256..].iter().all(|&count| count == UNDECIDED));
+    assert_eq!(capped[..FIRST_BATCH], all[..FIRST_BATCH]);
+    assert!(capped[FIRST_BATCH..].iter().all(|&count| count == UNDECIDED));
     // A cap the files never reach reads them all.
     assert_eq!(count_files(&query, &files, Some(1_000_000)), all);
     std::fs::remove_dir_all(&dir).unwrap();

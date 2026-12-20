@@ -58,14 +58,20 @@ export function useNativeReplace(on: boolean | null): void {
  */
 export function nativeCounts(spec: ReplaceSpec, files: CountTarget[], limit?: number): Uint32Array | null {
   if (forced === false || !files.length) return null;
-  const count = nativeFunction<(query: NativeQuery, files: { path: string; markdown: boolean; pageIds?: string[] | null }[], limit?: number) => Uint32Array | null>("replaceCountFiles");
+  const count = nativeFunction<(query: NativeQuery, paths: string, markdown: Uint8Array, pages: string[] | undefined, limit?: number) => Uint32Array | null>("replaceCountFiles");
   if (!count) return null;
   // A lone surrogate cannot cross into Rust as itself; an invalid pattern is the planner's to report.
   if (!spec.query.isWellFormed() || "error" in compileReplacer(spec.query, spec.options)) return null;
-  // Node-API reads a missing list as "every page"; null is not a list to it.
-  return count(
-    nativeQuery(spec),
-    files.map((file) => (file.pageIds ? { path: file.path, markdown: file.markdown, pageIds: file.pageIds } : { path: file.path, markdown: file.markdown })),
-    limit,
-  );
+  // Flat, so a hundred thousand files cross over at once: paths and page ids each end with a NUL.
+  let paths = "";
+  const markdown = new Uint8Array(files.length);
+  const scoped = files.some((file) => file.pageIds);
+  const pages: string[] | undefined = scoped ? [] : undefined;
+  files.forEach((file, at) => {
+    paths += `${file.path}\0`;
+    markdown[at] = file.markdown ? 1 : 0;
+    // An empty list is "every page" over there: a scope of no page (never asked for) reads every file.
+    pages?.push(file.pageIds?.length ? file.pageIds.map((id) => `${id}\0`).join("") : "");
+  });
+  return count(nativeQuery(spec), paths, markdown, pages, limit);
 }

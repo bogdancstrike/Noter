@@ -29,7 +29,7 @@
 //! JavaScript's UTF-16 ones for the differential tests
 //! (`src/bun/replace.native.test.ts`).
 
-use napi::bindgen_prelude::Uint32Array;
+use napi::bindgen_prelude::{Uint32Array, Uint8Array};
 use napi_derive::napi;
 use rayon::prelude::*;
 use regex::{Regex, RegexBuilder};
@@ -785,12 +785,12 @@ pub struct ReplaceQuery {
     pub include_links: bool,
 }
 
-#[napi(object)]
+/// A note file to count matches in.
 pub struct ReplaceFile {
     pub path: String,
     pub markdown: bool,
     /// Only these pages of the note (none: every page).
-    pub page_ids: Option<Vec<String>>,
+    pub page_ids: Option<HashSet<String>>,
 }
 
 fn matcher_of(query: &ReplaceQuery) -> Option<Matcher> {
@@ -804,14 +804,13 @@ pub fn replace_supported(query: ReplaceQuery) -> bool {
 }
 
 /// Files counted at once at first, and at most; between two batches the search may stop (see `count_files`).
-const FIRST_BATCH: usize = 256;
+const FIRST_BATCH: usize = 64;
 const MAX_BATCH: usize = 8192;
 
 fn count_file(file: &ReplaceFile, query: &Query) -> u32 {
     let Ok(bytes) = std::fs::read(&file.path) else { return UNDECIDED };
     let source = String::from_utf8_lossy(&bytes);
-    let pages: Option<HashSet<String>> = file.page_ids.as_ref().map(|ids| ids.iter().cloned().collect());
-    count_in_source(&source, file.markdown, pages.as_ref(), query)
+    count_in_source(&source, file.markdown, file.page_ids.as_ref(), query)
 }
 
 /// Each file's count, in order. With a `limit`, files are counted a batch at a time and, once the
@@ -837,11 +836,23 @@ pub fn count_files(query: &Query, files: &[ReplaceFile], limit: Option<u32>) -> 
 }
 
 /// How many matches each file holds (`UNDECIDED`: the planner must read it), read on every core;
-/// null when the query is not supported here. `limit`: the planner's cap on matches (see `count_files`).
+/// null when the query is not supported here. The files: `paths`, each followed by a NUL;
+/// `markdown[i]` 1 for a Markdown file; `pages[i]`, when given, the page ids file `i` is limited
+/// to, each followed by a NUL (empty: every page). (Flat, so 100,000 files cross over at once.)
+/// `limit`: the planner's cap on matches (see `count_files`).
 #[napi]
-pub fn replace_count_files(query: ReplaceQuery, files: Vec<ReplaceFile>, limit: Option<u32>) -> Option<Uint32Array> {
+pub fn replace_count_files(query: ReplaceQuery, paths: String, markdown: Uint8Array, pages: Option<Vec<String>>, limit: Option<u32>) -> Option<Uint32Array> {
     let matcher = matcher_of(&query)?;
     let shared = Query { matcher: &matcher, include_links: query.include_links };
+    let files: Vec<ReplaceFile> = paths
+        .split_terminator('\0')
+        .enumerate()
+        .map(|(at, path)| ReplaceFile {
+            path: path.to_owned(),
+            markdown: markdown.get(at).is_some_and(|&flag| flag != 0),
+            page_ids: pages.as_ref().and_then(|pages| pages.get(at)).filter(|ids| !ids.is_empty()).map(|ids| ids.split_terminator('\0').map(str::to_owned).collect()),
+        })
+        .collect();
     Some(count_files(&shared, &files, limit).into())
 }
 
@@ -909,3 +920,17 @@ pub fn html_visible_text(html: String, include_links: bool) -> Option<String> {
 #[cfg(test)]
 #[path = "replace_tests.rs"]
 mod tests;
+
+/// EXPERIMENT: the document JSON of a note file.
+#[napi]
+pub fn note_json_of_file(path: String) -> Option<String> {
+    let bytes = std::fs::read(&path).ok()?;
+    let source = String::from_utf8_lossy(&bytes);
+    document_json(&source).map(str::to_owned)
+}
+
+/// EXPERIMENT: many at once.
+#[napi]
+pub fn note_jsons_of_files(paths: Vec<String>) -> Vec<String> {
+    paths.par_iter().map(|path| note_json_of_file(path.clone()).unwrap_or_default()).collect()
+}
