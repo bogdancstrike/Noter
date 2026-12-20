@@ -68,7 +68,7 @@ import {
 } from "../shared/panes";
 import type { DocPage } from "../shared/types";
 import { dragging } from "./dnd";
-import { clear, h, menu, type MenuEntry } from "./dom";
+import { clear, h, menu, menuAt, type MenuEntry } from "./dom";
 import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
 import { pageBadgeText } from "./pagebadges";
@@ -90,6 +90,8 @@ let builtKey = "";
 let docPane = "";
 /** Scroll positions of panes that are not showing the editor. */
 const scrollOf = new Map<string, number>();
+/** Where a click in a read-only pane landed, for the caret once that pane is the editing one. */
+let pendingCaret: { x: number; y: number } | null = null;
 /** Scroll to put the editor at after it lands in another pane. */
 let pendingScroll: number | null = null;
 /** What each preview last drew, so unchanged ones are not redrawn. */
@@ -311,11 +313,44 @@ export function renderPanes(): void {
   else applyRatios(root);
   paintHeads(now);
   paintPreviews(now);
-  if (pendingScroll !== null) {
+  if (pendingScroll !== null || pendingCaret) {
     const top = pendingScroll;
     pendingScroll = null;
-    requestAnimationFrame(() => (docEl.scrollTop = top));
+    const caret = pendingCaret;
+    pendingCaret = null;
+    settleScroll(top, caret);
   }
+}
+
+/**
+ * Puts the active pane back at `top` once the editor has drawn enough of
+ * the page to scroll that far (one frame is often too early: the page is
+ * still short, the scroll is clamped to 0 and the pane jumps to its top),
+ * then the caret at the point that was clicked, if any.
+ */
+function settleScroll(top: number | null, caret: { x: number; y: number } | null, frames = 12): void {
+  requestAnimationFrame(() => {
+    if (top !== null) docEl.scrollTop = top;
+    const reached = top === null || Math.abs(docEl.scrollTop - top) <= 1;
+    if (!reached && frames > 1) {
+      settleScroll(top, caret, frames - 1);
+      return;
+    }
+    if (caret) caretAtPoint(caret.x, caret.y);
+  });
+}
+
+/** The caret at a point on the screen, when that point is text the editor can write in. */
+function caretAtPoint(x: number, y: number): void {
+  const range = document.caretRangeFromPoint?.(x, y);
+  const node = range?.startContainer;
+  const element = node ? (node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement) : null;
+  const field = element?.closest<HTMLElement>("[contenteditable='true'], [contenteditable='']");
+  if (!range || !field || !docEl.contains(field)) return;
+  field.focus({ preventScroll: true });
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }
 
 /** Back to one pane: `#doc` where it always was, and no chrome. */
@@ -420,6 +455,14 @@ function paneView(pane: PaneLeaf, now: PaneLayout): HTMLElement {
   head.addEventListener("mousedown", (event) => {
     if (!(event.target as HTMLElement).closest("button")) activate(pane.id);
   });
+  // Right-click on the header: the pane's own menu (Close pane among it),
+  // never the web view's Back / Forward / Reload / Inspect element.
+  head.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    activate(pane.id);
+    menuAt(event.clientX, event.clientY, paneMenu(pane.id));
+  });
 
   const body = h("div.pane__body");
   if (on) {
@@ -429,11 +472,14 @@ function paneView(pane: PaneLeaf, now: PaneLayout): HTMLElement {
     preview.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
       const anchor = (event.target as HTMLElement).closest("a");
+      // The pane is rebuilt under the pointer: the press's own default
+      // (focus, a selection start) would land on a removed drawing and
+      // send the page to its top. The editor takes the place instead,
+      // keeping the scroll, with the caret where the click was.
+      event.preventDefault();
+      if (!anchor) pendingCaret = { x: event.clientX, y: event.clientY };
       activate(pane.id);
-      if (anchor) {
-        event.preventDefault();
-        followHref(anchor.getAttribute("href"));
-      }
+      if (anchor) followHref(anchor.getAttribute("href"));
     });
     preview.addEventListener("click", (event) => {
       if ((event.target as HTMLElement).closest("a")) event.preventDefault();
