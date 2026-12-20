@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Noter",
+  "version": "0.1.0",
+  "identifier": "dev.noter.app",
+  "build": {
+    "frontendDist": "../build/tauri/views",
+    "beforeBuildCommand": "bun scripts/build-views.ts"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self' tauri: ipc: http://ipc.localhost data: blob:",
+        "script-src": "'self' 'wasm-unsafe-eval' blob:",
+        "style-src": "'self' 'unsafe-inline' data:",
+        "img-src": "'self' tauri: data: blob: https: http:",
+        "media-src": "'self' data: blob: https: http:",
+        "font-src": "'self' tauri: data:",
+        "connect-src": "'self' tauri: ipc: http://ipc.localhost data: blob:",
+        "frame-src": "'self' tauri: data: blob: https:",
+        "object-src": "'none'"
+      }
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../assets/icon.png"]
+  }
+}

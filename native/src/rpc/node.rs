@@ -1,0 +1,62 @@
+//! The RPC back end for Bun (Node-API): the parity tests
+//! (src/bun/rpcparity.test.ts) send each request to the TypeScript
+//! handler and to this one and compare. The host is a [`RecordingHost`]:
+//! the test queues the panels' answers and reads back what was asked of
+//! the window.
+
+use super::{Backend, Config, RecordingHost};
+use napi_derive::napi;
+use std::sync::Arc;
+
+#[napi(js_name = "RpcBackend")]
+pub struct NodeBackend {
+    backend: Backend,
+    host: Arc<RecordingHost>,
+}
+
+#[napi]
+impl NodeBackend {
+    /// `config`: `{ home, argv, cwd, userName }` as JSON; `scheme` the desktop's colour scheme; `nativeFrame` the window's.
+    #[napi(constructor)]
+    pub fn new(config: String, scheme: String, native_frame: bool) -> napi::Result<Self> {
+        let config: Config = serde_json::from_str(&config).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        let host = Arc::new(RecordingHost::new(&scheme, native_frame));
+        Ok(NodeBackend { backend: Backend::new(config, Box::new(host.clone())), host })
+    }
+
+    /// One request: `{"ok":true,"value":…}` or `{"ok":false,"error":"…","notPorted":…}`.
+    #[napi]
+    pub fn dispatch(&self, method: String, params: String) -> String {
+        self.backend.dispatch_envelope(&method, &params)
+    }
+
+    /// The next Open panel's answer (an empty list: cancelled).
+    #[napi]
+    pub fn queue_open(&self, paths: Vec<String>) {
+        self.host.open.lock().unwrap().push_back(paths);
+    }
+
+    /// The next question's answer (the button's index).
+    #[napi]
+    pub fn queue_message(&self, button: u32) {
+        self.host.message.lock().unwrap().push_back(button as usize);
+    }
+
+    /// What was asked of the host since the last call, as JSON: `[{ method, args }]`.
+    #[napi]
+    pub fn take_host_calls(&self) -> String {
+        serde_json::to_string(&self.host.take_calls()).unwrap()
+    }
+}
+
+/// The requests the Rust back end answers.
+#[napi]
+pub fn rpc_ported() -> Vec<String> {
+    super::ported().into_iter().map(String::from).collect()
+}
+
+/// The constants the handlers were built with (native/src/rpc/constants.json).
+#[napi]
+pub fn rpc_constants() -> String {
+    super::settings::CONSTANTS_JSON.to_string()
+}

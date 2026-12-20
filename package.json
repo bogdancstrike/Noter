@@ -41,6 +41,7 @@
     "@excalidraw/excalidraw": "^0.18.1",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
+    "@tauri-apps/api": "^2",
     "codemirror": "^6.0.2",
     "electrobun": "^1.18.1",
     "mermaid": "^11.17.2",
