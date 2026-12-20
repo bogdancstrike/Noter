@@ -509,6 +509,15 @@ export interface VaultWriteResult {
 export function writeMarkdownVault(doc: NoterDoc, parent: string): VaultWriteResult {
   const folder = freshPath(resolve(parent), safeFileName(doc.title) || "Note");
   const pages = doc.pages;
+  // One page at the top, named as the export (a branch exported on its
+  // own): its folder is the export's folder, not a second one inside it
+  // (R21 Project/R21 Module, not R21 Project/R21 Project/R21 Module).
+  const tops = pages.filter((page) => (page.level ?? 0) === 0);
+  const rootIsFolder =
+    tops.length === 1 &&
+    pages[0] === tops[0] &&
+    safeFileName(pages[0]!.title) === safeFileName(doc.title) &&
+    (hasChildren(pages, 0) || isFolder(pages[0]!));
 
   // Plan every file first, so links can name the file their page lands in.
   const used = new Map<string, Set<string>>();
@@ -521,7 +530,10 @@ export function writeMarkdownVault(doc: NoterDoc, parent: string): VaultWriteRes
     const name = uniqueIn(usedIn(dir), safeFileName(page.title) || "Untitled");
     const asFolder = hasChildren(pages, index) || isFolder(page);
     dirAt.length = level;
-    if (asFolder) {
+    if (asFolder && rootIsFolder && index === 0) {
+      dirAt[0] = folder;
+      plan.push({ page, file: join(folder, `${name}.md`), asFolder });
+    } else if (asFolder) {
       const inner = join(dir, name);
       dirAt[level] = inner;
       usedIn(inner).add(name.toLowerCase());

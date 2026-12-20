@@ -2354,6 +2354,15 @@ select {
   width: 100%;
 }
 
+/* Tick boxes and radios are not text fields: their own size, no padding,
+   and they never shrink away in a flex row. (As weak as the rule above,
+   so any class of theirs still wins.) */
+input:where([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: auto;
+  padding: 0;
+}
+
 textarea {
   resize: vertical;
   line-height: 1.4;

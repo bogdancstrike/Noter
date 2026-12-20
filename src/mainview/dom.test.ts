@@ -584,6 +584,29 @@ describe("filtering menus and previews", () => {
     expect(ran).toEqual(["quote"]);
   });
 
+  test("a filter picks an entry that has the word as typed before one that only matches it loosely", () => {
+    const anchor = h("button");
+    document.body.appendChild(anchor);
+    const ran: string[] = [];
+    menu(
+      anchor,
+      [
+        { label: "To-do", hint: "Tick boxes you can check off", run: () => ran.push("todo") },
+        { label: "Drawing", keywords: "canvas excalidraw sketch", run: () => ran.push("drawing") },
+      ],
+      { filter: true },
+    );
+    const root = pop();
+    const input = root.querySelector<HTMLInputElement>(".pop__filter")!;
+    input.value = "canvas";
+    input.dispatchEvent(new Event("input"));
+    // "can" in To-do's hint still lets it show, but Drawing has "canvas" itself.
+    expect(items(root).filter((el) => !el.hidden).length).toBe(2);
+    expect(activeLabel(root)).toBe("Drawing");
+    press(input, "Enter");
+    expect(ran).toEqual(["drawing"]);
+  });
+
   test("a filter field uses its default placeholder", () => {
     const anchor = h("button");
     document.body.appendChild(anchor);
@@ -851,6 +874,30 @@ describe("inlineRename", () => {
     input.value = "Kept";
     input.dispatchEvent(new Event("blur"));
     expect(names).toEqual(["Kept"]);
+  });
+
+  test("in a <button> row, Space released in the box does not press the row (it would repaint the box away)", () => {
+    const label = h("span.label", { text: "R48 Folder" });
+    const row = h("button.row", { draggable: "true" }, label);
+    document.body.appendChild(row);
+    let pressed = 0;
+    row.addEventListener("click", () => (pressed += 1));
+    const names: string[] = [];
+    inlineRename(label, "R48 Folder", (name) => names.push(name));
+    const input = row.querySelector<HTMLInputElement>("input.inline-rename")!;
+    const up = new KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true });
+    input.dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(true);
+    // What the browser does with Space on a button: a click with no pointer (detail 0).
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    expect(pressed).toBe(0);
+    expect(row.contains(input)).toBe(true);
+    input.value = "R48 Folder renamed";
+    press(input, "Enter");
+    expect(names).toEqual(["R48 Folder renamed"]);
+    // Once the rename is over the row clicks as before.
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    expect(pressed).toBe(1);
   });
 
   test("works on a label outside a draggable row", () => {

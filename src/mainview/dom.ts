@@ -717,9 +717,12 @@ export function matchesWord(haystack: string, word: string): boolean {
 function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[], heads: HTMLElement[]): void {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   // The highlighted entry is the first whose label starts with what was
-  // typed ("tab" → Table), else the first that matches at all.
+  // typed ("tab" → Table), else the first that has the words as typed
+  // ("canvas" → Drawing, by its keywords), else the first that matches
+  // loosely (a hint's "can" is no reason to pick To-do for "canvas").
   let first = -1;
   let best = -1;
+  let exact = -1;
   menu.items.forEach((item, index) => {
     const label = (item.entry.label ?? "").toLowerCase();
     const haystack = `${label} ${item.entry.keywords ?? ""} ${item.entry.hint ?? ""}`.toLowerCase();
@@ -728,8 +731,10 @@ function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[],
     if (!shown || item.entry.disabled) return;
     if (first === -1) first = index;
     if (best === -1 && words.length && label.split(/\s+/).some((part) => part.startsWith(words[0]!))) best = index;
+    if (exact === -1 && words.length && words.every((word) => haystack.includes(word))) exact = index;
   });
   if (best !== -1) first = best;
+  else if (exact !== -1) first = exact;
   // Rules and group headings only make sense over the whole list.
   for (const rule of rules) rule.el.hidden = words.length > 0;
   for (const head of heads) head.hidden = words.length > 0;
@@ -776,6 +781,11 @@ export function modal(
     box.remove();
     if (!root.childElementCount) clear(root);
     document.removeEventListener("keydown", onKey);
+    // Closed by Enter in a field: that key is spent. Unstopped, WebKit
+    // hands its keypress to the button the focus goes back to, which
+    // presses it (New page template opened its dialog again).
+    const pressed = (window as { event?: Event }).event;
+    if (pressed instanceof KeyboardEvent && pressed.type === "keydown" && pressed.key === "Enter") pressed.preventDefault();
     if (before && document.contains(before)) before.focus({ preventScroll: true });
   };
   /** Backing out rather than going through with it: Escape, or the backdrop. */
@@ -834,9 +844,22 @@ export function inlineRename(label: HTMLElement, current: string, commit: (name:
   const row = label.closest<HTMLElement>("[draggable]");
   const input = h("input.inline-rename", { value: current, "aria-label": "New name", spellcheck: "false" }) as HTMLInputElement;
   let done = false;
+  // A row that is a <button> (the explorer's) clicks itself when Space is
+  // released inside the box: it would open or close the folder and repaint
+  // the box away mid-word. Clicks the keyboard makes (detail 0) on the row
+  // are dropped while renaming; real clicks still finish the rename (blur).
+  const host = label.closest<HTMLElement>("button") ?? label.parentElement;
+  const keyClick = (event: MouseEvent) => {
+    if (event.detail === 0 && event.target === host) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+  host?.addEventListener("click", keyClick, true);
   const finish = (keep: boolean) => {
     if (done) return;
     done = true;
+    host?.removeEventListener("click", keyClick, true);
     if (row) row.draggable = true;
     const name = input.value.trim();
     input.replaceWith(label);
@@ -852,6 +875,11 @@ export function inlineRename(label: HTMLElement, current: string, commit: (name:
       event.preventDefault();
       finish(false);
     }
+  });
+  // Space's release is the box's alone: a <button> row would take it as a press.
+  input.addEventListener("keyup", (event) => {
+    event.stopPropagation();
+    if (event.key === " ") event.preventDefault();
   });
   for (const type of ["click", "dblclick", "mousedown", "contextmenu"]) input.addEventListener(type, (event) => event.stopPropagation());
   input.addEventListener("blur", () => finish(true));

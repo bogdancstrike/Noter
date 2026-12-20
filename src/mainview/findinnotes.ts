@@ -738,7 +738,11 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     else if (key === "PageDown" && (event.target === input || event.target === list)) setActive(active + 10);
     else if (key === "PageUp" && (event.target === input || event.target === list)) setActive(active - 10);
     else if (key === "Enter" && event.target === replaceInput) replaceAll();
-    else if (key === "Enter" && (event.target === input || event.target === list || event.target === maskInput)) {
+    // Enter in the file mask searches with it now, the way a filter field
+    // does; it never opens a hit (one found before the mask changed, or
+    // found while typing it, is not what Enter there asks for).
+    else if (key === "Enter" && event.target === maskInput) void run();
+    else if (key === "Enter" && (event.target === input || event.target === list)) {
       if (rows.length) choose(event.ctrlKey || event.metaKey);
       else void run();
     } else if (event.altKey && !event.ctrlKey && event.code === "KeyC") flip("caseSensitive");

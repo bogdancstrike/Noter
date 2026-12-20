@@ -2689,9 +2689,13 @@ body.sidebar-hidden .side-resizer {
   height: 24px;
 }
 
+/* The row's + and ⋯ too: 24px targets that take no more height than the
+   row has (they show on hover and on the open page, and a row that grew
+   then pushed every row under it down and back as the pointer moved). */
 .tree__act {
   width: 24px;
   height: 24px;
+  margin-block: -2px;
 }
 
 /* The fold caret and the note twisty keep their look, with a 24px

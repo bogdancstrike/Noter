@@ -557,6 +557,10 @@ export function inlineMd(html: string, ctx: Pick<WriteContext, "linkName">, opti
   };
   let out = tree.children.map(render).join("");
   if (options.br !== "\n") out = out.replace(/(<br>)+$/, "");
+  // A lone no-break space between words is the editor's (a space typed
+  // before bold or at a line's end is kept as one): plain Markdown has a
+  // plain space there. Runs of them are kept, they are spacing on purpose.
+  out = out.replace(/(?<=[^\s\u00a0])\u00a0(?=[^\s\u00a0])/g, " ");
   return out.trim();
 }
 

@@ -365,7 +365,8 @@ describe("right-click elsewhere on the sheet", () => {
     await closeMenus();
     const outside = document.createElement("div");
     $("#doc").appendChild(outside);
-    expect(rightClick(outside)).toBe(true);
+    rightClick(outside);
+    expect(document.querySelector(".pop")).toBeNull();
     outside.remove();
   });
 

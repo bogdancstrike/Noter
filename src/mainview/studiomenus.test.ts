@@ -573,7 +573,7 @@ test("with the studio closed, the menu key and a canvas right-click do nothing",
   expect(menus().length).toBe(0);
   const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
   $("#canvas").dispatchEvent(event);
-  expect(event.defaultPrevented).toBe(false);
+  expect(menus().length).toBe(0);
 });
 
 test("a right-click on a shape outside the selection picks it alone", async () => {

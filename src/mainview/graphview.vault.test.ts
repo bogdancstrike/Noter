@@ -257,6 +257,9 @@ test("Boards and plans: a board is a diamond tied to its page and to the pages i
   await idle();
   expect(JSON.parse(localStorage.getItem("noter.graph.prefs")!).blocks).toBe(true);
   expect(labels()).toContain("Tasks");
+  // The count above the graph counts it too.
+  const counted = () => [...graph().querySelectorAll(".graph__count")].map((el) => el.textContent ?? "").find((text) => /page/.test(text)) ?? "";
+  expect(counted()).toContain("1 board or drawing");
   // The key names the diamond.
   expect($("#graph-key-list").textContent).toContain("Board, plan or drawing");
   // Its menu.
@@ -289,6 +292,7 @@ test("Boards and plans: a board is a diamond tied to its page and to the pages i
   click(byText("Boards and plans", "label.graph__field", graph()).querySelector("input")!);
   await loaded();
   expect(labels()).not.toContain("Tasks");
+  expect(counted()).not.toContain("board");
   state.pageId = "pgA";
 });
 

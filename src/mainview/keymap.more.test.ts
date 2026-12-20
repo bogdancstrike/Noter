@@ -72,6 +72,9 @@ describe("events", () => {
     expect(eventChord(press("Shift", "ShiftLeft", { shift: true }))).toBeNull();
     expect(eventChord(press("ç", "KeyC", { alt: true }), false)).toEqual({ mod: false, alt: true, shift: false, key: "C" });
     expect(eventChord(press("1", "Digit1", { ctrl: true }), false)).toEqual({ mod: true, alt: false, shift: false, key: "1" });
+    // GTK sends Shift Tab as ISO_Left_Tab, which WebKitGTK names "Unidentified".
+    expect(eventChord(press("Unidentified", "Tab", { ctrl: true, shift: true }), false)).toEqual({ mod: true, alt: false, shift: true, key: "Tab" });
+    expect(eventMatches(press("Unidentified", "Tab", { ctrl: true, shift: true }), "Mod+Shift+Tab", false)).toBe(true);
     // Shift+1 is "!", a symbol: the Shift is in the symbol.
     expect(eventChord(press("!", "Digit1", { shift: true }), false)).toEqual({ mod: false, alt: false, shift: false, key: "!" });
     expect(eventChord(press("+", "Equal", { ctrl: true, shift: true }), false)).toEqual({ mod: true, alt: false, shift: false, key: "Plus" });

@@ -444,6 +444,51 @@ describe("pages in the explorer", () => {
     expect(document.querySelector("#sidebar .tree-drop")).toBeNull();
   });
 
+  test("WebKit's order — dragenter on the new row, then dragleave from the old one with no relatedTarget — still drops there", async () => {
+    const [one, two, three_] = await three();
+    place(sidebar(), rect(0, 0, 260, 1000));
+    grabPage(three_!);
+    over(row(two!), yIn(two!, 0.5));
+    // Into One's top quarter: WebKit takes the answer from dragenter.
+    const enter = dragEvent("dragenter", { x: 100, y: 202 });
+    row(one!).dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect($("#sidebar .tree-drop").textContent).toBe("Before “One”");
+    // Leaving Two (no relatedTarget in WebKitGTK) while still over the sidebar keeps the target.
+    row(two!).dispatchEvent(dragEvent("dragleave", { x: 100, y: 202, related: null }));
+    expect($("#sidebar .tree-drop").textContent).toBe("Before “One”");
+    // Let go with no dragover after the enter.
+    drop(row(one!), 202);
+    expect(state.doc.pages.map((p) => p.id)).toEqual([three_, one, two]);
+  });
+
+  test("a dragleave with no relatedTarget outside the sidebar is leaving it", async () => {
+    const [one] = await three();
+    place(sidebar(), rect(0, 0, 260, 1000));
+    grabPage(state.doc.pages[2]!.id);
+    over(row(one!), 202);
+    sidebar().dispatchEvent(dragEvent("dragleave", { x: 600, y: 202, related: null }));
+    expect(document.querySelector("#sidebar .tree-drop")).toBeNull();
+    document.dispatchEvent(new Event("dragend"));
+  });
+
+  test("a folded page opening under a held drag: the marker is drawn again on the new rows", async () => {
+    const [one, two, three_] = await three();
+    // Three goes under Two, and Two is folded.
+    state.doc.pages.find((p) => p.id === three_)!.level = 1;
+    pages.toggleCollapsed(two!, true);
+    paint("sidebar");
+    layOutTree();
+    grabPage(one!);
+    over(row(two!), yIn(two!, 0.5));
+    expect($("#sidebar .tree-drop").textContent).toBe("Into “Two”");
+    await new Promise((done) => setTimeout(done, 700));
+    expect(row(three_!)).toBeTruthy();
+    expect($("#sidebar .tree-drop").textContent).toBe("Into “Two”");
+    expect(document.getElementById(`tree-${one}`)?.classList.contains("is-dragged")).toBe(true);
+    document.dispatchEvent(new Event("dragend"));
+  });
+
   test("the bottom quarter puts it after; the middle puts it inside", async () => {
     const [one, two, three_] = await three();
     grabPage(one!);

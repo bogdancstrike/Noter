@@ -120,6 +120,20 @@ test("New note: the gallery lists built-ins, customised copies and yours; the pr
   expect($$("#modal-root .modal").length).toBe(0);
 });
 
+test("typing a template's name finds it first, before ones that only mention the words", async () => {
+  open("note");
+  await loaded();
+  const search = $(".tg__search") as HTMLInputElement;
+  // "Definition of Done / Ready" and others mention checklists in their descriptions; "My checklist" is named so.
+  type(search, "checklist");
+  expect(cards().length).toBeGreaterThan(1);
+  expect(cards()[0]!.textContent).toContain("My checklist");
+  expect(selected().textContent).toContain("My checklist");
+  // A name that starts with the words comes before one that only has them.
+  type(search, "my check");
+  expect(cards()[0]!.textContent).toContain("My checklist");
+});
+
 test("typing filters, categories narrow, arrows move and Enter creates; nothing found says so", async () => {
   const { chosen } = open("note");
   await loaded();

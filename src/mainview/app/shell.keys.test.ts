@@ -55,6 +55,11 @@ describe("notes", () => {
     expect(tabs.activeId()).toBe(first!);
     press("Tab", { ctrl: true, shift: true });
     expect(tabs.activeId()).toBe(second!);
+    // WebKitGTK names GTK's ISO_Left_Tab (Shift Tab) "Unidentified"; the key is still Tab.
+    press("Tab", { ctrl: true });
+    expect(tabs.activeId()).toBe(first!);
+    press("Unidentified", { ctrl: true, shift: true, code: "Tab" });
+    expect(tabs.activeId()).toBe(second!);
     press("1", { ctrl: true });
     expect(tabs.activeId()).toBe(first!);
     press("2", { ctrl: true });

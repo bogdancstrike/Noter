@@ -314,6 +314,8 @@ export function eventChord(event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey"
   const digit = /^Digit([0-9])$/.exec(event.code ?? "");
   if (letter) key = letter[1]!;
   else if (digit && !event.shiftKey) key = digit[1]!;
+  // Shift Tab comes from GTK as ISO_Left_Tab, which WebKitGTK names "Unidentified".
+  else if (event.code === "Tab") key = "Tab";
   else key = keyName(event.key === "+" ? "Plus" : event.key);
   if (!key) return null;
   // A symbol typed with Shift ("?" is Shift /) carries the Shift in itself.

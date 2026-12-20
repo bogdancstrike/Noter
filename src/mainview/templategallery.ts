@@ -258,7 +258,17 @@ export function templateGallery(options: GalleryOptions): void {
                 .filter((info) => !info.overrides && matches(info.name.toLowerCase()))
                 .map((info): TemplateChoice => ({ kind: "saved", info }))
             : [];
-        return [...fromBuiltins, ...fromSaved];
+        const found = [...fromBuiltins, ...fromSaved];
+        if (!words.length) return found;
+        // Typing a name finds that template first: a name that starts with
+        // the words, then one that has them, then the rest (description,
+        // category, keywords), each in the gallery's order.
+        const phrase = words.join(" ");
+        const rank = (choice: TemplateChoice) => {
+          const name = (choice.kind === "builtin" ? choice.template.name : choice.info.name).toLowerCase();
+          return name.startsWith(phrase) ? 0 : matches(name) ? 1 : 2;
+        };
+        return found.map((choice, at) => ({ choice, at, rank: rank(choice) })).sort((a, b) => a.rank - b.rank || a.at - b.at).map((entry) => entry.choice);
       };
 
       // A customised built-in keeps the built-in's key, so it stays selected.

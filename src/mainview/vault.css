@@ -336,3 +336,37 @@
 .vault__head .vault__tools > .side__btn--quiet {
   order: -1;
 }
+
+/* The filter box stays under the head while the tree scrolls (it used to
+   slide under the sticky head, so a click meant for it hit a head
+   button), and the selection bar stays in sight at the foot however long
+   the tree is. --explorer-head is the head's height (vaultview.ts). */
+.explorer > .side__search {
+  position: sticky;
+  top: var(--explorer-head, 37px);
+  z-index: 1;
+  margin: 0;
+  padding: 0 8px 6px;
+  background: var(--panel, var(--raised));
+}
+
+.explorer > .selbar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
+}
+
+.explorer > .side__search .side__search-icon {
+  left: 16px;
+  top: calc(50% - 3px);
+}
+
+/* A row brought into view (keys, Reveal, a search hit) is not left under
+   the sticky head and filter, nor under the selection bar at the foot. */
+.explorer {
+  scroll-padding-top: calc(var(--explorer-head, 37px) + 40px);
+}
+
+.explorer:has(> .selbar) {
+  scroll-padding-bottom: 64px;
+}

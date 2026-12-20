@@ -79,7 +79,13 @@
   display: none;
 }
 
+/* Not the text field's full width and padding (index.css): in the
+   label's flex row those shrank the box away to nothing. */
 .graph__field input[type="checkbox"] {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 0;
   accent-color: var(--accent);
 }
 

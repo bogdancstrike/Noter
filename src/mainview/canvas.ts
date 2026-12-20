@@ -208,7 +208,21 @@ export function mountCanvas(host: HTMLElement): void {
   editor = host.querySelector("#inline") as HTMLTextAreaElement;
 
   svg.addEventListener("mousedown", onMouseDown);
-  svg.addEventListener("dblclick", onDoubleClick);
+  // A press redraws the scene (the selection changes), so the release
+  // lands on a new element and WebKit sends no click, nor the dblclick
+  // after it: the second release (detail 2) stands in when none came.
+  let doubled = false;
+  svg.addEventListener("dblclick", (event) => {
+    doubled = true;
+    onDoubleClick(event);
+  });
+  svg.addEventListener("mouseup", (event) => {
+    if (event.button !== 0 || event.detail !== 2) return;
+    doubled = false;
+    window.setTimeout(() => {
+      if (!doubled && svg.isConnected) onDoubleClick(event);
+    }, 0);
+  });
   svg.addEventListener("mousemove", (event) => {
     hover = pagePoint(event);
     trackNear(hover);

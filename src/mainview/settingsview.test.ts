@@ -338,7 +338,8 @@ describe("Templates", () => {
     input.value = "Service overview";
     key("a", {}, input); // not Enter: nothing
     expect(backend.callsTo("saveTemplate").length).toBe(0);
-    key("Enter", {}, input);
+    // Enter is spent on the dialog: it must not press the New page template button the focus goes back to.
+    expect(key("Enter", {}, input)).toBe(false);
     await until(() => !settingsOpen() && toasts().includes("Editing the template “Service overview”"));
     const saved = backend.callsTo("saveTemplate")[0];
     expect(saved.name).toBe("Service overview");

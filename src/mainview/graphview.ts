@@ -2648,11 +2648,14 @@ export function openGraph(options: GraphOptions = {}): void {
 
     const links = data.edges.filter((edge) => edge.kind === "link").length;
     const mentions = data.edges.filter((edge) => edge.kind === "mention").length;
+    const blockCount = data.nodes.filter((node) => node.kind === "block").length;
     const noteCount = source === "note" ? 0 : new Set(data.nodes.map((node) => node.project).filter(Boolean)).size;
     count.textContent = [
       ...(noteCount > 1 && !communities ? [plural(noteCount, "note")] : []),
       plural(data.pageCount, "page"),
       ...(data.tagCount ? [plural(data.tagCount, "tag")] : []),
+      // Boards, plans, diagrams and drawings, when Display › Boards and plans draws them.
+      ...(blockCount ? [blockCount === 1 ? "1 board or drawing" : `${blockCount} boards and drawings`] : []),
       plural(links, "link"),
       ...(mentions ? [plural(mentions, "mention")] : []),
     ].join(" · ");
