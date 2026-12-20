@@ -486,7 +486,7 @@ export async function previewReplace(spec: ReplaceSpec, choice: ReplaceScope, ma
         "div.modal__foot.fin__foot",
         {},
         h("span.fin__keys", { text: "Untick what should stay. Open notes change with one undo step each; files on disk are backed up first." }),
-        h("span", {}, h("button.btn", { type: "button", text: "Cancel", onClick: close }), " ", applyButton),
+        h("span.modal__actions", {}, h("button.btn", { type: "button", text: "Cancel", onClick: close }), applyButton),
       );
       setTimeout(() => applyButton.focus(), 20);
       return [body, foot];
