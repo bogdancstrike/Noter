@@ -19,6 +19,9 @@ use napi::bindgen_prelude::{Buffer, Uint32Array};
 use napi_derive::napi;
 use regex::Regex;
 use rustc_hash::FxHashMap as HashMap;
+#[cfg(test)]
+mod index_tests;
+
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};
 
