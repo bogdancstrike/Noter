@@ -153,3 +153,32 @@ describe("search scopes", () => {
     expect(ids(scopePageIds(pages, "a", "module"))).toEqual(["a", "a1", "a1x", "a2"]);
   });
 });
+
+describe("the packed index", () => {
+  const unit = (text: string, pageId = "p") => ({ pageId, blockId: "b", kind: "paragraph", text });
+  const options: SearchOptions = { caseSensitive: false, wholeWord: false, regex: false };
+
+  test("a word first seen after a search is still found by the same search", () => {
+    const first = buildIndex([unit("nothing here zzqprior")]);
+    expect(query(first, "zzqp", options).matchCount).toBe(1);
+    // A new note brings a new word holding the query: the cached word match learns it.
+    const later = buildIndex([unit("a zzqpnovel word"), unit("unrelated")]);
+    expect(query(later, "zzqp", options).hits.map((hit) => hit.unit.text)).toEqual(["a zzqpnovel word"]);
+    expect(query(first, "zzqp", options).matchCount).toBe(1);
+  });
+
+  test("whole words, every word of the query, and many notes alike", () => {
+    const notes = Array.from({ length: 300 }, (_, i) => buildIndex([unit(`note ${i} OAuth token`), unit(`kernel ${i % 2 ? "tokenizer" : "parser"}`)]));
+    const whole = { ...options, wholeWord: true };
+    let found = 0;
+    for (const index of notes) found += query(index, "token", whole).matchCount;
+    expect(found).toBe(300);
+    found = 0;
+    for (const index of notes) found += query(index, "token", options).matchCount;
+    expect(found).toBe(450); // "token" in every note, "tokenizer" in half
+    found = 0;
+    for (const index of notes) found += query(index, "auth tok", options).hits.length;
+    expect(found).toBe(300);
+    expect(query(notes[0]!, "missingword", whole).hits).toEqual([]);
+  });
+});

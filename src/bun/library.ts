@@ -63,7 +63,7 @@ export function searchLibrary(
     if (found.error) return { ...result, error: found.error };
     result.matchCount += found.matchCount;
     result.truncated ||= found.truncated;
-    result.rows.push(...rowsOf(entry.doc, found.hits, path, path));
+    result.rows.push(...rowsOf(entry.outline, found.hits, path, path));
   }
   return result;
 }

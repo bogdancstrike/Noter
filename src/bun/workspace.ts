@@ -28,7 +28,7 @@ import { basename, join, resolve } from "node:path";
 import { defaultPrint } from "../shared/document";
 import { sameNote, type NoteKey } from "../shared/itemref";
 import { markdownToPages } from "../shared/markdown";
-import { buildIndex, docUnits, type SearchIndex, type SearchUnit } from "../shared/search";
+import { buildIndex, docUnits, outlineOf, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
 import { fromHtml } from "../shared/serialize";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
 import { buildWorkspace, indexNote, type NoteEntry, type Workspace } from "../shared/workspaceindex";
@@ -57,7 +57,8 @@ export interface FileRecord {
   path: string;
   mtime: number;
   size: number;
-  doc: NoterDoc;
+  /** The note's title and pages, for result rows (the whole note is not kept: memory). */
+  outline: NoteOutline;
   units: SearchUnit[];
   index: SearchIndex;
   entry: NoteEntry;
@@ -200,7 +201,7 @@ export class WorkspaceStore {
         if (!doc) throw new Error("not a note");
         const units = docUnits(doc);
         const entry = indexNote(doc, { path, noteId: "" }, { path, mtime: info.mtimeMs, size: info.size }, units);
-        this.files.set(path, { path, mtime: info.mtimeMs, size: info.size, doc, units, index: buildIndex(units), entry });
+        this.files.set(path, { path, mtime: info.mtimeMs, size: info.size, outline: outlineOf(doc), units, index: buildIndex(units), entry });
         stats.read += 1;
       } catch {
         this.files.delete(path);

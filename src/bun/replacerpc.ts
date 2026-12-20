@@ -19,7 +19,7 @@ import { planDocReplace, planMarkdownReplace, type NoteEdit, type PlanRenamePara
 import { occurrences, pageNodeId, scopePages } from "../shared/workspaceindex";
 import { library } from "./library";
 import { lastReplaceId, replaceInFiles, undoReplace } from "./replacefiles";
-import type { FileRecord } from "./workspace";
+import { readNoteFile, type FileRecord } from "./workspace";
 
 /** Matches planned at most, across files. */
 const MAX_MATCHES = 5000;
@@ -38,7 +38,16 @@ function sourceOf(record: FileRecord): RenameSource | null {
       return null;
     }
   }
-  return { note: { path: record.path, noteId: "" }, path: record.path, mtime: record.mtime, title: record.entry.title, doc: record.doc };
+  // The store keeps no whole notes (memory): read this one now, with the
+  // mtime of this read, which the apply step checks the file against.
+  try {
+    const mtime = statSync(record.path).mtimeMs;
+    const doc = readNoteFile(record.path);
+    if (!doc) return null;
+    return { note: { path: record.path, noteId: "" }, path: record.path, mtime, title: record.entry.title, doc };
+  } catch {
+    return null;
+  }
 }
 
 export function planReplaceInLibrary({ spec, exclude, mask, refs }: PlanReplaceParams): PlanReplaceResult {
@@ -65,7 +74,7 @@ export function planReplaceInLibrary({ spec, exclude, mask, refs }: PlanReplaceP
       if (pageIds) continue; // part of a Markdown file is not a scope we can replace in
       fields = planMarkdownReplace(source.markdown, spec, record.entry.title);
     } else {
-      fields = planDocReplace(record.doc, spec, pageIds);
+      fields = planDocReplace(source.doc!, spec, pageIds);
     }
     if ("error" in fields) return { ...out, error: fields.error };
     if (!fields.length) continue;

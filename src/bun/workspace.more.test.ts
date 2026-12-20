@@ -122,7 +122,7 @@ describe("refreshing", () => {
     expect(second.files).toBe(1);
     // Still listed but gone, and not known: nothing to drop.
     expect(store.refresh()!.removed).toBe(0);
-    expect(store.records().map((record) => record.doc.title)).toEqual(["Good"]);
+    expect(store.records().map((record) => record.outline.title)).toEqual(["Good"]);
   });
 });
 

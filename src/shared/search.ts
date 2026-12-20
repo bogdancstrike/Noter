@@ -257,24 +257,109 @@ export function words(text: string): string[] {
   return text.toLowerCase().match(WORD) ?? [];
 }
 
+/*
+ * Every distinct word any index holds, numbered once for the whole
+ * process: an index keeps numbers, and each word's string lives here
+ * once, however many notes use it. With thousands of notes on disk this
+ * is what keeps the indexes small (a map of strings per note cost
+ * gigabytes for 20,000 notes). Words are never forgotten; the list only
+ * grows with words never seen before.
+ */
+const WORD_IDS = new Map<string, number>();
+const WORD_LIST: string[] = [];
+
+function wordId(word: string): number {
+  let id = WORD_IDS.get(word);
+  if (id === undefined) {
+    id = WORD_LIST.length;
+    // A fresh copy: a match result may hold on to the whole text it came from.
+    const own = JSON.parse(JSON.stringify(word)) as string;
+    WORD_LIST.push(own);
+    WORD_IDS.set(own, id);
+  }
+  return id;
+}
+
+/**
+ * One note's inverted index, packed: `words` are the note's distinct
+ * word ids, ascending; the units word `words[i]` appears in are
+ * `postings[starts[i]]` up to `postings[starts[i + 1]]`, ascending.
+ */
 export interface SearchIndex {
   units: SearchUnit[];
-  /** Word → the units it appears in, ascending. */
-  postings: Map<string, number[]>;
-  /** The distinct words, for substring lookup. */
-  vocabulary: string[];
+  words: Uint32Array;
+  starts: Uint32Array;
+  postings: Uint32Array;
 }
 
 export function buildIndex(units: SearchUnit[]): SearchIndex {
-  const postings = new Map<string, number[]>();
+  const lists = new Map<number, number[]>();
+  let total = 0;
   units.forEach((unit, index) => {
     for (const word of new Set(words(unit.text))) {
-      const list = postings.get(word);
+      const id = wordId(word);
+      const list = lists.get(id);
       if (list) list.push(index);
-      else postings.set(word, [index]);
+      else lists.set(id, [index]);
+      total += 1;
     }
   });
-  return { units, postings, vocabulary: [...postings.keys()] };
+  const ids = [...lists.keys()].sort((a, b) => a - b);
+  const starts = new Uint32Array(ids.length + 1);
+  const postings = new Uint32Array(total);
+  let at = 0;
+  ids.forEach((id, i) => {
+    starts[i] = at;
+    for (const unit of lists.get(id)!) postings[at++] = unit;
+  });
+  starts[ids.length] = at;
+  return { units, words: Uint32Array.from(ids), starts, postings };
+}
+
+/**
+ * Which word ids a query word stands for: with Words, the word itself;
+ * otherwise every word containing it (`auth` finds `oauth`). Worked out
+ * once over all the words known and reused for every note a search
+ * looks through; words learnt since are checked when next asked.
+ */
+interface WordMatch {
+  /** How many of `WORD_LIST` have been checked. */
+  scanned: number;
+  hits: Uint8Array;
+}
+const wordMatches = new Map<string, WordMatch>();
+
+function matchingWords(word: string): Uint8Array {
+  let match = wordMatches.get(word);
+  if (!match) {
+    if (wordMatches.size >= 64) wordMatches.clear();
+    match = { scanned: 0, hits: new Uint8Array(0) };
+    wordMatches.set(word, match);
+  }
+  if (match.scanned < WORD_LIST.length) {
+    if (match.hits.length < WORD_LIST.length) {
+      const grown = new Uint8Array(Math.max(WORD_LIST.length, match.hits.length * 2));
+      grown.set(match.hits);
+      match.hits = grown;
+    }
+    for (let id = match.scanned; id < WORD_LIST.length; id += 1) if (WORD_LIST[id]!.includes(word)) match.hits[id] = 1;
+    match.scanned = WORD_LIST.length;
+  }
+  return match.hits;
+}
+
+/** Where word id `id` is in a note's sorted `words`, or -1. */
+function findWord(index: SearchIndex, id: number): number {
+  let low = 0;
+  let high = index.words.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const at = index.words[mid]!;
+    if (at === id) return mid;
+    if (at < id) low = mid + 1;
+    else high = mid - 1;
+  }
+  return -1;
 }
 
 /** The units that hold every word of the query somewhere (the candidate step). */
@@ -285,13 +370,16 @@ function candidates(index: SearchIndex, query: string, options: SearchOptions): 
   let result: Set<number> | undefined;
   for (const word of new Set(wanted)) {
     const found = new Set<number>();
+    const take = (i: number) => {
+      for (let at = index.starts[i]!; at < index.starts[i + 1]!; at += 1) found.add(index.postings[at]!);
+    };
     if (options.wholeWord) {
-      for (const unit of index.postings.get(word) ?? []) found.add(unit);
+      const id = WORD_IDS.get(word);
+      const i = id === undefined ? -1 : findWord(index, id);
+      if (i !== -1) take(i);
     } else {
-      for (const entry of index.vocabulary) {
-        if (!entry.includes(word)) continue;
-        for (const unit of index.postings.get(entry)!) found.add(unit);
-      }
+      const hits = matchingWords(word);
+      for (let i = 0; i < index.words.length; i += 1) if (hits[index.words[i]!]) take(i);
     }
     const previous: Set<number> | undefined = result;
     result = previous ? new Set([...previous].filter((unit) => found.has(unit))) : found;
@@ -330,7 +418,18 @@ export function compilePattern(query: string, options: SearchOptions): RegExp | 
  * a regular expression that does not compile. An empty query matches
  * nothing.
  */
+/** The last matcher made: a search over thousands of notes asks for the same one each time. */
+let lastMatcher: { key: string; made: Matcher | { error: string } } | null = null;
+
 export function compileMatcher(query: string, options: SearchOptions): Matcher | { error: string } {
+  const key = `${options.regex ? 1 : 0}${options.wholeWord ? 1 : 0}${options.caseSensitive ? 1 : 0}${query}`;
+  if (lastMatcher?.key === key) return lastMatcher.made;
+  const made = makeMatcher(query, options);
+  lastMatcher = { key, made };
+  return made;
+}
+
+function makeMatcher(query: string, options: SearchOptions): Matcher | { error: string } {
   if (!query) return () => [];
   const pattern = compilePattern(query, options);
   if ("error" in pattern) return pattern;
@@ -451,7 +550,18 @@ export interface SearchRow {
 }
 
 /** Turns a note's hits into rows, naming each page and where it sits in the tree. */
-export function rowsOf(doc: NoterDoc, hits: UnitHit[], source: string, path: string | null): SearchRow[] {
+/** What `rowsOf` reads of a note: its title and its pages' ids, titles and levels. */
+export interface NoteOutline {
+  title: string;
+  pages: Pick<DocPage, "id" | "title" | "level">[];
+}
+
+/** A note's outline, kept instead of the note where only result rows are wanted. */
+export function outlineOf(doc: NoterDoc): NoteOutline {
+  return { title: doc.title, pages: doc.pages.map((page) => ({ id: page.id, title: page.title, level: page.level })) };
+}
+
+export function rowsOf(doc: NoteOutline, hits: UnitHit[], source: string, path: string | null): SearchRow[] {
   const titles = new Map<string, string>();
   const trails = new Map<string, string[]>();
   const stack: string[] = [];
