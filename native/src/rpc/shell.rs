@@ -196,24 +196,6 @@ pub fn start_scheme_watch(b: &Backend, on_change: impl Fn(String) + Send + Sync 
     *b.shell.scheme.lock().unwrap() = Some(watch);
 }
 
-/* ---- the fonts on this machine ---- */
-
-/// bun/fonts.ts `fontStamp()` (Linux): the modification times of the folders fonts and
-/// fontconfig's caches live in, "-" for one that is not there — the view's font-stack pruning
-/// asks the engine again only when this changes.
-pub fn font_stamp(home: &str) -> String {
-    let join = super::jsfs::join;
-    let folders = ["/usr/share/fonts".to_string(), "/usr/local/share/fonts".into(), "/var/cache/fontconfig".into(), join(home, ".local/share/fonts"), join(home, ".fonts"), join(home, ".cache/fontconfig")];
-    folders
-        .iter()
-        .map(|folder| match std::fs::metadata(folder) {
-            Ok(meta) => format!("{}", super::jsfs::js_round(super::jsfs::mtime_ms(&meta))),
-            Err(_) => "-".into(),
-        })
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 /* ---- the window's place and size between runs ---- */
 
 /// `~/Noter/window.json`.

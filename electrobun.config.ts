@@ -68,7 +68,6 @@ export default {
       // the UX audit's stay in the repository (scripts/doc-screenshots.ts).
       ...docScreenshotCopies(import.meta.dir),
       "src/mainview/docs.css": "views/mainview/docs.css",
-      "src/mainview/analytics.css": "views/mainview/analytics.css",
       "src/mainview/icon.png": "views/mainview/icon.png",
       // Mermaid's own prebuilt bundle, loaded only when a Mermaid code
       // block is shown (mermaidview.ts), so the main bundle stays small.

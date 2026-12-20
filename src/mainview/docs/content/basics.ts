@@ -8,22 +8,35 @@ export const gettingStarted: DocChapter = {
   id: "getting-started",
   title: "Getting started",
   icon: "lucide:compass",
-  summary: "What Noter is, how notes are kept, and your first note.",
+  summary: "What Noter is for, how notes are kept, and your first page.",
   sections: [
     {
       id: "what-is-noter",
       title: "What Noter is",
-      body: `Noter is a desktop app for notes that are more than text. A **note** is a tree of **pages**, and a page is a stack of **blocks**. A block can be a paragraph, a list or a table, but also a network diagram, a UML sequence, an Excalidraw whiteboard, a Kanban board, a database view over other pages, or a Gantt plan that opens in a full planner.
+      body: `Noter is a desktop app for **writing pages quickly and getting them reviewed**: design documents, decisions and the notes around them.
 
-Every note is saved as **one file**, \`something.noter.html\`. It is an ordinary web page with the note's data inside it, so you can:
+- **Start a page in a second**, blank or from a template: an ADR, a high- or low-level design (HLD, LLD), business requirements (BRD), a runbook, an API spec, a test plan, meeting notes… See [Templates](doc:templates/overview).
+- **Build it from blocks**: text, headings, lists and to-dos, quotes, code, tables, pictures, and diagrams. Diagrams can be **code** (Mermaid, PlantUML, C4 in the Structurizr DSL) that stays text and diffs well, drawn in the **diagram studio** (networks, clouds, ERDs, racks, BPMN), or sketched on an Excalidraw **canvas**. Boards and plans are blocks too, for the work around a design. See [Writing](doc:writing/blocks).
+- **Comment on paragraphs** the way you would in Word: select words, add a comment, reply and resolve in the margin, then share the file for review. See [Review and comments](doc:writing/comments).
+- **Link it all into a knowledge graph**: \`[[links]]\` and @mentions between pages, backlinks, unlinked mentions you can link with one click, pages related by what they say, and a graph of the whole vault. See [Links between pages](doc:writing/links) and [Graph view](doc:graph/graph-view).
 
-- open it in any browser to read it;
-- print it, or export it to PDF, and get exactly what you see;
-- open it in Noter again to keep editing.
+Everything stays in a **local vault of plain files** on your computer (\`~/Noter\`, or an Obsidian vault). A note is one \`.noter.html\` file, an ordinary web page with the note's data inside it: open it in any browser, print it, or open it in Noter again to keep editing. Markdown files in the vault open too. Pictures and drawings are stored inside the file, so there is no folder of attachments to lose. There is no account, no cloud and no telemetry. How it fits together: [How Noter works](doc:how-it-works/overview).
 
-Try [the illustrated tutorials](doc:tutorials) with an editable practice note.
+Try [the illustrated tutorials](doc:tutorials) with an editable practice note.`,
+      screenshot: { name: "hero", caption: "An ADR being written: Context and Decision paragraphs, an @mention, a Mermaid sequence diagram, and review threads in the margin beside the words they are about." },
+    },
+    {
+      id: "draft-to-review",
+      title: "From a draft to a reviewed document",
+      body: `A typical design document, end to end:
 
-Pictures, icons and drawings are stored inside the file, so there is never a folder of attachments to lose. There is no account, no cloud and no telemetry: your notes are files on your computer.`,
+1. **Start it.** In the explorer, right-click the project's directory › **New from a template** › *Architecture decision record* (or HLD, LLD, BRD, Runbook…). The page arrives with its headings, grey hints and properties (status, owner, date) filled in. Unsaved work is kept as a draft until you save.
+2. **Write.** Click anywhere on the page and type; \`/\` adds any block. Paste the sequence as \` \`\`\`mermaid \`, keep the C4 model as Structurizr text, or double-click a diagram to draw it in the studio.
+3. **Link.** Type \`[[\` to link the HLD, \`@\` to mention a page or a date. The page's foot shows what links here and what mentions it without a link yet.
+4. **Review.** Select a paragraph and press \`Ctrl Alt M\` to comment. Save (\`Ctrl S\`) and share the file, or commit it: reviewers open it in Noter, reply and resolve.
+5. **Keep track.** A [base](doc:writing/bases) lists every decision by status; the [graph](doc:graph/graph-view) shows how the designs refer to each other; [Find in notes](doc:search/find-in-notes) searches the whole vault.
+6. **Hand it on.** Export a PDF or Word document with a preset (see [Import and export](doc:import-export/formats)), or a Markdown vault.`,
+      screenshot: { name: "template-adr", caption: "New page from a template: the Architecture decision record selected, with its headings and properties previewed on the right." },
     },
     {
       id: "notes-and-vault",
@@ -134,6 +147,7 @@ Every menu entry is also a command in the [command palette](doc:search/palette),
       body: `Each open note has a tab. The bar appears when two or more notes are open.
 
 - Click a tab to bring it to the front. \`Ctrl Tab\` and \`Ctrl Shift Tab\` step through them, and \`Ctrl 1\` … \`Ctrl 9\` jump to one.
+- With many notes open, the bar scrolls sideways (the mouse wheel scrolls it too); the tab in front is always scrolled into view, and the **+** stays at the end.
 - A dot on a tab means unsaved changes. The **×** closes it (\`Ctrl W\` closes the note in front).
 - Right-click a tab for Save, Save as, Copy the file path, Reveal in file manager, Close, Close the others, Close all and Close the ones to the right.
 - Drag a tab onto the document area to show it beside the note in front. See [Split view](doc:split-view/splitting).
@@ -144,8 +158,8 @@ Every menu entry is also a command in the [command palette](doc:search/palette),
       title: "The sidebar",
       body: `The sidebar is one tree, the **explorer**:
 
-- **Open notes** at the top: notes open from outside the vault, and ones not saved yet.
-- Then the [vault folder](doc:pages/files-tab) on disk: folders, notes, Markdown files and canvases. Click a note to open it.
+- **Open notes** at the top: every note open in a tab, in tab order, each with a **×** to close it (a middle-click closes too). Click the heading to fold the group away; with many notes open it scrolls on its own, so the vault stays in view.
+- Then the [vault folder](doc:pages/files-tab) on disk: folders, notes, Markdown files and canvases. Click a note to open it. Files that other programs add, remove or rename show up within about a second while Noter is in front.
 - The note in front unfolds into its **pages and directories**, right under its row; the caret beside it folds them away. Under the open page, its headings and drawings form an *outline*; click one to jump there. All about the pages in [Pages and directories](doc:pages/tree).
 
 The header shows the vault's name and small buttons: **+** to add a page, a directory, a note file or a folder; select several; fold every directory; show or hide the headings under the open page; and **⋯** for the vault (Refresh, Reveal in file manager, Change vault folder). The filter box below narrows files and pages together.
@@ -165,8 +179,8 @@ The header shows the vault's name and small buttons: **+** to add a page, a dire
 - **The breadcrumb**: the directories above the page (\`Project › Module › Page\`). Click one to go there.
 - **The title** of the page. Click to edit it.
 - **Properties**: typed fields such as status, owner or date. See [Properties](doc:writing/properties).
-- **The blocks**. Hover a block to see its grip (drag it to move the block) and a **+** to add a block below it. Right-click a block for its menu. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
-- **Backlinks and unlinked mentions** at the foot: the pages that link here, and pages that mention this page's title without a link (with **Link it** to make the link). See [Links between pages](doc:writing/links).
+- **The blocks**. Hover a block to see its grip (drag it to move the block) and a **+** to add a block below it. Right-click a block for its menu. Click on empty space, even below the last block, to write there. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
+- **At the foot**: the pages that link here (backlinks), the pages that mention this page's title without a link (with **Link it** to make the link), and **Related pages** that share its most telling words. See [Links between pages](doc:writing/links).
 
 By default the page uses the whole width of the document area. **Settings › Appearance › Page width › Paper** shows it at its printed width instead.`,
     },

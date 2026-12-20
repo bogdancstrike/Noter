@@ -501,14 +501,6 @@ export const EXPORT_CSS = `
 .xp-picker { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); flex-wrap: wrap; }
 .xp-picker select { flex: 1; min-width: 160px; }
 .vault-dialog__choice.is-preset-format { outline: 2px solid var(--accent); outline-offset: -2px; }
-.xp-publish { display: grid; gap: var(--modal-gap); }
-.xp-publish > :empty { display: none; }
-.xp-publish > .field, .xp-publish > p { margin: 0; }
-.xp-publish .field--inline { display: flex; flex-direction: row; align-items: center; gap: 10px; }
-.xp-publish__folder { display: flex; gap: 8px; align-items: center; }
-.xp-publish__folder code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; min-height: var(--btn-h); line-height: calc(var(--btn-h) - 2px); padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--field-bg); }
-.xp-progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.xp-progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 @media (max-width: 1000px) { .xp { grid-template-columns: 1fr; } .xp-preview { position: static; } }
 `;
 

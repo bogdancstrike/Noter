@@ -11,9 +11,7 @@ import {
   pageNodeId,
   targetOfHref,
   wikiTarget,
-  workspaceActivity,
   workspaceGraph,
-  workspaceStats,
 } from "./workspaceindex";
 
 function doc(title: string, pages: DocPage[]): NoterDoc {
@@ -70,7 +68,7 @@ function vault() {
 }
 
 describe("indexing a note", () => {
-  test("links, mentions, embeds, tags, headings, words, trail and dates", () => {
+  test("links, mentions, embeds, tags, headings, trail and dates", () => {
     const { docs, entries, ids } = vault();
     const alpha = entries[0]!;
     expect(alpha.title).toBe("Alpha");
@@ -90,7 +88,6 @@ describe("indexing a note", () => {
     expect(alpha.pages[2]!.embeds).toEqual([{ to: { kind: "page", pageId: ids.plan.id }, blockId: ids.ideas.blocks[1]!.id, text: "Plan" }]);
     // "Plan" + "Goals for the year" + the two paragraphs.
     const units = docUnits(docs.alpha).filter((unit) => unit.pageId === ids.plan.id);
-    expect(plan.words).toBeGreaterThan(15);
     expect(units.length).toBe(4);
     expect(plan.properties.created).toBe("2026-01-05");
     expect(plan.created).toBe("2026-01-05");
@@ -196,48 +193,6 @@ describe("the graph from refs", () => {
     expect(capped.truncated).toBe(4);
     const tagMode = workspaceGraph(entries, { refs: [], mode: "tags", tags: false });
     expect(tagMode.nodes.find((node) => node.title === "Ideas")!.orphan).toBe(true);
-  });
-});
-
-describe("stats and activity", () => {
-  test("counts, top tags, most linked, words over time, per day", () => {
-    const { entries } = vault();
-    const stats = workspaceStats(entries, { refs: [] });
-    expect(stats.counts.notes).toBe(4);
-    expect(stats.counts.pages).toBe(7);
-    expect(stats.counts.tags).toBe(3);
-    expect(stats.counts.orphans).toBe(2); // Projects, Lonely
-    expect(stats.counts.unresolved).toBe(1);
-    expect(stats.counts.links).toBe(buildWorkspace(entries).edges.length);
-    expect(stats.counts.words).toBe(entries.flatMap((entry) => entry.pages).reduce((sum, page) => sum + page.words, 0));
-    expect(stats.topTags[0]).toEqual({ name: "area/work", count: 1 });
-    // Plan (an embed, a wikilink) and Overview (two file links) tie; reading order breaks it.
-    expect(stats.mostLinked.slice(0, 2).map((page) => [page.title, page.count])).toEqual([["Plan", 2], ["Overview", 2]]);
-    expect(stats.dated).toEqual({ property: 1, file: 6 });
-    expect(stats.perDay).toEqual([
-      { day: "2026-01-05", created: 1, updated: 0 },
-      { day: "2026-02-01", created: 0, updated: 1 },
-      { day: "2026-03-10", created: 6, updated: 6 },
-    ]);
-    expect(stats.wordsOverTime.map((point) => point.day)).toEqual(["2026-01-05", "2026-03-10"]);
-    expect(stats.wordsOverTime.at(-1)!.total).toBe(stats.counts.words);
-
-    const ranged = workspaceStats(entries, { refs: [{ kind: "note", note: entries[0]!.note }], from: "2026-01-01", to: "2026-01-31" });
-    expect(ranged.counts.pages).toBe(3);
-    expect(ranged.perDay).toEqual([{ day: "2026-01-05", created: 1, updated: 0 }]);
-  });
-
-  test("activity: every day of the range, zeros included", () => {
-    const { entries } = vault();
-    const activity = workspaceActivity(entries, { from: "2026-03-08", to: "2026-03-11" });
-    expect(activity.days.map((day) => day.day)).toEqual(["2026-03-08", "2026-03-09", "2026-03-10", "2026-03-11"]);
-    expect(activity.days[2]).toEqual({ day: "2026-03-10", created: 6, updated: 6, total: 12 });
-    expect(activity.max).toBe(12);
-    const open = workspaceActivity(entries);
-    expect(open.from).toBe("2026-01-05");
-    expect(open.to).toBe("2026-03-10");
-    expect(open.days.length).toBe(65);
-    expect(workspaceActivity([], {})).toEqual({ from: "", to: "", days: [], max: 0 });
   });
 });
 

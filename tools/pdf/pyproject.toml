@@ -1,7 +1,7 @@
 # The PDF exporter.
 #
 # WeasyPrint is the renderer the print stylesheet in `serialize.ts` is
-# written against, and the one `samples/sad.pdf` was measured with, so
+# written against, and the one its page breaks were measured with, so
 # exporting from the app uses exactly the engine the CSS is tuned for.
 #
 # It lives in its own uv project rather than in the app so the Python

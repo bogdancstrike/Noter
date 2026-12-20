@@ -7,7 +7,6 @@ import { renderDiagram } from "../shared/render";
 import { sanitizeHtml, TEXT_COLOURS } from "../shared/richtext";
 import { renderSequence } from "../shared/sequence";
 import { graphSvg } from "../shared/graphsvg";
-import { analyticsPlaceholder, analyticsSnapshot } from "../shared/analyticsblock";
 import { cardDone, columnCards } from "../shared/kanban";
 import type {
   Block,
@@ -1115,16 +1114,6 @@ class DocxWriter {
       case "graph":
         this.pendingBookmarks.push(block.id);
         return this.figure(block.id, graphSvg(this.doc, block.pageIds, block.mode, { title: block.caption }), block.caption, section);
-      // Analytics: the note's numbers as they were on export, a line each (a vault-wide one names itself).
-      case "analytics": {
-        const snapshot = analyticsSnapshot(block, this.doc);
-        if (!snapshot) return this.p(textRun(analyticsPlaceholder(block), { italic: true, color: DIM }));
-        return (
-          this.p(textRun(block.caption || snapshot.title, { bold: true })) +
-          snapshot.rows.map(([label, value]) => this.p(textRun(`${label}: `, {}) + textRun(value, { bold: true }))).join("") +
-          this.p(textRun(`Snapshot of ${snapshot.day}.`, { italic: true, color: DIM, size: this.base * 0.85 }))
-        );
-      }
       // A board: each column in bold, its cards as bullets (✓ once done).
       case "board":
         return (

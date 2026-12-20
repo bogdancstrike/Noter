@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildNative } from "../../scripts/build-native";
-import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/sitecorpus";
+import { everyKindNotes, generatedVault, PNG } from "../../test/helpers/notecorpus";
 import { emptyDiagram, endpointOn, makeCaption, makeEntity, makeLegend, makeLink, makeNode, makeZone } from "../shared/diagram";
 import { canvasBlock, diagramBlock, emptyDoc, image, newPage, paragraph, sequenceBlock } from "../shared/document";
 import { NOTE_TEMPLATES, templateSource } from "../shared/notetemplates";

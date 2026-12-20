@@ -1,13 +1,11 @@
 /**
- * Two more questions the workspace index answers, for Analytics and the
- * graph view (docs/PLATFORM.md, service 5), next to the ones in
- * `workspaceindex.ts`:
+ * Two more questions the workspace index answers, for the graph view and
+ * the actions that find pages of notes on disk (docs/PLATFORM.md,
+ * service 5), next to the ones in `workspaceindex.ts`:
  *
- *   pageFacts   one flat record per page in scope (dates, words, tags,
- *               links in and out, unresolved links, orphan or not): what
- *               the Analytics dashboard and the health checks
- *               (`vaulthealth.ts`) compute from, small enough to send
- *               over the RPC for a few thousand pages
+ *   pageFacts   one flat record per page in scope (its ref, title, note
+ *               and place in the page tree): how a link or an @-mention
+ *               finds a page of a note that is not open
  *   textSearch  which pages contain some words (every word, case- and
  *               accent-insensitive, as search does), with a snippet of
  *               the first match: the graph's Find over page text
@@ -18,8 +16,8 @@
  * and each note's search units.
  */
 import type { ItemRef } from "./itemref";
-import { snippetOf, words as wordsOf, type SearchUnit, type Snippet } from "./search";
-import { pageNodeId, scopePages, type NoteEntry, type PageLink, type Workspace } from "./workspaceindex";
+import { snippetOf, type SearchUnit, type Snippet } from "./search";
+import { pageNodeId, scopePages, type NoteEntry, type Workspace } from "./workspaceindex";
 
 export interface PageFact {
   /** The graph node id (`refKey` of the page ref). */
@@ -32,58 +30,21 @@ export interface PageFact {
   trail: string[];
   /** A directory in its note's page tree. */
   folder: boolean;
-  created?: string;
-  updated?: string;
-  /** Words in the body (the title's own words left out). */
-  words: number;
-  blocks: number;
-  tags: string[];
-  /** Distinct pages it links to or mentions (resolved). */
-  linksOut: number;
-  /** Distinct pages linking to or mentioning it, anywhere in the workspace. */
-  inbound: number;
-  /** No link or mention touches it, anywhere. */
-  orphan: boolean;
-  /** Links, mentions and embeds whose target was not found. */
-  broken: { blockId: string; text: string }[];
-  /** Review comment threads on it, open and resolved. */
-  threads: { open: number; resolved: number };
 }
 
 /** The pages a set of refs covers (empty: every page), as flat facts, in reading order. */
 export function pageFacts(ws: Workspace, refs: readonly ItemRef[]): PageFact[] {
-  const scope = scopePages(ws, refs);
-  const out: PageFact[] = [];
-  const outCount = new Map<string, number>();
-  for (const edge of ws.edges) outCount.set(edge.from, (outCount.get(edge.from) ?? 0) + 1);
-  const sites = [...scope].map((id) => ws.pages.get(id)).filter((site) => !!site);
+  const sites = [...scopePages(ws, refs)].map((id) => ws.pages.get(id)).filter((site) => !!site);
   sites.sort((a, b) => a.order - b.order);
-  for (const site of sites) {
-    const { entry, page } = site;
-    const broken: PageFact["broken"] = [];
-    const all: PageLink[] = [...page.links, ...page.mentions, ...page.embeds];
-    for (const link of all) if (!ws.resolve(entry, link.to)) broken.push({ blockId: link.blockId, text: link.text });
-    out.push({
-      id: site.id,
-      ref: { kind: "page", note: entry.note, pageId: page.pageId },
-      title: page.title,
-      noteTitle: entry.title,
-      path: entry.path,
-      trail: page.trail,
-      folder: page.folder,
-      created: page.created,
-      updated: page.updated,
-      words: Math.max(0, page.words - wordsOf(page.title).length),
-      blocks: page.blockIds.length,
-      tags: page.tags,
-      linksOut: outCount.get(site.id) ?? 0,
-      inbound: ws.inbound.get(site.id) ?? 0,
-      orphan: !ws.neighbours.has(site.id),
-      broken,
-      threads: page.threads ?? { open: 0, resolved: 0 },
-    });
-  }
-  return out;
+  return sites.map(({ id, entry, page }) => ({
+    id,
+    ref: { kind: "page", note: entry.note, pageId: page.pageId },
+    title: page.title,
+    noteTitle: entry.title,
+    path: entry.path,
+    trail: page.trail,
+    folder: page.folder,
+  }));
 }
 
 /* ------------------------------------------------------------------ *

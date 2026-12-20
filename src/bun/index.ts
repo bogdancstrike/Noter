@@ -47,7 +47,6 @@ import { clipboardHandlers } from "./clipboard";
 import { FolderWatch } from "./vaultwatch";
 import { FRESH_MS, workspaceHandlers } from "./workspacerpc";
 import { replaceHandlers } from "./replacerpc";
-import { publishHandlers } from "./publishrpc";
 import { normalizePreset, type ExportPreset } from "../shared/exportpresets";
 import { renderPlantUml } from "./plantuml";
 import type {
@@ -742,15 +741,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
       /* The workspace index */
       ...refreshingHandlers(
         workspaceHandlers,
-        ["workspaceGraph", "workspaceStats", "workspaceActivity", "workspaceOccurrences", "workspacePages", "workspaceSearch", "workspaceRelated"],
+        ["workspaceGraph", "workspaceOccurrences", "workspacePages", "workspaceSearch", "workspaceRelated"],
         FRESH_MS,
       ),
 
       /* Replace across notes and link-safe rename, on disk */
       ...refreshingHandlers(replaceHandlers, ["planReplaceInFiles", "planRenameInFiles"]),
-
-      /* Publish as a static site (bun/publish.ts) */
-      ...publishHandlers,
     }),
     messages: {
       logToBun: ({ msg }: { msg: string }) => {

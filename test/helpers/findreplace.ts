@@ -1,6 +1,6 @@
 /**
- * Helpers for the find / replace / publish / comments tests
- * (findbar, findinnotes, replaceacross, publishsite, commentsview,
+ * Helpers for the find / replace / comments tests
+ * (findbar, findinnotes, replaceacross, commentsview,
  * templategallery).
  */
 

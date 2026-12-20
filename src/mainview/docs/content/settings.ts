@@ -24,6 +24,7 @@ export const settingsChapter: DocChapter = {
 - Sections are listed on the left; \`↑\` \`↓\` move between them.
 - **There is no OK button**: every change is saved the moment you make it, and most show at once.
 - Each section has a **Docs** button that opens its page here.
+- General, Appearance and Templates end with **Restore the defaults**, which puts that section's settings back as on a fresh install (Personalization has **Reset to the default look**, Keyboard **Reset all to the defaults**). It is greyed out while nothing differs.
 
 The settings are kept in \`~/Noter/preferences.json\`, together with the recent list. Anything missing or wrong in that file falls back to its default. See [Where things are stored](doc:files/storage).`,
     },
@@ -32,8 +33,10 @@ The settings are kept in \`~/Noter/preferences.json\`, together with the recent 
       title: "General",
       body: `| Setting | What it does | Default |
 | --- | --- | --- |
-| **Keep unsaved work as drafts** | Unsaved changes are kept in \`~/Noter/drafts\` between runs, without writing your file; the next start brings them back as unsaved tabs. \`Ctrl S\` still writes the file. Takes effect at the next start. See [Saving and drafts](doc:getting-started/saving). | On |
-| **Reopen last session's tabs** | At start, the notes open last time come back in their tabs, each on the page it was on, with the split view layout. Unsaved ones come back from their drafts. | On |`,
+| **Keep unsaved work as drafts** | Unsaved changes are kept in \`~/Noter/drafts\` between runs, without writing your file; the next start brings them back as unsaved tabs. \`Ctrl S\` still writes the file. Applies at once: turned off, the open notes' drafts are removed and closing Noter asks about each unsaved note. See [Saving and drafts](doc:getting-started/saving). | On |
+| **Reopen last session's tabs** | At start, the notes open last time come back in their tabs, each on the page it was on, with the split view layout. Unsaved ones come back from their drafts. | On |
+| **Your name** | What your review comments are signed with. It stays in your notes; Noter never sends it anywhere. | Your login name |
+| **Include comments when printing** | *File › Export › PDF*: each open comment numbered beside its words, its text at the foot of the page. An export preset has its own switch for this, *Print page comments under each page* ([Export](doc:settings/export)). | Off |`,
     },
     {
       id: "appearance",
@@ -43,7 +46,7 @@ The settings are kept in \`~/Noter/preferences.json\`, together with the recent 
 | **Theme** | **System** follows your desktop's light or dark setting, live, as it changes. **Light** and **Dark** stay put. Also in **View › Theme**. | System |
 | **Interface size** | Scales the whole window, 70% to 160%. \`Ctrl +\`, \`Ctrl −\` and \`Ctrl 0\` change it too. | 100% |
 | **Page width** | **Full width** uses the whole document area; **Paper** shows the page at its printed width, like a sheet on a desk. | Full width |
-| **Page colour on screen** | **Follow theme** draws the page, the planner's task sheet and its Gantt chart dark in the dark theme; **Always white** shows them as they print. Printing, PDF and the saved file are always white. | Follow theme |
+| **Page colour on screen** | **Follow theme** draws the page, its diagrams and drawings, the planner's task sheet and its Gantt chart dark in the dark theme; **Always white** shows them as they print. Printing, PDF and the saved file are always white. | Follow theme |
 
 Colours, fonts and shapes are in [Personalization](doc:settings/personalization).`,
     },
@@ -99,10 +102,10 @@ See [Templates](doc:templates/overview).`,
       title: "Files",
       body: `| Setting | What it does | Default |
 | --- | --- | --- |
-| **Vault folder** | The folder the sidebar's explorer shows, and where *Open a file from the vault* (\`Ctrl Alt P\`) looks. **Change…** picks another; point it at an Obsidian vault to work on its Markdown notes. | \`~/Noter\` |
+| **Vault folder** | The folder the sidebar's explorer shows (it lists the new one at once), and where *Open a file from the vault* (\`Ctrl Alt P\`) looks. **Change…** picks another; point it at an Obsidian vault to work on its Markdown notes. | \`~/Noter\` |
 | **Templates folder** | Where your templates and customised copies are kept (shown for reference). | \`~/Noter/templates\` |
 
-Find in notes' *Everywhere* scope searches \`~/Noter\` and the recent list.`,
+Find in notes' *Everywhere* scope searches the vault folder, \`~/Noter\` and the recent list.`,
     },
     {
       id: "export",
@@ -147,7 +150,7 @@ export const personalize: DocChapter = {
 | Accent colour, colour scheme, highlight colour | [Settings › Personalization](doc:settings/personalization) |
 | Fonts, text size, line height | Settings › Personalization |
 | Round or square corners, compact or roomy controls | Settings › Personalization |
-| The page in the dark theme: white paper or dark | Settings › Personalization |
+| The page in the dark theme: white paper or dark | Settings › Appearance |
 | The size of everything | \`Ctrl +\` / \`Ctrl −\` / \`Ctrl 0\`, or Settings › Appearance |
 | Page at full width or paper width | Settings › Appearance |
 | The sidebar: width, hidden, outline | Drag its edge; \`Ctrl \\\`; the explorer header's buttons |

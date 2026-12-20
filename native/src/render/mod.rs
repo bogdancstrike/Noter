@@ -1,10 +1,8 @@
-//! Noter's document renderer: blocks and pages as the HTML a saved note
-//! and a published site carry (a port of src/shared/blocks.ts and the
-//! parts of src/shared/richtext.ts it uses).
+//! JavaScript's string semantics and Noter's HTML sanitiser in Rust (a
+//! port of the parts of src/shared/richtext.ts the note reader needs),
+//! for the note reader (native/src/note/).
 
-pub mod blocks;
 pub mod js;
-pub mod model;
 pub mod sanitize;
 
 #[cfg(test)]
