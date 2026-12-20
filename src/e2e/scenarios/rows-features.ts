@@ -541,10 +541,13 @@ scenario("Row 80: tab menu › Close all asks about each unsaved note in turn; C
   await t.type("second unsaved");
   await sleep(600);
   const tabs = () => all("#tabs [role=tab]");
-  const unsaved = () => tabs().filter((tab) => /unsaved changes/.test(tab.getAttribute("aria-label") ?? ""));
+  // The open notes as the explorer lists them: the tab bar hides itself
+  // when one note is left, so it cannot count the last one.
+  const notes = () => all("#sidebar .vault__row[data-session]");
+  const unsaved = () => notes().filter((row) => row.classList.contains("is-dirty"));
   await t.waitFor(() => unsaved().length >= 2 || null, 3000, "two unsaved notes");
   const dirty = unsaved().length;
-  const total = tabs().length;
+  const total = notes().length;
   t.log(`tabs: ${tabs().map((tab) => tab.getAttribute("aria-label")).join(" | ")}`);
   await t.rightClick(tabs()[0]!);
   await t.waitFor(() => t.menu(), 2000, "the tab's menu");
@@ -559,12 +562,12 @@ scenario("Row 80: tab menu › Close all asks about each unsaved note in turn; C
   t.log(`asked: ${asked.map((dialog) => `${dialog.message} [${dialog.detail}] ${dialog.buttons.join("/")}`).join(" ; ")}`);
   t.equal(asked.length, 2, "asked twice: once per unsaved note, until Cancel");
   t.expect(asked.every((dialog) => /^Save this note before closing/.test(dialog.message)) && asked[0]!.buttons.join() === "Save,Discard,Cancel", "Save / Discard / Cancel");
-  t.expect(tabs().length >= 2 && tabs().length < total, `the notes after Cancel stay open (${tabs().length} of ${total})`);
+  t.expect(notes().length >= 1 && notes().length < total && unsaved().length === dirty - 1, `the notes after Cancel stay open (${notes().length} of ${total})`);
   // File › Close all notes: Discard for each one left.
   await t.answerDialogs(Array.from({ length: dirty - 1 }, () => ({ button: 1 })));
   await barMenu(t, "File");
   await t.click(await t.waitFor(menuItem("Close all notes"), 2000));
-  await t.waitFor(() => tabs().length === 0 || null, 4000, "every note closed");
+  await t.waitFor(() => (tabs().length === 0 && notes().length === 1 && !unsaved().length) || null, 4000, "every note closed");
   const second = await t.dialogs();
   t.equal(second.length, dirty - 1, "asked once for each unsaved note left");
   // One empty note is left.

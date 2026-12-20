@@ -1798,6 +1798,24 @@ export const tabs = {
   },
 };
 
+/**
+ * Closes every note but the one in front, unsaved ones too and without
+ * asking (their drafts go, as a discarded note's do). Only the end-to-end
+ * harness calls it (through `__noterCloseOthers`), so a long run does not
+ * pile up hundreds of notes from earlier scenarios. Returns how many went.
+ */
+export function closeOtherNotesQuietly(): number {
+  const keep = activeNote();
+  const gone = sessions.filter((session) => session !== keep);
+  sessions.splice(0, sessions.length, keep);
+  for (const session of gone) onClosed(session);
+  frontBefore = [];
+  void refreshTitle();
+  paint();
+  return gone.length;
+}
+(globalThis as { __noterCloseOthers?: () => number }).__noterCloseOthers = closeOtherNotesQuietly;
+
 /** Run after a document opens, so the shell can settle the view. */
 let onLoaded: () => void = () => {};
 

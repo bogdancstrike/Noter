@@ -19,6 +19,7 @@ import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../te
 import {
   activeNote,
   allNotes,
+  closeOtherNotesQuietly,
   canUndo,
   edit,
   file,
@@ -162,6 +163,25 @@ test("closing the note in front goes back to the note that was in front before i
   expect(tabs.activeId()).toBe(c.id);
   expect(await tabs.close(c.id)).toBe(true);
   expect(tabs.activeId()).toBe(a.id); // B, the one before C, is gone: the one before that
+  await closeAll();
+});
+
+test("the end-to-end harness's quiet close keeps only the note in front, asking nothing", async () => {
+  const closed: Session[] = [];
+  setClosedHook((n) => closed.push(n));
+  const a = open("A");
+  touch();
+  const b = open("B");
+  const c = open("C");
+  tabs.select(b.id);
+  const asked = backend.callsTo("confirmDiscard").length;
+  expect(closeOtherNotesQuietly()).toBe(2);
+  expect(tabs.list()).toEqual([b]);
+  expect(tabs.activeId()).toBe(b.id);
+  expect(closed).toEqual([a, c]);
+  expect(backend.callsTo("confirmDiscard").length).toBe(asked);
+  expect((globalThis as { __noterCloseOthers?: unknown }).__noterCloseOthers).toBe(closeOtherNotesQuietly);
+  setClosedHook(() => {});
   await closeAll();
 });
 
