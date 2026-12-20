@@ -729,3 +729,29 @@ test("the editor's scroll is remembered per pane and put back when it returns", 
   await frames();
   expect(docEl.scrollTop).toBe(120);
 });
+
+test("right-click on a pane's header opens the pane's own menu (Close pane in it), not the web view's", () => {
+  const [, two] = fresh();
+  splitWith({ noteId: tabs.activeId(), pageId: two! }, "right");
+  const head = otherPaneEl().querySelector<HTMLElement>(".pane__head")!;
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 120 });
+  head.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  const labels = [...document.querySelectorAll(".pop [role=menuitem]")].map((el) => el.textContent?.trim() ?? "");
+  expect(labels.some((label) => label.startsWith("Close pane"))).toBe(true);
+  expect(labels.some((label) => label.startsWith("Split right"))).toBe(true);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+});
+
+test("a click in the other pane keeps its scroll (no jump to the top) and puts the caret where it landed", async () => {
+  const [, two] = fresh();
+  splitWith({ noteId: tabs.activeId(), pageId: two! }, "right");
+  const preview = otherPaneEl().querySelector<HTMLElement>(".pane__preview")!;
+  preview.scrollTop = 0;
+  const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 400, clientY: 300 });
+  preview.dispatchEvent(down);
+  // The press's own default is stopped: it would land on the drawing being replaced.
+  expect(down.defaultPrevented).toBe(true);
+  await frames();
+  expect(activePaneEl().contains(document.getElementById("doc"))).toBe(true);
+});

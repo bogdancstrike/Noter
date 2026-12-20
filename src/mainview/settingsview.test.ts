@@ -462,3 +462,24 @@ describe("Export", () => {
     expect($(".xp-list", page()!)).toBeTruthy();
   });
 });
+
+test("closing Settings gives the caret back to the line it was in", async () => {
+  closeSettings();
+  const field = document.createElement("div");
+  field.contentEditable = "true";
+  field.textContent = "home line";
+  document.getElementById("doc")!.appendChild(field);
+  field.focus();
+  const range = document.createRange();
+  range.setStart(field.firstChild!, 4);
+  range.collapse(true);
+  getSelection()!.removeAllRanges();
+  getSelection()!.addRange(range);
+  openSettings();
+  await settle(2);
+  ($(".set__tab") as HTMLElement).focus();
+  closeSettings();
+  expect(document.activeElement).toBe(field);
+  expect(getSelection()!.anchorOffset).toBe(4);
+  field.remove();
+});

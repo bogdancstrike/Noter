@@ -531,6 +531,25 @@ describe("submenus", () => {
 });
 
 describe("filtering menus and previews", () => {
+  test("Escape gives the focus back to the text field that opened it (the \"/\" picker), the caret where it was", () => {
+    const field = h("div", { contenteditable: "true", text: "abcdef" });
+    document.body.appendChild(field);
+    field.focus();
+    const range = document.createRange();
+    range.setStart(field.firstChild!, 3);
+    range.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    menu(field, [{ label: "Paragraph", run: () => {} }], { filter: true });
+    const input = pop().querySelector<HTMLInputElement>(".pop__filter")!;
+    expect(document.activeElement).toBe(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(menuIsOpen()).toBe(false);
+    expect(document.activeElement).toBe(field);
+    expect(window.getSelection()!.anchorOffset).toBe(3);
+    field.remove();
+  });
+
   test("typing narrows the entries by label, keywords and hint; the best label start is active", () => {
     const anchor = h("button", { text: "/" });
     document.body.appendChild(anchor);

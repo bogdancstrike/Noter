@@ -643,6 +643,9 @@ export function settingsOpen(): boolean {
 }
 
 /** Closes the Settings page, back to the note. */
+/** Where the caret was when Settings opened, to give it back on closing. */
+let returnTo: { el: HTMLElement; range: Range | null } | null = null;
+
 export function closeSettings(): void {
   if (!page) return;
   page.remove();
@@ -650,6 +653,18 @@ export function closeSettings(): void {
   document.removeEventListener("keydown", onKey, true);
   document.body.classList.remove("settings-open");
   hooks.changed?.();
+  // The focus was in the page just taken away: back to the line it came from.
+  const back = returnTo;
+  returnTo = null;
+  const active = document.activeElement;
+  if (back?.el.isConnected && (!active || active === document.body)) {
+    back.el.focus({ preventScroll: true });
+    if (back.range && back.el.contains(back.range.startContainer)) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(back.range);
+    }
+  }
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -667,7 +682,19 @@ function onKey(event: KeyboardEvent): void {
  */
 export function openSettings(section: Section = lastSection): void {
   lastSection = section;
+  if (!page) {
+    const active = document.activeElement as HTMLElement | null;
+    const selection = window.getSelection();
+    returnTo =
+      active && active !== document.body && (active.isContentEditable || active.matches("input, textarea"))
+        ? { el: active, range: selection?.rangeCount && active.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null }
+        : null;
+  }
+  // Reopening (another section) is no closing: the caret stays with Settings.
+  const keep = returnTo;
+  returnTo = null;
   closeSettings();
+  returnTo = keep;
   const close = closeSettings;
   const nav = h("nav.set__nav", { role: "tablist", "aria-orientation": "vertical", "aria-label": "Settings sections" });
   const body = h("div.set__body", { role: "tabpanel", tabindex: "-1" });

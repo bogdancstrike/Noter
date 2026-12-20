@@ -55,7 +55,7 @@ function measure(mode: string, root: string, cache: string): Record<string, numb
 
 async function child(mode: string, root: string, cache: string): Promise<void> {
   const ws = await import(join(source, "src/bun/workspace.ts"));
-  const search = await import(join(source, "src/shared/search.ts"));
+  const engine = await import(join(source, "src/shared/search.ts"));
   const limits = ws.DEFAULT_LIMITS ? { ...ws.DEFAULT_LIMITS, maxFiles: Infinity, maxDepth: Infinity } : undefined;
   const store = new ws.WorkspaceStore(() => ({ roots: [root] }), limits, cache);
   const started = performance.now();
@@ -64,19 +64,52 @@ async function child(mode: string, root: string, cache: string): Promise<void> {
   const indexMs = performance.now() - started;
   if (mode === "cold" && store.flush) await store.flush();
   const records = store.records();
-  const options = { caseSensitive: false, wholeWord: false, regex: false };
-  const find = (text: string) => {
-    const t = performance.now();
+  const plain = { caseSensitive: false, wholeWord: false, regex: false };
+  // What Find in Notes does (bun/library.ts searchLibrary): the store's own search when it has one
+  // (the Rust search), else the query over each note's index, 500 rows at most, every match counted.
+  const run = (text: string, options: typeof plain) => {
+    if (store.search) return store.search(text, options, [], 500);
+    let rows = 0;
+    let matchCount = 0;
+    for (const record of records) {
+      const found = engine.query(record.index, text, options, null, Math.max(0, 500 - rows));
+      matchCount += found.matchCount;
+      rows += engine.rowsOf ? engine.rowsOf(record.outline ?? { title: "", pages: [] }, found.hits, record.path, record.path).length : found.hits.length;
+    }
+    return { matchCount };
+  };
+  const find = (text: string, options = plain) => {
+    let best = Infinity;
     let hits = 0;
-    for (const record of records) hits += search.query(record.index, text, options, null, 500).matchCount;
-    return { ms: performance.now() - t, hits };
+    for (let round = 0; round < 3; round += 1) {
+      const t = performance.now();
+      hits = run(text, options).matchCount;
+      best = Math.min(best, performance.now() - t);
+    }
+    return { ms: best, hits };
   };
   find("warm up");
   const word = find("kernel");
+  const common = find("note");
   const part = find("term1");
+  const regex = find("term1[0-9]+x", { ...plain, regex: true });
+  const whole = find("kernel", { ...plain, wholeWord: true });
   Bun.gc(true);
   const rss = process.memoryUsage().rss / 1e6;
-  console.log(JSON.stringify({ notes: records.length, indexMs, findWordMs: word.ms, findPartMs: part.ms, rssMb: rss, native: search.wordTable?.().name === "native" ? 1 : 0 }));
+  console.log(
+    JSON.stringify({
+      notes: records.length,
+      indexMs,
+      findWordMs: word.ms,
+      findCommonMs: common.ms,
+      findPartMs: part.ms,
+      findRegexMs: regex.ms,
+      findWholeMs: whole.ms,
+      hits: [word.hits, common.hits, part.hits, regex.hits, whole.hits],
+      rssMb: rss,
+      native: engine.wordTable?.().name === "native" ? 1 : 0,
+    }),
+  );
 }
 
 if (args[0] === "--child") {
@@ -91,8 +124,9 @@ if (args[0] === "--child") {
     const warm = measure("restart", root, cache);
     console.log(
       `${count} notes: cold index ${cold.indexMs!.toFixed(0)} ms | restart ${warm.indexMs!.toFixed(0)} ms | ` +
-        `Find "kernel" ${warm.findWordMs!.toFixed(1)} ms | Find "term1" ${warm.findPartMs!.toFixed(1)} ms | ` +
-        `RAM ${warm.rssMb!.toFixed(0)} MB | native ${warm.native ? "yes" : "no"}`,
+        `Find "kernel" ${warm.findWordMs!.toFixed(1)} ms | "note" (common) ${warm.findCommonMs!.toFixed(1)} ms | ` +
+        `"term1" (part of words) ${warm.findPartMs!.toFixed(1)} ms | regex ${warm.findRegexMs!.toFixed(1)} ms | ` +
+        `whole words ${warm.findWholeMs!.toFixed(1)} ms | RAM ${warm.rssMb!.toFixed(0)} MB | native ${warm.native ? "yes" : "no"} | matches ${JSON.stringify(warm.hits)}`,
     );
   }
 }

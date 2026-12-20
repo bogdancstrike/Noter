@@ -94,7 +94,7 @@ describe("the workspace store", () => {
 
 describe("the index kept on disk", () => {
   const searchable = (store: WorkspaceStore, word: string) =>
-    store.records().filter((record) => record.index.words.length && record.units.some((unit) => unit.text.includes(word))).map((record) => record.outline.title);
+    [...new Set(store.search(word, { caseSensitive: false, wholeWord: false, regex: false }).rows.map((row) => row.noteTitle))];
 
   test("a new store reads the index back: only changed files are read again, deleted ones dropped", async () => {
     const root = scratch();
@@ -130,12 +130,69 @@ describe("the index kept on disk", () => {
     await first.flush();
     const { readdirSync, readFileSync } = await import("node:fs");
     for (const name of readdirSync(cache)) {
+      if (!name.endsWith(".json")) continue;
       const shard = JSON.parse(readFileSync(join(cache, name), "utf8"));
       writeFileSync(join(cache, name), JSON.stringify({ ...shard, stamp: "older build" }));
     }
     writeFileSync(join(cache, "workspace-0.json"), "{ broken");
     const again = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
     expect(again.refresh()).toMatchObject({ files: 10, read: 10 });
+  });
+
+  test("units kept beside the shards (native search): a units file from another write, or a broken one, is never read; its notes are read again", async () => {
+    const root = scratch();
+    const cache = scratch();
+    for (let i = 0; i < 30; i += 1) put(join(root, `n${i}.md`), `# N${i}\n\nunit text ${i} ${"é😀".repeat(i)}`);
+    const first = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    first.refresh();
+    await first.flush();
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const unitsFiles = readdirSync(cache).filter((name) => name.endsWith(".units"));
+    if (!first.nativeStats()) {
+      expect(unitsFiles).toEqual([]);
+      return;
+    }
+    expect(unitsFiles.length).toBeGreaterThan(3);
+    // Read back whole: the same units, the same search.
+    const again = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    expect(again.refresh()).toMatchObject({ files: 30, read: 0 });
+    const byPath = (store: WorkspaceStore) => Object.fromEntries(store.records().map((record) => [record.path, record.units]));
+    expect(byPath(again)).toEqual(byPath(first));
+    // (A store read back lists its notes in shard order: the rows compared as sets.)
+    const found = (store: WorkspaceStore) => {
+      const result = store.search("😀é", { caseSensitive: false, wholeWord: false, regex: false });
+      return { ...result, rows: result.rows.map((row) => JSON.stringify(row)).sort() };
+    };
+    expect(found(again)).toEqual(found(first));
+    expect(found(again).rows.length).toBe(28);
+    // One units file cut short, one from another write (another token), one gone.
+    const [cut, other, gone] = unitsFiles;
+    const bytes = readFileSync(join(cache, cut!));
+    writeFileSync(join(cache, cut!), bytes.subarray(0, bytes.length - 3));
+    const json = join(cache, other!.replace(/\.units$/, ".json"));
+    writeFileSync(json, JSON.stringify({ ...JSON.parse(readFileSync(json, "utf8")), token: 12345 }));
+    const { rmSync } = await import("node:fs");
+    rmSync(join(cache, gone!));
+    const shardNotes = (name: string) => (JSON.parse(readFileSync(join(cache, name.replace(/\.units$/, ".json")), "utf8")) as { files: unknown[] }).files.length;
+    const third = new WorkspaceStore(() => ({ roots: [root] }), undefined, cache);
+    expect(third.refresh()).toMatchObject({ files: 30, read: shardNotes(cut!) + shardNotes(other!) + shardNotes(gone!) });
+    // (Notes read again get new page and block ids.)
+    const texts = (store: WorkspaceStore) => Object.fromEntries(store.records().map((record) => [record.path, record.units.map((unit) => [unit.kind, unit.text])]));
+    expect(texts(third)).toEqual(texts(first));
+  });
+
+  test("a stale record reads no units once its file was read again", async () => {
+    const root = scratch();
+    put(join(root, "n.md"), "# N\n\nold text");
+    const store = new WorkspaceStore(() => ({ roots: [root] }));
+    store.refresh();
+    const old = store.records()[0]!;
+    expect(old.units.map((unit) => unit.text)).toContain("old text");
+    put(join(root, "n.md"), "# N\n\nnew text, longer");
+    store.refresh();
+    expect(store.records()[0]!.units.map((unit) => unit.text)).toContain("new text, longer");
+    if (store.nativeStats()) expect(old.units).toEqual([]);
+    expect(store.search("old", { caseSensitive: false, wholeWord: false, regex: false }).rows).toEqual([]);
   });
 
   test("an async refresh is shared by its callers, matches the sync one, and the request's own refresh reuses it", async () => {

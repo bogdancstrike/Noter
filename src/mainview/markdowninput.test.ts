@@ -150,15 +150,15 @@ describe("Ctrl Z straight after a conversion", () => {
     expect((block(p.id) as { html: string }).html).toBe("&gt; ");
   });
 
-  test("only once, and not after anything else is typed", async () => {
+  test("only once: after more typing, Ctrl Z is the note's history, not the marker again", async () => {
     const p = paragraph();
     await pageWith(p);
     typeInto(fieldOf(p.id), "# ");
     const field = fieldOf(p.id);
     inputEvent(field, "a");
-    // The field's own undo gets this one.
-    expect(key("z", { ctrl: true }, field)).toBe(true);
-    expect(block(p.id)!.kind).toBe("heading");
+    field.focus();
+    // Taken by the note's history (the field's own knew nothing of the conversion).
+    expect(key("z", { ctrl: true }, field)).toBe(false);
   });
 
   test("not in another field than the one the conversion left the caret in", async () => {
@@ -166,23 +166,21 @@ describe("Ctrl Z straight after a conversion", () => {
     const p = paragraph();
     await pageWith(other, p);
     typeInto(fieldOf(p.id), "# ");
-    expect(key("z", { ctrl: true }, fieldOf(other.id))).toBe(true);
-    expect(block(p.id)!.kind).toBe("heading");
-    // A restyled list item is armed for that item only.
-    const l = list("bullet", ["a", "b"]);
-    await pageWith(l);
-    typeInto(fieldOf(l.id, l.items[0]!.id), "1. ");
-    const list2 = currentPage().blocks[1] as ListBlock;
-    expect(key("z", { ctrl: true }, fieldOf(list2.id, list2.items[0]!.id))).toBe(true);
+    const elsewhere = fieldOf(other.id);
+    elsewhere.focus();
+    // The note's history takes it: the conversion is undone as a step, not as "give the marker back".
+    expect(key("z", { ctrl: true }, elsewhere)).toBe(false);
+    expect(block(p.id)!.kind).toBe("paragraph");
   });
 
-  test("a blur disarms it", async () => {
+  test("a blur disarms it: Ctrl Z is then the note's history", async () => {
     const p = paragraph();
     await pageWith(p);
     typeInto(fieldOf(p.id), "# ");
     const field = fieldOf(p.id);
     field.dispatchEvent(new Event("blur"));
-    expect(key("z", { ctrl: true }, field)).toBe(true);
+    field.focus();
+    expect(key("z", { ctrl: true }, field)).toBe(false);
   });
 });
 
@@ -389,6 +387,20 @@ describe("pasting plain text", () => {
     expect($$(".toast").some((el) => el.textContent === "Pasted 1 block from Markdown")).toBe(true);
   });
 
+  test("plain prose in paragraphs lands as a line each; lines inside a paragraph stay breaks", async () => {
+    const p = paragraph();
+    await pageWith(p);
+    expect(pasteEvent(fieldOf(p.id), { "text/plain": "First para\nstill first\n\nSecond & <last>\n\n\n" })).toBe(false);
+    expect(kinds()).toEqual(["paragraph", "paragraph"]);
+    expect(currentPage().blocks.map((b) => (b as { html: string }).html)).toEqual(["First para<br>still first", "Second &amp; &lt;last&gt;"]);
+    expect($$(".toast").some((el) => el.textContent === "Pasted 2 blocks from text")).toBe(true);
+    // Lines with no blank line between keep the ordinary paste (breaks in one line).
+    const q = paragraph();
+    await pageWith(q);
+    pasteEvent(fieldOf(q.id), { "text/plain": "a\nb\nc" });
+    expect(kinds()).toEqual(["paragraph"]);
+  });
+
   test("Markdown into a block that takes no blocks keeps the ordinary paste", async () => {
     const l = list("bullet", ["a"]);
     await pageWith(l);
@@ -427,15 +439,25 @@ describe("pasting plain text", () => {
 });
 
 describe("paste as plain text (Ctrl Shift V)", () => {
-  test("where the engine pastes, the text goes in literally, lines as breaks", async () => {
+  test("the key is left to the engine, whose paste goes in literally, lines as breaks", async () => {
     const p = paragraph();
     await pageWith(p);
     const field = fieldOf(p.id);
     caretAtEnd(field);
-    exec.paste = () => pasteEvent(field, { "text/plain": "# not\r\n**a heading**" });
-    expect(key("v", { ctrl: true, shift: true }, field)).toBe(false);
+    // Not taken: the engine pastes on Ctrl Shift V itself.
+    expect(key("v", { ctrl: true, shift: true }, field)).toBe(true);
+    pasteEvent(field, { "text/plain": "# not\r\n**a heading**" });
     expect(exec.calls.at(-1)).toEqual({ command: "insertHTML", value: "# not<br>**a heading**" });
     expect(kinds()).toEqual(["paragraph"]);
+  });
+
+  test("no scripted paste is asked for (WebKitGTK would prompt for permission)", async () => {
+    const p = paragraph();
+    await pageWith(p);
+    const field = fieldOf(p.id);
+    caretAtEnd(field);
+    key("v", { ctrl: true, shift: true }, field);
+    expect(exec.calls.filter((call) => call.command === "paste")).toEqual([]);
   });
 
   test("our own copied blocks still land as blocks", async () => {
@@ -443,11 +465,12 @@ describe("paste as plain text (Ctrl Shift V)", () => {
     await pageWith(p);
     clipboard.hold(clipOfBlocks([quote("copied")]));
     const field = fieldOf(p.id);
+    field.focus();
     const recognise = clipboard.recognise;
     clipboard.recognise = () => clipboard.held();
-    exec.paste = () => pasteEvent(field, { "text/plain": "copied" });
     try {
       key("v", { ctrl: true, shift: true }, field);
+      pasteEvent(field, { "text/plain": "copied" });
     } finally {
       clipboard.recognise = recognise;
     }
@@ -455,70 +478,16 @@ describe("paste as plain text (Ctrl Shift V)", () => {
     expect(exec.calls.filter((call) => call.command === "insertHTML")).toEqual([]);
   });
 
-  test("where the engine refuses, a held clip is pasted as blocks", async () => {
-    const p = paragraph("here");
-    await pageWith(p);
-    clipboard.hold(clipOfBlocks([quote("copied")]));
-    key("v", { ctrl: true, shift: true }, fieldOf(p.id));
-    expect(kinds()).toEqual(["paragraph", "quote"]);
-  });
-
-  test("else the system clipboard is read, and a failure is told", async () => {
-    const p = paragraph();
-    await pageWith(p);
-    const held = clipboard.held();
-    // Nothing held: the async clipboard is asked.
-    (clipboard as unknown as { held: () => null }).held = () => null;
-    const has = clipboard.has;
-    clipboard.has = () => false;
-    const readText = mock(async () => "line one\nline two");
-    Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true });
-    try {
-      const field = fieldOf(p.id);
-      caretAtEnd(field);
-      key("v", { ctrl: true, shift: true }, field);
-      await settle();
-      expect(readText).toHaveBeenCalled();
-      expect(exec.calls.at(-1)).toEqual({ command: "insertHTML", value: "line one<br>line two" });
-
-      exec.calls.length = 0;
-      readText.mockImplementation(async () => "");
-      key("v", { ctrl: true, shift: true }, field);
-      await settle();
-      expect(exec.calls.filter((call) => call.command === "insertHTML")).toEqual([]);
-
-      readText.mockImplementation(async () => {
-        throw new Error("denied");
-      });
-      key("v", { ctrl: true, shift: true }, field);
-      await settle();
-      expect($$(".toast").some((el) => el.textContent?.includes("The clipboard could not be read"))).toBe(true);
-    } finally {
-      clipboard.has = has;
-      (clipboard as unknown as { held: () => unknown }).held = () => held;
-    }
-  });
-
-  test("from the menu (pastePlainText); a field without Markdown says no", async () => {
+  test("only the paste right after the key is plain: a later Markdown paste makes blocks again", async () => {
     const p = paragraph();
     await pageWith(p);
     const field = fieldOf(p.id);
-    exec.paste = () => pasteEvent(field, { "text/plain": "a\nb" });
-    expect(pastePlainText(field)).toBe(true);
-    expect(exec.calls.at(-1)!.value).toBe("a<br>b");
-    expect(pastePlainText(document.createElement("div"))).toBe(false);
-  });
-
-  test("a single-line field gets spaces for the line breaks", async () => {
-    const field = document.createElement("div");
-    field.contentEditable = "true";
-    document.body.append(field);
-    const focus = mock(() => {});
-    attachMarkdown(field, { write: () => {}, focus, multiline: false });
-    exec.paste = () => pasteEvent(field, { "text/plain": "a\nb" });
-    expect(pastePlainText(field)).toBe(true);
-    expect(exec.calls.at(-1)!.value).toBe("a b");
-    field.remove();
+    field.focus();
+    caretAtEnd(field);
+    key("v", { ctrl: true, shift: true }, field);
+    await settle();
+    pasteEvent(field, { "text/plain": "# Title\n\n- one\n- two" });
+    expect(kinds()).toContain("heading");
   });
 });
 

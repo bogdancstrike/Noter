@@ -14,6 +14,7 @@ import "./scenarios/open-notes";
 import "./scenarios/rows-editor";
 import "./scenarios/rows-shell";
 import "./scenarios/rows-writing";
+import "./scenarios/audit-editor";
 import "./scenarios/screenshots";
 import "./scenarios/graph-perf";
 

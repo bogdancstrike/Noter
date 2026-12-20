@@ -40,7 +40,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
+import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -115,7 +115,7 @@ import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, t
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
-import { paintVault, setExplorerHooks } from "./vaultview";
+import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
 import "./analyticsactions";
 import { openAnalytics } from "./analyticsview";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog, publishSiteDialog } from "./vaultops";
@@ -1774,12 +1774,15 @@ function blockModKey(event: KeyboardEvent, key: string, inText: boolean): boolea
       blocks.cut();
       return true;
     case "v":
-      if ((inText && !event.shiftKey) || !blocks.clipboardHasContent()) return false;
+      // In a line the paste event decides (Ctrl Shift V too: our own blocks still go in as blocks there).
+      if (inText || !blocks.clipboardHasContent()) return false;
       blocks.paste();
       return true;
     case "d":
       if (!state.blockId) return false;
       blocks.duplicate(state.blockId);
+      // Writing goes on in the copy (the sheet was rebuilt under the caret).
+      if (inText && state.blockId) focusBlock(state.blockId, "end");
       return true;
     default:
       return false;
@@ -2015,6 +2018,12 @@ document.addEventListener("keydown", (event) => {
       redo();
       return;
     }
+    // In a line of the page: the note's history too (the field's own knew
+    // nothing of lines split, joined, moved or deleted).
+    if ((key === "z" || (key === "y" && !event.shiftKey)) && !event.altKey && !studioOpen() && !plannerOpen() && historyKey(key === "y" || event.shiftKey)) {
+      event.preventDefault();
+      return;
+    }
     // The planner has keys of its own: Ctrl F2, Ctrl F, Ctrl +/−.
     if (plannerOpen()) {
       if (plannerKey(event, inText)) event.preventDefault();
@@ -2142,6 +2151,10 @@ window.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
 
+// Back from a file manager or a terminal: the folder may have changed on
+// disk, so the explorer reads it again (it otherwise reads it only when
+// the sidebar is drawn, and then at most every few seconds).
+window.addEventListener("focus", () => void refreshVault());
 window.addEventListener("dragover", (event) => event.preventDefault());
 // WebKit takes a newly entered element's answer from dragenter, not from a
 // dragover after it: a drop let go just after crossing into it would be lost.

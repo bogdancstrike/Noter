@@ -583,7 +583,8 @@ describe("Insert", () => {
       if (state.dia.blockId) studio.close();
       if (state.plan.blockId) planner.close();
     }
-    expect(currentPage().blocks.length).toBe(10);
+    // Nine blocks, and the line a divider leaves to write in under it.
+    expect(currentPage().blocks.length).toBe(11);
   });
 
   test("starter drawings and sequences are added with a word", async () => {

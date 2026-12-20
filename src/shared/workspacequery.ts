@@ -107,21 +107,31 @@ function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
+/** The words `textSearch` looks for: the query folded, split at spaces. */
+export function textSearchWords(query: string): string[] {
+  return fold(query).split(/\s+/).filter(Boolean);
+}
+
 /**
- * Pages whose text holds every word of `query` within one unit (the
- * title, or one block's text); ranked by how many units match. `scope`
- * limits it to those node ids.
+ * `textSearch` note by note: `addUnits` reads a note's units, `addPage`
+ * takes a page found elsewhere (the native search, which reads units as
+ * `addUnits` does: the units holding every word, the first one's block
+ * and snippet), `result` ranks them.
  */
-export function textSearch(notes: readonly { entry: NoteEntry; units: readonly SearchUnit[] }[], query: string, options: { scope?: ReadonlySet<string> | null; limit?: number } = {}): { hits: TextHit[]; truncated: boolean } {
-  const wanted = fold(query).split(/\s+/).filter(Boolean);
-  if (!wanted.length) return { hits: [], truncated: false };
-  const limit = Math.max(1, options.limit ?? 500);
-  const byPage = new Map<string, TextHit>();
-  for (const { entry, units } of notes) {
-    const titles = new Map(entry.pages.map((page) => [page.pageId, page.title]));
+export class TextSearchRun {
+  private readonly byPage = new Map<string, TextHit>();
+
+  constructor(
+    readonly wanted: readonly string[],
+    private readonly scope: ReadonlySet<string> | null = null,
+  ) {}
+
+  addUnits(entry: NoteEntry, units: readonly SearchUnit[]): void {
+    const { wanted, scope, byPage } = this;
+    let titles: Map<string, string> | null = null;
     for (const unit of units) {
       const id = pageNodeId(entry.note, unit.pageId);
-      if (options.scope && !options.scope.has(id)) continue;
+      if (scope && !scope.has(id)) continue;
       const text = fold(unit.text);
       if (!wanted.every((word) => text.includes(word))) continue;
       const known = byPage.get(id);
@@ -132,18 +142,41 @@ export function textSearch(notes: readonly { entry: NoteEntry; units: readonly S
       // Folding can change lengths (ﬁ → fi), rarely: the snippet then falls back to the start.
       const at = text.indexOf(wanted[0]!);
       const span: [number, number] = text.length === unit.text.length && at >= 0 ? [at, at + wanted[0]!.length] : [0, 0];
-      byPage.set(id, {
-        id,
-        ref: { kind: "page", note: entry.note, pageId: unit.pageId },
-        title: titles.get(unit.pageId) ?? "",
-        count: 1,
-        blockId: unit.blockId,
-        snippet: snippetOf(unit.text, span),
-      });
+      titles ??= new Map(entry.pages.map((page) => [page.pageId, page.title]));
+      this.add(entry, unit.pageId, 1, unit.blockId, snippetOf(unit.text, span), titles);
     }
   }
-  const hits = [...byPage.values()].sort((a, b) => b.count - a.count);
-  return { hits: hits.slice(0, limit), truncated: hits.length > limit };
+
+  addPage(entry: NoteEntry, pageId: string, count: number, blockId: string | null, snippet: Snippet): void {
+    const id = pageNodeId(entry.note, pageId);
+    const known = this.byPage.get(id);
+    if (known) known.count += count;
+    else this.add(entry, pageId, count, blockId, snippet, new Map(entry.pages.map((page) => [page.pageId, page.title])));
+  }
+
+  private add(entry: NoteEntry, pageId: string, count: number, blockId: string | null, snippet: Snippet, titles: Map<string, string>): void {
+    const id = pageNodeId(entry.note, pageId);
+    this.byPage.set(id, { id, ref: { kind: "page", note: entry.note, pageId }, title: titles.get(pageId) ?? "", count, blockId, snippet });
+  }
+
+  result(limit = 500): { hits: TextHit[]; truncated: boolean } {
+    const most = Math.max(1, limit);
+    const hits = [...this.byPage.values()].sort((a, b) => b.count - a.count);
+    return { hits: hits.slice(0, most), truncated: hits.length > most };
+  }
+}
+
+/**
+ * Pages whose text holds every word of `query` within one unit (the
+ * title, or one block's text); ranked by how many units match. `scope`
+ * limits it to those node ids.
+ */
+export function textSearch(notes: readonly { entry: NoteEntry; units: readonly SearchUnit[] }[], query: string, options: { scope?: ReadonlySet<string> | null; limit?: number } = {}): { hits: TextHit[]; truncated: boolean } {
+  const wanted = textSearchWords(query);
+  if (!wanted.length) return { hits: [], truncated: false };
+  const run = new TextSearchRun(wanted, options.scope ?? null);
+  for (const { entry, units } of notes) run.addUnits(entry, units);
+  return run.result(options.limit ?? 500);
 }
 
 /** The words around the first match of `text` in a block's units, or null. */

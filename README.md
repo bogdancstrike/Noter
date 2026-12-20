@@ -1129,9 +1129,12 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
 | Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
+| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
+| Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
 
-**Share of the code in Rust:** 14,714 of 136,192 lines (10.8%), tests left
-out.
+**Share of the code in Rust:** 18,455 of 140,914 lines (13.1%): every
+`.rs` file under `native/` against the TypeScript under `src/`, its tests
+left out.
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
@@ -1179,8 +1182,48 @@ every `.md` file in the repository, about 100 hand-written edge cases,
 4,000 seeded random notes and, outside the test suite, 117,976 Markdown
 files on a developer machine and 100,000 random notes. The 100,000-note
 figures were taken while the machine was busy, so read them as
-approximate. Still to do at that size: memory (about 20 KB of objects per
-note) and partial-word search.
+approximate. Find in notes at that size, and the memory, are below.
+
+**Find in notes**
+
+The search units of the notes on disk (every piece of text, about 2
+million at 100,000 notes) now live in Rust memory: per note one string of
+text, one of ids and a few numbers a unit, kinds interned. No inverted
+index is kept: it cost more memory than the text, and a scan of the text
+on every core is faster than reading it (a plain ASCII query is found with
+`memchr`, others with the `regex` crate). The on-disk index keeps the units
+in a file per shard that Rust writes and reads back straight into its
+memory (format 3: an older index is read again once). The results are
+those of the TypeScript search, hit for hit (`src/bun/nativesearch.test.ts`:
+hand-made Unicode cases in every option, every character of the Basic
+Multilingual Plane as a query, 4,000 seeded random queries with limits and
+page scopes, the repository's Markdown through the store, and the graph's
+Find). What Rust would read otherwise is searched in TypeScript, as before:
+lookbehind and backreferences, `\P{L}` without case, a lone surrogate, and
+characters newer than the `regex` crate's Unicode tables (Unicode 17 in
+JavaScript, 16 there).
+
+`bun scripts/bench-index.ts` (the same vaults as above, through
+`WorkspaceStore.search`, best of three, each size in fresh processes; the
+same match counts before and after). *Before* is the code before this
+work, with the Rust word index and Markdown reader:
+
+| | 2,000: before | after | 20,000: before | after | 100,000: before | after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold index | 107 ms | **78 ms** | 973 ms | **702 ms** | 5,004 ms | **3,684 ms** |
+| Restart (index already on disk) | 136 ms | **30 ms** | 750 ms | **239 ms** | 3,697 ms | **1,529 ms** |
+| A rare word (`kernel`) | 2.8 ms | **1.1 ms** | 29.1 ms | **4.2 ms** | 146.5 ms | **19.1 ms** |
+| A common word (`note`, 2.1 million matches at 100,000) | 11.5 ms | **1.0 ms** | 78.9 ms | **4.0 ms** | 384.9 ms | **21.0 ms** |
+| Part of words (`term1`, 22 million matches) | 26.5 ms | **1.1 ms** | 252.8 ms | **4.6 ms** | 1,268.9 ms | **20.8 ms** |
+| A regular expression (`term1[0-9]+x`) | 5.9 ms | **3.4 ms** | 58.9 ms | **22.0 ms** | 288.3 ms | **100.6 ms** |
+| Whole words (`kernel`) | **1.5 ms** | 2.2 ms | 16.3 ms | **7.8 ms** | 78.9 ms | **19.3 ms** |
+| Memory (RSS) | 163 MB | **137 MB** | 570 MB | **396 MB** | 2,441 MB | **1,520 MB** |
+
+At 100,000 notes the Rust side holds 587 MB of units; most of the rest is
+the workspace entries (pages, links, tags), still script objects. The
+graph's Find over page text at 100,000 notes went from 750 ms to 116 ms.
+Measured on 32 cores; on fewer the Rust figures grow about in proportion
+(the scans are split across cores), the TypeScript ones do not change.
 
 The vault's folder walk and the search half of **Replace across notes** are
 in Rust too. The walk (the explorer's listing, the picture index of an
@@ -1227,6 +1270,30 @@ not be built: every page carried the whole navigation, so the output grew
 with the square of the page count. Past 500 pages the navigation is now
 one script all pages share, and the graph page shows the 500 most-linked
 pages.
+
+**Reading notes (`.noter.html`)**
+
+`bun scripts/bench-notes.ts`: generated notes (five pages each, every
+block kind), each figure in its own process; *TypeScript* is the same
+build with `NOTER_NATIVE_NOTES=0`. The Rust reader gives the same
+document as `fromHtml`, key for key (`src/bun/notenative.test.ts`); what
+it cannot reproduce exactly is handed back and read in script. In the
+index the rest of the time is the search units and entries, still made in
+TypeScript.
+
+| | TypeScript | Rust | Memory, TypeScript | Memory, Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Index, 2,000 notes | 540 ms | **364 ms** | 197 MB | **177 MB** |
+| Index, 20,000 notes | 4,998 ms | **3,256 ms** | 1,088 MB | **761 MB** |
+| Index, 100,000 notes | 24,882 ms | **17,589 ms** | 3,648 MB | **3,117 MB** |
+| Open one note (64 MB, 17,568 blocks) | 114 ms | **65 ms** | 994 MB | **644 MB** |
+| Site from disk, 20,000 notes | 2,528 ms | **1,873 ms** | 2,294 MB | **2,034 MB** |
+
+With the search units kept in Rust as well (Find in notes, above), the
+index of these notes takes 320 ms, 3,173 ms and 16,118 ms (peak 166 MB,
+643 MB and 2,950 MB) at 2,000, 20,000 and 100,000 notes: no search index
+is built in script any more. The units are still cut from the document in
+TypeScript (`docUnits`, `indexNote`).
 
 **Vault folder walk and Replace across notes**
 

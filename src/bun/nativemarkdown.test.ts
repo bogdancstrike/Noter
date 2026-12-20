@@ -15,7 +15,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileS
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildNative } from "../../scripts/build-native";
-import { buildIndex, SCRIPT_TABLE, unitWords } from "../shared/search";
 import { nativeMarkdown, nativeWordTable } from "./native";
 import { benchNotes, EDGE, fuzzNotes, nativeRecordOf, normalised, scriptRecord } from "./nativemarkdown.parity";
 import { WorkspaceStore } from "./workspace";
@@ -124,15 +123,17 @@ describe("the workspace store with the native reader", () => {
         continue;
       }
       const size = statSync(record.path).size;
-      const { index, ...kept } = record;
+      const kept = record;
       const expected = { ...script, mtime: record.mtime, size, entry: { ...script.entry, mtime: record.mtime, size } };
       // Dates come from the file's mtime: the script side used a fixed one.
       const fix = (json: string) => json.replace(/"(created|updated)":"[^"]*","(createdFrom|updatedFrom)":"file"/g, '"$1":"","$2":"file"');
       expect(fix(normalised(kept))).toBe(fix(normalised(expected)));
-      expect(unitWords(index)).toEqual(unitWords(buildIndex(kept.units, SCRIPT_TABLE)));
-      expect(index.units).toBe(kept.units);
-      expect(index.table.name).toBe("native");
     }
+    // The units are kept in Rust memory (the native search), every note's.
+    // (A note with a lone surrogate in its text stays in script: Rust strings cannot hold one.)
+    const wellFormed = store.records().filter((record) => record.units.every((unit) => [unit.pageId, unit.blockId ?? "", unit.kind, unit.text].every((part) => part.isWellFormed())));
+    expect(store.nativeStats()?.notes).toBe(wellFormed.length);
+    expect(wellFormed.length).toBeGreaterThan(store.records().length - 5);
     // A change re-reads only that file.
     writeFileSync(join(dir, "f0", "n0.markdown"), "# Changed\n\n[[Other]] #fresh");
     const again = store.refresh()!;

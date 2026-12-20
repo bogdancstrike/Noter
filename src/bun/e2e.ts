@@ -33,7 +33,7 @@ type Request =
   | { op: "move"; id: number; x: number; y: number }
   | { op: "hold"; id: number; keys: string[]; down: boolean }
   | { op: "dialogs"; id: number; answers?: DialogAnswer[] }
-  | { op: "drag"; id: number; from: Point; to: Point; hold?: number }
+  | { op: "drag"; id: number; from: Point; to: Point; hold?: number; slow?: boolean }
   | { op: "shot"; id: number; name: string; window?: boolean; dir?: string }
   | { op: "result"; id: number; name: string; ok: boolean; error?: string; ms: number }
   | { op: "log"; id: number; text: string }
@@ -366,11 +366,19 @@ async function handle(request: Request): Promise<unknown> {
       moveTo([fromX, fromY]);
       await sleep(40);
       button(1, true);
-      const steps = 12;
+      const steps = request.slow ? 40 : 12;
       for (let i = 1; i <= steps; i++) {
         const t = i / steps;
         moveTo([fromX + (toX - fromX) * t, fromY + (toY - fromY) * t]);
-        await sleep(25);
+        await sleep(request.slow ? 40 : 25);
+      }
+      if (request.slow) {
+        // A native drag's session starts after the first moves: a few more
+        // over the target, so it sees the pointer there before the release.
+        for (const dx of [2, -2, 1, 0]) {
+          moveTo([toX + dx, toY]);
+          await sleep(60);
+        }
       }
       // WebKitGTK answers drag motion one move at a time and can miss the
       // last one: a hand never stops dead, so nudge a pixel and back while
