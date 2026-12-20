@@ -1350,8 +1350,9 @@ scenario("Audit: a page deleted while in front: another page is shown and marked
   await t.click([Math.round(window.innerWidth / 2), window.innerHeight - 6]);
   await t.key("ctrl+z");
   await t.waitFor(() => pageRows().includes("Doomed page") || null, 3000, "Ctrl Z brings it back");
-  await sleep(200);
-  t.log(`after undo: in front "${currentRow()}", sheet has doomed words ${document.querySelector(".sheet")?.textContent?.includes("doomed words")}`);
+  // Row 128.3: the page brought back is the one in front, shown and marked.
+  await t.waitFor(() => currentRow() === "Doomed page" || null, 3000, `the restored page marked in the explorer (marked "${currentRow()}")`);
+  await t.waitFor(() => document.querySelector(".sheet")?.textContent?.includes("doomed words") || null, 3000, "the restored page on the sheet");
   inStep(t, "after Ctrl Z");
 });
 

@@ -522,8 +522,15 @@ export function canRedo(): boolean {
 }
 
 function restore(doc: NoterDoc): void {
+  const had = new Set(state.doc.pages.map((page) => page.id));
   state.doc = doc;
-  if (!state.doc.pages.some((page) => page.id === state.pageId)) {
+  // A page brought back (a delete undone, a new page redone) comes to the
+  // front, shown and marked in the explorer: that is what the step was about.
+  const back = state.doc.pages.find((page) => !had.has(page.id));
+  if (back) {
+    state.pageId = back.id;
+    state.blockId = null;
+  } else if (!state.doc.pages.some((page) => page.id === state.pageId)) {
     state.pageId = state.doc.pages[0]!.id;
   }
   if (state.dia.blockId && !findBlock(state.doc, state.dia.blockId)) state.dia.blockId = null;
