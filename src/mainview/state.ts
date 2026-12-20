@@ -1,7 +1,6 @@
-import { Electroview } from "electrobun/view";
+import { createTransport } from "./transport";
 import type {
   ListBlock,
-  AppRPC,
   Block,
   BlockKind,
   Diagram,
@@ -91,30 +90,21 @@ export function onSystemScheme(listener: (scheme: ColorScheme) => void): void {
   schemeListeners.push(listener);
 }
 
-const rpcConfig = Electroview.defineRPC<AppRPC>({
-  // Requests that open a native dialog stay outstanding for as long as
-  // the person stands in front of it. A deadline would only lose the reply.
-  maxRequestTime: Infinity,
-  handlers: {
-    requests: {},
-    messages: {
-      command: ({ name }: { name: string }) => {
-        if (name === "save") void file.save();
-      },
-      openPaths: ({ paths }: { paths: string[] }) => {
-        void (async () => {
-          for (const path of paths) await file.open(path);
-        })();
-      },
-      // The desktop switched between light and dark (see bun/appearance.ts).
-      systemScheme: ({ scheme }: { scheme: ColorScheme }) => {
-        for (const listener of schemeListeners) listener(scheme);
-      },
-    },
+// Electrobun's RPC to the Bun process, or the Tauri app's to the Rust back end (transport.ts).
+const transport = createTransport({
+  command: ({ name }: { name: string }) => {
+    if (name === "save") void file.save();
+  },
+  openPaths: ({ paths }: { paths: string[] }) => {
+    void (async () => {
+      for (const path of paths) await file.open(path);
+    })();
+  },
+  // The desktop switched between light and dark (see bun/appearance.ts).
+  systemScheme: ({ scheme }: { scheme: ColorScheme }) => {
+    for (const listener of schemeListeners) listener(scheme);
   },
 });
-
-const electroview = new Electroview({ rpc: rpcConfig });
 
 /**
  * Called when a page or a note is chosen (the explorer, a tab, a link):
@@ -131,10 +121,10 @@ function navigated(): void {
   navigatedHook?.();
 }
 
-export const rpc = electroview.rpc!.request;
+export const rpc = transport.request;
 
 export function log(msg: string): void {
-  electroview.rpc?.send.logToBun({ msg });
+  transport.log(msg);
 }
 
 // The end-to-end bridge (bun/e2e.ts) talks through this; harmless otherwise.
