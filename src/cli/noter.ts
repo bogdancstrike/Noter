@@ -421,7 +421,7 @@ export const PLUGIN_JSDOC = `/**
  * @property {(view: View) => Disposer} registerView
  * @property {(spec: {title?: string, description?: string, fields: SettingField[]}) => Disposer} registerSettings
  * @property {(item: {id: string, text(): string | null, title?: string | (() => string), run?(): void, align?: "left" | "right", order?: number}) => Disposer} registerStatusItem
- * @property {(panel: {id: string, title: string, icon?: string, order?: number, render(ctx: {el: HTMLElement, refresh(): void}): void | (() => void)}) => Disposer} registerSidebarPanel
+ * @property {(panel: {id: string, title: string, icon?: string, order?: number, when?(): boolean, render(ctx: {el: HTMLElement, refresh(): void}): void | (() => void)}) => Disposer} registerSidebarPanel
  * @property {(name: "before-save" | "after-open", transform: (doc: any, info: {path: string | null, format: string}) => void) => Disposer} registerTransform
  * @property {(css: string) => Disposer} registerStyle
  * @property {{ on(name: "note-open" | "note-close" | "note-switch" | "page-change" | "change" | "save" | "selection-change", listener: (event: any) => void): Disposer }} events

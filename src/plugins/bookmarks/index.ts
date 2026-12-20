@@ -136,6 +136,8 @@ export default definePlugin({
       id: "panel",
       title: "Bookmarks",
       icon: "lucide:bookmark",
+      // Only once there is something in it (the way to add one is in each page's menu).
+      when: () => list(api).length > 0,
       render({ el, refresh }) {
         const items = list(api);
         if (!items.length) {

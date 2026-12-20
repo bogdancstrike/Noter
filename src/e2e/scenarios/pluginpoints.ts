@@ -181,9 +181,11 @@ scenario("Row 153: Writing goal's status item follows Settings › Writing goal;
   await freshParagraph(t);
   await t.type("one two three four five");
   const status = () => document.querySelector<HTMLElement>('#statusbar [data-status="writing-goal.progress"]');
-  await t.waitFor(() => /of 1,000 words/.test(status()?.textContent ?? "") || null, 3000, "the goal in the status bar");
-  // Settings › Writing goal: a target of 5 words is reached.
+  t.expect(!status(), "no goal in the status bar until it is turned on");
+  // Settings › Writing goal: turned on, then a target of 5 words is reached.
   await settingsAt(t, "Writing goal");
+  await t.click(await t.waitFor<HTMLInputElement>(() => document.querySelector<HTMLInputElement>('#settings-page [data-setting="enabled"] input'), 2000, "the Show switch"));
+  await t.waitFor(() => /of 1,000 words/.test(status()?.textContent ?? "") || null, 3000, "the goal in the status bar");
   const goal = await t.waitFor<HTMLInputElement>(() => document.querySelector<HTMLInputElement>('#settings-page [data-setting="goal"] input'), 2000, "the Target field");
   await t.click(goal);
   await t.key("ctrl+a");
@@ -196,7 +198,9 @@ scenario("Row 153: Writing goal's status item follows Settings › Writing goal;
   await t.key("ctrl+a");
   await t.type("1000");
   await t.key("Tab");
+  await t.click(await t.waitFor<HTMLInputElement>(() => document.querySelector<HTMLInputElement>('#settings-page [data-setting="enabled"] input'), 2000));
   await closeSettings(t);
+  await t.waitFor(() => !status() || null, 3000, "the goal gone from the status bar once turned off");
 
   // Developer: off until turned on; then a menu of its own.
   t.expect(!document.querySelector("#tb-menu-developer"), "no Developer menu while the plugin is off");

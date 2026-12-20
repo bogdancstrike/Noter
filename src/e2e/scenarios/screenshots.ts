@@ -706,6 +706,85 @@ scenario("Screenshots: block picker and @ picker", async (t) => {
   }
 });
 
+/** An entry of the open menu whose label starts with `label`. */
+const menuEntry = (label: string) => () =>
+  all("[role^=menuitem]", [...document.querySelectorAll<HTMLElement>(".pop")].filter(visible).pop() ?? document).find((el) =>
+    (el.querySelector(".pop__label")?.textContent ?? el.textContent ?? "").trim().startsWith(label),
+  );
+
+/** A Callout block (the callout plugin) after the caret's block, with a title and words, of a kind. */
+async function calloutBlock(t: T, title: string, body: string, kind: string): Promise<void> {
+  await t.type("/callout");
+  await t.waitFor(menuEntry("Callout"), 3000, "Callout in the block picker");
+  await sleep(200);
+  await t.key("Return");
+  const box = await t.waitFor(() => all("#doc .callout").at(-1), 3000, "the callout");
+  await t.click(box.querySelector<HTMLElement>(".callout__title")!);
+  await t.type(title);
+  await t.click(box.querySelector<HTMLElement>(".callout__body")!);
+  await t.type(body);
+  if (kind !== "Note") {
+    await t.click([Math.round(innerWidth / 2), innerHeight - 6]);
+    await t.rightClick(box.querySelector<HTMLElement>(".callout__icon")!);
+    await t.click(await t.waitFor(menuEntry(kind), 3000, `${kind} in the callout's menu`));
+    await sleep(300);
+  }
+}
+
+scenario("Screenshots: plugins (a plugin's block, view and settings section)", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Checkout");
+  await command(t, "New page", "New page");
+  await t.waitFor(".tg__name-field input, .tg__name", 3000);
+  await sleep(200);
+  await t.type("Launch checklist\n");
+  await t.waitFor(pageRow("Launch checklist"), 4000, "the new page");
+  await sleep(400);
+  const field = all("#doc .blk--paragraph [contenteditable]")[0];
+  if (!field) return;
+  await t.click(field);
+  await t.type("Before the release");
+  await t.key("Return");
+  await calloutBlock(t, "Freeze on Thursday", "Only fixes for blocking bugs merge after the freeze.", "Warning");
+  await t.click([Math.round(innerWidth / 2), innerHeight - 6]);
+  await t.click(all("#doc .blk--paragraph [contenteditable]").at(-1) ?? field);
+  await t.key("End");
+  await t.key("Return");
+  await t.type("/to-do list");
+  await t.waitFor(menuEntry("To-do list"), 3000, "To-do list");
+  await sleep(200);
+  await t.key("Return");
+  await sleep(300);
+  await t.type("Run the load test\nUpdate the runbook\nTell support");
+  await sleep(300);
+  const tick = all("#doc .list__tick")[0];
+  if (tick) await t.click(tick);
+  await t.click([Math.round(innerWidth / 2), innerHeight - 6]);
+  scrollDocTop();
+  await snap(t, "plugin-block", 500);
+
+  // View › Tasks: a plugin's view over the document.
+  await t.escape(1);
+  await t.click(await t.waitFor("#tb-menu-view", 2000));
+  await t.click(await t.waitFor(menuEntry("Tasks"), 2000, "View › Tasks"));
+  await t.waitFor(".view-panel .tasks", 3000);
+  await t.click(await t.waitFor(byText(".tasks__filter", "All"), 2000, "All"));
+  await snap(t, "plugin-view", 400);
+  await t.key("Escape");
+  await sleep(300);
+
+  // A plugin's own section of Settings, and its item in the status bar.
+  await t.key("ctrl+comma");
+  await t.waitFor(".set__tab", 4000);
+  if (await settingsSection(t, "Writing goal")) {
+    const show = document.querySelector<HTMLInputElement>('#settings-page [data-setting="enabled"] input');
+    if (show && !show.checked) await t.click(show);
+    await snap(t, "settings-plugin-section", 500);
+    if (show?.checked) await t.click(show);
+  }
+  await clean(t);
+});
+
 scenario("Screenshots: narrow window", async (t) => {
   await demoNote(t);
   await openPage(t, "Checkout HLD");

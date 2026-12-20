@@ -23,7 +23,7 @@ import { registerPageBadge } from "../pagebadges";
 import { registerKeyCommand } from "../keymap";
 import { contributeToContextMenu, contributeToMenu, registerTopMenu } from "../menuregistry";
 import { refreshStatus, registerStatusItem } from "../statusitems";
-import { registerSidebarPanel } from "../sidebarpanels";
+import { paintPanels, registerSidebarPanel } from "../sidebarpanels";
 import { onAppEvent, emitAppEvent } from "../appevents";
 import { pluginBlockHtml } from "../../shared/pluginblocks";
 import { pluginBlockFormat } from "../../shared/pluginblocks";
@@ -160,8 +160,9 @@ function settingsFor(pluginId: string, record?: PluginRecord): SettingsAPI {
         if (record) report(record, `settings.onChange(${key})`, error);
       }
     }
-    // Status items often show a setting: the bar follows without each plugin asking.
+    // Status items and sidebar panels often follow a setting: they are asked again without each plugin asking.
     refreshStatus();
+    paintPanels();
   };
   return {
     get<T>(key: string, fallback?: T): T {
@@ -434,6 +435,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         registerSidebarPanel({
           ...panel,
           id: fullId(plugin, panel.id),
+          ...(panel.when ? { when: shield(record, `sidebar panel ${panel.id} when`, () => panel.when!(), false) } : {}),
           render: (ctx) => {
             try {
               return panel.render(ctx);

@@ -705,6 +705,10 @@ priority and hides hints in narrow windows.
 | Plugin commands in the palette | Settings › Plugins |
 | --- | --- |
 | [![The palette filtered to sort lines: commands of the line-tools and text-tools plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Settings, Plugins: every built-in plugin with its description, command count and an on/off switch, and a filter](docs/screenshots/settings-plugins.png)](docs/screenshots/settings-plugins.png) |
+| **A plugin's block: a Callout (and a to-do list) on a page** | **A plugin's view: View › Tasks** |
+| [![A page with a to-do list and a Warning callout titled Freeze on Thursday, drawn by the callout plugin](docs/screenshots/plugin-block.png)](docs/screenshots/plugin-block.png) | [![The Tasks view over the document: every to-do of the note by page, with Open, Done and All filters and Keep as a page](docs/screenshots/plugin-view.png)](docs/screenshots/plugin-view.png) |
+| **A plugin's own section of Settings (and its status-bar item)** | |
+| [![Settings, Writing goal under Plugin settings: a switch, a number and a choice drawn from the plugin's fields; the goal in the status bar](docs/screenshots/settings-plugin-section.png)](docs/screenshots/settings-plugin-section.png) | |
 
 - A **plugin API that reaches every part of the app**: palette commands
   with real key bindings, **blocks of their own** in a page (in the `/`

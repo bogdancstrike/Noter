@@ -15,6 +15,8 @@ export interface SidebarPanel {
   title: string;
   icon?: string;
   render(ctx: { el: HTMLElement; refresh(): void }): void | (() => void);
+  /** Whether it is shown now (default: always); asked on every `paintPanels`. */
+  when?(): boolean;
   order?: number;
 }
 
@@ -127,14 +129,25 @@ export function setSidebarPanelHost(el: HTMLElement): void {
   paintPanels();
 }
 
-/** Puts every panel in the host, in order; ones already drawn are kept as they are. */
+function shown(panel: SidebarPanel): boolean {
+  if (!panel.when) return true;
+  try {
+    return panel.when() !== false;
+  } catch (error) {
+    console.error(`sidebar panel ${panel.id}: when failed`, error);
+    return false;
+  }
+}
+
+/** Puts every panel that is shown in the host, in order; ones already drawn are kept as they are. */
 export function paintPanels(): void {
   if (!host) return;
   const order = panels
+    .filter(shown)
     .map((panel, at) => ({ panel, at }))
     .sort((a, b) => (a.panel.order ?? 0) - (b.panel.order ?? 0) || a.at - b.at)
     .map(({ panel }) => panel);
-  for (const id of [...mounted.keys()]) if (!panels.some((panel) => panel.id === id)) unmount(id);
+  for (const id of [...mounted.keys()]) if (!order.some((panel) => panel.id === id)) unmount(id);
   const roots = order.map((panel) => mounted.get(panel.id)?.root ?? mount(panel));
   host.replaceChildren(...roots);
   host.hidden = roots.length === 0;

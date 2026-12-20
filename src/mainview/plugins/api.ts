@@ -506,6 +506,8 @@ export interface PluginSidebarPanel {
   icon?: string;
   /** Draws the panel's body into `ctx.el`; may return a cleanup. `ctx.refresh()` draws it again. */
   render(ctx: { el: HTMLElement; refresh(): void }): void | (() => void);
+  /** Whether the panel shows now (default: always). Asked again as the sidebar is drawn and after any of the plugin's settings changes. */
+  when?(): boolean;
   /** Lower first (default 0). */
   order?: number;
 }

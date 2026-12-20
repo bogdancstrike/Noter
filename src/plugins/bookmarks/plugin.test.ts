@@ -76,7 +76,10 @@ describe("bookmarks plugin", () => {
 
   test("the panel lists them, opens one, removes one, and redraws as the list changes", async () => {
     const api = await setup();
+    // Hidden while there is nothing in it.
+    expect(api.panels[0]!.when!()).toBe(false);
     await api.run("bookmarks.toggle");
+    expect(api.panels[0]!.when!()).toBe(true);
     const el = document.createElement("div");
     let redrawn = 0;
     const cleanup = api.panels[0]!.render({ el, refresh: () => redrawn++ });

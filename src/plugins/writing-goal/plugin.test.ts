@@ -31,11 +31,14 @@ describe("writing goal plugin", () => {
   test("settings section, status item following them, and a command to set the target", async () => {
     const api = await activateAll(fakeApi({ doc: doc(100), answers: ["200"] }), plugin);
     expect(api.settingsSpecs[0]!.fields.map((field) => [field.key, field.type, field.default])).toEqual([
-      ["enabled", "toggle", true],
+      ["enabled", "toggle", false],
       ["goal", "number", 1000],
       ["scope", "select", "note"],
     ]);
     const item = api.statusItems[0]!;
+    // Off until turned on: nothing in the status bar.
+    expect(item.text()).toBeNull();
+    api.settings.set("enabled", true);
     expect(item.text()).toBe("10% of 1,000 words");
     await api.run("writing-goal.set");
     expect(api.settings.get<unknown>("goal")).toBe(200);
@@ -53,6 +56,7 @@ describe("writing goal plugin", () => {
     expect(api.toasts.at(-1)?.kind).toBe("error");
     expect(api.settings.get<unknown>("goal")).toBe(1000);
     await api.run("writing-goal.set");
+    expect(api.settings.get<unknown>("enabled")).toBe(true);
     api.emit("change", { noteId: "n1", path: null });
     api.emit("change", { noteId: "n1", path: null });
     expect(api.toasts.filter((toast) => toast.message.startsWith("Writing goal reached"))).toHaveLength(1);

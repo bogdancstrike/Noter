@@ -19,9 +19,9 @@ export default definePlugin({
 
   activate(api) {
     api.registerSettings({
-      description: "The goal shows in the status bar; click it to change the target.",
+      description: "The goal shows in the status bar once it is turned on here (or set with “Set the writing goal…”); click it to change the target.",
       fields: [
-        { key: "enabled", type: "toggle", label: "Show the goal in the status bar", default: true },
+        { key: "enabled", type: "toggle", label: "Show the goal in the status bar", default: false },
         { key: "goal", type: "number", label: "Target", hint: "Words", default: 1000, min: 1, max: 1000000, step: 50 },
         {
           key: "scope",

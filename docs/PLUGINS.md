@@ -412,7 +412,9 @@ api.registerSidebarPanel({
 Status items are worked out again whenever the app repaints, after any of
 the plugin's settings changes, and on `api.ui.refreshStatus()`. A sidebar
 panel sits under the explorer, folds (remembered) and is drawn again on
-`refresh()`.
+`refresh()`; with `when()`, it shows only while that is true (asked again
+as the sidebar is drawn and after any of the plugin's settings changes:
+Bookmarks shows once there is a bookmark).
 
 ### Events and transforms
 

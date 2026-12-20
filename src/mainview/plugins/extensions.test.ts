@@ -151,6 +151,15 @@ describe("loading", () => {
     await settle();
     expect(kitchen().keyed).toBe(1);
   });
+
+  test("its key is listed in Settings › Keyboard, under the plugin's name", async () => {
+    openSettings("Keyboard");
+    await settle();
+    const page = $("#settings-page");
+    expect(page.textContent).toContain("Plugin: Kitchen");
+    expect(page.textContent).toContain("Kitchen: Keyed");
+    closeSettings();
+  });
 });
 
 describe("blocks", () => {
