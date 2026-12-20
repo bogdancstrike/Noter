@@ -61,15 +61,38 @@ export const backend = {
     return backend.calls.filter((call) => call.name === name).map((call) => call.params);
   },
 
+  /** Requests still being answered. */
+  inFlight: 0,
+
+  /**
+   * Resolves once no request is being answered and none started for a few
+   * turns (a reply often starts the next request); fails after `ms`. For
+   * tests whose work goes through real files, which a busy machine slows.
+   */
+  async idle(ms = 5000): Promise<void> {
+    const started = performance.now();
+    let quiet = 0;
+    while (quiet < 3) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      quiet = backend.inFlight === 0 ? quiet + 1 : 0;
+      if (performance.now() - started > ms) throw new Error(`backend still busy after ${ms} ms (${backend.inFlight} requests)`);
+    }
+  },
+
   async request(name: string, params: unknown): Promise<unknown> {
     const copy = structuredClone(params);
     backend.calls.push({ name, params: copy });
-    const override = overrides.get(name);
-    if (override) return structuredClone(await override(copy as never));
-    const rpc = await realBun();
-    const handler = rpc.handlers.requests[name];
-    if (!handler) throw new Error(`no RPC handler for ${name}`);
-    return structuredClone(await handler(copy as never));
+    backend.inFlight += 1;
+    try {
+      const override = overrides.get(name);
+      if (override) return structuredClone(await override(copy as never));
+      const rpc = await realBun();
+      const handler = rpc.handlers.requests[name];
+      if (!handler) throw new Error(`no RPC handler for ${name}`);
+      return structuredClone(await handler(copy as never));
+    } finally {
+      backend.inFlight -= 1;
+    }
   },
 };
 

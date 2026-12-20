@@ -21,8 +21,10 @@ function onDisk(): string[] {
   return existsSync(draftsDir) ? readdirSync(draftsDir).sort() : [];
 }
 
+/** Waits until the draft writes and removals have really reached the disk (slower on a busy machine). */
 async function settle(rounds = 4): Promise<void> {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setTimeout(r, 0));
+  await backend.idle();
 }
 
 function touch(text = "more"): void {
