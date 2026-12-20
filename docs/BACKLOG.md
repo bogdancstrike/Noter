@@ -1,4 +1,7 @@
-# Backlog
+# Backlog — project plans
+
+The step-by-step plan the MS Project support was built by; every step is
+done. Current work is tracked in [`TASKS.md`](TASKS.md).
 
 Work is done in small steps, each one committed on its own. A step is
 done when `bun test` passes and `bun run typecheck 2>&1 | grep '^src/'`

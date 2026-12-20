@@ -1117,7 +1117,12 @@ with where its button is.
 | --- | --- |
 | [`ARCH.md`](ARCH.md) | How the code is laid out and the rules it keeps |
 | [`docs/TASKS.md`](docs/TASKS.md) | Every feature request of the current round and its status |
-| [`docs/BACKLOG.md`](docs/BACKLOG.md) | Step-by-step backlog |
+| [`docs/PLATFORM.md`](docs/PLATFORM.md) | The shared services every feature builds on (read first when changing code) |
+| [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md) | The move from Electrobun + Bun to Tauri + Rust: plan and work packages |
+| [`docs/TESTING.md`](docs/TESTING.md) | Unit, Rust and real-app tests, coverage, screenshots |
+| [`docs/PERFORMANCE-AUDIT.md`](docs/PERFORMANCE-AUDIT.md) | What makes Noter slow or heavy, measured, and the benchmarks |
+| [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) | The look-and-feel audit and its before/after shots |
+| [`docs/BACKLOG.md`](docs/BACKLOG.md) | The project-plans backlog (done) and what was left for later |
 | [`docs/VAULT.md`](docs/VAULT.md) | Markdown, Obsidian vaults, JSON Canvas, the explorer |
 | [`docs/SEARCH.md`](docs/SEARCH.md) | Find bar, Find in notes, the index |
 | [`docs/BASES-EMBEDS-GRAPH.md`](docs/BASES-EMBEDS-GRAPH.md) | Embeds, Bases and the graph view |
@@ -1128,6 +1133,7 @@ with where its button is.
 | [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md) | Project plans: open an `.mpp`, edit, save, export |
 | [`docs/projects/DESIGN.md`](docs/projects/DESIGN.md) | How plans are modelled, scheduled, drawn and written |
 | [`packaging/linux/README.md`](packaging/linux/README.md) | The `.deb`, `install.sh` and the installed layout |
+| [`tools/pdf/README.md`](tools/pdf/README.md), [`tools/mpp/README.md`](tools/mpp/README.md) | The Python helpers: WeasyPrint for PDF export, MPXJ for `.mpp` |
 
 ---
 

@@ -18,8 +18,9 @@ cd tools/pdf && uv sync       # the PDF exporter, once
 cd tools/mpp && uv sync       # the .mpp reader (MPXJ, needs Java 11+), once
 ```
 
-`docs/` holds the project-plan guide and design and the backlog; work is
-done a backlog step at a time, one commit each.
+`docs/` holds the feature docs, the platform and migration plans, and
+`TASKS.md`, the tracker for current work (its index is `docs/README.md`);
+work is done a task at a time, committed in steps.
 
 `bun run typecheck` reports ~7 pre-existing errors from `node_modules/electrobun`
 (it ships `.ts` sources, so `skipLibCheck` does not cover them). Only `^src/`
