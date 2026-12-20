@@ -129,8 +129,11 @@ export interface Parity {
  * Seeds both homes with `seed`, then starts both back ends (the
  * TypeScript one reads ~/Noter/preferences.json as it loads, so the seed
  * comes first). Call once per test file, before anything imports bun/files.ts.
+ * `options.env` sets environment variables for the Rust side only (its
+ * `Backend::env`): the TypeScript side reads `process.env`, which the
+ * native module's own environment does not follow.
  */
-export async function parity(seed: (home: string) => void = () => {}): Promise<Parity> {
+export async function parity(seed: (home: string) => void = () => {}, options: { env?: Record<string, string> } = {}): Promise<Parity> {
   const rpcModule = rpcNative();
   if (!rpcModule) throw new Error("the native module with the RPC back end is not built (bun scripts/build-native.ts)");
   const tsHome = homedir();
@@ -142,7 +145,8 @@ export async function parity(seed: (home: string) => void = () => {}): Promise<P
   const ts = await realBun();
   // As bun/index.ts decides it.
   const nativeFrame = process.platform === "linux" && process.env.NOTER_FRAME !== "app" && !process.env.NOTER_E2E;
-  const rust = new rpcModule.RpcBackend(JSON.stringify({ home: rustHome, argv: process.argv, cwd: process.cwd() }), "light", nativeFrame);
+  // `env`: variables the Rust side's programs see over the process's (Bun's own `process.env` changes do not reach it).
+  const rust = new rpcModule.RpcBackend(JSON.stringify({ home: rustHome, argv: process.argv, cwd: process.cwd(), env: options.env ?? {} }), "light", nativeFrame);
   const checked = new Set<string>();
 
   async function runTs(method: string, params: unknown, options: CheckOptions): Promise<Outcome> {
