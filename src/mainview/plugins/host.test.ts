@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, $$, backend, boot, byText, click, findByText, settle, until } from "../../../test/app";
 import { allActions } from "../actions";
@@ -51,6 +52,15 @@ export default {
 };
 `;
 
+/** The example plugin README.md › Plugins › Creating a plugin shows, as written there: the docs must keep working. */
+const README_EXAMPLE = (() => {
+  const readme = readFileSync(join(import.meta.dir, "..", "..", "..", "README.md"), "utf8");
+  const start = readme.indexOf("// ~/Noter/plugins/my-tools/plugin.js");
+  const end = readme.indexOf("```", start);
+  if (start < 0 || end < 0) throw new Error("README.md lost its example plugin");
+  return readme.slice(start, end);
+})();
+
 /** console.error is quiet in this file (failing plugins are expected); what it was given is kept here. */
 const logged: unknown[] = [];
 
@@ -59,6 +69,7 @@ beforeAll(async () => {
   // One built-in and one user plugin start turned off.
   localStorage.setItem("noter.plugins.disabled", JSON.stringify(["word-count", "sleepy", 42]));
   writePlugin("good", GOOD);
+  writePlugin("my-tools", README_EXAMPLE);
   writePlugin("named", `export const plugin = { id: "named", activate() {} };`, "plugin.mjs");
   writePlugin("sleepy", `export default { id: "sleepy", name: "Sleepy", version: "0.1.0", activate(api) { api.registerCommand({ id: "nap", title: "Nap", run() {} }); } };`);
   writePlugin("broken-syntax", `export default {{{`);
@@ -140,6 +151,17 @@ describe("startup", () => {
     good().disposeLater();
     expect(getCommand("good.temporary")).toBeUndefined();
     expect(entry.disposers.length).toBeGreaterThan(0);
+  });
+
+  test("README's example plugin loads and does what the README says", async () => {
+    const entry = record("my-tools");
+    expect(entry.active).toBe(true);
+    expect(entry.plugin?.name).toBe("My tools");
+    expect(getCommand("my-tools.shout")?.title).toBe("Shout the selection");
+    expect(getCommand("my-tools.shout")?.category).toBe("My tools");
+    expect(allActions().some((action) => action.id === "my-tools.count-pages")).toBe(true);
+    // The badge counts open to-dos: none on a page without lists, so no label from it.
+    expect(pageBadgeLabels(currentPage(), state.doc).some((label) => /open to-do/.test(label))).toBe(false);
   });
 
   test("a plugin exported as `plugin` (plugin.mjs) gets a name and version filled in", () => {
