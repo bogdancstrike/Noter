@@ -523,3 +523,16 @@ test("closing Settings gives the caret back to the line it was in", async () => 
   expect(getSelection()!.anchorOffset).toBe(4);
   field.remove();
 });
+
+test("a change that repaints the section keeps its scroll position; another section starts at the top", async () => {
+  openSettings("Personalization");
+  const body = $(".set__body", page()!);
+  body.scrollTop = 300;
+  // happy-dom has no layout: scrollTop is kept as set, which is all this needs.
+  click($$('.seg[aria-label="Corners"] .seg__btn', page()!)[2]!);
+  await until(() => settings().look.corners === "round" && $(".set__body", page()!).querySelector('.seg[aria-label="Corners"] [aria-checked="true"]')?.textContent === "Round");
+  expect($(".set__body", page()!).scrollTop).toBe(300);
+  click(tab("Appearance"));
+  expect($(".set__body", page()!).scrollTop).toBe(0);
+  await changeSettings({ look: { ...DEFAULT_LOOK } });
+});

@@ -753,7 +753,12 @@ export function openSettings(section: Section = lastSection): void {
   const close = closeSettings;
   const nav = h("nav.set__nav", { role: "tablist", "aria-orientation": "vertical", "aria-label": "Settings sections" });
   const body = h("div.set__body", { role: "tabpanel", tabindex: "-1" });
+  let painted: Section | null = null;
   const paintSection = () => {
+    // A repaint of the same section (a swatch, a switch) keeps its scroll
+    // position; emptying the body would otherwise send it back to the top.
+    const keepScroll = painted === lastSection ? body.scrollTop : 0;
+    painted = lastSection;
     clear(nav);
     clear(body);
     for (const entry of SECTIONS) {
@@ -782,11 +787,12 @@ export function openSettings(section: Section = lastSection): void {
     if (lastSection === "General") paintGeneral(inner, paintSection);
     else if (lastSection === "Appearance") paintAppearance(inner, paintSection);
     else if (lastSection === "Personalization") paintPersonalization(inner, paintSection);
-    else if (lastSection === "Templates") void paintTemplates(inner, close, paintSection);
+    else if (lastSection === "Templates") void paintTemplates(inner, close, paintSection).then(() => (body.scrollTop = keepScroll));
     else if (lastSection === "Files") paintFiles(inner, paintSection);
     else if (lastSection === "Export") paintExport(inner, paintSection);
     else if (lastSection === "Plugins") paintPlugins(inner, paintSection);
     else paintKeyboard(inner, close);
+    body.scrollTop = keepScroll;
   };
   // Up and down walk the sections, as in any vertical tab list.
   nav.addEventListener("keydown", (event) => {
