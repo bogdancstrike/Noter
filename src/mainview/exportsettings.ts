@@ -498,8 +498,9 @@ export const EXPORT_CSS = `
 .xp-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; }
 .xp-preview__head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; }
 .xp-preview__frame { width: 330px; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: var(--desk); }
-.xp-picker { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; flex-wrap: wrap; }
+.xp-picker { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); flex-wrap: wrap; }
 .xp-picker select { flex: 1; min-width: 160px; }
+.modal .xp-picker .btn { min-height: var(--btn-h); }
 .vault-dialog__choice.is-preset-format { outline: 2px solid var(--accent); outline-offset: -2px; }
 .xp-publish { display: grid; gap: 10px; }
 .xp-publish .field--inline { display: flex; flex-direction: row; align-items: center; gap: 10px; }

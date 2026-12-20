@@ -2752,6 +2752,30 @@ input[type="range"]:focus-visible {
   min-height: var(--btn-h);
 }
 
+/* Selects drawn by the theme, not the engine (WebKitGTK paints a grey
+   GTK button in either theme): the field's surface and a small caret. */
+.modal select:not([multiple]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position:
+    right 14px center,
+    right 9px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* Tick boxes and radios keep their own size (the base rule stretches
+   every input to the row), so their label sits beside them. */
+.modal input:is([type="checkbox"], [type="radio"]):not(.switch) {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+
 .modal .field {
   margin-bottom: var(--modal-gap);
 }
@@ -3402,12 +3426,12 @@ body.gantt-dragging--to * {
 
 .setup {
   display: grid;
-  gap: 10px;
+  gap: var(--modal-gap);
 }
 
 .setup__row {
   display: flex;
-  gap: 10px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
@@ -3416,12 +3440,18 @@ body.gantt-dragging--to * {
   min-width: 110px;
 }
 
+/* The grid's gap spaces the fields; no margin of their own on top. */
+.modal .setup .field {
+  margin-bottom: 0;
+}
+
 .setup__head {
   font-size: 11px;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--muted);
-  margin-top: 4px;
+  margin: var(--space-2) 0 calc(-1 * var(--space-1));
 }
 
 .dlg__input {

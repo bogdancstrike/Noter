@@ -2808,7 +2808,8 @@ input.slider {
 
 /* The F1 sheet's filter, above the scrolling list. */
 .shortcuts__head {
-  padding: 10px 16px 0;
+  flex: none;
+  padding: var(--space-1) var(--modal-pad-x) var(--space-3);
 }
 
 .shortcuts__filter,

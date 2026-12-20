@@ -785,3 +785,9 @@ mark.reveal-mark {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* An empty list (no query yet, nothing found) says so in its middle. */
+.fin__list:has(> .fin__empty:only-child) {
+  display: grid;
+  place-items: center;
+}
