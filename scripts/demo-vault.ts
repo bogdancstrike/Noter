@@ -202,6 +202,7 @@ const REVIEW_FILE = "Meetings/Architecture review.noter.html";
 const RETRO_FILE = "Meetings/Sprint 42 retro.noter.html";
 const GLOSSARY_FILE = "Reference/Glossary.noter.html";
 const ONCALL_FILE = "Reference/On-call handbook.noter.html";
+const NOTER_FILE = "Projects/Noter.noter.html";
 
 interface People {
   maya: DocPage;
@@ -737,6 +738,81 @@ function oncallNote(project: Project, people: People): NoterDoc {
 }
 
 /* ------------------------------------------------------------------ *
+ * Noter itself: the README's first picture is a decision about Noter,
+ * with the numbers measured in this repository (README › Performance)
+ * ------------------------------------------------------------------ */
+
+function noterNote(now: Date): { doc: NoterDoc; adr: DocPage } {
+  const doc = emptyDoc("Noter");
+  doc.print = { ...doc.print, headerLeft: "Noter", headerRight: "Architecture", accent: "#4f46e5" };
+  const overview = folder("Noter", "Project", 0, []);
+  const architecture = recordPage("Architecture", props(["type", "text", "HLD"], ["status", "text", "living"], ["owner", "text", "Maya Chen"], ["tags", "list", ["architecture"]]), [], 1);
+  const decisions = folder("Decisions", "Folder", 1, []);
+  const adrProps = (status: string, days: number, deciders: string[]) =>
+    props(["type", "text", "ADR"], ["status", "text", status], ["date", "date", isoDate(daysAgo(now, days))], ["deciders", "list", deciders], ["tags", "list", ["adr", "performance"]]);
+  const adr1 = recordPage("ADR-001: A note is one self-contained HTML file", adrProps("accepted", 60, ["Maya Chen"]), [
+    heading("Decision", 2),
+    paragraph("A note is a <code>.noter.html</code> file: it opens in any browser, and Noter reads the document embedded in it. No database, no account."),
+  ], 2);
+  const adr2 = recordPage("ADR-002: Move the back end to Rust and Tauri", adrProps("accepted", 2, ["Maya Chen", "Tomás Ortega"]), [], 2);
+  const adr3 = recordPage("ADR-003: Every feature can come from a plugin", adrProps("proposed", 1, ["Jonas Berg"]), [
+    heading("Decision", 2),
+    paragraph(`Blocks, menus, views, context-menu items and settings are registered through the same plugin API the built-in features use. Follows ${link(adr2)}.`),
+  ], 2);
+
+  const context = paragraph("Noter ran on Electrobun: a Bun process for the back end and the system WebKit for the window. Indexing a 20,000-note vault took 15 s and 3.4 GB of memory, start-up waited on the back end, and one instance used about 317 MB.");
+  const decision = paragraph(`Move every file-heavy module into a <b>Rust core</b> (search index, Markdown and note readers, Word/PDF/CSV, the graph), then replace Bun with <b>Tauri 2</b>: the same WebKitGTK window, the back end in Rust. Each request is ported only once its answer matches the TypeScript one. See ${link(architecture)}.`);
+  const numbers = rows([
+    ["Metric", "Before (Bun)", "After (Rust)", "Change"],
+    ["Cold index, 20,000 notes", "15,473 ms", "1,096 ms", tag("14× faster", "green")],
+    ["Restart, index on disk", "15,106 ms", "914 ms", tag("16× faster", "green")],
+    ["Find in notes, a rare word", "155.6 ms", "28.1 ms", tag("5.5× faster", "green")],
+    ["Index memory, 20,000 notes", "3,411 MB", "567 MB", tag("−83%", "green")],
+    ["Related pages, 100,000 notes", "180 s", "5.1 s", tag("35× faster", "green")],
+    ["One window, idle (Tauri)", "317 MB", "190 MB", tag("−40%", "green")],
+  ]);
+  const flow = code(`flowchart LR
+  W["Window<br/>WebKitGTK"] -- "invoke(rpc)" --> T["Tauri shell"]
+  T --> C["Rust core"]
+  C --> I["Search index"]
+  C --> F["Word · PDF · CSV"]
+  C --> G["Graph and related pages"]
+  C --> V[("Vault<br/>.noter.html · .md")]`, "mermaid");
+  (flow as { hideSource?: boolean }).hideSource = true;
+  adr2.blocks = [
+    heading("Context", 2),
+    context,
+    heading("Decision", 2),
+    decision,
+    heading("Measured", 3),
+    numbers,
+    heading("How a request flows", 3),
+    flow,
+    heading("Options considered", 2),
+    list("bullet", ["<b>Rust core, then Tauri</b>: chosen, one module at a time, always shippable", "Tune the TypeScript only: 2–3× faster, memory still grows with the vault", "Rewrite the UI natively: months of work, loses the editor, diagrams and drawing"]),
+    paragraph(`Related: ${link(adr1)}, ${link(adr3)}. #performance #rust`),
+  ];
+  comment(adr2, context, "15 s and 3.4 GB of memory", [
+    ["Jonas Berg", "Is that with the 2,000-file cap lifted? Otherwise the comparison isn't fair.", daysAgo(now, 2, 10)],
+    ["Maya Chen", "Yes: scripts/bench-index.ts on 20,000 synthetic notes, each figure in a fresh process. With the Rust Markdown reader it's 1.1 s and 567 MB.", daysAgo(now, 2, 12)],
+  ]);
+  comment(adr2, decision, "Tauri 2", [
+    ["Tomás Ortega", "One window with one note open: 190 MB under Tauri against 317 MB on Electrobun. Bun alone was 213 MB of that.", daysAgo(now, 1, 15)],
+    ["Jonas Berg", "And the switch only happens once the whole real-app suite passes on Tauri.", daysAgo(now, 1, 16)],
+  ]);
+
+  architecture.blocks = [
+    paragraph("Three layers: the window (TypeScript, the editor, diagrams and drawings), a thin shell, and the Rust core that reads and indexes the vault. #architecture"),
+    rows([["Layer", "Runs", "Owns"], ["Window", "WebKitGTK", "Editing, rendering, plugins"], ["Shell", "Tauri 2", "Windows, menus, dialogs, clipboard"], ["Core", "Rust", "Files, index, search, formats, graph"]]),
+  ];
+  overview.blocks = [
+    paragraph(`A fast, local-first workspace for architecture work. Decisions: ${link(adr2)}. #noter`),
+  ];
+  doc.pages = [overview, architecture, decisions, adr1, adr2, adr3];
+  return { doc, adr: adr2 };
+}
+
+/* ------------------------------------------------------------------ *
  * Writing it out
  * ------------------------------------------------------------------ */
 
@@ -765,6 +841,7 @@ export function writeDemoVault(dir: string, options: { settingsDir?: string; now
     [RETRO_FILE, retroNote(now, project), 4],
     [GLOSSARY_FILE, glossaryNote(project), 75],
     [ONCALL_FILE, oncallNote(project, people), 30],
+    [NOTER_FILE, noterNote(now).doc, 1],
   ];
   const files: Record<string, string> = {};
   for (const [file, doc, daysOld] of notes) {

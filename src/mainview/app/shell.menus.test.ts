@@ -306,7 +306,6 @@ describe("File › Export", () => {
       "SVG of a drawing",
       "JSON Canvas of a drawing…",
       "With a preset…",
-      "Publish as a static site…",
     ]);
     closeMenus();
     await sheet(projectBlock(starterProject()));
@@ -461,7 +460,7 @@ describe("File › Export", () => {
   });
 
   test("the other exports open their own dialogs", async () => {
-    for (const label of ["Markdown (one file)…", "Markdown vault (a folder)…", "JSON Canvas of a drawing…", "With a preset…", "Publish as a static site…"]) {
+    for (const label of ["Markdown (one file)…", "Markdown vault (a folder)…", "JSON Canvas of a drawing…", "With a preset…"]) {
       menuPath("File", "Export", label);
       await settle(5);
       closeDialogsNow();
@@ -786,7 +785,7 @@ describe("View", () => {
     studio.close();
   });
 
-  test("Theme, interface size, the sidebar, graphs, analytics, the palette and the sheets", async () => {
+  test("Theme, interface size, the sidebar, graphs, the palette and the sheets", async () => {
     const { changeSettings } = await import("../settings");
     const themes = openSub(openMenu("View"), "Theme");
     expect(labels(themes)).toEqual(["Light", "Dark", "System"]);
@@ -810,7 +809,7 @@ describe("View", () => {
     menuPath("View", "Show or hide the sidebar");
     menuPath("View", "Show or hide the sidebar");
     expect(hidden()).toBe(was);
-    for (const label of ["Graph view", "Local graph", "Analytics", "Command palette"]) {
+    for (const label of ["Graph view", "Local graph", "Command palette"]) {
       menuPath("View", label);
       await settle();
       key("Escape");

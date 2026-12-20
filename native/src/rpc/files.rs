@@ -129,14 +129,7 @@ pub fn clear_recent(b: &Backend, _: &Value) -> RpcResult {
 
 pub fn settings(b: &Backend, _: &Value) -> RpcResult {
     let prefs = b.prefs.lock().unwrap();
-    Ok(json!({ "settings": prefs.settings, "system": b.host.system_scheme(), "fontStamp": font_stamp(&b.config.home) }))
-}
-
-/// bun/fonts.ts `fontStamp()`: the modification times of the folders fonts and fontconfig's caches
-/// live in, one text ("-" for a folder that is not there); the view prunes its font stacks again when it changes.
-pub fn font_stamp(home: &str) -> String {
-    let folders = ["/usr/share/fonts".to_string(), "/usr/local/share/fonts".into(), "/var/cache/fontconfig".into(), join(home, ".local/share/fonts"), join(home, ".fonts"), join(home, ".cache/fontconfig")];
-    folders.iter().map(|folder| std::fs::metadata(folder).map_or_else(|_| "-".to_string(), |meta| format!("{}", jsfs::js_round(jsfs::mtime_ms(&meta))))).collect::<Vec<_>>().join(",")
+    Ok(json!({ "settings": prefs.settings, "system": b.host.system_scheme(), "fontStamp": font_stamp(&b.home) }))
 }
 
 pub fn update_settings(b: &Backend, change: &Value) -> RpcResult {
@@ -507,4 +500,27 @@ pub fn set_title(b: &Backend, params: &Value) -> RpcResult {
 
 pub fn window_frame(b: &Backend, _: &Value) -> RpcResult {
     Ok(json!({ "native": b.host.native_frame() }))
+}
+
+/// The folders fonts and fontconfig's caches live in (bun/fonts.ts `fontFolders`, Linux).
+fn font_folders(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut folders: Vec<std::path::PathBuf> = ["/usr/share/fonts", "/usr/local/share/fonts", "/var/cache/fontconfig"].iter().map(std::path::PathBuf::from).collect();
+    folders.push(home.join(".local").join("share").join("fonts"));
+    folders.push(home.join(".fonts"));
+    folders.push(home.join(".cache").join("fontconfig"));
+    folders
+}
+
+/// A stamp of the fonts on this machine (bun/fonts.ts `fontStamp`): the folders' modification
+/// times in whole milliseconds, "-" for a folder that is not there, joined by commas. The view
+/// asks the engine again which font families are missing only when it changes.
+pub fn font_stamp(home: &std::path::Path) -> String {
+    font_folders(home)
+        .iter()
+        .map(|folder| match std::fs::metadata(folder) {
+            Ok(meta) => format!("{}", super::jsfs::mtime_ms(&meta).round() as i64),
+            Err(_) => "-".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }

@@ -303,6 +303,70 @@ The package puts the app in \`/opt/noter\` (or \`~/.local/opt/noter\`), the \`no
   ],
 };
 
+export const howItWorks: DocChapter = {
+  id: "how-it-works",
+  title: "How Noter works",
+  icon: "lucide:layers",
+  summary: "Local-first plain files, the window and the engine behind it, what runs in Rust, and the move to Tauri.",
+  sections: [
+    {
+      id: "overview",
+      title: "Local first, plain files",
+      body: `Noter keeps nothing of yours anywhere but on your computer, in files you can see:
+
+- **A note is one \`.noter.html\` file**: an ordinary web page with one section per page, the blocks as the HTML they mean, diagrams as pictures drawn by the same code as the editor, and the whole note as data at the end. Any browser shows it; Noter reads the data back. See [The file format](doc:files/format).
+- **Markdown files** (\`.md\`) and JSON Canvas files (\`.canvas\`) in the vault open as notes too. Noter never writes over them: saving makes a \`.noter.html\`.
+- **The vault** is just a folder (\`~/Noter\`, or any folder such as an Obsidian vault). The explorer shows it as it is on disk, and follows changes other programs make.
+- Your settings, drafts, templates and plugins are files under \`~/Noter\` too. See [Where things are stored](doc:files/storage).
+
+Because the notes are files, they work with everything else you use: back them up, sync them with any tool you like, or keep them in Git next to the code they describe.`,
+    },
+    {
+      id: "parts",
+      title: "The parts of the app",
+      body: `Noter is two parts joined by a private channel inside the app:
+
+| Part | What it does |
+| --- | --- |
+| **The window** (a web view) | Everything you see and touch: the editor and its blocks, the diagram studio, the planner, the explorer, the graph, search, the palette and plugins. The open note lives here, so typing, dragging and undo never wait for anything. |
+| **The engine** (the back end) | The work behind the window: reading and writing files, the vault and its index, drafts and sessions, imports and exports, and the heavy lifting described below. |
+
+The window asks the engine for things (open this file, search the vault, save this note) and draws the answers. A note crosses to the engine only when it is written, so editing stays quick even with a large note.
+
+PDF export (WeasyPrint), \`.mpp\` reading (MPXJ) and PlantUML are separate helper programs, set up on first use and run on your computer. See [Privacy and the network](doc:files/privacy).`,
+    },
+    {
+      id: "rust",
+      title: "What runs in Rust",
+      body: `The work that is heavy on time or memory runs in a **Rust** engine that uses every core of the processor. It gives exactly the same results as the original code, and is tested against it, but is much faster and lighter, so vaults of 100,000 notes stay quick:
+
+- the **search index** and **Find in notes** (words, partial words, regular expressions);
+- **reading notes**: \`.noter.html\` files, Markdown files and imported folders of Markdown;
+- **opening other documents**: Word, Excel, PDF, RTF, CSV and zip files;
+- **walking the vault** for the explorer and Find in notes, and **Replace across notes** in saved files;
+- the **knowledge graph**: resolving links between notes, unlinked mentions, and the pages related by what they say;
+- the **graph's physics**, the motion of the dots in the graph view (Rust compiled to WebAssembly, running in the window).
+
+Nothing changes in how you use Noter: the same commands, the same files. If the Rust engine cannot load, the original code does the same work, more slowly.`,
+    },
+    {
+      id: "tauri",
+      title: "Moving to Tauri",
+      body: `Today the engine runs on **Bun** inside an **Electrobun** app. Noter is moving to **Tauri 2**, with the whole engine in Rust:
+
+- **The window stays the same.** Tauri uses the same web view on Linux, so the editor, explorer, graph and drawings run unchanged.
+- **One way in.** Every request the window makes goes through one Rust entry point (\`dispatch\`), which answers it under Bun now and under Tauri after the switch. Each answer is checked against today's on a test vault before anything changes.
+- **Less memory.** The Bun process itself goes, about 200 MB of a typical session. The first Tauri build already opens the vault and its notes on the same screen; the rest of the engine is being moved over piece by piece.
+- **No break in between.** The Electrobun app stays what is built and installed until every feature works under Tauri. Your notes, settings and vault are the same files either way.`,
+    },
+    {
+      id: "privacy",
+      title: "Privacy",
+      body: `Nothing leaves your computer. There is no account, no cloud, no telemetry and no update check, and a saved note never reaches the network. The only downloads are helpers you ask for (the PDF exporter, the \`.mpp\` reader, \`plantuml.jar\`), each fetched once, and web embeds you put on a canvas. Diagrams, search, the knowledge graph and related pages are all worked out on your computer. The details are in [Privacy and the network](doc:files/privacy).`,
+    },
+  ],
+};
+
 export const files: DocChapter = {
   id: "files",
   title: "Files and data",

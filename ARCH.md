@@ -11,16 +11,16 @@ bun run build        # electrobun build — packages into build/
 bun test             # all tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
 bun run typecheck    # tsc --noEmit
-bun run icons        # regenerate src/shared/icons.ts
+bun run icons        # regenerate src/shared/icons.ts (from samples/*.zip|pptx and topology-bench.zip; needs tools/pdf synced for Pillow)
 bun run sample       # regenerate examples/sample.noter.html
-bun scripts/convert-sad.ts   # samples/sad.html -> samples/sad.noter.html
 
 cd tools/pdf && uv sync       # the PDF exporter, once
 cd tools/mpp && uv sync       # the .mpp reader (MPXJ, needs Java 11+), once
 ```
 
-`docs/` holds the project-plan guide and design and the backlog; work is
-done a backlog step at a time, one commit each.
+`docs/` holds the feature docs, the platform and migration plans, and
+`TASKS.md`, the tracker for current work (its index is `docs/README.md`);
+work is done a task at a time, committed in steps.
 
 `bun run typecheck` reports ~7 pre-existing errors from `node_modules/electrobun`
 (it ships `.ts` sources, so `skipLibCheck` does not cover them). Only `^src/`
@@ -66,16 +66,13 @@ handlers in `index.ts`)
 | `replacefiles.ts`, `replacerpc.ts` | Replace across notes on disk: plans over the library, writes edits atomically after checking each file's mtime and fields against the preview, backs each file up in `~/.cache/noter/replace-undo/<id>/` and undoes a batch; plans the link edits of a rename. |
 | `library.ts` | The app's one `WorkspaceStore`, rooted at the vault folder, `~/Noter` and the recent list (templates left out), and Find in Notes over the notes on disk that are not open, from its per-file search indexes. |
 | `workspace.ts` | The workspace store (docs/PLATFORM.md service 5): one bounded walk keeps, per `.noter.html` or Markdown file, its search index and its workspace entry (`shared/workspaceindex.ts`), re-read only when its mtime or size changes; open notes' live copies (pushed by the view) stand in for their files; the resolved workspace is cached until something changes. |
-| `workspacerpc.ts` | The `workspaceUpdate`, `workspaceGraph`, `workspaceStats`, `workspaceActivity`, `workspaceOccurrences` (with a snippet per occurrence), `workspacePages` (page facts for Analytics) and `workspaceSearch` (page text, for the graph's Find) handlers, spread into `index.ts`. |
+| `workspacerpc.ts` | The `workspaceUpdate`, `workspaceGraph`, `workspaceOccurrences` (with a snippet per occurrence), `workspacePages` (page facts: a page of a note on disk by its title) and `workspaceSearch` (page text, for the graph's Find) handlers, spread into `index.ts`. |
 | `kbnative.ts` | The workspace's links resolved in Rust (`native/src/kb.rs`): a mirror of every note's link facts, updated with only the entries that changed, put in front of the script build with `setLinkEngine`; same edges to the letter (differential tests in `kbnative.test.ts`), the script takes over for anything it cannot encode. |
 | `plantuml.ts` | PlantUML code blocks drawn locally: the pinned `plantuml.jar` (downloaded once to `~/.cache/noter/tools`, SHA-256 checked) run by Java, sandboxed, `--svg --pipe`, one at a time with a timeout, cached by hash (`renderPlantUml`). |
 | `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
 | `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
 | `projectfiles.ts`, `pdf.ts`, `docx.ts`, `xlsx.ts`, `zip.ts` | Project files through MPXJ, the PDF export through WeasyPrint, the Word and Excel exports, and the zip they are written with. |
 | `presetexport.ts` | Exporting with an export preset: the themed PDF (`presetHtml` through `writeHtmlPdf`), Word (`applyPreset` plus `DocxStyle`: heading font and colour, three-slot header/footer with PAGE/NUMPAGES fields), the themed HTML note. |
-| `publish.ts`, `publishrpc.ts` | "Publish as a static site": `writeSite` writes the built files into a folder (safe relative paths only; a non-empty folder without a Noter `site.json` needs confirming; files the previous build listed and this one dropped are removed); the `publishSite` (built files, or a selection built here) and `serveSelection` handlers, spread into `index.ts`. |
-| `sitebuild.ts` | Sites built in the Bun process from a selection (pages, notes, folders, plus the open notes' live copies the view sends): notes read from disk, the block kinds that stay in script drawn (diagrams, sequences, plans, canvases, graphs, analytics, bases, highlighted code), the rest built by Rust (`native/src/site`, `native/src/render`), `shared/sitebuilder.ts` as the fallback; the same files byte for byte (`sitebuild.test.ts`). |
-| `siteserver.ts` | A built site served on 127.0.0.1 from memory (text or bytes), the Host checked, GET and HEAD only, the live-reload script put into pages. |
 
 **`src/mainview/`** (the webview; no framework, `dom.ts` provides `h()`,
 menus, modals and toasts; `state.ts` the store, sessions and undo; `index.ts`
@@ -93,9 +90,8 @@ boots and wires everything)
 | `platform.ts` | The app side of the platform services: refs for what is open (`pageRef`, `fileRef`, `activeNoteKey`, `sessionFor`), `currentContext`, the selection bar, the selection menu and a row menu's shared entries, the delete confirmation, and `installPlatform` (core actions over the app, the palette's "Selection" group). |
 | `navigate.ts` | `goTo(pageId, blockId)` and `followHref(href)` for read-only markup: thin wrappers of `reveal`. |
 | `kanban.ts` | Kanban boards in the editor: the board block (cards are its own tasks, `shared/kanban.ts`) and a base in its board layout (cards are pages), with drag between columns and the card details dialog; styles in `kanban.css`. |
-| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch or the note with a preset (`exportSubtreeDialog`, `exportNoteDialog`), importing into the open note; re-exports `publishSiteDialog`. |
+| `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch or the note with a preset (`exportSubtreeDialog`, `exportNoteDialog`), importing into the open note, and the palette's "Export with a preset…". |
 | `exportsettings.ts` | Settings › Export: the export presets (add, duplicate, rename, delete, default) and an editor in groups, with a live preview of the cover and a sample page in an iframe; the export dialogs' Preset select, the last used preset. |
-| `publishsite.ts`, `publishactions.ts` | The "Publish as a static site" dialog (title, theme, subpages, folder, progress) over `shared/sitebuilder.ts` and the `publishSite` RPC; the platform action and the palette commands for it, export with a preset and Settings › Export. |
 | `templategallery.ts` | One dialog for New note (Ctrl N) and New page: Blank (the default for pages) or a template from the registry, plugins or `~/Noter/templates`; filter, keyboard, a preview of pages, headings and properties. |
 | `settings.ts` | The view's copy of the settings the Bun process owns: `settings()`, `changeSettings`, `onSettingsChange`. |
 | `settingsview.ts` | The Settings dialog (Ctrl ,): General, Appearance, Templates, Files, Export, Plugins, Keyboard; every control saves at once. Customising a built-in template writes an editable copy to `~/Noter/templates/builtin-<id>.noter.html`. |
@@ -119,9 +115,7 @@ boots and wires everything)
 | `embedview.ts` | The embed block's view (drawn with the saved file's markup, never editable in place) and the pickers that point an embed at a page or block. |
 | `baseview.ts` | The base block's editor: a toolbar over a live table, cards or board computed by `runBase` on every paint. |
 | `graphview.ts` | The graph view: an overlay drawing the open note's `linkGraph()`, or the workspace index's graph for the vault or chosen refs (`openGraph({ refs })`, mapped by `shared/graphinput.ts`), on a canvas with live physics (`shared/forcesim.ts`), colour groups (`shared/graphgroups.ts`), Forces/Display panels, Find over titles and page text, node menus ending in `actionsFor`, picks in the Selection, keyboard navigation, Animate, local graph, and a plain list for screen readers. A node click goes through `revealNode`: the graph docks left, the page opens in the side pane highlighted, and the "Where it's mentioned" panel lists its occurrences. |
-| `analyticsview.ts` | Analytics (docs/PLATFORM.md, P0-4): a page in the document area like Settings, for the vault or chosen refs; tabs Overview (KPI tiles with sparklines, words over time, pages per week, top tags, most linked), Activity (calendar heatmap, keyboard navigable, streaks), Network (`shared/netinsights.ts`: clusters, gaps, hubs, bridges, "Show in graph") and Health (`shared/vaulthealth.ts`: score and lists, "Select all" into the Selection). Cached per scope. |
-| `analyticscharts.ts` | Analytics' SVG charts (sparkline, area, grouped bars, horizontal bars) drawn at their on-screen width from `shared/chartgeom.ts`, each in a figure with an aria-label summary and a "View as table" toggle. |
-| `analyticsactions.ts` | Imported once from `index.ts`: starts `startWorkspaceSync()`, registers the actions *Knowledge graph from these* and *Analytics for these*, and the palette commands Analytics, Activity map, Network insights, Vault health and Knowledge graph of the vault. |
+| `graphactions.ts` | Imported once from `index.ts`: starts `startWorkspaceSync()`, registers the action *Knowledge graph from these* and the palette command *Knowledge graph of the vault*. |
 | `splitview.ts` | Split view: the document area as panes (`shared/panes.ts`). The active pane holds `#doc`, the one editor; the others draw their page read-only from the printed markup and redraw on every change to their note. Drag to split with an orange preview, the tiling picker, splitters, pane headers, `Ctrl Alt \ / W / ← →`; the layout is saved with the session. |
 | `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
 | `uiicons.ts` | The chrome's own Lucide glyphs, kept apart from the generated `shared/icons.ts`. |
@@ -137,8 +131,6 @@ block editors are described in their sections below.
 | `types.ts` | The whole model and the `AppRPC` contract. |
 | `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
 | `exportpresets.ts`, `exportthemes.ts` | Export presets (`AppSettings.exportPresets`): the model, normalising, header/footer tokens, `applyPreset` (print setup, cover and contents pages); the five themes as CSS for paged media (`@page` margin boxes, cover page), `presetHtml` for the PDF and `previewHtml` for Settings. |
-| `sitebuilder.ts` | The static site: notes in, files out (`index.html`, a page per page in folders by the tree, navigation, "On this page", breadcrumbs, prev/next, search index and script, light/dark, Docs/Book/Minimal themes, media files, `site.json`; past 500 pages the navigation in `assets/nav.js`, the graph page drawing the 500 most linked). Pure; the reference the Rust builder is held to. |
-| `sitesources.ts` | A selection (pages, notes, folders) resolved into the notes a site is built from, the same on the view's side and Bun's. |
 | `personalize.ts`, `themecontrast.ts` | The look (accent, scheme, fonts, the page's colour on screen) as CSS variables, with the WCAG arithmetic (`contrast`, `ensureContrast`, `readableAccent`, `darkPageVars`); `themecontrast.ts` reads the stylesheets' tokens (`cssVars`, `resolveColour`) so `themecontrast.test.ts` holds both themes, both pages, every accent and scheme to AA. |
 | `paths.ts` | Paths as people read them (`tildePath`: `~` for the home folder). |
 | `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |
@@ -146,12 +138,9 @@ block editors are described in their sections below.
 | `itemref.ts` | ItemRef (PLATFORM §1): one way to point at a folder, note, page, block, heading or tag; `NoteKey`, `TextRange`; `refToString`/`parseRef` (round-trip safe), `sameRef`, `refKey`, `refLabel`, `refIcon`, `refParent`, `describeRefs`. |
 | `occurrences.ts` | Where a text occurs on a page (`findOccurrences`, case-insensitive, link and mention text included) and `textAtRange`: what Reveal highlights and steps through. |
 | `links.ts` | Page links (`<a href="#pg…">`), outgoing links, backlinks, unlinked mentions and linking one in place, `[[Title]]` resolution, the link graph and orphans. |
-| `workspaceindex.ts` | The workspace index's shapes and pure functions: `indexNote` (per page: trail, tags, properties, headings, links, mentions and embeds with their targets as written, words, created and updated days), `buildWorkspace` (links resolved across notes: same-note ids, `file:` and relative note paths, `[[Note#Page]]`), `scopePages` (refs → pages), `workspaceGraph` (nodes and edges shaped for the graph view), `workspaceStats`, `workspaceActivity` and `occurrences` (where a page is linked or mentioned, for Reveal). |
+| `workspaceindex.ts` | The workspace index's shapes and pure functions: `indexNote` (per page: trail, tags, properties, headings, links, mentions and embeds with their targets as written, created and updated days), `buildWorkspace` (links resolved across notes: same-note ids, `file:` and relative note paths, `[[Note#Page]]`), `scopePages` (refs → pages), `workspaceGraph` (nodes and edges shaped for the graph view) and `occurrences` (where a page is linked or mentioned, for Reveal). |
 | `graphinput.ts` | The graph view's input: `SimNode`/`SimEdge`, radii, `finishGraph` (local reach, placement, tree layouts) and `indexedGraphData` (a `WorkspaceGraph` → nodes and edges with filters, colour by note or by community). Pure. |
-| `workspacequery.ts` | Questions over the resolved workspace for Analytics and the graph: `pageFacts` (per page: dates, words, tags, links in and out, broken links), `textSearch` (page text, accent- and case-folded) and `blockSnippet`. |
-| `vaulthealth.ts` | `vaultHealth` (orphans, broken links, untagged, empty, stale, duplicate titles, a 0–100 score with its breakdown), `kpiSeries` (weekly totals) and `activityStreaks`. |
-| `netinsights.ts` | Network science for Analytics: Louvain communities, modularity, Brandes betweenness (sampled above 2,000 nodes), hubs, bridges, gaps between large clusters, density. |
-| `chartgeom.ts` | Chart geometry: linear scales, nice ticks, line/area/sparkline paths, bar rectangles, day arithmetic, weekly buckets, the calendar grid and its levels. |
+| `workspacequery.ts` | Questions over the resolved workspace for the graph and link lookup: `pageFacts` (per page: its ref, title, note and place in the tree), `textSearch` (page text, accent- and case-folded) and `blockSnippet`. |
 | `forcesim.ts` | The graph's physics: a d3-force–style simulation on typed arrays with Barnes-Hut repulsion; seeded, so a run repeats. |
 | `forcesimwasm.ts` | The same physics in WebAssembly (`native/forcesim`, Rust; `forcesim.wasm` beside the view's page): `loadForceWasm`, and `makeForceSim`, which gives the WebAssembly sim when it loaded and `ForceSim` otherwise. Positions are the script's to the bit. |
 | `graphgroups.ts` | The graph's colour groups: `tag:`, `path:`, `title:` and plain-text queries → colour. |
@@ -300,13 +289,14 @@ running heads in the margin boxes, and named pages (`cover`, `front`,
 `landscape`) that each page's role selects. `front` resets the page counter, so
 the body is numbered from one.
 
-Fidelity is measurable, not a matter of taste: `samples/sad.pdf` is the
-reference rendering of `samples/sad.html`, and `scripts/convert-sad.ts` turns
-that source into a note. Render both with WeasyPrint and compare — page-for-page
-text with `pdftotext -layout`, and word positions with `pdftotext -bbox`, which
-catches a margin that is a few points out. They currently agree on all 32 pages.
-A CSS change here is the kind of thing that quietly moves a page break, so
-re-run that comparison after touching `pageCss`.
+Fidelity is measurable, not a matter of taste. The stylesheet was tuned
+against a private 32-page architecture document rendered with WeasyPrint (it
+was never in the repo; neither was the script that converted it). A CSS change
+here is the kind of thing that quietly moves a page break, so after touching
+`pageCss` export a note before and after — `examples/sample.noter.html` is the
+one at hand — and compare page-for-page text with `pdftotext -layout`, and word
+positions with `pdftotext -bbox`, which catches a margin that is a few points
+out.
 
 Exporting a PDF from the app is that same file handed to that same engine:
 `src/bun/pdf.ts` writes the note out and runs WeasyPrint over it, so what the
@@ -523,9 +513,7 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   than by a library, so `bun run icons` stays dependency-free; every picture in
   the deck is 8-bit RGBA and not interlaced, and the decoder throws if that
   ever stops being true. The catalogue is `PPTX_SET` in `build-icons.ts`, and
-  anything in the deck it does not name is reported. The 294 CMYK JPEGs in
-  `samples/3015_jpeg` are used by nothing: the same drawings arrive cut out
-  from Topology Bench, below.
+  anything in the deck it does not name is reported.
 
   `topology-bench.zip`, at the root, is Topology Bench — a whole Cisco
   network editor in one HTML file — and `scripts/topology-icons.ts` takes its

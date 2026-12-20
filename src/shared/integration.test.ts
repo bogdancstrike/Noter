@@ -12,7 +12,6 @@ import { starterProject } from "./project";
 import { docUnits, query, buildIndex, DEFAULT_OPTIONS } from "./search";
 import { DOC_VERSION, type DocPage, type NoterDoc } from "./types";
 import { buildWorkspace, indexNote, itemLinks, occurrences, workspaceGraph } from "./workspaceindex";
-import { pageFacts } from "./workspacequery";
 
 const NOTE = { path: "/v/a.noter.html", noteId: "" };
 
@@ -130,18 +129,6 @@ describe("the index sees links written in cards, tasks and comments", () => {
     const fromComment = entry.links.filter((link) => link.blockId === text.id);
     expect(fromComment.map((link) => link.to)).toEqual([{ kind: "wiki", page: "Target" }]);
     expect(fromComment[0]!.item).toBeUndefined();
-  });
-
-  test("threads are counted open and resolved; comments are not the page's words", () => {
-    const { note, host } = fixture();
-    const entry = indexNote(note, NOTE).pages.find((page) => page.pageId === host.id)!;
-    expect(entry.threads).toEqual({ open: 1, resolved: 1 });
-    const bare = structuredClone(note);
-    bare.pages[0]!.threads = [];
-    const words = indexNote(bare, NOTE).pages[0]!.words;
-    expect(entry.words).toBe(words);
-    const facts = pageFacts(buildWorkspace([indexNote(note, NOTE)]), []);
-    expect(facts.find((fact) => fact.title === "Host")!.threads).toEqual({ open: 1, resolved: 1 });
   });
 
   test("itemLinks: the links of one card, none for a card without", () => {

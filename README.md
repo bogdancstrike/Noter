@@ -37,7 +37,7 @@
 
 ---
 
-![An architecture decision record being written in Noter: the explorer on the left with the project's folders, its ADR pages and this page's sections; the ADR in the middle with its Context and Decision paragraphs, words under review highlighted, an @mention, inline code and a sequence diagram drawn from Mermaid; the review comments on the right, each beside the words it is about](docs/screenshots/hero.png)
+[![Noter writing a decision about itself: ADR-002 "Move the back end to Rust and Tauri" with its context and decision, a table of measured numbers before and after (cold index of 20,000 notes 15.5 s → 1.1 s, index memory 3.4 GB → 567 MB, one window 317 MB → 190 MB), review comments on the figures in the margin, and the note's pages and headings in the explorer](docs/screenshots/hero.png)](docs/screenshots/hero.png)
 
 ## Why Noter
 
@@ -68,8 +68,13 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | Page editor: properties, C4 model, Mermaid | Explorer: folders › notes › pages › headings |
 | --- | --- |
 | [![Checkout HLD page with typed properties (type, status, owner, version, tags) and a C4 container diagram drawn from Structurizr DSL](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![The explorer tree: vault folders, the Payments platform note unfolded into its directories, pages and the open page's headings](docs/screenshots/explorer.png)](docs/screenshots/explorer.png) |
-| **Knowledge graph with "Where it's mentioned"** | **Analytics: overview** |
-| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![Analytics overview: notes, pages, words, links and tags with trends, and charts of words over time and top tags](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) |
+| **Knowledge graph with "Where it's mentioned"** | **Base: every ADR by status** |
+| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
+| **Knowledge base: what links here, unlinked mentions (Link it), related pages** | **The graph with what pages say: unlinked mentions and related by content** |
+| --- | --- |
+| [![The foot of the Checkout HLD page: the pages linking to it, six journal entries naming it without a link, each with a Link it button, and related pages with the words they share](docs/screenshots/kb-page-foot.png)](docs/screenshots/kb-page-foot.png) | [![The vault graph with the Display panel open: Unlinked mentions and Related by content ticked, dotted and dashed lines between pages, the strength slider](docs/screenshots/kb-graph-relations.png)](docs/screenshots/kb-graph-relations.png) |
+| **Split view: two pages side by side** | **Split view: a pane's own menu (maximise, swap, split, layouts, close)** |
+| [![Split view: Checkout HLD in two panes side by side](docs/screenshots/split-view.png)](docs/screenshots/split-view.png) | [![Right-click on a pane's header: Maximise, Swap with, Split right, Split down, Layouts, Close pane](docs/screenshots/split-pane-menu.png)](docs/screenshots/split-pane-menu.png) |
 | **Kanban board** | **Planner: Gantt chart** |
 | [![Release 1.4 board with four columns, labelled cards, deadlines and subtask progress](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![The planner with a task sheet and Gantt chart: phases, links, progress and a milestone](docs/screenshots/planner-gantt.png)](docs/screenshots/planner-gantt.png) |
 | **Diagram studio** | **Drawing page (Excalidraw)** |
@@ -84,7 +89,7 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | [![Settings, Export: a preset's theme, paper, fonts, cover and header with a live preview of the cover and a page](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The offline documentation: chapters on the left, a chapter with sections and pictures on the right](docs/screenshots/documentation.png)](docs/screenshots/documentation.png) |
 
 **Light and dark.** System, Light or Dark (View › Theme); the page, the
-graph, boards, Analytics, the studio and drawings all follow.
+graph, boards, the studio and drawings all follow.
 
 | Light | Dark |
 | --- | --- |
@@ -93,8 +98,6 @@ graph, boards, Analytics, the studio and drawings all follow.
 | [![Kanban board in the light theme](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![Kanban board in the dark theme](docs/screenshots/dark-kanban.png)](docs/screenshots/dark-kanban.png) |
 | **Light** | **Dark** |
 | [![Knowledge graph of the note in the light theme](docs/screenshots/graph-note.png)](docs/screenshots/graph-note.png) | [![Knowledge graph in the dark theme](docs/screenshots/dark-graph.png)](docs/screenshots/dark-graph.png) |
-| **Light** | **Dark** |
-| [![Analytics overview in the light theme](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics overview in the dark theme](docs/screenshots/dark-analytics.png)](docs/screenshots/dark-analytics.png) |
 | **Light** | **Dark** |
 | [![Diagram studio in the light theme](docs/screenshots/diagram-studio.png)](docs/screenshots/diagram-studio.png) | [![Diagram studio in the dark theme](docs/screenshots/dark-studio.png)](docs/screenshots/dark-studio.png) |
 | **Light** | **Dark** |
@@ -215,10 +218,9 @@ anything takes you to the exact place, with the text highlighted.
 - **Explorer.** Expand a note to see its pages and headings. Select a
   heading to jump there, or use the filter to narrow the tree.
 - **Cards, tasks, shapes and drawing elements** work like pages:
-  - `Ctrl`-click or `Shift`-click a card, a base row, a search result or
-    an Analytics row to add it to the selection; pick several tasks in
-    the planner, shapes in a diagram or elements in a drawing and they
-    join it too. The bar says what is picked ("2 cards, 1 page").
+  - `Ctrl`-click or `Shift`-click a card, a base row or a search result
+    to add it to the selection; pick several tasks in the planner, shapes
+    in a diagram or elements in a drawing and they join it too. The bar says what is picked ("2 cards, 1 page").
   - Right-click any of them for the same menu, in the same order
     everywhere: **Open**, **Open to the side**, **Open linked page**,
     **Show in graph**, **Copy link**, then what the feature adds, then
@@ -253,7 +255,6 @@ anything takes you to the exact place, with the text highlighted.
   - **Export…**, **Show in graph** and **Copy link** work on pages of
     any note, open or not (a link to another note's page reads
     `[[Note#Page]]`).
-  - **Analytics › Overview** lists the pages with open review comments.
 
 ### Writing
 
@@ -282,7 +283,6 @@ for more actions. The **+** beside the handle inserts a block below it.
 | **Timeline** | A simple Gantt strip: named columns, a bar per row, a "you are here" marker; bars drag and stretch. |
 | **Project plan** | A full Microsoft Project-style schedule. See [Project planning](#project-planning-microsoft-project). |
 | **Canvas** | An Excalidraw whiteboard inside the page. |
-| **Analytics** | A piece of the Analytics dashboard in the page: KPI tiles with trends, the activity calendar or the health score, of this note or the whole vault; printed as a dated snapshot. |
 | **Image** | Dropped, pasted or chosen; the bytes are stored in the note. Width, alignment, frame, rounded corners, alt text, caption. |
 | **Embed** | Another page, or one block of it, shown live in place. |
 | **Base** | A database view over pages and their properties. |
@@ -620,23 +620,6 @@ Settings › Templates customises them:
     Open, Pin, Hide, Copy link, Reveal in sidebar and every shared action.
   - **Animate** shows the pages appearing in order.
   - Full keyboard use (arrow keys go from dot to dot), and a list view.
-| Analytics: overview | Analytics: activity |
-| --- | --- |
-| [![Analytics overview: KPI tiles with trends and charts](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics activity: a year-long calendar heatmap, active days and streaks](docs/screenshots/analytics-activity.png)](docs/screenshots/analytics-activity.png) |
-| **Analytics: network** | **Analytics: health** |
-| [![Analytics network: clusters, gaps between them, hubs and bridges](docs/screenshots/analytics-network.png)](docs/screenshots/analytics-network.png) | [![Analytics health: a score out of 100 and lists of orphans, broken links, untagged and stale pages](docs/screenshots/analytics-health.png)](docs/screenshots/analytics-health.png) |
-
-- **Analytics** (View › Analytics, the palette, or **Analytics for these**
-  on a selection), for the vault or the chosen notes:
-  - **Overview**: notes, pages, words, links, tags and orphans with their
-    trend; words over time, pages per week, top tags, most linked pages.
-  - **Activity**: a calendar heatmap of the last year, streaks; click a
-    day for its pages.
-  - **Network**: clusters, gaps between them (ideas to connect), hubs and
-    bridges, each shown in the graph with a click.
-  - **Health**: a score out of 100 from orphans, broken links, untagged,
-    empty, stale and duplicate pages, each a list you can open or select.
-  - Hand-drawn SVG charts, each with a "View as table" toggle; all local.
 - **JSON Canvas**: import `.canvas` files as diagrams, export a diagram as
   `.canvas`.
 - **Daily notes**: today's page under a *Journal* directory (`Ctrl Alt D`,
@@ -773,14 +756,119 @@ priority and hides hints in narrow windows.
   | `color-tools` | Hex ↔ rgb() ↔ hsl(), lighten, darken, invert, mix, WCAG contrast |
   | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
 
-- **User plugins**: one JavaScript file each in `~/Noter/plugins/<id>/`,
-  reloaded with **Plugins: Reload**, turned on and off in
-  **Settings › Plugins**. Plugins run with Noter's rights; install only
-  ones you trust.
-- **CLI generator**: `noter generate plugin <name>` scaffolds one
-  (`--builtin` for a bundled plugin in a checkout).
+#### What a plugin is
 
-Details: [`docs/PLUGINS.md`](docs/PLUGINS.md).
+A plugin is **one JavaScript file** (an ES module) that adds things to
+Noter: commands in the palette, actions in the right-click menus over
+picked pages, code-block languages, note templates, labels in page
+headers. It works through a small API (the selection, the open note as
+one undo step, pages and vault files, prompts, pickers and toasts), so it
+needs no build step and no dependencies. Noter's own extras (Sort lines,
+Markdown tables, the calculator, daily notes, …) are plugins written the
+same way.
+
+#### Using plugins
+
+- **Run a command:** open the palette (**Ctrl+Shift+P**) and type the
+  plugin's name or the command's (`sort`, `table align`, `calc`). Text
+  commands work on the selection, else the block, else the last code
+  block, as one undo step (**Ctrl+Z** takes it back).
+- **Picked pages:** plugin actions appear in the explorer's right-click
+  menu and the selection bar, next to Noter's own.
+- **Turn one off or on:** **Settings › Plugins** lists every plugin with
+  its description and an on/off switch (or the palette's **Plugins: List
+  installed**). Turning one off removes everything it added at once.
+- **Per-plugin options** live under the plugin in Settings, when it has
+  any.
+
+#### Installing a plugin
+
+1. Put the plugin's folder in your plugins folder, so its file is
+   `~/Noter/plugins/<plugin-id>/plugin.js` (`noter plugin path` prints
+   the folder; `$NOTER_PLUGINS_DIR` moves it).
+2. In Noter, run **Plugins: Reload** from the palette (or restart).
+3. Check it in **Settings › Plugins**; `noter plugin list` shows id,
+   version and name from the command line.
+
+To remove one, delete its folder and reload. A plugin that fails to load
+(a syntax error, a throw while starting, an id already taken) shows an
+error and stays off; the rest of Noter carries on.
+
+**A plugin runs with Noter's rights** (it can read and change your
+notes): install only plugins whose code you have read or trust.
+
+#### Creating a plugin
+
+```bash
+noter generate plugin "My tools"            # installed app
+bun run noter generate plugin "My tools"    # source checkout
+```
+
+This writes `~/Noter/plugins/my-tools/plugin.js` with example commands
+and a README. Run **Plugins: Reload**, type "My tools" in the palette,
+edit the file, reload again. The smallest useful plugin:
+
+```js
+// ~/Noter/plugins/my-tools/plugin.js
+export default {
+  id: "my-tools",                 // lower-case letters, digits, . _ -
+  name: "My tools",               // the palette group of its commands
+  version: "0.1.0",
+  description: "Small text helpers",
+
+  activate(api) {
+    // A palette command: "My tools: Shout the selection".
+    api.registerCommand({
+      id: "shout",
+      title: "Shout the selection",
+      keywords: "upper case",
+      run: () => api.editor.transformSelection((text) => text.toUpperCase() + "!"),
+    });
+
+    // An action over picked pages (explorer menus, the selection bar).
+    api.registerAction({
+      id: "count-pages",
+      title: (ctx) => `Count ${ctx.selection.length} pages`,
+      group: "view",
+      appliesTo: (ctx) => ctx.selection.length > 0 && ctx.selection.every((ref) => ref.kind === "page"),
+      run: (ctx) => api.ui.toast(`${ctx.selection.length} pages picked`),
+    });
+
+    // A label in every page header: "3 open to-dos".
+    api.registerPageBadge((page) => {
+      const open = page.blocks.flatMap((b) => (b.kind === "list" && b.style === "todo" ? b.items : [])).filter((i) => !i.done).length;
+      return open ? `${open} open to-do${open === 1 ? "" : "s"}` : null;
+    });
+  },
+};
+```
+
+What the API offers, in short (the full reference, with every option, is
+in [`docs/PLUGINS.md`](docs/PLUGINS.md)):
+
+| Area | Calls |
+| --- | --- |
+| Adding things | `registerCommand`, `registerAction`, `registerLanguage` (a CodeMirror language or a plain stream parser), `registerTemplate` (a note template in the gallery), `registerPageBadge` |
+| The text being edited | `editor.selection()`, `replaceSelection`, `insertText`, `insertHtml`, `transformSelection(fn)`, `transformSelections(fn)` (every cursor of a multi-cursor selection) |
+| The open note | `document.doc()` / `page()` / `block()`, `edit(mutate)` (one undo step), `insertBlocks`, `replaceBlock`, `transformPageText`, `focus` |
+| The vault | `workspace.goTo`, `addPages`, `vaultFiles()`, `openFile`, `recentFiles()`, `replaceAcross` (with Find in notes' preview and undo) |
+| Talking to the user | `ui.toast`, `ui.prompt`, `ui.pick` (a quick pick), `ui.show` / `showHtml`, `ui.copy`, `ui.readClipboard` |
+| Its own data | `settings.get` / `set` / `remove` / `keys` (per plugin), `commands.run` / `list`, `log` |
+
+Rules of thumb: one file, no `import` of other files or npm packages
+(everything comes through `api`); do the work in `activate` and let
+Noter undo it (turning a plugin off removes what it registered); use
+`deactivate()` only for your own timers and listeners; escape text that
+came from a note before showing it as HTML (`escapeHtml`). The generated
+file carries the API as JSDoc, so `// @ts-check` in an editor type-checks
+your plugin.
+
+**Sharing:** a plugin is its folder. Zip it or publish it as a git
+repository; others copy it into their plugins folder and reload.
+
+**A built-in plugin** (shipped with Noter, for contributors):
+`bun run noter generate plugin "Name" --builtin` adds it under
+`src/plugins/` with a test, in the list the app loads at start.
 
 ### Boards (Kanban)
 
@@ -859,13 +947,15 @@ here?** checks Java and the reader. The full guide is
   JSON Canvas, other Noter notes, and project files. Drop files on the
   window to open them.
 
-#### Export presets and publishing
+#### Export presets
 
 | Settings › Export: a preset and its preview | Another theme (Corporate) |
 | --- | --- |
 | [![Settings, Export: a preset's theme, paper, fonts, cover, header and footer, with a live preview](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The same preview in the Corporate theme](docs/screenshots/export-theme.png)](docs/screenshots/export-theme.png) |
-| **File › Export with a preset…** | **Publish as a static site…** |
-| [![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png) | [![The publish dialog: site title, theme, subpages and the output folder](docs/screenshots/publish-dialog.png)](docs/screenshots/publish-dialog.png) |
+
+**File › Export with a preset…**
+
+[![The export dialog: a preset, then the format: Markdown folder or file, Noter note, PDF or Word](docs/screenshots/export-dialog.png)](docs/screenshots/export-dialog.png)
 
 - **Export presets** (Settings › Export): saved profiles with a theme
   (Clean, Corporate, Academic, Technical, Minimal), paper, margins and
@@ -877,18 +967,12 @@ here?** checks Java and the reader. The full guide is
   select; the default is chosen first, then the last one used. PDF gets
   it all (WeasyPrint `@page` margin boxes); Word gets the page, fonts,
   colours, cover text, contents and header/footer fields.
-- **Publish as a static site** (right-click pages or notes, or the
-  palette): an MkDocs-like documentation site in a folder: one page per
-  page with the tree as folders, a navigation tree, "On this page",
-  breadcrumbs, previous/next, client-side search, light and dark, the
-  Docs, Book or Minimal theme (or a preset's look). Self-contained: no
-  CDN or trackers, works offline and from `file://`.
 
 ### Appearance and the app
 
 | Settings › Appearance | Settings › Personalization |
 | --- | --- |
-| [![Settings, Appearance: theme, interface zoom and page width](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| [![Settings, Appearance: theme, interface size, page width, page colour on screen and Restore the defaults](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
 | **Settings › Keyboard** | **A narrow document area** |
 | [![Settings, Keyboard: every shortcut with a filter, its keys and where its button is](docs/screenshots/settings-keyboard.png)](docs/screenshots/settings-keyboard.png) | [![The page in a narrow document area: the text column, tables and diagrams reflow](docs/screenshots/narrow.png)](docs/screenshots/narrow.png) |
 
@@ -1033,7 +1117,12 @@ with where its button is.
 | --- | --- |
 | [`ARCH.md`](ARCH.md) | How the code is laid out and the rules it keeps |
 | [`docs/TASKS.md`](docs/TASKS.md) | Every feature request of the current round and its status |
-| [`docs/BACKLOG.md`](docs/BACKLOG.md) | Step-by-step backlog |
+| [`docs/PLATFORM.md`](docs/PLATFORM.md) | The shared services every feature builds on (read first when changing code) |
+| [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md) | The move from Electrobun + Bun to Tauri + Rust: plan and work packages |
+| [`docs/TESTING.md`](docs/TESTING.md) | Unit, Rust and real-app tests, coverage, screenshots |
+| [`docs/PERFORMANCE-AUDIT.md`](docs/PERFORMANCE-AUDIT.md) | What makes Noter slow or heavy, measured, and the benchmarks |
+| [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) | The look-and-feel audit and its before/after shots |
+| [`docs/BACKLOG.md`](docs/BACKLOG.md) | The project-plans backlog (done) and what was left for later |
 | [`docs/VAULT.md`](docs/VAULT.md) | Markdown, Obsidian vaults, JSON Canvas, the explorer |
 | [`docs/SEARCH.md`](docs/SEARCH.md) | Find bar, Find in notes, the index |
 | [`docs/BASES-EMBEDS-GRAPH.md`](docs/BASES-EMBEDS-GRAPH.md) | Embeds, Bases and the graph view |
@@ -1044,6 +1133,7 @@ with where its button is.
 | [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md) | Project plans: open an `.mpp`, edit, save, export |
 | [`docs/projects/DESIGN.md`](docs/projects/DESIGN.md) | How plans are modelled, scheduled, drawn and written |
 | [`packaging/linux/README.md`](packaging/linux/README.md) | The `.deb`, `install.sh` and the installed layout |
+| [`tools/pdf/README.md`](tools/pdf/README.md), [`tools/mpp/README.md`](tools/mpp/README.md) | The Python helpers: WeasyPrint for PDF export, MPXJ for `.mpp` |
 
 ---
 
@@ -1059,8 +1149,7 @@ CPU and memory, indexing the whole workspace for search, runs in a
 **Rust** module the Bun process loads (Node-API), on every core
 ([Performance](#performance)): search and the index, reading notes and
 Markdown, Word/Excel/PDF/RTF/CSV/zip, the vault walk and Replace across
-files, the website and knowledge-base builder, the knowledge graph, and
-the graph physics (WebAssembly, in the view).
+files, the knowledge graph, and the graph physics (WebAssembly, in the view).
 
 **Moving to Tauri.** Noter is moving from Electrobun to
 [Tauri 2](https://tauri.app), with the whole back end in Rust in place
@@ -1180,18 +1269,17 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | File formats | 2026-12-20 | Reads Word, PDF, RTF, CSV and Excel files; writes zips (Word export) and table workbooks |
 | Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
 | Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
-| Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
 | Knowledge-base links | 2026-12-20 | Resolves every link of the workspace (pages, headings, blocks, other notes) on every core, keeping its own copy updated with only the notes that changed |
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
-| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
+| Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
 | Knowledge-base content relations | 2026-12-20 | Counts each page's words in the notes' text already kept by Find in notes (only changed notes again, a batch at a time), weighs them (TF-IDF), finds related pages through an inverted index of key terms and unlinked mentions of titles, on every core |
 | Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
 | Folder import | 2026-12-20 | Reads the Markdown files of a folder being imported (File › Import folder) into pages on every core before the walk; files with pictures or embeds are read in script, against the vault's files |
 
-**Share of the code in Rust:** 20,444 of 145,875 lines (14.0%), tests and
+**Share of the code in Rust:** 17,701 of 137,459 lines (12.9%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 8.0% (Rust, TypeScript and CSS; the generated
+and counts tests too: by that measure Rust is 7.4% (the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
@@ -1310,26 +1398,6 @@ The explorer asks for the listing with the stamp of the one it shows, and
 an unchanged vault answers in a few bytes instead of sending the whole tree
 again (14 MB of JSON for 100,000 files).
 
-**Websites and knowledge bases (Publish, Serve on localhost)**
-
-`bun scripts/bench-site.ts`: generated knowledge bases, notes already
-read, each build in its own process. Both builders give the same bytes
-(one SHA-256 over every file) at every size. The build now runs in the
-Bun process, not in the window, and the view sends only the selection.
-
-| Pages | TypeScript | Rust | Memory, TypeScript | Memory, Rust | Site size |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,000 | 110 ms | **61 ms** | 187 MB | **150 MB** | 10 MB |
-| 20,000 | 652 ms | **258 ms** | 723 MB | **524 MB** | 103 MB |
-| 100,000 | 3,234 ms | **1,077 ms** | 3,114 MB | **2,263 MB** | 519 MB |
-
-From a folder on disk (20,000 notes, 100,000 pages) the whole build takes
-2.3 s with Rust, 4.5 s without. Before this work a site that size could
-not be built: every page carried the whole navigation, so the output grew
-with the square of the page count. Past 500 pages the navigation is now
-one script all pages share, and the graph page shows the 500 most-linked
-pages.
-
 **Reading notes (`.noter.html`)**
 
 `bun scripts/bench-notes.ts`: generated notes (five pages each, every
@@ -1346,7 +1414,6 @@ TypeScript.
 | Index, 20,000 notes | 4,998 ms | **3,256 ms** | 1,088 MB | **761 MB** |
 | Index, 100,000 notes | 24,882 ms | **17,589 ms** | 3,648 MB | **3,117 MB** |
 | Open one note (64 MB, 17,568 blocks) | 114 ms | **65 ms** | 994 MB | **644 MB** |
-| Site from disk, 20,000 notes | 2,528 ms | **1,873 ms** | 2,294 MB | **2,034 MB** |
 
 With the search units kept in Rust as well (Find in notes, above), the
 index of these notes takes 320 ms, 3,173 ms and 16,118 ms (peak 166 MB,
@@ -1449,7 +1516,7 @@ process; MB is the peak memory one run adds.
 The workspace's links are resolved in Rust as well (`native/src/kb.rs`):
 the module keeps a mirror of every note's link facts, updated with only
 the notes that changed, and hands the edges back as typed arrays; the
-graph, Analytics and backlink queries then run on numbered pages and a
+graph and backlink queries then run on numbered pages and a
 CSR neighbour array instead of objects per edge. The graph's physics
 runs in WebAssembly (`native/forcesim`, the same steps as
 `src/shared/forcesim.ts`, the same positions to the bit), and a graph
@@ -1462,7 +1529,6 @@ links a page; *before* is the code before this work):
 | Rebuild after a note changed | 4,621 ms | 3,756 ms | **300 ms** |
 | Vault graph (first 5,000 pages) | 154 ms | 40 ms | 52 ms |
 | Vault graph, every page | minutes | 944 ms | 930 ms |
-| Statistics (Analytics) | 1,964 ms | 226 ms | 215 ms |
 | Backlinks of a page | | 3 ms | 3 ms |
 
 | 20,000 notes (60,000 pages) | Before | Now |

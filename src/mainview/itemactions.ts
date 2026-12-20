@@ -73,8 +73,8 @@ export interface MenuParts {
    * A short menu (the explorer's page rows, docs/UX-AUDIT.md U15): past
    * the lead verbs and `own`, the shared actions go one level down, by
    * group, with the feature's rarer entries: "Move and copy ›" (organise:
-   * Move into…, with `move`), "Export ›" (share: Export…, Publish…, with
-   * `export`) and "More ›" (graphs, analytics, find, plugins, with `more`).
+   * Move into…, with `move`), "Export ›" (share: Export…, with
+   * `export`) and "More ›" (graphs, find, plugins, with `more`).
    */
   compact?: { move?: MenuEntry[]; export?: MenuEntry[]; more?: MenuEntry[] };
 }

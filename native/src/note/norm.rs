@@ -19,8 +19,6 @@ const TABLE_STYLES: &[&str] = &["grid", "records", "flat", "rows"];
 const PAGE_ROLES: &[&str] = &["content", "front", "cover"];
 const PAGE_SIZES: &[&str] = &["A4", "A5", "Letter", "Legal"];
 const GRAPH_MODES: &[&str] = &["links", "tags", "tagtree", "dirtree"];
-const ANALYTICS_SCOPES: &[&str] = &["note", "vault"];
-const ANALYTICS_SECTIONS: &[&str] = &["overview", "activity", "health"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const ORIENTATIONS: &[&str] = &["portrait", "landscape"];
 const DIAGRAM_LANGUAGES: &[&str] = &["mermaid", "plantuml", "puml", "uml", "structurizr", "c4"];
@@ -36,8 +34,6 @@ pub fn constants() -> Vec<(&'static str, &'static [&'static str])> {
         ("PAGE_ROLES", PAGE_ROLES),
         ("PAGE_SIZES", PAGE_SIZES),
         ("GRAPH_MODES", GRAPH_MODES),
-        ("ANALYTICS_SCOPES", ANALYTICS_SCOPES),
-        ("ANALYTICS_SECTIONS", ANALYTICS_SECTIONS),
         ("DIAGRAM_LANGUAGES", DIAGRAM_LANGUAGES),
     ]
 }
@@ -258,13 +254,6 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
             };
             J::obj([("kind", J::s("graph")), ("id", id), ("pageIds", page_ids), ("mode", J::s(one_of(get("mode"), GRAPH_MODES, "links"))), ("caption", str_j(get("caption")))])
         }
-        "analytics" => J::obj([
-            ("kind", J::s("analytics")),
-            ("id", id),
-            ("scope", J::s(one_of(get("scope"), ANALYTICS_SCOPES, "note"))),
-            ("section", J::s(one_of(get("section"), ANALYTICS_SECTIONS, "overview"))),
-            ("caption", str_j(get("caption"))),
-        ]),
         _ => return Ok(None),
     };
     Ok(Some(block))

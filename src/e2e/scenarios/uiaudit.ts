@@ -2,7 +2,7 @@
  * The UI audit: one shot of every block kind, as the "/" picker inserts
  * it, and of the smaller surfaces the UI tour does not reach (the format
  * bar, the block's toolbar, many tabs, the explorer's select mode, the
- * date picker, the publish and import dialogs), in light and in dark.
+ * date picker, the import dialog), in light and in dark.
  *
  * Each block shot also checks the spacing rule: blocks stacked on the
  * page never touch, and nothing inside a block spills sideways out of it.
@@ -65,7 +65,6 @@ const BLOCKS: [string, string][] = [
   ["Mermaid diagram", "mermaid"],
   ["Drawing", "drawing"],
   ["Graph", "graph"],
-  ["Analytics", "analytics"],
   ["Image", "image"],
   ["Timeline", "timeline"],
   ["Project plan", "project"],
@@ -188,9 +187,8 @@ function audit(theme: Theme): void {
     }
     await t.escape(3);
     await sleep(500);
-    // Publish, import.
+    // Import, Insert link.
     for (const [query, label, slug] of [
-      ["Publish as a static site", "static site", "publish"],
       ["Import", "Import", "import"],
       ["Insert link", "link", "link"],
     ] as const) {

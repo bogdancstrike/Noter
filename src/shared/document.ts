@@ -5,7 +5,7 @@ import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
 import { renameProject, starterProject } from "./project";
-import { DOC_VERSION, type AnalyticsBlock, type AnalyticsScope, type AnalyticsSection, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type GraphBlock, type GraphMode, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
+import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type GraphBlock, type GraphMode, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
 
 /* ------------------------------------------------------------------ *
  * Building documents
@@ -30,7 +30,6 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   base: "Base",
   canvas: "Canvas",
   graph: "Graph",
-  analytics: "Analytics",
   board: "Kanban board",
 };
 
@@ -254,11 +253,6 @@ export function graphBlock(pageIds: string[] | null, mode: GraphMode = "links"):
   return { kind: "graph", id: newId("gph"), pageIds: pageIds ? [...new Set(pageIds)] : null, mode, caption: "" };
 }
 
-/** A piece of the Analytics dashboard: this note's pages (or the vault), on Overview by default. */
-export function analyticsBlock(scope: AnalyticsScope = "note", section: AnalyticsSection = "overview"): AnalyticsBlock {
-  return { kind: "analytics", id: newId("anl"), scope, section, caption: "" };
-}
-
 /**
  * A graph page: one graph block on a landscape sheet, since a graph is
  * wider than it is tall. What "Create graph" from the page list makes,
@@ -306,8 +300,6 @@ export function newBlock(kind: BlockKind): Block {
       return canvasBlock();
     case "graph":
       return graphBlock(null);
-    case "analytics":
-      return analyticsBlock();
     case "board":
       return boardBlock();
     default:
@@ -494,7 +486,6 @@ export function textBlocks(page: DocPage): Block[] {
       block.kind !== "base" &&
       block.kind !== "canvas" &&
       block.kind !== "graph" &&
-      block.kind !== "analytics" &&
       block.kind !== "board",
   );
 }
@@ -552,7 +543,6 @@ export function blockSummary(block: Block): string {
     case "canvas":
       return block.caption || canvasText(block).slice(0, 12).join(", ");
     case "graph":
-    case "analytics":
       return block.caption;
     case "board":
       return boardSummary(block);

@@ -63,7 +63,7 @@ scenario("Platform: pick pages → Knowledge graph from these → Find → click
   const count = await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".selbar__count")].find(visible), 3000, "the selection bar");
   // The page in front counts as picked too once Ctrl+click starts a pick (as in a file manager).
   t.expect(/[23] pages/.test(count.textContent ?? ""), `the bar counts the picks (got "${count.textContent}")`);
-  await t.click(await t.waitFor(".selbar [data-action='analytics.knowledge-graph']", 2000));
+  await t.click(await t.waitFor(".selbar [data-action='graph.from-these']", 2000));
 
   // The graph of the chosen pages: Find a word that is only in Network's text.
   const findBox = await t.waitFor(".graph__find", 8000);
