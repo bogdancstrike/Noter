@@ -181,10 +181,8 @@ fn heap_profile() {
     println!("workspace: {:.1} MB", live() - before);
     for _ in 0..3 {
         let t = Instant::now();
-        let graph = workspace::graph(&mut store, &ws, &json!({ "refs": [] }));
-        let built = t.elapsed();
-        let text = serde_json::to_string(&graph).unwrap();
-        println!("graph {:?} built + {:?} as text ({} bytes)", built, t.elapsed() - built, text.len());
+        let text = workspace::graph(&mut store, &ws, &json!({ "refs": [] }));
+        println!("graph {:?} ({} bytes)", t.elapsed(), text.len());
     }
     if let Ok(cache) = std::env::var("NOTER_HEAP_CACHE") {
         store.dirty = (0..store::CACHE_SHARDS).collect();
@@ -207,3 +205,4 @@ fn heap_profile() {
     drop(store);
     println!("  the rest {:.1} MB", before - live());
 }
+

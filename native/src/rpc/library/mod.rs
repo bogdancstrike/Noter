@@ -163,7 +163,8 @@ pub fn workspace_update(b: &Backend, params: &Value) -> RpcResult {
     Ok(json!({ "ok": true }))
 }
 
-pub fn workspace_graph(b: &Backend, params: &Value) -> RpcResult {
+/// Answered as JSON text (`TEXT_HANDLERS`): the graph is the biggest answer.
+pub fn workspace_graph(b: &Backend, params: &Value) -> Result<String, RpcError> {
     let lib = library(b);
     let mut store = lib.fresh(b, Duration::from_millis(FRESH_MS));
     let ws = current(&mut store);
