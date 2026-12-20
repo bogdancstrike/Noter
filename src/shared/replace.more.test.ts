@@ -57,3 +57,11 @@ describe("replacing in blocks", () => {
     expect(page.title).toBe("dog page");
   });
 });
+
+describe("a pattern that matches empty before an emoji", () => {
+  test("steps over the whole character instead of matching empty there for ever", () => {
+    expect(findMatches("ab😀x😀", replacer("x*", { regex: true }), "y").map((m) => [m.start, m.end])).toEqual([[4, 5]]);
+    expect(findMatches("😀😀", replacer("(?:)", { regex: true }), "y")).toEqual([]);
+    expect(replaceInText("a😀b", replacer("b?", { regex: true }), "_").value).toBe("a😀_");
+  });
+});

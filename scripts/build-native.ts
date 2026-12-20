@@ -12,7 +12,7 @@
  *   bun scripts/build-native.ts          build (if anything changed)
  *   bun scripts/build-native.ts --test   run the crate's own tests (cargo test)
  */
-import { copyFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -54,7 +54,10 @@ export function buildNative(log = console.log): boolean {
   }
   const ext = process.platform === "darwin" ? "dylib" : process.platform === "win32" ? "dll" : "so";
   const lib = process.platform === "win32" ? "noter_native.dll" : `libnoter_native.${ext}`;
-  copyFileSync(join(crate, "target", "release", lib), target);
+  // Beside it, then renamed over it: a process that has the old module loaded keeps its own
+  // copy (writing into a loaded library in place crashes that process).
+  copyFileSync(join(crate, "target", "release", lib), `${target}.new`);
+  renameSync(`${target}.new`, target);
   return true;
 }
 

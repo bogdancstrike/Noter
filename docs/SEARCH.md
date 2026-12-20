@@ -230,4 +230,13 @@ query is dropped.
 - `src/mainview/renamelinks.ts`: the rename dialog and its flows.
 - `src/mainview/replaceactions.ts`: Find in these… / Replace in these….
 - `src/bun/replacefiles.ts`, `src/bun/replacerpc.ts`: the disk side.
+- `src/bun/replacenative.ts`, `native/src/replace.rs`: the files in scope
+  searched in Rust first, on every core; the planner reads only those with a
+  match. A count of 0 is never given where the planner would find one (rich
+  text the sanitizer could read otherwise, and JSON or old notes Rust does not
+  read, are left to the planner), and a JavaScript pattern is searched there
+  only where the `regex` crate means the same (no lookaround, no
+  backreferences, `\b` only when case matters); any other pattern is planned
+  in script over every file, as without the module (`NOTER_NATIVE=0`).
+  Differential tests: `src/bun/replace.native.test.ts`.
 - `src/mainview/search.css`: styles for both, using theme variables only.

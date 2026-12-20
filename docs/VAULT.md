@@ -64,7 +64,16 @@ How a folder is read:
 - No cap on notes or depth: the whole folder is read, each folder once by
   its real path (a link back up the tree cannot loop). Pictures are embedded
   up to 150 MB in all (12 MB per picture). The message after the import says
-  what was not found and which pictures stayed links.
+  what was not found and which pictures stayed links. A Markdown file that
+  cannot be read (no permission, a dangling link) is counted as missing; the
+  rest of the folder still comes in.
+- The folder walk (the explorer's listing, the picture index, an import) is
+  done in Rust when the native module is there (`native/src/walk.rs`, through
+  `src/bun/vaultwalk.ts`): every folder read and its entries `stat`ed on every
+  core, each real folder once, names of printable ASCII sorted in the app's
+  collator order. `vault.ts` replays that in the order of its own walks, so
+  the result is the same as without the module (`NOTER_NATIVE=0`), which the
+  differential tests in `src/bun/vault.native.test.ts` hold it to.
 
 ### Exporting
 
@@ -156,6 +165,7 @@ pictures. What Markdown cannot hold does not come back:
 | `src/shared/markdown.ts` | DOM-free Markdown writer (`pageToMarkdown`, `noteToMarkdown`) and reader (`markdownToPages`, `markdownToDoc`, `parseFrontMatter`, `resolveWikiLinks`), plus `freshPages` for moving pages between notes |
 | `src/shared/jsoncanvas.ts` | `diagramToCanvas`, `canvasToDiagram`, `canvasJson` |
 | `src/bun/vault.ts` | Files on disk: `readMarkdownFile`, `readCanvasFile`, `readVaultFolder`, `readVaultSource`, `readForImport`, `writeMarkdownVault`, `writeMarkdownFile`, `writeCanvasFile`, `listVault`, `createInVault` |
+| `src/bun/vaultwalk.ts` | The native folder walk (`scanFolder`, `entriesInOrder`, `collatorRanks`), replayed by `vault.ts` |
 | `src/bun/vaultrpc.ts` | The RPC handlers, spread into `index.ts` (`...vaultHandlers`) |
 | `src/mainview/vaultops.ts` | The view's commands: open, drop, export, `exportSubtreeDialog(pageId)`, `importIntoDialog(parentPageId)` |
 | `src/mainview/vaultview.ts` | `paintVault(host)`, the explorer: vault folders › notes › pages (styles in `vault.css`) |
@@ -166,7 +176,9 @@ pictures. What Markdown cannot hold does not come back:
 - `readForImport({path})`
 - `exportMarkdown({doc, mode: "vault" | "file", directory?, filename?})`
 - `exportCanvas({doc, blockId?, directory?, filename?})`
-- `listVault({path?})`
+- `listVault({path?, stamp?})`: the listing with its `stamp`; asked with the
+  stamp of the listing the view shows, an unchanged vault answers
+  `unchanged` and no tree (a big vault's listing is megabytes)
 - `vaultCreate({folder, kind, name})`
 
 Opening needs no request of its own. `readAny` in `bun/index.ts` sends a

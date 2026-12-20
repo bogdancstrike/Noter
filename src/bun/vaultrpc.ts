@@ -11,6 +11,7 @@ import {
   createInVault,
   exportTarget,
   listVault,
+  stampedListing,
   MARKDOWN_EXTENSIONS,
   readForImport,
   writeCanvasFile,
@@ -115,7 +116,7 @@ export const vaultHandlers = {
     }
   },
 
-  listVault: ({ path }: { path?: string }): VaultListing => listVault(path || getSettings().vaultFolder),
+  listVault: ({ path, stamp }: { path?: string; stamp?: string }): VaultListing => stampedListing(listVault(path || getSettings().vaultFolder), stamp),
 
   vaultCreate: ({
     folder,

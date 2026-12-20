@@ -203,6 +203,26 @@ describe("listing states", () => {
     await waitRow(p("Projects"));
   });
 
+  test("an unchanged vault is not sent again: the listing asks with its stamp and keeps what it shows", async () => {
+    const tree = [{ name: "kept.md", path: "/srv/Stamped/kept.md", kind: "markdown", mtime: 1 }];
+    backend.on("listVault", () => ({ root: "/srv/Stamped", exists: true, truncated: false, tree, stamp: "s1" }));
+    await refreshVault();
+    await waitRow("/srv/Stamped/kept.md");
+    backend.on("listVault", () => ({ root: "/srv/Stamped", exists: true, truncated: false, tree: [], stamp: "s1", unchanged: true }));
+    await refreshVault();
+    const calls = backend.callsTo("listVault");
+    expect(calls[calls.length - 1]).toEqual({ stamp: "s1" });
+    expect(fileRow("/srv/Stamped/kept.md")).toBeTruthy();
+    // A new stamp brings the new tree.
+    backend.on("listVault", () => ({ root: "/srv/Stamped", exists: true, truncated: false, tree: [{ ...tree[0]!, name: "new.md", path: "/srv/Stamped/new.md" }], stamp: "s2" }));
+    await refreshVault();
+    await waitRow("/srv/Stamped/new.md");
+    expect(fileRow("/srv/Stamped/kept.md")).toBeFalsy();
+    backend.off("listVault");
+    await refreshVault();
+    await waitRow(p("Projects"));
+  });
+
   test("Choose a folder… switches the vault to the folder picked", async () => {
     backend.on("listVault", () => ({ root: "/nowhere/Notes", exists: false, tree: [], truncated: false }));
     await refreshVault();

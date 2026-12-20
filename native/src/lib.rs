@@ -298,3 +298,8 @@ pub fn word_at(id: u32) -> String {
     let table = table().lock().expect("the word table");
     table.words.get(id as usize).map(|word| word.to_string()).unwrap_or_default()
 }
+
+// The vault's folder walk (src/bun/vault.ts).
+mod walk;
+// Replace across notes: counting matches in note files (src/bun/replacerpc.ts).
+mod replace;

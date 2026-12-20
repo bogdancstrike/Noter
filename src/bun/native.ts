@@ -186,3 +186,14 @@ export function tryNative<T>(call: () => T): T | null {
     throw error;
   }
 }
+
+/** The native module's exports (the vault walk and Replace's search use these names); the same module as `native()`. */
+export function nativeExports(): Record<string, unknown> | null {
+  return native();
+}
+
+/** One native function by name, or null (an older module may not have it). */
+export function nativeFunction<F extends (...args: never[]) => unknown>(name: string): F | null {
+  const found = native()?.[name];
+  return typeof found === "function" ? (found as F) : null;
+}
