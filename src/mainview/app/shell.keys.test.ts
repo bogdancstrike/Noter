@@ -225,7 +225,7 @@ describe("undo and blocks", () => {
     expect(press("k", { ctrl: true })).toBe(true);
   });
 
-  test("in a field: a copy with words picked is the field's; Shift Ctrl V pastes blocks there", async () => {
+  test("in a field: a copy with words picked is the field's; Shift Ctrl V is left to the engine's paste", async () => {
     const [a] = await sheet(paragraph("Hello there"), paragraph("B"));
     const el = $(`#doc [data-block="${a!.id}"] .rt`);
     el.focus();
@@ -239,8 +239,9 @@ describe("undo and blocks", () => {
     const count = currentPage().blocks.length;
     expect(key("v", { ctrl: true }, el)).toBe(true);
     expect(currentPage().blocks.length).toBe(count);
-    key("v", { ctrl: true, shift: true }, el);
-    expect(currentPage().blocks.length).toBe(count + 1);
+    // The engine pastes on Ctrl Shift V; the paste event puts our blocks in (markdowninput.test.ts).
+    expect(key("v", { ctrl: true, shift: true }, el)).toBe(true);
+    expect(currentPage().blocks.length).toBe(count);
     // Ctrl A with the whole field picked picks every block.
     const again = $(`#doc [data-block="${a!.id}"] .rt`);
     again.focus();
@@ -254,8 +255,8 @@ describe("undo and blocks", () => {
     selectText(third, 0, 2);
     key("a", { ctrl: true }, third);
     expect(blockRange.active()).toBe(false);
-    // Ctrl Z in a field is the field's own.
-    expect(key("z", { ctrl: true }, third)).toBe(true);
+    // Ctrl Z in a line of the page is the note's history (lines split, joined, moved are undone too).
+    expect(key("z", { ctrl: true }, third)).toBe(false);
   });
 
   test("Ctrl A out of text picks every block; then C, X, V, D and the plain keys act on the run", async () => {

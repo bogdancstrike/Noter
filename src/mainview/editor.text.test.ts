@@ -240,7 +240,9 @@ describe("Enter, Backspace and /", () => {
     const divider = $$("[role=menuitem]", openMenu()!).find((b) => b.textContent?.includes("Divider"))!;
     divider.click();
     await settle();
-    expect(currentPage().blocks.map((b) => b.kind)).toEqual(["paragraph", "heading", "divider"]);
+    // A divider has nowhere to type: the writing goes on in a new line under it.
+    expect(currentPage().blocks.map((b) => b.kind)).toEqual(["paragraph", "heading", "divider", "paragraph"]);
+    expect(document.activeElement?.closest("[data-block]")?.getAttribute("data-block")).toBe(currentPage().blocks[3]!.id);
     const [q] = await page(paragraph("has words"));
     expect(key("/", {}, field(q!.id))).toBe(true);
     expect(openMenu()).toBe(null);
