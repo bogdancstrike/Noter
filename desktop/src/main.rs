@@ -5,6 +5,7 @@
 //! until every request is ported.
 
 mod host;
+mod shell;
 
 use host::{TauriHost, MAIN};
 use noter_native::rpc::files::file_args;
@@ -20,7 +21,11 @@ struct AppState(Arc<Backend>);
 /// Every request of the view (`AppRPC["bun"]["requests"]`): answered off the main thread,
 /// since a request may wait on a native panel.
 #[tauri::command]
-async fn rpc(state: tauri::State<'_, AppState>, method: String, params: Value) -> Result<Box<RawValue>, String> {
+async fn rpc(state: tauri::State<'_, AppState>, shell: tauri::State<'_, shell::ShellState>, method: String, params: Value) -> Result<Box<RawValue>, String> {
+    shell.heard();
+    if shell::rpc_log() {
+        println!("[rpc] {method}");
+    }
     let backend = state.0.clone();
     let params = params.to_string();
     let answer = tauri::async_runtime::spawn_blocking(move || backend.dispatch(&method, &params)).await.map_err(|e| e.to_string())?;
@@ -87,12 +92,15 @@ fn main() {
         .setup(move |app| {
             let host = TauriHost { app: app.handle().clone(), native_frame };
             let config = Config { argv: backend_argv(std::env::args().skip(1)), ..Config::default() };
-            app.manage(AppState(Arc::new(Backend::new(config, Box::new(host)))));
-            let (width, height, at) = start_frame(app);
+            let backend = Arc::new(Backend::new(config, Box::new(host)));
+            app.manage(AppState(backend.clone()));
+            app.manage(shell::ShellState::new(&backend));
+            // Where the window was last time, if a screen still shows it; else most of the main screen, centred.
+            let (restored, maximized) = shell::restored(app, &backend);
+            let (width, height, at) = restored.unwrap_or_else(|| start_frame(app));
             // The page's own `prefers-color-scheme` follows the window's theme: the desktop's, as the Bun
             // process reads it (bun/appearance.ts), not whatever GTK guessed.
-            let home = std::env::var("HOME").unwrap_or_default();
-            let theme = if noter_native::rpc::appearance::system_scheme(&home) == "dark" { tauri::Theme::Dark } else { tauri::Theme::Light };
+            let theme = app.state::<shell::ShellState>().theme();
             let mut window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("mainview/index.html".into()))
                 .title("Noter")
                 .inner_size(width, height)
@@ -102,20 +110,25 @@ fn main() {
             if let Some((x, y)) = at {
                 window = window.position(x, y);
             }
-            window.build()?;
+            let window = window.build()?;
+            if maximized {
+                let _ = window.maximize();
+            }
+            // The open queue and the desktop's light/dark setting, watched while the app runs.
+            shell::start_watchers(app.handle(), &backend);
             Ok(())
         })
-        .on_window_event(|window, event| {
-            // The "System" theme follows the desktop while the window is open.
-            if let tauri::WindowEvent::ThemeChanged(theme) = event {
-                if let Some(state) = window.app_handle().try_state::<AppState>() {
-                    let scheme = if *theme == tauri::Theme::Dark { "dark" } else { "light" };
-                    state.0.host.send("systemScheme", json!({ "scheme": scheme }));
+        .on_window_event(|window, event| shell::window_event(window, event))
+        .build(tauri::generate_context!())
+        .expect("Noter could not start")
+        .run(|app, event| {
+            // The quit hook: the watchers stopped, their children ended.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.0.shell.quit();
                 }
             }
-        })
-        .run(tauri::generate_context!())
-        .expect("Noter could not start");
+        });
 }
 
 #[cfg(test)]
