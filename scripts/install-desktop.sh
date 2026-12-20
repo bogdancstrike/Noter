@@ -81,12 +81,14 @@ Exec="$here/noter-open" %F
 Icon=$repo/assets/icon.png
 Terminal=false
 StartupWMClass=ElectrobunKitchenSink-dev
-Categories=Office;ProjectManagement;Utility;
+Categories=Office;ProjectManagement;
 MimeType=$mimetypes
 DESKTOP
 
 update-mime-database "$mime" >/dev/null 2>&1 || true
 update-desktop-database "$apps" >/dev/null 2>&1 || true
+# xdg-mime writes mimeapps.list there and fails on a fresh account without it.
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"
 for type in $defaults; do
   xdg-mime default noter.desktop "$type"
 done
