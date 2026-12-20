@@ -1126,10 +1126,11 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | File formats | 2026-12-20 | Reads Word, PDF, RTF, CSV and Excel files; writes zips (Word export) and table workbooks |
 | Vault folder walk | 2026-12-20 | Lists the vault for the explorer, the picture index and folder import, every folder on every core, each real folder once |
 | Replace across notes | 2026-12-20 | Finds which notes match (text, whole words, case, regular expressions that mean the same in Rust) on every core; the planner then reads only those |
+| Page renderer and site builder | 2026-12-20 | Turns notes into a website or knowledge base (pages, navigation, search index, backlinks, media) on every core, in the Bun process; diagrams, plans, drawings and highlighted code are drawn by the TypeScript code and passed in |
 
-**Share of the code in Rust:** 10,434 of 130,383 lines (8.0%), tests left
-out. Being ported now: the knowledge graph (link resolution and layout),
-and the page renderer and site builder.
+**Share of the code in Rust:** 13,411 of 133,936 lines (10.0%), tests left
+out. Being merged next: the knowledge graph (link resolution, and the
+graph layout in WebAssembly).
 
 The workspace index has **no cap** on notes or folder depth. It is kept on
 disk between runs (`~/.cache/noter/index`, 256 shards, rewritten only where
@@ -1205,6 +1206,26 @@ TypeScript over every file, as before. Measured with
 The explorer asks for the listing with the stamp of the one it shows, and
 an unchanged vault answers in a few bytes instead of sending the whole tree
 again (14 MB of JSON for 100,000 files).
+
+**Websites and knowledge bases (Publish, Serve on localhost)**
+
+`bun scripts/bench-site.ts`: generated knowledge bases, notes already
+read, each build in its own process. Both builders give the same bytes
+(one SHA-256 over every file) at every size. The build now runs in the
+Bun process, not in the window, and the view sends only the selection.
+
+| Pages | TypeScript | Rust | Memory, TypeScript | Memory, Rust | Site size |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,000 | 110 ms | **61 ms** | 187 MB | **150 MB** | 10 MB |
+| 20,000 | 652 ms | **258 ms** | 723 MB | **524 MB** | 103 MB |
+| 100,000 | 3,234 ms | **1,077 ms** | 3,114 MB | **2,263 MB** | 519 MB |
+
+From a folder on disk (20,000 notes, 100,000 pages) the whole build takes
+2.3 s with Rust, 4.5 s without. Before this work a site that size could
+not be built: every page carried the whole navigation, so the output grew
+with the square of the page count. Past 500 pages the navigation is now
+one script all pages share, and the graph page shows the 500 most-linked
+pages.
 
 **Vault folder walk and Replace across notes**
 
