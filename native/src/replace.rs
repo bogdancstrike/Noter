@@ -355,6 +355,22 @@ pub struct Matcher {
     regex: Regex,
     whole_word: bool,
     case_sensitive: bool,
+    /// The whole pattern in an ECMAScript engine (`regress`), for the patterns `regex` cannot
+    /// read as JavaScript does (lookaround, backreferences, …): `Matcher::with_js`. The Rust back
+    /// end (no script to fall back on) searches with it; `regex` above is then unused.
+    js: Option<std::sync::Arc<regress::Regex>>,
+}
+
+/// `search.ts` `escapeRegex`: `.*+?^${}()|[]\\` escaped.
+pub fn escape_js(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 8);
+    for ch in value.chars() {
+        if ".*+?^${}()|[]\\".contains(ch) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Whether `ch` is in `[\p{L}\p{N}_]`; without case, as JavaScript's `i` reads the class (its
@@ -382,7 +398,39 @@ impl Matcher {
         let after = if case_sensitive { r"[^\p{L}\p{N}_]" } else { r"(?i:[^\p{L}\p{N}_])" };
         let pattern = if whole_word { format!(r"({core})(?:{after}|\z)") } else { core };
         let regex = RegexBuilder::new(&pattern).size_limit(64 << 20).dfa_size_limit(64 << 20).build().ok()?;
-        Some(Matcher { regex, whole_word, case_sensitive })
+        Some(Matcher { regex, whole_word, case_sensitive, js: None })
+    }
+
+    /// `compilePattern`'s pattern as JavaScript reads it: `new` where the `regex` crate reads it
+    /// alike, else the pattern in `regress` (an ECMAScript engine: lookaround, backreferences,
+    /// named groups). `Err` with the engine's message for a pattern that does not compile;
+    /// `Ok(None)` for an empty query (it matches nothing).
+    pub fn with_js(query: &str, case_sensitive: bool, whole_word: bool, regex: bool) -> Result<Option<Matcher>, String> {
+        if query.is_empty() {
+            return Ok(None);
+        }
+        if let Some(fast) = Matcher::new(query, case_sensitive, whole_word, regex) {
+            return Ok(Some(fast));
+        }
+        let mut source = if regex { query.to_owned() } else { escape_js(query) };
+        if whole_word {
+            source = format!(r"(?<![\p{{L}}\p{{N}}_])(?:{source})(?![\p{{L}}\p{{N}}_])");
+        }
+        let flags = if case_sensitive { "u" } else { "ui" };
+        let js = regress::Regex::with_flags(&source, flags).map_err(|e| format!("Invalid regular expression: /{source}/{flags}: {e}"))?;
+        static UNUSED: OnceLock<Regex> = OnceLock::new();
+        let regex = UNUSED.get_or_init(|| Regex::new("x").expect("compiles")).clone();
+        Ok(Some(Matcher { regex, whole_word, case_sensitive, js: Some(std::sync::Arc::new(js)) }))
+    }
+
+    /// Whether case matters.
+    pub fn case_sensitive(&self) -> bool {
+        self.case_sensitive
+    }
+
+    /// Whether this matcher runs in the ECMAScript engine (`with_js`).
+    pub fn is_js(&self) -> bool {
+        self.js.is_some()
     }
 
     /// Every match in `text` (byte offsets) as `replace.ts` `findAll` finds them: from the
@@ -398,6 +446,24 @@ impl Matcher {
         let mut count = 0;
         let mut at = 0;
         let step = |at: usize| at + text[at..].chars().next().map_or(1, char::len_utf8);
+        if let Some(js) = &self.js {
+            // As `exec` with the `g` flag: each match after the last; an empty one is passed by a whole character.
+            while at <= text.len() && count < limit {
+                let Some(m) = js.find_from(text, at).next() else { break };
+                let (start, end) = (m.start(), m.end());
+                if start == end {
+                    if start >= text.len() {
+                        break;
+                    }
+                    at = step(start);
+                    continue;
+                }
+                found(start, end);
+                count += 1;
+                at = end;
+            }
+            return count;
+        }
         while at <= text.len() && count < limit {
             let (start, end) = if self.whole_word {
                 let Some(whole) = self.regex.find_at(text, at) else { break };

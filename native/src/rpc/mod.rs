@@ -22,6 +22,7 @@ pub mod collate;
 pub mod files;
 pub mod host;
 pub mod jsfs;
+pub mod library;
 pub mod settings;
 pub mod vault;
 #[cfg(test)]
@@ -91,6 +92,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("windowFrame", files::window_frame),
     ("pickFolder", files::pick_folder),
     ("listVault", vault::list_vault),
+    ("searchLibrary", library::search_library), ("workspaceUpdate", library::workspace_update), ("workspaceGraph", library::workspace_graph), ("workspaceOccurrences", library::workspace_occurrences), ("workspacePages", library::workspace_pages), ("workspaceSearch", library::workspace_search), ("workspaceRelated", library::workspace_related), ("planReplaceInFiles", library::plan_replace_in_files), ("planRenameInFiles", library::plan_rename_in_files), ("replaceInFiles", library::replace_in_files), ("undoReplace", library::undo_replace), ("lastReplace", library::last_replace),
 ];
 
 /// The names of the requests this back end answers.

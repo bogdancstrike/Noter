@@ -19,7 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { buildNative } from "../../scripts/build-native";
 import { native } from "../../src/bun/native";
-import { after, before } from "../../src/shared/rpcshims";
+import { after, before, settle } from "../../src/shared/rpcshims";
 import { realBun } from "../fakes/backend";
 import { dialogs, windowCalls, type CapturedRPC } from "../fakes/electrobun-bun";
 
@@ -161,14 +161,17 @@ export async function parity(seed: (home: string) => void = () => {}): Promise<P
     return swapHome({ answer, host }, tsHome, "~") as Outcome;
   }
 
-  function runRust(method: string, params: unknown, options: CheckOptions): Outcome {
+  async function runRust(method: string, params: unknown, options: CheckOptions): Promise<Outcome> {
     rust.takeHostCalls();
     for (const answer of options.open ?? []) rust.queueOpen(materialize(answer, rustHome) as string[]);
     for (const button of options.message ?? []) rust.queueMessage(button);
     const sent = before(method, JSON.parse(JSON.stringify(materialize(params, rustHome))));
-    const envelope = JSON.parse(rust.dispatch(method, JSON.stringify(sent))) as { ok: boolean; value?: unknown; error?: string };
-    if (!envelope.ok) throw new Error(`Rust ${method}: ${envelope.error}`);
-    const answer = after(method, envelope.value);
+    const send = async (step: string, value: unknown) => {
+      const envelope = JSON.parse(rust.dispatch(step, JSON.stringify(value))) as { ok: boolean; value?: unknown; error?: string };
+      if (!envelope.ok) throw new Error(`Rust ${step}: ${envelope.error}`);
+      return envelope.value;
+    };
+    const answer = after(method, await settle(method, sent, await send(method, sent), send));
     const host = JSON.parse(rust.takeHostCalls()) as { method: string; args: unknown }[];
     // Electrobun's fake answers an empty panel with [""]; both mean "cancelled".
     return swapHome({ answer, host }, rustHome, "~") as Outcome;
@@ -177,7 +180,7 @@ export async function parity(seed: (home: string) => void = () => {}): Promise<P
   async function both(method: string, params: unknown = {}, options: CheckOptions = {}) {
     checked.add(method);
     const tsOut = await runTs(method, params, options);
-    const rustOut = runRust(method, params, options);
+    const rustOut = await runRust(method, params, options);
     return { ts: tsOut, rust: rustOut };
   }
 

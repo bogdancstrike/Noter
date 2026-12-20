@@ -14,6 +14,7 @@ napi-derive = "2"
 rustc-hash = "2"
 rayon = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-gencat", "unicode-case", "perf"] }
+regress = "0.12"
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-perl", "unicode-gencat"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 crc32fast = "1"
