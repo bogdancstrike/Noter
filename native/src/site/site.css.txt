@@ -38,10 +38,6 @@ a { color: var(--accent); }
 .site-backlinks { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
 .site-backlinks h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
 .site-backlinks ul { margin: 0; padding-left: 18px; }
-.site-related { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
-.site-related h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
-.site-related ul { margin: 0; padding-left: 18px; }
-.site-related-why { color: var(--dim); font-size: 13px; }
 .site-graph-canvas { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 12px; }
 .site-graph-canvas svg { display: block; max-width: none; height: auto; }
 .site-graph-canvas .ngraph__node:hover circle { stroke: var(--accent); stroke-width: 3; }

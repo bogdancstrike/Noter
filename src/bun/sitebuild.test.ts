@@ -150,10 +150,7 @@ describe("whole sites, byte for byte", () => {
     const notes = paths.map((path) => ({ title: "", doc: readForImport(path).doc })).map((note) => ({ ...note, title: note.doc.title }));
     expect(notes.length).toBeGreaterThan(5);
     await loadGrammars(notes);
-    const demoSite = both(notes, { title: "Demo", knowledgeBase: true, builtAt: BUILT_AT });
-    // A knowledge base lists related pages by content under the backlinks, with the words they share.
-    const relatedPage = demoSite.files.map((file) => (file.encoding ? "" : textOf(file.content))).find((html) => html.includes(`<aside class="site-related" aria-label="Related pages">`));
-    expect(relatedPage).toMatch(/<h2>Related pages<\/h2><ul><li><a href="[^"]+">[^<]+<\/a> <span class="site-related-why">[^<]+<\/span><\/li>/);
+    both(notes, { title: "Demo", knowledgeBase: true, builtAt: BUILT_AT });
     both([notes[notes.length - 1]!], { title: "Sample", builtAt: BUILT_AT });
   });
 

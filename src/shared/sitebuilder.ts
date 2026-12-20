@@ -47,7 +47,6 @@ import { CANVAS_PRINT_CSS } from "./canvas";
 import { codeTokenCss } from "./codehighlight";
 import { EXPORT_FONT_STACK, type ExportFont, type ExportPreset } from "./exportpresets";
 import { GRAPH_PALETTE, layoutGraph, layoutSvg, type GraphDataEdge, type GraphDataNode } from "./graphsvg";
-import { contentRelations, pageTerms } from "./kbcontent";
 import { escapeHtml, plainText, richTextCss } from "./richtext";
 import type { DocPage, NoterDoc } from "./types";
 
@@ -556,29 +555,6 @@ function topSections(order: SiteNode[]): number[] {
   });
 }
 
-/** Related pages listed under a page of a knowledge base, and the shared words shown for each. */
-export const SITE_RELATED = 5;
-const SITE_REASONS = 3;
-
-/**
- * Each page's related pages by content (`shared/kbcontent.ts` over its
- * title and its text as the search index reads it), leaving out pairs a
- * link joins: page index → [related page, its shared words]. The Rust
- * build (native/src/site) does the same with native/src/kbtext.rs.
- */
-function siteRelated(order: SiteNode[], texts: string[], edges: readonly (readonly [number, number])[]): Map<number, [number, string[]][]> {
-  const pages = order.map((node, at) => ({ title: node.title, terms: pageTerms([node.title], [texts[at]!]), body: () => [texts[at]!] }));
-  const found = contentRelations(pages, { from: edges.map((edge) => edge[0]), to: edges.map((edge) => edge[1]) });
-  const out = new Map<number, [number, string[]][]>();
-  const { from, to } = found.related;
-  for (let i = 0; i < from.length; i += 1) {
-    let list = out.get(from[i]!);
-    if (!list) out.set(from[i]!, (list = []));
-    if (list.length < SITE_RELATED) list.push([to[i]!, found.reasons(from[i]!, to[i]!).slice(0, SITE_REASONS)]);
-  }
-  return out;
-}
-
 /** The pages the graph page draws, by index: all, or the GRAPH_MAX_NODES most linked, in reading order. */
 export function graphPages(count: number, edges: readonly (readonly [number, number])[]): number[] {
   const all = Array.from({ length: count }, (_, index) => index);
@@ -650,8 +626,6 @@ export function buildSite(given: SiteNote[], options: SiteOptions): BuiltSite {
   });
   // A knowledge base: who links to whom, from the links the pages kept.
   const links = frame.options.knowledgeBase ? siteLinks(order, bodies) : null;
-  const texts = links ? bodies.map(searchText) : [];
-  const related = links ? siteRelated(order, texts, links.edges) : null;
 
   order.forEach((node, at) => {
     const trail = new Set(ancestorsOf(node));
@@ -668,21 +642,10 @@ export function buildSite(given: SiteNote[], options: SiteOptions): BuiltSite {
             .map((other) => `<li><a href="${relativeUrl(node.url, other.url)}">${escapeHtml(other.title)}</a></li>`)
             .join("")}</ul></aside>`
         : "") +
-      (related?.get(at)?.length
-        ? `<aside class="site-related" aria-label="Related pages"><h2>Related pages</h2><ul>${related
-            .get(at)!
-            .map(
-              ([other, words]) =>
-                `<li><a href="${relativeUrl(node.url, order[other]!.url)}">${escapeHtml(order[other]!.title)}</a>` +
-                (words.length ? ` <span class="site-related-why">${escapeHtml(words.join(", "))}</span>` : "") +
-                `</li>`,
-            )
-            .join("")}</ul></aside>`
-        : "") +
       `</article>` +
       pager(order[at - 1] ?? null, order[at + 1] ?? null, node.url);
     files.push({ path: node.url, content: layout(frame, node.url, node.title, main, nav, tocList(node.headings)) });
-    index.push({ t: node.title, u: node.url, h: node.headings.map((entry) => entry.text), x: (links ? texts[at]! : searchText(body)).slice(0, 4000) });
+    index.push({ t: node.title, u: node.url, h: node.headings.map((entry) => entry.text), x: searchText(body).slice(0, 4000) });
   });
 
   // The home page: the title, the line under it, the top of the tree.
@@ -793,10 +756,6 @@ a { color: var(--accent); }
 .site-backlinks { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
 .site-backlinks h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
 .site-backlinks ul { margin: 0; padding-left: 18px; }
-.site-related { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
-.site-related h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
-.site-related ul { margin: 0; padding-left: 18px; }
-.site-related-why { color: var(--dim); font-size: 13px; }
 .site-graph-canvas { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 12px; }
 .site-graph-canvas svg { display: block; max-width: none; height: auto; }
 .site-graph-canvas .ngraph__node:hover circle { stroke: var(--accent); stroke-width: 3; }
