@@ -78,9 +78,11 @@ scenario("Open notes: every open note is listed (vault ones too) and each closes
   const fresh = openRows().find((row) => row.classList.contains("vault__row--on"))!;
   t.expect(!!fresh && fresh !== openRow("ON Vault note"), "the new note is the one in front");
   const freshLabel = fresh.querySelector(".vault__label")?.textContent?.trim() ?? "";
+  const freshSession = fresh.dataset.session ?? "";
   await closeRow(t, fresh);
   await t.waitFor(() => (openRows().length === before - 1 && /text of the vault note/.test(sheetText())) || null, 4000, `the new note closed, the vault note in front (${openLabels().join(", ")})`);
-  t.expect(!openLabels().includes(freshLabel) || freshLabel === "ON Vault note", `the closed note is gone from the list (${openLabels().join(", ")})`);
+  // By its note: the blank one left open may be called "Untitled note" too.
+  t.expect(!document.querySelector(`#sidebar .vault__row[data-session="${freshSession}"]`), `the closed note is gone from the list (${freshLabel}; ${openLabels().join(", ")})`);
   t.expect(openRow("ON Vault note")?.classList.contains("vault__row--on") ?? false, "the vault note's row is the one marked in front");
   t.expect(openRows().length === tabCount(), `still one row per open note (${openRows().length} rows, ${tabCount()} tabs)`);
 

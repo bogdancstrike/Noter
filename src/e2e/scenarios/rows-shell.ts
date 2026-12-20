@@ -734,11 +734,15 @@ scenario(ROW24, async (t) => {
     await until(
       t,
       async () => {
+        // Both notes, and the sample as the one in front (the file is
+        // written a moment after each change, so wait for the last one).
         const text = (await t.file("~/Noter/session.json")).text ?? "";
-        return text.includes("row24-sample") && text.includes("row24-beta");
+        if (!text.includes("row24-sample") || !text.includes("row24-beta")) return false;
+        const saved = JSON.parse(text) as { active: number; tabs: { path: string | null }[] };
+        return saved.tabs[saved.active]?.path?.endsWith("row24-sample.noter.html") ?? false;
       },
       5000,
-      "session.json to list both notes",
+      "session.json to list both notes, the sample in front",
     );
     const session = JSON.parse((await t.file("~/Noter/session.json")).text!) as { active: number; tabs: { path: string | null }[] };
     const names = session.tabs.map((tab) => tab.path?.split("/").pop());
