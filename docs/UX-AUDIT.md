@@ -164,12 +164,12 @@ at 1280 px (after-light-50-graph).
 **Problem.** About 22 entries: the page's own (New inside, Rename,
 Duplicate, Move, Copy and paste, Open local graph, Export and import,
 More), then the shared ones (Open, Open to the side, Knowledge graph
-from these, Create a graph from it, Analytics for these, Show it in the
+from these, Create a graph from it, Analytics for these (removed in 143), Show it in the
 graph view, Find in this page and below, Replace…). It overflows at 850
 px. **Why it matters.** "Menus that are not crowded" was a user request
 (task 53). **Change (proposed).** In `platformMenu` (itemactions.ts,
 owned by the integration pass): fold the graph and analytics verbs into
-one "Graph and analytics ›" submenu and Find/Replace into "Find ›";
+one "Graph ›" submenu (analytics removed in 143) and Find/Replace into "Find ›";
 drop the page's own "Open local graph" (the shared "Show in graph"
 covers it). **Accepted when** the menu fits at 850 px without
 scrolling and keeps every verb one level deep.
@@ -231,7 +231,7 @@ they are white (the tour checks both: after-dark-70-diagram,
 after-light-70-diagram).
 
 ### U21 — Full-screen views close in two ways (Low) — DONE (checked)
-**Problem.** Settings, Documentation and Analytics had a "Close" text
+**Problem.** Settings, Documentation and Analytics (removed in 143) had a "Close" text
 button, the planner and the studio a primary "Done", the graph an ×.
 **Change (decided).** One pattern: an × icon button at the top right of
 every full-screen view (Settings, Documentation, Analytics (removed in 143), graph,
