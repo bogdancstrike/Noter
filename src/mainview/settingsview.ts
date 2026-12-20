@@ -2,20 +2,27 @@
  * Settings (File › Settings, Ctrl ,): one dialog with a section list on
  * the left and the section on the right.
  *
- *   General      new notes and pages, drafts (kept between runs), reopening the
- *                last session's tabs
- *   Appearance   theme (System, Light, Dark), interface zoom, page width,
- *                page colour on screen (follow the theme, or always white)
- *   Templates    customise, hide or restore the built-ins; your own
- *                templates: new, edit, delete
- *   Files        the folder the Files tab shows (the vault)
+ *   General         drafts (kept between runs), reopening the last
+ *                   session's tabs, the name comments are signed with,
+ *                   comments in a plain PDF export
+ *   Appearance      theme (System, Light, Dark), interface size, page
+ *                   width, page colour on screen (follow the theme, or
+ *                   always white)
+ *   Personalization accent, colour scheme, highlight, fonts, text size,
+ *                   line height, corners, density
+ *   Templates       what new notes and pages start from; customise, hide
+ *                   or restore the built-ins; your own templates
+ *   Files           the folder the explorer shows (the vault)
  *   Export       export presets: theme, page, cover, header and footer,
  *                with a live preview (exportsettings.ts)
  *   Plugins      turn plugins on and off, reload them
  *   Keyboard     every command's key, and rebinding (keyboardsettings.ts)
  *
  * Every control saves as soon as it changes (there is no OK button), via
- * `changeSettings`; the listeners in index.ts apply theme and zoom.
+ * `changeSettings`, and applies at once: the listeners in index.ts
+ * (theme, zoom, page width, vault folder), personalize.ts (the look) and
+ * drafts.ts (drafts) follow every change. General, Appearance and
+ * Templates each end with "Restore the defaults" for their settings.
  *
  * Templates are notes. Customising a built-in writes an editable copy to
  * ~/Noter/templates/builtin-<id>.noter.html and opens it in a tab:
@@ -28,12 +35,12 @@ import { hint, page as templatePage } from "../shared/templatekit";
 import { iconSvg } from "../shared/icons";
 import { allTemplates, TEMPLATE_CATEGORIES, templateName, templateSource, type NoteTemplate } from "../shared/notetemplates";
 import { tildePath } from "../shared/paths";
-import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "../shared/types";
+import { THEME_PREFERENCES, type AppSettings, type ThemePreference, type UserTemplateInfo } from "../shared/types";
 import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
 import { allCommands } from "./commands";
-import { changeSettings, setInterfaceSize, settings } from "./settings";
+import { changeSettings, DEFAULT_SETTINGS, onSettingsChange, setInterfaceSize, settings } from "./settings";
 import { paintExport } from "./exportsettings";
 import { keyboardSettings } from "./keyboardsettings";
 import {
@@ -104,7 +111,8 @@ function row(label: string, hint: string, control: HTMLElement): HTMLElement {
 
 function selectOf<T extends string>(options: [T, string][], value: T, change: (value: T) => void): HTMLSelectElement {
   const select = h("select", {}, ...options.map(([id, label]) => h("option", { value: id, text: label }))) as HTMLSelectElement;
-  select.value = value;
+  // A value no longer offered (a deleted template) shows the first choice, which is what it falls back to.
+  select.value = options.some(([id]) => id === value) ? value : (options[0]?.[0] ?? "");
   select.addEventListener("change", () => change(select.value as T));
   return select;
 }
@@ -114,6 +122,37 @@ function toggle(on: boolean, change: (on: boolean) => void, label: string): HTML
   box.checked = on;
   box.addEventListener("change", () => change(box.checked));
   return box;
+}
+
+/**
+ * "Restore the defaults" for a section's settings, disabled while they
+ * already are the defaults. `defaults` is asked at the click and after
+ * every change (a part of the look is the look as it is then, with one
+ * field put back); the interface size goes through the window
+ * (`setInterfaceSize`), which may refuse it.
+ */
+function restoreDefaults(defaults: () => Partial<AppSettings>, repaint: () => void): HTMLElement {
+  const differs = () => {
+    const current = settings() as unknown as Record<string, unknown>;
+    return Object.entries(defaults()).some(([key, value]) => JSON.stringify(current[key]) !== JSON.stringify(value));
+  };
+  const button = h("button.btn.set__restore", {
+    text: "Restore the defaults",
+    title: "Put this section's settings back as they are on a fresh install",
+    disabled: !differs(),
+    onClick: async () => {
+      const { uiZoom, ...rest } = defaults();
+      await changeSettings(rest);
+      if (uiZoom !== undefined && settings().uiZoom !== uiZoom) await setInterfaceSize(uiZoom);
+      repaint();
+    },
+  }) as HTMLButtonElement;
+  // A control in the section changed a setting: the button follows.
+  const stop = onSettingsChange(() => {
+    if (!button.isConnected) stop();
+    else button.disabled = !differs();
+  });
+  return h("div.set__actions", {}, button);
 }
 
 /* ------------------------------------------------------------------ *
@@ -280,6 +319,12 @@ async function paintTemplates(body: HTMLElement, close: () => void, repaint: () 
     }
     body.appendChild(list);
   }
+  body.appendChild(
+    restoreDefaults(
+      () => ({ defaultTemplate: DEFAULT_SETTINGS.defaultTemplate, defaultPageTemplate: DEFAULT_SETTINGS.defaultPageTemplate, hiddenTemplates: [] }),
+      repaint,
+    ),
+  );
 }
 
 function savedRow(info: UserTemplateInfo, close: () => void, repaint: () => void): HTMLElement {
@@ -309,12 +354,12 @@ function savedRow(info: UserTemplateInfo, close: () => void, repaint: () => void
  * The other sections
  * ------------------------------------------------------------------ */
 
-function paintGeneral(body: HTMLElement): void {
+function paintGeneral(body: HTMLElement, repaint: () => void): void {
   body.append(
     h("h2.set__title", { text: "General" }),
     row(
       "Keep unsaved work as drafts",
-      "Your changes are kept when Noter closes, even if you have not saved, and are there again when it starts. Ctrl S still writes the file. Takes effect at the next start.",
+      "Your changes are kept when Noter closes, even if you have not saved, and are there again when it starts. Ctrl S still writes the file. Off: closing asks about every unsaved note.",
       toggle(settings().drafts, (on) => void changeSettings({ drafts: on }), "Keep drafts"),
     ),
     row(
@@ -325,8 +370,12 @@ function paintGeneral(body: HTMLElement): void {
     row("Your name", "Review comments are signed with it. It stays in your notes; Noter never sends it anywhere.", authorField()),
     row(
       "Include comments when printing",
-      "PDF export: each open comment numbered beside its words, its text at the foot of the page.",
+      "File › Export › PDF: each open comment numbered beside its words, its text at the foot of the page. An export preset has its own switch for this (Settings › Export).",
       toggle(settings().printComments, (on) => void changeSettings({ printComments: on }), "Include comments when printing"),
+    ),
+    restoreDefaults(
+      () => ({ drafts: DEFAULT_SETTINGS.drafts, reopenSession: DEFAULT_SETTINGS.reopenSession, printComments: DEFAULT_SETTINGS.printComments }),
+      repaint,
     ),
   );
 }
@@ -342,7 +391,7 @@ function authorField(): HTMLElement {
   return input;
 }
 
-function paintAppearance(body: HTMLElement): void {
+function paintAppearance(body: HTMLElement, repaint: () => void): void {
   const zoom = h("input", { type: "range", min: "70", max: "160", step: "5", value: String(Math.round(settings().uiZoom * 100)), "aria-label": "Interface size" }) as HTMLInputElement;
   const zoomLabel = h("span.set__value", { text: `${zoom.value}%` });
   zoom.addEventListener("input", () => (zoomLabel.textContent = `${zoom.value}%`));
@@ -376,6 +425,15 @@ function paintAppearance(body: HTMLElement): void {
         settings().look.darkPage,
         (darkPage) => void changeSettings({ look: { ...settings().look, darkPage } }),
       ),
+    ),
+    restoreDefaults(
+      () => ({
+        theme: DEFAULT_SETTINGS.theme,
+        uiZoom: DEFAULT_SETTINGS.uiZoom,
+        pageWidth: DEFAULT_SETTINGS.pageWidth,
+        look: { ...settings().look, darkPage: DEFAULT_SETTINGS.look.darkPage },
+      }),
+      repaint,
     ),
   );
 }
@@ -698,7 +756,12 @@ export function openSettings(section: Section = lastSection): void {
   const close = closeSettings;
   const nav = h("nav.set__nav", { role: "tablist", "aria-orientation": "vertical", "aria-label": "Settings sections" });
   const body = h("div.set__body", { role: "tabpanel", tabindex: "-1" });
+  let painted: Section | null = null;
   const paintSection = () => {
+    // A repaint of the same section (a swatch, a switch) keeps its scroll
+    // position; emptying the body would otherwise send it back to the top.
+    const keepScroll = painted === lastSection ? body.scrollTop : 0;
+    painted = lastSection;
     clear(nav);
     clear(body);
     for (const entry of SECTIONS) {
@@ -724,14 +787,15 @@ export function openSettings(section: Section = lastSection): void {
     const inner = h("div.set__inner", {});
     body.appendChild(inner);
     inner.appendChild(h("button.btn.btn--small.btn--quiet.set__docs", { text: "Docs", title: `How ${lastSection} works, in the documentation`, onClick: () => openDocs(`settings/${lastSection.toLowerCase()}`) }));
-    if (lastSection === "General") paintGeneral(inner);
-    else if (lastSection === "Appearance") paintAppearance(inner);
+    if (lastSection === "General") paintGeneral(inner, paintSection);
+    else if (lastSection === "Appearance") paintAppearance(inner, paintSection);
     else if (lastSection === "Personalization") paintPersonalization(inner, paintSection);
-    else if (lastSection === "Templates") void paintTemplates(inner, close, paintSection);
+    else if (lastSection === "Templates") void paintTemplates(inner, close, paintSection).then(() => (body.scrollTop = keepScroll));
     else if (lastSection === "Files") paintFiles(inner, paintSection);
     else if (lastSection === "Export") paintExport(inner, paintSection);
     else if (lastSection === "Plugins") paintPlugins(inner, paintSection);
     else paintKeyboard(inner, close);
+    body.scrollTop = keepScroll;
   };
   // Up and down walk the sections, as in any vertical tab list.
   nav.addEventListener("keydown", (event) => {

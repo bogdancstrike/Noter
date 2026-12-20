@@ -119,6 +119,8 @@ describe("RPC parity: settings and the recent list", () => {
       defaultPreset: "mine-2",
     });
     await p.check("updateSettings", { exportPresets: [], defaultPreset: "gone" });
+    // Settings of removed features (analytics, publishing, the explorer's tabs) are dropped, not kept.
+    await p.check("updateSettings", { analytics: { enabled: true }, siteTheme: "book", serveOnLocalhost: true, explorerTab: "files", uiZoom: Number.NaN } as never);
     await p.check("settings");
     await p.check("updateSettings", { vaultFolder: "~/Noter" });
   });

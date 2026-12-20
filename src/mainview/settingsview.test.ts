@@ -1,11 +1,11 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, $$, backend, boot, byText, click, findByText, key, settle, type, until } from "../../test/app";
 import { runCommand } from "./commands";
 import { closeDocs, docsOpen } from "./docsview";
 import { installedPlugins } from "./plugins/host";
-import { settings } from "./settings";
+import { changeSettings, settings } from "./settings";
 import { closeSettings, openSettings, settingsOpen } from "./settingsview";
 import { state, tabs } from "./state";
 import { DEFAULT_LOOK } from "../shared/personalize";
@@ -125,6 +125,18 @@ describe("General", () => {
     expect(settings().printComments).toBe(true);
   });
 
+  test("Restore the defaults puts the section's switches back, leaves the name alone, and is off when nothing differs", async () => {
+    await changeSettings({ drafts: false, reopenSession: false, printComments: true, authorName: "Grace" });
+    openSettings("General");
+    const restore = ($(".set__restore", page()!) as HTMLButtonElement);
+    expect(restore.disabled).toBe(false);
+    click(restore);
+    await until(() => settings().drafts && settings().reopenSession && !settings().printComments);
+    expect(settings().authorName).toBe("Grace");
+    // Repainted: the switches show the defaults, and there is nothing left to restore.
+    await until(() => control<HTMLInputElement>("Keep unsaved work as drafts").checked && ($(".set__restore", page()!) as HTMLButtonElement).disabled);
+  });
+
   test("the author name is saved trimmed, and never left empty", async () => {
     openSettings("General");
     const name = control<HTMLInputElement>("Your name");
@@ -159,10 +171,13 @@ describe("Appearance", () => {
     expect(settings().pageWidth).toBe("paper");
     expect(settings().look.darkPage).toBe("paper");
 
-    // Back to the defaults for the other tests.
-    type(control<HTMLSelectElement>("Theme"), "system");
-    await settle();
-    expect(settings().theme).toBe("system");
+    // Restore the defaults: theme, size, width and page colour, the look's other parts kept.
+    await changeSettings({ look: { ...settings().look, accent: "#e03131" } });
+    click($(".set__restore", page()!));
+    await until(() => settings().theme === "system" && settings().uiZoom === 1 && settings().pageWidth === "full" && settings().look.darkPage === "dark");
+    expect(settings().look.accent).toBe("#e03131");
+    await until(() => ($(".set__restore", page()!) as HTMLButtonElement).disabled);
+    await changeSettings({ look: { ...DEFAULT_LOOK } });
   });
 });
 
@@ -302,6 +317,26 @@ describe("Templates", () => {
     expect(toasts()).toContain(`${name} is back to the built-in`);
   });
 
+  test("a default template that no longer exists shows the first choice, which is what it falls back to", async () => {
+    await changeSettings({ defaultTemplate: "/gone/My template.noter.html" });
+    openSettings("Templates");
+    await until(() => page()!.querySelector(".set__title"));
+    const notes = control<HTMLSelectElement>("New notes start from");
+    expect(notes.value).toBe(notes.options[0]!.value);
+    await changeSettings({ defaultTemplate: "blank" });
+  });
+
+  test("Restore the defaults: both selects back to blank and every built-in shown again", async () => {
+    openSettings("Templates");
+    await until(() => page()!.querySelector(".set__restore"));
+    expect(($(".set__restore", page()!) as HTMLButtonElement).disabled).toBe(true);
+    await changeSettings({ defaultTemplate: "meeting", defaultPageTemplate: "meeting", hiddenTemplates: ["meeting", "adr"] });
+    openSettings("Templates");
+    const restore = await until(() => page()!.querySelector<HTMLButtonElement>(".set__restore:not([disabled])"));
+    click(restore);
+    await until(() => settings().defaultTemplate === "blank" && settings().defaultPageTemplate === "blank" && settings().hiddenTemplates.length === 0);
+  });
+
   test("a failed save says why", async () => {
     backend.on("saveTemplate", () => ({ path: "", message: "Disk full" }));
     openSettings("Templates");
@@ -395,8 +430,14 @@ describe("Files", () => {
     mkdirSync(dir, { recursive: true });
     backend.on("pickFolder", () => ({ path: dir }));
     click(byText("Change…", "button", page()!));
+    writeFileSync(join(dir, "Only here.md"), "# Only here\n");
+    const listings = backend.callsTo("listVault").length;
+    click(byText("Change…", "button", page()!));
     await until(() => settings().vaultFolder === dir);
     await until(() => page()!.querySelector(".set__path")?.textContent?.endsWith("/Vault2"));
+    // The explorer lists the new folder at once, without waiting for its next refresh.
+    await until(() => backend.callsTo("listVault").length > listings);
+    await until(() => document.querySelector("#sidebar")?.textContent?.includes("Only here"));
   });
 });
 
@@ -482,4 +523,17 @@ test("closing Settings gives the caret back to the line it was in", async () => 
   expect(document.activeElement).toBe(field);
   expect(getSelection()!.anchorOffset).toBe(4);
   field.remove();
+});
+
+test("a change that repaints the section keeps its scroll position; another section starts at the top", async () => {
+  openSettings("Personalization");
+  const body = $(".set__body", page()!);
+  body.scrollTop = 300;
+  // happy-dom has no layout: scrollTop is kept as set, which is all this needs.
+  click($$('.seg[aria-label="Corners"] .seg__btn', page()!)[2]!);
+  await until(() => settings().look.corners === "round" && $(".set__body", page()!).querySelector('.seg[aria-label="Corners"] [aria-checked="true"]')?.textContent === "Round");
+  expect($(".set__body", page()!).scrollTop).toBe(300);
+  click(tab("Appearance"));
+  expect($(".set__body", page()!).scrollTop).toBe(0);
+  await changeSettings({ look: { ...DEFAULT_LOOK } });
 });
