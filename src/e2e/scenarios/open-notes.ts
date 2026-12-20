@@ -26,10 +26,19 @@ async function refreshExplorer(t: T): Promise<void> {
   await sleep(500);
 }
 
+/** An Open notes row by its label, looked up afresh (the list is redrawn as notes change). */
+const openRow = (label: string) => openRows().find((row) => row.querySelector(".vault__label")?.textContent?.trim() === label) ?? null;
+
 /** Closes a note from its row; an unsaved one is discarded (the native Save / Discard / Cancel question). */
 async function closeRow(t: T, row: HTMLElement): Promise<void> {
-  if (row.classList.contains("is-dirty")) await t.answerDialogs([{ button: 1 }]);
-  await t.click(row.querySelector<HTMLElement>(".vault__close")!);
+  const label = row.querySelector(".vault__label")?.textContent?.trim() ?? "";
+  await t.hover(row);
+  await sleep(150);
+  // The row as it is now: hovering can redraw the list.
+  const now = (label && openRow(label)) || row;
+  if (now.querySelector(".vault__dirty")) await t.answerDialogs([{ button: 1 }]);
+  const button = now.querySelector<HTMLElement>(".vault__close")!;
+  await t.click(button);
   await sleep(250);
 }
 
@@ -54,27 +63,38 @@ scenario("Open notes: every open note is listed (vault ones too) and each closes
   await t.waitFor(() => (!/text of the vault note/.test(sheetText()) && openRows().length >= 2) || null, 4000, "a new note");
   await t.waitFor(() => openLabels().includes("ON Vault note") || null, 3000, `the vault note listed under Open notes (${openLabels().join(", ")})`);
   t.expect(openRows().length === tabCount(), `one row per open note (${openRows().length} rows, ${tabCount()} tabs)`);
-  const vaultSession = openRows().find((row) => row.querySelector(".vault__label")?.textContent?.trim() === "ON Vault note")!;
+  const vaultSession = openRow("ON Vault note")!;
   t.expect(vaultSession.classList.contains("vault__row--invault"), "the vault note's row is marked as in the vault");
   t.expect(!vaultSession.hasAttribute("aria-expanded"), "and does not unfold its pages there");
   await t.shot("open-notes-two", { window: true });
 
-  // Close the new note from its row: the vault note stays, listed and in front.
-  const fresh = openRows().find((row) => row !== vaultSession)!;
-  await t.hover(fresh);
+  // Close the new note (the one in front) from its row: the vault note
+  // comes to the front, still listed; whatever else was open stays.
+  const before = openRows().length;
+  const fresh = openRows().find((row) => row.classList.contains("vault__row--on"))!;
+  t.expect(!!fresh && fresh !== openRow("ON Vault note"), "the new note is the one in front");
+  const freshLabel = fresh.querySelector(".vault__label")?.textContent?.trim() ?? "";
   await closeRow(t, fresh);
-  await t.waitFor(() => (openRows().length === 1 && /text of the vault note/.test(sheetText())) || null, 4000, `only the vault note left, in front (${openLabels().join(", ")})`);
-  t.expect(openLabels()[0] === "ON Vault note", "the one listed is the one shown");
+  await t.waitFor(() => (openRows().length === before - 1 && /text of the vault note/.test(sheetText())) || null, 4000, `the new note closed, the vault note in front (${openLabels().join(", ")})`);
+  t.expect(!openLabels().includes(freshLabel) || freshLabel === "ON Vault note", `the closed note is gone from the list (${openLabels().join(", ")})`);
+  t.expect(openRow("ON Vault note")?.classList.contains("vault__row--on") ?? false, "the vault note's row is the one marked in front");
+  t.expect(openRows().length === tabCount(), `still one row per open note (${openRows().length} rows, ${tabCount()} tabs)`);
 
-  // Close it too: one blank note is left, listed and shown; the list is never empty.
-  await closeRow(t, openRows()[0]!);
-  await t.waitFor(() => (openRows().length === 1 && !/text of the vault note/.test(sheetText())) || null, 4000, "a blank note left");
+  // Close every note: one blank note is left, listed and shown; the list is never empty.
+  for (let i = 0; i < 10 && (openRows().length > 1 || openRow("ON Vault note")); i += 1) await closeRow(t, openRows()[0]!);
+  await t.waitFor(() => (openRows().length === 1 && !/text of the vault note/.test(sheetText())) || null, 4000, `one blank note left (${openLabels().join(", ")})`);
   t.expect(openRows()[0]!.classList.contains("vault__row--on"), "the blank note is the one in front");
   t.expect(!!document.querySelector(".sheet"), "a page is shown");
 
-  // A middle-click closes, as on a tab.
+  // A middle-click closes, as on a tab. (Ctrl+N reuses a blank untouched
+  // note, so the blank one gets a word first.)
+  await t.click(await t.waitFor(".sheet [data-block] [contenteditable]", 3000));
+  await t.type("kept");
+  await t.waitFor(() => /kept/.test(sheetText()) || null, 2000, "the word typed");
   await t.key("ctrl+n");
   await t.waitFor(() => openRows().length === 2 || null, 4000, "a second note");
-  await t.click(openRows()[1]!, { button: "middle" });
+  const second = openRows().find((row) => row.classList.contains("vault__row--on"))!;
+  await t.click(second, { button: "middle" });
   await t.waitFor(() => openRows().length === 1 || null, 3000, `the middle-clicked note closed (${openLabels().join(", ")})`);
+  t.expect(/kept/.test(sheetText()), "the note with the word is in front again");
 });

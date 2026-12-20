@@ -298,6 +298,8 @@ export function scenario(name: string, run: (t: T) => Promise<void>): void {
 /** Runs every registered scenario (or those whose name contains NOTER_E2E_ONLY), reporting each. */
 export async function runAll(only?: string): Promise<void> {
   const t = new T();
+  // Which document runs the scenarios (one per page load; more than one means the page was replaced mid-run).
+  t.log(`scenarios start in ${location.href} (document from ${new Date(performance.timeOrigin).toISOString()})`);
   // The app is ready once its window parts are drawn.
   await t.waitFor(() => document.querySelector("#tabs, #sidebar") && document.querySelector("[data-block], .sheet"), 30000, "the app to start");
   await sleep(800);
