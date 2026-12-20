@@ -14,6 +14,7 @@ napi-derive = "2"
 rustc-hash = "2"
 rayon = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-gencat", "perf"] }
+regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-perl", "unicode-gencat"] }
 
 [build-dependencies]
 napi-build = "2"

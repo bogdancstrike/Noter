@@ -155,6 +155,7 @@ dependencies = [
  "napi-derive",
  "rayon",
  "regex",
+ "regex-syntax",
  "rustc-hash",
 ]
 

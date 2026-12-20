@@ -46,6 +46,22 @@ export function nativeCandidates(dir = import.meta.dir): string[] {
 }
 
 let loaded: WordTable | null | undefined;
+let loadedModule: NativeModule | null = null;
+
+/** The native Markdown reader (native/src/markdown/): many notes read on every core. */
+export interface NativeMarkdown {
+  /** Each note's JSON ("" where it must be read in script) and their packed indexes, as `indexMany` gives them. */
+  readMarkdownFiles(paths: string[]): ReturnType<NativeModule["indexMany"]> & { notes: string[] };
+  /** One text read as the note at `path` (tests). */
+  readMarkdownText(text: string, path: string): string;
+}
+
+/** The native Markdown reader, or null without the module (or one built before it had one). */
+export function nativeMarkdown(): NativeMarkdown | null {
+  nativeWordTable();
+  const native = loadedModule as (NativeModule & Partial<NativeMarkdown>) | null;
+  return native?.readMarkdownFiles && native.readMarkdownText ? (native as NativeModule & NativeMarkdown) : null;
+}
 
 /** The native word table, or null when the module is missing, broken or turned off. */
 export function nativeWordTable(): WordTable | null {
@@ -56,6 +72,7 @@ export function nativeWordTable(): WordTable | null {
     if (!existsSync(path)) continue;
     try {
       const native = require(path) as NativeModule;
+      loadedModule = native;
       loaded = {
         name: "native",
         index: (texts) => native.indexTexts(texts),

@@ -12,7 +12,9 @@
  *   `.noter.html` notes are read with `fromHtml`; `.md`/`.markdown` files
  *   as one page each (`markdownToPages`), without their pictures and with
  *   their `[[links]]` left pending, so the workspace resolves them across
- *   files.
+ *   files. Markdown files are read by the native reader when it is built
+ *   (native/src/markdown/, Rust: many files at once on every core, the
+ *   same records; `nativeRecord`), else in script.
  * - **Open notes.** `setOpen(note, doc)` records the view's live copy of
  *   an open note (keyed by its session id); while it is held it stands in
  *   for the file at the same path. `setOpen(note, null)` lets it go.
@@ -28,11 +30,11 @@ import { basename, join, resolve } from "node:path";
 import { defaultPrint } from "../shared/document";
 import { sameNote, type NoteKey } from "../shared/itemref";
 import { markdownToPages } from "../shared/markdown";
-import { buildIndex, buildIndexes, docUnits, outlineOf, setWordTable, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
+import { buildIndex, buildIndexes, docUnits, outlineOf, setWordTable, wordTable, type NoteOutline, type SearchIndex, type SearchUnit } from "../shared/search";
 import { fromHtml } from "../shared/serialize";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
-import { buildWorkspace, indexNote, type NoteEntry, type Workspace } from "../shared/workspaceindex";
-import { nativeWordTable } from "./native";
+import { buildWorkspace, datePage, dayOf, indexNote, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
+import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
 
 // The Bun process indexes with the native word table when it has one.
 setWordTable(nativeWordTable());
@@ -102,6 +104,47 @@ export function readNoteFile(path: string): NoterDoc | null {
   return fromHtml(text);
 }
 
+/** Whether a path is a Markdown note (the native reader's). */
+function isMarkdown(path: string): boolean {
+  return /\.(md|markdown)$/i.test(path);
+}
+
+/** What the native reader gives for one note (native/src/markdown/). */
+interface NativeNote {
+  outline: NoteOutline;
+  units: SearchUnit[];
+  title: string;
+  pages: PageEntry[];
+}
+
+/**
+ * A file record from the native reader's JSON for a Markdown note: the
+ * same record `readNoteFile`, `docUnits`, `indexNote` and `outlineOf`
+ * make (the differential tests hold them to it), the pages' dates added
+ * here (a local day, and `Date.parse` for a date property).
+ */
+export function nativeRecord(json: string, path: string, mtime: number, size: number, index: (units: SearchUnit[]) => SearchIndex): FileRecord {
+  const read = JSON.parse(json) as NativeNote;
+  const note = { path, noteId: "" };
+  const fileDay = dayOf(mtime);
+  for (const page of read.pages) {
+    page.note = note;
+    datePage(page, fileDay);
+  }
+  const entry: NoteEntry = { note, title: read.title, path, mtime, size, pages: read.pages };
+  return { path, mtime, size, outline: read.outline, units: read.units, index: index(read.units), entry };
+}
+
+/** A file to (re)read: where it is and what `stat` said. */
+interface Changed {
+  path: string;
+  mtime: number;
+  size: number;
+}
+
+/** How long one batch of native reads should take, so a slice stays short. */
+const BATCH_MS = 15;
+
 /*
  * The index on disk
  * -----------------
@@ -113,8 +156,8 @@ export function readNoteFile(path: string): NoterDoc | null {
  * and renamed over the old one. A shard written by another build (or
  * format) is ignored: its notes are read again, once.
  */
-const CACHE_SHARDS = 64;
-const CACHE_FORMAT = 1;
+const CACHE_SHARDS = 256;
+const CACHE_FORMAT = 2;
 /** How long after a change the cache is written (changes in between share one write). */
 const SAVE_DELAY_MS = 2000;
 /** How long an async refresh works before it lets other work run. */
@@ -171,18 +214,25 @@ export class WorkspaceStore {
 
   /** Every note file under the roots plus the extra files, as absolute paths. */
   listFiles(): string[] {
+    const paths: string[] = [];
+    for (const _ of this.listing(paths));
+    return paths;
+  }
+
+  /** `listFiles` a folder at a time (yields between folders), into `paths`. */
+  private *listing(paths: string[]): Generator<void, void, void> {
     const { roots, files = [], skip = [] } = this.sources();
     const skipped = new Set(skip.map((path) => resolve(path)));
     const found = new Set<string>();
     // Folders already walked, by real path: a link back up the tree (or two
     // roots that overlap) is walked once, never in a loop.
     const seen = new Set<string>();
-    for (const root of new Set(roots.map((path) => resolve(path)))) this.walk(root, skipped, found, 0, seen);
+    for (const root of new Set(roots.map((path) => resolve(path)))) yield* this.walk(root, skipped, found, 0, seen);
     for (const path of files) if (isWorkspaceNote(path) && found.size < this.limits.maxFiles) found.add(resolve(path));
-    return [...found];
+    paths.push(...found);
   }
 
-  private walk(dir: string, skip: ReadonlySet<string>, out: Set<string>, depth: number, seen: Set<string>): void {
+  private *walk(dir: string, skip: ReadonlySet<string>, out: Set<string>, depth: number, seen: Set<string>): Generator<void, void, void> {
     if (depth > this.limits.maxDepth || out.size >= this.limits.maxFiles) return;
     let real = dir;
     try {
@@ -198,6 +248,7 @@ export class WorkspaceStore {
     } catch {
       return; // a folder we may not read, or one that is gone
     }
+    yield;
     for (const item of items) {
       const name = item.name;
       if (name.startsWith(".") || name === "node_modules") continue;
@@ -216,7 +267,7 @@ export class WorkspaceStore {
           /* a broken link */
         }
       }
-      if (folder) this.walk(full, skip, out, depth + 1, seen);
+      if (folder) yield* this.walk(full, skip, out, depth + 1, seen);
     }
   }
 
@@ -267,9 +318,15 @@ export class WorkspaceStore {
     return this.running;
   }
 
-  /** The work of a refresh, one file at a time (yields between files). */
+  /**
+   * The work of a refresh (yields between pieces of work). Changed files
+   * are read in path order; Markdown ones in batches by the native reader
+   * when it is there (on every core, about BATCH_MS a batch), the rest one
+   * at a time in script.
+   */
   private *steps(stats: RefreshStats): Generator<void, void, void> {
-    const paths = this.listFiles();
+    const paths: string[] = [];
+    yield* this.listing(paths);
     yield;
     const present = new Set(paths);
     for (const path of [...this.files.keys()]) {
@@ -277,7 +334,13 @@ export class WorkspaceStore {
       this.drop(path);
       stats.removed += 1;
     }
+    const native = nativeMarkdown();
+    let pending: Changed[] = [];
+    let batch = 32;
+    let checked = 0;
     for (const path of paths) {
+      // A stat is quick, but a big vault has many: let other work in now and then.
+      if (++checked % 512 === 0) yield;
       let info;
       try {
         info = statSync(path);
@@ -298,12 +361,52 @@ export class WorkspaceStore {
         stats.failed += 1;
         continue;
       }
+      pending.push({ path, mtime: info.mtimeMs, size: info.size });
+      if (pending.length >= batch) {
+        const started = performance.now();
+        yield* this.readFiles(pending, stats, native);
+        const markdown = pending.filter((file) => isMarkdown(file.path)).length;
+        // Aim the next batch at BATCH_MS, from how long this one took.
+        if (native && markdown === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
+        pending = [];
+      }
+    }
+    yield* this.readFiles(pending, stats, native);
+  }
+
+  /** Reads changed files into the store, in order. */
+  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, void, void> {
+    if (!files.length) return;
+    const markdown = native ? files.filter((file) => isMarkdown(file.path)) : [];
+    const done = new Map<string, FileRecord>();
+    if (native && markdown.length) {
+      const read = native.readMarkdownFiles(markdown.map((file) => file.path));
+      // The packed indexes are in the native word table: used when it is the table in use.
+      const packed = wordTable().name === "native" ? splitBatch(read, markdown.length) : null;
+      markdown.forEach((file, i) => {
+        const json = read.notes[i]!;
+        if (!json) return;
+        try {
+          done.set(file.path, nativeRecord(json, file.path, file.mtime, file.size, (units) => (packed ? { units, table: wordTable(), ...packed[i]! } : buildIndex(units))));
+        } catch {
+          /* read again in script below */
+        }
+      });
+    }
+    for (const file of files) {
+      const record = done.get(file.path);
+      if (record) {
+        this.keep(record);
+        stats.read += 1;
+        continue;
+      }
+      const { path, mtime, size } = file;
       try {
         const doc = readNoteFile(path);
         if (!doc) throw new Error("not a note");
         const units = docUnits(doc);
-        const entry = indexNote(doc, { path, noteId: "" }, { path, mtime: info.mtimeMs, size: info.size }, units);
-        this.keep({ path, mtime: info.mtimeMs, size: info.size, outline: outlineOf(doc), units, index: buildIndex(units), entry });
+        const entry = indexNote(doc, { path, noteId: "" }, { path, mtime, size }, units);
+        this.keep({ path, mtime, size, outline: outlineOf(doc), units, index: buildIndex(units), entry });
         stats.read += 1;
       } catch {
         this.drop(path);
@@ -311,6 +414,7 @@ export class WorkspaceStore {
       }
       yield;
     }
+    if (done.size) yield;
   }
 
   private finish(stats: RefreshStats, started: number): RefreshStats {
@@ -365,9 +469,12 @@ export class WorkspaceStore {
     if (this.cacheLoaded || !this.cacheDir) return;
     this.cacheLoaded = true;
     const stamp = cacheStamp();
+    let slice = performance.now();
     for (let shard = 0; shard < CACHE_SHARDS; shard += 1) {
       this.loadShard(shard, stamp);
+      if (performance.now() - slice < SLICE_MS) continue;
       await nextTask();
+      slice = performance.now();
     }
   }
 

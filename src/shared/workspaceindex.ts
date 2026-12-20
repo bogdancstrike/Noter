@@ -418,17 +418,25 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
       words: wordCount.get(page.id) ?? 0,
     };
     readBlocks(page, entry, path, pageOfBlock, plainByBlock, doc);
-
-    const created = dateProperty(properties, CREATED_KEYS);
-    const updated = dateProperty(properties, UPDATED_KEYS);
-    entry.created = created ?? fileDay;
-    entry.createdFrom = created ? "property" : "file";
-    entry.updated = updated ?? fileDay;
-    entry.updatedFrom = updated ? "property" : "file";
+    datePage(entry, fileDay);
     pages.push(entry);
     trail[level] = { id: page.id, title: entry.title };
   }
   return { note, title: doc.title?.trim() || stemOf(path) || "Untitled note", path, mtime, size: file?.size ?? 0, pages };
+}
+
+/**
+ * A page entry's dates: its `created`/`updated` (or `date`, `modified`…)
+ * property, else `fileDay` (the file's local day). Also used for the
+ * entries the native Markdown reader makes (bun/workspace.ts).
+ */
+export function datePage(entry: PageEntry, fileDay: string): void {
+  const created = dateProperty(entry.properties, CREATED_KEYS);
+  const updated = dateProperty(entry.properties, UPDATED_KEYS);
+  entry.created = created ?? fileDay;
+  entry.createdFrom = created ? "property" : "file";
+  entry.updated = updated ?? fileDay;
+  entry.updatedFrom = updated ? "property" : "file";
 }
 
 function threadCounts(page: DocPage): { open: number; resolved: number } {

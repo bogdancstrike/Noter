@@ -21,6 +21,7 @@ use regex::Regex;
 use rustc_hash::FxHashMap as HashMap;
 #[cfg(test)]
 mod index_tests;
+mod markdown;
 
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};
@@ -240,7 +241,18 @@ pub fn index_many(notes: Vec<Vec<String>>) -> PackedBatch {
     let cut: Vec<LocalNote> = notes.par_iter().map(|texts| cut_note(texts)).collect();
     let globals: Vec<Vec<u32>> = {
         let mut table = table().lock().expect("the word table");
-        cut.iter().map(|note| note.words.iter().map(|word| table.intern(word)).collect()).collect()
+        // Words the table knows are looked up on every core; only new ones
+        // are numbered one at a time, in note order (the same ids as before).
+        let known: &Table = &table;
+        let mut globals: Vec<Vec<u32>> = cut.par_iter().map(|note| note.words.iter().map(|word| known.ids.get(word.as_str()).copied().unwrap_or(u32::MAX)).collect()).collect();
+        for (note, ids) in cut.iter().zip(globals.iter_mut()) {
+            for (word, id) in note.words.iter().zip(ids.iter_mut()) {
+                if *id == u32::MAX {
+                    *id = table.intern(word);
+                }
+            }
+        }
+        globals
     };
     let t2 = t0.elapsed();
     let packed: Vec<(Vec<u32>, Vec<u32>, Vec<u32>)> = cut
