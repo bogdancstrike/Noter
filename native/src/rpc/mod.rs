@@ -17,6 +17,7 @@
 //! A request not ported yet answers [`RpcError::NotPorted`]; see
 //! docs/TAURI-MIGRATION.md for the work packages that port the rest.
 
+pub mod appearance;
 pub mod collate;
 pub mod files;
 pub mod host;
