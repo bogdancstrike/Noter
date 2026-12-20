@@ -132,6 +132,10 @@ export default definePlugin({
           api.ui.toast("No row would be left; nothing was changed");
           return;
         }
+        if (!gone) {
+          api.ui.toast(keep ? "Every row matches: nothing to filter out" : "No row matches: nothing removed");
+          return;
+        }
         apply(at.table, rows);
         api.ui.toast(`${gone} row${gone === 1 ? "" : "s"} removed, ${rows.length - (at.table.header ? 1 : 0)} left`, "ok");
       });

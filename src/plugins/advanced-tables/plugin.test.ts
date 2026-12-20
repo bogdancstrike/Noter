@@ -113,3 +113,25 @@ describe("table tools", () => {
     expect(api.edits).toBe(0);
   });
 });
+
+describe("filter, split and merge from the palette", () => {
+  test("keep rows, remove rows, split and merge, each one undo step", async () => {
+    const block = table(0, 0);
+    block.header = true;
+    block.rows = [tableRow(["Name", "Team"]), tableRow(["Ana Pop", "core"]), tableRow(["Bo Li", "web"])];
+    const { doc } = docWith([block]);
+    const api = fakeApi({ doc, caret: { blockId: block.id, cellId: block.rows[1]!.cells[0]!.id }, picks: ["1", "*"], answers: ["core", "zzz", " ", " - "] });
+    await activateAll(api, tables);
+    await api.run("advanced-tables.filter-keep");
+    expect(block.rows.map((row) => row.cells[0]!.html)).toEqual(["Name", "Ana Pop"]);
+    await api.run("advanced-tables.filter-remove");
+    expect(block.rows.length).toBe(2); // nothing matched "zzz"
+    api.caretState.cellId = block.rows[1]!.cells[0]!.id;
+    await api.run("advanced-tables.split-column");
+    expect(block.rows.map((row) => row.cells.map((c) => c.html).join("|"))).toEqual(["Name|Name 2|Team", "Ana|Pop|core"]);
+    api.caretState.cellId = block.rows[1]!.cells[0]!.id;
+    await api.run("advanced-tables.merge-columns");
+    expect(block.rows.map((row) => row.cells.map((c) => c.html).join("|"))).toEqual(["Name - Name 2|Team", "Ana - Pop|core"]);
+    expect(api.edits).toBe(3);
+  });
+});

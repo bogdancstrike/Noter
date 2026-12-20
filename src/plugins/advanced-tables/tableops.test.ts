@@ -113,3 +113,25 @@ describe("whole-table tidying", () => {
     expect(JSON.stringify(table)).toBe(before);
   });
 });
+
+describe("filter, split, merge", () => {
+  const people = () => rows(["Name", "Team"], ["Ana Pop", "core"], ["Bo Li", "web"], ["Cy Ng", "core team"]);
+  test("keeps or removes the rows matching, in a column or any, the header kept", () => {
+    expect(grid(t.filterRows(people(), 1, "CORE", { header: true }))).toEqual([["Name", "Team"], ["Ana Pop", "core"], ["Cy Ng", "core team"]]);
+    expect(grid(t.filterRows(people(), 1, "core", { header: true, keep: false }))).toEqual([["Name", "Team"], ["Bo Li", "web"]]);
+    expect(grid(t.filterRows(people(), null, "/^b/i", { header: true }))).toEqual([["Name", "Team"], ["Bo Li", "web"]]);
+    expect(grid(t.filterRows(people(), 0, "zzz"))).toEqual([]);
+    expect(() => t.filterRows(people(), 0, "/(/")).toThrow();
+  });
+  test("splits a column at a separator; the header names the new columns", () => {
+    expect(grid(t.splitColumn(people(), 0, " ", true))).toEqual([["Name", "Name 2", "Team"], ["Ana", "Pop", "core"], ["Bo", "Li", "web"], ["Cy", "Ng", "core team"]]);
+    expect(grid(t.splitColumn(rows(["a-b-c"], ["d"]), 0, "-"))).toEqual([["a", "b", "c"], ["d", "", ""]]);
+    expect(t.splitColumn(people(), 1, ";")).toBeNull();
+    expect(t.splitColumn(people(), 1, "")).toBeNull();
+  });
+  test("merges a column with the next", () => {
+    expect(grid(t.mergeColumns(rows(["a", "b", "c"], ["", "y", "z"]), 0, " / "))).toEqual([["a / b", "c"], ["y", "z"]]);
+    expect(grid(t.mergeColumns(rows(["<b>&</b>", "<"]), 0, ""))).toEqual([["&amp;&lt;"]]);
+    expect(t.mergeColumns(people(), 1, " ")).toBeNull();
+  });
+});
