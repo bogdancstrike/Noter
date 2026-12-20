@@ -15,7 +15,8 @@ import type {
 } from "../shared/types";
 import type { WorkspaceGraphOptions } from "../shared/workspaceindex";
 import { blockSnippet, pageFacts } from "../shared/workspacequery";
-import type { WorkspaceSearchParams } from "../shared/types";
+import type { RelatedPage, WorkspaceRelated, WorkspaceRelatedParams, WorkspaceSearchParams } from "../shared/types";
+import { similarity } from "../shared/kbcontent";
 import type { ItemRef } from "../shared/itemref";
 import { library } from "./library";
 import { nativeLinkEngine } from "./kbnative";
@@ -26,6 +27,7 @@ setLinkEngine(nativeLinkEngine());
 /** How long a walk of the disk is good for, between queries. */
 export const FRESH_MS = 1500;
 const DEFAULT_OCCURRENCES = 500;
+const DEFAULT_MENTIONS = 200;
 
 function current() {
   library.refresh(FRESH_MS);
@@ -39,7 +41,11 @@ export const workspaceHandlers = {
     return { ok: true };
   },
 
-  workspaceGraph: (options: WorkspaceGraphOptions) => workspaceGraph(current(), options),
+  workspaceGraph: (options: WorkspaceGraphOptions) => {
+    const ws = current();
+    // What pages say, only when asked for (found once per change of the workspace).
+    return workspaceGraph(ws, options, options.related || options.unlinked ? library.relations() : null);
+  },
 
   workspaceOccurrences: ({ target, scope, text = false, limit = DEFAULT_OCCURRENCES }: WorkspaceOccurrencesParams) => {
     const ws = current();
@@ -65,6 +71,49 @@ export const workspaceHandlers = {
       }
     }
     return { occurrences: out, truncated: false };
+  },
+
+  workspaceRelated: ({ target, limit = DEFAULT_MENTIONS }: WorkspaceRelatedParams): WorkspaceRelated => {
+    const ws = current();
+    const c = compactOf(ws);
+    const site = c.index.get(pageNodeId(target.note, target.pageId));
+    if (site === undefined) return { related: [], mentions: [], truncated: false };
+    const content = library.relations();
+    const related: RelatedPage[] = [];
+    const { from, to, score } = content.related;
+    for (let i = 0; i < from.length; i += 1) {
+      if (from[i] !== site) continue;
+      const other = c.sites[to[i]!]!;
+      related.push({ note: other.entry.note, pageId: other.page.pageId, title: other.page.title, noteTitle: other.entry.title, score: similarity(score[i]!), terms: content.reasons(site, to[i]!) });
+    }
+    // The pages whose text names this one's title, note by note; each place in them, with its words around it.
+    const title = c.sites[site]!.page.title;
+    const naming = new Map<NoteEntry, Set<string>>();
+    const men = content.mentions;
+    for (let i = 0; i < men.from.length; i += 1) {
+      if (men.to[i] !== site) continue;
+      const other = c.sites[men.from[i]!]!;
+      let pages = naming.get(other.entry);
+      if (!pages) naming.set(other.entry, (pages = new Set()));
+      pages.add(other.page.pageId);
+    }
+    const mentions: WorkspaceOccurrence[] = [];
+    for (const [entry, pages] of naming) {
+      const units = library.note(entry.note)?.units;
+      const found = occurrences(entry, { ...target, title }, { workspace: ws, units }).filter((item) => item.kind === "text" && pages.has(item.pageId));
+      for (const pageId of pages) {
+        const here = found.filter((item) => item.pageId === pageId);
+        const pageTitle = entry.pages.find((page) => page.pageId === pageId)?.title ?? "";
+        // Words the index counts that the title's pattern does not (punctuation inside a title): the page itself.
+        if (!here.length) here.push({ note: entry.note, pageId, blockId: "", text: title, kind: "text" });
+        for (const item of here) {
+          if (mentions.length >= limit) return { related, mentions, truncated: true };
+          const snippet = units && item.blockId ? blockSnippet(units, item.blockId, item.text) : null;
+          mentions.push({ ...item, noteTitle: entry.title, pageTitle, ...(snippet ? { snippet } : {}) });
+        }
+      }
+    }
+    return { related, mentions, truncated: false };
   },
 
   workspacePages: ({ refs }: { refs: ItemRef[] }) => ({ pages: pageFacts(current(), refs ?? []) }),

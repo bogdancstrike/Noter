@@ -38,6 +38,10 @@ mod render;
 mod kb;
 #[cfg(test)]
 mod kb_tests;
+// The knowledge base's content relations: unlinked mentions and related pages (kbtext.rs).
+mod kbtext;
+#[cfg(test)]
+mod kbtext_tests;
 
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};

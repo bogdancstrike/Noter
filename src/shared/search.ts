@@ -241,6 +241,11 @@ export function docUnits(doc: NoterDoc): SearchUnit[] {
   return units;
 }
 
+/** Whether a unit is a remark about the text rather than the text (not counted as the page's words). */
+export function isCommentUnit(unit: Pick<SearchUnit, "kind">): boolean {
+  return unit.kind === "comment";
+}
+
 /* ------------------------------------------------------------------ *
  * The index
  * ------------------------------------------------------------------ */

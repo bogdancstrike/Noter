@@ -208,6 +208,16 @@ scenario("Screenshots: page editor", async (t) => {
   await demoNote(t);
   await openPage(t, "Payments platform");
   await snap(t, "overview");
+  // The README's first picture: the explorer, a page of text, links, @mentions, tags and a
+  // table, and its review threads beside it.
+  const toggle = all(".sheet__comments")[0];
+  if (toggle && toggle.getAttribute("aria-pressed") !== "true") await t.click(toggle);
+  if (await t.waitFor(".cmt-card", 4000).catch(() => null)) {
+    await snap(t, "hero", 800);
+    const open = all(".sheet__comments")[0];
+    if (open && open.getAttribute("aria-pressed") === "true") await t.click(open);
+    await sleep(300);
+  }
   // A design page: properties, a C4 model, Mermaid, a diagram, tables.
   await openPage(t, "Checkout HLD");
   await snap(t, "page-hld");

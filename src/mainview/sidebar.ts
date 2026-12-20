@@ -756,15 +756,28 @@ function filtered(list: DocPage[]): DocPage[] {
   return list.filter((page) => keep.has(page.id));
 }
 
+/**
+ * The class of a row of the page's outline: a heading by its level; a
+ * drawing one step in from the heading above it (`--in-h2` under a
+ * level-2 heading), so it reads as part of that section.
+ */
+export function outlineRowClass(block: { kind: string; level?: number }, under: number): string {
+  if (block.kind === "heading") return `outline__row--h${block.level ?? 1}`;
+  return under ? `outline__row--dg outline__row--in-h${under}` : "outline__row--dg";
+}
+
 function outlineOf(page: DocPage, baseLevel: number): HTMLElement | null {
   const outline = h("div.outline", { role: "group", "aria-label": "On this page", style: { "--level": String(levelOf(page)) } });
+  let under = 0;
   for (const block of page.blocks) {
     // Headings and drawings: what someone scrolls looking for.
     if (block.kind !== "heading" && block.kind !== "diagram" && block.kind !== "sequence") continue;
     const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || BLOCK_LABEL[block.kind];
+    const rowClass = outlineRowClass(block, under);
+    if (block.kind === "heading") under = block.level;
     outline.appendChild(
       h("button.outline__row", {
-        class: `outline__row--${block.kind === "heading" ? `h${block.level}` : "dg"}`,
+        class: rowClass,
         style: { "--level": String(levelOf(page) + 1) },
         text: label,
         // A row of the explorer tree, one level under its page (Enter goes to it).

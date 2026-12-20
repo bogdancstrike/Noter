@@ -234,7 +234,8 @@ A **timeline** is a simple Gantt strip: named columns, a bar per row and a "you 
 - Or select words and choose **Link to a page…** from the right-click menu or the toolbar.
 - \`Ctrl\`-click a link to follow it. Hold \`Ctrl\` over it to [preview](doc:writing/hover-preview) the page.
 - **Backlinks**: at the foot of every page, the pages that link to it.
-- **Unlinked mentions**: pages whose text has this page's title without a link; **Link it** turns the mention into a link.
+- **Unlinked mentions**: pages whose text has this page's title without a link, in this note and in the other notes of the vault; **Link it** turns the mention into a link (for another note it opens that note at the mention and makes a \`[[Note#Page]]\` link there).
+- **Related pages**: pages that share this page's most telling words, best first, each with the words it shares. They come from the whole vault and are found again as you write.
 
 Links to web addresses: select the words and use the link button, or type \`[text](https://…)\`. Links also come in from Markdown and Obsidian vaults: see [Obsidian](doc:import-export/obsidian).`,
     },

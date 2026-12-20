@@ -20,7 +20,7 @@ import { normalizeDoc } from "../shared/serialize";
 import type { DiagramBlock, DocPage, NoterDoc, VaultPick } from "../shared/types";
 import { h, modal, toast } from "./dom";
 import { docxRasters } from "./raster";
-import { ensureExportStyle, managePresets, presetPicker, rememberPreset } from "./exportsettings";
+import { ensureExportStyle, presetPicker, rememberPreset } from "./exportsettings";
 import { iconSvg } from "../shared/icons";
 import { registerCommand } from "./commands";
 import type { ExportPreset } from "../shared/exportpresets";
@@ -247,7 +247,7 @@ export function exportNoteDialog(): void {
   );
 }
 
-// The palette's export commands.
+// The palette's "Export with a preset…" ("Settings: Export" opens the presets: workspacecommands.ts).
 registerCommand({
   id: "export.with-preset",
   category: "File",
@@ -255,14 +255,6 @@ registerCommand({
   icon: iconSvg("lucide:download", 16),
   keywords: "pdf word docx theme cover header footer",
   run: () => exportNoteDialog(),
-});
-registerCommand({
-  id: "settings.export",
-  category: "Settings",
-  title: "Export presets",
-  icon: iconSvg("lucide:download", 16),
-  keywords: "pdf theme word cover header footer preset",
-  run: () => managePresets(),
 });
 
 /**

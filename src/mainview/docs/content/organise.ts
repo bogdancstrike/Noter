@@ -207,7 +207,7 @@ Each page is a dot, sized by how many links touch it and coloured by its top-lev
 
 | Layout | Shows |
 | --- | --- |
-| **Links** | A live force layout of pages and their links; tags can be added |
+| **Links** | A live force layout of pages and their links; tags, unlinked mentions and related pages can be added |
 | **Tags** | Tags as squares, tied to the pages that carry them |
 | **Tree by tags** | A left-to-right tree: tags are branches (\`a\` above \`a/b\`), pages the leaves; untagged pages hang from *Untagged* |
 | **Tree by directories** | The page tree: Project › Module › Page |
@@ -219,7 +219,8 @@ Click a tag to list its pages and light them up. **Find** lights up matching pag
       title: "The Display panel",
       body: `Everything else is in the **Display** panel, in sections you can fold:
 
-- **Filters**: narrow the dots by title; show, hide, or show only the **orphans** (pages no link touches); tree edges, links and mentions on or off.
+- **Filters**: narrow the dots by title; show, hide, or show only the **orphans** (pages no link touches); tree edges, links and mentions on or off; **Tags as nodes**.
+- **What pages say** (in Filters, the Links layout): **Unlinked mentions** draws a dotted line from a page whose text names another page's title without linking it; **Related by content** draws a faint long-dashed line between pages that share distinctive words, and **Related strength** sets how alike they must be (0.1 to 0.9). Both are off until you tick them, count in the bar, and widen the local graph. *Related* compares each page's twenty most telling words (words frequent on the page and rare in the vault, common words of eight languages left out); pages already linked are not drawn twice.
 - **Groups**: colour groups, each a query and a colour; a page takes the colour of the first group it matches. Queries: \`tag:#x\`, \`path:Project/Module\`, \`title:text\` or plain text; \`-term\` excludes. Right-click a dot for *Colour its pages (new group)*, *Show local graph*, *Reveal in sidebar* and *Copy link*.
 - **Display**: dot and line sizes, arrows, when labels fade as you zoom out, and **Animate**, which grows the graph page by page.
 - **Forces**: how strongly dots repel and links pull, for a tighter or looser layout.

@@ -16,6 +16,8 @@
  *   - the filters the view keeps: hidden nodes, orphans (show / hide /
  *     only), the filter words on titles, links / mentions / tree edges,
  *     tags in the Links layout, the local graph around `centre`;
+ *   - what pages say (the Links layout): pages related by content at
+ *     least `relatedMin` alike, and unlinked mentions;
  *   - the four layouts: Links and Tags (live physics), Tree by tags and
  *     Tree by directories (laid out once by `tidyTree`);
  *   - with `blocks` (the Links layout only), the boards, plans, diagrams
@@ -37,7 +39,8 @@ import type { WorkspaceGraph } from "./workspaceindex";
 /** Categorical colours for notes (or projects, or communities); mid-tone so they read on light and dark alike. */
 export const GRAPH_PALETTE = ["#5b8def", "#e5813e", "#3fb37f", "#d65db1", "#c9a227", "#8a6be0", "#2bb3c0", "#e05d5d", "#7d9a3a", "#b07d56"];
 
-export type EdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "also" | "item";
+/** "related": pages related by content; "unlinked": a page whose text names another's title (shared/kbcontent.ts). */
+export type EdgeKind = "link" | "mention" | "tree" | "tag" | "tagtree" | "also" | "item" | "related" | "unlinked";
 
 export interface SimNode extends GraphNode {
   /** Position in the data's `nodes`. */
@@ -79,6 +82,8 @@ export interface SimEdge {
   from: string;
   to: string;
   kind: EdgeKind;
+  /** A "related" edge's similarity (0–1); an "unlinked" one's number of mentions. */
+  weight?: number;
   s: number;
   t: number;
 }
@@ -219,6 +224,11 @@ export interface IndexedGraphOptions {
   communities?: { of: ReadonlyMap<string, number>; groups: { label: string; color: string }[] } | null;
   /** Draw boards, plans, diagrams and drawings as nodes (the graph must have been asked for them: `workspaceGraph({ blocks })`). */
   blocks?: boolean;
+  /** Draw pages related by content (the Links layout; the graph must have them: `workspaceGraph({ related })`), those at least `relatedMin` alike. */
+  related?: boolean;
+  relatedMin?: number;
+  /** Draw unlinked mentions (the Links layout; `workspaceGraph({ unlinked })`). */
+  unlinked?: boolean;
 }
 
 /** A block node's radius, from how many pages its items link to. */
@@ -354,6 +364,8 @@ export function indexedGraphData(graph: WorkspaceGraph, options: IndexedGraphOpt
     if (edge.kind === "link" && options.links) edges.push(edge as RawEdge);
     else if (edge.kind === "mention" && options.mentions) edges.push(edge as RawEdge);
     else if (edge.kind === "tree" && mode === "links" && options.tree) edges.push(edge as RawEdge);
+    else if (edge.kind === "related" && mode === "links" && options.related && (edge.weight ?? 0) >= (options.relatedMin ?? 0)) edges.push(edge as RawEdge);
+    else if (edge.kind === "unlinked" && mode === "links" && options.unlinked) edges.push(edge as RawEdge);
     else if ((edge.kind === "tag" || edge.kind === "tagtree") && showTags && (mode === "links" || mode === "tags")) edges.push(edge as RawEdge);
   }
   if (mode === "tagtree") {

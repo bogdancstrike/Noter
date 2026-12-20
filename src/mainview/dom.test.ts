@@ -207,6 +207,22 @@ describe("menu from a button", () => {
     expect(ctx.defaultPrevented).toBe(true);
   });
 
+  test("entries without an icon keep an empty icon's room when others have one, so labels line up", () => {
+    menu(button("Mixed"), [
+      { label: "Paste", icon: "<svg></svg>", run: () => {} },
+      { label: "Paste as plain text", run: () => {} },
+    ]);
+    const [withIcon, without] = items(pop());
+    expect(withIcon!.querySelector(".pop__icon--blank")).toBeNull();
+    const blank = without!.querySelector(".pop__icon.pop__icon--blank")!;
+    expect(blank.getAttribute("aria-hidden")).toBe("true");
+    expect(blank.innerHTML).toBe("");
+    closeMenu();
+    // A menu with no icons at all reserves nothing.
+    menu(button("Plain"), [{ label: "A", run: () => {} }, { label: "B", run: () => {} }]);
+    expect(pop().querySelector(".pop__icon")).toBeNull();
+  });
+
   test("the same button again closes it; closing resets the anchor", () => {
     const anchor = button();
     menu(anchor, [{ label: "A", run: () => {} }]);
@@ -712,6 +728,27 @@ describe("toast", () => {
       expect([...document.querySelectorAll("#toasts .toast")].map((el) => el.textContent)).toEqual(["Slow"]);
       jest.advanceTimersByTime(4000);
       expect(document.querySelectorAll("#toasts .toast").length).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("the same message again restarts the toast showing it instead of stacking a copy", () => {
+    jest.useFakeTimers();
+    try {
+      toast("New note");
+      jest.advanceTimersByTime(3000);
+      toast("New note");
+      toast("New note");
+      toast("New note", "error"); // another kind is another toast
+      const texts = () => [...document.querySelectorAll("#toasts .toast")].map((el) => el.className);
+      expect(texts()).toEqual(["toast", "toast toast--error"]);
+      // Restarted: still there past the first one's time…
+      jest.advanceTimersByTime(3000);
+      expect(texts()).toEqual(["toast", "toast toast--error"]);
+      // …and gone a full time after the last.
+      jest.advanceTimersByTime(700);
+      expect(texts()).toEqual(["toast toast--error"]);
     } finally {
       jest.useRealTimers();
     }

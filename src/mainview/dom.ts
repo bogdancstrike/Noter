@@ -642,6 +642,9 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false, o
   // Separators only ever sit between two groups: none leading, none
   // trailing, and never two together.
   let pendingRule = false;
+  // When some entries have an icon, the others keep its room empty, so
+  // every label in the menu starts at the same place.
+  const anyIcon = entries.some((entry) => !entry.separator && !entry.group && entry.icon);
   for (const entry of entries) {
     if (entry.separator) {
       pendingRule = open.items.length > 0;
@@ -691,7 +694,11 @@ function buildMenu(entries: MenuEntry[], options: MenuOptions, nested = false, o
           choose(entry);
         },
       },
-      entry.icon ? h("span.pop__icon", { html: entry.icon, "aria-hidden": "true" }) : null,
+      entry.icon
+        ? h("span.pop__icon", { html: entry.icon, "aria-hidden": "true" })
+        : anyIcon
+          ? h("span.pop__icon.pop__icon--blank", { "aria-hidden": "true" })
+          : null,
       entry.checked !== undefined ? h("span.pop__check", { text: entry.checked ? "\u2713" : "", "aria-hidden": "true" }) : null,
       h(
         "span.pop__text",
@@ -759,12 +766,20 @@ function applyFilter(menu: OpenMenu, text: string, rules: { el: HTMLElement }[],
 
 /* ---------- Feedback ---------- */
 
+const toastTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
 export function toast(message: string, kind: "info" | "ok" | "error" = "info"): void {
   const host = document.getElementById("toasts");
   if (!host) return;
-  const el = h("div.toast", { class: kind === "info" ? "" : `toast--${kind}`, text: message });
-  host.appendChild(el);
-  setTimeout(() => el.remove(), kind === "error" ? 7000 : 3600);
+  const className = kind === "info" ? "" : `toast--${kind}`;
+  // The same message again while it is still showing (New note, pressed
+  // four times) restarts that toast instead of stacking copies of it.
+  let el = [...host.querySelectorAll<HTMLElement>(":scope > .toast")].find((t) => t.textContent === message && t.className === `toast${className ? ` ${className}` : ""}`);
+  if (el) clearTimeout(toastTimers.get(el));
+  else el = h("div.toast", { class: className, text: message });
+  host.appendChild(el); // the newest last, a repeated one moved there too
+  const shown = el;
+  toastTimers.set(shown, setTimeout(() => shown.remove(), kind === "error" ? 7000 : 3600));
 }
 
 export interface ModalOptions {
