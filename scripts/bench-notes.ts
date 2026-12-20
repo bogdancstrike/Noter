@@ -124,7 +124,9 @@ if (import.meta.main) {
   else {
     const only = arg("--only");
     const sizes = (arg("--notes") ?? "").split(",").filter(Boolean).map(Number);
-    const all: [string, number][] = [["index", 2000], ["index", 20000], ["index", 100000], ["open", 1]];
-    await table(all.filter(([task, count]) => (!only || task === only) && (!sizes.length || task === "open" || sizes.includes(count))));
+    // --notes picks the vault sizes (any, not only the defaults).
+    const counts = sizes.length ? sizes : [2000, 20000, 100000];
+    const all: [string, number][] = [...counts.map((count): [string, number] => ["index", count]), ["open", 1]];
+    await table(all.filter(([task]) => !only || task === only));
   }
 }
