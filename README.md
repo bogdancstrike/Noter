@@ -1131,8 +1131,9 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
 | Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
+| Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
 
-**Share of the code in Rust:** 18,455 of 140,914 lines (13.1%): every
+**Share of the code in Rust:** 19,479 of 144,223 lines (13.5%): every
 `.rs` file under `native/` against the TypeScript under `src/`, its tests
 left out.
 
@@ -1292,8 +1293,45 @@ TypeScript.
 With the search units kept in Rust as well (Find in notes, above), the
 index of these notes takes 320 ms, 3,173 ms and 16,118 ms (peak 166 MB,
 643 MB and 2,950 MB) at 2,000, 20,000 and 100,000 notes: no search index
-is built in script any more. The units are still cut from the document in
-TypeScript (`docUnits`, `indexNote`).
+is built in script any more.
+
+**The index of Noter notes (`.noter.html`)**
+
+The search units and the workspace entry of a `.noter.html` note (outline,
+title, and per page its tags, properties, headings, block ids, links,
+@-mentions, embeds, review threads, boards, diagrams and drawings, words)
+are now made in Rust from the document the Rust reader normalised
+(`native/src/note/index.rs`), many notes on every core: the units go
+straight into the Rust search, the entry comes back as JSON, and the
+document is never a script object. The empty lists of the half million page
+entries at 100,000 notes are one shared, frozen list. The record is the
+TypeScript one (`docUnits`, `indexNote`, `outlineOf`) key for key
+(`src/bun/noteindex.test.ts`: every note in the repository, every block
+kind, the templates, generated vaults, older versions, hand-made link,
+item and Unicode cases, 6,500 random documents, and a whole vault's
+records, search results and graph). A note Rust would read otherwise is
+indexed in TypeScript, as before: a `file:` link the URL parser might
+rewrite, `&constructor;` in text, a property key that lower-cases to
+`__proto__`, characters newer than Rust's Unicode tables, a project plan.
+
+`bun scripts/bench-index.ts --noter` (the vaults above, five pages a note;
+best of two runs in fresh processes; *before* is the code before this work,
+with the Rust reader and search; the same match counts before and after):
+
+| | 2,000: before | after | 20,000: before | after | 100,000: before | after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold index | 352 ms | **50 ms** | 3,201 ms | **561 ms** | 16,372 ms | **3,142 ms** |
+| Peak memory while indexing | 191 MB | **165 MB** | 645 MB | **517 MB** | 2,780 MB | **1,875 MB** |
+| Restart (index already on disk) | 45 ms | 50 ms | 405 ms | 410 ms | 2,274 ms | 2,338 ms |
+| A rare word (`1234`) | 0.5 ms | 0.6 ms | 2.9 ms | 2.8 ms | 14.1 ms | 14.8 ms |
+| A common word (`the`, 2.95 million matches at 100,000) | 1.5 ms | 1.2 ms | 5.2 ms | 5.4 ms | 21.9 ms | 21.7 ms |
+| Part of words (`wat`) | 1.6 ms | 1.1 ms | 4.2 ms | 4.6 ms | 18.8 ms | 18.5 ms |
+| A regular expression (`wat[a-z]+r`) | 2.2 ms | 2.1 ms | 8.5 ms | 8.7 ms | 27.7 ms | 30.6 ms |
+| Memory after a restart (RSS) | 154 MB | **145 MB** | 445 MB | **408 MB** | 1,705 MB | **1,530 MB** |
+
+Restart and search were not changed (both read what is on disk and in Rust
+memory alike): their figures are the same within the noise of a busy
+machine. NOTER_NATIVE_NOTE_INDEX=0 indexes these notes in TypeScript.
 
 **Vault folder walk and Replace across notes**
 
