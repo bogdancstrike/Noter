@@ -23,6 +23,9 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 noter-native = { path = "../native" }
+# The command-line tools (src/cli.rs): plugin ids as src/cli/noter.ts makes them, and `plugin list`'s fields.
+unicode-normalization = "0.1"
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "perf"] }
 # The native crate is also Bun's Node-API module: in a program of its own its
 # Node-API calls are looked up at run time (never called here), not linked.
 napi = { version = "2", default-features = false, features = ["napi4", "dyn-symbols"] }

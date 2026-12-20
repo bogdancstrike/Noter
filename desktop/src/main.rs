@@ -4,6 +4,7 @@
 //! See docs/TAURI-MIGRATION.md; the Electrobun app stays the shipped one
 //! until every request is ported.
 
+mod cli;
 mod e2e;
 mod host;
 
@@ -70,6 +71,11 @@ fn start_frame(app: &tauri::App) -> (f64, f64, Option<(f64, f64)>) {
 }
 
 fn main() {
+    // `noter-tauri --cli generate plugin …`: the command-line tools, no window (the `noter` wrapper's subcommands).
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--cli") {
+        cli::run(&args[2..]);
+    }
     // As bun/index.ts: the system draws the frame on Linux unless NOTER_FRAME=app (or a test run).
     let native_frame = std::env::var("NOTER_FRAME").as_deref() != Ok("app") && std::env::var_os("NOTER_E2E").is_none();
     tauri::Builder::default()

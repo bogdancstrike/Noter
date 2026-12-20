@@ -1,0 +1,173 @@
+// @ts-check
+/**
+ * @@NAME@@ — a Noter plugin.
+ *
+ * Noter loads this file at start (and on "Plugins: Reload" in the command
+ * palette, Ctrl+Shift+P). It must be a single ES module: no imports of
+ * other files; everything Noter offers comes in through `api`.
+ *
+ * Reference: docs/PLUGINS.md in the Noter source, or "Plugins: How to write
+ * a plugin" in the palette.
+ */
+
+/**
+ * @typedef {object} Command
+ * @property {string} id         unique within this plugin; the full id is "@@ID@@.<id>"
+ * @property {string} title      what the palette shows
+ * @property {string} [category] shown before the title (default: the plugin's name)
+ * @property {string | string[]} [keywords] extra words the palette matches
+ * @property {string} [shortcut] shown beside the command (display only)
+ * @property {string} [icon]     SVG markup, or an icon id like "lucide:hash"
+ * @property {() => boolean} [when] offer the command only while this is true
+ * @property {() => void | Promise<void>} run
+ *
+ * @typedef {object} Language
+ * @property {string} id
+ * @property {string} label
+ * @property {string[]} [aliases]
+ * @property {string[]} [extensions]  e.g. [".tf"]
+ * @property {string[]} [filenames]   e.g. ["Justfile"]
+ * @property {() => any | Promise<any>} [load]  a CodeMirror LanguageSupport,
+ *   Language or StreamLanguage; omit for plain text
+ *
+ * @typedef {object} Action  something to do with picked things (ItemRefs; see docs/PLATFORM.md)
+ * @property {string} id
+ * @property {string | ((ctx: any) => string)} title
+ * @property {"open" | "create" | "view" | "organise" | "share" | "danger"} group
+ * @property {(ctx: {selection: any[], focus: any, surface: string}) => boolean} appliesTo
+ * @property {(ctx: {selection: any[], focus: any, surface: string}) => void | Promise<void>} run
+ * @property {string} [icon]
+ * @property {string} [hint]
+ * @property {number} [primary]  a place in the selection bar
+ *
+ * @typedef {object} PluginAPI
+ * @property {string} pluginId
+ * @property {(command: Command) => () => void} registerCommand
+ * @property {(action: Action) => () => void} registerAction
+ * @property {(language: Language) => () => void} registerLanguage
+ * @property {() => {id: string, label: string, aliases: string[]}[]} languages
+ * @property {(template: any) => () => void} registerTemplate
+ * @property {(badge: (page: any, doc: any) => string | null) => () => void} registerPageBadge  a label in every page header
+ * @property {{
+ *   field(): "input" | "code" | "rich" | null,
+ *   selection(): string,
+ *   fieldText(): string | null,
+ *   replaceSelection(text: string): boolean,
+ *   insertText(text: string): boolean,
+ *   transformSelection(fn: (text: string) => string): boolean,
+ *   transformSelections(fn: (text: string, index: number, count: number) => string): boolean,
+ *   insertHtml(html: string): boolean,
+ *   caret(): {blockId: string | null, itemId: string | null, cellId: string | null},
+ * }} editor
+ * @property {{
+ *   doc(): any, page(): any, block(): any, codeBlock(): any, tableBlock(): any,
+ *   edit(mutate: (doc: any) => void): void,
+ *   findBlock(id: string): any,
+ *   insertBlocks(blocks: any[], afterId?: string | null): void,
+ *   replaceBlock(id: string, blocks: any[]): void,
+ *   transformPageText(fn: (text: string) => string): number,
+ *   focus(blockId: string, options?: {itemId?: string, at?: "start" | "end"}): void,
+ * }} document
+ * @property {{
+ *   goTo(pageId: string, blockId?: string | null): void,
+ *   addPages(pages: any[], where?: {parentId?: string | null, afterId?: string | null, atEnd?: boolean}): void,
+ *   recentFiles(): string[],
+ *   vaultFiles(): Promise<{path: string, name: string, kind: string}[]>,
+ *   openFile(path: string): Promise<void>,
+ *   replaceAcross(spec: {query: string, replacement: string, regex?: boolean, caseSensitive?: boolean, wholeWord?: boolean}, scope?: "everywhere" | "open" | "note" | "page"): Promise<void>,
+ * }} workspace
+ * @property {{
+ *   toast(message: string, kind?: "info" | "ok" | "error"): void,
+ *   prompt(options: {title: string, label?: string, value?: string, placeholder?: string, ok?: string, multiline?: boolean}): Promise<string | null>,
+ *   pick(title: string, options: {value: string, label: string, hint?: string}[]): Promise<string | null>,
+ *   show(title: string, content: string | HTMLElement): void,
+ *   copy(text: string): Promise<boolean>,
+ *   readClipboard(): Promise<string>,
+ *   showHtml(title: string, html: string): void,
+ * }} ui
+ * @property {{ get<T>(key: string, fallback: T): T, set(key: string, value: any): void, remove(key: string): void, keys(): string[] }} settings
+ * @property {{ run(id: string): Promise<boolean>, list(): {id: string, title: string, category?: string}[] }} commands
+ * @property {(...args: any[]) => void} log
+ *
+ * @typedef {object} NoterPlugin
+ * @property {string} id
+ * @property {string} name
+ * @property {string} version
+ * @property {string} [description]
+ * @property {string} [author]
+ * @property {(api: PluginAPI) => void | Promise<void>} activate
+ * @property {() => void | Promise<void>} [deactivate]
+ */
+
+/** @type {NoterPlugin} */
+export default {
+  id: "@@ID@@",
+  name: "@@NAME@@",
+  version: "0.1.0",
+  description: "What @@QNAME@@ does, in one line.",
+
+  activate(api) {
+    // A command that works on the selected text (or the whole field, or
+    // the code block the caret is in, when nothing is selected).
+    api.registerCommand({
+      id: "shout",
+      title: "Shout the selection",
+      keywords: "upper case example",
+      run: () => {
+        if (!api.editor.transformSelection((text) => text.toUpperCase() + "!")) {
+          api.ui.toast("Select some text first");
+        }
+      },
+    });
+
+    // A command that asks for something and inserts it at the caret.
+    api.registerCommand({
+      id: "greet",
+      title: "Insert a greeting…",
+      run: async () => {
+        const name = await api.ui.prompt({ title: "Greeting", label: "Who?", value: api.settings.get("name", "world") });
+        if (name === null) return;
+        api.settings.set("name", name);
+        api.editor.insertText(`Hello, ${name}!`);
+      },
+    });
+
+    // A command offered only while the caret is in a code block.
+    api.registerCommand({
+      id: "count-lines",
+      title: "Count lines in this code block",
+      when: () => api.document.codeBlock() !== null,
+      run: () => {
+        const block = api.document.codeBlock();
+        if (block) api.ui.toast(`${block.text.split("\n").length} lines`);
+      },
+    });
+
+    // A code-block language. `load` returns a grammar: here a tiny
+    // CodeMirror stream parser (a plain object with a `token` function,
+    // which Noter wraps for you). It is called once, the first time a code
+    // block uses the language. Omit `load` for plain text with a name.
+    api.registerLanguage({
+      id: "@@ID@@-lang",
+      label: "@@NAME@@ (example language)",
+      aliases: [],
+      extensions: [".@@ID@@"],
+      load: () => ({
+        name: "@@ID@@-lang",
+        token(stream) {
+          if (stream.match(/#.*/)) return "comment";
+          if (stream.match(/"(?:[^"\\]|\\.)*"?/)) return "string";
+          if (stream.match(/\d+(\.\d+)?/)) return "number";
+          if (stream.match(/[A-Z][A-Z_]+\b/)) return "keyword";
+          stream.next();
+          return null;
+        },
+      }),
+    });
+  },
+
+  deactivate() {
+    // Commands, languages and templates are removed for you. Clear your
+    // own timers and listeners here.
+  },
+};
