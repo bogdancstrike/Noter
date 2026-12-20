@@ -13,7 +13,8 @@
  * - From "/" in an empty paragraph, the new block takes the paragraph's
  *   place instead of going under it.
  *
- * To offer a new block kind, add one entry to `CHOICES`.
+ * The entries are the block registry's (blockregistry.ts): Noter's own,
+ * listed in `CHOICES` here, and every plugin's block (`registerBlock`).
  */
 import { baseBlock, code, divider, heading, list, newBlock, paragraph, quote } from "../shared/document";
 import { addCard, addSubtask, boardBlock } from "../shared/kanban";
@@ -25,27 +26,9 @@ import type { Block } from "../shared/types";
 import { h, type MenuEntry } from "./dom";
 import { blocks, currentPage, state } from "./state";
 import { hasUiIcon, uiIcon } from "./uiicons";
+import { blockChoiceGroups, registerBlockChoice, type BlockChoice } from "./blockregistry";
 
-type Group = "Text" | "Lists and tables" | "Visuals" | "Planning" | "Linking" | "Layout";
-
-interface Choice {
-  label: string;
-  group: Group;
-  /** A Lucide id ("lucide:table") or an interface glyph ("heading-1"). */
-  icon: string;
-  /** One line under the label. */
-  hint: string;
-  /** Extra words the filter matches, Markdown triggers included. */
-  keywords: string;
-  /** Shown at the right, like a shortcut: the Markdown that makes it. */
-  markdown?: string;
-  /** The block to put down. */
-  make: () => Block;
-  /** A sample to preview; `make()` when absent. */
-  sample?: () => Block;
-  /** Some blocks are picked before they are put down (an embed's target). */
-  special?: "embed";
-}
+type Choice = BlockChoice;
 
 const SAMPLE_TEXT =
   'Noter keeps notes as plain files you own. <b>Bold</b>, <i>italic</i>, <a href="#">links</a> and <code>code</code> all work inline.';
@@ -202,9 +185,11 @@ const CHOICES: Choice[] = [
   { label: "Cover", group: "Layout", icon: "lucide:book-open", hint: "A title page for printing", keywords: "title page front", make: () => newBlock("cover") },
 ];
 
-const GROUPS: Group[] = ["Text", "Lists and tables", "Visuals", "Planning", "Linking", "Layout"];
+// Noter's own blocks go in through the same door as plugins' blocks.
+for (const choice of CHOICES) registerBlockChoice(choice);
 
 function icon(name: string): string {
+  if (name.trimStart().startsWith("<")) return name;
   return hasUiIcon(name) ? uiIcon(name, 15) : iconSvg(name, 15);
 }
 
@@ -260,9 +245,9 @@ export interface PickerTarget {
 
 export function blockPickerEntries(target: PickerTarget): MenuEntry[] {
   const entries: MenuEntry[] = [];
-  for (const group of GROUPS) {
+  for (const { group, choices } of blockChoiceGroups()) {
     entries.push({ group });
-    for (const choice of CHOICES.filter((entry) => entry.group === group)) {
+    for (const choice of choices) {
       entries.push({
         label: choice.label,
         hint: choice.hint,

@@ -52,6 +52,17 @@ fn normalises_a_small_note() {
 }
 
 #[test]
+fn keeps_a_plugins_block_whole() {
+    // Data of every JSON type, kept as it was, in its order; text and type as strings; an unknown kind still dropped.
+    let out = read(r#"{"title":"P","pages":[{"id":"pg","blocks":[{"kind":"plugin","id":"pb1","type":"callout.callout","data":{"tone":"warning","n":1.50,"list":[true,null,{"html":"<b>x</b>"}],"2":"two"},"text":"Mind the gap"},{"kind":"plugin","id":"pb2","type":7},{"kind":"from-the-future","id":"f"}]}]}"#).unwrap();
+    assert!(out.contains(r#"{"kind":"plugin","id":"pb1","type":"callout.callout","data":{"2":"two","tone":"warning","n":1.5,"list":[true,null,{"html":"<b>x</b>"}]},"text":"Mind the gap"}"#), "{out}");
+    assert!(out.contains(r#"{"kind":"plugin","id":"pb2","type":"","data":null,"text":""}"#), "{out}");
+    assert!(!out.contains("from-the-future"), "{out}");
+    // Read again, it comes back the same: the block survives any number of round trips.
+    assert_eq!(read(&out).as_deref(), Some(&*out));
+}
+
+#[test]
 fn reads_a_version_one_drawing() {
     let out = read(r#"{"title":"Old","page":{"width":50},"elements":[{"kind":"node","id":"n1","icon":"server"},{"kind":"link","from":{"nodeId":"n1","anchor":{"x":3}},"to":{"nodeId":"gone"}}]}"#).unwrap();
     assert!(out.contains(r#""canvas":{"width":120,"height":520"#), "{out}");

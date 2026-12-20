@@ -32,6 +32,7 @@ import { THEME_PREFERENCES, type ThemePreference, type UserTemplateInfo } from "
 import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
 import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
+import { onSettingsSections, paintSettingsSection, settingsSectionOf, settingsSections } from "./plugins/settingssections";
 import { allCommands } from "./commands";
 import { changeSettings, setInterfaceSize, settings } from "./settings";
 import { paintExport } from "./exportsettings";
@@ -53,9 +54,11 @@ import { file, rpc } from "./state";
 
 /** The sections, in the order of the side list (the palette offers each one too). */
 export const SECTIONS = ["General", "Appearance", "Personalization", "Templates", "Files", "Export", "Plugins", "Keyboard"] as const;
-type Section = (typeof SECTIONS)[number];
+type BuiltinSection = (typeof SECTIONS)[number];
+/** A built-in section, or a plugin's own ("plugin:<id>", plugins/settingssections.ts). */
+export type Section = BuiltinSection | `plugin:${string}`;
 
-const SECTION_ICON: Record<Section, string> = {
+const SECTION_ICON: Record<BuiltinSection, string> = {
   General: "lucide:sliders-horizontal",
   Appearance: "lucide:palette",
   Personalization: "lucide:paintbrush",
@@ -583,7 +586,19 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
           count ? h("span.chip.chip--quiet", { text: `${count} command${count === 1 ? "" : "s"}` }) : null,
         ),
         h("div.set__item-desc", { text: record.error ? `Failed: ${record.error}` : plugin?.description ?? "" }),
+        // What went wrong while it ran (a block that would not draw, a key already taken), newest first.
+        record.problems.length
+          ? h(
+              "details.set__problems",
+              {},
+              h("summary", { text: `${record.problems.length} problem${record.problems.length === 1 ? "" : "s"}` }),
+              h("ul", {}, ...record.problems.slice().reverse().map((problem) => h("li", { text: problem }))),
+            )
+          : null,
       ),
+      record.active && settingsSectionOf(record.id)
+        ? h("button.btn.btn--small.btn--quiet", { text: "Settings", "aria-label": `Settings of ${plugin?.name ?? record.id}`, onClick: () => openSettings(`plugin:${record.id}`) })
+        : null,
       toggle(record.active, (on) => void setPluginEnabled(record.id, on).then(repaint), `Turn ${plugin?.name ?? record.id} on or off`),
     );
     rows.push({ el, words: `${plugin?.name ?? ""} ${record.id} ${plugin?.description ?? ""}`.toLowerCase() });
@@ -633,6 +648,7 @@ function paintKeyboard(body: HTMLElement, close: () => void): void {
  * ------------------------------------------------------------------ */
 
 let lastSection: Section = "General";
+let stopWatching: (() => void) | null = null;
 let page: HTMLElement | null = null;
 
 export function settingsOpen(): boolean {
@@ -647,6 +663,8 @@ export function closeSettings(): void {
   if (!page) return;
   page.remove();
   page = null;
+  stopWatching?.();
+  stopWatching = null;
   document.removeEventListener("keydown", onKey, true);
   document.body.classList.remove("settings-open");
   hooks.changed?.();
@@ -698,7 +716,15 @@ export function openSettings(section: Section = lastSection): void {
   const paintSection = () => {
     clear(nav);
     clear(body);
-    for (const entry of SECTIONS) {
+    // A plugin's section that went away (the plugin turned off): back to Plugins.
+    if (lastSection.startsWith("plugin:") && !settingsSectionOf(lastSection.slice(7))) lastSection = "Plugins";
+    const plugged = settingsSections();
+    const all: { id: Section; label: string; icon: string }[] = [
+      ...SECTIONS.map((entry) => ({ id: entry as Section, label: entry as string, icon: SECTION_ICON[entry] })),
+      ...plugged.map((section) => ({ id: `plugin:${section.pluginId}` as Section, label: section.title, icon: "lucide:puzzle" })),
+    ];
+    for (const [index, { id: entry, label, icon }] of all.entries()) {
+      if (index === SECTIONS.length) nav.appendChild(h("div.set__navhead", { text: "Plugin settings" }));
       const on = entry === lastSection;
       nav.appendChild(
         h(
@@ -713,13 +739,18 @@ export function openSettings(section: Section = lastSection): void {
               paintSection();
             },
           },
-          h("span", { html: iconSvg(SECTION_ICON[entry], 15), "aria-hidden": "true" }),
-          entry,
+          h("span", { html: iconSvg(icon, 15), "aria-hidden": "true" }),
+          label,
         ),
       );
     }
     const inner = h("div.set__inner", {});
     body.appendChild(inner);
+    const own = lastSection.startsWith("plugin:") ? settingsSectionOf(lastSection.slice(7)) : undefined;
+    if (own) {
+      paintSettingsSection(inner, own);
+      return;
+    }
     inner.appendChild(h("button.btn.btn--small.btn--quiet.set__docs", { text: "Docs", title: `How ${lastSection} works, in the documentation`, onClick: () => openDocs(`settings/${lastSection.toLowerCase()}`) }));
     if (lastSection === "General") paintGeneral(inner);
     else if (lastSection === "Appearance") paintAppearance(inner);
@@ -734,12 +765,18 @@ export function openSettings(section: Section = lastSection): void {
   nav.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
-    const at = SECTIONS.indexOf(lastSection);
-    lastSection = SECTIONS[(at + (event.key === "ArrowDown" ? 1 : SECTIONS.length - 1)) % SECTIONS.length]!;
+    const ids: Section[] = [...SECTIONS, ...settingsSections().map((section) => `plugin:${section.pluginId}` as Section)];
+    const at = ids.indexOf(lastSection);
+    lastSection = ids[(at + (event.key === "ArrowDown" ? 1 : ids.length - 1)) % ids.length]!;
     paintSection();
     nav.querySelector<HTMLElement>(".is-on")?.focus();
   });
   paintSection();
+  // A plugin turned on or off while Settings is open: its section comes or goes from the list.
+  stopWatching?.();
+  stopWatching = onSettingsSections(() => {
+    if (page) paintSection();
+  });
   page = h(
     "section#settings-page",
     { role: "region", "aria-label": "Settings" },

@@ -368,7 +368,7 @@ function writeOverrides(): void {
   } catch {
     /* storage blocked: the change holds until the window closes */
   }
-  for (const listener of listeners) listener();
+  notify();
 }
 
 /** Called whenever a binding changes. Returns a function that stops listening. */
@@ -377,8 +377,69 @@ export function onKeymapChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/* ---------- Commands that bring their own key (plugins) ---------- */
+
+/**
+ * Keys given by plugins' commands (`registerCommand({ keys })`): listed,
+ * checked and rebindable like the app's own, answered by running the
+ * command of the same id (commands.ts). Kept apart from KEY_COMMANDS,
+ * whose every entry must name its button (see the top of the file).
+ */
+const extraCommands: KeyCommand[] = [];
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Adds a command with a key of its own. It is not bound (and the reason
+ * is returned) when its key is not a usable accelerator or another
+ * command already answers it: the app's own commands always win.
+ */
+export function registerKeyCommand(command: KeyCommand): { dispose: () => void; problem: string | null } {
+  let problem: string | null = null;
+  const keys = normalizeAccelerator(command.keys);
+  const entry: KeyCommand = { ...command, keys };
+  if (command.keys && !keys) {
+    problem = `“${command.keys}” is not a key this app can bind (write it like "Mod+Alt+K")`;
+    entry.keys = "";
+  } else if (keys && !usableEverywhere(keys)) {
+    problem = `${formatShortcut(keys)} would fire while typing: a key needs Ctrl, Alt or a function key`;
+    entry.keys = "";
+  } else if (keys) {
+    const taken = allKeyCommands().filter((other) => other.id !== command.id && normalizeAccelerator(binding(other.id)) === keys);
+    if (taken.length) {
+      problem = `${formatShortcut(keys)} is already ${taken.map((other) => `“${other.title}”`).join(", ")}: not bound (choose another in Settings › Keyboard)`;
+      entry.keys = "";
+    } else if (desktopTakes(keys)) {
+      problem = `${formatShortcut(keys)} is taken by the desktop before the app sees it`;
+    }
+  }
+  extraCommands.push(entry);
+  notify();
+  return {
+    problem,
+    dispose: () => {
+      const at = extraCommands.indexOf(entry);
+      if (at === -1) return;
+      extraCommands.splice(at, 1);
+      notify();
+    },
+  };
+}
+
+/** Whether `id` is a command that brought its own key (run it as a command). */
+export function isExtraKeyCommand(id: string): boolean {
+  return extraCommands.some((command) => command.id === id);
+}
+
+/** The app's commands and those that brought their own key. */
+export function allKeyCommands(): readonly KeyCommand[] {
+  return extraCommands.length ? [...KEY_COMMANDS, ...extraCommands] : KEY_COMMANDS;
+}
+
 export function keyCommand(id: string): KeyCommand | undefined {
-  return KEY_COMMANDS.find((command) => command.id === id);
+  return KEY_COMMANDS.find((command) => command.id === id) ?? extraCommands.find((command) => command.id === id);
 }
 
 /** A command's accelerator now: the person's own, else the default; "" for none. */
@@ -429,12 +490,12 @@ export function resetBinding(id?: string): void {
 
 /** Every command with its key now. */
 export function currentBindings(): (KeyCommand & { current: string })[] {
-  return KEY_COMMANDS.map((command) => ({ ...command, current: binding(command.id) }));
+  return allKeyCommands().map((command) => ({ ...command, current: binding(command.id) }));
 }
 
 /** The rebindable command the event is the key of, in the "app" scope. */
 export function commandForEvent(event: Parameters<typeof eventChord>[0]): string | null {
-  for (const command of KEY_COMMANDS) {
+  for (const command of allKeyCommands()) {
     if (command.fixed || (command.scope ?? "app") !== "app") continue;
     if (eventMatches(event, binding(command.id))) return command.id;
   }
@@ -480,7 +541,7 @@ export function conflictsWith(id: string, accelerator: string): KeyCommand[] {
   const keys = normalizeAccelerator(accelerator);
   if (!keys) return [];
   const self = keyCommand(id);
-  return KEY_COMMANDS.filter(
+  return allKeyCommands().filter(
     (command) => command.id !== id && normalizeAccelerator(binding(command.id)) === keys && scopesMeet(self?.scope, command.scope),
   );
 }

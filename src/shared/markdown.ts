@@ -25,6 +25,7 @@
  * DOM-free and dependency-free: the Bun process reads vaults with it,
  * the view reads a dropped file with it, and the tests run it.
  */
+import { pluginBlockMarkdown } from "./pluginblocks";
 import { parseThreadsMarkdown, syncAnchors, THREADS_MARKDOWN, threadsMarkdown } from "./comments";
 import { copyBlocks, gatherContents, BLOCK_LABEL, blockSummary, code as codeBlock, divider, heading, image, imageSource, listItem, newPage, paragraph, quote, tableRow } from "./document";
 import { newId } from "./diagram";
@@ -237,6 +238,9 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
     }
     case "code":
       return fenced(block.text, block.language);
+    // A plugin's block: its plugin's Markdown, else its words (shared/pluginblocks.ts).
+    case "plugin":
+      return pluginBlockMarkdown(block);
     case "divider":
       return "---";
     case "image": {

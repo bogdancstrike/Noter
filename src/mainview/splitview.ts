@@ -68,6 +68,7 @@ import {
 } from "../shared/panes";
 import type { DocPage } from "../shared/types";
 import { dragging } from "./dnd";
+import { contextContributions } from "./menuregistry";
 import { clear, h, menu, menuAt, type MenuEntry } from "./dom";
 import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
@@ -615,7 +616,15 @@ function paneMenu(id: string): MenuEntry[] {
     { label: "Layouts…", run: () => openTilingPicker() },
     { separator: true },
     { label: "Close pane", icon: iconSvg("lucide:x", 14), shortcut: keyLabel("pane.close"), run: () => void closeActivePane(id) },
+    // What plugins add to a pane's menu.
+    ...paneContributions(id),
   ];
+}
+
+function paneContributions(id: string): MenuEntry[] {
+  const pane = findPane(sync(), id);
+  const note = pane ? noteById(pane.noteId) : null;
+  return contextContributions("pane", { path: note?.path ?? null, noteId: pane?.noteId ?? "", pageId: pane?.pageId ?? null, blockId: null, block: null, selection: "" });
 }
 
 /* ------------------------------------------------------------------ *
@@ -724,7 +733,7 @@ function payloadNow(): SplitPayload | null {
 
 /** Splitting is about the document: not while Settings, the studio or the planner covers it. */
 function available(): boolean {
-  return !document.body.classList.contains("settings-open") && !document.body.classList.contains("docs-open") && !studioOpen() && !plannerOpen();
+  return !document.body.classList.contains("settings-open") && !document.body.classList.contains("docs-open") && !document.body.classList.contains("view-open") && !studioOpen() && !plannerOpen();
 }
 
 /** The document area's box: all the panes, or `#doc` alone. */

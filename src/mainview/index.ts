@@ -120,7 +120,10 @@ import { startVaultWatch } from "./vaultwatch";
 import "./graphactions";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
-import { registerCommand, registerShellCommands } from "./commands";
+import { registerCommand, registerShellCommands, runCommand } from "./commands";
+import { contextContributions, menuContributions, onMenusChanged, topMenus } from "./menuregistry";
+import { refreshStatus, registerStatusItem, setStatusRefresh, statusItems } from "./statusitems";
+import { setSidebarPanelHost } from "./sidebarpanels";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
 import { startPlugins } from "./plugins/host";
 import { uiIcon } from "./uiicons";
@@ -129,7 +132,7 @@ import { openFindInNotes } from "./findinnotes";
 import { canUndoReplace, undoLastReplace } from "./replaceacross";
 import { registerReplaceActions } from "./replaceactions";
 import { attachHoverPreview } from "./hoverpreview";
-import { KEY_COMMANDS, commandForEvent, formatShortcut, keyLabel, normalizeAccelerator, onKeymapChange, withKey } from "./keymap";
+import { allKeyCommands, commandForEvent, isExtraKeyCommand, formatShortcut, keyLabel, normalizeAccelerator, onKeymapChange, withKey } from "./keymap";
 import { SURFACE_KEYS } from "./surfacekeys";
 import { startupRequest } from "./rpcretry";
 
@@ -708,6 +711,8 @@ function tabMenuEntries(id: string, path: string | null): MenuEntry[] {
         for (const note of notes.slice(at + 1)) if (!(await tabs.close(note.id))) return;
       },
     },
+    // What plugins add to a tab's menu.
+    ...contextContributions("tab", { path, noteId: id, pageId: notes[at]?.pageId ?? null, blockId: null, block: null, selection: "" }),
   ];
 }
 
@@ -850,12 +855,15 @@ function paintChrome(): void {
   clear(titlebar);
 
   const menuBar = h("div.tb__menu", {});
+  // Each menu ends with what plugins added to it; their own menus follow View (menuregistry.ts).
+  const withAdded = (id: string, entries: () => MenuEntry[]) => () => [...entries(), ...menuContributions(id)];
   const menus: [string, () => MenuEntry[]][] = [
-    ["File", fileEntries],
-    ["Edit", editEntries],
-    ["Insert", insertEntries],
-    ["Project", projectEntries],
-    ["View", viewEntries],
+    ["File", withAdded("file", fileEntries)],
+    ["Edit", withAdded("edit", editEntries)],
+    ["Insert", withAdded("insert", insertEntries)],
+    ["Project", withAdded("project", projectEntries)],
+    ["View", withAdded("view", viewEntries)],
+    ...topMenus().map((menu): [string, () => MenuEntry[]] => [menu.title, menu.entries]),
   ];
   const toggleDocs = () => docsOpen() ? closeDocs() : openDocs();
   const toggleSettings = () => settingsOpen() ? closeSettings() : openSettings();
@@ -968,20 +976,44 @@ function paintChrome(): void {
 
 function paintStatus(): void {
   clear(statusbar);
-  const words = docWordCount(state.doc);
+  const shown = statusItems();
+  const item = (entry: (typeof shown)[number]) =>
+    entry.run
+      ? h("button.status__item.status__item--button", { type: "button", text: entry.text, title: entry.title, dataset: { status: entry.id }, onClick: () => void entry.run!() })
+      : h("span.status__item", { text: entry.text, title: entry.title, dataset: { status: entry.id }, class: entry.id === "core.counts" ? "status__hint" : "" });
   statusbar.append(
     h("span.status__file", { text: state.path ?? "Not saved yet" }),
+    ...shown.filter((entry) => entry.align === "left").map(item),
     h("span.status__spacer"),
-    h("span.status__hint", {
-      text: plannerOpen()
-        ? "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents"
-        : studioOpen()
-        ? "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans"
-        : `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams` +
-          (countBlocks(state.doc, "project") ? ` · ${countBlocks(state.doc, "project")} plan${countBlocks(state.doc, "project") === 1 ? "" : "s"}` : ""),
-    }),
+    ...shown.filter((entry) => entry.align === "right").map(item),
   );
 }
+
+setStatusRefresh(() => {
+  if (statusbar) paintStatus();
+});
+
+/**
+ * The bar's own counts (or the planner's and the studio's hint), as an
+ * item of the status bar like the ones plugins add: last, at the right.
+ */
+registerStatusItem({
+  id: "core.counts",
+  order: 1000,
+  text: () => {
+    if (plannerOpen()) return "Drag a bar to move it · its right end to stretch it · its dot onto another bar to link them · Insert adds · Alt Shift \u2192 indents";
+    if (studioOpen()) return "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans";
+    const words = docWordCount(state.doc);
+    const plans = countBlocks(state.doc, "project");
+    return (
+      `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams` +
+      (plans ? ` · ${plans} plan${plans === 1 ? "" : "s"}` : "")
+    );
+  },
+});
+
+// A plugin's menu coming or going: the bar is drawn again with it.
+onMenusChanged(() => paint("chrome"));
 
 /* ------------------------------------------------------------------ *
  * Sidebar: the explorer (vaultview.ts): vault folders › notes › pages
@@ -996,8 +1028,11 @@ function paintSidebar(): void {
   }
   clear(sidebar);
   const body = h("div.side__body");
+  // Plugins' panels, under the explorer (sidebarpanels.ts).
+  const panels = h("div.side__panels");
   sidebar.append(
     body,
+    panels,
     // Shown only while the sidebar is hidden (CSS): a slim strip where it
     // was, with the way back to it.
     h(
@@ -1012,6 +1047,7 @@ function paintSidebar(): void {
     ),
   );
   paintVault(body);
+  setSidebarPanelHost(panels);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1619,7 +1655,7 @@ type SheetGroup = { group: string; rows: SheetRow[]; planner?: boolean };
 /** The keymap's commands, grouped, with the keys they have now (rebound ones included). */
 function keymapGroups(): SheetGroup[] {
   const groups = new Map<string, SheetRow[]>();
-  for (const command of KEY_COMMANDS) {
+  for (const command of allKeyCommands()) {
     const keys = keyLabel(command.id);
     if (!keys) continue;
     if (!groups.has(command.group)) groups.set(command.group, []);
@@ -1982,6 +2018,12 @@ function runBoundKey(event: KeyboardEvent, early: boolean): boolean {
   const id = commandForEvent(event);
   if (!id || EARLY_KEYS.has(id) !== early) return false;
   const action = KEY_ACTIONS[id];
+  // A plugin's command with a key of its own: run as the command (commands.ts).
+  if (!action && !early && isExtraKeyCommand(id)) {
+    event.preventDefault();
+    void runCommand(id);
+    return true;
+  }
   if (!action || action(typing()) === false) return false;
   event.preventDefault();
   if (early) event.stopPropagation();

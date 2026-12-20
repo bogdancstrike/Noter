@@ -1,3 +1,4 @@
+import { jsonValue } from "./pluginblocks";
 import { documentMarkup, pageMarkup } from "./blocks";
 import { normalizeBase } from "./bases";
 import { normalizeBoard, normalizeComments } from "./kanban";
@@ -103,9 +104,14 @@ export const DOC_SCRIPT_ID = "noter-document";
 
 const GENERATOR = "Noter 0.2";
 
+/** Leaves out what only travels to the back end with a save: a plugin block's printed look (types.ts `PluginBlock`). */
+function withoutPrinted(this: unknown, key: string, value: unknown): unknown {
+  return key === "printed" && (this as { kind?: unknown } | null)?.kind === "plugin" ? undefined : value;
+}
+
 function embed(doc: NoterDoc): string {
   // `<` is escaped so nothing in the document text can close the tag.
-  return JSON.stringify(doc).replace(/</g, "\\u003c");
+  return JSON.stringify(doc, withoutPrinted).replace(/</g, "\\u003c");
 }
 
 const PAGE_SIZE_CSS: Record<PageSize, string> = {
@@ -1363,6 +1369,10 @@ function normalizeBlock(raw: unknown): Block | null {
         mode: oneOf(block.mode, GRAPH_MODES, "links"),
         caption: str(block.caption),
       };
+    // A plugin's block is kept whole, plugin or no plugin: its data is the
+    // plugin's business (shared/pluginblocks.ts). The Rust reader does the same.
+    case "plugin":
+      return { kind: "plugin", id, type: str(block.type), data: jsonValue(block.data ?? null), text: str(block.text) };
     default:
       return null;
   }
@@ -1497,7 +1507,7 @@ export function toSvg(doc: NoterDoc, blockId?: string): string {
 }
 
 export function toJson(doc: NoterDoc): string {
-  return JSON.stringify(doc, null, 2);
+  return JSON.stringify(doc, withoutPrinted, 2);
 }
 
 export function isNoterFile(name: string): boolean {

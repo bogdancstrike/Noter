@@ -1114,6 +1114,14 @@ class DocxWriter {
       case "graph":
         this.pendingBookmarks.push(block.id);
         return this.figure(block.id, graphSvg(this.doc, block.pageIds, block.mode, { title: block.caption }), block.caption, section);
+      // A plugin's block: its words (the plugin's own look needs the plugin, which is not here).
+      case "plugin":
+        return block.text
+          .split(/\n{2,}/)
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => this.p(textRun(part, {})))
+          .join("");
       // A board: each column in bold, its cards as bullets (✓ once done).
       case "board":
         return (

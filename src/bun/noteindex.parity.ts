@@ -146,7 +146,7 @@ export class RandomIndexDocs {
 
   block(blockIds: string[], pageIds: string[]): Record<string, unknown> {
     const id = this.chance(0.9) ? this.pick(blockIds) : this.pick(["", "dup"]);
-    const r = this.int(17);
+    const r = this.int(18);
     switch (r) {
       case 0:
         return { kind: "heading", id, level: this.pick([1, 2, 3, 4]), html: this.rich() };
@@ -215,6 +215,8 @@ export class RandomIndexDocs {
         return { kind: "base", id, caption: this.words() };
       case 15:
         return { kind: "graph", id, pageIds: pageIds.slice(0, 2), caption: this.words() };
+      case 16:
+        return { kind: "plugin", id, type: "callout.callout", data: { tone: "tip", body: this.rich(), title: this.words() }, text: this.words() };
       default:
         return { kind: "paragraph", id, html: this.rich() };
     }

@@ -747,7 +747,8 @@ export type BlockKind =
   | "base"
   | "canvas"
   | "graph"
-  | "board";
+  | "board"
+  | "plugin";
 
 export interface HeadingBlock {
   kind: "heading";
@@ -1348,7 +1349,36 @@ export type Block =
   | BaseBlock
   | CanvasBlock
   | GraphBlock
-  | BoardBlock;
+  | BoardBlock
+  | PluginBlock;
+
+/** A JSON value, as `JSON.parse` gives it. */
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+/**
+ * A block a plugin provides (docs/PLUGINS.md, Blocks). Noter keeps it
+ * whole whether or not the plugin is there: `data` is the plugin's own
+ * JSON, never read by Noter, and `text` is the block's words as the
+ * plugin last wrote them, which search, the index, word counts and the
+ * fallbacks of every export use. Without its plugin (turned off, not
+ * installed, a note from someone else's machine) the block shows as a
+ * placeholder and is saved exactly as it was read.
+ */
+export interface PluginBlock {
+  kind: "plugin";
+  id: string;
+  /** "<plugin id>.<block id>", e.g. "callout.callout". */
+  type: string;
+  data: JsonValue;
+  text: string;
+  /**
+   * Only on the copy the view hands over for saving and export: the
+   * block as its plugin prints it, for the back end, which has no
+   * plugins. Never read from a file (the reader drops it) nor written
+   * into the note's data.
+   */
+  printed?: string;
+}
 
 /** A picture dropped on a canvas, as Excalidraw keeps it (`BinaryFileData`). */
 export interface CanvasFile {

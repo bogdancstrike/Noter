@@ -3089,3 +3089,179 @@ details[open] > summary.links__head::before {
 .native-frame .tb__win {
   display: none;
 }
+
+/* ------------------------------------------------------------------
+   Plugins: their blocks, views, sidebar panels and status items
+   (mainview/plugins/blocks.ts, views.ts, sidebarpanels.ts, statusitems.ts)
+   ------------------------------------------------------------------ */
+
+.pblock {
+  min-height: 1.6em;
+}
+
+.pblock--missing {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  color: var(--text-dim);
+  background: var(--panel);
+}
+
+.pblock__missing-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.pblock__missing-head span:first-child {
+  display: flex;
+}
+
+.pblock__missing-text {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.pblock__broken {
+  border: 1px solid var(--danger, #d14343);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  color: var(--danger, #d14343);
+  font-size: 13px;
+}
+
+/* A view over the document area, in Settings' place (views.ts). */
+body.view-open #doc,
+body.view-open #panes {
+  display: none;
+}
+
+body.settings-open .view-panel,
+body.docs-open .view-panel {
+  display: none;
+}
+
+.view-panel {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--panel);
+}
+
+.view__body {
+  overflow: auto;
+  min-height: 0;
+  padding: 16px 24px 40px;
+  outline: none;
+}
+
+/* A view kept as a page: the view edge to edge, in the sheet's place. */
+#doc:has(> .blk > .blk__body > .view-page),
+#doc:has(> .view-page) {
+  padding: 0;
+}
+
+.pblock.view-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100%;
+  background: var(--panel);
+}
+
+.set__navhead {
+  margin: 14px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.set__problems {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger, #d14343);
+}
+
+.set__problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.set__number {
+  width: 96px;
+}
+
+/* Sidebar panels under the explorer. */
+.side__panels {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+
+.side-panel + .side-panel {
+  border-top: 1px solid var(--line);
+}
+
+.side-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+
+.side-panel__head:hover {
+  color: var(--text);
+}
+
+.side-panel__chevron,
+.side-panel__icon {
+  display: flex;
+}
+
+.side-panel__body {
+  padding: 0 10px 8px;
+  font-size: 13px;
+}
+
+.side-panel__error {
+  color: var(--danger, #d14343);
+  font-size: 12px;
+}
+
+.status__item {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: 12px;
+}
+
+.status__item--button {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.status__item--button:hover {
+  background: var(--accent-dim);
+}

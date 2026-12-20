@@ -13,7 +13,7 @@
  */
 import { h } from "./dom";
 import {
-  KEY_COMMANDS,
+  allKeyCommands,
   binding,
   chordToAccelerator,
   conflictsWith,
@@ -75,7 +75,7 @@ function content(hooks: KeyboardSettingsHooks, query: string, setQuery: (text: s
   const paintList = () => {
     const words = query.toLowerCase().replace(/\+/g, " ").split(/\s+/).filter(Boolean);
     const groups = new Map<string, KeyCommand[]>();
-    for (const command of KEY_COMMANDS) {
+    for (const command of allKeyCommands()) {
       const hay = `${command.title} ${command.group} ${formatShortcut(binding(command.id))} ${binding(command.id)}`.toLowerCase();
       if (!words.every((word) => hay.includes(word))) continue;
       if (!groups.has(command.group)) groups.set(command.group, []);
@@ -99,7 +99,7 @@ function content(hooks: KeyboardSettingsHooks, query: string, setQuery: (text: s
     paintList();
   });
   paintList();
-  const anyRebound = KEY_COMMANDS.some((command) => isRebound(command.id));
+  const anyRebound = allKeyCommands().some((command) => isRebound(command.id));
   return [
     h("h2.set__title", { text: "Keyboard" }),
     h("p.set__note", {
