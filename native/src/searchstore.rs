@@ -148,6 +148,15 @@ fn take_utf16<'a>(text: &'a str, at: &mut usize, count: u32) -> Option<&'a str> 
     Some(&text[start..end])
 }
 
+/// Whether `text` has a character the `regex` crate's Unicode tables do not know (they can be
+/// a version older than JavaScript's: Unicode 16 against 17). Its classes and case folding
+/// would not see such a character as JavaScript does, so a note holding one is searched in
+/// script, and so is a query with one.
+pub fn has_unassigned(text: &str) -> bool {
+    static UNASSIGNED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    !text.is_ascii() && UNASSIGNED.get_or_init(|| regex::Regex::new(r"\p{Cn}").expect("the class compiles")).is_match(text)
+}
+
 fn utf16_len(text: &str) -> u32 {
     text.chars().map(|ch| ch.len_utf16() as u32).sum()
 }
@@ -379,7 +388,7 @@ impl SearchStore {
             let kind = self.kind(kind_name);
             builder.push(page, block, kind, text);
         }
-        if at != strings.len() || builder.text.len() > u32::MAX as usize / 2 || builder.ids.len() > u32::MAX as usize / 2 {
+        if at != strings.len() || builder.text.len() > u32::MAX as usize / 2 || builder.ids.len() > u32::MAX as usize / 2 || has_unassigned(&builder.text) {
             return None;
         }
         Some(builder.finish())
@@ -396,6 +405,9 @@ impl SearchStore {
 
     /// `search` on byte offsets (the tests): for each hit, the slot's place, unit, matches and first match.
     pub fn find(&self, query: &str, case_sensitive: bool, whole_word: bool, regex: bool, slots: &[u32], scopes: Option<&[Option<Vec<String>>]>, keep: usize) -> Option<(u64, Vec<(u32, u32, u32, u32, u32)>)> {
+        if has_unassigned(query) {
+            return None;
+        }
         let matcher = Matcher::new(query, case_sensitive, whole_word, regex)?;
         let words = Words::of(query, regex, whole_word);
         let plain = Plain::of(query, case_sensitive, whole_word, regex);
@@ -454,7 +466,7 @@ impl SearchStore {
         let mut slots = Vec::with_capacity(read.len());
         for note in read {
             match note {
-                Some((json, page_id, units)) => {
+                Some((json, page_id, units)) if !units.iter().any(|unit| has_unassigned(&unit.text)) => {
                     let mut builder = NoteBuilder::new();
                     for unit in &units {
                         let kind = self.kind(&unit.kind);
@@ -463,7 +475,7 @@ impl SearchStore {
                     notes.push(json);
                     slots.push(self.add(builder.finish()));
                 }
-                None => {
+                _ => {
                     notes.push(String::new());
                     slots.push(NO_SLOT);
                 }
@@ -568,7 +580,7 @@ impl SearchStore {
     /// Whether a query is one `search` runs (else the script must).
     #[napi]
     pub fn supports(&self, query: String, case_sensitive: bool, whole_word: bool, regex: bool) -> bool {
-        Matcher::new(&query, case_sensitive, whole_word, regex).is_some()
+        !has_unassigned(&query) && Matcher::new(&query, case_sensitive, whole_word, regex).is_some()
     }
 
     /// Writes the units of the notes in `slots`, in order, to `path` (through a temporary file

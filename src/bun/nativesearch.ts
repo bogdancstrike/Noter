@@ -113,7 +113,7 @@ export class NativeSearch {
 
   /** Whether `search` runs this query (else the script must). */
   supports(text: string, options: SearchOptions): boolean {
-    return text.isWellFormed() && this.raw.supports(text, options.caseSensitive, options.wholeWord, options.regex);
+    return text.isWellFormed() && this.raw.supports(text, !!options.caseSensitive, !!options.wholeWord, !!options.regex);
   }
 
   /**
@@ -123,6 +123,8 @@ export class NativeSearch {
    */
   search(text: string, options: SearchOptions, slots: Uint32Array, keep: number, scopes?: (readonly string[] | null)[] | null): NativeFound | null {
     if (!text.isWellFormed()) return null;
+    // Whole hits: up to the first whole number at or past `keep` (as `query` keeps hits while fewer than its limit).
+    keep = Number.isNaN(keep) ? 0 : Math.min(0xffffffff, Math.max(0, Math.ceil(keep)));
     let scopeAt: Uint32Array | null = null;
     let scopePages: string[] | null = null;
     if (scopes?.some((scope) => scope)) {
@@ -134,7 +136,8 @@ export class NativeSearch {
         scopeAt[i + 1] = scopePages.length;
       }
     }
-    const raw = this.raw.search(text, options.caseSensitive, options.wholeWord, options.regex, slots, keep, scopeAt, scopePages);
+    // (Options from a request may leave one out: off, as `query` reads it.)
+    const raw = this.raw.search(text, !!options.caseSensitive, !!options.wholeWord, !!options.regex, slots, keep, scopeAt, scopePages);
     if (!raw) return null;
     const hits: NativeHit[] = [];
     for (let i = 0; i < raw.windows.length; i += 1) {

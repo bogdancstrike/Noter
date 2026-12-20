@@ -155,6 +155,11 @@ impl<'a> Translator<'a> {
         if !self.case_sensitive && !FOLD_SAFE.contains(&name.as_str()) {
             return None;
         }
+        // Without case JavaScript folds `\P{…}`'s own set (U+0345, not a letter, folds to ι, so `\P{L}`
+        // takes ι too), the `regex` crate negates the folded class: alike only for sets no folding leaves.
+        if negated && !self.case_sensitive && name.starts_with('L') {
+            return None;
+        }
         Some(format!("\\{}{{{}}}", if negated { 'P' } else { 'p' }, name))
     }
 

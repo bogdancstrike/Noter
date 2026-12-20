@@ -190,3 +190,27 @@ fn plain_ascii_text_is_found_as_the_matcher_finds_it() {
     assert!(Plain::of("é", false, false, false).is_none());
     assert!(Plain::of("a", false, false, true).is_none());
 }
+
+#[test]
+fn characters_newer_than_the_regex_tables_are_left_to_the_script() {
+    // U+A7CE (Unicode 17) is unknown to the tables; JavaScript knows it as a letter with a lower case.
+    let new = "\u{A7CE}";
+    assert!(has_unassigned(new));
+    assert!(!has_unassigned("plain ASCII"));
+    assert!(!has_unassigned("日本語 😀 é"));
+    let mut store = SearchStore::new();
+    let strings = format!("pt{new}");
+    assert_eq!(store.put_units(&[("p", None, "t", "x")]), 0);
+    assert!(store.parse(&strings, &[1, NO_BLOCK, 1, 1]).is_none());
+    assert!(!store.supports(new.to_owned(), false, false, false));
+    assert!(store.find(new, false, false, false, &[0], None, 10).is_none());
+}
+
+#[test]
+fn negated_letter_classes_without_case_are_left_to_the_script() {
+    use crate::replace::translate_js;
+    assert!(translate_js(r"\P{L}", false).is_none());
+    assert!(translate_js(r"\P{Lu}", false).is_none());
+    assert!(translate_js(r"\P{L}", true).is_some());
+    assert!(translate_js(r"\P{N}", false).is_some());
+}

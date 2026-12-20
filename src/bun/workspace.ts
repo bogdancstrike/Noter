@@ -39,6 +39,7 @@ import {
   outlineOf,
   query,
   rowsOf,
+  SCRIPT_TABLE,
   setWordTable,
   wordTable,
   type LibrarySearchResult,
@@ -483,7 +484,8 @@ export class WorkspaceStore {
   private adopt(read: ReadRecord, index?: SearchIndex): FileRecord {
     const slot = this.native ? this.native.put(read.units) : -1;
     if (slot < 0) {
-      this.indexes.set(read, index ?? buildIndex(read.units));
+      // Kept in script beside the native search (text it cannot hold alike): indexed in script's own table too.
+      this.indexes.set(read, index ?? buildIndex(read.units, this.native ? SCRIPT_TABLE : undefined));
       return read;
     }
     return this.nativeRecord(read, slot);
@@ -701,7 +703,7 @@ export class WorkspaceStore {
     if ("error" in matcher) return { ...result, fileCount: 1, error: matcher.error };
     result.fileCount = chosen.length;
     if (!text) return result;
-    const native = this.native && Number.isFinite(limit) && this.native.supports(text, options) ? this.native : null;
+    const native = this.native && !Number.isNaN(limit) && this.native.supports(text, options) ? this.native : null;
     const room = () => Math.max(0, limit - result.rows.length);
     let at = 0;
     while (at < chosen.length) {
@@ -716,8 +718,7 @@ export class WorkspaceStore {
           run.push(chosen[at]!);
           slots.push(next);
         }
-        const keep = Math.min(0xffffffff, Math.ceil(room()));
-        const found = native.search(text, options, Uint32Array.from(slots), keep, inScope ? run.map((item) => [...item.pageIds!]) : null);
+        const found = native.search(text, options, Uint32Array.from(slots), room(), inScope ? run.map((item) => [...item.pageIds!]) : null);
         if (!found) throw new Error("the native search declined a query it supports");
         result.matchCount += found.matchCount;
         let from = 0;
@@ -742,13 +743,18 @@ export class WorkspaceStore {
     return result;
   }
 
-  /** A record's search index for `query` in script (built now for units the native search holds: a regular expression needs none). */
+  /**
+   * A record's search index for `query` in script. For units the native
+   * search holds it is built now (a regular expression needs none), in
+   * script's own word table: the query is one the native side would not
+   * read alike, and the native table cuts words with the same tables.
+   */
   private indexOf(record: FileRecord, options: SearchOptions): SearchIndex {
     const known = this.indexes.get(record);
     if (known) return known;
     const units = record.units;
-    if (options.regex) return { units, table: wordTable(), words: new Uint32Array(0), starts: new Uint32Array(1), postings: new Uint32Array(0) };
-    return buildIndex(units);
+    if (options.regex) return { units, table: SCRIPT_TABLE, words: new Uint32Array(0), starts: new Uint32Array(1), postings: new Uint32Array(0) };
+    return buildIndex(units, SCRIPT_TABLE);
   }
 
   /**
