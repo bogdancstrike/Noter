@@ -262,6 +262,8 @@ impl Relations {
 /// to read page p's body texts (`body(p, found)`, only for the pages a title of several words may be in).
 pub fn relations(terms: &[Option<&PageTerms>], titles: &[&str], vocab: &Vocab, body: &(dyn Fn(usize, &mut dyn FnMut(&str)) + Sync), linked: (&[u32], &[u32])) -> Relations {
     let n = terms.len();
+    let timing = std::env::var("NOTER_NATIVE_TIMING").is_ok();
+    let t0 = std::time::Instant::now();
     let is_linked: HashSet<u64> = linked.0.iter().zip(linked.1.iter()).map(|(&a, &b)| pair_key(a, b)).collect();
 
     let merged: Vec<Vec<(u32, u32)>> = terms.par_iter().map(|page| page.map_or_else(Vec::new, |page| merge(&page.body, &page.title))).collect();
@@ -295,6 +297,9 @@ pub fn relations(terms: &[Option<&PageTerms>], titles: &[&str], vocab: &Vocab, b
         })
         .collect();
     drop(merged);
+    if timing {
+        eprintln!("kbtext: vectors {:?}", t0.elapsed());
+    }
 
     // The inverted index of key terms.
     let mut post: HashMap<u32, Vec<(u32, u32)>> = HashMap::default();
@@ -346,6 +351,9 @@ pub fn relations(terms: &[Option<&PageTerms>], titles: &[&str], vocab: &Vocab, b
         })
         .collect();
 
+    if timing {
+        eprintln!("kbtext: related {:?}", t0.elapsed());
+    }
     let mut r = Relations { vec_at: Vec::with_capacity(n + 1), ..Relations::default() };
     r.vec_at.push(0);
     for vector in &vectors {
@@ -445,6 +453,9 @@ pub fn relations(terms: &[Option<&PageTerms>], titles: &[&str], vocab: &Vocab, b
             out
         })
         .collect();
+    if timing {
+        eprintln!("kbtext: mentions {:?}", t0.elapsed());
+    }
     for (p, row) in found.into_iter().enumerate() {
         for (q, c) in row {
             r.men_from.push(p as u32);
@@ -557,25 +568,28 @@ impl SearchStore {
         let mut missing: Vec<u32> = slots.iter().copied().filter(|&slot| slot != NO_SLOT && !content.notes.contains_key(&slot) && live(slot).is_some()).collect();
         missing.sort_unstable();
         missing.dedup();
-        let counted: Vec<Vec<(HashMap<String, u32>, HashMap<String, u32>)>> = missing
-            .par_iter()
-            .map(|&slot| {
-                let note = live(slot).expect("a live note");
-                let mut pages: Vec<(HashMap<String, u32>, HashMap<String, u32>)> = (0..note.page_count()).map(|_| Default::default()).collect();
-                let mut scratch = Vec::new();
-                note.each_unit(|page, kind, text| {
-                    if Some(kind) == comment_kind {
-                        return;
-                    }
-                    let (body, title) = &mut pages[page as usize];
-                    count_terms(text, &mut scratch, if Some(kind) == title_kind { title } else { body });
-                });
-                pages
-            })
-            .collect();
-        for (&slot, pages) in missing.iter().zip(counted) {
-            let terms: Vec<PageTerms> = pages.into_iter().map(|(body, title)| PageTerms { body: numbered(body, &mut content.vocab), title: numbered(title, &mut content.vocab) }).collect();
-            content.notes.insert(slot, terms.into_boxed_slice());
+        // A batch at a time: the words of every note at once, as strings, would take far more memory than their ids.
+        for batch in missing.chunks(2048) {
+            let counted: Vec<Vec<(HashMap<String, u32>, HashMap<String, u32>)>> = batch
+                .par_iter()
+                .map(|&slot| {
+                    let note = live(slot).expect("a live note");
+                    let mut pages: Vec<(HashMap<String, u32>, HashMap<String, u32>)> = (0..note.page_count()).map(|_| Default::default()).collect();
+                    let mut scratch = Vec::new();
+                    note.each_unit(|page, kind, text| {
+                        if Some(kind) == comment_kind {
+                            return;
+                        }
+                        let (body, title) = &mut pages[page as usize];
+                        count_terms(text, &mut scratch, if Some(kind) == title_kind { title } else { body });
+                    });
+                    pages
+                })
+                .collect();
+            for (&slot, pages) in batch.iter().zip(counted) {
+                let terms: Vec<PageTerms> = pages.into_iter().map(|(body, title)| PageTerms { body: numbered(body, &mut content.vocab), title: numbered(title, &mut content.vocab) }).collect();
+                content.notes.insert(slot, terms.into_boxed_slice());
+            }
         }
 
         // Each site: its note and page.
