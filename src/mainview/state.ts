@@ -1287,6 +1287,15 @@ export const itemRange = {
     return itemRun?.blockId ?? null;
   },
 
+  /** Where the run started, and its moving end (Shift ↑ ↓ carry it). */
+  anchor(): string | null {
+    return itemRun?.anchor ?? null;
+  },
+
+  head(): string | null {
+    return itemRun?.head ?? null;
+  },
+
   set(blockId: string, anchor: string, head: string): void {
     itemRun = { blockId, anchor, head };
   },

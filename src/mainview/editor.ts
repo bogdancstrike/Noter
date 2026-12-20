@@ -1414,6 +1414,7 @@ function textBlock(block: Block): HTMLElement {
         return;
       }
       if (arrowAcross(event, node, block.id)) return;
+      if (shiftAcross(event, node, block.id)) return;
       if (event.key === "Backspace" && plain && !isEmpty(node) && atStart(node) && joinBackward(block, node)) {
         // Handled: not on to the window's keys, which would delete a block just picked.
         event.preventDefault();
@@ -1779,7 +1780,20 @@ function moveAcross(fromId: string, dir: -1 | 1, x?: number): boolean {
 function onEdgeLine(el: HTMLElement, up: boolean): boolean {
   const selection = window.getSelection();
   if (!selection || !selection.rangeCount || !selection.isCollapsed) return false;
-  const range = selection.getRangeAt(0);
+  return edgeLineAt(el, selection.getRangeAt(0), up);
+}
+
+/** True when the moving end of the selection (where Shift ↑ ↓ carry it from) is on the first or last line of `el`. */
+function focusOnEdgeLine(el: HTMLElement, up: boolean): boolean {
+  const selection = window.getSelection();
+  if (!selection || !selection.focusNode || !el.contains(selection.focusNode)) return false;
+  const range = document.createRange();
+  range.setStart(selection.focusNode, selection.focusOffset);
+  range.collapse(true);
+  return edgeLineAt(el, range, up);
+}
+
+function edgeLineAt(el: HTMLElement, range: Range, up: boolean): boolean {
   const caret = range.getClientRects()[0];
   const box = el.getBoundingClientRect();
   if (!caret || box.height === 0) {
@@ -1824,6 +1838,72 @@ function arrowAcross(event: KeyboardEvent, node: HTMLElement, blockId: string): 
   if (!onEdgeLine(node, up)) return false;
   if (!moveAcross(blockId, up ? -1 : 1, caretX())) return false;
   event.preventDefault();
+  return true;
+}
+
+/**
+ * Shift ↑ ↓ past the first or last line of a block: the selection grows
+ * into whole blocks, this one and the one above or below picked (as a
+ * mouse drag across blocks picks them, and as in Notion). Shift ↑ ↓
+ * again grow or shrink the run (index.ts); Esc or a plain arrow leaves it.
+ * True when it picked.
+ */
+function shiftAcross(event: KeyboardEvent, node: HTMLElement, blockId: string): boolean {
+  if (!isShiftArrow(event)) return false;
+  const up = event.key === "ArrowUp";
+  if (!focusOnEdgeLine(node, up)) return false;
+  if (!pickAcross(blockId, up ? -1 : 1)) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
+function isShiftArrow(event: KeyboardEvent): boolean {
+  return (
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    (event.key === "ArrowUp" || event.key === "ArrowDown")
+  );
+}
+
+/** Picks `blockId` and its neighbour above (-1) or below (1). False at the page's edge, where the field keeps the key. */
+function pickAcross(blockId: string, dir: -1 | 1): boolean {
+  const page = currentPage();
+  const at = page.blocks.findIndex((entry) => entry.id === blockId);
+  const neighbour = at === -1 ? undefined : page.blocks[at + dir];
+  if (!neighbour) return false;
+  settleField();
+  window.getSelection()?.removeAllRanges();
+  if (itemRange.clear()) markItems();
+  blockRange.set(blockId, neighbour.id);
+  host.querySelector<HTMLElement>(`[data-block="${CSS.escape(neighbour.id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  return true;
+}
+
+/**
+ * Shift ↑ ↓ with list items picked: the run grows or shrinks by an item;
+ * past the list's first or last item it becomes whole blocks, the list
+ * and the block beyond it. True when the key was used.
+ */
+export function growItemPick(dir: -1 | 1): boolean {
+  const listId = itemRange.blockId();
+  const anchor = itemRange.anchor();
+  const head = itemRange.head();
+  const model = currentPage().blocks.find((entry) => entry.id === listId);
+  if (!listId || !anchor || !head || !model || model.kind !== "list") return false;
+  const at = model.items.findIndex((item) => item.id === head);
+  const next = model.items[at + dir];
+  if (next) {
+    itemRange.set(listId, anchor, next.id);
+    markItems();
+    host.querySelector<HTMLElement>(`[data-item="${CSS.escape(next.id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+    return true;
+  }
+  pickAcross(listId, dir);
   return true;
 }
 
@@ -2062,6 +2142,26 @@ function listBlock(block: ListBlock): HTMLElement {
               event.preventDefault();
               return;
             }
+          }
+        }
+        if (isShiftArrow(event) && focusOnEdgeLine(node, event.key === "ArrowUp")) {
+          // Shift ↑ ↓ past an item's edge: the items picked, this one and the next; past the list's edge, whole blocks.
+          const dir = event.key === "ArrowUp" ? -1 : 1;
+          const neighbour = block.items[index + dir];
+          if (neighbour) {
+            event.preventDefault();
+            event.stopPropagation();
+            settleField();
+            window.getSelection()?.removeAllRanges();
+            if (blockRange.clear(false)) markPicked();
+            itemRange.set(block.id, item.id, neighbour.id);
+            markItems();
+            return;
+          }
+          if (pickAcross(block.id, dir)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
           }
         }
         if (event.key === "Enter" && !event.shiftKey) {
@@ -2584,6 +2684,17 @@ function codeBlock(block: CodeBlock): HTMLElement {
     // The arrows run on out of the first and last lines, like any text;
     // Backspace in an empty block takes the block away.
     onKey: (event) => {
+      if (isShiftArrow(event)) {
+        // Shift ↑ ↓ from the first or last line: the block and its neighbour picked, as from a line.
+        const view = editor.view;
+        const head = view.state.doc.lineAt(view.state.selection.main.head).number;
+        const up = event.key === "ArrowUp";
+        if ((up ? head === 1 : head === view.state.doc.lines) && pickAcross(block.id, up ? -1 : 1)) {
+          event.preventDefault();
+          return true;
+        }
+        return false;
+      }
       if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
       const view = editor.view;
       const range = view.state.selection.main;

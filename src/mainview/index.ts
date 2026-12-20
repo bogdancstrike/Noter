@@ -40,7 +40,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, closeMenu, field, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
-import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
+import { blockPickerMenuEntries, deleteBlockByKey, focusBlock, growItemPick, historyKey, mountEditor, moveBlockByKey, openBlockPicker, paintDoc, pickedKey } from "./editor";
 import { commentsViewEntries } from "./commentsview";
 import { mountDnd, startDrag } from "./dnd";
 import { mountInspector, paintInspector } from "./inspector";
@@ -2079,6 +2079,11 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       itemRange.clear();
       paint("doc");
+      return;
+    }
+    if (event.shiftKey && !mod && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      growItemPick(event.key === "ArrowUp" ? -1 : 1);
       return;
     }
   }

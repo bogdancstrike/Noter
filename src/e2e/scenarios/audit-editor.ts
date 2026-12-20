@@ -409,20 +409,32 @@ scenario("Audit: ← at the start of a line goes to the end of the line above, �
  * Selecting across blocks
  * ------------------------------------------------------------------ */
 
-scenario("Audit: Shift ↓ from one line into the next, then typing, replaces the words across both", async (t) => {
-  await lines(t, "alpha one", "beta two", "gamma");
+scenario("Audit: Shift ↓ past a line's end picks it and the next as blocks; again grows, Shift ↑ shrinks; Delete removes them", async (t) => {
+  await lines(t, "alpha one", "beta two", "gamma", "delta");
   await caretAt(t, 0, 6);
   await t.key("shift+Down");
-  await sleep(150);
-  t.log(`selection: ${JSON.stringify(getSelection()?.toString())}, picked ${picked().length}`);
-  await t.type("X");
-  await sleep(300);
-  t.log(`after typing: [${describe()}]`);
-  // Either the words are replaced across the lines (a text editor), or the
-  // lines are picked as blocks and the key does nothing harmful; never are
-  // words lost from the line that was not selected.
-  t.expect(texts().at(-1) === "gamma", `the third line is untouched (have [${describe()}])`);
-  t.expect(texts().join("").includes("alpha"), `the words before the selection stay (have [${describe()}])`);
+  await t.waitFor(() => picked().length === 2 || null, 2000, `two blocks picked (have ${picked().length}, selection ${JSON.stringify(getSelection()?.toString())})`);
+  t.expect(!focusInText(), "the words are let go: the blocks are the selection");
+  await t.key("shift+Down");
+  await t.waitFor(() => picked().length === 3 || null, 2000, `three picked (have ${picked().length})`);
+  await t.key("shift+Up");
+  await t.waitFor(() => picked().length === 2 || null, 2000, `back to two (have ${picked().length})`);
+  await t.key("Delete");
+  await expectTexts(t, ["gamma", "delta"], "the two picked lines removed");
+  await t.key("ctrl+z");
+  await expectTexts(t, ["alpha one", "beta two", "gamma", "delta"], "Ctrl Z brings them back");
+});
+
+scenario("Audit: Shift ↑ from a line's first line picks it and the line above; Esc lets go and nothing is lost", async (t) => {
+  await lines(t, "one", "two", "three");
+  await caretAt(t, 2, 2);
+  await t.key("shift+Up");
+  await t.waitFor(() => picked().length === 2 || null, 2000, `two picked (have ${picked().length})`);
+  await t.key("shift+Up");
+  await t.waitFor(() => picked().length === 3 || null, 2000, `three picked (have ${picked().length})`);
+  await t.key("Escape");
+  await t.waitFor(() => picked().length === 0 || null, 2000, `none picked after Esc (have ${picked().length})`);
+  await expectTexts(t, ["one", "two", "three"], "every line kept");
 });
 
 scenario("Audit: Ctrl A in a line selects its words; a second Ctrl A picks every block; Delete clears the page", async (t) => {
