@@ -167,6 +167,34 @@ export function nativeRecord(json: string, path: string, mtime: number, size: nu
   return { path, mtime, size, outline: read.outline, units: read.units, entry };
 }
 
+/*
+ * The store keeps an entry for every page of the vault (500,000 at 100,000
+ * notes), and most of a page's lists are empty: one shared, frozen empty
+ * list, record and thread count stand in for them all. Entries are
+ * replaced, never edited, once kept (bun/kbnative.ts relies on it too).
+ */
+const NO_ITEMS: never[] = Object.freeze([]) as never[];
+const NO_PROPERTIES: Record<string, never> = Object.freeze({});
+const NO_THREADS = Object.freeze({ open: 0, resolved: 0 });
+const LIST_KEYS = ["trail", "tags", "headings", "blockIds", "links", "mentions", "embeds", "features"] as const;
+
+/** Shares the empty lists of a kept entry's pages (see above); the entry itself. */
+export function compactEntry(entry: NoteEntry): NoteEntry {
+  for (const page of entry.pages) {
+    for (const key of LIST_KEYS) if (page[key].length === 0 && page[key] !== NO_ITEMS) page[key] = NO_ITEMS;
+    if (page.properties !== NO_PROPERTIES) {
+      let empty = true;
+      for (const _ in page.properties) {
+        empty = false;
+        break;
+      }
+      if (empty) page.properties = NO_PROPERTIES;
+    }
+    if (page.threads.open === 0 && page.threads.resolved === 0) page.threads = NO_THREADS as PageEntry["threads"];
+  }
+  return entry;
+}
+
 /** A file to (re)read: where it is and what `stat` said. */
 interface Changed {
   path: string;
@@ -546,6 +574,7 @@ export class WorkspaceStore {
   }
 
   private keep(record: FileRecord): void {
+    compactEntry(record.entry);
     const old = this.files.get(record.path);
     if (old && old !== record) this.release(old);
     this.files.set(record.path, record);
@@ -597,7 +626,7 @@ export class WorkspaceStore {
       }
       cached.files.forEach((file, i) => {
         const { units: _units, ...kept } = file;
-        if (isFresh(file)) this.files.set(file.path, this.nativeRecord(kept, slots[i]!));
+        if (isFresh(file)) this.files.set(file.path, this.nativeRecord({ ...kept, entry: compactEntry(kept.entry) }, slots[i]!));
         else this.native!.remove(slots[i]!);
       });
       this.built = null;
@@ -606,7 +635,7 @@ export class WorkspaceStore {
     const fresh = cached.files.filter((file) => isFresh(file) && Array.isArray(file.units));
     const indexes = buildIndexes(fresh.map((file) => file.units!));
     fresh.forEach((file, i) => {
-      const record = { ...file, units: file.units! };
+      const record = { ...file, units: file.units!, entry: compactEntry(file.entry) };
       this.indexes.set(record, indexes[i]!);
       this.files.set(file.path, record);
     });

@@ -8,6 +8,8 @@
  *   bun scripts/bench-index.ts                     2,000 and 20,000 notes
  *   bun scripts/bench-index.ts --notes 5000        one size
  *   bun scripts/bench-index.ts --source <checkout> another checkout's src/
+ *   bun scripts/bench-index.ts --noter             Noter notes (.noter.html, bench-notes.ts's vault) instead of Markdown
+ *   NOTER_NATIVE_NOTE_INDEX=0 bun scripts/bench-index.ts --noter   their entries and units made in TypeScript
  *   NOTER_NATIVE=0 bun scripts/bench-index.ts      without the Rust indexer
  *
  * Each measurement runs in a fresh Bun process so memory is its own.
@@ -22,6 +24,8 @@ const args = process.argv.slice(2);
 const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 // A measuring child gets the source as its fifth argument.
 const source = resolve(args[0] === "--child" ? args[4]! : (arg("--source") ?? join(import.meta.dir, "..")));
+/** Noter notes (`--noter`): a child gets it as its sixth argument. */
+const noter = args[0] === "--child" ? args[5] === "noter" : args.includes("--noter");
 
 /** A vault of `count` notes, 20 paragraphs each, with links and tags, in 200 folders. */
 function vault(count: number): string {
@@ -48,7 +52,7 @@ function vault(count: number): string {
 
 /** One measurement, run in its own process (see `child` below). */
 function measure(mode: string, root: string, cache: string): Record<string, number> {
-  const run = Bun.spawnSync([process.execPath, import.meta.path, "--child", mode, root, cache, source], { stderr: "inherit", env: process.env });
+  const run = Bun.spawnSync([process.execPath, import.meta.path, "--child", mode, root, cache, source, noter ? "noter" : "md"], { stderr: "inherit", env: process.env });
   const line = run.stdout.toString().trim().split("\n").pop()!;
   return JSON.parse(line);
 }
@@ -89,13 +93,18 @@ async function child(mode: string, root: string, cache: string): Promise<void> {
     return { ms: best, hits };
   };
   find("warm up");
-  const word = find("kernel");
-  const common = find("note");
-  const part = find("term1");
-  const regex = find("term1[0-9]+x", { ...plain, regex: true });
-  const whole = find("kernel", { ...plain, wholeWord: true });
+  // The Noter vault's words are common English (test/helpers/sitecorpus.ts); its titles carry the note's number.
+  const [rare, often, piece, pattern] = noter ? ["1234", "the", "wat", "wat[a-z]+r"] : ["kernel", "note", "term1", "term1[0-9]+x"];
+  const word = find(rare!);
+  const common = find(often!);
+  const part = find(piece!);
+  const regex = find(pattern!, { ...plain, regex: true });
+  const whole = find(noter ? "water" : rare!, { ...plain, wholeWord: true });
   Bun.gc(true);
   const rss = process.memoryUsage().rss / 1e6;
+  // This process's peak RSS (VmHWM starts again at exec).
+  const hwm = /VmHWM:\s+(\d+) kB/.exec(await Bun.file("/proc/self/status").text());
+  const peakMb = hwm ? (Number(hwm[1]) * 1024) / 1e6 : 0;
   console.log(
     JSON.stringify({
       notes: records.length,
@@ -107,6 +116,7 @@ async function child(mode: string, root: string, cache: string): Promise<void> {
       findWholeMs: whole.ms,
       hits: [word.hits, common.hits, part.hits, regex.hits, whole.hits],
       rssMb: rss,
+      peakMb,
       native: engine.wordTable?.().name === "native" ? 1 : 0,
     }),
   );
@@ -116,17 +126,18 @@ if (args[0] === "--child") {
   await child(args[1]!, args[2]!, args[3]!);
 } else {
   const sizes = arg("--notes") ? [Number(arg("--notes"))] : [2000, 20000];
-  console.log(`source: ${source}${process.env.NOTER_NATIVE === "0" ? " (NOTER_NATIVE=0)" : ""}`);
+  console.log(`source: ${source}${process.env.NOTER_NATIVE === "0" ? " (NOTER_NATIVE=0)" : ""}${noter ? ` (Noter notes${process.env.NOTER_NATIVE_NOTE_INDEX === "0" ? ", entries in TypeScript" : ""})` : ""}`);
+  const noterVault = noter ? (await import("./bench-notes")).vault : null;
   for (const count of sizes) {
-    const root = vault(count);
+    const root = noterVault ? noterVault(count) : vault(count);
     const cache = mkdtempSync(join(tmpdir(), "noter-bench-cache-"));
     const cold = measure("cold", root, cache);
     const warm = measure("restart", root, cache);
     console.log(
       `${count} notes: cold index ${cold.indexMs!.toFixed(0)} ms | restart ${warm.indexMs!.toFixed(0)} ms | ` +
-        `Find "kernel" ${warm.findWordMs!.toFixed(1)} ms | "note" (common) ${warm.findCommonMs!.toFixed(1)} ms | ` +
-        `"term1" (part of words) ${warm.findPartMs!.toFixed(1)} ms | regex ${warm.findRegexMs!.toFixed(1)} ms | ` +
-        `whole words ${warm.findWholeMs!.toFixed(1)} ms | RAM ${warm.rssMb!.toFixed(0)} MB | native ${warm.native ? "yes" : "no"} | matches ${JSON.stringify(warm.hits)}`,
+        `Find ${noter ? '"1234"' : '"kernel"'} ${warm.findWordMs!.toFixed(1)} ms | ${noter ? '"the"' : '"note"'} (common) ${warm.findCommonMs!.toFixed(1)} ms | ` +
+        `${noter ? '"wat"' : '"term1"'} (part of words) ${warm.findPartMs!.toFixed(1)} ms | regex ${warm.findRegexMs!.toFixed(1)} ms | ` +
+        `whole words ${warm.findWholeMs!.toFixed(1)} ms | RAM ${warm.rssMb!.toFixed(0)} MB (cold ${cold.rssMb!.toFixed(0)} MB, peak ${cold.peakMb!.toFixed(0)} MB) | native ${warm.native ? "yes" : "no"} | matches ${JSON.stringify(warm.hits)}`,
     );
   }
 }
