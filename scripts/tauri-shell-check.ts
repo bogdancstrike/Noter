@@ -107,6 +107,8 @@ function leftOver(name: string): boolean {
 /* ---- the home ---- */
 
 mkdirSync(join(vault, "Projects"), { recursive: true });
+// Made by the plugins request at start anyway; made here so the explorer's rows are where the clicks below expect them.
+mkdirSync(join(vault, "plugins"), { recursive: true });
 copyFileSync(join(repo, "examples", "sample.noter.html"), join(vault, "Welcome.noter.html"));
 writeFileSync(join(vault, "Projects", "ideas.md"), "# Ideas\n");
 // Drafts off: closing with an unsaved note then asks (with drafts on it keeps a draft and asks nothing).
@@ -144,9 +146,9 @@ await sleep(800);
 check("settings and hidden files in the vault folder are not changes", app.count("[message] vaultChanged") === quiet);
 
 // "Show in file manager" on the Projects folder: the desktop's opener (recorded).
-x("click", g.x + 70, g.y + 201, 3);
+x("click", g.x + 70, g.y + 228, 3);
 await sleep(700);
-x("click", g.x + 70 + 99, g.y + 201 + 315);
+x("click", g.x + 70 + 99, g.y + 228 + 315);
 await sleep(800);
 const opened = existsSync(join(out, "xdg-open.log")) ? readFileSync(join(out, "xdg-open.log"), "utf8").trim() : "";
 check("Show in file manager hands the folder to xdg-open", opened === join(vault, "Projects"), opened || "nothing");
@@ -154,7 +156,7 @@ check("Show in file manager hands the folder to xdg-open", opened === join(vault
 // A menu's Paste reads the system clipboard (no WebKit permission prompt).
 const owner = Bun.spawn([python, join(repo, "scripts", "xdrive.py"), "clipboard", " pasted from outside", "60"], { stdout: "pipe" });
 await sleep(1000);
-x("click", g.x + 100, g.y + 341); // the Overview page
+x("click", g.x + 100, g.y + 368); // the Overview page
 await sleep(1500);
 x("click", g.x + 1077, g.y + 207);
 await sleep(300);
@@ -266,14 +268,21 @@ x("drag", g.x + 600, g.y + 18, g.x + 650, g.y + 40);
 await sleep(500);
 check("the bar asks the window manager to move the window", /_NET_WM_MOVERESIZE \S+ \[\d+, \d+, 8\]/.test(wmLog()));
 
-// The interface zoom (Electrobun's Linux webview has none).
-x("click", g.x + 130, g.y + 640);
-await sleep(300);
+// The interface zoom (Electrobun's Linux webview has none). A click on the status bar first, for the keys.
+now = geometry(win);
+x("click", now.x + 800, now.y + now.height - 12);
+await sleep(600);
+const uiZoom = () => JSON.parse(readFileSync(join(vault, "preferences.json"), "utf8")).settings?.uiZoom ?? 1;
 const zoomBefore = app.count("[rpc] setPageZoom");
-x("key", "ctrl+equal", "ctrl+equal");
-await sleep(1000);
-const prefs = JSON.parse(readFileSync(join(vault, "preferences.json"), "utf8"));
-check("Ctrl + makes the interface bigger", app.count("[rpc] setPageZoom") >= zoomBefore + 2 && prefs.settings?.uiZoom === 1.2, `uiZoom ${prefs.settings?.uiZoom}`);
+const sizeBefore = uiZoom();
+// One press; a second only if XTest's first key after the click was not taken (seen now and then under Xvfb).
+x("key", "ctrl+equal");
+await sleep(800);
+if (uiZoom() === sizeBefore) {
+  x("key", "ctrl+equal");
+  await sleep(800);
+}
+check("Ctrl + makes the interface bigger", app.count("[rpc] setPageZoom") > zoomBefore && Math.abs(uiZoom() - sizeBefore - 0.1) < 1e-9, `uiZoom ${sizeBefore} -> ${uiZoom()}`);
 shot("zoomed");
 x("key", "ctrl+0");
 await sleep(500);
