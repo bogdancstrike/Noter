@@ -101,6 +101,9 @@ export function onVaultChanged(listener: () => void): void {
 const transport = createTransport({
   command: ({ name }: { name: string }) => {
     if (name === "save") void file.save();
+    // The desktop's close button or shortcut (the Tauri app holds the window until this answers):
+    // the same questions as the app's own close button.
+    if (name === "close") void windowChrome.control("close");
   },
   openPaths: ({ paths }: { paths: string[] }) => {
     void (async () => {
@@ -2192,11 +2195,21 @@ export function setQuittingHook(hook: () => Promise<void>): void {
   onQuitting = hook;
 }
 
+/** A close being settled: a second press of a close button while its questions are up asks nothing more. */
+let closing = false;
+
 export const windowChrome = {
   async control(action: WindowAction): Promise<void> {
     if (action === "close") {
-      if (!(await beforeQuit())) return;
-      await onQuitting().catch((error) => console.error("Writing the session failed", error));
+      if (closing) return;
+      closing = true;
+      try {
+        // A hook that fails (drafts that cannot be written) falls back to asking about each unsaved note.
+        if (!(await beforeQuit().catch(() => guardEvery("quitting")))) return;
+        await onQuitting().catch((error) => console.error("Writing the session failed", error));
+      } finally {
+        closing = false;
+      }
     }
     const result = await rpc.windowControl({ action });
     // No edge grips on a maximised window (layout.ts).

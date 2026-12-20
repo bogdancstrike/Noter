@@ -693,9 +693,10 @@ scenario(ROW23, async (t) => {
     await t.quitAndRestart(ROW23, () => closeWindow(t));
   }
   // After the restart: the note is back, still unsaved, still pointing at its file.
-  await t.waitFor(() => tabNamed("row23") || null, 8000, `the row23 tab back (tabs: ${tabNames().join(", ")})`);
-  const tab = tabNamed("row23")!;
-  if (tab.getAttribute("aria-selected") !== "true") await t.click(tab);
+  // With one note open there is no tab bar (paintTabs): the title bar names it then.
+  await t.waitFor(() => tabNamed("row23") || titleBar().path === "row23.noter.html" || null, 8000, `the row23 note back (tabs: ${tabNames().join(", ")}; title bar: ${titleBar().path})`);
+  const tab = tabNamed("row23");
+  if (tab && tab.getAttribute("aria-selected") !== "true") await t.click(tab);
   await t.waitFor(() => document.querySelector(".sheet")?.textContent?.includes("Draft words alpha beta gamma") || null, 4000, "the unsaved words in the page");
   t.expect(titleBar().dirty, "still marked unsaved");
   t.equal(titleBar().path, "row23.noter.html", "still the same file");
@@ -734,12 +735,15 @@ scenario(ROW24, async (t) => {
     await until(
       t,
       async () => {
-        // Both notes, and the sample as the one in front (the file is
-        // written a moment after each change, so wait for the last one).
         const text = (await t.file("~/Noter/session.json")).text ?? "";
         if (!text.includes("row24-sample") || !text.includes("row24-beta")) return false;
-        const saved = JSON.parse(text) as { active: number; tabs: { path: string | null }[] };
-        return saved.tabs[saved.active]?.path?.endsWith("row24-sample.noter.html") ?? false;
+        // The session is written a second after the last change: wait for the one with the sample in front.
+        try {
+          const written = JSON.parse(text) as { active: number; tabs: { path: string | null }[] };
+          return written.tabs[written.active]?.path?.endsWith("row24-sample.noter.html") ?? false;
+        } catch {
+          return false; // caught mid-write
+        }
       },
       5000,
       "session.json to list both notes, the sample in front",
@@ -787,6 +791,8 @@ scenario("Row 24: File › Workspace saves the open notes to a file and opens th
   await t.waitGone("#modal-root .backdrop", 3000);
   // Close both notes, then open the workspace from the dialog.
   for (const stem of ["ws-sample", "ws-other"]) {
+    t.expect(!t.menu(), "no menu open again after the Save workspace dialog took Enter");
+    t.log(`before closing ${stem}: tabs ${tabNames().join(", ")}; in front ${document.querySelector("#tabs [aria-selected=true]")?.textContent}; focus ${document.activeElement?.className}`);
     await t.click(tabNamed(stem)!);
     await t.waitFor(() => tabNamed(stem)?.getAttribute("aria-selected") === "true" || null, 3000, `${stem} in front`);
     t.log(`closing ${stem}: focus ${document.activeElement?.className}, dirty ${titleBar().dirty}`);
@@ -804,3 +810,40 @@ scenario("Row 24: File › Workspace saves the open notes to a file and opens th
   await t.shot("row24-workspace");
 });
 
+
+/* ------------------------------------------------------------------ *
+ * Row 100: `.noter`, the app's own extension
+ * ------------------------------------------------------------------ */
+
+scenario("Row 100: a note saved as .noter stays .noter on Ctrl S, and a .noter file opens in the running app with its words", async (t) => {
+  await freshParagraph(t);
+  await t.type("Own extension words");
+  // Save as "r100.noter": the name is kept, not turned into .noter.html.
+  await t.key("ctrl+s");
+  const name = await t.waitFor<HTMLInputElement>(() => document.querySelector<HTMLInputElement>("#save-name"), 4000, "the Save dialog");
+  await t.waitFor(() => (document.querySelector(".browser__path")?.textContent ?? "").endsWith("/Noter") || null, 4000, "the dialog to show ~/Noter");
+  await t.click(name);
+  await t.key("ctrl+a");
+  await t.type("r100.noter");
+  await t.key("Enter");
+  await until(t, async () => (await t.file("~/Noter/r100.noter")).text?.includes("Own extension words") ?? false, 6000, "~/Noter/r100.noter with the words");
+  await t.waitGone("#modal-root .backdrop", 3000);
+  t.expect(!(await t.file("~/Noter/r100.noter.html")).exists, "no .noter.html beside it");
+  // Ctrl S writes the same file again.
+  const line = [...document.querySelectorAll<HTMLElement>(".sheet .blk [contenteditable=true]")].filter(visible).find((el) => /Own extension words/.test(el.textContent ?? ""))!;
+  await t.click(line);
+  await t.key("End");
+  await t.type(" more");
+  await t.key("ctrl+s");
+  await until(t, async () => (await t.file("~/Noter/r100.noter")).text?.includes("Own extension words more") ?? false, 4000, "Ctrl S to write r100.noter");
+  t.expect(!(await t.file("~/Noter/r100.noter.html")).exists, "still no .noter.html");
+  // A copy under another name opens from the file manager ("Open with Noter") in a new tab.
+  const copy = (await t.file("~/Noter/r100.noter")).text!;
+  await t.writeFile("R100 outside/Copy.noter", copy.replace(/Own extension words more/g, "Copied extension words"));
+  const home = await t.home();
+  const tabsBefore = document.querySelectorAll("#tabs [role=tab]").length;
+  await t.writeFile("Noter/open.queue", `${home}/R100 outside/Copy.noter\n`);
+  await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".sheet")].some((el) => /Copied extension words/.test(el.textContent ?? "")) || null, 8000, "the .noter copy open");
+  t.expect(document.querySelectorAll("#tabs [role=tab]").length > tabsBefore, "in a new tab");
+  await t.shot("row100-noter");
+});

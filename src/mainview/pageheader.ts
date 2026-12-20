@@ -375,7 +375,7 @@ async function linkRemote(entry: WorkspaceOccurrence, page: DocPage, noteTitle: 
     const block = doc.pages.find((other) => other.id === entry.pageId)?.blocks.find((other) => other.id === entry.blockId);
     if (block) linked = linkMention(block, page, wikiHref(noteTitle, page.title));
   }, "doc");
-  if (!linked) toast(`That mention of ${page.title} cannot be made a link in place; select it and press Ctrl+K.`, "info");
+  if (!linked) toast(`That mention of ${page.title} cannot be made a link in place; select it and press Ctrl K.`, "info");
 }
 
 /** Rows for the places in other notes that name the page's title without a link, each with Link it. */

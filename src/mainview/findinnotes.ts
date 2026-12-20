@@ -799,7 +799,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       const foot = h(
         "div.modal__foot.fin__foot",
         {},
-        h("span.fin__keys", { text: "↑ ↓ move · Enter open · Ctrl+Enter open and keep this · Ctrl+click select · Esc close" }),
+        h("span.fin__keys", { text: "↑ ↓ move · Enter open · Ctrl Enter open and keep this · Ctrl click select · Esc close" }),
         h("button.btn", {
           type: "button",
           text: "Close",

@@ -224,6 +224,7 @@
   font-family: inherit;
   cursor: pointer;
   border-radius: var(--radius);
+  min-height: 24px; /* A15: a 24×24 target */
 }
 
 .explorer__group--fold:hover {

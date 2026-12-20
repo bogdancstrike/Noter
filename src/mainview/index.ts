@@ -928,7 +928,9 @@ function paintChrome(): void {
 
   const drag = h(
     "div.tb__drag.electrobun-webkit-app-region-drag",
-    {},
+    // The same under Tauri without the system's frame (NOTER_FRAME=app): its drag script moves
+    // the window from anywhere in the bar but the buttons, and a double click maximises.
+    { "data-tauri-drag-region": "deep" },
     noteTitle,
     // The file's name, or "Not saved": never a name that could disagree with the title.
     h("span.tb__path", { text: fileName() }),
@@ -1286,7 +1288,12 @@ function nameDialog(
         };
 
         nameInput.addEventListener("keydown", (event) => {
-          if ((event as KeyboardEvent).key === "Enter") void accept();
+          if ((event as KeyboardEvent).key !== "Enter") return;
+          // Closing hands the focus back to the opener (a menu bar button when
+          // the dialog came from a menu); without this, WebKit delivers the
+          // same Enter to that button and the menu opens again.
+          event.preventDefault();
+          void accept();
         });
 
         return [

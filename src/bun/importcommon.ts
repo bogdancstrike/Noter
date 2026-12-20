@@ -1,6 +1,7 @@
-import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, quote, table, tableRow } from "../shared/document";
+import { image } from "../shared/document";
 import { escapeHtml } from "../shared/richtext";
-import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "../shared/types";
+import type { Block } from "../shared/types";
+import { nativeBlocks } from "../shared/importbuild";
 
 /**
  * What the document importers (importdocx, importrtf, importpdf,
@@ -12,22 +13,7 @@ import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "../share
  * `importfile.ts`.
  */
 
-/** "Report.final.docx" → "Report.final". */
-export function stemOf(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? name;
-  return base.replace(/\.[^.]+$/, "") || base || "Imported";
-}
-
-/** A new note of one page, titled after the file, holding `blocks`. */
-export function noteOf(name: string, blocks: Block[]): NoterDoc {
-  const title = stemOf(name);
-  return {
-    version: DOC_VERSION,
-    title,
-    print: defaultPrint(),
-    pages: [newPage(title, blocks.length ? blocks : [paragraph()])],
-  };
-}
+export { noteOf, stemOf } from "../shared/importbuild";
 
 /** The look of a stretch of text. */
 export interface RunStyle {
@@ -135,19 +121,7 @@ export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-/**
- * A block as a native reader (native/src/importcommon.rs) describes it:
- * everything but the id, which the same factories as the script readers'
- * then make.
- */
-export type NativeBlock =
-  | { k: "p"; html: string }
-  | { k: "h"; html: string; level: 1 | 2 | 3 }
-  | { k: "q"; html: string }
-  | { k: "l"; style: ListStyle; items: [string, number][] }
-  | { k: "t"; rows: string[][] }
-  | { k: "i"; mime: string; alt: string }
-  | { k: "hr" };
+export type { NativeBlock } from "../shared/importbuild";
 
 /**
  * A native reader's answer: its blocks, made into the editor's, and its
@@ -157,40 +131,6 @@ export type NativeBlock =
  * text has a letter beyond Latin-1).
  */
 export function blocksFromNative(answer: string | { json: string; pictures: Uint8Array[] }): { blocks: Block[]; notes: string[] } {
-  const { json, pictures } = typeof answer === "string" ? { json: answer, pictures: [] } : answer;
-  const out = JSON.parse(json) as { blocks: NativeBlock[]; notes: string[] };
-  const blocks: Block[] = [];
-  let picture = 0;
-  for (const spec of out.blocks) {
-    switch (spec.k) {
-      case "p":
-        blocks.push(paragraph(spec.html));
-        break;
-      case "h":
-        blocks.push(heading(spec.html, spec.level));
-        break;
-      case "q":
-        blocks.push(quote(spec.html));
-        break;
-      case "l": {
-        const block = list(spec.style, []);
-        block.items = spec.items.map(([html, indent]) => listItem(html, indent));
-        blocks.push(block);
-        break;
-      }
-      case "t": {
-        const block = table(0, 0, "grid");
-        block.rows = spec.rows.map((row) => tableRow(row));
-        blocks.push(block);
-        break;
-      }
-      case "i":
-        blocks.push(image(`data:${spec.mime};base64,${toBase64(pictures[picture++] ?? new Uint8Array())}`, spec.alt));
-        break;
-      case "hr":
-        blocks.push(divider());
-        break;
-    }
-  }
-  return { blocks, notes: out.notes };
+  const { json, pictures } = typeof answer === "string" ? { json: answer, pictures: [] as Uint8Array[] } : answer;
+  return nativeBlocks(json, (i) => toBase64(pictures[i] ?? new Uint8Array()));
 }
