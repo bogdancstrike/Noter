@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { heapStats } from "bun:jsc";
 import { diagramBlock, emptyDoc, newPage, paragraph, table } from "./document";
 import { addedSize, snapshot, thaw } from "./snapshot";
 import type { NoterDoc } from "./types";
@@ -163,6 +164,11 @@ describe("a 20 MB note", () => {
       jsonTimes.push(performance.now() - started);
     }
 
+    const heap = () => {
+      Bun.gc(true);
+      return heapStats().heapSize;
+    };
+    const heapBefore = heap();
     const snaps = [snapshot(doc)];
     const stepTimes: number[] = [];
     const stepBytes: number[] = [];
@@ -175,13 +181,17 @@ describe("a 20 MB note", () => {
       stepBytes.push(addedSize(next, snaps.slice(-1)).bytes);
       snaps.push(next);
     }
+    const heapGrowth = heap() - heapBefore;
     expect(JSON.stringify(snaps.at(-1))).toBe(JSON.stringify(doc));
     const json = median(jsonTimes);
     const step = median(stepTimes);
     console.log(
       `20 MB note (${(size / 1e6).toFixed(1)} MB JSON, ${doc.pages.length} pages): JSON clone ${json.toFixed(1)} ms and ${(size / 1e6).toFixed(1)} MB a step; ` +
-        `shared snapshot ${step.toFixed(1)} ms and ${(median(stepBytes) / 1024).toFixed(1)} KB a step`,
+        `shared snapshot ${step.toFixed(1)} ms and ${(median(stepBytes) / 1024).toFixed(1)} KB a step; ` +
+        `11 snapshots (the first one whole) grew the heap ${(heapGrowth / 1e6).toFixed(1)} MB`,
     );
+    // Eleven JSON clones would be ~160 MB of heap (each ~14.5 MB); the first shared one is the note's objects, no text.
+    expect(heapGrowth).toBeLessThan(40e6);
     // Memory: the path to the change (the page's block list, ~200 slots), not 20 MB.
     for (const bytes of stepBytes) expect(bytes).toBeLessThan(64 * 1024);
     // Time: a walk with no serialising, well under the round trip.
