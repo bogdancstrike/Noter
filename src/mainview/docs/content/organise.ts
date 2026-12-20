@@ -236,23 +236,6 @@ These settings are remembered. If your system asks for reduced motion, the layou
 - Click a dot to go to that page; **Open in graph view** shows the same pages in the live graph.
 - Selecting pages in the sidebar and choosing **Create a graph from them** makes a graph page of them and their sub-pages.`,
     },
-    {
-      id: "analytics",
-      title: "Analytics",
-      body: `**View › Analytics**, the palette (*Analytics*, *Activity map*, *Network insights*, *Vault health*), or **Analytics for these** on a selection opens a dashboard over the document area. A chip shows its scope: the whole vault or what you chose.
-
-| Tab | Shows |
-| --- | --- |
-| **Overview** | Notes, pages, words, links, tags and orphans with their trend; words over time; pages created and updated per week; top tags; the most linked pages |
-| **Activity** | A calendar of the last year, darker on busier days; streaks and the busiest day |
-| **Network** | Clusters of pages that link to each other, gaps between clusters (ideas to connect), hubs and bridges |
-| **Health** | A score out of 100 and lists: orphans, broken links, untagged, empty, stale (not updated for a number of days you choose) and duplicate titles |
-
-Click a page anywhere to open it; click a week's bar for its pages, a tag to filter the dashboard, **Show in graph** to see a cluster in the graph, **Select all** to put a list in the selection. Every chart has **View as table**. In the activity calendar the arrow keys move by day and week, Enter lists the day's pages. Esc or the **×** at the top right returns to the note. Everything is computed on this computer.
-
-To keep a piece of it in a page, add an **Analytics block** (**/ › Analytics**, under *Visuals*). Its bar picks the scope (**This note** or **Whole vault**) and the section: **Overview** (pages, words, links, tags and orphans, each with its 26-week trend), **Activity** (the year's calendar, smaller) or **Health** (the score and what each check found). **Open Analytics** opens the full dashboard on the same pages and tab. The numbers are live in Noter; the saved file, a PDF, Word and Markdown get a dated snapshot of the note's own numbers (a whole-vault block is named there instead, as one note cannot know the vault).`,
-      screenshot: { name: "analytics-overview", caption: "Analytics for a whole vault: totals with their trend, words over time, pages per week, top tags and the most linked pages." },
-    },
   ],
 };
 

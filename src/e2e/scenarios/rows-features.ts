@@ -796,7 +796,7 @@ scenario("Row 72: knowledge graph: node menu, double-click local graph, Shift-cl
 });
 
 /* ------------------------------------------------------------------ *
- * Row 78: documentation; Row 81: personalization; Row 86: analytics
+ * Row 78: documentation; Row 81: personalization
  * ------------------------------------------------------------------ */
 
 scenario("Row 78: Documentation sits before Settings, has its chapters, search, and Settings links into it", async (t) => {
@@ -913,35 +913,6 @@ scenario("Row 81: Personalization: accent, scheme, highlight, fonts, size, line 
   await t.waitFor(() => v("--radius") === radiusBefore || null, 3000, "the default look back");
   await t.key("ctrl+comma");
   await t.waitGone("#settings-page");
-});
-
-scenario("Row 86: Analytics: KPIs, activity heatmap, network insights, health score; a page link opens the page", async (t) => {
-  await onePane(t);
-  await sampleNote(t);
-  await barMenu(t, "View");
-  await t.click(await t.waitFor(menuItem("Analytics"), 2000));
-  await t.waitFor(".an__tabs", 6000);
-  await t.waitFor(() => all(".an__kpivalue").length >= 4 || null, 8000, "the KPI tiles");
-  const kpis = all(".an__card").slice(0, 8).map((el) => `${el.querySelector(".an__kpilabel")?.textContent}=${el.querySelector(".an__kpivalue")?.textContent}`);
-  t.log(`kpis: ${kpis.join(", ")}`);
-  t.expect(all(".an__kpivalue").some((el) => Number((el.textContent ?? "").replace(/\D/g, "")) > 0), "some KPI above zero");
-  for (const [tab, check] of [
-    ["Activity", () => all(".an__heat .an__cell, .an__heatday, button.an__cell").length > 50],
-    ["Network", () => all(".an__card, .an__list li").length > 0],
-    ["Health", () => all(".an__gauge, .an__scoremain").length > 0],
-  ] as const) {
-    await t.click(await t.waitFor(byText(".an__tabs [role=tab], .an__tabs .an__tab", new RegExp(tab)), 2000, `the ${tab} tab`));
-    await t.waitFor(() => check() || null, 6000, `${tab} drawn`);
-    await t.shot(`row86-${tab.toLowerCase()}`);
-  }
-  // A page named in Health opens it.
-  const link = await t.waitFor(() => all("#analytics-page .an__pagelink")[0], 4000, "a page link in Health");
-  const title = link.querySelector(".an__pagetitle")?.textContent?.trim() ?? link.textContent?.trim() ?? "";
-  await t.click(link);
-  await t.waitFor(() => !all("#analytics-page").length || currentPageTitle() === title || null, 4000, `the page ${title} opened`);
-  t.log(`opened ${currentPageTitle()} (${title})`);
-  await onePane(t);
-  if (all("#analytics-page").length) await closeAny(t, "#analytics-page");
 });
 
 /* ------------------------------------------------------------------ *
@@ -1692,7 +1663,7 @@ scenario("Row 85: one explorer (notes › pages › headings), one Selection wit
   await t.escape(2);
 });
 
-scenario("Row 90: a comment is found by Find in notes and its hit opens the thread; Analytics counts open comments; boards are graph nodes", async (t) => {
+scenario("Row 90: a comment is found by Find in notes and its hit opens the thread; boards are graph nodes", async (t) => {
   await onePane(t);
   const field = await freshParagraph(t);
   await t.type("Budget for the quarter");
@@ -1729,13 +1700,6 @@ scenario("Row 90: a comment is found by Find in notes and its hit opens the thre
   await t.click(hit);
   await t.waitFor(() => all("article.cmt-card.cmt-card--on").find((el) => /Zanzibar/.test(el.textContent ?? "") && visible(el)), 4000, "the thread opened");
   await t.escape(2);
-  // Analytics › Overview › Open comments.
-  await command(t, "Analytics");
-  await t.waitFor(".an__tabs", 6000);
-  const open = await t.waitFor(() => all(".an__cardhead").find((el) => /Open comments/.test(el.textContent ?? "")), 8000, "Open comments");
-  t.log(`open comments: ${open.textContent}`);
-  t.expect(/\d+ thread/.test(open.textContent ?? ""), `a thread counted: ${open.textContent}`);
-  await closeAny(t, "#analytics-page");
   // The graph: boards as nodes (Display › Boards and plans).
   await openGraph(t);
   const before = graphCount();

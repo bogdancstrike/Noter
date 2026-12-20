@@ -67,8 +67,8 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | Page editor: properties, C4 model, Mermaid | Explorer: folders › notes › pages › headings |
 | --- | --- |
 | [![Checkout HLD page with typed properties (type, status, owner, version, tags) and a C4 container diagram drawn from Structurizr DSL](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![The explorer tree: vault folders, the Payments platform note unfolded into its directories, pages and the open page's headings](docs/screenshots/explorer.png)](docs/screenshots/explorer.png) |
-| **Knowledge graph with "Where it's mentioned"** | **Analytics: overview** |
-| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![Analytics overview: notes, pages, words, links and tags with trends, and charts of words over time and top tags](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) |
+| **Knowledge graph with "Where it's mentioned"** | **Base: every ADR by status** |
+| [![The knowledge graph beside an ADR page, with the Where it's mentioned panel listing each link to it](docs/screenshots/graph-mentions.png)](docs/screenshots/graph-mentions.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
 | **Kanban board** | **Planner: Gantt chart** |
 | [![Release 1.4 board with four columns, labelled cards, deadlines and subtask progress](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![The planner with a task sheet and Gantt chart: phases, links, progress and a milestone](docs/screenshots/planner-gantt.png)](docs/screenshots/planner-gantt.png) |
 | **Diagram studio** | **Drawing page (Excalidraw)** |
@@ -83,7 +83,7 @@ vault: a made-up *Payments platform* project). Select one to see it full size.
 | [![Settings, Export: a preset's theme, paper, fonts, cover and header with a live preview of the cover and a page](docs/screenshots/export-presets.png)](docs/screenshots/export-presets.png) | [![The offline documentation: chapters on the left, a chapter with sections and pictures on the right](docs/screenshots/documentation.png)](docs/screenshots/documentation.png) |
 
 **Light and dark.** System, Light or Dark (View › Theme); the page, the
-graph, boards, Analytics, the studio and drawings all follow.
+graph, boards, the studio and drawings all follow.
 
 | Light | Dark |
 | --- | --- |
@@ -92,8 +92,6 @@ graph, boards, Analytics, the studio and drawings all follow.
 | [![Kanban board in the light theme](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) | [![Kanban board in the dark theme](docs/screenshots/dark-kanban.png)](docs/screenshots/dark-kanban.png) |
 | **Light** | **Dark** |
 | [![Knowledge graph of the note in the light theme](docs/screenshots/graph-note.png)](docs/screenshots/graph-note.png) | [![Knowledge graph in the dark theme](docs/screenshots/dark-graph.png)](docs/screenshots/dark-graph.png) |
-| **Light** | **Dark** |
-| [![Analytics overview in the light theme](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics overview in the dark theme](docs/screenshots/dark-analytics.png)](docs/screenshots/dark-analytics.png) |
 | **Light** | **Dark** |
 | [![Diagram studio in the light theme](docs/screenshots/diagram-studio.png)](docs/screenshots/diagram-studio.png) | [![Diagram studio in the dark theme](docs/screenshots/dark-studio.png)](docs/screenshots/dark-studio.png) |
 | **Light** | **Dark** |
@@ -214,10 +212,9 @@ anything takes you to the exact place, with the text highlighted.
 - **Explorer.** Expand a note to see its pages and headings. Select a
   heading to jump there, or use the filter to narrow the tree.
 - **Cards, tasks, shapes and drawing elements** work like pages:
-  - `Ctrl`-click or `Shift`-click a card, a base row, a search result or
-    an Analytics row to add it to the selection; pick several tasks in
-    the planner, shapes in a diagram or elements in a drawing and they
-    join it too. The bar says what is picked ("2 cards, 1 page").
+  - `Ctrl`-click or `Shift`-click a card, a base row or a search result
+    to add it to the selection; pick several tasks in the planner, shapes
+    in a diagram or elements in a drawing and they join it too. The bar says what is picked ("2 cards, 1 page").
   - Right-click any of them for the same menu, in the same order
     everywhere: **Open**, **Open to the side**, **Open linked page**,
     **Show in graph**, **Copy link**, then what the feature adds, then
@@ -252,7 +249,6 @@ anything takes you to the exact place, with the text highlighted.
   - **Export…**, **Show in graph** and **Copy link** work on pages of
     any note, open or not (a link to another note's page reads
     `[[Note#Page]]`).
-  - **Analytics › Overview** lists the pages with open review comments.
 
 ### Writing
 
@@ -281,7 +277,6 @@ for more actions. The **+** beside the handle inserts a block below it.
 | **Timeline** | A simple Gantt strip: named columns, a bar per row, a "you are here" marker; bars drag and stretch. |
 | **Project plan** | A full Microsoft Project-style schedule. See [Project planning](#project-planning-microsoft-project). |
 | **Canvas** | An Excalidraw whiteboard inside the page. |
-| **Analytics** | A piece of the Analytics dashboard in the page: KPI tiles with trends, the activity calendar or the health score, of this note or the whole vault; printed as a dated snapshot. |
 | **Image** | Dropped, pasted or chosen; the bytes are stored in the note. Width, alignment, frame, rounded corners, alt text, caption. |
 | **Embed** | Another page, or one block of it, shown live in place. |
 | **Base** | A database view over pages and their properties. |
@@ -597,23 +592,6 @@ Settings › Templates customises them:
     Open, Pin, Hide, Copy link, Reveal in sidebar and every shared action.
   - **Animate** shows the pages appearing in order.
   - Full keyboard use (arrow keys go from dot to dot), and a list view.
-| Analytics: overview | Analytics: activity |
-| --- | --- |
-| [![Analytics overview: KPI tiles with trends and charts](docs/screenshots/analytics-overview.png)](docs/screenshots/analytics-overview.png) | [![Analytics activity: a year-long calendar heatmap, active days and streaks](docs/screenshots/analytics-activity.png)](docs/screenshots/analytics-activity.png) |
-| **Analytics: network** | **Analytics: health** |
-| [![Analytics network: clusters, gaps between them, hubs and bridges](docs/screenshots/analytics-network.png)](docs/screenshots/analytics-network.png) | [![Analytics health: a score out of 100 and lists of orphans, broken links, untagged and stale pages](docs/screenshots/analytics-health.png)](docs/screenshots/analytics-health.png) |
-
-- **Analytics** (View › Analytics, the palette, or **Analytics for these**
-  on a selection), for the vault or the chosen notes:
-  - **Overview**: notes, pages, words, links, tags and orphans with their
-    trend; words over time, pages per week, top tags, most linked pages.
-  - **Activity**: a calendar heatmap of the last year, streaks; click a
-    day for its pages.
-  - **Network**: clusters, gaps between them (ideas to connect), hubs and
-    bridges, each shown in the graph with a click.
-  - **Health**: a score out of 100 from orphans, broken links, untagged,
-    empty, stale and duplicate pages, each a list you can open or select.
-  - Hand-drawn SVG charts, each with a "View as table" toggle; all local.
 - **JSON Canvas**: import `.canvas` files as diagrams, export a diagram as
   `.canvas`.
 - **Daily notes**: today's page under a *Journal* directory (`Ctrl Alt D`,
@@ -1131,11 +1109,11 @@ differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
 | Graph layout (WebAssembly) | 2026-12-20 | The graph view's force layout, in the window, the same positions as the script to the bit |
 | Note reader | 2026-12-20 | Reads Noter's own notes (`.noter.html`): finds the document in the page, parses and normalises it (every block kind, diagrams, boards, older versions), many files on every core; for the workspace index, import, the site builder and File › Open. A project plan is read in script |
 | Find in notes | 2026-12-20 | Keeps the text of every note on disk (the search units) in Rust memory instead of script objects, kept on disk beside the index; runs Find in notes (text, part of words, whole words, case, regular expressions that mean the same in Rust) and the graph's Find over page text on every core |
-| Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings, words) in Rust from the note it read, on every core; the document never becomes a script object |
+| Note index | 2026-12-20 | Makes what the workspace index keeps of a `.noter.html` note (search units, outline, pages with their tags, properties, headings, links, mentions, embeds, boards, diagrams and drawings) in Rust from the note it read, on every core; the document never becomes a script object |
 
-**Share of the code in Rust:** 19,479 of 142,427 lines (13.7%), tests and
+**Share of the code in Rust:** 19,457 of 140,456 lines (13.9%), tests and
 the generated icon table left out. GitHub's language bar measures bytes
-and counts tests too: by that measure Rust is 7.8% (the generated
+and counts tests too: by that measure Rust is 8.0% (the generated
 `src/shared/icons.ts`, 7.8 MB of icon data, is marked as generated in
 `.gitattributes` so it no longer counts as TypeScript).
 
@@ -1393,7 +1371,7 @@ process; MB is the peak memory one run adds.
 The workspace's links are resolved in Rust as well (`native/src/kb.rs`):
 the module keeps a mirror of every note's link facts, updated with only
 the notes that changed, and hands the edges back as typed arrays; the
-graph, Analytics and backlink queries then run on numbered pages and a
+graph and backlink queries then run on numbered pages and a
 CSR neighbour array instead of objects per edge. The graph's physics
 runs in WebAssembly (`native/forcesim`, the same steps as
 `src/shared/forcesim.ts`, the same positions to the bit), and a graph
@@ -1406,7 +1384,6 @@ links a page; *before* is the code before this work):
 | Rebuild after a note changed | 4,621 ms | 3,756 ms | **300 ms** |
 | Vault graph (first 5,000 pages) | 154 ms | 40 ms | 52 ms |
 | Vault graph, every page | minutes | 944 ms | 930 ms |
-| Statistics (Analytics) | 1,964 ms | 226 ms | 215 ms |
 | Backlinks of a page | | 3 ms | 3 ms |
 
 | 20,000 notes (60,000 pages) | Before | Now |

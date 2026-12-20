@@ -205,7 +205,6 @@ finale() {
   feature "▦" "Plans & boards" "timelines, Gantt, kanban, bases (tables you filter and group)"
   feature "⬡" "Knowledge graph" "links, backlinks, local graph; smooth with 100k notes"
   feature "⌕" "Find in notes" "the whole vault in milliseconds; regex; replace across files"
-  feature "▤" "Analytics" "words over time, activity, the health of your links"
   feature "⇄" "Import & export" "Word, Excel, PDF, RTF, CSV, Markdown, MS Project"
   feature "◎" "Publish" "a website or knowledge base: to a folder, or live on localhost"
 
