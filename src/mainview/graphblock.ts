@@ -58,7 +58,9 @@ export function graphBlockView(block: GraphBlock): HTMLElement {
       }),
     ),
   );
-  const which = block.pageIds === null ? `All ${pages.length} pages` : `${pages.length} page${pages.length === 1 ? "" : "s"}`;
+  const count = `${pages.length} page${pages.length === 1 ? "" : "s"}`;
+  // "All 1 pages" read wrong: a note of one page just says "1 page".
+  const which = block.pageIds === null && pages.length !== 1 ? `All ${count}` : count;
   const bar = h(
     "div.gblock__bar",
     {},

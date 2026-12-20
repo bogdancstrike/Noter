@@ -2050,6 +2050,33 @@ export interface WorkspaceOccurrence extends LinkOccurrence {
   snippet?: { before: string; match: string; after: string };
 }
 
+/** `workspaceRelated`: what a page's words tie it to (shared/kbcontent.ts). */
+export interface WorkspaceRelatedParams {
+  target: { note: NoteKey; pageId: string };
+  /** At most this many unlinked mentions. Default 200. */
+  limit?: number;
+}
+
+/** A page related to another by content. */
+export interface RelatedPage {
+  note: NoteKey;
+  pageId: string;
+  title: string;
+  noteTitle: string;
+  /** Cosine similarity of their key terms, 0–1. */
+  score: number;
+  /** The key terms they share, heaviest first: the reason. */
+  terms: string[];
+}
+
+export interface WorkspaceRelated {
+  /** Pages related by content, best first. */
+  related: RelatedPage[];
+  /** Places in other pages whose text names this page's title without a link ("text" occurrences). */
+  mentions: WorkspaceOccurrence[];
+  truncated: boolean;
+}
+
 /** `workspaceSearch`: pages whose text holds every word (the graph's Find). */
 export interface WorkspaceSearchParams {
   query: string;
@@ -2259,6 +2286,8 @@ export type AppRPC = {
       workspacePages: { params: { refs: ItemRef[] }; response: { pages: PageFact[] } };
       /** Pages whose text holds every word of a query, with a snippet: the graph's Find over page text. */
       workspaceSearch: { params: WorkspaceSearchParams; response: { hits: TextHit[]; truncated: boolean } };
+      /** Pages related by content and unlinked mentions of a page, across the workspace. */
+      workspaceRelated: { params: WorkspaceRelatedParams; response: WorkspaceRelated };
 
       /* Markdown vaults and JSON Canvas (see bun/vault.ts, docs/VAULT.md).
        * A .md, a .canvas or a folder also opens through openFile. */
@@ -2278,6 +2307,10 @@ export type AppRPC = {
       };
       /** The Files explorer's tree; the vault folder from the settings when no path is given. */
       listVault: { params: { path?: string; stamp?: string }; response: VaultListing };
+      /** The system clipboard's text, read natively: a menu's Paste without the engine's permission prompt (bun/clipboard.ts). */
+      clipboardText: { params: Record<string, never>; response: { text: string | null } };
+      /** Watches these vault folders (the root and the open ones) for files coming and going; [] stops (bun/vaultwatch.ts). */
+      watchVault: { params: { folders: string[] }; response: { watching: number } };
       /** A blank note or a folder inside the vault, under a free name. */
       vaultCreate: {
         params: { folder: string; kind: "note" | "folder"; name: string };
@@ -2322,6 +2355,8 @@ export type AppRPC = {
       command: { name: string };
       /** Files opened from the desktop while Noter runs: each opens in a tab. */
       openPaths: { paths: string[] };
+      /** A file or folder came, went or was renamed in a watched vault folder: list it again. */
+      vaultChanged: Record<string, never>;
       /** The desktop switched between light and dark. */
       systemScheme: { scheme: ColorScheme };
     };

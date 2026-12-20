@@ -91,6 +91,13 @@ export function onSystemScheme(listener: (scheme: ColorScheme) => void): void {
   schemeListeners.push(listener);
 }
 
+const vaultListeners: (() => void)[] = [];
+
+/** Called when the Bun process sees files come or go in a watched vault folder (vaultwatch.ts). */
+export function onVaultChanged(listener: () => void): void {
+  vaultListeners.push(listener);
+}
+
 const rpcConfig = Electroview.defineRPC<AppRPC>({
   // Requests that open a native dialog stay outstanding for as long as
   // the person stands in front of it. A deadline would only lose the reply.
@@ -105,6 +112,10 @@ const rpcConfig = Electroview.defineRPC<AppRPC>({
         void (async () => {
           for (const path of paths) await file.open(path);
         })();
+      },
+      // A file came or went in a vault folder the explorer shows (bun/vaultwatch.ts).
+      vaultChanged: () => {
+        for (const listener of vaultListeners) listener();
       },
       // The desktop switched between light and dark (see bun/appearance.ts).
       systemScheme: ({ scheme }: { scheme: ColorScheme }) => {
@@ -522,8 +533,15 @@ export function canRedo(): boolean {
 }
 
 function restore(doc: NoterDoc): void {
+  const had = new Set(state.doc.pages.map((page) => page.id));
   state.doc = doc;
-  if (!state.doc.pages.some((page) => page.id === state.pageId)) {
+  // A page brought back (a delete undone, a new page redone) comes to the
+  // front, shown and marked in the explorer: that is what the step was about.
+  const back = state.doc.pages.find((page) => !had.has(page.id));
+  if (back) {
+    state.pageId = back.id;
+    state.blockId = null;
+  } else if (!state.doc.pages.some((page) => page.id === state.pageId)) {
     state.pageId = state.doc.pages[0]!.id;
   }
   if (state.dia.blockId && !findBlock(state.doc, state.dia.blockId)) state.dia.blockId = null;
@@ -1285,6 +1303,15 @@ export const itemRange = {
 
   blockId(): string | null {
     return itemRun?.blockId ?? null;
+  },
+
+  /** Where the run started, and its moving end (Shift ↑ ↓ carry it). */
+  anchor(): string | null {
+    return itemRun?.anchor ?? null;
+  },
+
+  head(): string | null {
+    return itemRun?.head ?? null;
   },
 
   set(blockId: string, anchor: string, head: string): void {

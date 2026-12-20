@@ -285,6 +285,13 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
   display: none;
 }
 
+/* While the row's "+" and "⋯" show, its kind badge (Module, Folder)
+   steps aside, so the title keeps its room ("Checkout", not "Che…"). */
+.tree__row:hover .tree__kind,
+.tree__row.page--on .tree__kind {
+  display: none;
+}
+
 .tree__act {
   display: grid;
   place-items: center;
@@ -896,8 +903,9 @@ input.switch:checked::after {
   line-height: 1.45;
 }
 
+/* One width for every setting's list, so their right edges line up. */
 .set__control select {
-  min-width: 200px;
+  width: 220px;
 }
 
 .set__inline {
@@ -1564,6 +1572,9 @@ body.settings-open #doc {
 
 #settings-page .set__body {
   overflow-y: auto;
+  /* The scrollbar's room is kept on short sections too, so the content
+     (and the Docs button) does not shift sideways between sections. */
+  scrollbar-gutter: stable;
   padding: 8px 28px 40px;
 }
 
@@ -2689,9 +2700,12 @@ body.sidebar-hidden .side-resizer {
   height: 24px;
 }
 
+/* The row's "+" and "⋯" show on hover: their 24px target overlaps the
+   row's padding (negative margins), so the row never grows or jumps. */
 .tree__act {
   width: 24px;
   height: 24px;
+  margin: -2px 0;
 }
 
 /* The fold caret and the note twisty keep their look, with a 24px
@@ -2788,8 +2802,10 @@ input.slider {
   align-self: flex-start;
   width: 24px;
   height: 24px;
-  /* Centred on the first line of text (13px type, a 19px line). */
-  margin: -3px -4px -4px;
+  /* Centred on the first line of its text, whatever the type size (a
+     fixed -3px fitted a 19px line and sat high on the page's 25px one). */
+  margin: calc((1lh - 24px) / 2) -4px -4px;
+  padding: 0;
   transform: none;
   border-color: transparent;
   background: transparent;

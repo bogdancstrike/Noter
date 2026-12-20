@@ -37,6 +37,7 @@ import {
   buildIndexes,
   compileMatcher,
   docUnits,
+  isCommentUnit,
   outlineOf,
   query,
   rowsOf,
@@ -51,10 +52,16 @@ import {
 } from "../shared/search";
 import { DOC_VERSION, type NoterDoc } from "../shared/types";
 import { TextSearchRun, textSearchWords, type TextHit } from "../shared/workspacequery";
-import { buildWorkspace, datePage, dayOf, indexNote, pageNodeId, scopePages, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
+import { contentRelations, pageTerms, type ContentPage, type ContentRelations, type PageTerms } from "../shared/kbcontent";
+import { buildWorkspace, compactOf, datePage, dayOf, indexNote, pageNodeId, scopePages, type CompactGraph, type NoteEntry, type PageEntry, type Workspace } from "../shared/workspaceindex";
 import { nativeMarkdown, nativeWordTable, splitBatch, type NativeMarkdown } from "./native";
-import { NativeSearch } from "./nativesearch";
-import { readNotePath, readNotePaths } from "./notenative";
+import { NativeSearch, NO_SLOT } from "./nativesearch";
+import { nativeNoteReader, readNotePath, readNotePaths } from "./notenative";
+
+/** Whether `.noter.html` notes are indexed in Rust (off with NOTER_NATIVE_NOTE_INDEX=0, or without the native note reader). */
+function nativeNoteIndex(): boolean {
+  return process.env.NOTER_NATIVE_NOTE_INDEX !== "0" && !!nativeNoteReader();
+}
 
 // The Bun process indexes with the native word table when it has one.
 setWordTable(nativeWordTable());
@@ -100,6 +107,8 @@ type ReadRecord = Omit<FileRecord, "units"> & { units: SearchUnit[] };
 interface OpenRecord {
   entry: NoteEntry;
   units: SearchUnit[];
+  /** Its units' slot in the native search, once the content relations asked (not searched: Find reads open notes in script). */
+  slot?: number;
 }
 
 /** What one `refresh` did; the tests and the timing script read it. */
@@ -160,6 +169,34 @@ export function nativeRecord(json: string, path: string, mtime: number, size: nu
   }
   const entry: NoteEntry = { note, title: read.title, path, mtime, size, pages: read.pages };
   return { path, mtime, size, outline: read.outline, units: read.units, entry };
+}
+
+/*
+ * The store keeps an entry for every page of the vault (500,000 at 100,000
+ * notes), and most of a page's lists are empty: one shared, frozen empty
+ * list, record and thread count stand in for them all. Entries are
+ * replaced, never edited, once kept (bun/kbnative.ts relies on it too).
+ */
+const NO_ITEMS: never[] = Object.freeze([]) as never[];
+const NO_PROPERTIES: Record<string, never> = Object.freeze({});
+const NO_THREADS = Object.freeze({ open: 0, resolved: 0 });
+const LIST_KEYS = ["trail", "tags", "headings", "blockIds", "links", "mentions", "embeds", "features"] as const;
+
+/** Shares the empty lists of a kept entry's pages (see above); the entry itself. */
+export function compactEntry(entry: NoteEntry): NoteEntry {
+  for (const page of entry.pages) {
+    for (const key of LIST_KEYS) if (page[key].length === 0 && page[key] !== NO_ITEMS) page[key] = NO_ITEMS;
+    if (page.properties !== NO_PROPERTIES) {
+      let empty = true;
+      for (const _ in page.properties) {
+        empty = false;
+        break;
+      }
+      if (empty) page.properties = NO_PROPERTIES;
+    }
+    if (page.threads.open === 0 && page.threads.resolved === 0) page.threads = NO_THREADS as PageEntry["threads"];
+  }
+  return entry;
 }
 
 /** A file to (re)read: where it is and what `stat` said. */
@@ -244,6 +281,10 @@ export class WorkspaceStore {
   private readonly slots = new WeakMap<FileRecord, number>();
   /** A record's search index, for records searched in script. */
   private readonly indexes = new WeakMap<FileRecord, SearchIndex>();
+  /** The content relations (`relations`) and the workspace they were found in. */
+  private content: { ws: Workspace; relations: ContentRelations; engine: "rust" | "script" } | null = null;
+  /** A note's page terms in script, by its units (a note read again has new units). */
+  private readonly termsOf = new WeakMap<readonly SearchUnit[], Map<string, { terms: PageTerms; body: string[] }>>();
 
   constructor(
     private readonly sources: () => StoreSources,
@@ -404,19 +445,18 @@ export class WorkspaceStore {
       pending.push({ path, mtime: info.mtimeMs, size: info.size });
       if (pending.length >= batch) {
         const started = performance.now();
-        yield* this.readFiles(pending, stats, native);
-        const markdown = pending.filter((file) => isMarkdown(file.path)).length;
-        // Aim the next batch at BATCH_MS, from how long this one took.
-        if (native && markdown === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
+        const natively = yield* this.readFiles(pending, stats, native);
+        // Aim the next batch at BATCH_MS, from how long this one took (when all of it was read in Rust).
+        if (natively === pending.length) batch = Math.max(8, Math.min(1024, Math.round((BATCH_MS * pending.length) / Math.max(1, performance.now() - started))));
         pending = [];
       }
     }
     yield* this.readFiles(pending, stats, native);
   }
 
-  /** Reads changed files into the store, in order. */
-  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, void, void> {
-    if (!files.length) return;
+  /** Reads changed files into the store, in order; how many were read in Rust. */
+  private *readFiles(files: Changed[], stats: RefreshStats, native: NativeMarkdown | null): Generator<void, number, void> {
+    if (!files.length) return 0;
     const markdown = native ? files.filter((file) => isMarkdown(file.path)) : [];
     const done = new Map<string, FileRecord>();
     // With the native search, the reader hands it the units itself (they never come to script).
@@ -446,7 +486,23 @@ export class WorkspaceStore {
         }
       });
     }
-    // The batch's own notes (.noter.html) read at once, in Rust where it can.
+    // The batch's own notes (.noter.html) read and indexed in Rust, their units kept there:
+    // the document never becomes a script object (native/src/note/index.rs).
+    const notes = files.filter((file) => !isMarkdown(file.path));
+    const indexed = notes.length && this.native && nativeNoteIndex() ? this.native.readNotes(notes.map((file) => file.path)) : null;
+    if (indexed) {
+      notes.forEach((file, i) => {
+        const json = indexed.notes[i]!;
+        if (!json) return;
+        try {
+          done.set(file.path, this.nativeRecord(nativeRecord(json, file.path, file.mtime, file.size), indexed.slots[i]!));
+        } catch {
+          this.native!.remove(indexed.slots[i]!); // read again in script below
+        }
+      });
+    }
+    const natively = done.size;
+    // The rest (declined above, or no native search) read at once, in Rust where it can.
     const html = files.filter((file) => !done.has(file.path) && !isMarkdown(file.path));
     const read = new Map<string, NoterDoc | null>();
     if (html.length > 1) {
@@ -476,6 +532,7 @@ export class WorkspaceStore {
       yield;
     }
     if (done.size) yield;
+    return natively;
   }
 
   private finish(stats: RefreshStats, started: number): RefreshStats {
@@ -525,6 +582,7 @@ export class WorkspaceStore {
   }
 
   private keep(record: FileRecord): void {
+    compactEntry(record.entry);
     const old = this.files.get(record.path);
     if (old && old !== record) this.release(old);
     this.files.set(record.path, record);
@@ -576,7 +634,7 @@ export class WorkspaceStore {
       }
       cached.files.forEach((file, i) => {
         const { units: _units, ...kept } = file;
-        if (isFresh(file)) this.files.set(file.path, this.nativeRecord(kept, slots[i]!));
+        if (isFresh(file)) this.files.set(file.path, this.nativeRecord({ ...kept, entry: compactEntry(kept.entry) }, slots[i]!));
         else this.native!.remove(slots[i]!);
       });
       this.built = null;
@@ -585,7 +643,7 @@ export class WorkspaceStore {
     const fresh = cached.files.filter((file) => isFresh(file) && Array.isArray(file.units));
     const indexes = buildIndexes(fresh.map((file) => file.units!));
     fresh.forEach((file, i) => {
-      const record = { ...file, units: file.units! };
+      const record = { ...file, units: file.units!, entry: compactEntry(file.entry) };
       this.indexes.set(record, indexes[i]!);
       this.files.set(file.path, record);
     });
@@ -811,10 +869,8 @@ export class WorkspaceStore {
   setOpen(note: NoteKey, doc: NoterDoc | null): void {
     if (!note.noteId) return;
     this.built = null;
-    if (!doc) {
-      this.open.delete(note.noteId);
-      return;
-    }
+    this.letGoOpen(note.noteId);
+    if (!doc) return;
     const key: NoteKey = { path: note.path ? resolve(note.path) : null, noteId: note.noteId };
     const units = docUnits(doc);
     const known = key.path ? this.files.get(key.path) : undefined;
@@ -822,14 +878,97 @@ export class WorkspaceStore {
     this.open.set(note.noteId, { entry: indexNote(doc, key, file, units), units });
   }
 
+  private letGoOpen(noteId: string): void {
+    const record = this.open.get(noteId);
+    if (!record) return;
+    this.open.delete(noteId);
+    if (record.slot !== undefined) this.native?.remove(record.slot);
+  }
+
   /** Lets go of every open note not in `noteIds` (the view's tabs). */
   keepOpen(noteIds: readonly string[]): void {
     const keep = new Set(noteIds);
     for (const id of [...this.open.keys()]) {
       if (keep.has(id)) continue;
-      this.open.delete(id);
+      this.letGoOpen(id);
       this.built = null;
     }
+  }
+
+  /**
+   * What pages say (`shared/kbcontent.ts`): pages related by content and
+   * unlinked mentions of titles, numbered as the workspace's compact graph
+   * numbers its pages (`compactOf`). Found again only after something
+   * changed. In Rust when the native search holds the text (it reads the
+   * text where it lies, and counts only the notes it has not seen), else
+   * in script; the same results either way.
+   */
+  relations(): ContentRelations {
+    const ws = this.workspace();
+    if (this.content?.ws === ws) return this.content.relations;
+    const c = compactOf(ws);
+    const rust = this.native ? this.nativeRelations(c) : null;
+    const relations = rust ?? this.scriptRelations(c);
+    this.content = { ws, relations, engine: rust ? "rust" : "script" };
+    return relations;
+  }
+
+  /** Which engine found the last relations (tests, benchmarks). */
+  relationsEngine(): "rust" | "script" | null {
+    return this.content?.engine ?? null;
+  }
+
+  private nativeRelations(c: CompactGraph): ContentRelations | null {
+    const slotOf = new Map<NoteEntry, number>();
+    for (const record of this.files.values()) {
+      const slot = this.slots.get(record);
+      if (slot !== undefined) slotOf.set(record.entry, slot);
+    }
+    for (const record of this.open.values()) {
+      // An open note's text goes where the files' is, the first time it is asked for (let go with the note).
+      if (record.slot === undefined) {
+        const slot = this.native!.put(record.units);
+        if (slot >= 0) record.slot = slot;
+      }
+      if (record.slot !== undefined) slotOf.set(record.entry, record.slot);
+    }
+    const slots = Uint32Array.from(c.sites, (site) => slotOf.get(site.entry) ?? NO_SLOT);
+    return this.native!.contentRelations(
+      slots,
+      c.sites.map((site) => site.page.pageId),
+      c.sites.map((site) => site.page.title),
+      c.from,
+      c.to,
+    );
+  }
+
+  private scriptRelations(c: CompactGraph): ContentRelations {
+    const unitsOf = new Map<NoteEntry, readonly SearchUnit[]>();
+    for (const record of this.files.values()) unitsOf.set(record.entry, record.units);
+    for (const record of this.open.values()) unitsOf.set(record.entry, record.units);
+    const pages: ContentPage[] = c.sites.map((site) => {
+      const units = unitsOf.get(site.entry);
+      const page = units ? this.pageTerms(units).get(site.page.pageId) : undefined;
+      return { title: site.page.title, terms: page?.terms ?? null, body: () => page?.body ?? [] };
+    });
+    return contentRelations(pages, { from: c.from, to: c.to });
+  }
+
+  /** A note's pages' terms (title units, body units; comments left out), kept by its units. */
+  private pageTerms(units: readonly SearchUnit[]): Map<string, { terms: PageTerms; body: string[] }> {
+    const known = this.termsOf.get(units);
+    if (known) return known;
+    const byPage = new Map<string, { titles: string[]; body: string[] }>();
+    for (const unit of units) {
+      if (isCommentUnit(unit)) continue;
+      let page = byPage.get(unit.pageId);
+      if (!page) byPage.set(unit.pageId, (page = { titles: [], body: [] }));
+      (unit.kind === "title" ? page.titles : page.body).push(unit.text);
+    }
+    const out = new Map<string, { terms: PageTerms; body: string[] }>();
+    for (const [pageId, page] of byPage) out.set(pageId, { terms: pageTerms(page.titles, page.body), body: page.body });
+    this.termsOf.set(units, out);
+    return out;
   }
 
   /** Every note: the open ones' live copies, and the files no open note stands in for. */

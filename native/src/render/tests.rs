@@ -93,8 +93,8 @@ fn a_page_of_blocks() {
         html,
         "<section class=\"noter-sheet noter-sheet--content\" id=\"pg1\"><div class=\"noter-sheet__body\">\
 <h2 id=\"h1\">Hi <b>there</b></h2>\n\n\
-<ul class=\"noter-todo\"><li class=\"done\"><span class=\"noter-tick\" aria-hidden=\"true\">✓</span><span>x</span></li><ul class=\"noter-todo\"><li class=\"\"><span class=\"noter-tick\" aria-hidden=\"true\"></span><span>y</span></li></ul></ul>\n\
-<pre><code>a &lt; b</code></pre>\n<hr />\n<figure>drawn</figure>\n\
+<ul class=\"noter-todo\" id=\"l1\"><li class=\"done\"><span class=\"noter-tick\" aria-hidden=\"true\">✓</span><span>x</span></li><ul class=\"noter-todo\"><li class=\"\"><span class=\"noter-tick\" aria-hidden=\"true\"></span><span>y</span></li></ul></ul>\n\
+<pre id=\"c1\"><code>a &lt; b</code></pre>\n<hr />\n<figure>drawn</figure>\n\
 <div class=\"noter-embed\" id=\"e1\"><p class=\"noter-embed__head\"><a href=\"#h1\">↪ P › Hi there</a></p><div class=\"noter-embed__body\"><h2 data-embed-of=\"h1\">Hi <b>there</b></h2></div></div>\n\
 <div class=\"noter-embed noter-embed--broken\" id=\"e2\"><p class=\"noter-embed__head\">↪ P</p><p class=\"noter-embed__why\">This embed would show itself, so it is not shown.</p></div>\
 </div></section>"
