@@ -168,11 +168,32 @@ scenario("Audit: Enter in the middle of a line splits it; the caret starts the s
   await lines(t, "hello world");
   await caretAt(t, 0, 5);
   await t.key("Return");
-  // The space at the seam is dropped (a line never starts with one).
-  await expectTexts(t, ["hello", "world"], "split at the caret");
+  // The space at the seam is kept (row 128.2): the new line starts with it.
+  await expectTexts(t, ["hello", " world"], "split at the caret");
   await expectCaret(t, 1, 0, "the caret at the start of the new line");
   await t.type("X");
-  await expectTexts(t, ["hello", "Xworld"], "typing goes on in the second half");
+  await expectTexts(t, ["hello", "X world"], "typing goes on in the second half");
+});
+
+scenario("Audit: Enter then Backspace at the same place gives back exactly the line, space and all", async (t) => {
+  await lines(t, "split here please");
+  for (const at of [5, 6]) {
+    await caretAt(t, 0, at);
+    await t.key("Return");
+    await t.waitFor(() => shells().length === 2 || null, 2000, `split at ${at} (have [${describe()}])`);
+    t.expect(texts().join("") === "split here please", `split at ${at}: no character lost (have [${describe()}])`);
+    await t.key("BackSpace");
+    await expectTexts(t, ["split here please"], `joined back after the split at ${at}`);
+    await expectCaret(t, 0, at, `the caret back at ${at}`);
+  }
+  // A list item too.
+  await t.key("ctrl+a");
+  await t.type("- one two");
+  await expectKinds(t, ["list"], "a list");
+  await t.key("End");
+  for (let i = 0; i < 4; i++) await t.key("Left");
+  await t.key("Return");
+  await expectTexts(t, ["one| two"], "the item split, the space kept");
 });
 
 scenario("Audit: Enter at the end of a line opens an empty line below; at the start, one above", async (t) => {

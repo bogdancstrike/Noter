@@ -71,6 +71,7 @@ import {
 import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
 import { formatShortcut, keyLabel, withKey } from "./keymap";
 import { onScreen } from "./pagetone";
+import { joinHtml, splitAtCaret } from "./caretsplit";
 import {
   begin,
   blockRange,
@@ -1843,17 +1844,8 @@ function splitText(block: Block & { html: string }, node: HTMLElement): void {
     focusBlock(block.id, "start");
     return;
   }
-  const selection = window.getSelection();
-  if (selection && selection.rangeCount && !selection.isCollapsed) selection.getRangeAt(0).deleteContents();
-  let rest = "";
-  if (selection && selection.rangeCount && node.contains(selection.anchorNode)) {
-    const range = selection.getRangeAt(0).cloneRange();
-    range.setEnd(node, node.childNodes.length);
-    const holder = document.createElement("div");
-    holder.appendChild(range.extractContents());
-    rest = isBlank(holder.innerHTML) ? "" : sanitizeHtml(holder.innerHTML);
-  }
-  const kept = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+  // The space at the split stays, on whichever side it falls (caretsplit.ts).
+  const { kept, rest } = splitAtCaret(node);
   const fresh = paragraph(rest);
   edit(() => {
     block.html = kept;
@@ -1881,7 +1873,7 @@ function joinBackward(block: Block & { html: string }, node: HTMLElement): boole
   const offset = textLength(target.html);
   const words = sanitizeHtml(node.innerHTML);
   edit(() => {
-    target.html = isBlank(target.html) ? words : target.html + words;
+    target.html = joinHtml(target.html, words);
     page.blocks.splice(at, 1);
   }, "doc", "sidebar");
   state.blockId = target.id;
@@ -1899,7 +1891,7 @@ function joinForward(block: Block & { html: string }, node: HTMLElement): boolea
   const here = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
   const offset = textLength(here);
   edit(() => {
-    block.html = here + (isBlank(words) ? "" : words);
+    block.html = joinHtml(here, words);
     page.blocks.splice(at + 1, 1);
   }, "doc", "sidebar");
   focusBlockAt(block.id, offset);
@@ -2095,20 +2087,8 @@ function listBlock(block: ListBlock): HTMLElement {
             focusBlock(line.id, "start");
             return;
           }
-          // The words after the caret go on into the new item (a selection is replaced).
-          const selection = window.getSelection();
-          if (selection && selection.rangeCount && !selection.isCollapsed && node.contains(selection.anchorNode)) {
-            selection.getRangeAt(0).deleteContents();
-          }
-          let rest = "";
-          if (selection && selection.rangeCount && node.contains(selection.anchorNode)) {
-            const range = selection.getRangeAt(0).cloneRange();
-            range.setEnd(node, node.childNodes.length);
-            const holder = document.createElement("div");
-            holder.appendChild(range.extractContents());
-            rest = isBlank(holder.innerHTML) ? "" : sanitizeHtml(holder.innerHTML);
-          }
-          const kept = isBlank(node.innerHTML) ? "" : sanitizeHtml(node.innerHTML);
+          // The words after the caret go on into the new item (a selection is replaced), the space at the split kept.
+          const { kept, rest } = splitAtCaret(node);
           const fresh = { id: `li${Math.random().toString(36).slice(2, 8)}`, html: rest, indent: item.indent, done: false };
           edit(() => {
             item.html = kept;
