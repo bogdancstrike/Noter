@@ -17,7 +17,7 @@ import { scenario, sleep, visible, type T } from "../harness";
  * ------------------------------------------------------------------ */
 
 /** Runs a command by its name through the command palette (Ctrl ⇧ P). */
-async function command(t: T, query: string, label = query): Promise<void> {
+export async function command(t: T, query: string, label = query): Promise<void> {
   await t.escape(1);
   await t.key("ctrl+shift+p");
   const input = await t.waitFor(".cmdp__input");
@@ -32,27 +32,27 @@ async function command(t: T, query: string, label = query): Promise<void> {
 }
 
 /** The title element of a page row of the note in front. */
-const pageTitle = (title: string) => () =>
+export const pageTitle = (title: string) => () =>
   [...document.querySelectorAll<HTMLElement>(".tree__row[data-page] .tree__title")].find((el) => visible(el) && el.textContent?.trim() === title);
 
 /** A page row (the treeitem) by its title. */
-const pageRow = (title: string) => () => pageTitle(title)()?.closest<HTMLElement>(".tree__row") ?? undefined;
+export const pageRow = (title: string) => () => pageTitle(title)()?.closest<HTMLElement>(".tree__row") ?? undefined;
 
 /** The page rows' titles, top to bottom, with their aria-level: "Title@3". */
-function pageOrder(): string[] {
+export function pageOrder(): string[] {
   return [...document.querySelectorAll<HTMLElement>(".tree__row[data-page]")]
     .filter(visible)
     .map((row) => `${row.querySelector(".tree__title")?.textContent?.trim()}@${row.getAttribute("aria-level")}`);
 }
 
-const levelOf = (row: HTMLElement | undefined) => Number(row?.getAttribute("aria-level") ?? "0");
+export const levelOf = (row: HTMLElement | undefined) => Number(row?.getAttribute("aria-level") ?? "0");
 
 /** A vault row (folder or file) by the name it shows. */
-const vaultRow = (name: string) => () =>
+export const vaultRow = (name: string) => () =>
   [...document.querySelectorAll<HTMLElement>(".vault__row[data-path]")].find((el) => visible(el) && el.querySelector(".vault__label")?.textContent?.trim() === name);
 
 /** The entry of the open menus (the newest first) whose label starts with `label`, or matches it. */
-const menuItem = (label: string | RegExp) => () => {
+export const menuItem = (label: string | RegExp) => () => {
   const pops = [...document.querySelectorAll<HTMLElement>(".pop")].filter(visible).reverse();
   const text = (el: HTMLElement) => (el.querySelector(".pop__label")?.textContent ?? el.textContent ?? "").trim();
   for (const pop of pops) {
@@ -68,13 +68,13 @@ const menuItem = (label: string | RegExp) => () => {
 };
 
 /** The labels of the newest open menu, top to bottom. */
-function menuLabels(t: T): string[] {
+export function menuLabels(t: T): string[] {
   const pop = t.menu();
   if (!pop) return [];
   return [...pop.querySelectorAll<HTMLElement>("[role=menuitem]")].map((el) => (el.querySelector(".pop__label")?.textContent ?? el.textContent ?? "").trim());
 }
 
-async function choose(t: T, label: string | RegExp): Promise<void> {
+export async function choose(t: T, label: string | RegExp): Promise<void> {
   // The shared actions with no place of their own (Duplicate, …) are under "More actions".
   if (!menuItem(label)()) await sleep(250);
   const more = menuItem("More actions")();
@@ -86,10 +86,10 @@ async function choose(t: T, label: string | RegExp): Promise<void> {
   await sleep(150);
 }
 
-const modalBox = () => [...document.querySelectorAll<HTMLElement>(".modal")].filter(visible).pop();
+export const modalBox = () => [...document.querySelectorAll<HTMLElement>(".modal")].filter(visible).pop();
 
 /** Waits for an asynchronous check (one that reads the disk) to come true. */
-async function until(t: T, check: () => Promise<unknown>, ms: number, what: string): Promise<void> {
+export async function until(t: T, check: () => Promise<unknown>, ms: number, what: string): Promise<void> {
   const started = performance.now();
   while (!(await check())) {
     if (performance.now() - started > ms) t.expect(false, `timed out waiting for ${what}`);
@@ -98,14 +98,14 @@ async function until(t: T, check: () => Promise<unknown>, ms: number, what: stri
 }
 
 /** A visible toast whose text matches. */
-const toastWith = (pattern: RegExp) => () => [...document.querySelectorAll<HTMLElement>(".toast")].find((el) => visible(el) && pattern.test(el.textContent ?? ""));
+export const toastWith = (pattern: RegExp) => () => [...document.querySelectorAll<HTMLElement>(".toast")].find((el) => visible(el) && pattern.test(el.textContent ?? ""));
 
 /* ------------------------------------------------------------------ *
  * Making things
  * ------------------------------------------------------------------ */
 
 /** A new, unsaved note (Ctrl N) in front: listed under "Open notes" with its one page, "Page 1". */
-async function freshNote(t: T): Promise<void> {
+export async function freshNote(t: T): Promise<void> {
   await t.escape(2);
   // Select mode or picks left by a scenario that stopped half-way: done selecting.
   const picking = document.querySelector<HTMLElement>('#sidebar [aria-label="Select several"][aria-pressed="true"]');
@@ -123,7 +123,7 @@ async function freshNote(t: T): Promise<void> {
 }
 
 /** The explorer head's "+". */
-async function headAdd(t: T, label: string | RegExp): Promise<void> {
+export async function headAdd(t: T, label: string | RegExp): Promise<void> {
   await t.escape(1);
   await t.click(await t.waitFor('#sidebar .vault__tools [aria-label="Add"]'));
   await t.waitFor(() => t.menu(), 2000, "the + menu");
@@ -131,7 +131,7 @@ async function headAdd(t: T, label: string | RegExp): Promise<void> {
 }
 
 /** "New here" / "New inside" of a page row's menu, then `label`. */
-async function newInside(t: T, parent: string, label: string | RegExp): Promise<void> {
+export async function newInside(t: T, parent: string, label: string | RegExp): Promise<void> {
   await t.escape(1);
   await t.rightClick(await t.waitFor(pageTitle(parent), 3000, `the ${parent} row`));
   await t.waitFor(() => t.menu(), 2000, `${parent}'s menu`);
@@ -140,7 +140,7 @@ async function newInside(t: T, parent: string, label: string | RegExp): Promise<
 }
 
 /** A directory named `name` of kind `kind`, at the top or inside `parent`. */
-async function newDirectory(t: T, name: string, kind: string, parent?: string): Promise<void> {
+export async function newDirectory(t: T, name: string, kind: string, parent?: string): Promise<void> {
   if (parent) await newInside(t, parent, "Directory");
   else await headAdd(t, "Directory");
   await t.waitFor(".modal input", 2000);
@@ -154,7 +154,7 @@ async function newDirectory(t: T, name: string, kind: string, parent?: string): 
 }
 
 /** A blank page named `name`, beside the page in front or inside `parent`. */
-async function newPage(t: T, name: string, parent?: string): Promise<void> {
+export async function newPage(t: T, name: string, parent?: string): Promise<void> {
   if (parent) await newInside(t, parent, "Page");
   else await headAdd(t, "Page");
   await t.waitFor(".tg__name", 3000);
@@ -165,14 +165,14 @@ async function newPage(t: T, name: string, parent?: string): Promise<void> {
 }
 
 /** Opens a page by clicking its row. */
-async function openPage(t: T, title: string): Promise<void> {
+export async function openPage(t: T, title: string): Promise<void> {
   await t.click(await t.waitFor(pageTitle(title), 3000, `the ${title} row`));
   await t.waitFor(() => document.querySelector(".tree__row[aria-current=page] .tree__title")?.textContent?.trim() === title || null, 3000, `${title} open`);
   await sleep(150);
 }
 
 /** The vault's top folder, as the explorer lists it. */
-function vaultRoot(): string {
+export function vaultRoot(): string {
   return document.querySelector<HTMLElement>("#sidebar .vault__tree .explorer__group[title]:last-of-type")?.title
     ?? [...document.querySelectorAll<HTMLElement>("#sidebar .explorer__group[title]")].pop()?.title
     ?? "";
@@ -184,7 +184,7 @@ function vaultRoot(): string {
  * so there may be no empty space in sight: the vault's group heading (not
  * a row either) gives the same menu.
  */
-async function rightClickVaultSpace(t: T): Promise<void> {
+export async function rightClickVaultSpace(t: T): Promise<void> {
   await t.escape(1);
   const tree = await t.waitFor("#sidebar .vault__tree");
   const rows = [...tree.querySelectorAll<HTMLElement>('[role="treeitem"], .explorer__group, .vault__empty')].filter(visible);
@@ -207,17 +207,21 @@ async function answerName(t: T, name: string): Promise<void> {
   await sleep(200);
 }
 
-/** A folder at the vault's top, by the right-click menu of the explorer's empty space. */
-async function vaultFolder(t: T, name: string): Promise<void> {
+/** A folder at the vault's top, by the right-click menu of the explorer's empty space: made at once, named in its row (task 161). */
+export async function vaultFolder(t: T, name: string): Promise<void> {
   if (vaultRow(name)()) return;
   await rightClickVaultSpace(t);
   await choose(t, "New folder");
-  await answerName(t, name);
+  const input = await t.waitFor(() => [...document.querySelectorAll<HTMLInputElement>("#sidebar input.inline-rename")].find(visible), 6000, "the new folder's name field");
+  await sleep(120);
+  t.expect(document.activeElement === input, "the new folder's name field has the keys");
+  await t.type(`${name}\n`);
   await t.waitFor(vaultRow(name), 6000, `the folder ${name}`);
+  await sleep(200);
 }
 
 /** A note file inside the vault folder `folder` (made and opened by its right-click menu). */
-async function vaultNote(t: T, folder: string, name: string): Promise<void> {
+export async function vaultNote(t: T, folder: string, name: string): Promise<void> {
   await t.escape(1);
   await t.rightClick(await t.waitFor(vaultRow(folder), 4000, `the folder ${folder}`));
   await t.waitFor(() => t.menu(), 2000, `${folder}'s menu`);
@@ -460,7 +464,7 @@ function state(): string {
  * ------------------------------------------------------------------ */
 
 /** A point inside a row: `at` of its height down (0.1 = its top part, 0.5 its middle, 0.9 its bottom part). */
-function pointIn(row: HTMLElement, at: number): [number, number] {
+export function pointIn(row: HTMLElement, at: number): [number, number] {
   row.scrollIntoView({ block: "nearest" });
   const box = row.getBoundingClientRect();
   return [Math.round(box.left + Math.min(80, box.width / 3)), Math.round(box.top + box.height * at)];
@@ -936,7 +940,7 @@ scenario("Row 77: Select mode: tick boxes on pages and files, a bar with Graph, 
   t.expect(pageRow("R77 A")()!.querySelector(".tree__check"), "page rows have tick boxes");
   t.expect(vaultRow("R77 Folder")()!.querySelector(".vault__check"), "vault rows have tick boxes");
   const titles = [...bar.querySelectorAll<HTMLElement>("button")].map((el) => el.getAttribute("aria-label") ?? "");
-  // Three primary actions fit (Knowledge graph from these, Create a graph, Export…); Move into… is under More actions.
+  // Three primary actions fit (Knowledge graph from these, Create a graph, Export…); Move to… is under More actions.
   for (const wanted of [/graph/i, /Export/, /Delete/, /More actions/, /Select every page/]) t.expect(titles.some((title) => wanted.test(title)), `the bar has ${wanted}: ${titles.join(" | ")}`);
   // Clicks tick rather than open.
   const front = document.querySelector(".tree__row[aria-current=page] .tree__title")?.textContent;
@@ -961,7 +965,7 @@ scenario("Row 77: Select mode: tick boxes on pages and files, a bar with Graph, 
  * ------------------------------------------------------------------ */
 
 /** Drags with the button held `hold` ms at the end, noting every state `sample` reads meanwhile (in order, no repeats). */
-async function watchDrag(t: T, from: [number, number], to: [number, number], hold: number, sample: () => string): Promise<string[]> {
+export async function watchDrag(t: T, from: [number, number], to: [number, number], hold: number, sample: () => string): Promise<string[]> {
   const seen: string[] = [];
   let done = false;
   const drag = t.drag(from, to, { hold }).finally(() => {
@@ -977,8 +981,8 @@ async function watchDrag(t: T, from: [number, number], to: [number, number], hol
   return seen;
 }
 
-const marker = () => document.querySelector<HTMLElement>("#sidebar .tree-drop");
-const markerState = () => {
+export const marker = () => document.querySelector<HTMLElement>("#sidebar .tree-drop");
+export const markerState = () => {
   const el = marker();
   return el ? `${el.className}|${el.textContent}|${el.style.left}` : "";
 };

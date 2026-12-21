@@ -26,7 +26,7 @@ export type InputRequest =
   | { op: "click"; id: number; x: number; y: number; button?: number; double?: boolean; mods?: string[] }
   | { op: "move"; id: number; x: number; y: number }
   | { op: "hold"; id: number; keys: string[]; down: boolean }
-  | { op: "drag"; id: number; from: Point; to: Point; hold?: number; slow?: boolean }
+  | { op: "drag"; id: number; from: Point; to: Point; hold?: number; slow?: boolean; cancel?: boolean }
   | { op: "shot"; id: number; name: string; window?: boolean; dir?: string }
   | { op: "fs"; id: number; action: "read" | "write" | "home" | "repo"; path: string; text?: string }
   | { op: "xprop"; id: number; name: string };
@@ -306,6 +306,11 @@ export async function perform(request: InputRequest, frame: () => Frame): Promis
       for (const dx of [1, 0]) {
         moveTo([toX + dx, toY]);
         await sleep(40);
+      }
+      // Esc while the button is still down: the drag is called off, and the release drops nothing.
+      if (request.cancel) {
+        pressCombo("Escape");
+        await sleep(150);
       }
       button(1, false);
       break;

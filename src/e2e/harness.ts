@@ -215,11 +215,11 @@ export class T {
    * `to` before the release: what a native (HTML) drag and drop needs,
    * whose session starts only after the first moves.
    */
-  async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number; slow?: boolean } = {}): Promise<void> {
+  async drag(from: string | Element | [number, number], to: string | Element | [number, number], options: { hold?: number; slow?: boolean; cancel?: boolean } = {}): Promise<void> {
     const a = Array.isArray(from) ? from : await this.centre(from);
     const b = Array.isArray(to) ? to : await this.centre(to);
     // A beat over the target before letting go: GTK drops only where the page has answered the last move.
-    await send("drag", { from: a, to: b, hold: options.hold ?? 250, ...(options.slow ? { slow: true } : {}) });
+    await send("drag", { from: a, to: b, hold: options.hold ?? 250, ...(options.slow ? { slow: true } : {}), ...(options.cancel ? { cancel: true } : {}) });
   }
 
   /**

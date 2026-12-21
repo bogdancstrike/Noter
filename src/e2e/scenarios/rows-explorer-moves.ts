@@ -1,0 +1,281 @@
+/**
+ * docs/TASKS.md row 161: making and moving things in the explorer is
+ * simple and reliable — top-level directories, pages and folders in one
+ * click, named in place; drag and drop into, out to the top level and
+ * between rows, refused with a reason where it can't go, called off with
+ * Esc; Move to… with a searchable list; Ctrl X / Ctrl V; Undo. Proven in
+ * the real app with real input (helpers from rows-explorer.ts).
+ */
+import { scenario, sleep, visible, type T } from "../harness";
+import {
+  choose,
+  command,
+  freshNote,
+  levelOf,
+  markerState,
+  newDirectory,
+  newPage,
+  openPage,
+  pageOrder,
+  pageRow,
+  pageTitle,
+  pointIn,
+  toastWith,
+  until,
+  vaultFolder,
+  vaultNote,
+  vaultRoot,
+  vaultRow,
+  watchDrag,
+} from "./rows-explorer";
+
+/** The rename field a quick "New" leaves in its row: it has the keys and the default name selected; types `name` and Enter. */
+async function nameInPlace(t: T, name: string): Promise<void> {
+  const input = await t.waitFor(() => [...document.querySelectorAll<HTMLInputElement>("#sidebar input.inline-rename")].find(visible), 4000, "the new row's name field");
+  await sleep(150);
+  t.expect(document.activeElement === input, "the name field has the keys");
+  t.expect(input.selectionStart === 0 && input.selectionEnd === input.value.length, `its default name ("${input.value}") is selected`);
+  await t.type(name);
+  await t.key("Return");
+  await sleep(300);
+}
+
+/** The explorer head's button by its accessible name ("New page", "New directory"). */
+const headButton = (label: string) => document.querySelector<HTMLElement>(`#sidebar .vault__tools [aria-label="${label}"]`)!;
+
+/** The row of the note in front (in Open notes or the vault). */
+const noteRow = () => [...document.querySelectorAll<HTMLElement>("#sidebar .vault__row--on")].find(visible);
+
+/** A visible toast's action button ("Undo", "Keep both"). */
+const toastAction = (label: string) => () => [...document.querySelectorAll<HTMLElement>(".toast .toast__action")].find((el) => visible(el) && el.textContent === label);
+
+/** Picks an entry of the open quick pick ("Move to…") by typing and clicking its row. */
+async function pickQuick(t: T, typed: string, label: string): Promise<void> {
+  await t.waitFor(".cmdp__input", 3000);
+  await sleep(150);
+  await t.type(typed);
+  const row = () => [...document.querySelectorAll<HTMLElement>(".cmdp__row")].find((el) => visible(el) && (el.textContent ?? "").includes(label));
+  await t.click(await t.waitFor(row, 3000, `the pick "${label}"`));
+  await sleep(300);
+}
+
+/** Focuses a row from script (as the keys would) and presses `combo` on it. */
+async function keyOn(t: T, row: HTMLElement | undefined, combo: string): Promise<void> {
+  t.expect(row, `a row to press ${combo} on`);
+  row!.scrollIntoView({ block: "nearest" });
+  row!.focus();
+  await sleep(80);
+  await t.key(combo);
+  await sleep(300);
+}
+
+scenario("Row 161: a directory or page at the note's top level is one click on its row, named in place; the head's New goes into the open directory", async (t) => {
+  await freshNote(t);
+  await newDirectory(t, "R161 Dir", "Project");
+  await newPage(t, "R161 Inner", "R161 Dir");
+  await openPage(t, "R161 Inner");
+  const top = levelOf(pageRow("Page 1")());
+  t.expect(levelOf(pageRow("R161 Inner")()) === top + 1, "the open page sits inside R161 Dir");
+
+  // The note's row: New directory at the top level, whatever page is open.
+  const act = await t.waitFor(() => noteRow()?.querySelector<HTMLElement>('.vault__act[aria-label="New directory at the top level"]'), 3000, "the note row's New directory button");
+  await t.click(act);
+  await nameInPlace(t, "R161 Top");
+  await t.waitFor(pageRow("R161 Top"), 3000, "the directory R161 Top");
+  t.equal(levelOf(pageRow("R161 Top")()), top, "R161 Top is at the top level");
+  t.expect(pageRow("R161 Top")()!.classList.contains("tree__row--dir"), "it is a directory");
+  t.equal(document.querySelector(".tree__row[aria-current=page] .tree__title")?.textContent?.trim(), "R161 Top", "and open");
+
+  // The head's New directory: into the open directory, as its tooltip says.
+  t.expect(/in “R161 Top”/.test(headButton("New directory").title), `the head's New directory says where: "${headButton("New directory").title}"`);
+  await t.click(headButton("New directory"));
+  await nameInPlace(t, "R161 Kid");
+  await t.waitFor(pageRow("R161 Kid"), 3000, "the directory R161 Kid");
+  t.equal(levelOf(pageRow("R161 Kid")()), top + 1, "R161 Kid is inside the open directory");
+  // The head's + › Page goes there too, its menu saying where.
+  await t.click(await t.waitFor(pageTitle("R161 Top")));
+  await t.click(await t.waitFor('#sidebar .vault__tools [aria-label="Add"]'));
+  await t.waitFor(() => [...document.querySelectorAll<HTMLElement>(".pop *")].some((el) => visible(el) && el.textContent === "New in “R161 Top”") || null, 2000, "the + menu saying New in “R161 Top”");
+  await t.escape(1);
+
+  // The palette: New page at the top level.
+  await command(t, "New page at the top level");
+  await nameInPlace(t, "R161 Root page");
+  await t.waitFor(pageRow("R161 Root page"), 3000, "the page R161 Root page");
+  t.equal(levelOf(pageRow("R161 Root page")()), top, "R161 Root page is at the top level");
+  await t.shot("row161-top-level");
+});
+
+scenario("Row 161: a folder at the vault's top (its heading) or inside a folder (its row's +) is one click, named in place", async (t) => {
+  await t.escape(2);
+  const heading = await t.waitFor("#sidebar .explorer__group--vault", 6000);
+  const root = vaultRoot();
+  t.expect(root, "the vault is listed");
+  await t.hover(heading);
+  await t.click(heading.querySelector<HTMLElement>('[aria-label^="New folder in"]')!);
+  await nameInPlace(t, "R161 Top folder");
+  await t.waitFor(vaultRow("R161 Top folder"), 6000, "the folder R161 Top folder");
+  t.equal(vaultRow("R161 Top folder")()!.dataset.path, `${root}/R161 Top folder`, "made at the vault's top");
+  t.expect((await t.file(`${root}/R161 Top folder`)).isDirectory, "a folder on disk");
+
+  // The folder's own "+": a folder inside it.
+  const row = vaultRow("R161 Top folder")()!;
+  await t.hover(row);
+  await t.click(await t.waitFor(() => vaultRow("R161 Top folder")()?.querySelector<HTMLElement>(".vault__act"), 2000, "the folder's + button"));
+  await t.waitFor(() => t.menu(), 2000, "the + menu");
+  await choose(t, "New folder");
+  await nameInPlace(t, "R161 Sub");
+  await t.waitFor(vaultRow("R161 Sub"), 6000, "the folder R161 Sub");
+  t.equal(vaultRow("R161 Sub")()!.dataset.path, `${root}/R161 Top folder/R161 Sub`, "made inside R161 Top folder");
+  t.expect((await t.file(`${root}/R161 Top folder/R161 Sub`)).isDirectory, "on disk inside it");
+  await t.shot("row161-vault-new");
+});
+
+scenario("Row 161: a page dragged onto its note's row goes to the top level; into itself is refused with why; Esc calls a drag off; Ctrl Z undoes", async (t) => {
+  await freshNote(t);
+  await newDirectory(t, "R161D Dir", "Project");
+  await newDirectory(t, "R161D Sub", "Module", "R161D Dir");
+  await newPage(t, "R161D Leaf", "R161D Sub");
+  const top = levelOf(pageRow("Page 1")());
+  t.equal(levelOf(pageRow("R161D Leaf")()), top + 2, "R161D Leaf starts two levels in");
+
+  // Onto the note's own row: the top level, and the row says so while held.
+  const seen = await watchDrag(t, pointIn(pageRow("R161D Leaf")()!, 0.5), pointIn(noteRow()!, 0.5), 500, () => noteRow()?.dataset.drop ?? "");
+  t.expect(seen.includes("To the top level"), `the note's row says "To the top level": ${seen.join(" ; ")}`);
+  await t.waitFor(() => levelOf(pageRow("R161D Leaf")()) === top || null, 3000, `R161D Leaf at the top level (${pageOrder().join(", ")})`);
+  t.equal(pageOrder().at(-1)?.split("@")[0], "R161D Leaf", "at the end of the top level");
+
+  // Ctrl Z with the keys in the tree takes the drag back.
+  await keyOn(t, pageRow("R161D Leaf")(), "ctrl+z");
+  await t.waitFor(() => levelOf(pageRow("R161D Leaf")()) === top + 2 || null, 3000, "Ctrl Z puts it back inside R161D Sub");
+
+  // A directory into one of its own pages: red, saying why, and nothing moves.
+  const before = pageOrder();
+  const seenNo = await watchDrag(t, pointIn(pageRow("R161D Dir")()!, 0.5), pointIn(pageRow("R161D Leaf")()!, 0.5), 400, markerState);
+  t.expect(seenNo.some((entry) => /tree-drop--no\|Can't go here — “R161D Dir” can't go inside one of its own pages/.test(entry)), `red, with why: ${seenNo.join(" ; ")}`);
+  t.equal(pageOrder(), before, "nothing moved");
+
+  // Esc while dragging calls it off: nothing moves.
+  await t.drag(pointIn(pageRow("Page 1")()!, 0.5), pointIn(pageRow("R161D Dir")()!, 0.5), { hold: 500, cancel: true });
+  await sleep(500);
+  t.equal(pageOrder(), before, "Esc: the drag dropped nothing");
+  t.expect(!document.querySelector("#sidebar .tree-drop"), "no marker left behind");
+  await t.shot("row161-drag-pages");
+});
+
+scenario("Row 161: several picked pages drag together; Move to… takes any directory or the top level; Ctrl X then Ctrl V moves pages; Esc forgets the cut", async (t) => {
+  await freshNote(t);
+  await newPage(t, "R161M A");
+  await newPage(t, "R161M B");
+  await newPage(t, "R161M C");
+  await newDirectory(t, "R161M Dir", "Project");
+  const top = levelOf(pageRow("Page 1")());
+  for (const name of ["R161M A", "R161M B", "R161M C", "R161M Dir"]) t.equal(levelOf(pageRow(name)()), top, `${name} at the top level`);
+
+  // Pick A and B; drag A onto the directory: both go in, in order.
+  await openPage(t, "R161M A");
+  await t.click(await t.waitFor(pageTitle("R161M B")), { mods: ["ctrl"] });
+  await t.waitFor(() => pageRow("R161M B")()?.classList.contains("is-selected") || null, 2000, "B picked");
+  await t.drag(pointIn(pageRow("R161M A")()!, 0.5), pointIn(pageRow("R161M Dir")()!, 0.5), { hold: 400 });
+  await t.waitFor(() => (levelOf(pageRow("R161M A")()) === top + 1 && levelOf(pageRow("R161M B")()) === top + 1) || null, 3000, `A and B inside R161M Dir (${pageOrder().join(", ")})`);
+  const order = pageOrder().map((entry) => entry.split("@")[0]);
+  t.expect(order.indexOf("R161M A") + 1 === order.indexOf("R161M B"), `in their order: ${order.join(", ")}`);
+  await t.escape(2);
+
+  // Move to… from the row's menu: the top level.
+  await t.rightClick(await t.waitFor(pageTitle("R161M A")));
+  await t.waitFor(() => t.menu(), 2000, "A's menu");
+  await choose(t, "Move to…");
+  await pickQuick(t, "top level", "The top level");
+  await t.waitFor(() => levelOf(pageRow("R161M A")()) === top || null, 3000, `Move to… the top level (${pageOrder().join(", ")})`);
+  // …and back into the directory, found by typing.
+  await t.rightClick(await t.waitFor(pageTitle("R161M A")));
+  await t.waitFor(() => t.menu(), 2000, "A's menu");
+  await choose(t, "Move to…");
+  await pickQuick(t, "R161M Dir", "R161M Dir");
+  await t.waitFor(() => levelOf(pageRow("R161M A")()) === top + 1 || null, 3000, "Move to… R161M Dir");
+
+  // Ctrl X on C, Ctrl V on the directory: inside it.
+  await keyOn(t, pageRow("R161M C")(), "ctrl+x");
+  t.expect(pageRow("R161M C")()?.classList.contains("is-cut"), "C is marked cut");
+  await keyOn(t, pageRow("R161M Dir")(), "ctrl+v");
+  await t.waitFor(() => levelOf(pageRow("R161M C")()) === top + 1 || null, 3000, `Ctrl V on the directory puts C inside (${pageOrder().join(", ")})`);
+  t.expect(!pageRow("R161M C")()?.classList.contains("is-cut"), "no longer marked cut");
+  // Ctrl X on B, Ctrl V on the note's row: the top level.
+  await keyOn(t, pageRow("R161M B")(), "ctrl+x");
+  await keyOn(t, noteRow(), "ctrl+v");
+  await t.waitFor(() => levelOf(pageRow("R161M B")()) === top || null, 3000, `Ctrl V on the note's row puts B at the top level (${pageOrder().join(", ")})`);
+  // Esc forgets a cut.
+  await keyOn(t, pageRow("R161M C")(), "ctrl+x");
+  t.expect(pageRow("R161M C")()?.classList.contains("is-cut"), "C cut again");
+  await keyOn(t, pageRow("R161M C")(), "Escape");
+  t.expect(!pageRow("R161M C")()?.classList.contains("is-cut"), "Esc forgot the cut");
+  await t.shot("row161-move-pages");
+});
+
+scenario("Row 161: files and folders: drag into a folder and back to the vault's top on its heading, Undo; never into itself; Move to…; Ctrl X / Ctrl V; Ctrl Z; Keep both", async (t) => {
+  await t.escape(2);
+  await vaultFolder(t, "R161F A");
+  await vaultFolder(t, "R161F B");
+  await vaultNote(t, "R161F A", "R161F Note");
+  const root = vaultRoot();
+  const A = `${root}/R161F A`;
+  const exists = async (path: string) => (await t.file(path)).exists;
+
+  // B into A: on disk, and the row under A.
+  await t.drag(await t.waitFor(vaultRow("R161F B")), await t.waitFor(vaultRow("R161F A")), { hold: 300 });
+  await until(t, () => exists(`${A}/R161F B`), 6000, "R161F B inside R161F A on disk");
+  t.expect(!(await exists(`${root}/R161F B`)), "not at the top any more");
+
+  // Back to the top: onto the vault's heading, which says so while held.
+  await t.waitFor(() => vaultRow("R161F B")()?.dataset.path === `${A}/R161F B` || null, 6000, "the row under A");
+  const heading = await t.waitFor("#sidebar .explorer__group--vault");
+  const seen = await watchDrag(t, pointIn(vaultRow("R161F B")()!, 0.5), pointIn(heading, 0.5), 400, () => document.querySelector<HTMLElement>("#sidebar .explorer__group--vault")?.dataset.drop ?? "");
+  t.expect(seen.includes("Move to the top of the vault"), `the heading says where it goes: ${seen.join(" ; ")}`);
+  await until(t, () => exists(`${root}/R161F B`), 6000, "R161F B back at the top on disk");
+
+  // Undo on the toast puts it back in A.
+  await t.click(await t.waitFor(toastAction("Undo"), 4000, "the move's Undo"));
+  await until(t, () => exists(`${A}/R161F B`), 6000, "Undo: R161F B in R161F A again");
+
+  // A folder never goes inside itself: A over B (which is in A) is red with why, and the drop does nothing.
+  await t.waitFor(() => vaultRow("R161F B")()?.dataset.path === `${A}/R161F B` || null, 6000, "the row under A");
+  const seenNo = await watchDrag(t, pointIn(vaultRow("R161F A")()!, 0.5), pointIn(vaultRow("R161F B")()!, 0.5), 400, () => vaultRow("R161F B")()?.dataset.drop ?? "");
+  t.expect(seenNo.some((entry) => /can't go inside itself/.test(entry)), `red, saying why: ${seenNo.join(" ; ")}`);
+  await sleep(500);
+  t.expect(await exists(A), "R161F A stays where it was");
+
+  // Move to…: the note into B, picked from a searchable list.
+  await t.escape(2);
+  await t.rightClick(await t.waitFor(vaultRow("R161F Note"), 4000, "the note's row"));
+  await t.waitFor(() => t.menu(), 2000, "the note's menu");
+  await choose(t, "Move to…");
+  await pickQuick(t, "R161F B", "R161F B");
+  await until(t, () => exists(`${A}/R161F B/R161F Note.noter.html`), 6000, "the note moved into R161F B");
+  // The open note follows its file: its tab names the new place.
+  await t.waitFor(() => [...document.querySelectorAll<HTMLElement>("#sidebar .vault__row[data-session]")].some((row) => row.title.includes(`${A}/R161F B/R161F Note.noter.html`)) || null, 4000, "the open note's row names its new path");
+
+  // Ctrl X on the note, Ctrl V on R161F A: into A.
+  await t.waitFor(vaultRow("R161F Note"), 4000, "the note's row in B");
+  await keyOn(t, vaultRow("R161F Note")(), "ctrl+x");
+  t.expect(vaultRow("R161F Note")()?.classList.contains("is-cut"), "the note's row is marked cut");
+  await keyOn(t, vaultRow("R161F A")(), "ctrl+v");
+  await until(t, () => exists(`${A}/R161F Note.noter.html`), 6000, "Ctrl V moved it into R161F A");
+  // Ctrl Z on a file row undoes the last move.
+  await t.waitFor(vaultRow("R161F A"), 4000);
+  await keyOn(t, vaultRow("R161F A")(), "ctrl+z");
+  await until(t, () => exists(`${A}/R161F B/R161F Note.noter.html`), 6000, "Ctrl Z put it back in R161F B");
+  t.expect(!(await exists(`${A}/R161F Note.noter.html`)), "and not left in A");
+
+  // A name taken: refused, nothing written over, then Keep both.
+  await vaultNote(t, "R161F A", "R161F Note");
+  const same = () => [...document.querySelectorAll<HTMLElement>(".vault__row[data-path]")].find((el) => visible(el) && el.dataset.path === `${A}/R161F Note.noter.html`);
+  const before = (await t.file(`${A}/R161F B/R161F Note.noter.html`)).text;
+  await t.drag(await t.waitFor(same, 4000, "the second R161F Note"), await t.waitFor(vaultRow("R161F B")), { hold: 300 });
+  await t.waitFor(toastWith(/already has something called/), 4000, "a toast refusing to write over it");
+  t.equal((await t.file(`${A}/R161F B/R161F Note.noter.html`)).text, before, "the file there is untouched");
+  await t.click(await t.waitFor(toastAction("Keep both"), 3000, "Keep both"));
+  await until(t, () => exists(`${A}/R161F B/R161F Note 2.noter.html`), 6000, "kept both: R161F Note 2");
+  t.equal((await t.file(`${A}/R161F B/R161F Note.noter.html`)).text, before, "the first is still untouched");
+  await t.shot("row161-move-files");
+});
