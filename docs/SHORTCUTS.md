@@ -142,7 +142,10 @@ their new key in the same places.
 | `F2` | Rename the page, note or folder in place | Right-click a row › Rename |
 | `Del` | Delete the page (the picked pages, when several are) | Right-click a row › Delete…; the selection bar's delete button |
 | `Ctrl A` | Pick every page shown | The selection bar's Select every page (after the Select several button) |
-| `Esc` | Drop the pick | The selection bar's Done (×) |
+| `Ctrl X` | Cut the row (the picked rows) to move it | Right-click a row › Cut (a page: Move and copy › Cut) |
+| `Ctrl V` | Move what was cut here: into a directory or folder, after a page, to the note's top level on its row | Right-click a row › Paste here; the note's row › Paste at the top level |
+| `Ctrl Z (on a file row)` | Undo the last move or rename of files | The Undo button on the move's toast |
+| `Esc` | Drop the pick, or forget what was cut | The selection bar's Done (×) |
 | `Menu key / ⇧ F10` | The row's menu | *Exempt:* The keyboard's right-click; with a mouse, right-click |
 | `↑ ↓ ← → Home End` | Move about the tree, fold and unfold | *Exempt:* Moves the keyboard focus or the pick; with a mouse, click where you want to be |
 

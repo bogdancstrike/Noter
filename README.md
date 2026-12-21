@@ -226,7 +226,7 @@ anything takes you to the exact place, with the text highlighted.
 - **Select several** pages or directories: `Ctrl`-click, `Shift`-click,
   `Ctrl A`, or the **Select** button (checkboxes). A bar at the foot of
   the sidebar offers **Create a graph from them**, **Export…**, **Move
-  into…**, **Delete…** and more; right-click shows the same.
+  to…**, **Delete…** and more; right-click shows the same.
 - **Graph pages**: "+" › **Graph**, or **Create a graph from them** on a
   selection — a page holding a picture of those pages and their links
   (links, tags, tree by tags, tree by directories) that prints and
@@ -480,7 +480,28 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   and the breadcrumb.
 - **"+" asks what to add**: a **Page** (Blank, or from a template), a
   **Directory**, a **Canvas**, a **Project plan** or a **Daily note**.
-  `Ctrl Alt N` opens the same menu.
+  `Ctrl Alt N` opens the same menu, which says where the new page goes
+  (*New in “Payments”*: inside the open directory, else beside the open
+  page).
+- **Top-level directories and folders in one click, named in place**:
+  the note's own row has **New page** and **New directory at the top
+  level**; the vault's heading has **New note file** and **New folder**
+  at the vault's top; a folder's row has **+** for one inside it. The new
+  row appears open with its name selected: type it, Enter. The palette
+  has *New directory at the top level* and *New folder at the top of the
+  vault* too.
+- **Moving made simple** — pages, directories, files and folders alike:
+  drag onto a directory or folder to put it inside (a shut one opens
+  while held); drop a page on its **note's row** for the note's top
+  level, a file on the **vault's heading** for the vault's top; **Move
+  to…** in the menu lists every destination (the top level first) to
+  search; `Ctrl X` then `Ctrl V` on the row where it goes. Picked rows
+  move together; `Esc` calls a drag off; where something can't go (a
+  folder into itself) the row turns red and says why. File moves are
+  real moves on disk: links are offered an update, open notes follow
+  their file, a name already taken is never written over (**Keep both**
+  makes "Name 2"), and the toast has **Undo** (`Ctrl Z` on a file row).
+  Page moves are one undo step of the note.
 - **Tabs**: several notes open at once; `Ctrl Tab` and `Ctrl 1…9` switch.
 - **Split view**: two pages side by side, or the same page twice — write
   the LLD while reading the HLD. Drag a page from the tree, a tab, or a

@@ -163,7 +163,7 @@ are read. When any link would change, a dialog says "Rename “Old” to
   updated when it read the old title exactly (`@Old` for a mention).
 
 Renaming or moving a file or folder in the explorer (rename, drag and
-drop, Move into…) does the same with `planFileMoves`: `file:` links,
+drop, Move to…) does the same with `planFileMoves`: `file:` links,
 relative links (`../a/x.md`, Markdown `[label](x.md)`) and absolute paths
 to what moved are pointed at its new place; a moved note's own relative
 links are re-anchored from its new folder; a renamed file's

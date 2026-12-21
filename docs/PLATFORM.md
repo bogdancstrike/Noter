@@ -69,7 +69,7 @@ interface Action {
 - **Core actions:**
   - **Open:** Open, Open to the side (split view), Reveal in explorer.
   - **Create:** Knowledge graph from these, Board from these.
-  - **Organise:** Move into…, Duplicate, Rename, Tag…
+  - **Organise:** Move to…, Duplicate, Rename, Tag…
   - **Share:** Export…, Copy link(s).
   - **Danger:** Delete…, always confirmed.
 - Plugins register actions through the plugin API (`registerAction`), so a plugin's action shows up in every surface at once.
@@ -214,7 +214,7 @@ verbs come in the same order everywhere:
    verb (`parts.verbs`: a card's Open is its details, the graph's Copy
    link) takes the slot instead of the shared one.
 2. **The other shared actions with a selection-bar rank** (Knowledge
-   graph from these, Export…, Move into…), then **More actions ›** with
+   graph from these, Export…, Move to…), then **More actions ›** with
    the rest.
 3. **The feature's own entries** (`parts.own`: Move to a column, Rename…).
 4. **Delete** last: the feature's own (`parts.danger`), else the shared one.
