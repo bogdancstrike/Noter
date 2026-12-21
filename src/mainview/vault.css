@@ -365,7 +365,7 @@
 /* A row brought into view (keys, Reveal, a search hit) is not left under
    the sticky head and filter, nor under the selection bar at the foot. */
 .explorer {
-  scroll-padding-top: calc(var(--explorer-head, 37px) + 40px);
+  scroll-padding-top: calc(var(--explorer-head, 37px) + 70px); /* head, filter and the vault's sticky heading */
 }
 
 .explorer:has(> .selbar) {
@@ -417,6 +417,11 @@
   gap: 4px;
   min-height: 24px;
   border-radius: 6px;
+  /* Stays in sight under the head and filter while the folders scroll: the drop target for the vault's top. */
+  position: sticky;
+  top: calc(var(--explorer-head, 37px) + var(--explorer-filter, 34px));
+  z-index: 1;
+  background: var(--panel, var(--raised));
 }
 
 .explorer__group-name {
@@ -457,10 +462,6 @@
 /* Where a drag would land, said in words at the row's right: "Move into
    Projects", "To the top level", or why it can't go (red). */
 .vault__row[data-drop],
-.explorer__group--vault[data-drop] {
-  position: relative;
-}
-
 .vault__row[data-drop]::after,
 .explorer__group--vault[data-drop]::after {
   content: attr(data-drop);
@@ -495,7 +496,7 @@
 }
 
 .explorer__group--vault[data-drop] {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel, var(--raised)));
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 

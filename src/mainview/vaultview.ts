@@ -419,6 +419,9 @@ function render(host: HTMLElement): void {
   // The rest goes above a kept bar, which stays where it is (never moved, so a press on it still clicks).
   const add = (el: HTMLElement) => (keptBar ? host.insertBefore(el, keptBar) : host.append(el));
   add(h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput));
+  // The vault's heading sticks under the filter (vault.css), so "to the top of the vault" stays in reach in a long tree.
+  const filterHeight = host.querySelector<HTMLElement>(":scope > .side__search")?.offsetHeight ?? 0;
+  if (filterHeight) host.style.setProperty("--explorer-filter", `${filterHeight}px`);
 
   const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
 
