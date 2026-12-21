@@ -6,10 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 bun install
-bun run dev          # electrobun dev — builds and launches the app
-bun run build        # electrobun build — packages into build/
-bun test             # all tests (*.test.ts beside the code, under src/)
+bun run app          # bundle the view pages (scripts/build-views.ts), then cargo run --release in desktop/
+bun run dev          # the same, a debug build
+bun run build        # the .deb (packaging/linux/build-deb.sh); ./install.sh builds and installs it
+bun test             # the window's TypeScript tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
+cd native && cargo test              # the Rust core, incl. tests/rpc_replay.rs (every request's recorded answer)
+cd desktop && cargo test             # the Tauri shell and the noter CLI (needs the view pages built)
+bun run e2e          # the real app under Xvfb (scripts/e2e.ts)
+bun run screenshots  # the README and docs pictures, from the real app
 bun run typecheck    # tsc --noEmit
 bun run icons        # regenerate src/shared/icons.ts and iconrasterdata.ts (from samples/*.zip|pptx and topology-bench.zip; needs tools/pdf synced for Pillow)
 bun run sample       # regenerate examples/sample.noter.html
@@ -18,61 +23,70 @@ cd tools/pdf && uv sync       # the PDF exporter, once
 cd tools/mpp && uv sync       # the .mpp reader (MPXJ, needs Java 11+), once
 ```
 
-`docs/` holds the feature docs, the platform and migration plans, and
-`TASKS.md`, the tracker for current work (its index is `docs/README.md`);
-work is done a task at a time, committed in steps.
+`docs/` holds the feature docs, the platform plan, the history of the move
+to Tauri, and `TASKS.md`, the tracker for current work (its index is
+`docs/README.md`); work is done a task at a time, committed in steps.
 
-`bun run typecheck` reports ~7 pre-existing errors from `node_modules/electrobun`
-(it ships `.ts` sources, so `skipLibCheck` does not cover them). Only `^src/`
-lines matter: `bun run typecheck 2>&1 | grep '^src/'`.
+`bun run typecheck 2>&1 | grep '^src/\|^scripts/'` should print nothing.
 
 ## Architecture
 
 > **Read [docs/PLATFORM.md](docs/PLATFORM.md) first (P0).** Every feature builds on the shared services there: ItemRef, Selection, Actions, Reveal, the workspace index and the one explorer.
 
-Electrobun app: a **Bun process** and a **webview**, with a typed RPC channel
-between them.
+A Tauri 2 app: one process, with the **window** (TypeScript in the system's
+WebKitGTK webview) and the **Rust back end** linked into it. Bun is only a
+developer tool: it bundles the window's code and runs the TypeScript tests,
+the e2e runs and the screenshots; the installed app has no Bun.
 
-- `src/bun/` — owns the window, native dialogs, and the file system, and
-  nothing else. `files.ts` keeps prefs, settings and the recent list under
-  `~/Noter/`, and reads a picture off disk as a data URI; `pdf.ts` shells out
-  to WeasyPrint.
+- `desktop/` — the Tauri shell: the window, the native dialogs (the `Host`
+  trait, `desktop/src/host.rs`), single instance, the `rpc` command and the
+  `noter://message` event, and the `noter` CLI (`src/cli.rs`).
+- `native/` — the Rust core. `native/src/rpc/` answers every request through
+  one entry point, `Backend::dispatch(method, params)` (`mod.rs`, a
+  `HANDLERS` table); the operating system is reached only through `Host`
+  (`rpc/host.rs`). Readers, formats, the index, walk and Replace live beside
+  it in `native/src/`.
 - `src/mainview/` — owns the open document and all editing. No framework;
   `dom.ts` provides an `h()` element factory, menus, modals and toasts.
+  `transport.ts` sends requests with `invoke("rpc", { method, params })`.
+- `src/canvasview/` — the Excalidraw view, in an iframe.
 - `src/shared/` — the document model and everything that draws it; imported by
-  both sides, so it must stay DOM-free.
+  the window, the scripts and the tests, so it must stay DOM-free.
+- `src/plugins/` — the built-in plugins, on the same API as user plugins.
 
-The document lives in the view and only crosses to Bun when something needs
-writing, so typing and dragging never wait on a round trip. The RPC contract is
-`AppRPC` in `src/shared/types.ts` — add a request there first, then implement it
-in `src/bun/index.ts` and call it through `rpc` from `src/mainview/state.ts`.
+The document lives in the view and only crosses to the back end when something
+needs writing, so typing and dragging never wait on a round trip. The RPC
+contract is `AppRPC` in `src/shared/types.ts` — add a request there first, then
+answer it in `native/src/rpc/` (a handler and its `HANDLERS` entry in `mod.rs`)
+and call it through `rpc` from `src/mainview/state.ts`. A handler's recorded
+answer can be added to `native/tests/rpc_replay.rs`'s fixtures.
 
 ### Module map
 
 Each file opens with a comment saying what it is for; this is the index.
 
-**`src/bun/`** (the Bun process; each module is reached through the RPC
-handlers in `index.ts`)
+**`native/src/rpc/`** (the back end's handlers, all reached through
+`Backend::dispatch`)
 
 | Module | What it does |
 | --- | --- |
-| `index.ts` | The window, the menus' native side, and the `AppRPC` handlers. |
-| `files.ts` | Notes on disk (read, write, import, export), the recent list, and the settings (`AppSettings`): stored in `~/Noter/preferences.json`, every field checked by `normalizeSettings` against `DEFAULT_SETTINGS`. |
-| `vault.ts` | Markdown vaults and JSON Canvas on disk: a `.md` file, a `.canvas` file or a folder read into a note (folders become directory pages, folder notes their content, `[[links]]` resolved, pictures read in); a note written out as a vault, one `.md`, or a `.canvas`; the explorer's listing (`listVault`) and its create, move, rename and move to the Trash (`gio trash`). |
-| `vaultrpc.ts` | The RPC handlers for the above, spread into `index.ts`. |
-| `drafts.ts` | Hot exit: each unsaved note kept as `~/Noter/drafts/<key>.json`, written atomically, listed oldest first at start-up, removed when the note is saved, closed or undone back to the file. |
-| `plugins.ts` | Reads user plugins (`~/Noter/plugins/<id>/plugin.js`); the view runs them. |
-| `usertemplates.ts` | Templates people save: ordinary notes in `~/Noter/templates`. |
-| `replacefiles.ts`, `replacerpc.ts` | Replace across notes on disk: plans over the library, writes edits atomically after checking each file's mtime and fields against the preview, backs each file up in `~/.cache/noter/replace-undo/<id>/` and undoes a batch; plans the link edits of a rename. |
-| `library.ts` | The app's one `WorkspaceStore`, rooted at the vault folder, `~/Noter` and the recent list (templates left out), and Find in Notes over the notes on disk that are not open, from its per-file search indexes. |
-| `workspace.ts` | The workspace store (docs/PLATFORM.md service 5): one bounded walk keeps, per `.noter.html` or Markdown file, its search index and its workspace entry (`shared/workspaceindex.ts`), re-read only when its mtime or size changes; open notes' live copies (pushed by the view) stand in for their files; the resolved workspace is cached until something changes. |
-| `workspacerpc.ts` | The `workspaceUpdate`, `workspaceGraph`, `workspaceOccurrences` (with a snippet per occurrence), `workspacePages` (page facts: a page of a note on disk by its title) and `workspaceSearch` (page text, for the graph's Find) handlers, spread into `index.ts`. |
-| `kbnative.ts` | The workspace's links resolved in Rust (`native/src/kb.rs`): a mirror of every note's link facts, updated with only the entries that changed, put in front of the script build with `setLinkEngine`; same edges to the letter (differential tests in `kbnative.test.ts`), the script takes over for anything it cannot encode. |
-| `plantuml.ts` | PlantUML code blocks drawn locally: the pinned `plantuml.jar` (downloaded once to `~/.cache/noter/tools`, SHA-256 checked) run by Java, sandboxed, `--svg --pipe`, one at a time with a timeout, cached by hash (`renderPlantUml`). |
-| `appearance.ts` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`), watched while the window is open. |
-| `openqueue.ts` | Files handed over by the desktop (`~/Noter/open.queue`, the command line) open as tabs of the running window. |
-| `projectfiles.ts`, `pdf.ts`, `docx.ts`, `xlsx.ts`, `zip.ts` | Project files through MPXJ, the PDF export through WeasyPrint, the Word and Excel exports, and the zip they are written with. |
-| `presetexport.ts` | Exporting with an export preset: the themed PDF (`presetHtml` through `writeHtmlPdf`), Word (`applyPreset` plus `DocxStyle`: heading font and colour, three-slot header/footer with PAGE/NUMPAGES fields), the themed HTML note. |
+| `mod.rs` | `Backend`, `dispatch`, the `HANDLERS` table. |
+| `host.rs` | `Host`: what the OS does for the handlers (panels, window, desktop); the Tauri app implements it in `desktop/src/host.rs`, the tests record it. |
+| `files.rs` | Notes on disk (open, save, the file dialogs, the window title), the recent list, `takeOpenRequests` (files handed over by the desktop, `~/Noter/open.queue`). |
+| `settings.rs` | The settings in `~/Noter/preferences.json`, every field checked as `normalizeSettings` does against `DEFAULT_SETTINGS`. |
+| `vault.rs`, `wp3vault.rs` | The explorer's listing (`listVault`); Markdown vaults, JSON Canvas and folders of them opened and written. |
+| `wp2/` | What the back end keeps in `~/Noter` besides notes: `drafts.rs` (hot exit, `~/Noter/drafts/<key>.json`), `session.rs`, `templates.rs` (`~/Noter/templates`), `plugins.rs` (user plugins, `~/Noter/plugins/<id>/plugin.js`; the view runs them), `vaultops.rs` (create, move, rename, move to the Trash), `sample.rs`. |
+| `library/` | The workspace store (docs/PLATFORM.md service 5) and Find in Notes over the notes on disk (`store.rs`, `search.rs`, `workspace.rs`), Replace across notes on disk with its backups and undo (`replace.rs`). |
+| `wp3.rs`, `wp3tools.rs` | Opening, importing and exporting the formats Noter does not write itself: documents, project files through MPXJ (`tools/mpp`), the PDF export through WeasyPrint (`tools/pdf`), Word and Excel exports, PlantUML (`renderPlantUml`), images. |
+| `filetypes.rs` | A plugin's file type: the view renders, the back end writes. |
+| `appearance.rs` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`). |
+| `shell.rs`, `watch.rs` | The window's controls, zoom, the unsaved-changes question, the opener, the clipboard; the watchers behind the explorer's live refresh. |
+| `node.rs` | The same back end as a Node-API module (`native/noter_native.node`, `scripts/build-native.ts`) for `bun test`; the app does not use it. |
+
+Beside it in `native/src/`: `markdown/` and `note/` (the Markdown and note
+readers), `searchstore.rs` and `kb.rs`/`kbtext.rs` (the search index, the
+knowledge graph's links), `walk.rs`, `replace.rs`, `zip.rs` (zip and inflate),
+`import*.rs` (Word, PDF, RTF, spreadsheets), `render/` (the sanitizer).
 
 **`src/mainview/`** (the webview; no framework, `dom.ts` provides `h()`,
 menus, modals and toasts; `state.ts` the store, sessions and undo; `index.ts`
@@ -93,9 +107,9 @@ boots and wires everything)
 | `vaultops.ts` | The File menu's Markdown vault and JSON Canvas commands, dropped `.md`/`.canvas` files, exporting a branch or the note with a preset (`exportSubtreeDialog`, `exportNoteDialog`), importing into the open note, and the palette's "Export with a preset…". |
 | `exportsettings.ts` | Settings › Export: the export presets (add, duplicate, rename, delete, default) and an editor in groups, with a live preview of the cover and a sample page in an iframe; the export dialogs' Preset select, the last used preset. |
 | `templategallery.ts` | One dialog for New note (Ctrl N) and New page: Blank (the default for pages) or a template from the registry, plugins or `~/Noter/templates`; filter, keyboard, a preview of pages, headings and properties. |
-| `settings.ts` | The view's copy of the settings the Bun process owns: `settings()`, `changeSettings`, `onSettingsChange`. |
+| `settings.ts` | The view's copy of the settings the back end owns: `settings()`, `changeSettings`, `onSettingsChange`. |
 | `settingsview.ts` | The Settings dialog (Ctrl ,): General, Appearance, Templates, Files, Export, Plugins, Keyboard; every control saves at once. Customising a built-in template writes an editable copy to `~/Noter/templates/builtin-<id>.noter.html`. |
-| `theme.ts` | Light, Dark or System (the default): one `data-theme` attribute on `<html>`; System is dark when the desktop (`bun/appearance.ts`) or the engine's `prefers-color-scheme` says so (`resolveTheme`); the last theme is cached so the first paint is right. |
+| `theme.ts` | Light, Dark or System (the default): one `data-theme` attribute on `<html>`; System is dark when the desktop (`native/src/rpc/appearance.rs`) or the engine's `prefers-color-scheme` says so (`resolveTheme`); the last theme is cached so the first paint is right. |
 | `layout.ts` | The window's frame: the studio and planner laid over the document area only (`trackOverlayFrame`), the sidebar shown or collapsed. |
 | `pageheader.ts` | Around a page's blocks: the breadcrumb, the typed properties editor, and at the foot backlinks and unlinked mentions ("Link it"). |
 | `blockpicker.ts` | The block picker behind "+ Add a block", the "+" beside a block, "/" and right-click: grouped choices, a filter that knows Markdown triggers, and a live preview of each block drawn as the saved file draws it. |
@@ -104,8 +118,8 @@ boots and wires everything)
 | `workspacecommands.ts` | Palette commands that are not on a menu: go to page (Ctrl P), heading (Ctrl R), vault file (Ctrl Alt P) and tab; quick create; the page menu's actions for the page in front; Settings sections; the sidebar tabs. |
 | `plugins/` | `api.ts` the contract (`NoterPlugin`, `PluginAPI`, types only), `context.ts` the parts shared by every plugin (the focused field of any kind, the document, dialogs), `host.ts` loads the built-in plugins (`src/plugins/`) and the user's, and undoes a plugin's registrations when it is turned off or reloaded. See docs/PLUGINS.md. |
 | `findbar.ts` | Find and replace in the page in front (Ctrl F, Ctrl H): matches painted with the CSS Custom Highlight API; replacing changes the model through `shared/replace.ts`, one undo step. |
-| `findinnotes.ts` | Find in Notes (Ctrl Shift F): scopes, masks (`shared/glob.ts`), results grouped by note and page path; open notes searched here from a cached index, notes on disk by `bun/library.ts`; the Replace row opens the preview (`replaceacross.ts`). |
-| `replaceacross.ts` | Replace across notes: plans open notes (`shared/replaceplan.ts`) and asks Bun for the rest, shows the preview (note › page › match boxes), applies (open notes through `edit`, files through `replaceInFiles`) and undoes the last one. Also the apply and undo behind link-safe rename. |
+| `findinnotes.ts` | Find in Notes (Ctrl Shift F): scopes, masks (`shared/glob.ts`), results grouped by note and page path; open notes searched here from a cached index, notes on disk by the back end (`native/src/rpc/library/`); the Replace row opens the preview (`replaceacross.ts`). |
+| `replaceacross.ts` | Replace across notes: plans open notes (`shared/replaceplan.ts`) and asks the back end for the rest, shows the preview (note › page › match boxes), applies (open notes through `edit`, files through `replaceInFiles`) and undoes the last one. Also the apply and undo behind link-safe rename. |
 | `renamelinks.ts` | Link-safe rename: a page renamed in the explorer, or a vault file renamed or moved, counts the links to it (`shared/renameplan.ts`, `planRenameInFiles`) and offers Update links / Rename only / Cancel. |
 | `replaceactions.ts` | The platform actions "Find in these…" and "Replace in these…" on folders, notes and pages. |
 | `workspace.ts` | The view's side of the workspace index: typed wrappers over the `workspace*` RPCs, and `startWorkspaceSync()`, which pushes each open note's live document (debounced on `onNoteChange`); every query flushes first, so it answers for what is on screen. |
@@ -235,7 +249,7 @@ other picture is drawn from a recoloured copy of itself (`iconLook` in
 and a line icon simply takes the state's colour.
 
 The copy is real: `shared/recolour.ts` decodes the PNG (its own inflate, no
-zlib and no DOM, because the view, the Bun process and the PDF export all
+zlib and no DOM, because the view, the scripts and the PDF export all
 render), moves every coloured pixel onto the new hue with Topology Bench's
 rule — greys, whites and blacks stay, shading is kept relative to the
 drawing's average — and writes a new PNG; for a vector icon it rewrites the
@@ -299,7 +313,7 @@ positions with `pdftotext -bbox`, which catches a margin that is a few points
 out.
 
 Exporting a PDF from the app is that same file handed to that same engine:
-`src/bun/pdf.ts` writes the note out and runs WeasyPrint over it, so what the
+the back end (`native/src/rpc/wp3tools.rs`) writes the note out and runs WeasyPrint over it, so what the
 app exports is exactly what the fidelity comparison measures. WeasyPrint lives
 in its own uv project under `tools/pdf` (`uv sync` sets it up); the exporter
 prefers that project's `.venv/bin/weasyprint`, falls back to `uv run`, and
@@ -314,7 +328,7 @@ reads `state.doc`, so nothing else in the app knows there is more than one.
 `tabs` selects, steps and closes them; the bar hides itself when only one is
 open.
 
-The Bun process owns no "current file" as a result: the view says which path a
+The back end owns no "current file" as a result: the view says which path a
 save is for (`saveFile`), and `openFiles` hands back one document per file the
 Open panel selected.
 
@@ -328,8 +342,8 @@ selection, snapping and live drag feedback.
 
 ### Rich text
 
-`shared/richtext.ts` is a string-based sanitizer (no DOM — the Bun process runs
-it too). Text blocks are `contenteditable`, which emits whatever the engine
+`shared/richtext.ts` is a string-based sanitizer (no DOM — the scripts and the tests run
+it too; the back end has its Rust port in `native/src/render/`). Text blocks are `contenteditable`, which emits whatever the engine
 feels like, so everything on the way into the document goes through
 `sanitizeHtml`. The kept tag list lives at the top of that file, along with the
 only classes that survive — `badge*`, `code.full`, and `para`/`indent`, which
@@ -391,7 +405,7 @@ first (`settleField` in `editor.ts`).
 `shared/import.ts` holds a small forgiving HTML parser and `docFromHtml`:
 sections become pages, and a `cover`, `toc` or `gantt` — by class name, Noter's
 own or the plain one — becomes the block it looks like. It is DOM-free for the
-same reason the sanitizer is: the Bun process imports files.
+same reason the sanitizer is: it runs outside the page too.
 
 ### State, painting and undo
 
@@ -448,7 +462,7 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   `PlanProiect.mpp`'s dates.
 - `shared/usage.ts` is Resource Usage: hours per task per day, per
   resource per period, over-allocation. `shared/xlsxread.ts` reads an
-  `.xlsx` task sheet (the zip is opened by `bun/zip.ts` `unzip`) into the
+  `.xlsx` task sheet (the back end opens the zip, `native/src/zip.rs` `unzip`) into the
   rows `projectFromRows` takes, the same as CSV. **`schedule()` runs inside every edit**: the
   stored dates are always the scheduled ones, so a reader of the file
   never needs the engine. Manual tasks keep their dates, and a manual
@@ -462,7 +476,7 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   a name the schema does not have for that element.
   It is the only reader of project files: `tools/mpp/convert.py` (MPXJ)
   turns `.mpp` and every other binary format into MSPDI first, and
-  `bun/projectfiles.ts` runs it (venv, then `uv run`, like `pdf.ts`).
+  the back end runs it (`native/src/rpc/wp3tools.rs`: venv, then `uv run`, like the PDF export).
   `.mpp` cannot be written by anything open; `writeProject` is where a
   licensed writer would go.
 - `shared/gantt.ts` is the one Gantt renderer — block, planner, saved
@@ -470,9 +484,9 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   `part` to draw the header and rows apart. `shared/planviews.ts` draws
   the Network and Calendar views. Printed, a plan is runs of rows
   (`ganttPages`) each kept whole.
-- `bun/xlsx.ts` writes the Excel export on `zip.ts`, like the Word one.
+- The back end writes the Excel export (`wp3.rs`, on `native/src/zip.rs`), like the Word one.
 - `shared/pictures.ts` draws any view as SVG for the PNG/SVG exports;
-  the view turns SVG into PNG (`raster.ts` `svgToPng`), Bun writes it
+  the view turns SVG into PNG (`raster.ts` `svgToPng`), the back end writes it
   (`exportImage`).
 - The planner is a mode like the studio: `#planner` in `index.html`,
   `state.plan` per session, `planner.open/close`, the `planner` pane.
@@ -491,8 +505,8 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   no network. The raster sets' pictures (`ciscopng`, `classic`: 6 MB of
   base64) are written apart, to `src/shared/iconrasterdata.ts`: `icons.ts`
   keeps their names, groups, view boxes and status names, and their `body`
-  and `states` are getters over that table (`shared/iconraster.ts`). Bun
-  (the back end, tests) reads the table at once; the window loads it as a
+  and `states` are getters over that table (`shared/iconraster.ts`). The tests and
+  scripts read the table at once; the window loads it as a
   script of its own (`views/iconsets/index.js`, src/iconsets/) the first
   time one of those icons is drawn, draws an empty group meanwhile and
   repaints when it is in, and anything it writes out (a save or export under
@@ -555,7 +569,9 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
 `src/mainview/index.html` is a static shell of fixed element ids. A new pane
 needs its id there, a `mount*` call and a `setPainter` registration at the
 bottom of `src/mainview/index.ts`, and — for anything that is not TypeScript —
-an entry in `build.copy` in `electrobun.config.ts`, or it will not ship.
+an entry in `COPIES` in `scripts/app-files.ts`, or it will not ship
+(`scripts/build-views.ts` puts the views and those files in `build/tauri/views`,
+Tauri's `frontendDist`, embedded in the binary).
 
 A new diagram element kind touches `types.ts` (the shape, and
 `DiagramElement`), `diagram.ts` (a factory, `isBox`, `isLabelled`, `layered`),
