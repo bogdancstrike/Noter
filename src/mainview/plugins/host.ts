@@ -811,16 +811,23 @@ function undo(record: PluginRecord): void {
   }
 }
 
+/**
+ * Takes away everything the plugin registered first, then calls its
+ * `deactivate`: while its blocks, modes and menus are still being taken
+ * away (and the app repaints) the plugin is still whole, so its own
+ * clean-up cannot pull the ground from under a drawing in progress.
+ */
 async function deactivate(record: PluginRecord): Promise<void> {
-  if (record.active) {
+  const wasActive = record.active;
+  undo(record);
+  record.active = false;
+  if (wasActive) {
     try {
       await record.plugin?.deactivate?.();
     } catch (error) {
       console.error(`plugin ${record.id}: deactivate failed`, error);
     }
   }
-  undo(record);
-  record.active = false;
 }
 
 async function importSource(source: string): Promise<unknown> {

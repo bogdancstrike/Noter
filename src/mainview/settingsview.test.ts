@@ -539,7 +539,7 @@ describe("Plugins: every one has a switch", () => {
     box.dispatchEvent(new Event("change", { bubbles: true }));
     await until(() => !record("planner").active);
     expect(document.querySelector("#modal-root .modal")).toBeNull();
-    const news = await until(() => $(".set__news", page()!)?.textContent || null);
+    const news = await until(() => (page()?.querySelector(".set__news")?.textContent ?? "").includes("Project planner is off.") && page()!.querySelector(".set__news")!.textContent);
     expect(news).toContain("Project planner is off.");
     expect(news).toMatch(/Gone until you turn it back on: \d+ commands, 1 block/);
     expect(news).toContain("Its blocks stay in your notes as placeholders");

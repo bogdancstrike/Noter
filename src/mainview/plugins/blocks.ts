@@ -241,7 +241,8 @@ function brokenBox(block: Block, error: unknown): HTMLElement {
 export function missingBlockView(block: Block): HTMLElement {
   const type = block.kind === "plugin" ? block.type : block.kind;
   const text = block.kind === "plugin" ? pluginBlockText(block) : kindBlockText(block);
-  const owner = PLUGIN_KINDS.get(type)?.plugin ?? (type.includes(".") ? type.slice(0, type.lastIndexOf(".")) : type);
+  const known = PLUGIN_KINDS.get(type);
+  const owner = known ? known.name : type.includes(".") ? type.slice(0, type.lastIndexOf(".")) : type;
   return h(
     "div.pblock.pblock--missing",
     { dataset: { type }, title: "Turn its plugin on in Settings › Plugins to edit it. It is kept as it is." },
@@ -249,7 +250,7 @@ export function missingBlockView(block: Block): HTMLElement {
       "div.pblock__missing-head",
       {},
       h("span", { html: iconSvg("lucide:plug", 14), "aria-hidden": "true" }),
-      h("span", { text: `${typeLabel(type)} — its plugin (${owner}) is off or not installed` }),
+      h("span", { text: `${known ? known.label : typeLabel(type)} — its plugin (${owner}) is off or not installed` }),
     ),
     text ? h("div.pblock__missing-text", { text }) : null,
   );

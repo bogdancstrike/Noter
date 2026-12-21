@@ -93,7 +93,9 @@ export function kindFormats(): KindBlockFormat[] {
  * as they were read while their plugin is off (or not installed), and
  * shown as placeholders; core code never draws or changes them.
  */
-export const PLUGIN_KINDS: ReadonlyMap<string, { label: string; plugin: string }> = new Map([["project", { label: "Project plan", plugin: "planner" }]]);
+export const PLUGIN_KINDS: ReadonlyMap<string, { label: string; plugin: string; name: string }> = new Map([
+  ["project", { label: "Project plan", plugin: "planner", name: "Project planner" }],
+]);
 
 const kindFormatMap = new Map<string, KindBlockFormat>();
 
