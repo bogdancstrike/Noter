@@ -247,7 +247,7 @@ describe("other languages", () => {
     expect(calls.render.length).toBe(before);
   });
 
-  test("PlantUML is drawn by the Bun process and shown as a picture", async () => {
+  test("PlantUML is drawn by the back end and shown as a picture", async () => {
     const { block, out } = mounted("plantuml", "Alice -> Bob : hello");
     await drawn(out);
     const img = out.querySelector("img.mmd__picture")!;

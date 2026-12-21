@@ -1,7 +1,6 @@
 /**
- * Notes for the differential tests of the Rust note reader and note index
- * (src/bun/notenative.test.ts, noteindex.test.ts) and the note benchmark
- * (scripts/bench-notes.ts):
+ * Generated notes for the index benchmark (scripts/bench-index.ts --noter)
+ * and tests that want every block kind:
  *
  * - `everyKindNotes()`: every block kind, and the edge cases of each —
  *   nested lists, header rows, code in several languages and in none,

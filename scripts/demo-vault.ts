@@ -9,8 +9,8 @@
  * HOME before the app starts (and `bun run screenshots` uses that), so
  * the README screenshots show this content: the notes go in ~/Notes (the
  * vault folder, so the explorer shows notes only, not ~/Noter's drafts
- * and plugins folders), the app's settings in ~/Noter (bun/files.ts
- * ROOT_DIR).
+ * and plugins folders), the app's settings in ~/Noter (the back end's
+ * root folder, native/src/rpc/settings.rs).
  *
  * Every note is built with the app's own document builders (shared/document,
  * templatekit, kanban, project, diagram templates, comments) and written

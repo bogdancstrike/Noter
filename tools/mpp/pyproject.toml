@@ -7,7 +7,7 @@
 #
 # `convert.py` turns any file MPXJ knows into MS Project XML, which
 # `src/shared/mspdi.ts` then reads: one reader in the app for all of them.
-# `uv sync` here sets it up; `src/bun/projectfiles.ts` runs it.
+# `uv sync` here sets it up; the app (native/src/rpc/wp3tools.rs) runs it.
 [project]
 name = "noter-mpp"
 version = "0.1.0"

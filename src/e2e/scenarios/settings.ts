@@ -172,7 +172,7 @@ scenario("Settings audit: Appearance — theme, page width, page colour, interfa
   await t.waitFor(() => document.documentElement.dataset.page === "white" || null, 2000, "the page white in the dark theme");
   await saved(t, "look.darkPage: paper", (s) => s.look?.darkPage === "paper");
   await t.shot("settings-appearance-changed");
-  // The interface size: the window takes it, or (Electrobun's Linux web view) says it can't.
+  // The interface size: the window takes it, or (a web view with no page zoom) says it can't.
   const zoom = document.querySelector<HTMLInputElement>('#settings-page input[aria-label="Interface size"]')!;
   zoom.value = "110";
   zoom.dispatchEvent(new Event("input"));

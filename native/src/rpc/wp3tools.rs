@@ -1,8 +1,8 @@
 //! The programs outside the app that work package 3's requests run, as
-//! the Bun side runs them: LibreOffice, catdoc and pdftotext for
-//! documents (bun/importfile.ts), WeasyPrint for PDF (bun/pdf.ts), the
-//! MPXJ reader in tools/mpp for project files (bun/projectfiles.ts), and
-//! PlantUML under Java (bun/plantuml.ts). Same command lines, same
+//! the former TypeScript back end ran them: LibreOffice, catdoc and pdftotext for
+//! documents, WeasyPrint for PDF, the
+//! MPXJ reader in tools/mpp for project files, and
+//! PlantUML under Java. Same command lines, same
 //! timeouts, same messages; a program is looked up in `PATH` as
 //! `Bun.which` does, and a child that runs too long gets SIGTERM as
 //! `child.kill()` sends it.
@@ -197,7 +197,7 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
 }
 
 /* ------------------------------------------------------------------ *
- * The bundled uv projects (bun/uvproject.ts) and tool folders
+ * The bundled uv projects and tool folders
  * ------------------------------------------------------------------ */
 
 pub struct UvProject {
@@ -230,7 +230,7 @@ pub fn tool_dir(b: &Backend, name: &str, marker: &str) -> Option<String> {
 }
 
 /* ------------------------------------------------------------------ *
- * WeasyPrint (bun/pdf.ts)
+ * WeasyPrint
  * ------------------------------------------------------------------ */
 
 struct Recipe {
@@ -263,7 +263,7 @@ fn pdf_recipes(b: &Backend, source: &str, target: &str) -> Vec<Recipe> {
     found
 }
 
-/// The last three lines of stderr, joined (`run` in bun/pdf.ts).
+/// The last three lines of stderr, joined (as the PDF export always reported them).
 fn pdf_message(result: &RunResult) -> String {
     if let Some(error) = &result.error {
         return error.clone();
@@ -299,7 +299,7 @@ pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> R
 }
 
 /* ------------------------------------------------------------------ *
- * MPXJ (bun/projectfiles.ts)
+ * MPXJ
  * ------------------------------------------------------------------ */
 
 /// The script's own message: its last stderr line that is not Java's or Log4j's chatter.
@@ -350,7 +350,7 @@ pub fn convert_with_mpxj(b: &Backend, source: &str) -> Result<String, String> {
 }
 
 /* ------------------------------------------------------------------ *
- * LibreOffice, catdoc, pdftotext (bun/importfile.ts)
+ * LibreOffice, catdoc, pdftotext
  * ------------------------------------------------------------------ */
 
 pub const CONVERT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -414,7 +414,7 @@ pub fn with_scratch<T>(bytes: &[u8], name: &str, f: impl FnOnce(&str) -> T) -> R
 }
 
 /* ------------------------------------------------------------------ *
- * PlantUML (bun/plantuml.ts)
+ * PlantUML
  * ------------------------------------------------------------------ */
 
 pub const PLANTUML_VERSION: &str = "1.2026.10";

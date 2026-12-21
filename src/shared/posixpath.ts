@@ -1,6 +1,6 @@
 /**
  * `node:path` (POSIX) for code the view runs too: the few functions the
- * readers shared by the Bun process and the view need (shared/vaultread.ts),
+ * readers the view runs over the back end's files need (shared/vaultread.ts),
  * with Node's results for the paths they see (absolute, `/`-separated).
  */
 

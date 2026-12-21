@@ -323,8 +323,8 @@ export const DIAGRAM_LANGUAGE_LABEL: Record<DiagramLanguage, string> = {
 
 /**
  * Which diagram a code block's language means, or null for ordinary
- * code. Mermaid draws in the view, PlantUML on the Bun side
- * (`bun/plantuml.ts`), and Structurizr DSL is turned into Mermaid's C4
+ * code. Mermaid draws in the view, PlantUML in the back end
+ * (native/src/rpc/wp3tools.rs), and Structurizr DSL is turned into Mermaid's C4
  * diagrams (`shared/structurizr.ts`). All three show their picture under
  * the source and cache it on the block for the saved file.
  */

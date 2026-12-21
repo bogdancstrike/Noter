@@ -935,7 +935,7 @@ function paintChrome(): void {
 
   // Let the desktop own the move so window managers and Tiling Shell
   // receive a native drag. The note title stays a rename button.
-  const noteTitle = h("button.tb__title.electrobun-webkit-app-region-no-drag", {
+  const noteTitle = h("button.tb__title", {
     text: state.doc.title || "Untitled note",
     title: withKey("Rename this note", "note.rename"),
   });
@@ -945,9 +945,9 @@ function paintChrome(): void {
   });
 
   const drag = h(
-    "div.tb__drag.electrobun-webkit-app-region-drag",
-    // The same under Tauri without the system's frame (NOTER_FRAME=app): its drag script moves
-    // the window from anywhere in the bar but the buttons, and a double click maximises.
+    "div.tb__drag",
+    // Without the system's frame (NOTER_FRAME=app), Tauri's drag script moves the window
+    // from anywhere in the bar but the buttons, and a double click maximises.
     { "data-tauri-drag-region": "deep" },
     noteTitle,
     // The file's name, or "Not saved": never a name that could disagree with the title.
@@ -956,7 +956,7 @@ function paintChrome(): void {
     state.dirty ? h("span.tb__dirty", { role: "img", "aria-label": "Unsaved changes", title: "Unsaved changes" }) : null,
   );
   drag.addEventListener("mousedown", (event) => {
-    // Electrobun listens on document for presses of any mouse button.
+    // Only the left button moves the window.
     if (event.button !== 0) event.stopPropagation();
   });
   drag.addEventListener("dblclick", () => void windowChrome.control("toggleMaximize"));
@@ -1235,7 +1235,7 @@ function renameNote(): void {
 /* ------------------------------------------------------------------ *
  * Save as / export dialogs
  *
- * Electrobun has no native save panel, so the app asks for the folder
+ * The back end has no native save panel, so the app asks for the folder
  * through the open panel and takes the name here.
  * ------------------------------------------------------------------ */
 
@@ -2279,7 +2279,7 @@ document.addEventListener("keydown", (event) => {
  * Dropping a file on the window
  * ------------------------------------------------------------------ */
 
-/** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in bun/projectfiles.ts. */
+/** The project formats only MPXJ reads: see `PROJECT_EXTENSIONS` in shared/project.ts. */
 const BINARY_PLAN = /\.(mpp|mpt|mpx|xer|pmxml|pp|pod|gan|planner|sdef|fts|prx|ppx|cdpx|cdpz)$/i;
 
 // Right-clicking where no menu of ours answers showed WebKit's own page
@@ -2309,7 +2309,7 @@ window.addEventListener("drop", (event) => {
   if (!dropped.length) return;
   // Several files at once: each opens in its own tab, in the order they
   // were dropped.
-  // A binary plan (.mpp and the rest) goes to the Bun process as bytes,
+  // A binary plan (.mpp and the rest) goes to the back end as bytes,
   // and so does a document (Word, RTF, PDF, CSV, Excel), which opens as
   // a new note — or a plan, when a sheet is a task list. Everything
   // else, plan XML included, reads as text here.

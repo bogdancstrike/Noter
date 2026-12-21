@@ -2,7 +2,7 @@
  * The pictures the in-app Documentation shows, and only those, go into
  * the app bundle. docs/screenshots also holds the README's pictures and
  * the UX audit's before/after shots (several MB) that the app never
- * shows, so electrobun.config.ts copies the files this lists instead of
+ * shows, so scripts/app-files.ts copies the files this lists instead of
  * the whole folder.
  *
  * A Documentation section names its picture as `screenshot: { name: "x", … }`
@@ -28,7 +28,7 @@ export function docScreenshotNames(root: string): string[] {
   return [...names].sort();
 }
 
-/** Electrobun `build.copy` entries: each picture to views/mainview/screenshots/, where docsview.ts loads it. */
+/** Copies (scripts/app-files.ts `COPIES`): each picture to views/mainview/screenshots/, where docsview.ts loads it. */
 export function docScreenshotCopies(root: string): Record<string, string> {
   return Object.fromEntries(
     docScreenshotNames(root).map((name) => [`docs/screenshots/${name}.png`, `views/mainview/screenshots/${name}.png`]),

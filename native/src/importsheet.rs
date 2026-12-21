@@ -1,4 +1,4 @@
-//! `src/bun/importsheet.ts` in Rust, with the two readers it stands on:
+//! The spreadsheet import, with the two readers it stands on:
 //! `parseCsv` (shared/project.ts) and the workbook reader
 //! (shared/xlsxread.ts). A CSV file or an Excel workbook as a table per
 //! sheet, or as the rows a plan is read from; the same rows, cells, dates,
@@ -8,8 +8,6 @@ use crate::importcommon::{Block, Out};
 use crate::js::{self, Fallible};
 use crate::xml::{self, child, children, Element};
 use crate::zip;
-use napi::bindgen_prelude::{Uint32Array, Uint8Array};
-use napi_derive::napi;
 use rustc_hash::FxHashMap as HashMap;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -463,79 +461,6 @@ pub fn read_xlsx(bytes: &[u8], name: &str) -> Fallible<Out> {
         out.blocks.push(block);
     }
     Ok(out)
-}
-
-/* ------------------------------------------------------------------ *
- * Node-API
- * ------------------------------------------------------------------ */
-
-fn napi_error(message: String) -> napi::Error {
-    napi::Error::from_reason(message)
-}
-
-/// Rows packed for the trip to Bun: every cell one after another in one
-/// text, and the shape beside it: for each row its number of cells, then
-/// each cell's length in UTF-16 units. Cutting 400,000 cells out of one
-/// string is several times quicker for Bun than parsing them out of JSON.
-#[napi(object)]
-pub struct PackedRows {
-    pub text: String,
-    pub shape: Uint32Array,
-}
-
-fn pack_rows(rows: &[Vec<String>]) -> PackedRows {
-    let mut text = String::with_capacity(rows.iter().flatten().map(String::len).sum());
-    let mut shape = Vec::with_capacity(rows.len() + rows.iter().map(Vec::len).sum::<usize>());
-    for row in rows {
-        shape.push(row.len() as u32);
-        for cell in row {
-            shape.push(js::utf16_len(cell) as u32);
-            text.push_str(cell);
-        }
-    }
-    PackedRows { text, shape: shape.into() }
-}
-
-/// The rows of a CSV file, packed (see [`PackedRows`]).
-#[napi(js_name = "csvRows")]
-pub fn csv_rows_napi(bytes: Uint8Array) -> PackedRows {
-    pack_rows(&csv_rows(&bytes))
-}
-
-/// Whether a CSV file is a task list the plan reader should take.
-#[napi(js_name = "csvIsPlan")]
-pub fn csv_is_plan(bytes: Uint8Array) -> bool {
-    looks_like_plan(&csv_rows(&bytes))
-}
-
-/// A CSV file as a table, as JSON (`{ blocks, notes }`).
-#[napi(js_name = "csvImport")]
-pub fn csv_import(bytes: Uint8Array, name: String) -> String {
-    read_csv(&bytes, &name).json()
-}
-
-/// A workbook's sheets as JSON (`{ name, rows, levels }[]`): every one, or only the task sheet.
-#[napi(js_name = "xlsxSheets")]
-pub fn xlsx_sheets(bytes: Uint8Array, name: String, task_only: bool) -> napi::Result<String> {
-    let parts = workbook_parts(&bytes, &name).map_err(napi_error)?;
-    let sheets = if task_only { vec![read_workbook(&parts).map_err(napi_error)?] } else { read_sheets(&parts).map_err(napi_error)? };
-    Ok(serde_json::to_string(&sheets).expect("sheets serialise"))
-}
-
-/// Whether a workbook's task sheet is a plan; false for anything unreadable.
-#[napi(js_name = "xlsxIsPlan")]
-pub fn xlsx_is_plan(bytes: Uint8Array, name: String) -> napi::Result<bool> {
-    match workbook_parts(&bytes, &name).and_then(|parts| read_workbook(&parts)) {
-        Ok(sheet) => Ok(looks_like_plan(&sheet.rows)),
-        Err(e) if e == js::FALLBACK => Err(napi_error(e)),
-        Err(_) => Ok(false),
-    }
-}
-
-/// A workbook as tables, as JSON (`{ blocks, notes }`).
-#[napi(js_name = "xlsxImport")]
-pub fn xlsx_import(bytes: Uint8Array, name: String) -> napi::Result<String> {
-    read_xlsx(&bytes, &name).map(|out| out.json()).map_err(napi_error)
 }
 
 #[cfg(test)]

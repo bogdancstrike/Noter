@@ -3,20 +3,20 @@ import { backend } from "../../test/fakes/backend";
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 
 /*
- * The view's copy of the settings, against the real Bun handlers over
+ * The view's copy of the settings, against the real (Rust) back end over
  * the scratch home (and an override where the answer has to differ).
  */
 
 afterEach(() => backend.reset());
 
 describe("settings", () => {
-  test("start from the fallback until Bun answers", () => {
+  test("start from the fallback until the back end answers", () => {
     expect(settings().theme).toBe("system");
     expect(settings().uiZoom).toBe(1);
     expect(settings().defaultTemplate).toBe("blank");
   });
 
-  test("loadSettings reads them from Bun and hands back the desktop's scheme", async () => {
+  test("loadSettings reads them from the back end and hands back the desktop's scheme", async () => {
     backend.on("settings", () => ({ settings: { ...settings(), authorName: "Ada" }, system: "dark" }));
     const heard: string[] = [];
     const stop = onSettingsChange((next, previous) => heard.push(`${previous.authorName}→${next.authorName}`));
@@ -26,7 +26,7 @@ describe("settings", () => {
     stop();
   });
 
-  test("changeSettings applies at once, saves through Bun, and takes Bun's answer", async () => {
+  test("changeSettings applies at once, saves through the back end, and takes its answer", async () => {
     const seen: number[] = [];
     const stop = onSettingsChange((next) => seen.push(next.uiZoom));
     const pending = changeSettings({ uiZoom: 1.2 });
@@ -36,13 +36,13 @@ describe("settings", () => {
     expect(backend.callsTo("updateSettings")).toEqual([{ uiZoom: 1.2 }]);
     expect(seen[0]).toBe(1.2);
     expect(seen.every((zoom) => zoom === 1.2)).toBe(true);
-    // Bun kept it: reading the settings again gives the same.
+    // The back end kept it: reading the settings again gives the same.
     await loadSettings();
     expect(settings().uiZoom).toBe(1.2);
     stop();
   });
 
-  test("Bun's answer corrects the optimistic copy", async () => {
+  test("the back end's answer corrects the optimistic copy", async () => {
     backend.on("updateSettings", () => ({ settings: { ...settings(), uiZoom: 1.6 } }));
     const seen: number[] = [];
     const stop = onSettingsChange((next) => seen.push(next.uiZoom));

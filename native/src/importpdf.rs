@@ -1,4 +1,4 @@
-//! `src/bun/importpdf.ts` in Rust: the built-in PDF text reader and the
+//! The built-in PDF text reader and the
 //! paragraphs and lists made from a PDF's text (its own, or pdftotext's).
 //!
 //! The same reader, step for step: objects found by `N G obj`, FlateDecode
@@ -11,8 +11,6 @@
 use crate::importcommon::{Block, Out};
 use crate::js::{self, Fallible};
 use crate::zip::inflate;
-use napi::bindgen_prelude::Uint8Array;
-use napi_derive::napi;
 use rayon::prelude::*;
 use regex::bytes::Regex;
 use rustc_hash::FxHashMap as HashMap;
@@ -1282,26 +1280,6 @@ pub fn read_pdf(bytes: &[u8], name: &str) -> Fallible<Out> {
         ));
     }
     Ok(Out { blocks: pdf_text_blocks(&pages), notes: Vec::new() })
-}
-
-/// A PDF read by the built-in reader, as JSON (`{ blocks, notes }`).
-#[napi(js_name = "pdfImport")]
-pub fn pdf_import(bytes: Uint8Array, name: String) -> napi::Result<String> {
-    read_pdf(&bytes, &name).map(|out| out.json()).map_err(napi::Error::from_reason)
-}
-
-/// The text of each page of a PDF (`extractPdfText`), as JSON (`string[]`).
-#[napi(js_name = "pdfPagesText")]
-pub fn pdf_pages_text(bytes: Uint8Array) -> napi::Result<String> {
-    let pages = extract_pdf_text(&bytes).map_err(napi::Error::from_reason)?;
-    let pages: Vec<String> = pages.iter().map(|units| js::from_units(units)).collect::<Fallible<_>>().map_err(napi::Error::from_reason)?;
-    Ok(serde_json::to_string(&pages).expect("pages serialise"))
-}
-
-/// A note's blocks from text already taken out of a PDF, page by page (`pdfTextToDoc`), as JSON.
-#[napi(js_name = "pdfTextImport")]
-pub fn pdf_text_import(pages: Vec<String>) -> String {
-    Out { blocks: pdf_text_blocks(&pages), notes: Vec::new() }.json()
 }
 
 #[cfg(test)]

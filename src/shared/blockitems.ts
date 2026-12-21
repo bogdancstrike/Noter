@@ -18,7 +18,7 @@
  * Each item carries `texts`: the words a person wrote on it, which is
  * where its `[[links]]` and typed @mentions are read from.
  *
- * DOM-free: used by the index (Bun side), the view and the tests.
+ * DOM-free: used by the view's index, the back end's shims and the tests.
  */
 import { valueTexts } from "./search";
 import type { Block, DiagramElement } from "./types";

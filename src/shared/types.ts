@@ -1789,8 +1789,8 @@ export interface SaveResult {
 }
 
 /**
- * `pdf` goes through WeasyPrint; see `src/bun/pdf.ts`. `docx` is
- * written by `src/bun/docx.ts`.
+ * `pdf` goes through WeasyPrint and `docx` is zipped by the Rust back
+ * end (native/src/rpc/files.rs, wp3tools.rs).
  */
 export type ExportFormat = "html" | "svg" | "json" | "pdf" | "docx" | "mspdi" | "xlsx" | "csv";
 
@@ -1830,7 +1830,7 @@ export interface DirectoryListing {
 
 export type WindowAction = "minimize" | "toggleMaximize" | "close";
 
-/** A user plugin's file as read off disk (see `bun/plugins.ts`); `error` instead of `source` when it could not be read. */
+/** A user plugin's file as read off disk (see native/src/rpc/wp2/plugins.rs); `error` instead of `source` when it could not be read. */
 export interface PluginSource {
   /** The folder's name under ~/Noter/plugins. */
   id: string;
@@ -1839,7 +1839,7 @@ export interface PluginSource {
   error?: string;
 }
 
-/** A template someone saved (see `bun/usertemplates.ts`). */
+/** A template someone saved (see native/src/rpc/wp2/templates.rs). */
 export interface UserTemplateInfo {
   path: string;
   name: string;
@@ -1871,14 +1871,14 @@ export interface AppSettings {
   hiddenTemplates: string[];
   /** Keep unsaved changes as drafts between runs (Sublime's hot exit). */
   drafts: boolean;
-  /** Reopen the tabs that were open when Noter last closed (see `bun/session.ts`). */
+  /** Reopen the tabs that were open when Noter last closed (see native/src/rpc/wp2/session.rs). */
   reopenSession: boolean;
   /** The whole interface's zoom, 0.7 to 1.6 (View › Zoom, Ctrl + / − / 0). */
   uiZoom: number;
   /** "full": the page fills the document area; "paper": drawn at its printed width. */
   pageWidth: "full" | "paper";
   /**
-   * The folder the Files explorer shows (see `bun/vault.ts`): ~/Noter
+   * The folder the Files explorer shows (see native/src/rpc/vault.rs): ~/Noter
    * unless the person picks another, an Obsidian vault for instance.
    */
   vaultFolder: string;
@@ -1913,7 +1913,7 @@ export interface VaultListing {
   truncated: boolean;
   /**
    * What the listing holds, in a few characters: asked again with it,
-   * the Bun process answers `unchanged` (and no tree) when nothing
+   * the back end answers `unchanged` (and no tree) when nothing
    * changed, so a big vault's listing is not sent again and again.
    */
   stamp?: string;
@@ -1924,7 +1924,7 @@ export interface VaultListing {
 /** What the vault file pickers choose. `note` is a .noter.html, for importing into a note. */
 export type VaultPick = "markdown" | "canvas" | "folder" | "note" | "importable";
 
-/** An unsaved note kept on disk between runs (see `bun/drafts.ts`). */
+/** An unsaved note kept on disk between runs (see native/src/rpc/wp2/drafts.rs). */
 export interface DraftRecord {
   key: string;
   path: string | null;
@@ -1940,7 +1940,7 @@ export interface DraftRecord {
  */
 export interface SessionTab {
   path: string | null;
-  /** The draft key (`bun/drafts.ts`) of a note left with unsaved changes. */
+  /** The draft key (native/src/rpc/wp2/drafts.rs) of a note left with unsaved changes. */
   draft: string | null;
   format: SaveFormat;
   /** The page the tab was on. */
@@ -2110,7 +2110,7 @@ export type AppRPC = {
       takeOpenRequests: { params: Record<string, never>; response: { paths: string[] } };
       /**
        * A PlantUML code block drawn locally by plantuml.jar under Java
-       * (`bun/plantuml.ts`; the jar is downloaded once, nothing else
+       * (native/src/rpc/wp3tools.rs; the jar is downloaded once, nothing else
        * leaves the machine). `svg` is null with a `message` when it could
        * not be drawn; `pending` means "the jar is still downloading, ask
        * again shortly".
@@ -2166,7 +2166,7 @@ export type AppRPC = {
       saveSession: { params: { session: Omit<SessionRecord, "version" | "savedAt"> }; response: { ok: boolean } };
       /** The last session with vanished files left out; `missing` names them. */
       loadSession: { params: Record<string, never>; response: { session: SessionRecord | null; missing: string[] } };
-      /** A workspace file: a set of saved notes' tabs, written where the person chose (`bun/session.ts`). */
+      /** A workspace file: a set of saved notes' tabs, written where the person chose (native/src/rpc/wp2/session.rs). */
       saveWorkspace: {
         params: { directory: string; filename: string; session: Omit<SessionRecord, "version" | "savedAt"> };
         response: { ok: boolean; path: string | null; message: string };
@@ -2182,7 +2182,7 @@ export type AppRPC = {
       windowSetFrame: { params: { x: number; y: number; width: number; height: number }; response: { ok: boolean } };
       setPageZoom: { params: { zoom: number }; response: { ok: boolean } };
 
-      /* User plugins: ~/Noter/plugins/<id>/plugin.js (see bun/plugins.ts) */
+      /* User plugins: ~/Noter/plugins/<id>/plugin.js (see native/src/rpc/wp2/plugins.rs) */
       listPlugins: { params: Record<string, never>; response: { folder: string; plugins: PluginSource[] } };
 
       /* Find in Notes over the notes saved on disk */
@@ -2192,7 +2192,7 @@ export type AppRPC = {
         response: LibrarySearchResult;
       };
 
-      /* The workspace index (docs/PLATFORM.md service 5; bun/workspacerpc.ts) */
+      /* The workspace index (docs/PLATFORM.md service 5; native/src/rpc/library/workspace.rs) */
       /** An open note's live state (doc null: closed); `open` lists every open note's id so closed ones are let go. */
       workspaceUpdate: { params: WorkspaceUpdateParams; response: { ok: boolean } };
       /** The graph across notes for a set of refs (empty: the whole workspace). */
@@ -2206,7 +2206,7 @@ export type AppRPC = {
       /** Pages related by content and unlinked mentions of a page, across the workspace. */
       workspaceRelated: { params: WorkspaceRelatedParams; response: WorkspaceRelated };
 
-      /* Markdown vaults and JSON Canvas (see bun/vault.ts, docs/VAULT.md).
+      /* Markdown vaults and JSON Canvas (see native/src/rpc/vault.rs, wp3vault.rs, docs/VAULT.md).
        * A .md, a .canvas or a folder also opens through openFile. */
       /** A native panel for one kind of vault source; null when cancelled. */
       pickVaultSource: { params: { kind: VaultPick }; response: { path: string | null } };
@@ -2224,9 +2224,9 @@ export type AppRPC = {
       };
       /** The Files explorer's tree; the vault folder from the settings when no path is given. */
       listVault: { params: { path?: string; stamp?: string }; response: VaultListing };
-      /** The system clipboard's text, read natively: a menu's Paste without the engine's permission prompt (bun/clipboard.ts). */
+      /** The system clipboard's text, read natively: a menu's Paste without the engine's permission prompt (native/src/rpc/shell.rs). */
       clipboardText: { params: Record<string, never>; response: { text: string | null } };
-      /** Watches these vault folders (the root and the open ones) for files coming and going; [] stops (bun/vaultwatch.ts). */
+      /** Watches these vault folders (the root and the open ones) for files coming and going; [] stops (native/src/rpc/watch.rs). */
       watchVault: { params: { folders: string[] }; response: { watching: number } };
       /** A blank note or a folder inside the vault, under a free name. */
       vaultCreate: {
@@ -2249,7 +2249,7 @@ export type AppRPC = {
         response: { ok: boolean; message: string };
       };
 
-      /* Replace across notes and link-safe rename, for notes on disk (bun/replacerpc.ts, bun/replacefiles.ts) */
+      /* Replace across notes and link-safe rename, for notes on disk (native/src/rpc/library/replace.rs) */
       /** The preview's matches in the saved notes in scope (open notes' paths excluded: the view plans those). */
       planReplaceInFiles: { params: import("./replaceplan").PlanReplaceParams; response: import("./replaceplan").PlanReplaceResult };
       /** Writes the chosen edits atomically, a backup of each file first; a file changed since the preview is refused. */
@@ -2269,7 +2269,7 @@ export type AppRPC = {
   webview: RPCSchema<{
     requests: Record<string, never>;
     messages: {
-      /** Bun asking the view to run one of its own commands, e.g. "save". */
+      /** The back end asking the view to run one of its own commands, e.g. "save". */
       command: { name: string };
       /** Files opened from the desktop while Noter runs: each opens in a tab. */
       openPaths: { paths: string[] };

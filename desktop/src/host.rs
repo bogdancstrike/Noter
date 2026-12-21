@@ -1,7 +1,7 @@
 //! The desktop for the Rust back end, through Tauri: the main window,
 //! the native panels (tauri-plugin-dialog, GTK's on Linux), messages to
-//! the view (the `noter://message` event), and the few commands the Bun
-//! process ran (`xdg-open`, `gio trash`).
+//! the view (the `noter://message` event), and the few commands the back end
+//! runs (`xdg-open`, `gio trash`).
 
 use noter_native::rpc::host::{Frame, Messenger};
 use noter_native::rpc::{Host, MessageBox, OpenDialog};
@@ -102,7 +102,7 @@ impl Host for TauriHost {
     }
 
     fn system_scheme(&self) -> String {
-        // As the Bun process asks it (bun/appearance.ts): the window's own theme does not hear GNOME's setting.
+        // From the desktop's own sources (rpc/appearance.rs): the window's own theme does not hear GNOME's setting.
         let home = std::env::var("HOME").unwrap_or_default();
         noter_native::rpc::appearance::system_scheme(&home)
     }
@@ -171,7 +171,7 @@ impl Host for TauriHost {
         shell::messenger(self)
     }
     fn move_to_trash(&self, path: &str) -> Result<(), String> {
-        // `gio trash`, as the Bun process ran it, with its messages.
+        // `gio trash`, with its messages.
         noter_native::rpc::wp2::vaultops::gio_trash(path)
     }
 }

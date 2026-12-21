@@ -3,9 +3,9 @@ name = "noter-desktop"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Noter on Tauri: the same view pages over the system WebKit, with the Rust back end (native/src/rpc) in place of the Bun process."
+description = "Noter: the view pages over the system WebKit (Tauri 2), with the Rust back end (native/src/rpc)."
 
-# Its own workspace: `bun scripts/build-native.ts` (native/) never builds it,
+# Its own workspace: `cargo` in native/ never builds it,
 # and it needs the WebKitGTK dev packages native/ does not (docs/TAURI-MIGRATION.md).
 [workspace]
 
@@ -14,7 +14,7 @@ name = "noter-tauri"
 path = "src/main.rs"
 
 [features]
-# The packaged build (packaging/linux/build-deb.sh --tauri): Tauri's production mode, the
+# The packaged build (packaging/linux/build-deb.sh): Tauri's production mode, the
 # view pages served from the binary through its own protocol, no dev server looked for.
 custom-protocol = ["tauri/custom-protocol"]
 
@@ -30,12 +30,9 @@ gtk = "0.19"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 noter-native = { path = "../native" }
-# The command-line tools (src/cli.rs): plugin ids as src/cli/noter.ts makes them, and `plugin list`'s fields.
+# The command-line tools (src/cli.rs): plugin ids and `plugin list`'s fields.
 unicode-normalization = "0.1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "perf"] }
-# The native crate is also Bun's Node-API module: in a program of its own its
-# Node-API calls are looked up at run time (never called here), not linked.
-napi = { version = "2", default-features = false, features = ["napi4", "dyn-symbols"] }
 
 [profile.release]
 lto = true

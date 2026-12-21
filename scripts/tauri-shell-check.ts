@@ -268,7 +268,7 @@ x("drag", g.x + 600, g.y + 18, g.x + 650, g.y + 40);
 await sleep(500);
 check("the bar asks the window manager to move the window", /_NET_WM_MOVERESIZE \S+ \[\d+, \d+, 8\]/.test(wmLog()));
 
-// The interface zoom (Electrobun's Linux webview has none). A click on the status bar first, for the keys.
+// The interface zoom (the window's own, through WebKit). A click on the status bar first, for the keys.
 now = geometry(win);
 x("click", now.x + 800, now.y + now.height - 12);
 await sleep(600);

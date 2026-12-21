@@ -1,20 +1,16 @@
-//! What the native document readers share, as `src/bun/importcommon.ts`
-//! does for the script ones: inline formatting built into the editor's
+//! What the document readers share: inline formatting built into the editor's
 //! rich text (`InlineBuilder`), pictures as data URIs, and the blocks a
 //! reader hands back.
 //!
-//! A reader returns its blocks as JSON without ids ([`Out`]); the Bun
-//! side (`blocksFromNative` in importcommon.ts) makes each one with the
-//! same factories the script readers use, so ids are made the same way.
-//! Pictures travel beside the JSON as their own bytes, and the Bun side
-//! makes their data URIs as the script does: a data URI taken out of a
+//! A reader returns its blocks as JSON without ids ([`Out`]); the view
+//! (shared/importbuild.ts) makes each one with the document's own
+//! factories, so ids are made the same way. Pictures' data URIs are made
+//! as the view makes them as the script does: a data URI taken out of a
 //! JSON text with any non-Latin-1 letter in it is a two-byte string, which
 //! every later look at the picture (the image factory's check among them)
 //! reads several times slower.
 
 use crate::js::{self, Fallible};
-use napi::bindgen_prelude::Buffer;
-use napi_derive::napi;
 use serde::Serialize;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -53,27 +49,6 @@ impl Out {
     pub fn json(&self) -> String {
         serde_json::to_string(self).expect("blocks serialise")
     }
-
-    /// The answer as the Bun side takes it: the JSON, and each picture's bytes in block order.
-    pub fn into_native(mut self) -> NativeDoc {
-        let json = self.json();
-        let pictures = self
-            .blocks
-            .iter_mut()
-            .filter_map(|block| match block {
-                Block::Image { data, .. } => Some(Buffer::from(std::mem::take(data))),
-                _ => None,
-            })
-            .collect();
-        NativeDoc { json, pictures }
-    }
-}
-
-/// A reader's answer handed to the Bun side: `{ blocks, notes }` as JSON, and the pictures' bytes.
-#[napi(object)]
-pub struct NativeDoc {
-    pub json: String,
-    pub pictures: Vec<Buffer>,
 }
 
 /// The look of a stretch of text.

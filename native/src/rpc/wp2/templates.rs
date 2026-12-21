@@ -1,4 +1,4 @@
-//! Templates people save themselves (bun/usertemplates.ts): ordinary
+//! Templates people save themselves: ordinary
 //! notes in `~/Noter/templates`, one `.noter.html` each; a customised
 //! copy of a built-in is `builtin-<id>.noter.html`.
 //!

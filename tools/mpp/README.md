@@ -9,4 +9,4 @@ uv sync                                # once
 ```
 
 Needs Java 11+ on `PATH` (MPXJ is a Java library). Noter calls this from
-`src/bun/projectfiles.ts`; `.xml` and `.csv` plans open without it.
+native/src/rpc/wp3tools.rs; `.xml` and `.csv` plans open without it.

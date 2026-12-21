@@ -1,6 +1,6 @@
 /**
- * Small files of each kind the document importers read (bun/importfile.ts
- * and the readers beside it), built in the test rather than checked in:
+ * Small files of each kind the document importers read (native/src/importdocx.rs
+ * and the readers beside it, through native/src/rpc/wp3.rs), built in the test rather than checked in:
  * a .docx from its parts, a PDF from its objects, an .xlsx from its sheets.
  */
 import { deflateSync } from "node:zlib";

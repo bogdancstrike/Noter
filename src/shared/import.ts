@@ -41,8 +41,8 @@ import {
  * blocks, and leaves behind the parts that only mattered on the way to
  * a printer.
  *
- * It is string work, like the sanitiser: the Bun process reads files
- * and has no DOM to lean on.
+ * It is string work, like the sanitiser: DOM-free, so it runs the same
+ * in the view, in the shims over what the back end read, and in tests.
  */
 
 /* ------------------------------------------------------------------ *

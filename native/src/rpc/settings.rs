@@ -1,5 +1,5 @@
 //! The window-wide settings in ~/Noter/preferences.json, checked field by
-//! field as `normalizeSettings` (bun/files.ts), `normalizeLook`
+//! field as `normalizeSettings`, `normalizeLook`
 //! (shared/personalize.ts) and `normalizePresets` (shared/exportpresets.ts)
 //! check them, and written back key for key as `JSON.stringify` writes
 //! them. The allowed values come from constants.json, generated from the
@@ -148,7 +148,7 @@ impl Serialize for Settings {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut map = s.serialize_map(Some(14))?;
         if self.fresh {
-            // DEFAULT_SETTINGS' own order (bun/files.ts).
+            // DEFAULT_SETTINGS' own order (src/mainview/settings.ts).
             map.serialize_entry("look", &self.look)?;
             map.serialize_entry("theme", &self.theme)?;
             map.serialize_entry("defaultTemplate", &self.default_template)?;

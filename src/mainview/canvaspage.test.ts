@@ -164,7 +164,7 @@ test("opening a canvas lays the frame over the window; it loads once the frame i
   const overlay = $(".canvas-overlay");
   expect($(".canvas-overlay__title", overlay).textContent).toBe("Sketch");
   const el = wire();
-  expect(el.getAttribute("src")).toBe("views://canvasview/index.html");
+  expect(el.getAttribute("src")).toBe("tauri://localhost/canvasview/index.html");
   // The slot has no size in happy-dom: the frame stays hidden.
   expect(el.hidden).toBe(true);
   expect(el.classList.contains("canvas-frame--over")).toBe(true);

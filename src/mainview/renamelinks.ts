@@ -8,7 +8,7 @@
  *
  * The edits come from `shared/renameplan.ts`: the open notes are planned
  * here from their live documents, the saved notes that are not open by
- * the Bun process (`planRenameInFiles`; for a page, only the notes the
+ * the back end (`planRenameInFiles`; for a page, only the notes the
  * workspace index says link to it). Updating goes through the same apply
  * as Replace across notes (`replaceacross.ts` `applyEdits`): open notes
  * through the editor, files atomically with a backup, and one Undo for
@@ -31,7 +31,7 @@ function openPaths(): string[] {
   return allNotes().flatMap((note) => (note.path ? [note.path] : []));
 }
 
-/** The link edits in the saved notes, or none when the Bun side cannot say. */
+/** The link edits in the saved notes, or none when the back end cannot say. */
 async function diskEdits(params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<NoteEdit[]> {
   try {
     const result = await rpc.planRenameInFiles(params);

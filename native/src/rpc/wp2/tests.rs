@@ -1,4 +1,4 @@
-//! What the parity tests (src/bun/rpcparity.wp2.test.ts) cannot reach:
+//! What the replayed parity cases (tests/rpc_replay.rs) cannot reach:
 //! concurrent writes, the Trash's failures, a missing sample, the
 //! helpers' corners.
 

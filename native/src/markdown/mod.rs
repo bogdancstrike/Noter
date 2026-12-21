@@ -1,5 +1,5 @@
 //! Markdown notes read natively, for the workspace store
-//! (src/bun/workspace.ts): many files at once, on every core, each giving
+//! (rpc/library/store.rs): many files at once, on every core, each giving
 //! exactly what the TypeScript pipeline gives the store —
 //! `readNoteFile` (`markdownToPages`, src/shared/markdown.ts), then
 //! `docUnits` and `outlineOf` (src/shared/search.ts) and `indexNote`
@@ -9,10 +9,8 @@
 //! makes (headings, paragraphs, lists, tables, code, quotes, dividers,
 //! pictures). Where the port would differ — a file that is not UTF-8, a
 //! review exported with the page, a `file:` link, front matter TypeScript
-//! throws on — the file is given back empty and the Bun side reads it in
-//! script. The differential tests (src/bun/nativemarkdown.test.ts) hold
-//! the two to the same JSON, ids aside: ids are random, as `newId` makes
-//! them, and are compared by their order of first use.
+//! throws on — the file is given back empty and the caller reads it another
+//! way. Ids are random, as `newId` makes them.
 
 pub mod blocks;
 pub mod entry;
@@ -27,9 +25,6 @@ mod tests;
 
 use js::{trim, Bail, R};
 use json::V;
-use napi::bindgen_prelude::Uint32Array;
-use napi_derive::napi;
-use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Ids as `newId` (src/shared/diagram.ts) makes them: prefix, the time in
@@ -62,7 +57,8 @@ fn base36(mut n: u64) -> String {
     digits.iter().rev().collect()
 }
 
-/// One Markdown note as the store keeps it.
+/// One Markdown note read whole (the tests).
+#[cfg(test)]
 pub struct Note {
     /// `{"outline":…,"units":…,"title":…,"pages":[…]}`.
     pub json: String,
@@ -80,7 +76,8 @@ pub fn title_of(path: &str) -> &str {
     base
 }
 
-/// A Markdown file's text as the store reads it, for the note at `path`.
+/// A Markdown file's text read whole, for the note at `path` (the tests).
+#[cfg(test)]
 pub fn read_note(source: &str, path: &str) -> R<Note> {
     let (json, _, units) = read_parts(source, path, true)?;
     Ok(Note { json, texts: units.into_iter().map(|unit| unit.text).collect() })
@@ -160,49 +157,3 @@ fn read_parts(source: &str, path: &str, units_in_json: bool) -> R<(String, Strin
     Ok((json, page_id, units))
 }
 
-fn read_path(path: &str) -> R<Note> {
-    let bytes = std::fs::read(path).map_err(|_| Bail)?;
-    let source = String::from_utf8(bytes).map_err(|_| Bail)?;
-    read_note(&source, path)
-}
-
-/// Many Markdown notes read at once: each note's JSON ("" where it must
-/// be read in script), and their packed search indexes as `indexMany`
-/// gives them (a note read in script has an empty one here).
-#[napi(object)]
-pub struct MarkdownBatch {
-    pub notes: Vec<String>,
-    pub words: Uint32Array,
-    pub starts: Uint32Array,
-    pub postings: Uint32Array,
-    pub word_at: Uint32Array,
-    pub posting_at: Uint32Array,
-}
-
-/// Reads the Markdown files at `paths` on every core (see the module's header).
-#[napi]
-pub fn read_markdown_files(paths: Vec<String>) -> MarkdownBatch {
-    let read: Vec<Option<Note>> = paths.par_iter().map(|path| read_path(path).ok()).collect();
-    let mut notes = Vec::with_capacity(read.len());
-    let mut texts: Vec<Vec<String>> = Vec::with_capacity(read.len());
-    for note in read {
-        match note {
-            Some(note) => {
-                notes.push(note.json);
-                texts.push(note.texts);
-            }
-            None => {
-                notes.push(String::new());
-                texts.push(Vec::new());
-            }
-        }
-    }
-    let batch = crate::index_many(texts);
-    MarkdownBatch { notes, words: batch.words, starts: batch.starts, postings: batch.postings, word_at: batch.word_at, posting_at: batch.posting_at }
-}
-
-/// One Markdown text read as the note at `path` (for the tests): its JSON, or "" where it is read in script.
-#[napi]
-pub fn read_markdown_text(text: String, path: String) -> String {
-    read_note(&text, &path).map(|note| note.json).unwrap_or_default()
-}

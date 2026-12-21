@@ -46,6 +46,7 @@ const CANVAS_FILES: usize = 1000;
 const CANVAS_FILE_CHARS: usize = 40_000_000;
 const CANVAS_SVG_CHARS: usize = 60_000_000;
 
+#[cfg(test)]
 pub fn constants() -> Vec<(&'static str, &'static [&'static str])> {
     vec![("BASE_OPS", BASE_OPS), ("BASE_SCOPES", BASE_SCOPES), ("BASE_VIEWS", BASE_VIEWS), ("PROPERTY_TYPES", PROPERTY_TYPES), ("DEFAULT_COLUMNS", DEFAULT_COLUMNS), ("CANVAS_APPSTATE_KEYS", CANVAS_APPSTATE_KEYS)]
 }

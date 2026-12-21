@@ -2,7 +2,7 @@
  * Link-safe rename: the edits that keep every link pointing at a page
  * or a file when it is renamed or moved (docs/SEARCH.md, "Rename with
  * links"). DOM-free and pure; the view plans its open notes with these,
- * the Bun process the notes on disk, and the edits go through the same
+ * the shims the notes on disk the Rust back end sends, and the edits go through the same
  * apply (and undo) as Replace across notes (`replaceplan.ts` shapes).
  *
  * A page renamed (`planPageRename`)

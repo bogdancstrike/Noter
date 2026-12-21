@@ -1,6 +1,6 @@
 /**
  * session.ts: the open tabs remembered and reopened at the next start,
- * with the split view's panes. RPC goes to the real Bun side (files in
+ * with the split view's panes. RPC goes to the real (Rust) back end (files in
  * the scratch home folder) or to `backend.on` overrides.
  */
 import { afterEach, expect, jest, test } from "bun:test";

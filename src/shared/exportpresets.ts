@@ -8,8 +8,9 @@
  * - A preset is plain data. `normalizePresets` checks every field of
  *   whatever was read from disk (or sent by the view) and fills gaps
  *   from `BUILTIN_PRESETS`, so the list is never empty and every preset
- *   is complete. Both sides call it: the Bun process when it reads and
- *   writes the settings (`bun/files.ts`), the view before it paints.
+ *   is complete. The view calls it before it paints; the Rust back end
+ *   does the same when it reads and writes the settings
+ *   (native/src/rpc/settings.rs).
  * - `applyPreset(doc, preset)` is the one place a preset changes a note
  *   for export: page setup, fonts, accent, the running head, and a cover
  *   and contents page put in front. Word and the Noter-note export use

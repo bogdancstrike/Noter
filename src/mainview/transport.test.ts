@@ -60,7 +60,7 @@ describe("the transport over Tauri", () => {
     expect(tauri.calls.find((call) => call.cmd === TAURI_RPC_COMMAND)).toEqual({ cmd: "rpc", args: { method: "fileInfo", params: {} } });
   });
 
-  test("a request the back end refuses rejects, as an Electrobun request whose handler throws", async () => {
+  test("a request the back end refuses rejects, with the back end's message", async () => {
     fakeTauri(() => Promise.reject("not ported: workspaceGraph"));
     const transport = createTransport(noMessages);
     await expect(transport.request.workspaceGraph({ refs: [] } as never)).rejects.toBe("not ported: workspaceGraph");
@@ -75,7 +75,7 @@ describe("the transport over Tauri", () => {
     await transport.request.saveFile({ doc, path: null });
     await transport.request.saveFileAs({ doc, directory: "/d", format: "mspdi" });
     const sent = tauri.calls.filter((call) => call.cmd === "rpc").map((call) => call.args.params as { html?: string });
-    // Same page as the Bun side writes, the minute it was saved aside.
+    // Same page as the back end writes, the minute it was saved aside.
     expect(sent[0]!.html!.replace(/\d{4}-\d\d-\d\d \d\d:\d\d/, "")).toBe(toHtml(doc).replace(/\d{4}-\d\d-\d\d \d\d:\d\d/, ""));
     expect(sent[1]!.html).toBeUndefined();
     expect(sent[2]!.html).toBeUndefined();
@@ -123,12 +123,12 @@ describe("the transport in process", () => {
 });
 
 describe("the app's own pages", () => {
-  test("views:// under Electrobun, the page's own origin under Tauri", () => {
-    expect(viewUrl("canvasview/index.html", {})).toBe("views://canvasview/index.html");
+  test("the app's own origin, the Linux one outside the app", () => {
+    expect(viewUrl("canvasview/index.html", {})).toBe("tauri://localhost/canvasview/index.html");
     const tauri = { __TAURI_INTERNALS__: {}, location: { protocol: "tauri:", host: "localhost" } };
     expect(viewUrl("/canvasview/index.html", tauri)).toBe("tauri://localhost/canvasview/index.html");
     expect(viewUrl("canvasview/index.html", { __TAURI_INTERNALS__: {}, location: { protocol: "http:", host: "tauri.localhost" } })).toBe("http://tauri.localhost/canvasview/index.html");
-    expect(isAppPage({ location: { protocol: "views:" } })).toBe(true);
+    expect(isAppPage({ location: { protocol: "tauri:" } })).toBe(true);
     expect(isAppPage(tauri)).toBe(true);
     expect(isAppPage({ location: { protocol: "http:" } })).toBe(false);
   });

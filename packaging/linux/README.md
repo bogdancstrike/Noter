@@ -2,9 +2,9 @@
 
 Everything needed to turn this checkout into `build/noter_<version>_<arch>.deb`
 and install it system-wide or per user. The package holds the Tauri app
-(`desktop/`): no Bun at run time, the whole back end in Rust. Nothing in `src/`
-knows about it except the small read-only fallback described under
-[Read-only install](#read-only-install).
+(`desktop/`): no Bun at run time, the whole back end in Rust. Nothing in the
+app knows about the package except the small read-only fallback described
+under [Read-only install](#read-only-install).
 
 ## Quick start
 
@@ -23,8 +23,6 @@ Without root (per-user, under `~/.local`):
 ```
 
 `--skip-build` works with every mode and reuses the last build.
-`--electrobun` builds and installs the old Electrobun app instead
-(`build/electrobun/noter_<version>_<arch>.deb`), until it is removed.
 
 Or by hand:
 
@@ -37,55 +35,54 @@ sudo apt remove noter
 
 Building needs Rust ([rustup.rs](https://rustup.rs); `cargo` on the `PATH` or in
 `~/.cargo/bin`), the WebKitGTK 4.1 development files
-(`libwebkit2gtk-4.1-dev`), `dpkg-deb`, and Bun as a build tool: it bundles the
-view pages and reads the resource list from `electrobun.config.ts` (both go with
-row 148). With `dpkg-shlibdeps` (package `dpkg-dev`) the Depends line is computed
-exactly; without it a hand-checked list is used. `ffmpeg` or Python with Pillow,
-if present, add the smaller icon sizes. No root is needed to build.
+(`libwebkit2gtk-4.1-dev`), `dpkg-deb`, and Bun as a build tool only: it bundles
+the view pages and lists the files copied beside the app
+(`scripts/app-files.ts`); the package carries no Bun. With `dpkg-shlibdeps`
+(package `dpkg-dev`) the Depends line is computed exactly; without it a
+hand-checked list is used. `ffmpeg` or Python with Pillow, if present, add the
+smaller icon sizes. No root is needed to build.
 
-## The Tauri package
+## The package
 
 * Build: `bun scripts/build-views.ts`, then `cargo build --release --features
   custom-protocol` in `desktop/`, in `build/tauri/target` (the e2e's dev build
-  in `desktop/target` is left alone). The pages are embedded in the binary.
+  in `desktop/target` is left alone). The pages are embedded in the binary; the
+  Rust back end (`native/src/rpc`) is linked in.
 * Version: `<package.json version>+<UTC build time>` (e.g.
   `0.1.0+20261220215810`), so apt takes every new build over the installed one,
-  the Electrobun `0.1.0` included; install.sh passes `--allow-downgrades` so
-  going back with `--electrobun` works too.
+  an earlier package of the same upstream version included; install.sh passes
+  `--allow-downgrades` so reinstalling an older build works too.
 * Layout: `/opt/noter/bin/noter-tauri`, and `/opt/noter/Resources/app/` with
-  `examples/` and `tools/{pdf,mpp}` (the `electrobun.config.ts` copies outside
-  `views/`, `bun/` and `cli/`), as in the Electrobun bundle, so
-  `../Resources/app/…` from `bin/` finds them.
+  `examples/` and `tools/{pdf,mpp}` (the copies `scripts/app-files.ts` lists
+  outside `views/`), so `../Resources/app/…` from `bin/` finds them.
 * The wrapper (`noter`) passes the files on the command line and the app's
   single instance hands them to a window already open (the new process ends at
-  once); `NOTER_NO_LAUNCH=1` still only appends to `~/Noter/open.queue`, which
-  the app reads at start and watches while it runs. `noter generate|plugin|--help-cli`
-  run `noter-tauri --cli`. Without `bin/noter-tauri` in the prefix (an
-  Electrobun install) it starts `bin/launcher` as before.
+  once); `NOTER_NO_LAUNCH=1` only appends to `~/Noter/open.queue`, which the
+  app reads at start and watches while it runs. `noter generate|plugin|--help-cli`
+  run `noter-tauri --cli` (`desktop/src/cli.rs`).
 * Desktop entry: `StartupWMClass=Noter-tauri` (GTK names the window after the
-  program). `--electrobun` writes in the class from the entry's
-  `# Electrobun build` line instead. MIME types and icons unchanged.
-* Upgrading over an Electrobun install: apt (or install.sh --user, which
-  replaces `~/.local/opt/noter` whole) swaps the app tree; `~/Noter`
-  (preferences, session, drafts, templates, plugins, the open queue) is the
-  same folder for both builds and is not touched, so the open tabs, unsaved
-  drafts and settings carry over. Checked both ways in a throwaway HOME and
-  a scratch dpkg root (docs/TAURI-MIGRATION.md › Packaging).
+  program). MIME types and icons as listed below.
+* Upgrading over an older Noter install (including the first, Electrobun-based
+  packages): apt (or install.sh --user, which replaces `~/.local/opt/noter`
+  whole) swaps the app tree; `~/Noter` (preferences, session, drafts,
+  templates, plugins, the open queue) is not touched, so the open tabs, unsaved
+  drafts and settings carry over (docs/TAURI-MIGRATION.md › Packaging).
 * Depends (dpkg-shlibdeps): libc6, libcairo2, libdbus-1-3, libgcc-s1,
   libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64, libjavascriptcoregtk-4.1-0,
   libsoup-3.0-0, libwebkit2gtk-4.1-0. No libayatana-appindicator3 (no tray), no
   procps, no libstdc++.
 * Size (0.1.0, Dec 2026): **28.1 MB** `.deb`, 39 MB installed (one 38.5 MB
-  binary), against 73.9 MB and 179 MB for the Electrobun package (Bun alone is
-  107 MB of it).
+  binary), against 73.9 MB and 179 MB for the earlier Electrobun package (Bun
+  alone was 107 MB of it).
 
 ## What goes where
 
 | Installed path | From | What |
 | --- | --- | --- |
-| `/opt/noter/` | the stable Electrobun build | the app: `bin/launcher`, `bin/bun`, `bin/libNativeWrapper.so`, `Resources/` |
-| `/opt/noter/Resources/app/tools/{pdf,mpp}` | `tools/` via `electrobun.config.ts` `copy` | the uv projects for PDF export and the `.mpp` reader |
-| `/usr/bin/noter` | `packaging/linux/noter` | the launcher wrapper (below) |
+| `/opt/noter/bin/noter-tauri` | `desktop/` (`cargo build --release`) | the app, its back end linked in |
+| `/opt/noter/Resources/app/examples/` | `examples/` via `scripts/app-files.ts` | the note a first run opens |
+| `/opt/noter/Resources/app/tools/{pdf,mpp}` | `tools/` via `scripts/app-files.ts` | the uv projects for PDF export and the `.mpp` reader |
+| `/usr/bin/noter` | `packaging/linux/noter` | the wrapper (below) |
 | `/usr/share/applications/noter.desktop` | `packaging/linux/noter.desktop` | menu entry and file associations |
 | `/usr/share/mime/packages/noter.xml` | `packaging/linux/noter-mime.xml` | the file types |
 | `/usr/share/icons/hicolor/*/apps/noter.*` | `assets/icon.png`, `assets/icon.svg` | icon, 512 px PNG + SVG (+ smaller PNGs when they can be made) |
@@ -96,33 +93,23 @@ Per-user files are never touched by the package and survive removal:
 `~/Noter/` (prefs, recent list, `open.queue`) and `~/.cache/noter/`
 (`venv-pdf`, `venv-mpp`, see below). Notes live wherever they were saved.
 
-### How the build is found
-
-`bunx electrobun build --env=stable` does not leave the app folder behind on
-Linux. It packs it as `build/artifacts/stable-linux-<arch>-Noter.tar.zst` (the
-`artifactFolder` setting in `electrobun.config.ts` keeps that under `build/`)
-and builds a self-extracting installer in `build/stable-linux-<arch>/Noter/`.
-That folder is **not** the app; `build-deb.sh` unpacks the `.tar.zst` instead
-and renames `Noter/` to `/opt/noter`.
-
 ### `/usr/bin/noter`
 
 Does what `scripts/noter-open` does for a checkout:
 
-1. appends the absolute path of each file argument to `~/Noter/open.queue`;
-2. if a Noter of this user is already running (the installed
-   `/opt/noter/bin/launcher`, a checkout build, or `electrobun dev`), exits:
-   the running Noter watches the queue and opens the files in new tabs;
-3. otherwise starts `/opt/noter/bin/launcher` detached, from `/opt/noter/bin`.
+1. with `NOTER_NO_LAUNCH=1`, appends the absolute path of each file argument
+   to `~/Noter/open.queue` and stops there;
+2. otherwise starts `/opt/noter/bin/noter-tauri` detached, from
+   `/opt/noter/bin`, with the files' absolute paths. If a Noter of this user is
+   already running, the new process hands the files to it (Tauri's single
+   instance) and ends.
 
-The launcher itself changes to its own `bin/` directory before starting the
-app, and the app looks for its bundled files relative to that
-(`resolve("..", "Resources", "app", ...)` in `files.ts`, `pdf.ts`,
-`projectfiles.ts`), so any working directory works; the wrapper still starts
-from `bin/` so nothing depends on that detail.
+The app looks for its bundled files relative to its working directory
+(`../Resources/app/…`, `native/src/rpc/wp3tools.rs`), so the wrapper starts it
+from `bin/`.
 
-`NOTER_NO_LAUNCH=1 noter file...` only queues. `NOTER_PREFIX=dir` points the
-wrapper at an unpacked package, to test it without installing:
+`NOTER_PREFIX=dir` points the wrapper at an unpacked package, to test it
+without installing:
 
 ```bash
 dpkg-deb -x build/noter_0.1.0_amd64.deb /tmp/noter-deb
@@ -162,11 +149,9 @@ The per-user install and `scripts/install-desktop.sh` write the same
 
 ## Dependencies
 
-- **Depends**: the GTK/WebKitGTK stack `libNativeWrapper.so` links against
-  (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`,
-  `libayatana-appindicator3-1`, ...), as `dpkg-shlibdeps` reports it, plus
-  `procps` for `pgrep`. `bin/launcher` and `bin/bspatch` are static; `bin/bun`
-  needs only libc.
+- **Depends**: the GTK/WebKitGTK stack `bin/noter-tauri` links against
+  (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`, ...), as
+  `dpkg-shlibdeps` reports it (listed above).
 - **Recommends** (each only if the build machine's apt knows the package):
   `uv`, `weasyprint`, `default-jre-headless`. Ubuntu 26.04 has no `uv`
   package, so it is left out there; install it with
@@ -181,7 +166,8 @@ The per-user install and `scripts/install-desktop.sh` write the same
 ## Read-only install
 
 Under `/opt` the uv projects are owned by root, so `uv run --project <dir>`
-cannot create its usual `<dir>/.venv`. `src/bun/uvproject.ts` handles that:
+cannot create its usual `<dir>/.venv`. The back end handles that
+(`native/src/rpc/wp3tools.rs`):
 when the project directory is not writable, the environment goes to
 `$XDG_CACHE_HOME/noter/venv-<name>` (default `~/.cache/noter/venv-pdf` and
 `venv-mpp`) through `UV_PROJECT_ENVIRONMENT`, `uv run` gets `--frozen` so it
@@ -198,7 +184,7 @@ packages, and MPXJ); later ones are immediate.
 2. `noter.desktop`: add the type to `MimeType=`.
 3. Keep `scripts/install-desktop.sh` (the per-user, no-root variant) in step.
 4. The app must actually open it: the open dialog filters and the readers in
-   `src/bun/projectfiles.ts` / `src/bun/files.ts`.
+   the back end (`native/src/rpc/wp3.rs`, `files.rs`) or a file-type plugin.
 5. Rebuild and reinstall. A type that other applications also claim (as
    `.mpp` may be) can be made Noter's default per user with
    `xdg-mime default noter.desktop <type>`.
@@ -216,27 +202,19 @@ itself is never written.
 package and harmless:
 
 - `dir-or-file-in-opt`: the app lives in `/opt/noter` by design;
-- `unstripped-binary-or-object`, `statically-linked-binary`, `hardening-*`:
-  Electrobun's and Bun's prebuilt binaries, shipped as they come;
+- `unstripped-binary-or-object`, `hardening-*`: the Rust binary as cargo
+  builds it;
 - `bogus-mail-host`: the generic `Noter <noter@localhost>` maintainer;
 - `no-manual-page` for `/usr/bin/noter` (`noter --help` explains it).
 
 ## Dock and window icon
 
-GNOME ties a running window to a desktop entry by its X11 `WM_CLASS` (the
-Electrobun window is X11, through XWayland, even on a Wayland session).
-Electrobun's GTK wrapper hardcodes that class as `ElectrobunKitchenSink-dev`
-(`gtk_window_set_wmclass` with a literal in `libNativeWrapper.so`, same in
-every build and channel; there is no setting for it), so every Noter
-`.desktop` file says `StartupWMClass=ElectrobunKitchenSink-dev`. The dock then
-shows `Icon=noter` from the hicolor theme. Check with `xprop WM_CLASS` and a
-click on the Noter window. If Electrobun ever changes that string, change it in
-`noter.desktop` and `scripts/install-desktop.sh` too.
-
-The wrapper also tries to give the window its own icon: it loads
-`Resources/appIcon.png` relative to the working directory, which is `bin/`.
-`build-deb.sh` adds a `bin/Resources -> ../Resources` link so that load
-succeeds (and `scripts/noter-open` does the same for a checkout build).
+GNOME ties a running window to a desktop entry by its X11 `WM_CLASS`. GTK names the window after the program, `Noter-tauri`, so every
+Noter `.desktop` file says `StartupWMClass=Noter-tauri`
+(`scripts/desktopentry.test.ts` checks it against `desktop/Cargo.toml`), and
+the dock shows `Icon=noter` from the hicolor theme. Check with `xprop WM_CLASS`
+and a click on the Noter window. If the binary's name ever changes, change it
+in `noter.desktop` and `scripts/install-desktop.sh` too.
 
 ## Notes
 
@@ -245,5 +223,5 @@ succeeds (and `scripts/noter-open` does the same for a checkout build).
   `scripts/install-desktop.sh --remove`. `install.sh` warns about this.
 - The package is built for the machine's own architecture
   (`dpkg --print-architecture`); build on arm64 for an arm64 package.
-- The Electrobun updater is not used: `release.baseUrl` is empty, so the app
-  never updates itself. Upgrade by installing a newer `.deb`.
+- The app never updates itself. Upgrade by installing a newer `.deb` (or
+  re-running `./install.sh --user`).

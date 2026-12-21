@@ -83,7 +83,7 @@ import type { JsonValue as FileJson } from "../shared/types";
 /**
  * The open document lives here, in the view.
  *
- * The Bun process owns files and windows; the editor owns the document
+ * The back end owns files and windows; the editor owns the document
  * and hands a copy over when something needs writing. That keeps every
  * keystroke and drag local, with no round trip in the way.
  */
@@ -97,12 +97,12 @@ export function onSystemScheme(listener: (scheme: ColorScheme) => void): void {
 
 const vaultListeners: (() => void)[] = [];
 
-/** Called when the Bun process sees files come or go in a watched vault folder (vaultwatch.ts). */
+/** Called when the back end sees files come or go in a watched vault folder (vaultwatch.ts). */
 export function onVaultChanged(listener: () => void): void {
   vaultListeners.push(listener);
 }
 
-// Electrobun's RPC to the Bun process, or the Tauri app's to the Rust back end (transport.ts).
+// The Tauri app's requests to the Rust back end (transport.ts).
 const transport = createTransport({
   command: ({ name }: { name: string }) => {
     if (name === "save") void file.save();
@@ -115,11 +115,11 @@ const transport = createTransport({
       for (const path of paths) await file.open(path);
     })();
   },
-  // A file came or went in a vault folder the explorer shows (bun/vaultwatch.ts).
+  // A file came or went in a vault folder the explorer shows (native/src/rpc/watch.rs).
   vaultChanged: () => {
     for (const listener of vaultListeners) listener();
   },
-  // The desktop switched between light and dark (see bun/appearance.ts).
+  // The desktop switched between light and dark (see native/src/rpc/appearance.rs).
   systemScheme: ({ scheme }: { scheme: ColorScheme }) => {
     for (const listener of schemeListeners) listener(scheme);
   },
@@ -1692,7 +1692,7 @@ export function refit(): void {
  * empty tab behind; a file that is already open is brought forward
  * instead of being opened twice.
  */
-/** A file's bytes as base64, for the trip to the Bun process. */
+/** A file's bytes as base64, for the trip to the back end. */
 async function fileBase64(item: File): Promise<string> {
   const buffer = new Uint8Array(await item.arrayBuffer());
   let binary = "";
@@ -1700,7 +1700,7 @@ async function fileBase64(item: File): Promise<string> {
   return btoa(binary);
 }
 
-/** Files the Bun process reads into a new note (bun/importfile.ts): the window's drop handler asks. */
+/** Files the back end reads into a new note (native/src/rpc/wp3.rs): the window's drop handler asks. */
 export const DOCUMENT_FILE = /\.(docx|doc|rtf|pdf|csv|xlsx|xlsm)$/i;
 
 /**
@@ -2077,8 +2077,8 @@ export const file = {
   },
 
   /**
-   * A Word, RTF, PDF, CSV or Excel file dropped on the window: the Bun
-   * process reads it (bun/importfile.ts) into a new note in its own tab,
+   * A Word, RTF, PDF, CSV or Excel file dropped on the window: the back
+   * end reads it (native/src/rpc/wp3.rs) into a new note in its own tab,
    * or a plan when a sheet is a task list.
    */
   async dropDocument(item: File): Promise<void> {

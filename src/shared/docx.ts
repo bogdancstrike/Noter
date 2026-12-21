@@ -26,7 +26,7 @@ import type {
 } from "./types";
 import { fromBase64 } from "./recolour";
 
-/** One part of a zip (an Office file): `bun/zip.ts` (or native/src/zip.rs) packs them. */
+/** One part of a zip (an Office file): native/src/zip.rs packs them. */
 export interface ZipEntry {
   name: string;
   data: Uint8Array | string;
@@ -1571,7 +1571,7 @@ function part(root: string, body: string): string {
 }
 
 /** The note as a .docx, ready to write to disk. */
-/** A .docx's parts, to be zipped (bun/docx.ts `toDocx`; the Rust back end for the view). */
+/** A .docx's parts, to be zipped (the Rust back end zips them). */
 export function docxEntries(doc: NoterDoc, options: DocxOptions = {}): ZipEntry[] {
   return new DocxWriter(doc, options).build();
 }

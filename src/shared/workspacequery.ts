@@ -12,8 +12,9 @@
  *   blockSnippet  the words around a block's first match of a text, for
  *               "Where it's mentioned"
  *
- * DOM-free and pure: the Bun side calls these with its cached workspace
- * and each note's search units.
+ * DOM-free and pure: called with a workspace and each note's search
+ * units (the Rust back end answers the same queries for notes on disk:
+ * native/src/rpc/library/workspace.rs).
  */
 import type { ItemRef } from "./itemref";
 import { snippetOf, type SearchUnit, type Snippet } from "./search";

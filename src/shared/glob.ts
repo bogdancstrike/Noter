@@ -19,8 +19,8 @@
  *   `?` is one character, `[abc]` a set and `{a,b}` alternatives.
  * - Matching ignores case, and `\` in a path is read as `/`.
  *
- * DOM-free: the view filters open notes with it and the Bun process
- * filters the notes on disk.
+ * DOM-free: the view filters open notes with it (the Rust back end
+ * filters the notes on disk the same way).
  */
 
 export interface PathMask {

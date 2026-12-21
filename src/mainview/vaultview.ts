@@ -21,12 +21,12 @@
  * come from the action registry (actions.ts, platform.ts).
  *
  * `paintVault(host)` is all the shell calls. It draws what it last
- * fetched at once and asks the Bun process (`listVault`) again when that
+ * fetched at once and asks the back end (`listVault`) again when that
  * is more than a few seconds old, repainting the same host when the
  * answer comes; so it is safe to call on every sidebar paint. Clicking a
  * note opens it through `file.open` (or brings its tab to the front) —
  * a Markdown file or a canvas comes in as a new untitled note (see
- * `bun/vault.ts`) and the file itself is never written over.
+ * native/src/rpc/wp3vault.rs) and the file itself is never written over.
  *
  * Keyboard: the whole explorer is one `role="tree"` whose `treeitem`s
  * are the folders, notes, pages and headings alike, with a roving
@@ -314,9 +314,12 @@ function render(host: HTMLElement): void {
   // lands between a button's mousedown and its mouseup (a blur's write, the
   // outline catching up after typing) would otherwise swap the button for a
   // copy, and the click would be lost. It is replaced below only when it
-  // would be drawn differently.
+  // would be drawn differently. The selection bar likewise: the drawing's
+  // frame losing the focus to a click on the bar's More writes its scene,
+  // which repaints the explorer between that click's mousedown and mouseup.
   const keptHead = host.querySelector<HTMLElement>(":scope > .vault__head");
-  for (const child of [...host.childNodes]) if (child !== keptHead) child.remove();
+  const keptBar = host.querySelector<HTMLElement>(":scope > .selbar");
+  for (const child of [...host.childNodes]) if (child !== keptHead && child !== keptBar) child.remove();
   host.classList.add("vault", "explorer");
   openFoldersFor(state.path);
   pruneGone();
@@ -387,7 +390,9 @@ function render(host: HTMLElement): void {
   // The filter box sticks just under the head (vault.css).
   const headHeight = host.querySelector<HTMLElement>(":scope > .vault__head")?.offsetHeight ?? 0;
   if (headHeight) host.style.setProperty("--explorer-head", `${headHeight}px`);
-  host.append(h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput));
+  // The rest goes above a kept bar, which stays where it is (never moved, so a press on it still clicks).
+  const add = (el: HTMLElement) => (keptBar ? host.insertBefore(el, keptBar) : host.append(el));
+  add(h("div.side__search", {}, h("span.side__search-icon", { html: iconSvg("lucide:search", 13), "aria-hidden": "true" }), filterInput));
 
   const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
 
@@ -464,10 +469,12 @@ function render(host: HTMLElement): void {
     if (!shown.length && filter.trim()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
     if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
-  host.append(tree);
+  add(tree);
   if (openGroup) keepOpenGroup(openGroup);
   const bar = selectionBar("files", selectAllPages);
-  if (bar) host.append(bar);
+  if (!bar) keptBar?.remove();
+  else if (!keptBar) host.append(bar);
+  else if (!sameHead(keptBar, bar)) keptBar.replaceWith(bar);
 
   // One tab stop for the whole tree, and the keyboard kept where it was across a repaint.
   const stop = settleRoving(tree);
@@ -886,7 +893,7 @@ function activate(node: VaultNode): void {
   void openFile(node);
 }
 
-/** Opens a vault file, the row busy meanwhile; a failure says why (file.open toasts what the Bun side reports). */
+/** Opens a vault file, the row busy meanwhile; a failure says why (file.open toasts what the back end reports). */
 async function openFile(node: VaultNode): Promise<void> {
   if (opening.has(node.path)) return;
   opening.add(node.path);
@@ -1018,7 +1025,7 @@ function startRename(node: VaultNode): void {
   inlineRename(label, shownName(node), (name) => void renameTo(node.path, name));
 }
 
-/** Where a rename will land, as `bun/vault.ts` `renameInVault` names it (links are planned against it). */
+/** Where a rename will land, as the back end (native/src/rpc/wp2/vaultops.rs) names it (links are planned against it). */
 function renamedPath(path: string, name: string): string {
   const folder = findNode(path)?.kind === "folder";
   const ending = folder ? "" : (/\.noter\.(html|json)$|\.(md|markdown|canvas)$/i.exec(baseName(path))?.[0] ?? "");

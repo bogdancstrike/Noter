@@ -1291,8 +1291,8 @@ function selectAllIn(field: HTMLElement): void {
 }
 
 /**
- * The clipboard's text for a menu's Paste, read by the Bun process
- * (bun/clipboard.ts). Never the engine's own clipboard calls: WebKitGTK
+ * The clipboard's text for a menu's Paste, read by the back end
+ * (native/src/rpc/shell.rs). Never the engine's own clipboard calls: WebKitGTK
  * answers them with a permission prompt that holds the page. Capped, so
  * a clipboard owner that never answers cannot hold the page either.
  */
@@ -1310,7 +1310,7 @@ async function readClipboard(): Promise<string | null> {
 
 /**
  * Paste from a menu, where there is no paste event to read: the text is
- * read on the Bun side and goes in as a paste event would bring it (so
+ * read by the back end and goes in as a paste event would bring it (so
  * lines become lines, a web address over words links them…); failing
  * that the person is told the keys that always work.
  */

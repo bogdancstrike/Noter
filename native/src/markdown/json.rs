@@ -1,5 +1,5 @@
 //! A value as a JavaScript object holds it (keys in insertion order), and
-//! JSON for `JSON.parse` on the Bun side.
+//! JSON for `JSON.parse` in the view.
 
 use std::borrow::Cow;
 

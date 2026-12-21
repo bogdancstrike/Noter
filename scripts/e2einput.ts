@@ -1,13 +1,10 @@
 /**
- * What the end-to-end bridge does outside the page, for either build: real
- * X11 input through XTest (libXtst through bun:ffi), screenshots of the X
- * display with ffmpeg, X11 window properties with xprop, and the test
- * home's files. No Electrobun here, so two processes use it:
- *
- * - the Electrobun app's Bun side (bun/e2e.ts), in-process;
- * - scripts/e2e-driver.ts, the small Bun process that runs the Tauri app
- *   under the same virtual screen and carries out the requests the app
- *   relays (`E2E-REQ` lines), since the Tauri app has no Bun of its own.
+ * What the end-to-end bridge does outside the page: real X11 input
+ * through XTest (libXtst through bun:ffi), screenshots of the X display
+ * with ffmpeg, X11 window properties with xprop, and the test home's
+ * files. A test tool, never part of the app: scripts/e2e-driver.ts (a
+ * small Bun script) runs the app under the virtual screen and carries
+ * out, with this, the requests the app relays (`E2E-REQ` lines).
  *
  * Every request names page coordinates; `perform` turns them into screen
  * points with the window's frame (where the page's top-left is on screen).
@@ -121,14 +118,10 @@ function pressCombo(combo: string): void {
 
 /**
  * The pause after each typed character (NOTER_E2E_KEY_GAP overrides it;
- * 0 types in one burst). Electrobun reports every key press and release
- * to the Bun worker through a threadsafe FFI callback, and on Bun 1.3.13
- * (Electrobun 1.18's own) a burst of those — XTest typing a sentence in
- * under a millisecond — corrupted the worker's heap: a segfault in
- * `FFI_Callback_threadsafe_call`, or the GC spinning forever (docs/TASKS.md,
- * row 95). The app now runs on Bun 1.4 (electrobun.config.ts
- * `bunVersion`), where bursts are fine; typing stays paced like a fast
- * typist anyway, so a run never depends on that again.
+ * 0 types in one burst). The app's first shell crashed under a burst
+ * of key events (XTest typing a sentence in under a millisecond;
+ * docs/TASKS.md, row 95); typing stays paced like a fast typist, so a run
+ * never depends on how a shell takes such bursts.
  */
 export const KEY_GAP_MS = Number(process.env.NOTER_E2E_KEY_GAP ?? 5);
 

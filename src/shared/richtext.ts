@@ -6,7 +6,7 @@
  * from other applications. Everything goes through `sanitizeHtml` on the
  * way into the document, so what is stored, saved and re-opened is
  * always the same short list of tags. The sanitizer is plain string
- * work: the Bun process runs it too, where there is no DOM.
+ * work: it runs where there is no DOM too (the shims, the tests).
  */
 import { ensureContrast } from "./personalize";
 

@@ -1,5 +1,4 @@
-//! The content relations' own tests (the differential ones, against
-//! `src/shared/kbcontent.ts`, are in `src/bun/kbcontent.native.test.ts`).
+//! The content relations' own tests (the rules are `src/shared/kbcontent.ts`'s).
 
 use crate::kbtext::*;
 

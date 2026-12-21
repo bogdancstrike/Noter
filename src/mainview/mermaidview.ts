@@ -15,13 +15,13 @@
  *   not in the main bundle. The mainview build does not split chunks,
  *   and Bun inlines a dynamic `import("mermaid")` into the bundle when
  *   splitting is off, so instead its prebuilt `mermaid.min.js` is copied
- *   beside the view (electrobun.config.ts) and loaded with a script tag
+ *   beside the view (scripts/app-files.ts) and loaded with a script tag
  *   the first time a diagram needs it. Only its types are imported here.
  * - **C4 / Structurizr** (`structurizr`, `c4`) is turned into Mermaid's
  *   C4 diagrams by `shared/structurizr.ts`, one per view, and drawn by
  *   Mermaid like the rest.
- * - **PlantUML** (`plantuml`, `puml`, `uml`) is drawn by the Bun process
- *   (`renderPlantUml`, bun/plantuml.ts) with plantuml.jar under Java, on
+ * - **PlantUML** (`plantuml`, `puml`, `uml`) is drawn by the back end
+ *   (`renderPlantUml`, native/src/rpc/wp3tools.rs) with plantuml.jar under Java, on
  *   this computer: the diagram never goes to a server. Its SVG is shown
  *   as an `<img>`, so its ids and styles cannot meet the page's.
  *
@@ -170,7 +170,7 @@ async function plantUmlSvg(text: string, dark: boolean): Promise<string> {
   return svg;
 }
 
-/** PlantUML, drawn by the Bun process; shown as a picture so its ids stay its own. */
+/** PlantUML, drawn by the back end; shown as a picture so its ids stay its own. */
 async function drawPlantUml(text: string, dark: boolean): Promise<Drawing> {
   const svg = await plantUmlSvg(text, dark);
   return {

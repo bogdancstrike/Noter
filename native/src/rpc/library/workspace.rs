@@ -2,7 +2,7 @@
 //! src/shared/workspaceindex.ts (`buildWorkspace`, `compactOf`,
 //! `scopePages`, `workspaceGraph`, `occurrences`), src/shared/
 //! workspacequery.ts (`pageFacts`, `textSearch`, `blockSnippet`) and the
-//! handlers of src/bun/workspacerpc.ts, to the letter: the same pages,
+//! former TypeScript handlers, to the letter: the same pages,
 //! edges, nodes, orders and snippets.
 //!
 //! Links are resolved by kb.rs (`Lookups`, `edges`) over the store's link

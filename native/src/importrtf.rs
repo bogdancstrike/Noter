@@ -1,4 +1,4 @@
-//! `src/bun/importrtf.ts` in Rust: a Rich Text Format file as blocks.
+//! The RTF reader: a Rich Text Format file as blocks.
 //!
 //! The same small reader, step for step: paragraphs, bold, italic,
 //! underline and strike-through, `\uN` and `\'hh` characters in the
@@ -8,11 +8,9 @@
 //! pictures. Text is kept in UTF-16 as the script keeps it, so `\u`
 //! surrogate pairs come together the same way.
 
-use crate::importcommon::{heading_html, picture_block, plural, Block, InlineBuilder, NativeDoc, Out, RunStyle};
+use crate::importcommon::{heading_html, picture_block, plural, Block, InlineBuilder, Out, RunStyle};
 use crate::js::{self, Fallible};
 use encoding_rs::Encoding;
-use napi::bindgen_prelude::Uint8Array;
-use napi_derive::napi;
 use rustc_hash::FxHashMap as HashMap;
 
 /// Groups whose text is not the document's.
@@ -691,12 +689,6 @@ pub fn read_rtf(source: &[u8], name: &str) -> Fallible<Out> {
         out.notes.push(format!("{} in a format Noter cannot show left out", plural(r.skipped_pictures, "picture")));
     }
     Ok(out)
-}
-
-/// An RTF file as blocks: `{ blocks, notes }` as JSON, and the pictures' bytes.
-#[napi(js_name = "rtfImport")]
-pub fn rtf_import(bytes: Uint8Array, name: String) -> napi::Result<NativeDoc> {
-    read_rtf(&bytes, &name).map(Out::into_native).map_err(napi::Error::from_reason)
 }
 
 #[cfg(test)]

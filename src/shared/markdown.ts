@@ -22,7 +22,7 @@
  * when nothing has that title, puts `[[Title]]` back as plain text,
  * which the writer emits untouched so it stays a (dangling) link.
  *
- * DOM-free and dependency-free: the Bun process reads vaults with it,
+ * DOM-free and dependency-free: the view reads vaults with it (over the files the back end gathered),
  * the view reads a dropped file with it, and the tests run it.
  */
 import { pluginBlockMarkdown } from "./pluginblocks";

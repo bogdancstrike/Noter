@@ -3,9 +3,7 @@
 //! (TF-IDF key terms, cosine similarity, top-k through an inverted
 //! index). The rules, the constants and the order of every floating-point
 //! operation are those of `src/shared/kbcontent.ts` (its header says
-//! what is computed and why); the differential tests
-//! (`src/bun/kbcontent.native.test.ts`) hold the two engines to the same
-//! results, bit for bit.
+//! what is computed and why), so the view and the back end agree.
 //!
 //! Where the text comes from:
 //!
@@ -17,14 +15,11 @@
 //!   similarity are then recomputed for all pages, on every core (they
 //!   depend on how many pages hold each term: one edit moves them all a
 //!   little);
-//! - the published site's pages (site/mod.rs) and the tests give texts
-//!   (`text_relations`, `kb_text_relations`).
+//! - the tests give texts (`text_relations`).
 //!
 //! Every term is interned: a page's terms are (term id, count) pairs.
 
 use crate::searchstore::SearchStore;
-use napi::bindgen_prelude::Uint32Array;
-use napi_derive::napi;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::OnceLock;
@@ -122,9 +117,6 @@ impl Vocab {
         self.ids.get(word).copied()
     }
 
-    fn bytes(&self) -> usize {
-        self.words.iter().map(|w| w.len() * 2 + 32).sum()
-    }
 }
 
 /// A page's terms: (term, count) by term id, in its text and in its title.
@@ -132,12 +124,6 @@ impl Vocab {
 pub struct PageTerms {
     pub body: Box<[(u32, u32)]>,
     pub title: Box<[(u32, u32)]>,
-}
-
-impl PageTerms {
-    fn bytes(&self) -> usize {
-        (self.body.len() + self.title.len()) * 8 + 32
-    }
 }
 
 /// Counts the terms of a text into `into` (by their strings: numbering is done after, in order).
@@ -251,10 +237,6 @@ impl Relations {
         }
         both.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| vocab.words[x.0 as usize].cmp(&vocab.words[y.0 as usize])));
         both.into_iter().take(REASONS).map(|(t, _)| vocab.words[t as usize].to_string()).collect()
-    }
-
-    fn bytes(&self) -> usize {
-        (self.vec_at.len() + self.vec_t.len() + self.vec_q.len() + self.rel_from.len() * 3 + self.men_from.len() * 3) * 4
     }
 }
 
@@ -466,7 +448,8 @@ pub fn relations(terms: &[Option<&PageTerms>], titles: &[&str], vocab: &Vocab, b
     r
 }
 
-/// Pages given as texts: each page's title texts and body texts. The site builder and the tests.
+/// Pages given as texts: each page's title texts and body texts (the tests).
+#[cfg(test)]
 pub fn text_relations(titles: &[&str], title_texts: &[Vec<&str>], bodies: &[Vec<&str>], linked: (&[u32], &[u32])) -> (Relations, Vocab) {
     let counted: Vec<(HashMap<String, u32>, HashMap<String, u32>)> = title_texts
         .par_iter()
@@ -531,57 +514,6 @@ impl StoreContent {
     pub fn forget_all(&mut self) {
         self.notes.clear();
         self.last = None;
-    }
-}
-
-#[napi(object)]
-pub struct KbContent {
-    pub rel_from: Uint32Array,
-    pub rel_to: Uint32Array,
-    pub rel_score: Uint32Array,
-    pub men_from: Uint32Array,
-    pub men_to: Uint32Array,
-    pub men_count: Uint32Array,
-    /// Notes whose terms were counted for this build (the rest were known).
-    pub counted: u32,
-}
-
-#[napi]
-impl SearchStore {
-    /// The content relations of the pages named by `slots[i]` (a note's slot, `NO_SLOT` for a
-    /// page with no text here) and `page_ids` (NUL-separated, one per slot), with their `titles`
-    /// (NUL-separated); the pairs `from[i]`–`to[i]` are already linked. None when the lists do
-    /// not line up.
-    #[napi]
-    pub fn kb_content(&mut self, slots: Uint32Array, page_ids: String, titles: String, from: Uint32Array, to: Uint32Array) -> Option<KbContent> {
-        let ids: Vec<&str> = if slots.is_empty() { Vec::new() } else { page_ids.split('\0').collect() };
-        let names: Vec<&str> = if slots.is_empty() { Vec::new() } else { titles.split('\0').collect() };
-        let (r, counted) = self.content_relations(&slots, &ids, &names, &from, &to)?;
-        Some(KbContent {
-            rel_from: r.rel_from.clone().into(),
-            rel_to: r.rel_to.clone().into(),
-            rel_score: r.rel_score.clone().into(),
-            men_from: r.men_from.clone().into(),
-            men_to: r.men_to.clone().into(),
-            men_count: r.men_count.clone().into(),
-            counted,
-        })
-    }
-
-    /// The key terms sites a and b share, by the last `kb_content`.
-    #[napi]
-    pub fn kb_reasons(&self, a: u32, b: u32) -> Vec<String> {
-        let content = self.content();
-        content.last.as_ref().map(|r| r.reasons(a, b, &content.vocab)).unwrap_or_default()
-    }
-
-    /// The content state's size: [notes counted, terms, bytes] (benchmarks).
-    #[napi]
-    pub fn kb_content_stats(&self) -> Vec<f64> {
-        let content = self.content();
-        let terms: usize = content.notes.values().map(|pages| pages.iter().map(PageTerms::bytes).sum::<usize>()).sum();
-        let last = content.last.as_ref().map_or(0, Relations::bytes);
-        vec![content.notes.len() as f64, content.vocab.words.len() as f64, (terms + last + content.vocab.bytes()) as f64]
     }
 }
 
@@ -654,38 +586,4 @@ impl SearchStore {
         let content = self.content();
         content.last.as_ref().map(|r| r.reasons(a, b, &content.vocab)).unwrap_or_default()
     }
-}
-
-#[napi(object)]
-pub struct KbTextRelations {
-    pub rel_from: Uint32Array,
-    pub rel_to: Uint32Array,
-    pub rel_score: Uint32Array,
-    /// Per related pair: its reasons, space-separated.
-    pub reasons: Vec<String>,
-    pub men_from: Uint32Array,
-    pub men_to: Uint32Array,
-    pub men_count: Uint32Array,
-}
-
-/// `contentRelations` over pages given as texts (the differential tests).
-#[napi]
-pub fn kb_text_relations(titles: Vec<String>, title_texts: Vec<Vec<String>>, bodies: Vec<Vec<String>>, from: Uint32Array, to: Uint32Array) -> Option<KbTextRelations> {
-    if title_texts.len() != titles.len() || bodies.len() != titles.len() || from.len() != to.len() {
-        return None;
-    }
-    let names: Vec<&str> = titles.iter().map(String::as_str).collect();
-    let title_refs: Vec<Vec<&str>> = title_texts.iter().map(|texts| texts.iter().map(String::as_str).collect()).collect();
-    let body_refs: Vec<Vec<&str>> = bodies.iter().map(|texts| texts.iter().map(String::as_str).collect()).collect();
-    let (r, vocab) = text_relations(&names, &title_refs, &body_refs, (&from, &to));
-    let reasons = r.rel_from.iter().zip(r.rel_to.iter()).map(|(&a, &b)| r.reasons(a, b, &vocab).join(" ")).collect();
-    Some(KbTextRelations {
-        rel_from: r.rel_from.into(),
-        rel_to: r.rel_to.into(),
-        rel_score: r.rel_score.into(),
-        reasons,
-        men_from: r.men_from.into(),
-        men_to: r.men_to.into(),
-        men_count: r.men_count.into(),
-    })
 }

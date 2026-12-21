@@ -1,6 +1,5 @@
-//! Files, settings and the recent list: bun/files.ts and the handlers
-//! bun/index.ts declares for them (open, save, the in-app file dialogs,
-//! the window title), and bun/openqueue.ts's `takeOpenRequests`.
+//! Files, settings and the recent list: their handlers (open, save, the
+//! in-app file dialogs, the window title) and `takeOpenRequests`.
 //!
 //! Opening reads Noter's own notes (`.noter.html`, `.noter`, `.html`,
 //! `.json`) with the Rust note reader (crate::note). Where that reader
@@ -240,7 +239,7 @@ pub(crate) struct Opened {
     pub read: Read,
     pub format: Option<&'static str>,
     pub message: Option<String>,
-    /// False where the view's build is known to throw (the Bun side's `readAny` would have): no title is set.
+    /// False where the view's build is known to throw (`readAny` would): no title is set.
     pub succeeds: bool,
     /// The note's title where the read does not carry it (a recipe's).
     pub title: Option<String>,
@@ -580,7 +579,7 @@ pub fn window_frame(b: &Backend, _: &Value) -> RpcResult {
     Ok(json!({ "native": b.host.native_frame() }))
 }
 
-/// The folders fonts and fontconfig's caches live in (bun/fonts.ts `fontFolders`, Linux).
+/// The folders fonts and fontconfig's caches live in (`fontFolders`, Linux).
 fn font_folders(home: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut folders: Vec<std::path::PathBuf> = ["/usr/share/fonts", "/usr/local/share/fonts", "/var/cache/fontconfig"].iter().map(std::path::PathBuf::from).collect();
     folders.push(home.join(".local").join("share").join("fonts"));
@@ -589,7 +588,7 @@ fn font_folders(home: &std::path::Path) -> Vec<std::path::PathBuf> {
     folders
 }
 
-/// A stamp of the fonts on this machine (bun/fonts.ts `fontStamp`): the folders' modification
+/// A stamp of the fonts on this machine (`fontStamp`): the folders' modification
 /// times in whole milliseconds, "-" for a folder that is not there, joined by commas. The view
 /// asks the engine again which font families are missing only when it changes.
 pub fn font_stamp(home: &std::path::Path) -> String {

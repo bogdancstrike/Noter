@@ -1,4 +1,4 @@
-//! The explorer's file commands (bun/vault.ts `createInVault`,
+//! The explorer's file commands (`createInVault`,
 //! `moveInVault`, `renameInVault`, `trashInVault`; vaultrpc.ts): only
 //! inside the vault folder, never writing over anything, and Delete goes
 //! to the desktop's Trash (`Host::move_to_trash`, `gio trash` in the app).
@@ -213,7 +213,7 @@ pub fn vault_trash(b: &Backend, params: &Value) -> RpcResult {
     })
 }
 
-/// `gio trash -- <path>` with the messages the Bun handler gives; the
+/// `gio trash -- <path>` with the messages the handler always gave; the
 /// Tauri host's `Host::move_to_trash`. `program` is "gio" (a test names another).
 pub fn gio_trash_with(program: &str, path: &str) -> Result<(), String> {
     let out = std::process::Command::new(program)

@@ -5,7 +5,7 @@
  * twice as fast or more per tick on big graphs (scripts/bench-graph.ts).
  *
  * The view loads `forcesim.wasm` once (`loadForceWasm`, beside its
- * index.html; electrobun.config.ts copies it there) and then makes its
+ * index.html; scripts/app-files.ts copies it there) and then makes its
  * simulations with `makeForceSim`, which falls back to `ForceSim` when
  * the module is missing or did not load: nothing else changes.
  *
@@ -49,7 +49,7 @@ export function loadForceWasm(bytes?: BufferSource): Promise<boolean> {
       if (typeof WebAssembly !== "object") return false;
       let source = bytes;
       if (!source) {
-        // Only inside the app (views://, or the Tauri app's own origin): a test's page (http://localhost/) has nothing to fetch.
+        // Only inside the app (the app's own origin): a test's page (http://localhost/) has nothing to fetch.
         if (typeof fetch !== "function" || typeof location === "undefined" || !isAppPage()) return false;
         const response = await fetch(new URL(FORCE_WASM_FILE, location.href).href);
         if (!response.ok) return false;

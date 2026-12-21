@@ -1,7 +1,7 @@
 //! Markdown, JSON Canvas and folders of them, opened under Tauri.
 //!
-//! The reading itself is shared/vaultread.ts, the same code the Bun side
-//! runs over the disk; here the back end gathers what that code will ask
+//! The reading itself is shared/vaultread.ts (in the view), the code the
+//! former TypeScript back end ran over the disk; here the back end gathers what that code will ask
 //! for — the folder walk (crate::walk), the Markdown files the native
 //! reader reads whole (crate::markdown::import), the texts it leaves to
 //! the script, the canvases, the pictures notes embed and the `stat`s the
@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-/// The pictures a note takes in (bun/files.ts `IMAGE_TYPES`).
+/// The pictures a note takes in (`IMAGE_TYPES`).
 pub const IMAGE_TYPES: [(&str, &str); 8] = [
     (".png", "image/png"),
     (".jpg", "image/jpeg"),

@@ -1,6 +1,6 @@
-//! Node's `path` (POSIX) and `fs` as the Bun handlers use them: the same
+//! Node's `path` (POSIX) and `fs` as the handlers were written against them: the same
 //! paths out of `join` and `resolve`, the same `mtimeMs`, and errors
-//! worded as Bun words them ("ENOENT: no such file or directory, open
+//! worded as Node and Bun word them ("ENOENT: no such file or directory, open
 //! '/x'"), since the view shows those messages.
 
 use std::path::Path;

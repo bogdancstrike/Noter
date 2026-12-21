@@ -1,7 +1,8 @@
 /**
  * Drafts in the view: unsaved changes written to disk a moment after
  * each edit, and brought back when Noter starts (Sublime's "hot exit").
- * The Bun side, and the file format, are in `bun/drafts.ts`.
+ * The back end's side, and the file format, are in
+ * native/src/rpc/wp2/drafts.rs.
  *
  * - Every change to a note reaches `noteChanged` (state.ts's change
  *   hook). A dirty note's draft is written after a short quiet spell, so

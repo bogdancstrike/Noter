@@ -3,8 +3,8 @@
  * from what a reader found. The readers themselves (native/src/import*.rs,
  * the plan readers, the folder walk) run in the back end; what they find
  * comes to the view as a *recipe* (`DocRecipe`) when the Rust back end
- * answers (Tauri), and `buildDoc` makes the note with the same factories
- * the Bun process uses, so ids are made the same way (shared/rpcshims.ts).
+ * answers, and `buildDoc` makes the note with the document factories
+ * the view uses everywhere, so ids are made the same way (shared/rpcshims.ts).
  */
 import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, projectDoc, quote, table, tableRow } from "./document";
 import { docFromHtml } from "./import";
@@ -123,7 +123,7 @@ export type DocRecipe = (
   meta?: Record<string, import("./types").JsonValue>;
 };
 
-/** The note a recipe makes. Throws (with a message to show) where the Bun process's reader would. */
+/** The note a recipe makes. Throws (with a message to show) when the file does not make a note. */
 export function buildDoc(recipe: DocRecipe): NoterDoc {
   switch (recipe.kind) {
     case "blocks":

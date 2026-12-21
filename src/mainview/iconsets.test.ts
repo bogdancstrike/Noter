@@ -31,8 +31,8 @@ describe("the raster icon sets' script", () => {
     try {
       const loading = loadRasterScript();
       expect(scripts).toHaveLength(1);
-      // Electrobun serves the views as views://<view>/…
-      expect(scripts[0]!.src).toBe("views://iconsets/index.js");
+      // The app's pages are on its own origin (shared/viewurl.ts).
+      expect(scripts[0]!.src).toBe("tauri://localhost/iconsets/index.js");
       (globalThis as Scope).__noterRasterArt = RASTER_ART;
       scripts[0]!.onload!(new Event("load"));
       expect(await loading).toBe(RASTER_ART);

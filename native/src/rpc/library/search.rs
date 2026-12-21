@@ -1,5 +1,5 @@
-//! Find in Notes over the library (src/bun/library.ts `searchLibrary`,
-//! src/bun/workspace.ts `WorkspaceStore.search`), and the File mask it
+//! Find in Notes over the library (`searchLibrary`,
+//! `WorkspaceStore.search`), and the File mask it
 //! filters by (src/shared/glob.ts `compileMask`).
 //!
 //! Every note's units are in the search store; a query runs there on

@@ -5,7 +5,7 @@ import { settle, until } from "../../test/app";
 /*
  * The window's frame, without booting the app: the sidebar's show/hide
  * and width, the overlay variables, and the edge grips that resize the
- * frameless window through the Bun side (answered here by overrides).
+ * frameless window through the back end (answered here by overrides).
  */
 
 type Layout = typeof import("./layout");
@@ -344,7 +344,7 @@ describe("the window's edge grips", () => {
     expect(frames.length).toBe(0);
   });
 
-  test("letting go before Bun answers drops the drag", async () => {
+  test("letting go before the back end answers drops the drag", async () => {
     stub();
     let answer: (value: unknown) => void = () => {};
     backend.on("windowResizeStart", () => new Promise((resolve) => (answer = resolve)));

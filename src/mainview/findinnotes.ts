@@ -11,7 +11,7 @@
  * Open notes are searched here in the view, from an index per note
  * (`shared/search.ts` `buildIndex`) cached by the note's `revision`, so
  * a note is re-indexed only after it changed. Notes on disk that are not
- * open are searched by the Bun process (`searchLibrary`, `bun/library.ts`),
+ * open are searched by the back end (`searchLibrary`, native/src/rpc/library/),
  * which keeps its own index per file keyed by modification time. The open
  * notes' answer is drawn at once; the disk's is merged in when it comes.
  *

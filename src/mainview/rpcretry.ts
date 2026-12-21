@@ -1,11 +1,11 @@
 /**
  * Asking again when a request made while the app starts goes unanswered.
  *
- * On a loaded machine Electrobun can drop the webview's first messages to
- * Bun: its FFI callback is handed a string where it expects a pointer
- * ("error sending message to bun … ptr must be a number" in the log), so
- * the request never arrives and, with no deadline on requests (a native
- * dialog may stay open for minutes), never answers. A startup that waits
+ * On a loaded machine a web view's first messages to its back end can be
+ * lost (Noter's first shell dropped them: "error sending message … ptr
+ * must be a number" in its log), so the request never arrives and, with
+ * no deadline on requests (a native dialog may stay open for minutes),
+ * never answers. A startup that waits
  * on one (the settings, the vault listing) then stalls for good: no
  * plugins, no restored tabs, "Reading the folder…" forever.
  *

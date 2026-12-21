@@ -1,6 +1,4 @@
-//! Unit tests of the knowledge base's link resolution (`cargo test`);
-//! src/shared/workspaceindex.native.test.ts holds it to the TypeScript
-//! build on generated vaults as well.
+//! Unit tests of the knowledge base's link resolution (`cargo test`).
 use crate::kb::*;
 
 /// A tiny builder: strings are interned as they come.
@@ -162,24 +160,4 @@ fn duplicate_page_ids_make_one_site_holding_the_last_page() {
     let e = edges(&v.notes, &l, &[0, 0, 1], 2);
     assert_eq!(pairs(&e), vec![(1, 0, 0)]);
     assert_eq!(l.resolve(0, &Target::Page(p1)), Some(1));
-}
-
-#[test]
-fn the_encoding_reads_back() {
-    let nums = [1, 1, 1, /* page */ 1, /* links */ 3, 0, 2, 5, 2, /* embeds */ 0, /* mentions */ 1, 4];
-    let strs = ["/a.md", "a", "p1", "title", "heading", "p2", "/b.md", "p3", "x y", "x", "note", "page"];
-    let mut strings = Interner::default();
-    let mut r = Reader { nums: &nums, at: 0, strs: strs.iter().copied() };
-    let note = r.note(&mut strings).expect("reads");
-    assert_eq!(r.at, nums.len());
-    let id = |s: &str| strings.get(s).unwrap();
-    assert_eq!(note.path, Some(id("/a.md")));
-    assert_eq!(note.names, vec![id("a")]);
-    let page = &note.pages[0];
-    assert_eq!((page.id, page.title, page.headings.clone()), (id("p1"), id("title"), vec![id("heading")]));
-    assert_eq!(page.groups[0], vec![Target::Page(id("p2")), Target::File(id("/b.md"), Some(id("p3"))), Target::Mention(vec![id("x y"), id("x")])]);
-    assert_eq!(page.groups[2], vec![Target::Wiki(Some(id("note")), id("page"))]);
-    // Cut short: no note.
-    let mut r = Reader { nums: &nums[..5], at: 0, strs: strs.iter().copied() };
-    assert!(r.note(&mut Interner::default()).is_none());
 }

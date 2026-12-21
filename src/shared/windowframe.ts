@@ -4,7 +4,7 @@
  * The view draws its own frame, so the desktop's resize borders are
  * gone; `layout.ts` puts thin grips on the edges and corners, and while
  * one is dragged it turns the pointer's travel into a new window frame
- * with `resizeFrame`, which the Bun side applies. Both sides use
+ * with `resizeFrame`, which the back end applies. Both sides use
  * `MIN_WINDOW`, so the window never shrinks past a usable size.
  */
 

@@ -3,9 +3,9 @@
  * look through, and how they look.
  *
  * DOM-free, because both sides search: the view searches the notes it
- * has open, and the Bun process searches the notes saved on disk that
- * are not open (see `bun/library.ts`). Both use this one module, so a
- * query means the same thing everywhere.
+ * has open, and the Rust back end searches the notes saved on disk that
+ * are not open (native/src/rpc/library/search.rs, held to this module's
+ * results by its tests), so a query means the same thing everywhere.
  *
  * How it works
  * ------------
@@ -29,7 +29,7 @@
  *
  * Indexes are cheap to build (one pass over the text) and are rebuilt
  * only when a note changes: the view keys them by the note's revision,
- * the Bun process by the file's modification time.
+ * the back end by the file's modification time.
  */
 import { plainText } from "./richtext";
 import { ancestors, levelOf, subtree } from "./pagetree";
@@ -296,9 +296,8 @@ export interface SearchIndex {
 
 /**
  * A table of words and their numbers, and the packed index of a note's
- * texts in it. This module has its own (`SCRIPT_TABLE`); the Bun process
- * puts a native one in front (`setWordTable`: `bun/native.ts`, Rust),
- * which does the same several times faster. Every index keeps the table
+ * texts in it. This module has its own (`SCRIPT_TABLE`); another can be
+ * put in front (`setWordTable`) that does the same. Every index keeps the table
  * it was built in, so indexes of both kinds can be searched side by side.
  */
 export interface WordTable {
@@ -695,7 +694,7 @@ export function query(
 
 /**
  * One result line, self-contained, so it can cross the RPC channel: the
- * Bun process sends these for notes on disk, the view makes the same
+ * back end sends these for notes on disk, the view makes the same
  * ones for open notes, and the result list draws both alike.
  */
 export interface SearchRow {

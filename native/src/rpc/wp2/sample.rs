@@ -1,4 +1,4 @@
-//! The bundled sample note (bun/index.ts `openSample`, files.ts
+//! The bundled sample note (`openSample`,
 //! `samplePath`): opened as an untitled note, so nobody writes over it,
 //! and the welcome note counts as seen.
 

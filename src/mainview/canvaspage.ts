@@ -19,7 +19,7 @@ import { currentTheme, onThemeChange } from "./theme";
  * Canvas pages and canvas blocks: Excalidraw, shown in the editor.
  *
  * Excalidraw runs in its own view (`src/canvasview/`, served as
- * `views://canvasview/index.html`), inside ONE <iframe> that lives for
+ * `canvasview/index.html` on the app's origin), inside ONE <iframe> that lives for
  * the whole session on <body>, outside everything the editor repaints.
  * Wherever a canvas is shown — a canvas page filling the document area,
  * or a canvas block opened over the window — a placeholder is put in the
@@ -37,7 +37,7 @@ import { currentTheme, onThemeChange } from "./theme";
  * frame. See docs/CANVAS.md.
  */
 
-/** Electrobun's `views://canvasview/index.html`, or the same page under Tauri (shared/viewurl.ts). */
+/** The canvas page on the app's own origin (shared/viewurl.ts). */
 const VIEW_URL = viewUrl("canvasview/index.html");
 const SPELL_PAUSE = 1500;
 

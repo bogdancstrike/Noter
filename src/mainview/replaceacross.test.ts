@@ -162,7 +162,7 @@ test("apply refuses changed notes and notes no longer open; the undo reports a f
   expect(await latestToast("Not undone")).toContain("was edited since");
 });
 
-test("apply sends saved notes to Bun; its refusals and failures are listed, and more than three are cut", async () => {
+test("apply sends saved notes to the back end; its refusals and failures are listed, and more than three are cut", async () => {
   const files = (n: number): NoteEdit[] =>
     Array.from({ length: n }, (_, i) => ({
       note: { path: `/tmp/n${i}.noter.html`, noteId: "" },
@@ -189,16 +189,16 @@ test("apply sends saved notes to Bun; its refusals and failures are listed, and 
   await latestToast("/tmp/other.noter.html: locked");
 
   backend.on("replaceInFiles", () => {
-    throw new Error("Bun is busy");
+    throw new Error("the disk is busy");
   });
   const failed = await applyEdits(files(2), "Failing");
-  expect(failed.refused).toEqual([{ title: "2 saved notes", reason: "Bun is busy" }]);
+  expect(failed.refused).toEqual([{ title: "2 saved notes", reason: "the disk is busy" }]);
   backend.on("replaceInFiles", () => {
     throw "odd";
   });
   expect((await applyEdits(files(1), "Failing")).refused).toEqual([{ title: "1 saved note", reason: "odd" }]);
 
-  // Undo of the batch: Bun restores the files, reports what it could not.
+  // Undo of the batch: the back end restores the files, reports what it could not.
   backend.on("replaceInFiles", () => ({ id: "batch-2", applied: [{ path: "/tmp/n0.noter.html", count: 2 }], refused: [] }));
   await applyEdits(files(1), "Batch");
   backend.on("undoReplace", ({ id }: { id: string }) => ({ ok: true, restored: [id], refused: [{ path: "/a/b/kept.noter.html", reason: "edited" }], message: "" }));

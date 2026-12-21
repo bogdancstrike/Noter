@@ -1,7 +1,7 @@
 /**
  * state.ts: tabs, opening, saving, importing and exporting files, the
  * questions before work is thrown away, the window's close, and the
- * messages the Bun side sends. RPC goes to the real Bun handlers over
+ * messages the back end sends. RPC goes to the real (Rust) back end over
  * the scratch home folder, or to `backend.on` overrides.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -473,7 +473,7 @@ test("a new note and a new plan; openDoc normalises and can name a file", async 
   await closeAll();
 });
 
-test("export renders through the Bun side; a PDF says it is rendering, Word gets pictures", async () => {
+test("export renders through the back end; a PDF says it is rendering, Word gets pictures", async () => {
   const seen: { format: string; rasters?: unknown }[] = [];
   backend.on("exportFile", (p) => {
     seen.push(p);
@@ -567,10 +567,10 @@ test("window controls: close asks about every dirty note, then writes the sessio
 });
 
 /* ------------------------------------------------------------------ *
- * Messages from the Bun side
+ * Messages from the back end
  * ------------------------------------------------------------------ */
 
-test("the Bun side's messages: save, open these paths, the desktop's scheme", async () => {
+test("the back end's messages: save, open these paths, the desktop's scheme", async () => {
   const schemes: string[] = [];
   onSystemScheme((s) => schemes.push(s));
   sendToView("systemScheme", { scheme: "dark" });
@@ -593,7 +593,7 @@ test("the Bun side's messages: save, open these paths, the desktop's scheme", as
   await closeAll();
 });
 
-test("the recent-file list comes from the Bun side after opening", async () => {
+test("the recent-file list comes from the back end after opening", async () => {
   backend.on("fileInfo", () => ({ recent: ["/r1.noter.html"] }));
   open("Recent");
   await settle();

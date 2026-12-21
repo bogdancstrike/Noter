@@ -1,6 +1,6 @@
 /**
- * The explorer's live refresh, the view's half (the Bun side is
- * bun/vaultwatch.ts). While the window is in front, the Bun process
+ * The explorer's live refresh, the view's half (the back end's is
+ * native/src/rpc/watch.rs). While the window is in front, the back end
  * watches the folders the explorer shows — the vault's root and the
  * open folders — and says when a file comes, goes or is renamed there;
  * the explorer then asks for its listing again (answered `unchanged`,
@@ -27,7 +27,7 @@ function wanted(): string[] {
   return shownVaultFolders(WATCH_LIMIT) ?? [];
 }
 
-/** Tells the Bun process which folders to watch, once the current task is done (several calls make one request). */
+/** Tells the back end which folders to watch, once the current task is done (several calls make one request). */
 export function syncVaultWatch(): void {
   if (queued) return;
   queued = true;

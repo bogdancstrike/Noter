@@ -57,7 +57,7 @@ scenario("Row 130.8: the raster icon sets load on first use, then draw, save and
   );
   t.log(`pictures drawn: ${document.querySelectorAll('.sheet .dgm__canvas image[href^="data:image/"]').length}`);
 
-  // Saved: the file carries the pictures (the Bun process writes it from its own copy of the sets).
+  // Saved: the file carries the pictures (the view renders it with the sets in memory; the back end writes it).
   const line = [...document.querySelectorAll<HTMLElement>(".sheet .blk [contenteditable=true]")].filter(visible).find((el) => /Raster devices below/.test(el.textContent ?? ""))!;
   await t.click(line);
   await t.key("End");

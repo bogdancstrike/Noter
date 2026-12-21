@@ -1,7 +1,6 @@
 //! Tests of the JavaScript string semantics and the sanitiser: the
 //! expected strings are what the TypeScript (src/shared/richtext.ts)
-//! gives for the same input; src/bun/notenative.test.ts compares the
-//! note reader, which uses them, on far more.
+//! gives for the same input.
 
 use super::js::{js_trim, utf16_prefix};
 use super::sanitize::sanitize_html;

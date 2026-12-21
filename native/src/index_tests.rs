@@ -1,5 +1,5 @@
-//! Unit tests of the indexer (`cargo test`); the Bun tests
-//! (src/bun/native.test.ts) hold it to the TypeScript version as well.
+//! Unit tests of the word cutting (`each_word`), which must cut as
+//! `src/shared/search.ts` does in the view.
 use super::*;
 
 fn cut(text: &str) -> Vec<String> {
@@ -28,34 +28,4 @@ fn unicode_words_follow_javascript_lower_casing() {
     assert_eq!(cut("日本語 テキスト"), ["日本語", "テキスト"]);
     assert_eq!(cut("party🎉time"), ["party", "time"]);
     assert_eq!(cut("٣٤٥ Ⅻ ½"), ["٣٤٥", "ⅻ", "½"]);
-}
-
-#[test]
-fn packing_sorts_words_and_units_and_drops_repeats() {
-    let mut pairs = vec![(5u64 << 32) | 1, (2 << 32) | 0, (5 << 32) | 0, (5 << 32) | 1, (2 << 32) | 0];
-    let (words, starts, postings) = pack_vecs(&mut pairs);
-    assert_eq!(words, [2, 5]);
-    assert_eq!(starts, [0, 1, 3]);
-    assert_eq!(postings, [0, 0, 1]);
-    let (words, starts, postings) = pack_vecs(&mut Vec::new());
-    assert!(words.is_empty() && postings.is_empty());
-    assert_eq!(starts, [0]);
-}
-
-#[test]
-fn a_note_cut_alone_keeps_first_seen_order_and_every_unit() {
-    let note = cut_note(&["b a b".to_owned(), "".to_owned(), "a c".to_owned()]);
-    assert_eq!(note.words, ["b", "a", "c"]);
-    let units: Vec<u64> = note.pairs.iter().map(|pair| pair & 0xffff_ffff).collect();
-    assert_eq!(units, [0, 0, 0, 2, 2]);
-}
-
-#[test]
-fn the_table_gives_each_word_one_id_for_good() {
-    let mut table = Table { ids: HashMap::default(), words: Vec::new() };
-    let a = table.intern("alpha");
-    let b = table.intern("beta");
-    assert_eq!(table.intern("alpha"), a);
-    assert_ne!(a, b);
-    assert_eq!(&*table.words[b as usize], "beta");
 }

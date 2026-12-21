@@ -9,10 +9,10 @@
  * app's DISPLAY and X authority) with NOTER_E2E* in the environment. The
  * app (desktop/src/e2e.rs) prints the page's input requests as
  * `E2E-REQ {"request":…,"frame":…}`; this does them with scripts/e2einput.ts
- * (the same code the Electrobun app runs in-process) and answers on the
+ * and answers on the
  * app's stdin with `E2E-ACK {"id":…,"error":…,"value":…}`. Every other
  * line of the app's stdout and stderr is passed through, so scripts/e2e.ts
- * reads E2E-RESULT/DONE/RESTART/LOG as it does from the Electrobun app.
+ * reads E2E-RESULT/DONE/RESTART/LOG straight from the app.
  * Exits with the app's exit code.
  */
 import { perform, type Frame, type InputRequest } from "./e2einput";

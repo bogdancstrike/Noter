@@ -6,7 +6,7 @@
  * A plugin that registers a block (mainview/plugins/blocks.ts) also
  * registers its *format* here: how the block reads as HTML (the saved
  * file's body, print, PDF), as Markdown and as plain text. Without its
- * plugin (turned off, not installed, the Bun side) a block falls back to
+ * plugin (turned off, not installed) a block falls back to
  * the words it carries (`block.text`), in a box naming its type, so
  * nothing is lost and nothing breaks.
  */

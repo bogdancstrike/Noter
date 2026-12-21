@@ -1,4 +1,4 @@
-//! Drafts (bun/drafts.ts): a note's unsaved changes in
+//! Drafts: a note's unsaved changes in
 //! `~/Noter/drafts/<key>.json`, written a moment after every change,
 //! read back as tabs at the next start, removed on save or close.
 //!

@@ -6,7 +6,7 @@
 #
 # It lives in its own uv project rather than in the app so the Python
 # side is pinned and installed on its own: `uv sync` here is all it
-# takes, and `src/bun/pdf.ts` runs the resulting `weasyprint`.
+# takes, and the app (native/src/rpc/wp3tools.rs) runs the resulting `weasyprint`.
 [project]
 name = "noter-pdf"
 version = "0.1.0"

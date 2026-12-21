@@ -6,7 +6,7 @@ import { DOC_VERSION, type BlockKind } from "./types";
 
 /**
  * `examples/sample.noter.html` is the note a first run opens (copied into
- * the bundle by electrobun.config.ts, into the smoke test's home by
+ * the app by scripts/app-files.ts, into the smoke test's home by
  * scripts/tauri-smoke.sh). It is written by `bun run sample`
  * (scripts/build-sample.ts); these keep the committed copy loadable and
  * current, so a format or stylesheet change cannot leave it behind.

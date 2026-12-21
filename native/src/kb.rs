@@ -1,15 +1,14 @@
 //! The knowledge base's link resolution (`buildWorkspace` in
-//! `src/shared/workspaceindex.ts`), done where it is cheap: a mirror of
-//! every note's link facts lives here, updated one note at a time
-//! (`kb_upsert`, `kb_remove`), so a rebuild never re-sends the vault;
-//! `kb_build` resolves every link and returns the deduplicated page →
-//! page edges as three typed arrays.
+//! `src/shared/workspaceindex.ts`), for the library (rpc/library): a
+//! mirror of every note's link facts, updated one note at a time, so a
+//! rebuild never reads the vault again; `edges` resolves every link into
+//! the deduplicated page → page edges.
 //!
-//! The Bun side does what must match JavaScript to the letter before
-//! anything reaches here: trimming and lower-casing keys, normalizing
-//! paths, cutting an @mention into its title prefixes, ordering notes
-//! (`localeCompare`) and numbering pages by node id. Every string is
-//! interned, so resolution is integer hashing only.
+//! The caller (rpc/library/workspace.rs) does what must match the view's
+//! TypeScript to the letter first: trimming and lower-casing keys,
+//! normalizing paths, cutting an @mention into its title prefixes,
+//! ordering notes (`localeCompare`) and numbering pages by node id. Every
+//! string is interned, so resolution is integer hashing only.
 //!
 //! The rules (same order, same ties) are those of `buildWorkspace`:
 //!
@@ -27,14 +26,10 @@
 //!   (from, to), a link outranks a mention; a page never links itself;
 //!   a missing target counts as unresolved unless it is an @mention.
 //!
-//! The differential tests (`src/shared/workspaceindex.native.test.ts`)
-//! hold it to the TypeScript build on the same entries.
+//! Its unit tests are kb_tests.rs.
 
-use napi::bindgen_prelude::{Uint32Array, Uint8Array};
-use napi_derive::napi;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap as HashMap;
-use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
@@ -94,19 +89,6 @@ pub(crate) struct Lookups {
     pub own_heading: HashMap<u64, u32>,
     /// Slot → its first page's number (through `own_id`), when it has pages.
     pub first: HashMap<u32, u32>,
-}
-
-#[derive(Default)]
-pub(crate) struct Kb {
-    pub strings: Interner,
-    pub notes: Vec<Option<Note>>,
-    pub lookups: Lookups,
-    pub generation: u32,
-}
-
-fn kb() -> &'static Mutex<Kb> {
-    static KB: OnceLock<Mutex<Kb>> = OnceLock::new();
-    KB.get_or_init(|| Mutex::new(Kb::default()))
 }
 
 const fn key(slot: u32, s: u32) -> u64 {
@@ -258,191 +240,3 @@ pub(crate) fn edges(notes: &[Option<Note>], l: &Lookups, site_of: &[u32], sites:
     e
 }
 
-/* ------------------------------------------------------------------ *
- * Reading the Bun side's encoding
- *
- * Per note, numbers: [nameCount, hasPath, pageCount, then per page:
- * headingCount, and per group (links, embeds, mentions): linkCount, then
- * per link its code (0 page, 1 file, 2 file#page, 3 wiki, 4 note#wiki,
- * 5 mention + prefix count)]. Strings, in the same order, NUL-separated:
- * path?, names, per page: id, title, headings, then each link's strings
- * (page: id; file: path [, page id]; wiki: [note,] page; mention: its
- * prefixes).
- * ------------------------------------------------------------------ */
-
-pub(crate) struct Reader<'a, I: Iterator<Item = &'a str>> {
-    pub nums: &'a [u32],
-    pub at: usize,
-    pub strs: I,
-}
-
-impl<'a, I: Iterator<Item = &'a str>> Reader<'a, I> {
-    fn num(&mut self) -> Option<u32> {
-        let n = *self.nums.get(self.at)?;
-        self.at += 1;
-        Some(n)
-    }
-    fn str(&mut self, strings: &mut Interner) -> Option<u32> {
-        Some(strings.intern(self.strs.next()?))
-    }
-    pub fn note(&mut self, strings: &mut Interner) -> Option<Note> {
-        let names = self.num()?;
-        let has_path = self.num()?;
-        let page_count = self.num()?;
-        let mut note = Note::default();
-        if has_path == 1 {
-            note.path = Some(self.str(strings)?);
-        }
-        for _ in 0..names {
-            note.names.push(self.str(strings)?);
-        }
-        for _ in 0..page_count {
-            let headings = self.num()?;
-            let mut page = Page { id: self.str(strings)?, title: self.str(strings)?, ..Page::default() };
-            for _ in 0..headings {
-                page.headings.push(self.str(strings)?);
-            }
-            for group in 0..3 {
-                let count = self.num()?;
-                for _ in 0..count {
-                    let target = match self.num()? {
-                        0 => Target::Page(self.str(strings)?),
-                        1 => Target::File(self.str(strings)?, None),
-                        2 => {
-                            let path = self.str(strings)?;
-                            Target::File(path, Some(self.str(strings)?))
-                        }
-                        3 => Target::Wiki(None, self.str(strings)?),
-                        4 => {
-                            let note = self.str(strings)?;
-                            Target::Wiki(Some(note), self.str(strings)?)
-                        }
-                        5 => {
-                            let n = self.num()?;
-                            let mut prefixes = Vec::with_capacity(n as usize);
-                            for _ in 0..n {
-                                prefixes.push(self.str(strings)?);
-                            }
-                            Target::Mention(prefixes)
-                        }
-                        _ => return None,
-                    };
-                    page.groups[group].push(target);
-                }
-            }
-            note.pages.push(page);
-        }
-        Some(note)
-    }
-}
-
-/* ------------------------------------------------------------------ *
- * Exports
- * ------------------------------------------------------------------ */
-
-/// Puts notes into the mirror (replacing what a slot held): `slots[i]`
-/// gets the i-th note of the encoding. False (and nothing kept from the
-/// call's broken note on) when the encoding does not read.
-#[napi]
-pub fn kb_upsert(slots: Uint32Array, nums: Uint32Array, strings: String) -> bool {
-    let mut kb = kb().lock().expect("the knowledge base");
-    let kb = &mut *kb;
-    let mut reader = Reader { nums: &nums, at: 0, strs: strings.split('\0') };
-    for &slot in slots.iter() {
-        let Some(note) = reader.note(&mut kb.strings) else { return false };
-        let slot = slot as usize;
-        if kb.notes.len() <= slot {
-            kb.notes.resize(slot + 1, None);
-        }
-        kb.notes[slot] = Some(note);
-    }
-    // What `kb_resolve` answers from is no longer what the mirror holds.
-    kb.generation += 1;
-    reader.at == nums.len() && reader.strs.next().map_or(true, |rest| rest.is_empty()) && reader.strs.next().is_none()
-}
-
-/// Takes notes out of the mirror.
-#[napi]
-pub fn kb_remove(slots: Uint32Array) {
-    let mut kb = kb().lock().expect("the knowledge base");
-    kb.generation += 1;
-    for &slot in slots.iter() {
-        if let Some(note) = kb.notes.get_mut(slot as usize) {
-            *note = None;
-        }
-    }
-}
-
-/// Empties the mirror (tests).
-#[napi]
-pub fn kb_clear() {
-    let mut kb = kb().lock().expect("the knowledge base");
-    let generation = kb.generation + 1;
-    *kb = Kb { generation, ..Kb::default() };
-}
-
-#[napi(object)]
-pub struct KbEdges {
-    pub from: Uint32Array,
-    pub to: Uint32Array,
-    pub kind: Uint8Array,
-    /// Per site: its links whose target was not found.
-    pub unresolved: Uint32Array,
-    /// Which build this is, for `kb_resolve`.
-    pub generation: u32,
-}
-
-/// Resolves every link of the notes `order` names (in that order), whose
-/// pages, in turn, are sites `site_of[..]` of `sites`.
-#[napi]
-pub fn kb_build(order: Uint32Array, site_of: Uint32Array, sites: u32) -> Option<KbEdges> {
-    let mut kb = kb().lock().expect("the knowledge base");
-    let lookups = Lookups::build(&kb.notes, &order);
-    if lookups.page_at.len() != site_of.len() || site_of.iter().any(|&s| s >= sites) {
-        return None;
-    }
-    let e = edges(&kb.notes, &lookups, &site_of, sites as usize);
-    kb.lookups = lookups;
-    kb.generation += 1;
-    Some(KbEdges { from: e.from.into(), to: e.to.into(), kind: e.kind.into(), unresolved: e.unresolved.into(), generation: kb.generation })
-}
-
-/// Where a link from note `slot` goes, by the last build: its global
-/// page number, -1 for nowhere, -2 when the build is not `generation`
-/// or the target does not read. The target is encoded like one link
-/// (`nums`: its code [, prefix count]; `strings`: its strings).
-#[napi]
-pub fn kb_resolve(generation: u32, slot: u32, nums: Uint32Array, strings: String) -> i64 {
-    let mut kb = kb().lock().expect("the knowledge base");
-    if kb.generation != generation {
-        return -2;
-    }
-    let kb = &mut *kb;
-    let mut parts = strings.split('\0');
-    let mut next = |strings: &Interner| parts.next().map(|s| strings.get(s));
-    // A string the mirror never saw matches nothing: u32::MAX stands for it.
-    let mut s = |strings: &Interner| next(strings).map(|id| id.unwrap_or(u32::MAX));
-    let target = match nums.first() {
-        Some(0) => s(&kb.strings).map(Target::Page),
-        Some(1) => s(&kb.strings).map(|p| Target::File(p, None)),
-        Some(2) => s(&kb.strings).and_then(|p| s(&kb.strings).map(|id| Target::File(p, Some(id)))),
-        Some(3) => s(&kb.strings).map(|p| Target::Wiki(None, p)),
-        Some(4) => s(&kb.strings).and_then(|n| s(&kb.strings).map(|p| Target::Wiki(Some(n), p))),
-        Some(5) => {
-            let n = nums.get(1).copied().unwrap_or(0);
-            let mut prefixes = Vec::new();
-            for _ in 0..n {
-                match s(&kb.strings) {
-                    Some(p) => prefixes.push(p),
-                    None => return -2,
-                }
-            }
-            Some(Target::Mention(prefixes))
-        }
-        _ => None,
-    };
-    match target {
-        None => -2,
-        Some(target) => kb.lookups.resolve(slot, &target).map_or(-1, |g| g as i64),
-    }
-}

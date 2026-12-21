@@ -1,7 +1,7 @@
 /**
  * drafts.ts: unsaved notes written to ~/Noter/drafts a moment after each
  * change, removed once clean, flushed on quit and brought back at start.
- * The Bun side is the real one, over the scratch home folder.
+ * The back end is the real (Rust) one, over the scratch home folder.
  */
 import { afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
@@ -73,7 +73,7 @@ test("a dirty note's draft is written once typing pauses, and only once per revi
   await tabs.close(note.id);
 });
 
-test("a draft the Bun side refuses is tried again; a clean note with no draft discards nothing", async () => {
+test("a draft the back end refuses is tried again; a clean note with no draft discards nothing", async () => {
   file.openDoc(doc([page("B")], "Draft B"));
   const note = activeNote();
   backend.on("saveDraft", () => ({ ok: false }));

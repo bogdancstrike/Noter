@@ -9,11 +9,11 @@
  *    same arguments and exits with its code.
  * 1. A scratch home folder. `os.homedir()` and $HOME point at a fresh
  *    temporary folder, so nothing a test does can reach the person's
- *    real ~/Noter, ~/.config or ~/.cache (bun/files.ts, replacefiles.ts,
- *    uvproject.ts all build paths from the home folder at import).
+ *    real ~/Noter, ~/.config or ~/.cache (the back end builds its paths
+ *    from the home folder it is given).
  * 2. A DOM (happy-dom) for the view's code, with Bun's own fetch, timers,
  *    URL, streams and the like kept: happy-dom's versions would change
- *    how the Bun-side tests behave.
+ *    how the script and helper tests behave.
  * 3. The view's transport answered in process (test/fakes/view.ts) by
  *    the Rust back end, built here once per run (native/, through
  *    Node-API: test/fakes/backend.ts), so no window or native dialog is

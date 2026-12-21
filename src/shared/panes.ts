@@ -10,7 +10,7 @@
  * Everything here is pure and DOM-free: each operation returns a new
  * layout and leaves its input alone, so the view can compare before and
  * after, and the tests can drive it directly. The saved form (the
- * session's `layout`, see bun/session.ts) names notes by their tab
+ * session's `layout`, see native/src/rpc/wp2/session.rs) names notes by their tab
  * index rather than by the view's session ids, which change every run.
  */
 

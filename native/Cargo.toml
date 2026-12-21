@@ -3,14 +3,19 @@ name = "noter-native"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Noter's native modules: the search indexer and the file formats (zip, .docx, .xlsx, .csv, .rtf, .pdf), loaded by the Bun process through Node-API."
+description = "Noter's back end in Rust: the RPC handlers (src/rpc), the library's search and knowledge base, and the file formats. Linked into the app (desktop/); with the `node` feature also a Node-API module the window's unit tests load."
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# The Node-API module (native/noter_native.node, `bun scripts/build-native.ts`): the back end
+# for the window's unit tests (src/rpc/node.rs). Off for the app and for `cargo test`.
+node = ["dep:napi", "dep:napi-derive", "dep:napi-build"]
+
 [dependencies]
-napi = { version = "2", default-features = false, features = ["napi4"] }
-napi-derive = "2"
+napi = { version = "2", default-features = false, features = ["napi4"], optional = true }
+napi-derive = { version = "2", optional = true }
 rustc-hash = "2"
 rayon = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-gencat", "unicode-case", "perf"] }
@@ -21,7 +26,7 @@ crc32fast = "1"
 encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
 # Objects keep their keys in order (JavaScript's order for what the view sends): drafts are written
-# byte for byte as the Bun process wrote them, and documents go back to the view in their own order.
+# byte for byte as they always were, and documents go back to the view in their own order.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 ryu-js = "1"
 memchr = "2"
@@ -34,14 +39,10 @@ libc = "0.2"
 notify = { version = "9", default-features = false }
 
 [build-dependencies]
-napi-build = "2"
+napi-build = { version = "2", optional = true }
 
 [profile.release]
 lto = true
 codegen-units = 1
 opt-level = 3
 strip = true
-
-[dev-dependencies]
-# The test programs (tests/*.rs) link the crate's Node-API exports without Node: looked up at run time, never called.
-napi = { version = "2", default-features = false, features = ["napi4", "dyn-symbols"] }

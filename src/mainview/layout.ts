@@ -167,11 +167,10 @@ export function mountSidebarResizer(sidebar: HTMLElement): void {
  * The window draws its own frame (`titleBarStyle: "hidden"`), so the
  * desktop's resize borders are gone. Thin invisible grips on the four
  * edges and corners take their place (styled in shell.css as
- * `.win-grip`). Electrobun can start a native window move but not a
- * native resize, so a drag is followed here: each animation frame, the
+ * `.win-grip`). A drag is followed here: each animation frame, the
  * pointer's travel becomes a new frame (`resizeFrame`, which keeps the
- * minimum size and pins the opposite edge) and Bun applies it with
- * setFrame. At most one frame is in flight; the latest wins.
+ * minimum size and pins the opposite edge) and the back end applies it
+ * with setFrame. At most one frame is in flight; the latest wins.
  * ------------------------------------------------------------------ */
 
 const CURSOR: Record<ResizeEdge, string> = {

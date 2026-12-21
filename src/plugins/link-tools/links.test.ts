@@ -13,7 +13,7 @@ describe("addresses and titles", () => {
     expect(l.isUrl("mailto:nobody")).toBe(false);
   });
   test("titleFromUrl", () => {
-    expect(l.titleFromUrl("https://www.electrobun.dev/docs/getting-started")).toBe("Getting started — electrobun.dev");
+    expect(l.titleFromUrl("https://www.tauri.app/start/getting-started")).toBe("Getting started — tauri.app");
     expect(l.titleFromUrl("https://example.com/a/my_page.html")).toBe("My page — example.com");
     expect(l.titleFromUrl("https://example.com/blog/index.html")).toBe("Blog — example.com");
     expect(l.titleFromUrl("https://example.com/")).toBe("example.com");

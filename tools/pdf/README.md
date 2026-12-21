@@ -2,7 +2,7 @@
 
 `uv sync` in this folder, and the app's **Export PDF** works.
 
-The app (`src/bun/pdf.ts`) looks for `.venv/bin/weasyprint` here first
+The app (native/src/rpc/wp3tools.rs) looks for `.venv/bin/weasyprint` here first
 (an installed, read-only copy uses `~/.cache/noter/venv-pdf` instead),
 falls back to `uv run --project tools/pdf weasyprint`, and finally to a
 `weasyprint` on `PATH`, so a machine that already has one needs nothing

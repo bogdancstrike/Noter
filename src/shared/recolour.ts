@@ -17,7 +17,7 @@ import type { IconDef } from "./icons";
  * This makes a real recoloured copy of the drawing instead — a new PNG
  * for a picture, new fill colours for a vector — which every renderer
  * shows. It is plain TypeScript with no DOM and no zlib, so the editor,
- * the Bun process writing a file, and the PDF exporter all get exactly
+ * the export renderers writing a file, and the PDF exporter all get exactly
  * the same pixels. PNG is the only format read: the build makes every
  * device picture a PNG for that reason (see `scripts/topology-icons.ts`).
  *

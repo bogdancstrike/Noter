@@ -1,14 +1,13 @@
 //! Work package 5, the shell: the window's controls and edges, the
 //! interface zoom, the unsaved-changes question, the desktop's opener,
-//! the clipboard, the explorer's live refresh — the handlers of
-//! src/bun/index.ts (`confirmDiscard`, `reveal`, `openUrl`,
-//! `windowControl`, `windowResizeStart`, `windowSetFrame`, `setPageZoom`,
-//! `watchVault`) and src/bun/clipboard.ts (`clipboardText`), through
+//! the clipboard, the explorer's live refresh — the handlers
+//! `confirmDiscard`, `reveal`, `openUrl`, `windowControl`,
+//! `windowResizeStart`, `windowSetFrame`, `setPageZoom`, `watchVault`
+//! and `clipboardText`, through
 //! [`Host`](super::Host) like every handler. Also what the app starts
 //! next to the handlers: the open-queue and desktop-scheme watchers
 //! (rpc/watch.rs), the quit hook that stops them, and the window's
-//! place and size kept between runs (`~/Noter/window.json`; the
-//! Electrobun build centres the window at every start instead).
+//! place and size kept between runs (`~/Noter/window.json`).
 
 use super::host::Frame;
 use super::watch::{FolderWatch, QueueWatch, SchemeWatch};

@@ -1,8 +1,8 @@
 /**
  * Writing a note out as Markdown or JSON Canvas, as plans of files: what
- * to write where, worked out from the note alone. The Bun process
- * (bun/vault.ts) and the Rust back end (native/src/rpc/wp3.rs, through
- * shared/rpcshims.ts) carry a plan out on the disk; only the folder or
+ * to write where, worked out from the note alone. The Rust back end
+ * (native/src/rpc/wp3.rs, through shared/rpcshims.ts) carries a plan out
+ * on the disk; only the folder or
  * file name that is not taken yet (`Name`, `Name 2`, …) is the disk's to
  * decide.
  */

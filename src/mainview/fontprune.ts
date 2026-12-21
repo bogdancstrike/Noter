@@ -19,7 +19,7 @@
  * line exactly as the stack without it does, against two different
  * fallbacks (monospace and serif). The answer is kept in localStorage and
  * used before the first paint; it is asked again in idle time when the
- * fonts on the machine changed (the Bun side's `fontStamp`), the engine
+ * fonts on the machine changed (the back end's `fontStamp`), the engine
  * changed, or nothing is kept yet.
  */
 import { FONT_STACK } from "../shared/personalize";
@@ -37,7 +37,7 @@ const GENERIC = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy
 interface Cache {
   /** The families the engine skipped, as written in the stacks. */
   missing: string[];
-  /** The machine's fonts when asked (Bun's fontStamp) and the engine. */
+  /** The machine's fonts when asked (the back end's fontStamp) and the engine. */
   stamp: string;
   engine: string;
 }
@@ -191,7 +191,7 @@ function measureWidths(stacks: string[]): number[] {
 }
 
 /**
- * Checks the cache against the machine (`stamp`, from the Bun side) and,
+ * Checks the cache against the machine (`stamp`, from the back end) and,
  * when it is missing or old, asks the engine again in idle time, a few
  * families at a time, then keeps the answer and applies it.
  */

@@ -1,13 +1,12 @@
-//! Find in notes over the library, in Rust (`src/bun/nativesearch.ts`).
+//! Find in notes over the library (rpc/library/search.rs).
 //!
 //! The library's search units (every piece of text of every note on
-//! disk: `shared/search.ts` `SearchUnit`) live here instead of in the
-//! Bun process's heap, one compact record per note: the units' texts in
+//! disk: `shared/search.ts` `SearchUnit`) live here, one compact record per note: the units' texts in
 //! one string, the page and block ids in another, and per unit a few
 //! numbers (where its text ends, its page, its block, its kind, the kinds
 //! interned once for the store). A query is run over them on every core
 //! and gives exactly what `shared/search.ts` `query` gives over each
-//! note's index, note after note (`bun/library.ts` `searchLibrary`):
+//! note's index, note after note (`searchLibrary`):
 //!
 //! - the matcher is `compilePattern`'s (`replace.rs` `Matcher`: the
 //!   literal text, whole words, case; a regular expression only where
@@ -29,8 +28,6 @@
 //! them straight into this memory.
 
 use crate::replace::Matcher;
-use napi::bindgen_prelude::{Uint32Array, Uint8Array};
-use napi_derive::napi;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap as HashMap;
 use std::io::Write;
@@ -127,25 +124,6 @@ impl NoteBuilder {
     fn finish(self) -> Note {
         Note { text: self.text.into_boxed_str(), ids: self.ids.into_boxed_str(), pages: self.pages.into_boxed_slice(), units: self.units.into_boxed_slice() }
     }
-}
-
-/// Takes the next `count` UTF-16 code units of `text` from byte `at` (moved past them), or None past the end.
-fn take_utf16<'a>(text: &'a str, at: &mut usize, count: u32) -> Option<&'a str> {
-    let start = *at;
-    let mut left = count as usize;
-    let mut chars = text[start..].chars();
-    let mut end = start;
-    while left > 0 {
-        let ch = chars.next()?;
-        let width = ch.len_utf16();
-        if width > left {
-            return None;
-        }
-        left -= width;
-        end += ch.len_utf8();
-    }
-    *at = end;
-    Some(&text[start..end])
 }
 
 /// Whether `text` has a character the `regex` crate's Unicode tables do not know (they can be
@@ -296,22 +274,6 @@ fn search_note(note: &Note, matcher: &Matcher, plain: Option<&Plain>, words: &Wo
     found
 }
 
-/// What a search found: `hits` holds 7 numbers a hit (the note's place in
-/// the slots searched, the unit, its matches, then in UTF-16 units: where
-/// `windows[i]` starts in the unit's text, the text's length, the first
-/// match's start and end); the other lists one entry a hit.
-#[napi(object)]
-pub struct SearchFound {
-    pub match_count: f64,
-    pub hits: Uint32Array,
-    pub windows: Vec<String>,
-    pub page_ids: Vec<String>,
-    /// "" with `has_block` 0: no block.
-    pub block_ids: Vec<String>,
-    pub has_block: Uint8Array,
-    pub kinds: Vec<String>,
-}
-
 /// The piece of `text` a snippet around [start16, end16) is cut from: whole
 /// characters from `start16 - ROOM` up to one past `end16 + 2 ROOM`; and where it starts.
 fn window(text: &str, start16: u32, end16: u32) -> (String, u32) {
@@ -335,8 +297,6 @@ fn window(text: &str, start16: u32, end16: u32) -> (String, u32) {
     (text[start..last.max(start)].to_owned(), base)
 }
 
-/// No note (`read_markdown`).
-const NO_SLOT: u32 = u32::MAX;
 
 /* ------------------------------------------------------------------ *
  * Pages holding words (`shared/workspacequery.ts` `textSearch`: the graph's Find)
@@ -396,25 +356,6 @@ fn text_search_note(note: &Note, words: &[String], pages: Option<&[bool]>) -> Ve
     found
 }
 
-/// What `text_search` found: 6 numbers a page (the note's place in the slots searched, the
-/// units holding every word, then in UTF-16 units: where `windows[i]` starts in the first such
-/// unit's text, the text's length, the span); the other lists one entry a page.
-#[napi(object)]
-pub struct TextFound {
-    pub pages: Uint32Array,
-    pub page_ids: Vec<String>,
-    pub block_ids: Vec<String>,
-    pub has_block: Uint8Array,
-    pub windows: Vec<String>,
-}
-
-#[napi(object)]
-pub struct MarkdownUnits {
-    pub notes: Vec<String>,
-    pub slots: Uint32Array,
-}
-
-#[napi]
 pub struct SearchStore {
     notes: Vec<Option<Note>>,
     kinds: Vec<String>,
@@ -474,27 +415,6 @@ impl SearchStore {
 
     fn note(&self, slot: u32) -> Option<&Note> {
         self.notes.get(slot as usize).and_then(Option::as_ref)
-    }
-
-    /// The units of a note given as `put` takes them, or None when they do not add up.
-    fn parse(&mut self, strings: &str, lens: &[u32]) -> Option<Note> {
-        if lens.len() % 4 != 0 {
-            return None;
-        }
-        let mut builder = NoteBuilder::new();
-        let mut at = 0;
-        for unit in lens.chunks_exact(4) {
-            let page = take_utf16(strings, &mut at, unit[0])?;
-            let block = if unit[1] == NO_BLOCK { None } else { Some(take_utf16(strings, &mut at, unit[1])?) };
-            let kind_name = take_utf16(strings, &mut at, unit[2])?;
-            let text = take_utf16(strings, &mut at, unit[3])?;
-            let kind = self.kind(kind_name);
-            builder.push(page, block, kind, text);
-        }
-        if at != strings.len() || builder.text.len() > u32::MAX as usize / 2 || builder.ids.len() > u32::MAX as usize / 2 || has_unassigned(&builder.text) {
-            return None;
-        }
-        Some(builder.finish())
     }
 
     /// `text_search` before its answer is made: (the note's place, the page) in order.
@@ -647,101 +567,12 @@ impl SearchStore {
     }
 }
 
-#[napi]
 impl SearchStore {
-    #[napi(constructor)]
     pub fn new() -> Self {
         SearchStore { notes: Vec::new(), kinds: Vec::new(), kind_of: HashMap::default(), live: 0, content: Default::default() }
     }
 
-    /// Keeps a note's units; its slot (slots are never reused: a stale one reads as no units).
-    /// `strings` holds each unit's page id, block id, kind and text one after the other; `lens`
-    /// their lengths in UTF-16 units, four a unit (`NO_BLOCK` for no block id). -1 when they do not add up.
-    #[napi]
-    pub fn put(&mut self, strings: String, lens: Uint32Array) -> i64 {
-        match self.parse(&strings, &lens) {
-            Some(note) => self.add(note) as i64,
-            None => -1,
-        }
-    }
-
-    /// Reads Markdown notes on every core as `readMarkdownFiles` does (native/src/markdown/),
-    /// their units kept here: each note's JSON with no units ("" where the script must read the
-    /// file) and its slot (`NO_SLOT` for those).
-    #[napi]
-    pub fn read_markdown(&mut self, paths: Vec<String>) -> MarkdownUnits {
-        let read: Vec<Option<(String, String, Vec<crate::markdown::entry::Unit>)>> = paths.par_iter().map(|path| crate::markdown::read_path_units(path).ok()).collect();
-        let mut notes = Vec::with_capacity(read.len());
-        let mut slots = Vec::with_capacity(read.len());
-        for note in read {
-            match note {
-                Some((json, page_id, units)) if !units.iter().any(|unit| has_unassigned(&unit.text)) => {
-                    let mut builder = NoteBuilder::new();
-                    for unit in &units {
-                        let kind = self.kind(&unit.kind);
-                        builder.push(&page_id, unit.block_id.as_deref(), kind, &unit.text);
-                    }
-                    notes.push(json);
-                    slots.push(self.add(builder.finish()));
-                }
-                _ => {
-                    notes.push(String::new());
-                    slots.push(NO_SLOT);
-                }
-            }
-        }
-        MarkdownUnits { notes, slots: slots.into() }
-    }
-
-    /// Reads Noter notes (`.noter.html`) on every core and indexes them in Rust
-    /// (native/src/note/index.rs), their units kept here: each note's JSON with no units
-    /// ("" where the script must read the file) and its slot (`NO_SLOT` for those).
-    #[napi]
-    pub fn read_notes(&mut self, paths: Vec<String>) -> MarkdownUnits {
-        let read: Vec<Option<(String, NoteBuilder, Vec<String>)>> = paths
-            .par_iter()
-            .map(|path| {
-                let bytes = std::fs::read(path).ok()?;
-                let source = std::str::from_utf8(&bytes).ok()?;
-                let mut builder = NoteBuilder::new();
-                let mut kinds: Vec<String> = Vec::new();
-                let json = crate::note::index::index_source(source, path, false, |page, block, kind, text| {
-                    let local = match kinds.iter().position(|known| known == kind) {
-                        Some(at) => at,
-                        None => {
-                            kinds.push(kind.to_owned());
-                            kinds.len() - 1
-                        }
-                    };
-                    builder.push(page, block, local as u32, text);
-                })
-                .ok()?;
-                (builder.text.len() <= u32::MAX as usize / 2 && builder.ids.len() <= u32::MAX as usize / 2).then_some((json, builder, kinds))
-            })
-            .collect();
-        let mut notes = Vec::with_capacity(read.len());
-        let mut slots = Vec::with_capacity(read.len());
-        for note in read {
-            match note {
-                Some((json, mut builder, kinds)) => {
-                    let global: Vec<u32> = kinds.iter().map(|kind| self.kind(kind)).collect();
-                    for unit in builder.units.iter_mut() {
-                        unit.kind = global[unit.kind as usize];
-                    }
-                    notes.push(json);
-                    slots.push(self.add(builder.finish()));
-                }
-                None => {
-                    notes.push(String::new());
-                    slots.push(NO_SLOT);
-                }
-            }
-        }
-        MarkdownUnits { notes, slots: slots.into() }
-    }
-
     /// Lets a note's units go.
-    #[napi]
     pub fn remove(&mut self, slot: u32) {
         if let Some(entry) = self.notes.get_mut(slot as usize) {
             if entry.take().is_some() {
@@ -752,7 +583,6 @@ impl SearchStore {
     }
 
     /// Lets every note go.
-    #[napi]
     pub fn clear(&mut self) {
         self.notes.iter_mut().for_each(|entry| *entry = None);
         self.live = 0;
@@ -760,14 +590,12 @@ impl SearchStore {
     }
 
     /// How many notes it holds, and their bytes (tests, benchmarks).
-    #[napi]
     pub fn stats(&self) -> Vec<f64> {
         let bytes: usize = self.notes.iter().flatten().map(Note::bytes).sum();
         vec![self.live as f64, bytes as f64]
     }
 
     /// A note's units as JSON (`[{pageId, blockId, kind, text}]`); "[]" for a slot let go.
-    #[napi]
     pub fn units_json(&self, slot: u32) -> String {
         let Some(note) = self.note(slot) else { return "[]".to_owned() };
         let mut out = String::with_capacity(note.text.len() + note.units.len() * 48);
@@ -793,90 +621,9 @@ impl SearchStore {
         out
     }
 
-    /// Runs a query over the notes in `slots`, in that order (see the module's comment). `scope_at`
-    /// (one more than the slots) and `scope_pages`, when given, limit note `i` to the pages
-    /// `scope_pages[scope_at[i]..scope_at[i + 1]]`. At most `keep` hits are kept. None when the
-    /// query is one only the script reads right (the caller searches in script).
-    #[napi]
-    pub fn search(&self, query: String, case_sensitive: bool, whole_word: bool, regex: bool, slots: Uint32Array, keep: u32, scope_at: Option<Uint32Array>, scope_pages: Option<Vec<String>>) -> Option<SearchFound> {
-        let scopes = scopes_of(&slots, scope_at, scope_pages);
-        let (matches, hits) = self.find(&query, case_sensitive, whole_word, regex, &slots, scopes.as_deref(), keep as usize)?;
-        let mut numbers = Vec::with_capacity(hits.len() * 7);
-        let mut windows = Vec::with_capacity(hits.len());
-        let mut page_ids = Vec::with_capacity(hits.len());
-        let mut block_ids = Vec::with_capacity(hits.len());
-        let mut has_block = Vec::with_capacity(hits.len());
-        let mut kinds = Vec::with_capacity(hits.len());
-        for (place, unit_at, count, start, end) in hits {
-            let note = self.note(slots[place as usize]).expect("a note that was searched");
-            let unit = &note.units[unit_at as usize];
-            let text = note.unit_text(unit_at as usize);
-            let start16 = utf16_len(&text[..start as usize]);
-            let end16 = start16 + utf16_len(&text[start as usize..end as usize]);
-            let (piece, base) = window(text, start16, end16);
-            numbers.extend_from_slice(&[place, unit_at, count, base, utf16_len(text), start16, end16]);
-            windows.push(piece);
-            page_ids.push(note.page_id(unit.page).to_owned());
-            let block = note.block_id(unit);
-            has_block.push(block.is_some() as u8);
-            block_ids.push(block.unwrap_or("").to_owned());
-            kinds.push(self.kinds[unit.kind as usize].clone());
-        }
-        Some(SearchFound { match_count: matches as f64, hits: numbers.into(), windows, page_ids, block_ids, has_block: has_block.into(), kinds })
-    }
-
-    /// The pages of the notes in `slots`, in order, with a unit holding every one of `words`
-    /// (folded and split by the caller, as `textSearch` does), each in the order of its first
-    /// such unit; scopes as `search` takes them. None for words with a character the tables
-    /// do not know (the script answers).
-    #[napi]
-    pub fn text_search(&self, words: Vec<String>, slots: Uint32Array, scope_at: Option<Uint32Array>, scope_pages: Option<Vec<String>>) -> Option<TextFound> {
-        let scopes = scopes_of(&slots, scope_at, scope_pages);
-        let found = self.find_pages(&words, &slots, scopes.as_deref())?;
-        let mut numbers = Vec::with_capacity(found.len() * 6);
-        let mut has_block = Vec::with_capacity(found.len());
-        let mut page_ids = Vec::with_capacity(found.len());
-        let mut block_ids = Vec::with_capacity(found.len());
-        let mut windows = Vec::with_capacity(found.len());
-        for (place, page) in found {
-            let note = self.note(slots[place as usize]).expect("a note that was searched");
-            let unit = &note.units[page.unit as usize];
-            let text = note.unit_text(page.unit as usize);
-            let (piece, base) = window(text, page.span.0, page.span.1);
-            numbers.extend_from_slice(&[place, page.count, base, utf16_len(text), page.span.0, page.span.1]);
-            page_ids.push(note.page_id(page.page).to_owned());
-            let block = note.block_id(unit);
-            has_block.push(block.is_some() as u8);
-            block_ids.push(block.unwrap_or("").to_owned());
-            windows.push(piece);
-        }
-        Some(TextFound { pages: numbers.into(), page_ids, block_ids, has_block: has_block.into(), windows })
-    }
-
     /// Whether a query is one `search` runs (else the script must).
-    #[napi]
     pub fn supports(&self, query: String, case_sensitive: bool, whole_word: bool, regex: bool) -> bool {
         !has_unassigned(&query) && Matcher::new(&query, case_sensitive, whole_word, regex).is_some()
-    }
-
-    /// Writes the units of the notes in `slots`, in order, to `path` (through a temporary file
-    /// renamed over it), stamped with `token`. False when it could not be written.
-    #[napi]
-    pub fn save_shard(&self, path: String, token: u32, slots: Uint32Array) -> bool {
-        let bytes = self.encode(token, &slots);
-        let temp = format!("{path}.tmp");
-        let written = std::fs::File::create(&temp).and_then(|mut file| file.write_all(&bytes));
-        written.is_ok() && std::fs::rename(&temp, &path).is_ok()
-    }
-
-    /// Reads a units file `save_shard` wrote with `token`: the new slots of its notes, in order;
-    /// None when it is missing, broken or from another write.
-    #[napi]
-    pub fn load_shard(&mut self, path: String, token: u32) -> Option<Uint32Array> {
-        let bytes = std::fs::read(&path).ok()?;
-        let notes = self.decode(&bytes, token)?;
-        let slots: Vec<u32> = notes.into_iter().map(|note| self.add(note)).collect();
-        Some(slots.into())
     }
 }
 
@@ -1016,21 +763,6 @@ impl SearchStore {
             }
         }
         Some(notes)
-    }
-}
-
-/// The pages each note searched is limited to (`search`'s `scope_at`, `scope_pages`).
-fn scopes_of(slots: &[u32], scope_at: Option<Uint32Array>, scope_pages: Option<Vec<String>>) -> Option<Vec<Option<Vec<String>>>> {
-    match (scope_at, scope_pages) {
-        (Some(at), Some(pages)) if at.len() == slots.len() + 1 => Some(
-            (0..slots.len())
-                .map(|i| {
-                    let (from, to) = (at[i] as usize, at[i + 1] as usize);
-                    (from <= to && to <= pages.len()).then(|| pages[from..to].to_vec())
-                })
-                .collect(),
-        ),
-        _ => None,
     }
 }
 

@@ -558,7 +558,7 @@ describe("the text field's menu", () => {
     expect(menuLabels()).toContain("Open in the studio");
   });
 
-  test("Paste reads the clipboard on the Bun side (no scripted paste, no permission prompt) and pastes it as a paste event would", async () => {
+  test("Paste reads the clipboard in the back end (no scripted paste, no permission prompt) and pastes it as a paste event would", async () => {
     const [p] = await page(paragraph("x"));
     const run = async (label = "Paste") => {
       const el = field(p!.id);

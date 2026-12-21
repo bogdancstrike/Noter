@@ -1,16 +1,16 @@
-//! The back end's watchers (work package 5), each a port of the Bun
-//! process's and each tested here without a window:
+//! The back end's watchers (work package 5), each a port of the former
+//! TypeScript back end's and each tested here without a window:
 //!
-//! - [`FolderWatch`]: the explorer's live refresh (bun/vaultwatch.ts). The
+//! - [`FolderWatch`]: the explorer's live refresh (`watchVault`). The
 //!   folders the explorer shows, one non-recursive inotify watch each (at
 //!   most [`MAX_FOLDERS`]), changes gathered for [`DEBOUNCE`] before the
 //!   view is told once. Only names the explorer can list count, so the
 //!   app's own settings and session files never set it off.
 //! - [`QueueWatch`]: `~/Noter/open.queue`, where the desktop's opener
 //!   (scripts/noter-open, the packaged wrapper) leaves files for the
-//!   window already open (bun/openqueue.ts `watchOpenRequests`).
+//!   window already open (`watchOpenRequests`).
 //! - [`SchemeWatch`]: the desktop's light/dark setting while the app runs
-//!   (bun/appearance.ts `watchSystemScheme`): a `gsettings monitor` child,
+//!   (`watchSystemScheme`): a `gsettings monitor` child,
 //!   or a look every half minute where there is none.
 //!
 //! Each stops when dropped (the quit hooks drop them).

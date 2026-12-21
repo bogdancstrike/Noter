@@ -86,7 +86,7 @@ stage="$repo/build/deb/$name"
 deb="$repo/build/$name.deb"
 # The package's own version: a build stamp after the upstream one, so a new
 # build always upgrades an installed one (apt skips a .deb whose version is
-# already installed), the old Electrobun 0.1.0 included.
+# already installed), an earlier Noter package of the same version included.
 deb_version="$version+$(date -u +%Y%m%d%H%M%S)"
 mkdir -p "$(dirname "$deb")"
 

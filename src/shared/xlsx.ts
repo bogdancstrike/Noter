@@ -123,7 +123,7 @@ function definedNames(names: string[]): string {
 
 const head = (labels: string[]): Cell[] => labels.map((text) => ({ text, s: S.head }));
 
-/** A plan's workbook, as the parts to zip (bun/xlsx.ts `toXlsx`; the Rust back end for the view). */
+/** A plan's workbook, as the parts to zip (the Rust back end zips them). */
 export function projectXlsxEntries(project: Project): ZipEntry[] {
   const { info } = schedule(project, false);
   // A date cell, with its time of day when the task has one.

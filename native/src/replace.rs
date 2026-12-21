@@ -1,5 +1,5 @@
 //! Replace across notes, the search half: how many matches each note
-//! file holds, read and searched on every core (`src/bun/replacerpc.ts`).
+//! file holds, read and searched on every core (rpc/library/replace.rs).
 //!
 //! The planner in script (`shared/replaceplan.ts`) stays the one that
 //! says what each match becomes, with its context: it now runs only on
@@ -25,12 +25,8 @@
 //! - a note that is not JSON `serde_json` reads (a lone surrogate
 //!   escape), or an old single-canvas note, is undecided.
 //!
-//! Positions are UTF-8 byte offsets inside; `find_matches_utf16` gives
-//! JavaScript's UTF-16 ones for the differential tests
-//! (`src/bun/replace.native.test.ts`).
+//! Positions are UTF-8 byte offsets inside.
 
-use napi::bindgen_prelude::{Uint32Array, Uint8Array};
-use napi_derive::napi;
 use rayon::prelude::*;
 use regex::{Regex, RegexBuilder};
 use serde_json::Value;
@@ -871,31 +867,12 @@ pub fn count_in_source(source: &str, markdown: bool, pages: Option<&HashSet<Stri
  * Node-API
  * ------------------------------------------------------------------ */
 
-#[napi(object)]
-pub struct ReplaceQuery {
-    pub query: String,
-    pub case_sensitive: bool,
-    pub whole_word: bool,
-    pub regex: bool,
-    pub include_links: bool,
-}
-
 /// A note file to count matches in.
 pub struct ReplaceFile {
     pub path: String,
     pub markdown: bool,
     /// Only these pages of the note (none: every page).
     pub page_ids: Option<HashSet<String>>,
-}
-
-fn matcher_of(query: &ReplaceQuery) -> Option<Matcher> {
-    Matcher::new(&query.query, query.case_sensitive, query.whole_word, query.regex)
-}
-
-/// Whether the query is searched here (a pattern the `regex` crate reads as JavaScript does).
-#[napi]
-pub fn replace_supported(query: ReplaceQuery) -> bool {
-    matcher_of(&query).is_some()
 }
 
 /// Files counted at once at first, and at most; between two batches the search may stop (see `count_files`).
@@ -928,88 +905,6 @@ pub fn count_files(query: &Query, files: &[ReplaceFile], limit: Option<u32>) -> 
         size = (size * 2).min(MAX_BATCH);
     }
     out
-}
-
-/// How many matches each file holds (`UNDECIDED`: the planner must read it), read on every core;
-/// null when the query is not supported here. The files: `paths`, each followed by a NUL;
-/// `markdown[i]` 1 for a Markdown file; `pages[i]`, when given, the page ids file `i` is limited
-/// to, each followed by a NUL (empty: every page). (Flat, so 100,000 files cross over at once.)
-/// `limit`: the planner's cap on matches (see `count_files`).
-#[napi]
-pub fn replace_count_files(query: ReplaceQuery, paths: String, markdown: Uint8Array, pages: Option<Vec<String>>, limit: Option<u32>) -> Option<Uint32Array> {
-    let matcher = matcher_of(&query)?;
-    let shared = Query { matcher: &matcher, include_links: query.include_links };
-    let files: Vec<ReplaceFile> = paths
-        .split_terminator('\0')
-        .enumerate()
-        .map(|(at, path)| ReplaceFile {
-            path: path.to_owned(),
-            markdown: markdown.get(at).is_some_and(|&flag| flag != 0),
-            page_ids: pages.as_ref().and_then(|pages| pages.get(at)).filter(|ids| !ids.is_empty()).map(|ids| ids.split_terminator('\0').map(str::to_owned).collect()),
-        })
-        .collect();
-    Some(count_files(&shared, &files, limit).into())
-}
-
-/// The same for sources in memory (tests): `markdown[i]` says how `sources[i]` is read.
-#[napi]
-pub fn replace_count_sources(query: ReplaceQuery, sources: Vec<String>, markdown: Vec<bool>) -> Option<Uint32Array> {
-    let matcher = matcher_of(&query)?;
-    let shared = Query { matcher: &matcher, include_links: query.include_links };
-    let counts: Vec<u32> = sources.par_iter().zip(markdown.par_iter()).map(|(source, &md)| count_in_source(source, md, None, &shared)).collect();
-    Some(counts.into())
-}
-
-/// UTF-16 offset of every byte offset in `offsets` (ascending) into `text`.
-fn utf16_offsets(text: &str, offsets: &[usize]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(offsets.len());
-    let mut units = 0u32;
-    let mut byte = 0usize;
-    let mut chars = text.char_indices().peekable();
-    for &target in offsets {
-        while byte < target {
-            let Some((at, ch)) = chars.next() else { break };
-            byte = at + ch.len_utf8();
-            units += ch.len_utf16() as u32;
-        }
-        out.push(units);
-    }
-    out
-}
-
-fn pairs_utf16(text: &str, ranges: &[(usize, usize)]) -> Vec<u32> {
-    let mut points: Vec<usize> = ranges.iter().flat_map(|&(start, end)| [start, end]).collect();
-    let order: Vec<usize> = {
-        let mut order: Vec<usize> = (0..points.len()).collect();
-        order.sort_by_key(|&at| points[at]);
-        order
-    };
-    let sorted: Vec<usize> = order.iter().map(|&at| points[at]).collect();
-    let converted = utf16_offsets(text, &sorted);
-    for (rank, &at) in order.iter().enumerate() {
-        points[at] = converted[rank] as usize;
-    }
-    points.into_iter().map(|point| point as u32).collect()
-}
-
-/// Every match of the query in `text` as [start, end] pairs in UTF-16 units (as JavaScript counts), or null when not supported.
-#[napi]
-pub fn find_matches_utf16(text: String, query: ReplaceQuery) -> Option<Uint32Array> {
-    let matcher = matcher_of(&query)?;
-    Some(pairs_utf16(&text, &matcher.find_all(&text)).into())
-}
-
-/// Link target ranges in UTF-16 units: a Markdown file's (`markdown`), else wikilink targets only.
-#[napi]
-pub fn link_ranges_utf16(text: String, markdown: bool) -> Uint32Array {
-    let ranges = if markdown { markdown_link_ranges(&text) } else { wiki_targets(&text) };
-    pairs_utf16(&text, &ranges).into()
-}
-
-/// Rich text as the screen shows it, or null where reading the note could change it.
-#[napi]
-pub fn html_visible_text(html: String, include_links: bool) -> Option<String> {
-    visible_text(&html, include_links)
 }
 
 #[cfg(test)]

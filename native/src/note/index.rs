@@ -12,10 +12,9 @@
 //! (`plainText` finds it on `Object.prototype`), a property key that
 //! lower-cases to `__proto__`, characters newer than the Unicode tables
 //! (`has_unassigned`): the store then reads the note in script. The pages'
-//! dates are left to the Bun side (local days, `Date.parse`), as the
+//! dates are left to the caller (local days, `Date.parse`), as the
 //! Markdown reader leaves them (`markdown/entry.rs`, whose link and tag
-//! helpers this shares). The differential tests (src/bun/noteindex.test.ts)
-//! hold the two to the same JSON.
+//! helpers this shares).
 
 use super::js::list;
 use super::json::{write, write_str, J};
@@ -581,7 +580,7 @@ fn whole(value: Option<&J<'_>>) -> R<f64> {
 
 /// What the store keeps of a note: `{"outline":…,"units":[…],"title":…,"pages":[…]}`
 /// (the units only with `units_in_json`; the pages without their dates and
-/// with `note: null`, for the Bun side to fill), and its units.
+/// with `note: null`, for the caller to fill), and its units.
 pub fn index_doc<'b>(doc: &'b J<'b>, path: &str, units_in_json: bool) -> R<(String, Vec<Unit<'b>>)> {
     let pages = list(doc.get("pages"));
     let units = doc_units(pages)?;

@@ -1,8 +1,7 @@
-//! Noter on Tauri: one window showing the view pages (built by
+//! Noter, the app: one Tauri window showing the view pages (built by
 //! scripts/build-views.ts), whose requests all go to the Rust back end
 //! (`noter_native::rpc::Backend::dispatch`) through the `rpc` command.
-//! See docs/TAURI-MIGRATION.md; the Electrobun app stays the shipped one
-//! until every request is ported.
+//! This is the app packaging/linux/build-deb.sh and install.sh ship.
 
 mod cli;
 mod devscript;
@@ -21,7 +20,7 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 struct AppState(Arc<Backend>);
 
-/// Every request of the view (`AppRPC["bun"]["requests"]`): answered off the main thread,
+/// Every request of the view (`AppRPC["backend"]["requests"]`): answered off the main thread,
 /// since a request may wait on a native panel.
 #[tauri::command]
 async fn rpc(state: tauri::State<'_, AppState>, shell: tauri::State<'_, shell::ShellState>, method: String, params: Value) -> Result<Box<RawValue>, String> {
@@ -59,7 +58,7 @@ fn rpc_message(app: tauri::AppHandle, state: tauri::State<'_, AppState>, name: S
     state.0.message(&name, &payload);
 }
 
-/// The command line as the back end reads it: Bun's argv is `[bun, script, …args]`.
+/// The command line as the back end reads it: `[program, script, …args]`, as the handlers were written for.
 fn backend_argv(args: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut argv = vec!["noter".to_string(), "app".to_string()];
     argv.extend(args);
@@ -88,7 +87,7 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--cli") {
         cli::run(&args[2..]);
     }
-    // As bun/index.ts: the system draws the frame on Linux unless NOTER_FRAME=app (or a test run).
+    // The system draws the frame on Linux unless NOTER_FRAME=app (or a test run).
     let native_frame = std::env::var("NOTER_FRAME").as_deref() != Ok("app") && std::env::var_os("NOTER_E2E").is_none();
     tauri::Builder::default()
         // A second `noter file.md` hands its files to this window and quits.
@@ -111,15 +110,15 @@ fn main() {
             let host = TauriHost { app: app.handle().clone(), native_frame };
             let config = Config { argv: backend_argv(std::env::args().skip(1)), ..Config::default() };
             let backend = Arc::new(Backend::new(config, Box::new(host)));
-            // The library is indexed in the background a moment after start, as bun/index.ts does.
+            // The library is indexed in the background a moment after start.
             noter_native::rpc::library::warm_up(&backend);
             app.manage(AppState(backend.clone()));
             app.manage(shell::ShellState::new(&backend));
             // Where the window was last time, if a screen still shows it; else most of the main screen, centred.
             let (restored, maximized) = shell::restored(app, &backend);
             let (width, height, at) = restored.unwrap_or_else(|| start_frame(app));
-            // The page's own `prefers-color-scheme` follows the window's theme: the desktop's, as the Bun
-            // process reads it (bun/appearance.ts), not whatever GTK guessed.
+            // The page's own `prefers-color-scheme` follows the window's theme: the desktop's, as the back
+            // end reads it (rpc/appearance.rs), not whatever GTK guessed.
             let theme = app.state::<shell::ShellState>().theme();
             let mut window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("mainview/index.html".into()))
                 .title("Noter")

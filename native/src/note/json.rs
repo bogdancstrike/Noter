@@ -1,5 +1,5 @@
 //! A JSON value as `JSON.parse` leaves it in JavaScript, and back out as
-//! JSON text for `JSON.parse` on the Bun side.
+//! JSON text for `JSON.parse` in the view.
 //!
 //! - Objects keep JavaScript's key order: keys that are array indices
 //!   first, ascending, then the others in the order they were first

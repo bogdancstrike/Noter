@@ -1,10 +1,9 @@
 /**
  * Reading Markdown and JSON Canvas into a note — one `.md` file, one
  * `.canvas`, or a whole folder of them (an Obsidian vault) — over a file
- * system handed in (`VaultFs`), so the same code reads for the Bun
- * process (bun/vault.ts, the real disk) and for the view under Tauri
- * (shared/rpcshims.ts, the files the Rust back end gathered:
- * native/src/rpc/wp3vault.rs). See bun/vault.ts for what is read how.
+ * system handed in (`VaultFs`): the view reads the files the Rust back
+ * end gathered (shared/rpcshims.ts; native/src/rpc/wp3vault.rs, which
+ * says what is gathered how).
  */
 import { canvasToDiagram } from "./jsoncanvas";
 import { markdownToPages, resolveWikiLinks, type MarkdownReadOptions } from "./markdown";
@@ -14,7 +13,7 @@ import { basename, dirname, extname, join, resolve } from "./posixpath";
 import { DOC_VERSION, type Block, type DocPage, type NoterDoc } from "./types";
 
 /* ------------------------------------------------------------------ *
- * The native walk's result (native/src/walk.rs, bun/vaultwalk.ts)
+ * The native walk's result (native/src/walk.rs)
  * ------------------------------------------------------------------ */
 
 export const TYPE_DIR = 1;
@@ -63,7 +62,7 @@ export function entriesInOrder(scan: FolderScan, d: number): number[] {
 
 export const MARKDOWN_EXTENSIONS = [".md", ".markdown"];
 export const CANVAS_EXTENSIONS = [".canvas"];
-/** The pictures a note takes in (bun/files.ts `IMAGE_TYPES`). */
+/** The pictures a note takes in (as native/src/rpc/wp3vault.rs gathers them). */
 export const PICTURE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".svg"];
 
 export function isMarkdownPath(path: string): boolean {
@@ -117,7 +116,7 @@ export interface VaultFs {
   exists(path: string): boolean;
   /** `statSync(path).size`; throws when there is nothing there. */
   size(path: string): number;
-  /** A picture as a data URI (bun/files.ts `readImage`); throws with the reason. */
+  /** A picture as a data URI (read by the back end); throws with the reason. */
   readImage(path: string): string;
   /** The walk of a folder: its picture index always, its lister and native pages for a folder import. */
   walk(root: string): VaultWalk;
@@ -489,7 +488,7 @@ export function bundleFs(bundle: VaultBundle): VaultFs {
   };
 }
 
-/** The note a bundle holds, read as the Bun process reads the same files. Throws as it does. */
+/** The note a bundle holds, read as the files on disk read. Throws with the reason. */
 export function readBundle(bundle: VaultBundle): NoterDoc {
   const fs = bundleFs(bundle);
   if (bundle.kind === "markdown") return readMarkdownFileWith(fs, bundle.path);

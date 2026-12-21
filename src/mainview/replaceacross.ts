@@ -4,7 +4,7 @@
  * by note › page, with a box per match, per page and per note (all
  * ticked), and the counts ("42 replacements in 7 notes"). Apply changes
  * the open notes through the editor (one undo step per note) and the
- * notes on disk through the Bun side (`replaceInFiles`: checked against
+ * notes on disk through the back end (`replaceInFiles`: checked against
  * the preview, atomic, backed up). A toast then offers Undo, and so does
  * Edit › Undo last replace across notes.
  *
@@ -12,7 +12,7 @@
  * (`renamelinks.ts`): both hand over `NoteEdit`s.
  *
  * Planning is `shared/replaceplan.ts`: open notes are planned here from
- * their live documents; saved notes that are not open by the Bun process
+ * their live documents; saved notes that are not open by the back end
  * (`planReplaceInFiles`), with the open notes' paths left out.
  */
 import { compileMask, type PathMask } from "../shared/glob";

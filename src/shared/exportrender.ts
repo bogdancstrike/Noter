@@ -1,9 +1,9 @@
 /**
  * Exports rendered on the view's side when the Rust back end writes them
- * (docs/TAURI-MIGRATION.md, "view-side shims"): the same renderers the
- * Bun process runs in bun/files.ts `writeExport`, bun/presetexport.ts,
- * bun/projectfiles.ts `writeProject` and bun/vault.ts, with what they
- * make sent along with the request. The back end picks the folder, finds
+ * (docs/TAURI-MIGRATION.md, "view-side shims"): the renderers for
+ * File › Export, export presets, project plans and Markdown vaults, with
+ * what they make sent along with the request (native/src/rpc/files.rs,
+ * wp3.rs and wp3tools.rs write it). The back end picks the folder, finds
  * the file's name, zips, prints the PDF and writes. DOM-free.
  */
 import { docxEntries, type DocxStyle, type ZipEntry } from "./docx";
@@ -75,7 +75,7 @@ function entriesJson(entries: ZipEntry[]): { name: string; text?: string; base64
  * What `exportFile` writes, rendered: `text`, zip `entries`, a page to print
  * (`pdf`, and `pdfComments` with comments in the margin: the back end picks by
  * the setting), `mspdi`, or `error` with the stage it failed at ("preset":
- * nothing is written; "render": the folder is made first, as the Bun side does).
+ * nothing is written; "render": the folder is made first, as the back end does).
  */
 export type RenderedExport =
   | { text: string }

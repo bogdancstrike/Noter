@@ -1,5 +1,5 @@
-//! The Files explorer's tree: bun/vault.ts `listVault` and
-//! `stampedListing`, through bun/vaultrpc.ts's `listVault` handler.
+//! The Files explorer's tree: the `listVault` handler (`listVault` and
+//! `stampedListing`).
 //!
 //! Folders first, then notes, each sorted as `NAME_ORDER` sorts them;
 //! only folders, links and the files the explorer lists are `stat`ed; a

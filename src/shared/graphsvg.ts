@@ -24,7 +24,7 @@
  * `<a href="#pg…">`, which is a working link in the exported HTML and
  * PDF, where every page is a section with that id.
  *
- * DOM-free: the Bun process, the view and the tests all run it.
+ * DOM-free: the view, the export renderers and the tests all run it.
  */
 import { findBlock, pageById } from "./document";
 import { directoryTreeItems, pageLinkKinds, tagLabel, tagNodeId, tagTreeItems, UNTAGGED_ID } from "./graphmodel";

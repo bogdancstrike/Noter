@@ -25,7 +25,7 @@ import type { Diagram, NoterDoc } from "./types";
 const root = join(import.meta.dir, "..", "..");
 
 afterEach(() => {
-  // Back to Bun's way: the table read at once.
+  // Back to the default: the table read at once.
   resetRasterArtForTests(false);
   setRasterLoader(() => Promise.reject(new Error("no loader in this test")));
 });

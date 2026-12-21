@@ -17,7 +17,7 @@ export XDG_CONFIG_HOME="$OUT/home/.config" XDG_CACHE_HOME="$OUT/home/.cache" XDG
 # Under Xvfb, never on the desktop's own Wayland display.
 unset WAYLAND_DISPLAY
 export GDK_BACKEND=x11
-# The Electrobun build takes files from the open queue; the Tauri one from both.
+# The note both ways: in the open queue (as a second start leaves it) and as an argument.
 printf "%s\n" "$OUT/home/Noter/Welcome.noter.html" > "$OUT/home/Noter/open.queue"
 cd "$OUT" || exit 1
 "$@" "$OUT/home/Noter/Welcome.noter.html" > "$OUT/app.log" 2>&1 &

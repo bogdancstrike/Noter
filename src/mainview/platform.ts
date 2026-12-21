@@ -113,7 +113,10 @@ export function selectionMenu(surface: Surface): MenuEntry[] {
 
 /**
  * The bar at the foot of the explorer while things are picked (or in
- * select mode): how many, the primary actions, More, and Done.
+ * select mode): how many, the primary actions, More, and Done. Each
+ * button acts on the selection as it is when clicked (not as painted),
+ * so the explorer can keep a bar that would be drawn the same across a
+ * repaint (vaultview.ts).
  */
 export function selectionBar(surface: Surface, selectAll?: () => void): HTMLElement | null {
   const refs = selection();
@@ -133,7 +136,11 @@ export function selectionBar(surface: Surface, selectAll?: () => void): HTMLElem
         "aria-label": button.title,
         disabled: none,
         dataset: { action: button.id },
-        onClick: () => button.run(),
+        onClick: () => {
+          const now = selection();
+          const ctx = currentContext(surface, now.length ? now : [focusRef()]);
+          actionBarFor(ctx).find((action) => action.id === button.id)?.run();
+        },
       }),
     ),
     selectAll

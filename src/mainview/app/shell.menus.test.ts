@@ -217,7 +217,7 @@ describe("File", () => {
     const name = dlg.querySelector<HTMLInputElement>("#save-name")!;
     expect(name.value).toBe("Saved note.noter.html");
     expect(dlg.textContent).toContain("Saved as a .noter.html file unless you are exporting.");
-    // The folder list comes from the Bun side: the (scratch) home folder.
+    // The folder list comes from the back end: the (scratch) home folder.
     await until(() => dlg.querySelector(".browser__path")?.textContent);
     const where = dlg.querySelector(".browser__path")!.textContent!;
     click(button(dlg, "Save"));

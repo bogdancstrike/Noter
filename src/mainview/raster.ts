@@ -10,7 +10,7 @@ import type { NoterDoc } from "../shared/types";
  *
  * Word shows the SVG a drawing is stored as, but the file format wants
  * a bitmap beside it for every reader that cannot, and some pictures
- * (WebP, AVIF) are formats Word does not read at all. The Bun process
+ * (WebP, AVIF) are formats Word does not read at all. The back end
  * has no canvas, so the view draws these and sends them along.
  */
 

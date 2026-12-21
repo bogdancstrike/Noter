@@ -1,5 +1,4 @@
-//! Replace across notes and link-safe rename on disk (src/bun/replacerpc.ts,
-//! src/bun/replacefiles.ts), with the view's help for what only the
+//! Replace across notes and link-safe rename on disk, with the view's help for what only the
 //! view's code does: planning the matches in a document
 //! (`shared/replaceplan.ts`), the link edits of a rename
 //! (`shared/renameplan.ts`) and writing a note (`toHtml`). See

@@ -9,7 +9,7 @@
  * and every other walk over `doc.pages` keep working unchanged.
  *
  * Everything here is a pure function over that list (DOM-free, so the
- * Bun process and the tests can use it). Functions that change the
+ * back end's shims and the tests can use it). Functions that change the
  * tree return a new array and leave their input alone; callers put the
  * result back inside an `edit()`, which is what makes every change one
  * undo step.

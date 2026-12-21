@@ -1419,7 +1419,7 @@ scenario("Row 69: renaming a page or a vault file first counts the links to it, 
 
 /**
  * The file panel's answer, queued before the click that asks for it: in an
- * end-to-end run the desktop's file panels are scripted (src/bun/e2e.ts),
+ * end-to-end run the desktop's file panels are scripted (desktop/src/e2e.rs),
  * and one with no answer queued is cancelled.
  */
 async function answerFilePanel(t: T, path: string): Promise<void> {

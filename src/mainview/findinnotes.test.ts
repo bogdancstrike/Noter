@@ -1,7 +1,7 @@
 /**
  * Find in notes (findinnotes.ts), driven through its dialog in the
  * booted app: open notes searched in the view, saved notes in the fake
- * home's ~/Noter searched by the real Bun handler (or a `backend.on`
+ * home's ~/Noter searched by the real (Rust) back end (or a `backend.on`
  * override), the toggles, scopes, file mask, keyboard, going to a
  * result, and the Replace row handing over to replaceacross.ts.
  */
@@ -91,7 +91,7 @@ async function pageWith(texts: string[], title = "Find page") {
  * Searching
  * ------------------------------------------------------------------ */
 
-test("searches open notes at once and saved notes through Bun, grouped by note and page", async () => {
+test("searches open notes at once and saved notes through the back end, grouped by note and page", async () => {
   localStorage.removeItem("noter.find.notes");
   await pageWith(["One zanzibar here", "zanzibar and zanzibar again"], "Zed page");
   const line = await open("zanzibar");

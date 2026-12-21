@@ -125,7 +125,7 @@ test("links in saved notes count too, and are updated through replaceInFiles", a
   expect(backend.callsTo("replaceInFiles")[0].edits.map((edit: NoteEdit) => edit.path)).toEqual(["/vault/other.noter.html"]);
 });
 
-test("a Bun side that cannot plan is taken as no links on disk", async () => {
+test("a back end that cannot plan is taken as no links on disk", async () => {
   backend.on("planRenameInFiles", () => {
     throw new Error("index unavailable");
   });

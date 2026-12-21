@@ -34,8 +34,8 @@ import { toml } from "@codemirror/legacy-modes/mode/toml";
  * The code block's languages: one registry for the editor (CodeMirror)
  * and for the static highlighter that writes the saved file and PDF.
  *
- * DOM-free: the language packages are grammars and data, so the Bun
- * process and `bun test` import this as happily as the view does.
+ * DOM-free: the language packages are grammars and data, so the
+ * export renderers and `bun test` import this as happily as the view does.
  * `mainview/codelangs.ts` re-exports it, and that is the path plugins
  * should import `registerLanguage` from.
  *

@@ -19,7 +19,7 @@
  * one fails there rather than in someone's hands.
  *
  * Templates people save themselves live as ordinary notes under
- * ~/Noter/templates (see `bun/usertemplates.ts`); `fillPlaceholders`
+ * ~/Noter/templates (see native/src/rpc/wp2/templates.rs); `fillPlaceholders`
  * gives them the same `{{date}}`-style fields the built-in ones get.
  */
 import { baseBlock, copyBlocks, divider, emptyDoc, heading, list, paragraph, quote } from "./document";

@@ -1258,9 +1258,9 @@ scenario("A28: [[ offers Create page for new words; the list looks like a menu; 
 
 /*
  * Row 95's probes: long typing with no app logic (a bare text box) and in
- * the page. On Bun 1.3.13 the first crashed the app within seconds; run
- * them with NOTER_E2E_KEY_GAP=0 (one burst, no pacing) to check a Bun
- * update: bun run e2e --only "Row 95".
+ * the page. On the first shell (Electrobun on Bun 1.3.13) the first
+ * crashed the app within seconds; run them with NOTER_E2E_KEY_GAP=0 (one
+ * burst, no pacing) to check a WebKit or Tauri update: bun run e2e --only "Row 95".
  */
 
 scenario("Row 95: 1,600 characters typed into a plain text box (no app logic) keep the app running", async (t) => {

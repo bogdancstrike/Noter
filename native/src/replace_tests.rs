@@ -1,5 +1,4 @@
-//! Unit tests of the replace search (`cargo test`); `src/bun/replace.native.test.ts`
-//! holds it to the planner in script as well.
+//! Unit tests of the replace search (`cargo test`).
 use super::*;
 
 fn matcher(query: &str, case_sensitive: bool, whole_word: bool, regex: bool) -> Matcher {
@@ -159,12 +158,6 @@ fn markdown_counts_its_text_but_not_its_link_targets() {
     assert_eq!(count_in_source(text, true, None, &query), 3);
     let with_links = Query { matcher: &m, include_links: true };
     assert_eq!(count_in_source(text, true, None, &with_links), 6);
-}
-
-#[test]
-fn offsets_turn_into_javascript_units() {
-    let text = "é😀a";
-    assert_eq!(pairs_utf16(text, &[(0, 2), (2, 6), (6, 7)]), [0, 1, 1, 3, 3, 4]);
 }
 
 #[test]

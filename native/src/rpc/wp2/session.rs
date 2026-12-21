@@ -1,4 +1,4 @@
-//! Sessions and workspace files (bun/session.ts, shared/panes.ts
+//! Sessions and workspace files (shared/panes.ts
 //! `normalizeSavedLayout`): the tabs open when Noter closed, kept in
 //! `~/Noter/session.json`, and the same record saved where the person
 //! chose as `<name>.noter-workspace`. Everything read back is checked

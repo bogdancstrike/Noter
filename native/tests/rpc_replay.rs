@@ -1,7 +1,7 @@
 //! The parity cases, replayed: each `fixtures/rpc/*.json.gz` is a session
 //! recorded from the parity tests that held every Rust handler to the
-//! TypeScript one it replaced (the last run before the Bun back end was
-//! deleted; see test/helpers/rpcrecord.ts in the history). Here the same
+//! former TypeScript back end it replaced (the last run before that back
+//! end was deleted; see test/helpers/rpcrecord.ts in the git history). Here the same
 //! calls go through `Backend::dispatch` with the RecordingHost on a fresh
 //! home, and each answer, each list of host calls and the files each
 //! request wrote or removed must be the recorded ones.

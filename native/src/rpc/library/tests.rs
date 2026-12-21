@@ -1,5 +1,5 @@
-//! The library on a throwaway home: what the parity tests
-//! (src/bun/rpcparity.wp4.test.ts) cannot see — the index kept on disk
+//! The library on a throwaway home: what the replayed parity cases
+//! (tests/rpc_replay.rs) cannot see — the index kept on disk
 //! between runs, the freshness rule, and the undo of a replace refusing
 //! what it must.
 

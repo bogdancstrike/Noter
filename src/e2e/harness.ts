@@ -1,5 +1,6 @@
 /**
- * The in-page half of the end-to-end tests (the Bun half is bun/e2e.ts).
+ * The in-page half of the end-to-end tests (the app's half is
+ * desktop/src/e2e.rs, the input and shots scripts/e2e-driver.ts).
  *
  * This file is bundled on its own by scripts/e2e.ts and injected into the
  * real app's webview; it never ships in the app. A scenario drives the app
@@ -27,7 +28,7 @@ declare global {
   interface Window {
     __e2eAck?: (id: number, error: string | null, value?: unknown) => void;
     __noterLog?: (msg: string) => void;
-    /** Set by the Bun side when the app was restarted by `t.quitAndRestart()`: the scenario to resume. */
+    /** Set by the app (desktop/src/e2e.rs) when it was restarted by `t.quitAndRestart()`: the scenario to resume. */
     __e2eResume?: string;
   }
 }
@@ -43,7 +44,7 @@ window.__e2eAck = (id, error, value) => {
   else ack.resolve(value);
 };
 
-/** Sends one request to the Bun side and waits for it to be carried out; some answer with a value. */
+/** Sends one request to the app's side (desktop/src/e2e.rs, scripts/e2e-driver.ts) and waits for it to be carried out; some answer with a value. */
 function send(op: string, data: Record<string, unknown> = {}): Promise<unknown> {
   const id = nextId++;
   const done = new Promise<unknown>((resolve, reject) => {
@@ -133,8 +134,8 @@ export class T {
   }
 
   /**
-   * A file or folder in the test's (throwaway) home folder, read by the Bun
-   * side: `~/Noter/session.json`, or a path relative to the home folder.
+   * A file or folder in the test's (throwaway) home folder, read by the
+   * driver: `~/Noter/session.json`, or a path relative to the home folder.
    * Paths outside the home folder are refused.
    */
   async file(path: string): Promise<FileInfo> {
@@ -161,7 +162,7 @@ export class T {
     return (await send("xprop", { name })) as string;
   }
 
-  /** The window's frame on screen, as the Bun side sees it. */
+  /** The window's frame on screen, as the app sees it. */
   async frame(): Promise<{ x: number; y: number; width: number; height: number; zoom: number | null }> {
     return (await send("frame")) as { x: number; y: number; width: number; height: number; zoom: number | null };
   }

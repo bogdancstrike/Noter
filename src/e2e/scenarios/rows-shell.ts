@@ -235,7 +235,7 @@ async function savedSettings(t: T): Promise<Record<string, unknown>> {
     const frame = await t.frame();
     const sw = screen.availWidth;
     const sh = screen.availHeight;
-    // bun/index.ts startFrame: 80% wide, 85% tall, within 1100–1600 × 760–1000 and the screen.
+    // desktop/src/main.rs start_frame: 80% wide, 85% tall, within 1100–1600 × 760–1000 and the screen.
     const width = Math.min(sw, Math.max(1100, Math.min(1600, Math.round(sw * 0.8))));
     const height = Math.min(sh, Math.max(760, Math.min(1000, Math.round(sh * 0.85))));
     t.log(`screen ${sw}×${sh}, frame ${JSON.stringify(frame)}, inner ${innerWidth}×${innerHeight}`);
@@ -256,15 +256,8 @@ async function savedSettings(t: T): Promise<Record<string, unknown>> {
     t.expect(classes.length >= 2, `a WM_CLASS on the app window (${wmClass})`);
     const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
     // GNOME matches StartupWMClass against the class (second string), then the instance.
-    if ("__TAURI_INTERNALS__" in window) {
-      // The Tauri build: the packaged entry's class; scripts/install-desktop.sh starts the checkout's Electrobun build.
-      t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
-    } else {
-      // The Electrobun build: the class build-deb.sh --electrobun writes in, from the entry's "# Electrobun build" line.
-      const electrobunClass = packagedDesktop.match(/^# Electrobun build[^\n]*StartupWMClass=(\S+)/m)?.[1];
-      t.equal(electrobunClass, classes[1], "packaging/linux/noter.desktop's StartupWMClass for the Electrobun build");
-      t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
-    }
+    t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
+    t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
     t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");
     const title = await t.windowProperty("WM_NAME").catch((error: Error) => error.message);
     t.log(`WM_NAME ${title}`);
@@ -600,8 +593,8 @@ scenario("Row 29: Ctrl + / Ctrl − / Ctrl 0 scale the interface, or say they ca
   const zoomed = await t.frame();
   t.log(`after Ctrl +: WebKit zoom ${zoomed.zoom}, innerWidth ${innerWidth} (was ${base}), saved ${(await savedSettings(t)).uiZoom}`);
   if (zoomed.zoom === 1) {
-    // Electrobun's Linux webview has no page zoom (webviewSetPageZoom is an
-    // empty stub): the app must say so and keep the setting at 100%.
+    // A web view with no page zoom (the window answers zoom 1): the app
+    // must say so and keep the setting at 100%.
     await t.waitFor(() => /interface size can't change/.test(toasts()) || null, 3000, "a word that the size cannot change");
     t.equal((await savedSettings(t)).uiZoom ?? 1, 1, "the saved size stays 100%");
     t.equal(innerWidth, base, "nothing changed size");

@@ -17,7 +17,7 @@ import {
 /**
  * Project plans: the arithmetic, the outline and the scheduler.
  *
- * DOM-free, because the Bun process reads and writes plans too. Dates
+ * DOM-free, so plans are read and written the same in the view, its shims and the tests. Dates
  * are ISO `YYYY-MM-DD` strings on the way in and out and UTC day numbers
  * inside, so no time zone can move a task by a day. Durations are whole
  * working days. The rules are written out in docs/projects/DESIGN.md;

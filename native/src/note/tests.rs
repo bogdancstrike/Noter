@@ -1,5 +1,5 @@
-//! The note reader's own tests; the differential tests against
-//! `fromHtml` are src/bun/notenative.test.ts.
+//! The note reader's own tests (it reads notes as the view's `fromHtml`
+//! does, src/shared/serialize.ts).
 
 use super::json::{parse, to_string, J};
 use super::*;
@@ -164,4 +164,37 @@ fn declines_what_the_script_reads_otherwise() {
     assert!(json.contains(r#"{"to":{"kind":"file","path":"/home/Ünï x.md"},"blockId":"p","text":"x"}"#), "{json}");
     // With a `%` as well, only what the parser keeps as it is.
     assert!(indexed(&link("file:///home/%20Ünï.md"), "/v/n.noter.html").is_none());
+}
+
+/// The TypeScript list a constant of the reader stands for: the quoted strings of
+/// `const NAME… = [ … ]`, or the keys of `const NAME… = { … }`, in its file under src/shared.
+fn script_list(name: &str) -> Vec<String> {
+    let file = match name {
+        "BASE_OPS" | "BASE_SCOPES" | "BASE_VIEWS" => "bases.ts",
+        "CANVAS_APPSTATE_KEYS" => "canvas.ts",
+        "DEFAULT_COLUMNS" => "kanban.ts",
+        "DIAGRAM_LANGUAGES" => "mdinput.ts",
+        _ => "types.ts",
+    };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/shared").join(file);
+    let source = std::fs::read_to_string(&path).expect("the view's source");
+    let start = regex::Regex::new(&format!(r"(?m)^(?:export )?const {name}\b[^=]*=\s*")).unwrap().find(&source).unwrap_or_else(|| panic!("{name} in {file}")).end();
+    let open = source.as_bytes()[start];
+    let close = if open == b'[' { ']' } else { '}' };
+    let body = &source[start + 1..start + source[start..].find(close).expect("the list's end")];
+    let pattern = if open == b'[' { r#""([^"]*)""# } else { r"(?m)^\s*([A-Za-z0-9_]+):" };
+    regex::Regex::new(pattern).unwrap().captures_iter(body).map(|found| found[1].to_owned()).collect()
+}
+
+#[test]
+fn holds_the_same_lists_of_allowed_values_as_the_view() {
+    let mut all = Vec::new();
+    all.extend(norm::constants());
+    all.extend(diagram::constants());
+    all.extend(parts::constants());
+    assert!(all.len() > 20);
+    for (name, list) in all {
+        let rust: Vec<String> = list.iter().map(|value| value.to_string()).collect();
+        assert_eq!((name, rust), (name, script_list(name)));
+    }
 }

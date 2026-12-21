@@ -1,4 +1,4 @@
-//! The workspace store (src/bun/workspace.ts `WorkspaceStore`): one walk
+//! The workspace store (`WorkspaceStore`): one walk
 //! of the roots that keeps, per note file, its search units (in the
 //! search store, `searchstore.rs`), its outline and its workspace entry,
 //! plus the live copies of the notes open in the view.
@@ -28,7 +28,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// A note bigger than this is mostly pictures (bun/workspace.ts `DEFAULT_LIMITS`).
+/// A note bigger than this is mostly pictures (`DEFAULT_LIMITS`).
 pub const MAX_BYTES: u64 = 40 * 1024 * 1024;
 pub const CACHE_SHARDS: u32 = 256;
 /// Bumped when what a shard holds changes.

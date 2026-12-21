@@ -1,14 +1,15 @@
 //! The back end's RPC handlers in Rust: one entry point,
 //! [`Backend::dispatch`], answering the requests the view sends
-//! (`AppRPC["bun"]["requests"]`, src/shared/types.ts) as the Bun handlers
-//! do (src/bun/index.ts and the `*rpc.ts` modules), on the same files.
+//! (`AppRPC["backend"]["requests"]`, src/shared/types.ts), on the files
+//! the former TypeScript back end read and wrote, the same way.
 //!
 //! - The Tauri app (desktop/) exposes `dispatch` as its single `rpc`
 //!   command; messages to the view go out through [`Host::send`].
-//! - The Node-API module exposes the same `dispatch` (`node.rs`), so the
-//!   parity tests (src/bun/rpcparity.test.ts) run every ported request
-//!   against the TypeScript handler and this one under `bun test`, on two
-//!   throwaway homes, and compare answers and the files left behind.
+//! - With the `node` feature, the Node-API module exposes the same
+//!   `dispatch` (`node.rs`): the window's unit tests run the view against
+//!   it under `bun test`.
+//! - tests/rpc_replay.rs replays the answers, host calls and files the
+//!   parity cases recorded when this was held to the TypeScript handlers.
 //!
 //! Everything the operating system does for a handler (dialogs, the
 //! window, opening a URL, the Trash, the desktop's colour scheme) goes
@@ -42,7 +43,7 @@ pub use host::{Host, MessageBox, OpenDialog, RecordingHost};
 /// Why a request got no answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RpcError {
-    /// No Rust handler for this request yet (the Bun one still answers it).
+    /// No handler for this request.
     NotPorted(String),
     /// The params did not have the request's shape.
     BadParams(String),
@@ -121,12 +122,12 @@ pub fn ported() -> Vec<&'static str> {
     HANDLERS.iter().map(|(name, _)| *name).chain(TEXT_HANDLERS.iter().map(|(name, _)| *name)).collect()
 }
 
-/// The back end: its configuration, the host, and the state the Bun process keeps in memory.
+/// The back end: its configuration, the host, and the state kept in memory.
 pub struct Backend {
     pub home: PathBuf,
     pub config: Config,
     pub host: Box<dyn Host>,
-    /// ~/Noter/preferences.json as read at start, kept and written back (bun/files.ts).
+    /// ~/Noter/preferences.json as read at start, kept and written back.
     pub prefs: Mutex<files::Prefs>,
     /// Environment variables over the process's for the programs it runs (wp3tools.rs): the parity tests' PATH, XDG_CACHE_HOME, NOTER_PLANTUML_JAR.
     pub env: std::collections::HashMap<String, String>,
@@ -201,4 +202,5 @@ pub(crate) fn req_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcEr
     opt_str(params, key).ok_or_else(|| RpcError::BadParams(format!("`{key}` must be a string")))
 }
 
+#[cfg(feature = "node")]
 pub mod node;

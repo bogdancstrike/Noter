@@ -9,8 +9,8 @@
  * (personalize.ts sets its colours); it always prints white.
  *
  * "System" is answered by two sources, and dark wins if either says so:
- * the engine's `prefers-color-scheme`, and the Bun process, which asks
- * the desktop directly (`bun/appearance.ts`) because WebKitGTK on GTK 3
+ * the engine's `prefers-color-scheme`, and the back end, which asks
+ * the desktop directly (native/src/rpc/appearance.rs) because WebKitGTK on GTK 3
  * does not hear GNOME's colour-scheme setting. Both are listened to, so
  * the window follows a switch in the desktop's settings while open.
  *
@@ -72,7 +72,7 @@ export function initTheme(pref: ThemePreference, desktop: ColorScheme): void {
   apply();
 }
 
-/** The desktop switched (a message from the Bun process). */
+/** The desktop switched (a message from the back end). */
 export function setDesktopScheme(scheme: ColorScheme): void {
   desktopScheme = scheme;
   apply();

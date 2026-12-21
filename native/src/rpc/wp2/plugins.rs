@@ -1,4 +1,4 @@
-//! User plugins (bun/plugins.ts): `~/Noter/plugins/<id>/plugin.js` (or
+//! User plugins: `~/Noter/plugins/<id>/plugin.js` (or
 //! `plugin.mjs`), one folder per plugin. The back end only reads the
 //! files; the view runs them.
 

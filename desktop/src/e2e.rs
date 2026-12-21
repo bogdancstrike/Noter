@@ -1,17 +1,17 @@
-//! The end-to-end bridge of the Tauri app: the twin of src/bun/e2e.ts, on
+//! The end-to-end bridge of the app: on
 //! when (and only when) `NOTER_E2E` names a scenario bundle (scripts/e2e.ts
 //! sets it; a normal start never does, and then nothing here runs).
 //!
 //! - The bundle (built from src/e2e/) is injected with `WebviewWindow::eval`
 //!   a second after each page load, and again at 8 s and 20 s; the guard
-//!   (`e2e_guarded`, as the Bun side's) runs it once per document.
+//!   (`e2e_guarded`) runs it once per document.
 //! - The page's requests come as `log` lines `E2E {op, id, …}`.
 //!   Results, logs, the end, restarts, the window's frame and the scripted
 //!   native dialogs are answered here. Real input, screenshots, the test
-//!   home's files and X11 properties are not: the Tauri app has no Bun to
-//!   drive XTest with, so it prints them as `E2E-REQ {"request":…,"frame":…}`
-//!   for scripts/e2e-driver.ts (the Bun process that started it under the
-//!   same virtual screen), which carries them out with src/bun/e2einput.ts
+//!   home's files and X11 properties are not: the app does not drive
+//!   XTest itself, so it prints them as `E2E-REQ {"request":…,"frame":…}`
+//!   for scripts/e2e-driver.ts (the test driver that started it under the
+//!   same virtual screen), which carries them out with scripts/e2einput.ts
 //!   and answers on this process's stdin with `E2E-ACK {"id":…,"error":…,"value":…}`.
 //! - Each request is acknowledged in the page with `window.__e2eAck(id, error, value)`.
 
@@ -32,15 +32,15 @@ pub fn enabled() -> bool {
     std::env::var_os("NOTER_E2E").is_some_and(|v| !v.is_empty())
 }
 
-/// The ops scripts/e2e-driver.ts carries out (src/bun/e2einput.ts `INPUT_OPS`).
+/// The ops scripts/e2e-driver.ts carries out (scripts/e2einput.ts `INPUT_OPS`).
 const DRIVER_OPS: &[&str] = &["key", "type", "click", "move", "hold", "drag", "shot", "fs", "xprop"];
 
-/// The bundle wrapped so a document runs it once, however often it is injected (bun/e2e.ts `e2eGuarded`).
+/// The bundle wrapped so a document runs it once, however often it is injected (the first shell's `e2eGuarded`).
 pub fn e2e_guarded(bundle: &str) -> String {
     format!("(function(){{if(window.__noterE2EStarted)return;window.__noterE2EStarted=true;\n{bundle}\n}})();")
 }
 
-/// The page's acknowledgement of request `id` (bun/e2e.ts `ack`).
+/// The page's acknowledgement of request `id`.
 pub fn ack_script(id: i64, error: Option<&str>, value: Option<&Value>) -> String {
     let error = error.map(|e| Value::from(e).to_string()).unwrap_or_else(|| "null".into());
     let value = value.map(|v| format!(", {v}")).unwrap_or_default();
@@ -97,7 +97,7 @@ pub fn start(app: &AppHandle) {
         });
     }
     // Gives up after NOTER_E2E_TIMEOUT seconds of silence from the scenarios (no bundle ran, or one hangs);
-    // every request starts the wait again, as bun/e2e.ts's watchdog: the suite runs far longer than any silence.
+    // every request starts the wait again, as a watchdog: the suite runs far longer than any silence.
     let limit = std::env::var("NOTER_E2E_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(900);
     heard();
     std::thread::spawn(move || loop {
@@ -210,7 +210,7 @@ pub fn handle_message(app: &AppHandle, msg: &str) -> bool {
             ack(app, id, None, Some(&Value::Array(seen)));
         }
         "frame" => {
-            // The zoom last set, as Electrobun's getPageZoom() answers: a test can tell the interface size took.
+            // The zoom last set (the page's zoom): a test can tell the interface size took.
             let mut frame = host_frame(app);
             frame["zoom"] = json!(zoom());
             ack(app, id, None, Some(&frame));
@@ -235,7 +235,7 @@ pub fn handle_message(app: &AppHandle, msg: &str) -> bool {
     true
 }
 
-/* ---- scripted native dialogs (bun/e2e.ts `scriptedDialog`) ---- */
+/* ---- scripted native dialogs ---- */
 
 static ANSWERS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 static SEEN: Mutex<Vec<Value>> = Mutex::new(Vec::new());

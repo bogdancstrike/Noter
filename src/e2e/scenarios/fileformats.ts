@@ -13,9 +13,6 @@ const all = <E extends HTMLElement = HTMLElement>(selector: string, root: Parent
 const byText = (selector: string, text: string | RegExp, root: ParentNode = document) => () =>
   all(selector, root).find((el) => (typeof text === "string" ? el.textContent?.trim() === text : text.test(el.textContent ?? "")));
 
-/** Saving an opened Word or CSV file back is the Rust back end's (Tauri); the Electrobun build saves it as a new note, as before. */
-const savesBack = () => location.protocol.startsWith("tauri");
-
 const activeTitle = () => document.querySelector("#tabs .tab--on")?.textContent ?? "";
 const sheet = () => document.querySelector(".sheet") ?? document;
 const toastSaying = (text: RegExp) => () => all("#toasts .toast").find((el) => text.test(el.textContent ?? ""));
@@ -80,10 +77,6 @@ scenario("Row 158: a semicolon CSV with a BOM opens as a table with a header and
   await t.waitFor(() => (/people/.test(activeTitle()) && sheet().querySelector(".blk--table")) || null, 8000, "the CSV as a table");
   t.expect(/Bo/.test(sheet().querySelector(".blk--table")?.textContent ?? ""), "its rows");
   t.expect(sheet().querySelector(".blk--table th, .blk--table .is-header, .blk--table thead") !== null, "the first row taken as the header");
-  if (!savesBack()) {
-    t.log("Electrobun: saving back to the CSV is the Tauri build's");
-    return;
-  }
   await intoCell(t, "31");
   await t.type("5");
   await sleep(300);
@@ -110,10 +103,6 @@ scenario("Row 158: Word: Export note writes a .docx that opens again and is save
   await t.answerDialogs([{ paths: [`~/${path}`] }]);
   await t.key("ctrl+o");
   await t.waitFor(() => (/wordtrip/.test(activeTitle()) && /Hello from the Word plugin/.test(sheet().textContent ?? "")) || null, 8000, "the .docx opened with its words");
-  if (!savesBack()) {
-    t.log("Electrobun: saving back to the .docx is the Tauri build's");
-    return;
-  }
   const para = await t.waitFor(() => all(".sheet .blk--paragraph [contenteditable]").find((el) => /Hello from the Word plugin/.test(el.textContent ?? "")), 3000, "its paragraph");
   await t.click(para);
   await t.key("End");

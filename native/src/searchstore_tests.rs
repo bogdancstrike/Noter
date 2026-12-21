@@ -1,5 +1,5 @@
-//! Unit tests of the library search (`cargo test`); the Bun tests
-//! (src/bun/nativesearch.test.ts) hold it to `shared/search.ts` `query`.
+//! Unit tests of the library search (`cargo test`); its rules are
+//! `shared/search.ts` `query`'s, the view's.
 use super::*;
 
 fn store_of(notes: &[&[(&str, Option<&str>, &str, &str)]]) -> (SearchStore, Vec<u32>) {
@@ -104,25 +104,6 @@ fn a_removed_note_is_never_found_and_slots_are_not_reused() {
 }
 
 #[test]
-fn put_reads_utf16_lengths() {
-    let mut store = SearchStore::new();
-    // page "p", no block, kind "title", text "a😀b"; then page "p", block "é", kind "x", text ""
-    let strings = "ptitlea😀bpéx".to_owned();
-    let lens: Vec<u32> = vec![1, NO_BLOCK, 5, 4, 1, 1, 1, 0];
-    let note = store.parse(&strings, &lens).expect("adds up");
-    assert_eq!(note.units.len(), 2);
-    let slot = store.add(note);
-    assert_eq!(
-        store.units_json(slot),
-        r#"[{"pageId":"p","blockId":null,"kind":"title","text":"a😀b"},{"pageId":"p","blockId":"é","kind":"x","text":""}]"#
-    );
-    // Half a surrogate pair, or lengths past the end, do not add up.
-    assert!(store.parse(&strings, &[1, NO_BLOCK, 5, 2, 1, 1, 1, 3]).is_none());
-    assert!(store.parse(&strings, &[1, NO_BLOCK, 5, 99]).is_none());
-    assert!(store.parse(&strings, &[1, NO_BLOCK, 5]).is_none());
-}
-
-#[test]
 fn windows_hold_the_snippet_in_utf16_offsets() {
     let text = format!("{}needle{}", "😀".repeat(30), "x".repeat(200));
     // The match is at UTF-16 60..66; the window starts 48 units before, at a whole character.
@@ -199,9 +180,7 @@ fn characters_newer_than_the_regex_tables_are_left_to_the_script() {
     assert!(!has_unassigned("plain ASCII"));
     assert!(!has_unassigned("日本語 😀 é"));
     let mut store = SearchStore::new();
-    let strings = format!("pt{new}");
     assert_eq!(store.put_units(&[("p", None, "t", "x")]), 0);
-    assert!(store.parse(&strings, &[1, NO_BLOCK, 1, 1]).is_none());
     assert!(!store.supports(new.to_owned(), false, false, false));
     assert!(store.find(new, false, false, false, &[0], None, 10).is_none());
 }

@@ -1,19 +1,24 @@
 #!/usr/bin/env bun
 /**
- * Start-up time and idle memory of the real app (the last `electrobun
- * build`, build/dev-linux-x64), under Xvfb with a throwaway HOME: the demo
- * vault (scripts/demo-vault.ts, its main note open), plus N synthetic
- * Markdown notes in the vault when asked.
+ * Start-up time and idle memory of the real app (desktop/, the release
+ * build desktop/target/release/noter-tauri, built first unless
+ * --no-build), under Xvfb with a throwaway HOME: the demo vault
+ * (scripts/demo-vault.ts, its main note open), plus N synthetic Markdown
+ * notes in the vault when asked.
  *
  *   bun scripts/bench-startup.ts                    demo vault, 3 starts
  *   bun scripts/bench-startup.ts --notes 100000     plus 100,000 notes (made once in the temp folder)
  *   bun scripts/bench-startup.ts --runs 5 --idle 20 starts, and seconds to wait before the memory sample
+ *   bun scripts/bench-startup.ts --no-build         the last build as it is
+ *   bun scripts/bench-startup.ts --binary <path>    another noter-tauri (an installed package's)
  *
- * Prints each start's NOTER_TIMING steps (ms since the Bun process
- * started), then the medians, then the resident memory (RSS, and PSS where
- * the kernel gives it) of every process of the app once it has been idle
- * for `--idle` seconds: the Bun process, WebKit's web and network
- * processes, the launcher.
+ * Prints each start's NOTER_TIMING steps (the view's `STARTUP` lines,
+ * timed here in ms since the app was started), then the medians, then
+ * the resident memory (RSS, and PSS where the kernel gives it) of every
+ * process of the app once it has been idle for `--idle` seconds: the app
+ * (its Rust back end in the same process) and WebKit's web and network
+ * processes. Earlier figures (the Electrobun build) are kept in
+ * docs/PERFORMANCE-AUDIT.md and the README's Performance section.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,8 +32,26 @@ const runs = Number(arg("--runs") ?? 3);
 const idle = Number(arg("--idle") ?? 8);
 /** With --big N: the note open at start is a generated one of about N MB (many pages of text and tables). */
 const bigMb = Number(arg("--big") ?? 0);
-const launcher = join(root, "build", "dev-linux-x64", "Noter-dev", "bin", "launcher");
-if (!existsSync(launcher)) throw new Error(`No app build at ${launcher}: run \`bunx electrobun build\` first`);
+if (args.includes("--help")) {
+  console.log("bun scripts/bench-startup.ts [--notes N] [--runs N] [--idle S] [--big MB] [--no-build] [--binary <noter-tauri>]");
+  process.exit(0);
+}
+const binaryArg = arg("--binary");
+const appBinary = binaryArg ? resolve(binaryArg) : join(root, "desktop", "target", "release", "noter-tauri");
+
+/** cargo from PATH, or rustup's usual place. */
+function cargo(): string {
+  const home = join(process.env.HOME ?? "", ".cargo", "bin", "cargo");
+  return Bun.which("cargo") ?? (existsSync(home) ? home : "cargo");
+}
+
+if (!binaryArg && !args.includes("--no-build")) {
+  for (const [cmd, cwd] of [[["bun", "scripts/build-views.ts"], root], [[cargo(), "build", "--release"], join(root, "desktop")]] as const) {
+    const built = Bun.spawnSync([...cmd], { cwd, stdout: "inherit", stderr: "inherit" });
+    if (built.exitCode !== 0) throw new Error(`${cmd.join(" ")} failed`);
+  }
+}
+if (!existsSync(appBinary)) throw new Error(`No app build at ${appBinary}: run without --no-build`);
 
 /** `count` Markdown notes, 20 paragraphs each, links and tags, in 200 folders (as bench-index.ts makes them). */
 function bulk(count: number): string {
@@ -144,9 +167,23 @@ if (extra) await Bun.spawn(["ln", "-s", extra, join(base, "Notes", "bulk")]).exi
 // One HOME for every run: the first start is a first run (no index on disk, nothing
 // in the web view's storage); the others are ordinary restarts.
 for (let run = 0; run < runs; run += 1) {
-  const proc = Bun.spawn(["setsid", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", launcher], {
+  const { WAYLAND_DISPLAY: _wayland, ...env } = process.env;
+  const started = performance.now();
+  const proc = Bun.spawn(["setsid", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", appBinary], {
     cwd: root,
-    env: { ...process.env, HOME: base, NOTER_TIMING: "1", LIBGL_ALWAYS_SOFTWARE: "1", WEBKIT_DISABLE_DMABUF_RENDERER: "1", GTK_A11Y: "none" },
+    env: {
+      ...env,
+      // GTK must open the window in Xvfb, never on the desktop's Wayland display.
+      GDK_BACKEND: "x11",
+      HOME: base,
+      XDG_CONFIG_HOME: join(base, ".config"),
+      XDG_CACHE_HOME: join(base, ".cache"),
+      XDG_DATA_HOME: join(base, ".local", "share"),
+      NOTER_TIMING: "1",
+      LIBGL_ALWAYS_SOFTWARE: "1",
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1",
+      GTK_A11Y: "none",
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -160,10 +197,11 @@ for (let run = 0; run < runs; run += 1) {
       const lines = rest.split("\n");
       rest = lines.pop() ?? "";
       for (const line of lines) {
-        const m = /\[startup\]\s+(\d+) ms\s+(.*)$/.exec(line);
+        // The view's STARTUP steps, as the app prints them with NOTER_TIMING=1 (desktop/src/main.rs).
+        const m = /\[view\] STARTUP (.*)$/.exec(line);
         if (!m) continue;
-        const step = m[2]!.replace(/\(\d+ ms after/, "(… after");
-        seen.push([step, Number(m[1])]);
+        const step = `view: ${m[1]!.replace(/\(\d+ ms after/, "(… after")}`;
+        seen.push([step, Math.round(performance.now() - started)]);
         if (step.startsWith("view: ready")) ready = true;
       }
     }

@@ -26,14 +26,11 @@ const LCOV = join(ROOT, "coverage", "lcov.info");
  * What is not measured, and why (docs/TESTING.md › Coverage):
  * - src/e2e/: the end-to-end scenarios run inside the real app's webview
  *   (bun run e2e), driven by real input; they are tests, not product code.
- * - src/bun/e2e.ts: the Bun half of that harness. It presses keys and
- *   clicks on the real X display (libXtst through bun:ffi) and grabs
- *   screenshots with ffmpeg, so most of it cannot run without a GUI. Its
- *   message bridge is still unit-tested (src/bun/e2e.test.ts).
+ *   (The other half of that harness, the X11 input and shots, is
+ *   scripts/e2einput.ts, outside src/.)
  */
 export const EXCLUDED: { glob: string; why: string }[] = [
   { glob: "src/e2e/**", why: "end-to-end scenarios: test code that runs inside the real app (bun run e2e)" },
-  { glob: "src/bun/e2e.ts", why: "the e2e harness's Bun side: real X11 input and screenshots, needs a display" },
 ];
 
 interface FileCoverage {

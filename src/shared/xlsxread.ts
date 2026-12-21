@@ -5,7 +5,7 @@ import { child, children, parseXml, textOf, type XmlElement } from "./xml";
  * The cells of a spreadsheet's task list, as text.
  *
  * DOM-free and zip-free: it is handed the workbook's parts already out of
- * the zip (`bun/zip.ts` `unzip`), and gives back rows of strings the
+ * the zip (native/src/zip.rs), and gives back rows of strings the
  * same shape the CSV reader makes, so one reader turns either into a
  * plan. Dates come out as ISO, with a time when the cell has one; each
  * row also says how deep Excel's own outline grouping puts it.

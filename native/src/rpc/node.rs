@@ -23,7 +23,7 @@ impl NodeBackend {
         let config: Config = serde_json::from_str(&config_json).map_err(|e| napi::Error::from_reason(e.to_string()))?;
         let host = Arc::new(RecordingHost::new(&scheme, native_frame));
         let mut backend = Backend::new(config, Box::new(host.clone()));
-        // `env`: variables over the process's for the programs a handler runs (Bun's own `process.env` changes never reach this side).
+        // `env`: variables over the process's for the programs a handler runs (a test's own `process.env` changes never reach this side).
         backend.env = serde_json::from_str::<serde_json::Value>(&config_json).ok().and_then(|raw| serde_json::from_value(raw.get("env")?.clone()).ok()).unwrap_or_default();
         Ok(NodeBackend { backend, host })
     }

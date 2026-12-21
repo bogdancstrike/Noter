@@ -19,9 +19,9 @@
  *   write out the Noter notes it touches (`applyChanges`, `toHtml`)
  *   before Rust writes them, backed up, to disk.
  *
- * The parity tests (src/bun/rpcparity.test.ts) send requests through
- * these very functions, so what they compare is what the app does.
- * DOM-free: imported by the view, the Bun tests and nothing else.
+ * The back end's replay tests (native/tests/rpc_replay.rs) were recorded
+ * through these very functions, so what they check is what the app does.
+ * DOM-free: imported by the view, its tests and nothing else.
  */
 import { sanitizeCanvasSvg } from "./canvas";
 import { emptyDoc } from "./document";
@@ -60,13 +60,13 @@ export const BEFORE: Partial<Record<RequestName, Shim>> = {
   exportFile: (params: Requests["exportFile"]["params"]) => rendered(params, renderExport),
   exportMarkdown: (params: Requests["exportMarkdown"]["params"]) => rendered(params, renderMarkdownExport),
   exportCanvas: (params: Requests["exportCanvas"]["params"]) => rendered(params, renderCanvasExport),
-  /** A new note in the explorer: the blank note's page, under the name bun/vault.ts `createInVault` gives it. */
+  /** A new note in the explorer: the blank note's page, under the name native/src/rpc/wp2/vaultops.rs gives it. */
   vaultCreate: (params: Requests["vaultCreate"]["params"]) => {
     if (params.kind === "folder" || typeof params.name !== "string") return params;
     const name = safeFileName(params.name.replace(/\.noter\.html$/i, "")) || (params.kind === "note" ? "Untitled note" : "New folder");
     return { ...params, html: toHtml(emptyDoc(name)) };
   },
-  /** A template's page: the note under the template's name (bun/usertemplates.ts `saveTemplate`). */
+  /** A template's page: the note under the template's name (native/src/rpc/wp2/templates.rs `save_template`). */
   saveTemplate: (params: Requests["saveTemplate"]["params"]) =>
     params.doc && typeof params.name === "string" ? { ...params, html: toHtml({ ...params.doc, title: params.name.trim() || params.doc.title }) } : params,
   // A pattern that does not compile is reported with the script engine's own words.
@@ -87,7 +87,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A file the back end read but the view makes the note of (`build`, shared/importbuild.ts). Throws where the Bun side's reader would. */
+/** A file the back end read but the view makes the note of (`build`, shared/importbuild.ts). Throws with the reason a file does not read. */
 function built<T extends { doc?: NoterDoc | null; docText?: string; build?: DocRecipe }>(answer: T): Omit<T, "build"> {
   if (!answer?.build) return readDocText(answer);
   const { build, ...rest } = answer;
@@ -96,7 +96,7 @@ function built<T extends { doc?: NoterDoc | null; docText?: string; build?: DocR
   return { ...rest, doc: buildDoc(build), ...from } as Omit<T, "build">;
 }
 
-/** An `OpenResult` with its note made; a note that does not read is the open's failure, as on the Bun side. */
+/** An `OpenResult` with its note made; a note that does not read is the open's failure. */
 function openAnswer(answer: Requests["openFile"]["response"] & { build?: DocRecipe }): Requests["openFile"]["response"] {
   try {
     return built(answer);
@@ -117,7 +117,7 @@ type OpenedEntry = Requests["openFiles"]["response"]["opened"][number] & {
 /**
  * `openFiles` with its notes made. Where the back end sent recipes it also sent `messageParts`
  * (its failures, each with how many entries came before it): a recipe that does not build joins
- * the failures in its place, and the message is worded again as bun/index.ts words it.
+ * the failures in its place, and the message is worded again as a whole (`Could not open …`).
  */
 function openManyAnswer(answer: Requests["openFiles"]["response"] & { messageParts?: { failures: [number, string][] } }): Requests["openFiles"]["response"] {
   const parts = answer.messageParts;
@@ -150,7 +150,7 @@ function openManyAnswer(answer: Requests["openFiles"]["response"] & { messagePar
 type TemplateInfo = Requests["listTemplates"]["response"]["templates"][number] & { docText?: string };
 type DraftAnswer = DraftRecord & { docText?: string; fileText?: string };
 
-/** A draft file read as bun/drafts.ts reads it: none when it is not one. */
+/** A draft file read: none when it is not one (native/src/rpc/wp2/drafts.rs). */
 function draftFromText(text: string): DraftRecord[] {
   try {
     const raw = JSON.parse(text) as Partial<DraftRecord>;
@@ -175,7 +175,7 @@ export const AFTER: Partial<Record<RequestName, Shim>> = {
       return { doc: null, message: errorText(error) };
     }
   },
-  // The SVG cleaned as bun/plantuml.ts cleans it; an empty one is no picture.
+  // The SVG cleaned (as for any picture drawn outside the page); an empty one is no picture.
   renderPlantUml: (answer: Requests["renderPlantUml"]["response"]) => {
     if (typeof answer?.svg !== "string") return answer;
     const svg = sanitizeCanvasSvg(answer.svg);
@@ -197,7 +197,7 @@ export const AFTER: Partial<Record<RequestName, Shim>> = {
     }),
   }),
   /**
-   * Drafts the Rust reader left to the view, as bun/drafts.ts `listDrafts` reads them: `docText` is a
+   * Drafts the Rust reader left to the view, (native/src/rpc/wp2/drafts.rs `list_drafts`): `docText` is a
    * draft's document to normalise, `fileText` a whole draft file (a lone surrogate, which Rust cannot hold).
    */
   listDrafts: (answer: Requests["listDrafts"]["response"]) => {
@@ -239,7 +239,7 @@ export function after(method: string, answer: unknown): unknown {
 /** Sends one more step of a request to the Rust back end. */
 export type Call = (method: string, params: unknown) => Promise<unknown>;
 
-/** Matches planned at most, across files (bun/replacerpc.ts). */
+/** Matches planned at most, across files (native/src/rpc/library/replace.rs). */
 const MAX_MATCHES = 5000;
 
 /** A note Rust read for the planners: a Markdown file's text, or a Noter note's document (`docText`: for `fromHtml`). */
@@ -266,7 +266,7 @@ function docOf(source: { doc?: NoterDoc | null; docText?: string }): NoterDoc | 
   return typeof source.docText === "string" ? fromHtml(source.docText) : null;
 }
 
-/** `planReplaceInRecords` (bun/replacerpc.ts) over the parts Rust sends: the notes with a match, in order. */
+/** `planReplaceInRecords` over the parts Rust sends: the notes with a match, in order. */
 async function planReplace(params: PlanReplaceParams, answer: unknown, call: Call): Promise<unknown> {
   let part = (answer as { $plan?: PlanPart })?.$plan;
   if (!part) return answer;
@@ -308,7 +308,7 @@ async function planReplace(params: PlanReplaceParams, answer: unknown, call: Cal
   }
 }
 
-/** `planRenameInLibrary` (bun/replacerpc.ts) over the notes Rust picked. */
+/** `planRenameInLibrary` over the notes Rust picked. */
 function planRename(params: PlanRenameParams, answer: unknown): unknown {
   const sent = (answer as { $rename?: { sources: SentSource[] } })?.$rename;
   if (!sent) return answer;
@@ -325,7 +325,7 @@ function planRename(params: PlanRenameParams, answer: unknown): unknown {
   return { edits: planFileMoves(sources, params.moves) };
 }
 
-/** A Noter note a replace changes: its document, changed and written out here (bun/replacefiles.ts `plan`). */
+/** A Noter note a replace changes: its document, changed and written out here (Rust backs it up and writes it). */
 async function replaceFiles(params: { edits: NoteEdit[]; label?: string }, answer: unknown, call: Call): Promise<unknown> {
   const render = (answer as { $render?: (SentSource & { index: number; stamp: string })[] })?.$render;
   if (!render) return answer;

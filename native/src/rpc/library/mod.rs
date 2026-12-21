@@ -1,13 +1,11 @@
 //! Work package 4: the workspace index, Find in notes, Replace across
-//! notes (src/bun/library.ts, workspace.ts, workspacerpc.ts,
-//! replacerpc.ts, replacefiles.ts).
+//! notes.
 //!
 //! The store (`store.rs`) is kept per home folder, for the life of the
 //! process: the notes under the vault folder and ~/Noter (any depth) and
 //! the recent list, each read once and read again only when its file
 //! changes, the index kept on disk between runs. Every request that reads
-//! it first brings it up to date, as the Bun handlers do
-//! (`afterRefresh`): Find in notes and the Replace plans always walk the
+//! it first brings it up to date, (`afterRefresh`): Find in notes and the Replace plans always walk the
 //! disk; the workspace queries reuse a walk younger than `FRESH_MS`, so a
 //! burst of them walks it once. A refresh that ends while a request waits
 //! for the store counts as that request's own.
@@ -116,7 +114,7 @@ impl Library {
     }
 }
 
-/// Indexes the library in the background, a moment after start (bun/index.ts does it 1.5 s in),
+/// Indexes the library in the background, a moment after start (1.5 s in),
 /// so the first Find in notes or graph does not wait for a big vault.
 pub fn warm_up(b: &Arc<Backend>) {
     let b = b.clone();

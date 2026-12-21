@@ -1,7 +1,7 @@
 /**
  * File › Workspace (task 24): the open saved notes kept in a
  * .noter-workspace file and opened together again, each on its page,
- * through the real Bun handlers over the scratch home folder.
+ * through the real (Rust) back end over the scratch home folder.
  */
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

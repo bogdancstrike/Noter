@@ -1,12 +1,12 @@
 /**
  * The canvas view: Excalidraw, on its own page.
  *
- * This is a second Electrobun view (`views://canvasview/index.html`),
+ * This is a second page of the app (`canvasview/index.html`),
  * loaded in an <iframe> by the editor (`mainview/canvasframe.ts`), so
  * React and Excalidraw never enter the main bundle. It owns nothing: the
  * editor sends a scene in, and every change goes back out as a message
  * (`ToCanvas` / `FromCanvas` in shared/canvas.ts). Fonts are served from
- * this view's own folder (`fonts/`, copied by electrobun.config.ts) —
+ * this view's own folder (`fonts/`, copied by scripts/app-files.ts) —
  * `EXCALIDRAW_ASSET_PATH` is set in index.html before this loads — so
  * nothing is fetched from the network. See docs/CANVAS.md.
  */

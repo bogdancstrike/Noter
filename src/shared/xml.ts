@@ -1,8 +1,8 @@
 /**
  * Just enough XML for MS Project files.
  *
- * DOM-free for the same reason the HTML importer is: the Bun process
- * reads project files as well as the view. It understands elements,
+ * DOM-free for the same reason the HTML importer is: project files are
+ * read in the view's shims and the tests as well as the page. It understands elements,
  * attributes, text, CDATA, comments, processing instructions and the
  * five named entities plus numeric ones. Namespace prefixes are dropped
  * from names, so `<ns:Task>` is `Task`. It does not validate.

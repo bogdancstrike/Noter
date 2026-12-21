@@ -1,23 +1,23 @@
-//! Work package 2 (docs/TAURI-MIGRATION.md): what the Bun process kept
+//! Work package 2 (docs/TAURI-MIGRATION.md): what the back end keeps
 //! in ~/Noter besides notes, and the explorer's file operations.
 //!
-//! - `drafts`: unsaved changes (bun/drafts.ts): saveDraft, discardDraft, listDrafts;
-//! - `session`: the tabs to reopen and workspace files (bun/session.ts):
+//! - `drafts`: unsaved changes: saveDraft, discardDraft, listDrafts;
+//! - `session`: the tabs to reopen and workspace files:
 //!   saveSession, loadSession, saveWorkspace, openWorkspace;
-//! - `templates`: saved templates (bun/usertemplates.ts): listTemplates,
+//! - `templates`: saved templates: listTemplates,
 //!   readTemplate, saveTemplate, deleteTemplate;
-//! - `plugins`: listPlugins (bun/plugins.ts);
-//! - `vaultops`: vaultCreate, vaultMove, vaultRename, vaultTrash (bun/vault.ts, vaultrpc.ts);
-//! - `sample`: openSample (bun/index.ts, files.ts `samplePath`).
+//! - `plugins`: listPlugins;
+//! - `vaultops`: vaultCreate, vaultMove, vaultRename, vaultTrash;
+//! - `sample`: openSample (`samplePath`).
 //!
-//! Pure document transforms the Bun handlers ran stay on the view's side
+//! Pure document transforms stay on the view's side
 //! (src/shared/rpcshims.ts): the new note's and the template's page
 //! (`toHtml`) come in as `html`; a document the Rust reader declines
 //! goes back as `docText` for `fromHtml`/`normalizeDoc` there.
 //!
 //! JSON written to disk goes through `note::json` (`J`), which keeps
 //! JavaScript's key order and writes numbers as `JSON.stringify` does, so
-//! the files are byte for byte the Bun handlers' files.
+//! the files are byte for byte the former TypeScript back end's files.
 
 pub mod drafts;
 pub mod plugins;
@@ -186,7 +186,7 @@ pub(crate) fn is_dir(path: &str) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-/// A note's document as the Bun side's `readNotePath` reads it.
+/// A note's document as `readNotePath` reads it.
 pub(crate) enum NoteRead {
     /// The document, normalised (JSON).
     Doc(String),

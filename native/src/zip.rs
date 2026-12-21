@@ -1,5 +1,5 @@
-//! `src/bun/zip.ts` in Rust: the zip writer under the Word and Excel
-//! exports and the reader under the .docx and .xlsx imports.
+//! The zip writer under the Word and Excel exports and the reader under
+//! the .docx and .xlsx imports.
 //!
 //! The same files as the script writes: entries in order, names as UTF-8,
 //! the same fixed timestamp, an entry stored when deflating would not make
@@ -10,8 +10,6 @@
 
 use crate::js::{self, Fallible};
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
-use napi::bindgen_prelude::{Buffer, Uint8Array};
-use napi_derive::napi;
 use rayon::prelude::*;
 use std::borrow::Cow;
 
@@ -242,44 +240,6 @@ pub fn unzip(bytes: &[u8]) -> Fallible<Vec<(String, Cow<'_, [u8]>)>> {
 fn slice(bytes: &[u8], from: usize, to: usize) -> &[u8] {
     let from = from.min(bytes.len());
     &bytes[from..to.clamp(from, bytes.len())]
-}
-
-#[napi(object)]
-pub struct ZipEntryOut {
-    pub name: String,
-    /// The inflated bytes of a deflated entry; none for a stored one, whose
-    /// bytes are `bytes[start..end]` of the zip itself (no copy).
-    pub data: Option<Buffer>,
-    pub start: u32,
-    pub end: u32,
-}
-
-/// The zip of these entries (names and bytes, strings already UTF-8).
-#[napi(js_name = "zipPack")]
-pub fn zip_pack(names: Vec<Uint8Array>, datas: Vec<Uint8Array>) -> napi::Result<Buffer> {
-    if names.len() != datas.len() {
-        return Err(napi::Error::from_reason("zipPack: names and datas differ in length"));
-    }
-    let names: Vec<&[u8]> = names.iter().map(|n| n.as_ref()).collect();
-    let datas: Vec<&[u8]> = datas.iter().map(|d| d.as_ref()).collect();
-    Ok(zip_entries(&names, &datas).into())
-}
-
-/// Every entry of a zip; throws as the script does on what is not one.
-#[napi(js_name = "zipRead")]
-pub fn zip_read(bytes: Uint8Array) -> napi::Result<Vec<ZipEntryOut>> {
-    let base = bytes.as_ptr() as usize;
-    let entries = unzip(&bytes).map_err(napi::Error::from_reason)?;
-    Ok(entries
-        .into_iter()
-        .map(|(name, data)| match data {
-            Cow::Borrowed(slice) => {
-                let start = (slice.as_ptr() as usize - base) as u32;
-                ZipEntryOut { name, data: None, start, end: start + slice.len() as u32 }
-            }
-            Cow::Owned(vec) => ZipEntryOut { name, data: Some(vec.into()), start: 0, end: 0 },
-        })
-        .collect())
 }
 
 #[cfg(test)]

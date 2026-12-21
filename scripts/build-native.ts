@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Builds the native search indexer (native/, Rust) into
- * native/noter_native.node, which electrobun.config.ts copies into the
- * app and `bun test` loads from the source tree. Run by `electrobun
- * build` (preBuild) and by the native tests.
+ * Builds the Rust back end (native/) as a Node-API module,
+ * native/noter_native.node (`cargo build --features node`): the back end
+ * the window's unit tests run the view against (`bun test` loads it from
+ * the source tree, test/helpers/native.ts). The app does not use it: it
+ * links the same crate (desktop/). Also builds native/forcesim.wasm, the
+ * graph's physics the view loads.
  *
  * Without Rust (no `cargo` on PATH or in ~/.cargo/bin) it says so and
- * succeeds: the app then indexes in script, with the same results.
- * Rebuilds only when a source file is newer than the module.
+ * succeeds; the tests that need the back end then skip. Rebuilds only
+ * when a source file is newer than the module.
  *
  *   bun scripts/build-native.ts          build (if anything changed)
  *   bun scripts/build-native.ts --test   run the crate's own tests (cargo test)
@@ -43,13 +45,13 @@ export function buildNative(log = console.log): boolean {
   if (existsSync(target) && statSync(target).mtimeMs >= newestSource()) return true;
   const cargo = findCargo();
   if (!cargo) {
-    log("native: Rust (cargo) not found; the app will index in script (same results, slower). https://rustup.rs");
+    log("native: Rust (cargo) not found; the back end's module is not built. https://rustup.rs");
     return existsSync(target);
   }
-  log("native: cargo build --release");
-  const built = Bun.spawnSync([cargo, "build", "--release", "--locked"], { cwd: crate, stdout: "inherit", stderr: "inherit" });
+  log("native: cargo build --release --features node");
+  const built = Bun.spawnSync([cargo, "build", "--release", "--locked", "--features", "node"], { cwd: crate, stdout: "inherit", stderr: "inherit" });
   if (built.exitCode !== 0) {
-    log("native: the build failed; the app will index in script");
+    log("native: the build failed");
     return existsSync(target);
   }
   const ext = process.platform === "darwin" ? "dylib" : process.platform === "win32" ? "dll" : "so";
@@ -90,7 +92,7 @@ function newestWasmSource(): number {
 
 /**
  * Builds native/forcesim.wasm (the graph's physics, loaded by the view;
- * electrobun.config.ts copies it beside index.html). Needs Rust's
+ * scripts/app-files.ts copies it beside index.html). Needs Rust's
  * wasm32-unknown-unknown target (`rustup target add wasm32-unknown-unknown`);
  * without it the view runs the script physics, with the same positions.
  */

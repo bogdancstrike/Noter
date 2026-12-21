@@ -1,6 +1,6 @@
 //! Rust unit tests for the Markdown reader. The expected values were
 //! produced by the TypeScript functions they port (src/shared/markdown.ts,
-//! richtext.ts); src/bun/nativemarkdown.test.ts compares whole notes.
+//! richtext.ts).
 
 use super::blocks::inline_html;
 use super::frontmatter::{parse_front_matter, Raw};

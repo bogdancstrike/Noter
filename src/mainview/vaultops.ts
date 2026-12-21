@@ -4,8 +4,8 @@
  * branch of the page tree, and importing files into the open note.
  *
  * Opening never needs a new path through the session store: a `.md`, a
- * `.canvas` or a folder is handed to `file.open(path)`, and the Bun
- * process (`bun/vault.ts`, via `readAny`) reads it into a new untitled
+ * `.canvas` or a folder is handed to `file.open(path)`, and the back
+ * end (native/src/rpc/wp3vault.rs) reads it into a new untitled
  * note. A dropped file has no path, so it is converted here — the
  * converters are DOM-free and live in `shared/` — and handed to
  * `file.openText` as the document's JSON, which it opens as a note.

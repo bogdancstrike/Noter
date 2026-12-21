@@ -1,7 +1,7 @@
 /**
  * Sessions in the view: the open tabs are remembered, and reopened at
  * the next start (Settings › General › Reopen last session's tabs). The
- * Bun side, and the file format, are in `bun/session.ts`.
+ * back end's side, and the file format, are in native/src/rpc/wp2/session.rs.
  *
  * - Each tab is remembered by its file (a saved note) or its draft (a
  *   note with unsaved changes, `drafts.ts`), with the page it was on;
@@ -53,7 +53,7 @@ function tabOf(note: Session, savedOnly = false): SessionTab | null {
   return { path: note.path, draft, format: note.format, pageId: note.pageId };
 }
 
-/** The open tabs as the Bun side stores them (`savedOnly`: the notes that have a file, for a workspace). */
+/** The open tabs as the back end stores them (`savedOnly`: the notes that have a file, for a workspace). */
 function snapshot(savedOnly = false): { active: number; tabs: SessionTab[]; layout?: SavedPaneLayout } {
   const list: SessionTab[] = [];
   const indexOf = new Map<string, number>();

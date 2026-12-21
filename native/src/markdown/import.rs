@@ -1,5 +1,5 @@
-//! Markdown files read for a folder import (`readVaultFolder`,
-//! src/bun/vault.ts): each file as the page `markdownToPages(source,
+//! Markdown files read for a folder import (`readForImport`,
+//! rpc/wp3vault.rs): each file as the page `markdownToPages(source,
 //! title, options)[0]` (src/shared/markdown.ts) makes, as JSON, many
 //! files at once on every core.
 //!
@@ -9,9 +9,8 @@
 //! empty: the script resolves those against the vault's files, in the
 //! walk's order, with its picture budget. So is anything the store's
 //! reader leaves to the script (a review exported with the page, text
-//! that is not UTF-8, front matter the script would throw on). The
-//! differential tests (src/bun/vaultimport.native.test.ts) hold the pages
-//! to the script's, ids aside (random, compared by order of first use).
+//! that is not UTF-8, front matter the script would throw on). The pages
+//! are the script's, ids aside (random).
 
 use super::blocks;
 use super::frontmatter;
@@ -19,7 +18,6 @@ use super::js::{trim, Bail, R};
 use super::json::{self, V};
 use super::new_id;
 use super::rich;
-use napi_derive::napi;
 use rayon::prelude::*;
 
 /// Whether the script must read the file: it embeds or shows a picture.
@@ -82,20 +80,13 @@ fn import_path(path: &str, title: &str) -> R<String> {
 }
 
 /// The files at `paths`, each with its page title, read on every core:
-/// each page's JSON, or "" where the script must read the file.
-#[napi]
+/// each page's JSON, or "" where the caller must read the file.
 pub fn read_markdown_pages(paths: Vec<String>, titles: Vec<String>) -> Vec<String> {
     paths
         .par_iter()
         .enumerate()
         .map(|(i, path)| import_path(path, titles.get(i).map(String::as_str).unwrap_or("")).unwrap_or_default())
         .collect()
-}
-
-/// One text read as the page titled `title` (the differential tests).
-#[napi]
-pub fn read_markdown_page_text(source: String, title: String) -> String {
-    import_page(&source, &title).unwrap_or_default()
 }
 
 #[cfg(test)]

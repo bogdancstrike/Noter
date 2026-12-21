@@ -12,13 +12,13 @@
  *
  * `body` and `states[…]` of a raster icon are getters over that table:
  *
- * - Under Bun (the back end, tests, scripts) the table is read at once,
- *   the first time a picture is asked for, so everything Bun writes —
- *   a saved note, a PDF, a Word file — is what it always was.
+ * - Under Bun (the unit tests, the build scripts) the table is read at
+ *   once, the first time a picture is asked for, so everything they
+ *   write — a saved note, a PDF, a Word file — is what it always was.
  * - In the window, the first picture asked for starts loading the
  *   script and draws as an empty group (`PENDING_ART`) meanwhile; when
  *   the script is in, `onRasterArt` listeners run (the window repaints).
- *   Anything the window writes out (a save or export under Tauri, a
+ *   Anything the window writes out (a save or export, a
  *   picture export, Word rasters) waits for `rasterArtFor(value)` first,
  *   so no file ever carries a placeholder.
  */
@@ -48,7 +48,7 @@ export function rasterArtLoaded(): boolean {
   return art !== null;
 }
 
-/** Puts the pictures in place (the Bun process at start; the loader in the window). */
+/** Puts the pictures in place (the loader in the window; the tests). */
 export function installRasterArt(table: Record<string, RasterArt>): void {
   if (art) return;
   art = table;

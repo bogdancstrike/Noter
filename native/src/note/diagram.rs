@@ -31,6 +31,7 @@ const RACK_PITCH: f64 = 18.0;
 const INK: &str = "#1e293b";
 
 /// The constants above, by their TypeScript names (the tests hold them to types.ts).
+#[cfg(test)]
 pub fn constants() -> Vec<(&'static str, &'static [&'static str])> {
     vec![
         ("DEVICE_STATUSES", DEVICE_STATUSES),

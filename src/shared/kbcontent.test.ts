@@ -1,8 +1,8 @@
 /**
  * The knowledge base's content relations in script (shared/kbcontent.ts):
  * terms, the deterministic logarithm, related pages with their reasons,
- * unlinked mentions, and what is left out. The Rust engine is held to
- * the same results by src/bun/kbcontent.native.test.ts.
+ * unlinked mentions, and what is left out. The Rust engine
+ * (native/src/kbtext.rs) has tests of its own (kbtext_tests.rs).
  */
 import { describe, expect, test } from "bun:test";
 import { compareCodePoints, contentRelations, isTerm, lnDet, MIN_SCORE, pageTerms, titleWords, type ContentPage } from "./kbcontent";

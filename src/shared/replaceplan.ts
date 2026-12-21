@@ -3,7 +3,8 @@
  * its preview, and the edits that applying it sends (docs/SEARCH.md).
  *
  * The plan is made in two steps, both DOM-free and pure, so the view
- * (open notes) and the Bun process (notes on disk) plan alike:
+ * (open notes) and the shims for notes on disk (shared/rpcshims.ts, over
+ * what the Rust back end sends) plan alike:
  *
  *   1. `planDocReplace` / `planMarkdownReplace` find every match in a
  *      note's replaceable fields and say what each becomes, with the
@@ -27,7 +28,7 @@
  * and is used as typed when the match is of mixed case.
  *
  * Also the edit shapes shared with the rename planners (`renameplan.ts`)
- * and the Bun side (`bun/replacefiles.ts`).
+ * and the back end (native/src/rpc/library/replace.rs).
  */
 import type { PathMask } from "./glob";
 import type { ItemRef, NoteKey } from "./itemref";
@@ -140,7 +141,7 @@ export interface PlannedNote {
 }
 
 /* ------------------------------------------------------------------ *
- * The RPC's shapes (bun/replacerpc.ts, bun/replacefiles.ts)
+ * The RPC's shapes (native/src/rpc/library/replace.rs)
  * ------------------------------------------------------------------ */
 
 export interface PlanReplaceParams {

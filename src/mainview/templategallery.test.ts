@@ -2,7 +2,7 @@
  * The template gallery (templategallery.ts): the dialog for a new note
  * and for a new page (filter, categories, arrows, Enter, the preview, a
  * card's right-click menu, removing a template of yours), templates
- * saved in ~/Noter/templates read by the real Bun handlers, a
+ * saved in ~/Noter/templates read by the real (Rust) back end, a
  * customised built-in, and "Apply template…" on pages that exist.
  */
 import { afterEach, beforeAll, expect, test } from "bun:test";
@@ -270,7 +270,7 @@ test("removing a template of yours: its card goes, the file with it", async () =
   expect(existsSync(gone)).toBe(false);
   expect(toasts().length).toBeGreaterThan(0);
 
-  // Through the menu, with Bun refusing.
+  // Through the menu, with the back end refusing.
   backend.on("deleteTemplate", () => ({ ok: false, message: "Could not remove it" }));
   contextMenu(cardNamed("My checklist"));
   await settle(1);

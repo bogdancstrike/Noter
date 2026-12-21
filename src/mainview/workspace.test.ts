@@ -1,7 +1,7 @@
 /**
- * workspace.ts: the open notes pushed to the Bun side's workspace index
+ * workspace.ts: the open notes pushed to the back end's workspace index
  * (600 ms after a change, or before any query), and the typed queries.
- * The index is the real one (bun/workspacerpc.ts).
+ * The index is the real one (native/src/rpc/library/workspace.rs).
  */
 import { afterEach, expect, jest, test } from "bun:test";
 import { paragraph } from "../shared/document";
@@ -92,7 +92,7 @@ test("changes are pushed 600 ms after the last one; closed notes are let go", as
   expect(updates().at(-1)!.open).not.toContain(note.id);
 });
 
-test("a push the Bun side refuses is tried again with the next query", async () => {
+test("a push the back end refuses is tried again with the next query", async () => {
   file.openDoc(doc([page("Delta")], "Refused"));
   const note = activeNote();
   backend.on("workspaceUpdate", () => {

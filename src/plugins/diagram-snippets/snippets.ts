@@ -222,7 +222,7 @@ rectangle Noter {
     user = person "User"
     app = softwareSystem "Noter" {
       ui = container "Webview" "TypeScript"
-      core = container "Bun process" "TypeScript"
+      core = container "Back end" "Rust"
     }
     user -> ui "Writes notes in"
     ui -> core "Saves through"

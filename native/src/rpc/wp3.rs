@@ -1,15 +1,15 @@
 //! Work package 3: opening, importing and exporting the formats Noter
-//! does not write itself — bun/index.ts's `openFile`/`openFiles` for
+//! does not write itself — `openFile`/`openFiles` for
 //! documents, plans, Markdown, canvases and folders, `importFile`,
 //! `openDocument`, `openProject`, `saveFile`/`saveFileAs` as MS Project
 //! XML, `exportFile`, `exportImage`, `pickImage`, `projectTools`,
-//! `renderPlantUml`, and bun/vaultrpc.ts's `readForImport`,
+//! `renderPlantUml`, `readForImport`,
 //! `pickVaultSource`, `exportMarkdown`, `exportCanvas`.
 //!
 //! The readers are the native ones (crate::importdocx, importrtf,
 //! importpdf, importsheet, the Markdown reader, the folder walk); what
 //! they find goes to the view as a *recipe* (`build`), and the view's
-//! transport makes the note with the same factories the Bun side uses
+//! transport makes the note with the document's own factories
 //! (shared/importbuild.ts `buildDoc`, through `AFTER` in
 //! shared/rpcshims.ts), so ids, defaults and plans come out the same.
 //! Exports the other way round: the view renders (HTML, SVG, JSON, the

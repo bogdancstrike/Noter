@@ -1,5 +1,4 @@
-//! The `noter` command-line tools without Bun: `noter-tauri --cli …` does
-//! what src/cli/noter.ts does on the bundled bun today (the packaged
+//! The `noter` command-line tools: `noter-tauri --cli …` (the packaged
 //! `noter` wrapper hands `generate`, `plugin` and `--help-cli` to it):
 //!
 //!   noter generate plugin <name> [--dir d] [--id i] [--force] [--builtin [--repo r]]
@@ -392,7 +391,7 @@ pub fn main(argv: &[String], out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str
                     out(&format!("  {file}"));
                 }
                 out(&format!("  listed in {}", made.listed.unwrap_or_default()));
-                out("Restart `bun run dev` to load it.");
+                out("Restart Noter (or `bun run dev` in a checkout) to load it.");
             } else {
                 let made = scaffold_user_plugin(&name, str_flag("dir"), str_flag("id"), flag("force"), &kinds)?;
                 out(&format!("Created plugin \"{}\":", made.id));

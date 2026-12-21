@@ -1,7 +1,7 @@
 /**
  * The view's side of the workspace index (docs/PLATFORM.md, service 5):
  * typed wrappers over the `workspace*` RPCs, and the push that keeps the
- * Bun side's copy of every open note current.
+ * back end's copy of every open note current.
  *
  * The push
  * --------
@@ -9,7 +9,7 @@
  * `onNoteChange` and, 600 ms after the last change to a note, sends its
  * live document with `workspaceUpdate`, so the graph, stats and
  * occurrences see unsaved edits. Every query first flushes what is
- * pending and sends any open note Bun has not seen yet (a note just
+ * pending and sends any open note the back end has not seen yet (a note just
  * opened, an unsaved one), along with the list of open notes so closed
  * ones are let go. So a query always answers for exactly what is on
  * screen, with no hook into opening or closing tabs.
@@ -68,7 +68,7 @@ export function startWorkspaceSync(): void {
 }
 
 /**
- * Brings Bun's copy of the open notes up to date: pending pushes go now,
+ * Brings the back end's copy of the open notes up to date: pending pushes go now,
  * notes it has not seen are sent, closed ones are let go.
  */
 export async function flushWorkspace(): Promise<void> {

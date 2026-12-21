@@ -1,4 +1,4 @@
-//! `src/bun/importdocx.ts` in Rust: a Word document (.docx) as blocks.
+//! The Word reader: a Word document (.docx) as blocks.
 //!
 //! The same reader, step for step: styles (headings, quotes, lists and run
 //! looks, with what each style inherits), numbering (bulleted or
@@ -6,12 +6,10 @@
 //! hyperlinks, content controls, tables with merged cells, and pictures
 //! out of word/media. Text is built in UTF-16, as the script builds it.
 
-use crate::importcommon::{heading_html, picture_block, picture_type, plural, Block, InlineBuilder, NativeDoc, Out, RunStyle};
+use crate::importcommon::{heading_html, picture_block, picture_type, plural, Block, InlineBuilder, Out, RunStyle};
 use crate::js::{self, Fallible};
 use crate::xml::{self, child, children, Element};
 use crate::zip;
-use napi::bindgen_prelude::Uint8Array;
-use napi_derive::napi;
 use rustc_hash::FxHashMap as HashMap;
 
 #[derive(Clone, Default)]
@@ -573,12 +571,6 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
         out.notes.push(format!("{} in a format Noter cannot show (EMF, WMF, TIFF) left out", plural(ctx.skipped_pictures, "picture")));
     }
     Ok(out)
-}
-
-/// A .docx as blocks: `{ blocks, notes }` as JSON, and the pictures' bytes.
-#[napi(js_name = "docxImport")]
-pub fn docx_import(bytes: Uint8Array, name: String) -> napi::Result<NativeDoc> {
-    read_docx(&bytes, &name).map(Out::into_native).map_err(napi::Error::from_reason)
 }
 
 #[cfg(test)]

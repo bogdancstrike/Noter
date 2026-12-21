@@ -451,8 +451,8 @@ pub(crate) fn index_key(key: &str) -> Option<u64> {
 }
 
 /// `indexNote`'s page entry for a one-page note, without its dates (the
-/// Bun side adds them: local days and `Date.parse` are its own) and with
-/// `note: null` for the Bun side to fill.
+/// caller adds them: local days and `Date.parse` are its own) and with
+/// `note: null` for the caller to fill.
 pub fn page_entry(page_id: &str, title: &str, properties: &[Property], blocks: &[V], units: &[Unit], note_path: &str) -> R<V> {
     let mut record: Vec<(Key, V)> = Vec::new();
     for property in properties {

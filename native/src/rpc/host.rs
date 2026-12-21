@@ -2,7 +2,7 @@
 //! the window, the desktop. The Tauri app implements [`Host`] with its
 //! window and dialogs (desktop/src/host.rs); the tests use
 //! [`RecordingHost`], which answers panels from queues and records
-//! every call, as test/fakes/electrobun-bun.ts does for the Bun handlers.
+//! every call.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 /// watchers (rpc/watch.rs) hold, since they outlive the request that started them.
 pub type Messenger = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
-/// An Open panel (Electrobun's `Utils.openFileDialog` options).
+/// An Open panel: where it starts, the file types, whether files and/or folders, one or many.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenDialog {
@@ -26,7 +26,7 @@ pub struct OpenDialog {
     pub allows_multiple_selection: bool,
 }
 
-/// A question with buttons (Electrobun's `Utils.showMessageBox`).
+/// A question with buttons: its kind, title, message, details, the buttons and which is the default and cancel.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageBox {
@@ -116,7 +116,7 @@ pub struct RecordingHost {
     pub scheme: String,
     pub frame_native: bool,
     pub maximized: Mutex<bool>,
-    /// The window's frame (the Electrobun fake's: 10, 20, 1200 × 800).
+    /// The window's frame (10, 20, 1200 × 800).
     pub window: Mutex<Frame>,
     /// The clipboard's text; `None`: it cannot be read.
     pub clipboard: Mutex<Option<String>>,
@@ -144,7 +144,7 @@ impl RecordingHost {
 impl Host for RecordingHost {
     fn open_dialog(&self, options: &OpenDialog) -> Vec<String> {
         self.record("openFileDialog", serde_json::to_value(options).unwrap());
-        // Electrobun answers a cancelled panel with [""]; the handlers drop the blanks.
+        // A cancelled panel may answer [""]; the handlers drop the blanks.
         self.open.lock().unwrap().pop_front().unwrap_or_default()
     }
     fn message_box(&self, options: &MessageBox) -> usize {

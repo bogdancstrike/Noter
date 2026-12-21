@@ -41,11 +41,11 @@
  *
  * The logarithm is computed here with + − × ÷ only (`lnDet`), not
  * `Math.log`, so the Rust engine (native/src/kbtext.rs), which does the
- * very same operations, gets the very same bits: the differential tests
- * (src/bun/kbcontent.native.test.ts) hold the two to the same results.
+ * very same operations, gets the very same bits, so the two give the
+ * same results.
  *
- * DOM-free and pure: used by the Bun side (the workspace, the site
- * builder) and the view (the "This note" graph).
+ * DOM-free and pure: used by the view (the "This note" graph) and the
+ * tests.
  */
 import { words } from "./search";
 import { STOP_WORDS } from "./stopwords";

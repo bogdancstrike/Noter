@@ -1,8 +1,8 @@
 /**
  * The explorer's live refresh (vaultwatch.ts): while the window is in
- * front the Bun process watches the folders the explorer shows; told of
+ * front the back end watches the folders the explorer shows; told of
  * a change, the explorer lists the folder again. Going to the back stops
- * the watch. The Bun side's watching is bun/vaultwatch.test.ts.
+ * the watch. The back end's watching is native/src/rpc/watch.rs.
  */
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";

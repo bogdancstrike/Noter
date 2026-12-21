@@ -1,10 +1,10 @@
-//! The two orders the Bun handlers sort names in, with ICU's root
+//! The two orders the handlers sort names in, with ICU's root
 //! collation as JavaScriptCore's `Intl` has it (English and most locales
 //! use the root order unchanged):
 //!
 //! - [`locale_compare`]: `a.localeCompare(b)` (tertiary strength);
 //! - [`name_order`]: `new Intl.Collator(undefined, { numeric: true,
-//!   sensitivity: "base" })` (bun/vaultwalk.ts `NAME_ORDER`).
+//!   sensitivity: "base" })` (`NAME_ORDER`).
 
 use icu_collator::options::{CollatorOptions, Strength};
 use icu_collator::preferences::CollationNumericOrdering;

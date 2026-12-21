@@ -27,6 +27,7 @@ const MAX_PAGE_LEVEL: f64 = 6.0;
 const PARALLEL_PAGES: usize = 256;
 const FONT_FAMILY: &str = "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif";
 
+#[cfg(test)]
 pub fn constants() -> Vec<(&'static str, &'static [&'static str])> {
     vec![
         ("LIST_STYLES", LIST_STYLES),

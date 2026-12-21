@@ -1,9 +1,10 @@
 /**
  * The workspace index: the vault-wide model of notes, pages and the links
  * between them (docs/PLATFORM.md, service 5). Shapes and pure functions
- * only; the Bun side (`bun/workspace.ts`) keeps one `NoteEntry` per file
- * on disk (and one per open note, from the view's live copy) and calls
- * these to answer the `workspace*` RPCs.
+ * only; the view calls these over the open notes, and the Rust back end
+ * (native/src/rpc/library/workspace.rs) keeps one entry per file on
+ * disk (and one per open note, from the view's live copy) and answers
+ * the `workspace*` requests the same way.
  *
  * What is indexed, per page (`indexNote`)
  * ---------------------------------------
@@ -67,7 +68,7 @@
  * `shared/graphmodel.ts`), and every node carries its `ItemRef`, so a
  * click goes straight to Reveal.
  *
- * DOM-free and pure: imported by Bun, the view and the tests.
+ * DOM-free and pure: imported by the view, its shims and the tests.
  */
 import type { GroupSubject } from "./graphgroups";
 import { tagNodeId } from "./graphmodel";
@@ -414,7 +415,7 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
 /**
  * A page entry's dates: its `created`/`updated` (or `date`, `modified`…)
  * property, else `fileDay` (the file's local day). Also used for the
- * entries the native Markdown reader makes (bun/workspace.ts).
+ * entries the native Markdown reader makes (native/src/markdown/entry.rs).
  */
 export function datePage(entry: PageEntry, fileDay: string): void {
   const created = dateProperty(entry.properties, CREATED_KEYS);
@@ -610,8 +611,8 @@ export interface EngineEdges {
 }
 
 /**
- * Resolves every link of a workspace somewhere faster (the Bun side's
- * Rust mirror, `bun/kbnative.ts`): given the notes in reading order and
+ * Resolves every link of a workspace somewhere faster (a native
+ * engine): given the notes in reading order and
  * each page's site number, the edges exactly as the script build makes
  * them, or null to let the script do it.
  */
@@ -844,8 +845,8 @@ function compactGraph(ids: string[], sites: PageSite[], index: Map<string, numbe
 }
 
 /**
- * Builds the lookups and resolves every link once; the Bun side caches
- * it until an entry changes. With a link engine set (the Rust mirror)
+ * Builds the lookups and resolves every link once; a caller caches it
+ * until an entry changes. With a link engine set
  * the resolving is done there, with the same result; the script's own
  * lookups are then made only if something resolves a link the engine
  * cannot answer.

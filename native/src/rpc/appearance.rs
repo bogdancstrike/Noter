@@ -1,5 +1,5 @@
 //! Whether the desktop is in light or dark mode, for the "System" theme:
-//! bun/appearance.ts `systemScheme`, asked of the same sources in the same
+//! `systemScheme`, asked of these sources in this
 //! order (gsettings color-scheme, then gtk-theme; KDE's kdeglobals;
 //! GTK_THEME), since WebKitGTK on GTK 3 does not hear the freedesktop
 //! setting itself.

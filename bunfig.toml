@@ -1,5 +1,5 @@
 [test]
-# Scratch home folder, a DOM (happy-dom) and in-memory Electrobun fakes for
+# Scratch home folder, a DOM (happy-dom) and the Rust back end in process for
 # every test file: see test/preload.ts and docs/TESTING.md.
 preload = ["./test/preload.ts"]
 coverageReporter = ["text", "lcov"]

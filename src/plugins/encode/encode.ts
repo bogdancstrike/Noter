@@ -1,4 +1,4 @@
-/** Encodings and hashes for the encode plugin. Pure, DOM-free (Web Crypto is in both Bun and the view). */
+/** Encodings and hashes for the encode plugin. Pure, DOM-free (Web Crypto is in both the view and the test runner). */
 
 /** Base64 of the text's UTF-8 bytes. */
 export function base64Encode(text: string): string {

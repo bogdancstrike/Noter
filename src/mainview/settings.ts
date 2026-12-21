@@ -1,8 +1,8 @@
 /**
  * The app's settings as the view sees them.
  *
- * The Bun process owns them (`bun/files.ts`: stored in prefs.json and
- * normalised there); this module keeps the last copy it was given so
+ * The back end owns them (native/src/rpc/settings.rs: stored in
+ * preferences.json and normalised there); this module keeps the last copy it was given so
  * painting code can read them without a round trip, and tells listeners
  * when one changes. Change a setting with `changeSettings`, never by
  * writing to the object.
@@ -15,10 +15,10 @@ import { BUILTIN_PRESETS, DEFAULT_PRESET_ID } from "../shared/exportpresets";
 import { startupRequest } from "./rpcretry";
 
 /**
- * Used until the Bun process answers (and in tests without one), and
+ * Used until the back end answers (and in tests without one), and
  * the defaults Settings' "Restore the defaults" buttons put back. The
- * same as `DEFAULT_SETTINGS` in bun/files.ts (settingskeys.test.ts checks
- * it) but for the two that depend on the machine: the vault folder and
+ * same as the back end's (native/src/rpc/settings.rs; settingskeys.test.ts
+ * checks it) but for the two that depend on the machine: the vault folder and
  * the OS user's name.
  */
 export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
@@ -45,7 +45,7 @@ export function settings(): Readonly<AppSettings> {
   return current;
 }
 
-/** Reads the settings from the Bun process; returns the desktop's scheme too. */
+/** Reads the settings from the back end; returns the desktop's scheme too. */
 export async function loadSettings(): Promise<ColorScheme> {
   // Asked again if lost while the app starts (rpcretry.ts).
   const result = await startupRequest(() => rpc.settings({}));
@@ -56,7 +56,7 @@ export async function loadSettings(): Promise<ColorScheme> {
 
 let stamp = "";
 
-/** The Bun side's stamp of the machine's fonts (bun/fonts.ts), "" until the settings came. */
+/** The back end's stamp of the machine's fonts (native/src/rpc/files.rs), "" until the settings came. */
 export function fontStamp(): string {
   return stamp;
 }
@@ -75,16 +75,16 @@ export async function changeSettings(change: Partial<AppSettings>): Promise<AppS
 let saved: Promise<void> = Promise.resolve();
 
 /**
- * Settles once the last change has reached the Bun process. Listeners
+ * Settles once the last change has reached the back end. Listeners
  * hear a change before that (the interface follows at once); one that
- * asks the Bun side something that depends on it (the vault folder's
+ * asks the back end something that depends on it (the vault folder's
  * listing) waits for this first.
  */
 export function settingsSaved(): Promise<void> {
   return saved;
 }
 
-/** What the person is told when the window cannot zoom (Electrobun's Linux webview has no page zoom). */
+/** What the person is told when the window cannot zoom (a web view with no page zoom; the window answers zoom 1). */
 export const NO_ZOOM =
   "The interface size can't change here: this window's web view has no zoom on Linux yet. Your desktop's text scaling (Settings › Accessibility) works instead.";
 

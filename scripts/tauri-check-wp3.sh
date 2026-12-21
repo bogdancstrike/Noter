@@ -19,7 +19,7 @@ mkdir -p "$VAULT/vault/sub" "$DOCS"
   import { writeFileSync } from "node:fs";
   import { emptyDoc, heading, newPage, paragraph, table } from "./src/shared/document";
   import { docxEntries } from "./src/shared/docx";
-  import { zip } from "./src/bun/zip";
+  import { zip } from "./test/helpers/zip";
   const doc = emptyDoc("Report");
   doc.pages = [newPage("Report", [heading("Quarterly report", 1), paragraph("Numbers went <b>up</b>."), table(2, 2)])];
   writeFileSync(process.argv[1], zip(docxEntries(doc)));

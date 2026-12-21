@@ -1,7 +1,6 @@
 /**
- * The interface size (task 29) on a window that cannot zoom: Electrobun's
- * Linux webview ignores setPageZoom (found by the real-app test), so the
- * app says so and the setting goes back to 100% instead of claiming 110%.
+ * The interface size (task 29) on a window that cannot zoom (a web view
+ * with no page zoom, as Noter's first Linux shell had), so the app says so and the setting goes back to 100% instead of claiming 110%.
  */
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { backend, boot, until } from "../../../test/app";
