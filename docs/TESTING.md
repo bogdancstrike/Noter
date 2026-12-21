@@ -1,12 +1,16 @@
 # Testing
 
-Three kinds of tests, one command each:
+Noter is a Tauri 2 app with a Rust back end; Bun only bundles the window's
+code and runs its tests. The test set, one command each:
 
 | What | Command | Where |
 | --- | --- | --- |
-| Unit and DOM tests | `bun test` | `src/**/*.test.ts` |
+| The window's TypeScript: unit and DOM tests, against the Rust core in process | `bun test` | `src/**/*.test.ts`, `scripts/*.test.ts`, `test/` |
+| The Rust core, and every request's recorded answer | `cd native && cargo test` | `native/src/**`, `native/tests/rpc_replay.rs` |
+| The Tauri shell and the `noter` CLI | `cd desktop && cargo test` | `desktop/src/**`, `desktop/tests/cli_golden.rs` |
 | Coverage over all of `src/` | `bun run coverage` | `scripts/coverage.ts`, report in `coverage/` |
-| End-to-end, in the real app | `bun run e2e` | `src/e2e/`, `scripts/e2e.ts`, `src/bun/e2e.ts` |
+| End-to-end, in the real app | `bun run e2e` | `src/e2e/`, `scripts/e2e.ts`, `scripts/e2e-driver.ts`, `scripts/e2einput.ts`, `desktop/src/e2e.rs` |
+| README and documentation pictures | `bun run screenshots` | `scripts/screenshots.ts`, `src/e2e/scenarios/screenshots.ts` |
 
 `bun test -t "name"` runs tests by name; `bun test src/shared` runs one folder.
 
@@ -24,60 +28,73 @@ things:
    takes about a second or two.
 1. **A scratch home folder.** `os.homedir()` and `$HOME`/`$XDG_*` point at
    a new temporary folder, so nothing a test does can reach your real
-   `~/Noter`, `~/.config` or `~/.cache` (the Bun side builds those paths
-   from the home folder when it loads).
+   `~/Noter`, `~/.config` or `~/.cache` (the back end builds those paths
+   from the home folder it is given).
 2. **A DOM.** [happy-dom](https://github.com/capricorn86/happy-dom) is
    registered globally, keeping Bun's own `fetch`, timers, `URL`, `Blob`,
    streams and encoders. Layout is not computed (sizes and positions are
    zero) and there is no canvas 2D context; tests that depend on geometry
    stub it locally.
-3. **No Electrobun.** `electrobun/view` and `electrobun/bun` are replaced by
-   in-memory fakes (`test/fakes/`): no socket, window, FFI or native dialog
-   is ever opened.
+3. **The Rust core, in process.** The view's transport (`test/fakes/view.ts`)
+   hands each request to `test/fakes/backend.ts`, which answers it with the
+   real Rust back end (`native/src/rpc`, loaded as the Node-API module
+   `native/noter_native.node` that `bun scripts/build-native.ts` builds;
+   `test/helpers/native.ts`), as the Tauri app's `rpc` command does. What
+   the core asks of the desktop goes to `test/fakes/host.ts`: no window or
+   native dialog is ever opened.
 
 Tests never use the network or a GUI.
 
 ## Unit tests
 
-Pure modules (`src/shared/`, most of `src/bun/`, `src/plugins/`) are tested
-directly: call them, check what comes back. Bun-side file operations run in
-temporary folders.
+Pure modules (`src/shared/`, `src/plugins/`, the view's helpers) are
+tested directly: call them, check what comes back.
 
-The Bun process's RPC handlers (`src/bun/index.ts`) are tested in process:
+A request can be sent straight to the Rust core, and the native panels
+answered from queues:
 
 ```ts
-import { realBun } from "../../test/fakes/backend";
-import { dialogs, windowCalls } from "../../test/fakes/electrobun-bun";
+import { backend } from "../../test/fakes/backend";
+import { dialogs, windowCalls } from "../../test/fakes/host";
 
-const rpc = await realBun();                 // imports bun/index.ts with the fakes
 dialogs.open.push(["/tmp/x/plan.noter.html"]); // the next Open panel's answer
-const result = await rpc.handlers.requests.openFile({});
+const result = await backend.real("openFile", {}); // the Rust handler, overrides skipped
 ```
 
 `dialogs.open` and `dialogs.message` queue the answers of the native Open
 panel and message box (an empty queue means "cancelled"); `windowCalls`
 records what was asked of the window (title, frame, zoom…).
 
-### The native module
+`src/plugins/generated.test.ts` loads what `noter generate plugin` writes
+(every `--kind`, as a user plugin and a built-in, taken from
+`test/fixtures/cli-golden.json`) against the plugin API.
 
-The Rust code in `native/` is tested twice. Its own unit tests run with
-`bun scripts/build-native.ts --test` (`cargo test`). The differential
-tests, `src/bun/native.test.ts` and `src/bun/*.native.test.ts`, build
-the module and give the same input to the native function and to the
-script one: the note, rows, error or unzipped parts must be the same
-(`test/helpers/nativediff.ts`: ids left out, an answer left to the
-script counted). The inputs are hand-made corpora of each format's
-features, every prefix of a file (cut short), random corruptions and
-random documents from pieces. Without Rust the tests that need the
-module are skipped.
+### The Rust tests
+
+`cd native && cargo test` (or `bun scripts/build-native.ts --test`) runs
+the core's unit tests and `native/tests/rpc_replay.rs`: recorded sessions
+(`native/tests/fixtures/rpc/*.json.gz`) of every request go through
+`Backend::dispatch` on a fresh home, and each answer, each call to the host
+and every file written or removed must be the recorded one. When an answer
+changes on purpose, `NOTER_RPC_BLESS=1 cargo test --test rpc_replay`
+re-records it (review the diff). These sessions were recorded by the
+parity tests that held each Rust handler to the TypeScript back end it
+replaced, before that back end was deleted.
+
+`cd desktop && cargo test` (after `bun scripts/build-views.ts`, which
+Tauri's build needs) runs the shell's tests and `desktop/tests/cli_golden.rs`:
+`noter-tauri --cli` in 24 cases must print, write and exit exactly as
+`test/fixtures/cli-golden.json` says (recorded from the former TypeScript
+`noter`).
+
+Without Rust, the `bun test` cases that need the core are skipped.
 
 ## DOM tests: the whole app in process
 
 `test/app.ts` boots the real view: it puts `src/mainview/index.html`'s body
 into the DOM and imports `src/mainview/index.ts`. Every request the view
-makes over RPC is answered by the **real** handler from `src/bun/index.ts`,
-in the same process, over the scratch home folder; a test can override any
-request instead.
+makes is answered by the **real** Rust back end, in the same process, over
+the scratch home folder; a test can override any request instead.
 
 ```ts
 import { beforeAll, expect, test } from "bun:test";
@@ -109,7 +126,7 @@ test("a cancelled Open changes nothing", async () => {
   `key(name, { ctrl, shift, alt })`, `type(input, value)`.
 - `backend.on(name, fn)` answers a request; `backend.callsTo(name)` lists
   the params of every call; `sendToView(name, payload)` delivers a message
-  from Bun (`openPaths`, `systemScheme`, `command`).
+  from the back end (`openPaths`, `systemScheme`, `command`).
 - Every command, including every menu entry, is in the registry
   (`allCommands()`, `runCommand(id)` in `src/mainview/commands.ts`).
 
@@ -118,13 +135,15 @@ build the bit of DOM it needs, and check the result.
 
 ## End-to-end tests
 
-`bun run e2e` builds the app and runs the scenarios in `src/e2e/` inside it,
+`bun run e2e` builds the Tauri app and runs the scenarios in `src/e2e/` inside it,
 under a virtual X screen (Xvfb) with a fresh home folder. Input is real:
 keys and clicks go through X11's XTest extension, so they pass through GTK
 and WebKit as a person's would. Options: `--only "<text>"`, `--no-build`,
 `--out <dir>`, `--seed demo` (start on the demo vault of
 `scripts/demo-vault.ts`: notes in `~/Notes`, settings and the session in
-`~/Noter`). See the header of `scripts/e2e.ts`.
+`~/Noter`), `--binary <path>` (another `noter-tauri`, e.g. an installed
+package's). `--tauri` and `--app tauri`, from before the switch, are still
+accepted. See the header of `scripts/e2e.ts`.
 
 What a scenario gets (`T` in `src/e2e/harness.ts`), besides keys, typing,
 clicks, drags and screenshots:
@@ -133,7 +152,7 @@ clicks, drags and screenshots:
 | --- | --- |
 | `t.file("~/Noter/session.json")` | Reads a file or lists a folder in the throwaway home (paths outside it are refused) |
 | `t.writeFile(path, text)` | Writes a file there, to set a scenario up or to remember something across a restart |
-| `t.frame()` | The window's frame on screen, as the Bun side sees it |
+| `t.frame()` | The window's frame on screen, as the app sees it |
 | `t.windowProperty("WM_CLASS")` | An X11 property of the app window (`xprop`), e.g. what the dock matches |
 | `t.quitAndRestart(name, quit)` | Quits the app the way a person does (`quit` clicks the title bar's ×), then the runner starts it again with the same home and the scenario runs again with `t.restarted` true: drafts, the session, settings that must survive a restart |
 
@@ -156,7 +175,7 @@ Screenshots scenarios whose name has the text. Each shot is the window only
 show the practice note, because their captions describe it.
 
 Only the pictures a documentation chapter names (`screenshot: { name }` in
-`src/mainview/docs/content/*.ts`) go into the app bundle: `electrobun.config.ts`
+`src/mainview/docs/content/*.ts`) go into the app bundle: `scripts/app-files.ts`
 copies the list `scripts/doc-screenshots.ts` reads from those files, so the
 README's other pictures stay out of the package. `src/mainview/docs/shipped.test.ts`
 checks the list, and the e2e scenario "Row 32" checks in the real app that every
@@ -184,11 +203,11 @@ What is not measured, and why:
 | Path | Why |
 | --- | --- |
 | `src/e2e/**` | The end-to-end scenarios: test code that runs inside the real app (`bun run e2e`). |
-| `src/bun/e2e.ts` | The Bun half of the end-to-end harness: real X11 input (libXtst through `bun:ffi`) and ffmpeg screenshots, which need a display. Its message bridge is still unit-tested (`src/bun/e2e.test.ts`). |
 
-The process entry points are measured like everything else: the view's
-(`src/mainview/index.ts`) through the booted app, the Bun process's
-(`src/bun/index.ts`) through `realBun()`, and the canvas view's
+The other half of the end-to-end harness (real X11 input, screenshots) is
+`scripts/e2einput.ts` and `scripts/e2e-driver.ts`, outside `src/`. The
+entry points are measured like everything else: the view's
+(`src/mainview/index.ts`) through the booted app, and the canvas view's
 (`src/canvasview/index.ts`) with Excalidraw replaced by a stand-in.
 
 ## Writing tests

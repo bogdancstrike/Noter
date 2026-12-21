@@ -6,17 +6,24 @@ saved × how often it happens. Every figure comes from a run, not an
 estimate; the scripts that make them are named. *Fixed* items are in the
 code now; README › Performance has their before/after tables.
 
+**History.** This audit was run on the Electrobun app, a Bun process
+beside the window, before Noter switched to Tauri 2 and a Rust back end
+on 2026-12-21. Findings about the Bun process, Electrobun's messages and
+`src/bun/` files describe that app; those files and the TypeScript back
+end are gone, and the Rust core (`native/`) answers every request. The
+figures stay as measured; the Tauri rows below are marked as such.
+
 How it was measured:
 
 - **The real app:** `bun scripts/bench-startup.ts` builds nothing; it runs
-  the built app (`bunx electrobun build`) under `xvfb-run` and
+  the built app (then `bunx electrobun build`; now the Tauri build) under `xvfb-run` and
   `dbus-run-session` in its own HOME, with the demo vault, a synthetic
   Markdown vault (`--notes N`) or a big note open at start (`--big MB`),
   and prints the `NOTER_TIMING=1` start-up marks of both processes and
   each process's RSS/PSS (`/proc/<pid>/smaps_rollup`). With
-  `NOTER_TIMING=1` the Bun process also prints every request of the
+  `NOTER_TIMING=1` the Bun process (then) also printed every request of the
   first 20 s that takes 20 ms or more.
-- **The Bun side:** `bun --cpu-prof` on the code paths, run as scripts
+- **The Bun side (then the back end):** `bun --cpu-prof` on the code paths, run as scripts
   (import, export, scheduler, clones), and the bench scripts
   (`bench-import.ts`, `bench-index.ts`, `bench-files.ts`,
   `bench-graph.ts`).
@@ -53,13 +60,13 @@ How it was measured:
   embeds, reviews, text that is not UTF-8 and anything else the native
   reader would not reproduce exactly go to the TypeScript reader, in the
   same walk, so the picture budget and attachment order stay as they were.
-  Parity: `src/bun/vaultimport.native.test.ts` (the repository's
+  Parity (then): `src/bun/vaultimport.native.test.ts`, since deleted (the repository's
   Markdown, the benchmark's notes, the edge cases under six titles, 5,000
   random notes, a whole folder against `NOTER_NATIVE=0` in another
   process) and Rust unit tests.
 - **Export** (#4), **start-up** (#1), **messages** (#2) and the **bundle
   encoding** (#6) were won in TypeScript, a patch and a build step: the
-  cost was in an algorithm or in how WebKit/Electrobun handle data, not
+  cost was in an algorithm or in how WebKit/Electrobun (then the shell) handled data, not
   in computation Rust would do faster.
 - **Scheduling, saving, the CLI**: measured fast enough; a port would
   add a second implementation to keep in step for no felt gain.
@@ -70,11 +77,10 @@ How it was measured:
 writes the two raster sets' pictures (`ciscopng`, `classic`; 6.2 MB) to
 `src/shared/iconrasterdata.ts`; `icons.ts` keeps every icon's name, group,
 view box and status names, and a raster icon's `body` and `states` are
-getters over the table (`src/shared/iconraster.ts`). Bun (the back end,
-tests, scripts) reads the table at once, so what it writes is unchanged;
-the window loads it as `views/iconsets/index.js` (a view entry in
-`electrobun.config.ts`, so `scripts/build-views.ts` builds it into
-build/tauri/views unchanged) when an icon of those sets is first drawn,
+getters over the table (`src/shared/iconraster.ts`). Bun (then the back
+end; tests and scripts now) reads the table at once, so what it writes is unchanged;
+the window loads it as `views/iconsets/index.js` (a view entry that
+`scripts/build-views.ts` builds into build/tauri/views) when an icon of those sets is first drawn,
 draws an empty group meanwhile and repaints once it is in. Everything the
 window writes waits for it first: saves and exports under Tauri
 (`transport.ts`, `rpcshims.ts`), Word rasters, picture exports, Copy SVG.
@@ -88,7 +94,7 @@ window writes waits for it first: saves and exports under Tauri
 | Tauri, total PSS of the instance | 294.7, 294.2, 295.2 MB | **262.7, 263.9, 263.0 MB** |
 | Main view bundle (Electrobun, after ascii-views) | 12.75 MB | **6.59 MB** (+ 6.21 MB `iconsets/index.js` on first use) |
 
-The Electrobun gain is half the audit's estimate because its bundle is
+The Electrobun gain (measured before the switch) is half the audit's estimate because its bundle is
 held in one byte a character since row 130.3; the Tauri build, whose
 views are not rewritten in ASCII, gains the full amount. A note that
 draws a raster icon loads the set (+~12 MB Electrobun, +~33 MB Tauri, as
