@@ -371,3 +371,137 @@
 .explorer:has(> .selbar) {
   scroll-padding-bottom: 64px;
 }
+
+/* ------------------------------------------------------------------
+   Making and moving things (task 161)
+   ------------------------------------------------------------------ */
+
+/* A row's own buttons: "+" on a folder (a note or folder inside it), and
+   on the note in front a page or directory at its top level. Shown on
+   hover and while the keyboard is on the row; always on the note in
+   front, whose top level they make things at. */
+.vault__acts {
+  display: none;
+  flex: none;
+  gap: 1px;
+  margin: -3px 0;
+}
+
+.vault__row:hover > .vault__acts,
+.vault__row:focus-visible > .vault__acts,
+.vault__row--on > .vault__acts {
+  display: inline-flex;
+}
+
+.vault__act {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--muted, currentColor);
+  cursor: pointer;
+}
+
+.vault__act:hover {
+  color: var(--text);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* The vault's heading: its name, New note file and New folder at its
+   top (shown while the pointer is in the sidebar), and the drop zone
+   for "back to the top". */
+.explorer__group--vault {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  border-radius: 6px;
+}
+
+.explorer__group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer__group-acts {
+  display: inline-flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity var(--speed, 0.12s) ease;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.explorer__group-acts .side__btn {
+  width: 22px;
+  height: 22px;
+}
+
+#sidebar:hover .explorer__group-acts,
+.explorer__group--vault:focus-within .explorer__group-acts {
+  opacity: 1;
+}
+
+/* What is cut waits, faded and dashed, for its paste. */
+.vault__row.is-cut,
+.tree__row.is-cut {
+  opacity: 0.5;
+  outline: 1px dashed var(--muted);
+  outline-offset: -2px;
+}
+
+/* Where a drag would land, said in words at the row's right: "Move into
+   Projects", "To the top level", or why it can't go (red). */
+.vault__row[data-drop],
+.explorer__group--vault[data-drop] {
+  position: relative;
+}
+
+.vault__row[data-drop]::after,
+.explorer__group--vault[data-drop]::after {
+  content: attr(data-drop);
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-text, #fff);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.vault__row.drop-no {
+  background: color-mix(in srgb, var(--danger, #e05d5d) 14%, transparent);
+  box-shadow: inset 0 0 0 2px var(--danger, #e05d5d);
+  border-radius: 6px;
+}
+
+.vault__row.drop-no[data-drop]::after {
+  background: var(--danger, #e05d5d);
+}
+
+.explorer__group--vault[data-drop] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* The note's row as the drop for its top level. */
+.vault__row.drop-root {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 6px;
+}

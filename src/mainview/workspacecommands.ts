@@ -21,7 +21,8 @@ import { toast } from "./dom";
 import { goTo } from "./navigate";
 import { closeSettings, openSettings, SECTIONS } from "./settingsview";
 import { closeDocs } from "./docsview";
-import { kindEntries, pageMenuEntries, quickCreateEntries } from "./sidebar";
+import { kindEntries, pageMenuEntries, quickCreateEntries, quickNew, TOP_LEVEL } from "./sidebar";
+import { newVaultFolder, vaultTopFolder } from "./vaultview";
 import { insertHereEntries } from "./editor";
 import { currentPage, file, pages, rpc, state, tabs } from "./state";
 
@@ -147,7 +148,17 @@ export function registerWorkspaceCommands(hooks: WorkspaceHooks): void {
   // What depends on the page in front: asked afresh each time the palette opens.
   addCommandSource(() => [
     // "New page", "New drawing", "New graph"… and the quick templates.
-    { group: "New", entries: [...kindEntries(null, false).map((entry) => (entry.label ? { ...entry, label: `New ${entry.label.toLowerCase()}` } : entry)), ...quickCreateEntries(null)] },
+    {
+      group: "New",
+      entries: [
+        ...kindEntries(null, false).map((entry) => (entry.label ? { ...entry, label: `New ${entry.label.toLowerCase()}` } : entry)),
+        // Straight to the top level, named in place (task 161).
+        { label: "New page at the top level", icon: ic("lucide:file-plus"), keywords: "root", run: () => quickNew("page", TOP_LEVEL) },
+        { label: "New directory at the top level", icon: ic("lucide:folder-plus"), keywords: "root folder project", run: () => quickNew("directory", TOP_LEVEL) },
+        { label: "New folder at the top of the vault", icon: ic("lucide:folder-plus"), keywords: "root directory vault", run: () => void newVaultFolder(vaultTopFolder()) },
+        ...quickCreateEntries(null),
+      ],
+    },
     // Everything the block picker offers, put where the caret is.
     { group: "Insert", entries: insertHereEntries() },
     { group: "Page", entries: pageMenuEntries(currentPage()) },

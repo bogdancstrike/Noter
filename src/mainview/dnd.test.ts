@@ -551,7 +551,7 @@ describe("pages in the explorer", () => {
     const event = over(row(child.id), 215);
     const marker = $("#sidebar .tree-drop");
     expect(marker.className).toContain("tree-drop--no");
-    expect(marker.textContent).toBe("Can't go here");
+    expect(marker.textContent).toBe("Can't go here — “Parent” can't go inside one of its own pages");
     expect(event.dataTransfer!.dropEffect).toBe("none");
     drop(row(child.id), 215);
     expect(state.doc.pages.map((p) => p.title)).toEqual(["Parent", "Child", "Other"]);

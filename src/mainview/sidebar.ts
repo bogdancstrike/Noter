@@ -60,8 +60,10 @@ import {
   visiblePages,
 } from "../shared/pagetree";
 import { plainText } from "../shared/richtext";
+import { freshName, newPagePlace, pageRoots, placeLabel, type NewPlace } from "../shared/treemoves";
+import { cutPages, isCutPage, pagesCut, pastePages } from "./explorercut";
 import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
-import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, type MenuEntry } from "./dom";
+import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
 import { openRowMenu } from "./rowmenu";
 import { activeNote, clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
@@ -143,6 +145,75 @@ export function focusNewPage(named = true): void {
 }
 
 /* ------------------------------------------------------------------ *
+ * Where new pages go (task 161, shared/treemoves.ts)
+ *
+ * Every "New" takes a `parentId`: a page's id puts the new page inside
+ * that page; `TOP_LEVEL` at the note's top level; null "here" — inside
+ * the open page when it is a directory, else beside the open page.
+ * ------------------------------------------------------------------ */
+
+/** The `parentId` that means the note's top level. */
+export const TOP_LEVEL = ":top";
+
+/** Where a new page goes for a `parentId` (see above). */
+export function newPlaceFor(parentId: string | null): NewPlace {
+  if (parentId === TOP_LEVEL) return newPagePlace(state.doc.pages, state.pageId, "root");
+  if (parentId) return { parentId, afterId: null, inside: state.doc.pages.find((page) => page.id === parentId) ?? null };
+  return newPagePlace(state.doc.pages, state.pageId, "here");
+}
+
+/** What `pages.insert` takes for a `parentId`. */
+export function whereFor(parentId: string | null): { parentId?: string | null; afterId?: string | null } {
+  const place = newPlaceFor(parentId);
+  return place.parentId ? { parentId: place.parentId } : place.afterId ? { afterId: place.afterId } : {};
+}
+
+/** "in “Payments”" or "at the top level": where a new page for `parentId` lands, for titles and tooltips. */
+export function newPlaceLabel(parentId: string | null): string {
+  return placeLabel(newPlaceFor(parentId));
+}
+
+/**
+ * Puts the title of a page's row (once drawn) into rename mode, the row
+ * scrolled into view: what a page made by a quick "New" button gets, so
+ * its name is typed at once.
+ */
+export function renamePageRowWhenDrawn(pageId: string): void {
+  let frames = 0;
+  const step = () => {
+    frames += 1;
+    const title = document.querySelector<HTMLElement>(`#tree-${CSS.escape(pageId)} .tree__title`);
+    const page = state.doc.pages.find((entry) => entry.id === pageId);
+    if (!page || frames > 60) return;
+    if (!title?.isConnected) {
+      requestAnimationFrame(step);
+      return;
+    }
+    title.closest<HTMLElement>(".tree__row")?.scrollIntoView({ block: "nearest" });
+    inlineRename(title, page.title, (name) => void renamePageWithLinks(pageId, name));
+  };
+  requestAnimationFrame(step);
+}
+
+/**
+ * A page or a directory made at once (no dialog) where `parentId` says,
+ * named "New page" / "New directory" (or "… 2"), opened, and its row in
+ * rename mode: type the name, Enter. The explorer's quick buttons.
+ */
+export function quickNew(kind: "page" | "directory", parentId: string | null = null): void {
+  const titles = state.doc.pages.map((page) => page.title);
+  const page =
+    kind === "directory"
+      ? newFolder(freshName("New directory", titles), folderKinds(state.doc.pages)[0] ?? "Folder")
+      : newPage(freshName("New page", titles));
+  closeSettings();
+  closeDocs();
+  closeGraph();
+  pages.insert([page], whereFor(parentId));
+  renamePageRowWhenDrawn(page.id);
+}
+
+/* ------------------------------------------------------------------ *
  * Dialogs: new page, new directory, rename
  * ------------------------------------------------------------------ */
 
@@ -151,10 +222,9 @@ export function focusNewPage(named = true): void {
  * the pages go inside that page; otherwise beside the page in front.
  */
 export function newPageDialog(parentId: string | null = null): void {
-  const parent = parentId ? state.doc.pages.find((page) => page.id === parentId) : null;
   templateGallery({
     mode: "page",
-    title: parent ? `New page in ${parent.title || "Untitled"}` : "New page",
+    title: `New page ${newPlaceLabel(parentId)}`,
     defaultName: "",
     onChoose: async (choice, name) => {
       const made = await pagesFor(choice, state.doc);
@@ -162,7 +232,7 @@ export function newPageDialog(parentId: string | null = null): void {
       const run = made.pages.length ? made.pages : [newPage()];
       if (name) run[0]!.title = name;
       else if (choice.kind === "builtin" && choice.template.id === "blank") run[0]!.title = `Page ${state.doc.pages.length + 1}`;
-      pages.insert(run, parentId ? { parentId } : { afterId: state.pageId });
+      pages.insert(run, whereFor(parentId));
       focusNewPage(!!name);
     },
   });
@@ -175,8 +245,7 @@ export function newPageDialog(parentId: string | null = null): void {
  */
 export function newFolderDialog(parentId: string | null = null, kind = ""): void {
   const kinds = folderKinds(state.doc.pages);
-  const parent = parentId ? state.doc.pages.find((page) => page.id === parentId) : null;
-  modal(parent ? `New directory in ${parent.title || "Untitled"}` : "New directory", (close) => {
+  modal(`New directory ${newPlaceLabel(parentId)}`, (close) => {
     const name = h("input", { type: "text", placeholder: "e.g. Payments", "aria-label": "Name" }) as HTMLInputElement;
     const kindInput = h("input", {
       type: "text",
@@ -201,7 +270,7 @@ export function newFolderDialog(parentId: string | null = null, kind = ""): void
     const accept = () => {
       const title = name.value.trim() || `New ${kindInput.value.trim() || "directory"}`;
       close();
-      pages.addFolder(title, kindInput.value.trim() || "Folder", parentId);
+      pages.insert([newFolder(title, kindInput.value.trim() || "Folder")], whereFor(parentId));
       focusNewPage(!!name.value.trim());
     };
     for (const input of [name, kindInput]) {
@@ -316,9 +385,8 @@ export function addMenu(anchor: HTMLElement | { x: number; y: number }, parentId
 
 /** The entries of the "+" menu: the kinds of page, quick templates, and More. */
 export function addMenuEntries(parentId: string | null = null): MenuEntry[] {
-  const where = parentId ? { parentId } : { afterId: state.pageId };
   return [
-    { group: parentId ? "New inside" : "New" },
+    { group: parentId && parentId !== TOP_LEVEL ? "New inside" : `New ${newPlaceLabel(parentId)}` },
     ...kindEntries(parentId, true),
     { group: "From a template" },
     ...quickCreateEntries(parentId),
@@ -404,7 +472,7 @@ export async function quickCreate(templateId: string, parentId: string | null): 
   const custom = saved.find((info) => info.overrides === templateId);
   const made = await pagesFor(custom ? { kind: "saved", info: custom, base: template } : { kind: "builtin", template }, state.doc);
   if (!made?.pages.length) return;
-  pages.insert(made.pages, parentId ? { parentId } : { afterId: state.pageId });
+  pages.insert(made.pages, whereFor(parentId));
   focusNewPage();
 }
 
@@ -442,7 +510,7 @@ export function quickCreateEntries(parentId: string | null): MenuEntry[] {
 
 /** The kinds of page the "+" menu and "New inside ›" offer: page, drawing, diagram, directory. */
 export function kindEntries(parentId: string | null, withPreviews: boolean): MenuEntry[] {
-  const where = parentId ? { parentId } : { afterId: state.pageId };
+  const where = whereFor(parentId);
   const preview = (title: string, lines: string[]) => (withPreviews ? kindPreview(title, lines) : undefined);
   return [
     {
@@ -492,7 +560,7 @@ export function kindEntries(parentId: string | null, withPreviews: boolean): Men
       keywords: "graph map network links tags tree mindmap",
       preview: preview("Graph", ["A page holding a map of the note's pages and their links.", "Choose the pages and the layout: links, tags, trees."]),
       run: () => nameThen("Graph", "Graph", (title) => {
-        pages.insert([newGraphPage(title, parentId ? subtree(state.doc.pages, parentId).slice(1).map((page) => page.id) : null)], where);
+        pages.insert([newGraphPage(title, parentId && parentId !== TOP_LEVEL ? subtree(state.doc.pages, parentId).slice(1).map((page) => page.id) : null)], where);
       }),
     },
     {
@@ -593,33 +661,43 @@ export function exportHook(ids: string[]): void {
   exportPages(ids);
 }
 
-/** Moves the picked pages into a directory (or to the top level), each with what is inside it. */
+/**
+ * "Move to…": the picked pages (each with what is inside it) into any
+ * directory or page of the note, or to its top level, picked from a
+ * searchable list; one undo step. What cannot take them (a page inside
+ * one of them) is not offered.
+ */
 export async function moveSelectionInto(ids: string[]): Promise<void> {
-  const inside = new Set(ids.flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id)));
-  const targets = state.doc.pages.filter((page) => isFolder(page) && !inside.has(page.id));
+  const roots = pageRoots(state.doc.pages, ids);
+  if (!roots.length) return;
+  const inside = new Set(roots.flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id)));
+  // Directories first: where pages usually go; then the other pages, in the tree's order.
+  const targets = state.doc.pages.filter((page) => !inside.has(page.id));
+  const ordered = [...targets.filter(isFolder), ...targets.filter((page) => !isFolder(page))];
+  const what = roots.length === 1 ? `“${state.doc.pages.find((page) => page.id === roots[0])?.title || "Untitled"}”` : plural(roots.length);
   const chosen = await quickPick(
-    `Move ${plural(ids.length)} into`,
+    `Move ${what} to`,
     [
-      { value: "", label: "The top level", icon: "lucide:arrow-up" },
-      ...targets.map((page) => ({
+      { value: "", label: "The top level", hint: `Of ${state.doc.title || "this note"}`, icon: "lucide:arrow-up-to-line" },
+      ...ordered.map((page) => ({
         value: page.id,
         label: page.title || "Untitled",
-        hint: ancestors(state.doc.pages, page.id).map((entry) => entry.title).join(" › "),
-        category: page.folderKind,
-        icon: "lucide:folder",
+        hint: ancestors(state.doc.pages, page.id).map((entry) => entry.title || "Untitled").join(" › ") || "At the top level",
+        category: isFolder(page) ? page.folderKind : "Page",
+        icon: isFolder(page) ? "lucide:folder" : "lucide:file-text",
       })),
     ],
-    { placeholder: "Move into which directory?" },
+    { placeholder: "Move to which directory or page? Type to search" },
   );
   if (chosen === null) return;
-  for (const id of ids) {
-    if (chosen) pages.place(id, chosen, "inside");
-    else {
-      const top = state.doc.pages.filter((page) => (page.level ?? 0) === 0).at(-1);
-      if (top && top.id !== id) pages.place(id, top.id, "after");
-    }
+  const refused = pages.placeMany(roots, chosen || null, "inside");
+  if (refused) {
+    toast(refused, "error");
+    return;
   }
   clearSelection("pages");
+  const where = chosen ? `into “${state.doc.pages.find((page) => page.id === chosen)?.title || "Untitled"}”` : "to the top level";
+  toast(`Moved ${what} ${where} · Ctrl Z undoes it`, "ok");
 }
 
 // Every change to the selection, wherever it was made (a row, the palette, an action), redraws the explorer's marks and bar.
@@ -645,8 +723,19 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
       icon: ic("lucide:plus"),
       submenu: () => [...kindEntries(page.id, false), { separator: true }, ...quickCreateEntries(page.id)],
     },
+    { label: "Move to…", icon: ic("lucide:move"), hint: "A directory, a page or the top level", run: () => void moveSelectionInto([page.id]) },
   ];
   const move: MenuEntry[] = [
+    { label: "Cut", icon: ic("lucide:scissors"), shortcut: "Ctrl X", hint: "Then Paste here where it goes", run: () => cutPages([page.id]) },
+    {
+      label: "Paste here",
+      icon: ic("lucide:clipboard-paste"),
+      shortcut: "Ctrl V",
+      hint: folder ? "Inside it" : "After it",
+      disabled: !pagesCut(),
+      run: () => void pastePages(page.id),
+    },
+    { separator: true },
     { label: "Up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
     { label: "Down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
     { label: "Into the page above", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
@@ -681,7 +770,7 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
   return platformMenu([pageRef(page.id)], "pages", {
     own,
     // The page's own Duplicate and "Export this page and its sub-pages…" stand for the shared ones.
-    exclude: ["core.duplicate", ...(extra.some((entry) => entry.run) ? ["core.export"] : [])],
+    exclude: ["core.duplicate", "core.move-pages", ...(extra.some((entry) => entry.run) ? ["core.export"] : [])],
     compact: { move, export: extra.filter((entry) => !entry.group), more },
     danger: [
       {
@@ -834,6 +923,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: numbe
         // Rows between a parent of the open page and the open page carry its guide.
         state.pageId === page.id || inOpenBranch(page.id) ? "is-path-child" : "",
         picked(page.id) ? "is-selected" : "",
+        isCutPage(page.id) ? "is-cut" : "",
         folder ? "tree__row--dir" : "",
       ].join(" "),
       role: "treeitem",
@@ -898,7 +988,10 @@ function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: numbe
     parent && folded ? h("span.tree__count", { text: String(descendantCount(list, page.id)), title: "Pages inside" }) : null,
     h("span.tree__acts", {}, add, more),
   );
-  row.addEventListener("dragstart", (event) => startDrag(event as DragEvent, { type: "page", pageId: page.id }, row));
+  // Dragging one of several picked pages moves them all (each with what is inside it).
+  row.addEventListener("dragstart", (event) =>
+    startDrag(event as DragEvent, { type: "page", pageId: page.id, ...(picked(page.id) && selectedPageIds().length > 1 ? { pageIds: selectedRoots() } : {}) }, row),
+  );
   row.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1010,7 +1103,7 @@ export function pageTree(baseLevel = 1): HTMLElement {
     if ((event.target as HTMLElement).closest(".tree__row, .outline")) return;
     event.preventDefault();
     event.stopPropagation();
-    addMenu({ x: event.clientX, y: event.clientY });
+    addMenu({ x: event.clientX, y: event.clientY }, TOP_LEVEL);
   });
   return tree;
 }
@@ -1078,6 +1171,16 @@ export function pageRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
     case "Escape":
       if (!selection().length && !selectModeOn()) return false;
       clearSelection("pages");
+      break;
+    case "x":
+    case "X":
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
+      cutPages(selectedPageIds().length > 1 && picked(page.id) ? selectedRoots() : [page.id]);
+      break;
+    case "v":
+    case "V":
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !pagesCut()) return false;
+      pastePages(page.id);
       break;
     case "a":
     case "A":

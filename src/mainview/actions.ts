@@ -394,8 +394,8 @@ export function coreActions(ops: CoreOps): Action[] {
       group: "organise",
       icon: "lucide:move",
       primary: 3,
-      title: "Move into…",
-      hint: "A directory of this note, or the top level",
+      title: "Move to…",
+      hint: "A directory or page of this note, or its top level",
       keywords: "directory folder",
       appliesTo: pagesOnly,
       run: (ctx) => ops.movePagesInto(roots(ctx)),
@@ -405,8 +405,8 @@ export function coreActions(ops: CoreOps): Action[] {
       group: "organise",
       icon: "lucide:move",
       primary: 3,
-      title: "Move into…",
-      hint: "A folder of the vault",
+      title: "Move to…",
+      hint: "A folder of the vault, or its top folder",
       keywords: "directory folder",
       appliesTo: filesOnly,
       run: (ctx) => ops.moveFilesInto(split(ctx).paths),
@@ -551,7 +551,7 @@ export function leadSlot(action: Pick<Action, "id" | "group">): LeadSlot | null 
 export interface MenuPlan {
   /** Open, Open to the side, Open linked page, Show in graph, Copy link, in that order: the top of the menu. */
   lead: Action[];
-  /** The other shared actions with a selection-bar rank (Knowledge graph from these, Export…, Move into…), inline. */
+  /** The other shared actions with a selection-bar rank (Knowledge graph from these, Export…, Move to…), inline. */
   inline: Action[];
   /** The rest of the shared actions, in a "More actions" submenu. */
   more: Action[];

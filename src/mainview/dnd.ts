@@ -16,7 +16,8 @@ import {
   type Clip,
 } from "../shared/clip";
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
-import { levelOf, placePage } from "../shared/pagetree";
+import { levelOf } from "../shared/pagetree";
+import { pageDropRefusal } from "../shared/treemoves";
 import type { Block, DocPage, TableBlock } from "../shared/types";
 import { h, toast } from "./dom";
 import { blockRange, currentPage, dropEmptyTable, edit, pages, paint, state, tablePick } from "./state";
@@ -52,7 +53,8 @@ export type DragPayload =
   | { type: "block"; blockId: string; blockIds?: string[] }
   | { type: "rows"; blockId: string; from: number; to: number }
   | { type: "columns"; blockId: string; from: number; to: number }
-  | { type: "page"; pageId: string };
+  /** A page by its row; `pageIds` when it is one of several picked (each moves with what is inside it). */
+  | { type: "page"; pageId: string; pageIds?: string[] };
 
 type DropTarget =
   | { kind: "blocks"; at: number }
@@ -60,13 +62,19 @@ type DropTarget =
   | { kind: "list"; blockId: string; at: number }
   | { kind: "pages"; at: number }
   | { kind: "tree"; pageId: string; placement: "before" | "after" | "inside" }
+  /** The note's own row: the note's top level, at its end. */
+  | { kind: "tree-root" }
   | { kind: "page"; pageId: string };
 
-const TREE_MARKS = ["page--drop", "drop-before", "drop-after", "drop-inside"];
+const TREE_MARKS = ["page--drop", "drop-before", "drop-after", "drop-inside", "drop-root"];
 
 function clearTreeMarks(): void {
-  sideHost?.querySelectorAll(".page--drop, .drop-before, .drop-after, .drop-inside").forEach((row) => row.classList.remove(...TREE_MARKS));
+  sideHost?.querySelectorAll(".page--drop, .drop-before, .drop-after, .drop-inside, .drop-root").forEach((row) => row.classList.remove(...TREE_MARKS));
+  sideHost?.querySelectorAll("[data-drop]").forEach((row) => row.removeAttribute("data-drop"));
 }
+
+/** Why the last place aimed at refused the dragged pages: said in a toast if they are let go there. */
+let refusal = "";
 
 /* ------------------------------------------------------------------ *
  * The tree's drop marker: one element that glides to where the page
@@ -111,14 +119,14 @@ const titleOf = (pageId: string) => state.doc.pages.find((page) => page.id === p
  */
 function redrawTreeMarks(): void {
   if (!payload || payload.type !== "page") return;
-  document.getElementById(`tree-${payload.pageId}`)?.classList.add("is-dragged");
+  for (const id of payload.pageIds ?? [payload.pageId]) document.getElementById(`tree-${id}`)?.classList.add("is-dragged");
   if (target?.kind !== "tree") return;
   const row = sideHost?.querySelector<HTMLElement>(`.page[data-page="${CSS.escape(target.pageId)}"]`);
   if (row) showTreeMarker(row, target.placement, true);
 }
 
 /** Draws the marker for dropping on `row` with `placement`. */
-function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "inside", ok: boolean): void {
+function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "inside", ok: boolean, why = ""): void {
   const tree = row.closest<HTMLElement>(".tree");
   if (!tree) return;
   const el = treeMarker(tree);
@@ -151,9 +159,12 @@ function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "insid
     el.style.left = `${indent}px`;
   }
   const title = titleOf(pageId);
+  const many = payload?.type === "page" && (payload.pageIds?.length ?? 0) > 1 ? `${payload.pageIds!.length} pages ` : "";
   markerLabel!.textContent = !ok
-    ? "Can't go here"
-    : placement === "inside"
+    ? `Can't go here${why ? ` — ${why}` : ""}`
+    : many
+      ? `${many}${placement === "inside" ? "into" : placement} “${title}”`
+      : placement === "inside"
       ? `Into “${title}”`
       : placement === "before"
         ? `Before “${title}”`
@@ -235,6 +246,7 @@ export function dragging(): DragPayload | null {
 function finish(): void {
   payload = null;
   target = null;
+  refusal = "";
   line?.remove();
   line = null;
   clearTreeMarks();
@@ -389,43 +401,67 @@ function sideTarget(event: DragEvent): DropTarget | null {
   if (!rows.length || !payload) return null;
   if (payload.type === "page") {
     // In the tree: the top quarter of a row puts the page before it, the
-    // bottom quarter after it, the middle inside it. Below the last row:
-    // after the last top-level page.
+    // bottom quarter after it, the middle inside it. On the note's own
+    // row, or below the last row: the note's top level, at its end.
     showLine(null);
-    document.getElementById(`tree-${payload.pageId}`)?.classList.add("is-dragged");
+    refusal = "";
+    const moving = payload.pageIds?.length ? payload.pageIds : [payload.pageId];
+    for (const id of moving) document.getElementById(`tree-${id}`)?.classList.add("is-dragged");
+    const why = (pageId: string, placement: "before" | "after" | "inside") => pageDropRefusal(state.doc.pages, moving, { targetId: pageId, placement }) ?? "";
+    const toTop = (on: HTMLElement | null = frontNoteRow()): DropTarget => {
+      hideTreeMarker();
+      const note = on;
+      if (note) {
+        note.classList.add("drop-root");
+        note.dataset.drop = moving.length > 1 ? `${moving.length} pages to the top level` : "To the top level";
+      }
+      return { kind: "tree-root" };
+    };
+    // The note's row (in Open notes, or in the vault): the top level.
+    const noteRow = under?.closest?.<HTMLElement>(".vault__row");
+    if (noteRow) {
+      if (noteRow.classList.contains("vault__row--on")) return toTop(noteRow);
+      // Another note or a folder: pages stay in their note.
+      hideTreeMarker();
+      refusal = "Pages move within their note: drop on its row for the top level, or use Copy page and Paste in the other note";
+      return null;
+    }
     const row = under?.closest?.<HTMLElement>(".page[data-page]") ?? null;
-    const fits = (pageId: string, placement: "before" | "after" | "inside") =>
-      placePage(state.doc.pages, payload!.type === "page" ? payload!.pageId : "", pageId, placement) !== state.doc.pages;
     if (!row) {
-      // The last top-level page (its own level, not the row's aria-level, which counts the explorer's rows above it).
+      // Below the last row: after the last top-level page (the top level, at its end).
       const topLevel = new Set(state.doc.pages.filter((page) => levelOf(page) === 0).map((page) => page.id));
       const last = [...rows].reverse().find((entry) => topLevel.has(entry.dataset.page!)) ?? rows.at(-1)!;
       const bottom = rows.at(-1)!.getBoundingClientRect().bottom;
-      if (event.clientY < bottom) {
+      if (event.clientY < bottom || under?.closest?.(".explorer__group")) {
         hideTreeMarker();
         return null;
       }
-      const ok = fits(last.dataset.page!, "after");
-      showTreeMarker(last, "after", ok);
-      return ok ? { kind: "tree", pageId: last.dataset.page!, placement: "after" } : null;
+      showTreeMarker(last, "after", true);
+      return { kind: "tree-root" };
     }
-    if (row.dataset.page === payload.pageId) {
+    if (row.dataset.page === payload.pageId && moving.length === 1) {
       hideTreeMarker();
       return null;
     }
     const box = row.getBoundingClientRect();
     const y = (event.clientY - box.top) / box.height;
     const placement = y < 0.28 ? "before" : y > 0.72 ? "after" : "inside";
-    const ok = fits(row.dataset.page!, placement);
-    showTreeMarker(row, placement, ok);
-    if (!ok && event.dataTransfer) event.dataTransfer.dropEffect = "none";
-    return ok ? { kind: "tree", pageId: row.dataset.page!, placement } : null;
+    const refused = why(row.dataset.page!, placement);
+    showTreeMarker(row, placement, !refused, refused);
+    // The marker says why; the pointer shows no drop there.
+    if (refused && event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    return refused ? null : { kind: "tree", pageId: row.dataset.page!, placement };
   }
   showLine(null);
   const row = under?.closest?.<HTMLElement>(".page[data-page]");
   if (!row) return null;
   row.classList.add("page--drop");
   return { kind: "page", pageId: row.dataset.page! };
+}
+
+/** The row of the note in front in the explorer (Open notes, or its file in the vault): a drop on it is its top level. */
+function frontNoteRow(): HTMLElement | null {
+  return sideHost?.querySelector<HTMLElement>(".vault__row--on") ?? null;
 }
 
 function autoScroll(event: DragEvent): void {
@@ -446,8 +482,12 @@ function drop(event: DragEvent): void {
   const what = payload;
   const where = target;
   const copy = copying();
+  const why = refusal;
   finish();
-  if (!where) return;
+  if (!where) {
+    if (why && what.type === "page") toast(why, "error");
+    return;
+  }
   try {
     land(what, where, copy);
   } catch (error) {
@@ -473,7 +513,7 @@ function land(what: DragPayload, where: DropTarget, copy: boolean): void {
   const page = currentPage();
 
   if (what.type === "page") {
-    landPage(what.pageId, where, copy);
+    landPage(what.pageId, where, copy, what.pageIds);
     return;
   }
 
@@ -623,9 +663,25 @@ function landRows(
 }
 
 /** A page: reordered among the pages, or poured into the one in front. */
-function landPage(pageId: string, where: DropTarget, copy: boolean): void {
+function landPage(pageId: string, where: DropTarget, copy: boolean, pageIds?: string[]): void {
   const source = state.doc.pages.find((entry) => entry.id === pageId);
   if (!source) return;
+
+  if (where.kind === "tree-root" || (where.kind === "tree" && (pageIds?.length ?? 0) > 1)) {
+    const targetId = where.kind === "tree" ? where.pageId : null;
+    const placement = where.kind === "tree" ? where.placement : "after";
+    let ids = pageIds?.length ? pageIds : [pageId];
+    if (copy) {
+      // Ctrl-drag: copies of the branches go there; the originals stay.
+      ids = ids.map((id) => {
+        pages.duplicate(id);
+        return state.pageId;
+      });
+    }
+    const refused = pages.placeMany(ids, targetId, placement);
+    if (refused) toast(refused, "error");
+    return;
+  }
 
   if (where.kind === "tree") {
     if (copy) {

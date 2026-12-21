@@ -280,7 +280,7 @@ describe("the core actions over the app", () => {
     expect(selection()).toEqual([]);
   });
 
-  test("Move into… asks where the pages go; for files, where they go in the vault", async () => {
+  test("Move to… asks where the pages go; for files, where they go in the vault", async () => {
     const [one, two] = await note(makePage("One"), makePage("Two"));
     expect(runAction("core.move-pages", ctx([pageRef(one!.id)]))).toBe(true);
     // The quick pick: the first choice is the top level, after the last top page.

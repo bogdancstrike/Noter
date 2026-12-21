@@ -73,7 +73,7 @@ export interface MenuParts {
    * A short menu (the explorer's page rows, docs/UX-AUDIT.md U15): past
    * the lead verbs and `own`, the shared actions go one level down, by
    * group, with the feature's rarer entries: "Move and copy ›" (organise:
-   * Move into…, with `move`), "Export ›" (share: Export…, with
+   * Move to…, with `move`), "Export ›" (share: Export…, with
    * `export`) and "More ›" (graphs, find, plugins, with `more`).
    */
   compact?: { move?: MenuEntry[]; export?: MenuEntry[]; more?: MenuEntry[] };
@@ -98,7 +98,7 @@ function tidy(entries: MenuEntry[]): MenuEntry[] {
  *      Show in graph, Copy link (a feature's own version of one, `verbs`,
  *      takes its place);
  *   2. the other shared actions that rank in the selection bar
- *      (Knowledge graph from these, Export…, Move into…), then "More
+ *      (Knowledge graph from these, Export…, Move to…), then "More
  *      actions ›" with the rest;
  *   3. the feature's own entries;
  *   4. Delete: the feature's own (`danger`), else the shared one.

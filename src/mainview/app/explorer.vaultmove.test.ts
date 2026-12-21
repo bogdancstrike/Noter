@@ -1,7 +1,7 @@
 /**
  * The explorer's vault part (vaultview.ts), in the booted app: moving
  * files and folders by drag and drop, picking several rows (Ctrl and
- * Shift click), their shared menu, "Move into…" and Delete.
+ * Shift click), their shared menu, "Move to…" and Delete.
  */
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
@@ -177,7 +177,7 @@ describe("picking several", () => {
     expect(picked).toContain(p("three.md"));
   });
 
-  test("right-click on a picked row offers the menu for all of them; Move into… moves them", async () => {
+  test("right-click on a picked row offers the menu for all of them; Move to… moves them", async () => {
     clearSelection("files");
     await settle();
     click(fileRow(p("two.md"))!, { ctrlKey: true });
@@ -185,12 +185,12 @@ describe("picking several", () => {
     click(fileRow(p("three.md"))!, { ctrlKey: true });
     await settle();
     contextMenu(fileRow(p("three.md"))!);
-    await waitMenuItem("Move into…");
+    await waitMenuItem("Move to…");
     expect(menuLabels().some((l) => /Delete/.test(l))).toBe(true);
-    chooseMenu("Move into…");
+    chooseMenu("Move to…");
     await pickQuick("A");
     await until(() => existsSync(p("A/two.md")) && existsSync(p("A/three.md")), 3000, "both moved");
-    await until(() => toasts().some((t) => t === "Moved 2 items to A"), 2000, "toast");
+    await until(() => toasts().some((t) => t.startsWith("Moved 2 items to A")), 2000, "toast");
     expect(selection()).toHaveLength(0);
   });
 
@@ -211,19 +211,20 @@ describe("picking several", () => {
     const { over } = drag(fileRow(p("A/two.md"))!, fileRow(p("B"))!);
     expect(over.defaultPrevented).toBe(true);
     await until(() => existsSync(p("B/two.md")) && existsSync(p("B/three.md")), 3000, "moved into B");
-    await until(() => toasts().includes("Moved 2 items to B"), 2000, "toast");
+    await until(() => toasts().some((t) => t.startsWith("Moved 2 items to B")), 2000, "toast");
   });
 
-  test("Move into… where nothing can go says so", async () => {
+  test("Move to… where nothing can go says so", async () => {
     backend.on("vaultMove", () => ({ path: null, message: "no" }));
     const done = movePathsInto([p("four.md")]);
     await pickQuick("B");
     await done;
-    await until(() => toasts().includes("Nothing could be moved there"), 2000, "toast");
+    // The disk's own words say why.
+    await until(() => toasts().includes("no"), 2000, "toast");
     // Dismissing the pick moves nothing.
     const none = movePathsInto([p("four.md"), p("B")]);
     const input = await until(() => document.querySelector<HTMLInputElement>(".cmdp__input"), 2000, "quick pick");
-    expect(input.getAttribute("aria-label")).toBe("Move 2 items into");
+    expect(input.getAttribute("aria-label")).toBe("Move 2 items to");
     key("Escape", {}, input);
     await none;
     expect(backend.callsTo("vaultMove")).toHaveLength(1);

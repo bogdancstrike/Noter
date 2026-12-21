@@ -93,7 +93,7 @@ describe("the tree", () => {
     // The Open notes heading carries a fold arrow and a count beside its name.
     const groups = $$(".explorer__group", explorer()).map((el) => {
       const count = el.querySelector(".explorer__count");
-      return count ? el.textContent!.slice(0, -count.textContent!.length) : el.textContent;
+      return count ? el.textContent!.slice(0, -count.textContent!.length) : el.textContent!.trim();
     });
     expect(groups).toEqual(["Open notes", "Noter"]);
     const projects = fileRow(p("Projects"))!;
@@ -220,7 +220,7 @@ describe("listing states", () => {
     backend.on("listVault", () => ({ root: "/srv/Empty", exists: true, tree: [], truncated: false }));
     await refreshVault();
     expect($(".vault__tree").textContent).toContain("No notes here yet");
-    expect($(".vault__tree .explorer__group[title]").textContent).toBe("Empty");
+    expect($(".vault__tree .explorer__group[title]").textContent!.trim()).toBe("Empty");
 
     backend.on("listVault", () => ({
       root: "/srv/Big",
@@ -435,9 +435,10 @@ describe("menus", () => {
     await waitMenuItem("New folder");
     for (const label of ["New note", "New folder", "New from a template", "Rename", "Show in file manager", "More"]) expect(menuLabels()).toContain(label);
     chooseMenu("New folder");
-    const dialog = await until(topDialog, 2000, "name dialog");
-    expect(dialog.textContent).toContain("New folder in Archive");
-    const input = $("input", dialog) as HTMLInputElement;
+    // Made at once as "New folder", its row in rename mode (task 161).
+    const input = (await until(() => document.querySelector("#sidebar input.inline-rename"), 3000, "the rename field in the new row")) as HTMLInputElement;
+    expect(existsSync(p("Archive/New folder"))).toBe(true);
+    expect(input.value).toBe("New folder");
     input.value = "Sub";
     key("Enter", {}, input);
     await until(() => fileRow(p("Archive/Sub")), 3000, "new folder row");
@@ -549,14 +550,14 @@ describe("menus", () => {
     await waitMenuItem("New note file");
     expect(menuLabels()).toContain("Page");
     expect(menuLabels()).toContain("New folder");
-    expect($$(".pop .pop__group, .pop [class*=group]").some((el) => el.textContent === "In Noter")).toBe(true);
+    expect($$(".pop .pop__group, .pop [class*=group]").some((el) => /^In (Noter|Archive)$/.test(el.textContent ?? ""))).toBe(true);
+    backend.on("vaultCreate", () => ({ path: null, message: "No room" }));
     chooseMenu("New folder");
-    const dialog = await until(topDialog, 2000, "name dialog");
-    // Escape dismisses the dialog: nothing is made.
-    key("Escape", {}, $("input", dialog));
-    await settle();
+    // Made at once (no dialog): a refusal from the disk says why, and no rename field is left behind.
+    await until(() => toasts().includes("No room"), 2000, "error");
     expect(topDialog()).toBeNull();
-    expect(backend.callsTo("vaultCreate")).toHaveLength(0);
+    expect(document.querySelector("#sidebar input.inline-rename")).toBeNull();
+    expect(backend.callsTo("vaultCreate")).toHaveLength(1);
 
     click($('.vault__head button[aria-label="Add"]'));
     await waitMenuItem("New note file");
@@ -668,11 +669,11 @@ describe("files on disk", () => {
     click($('.vault__head button[aria-label="Add"]'));
     await waitMenuItem("New folder");
     chooseMenu("New folder");
-    const dialog = await until(topDialog, 2000, "name dialog");
-    ($("input", dialog) as HTMLInputElement).value = "Picked";
-    click(dialogButton("Create"));
+    const input = (await until(() => document.querySelector("#sidebar input.inline-rename"), 3000, "the rename field in the new row")) as HTMLInputElement;
+    input.value = "Picked";
+    key("Enter", {}, input);
     await until(() => existsSync(p("Archive/Picked")), 3000, "folder on disk");
-    await until(() => toasts().some((t) => t.includes("Created the folder")), 2000, "ok toast");
+    await until(() => toasts().some((t) => t.includes("Renamed to Picked")), 2000, "ok toast");
     expect(readdirSync(p("Archive"))).toContain("Picked");
   });
 });

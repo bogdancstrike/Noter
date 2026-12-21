@@ -787,6 +787,33 @@ export function toast(message: string, kind: "info" | "ok" | "error" = "info"): 
   toastTimers.set(shown, setTimeout(() => shown.remove(), kind === "error" ? 7000 : 3600));
 }
 
+/**
+ * A toast with buttons ("Undo", "Keep both"), shown for `ms` (ten
+ * seconds unless given). A button runs its action and closes the toast.
+ */
+export function actionToast(message: string, kind: "info" | "ok" | "error", actions: { label: string; run: () => void }[], ms = 10000): HTMLElement | null {
+  const host = document.getElementById("toasts");
+  if (!host) return null;
+  const el = h(
+    "div.toast.toast--undo",
+    { class: kind === "info" ? "" : `toast--${kind}`, role: "status" },
+    h("span", { text: message }),
+    ...actions.map((action) =>
+      h("button.btn.btn--quiet.toast__action", {
+        type: "button",
+        text: action.label,
+        onClick: () => {
+          el.remove();
+          action.run();
+        },
+      }),
+    ),
+  );
+  host.appendChild(el);
+  setTimeout(() => el.remove(), ms);
+  return el;
+}
+
 export interface ModalOptions {
   /** Extra class on the dialog, e.g. "modal--wide". */
   className?: string;

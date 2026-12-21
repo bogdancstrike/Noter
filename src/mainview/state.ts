@@ -37,6 +37,7 @@ import {
   subtree,
   type PagePlacement,
 } from "../shared/pagetree";
+import { placePages } from "../shared/treemoves";
 import { fitCanvas, newId } from "../shared/diagram";
 import {
   clipBlocks,
@@ -677,6 +678,23 @@ export const pages = {
     }, "sidebar", "doc");
     if (placement === "inside") collapsedPages().delete(targetId);
     return true;
+  },
+
+  /**
+   * Moves several pages (each with what is under it) to one place, their
+   * order kept, as one undo step: next to or into a page, or (`targetId`
+   * null) to the end of the note's top level. Returns why it could not be
+   * done (a directory into its own pages, too deep), or null.
+   */
+  placeMany(ids: string[], targetId: string | null, placement: PagePlacement): string | null {
+    const result = placePages(state.doc.pages, ids, { targetId, placement });
+    if ("refused" in result) return result.refused;
+    if (result.pages === state.doc.pages) return null;
+    edit((doc) => {
+      doc.pages = result.pages;
+    }, "sidebar", "doc");
+    if (targetId && placement === "inside") collapsedPages().delete(targetId);
+    return null;
   },
 
   /** Shows or hides what is under a page in the sidebar. View state: no undo, not saved. */

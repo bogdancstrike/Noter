@@ -217,20 +217,20 @@ describe("picking pages", () => {
     expect(state.pageId).toBe(beta.id);
   });
 
-  test("right-click on a picked row: the menu for all of them; Move into… a directory", async () => {
+  test("right-click on a picked row: the menu for all of them; Move to… a directory", async () => {
     click(pageRow(notes.id)!, { ctrlKey: true });
     click(pageRow(misc.id)!, { ctrlKey: true });
     await settle();
     contextMenu(pageRow(misc.id)!);
-    await waitMenuItem("Move into…");
-    chooseMenu("Move into…");
+    await waitMenuItem("Move to…");
+    chooseMenu("Move to…");
     await pickQuick("Projects");
     await until(() => ancestors(state.doc.pages, misc.id)[0]?.id === projects.id, 2000, "moved inside");
     expect(ancestors(state.doc.pages, notes.id)[0]?.id).toBe(projects.id);
     expect(selection()).toHaveLength(0);
   });
 
-  test("Move into… the top level, and dismissed", async () => {
+  test("Move to… the top level, and dismissed", async () => {
     const done = moveSelectionInto([alpha.id]);
     await pickQuick("The top level");
     await done;
@@ -534,7 +534,7 @@ describe("adding pages", () => {
     expect(menuLabels()).toContain("Directory");
     chooseMenu("Page");
     const dialog = await until(topDialog, 2000, "gallery");
-    expect(dialog.textContent).toContain("New page in Projects");
+    expect(dialog.textContent).toContain("New page in “Projects”");
     ($(".tg__name", dialog) as HTMLInputElement).value = "Gamma";
     click(dialogButton("Create page"));
     await until(() => titles().includes("Gamma"), 2000, "added");
@@ -577,7 +577,7 @@ describe("adding pages", () => {
     await waitMenuItem("Directory");
     chooseMenu("Directory");
     const dialog = await until(topDialog, 2000, "directory dialog");
-    expect(dialog.textContent).toContain("New directory in Notes");
+    expect(dialog.textContent).toContain("New directory in “Notes”");
     const [, kind] = $$("input", dialog) as HTMLInputElement[];
     kind!.value = "Epic";
     click(dialogButton("Create directory"));
@@ -697,7 +697,7 @@ describe("adding pages", () => {
     await waitMenuItem("All templates…");
     chooseMenu("All templates…");
     const dialog = await until(topDialog, 2000, "gallery");
-    expect(dialog.textContent).toContain("New page in Notes");
+    expect(dialog.textContent).toContain("New page in “Notes”");
   });
 
   test("right-click on the empty part of the pages offers what can be added", async () => {

@@ -46,7 +46,14 @@ export const pagesChapter: DocChapter = {
 | **More › Project plan** | A landscape page with a new Gantt plan. |
 | **More › Daily note** | Today's page under *Journal*. |
 
-Each asks for a name first (Enter accepts). A new page goes after the page in front; to put it *inside* a page, use the **+** on that page's row, or **New inside** in its right-click menu. See [Page types](doc:page-types/overview) for what each kind is.`,
+Each asks for a name first (Enter accepts). Where it goes is said at the top of the menu ("New in “Payments”", "New at the top level"): inside the open page when it is a directory, otherwise beside the open page. To put it *inside* another page, use the **+** on that page's row, or **New inside** in its right-click menu. See [Page types](doc:page-types/overview) for what each kind is.
+
+**In one click, named in place:**
+
+- The note's own row (the note in front, at the head of its pages) has **New page at the top level** and **New directory at the top level**: the new row appears at the note's top level, open, with its name selected — type the name, Enter.
+- The explorer's header has **New directory** (inside the open directory, else beside the open page; its tooltip says where).
+- Right-click the empty part of the tree: the same "what to add" menu, at the top level.
+- The command palette: **New page at the top level**, **New directory at the top level**.`,
     },
     {
       id: "quick-create",
@@ -58,12 +65,18 @@ The common templates (ADR, HLD, LLD, test case, meeting notes, runbook) are one 
     {
       id: "moving",
       title: "Moving pages",
-      body: `**Drag and drop** a page in the tree. A marker shows where it will land: a line *before* or *after* a page (at that page's depth), or an outline around a page to drop it *inside*. A page always moves with the pages inside it. Hold \`Ctrl\` while dropping to copy instead of move.
+      body: `**Drag and drop** a page in the tree. A marker shows where it will land: a line *before* or *after* a page (at that page's depth), or an outline around a page to drop it *inside*; held over a folded directory, it opens. A page always moves with the pages inside it. Hold \`Ctrl\` while dropping to copy instead of move.
+
+- **To the top level:** drop it on the **note's own row** (it says *To the top level*), or below the last row.
+- **Several at once:** drag one of the picked pages (\`Ctrl\`-click to pick) and they all go, in their order.
+- **Where it can't go** — a directory into one of its own pages, or deeper than seven levels — the marker turns red and says why, and the drop does nothing.
+- \`Esc\` while dragging calls the drag off.
 
 Other ways:
 
-- The page menu's **Move ›** submenu: Up, Down, Into the page above, Out one level (also \`Alt Shift ↑ ↓ → ←\`).
-- **Move into…** (for one page or several selected pages) asks for the new parent, or *The top level*.
+- **Move to…** in the page menu (and for several selected pages): a list of every directory and page of the note, and *The top level* first; type to search.
+- **Cut and paste:** \`Ctrl X\` on a row (or **Move and copy › Cut**), then \`Ctrl V\` on another row (or **Paste here**): a directory takes the pages inside, a page takes them after it, the note's row takes them to the top level (**Paste at the top level** in its menu). The cut rows fade until the paste; \`Esc\` forgets the cut.
+- The page menu's **Move and copy ›** submenu: Up, Down, Into the page above, Out one level (also \`Alt Shift ↑ ↓ → ←\`).
 - **Copy page** and **Paste after it** in the page menu's **Copy and paste ›** submenu, which also works between notes in different tabs.
 - Drag a page from the tree onto the document area to show it in a [split pane](doc:split-view/splitting); hold \`Shift\` to drop its blocks between blocks of the page instead.
 
@@ -87,7 +100,7 @@ Every move is one undo step (\`Ctrl Z\`).`,
 
 Files and folders of the vault are picked the same way (\`Ctrl\`- and \`Shift\`-click), and one selection can hold pages and files together.
 
-While things are selected, a bar at the foot of the sidebar says what ("3 pages, 1 file selected") and offers the actions that fit: for pages **Knowledge graph from these**, **Create a graph from them**, **Export…** and **Delete…**; for files **Knowledge graph from these**, **Move into…** and **Delete…**; **More actions** has the rest (Move into… for pages, Show them in the graph view, Duplicate, Copy links, Clear the selection). Right-clicking a selected row gives the same menu, and so does the command palette's **Selection** group. \`Esc\` or the **×** ends the selection. Deleting files moves them to the Trash, after the same confirmation.`,
+While things are selected, a bar at the foot of the sidebar says what ("3 pages, 1 file selected") and offers the actions that fit: for pages **Knowledge graph from these**, **Create a graph from them**, **Export…** and **Delete…**; for files **Knowledge graph from these**, **Move to…** and **Delete…**; **More actions** has the rest (Move to… for pages, Show them in the graph view, Duplicate, Copy links, Clear the selection). Right-clicking a selected row gives the same menu, and so does the command palette's **Selection** group. \`Esc\` or the **×** ends the selection. Deleting files moves them to the Trash, after the same confirmation.`,
     },
     {
       id: "deleting",
@@ -103,7 +116,8 @@ A delete is one undo step: \`Ctrl Z\` brings the pages back, opens the page that
 
 - **New inside** (on a page) or **New … here** and **New from a template** (on a directory);
 - **Rename** (\`F2\`), **Duplicate** (with the pages inside);
-- **Move ›**: Up, Down, Into the page above, Out one level;
+- **Move to…**: any directory or page of the note, or its top level, from a list you can search;
+- **Move and copy ›**: Cut, Paste here, Up, Down, Into the page above, Out one level;
 - **Copy and paste ›**: Copy page, Paste after it;
 - **Export and import ›**: export the page and everything under it (Markdown folder, one Markdown file, a note of its own, PDF, Word), or import into it. See [A branch of the tree](doc:import-export/branch);
 - **More ›**: make it a directory or a plain page, its print role (body, front matter, cover), Landscape or Portrait, print or hide its title;
@@ -125,9 +139,16 @@ A delete is one undo step: \`Ctrl Z\` brings the pages back, opens the page that
       body: `The explorer shows the **vault folder**: \`~/Noter\` unless you choose another in [Settings › Files](doc:settings/files), for example an Obsidian vault. It lists folders, notes (\`.noter.html\`), Markdown files (\`.md\`) and canvases (\`.canvas\`).
 
 - Click a note to open it in a tab (or bring its tab to the front); the note in front is highlighted and unfolds into its pages. A Markdown file or a canvas opens as a new, untitled note: Noter never writes over a \`.md\` or \`.canvas\` file.
-- The header: **+** (New note file, New folder, besides the kinds of page) and **⋯** (Refresh, Reveal in file manager, Change vault folder).
-- Right-click a folder for New note, New folder, New from a template, Rename, Show in file manager, Copy the path; a file for Open, Rename, Show in file manager, Copy the path, Open to the side, Move into… and Delete….
-- Drag files and folders onto a folder to move them on disk. Double-click or \`F2\` renames.
+- The header: **+** (New note file, New folder — in the folder you last clicked, which the menu names — besides the kinds of page) and **⋯** (Refresh, Reveal in file manager, Change vault folder).
+- **New at the vault's top:** the vault's heading (its folder's name, above its folders) has **New note file** and **New folder**; a folder's row has **+** for a note or a folder inside it. A new folder appears at once, named "New folder" and in rename mode: type its name, Enter.
+- Right-click a folder for New note, New folder, New from a template, Cut, Paste here, Rename, Show in file manager, Copy the path; a file for Open, Cut, Paste here, Rename, Show in file manager, Copy the path, Open to the side, Move to… and Delete…; the empty space for the vault's top folder.
+- **Moving files and folders** (real moves on disk; links to them are offered an update first; open notes follow their file):
+  - drag onto a folder to move inside it (a shut folder opens while held), or onto the **vault's heading** or the empty space below the rows to move to the vault's top; the row says where (*Move into Projects*), or in red why not (a folder can't go inside itself);
+  - **Move to…** in the menu: every folder, the vault's top first; type to search;
+  - \`Ctrl X\` on a row, \`Ctrl V\` on a folder (or a file: into its folder), or **Cut** / **Paste here** in the menus;
+  - picked rows (\`Ctrl\`- or \`Shift\`-click) move together.
+- A name already taken where it goes is never written over: the toast says so and offers **Keep both** (it lands as "Name 2").
+- Every move and rename has **Undo** on its toast, and \`Ctrl Z\` on a file row undoes the last one. Double-click or \`F2\` renames.
 - The list keeps up with the disk: files that other programs add, remove or rename appear within about a second while Noter is in front (very large vaults, over 10,000 files, are read again when the window comes to the front instead). **⋯ › Refresh** reads the folder at once.
 - Keys: \`↑\` \`↓\` move, \`→\` opens a folder, \`←\` closes it, Enter opens.
 
