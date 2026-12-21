@@ -924,6 +924,8 @@ export async function setPluginEnabled(id: string, enabled: boolean): Promise<vo
   if (!record) return;
   if (enabled) await activate(record);
   else await deactivate(record);
+  // What the status bar counts may have come or gone with it (the planner's plans).
+  refreshStatus();
 }
 
 export function installedPlugins(): PluginRecord[] {
