@@ -65,7 +65,7 @@ import { fromHtml, normalizeDoc } from "../shared/serialize";
 import { snapshot, thaw } from "../shared/snapshot";
 import { toast } from "./dom";
 import { docxRasters } from "./raster";
-import { docForScope, fileStem, openingType, openRefusal, renderWith, savesBack, viewExtensions, writingType, type FileType, type WriteScope } from "./filetypes";
+import { docForScope, fileStem, openingType, openRefusal, renderWith, savesBack, extensionsParam, writingType, type FileType, type WriteScope } from "./filetypes";
 import { readViewFile } from "../shared/filereaders";
 import type { ExportPreset } from "../shared/exportpresets";
 import type { JsonValue as FileJson } from "../shared/types";
@@ -1921,7 +1921,7 @@ export const file = {
         toast(refused, "error");
         return;
       }
-      const result = await rpc.openFile({ path, extensions: viewExtensions() });
+      const result = await rpc.openFile({ path, ...extensionsParam() });
       if (result.doc) {
         adoptOpened({ ...result, doc: result.doc });
         toast(result.message, "ok");
@@ -1930,7 +1930,7 @@ export const file = {
       }
       return;
     }
-    const result = await rpc.openFiles({ extensions: viewExtensions() });
+    const result = await rpc.openFiles({ ...extensionsParam() });
     const refusals: string[] = [];
     let opened = 0;
     for (const entry of result.opened) {

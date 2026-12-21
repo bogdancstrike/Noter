@@ -71,6 +71,8 @@ export default definePlugin({
     const whole = (info: FileOpenInfo) => info.meta.whole !== false;
     api.registerFileType({
       id: "csv",
+      // Exported from the table commands; File › Export keeps to whole-note formats.
+      exportMenu: false,
       label: "CSV",
       extensions: [".csv"],
       icon: "lucide:sheet",
@@ -82,6 +84,7 @@ export default definePlugin({
     });
     api.registerFileType({
       id: "tsv",
+      exportMenu: false,
       label: "TSV (tab separated)",
       extensions: [".tsv"],
       icon: "lucide:sheet",

@@ -300,3 +300,9 @@ export function saveAsDialogOn(format: string): Promise<boolean> {
 export function askFileName(title: string, suggestion: string): Promise<{ directory: string; filename: string } | null> {
   return askName(title, suggestion);
 }
+
+/** `{ extensions }` for openFile/openFiles when plugins read extensions in the view; nothing otherwise. */
+export function extensionsParam(): { extensions?: string[] } {
+  const list = viewExtensions();
+  return list.length ? { extensions: list } : {};
+}

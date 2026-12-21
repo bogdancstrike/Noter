@@ -28,7 +28,7 @@ import { csvIsPlan, csvRows, readCsv, readTaskSheet, readXlsx, workbookIsPlan } 
  */
 
 export const DOCUMENT_EXTENSIONS = [".docx", ".doc", ".rtf", ".pdf"];
-export const TABLE_EXTENSIONS = [".csv", ".xlsx", ".xlsm"];
+export const TABLE_EXTENSIONS = [".csv", ".tsv", ".xlsx", ".xlsm"];
 
 /** Whether a file opens through here (by its name). */
 export function isImportable(name: string): boolean {
@@ -234,6 +234,9 @@ export async function importBytes(bytes: Uint8Array, name: string): Promise<Impo
         return { doc: await importPdf(bytes, name, notes), notes };
       case ".csv":
         return { ...importCsv(bytes, name, notes), notes };
+      case ".tsv":
+        // A table, never a plan (as the Rust reader has it).
+        return { doc: readCsv(bytes, name, notes), notes };
       case ".xlsx":
       case ".xlsm":
         return { ...importWorkbook(bytes, name, notes), notes };

@@ -33,7 +33,7 @@ import { parity, rpcNative, snapshot, type CheckOptions, type Parity } from "../
 import { zip } from "./zip";
 
 /** The requests this file checks; the coverage test in rpcparity.test.ts leaves them to it. */
-const COVERS = ["importFile", "openDocument", "openProject", "readForImport", "pickVaultSource", "pickImage", "projectTools", "renderPlantUml", "exportFile", "exportImage", "exportMarkdown", "exportCanvas"];
+const COVERS = ["importFile", "openDocument", "openProject", "readForImport", "pickVaultSource", "pickImage", "projectTools", "renderPlantUml", "exportFile", "exportImage", "exportMarkdown", "exportCanvas", "exportRendered"];
 
 const available = rpcNative() !== null;
 const run = available ? test : test.skip;
@@ -224,9 +224,22 @@ function files(home: string): Record<string, string> {
 }
 
 /** `check` with ids masked: the answers, what each asked of the host, and every file left behind. */
+/**
+ * What only the Rust side answers: where an imported file came from and a
+ * CSV's style (`source`, `meta`), for plugins' file types to save it back
+ * (src/mainview/filetypes.ts). The Electrobun twin does not save back.
+ */
+function withoutRustOnly(answer: unknown): unknown {
+  if (Array.isArray(answer)) return answer.map(withoutRustOnly);
+  if (!answer || typeof answer !== "object") return answer;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(answer)) if (!((key === "source" || key === "meta") && "doc" in answer)) out[key] = withoutRustOnly(value);
+  return out;
+}
+
 async function check(method: string, params: unknown = {}, options: CheckOptions = {}) {
   const { ts, rust } = await p.both(method, params, options);
-  expect(maskIds(rust.answer)).toEqual(maskIds(ts.answer) as never);
+  expect(maskIds(withoutRustOnly(rust.answer))).toEqual(maskIds(ts.answer) as never);
   expect(rust.host).toEqual(ts.host as never);
   expect(files(p.rustHome)).toEqual(files(p.tsHome));
   return ts.answer as Record<string, unknown>;
@@ -446,6 +459,16 @@ describe("RPC parity (WP3): exports", () => {
     expect(rust.answer).toEqual(ts.answer as never);
     for (const home of [p.tsHome, p.rustHome]) expect(readFileSync(join(home, "out/real/Real.pdf")).subarray(0, 5).toString()).toBe("%PDF-");
     for (const home of [p.tsHome, p.rustHome]) rmSync(join(home, "out/real"), { recursive: true });
+  });
+
+  run("what a plugin's file type rendered: text, bytes, a zip, HTML to print, an error, a cancelled folder", async () => {
+    await check("exportRendered", { rendered: { text: "\uFEFFa;b\r\n1;2\r\n" }, extension: ".csv", filename: "Prices", directory: "~/out/typed" });
+    await check("exportRendered", { rendered: { text: "x" }, extension: "tsv", filename: "Named.TSV", directory: "~/out/typed" });
+    await check("exportRendered", { rendered: { base64: "AAECAw==" }, extension: ".bin", filename: "raw", directory: "~/out/typed" });
+    await check("exportRendered", { rendered: { entries: [{ name: "word/document.xml", text: "<w:document/>" }, { name: "media/a.png", base64: "AAE=" }] }, extension: ".docx", filename: "Report", directory: "~/out/typed" });
+    await check("exportRendered", { rendered: { pdf: "<html><body>printed</body></html>" }, extension: ".pdf", filename: "Printed", directory: "~/out/typed" });
+    await check("exportRendered", { rendered: { error: "There is no table to write." }, extension: ".csv", filename: "none", directory: "~/out/typed" });
+    await check("exportRendered", { rendered: { text: "x" }, extension: ".csv", filename: "n" }, { open: [[]] });
   });
 
   run("pictures the view drew, with their Markdown; a PNG that is not one", async () => {

@@ -1724,12 +1724,52 @@ export function projectToCsv(project: Project): string {
   return [CSV_HEAD, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
-/** Splits CSV text into rows of cells: quotes, doubled quotes, CRLF, and `;` or tab if that is the separator. */
+/**
+ * The separator of CSV text: comma, semicolon, tab or pipe, counted
+ * outside quotes over the first 10 lines; the columns on the first line
+ * weighted by how many lines agree (as Python's csv.Sniffer does). The
+ * comma when nothing says otherwise. The same as the Rust reader's
+ * `detect_separator` (native/src/importsheet.rs).
+ */
+export function detectSeparator(text: string): string {
+  const lines: string[] = [];
+  let line = "";
+  let quoted = false;
+  for (const ch of text) {
+    if (ch === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (!quoted && (ch === "\n" || ch === "\r")) {
+      if (line) {
+        lines.push(line);
+        line = "";
+        if (lines.length >= 10) break;
+      }
+      continue;
+    }
+    if (!quoted) line += ch;
+  }
+  if (line && lines.length < 10) lines.push(line);
+  let separator = ",";
+  let best = 0;
+  for (const candidate of [",", ";", "\t", "|"]) {
+    const counts = lines.map((entry) => entry.split(candidate).length - 1);
+    const first = counts[0] ?? 0;
+    if (!first) continue;
+    const steady = counts.filter((count) => count === first).length;
+    const score = first * 4 + steady * 8;
+    if (score > best) {
+      best = score;
+      separator = candidate;
+    }
+  }
+  return separator;
+}
+
+/** Splits CSV text into rows of cells: quotes, doubled quotes, CRLF, and the separator `detectSeparator` finds. */
 export function parseCsv(text: string): string[][] {
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
-  const separator = [",", ";", "\t"].sort(
-    (a, b) => firstLine.split(b).length - firstLine.split(a).length,
-  )[0]!;
+  const separator = detectSeparator(text);
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";

@@ -34,7 +34,7 @@ export async function exportRendered(
   const stem = (params.filename.trim() || "note").replace(new RegExp(`${extension.replace(".", "\\.")}$`, "i"), "");
   try {
     const written = await writeRendered(params.rendered, join(folder, `${stem}${extension}`));
-    return { cancelled: false, path: null, message: `Exported ${basename(written)}` };
+    return { cancelled: false, path: written, message: `Exported ${basename(written)}` };
   } catch (error) {
     return { cancelled: true, path: null, message: error instanceof Error ? error.message : String(error) };
   }
