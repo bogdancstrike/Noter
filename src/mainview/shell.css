@@ -1034,6 +1034,19 @@ input.switch:checked::after {
   white-space: nowrap;
 }
 
+.set__item-adds {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.set__news {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2, transparent);
+  font-size: 12px;
+}
+
 .set__empty {
   padding: 12px;
   color: var(--muted);

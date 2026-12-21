@@ -377,6 +377,7 @@ export const PLUGIN_JSDOC = `/**
  * @property {(data: any) => {id: string, svg: string}[]} [pictures]  drawings Word needs as PNGs
  * @property {(data: any) => string} [svg]       the block as one SVG
  * @property {(data: any) => void} [renew]       new ids for a copy's own parts
+ * @property {string} [noun]    a kind block counted in the status bar as this ("plan")
  *
  * @typedef {object} MenuItem
  * @property {string} [label]

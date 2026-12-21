@@ -183,6 +183,7 @@ export default definePlugin({
   description:
     "Project plans in your notes: a Gantt chart block, the planner over the whole window (tasks, links, resources, calendar, network, usage), Microsoft Project files (.mpp, MS Project XML) in and out, Excel and CSV task lists, and the Project menu.",
   author: "Noter",
+  core: true,
   apiVersion: 4,
   activate(api) {
     undoConnect = connect(api);

@@ -893,6 +893,12 @@ export interface NoterPlugin {
   apiVersion?: number;
   /** False: installed but off until turned on in Settings › Plugins (default true). */
   enabledByDefault?: boolean;
+  /**
+   * One of Noter's own features, built as a plugin (the planner, Word,
+   * PDF): Settings › Plugins marks it "core feature". It can still be
+   * turned off.
+   */
+  core?: boolean;
   /** Register commands, blocks, menus and the rest here. May be async. */
   activate(api: PluginAPI): void | Promise<void>;
   /** Anything registered through the api is undone without this; use it for your own timers, listeners. */

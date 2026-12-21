@@ -7,7 +7,7 @@
 import type { PluginMenuItem } from "../../mainview/plugins/api";
 import { findBlock } from "../../shared/document";
 import type { Block, NoterDoc, ProjectBlock } from "../../shared/types";
-import { activeProject, h, modal, paint, planner, pluginApi, select, state, svgToPng, toast } from "./bridge";
+import { activeProject, connected, h, modal, paint, planner, pluginApi, select, state, svgToPng, toast } from "./bridge";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "./pictures";
 import { plansOf, projectBlock, projectDoc } from "./planblock";
 import { blankProject, starterProject } from "./project";
@@ -280,5 +280,7 @@ export function exportMenu(): PluginMenuItem[] {
 
 /** Whether the planner is open over a plan that is really there (a note replaced or a block undone away shuts it). */
 export function plannerShowing(): boolean {
+  // Turned off: nothing is showing (the mode is taken away after the plugin lets go of the app).
+  if (!connected()) return false;
   return state.plan.blockId !== null && activeProject() !== null;
 }

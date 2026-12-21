@@ -5,6 +5,8 @@ import { $, $$, backend, boot, byText, click, findByText, key, settle, type, unt
 import { runCommand } from "./commands";
 import { closeDocs, docsOpen } from "./docsview";
 import { installedPlugins } from "./plugins/host";
+import { BUILTIN_PLUGINS } from "../plugins";
+import { allCommands } from "./commands";
 import { changeSettings, settings } from "./settings";
 import { closeSettings, openSettings, settingsOpen } from "./settingsview";
 import { state, tabs } from "./state";
@@ -486,6 +488,70 @@ describe("Plugins", () => {
     expect(docsOpen()).toBe(true);
     expect(settingsOpen()).toBe(false);
     closeDocs();
+  });
+});
+
+describe("Plugins: every one has a switch", () => {
+  const row = (id: string) => $$(".set__item", page()!).find((el) => el.dataset.plugin === id);
+  const swatch = (id: string) => row(id)!.querySelector<HTMLInputElement>("input.switch")!;
+  const record = (id: string) => installedPlugins().find((r) => r.id === id)!;
+
+  test("every built-in plugin is listed, named and described, with a switch that turns it off and on", async () => {
+    openSettings("Plugins");
+    const builtins = BUILTIN_PLUGINS.map((plugin) => plugin.id);
+    expect(builtins).toContain("planner");
+    for (const id of builtins) {
+      const el = row(id);
+      expect(el, id).toBeTruthy();
+      const plugin = BUILTIN_PLUGINS.find((p) => p.id === id)!;
+      expect(el!.textContent).toContain(plugin.name);
+      expect(plugin.description?.length ?? 0, `${id} has a description`).toBeGreaterThan(10);
+      expect(swatch(id).getAttribute("aria-label")).toBe(`Turn ${plugin.name} on or off`);
+    }
+    // Each switch works: off, then on again (as it was).
+    for (const id of builtins) {
+      const was = record(id).active;
+      const box = swatch(id);
+      box.checked = !was;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => record(id).active === !was, 2000, `${id} switched`);
+      await until(() => row(id)?.classList.contains("is-off") === was, 2000, `${id} row`);
+      const back = swatch(id);
+      back.checked = was;
+      back.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => record(id).active === was, 2000, `${id} back`);
+    }
+  });
+
+  test("the planner: a core feature that says what it adds; off says what went, asks nothing; on brings it back", async () => {
+    openSettings("Plugins");
+    const el = row("planner")!;
+    expect(el.textContent).toContain("Project planner");
+    expect(el.textContent).toContain("core feature");
+    const adds = el.querySelector(".set__item-adds")!.textContent!;
+    expect(adds).toMatch(/^Adds: \d+ commands, 1 block, 1 menu, \d+ menu items, .*1 mode, 1 file type/);
+    // The filter knows core features.
+    type($(".set__filter", page()!) as HTMLInputElement, "core planner");
+    expect(row("planner")!.hidden).toBe(false);
+    type($(".set__filter", page()!) as HTMLInputElement, "");
+    const box = swatch("planner");
+    box.checked = false;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => !record("planner").active);
+    expect(document.querySelector("#modal-root .modal")).toBeNull();
+    const news = await until(() => $(".set__news", page()!)?.textContent || null);
+    expect(news).toContain("Project planner is off.");
+    expect(news).toMatch(/Gone until you turn it back on: \d+ commands, 1 block/);
+    expect(news).toContain("Its blocks stay in your notes as placeholders");
+    expect(allCommands().some((command) => command.id.startsWith("planner."))).toBe(false);
+    // Off, it still says what turning it on brings back.
+    expect(row("planner")!.querySelector(".set__item-adds")!.textContent).toMatch(/^Would add: /);
+    const again = swatch("planner");
+    again.checked = true;
+    again.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => record("planner").active);
+    await until(() => $(".set__news", page()!)?.textContent?.startsWith("Project planner is on:"));
+    expect(allCommands().some((command) => command.id === "planner.new")).toBe(true);
   });
 });
 

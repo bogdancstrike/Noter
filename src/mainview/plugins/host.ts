@@ -72,6 +72,80 @@ export interface PluginRecord {
   /** What went wrong while it ran (a throw in a block's drawing, a key already taken), oldest first; the last 20. */
   problems: string[];
   disposers: Disposer[];
+  /** What it added while on, by kind ("commands": 3); Settings › Plugins shows it, and what turning it off takes away. */
+  adds: Partial<Record<AddedKind, number>>;
+}
+
+/** The kinds of thing a plugin adds that Settings › Plugins counts, in the order shown. */
+export const ADDED_KINDS = ["commands", "blocks", "menus", "menu items", "views", "modes", "file types", "formats", "settings", "panels", "status items", "templates", "context menu items"] as const;
+export type AddedKind = (typeof ADDED_KINDS)[number];
+
+/** Which register… call adds which kind. */
+const COUNTED: Partial<Record<keyof PluginAPI, AddedKind>> = {
+  registerCommand: "commands",
+  registerBlock: "blocks",
+  registerMenu: "menus",
+  registerMenuItem: "menu items",
+  registerContextMenuItem: "context menu items",
+  registerView: "views",
+  registerMode: "modes",
+  registerFileType: "file types",
+  registerExportFormat: "formats",
+  registerNoteFormat: "formats",
+  registerSettings: "settings",
+  registerSidebarPanel: "panels",
+  registerStatusItem: "status items",
+  registerTemplate: "templates",
+};
+
+/** The API with its counted register… calls tallied into `record.adds` (and taken off again when undone). */
+function tallied(record: PluginRecord, api: PluginAPI): PluginAPI {
+  const out = { ...api } as Record<string, unknown>;
+  for (const [name, kind] of Object.entries(COUNTED) as [keyof PluginAPI, AddedKind][]) {
+    const register = api[name] as unknown as ((...args: unknown[]) => Disposer) | undefined;
+    if (typeof register !== "function") continue;
+    out[name] = (...args: unknown[]) => {
+      const dispose = register(...args);
+      record.adds[kind] = (record.adds[kind] ?? 0) + 1;
+      let done = false;
+      return () => {
+        if (!done) {
+          done = true;
+          record.adds[kind] = Math.max(0, (record.adds[kind] ?? 1) - 1);
+        }
+        dispose();
+      };
+    };
+  }
+  return out as unknown as PluginAPI;
+}
+
+/** "3 commands, 1 block, 2 menus": what a plugin adds, for Settings › Plugins. */
+export function describeAdds(adds: PluginRecord["adds"]): string[] {
+  return ADDED_KINDS.filter((kind) => (adds[kind] ?? 0) > 0).map((kind) => {
+    const count = adds[kind]!;
+    return `${count} ${count === 1 ? singular(kind) : kind}`;
+  });
+}
+
+const SINGULAR: Record<AddedKind, string> = {
+  commands: "command",
+  blocks: "block",
+  menus: "menu",
+  "menu items": "menu item",
+  views: "view",
+  modes: "mode",
+  "file types": "file type",
+  formats: "format",
+  settings: "settings section",
+  panels: "panel",
+  "status items": "status item",
+  templates: "template",
+  "context menu items": "context menu item",
+};
+
+function singular(kind: AddedKind): string {
+  return SINGULAR[kind];
 }
 
 const records = new Map<string, PluginRecord>();
@@ -295,7 +369,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
   const failed: Failed = (where, error) => report(record, where, error, true);
   const quiet: Failed = (where, error) => report(record, where, error);
   const settings = settingsFor(plugin.id, record);
-  return {
+  return tallied(record, {
     pluginId: plugin.id,
     apiVersion: PLUGIN_API_VERSION,
     registerCommand(command: PluginCommand): Disposer {
@@ -665,7 +739,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       list: () => allCommands().map(({ id, title, category }) => ({ id, title, category })),
     },
     log: (...args) => console.log(`[plugin ${plugin.id}]`, ...args),
-  };
+  });
 }
 
 /**
@@ -727,6 +801,7 @@ async function activate(record: PluginRecord): Promise<void> {
 }
 
 function undo(record: PluginRecord): void {
+  record.adds = {};
   for (const dispose of record.disposers.splice(0).reverse()) {
     try {
       dispose();
@@ -762,7 +837,7 @@ async function loadBuiltins(): Promise<void> {
   for (const plugin of BUILTIN_PLUGINS) {
     // Already started on its own (`startBuiltin`): kept as it is.
     if (records.get(plugin.id)?.active) continue;
-    const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, problems: [], disposers: [] };
+    const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, problems: [], disposers: [], adds: {} };
     records.set(plugin.id, record);
     if (isPluginEnabled(plugin.id)) await activate(record);
   }
@@ -778,7 +853,7 @@ export async function startBuiltin(id: string): Promise<void> {
   if (!plugin) throw new Error(`no built-in plugin ${id}`);
   let record = records.get(id);
   if (!record) {
-    record = { id, origin: "builtin", plugin, active: false, problems: [], disposers: [] };
+    record = { id, origin: "builtin", plugin, active: false, problems: [], disposers: [], adds: {} };
     records.set(id, record);
   }
   if (!record.active) await activate(record);
@@ -794,7 +869,7 @@ async function loadUserPlugins(): Promise<void> {
   }
   pluginFolder = listing.folder;
   for (const file of listing.plugins) {
-    const record: PluginRecord = { id: file.id, origin: "user", plugin: null, path: file.path, active: false, problems: [], disposers: [] };
+    const record: PluginRecord = { id: file.id, origin: "user", plugin: null, path: file.path, active: false, problems: [], disposers: [], adds: {} };
     try {
       if (file.error || file.source === undefined) throw new Error(file.error ?? "could not be read");
       const plugin = validate(await importSource(file.source), `${file.id}/plugin.js`);
