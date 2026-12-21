@@ -1,45 +1,109 @@
 /**
- * The Bun side of the app, in process, for view tests.
+ * The back end of the app, in process, for view tests.
  *
- * A request from the view (through the fake `electrobun/view`) is
- * answered by, in order:
+ * A request from the view (through test/fakes/view.ts) is answered by, in
+ * order:
  *   1. an override a test set with `backend.on(name, fn)`;
- *   2. the real handler bun/index.ts declares, loaded on first use with
- *      the native parts faked (test/fakes/electrobun-bun.ts) and the home
- *      folder pointing at a scratch folder (test/preload.ts).
- * Params and replies are copied with structuredClone, as the real RPC
- * copies them through JSON, so neither side can mutate the other's data.
- * Every request is recorded in `backend.calls`.
+ *   2. the Rust back end (native/src/rpc, loaded as a Node-API module:
+ *      test/helpers/native.ts) over the scratch home folder test/preload.ts
+ *      made, through the view's shims (shared/rpcshims.ts) as the Tauri
+ *      transport sends it (mainview/transport.ts).
+ * Params and replies are copied through JSON both ways, as the real IPC
+ * carries them. Every request is recorded in `backend.calls`.
+ *
+ * What the back end asks of the desktop goes through test/fakes/host.ts:
+ * the queued panel answers go in before each request, and what it asked
+ * of the window, the panels and the view comes out after it (messages to
+ * the view are delivered as the app's `noter://message` event would).
  */
-import { mock } from "bun:test";
 import { join } from "node:path";
-import { definedRPCs, sendListeners, type CapturedRPC } from "./electrobun-bun";
+import { after, before, settle } from "../../src/shared/rpcshims";
+import { rpcNative, type RustBackend } from "../helpers/native";
+import { clipboard, dialogs, trashed, windowCalls } from "./host";
 
 type Handler = (params: never) => unknown;
 
-const SRC = join(import.meta.dir, "..", "..", "src");
+const REPO = join(import.meta.dir, "..", "..");
 
-let real: Promise<CapturedRPC> | null = null;
+let rust: RustBackend | null = null;
+let extraEnv: Record<string, string> = {};
 
-/** Loads bun/index.ts once, with the desktop-appearance watcher stubbed. */
-export function realBun(): Promise<CapturedRPC> {
-  real ??= (async () => {
-    // `gsettings monitor` would outlive the test; the scheme is fixed instead.
-    mock.module(join(SRC, "bun", "appearance.ts"), () => ({
-      schemeFrom: (text: string) => (text.includes("dark") ? "dark" : text ? "light" : null),
-      systemScheme: () => "light",
-      watchSystemScheme: () => {},
-    }));
-    const before = definedRPCs.length;
-    await import(join(SRC, "bun", "index.ts"));
-    const rpc = definedRPCs[before] ?? definedRPCs[definedRPCs.length - 1];
-    if (!rpc) throw new Error("bun/index.ts defined no RPC");
-    return rpc;
-  })();
-  return real;
+/**
+ * Environment variables the back end's programs see over the process's
+ * (`Backend::env`: PATH for the outside programs it looks for).
+ */
+export function backendEnv(env: Record<string, string>): void {
+  extraEnv = env;
+  rust?.setEnv(JSON.stringify(env));
+}
+const deliver: ((name: string, payload: unknown) => void)[] = [];
+let poller: ReturnType<typeof setInterval> | null = null;
+
+/** The C environment the Rust side reads (`process.env` changes do not reach it). */
+function setCEnv(values: Record<string, string>): void {
+  if (process.platform !== "linux") return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { dlopen, FFIType } = require("bun:ffi") as typeof import("bun:ffi");
+  const libc = dlopen("libc.so.6", { setenv: { args: [FFIType.cstring, FFIType.cstring, FFIType.i32], returns: FFIType.i32 } });
+  for (const [key, value] of Object.entries(values)) libc.symbols.setenv(Buffer.from(`${key}\0`), Buffer.from(`${value}\0`), 1);
+  libc.close();
+}
+
+/** The Rust back end, made on first use over the test's scratch home. */
+export function rustBackend(): RustBackend {
+  if (rust) return rust;
+  const module = rpcNative();
+  if (!module) throw new Error("the Rust back end is not built: bun scripts/build-native.ts (needs Rust: https://rustup.rs)");
+  const home = (globalThis as { __testHome?: string }).__testHome ?? process.env.HOME!;
+  // Dates in UTC, as `bun test` runs the view's; the index's cache and the rest under the scratch home.
+  setCEnv({ TZ: "UTC", HOME: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_CACHE_HOME: join(home, ".cache"), XDG_DATA_HOME: join(home, ".local", "share") });
+  const nativeFrame = process.platform === "linux" && process.env.NOTER_FRAME !== "app" && !process.env.NOTER_E2E;
+  rust = new module.RpcBackend(JSON.stringify({ home, argv: ["noter"], cwd: REPO, env: extraEnv }), "light", nativeFrame);
+  return rust;
+}
+
+/** Moves what the back end asked of the host since the last time into the fakes; messages go to the view. */
+function drain(): void {
+  if (!rust) return;
+  const calls = JSON.parse(rust.takeHostCalls()) as { method: string; args: unknown }[];
+  for (const { method, args } of calls) {
+    if (method === "send") {
+      const { name, payload } = args as { name: string; payload: unknown };
+      for (const listener of deliver) listener(name, payload);
+    } else if (method === "openFileDialog") {
+      dialogs.open.shift();
+      dialogs.calls.push({ kind: "open", options: args });
+    } else if (method === "showMessageBox") {
+      dialogs.message.shift();
+      dialogs.calls.push({ kind: "message", options: args });
+    } else {
+      if (method === "moveToTrash") trashed.push(args as string);
+      windowCalls.push({ method, args: args === null ? [] : method === "setFrame" && Array.isArray(args) ? args : [args] });
+    }
+  }
+}
+
+/** One request to the Rust back end, as the Tauri transport sends it: shims, the `rpc` command, its steps. */
+async function dispatch(name: string, params: unknown): Promise<unknown> {
+  const backend = rustBackend();
+  drain();
+  backend.clearQueues();
+  for (const answer of dialogs.open) backend.queueOpen(answer);
+  for (const button of dialogs.message) backend.queueMessage(button);
+  backend.setClipboard(clipboard.text);
+  const send = async (step: string, value: unknown) => {
+    const envelope = JSON.parse(backend.dispatch(step, JSON.stringify(value ?? {}))) as { ok: boolean; value?: unknown; error?: string };
+    drain();
+    if (!envelope.ok) throw new Error(envelope.error ?? `${step} failed`);
+    return envelope.value;
+  };
+  const sent = before(name, params);
+  return after(name, await settle(name, sent, await send(name, sent), send));
 }
 
 const overrides = new Map<string, Handler>();
+
+const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
 
 export const backend = {
   /** Requests the view made, oldest first. */
@@ -79,17 +143,21 @@ export const backend = {
     }
   },
 
+  /** What the Rust back end answers, whatever the overrides (for an override that changes its answer). */
+  async real(name: string, params: unknown = {}): Promise<any> {
+    return copy(await dispatch(name, copy(params)));
+  },
+
   async request(name: string, params: unknown): Promise<unknown> {
-    const copy = structuredClone(params);
-    backend.calls.push({ name, params: copy });
+    const sent = structuredClone(params);
+    backend.calls.push({ name, params: sent });
     backend.inFlight += 1;
     try {
+      // A turn first, as a request over IPC never answers in the same one.
+      await Promise.resolve();
       const override = overrides.get(name);
-      if (override) return structuredClone(await override(copy as never));
-      const rpc = await realBun();
-      const handler = rpc.handlers.requests[name];
-      if (!handler) throw new Error(`no RPC handler for ${name}`);
-      return structuredClone(await handler(copy as never));
+      if (override) return structuredClone(await override(structuredClone(sent) as never));
+      return copy(await dispatch(name, copy(sent)));
     } finally {
       backend.inFlight -= 1;
     }
@@ -97,9 +165,13 @@ export const backend = {
 };
 
 /**
- * Relays Bun → view messages (openPaths, systemScheme, command) the way
- * the real transport does, once the view has defined its RPC.
+ * Relays back end → view messages (openPaths, systemScheme, command,
+ * vaultChanged) the way the app's `noter://message` event does. The
+ * watchers send theirs from their own threads: those are picked up
+ * every few milliseconds.
  */
-export function relayToView(deliver: (name: string, payload: unknown) => void): void {
-  sendListeners.push(deliver);
+export function relayToView(listener: (name: string, payload: unknown) => void): void {
+  deliver.push(listener);
+  poller ??= setInterval(drain, 20);
+  (poller as { unref?: () => void }).unref?.();
 }

@@ -7,7 +7,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, backend, boot, key, settle, until } from "../../../test/app";
-import { dialogs } from "../../../test/fakes/electrobun-bun";
+import { dialogs } from "../../../test/fakes/host";
 import { closeDialogs, closeMenus, dialog, resetShell, topDialog } from "../../../test/helpers/shell";
 import { selectText } from "../../../test/helpers/editor";
 import { diagramBlock, paragraph, projectBlock, table } from "../../shared/document";

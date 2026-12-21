@@ -1,6 +1,5 @@
 import type { Look } from "./personalize";
 import type { ExportPreset } from "./exportpresets";
-import type { RPCSchema } from "electrobun/bun";
 import type { LibrarySearchResult, SearchOptions } from "./search";
 import type { PathMask } from "./glob";
 import type { ItemRef, NoteKey } from "./itemref";
@@ -2030,8 +2029,12 @@ export interface WorkspaceSearchParams {
   limit?: number;
 }
 
+/** A side's requests (`params` in, `response` back) and the messages it takes. */
+type RPCSchema<T extends { requests: Record<string, { params: unknown; response: unknown }>; messages: Record<string, unknown> }> = T;
+
+/** What the view asks of the back end (`backend`) and what the back end tells the view (`webview`). */
 export type AppRPC = {
-  bun: RPCSchema<{
+  backend: RPCSchema<{
     requests: {
       fileInfo: { params: Record<string, never>; response: FileInfo };
       /** Forgets the recent notes (File › Open recent › Clear the list). */
@@ -2259,7 +2262,8 @@ export type AppRPC = {
       planRenameInFiles: { params: import("./replaceplan").PlanRenameParams; response: { edits: import("./replaceplan").NoteEdit[] } };
     };
     messages: {
-      logToBun: { msg: string };
+      /** A line for the back end's log (`[view] …`): start-up times, the end-to-end harness's requests. */
+      log: { msg: string };
     };
   }>;
   webview: RPCSchema<{

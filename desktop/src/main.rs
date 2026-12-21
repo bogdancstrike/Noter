@@ -42,10 +42,10 @@ async fn rpc(state: tauri::State<'_, AppState>, shell: tauri::State<'_, shell::S
     RawValue::from_string(text).map_err(|e| e.to_string())
 }
 
-/// The view's messages (`logToBun`).
+/// The view's messages (`log`).
 #[tauri::command]
 fn rpc_message(app: tauri::AppHandle, state: tauri::State<'_, AppState>, name: String, payload: Value) {
-    if name == "logToBun" {
+    if name == "log" {
         // An end-to-end request (desktop/src/e2e.rs), not a view log.
         if payload.get("msg").and_then(Value::as_str).is_some_and(|msg| e2e::handle_message(&app, msg)) {
             return;

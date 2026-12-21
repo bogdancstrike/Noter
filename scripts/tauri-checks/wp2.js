@@ -2,7 +2,7 @@
  * Work package 2 in the real Tauri app (docs/TAURI-MIGRATION.md): run by
  * scripts/tauri-check-wp2.sh through NOTER_TAURI_SCRIPT. Drives the view
  * through its DOM as the view tests do (test/helpers/explorer.ts) and
- * reports with `logToBun` ("[view] WP2 …" on the app's stdout).
+ * reports with `log` ("[view] WP2 …" on the app's stdout).
  *
  * First run: a new note in Projects (vaultCreate), renamed in place
  * (vaultRename), moved to the vault's top folder (vaultMove), a Markdown
@@ -15,7 +15,7 @@
   if (window.top !== window) return;
   const VAULT = "__VAULT__";
   const PHASE = "__PHASE__";
-  const report = (msg) => window.__TAURI_INTERNALS__.invoke("rpc_message", { name: "logToBun", payload: { msg: `WP2 ${msg}` } });
+  const report = (msg) => window.__TAURI_INTERNALS__.invoke("rpc_message", { name: "log", payload: { msg: `WP2 ${msg}` } });
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   async function until(fn, ms, what) {
     const start = Date.now();

@@ -1,17 +1,18 @@
 /**
  * Word, RTF, PDF, CSV and Excel files in the booted app: dropped on the
  * window or picked in File › Open, each opens as a new note in its own
- * tab (or a plan, for a task list), read by the real Bun handlers.
+ * tab (or a plan, for a task list), read by the Rust back end — with no
+ * outside programs on its PATH (no LibreOffice, catdoc or pdftotext).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backend, boot, settle, until } from "../../../test/app";
-import { dialogs } from "../../../test/fakes/electrobun-bun";
+import { dialogs } from "../../../test/fakes/host";
 import { makeDocx } from "../../../test/helpers/importfixtures";
 import { resetShell, toastWith } from "../../../test/helpers/shell";
-import { useImportTools } from "../../bun/importfile";
+import { backendEnv } from "../../../test/fakes/backend";
 import { projectToCsv, starterProject } from "../../shared/project";
 import { runCommand } from "../commands";
 import { activeNote, currentPage, state, tabs } from "../state";
@@ -19,12 +20,12 @@ import { activeNote, currentPage, state, tabs } from "../state";
 let scratch: string;
 
 beforeAll(async () => {
-  await boot();
   scratch = mkdtempSync(join(tmpdir(), "noter-import-view-"));
-  useImportTools({ which: () => null, run: async () => ({ code: 127, stdout: "", stderr: "" }) });
+  mkdirSync(join(scratch, "no-programs"));
+  backendEnv({ PATH: join(scratch, "no-programs") });
+  await boot();
 });
 afterAll(() => {
-  useImportTools();
   rmSync(scratch, { recursive: true, force: true });
 });
 beforeEach(async () => {
@@ -41,7 +42,7 @@ function dropFiles(files: File[]): void {
 const docx = (text: string) => makeDocx(`<w:p><w:pPr><w:pStyle w:val="H"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p><w:p><w:r><w:t>Body</w:t></w:r></w:p>`, { styles: `<w:style w:styleId="H"><w:name w:val="heading 1"/></w:style>` });
 
 describe("dropped on the window", () => {
-  test("a .docx, an .rtf and a CSV table each open in a tab of their own, as bytes to the Bun side", async () => {
+  test("a .docx, an .rtf and a CSV table each open in a tab of their own, as bytes to the back end", async () => {
     const before = tabs.list().length;
     dropFiles([
       new File([docx("From Word") as Uint8Array<ArrayBuffer>], "Memo.docx"),
@@ -97,7 +98,8 @@ describe("File › Open", () => {
     runCommand("menu.file.open-file");
     await until(() => state.doc.title === "Picked", 3000, "the .docx to open");
     expect(currentPage().blocks[0]).toMatchObject({ kind: "heading", level: 1, html: "Picked heading" });
-    expect(activeNote().path).toBeNull();
+    // Kept as the file it came from: saving writes the .docx back (Row 158).
+    expect(activeNote().path).toBe(memo);
     await toastWith(/Opened Picked.*could not read broken\.pdf \(Could not open broken\.pdf: This is not a PDF file\.\)/);
   });
 });

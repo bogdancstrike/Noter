@@ -35,7 +35,7 @@ import { compilePattern } from "./search";
 import { fromHtml, normalizeDoc, toHtml } from "./serialize";
 import type { AppRPC, DraftRecord, NoterDoc } from "./types";
 
-type Requests = AppRPC["bun"]["requests"];
+type Requests = AppRPC["backend"]["requests"];
 export type RequestName = keyof Requests;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

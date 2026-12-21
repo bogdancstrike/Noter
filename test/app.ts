@@ -1,6 +1,6 @@
 /**
  * The whole app, in process, for view tests: index.html's body in
- * happy-dom, src/mainview/index.ts booted against the real Bun handlers
+ * happy-dom, src/mainview/index.ts booted against the Rust back end
  * (test/fakes/backend.ts) over a scratch home folder.
  *
  *   import { boot } from "../../test/app";
@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { backend, relayToView } from "./fakes/backend";
-import { sendToView } from "./fakes/electrobun-view";
+import { sendToView } from "./fakes/view";
 
 const SRC = join(import.meta.dir, "..", "src");
 

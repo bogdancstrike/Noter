@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
-import { Utils } from "../../test/fakes/electrobun-bun";
+import { clipboard as desktopClipboard } from "../../test/fakes/host";
 import {
   caret,
   clearToasts,
@@ -573,18 +573,18 @@ describe("the text field's menu", () => {
     let calls = backend.callsTo("clipboardText").length;
     cmds.restore();
     cmds = recordCommands();
-    Utils.clipboardWriteText("a <b> & c");
+    desktopClipboard.write("a <b> & c");
     await run();
     // Neither the engine's paste nor its clipboard API is asked: both prompt on WebKitGTK.
     expect(cmds.calls.map(([name]) => name)).not.toContain("paste");
     expect(cmds.calls).toContainEqual(["insertHTML", "a &lt;b&gt; &amp; c"]);
     // Lines become lines, as a Ctrl V of them does.
-    Utils.clipboardWriteText("one\ntwo");
+    desktopClipboard.write("one\ntwo");
     await run();
     expect(currentPage().blocks.map((block) => ("html" in block ? block.html : ""))).toEqual(["xone", "two"]);
     // Paste as plain text: Markdown marks stay literal.
     await page(paragraph("y"));
-    Utils.clipboardWriteText("**not bold**");
+    desktopClipboard.write("**not bold**");
     const q = currentPage().blocks[0]!;
     const el = field(q.id);
     el.focus();
@@ -731,7 +731,7 @@ describe("every kind of block, and the odd corners", () => {
     expect(menuLabels()).not.toContain("Paste as plain text");
     click(entry("Select all"));
     expect(document.activeElement).toBe(input());
-    Utils.clipboardWriteText("XY");
+    desktopClipboard.write("XY");
     const el = input();
     el.setSelectionRange(0, 0);
     rightClick(el);

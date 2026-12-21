@@ -83,7 +83,7 @@ import {
   undo,
   windowChrome,
   DOCUMENT_FILE,
-  log as logToBun,
+  log as logToBackend,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
@@ -2471,12 +2471,12 @@ setLoadedHook(() => {
 });
 
 // The frameless window's edges and corners resize it (layout.ts).
-logToBun(`STARTUP script ran (${performance.now().toFixed(0)} ms after the page began loading)`);
+logToBackend(`STARTUP script ran (${performance.now().toFixed(0)} ms after the page began loading)`);
 mountResizeGrips();
 mountSidebarResizer(document.getElementById("sidebar")!);
 attachHoverPreview(); // Ctrl + hover over a link previews its page (hoverpreview.ts).
 paint();
-logToBun("STARTUP first paint");
+logToBackend("STARTUP first paint");
 
 // First run gets the sample note so the app opens with something to
 // look at; after that it starts on a blank page.
@@ -2489,7 +2489,7 @@ void (async () => {
   } catch (error) {
     console.error("Settings could not be read", error);
   }
-  logToBun("STARTUP settings applied");
+  logToBackend("STARTUP settings applied");
   void startPlugins().catch((error) => console.error("Plugins failed to start", error));
   // Last time's tabs come back (session.ts), unsaved notes from their
   // drafts (Sublime's hot exit); with sessions off, just the drafts.
@@ -2498,7 +2498,7 @@ void (async () => {
   startDrafts();
   if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
   else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
-  logToBun("STARTUP session restored");
+  logToBackend("STARTUP session restored");
   startSession();
   const info = await startupRequest(() => rpc.fileInfo({}));
   // A file opened from the desktop wins over the welcome note.
@@ -2507,7 +2507,7 @@ void (async () => {
     for (const path of paths) await file.open(path);
   } else if (info.firstRun && !restored) await file.sample();
   else paint();
-  logToBun("STARTUP ready (settings, session and files)");
+  logToBackend("STARTUP ready (settings, session and files)");
   // Which font families the engine skips, asked again only when the machine's fonts changed.
   refreshFontPruning(fontStamp());
 })();

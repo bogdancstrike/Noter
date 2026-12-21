@@ -6,15 +6,13 @@
  */
 import { beforeAll, expect, test } from "bun:test";
 import { backend, boot, settle } from "../../../test/app";
-import { realBun } from "../../../test/fakes/backend";
 
 beforeAll(async () => {
-  const real = (await realBun()).handlers.requests as Record<string, (params: never) => Promise<any>>;
   backend.on("settings", async () => {
-    const answer = await real.settings!({} as never);
+    const answer = await backend.real("settings");
     return { ...answer, settings: { ...answer.settings, reopenSession: false, drafts: true } };
   });
-  backend.on("fileInfo", async () => ({ ...(await real.fileInfo!({} as never)), firstRun: false }));
+  backend.on("fileInfo", async () => ({ ...(await backend.real("fileInfo")), firstRun: false }));
   await boot();
 });
 

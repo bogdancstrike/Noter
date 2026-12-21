@@ -1,18 +1,14 @@
 /**
- * How the view talks to its back end: the same `AppRPC` requests and
- * messages over whichever shell runs it (docs/TAURI-MIGRATION.md).
- *
- * - Electrobun (today's app): Electroview's typed RPC to the Bun process.
- * - Tauri (window.__TAURI_INTERNALS__ is there): one `rpc` command that
- *   answers every request (the Rust back end's `dispatch`), `rpc_message`
- *   for the view's messages, and the `noter://message` event for the back
- *   end's. A request the Rust side runs with the view's help goes through
- *   shared/rpcshims.ts on the way out and back.
+ * How the view talks to its back end, the Rust one in the Tauri app
+ * (desktop/, native/src/rpc): one `rpc` command that answers every
+ * request (`Backend::dispatch`), `rpc_message` for the view's messages,
+ * and the `noter://message` event for the back end's. A request the Rust
+ * side runs with the view's help goes through shared/rpcshims.ts on the
+ * way out and back.
  *
  * state.ts makes one with `createTransport` and the rest of the view only
- * sees `rpc.<request>(params)` and `log(msg)`, whichever it is.
+ * sees `rpc.<request>(params)` and `log(msg)`.
  */
-import { Electroview } from "electrobun/view";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { rasterArtFor } from "../shared/iconraster";
@@ -22,19 +18,19 @@ import { isTauri } from "../shared/viewurl";
 export { isAppPage, isTauri, viewUrl } from "../shared/viewurl";
 import type { AppRPC } from "../shared/types";
 
-type Requests = AppRPC["bun"]["requests"];
+type Requests = AppRPC["backend"]["requests"];
 type ViewMessages = AppRPC["webview"]["messages"];
 
-/** `rpc.<request>(params)`, as Electroview's request proxy types it. */
+/** `rpc.<request>(params)`: each request a function of its params. */
 export type RequestProxy = { [K in keyof Requests]: (params: Requests[K]["params"]) => Promise<Requests[K]["response"]> };
 
 /** What the back end may send the view. */
 export type MessageHandlers = { [K in keyof ViewMessages]: (payload: ViewMessages[K]) => void };
 
 export interface Transport {
-  kind: "electrobun" | "tauri";
+  kind: "tauri";
   request: RequestProxy;
-  /** A message to the back end (`logToBun`). */
+  /** A message to the back end (`log`: printed as `[view] …`). */
   log(msg: string): void;
 }
 
@@ -61,27 +57,17 @@ export function tauriTransport(messages: MessageHandlers): Transport {
   return {
     kind: "tauri",
     request,
-    log: (msg) => void invoke(TAURI_MESSAGE_COMMAND, { name: "logToBun", payload: { msg } }).catch(() => {}),
+    log: (msg) => void invoke(TAURI_MESSAGE_COMMAND, { name: "log", payload: { msg } }).catch(() => {}),
   };
 }
 
-/** The view's requests over Electrobun's RPC to the Bun process. */
-export function electrobunTransport(messages: MessageHandlers): Transport {
-  const config = Electroview.defineRPC<AppRPC>({
-    // Requests that open a native dialog stay outstanding for as long as
-    // the person stands in front of it. A deadline would only lose the reply.
-    maxRequestTime: Infinity,
-    handlers: { requests: {}, messages },
-  });
-  const view = new Electroview({ rpc: config });
-  return {
-    kind: "electrobun",
-    request: view.rpc!.request as unknown as RequestProxy,
-    log: (msg) => view.rpc?.send.logToBun({ msg }),
-  };
-}
-
-/** The transport for the shell the page runs in. */
+/**
+ * The transport for the page: Tauri's. A page that runs the view in
+ * process (the window's unit tests, test/fakes/view.ts) puts its own
+ * maker at `__noterTransport` first.
+ */
 export function createTransport(messages: MessageHandlers, scope: object = globalThis): Transport {
-  return isTauri(scope) ? tauriTransport(messages) : electrobunTransport(messages);
+  const own = (scope as { __noterTransport?: (messages: MessageHandlers) => Transport }).__noterTransport;
+  if (!isTauri(scope) && own) return own(messages);
+  return tauriTransport(messages);
 }

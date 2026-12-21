@@ -9,7 +9,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, backend, boot, click, key, settle, until } from "../../../test/app";
-import { dialogs, windowCalls } from "../../../test/fakes/electrobun-bun";
+import { dialogs, windowCalls } from "../../../test/fakes/host";
 import {
   button,
   closeMenus,

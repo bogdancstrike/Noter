@@ -14,8 +14,10 @@
  * 2. A DOM (happy-dom) for the view's code, with Bun's own fetch, timers,
  *    URL, streams and the like kept: happy-dom's versions would change
  *    how the Bun-side tests behave.
- * 3. `electrobun/view` and `electrobun/bun` replaced by in-memory fakes
- *    (test/fakes/), so no socket, window or native dialog is ever opened.
+ * 3. The view's transport answered in process (test/fakes/view.ts) by
+ *    the Rust back end, built here once per run (native/, through
+ *    Node-API: test/fakes/backend.ts), so no window or native dialog is
+ *    ever opened.
  */
 import { mock } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -39,6 +41,9 @@ function commandLine(): string[] | null {
 const cmd = commandLine();
 const at = cmd?.indexOf("test") ?? -1;
 if (cmd && at >= 0 && !process.env.BUN_TEST_WORKER_ID && !process.env.NOTER_TEST_REEXEC) {
+  // The Rust back end the view's tests boot against, built (if anything changed) before the files run.
+  const { buildNative } = await import("../scripts/build-native");
+  buildNative();
   const args = cmd.slice(at + 1);
   if (!args.some((arg) => arg === "--isolate" || arg.startsWith("--parallel") || arg === "--test-worker")) {
     const run = Bun.spawnSync([process.execPath, "test", "--parallel", ...args], {
@@ -75,10 +80,6 @@ const kept = new Map(KEEP.map((key) => [key, Object.getOwnPropertyDescriptor(glo
 GlobalRegistrator.register({ url: "http://localhost/", width: 1280, height: 800 });
 for (const [key, descriptor] of kept) if (descriptor) Object.defineProperty(globalThis, key, descriptor);
 
-/* 3. Electrobun ----------------------------------------------------- */
+/* 3. The back end ------------------------------------------------- */
 
-const view = await import("./fakes/electrobun-view");
-const bun = await import("./fakes/electrobun-bun");
-mock.module("electrobun/view", () => view);
-mock.module("electrobun/bun", () => bun);
-mock.module("electrobun", () => bun);
+await import("./fakes/view");

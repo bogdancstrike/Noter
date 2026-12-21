@@ -6,12 +6,12 @@
  * person would: File › Export › PDF (the in-app name dialog, WeasyPrint),
  * File › Export › Markdown vault (GTK's folder panel, answered by the
  * shell script with XTest), File › Open other › Folder of Markdown (the
- * same). Reports with `logToBun` ("[view] WP3 …" on the app's stdout);
+ * same). Reports with `log` ("[view] WP3 …" on the app's stdout);
  * "WP3 PANEL <name>" asks the shell script to answer a native panel.
  */
 (() => {
   if (window.top !== window) return;
-  const report = (msg) => window.__TAURI_INTERNALS__.invoke("rpc_message", { name: "logToBun", payload: { msg: `WP3 ${msg}` } });
+  const report = (msg) => window.__TAURI_INTERNALS__.invoke("rpc_message", { name: "log", payload: { msg: `WP3 ${msg}` } });
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   async function until(fn, ms, what) {
     const start = Date.now();

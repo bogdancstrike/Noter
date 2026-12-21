@@ -179,9 +179,9 @@ impl Backend {
         }
     }
 
-    /// A message from the view (`logToBun`); the Bun process prints it.
+    /// A message from the view (`log`): printed as `[view] …`.
     pub fn message(&self, name: &str, payload: &Value) {
-        if name == "logToBun" {
+        if name == "log" {
             if let Some(msg) = payload.get("msg").and_then(Value::as_str) {
                 if !msg.starts_with("STARTUP ") {
                     eprintln!("[view] {msg}");

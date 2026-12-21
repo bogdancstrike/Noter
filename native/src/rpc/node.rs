@@ -1,8 +1,8 @@
-//! The RPC back end for Bun (Node-API): the parity tests
-//! (src/bun/rpcparity.test.ts) send each request to the TypeScript
-//! handler and to this one and compare. The host is a [`RecordingHost`]:
-//! the test queues the panels' answers and reads back what was asked of
-//! the window.
+//! The RPC back end for the window's tests (Node-API, loaded by
+//! `bun test`): the view's unit tests boot the whole view in process
+//! against this back end (test/fakes/backend.ts). The host is a
+//! [`RecordingHost`]: the test queues the panels' answers and reads back
+//! what was asked of the window.
 
 use super::{Backend, Config, RecordingHost};
 use napi_derive::napi;
@@ -44,6 +44,20 @@ impl NodeBackend {
     #[napi]
     pub fn queue_message(&self, button: u32) {
         self.host.message.lock().unwrap().push_back(button as usize);
+    }
+
+    /// Variables over the process's for the programs a handler runs (`{"PATH": …}` as JSON).
+    #[napi]
+    pub fn set_env(&mut self, env: String) -> napi::Result<()> {
+        self.backend.env = serde_json::from_str(&env).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Forgets the panels' and questions' answers not taken yet.
+    #[napi]
+    pub fn clear_queues(&self) {
+        self.host.open.lock().unwrap().clear();
+        self.host.message.lock().unwrap().clear();
     }
 
     /// What the clipboard holds (`null`: it cannot be read).

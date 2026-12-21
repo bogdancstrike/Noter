@@ -108,14 +108,17 @@ describe("the transport over Tauri", () => {
     tauri.emit(TAURI_MESSAGE_EVENT, { name: "unknown", payload: {} });
     expect(got).toEqual([["openPaths", { paths: ["/a.noter.html"] }], ["systemScheme", { scheme: "dark" }]]);
     transport.log("hello");
-    expect(tauri.calls.at(-1)).toEqual({ cmd: TAURI_MESSAGE_COMMAND, args: { name: "logToBun", payload: { msg: "hello" } } });
+    expect(tauri.calls.at(-1)).toEqual({ cmd: TAURI_MESSAGE_COMMAND, args: { name: "log", payload: { msg: "hello" } } });
   });
 });
 
-describe("the transport over Electrobun", () => {
-  test("without Tauri it is Electroview's RPC, as before", () => {
+describe("the transport in process", () => {
+  test("without Tauri, a page's own maker answers (the window's tests); with Tauri, Tauri does", () => {
     expect(isTauri()).toBe(false);
-    expect(createTransport(noMessages).kind).toBe("electrobun");
+    const own = { kind: "tauri" as const, request: {} as never, log: () => {} };
+    expect(createTransport(noMessages, { __noterTransport: () => own })).toBe(own);
+    fakeTauri(() => null);
+    expect(createTransport(noMessages, { __noterTransport: () => own, __TAURI_INTERNALS__: {} })).not.toBe(own);
   });
 });
 

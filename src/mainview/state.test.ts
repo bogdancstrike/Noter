@@ -4,7 +4,7 @@
  */
 import { beforeEach, expect, test } from "bun:test";
 import { diagramBlock, findBlock, heading, paragraph, projectBlock, table } from "../shared/document";
-import { sentToBun } from "../../test/fakes/electrobun-view";
+import { sentToBackend } from "../../test/fakes/view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import {
   activeDiagram,
@@ -117,7 +117,7 @@ test("paint runs the named panes (all by default), survives a failing one and ca
   expect(painted).toEqual(["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "planner"]);
   expect(hooks).toBe(2);
 
-  const sent = sentToBun.length;
+  const sent = sentToBackend.length;
   const errors: unknown[] = [];
   const original = console.error;
   console.error = (...args: unknown[]) => void errors.push(args);
@@ -134,7 +134,7 @@ test("paint runs the named panes (all by default), survives a failing one and ca
   }
   expect(painted).toEqual(["doc"]); // the rest still painted
   expect(errors.length).toBe(1);
-  expect(sentToBun.slice(sent).map((m) => m.payload)).toContainEqual({ msg: "painting canvas failed: boom" });
+  expect(sentToBackend.slice(sent).map((m) => m.payload)).toContainEqual({ msg: "painting canvas failed: boom" });
 
   // A thrown non-Error is reported too.
   setPainter("canvas", () => {
@@ -147,9 +147,9 @@ test("paint runs the named panes (all by default), survives a failing one and ca
     console.error = original;
     setPainter("canvas", () => void painted.push("canvas"));
   }
-  expect(sentToBun.at(-1)!.payload).toEqual({ msg: "painting canvas failed: plain" });
+  expect(sentToBackend.at(-1)!.payload).toEqual({ msg: "painting canvas failed: plain" });
   log("hello");
-  expect(sentToBun.at(-1)).toEqual({ name: "logToBun", payload: { msg: "hello" } });
+  expect(sentToBackend.at(-1)).toEqual({ name: "log", payload: { msg: "hello" } });
   expect((globalThis as { __noterLog?: unknown }).__noterLog).toBe(log);
 });
 

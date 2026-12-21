@@ -5,7 +5,7 @@
 //! - The bundle (built from src/e2e/) is injected with `WebviewWindow::eval`
 //!   a second after each page load, and again at 8 s and 20 s; the guard
 //!   (`e2e_guarded`, as the Bun side's) runs it once per document.
-//! - The page's requests come as `logToBun` lines `E2E {op, id, …}`.
+//! - The page's requests come as `log` lines `E2E {op, id, …}`.
 //!   Results, logs, the end, restarts, the window's frame and the scripted
 //!   native dialogs are answered here. Real input, screenshots, the test
 //!   home's files and X11 properties are not: the Tauri app has no Bun to
@@ -169,7 +169,7 @@ fn host_frame(app: &AppHandle) -> Value {
     json!({ "x": at.x, "y": at.y, "width": size.width, "height": size.height })
 }
 
-/// Takes a `logToBun` line; true when it was an end-to-end request (so it is not printed as a view log).
+/// Takes a `log` line; true when it was an end-to-end request (so it is not printed as a view log).
 pub fn handle_message(app: &AppHandle, msg: &str) -> bool {
     if !enabled() {
         return false;

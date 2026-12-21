@@ -13,8 +13,8 @@ import { starterProject } from "../shared/project";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { backend } from "../../test/fakes/backend";
-import { dialogs } from "../../test/fakes/electrobun-bun";
-import { sendToView } from "../../test/fakes/electrobun-view";
+import { dialogs } from "../../test/fakes/host";
+import { sendToView } from "../../test/fakes/view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import {
   activeNote,

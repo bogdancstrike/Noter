@@ -1,7 +1,7 @@
 //! `NOTER_TAURI_SCRIPT=<file>`: a script the page runs as it loads, for
 //! checking the app by hand or from scripts/tauri-smoke.sh (it drives the
 //! view through its own DOM, as the view tests do, and reports with
-//! `logToBun`, which the app prints as `[view] …`). Work package 6 brings
+//! `log`, which the app prints as `[view] …`). Work package 6 brings
 //! the full end-to-end harness; this is the small part the earlier
 //! packages need to exercise their requests in the real app.
 
