@@ -1,62 +1,59 @@
 /**
- * `noter generate plugin --kind …`: every kind of example the generator
- * writes loads and registers what it says, as a user plugin (JavaScript)
- * and a built-in (TypeScript); the JSDoc a user plugin carries keeps up
- * with mainview/plugins/api.ts.
+ * What `noter generate plugin` writes (`noter-tauri --cli`, desktop/src/cli.rs,
+ * from desktop/templates/) works against this plugin API: every kind of
+ * example loads and registers what it says, as a user plugin (JavaScript) and
+ * a built-in (TypeScript), and the JSDoc a user plugin carries keeps up with
+ * mainview/plugins/api.ts. The plugins come from test/fixtures/cli-golden.json,
+ * which desktop/tests/cli_golden.rs holds the Rust CLI to byte for byte.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PLUGIN_API_VERSION, type NoterPlugin } from "../mainview/plugins/api";
-import { activateAll, fakeApi } from "../plugins/fakeapi";
-import { builtinPluginSource, GENERATED_API_VERSION, main, PLUGIN_JSDOC, PLUGIN_KINDS, pluginKinds, scaffoldUserPlugin } from "./noter";
+import { activateAll, fakeApi } from "./fakeapi";
 
-const SCRATCH = process.env.NOTER_TEST_SCRATCH ?? join(import.meta.dir, "..", "..", "build", "test-tmp");
+const repo = join(import.meta.dir, "..", "..");
+const SCRATCH = process.env.NOTER_TEST_SCRATCH ?? join(repo, "build", "test-tmp");
 mkdirSync(SCRATCH, { recursive: true });
-const root = mkdtempSync(join(SCRATCH, "noter-kinds-"));
+const root = mkdtempSync(join(SCRATCH, "generated-plugins-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const API = join(import.meta.dir, "..", "mainview", "plugins", "api.ts");
+const TEMPLATES = join(repo, "desktop", "templates");
 
-async function loadUser(name: string, kind: string): Promise<NoterPlugin> {
-  const dir = join(root, kind.replace(/[^a-z]/g, "-"));
-  expect(main(["generate", "plugin", name, "--dir", dir, "--kind", kind], () => {})).toBe(0);
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  return (await import(pathToFileURL(join(dir, id, "plugin.js")).href)).default;
+type Case = { name: string; args: string[]; code: number; out: string; err: string; after: Record<string, string> };
+const golden: Case[] = JSON.parse(readFileSync(join(repo, "test", "fixtures", "cli-golden.json"), "utf8"));
+
+/** The file a case wrote whose path ends with `suffix`. */
+function written(name: string, suffix: string): string {
+  const found = golden.find((entry) => entry.name === name);
+  const file = found && Object.keys(found.after).find((path) => path.endsWith(suffix));
+  if (!found || !file) throw new Error(`no ${suffix} in the golden case "${name}"`);
+  return found.after[file]!;
 }
 
-async function loadBuiltin(name: string, kinds: string): Promise<NoterPlugin> {
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  const file = join(root, `builtin-${id}.ts`);
-  // As src/plugins/<id>/index.ts would import it, from here.
-  writeFileSync(file, builtinPluginSource(name, id, pluginKinds(kinds)).replace('"../../mainview/plugins/api"', JSON.stringify(API)));
+let n = 0;
+async function load(source: string, ext: "js" | "ts"): Promise<NoterPlugin> {
+  const file = join(root, `plugin-${n++}.${ext}`);
+  // A built-in imports the API as src/plugins/<id>/index.ts would; point it here.
+  writeFileSync(file, source.replace('"../../mainview/plugins/api"', JSON.stringify(API)));
   return (await import(pathToFileURL(file).href)).default;
 }
 
-describe("kinds", () => {
-  test("parsed from --kind: a list, all, or the default", () => {
-    expect(pluginKinds()).toEqual(["command"]);
-    expect(pluginKinds("block, VIEW,block")).toEqual(["block", "view"]);
-    expect(pluginKinds("all")).toEqual([...PLUGIN_KINDS]);
-    expect(() => pluginKinds("block,widget")).toThrow(/unknown --kind widget/);
-    const err: string[] = [];
-    expect(main(["generate", "plugin", "X", "--dir", root, "--kind", "nope"], () => {}, (line) => err.push(line))).toBe(1);
-    expect(err.join("")).toContain("unknown --kind nope");
-  });
-
-  test("generated plugins are written for this API version", () => {
-    expect(GENERATED_API_VERSION).toBe(PLUGIN_API_VERSION);
-  });
+test("generated plugins are written for this API version", () => {
+  for (const frame of ["plugin.js.txt", "builtin.ts.txt"]) {
+    expect(readFileSync(join(TEMPLATES, frame), "utf8")).toContain(`apiVersion: ${PLUGIN_API_VERSION},`);
+  }
 });
 
 describe("--kind all, as a user plugin and as a built-in", () => {
-  for (const [label, load] of [
-    ["user plugin.js", () => loadUser("Every Kind", "all")],
-    ["built-in index.ts", () => loadBuiltin("Every Built", "all")],
+  for (const [label, source] of [
+    ["user plugin.js", () => load(written("--kind all", "plugin.js"), "js")],
+    ["built-in index.ts", () => load(written("--builtin --kind all", "every-point/index.ts"), "ts")],
   ] as const) {
     test(`${label}: registers an example of every extension point, each of which works`, async () => {
-      const plugin = await load();
+      const plugin = await source();
       expect(plugin.apiVersion).toBe(PLUGIN_API_VERSION);
       const api = await activateAll(fakeApi({ answers: [] }), plugin);
       expect([...api.commandsById.keys()].map((id) => id.split(".").pop())).toEqual(
@@ -101,24 +98,51 @@ describe("--kind all, as a user plugin and as a built-in", () => {
     });
   }
 
-  test("one kind gives just that example", async () => {
-    const plugin = await loadUser("Only Blocks", "block");
-    const api = await activateAll(fakeApi(), plugin);
+  test("the default kind is a valid module that registers commands and a working language", async () => {
+    const plugin = await load(written("plugin new", "plugin.js"), "js");
+    expect(plugin.id).toBe("hello-world");
+    const commands: string[] = [];
+    const languages: { id: string; load?: () => unknown }[] = [];
+    await plugin.activate({
+      registerCommand: (c: { id: string }) => (commands.push(c.id), () => {}),
+      registerLanguage: (l: { id: string; load?: () => unknown }) => (languages.push(l), () => {}),
+      settings: { get: (_k: string, f: unknown) => f, set: () => {} },
+    } as never);
+    expect(commands).toEqual(["shout", "greet", "count-lines"]);
+    expect(languages[0]!.id).toBe("hello-world-lang");
+    // The example grammar is a stream parser with a working tokenizer.
+    const parser = languages[0]!.load!() as { token: (s: unknown) => string | null };
+    let text = "# hi";
+    const stream = {
+      match(re: RegExp) {
+        const m = new RegExp(`^(?:${re.source})`).exec(text);
+        if (!m) return null;
+        text = text.slice(m[0].length);
+        return m;
+      },
+      next() {
+        text = text.slice(1);
+      },
+    };
+    expect(parser.token(stream)).toBe("comment");
+  });
+
+  test("other kinds give just their examples", async () => {
+    const api = await activateAll(fakeApi(), await load(written("--kind=block,view and repeats", "plugin.js"), "js"));
     expect(api.blocks).toHaveLength(1);
-    expect(api.commandsById.size).toBe(0);
-    expect(api.viewSpecs).toHaveLength(0);
-    const source = readFileSync(join(root, "block", "only-blocks", "plugin.js"), "utf8");
-    expect(source).not.toContain("registerLanguage({");
+    expect(api.viewSpecs).toHaveLength(1);
+    expect(api.panels).toHaveLength(0);
+    expect(written("--kind=block,view and repeats", "plugin.js")).not.toContain("registerLanguage({");
   });
 
   test("a built-in with the default kind still shows how to add a language", () => {
-    expect(builtinPluginSource("X", "x")).toContain("StreamLanguage.define(tcl)");
-    expect(builtinPluginSource("X", "x", ["view"])).not.toContain("StreamLanguage");
+    expect(written("--builtin in a checkout", "row-tools/index.ts")).toContain("StreamLanguage.define(tcl)");
+    expect(written("--builtin --kind all", "every-point/index.ts")).toContain("StreamLanguage.define(tcl)");
+    expect(readFileSync(join(TEMPLATES, "builtin.ts.txt"), "utf8")).not.toContain("StreamLanguage");
   });
 
   test("the README of a scaffolded plugin points at --kind", () => {
-    const made = scaffoldUserPlugin("Readme Probe", { dir: join(root, "readme") });
-    expect(readFileSync(made.files[1]!, "utf8")).toContain("--kind all");
+    expect(written("plugin new", "README.md")).toContain("--kind all");
   });
 });
 
@@ -130,13 +154,14 @@ function members(source: string, name: string): string[] {
 
 describe("the generated JSDoc", () => {
   const source = readFileSync(API, "utf8");
+  const jsdoc = readFileSync(join(TEMPLATES, "plugin.js.txt"), "utf8");
 
   test("names every member of PluginAPI and of its parts (api.ts)", () => {
     const missing: string[] = [];
     for (const name of ["PluginAPI", "EditorAPI", "DocumentAPI", "WorkspaceAPI", "UIAPI", "SettingsAPI", "ViewsAPI", "NoterPlugin", "PluginCommand", "PluginBlockSpec", "PluginViewSpec", "PluginMenuItem"]) {
       const names = members(source, name);
       expect(names.length).toBeGreaterThan(2);
-      for (const member of names) if (!new RegExp(`\\b${member}\\b`).test(PLUGIN_JSDOC)) missing.push(`${name}.${member}`);
+      for (const member of names) if (!new RegExp(`\\b${member}\\b`).test(jsdoc)) missing.push(`${name}.${member}`);
     }
     expect(missing).toEqual([]);
   });
@@ -144,7 +169,13 @@ describe("the generated JSDoc", () => {
   test("names every event and transform", () => {
     const events = [...(/export interface PluginEvents \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? "").matchAll(/^ {2}"?([a-z-]+)"?:/gm)].map((match) => match[1]!);
     expect(events.length).toBeGreaterThan(5);
-    for (const event of events) expect(PLUGIN_JSDOC).toContain(`"${event}"`);
-    for (const transform of ["before-save", "after-open"]) expect(PLUGIN_JSDOC).toContain(`"${transform}"`);
+    for (const event of events) expect(jsdoc).toContain(`"${event}"`);
+    for (const transform of ["before-save", "after-open"]) expect(jsdoc).toContain(`"${transform}"`);
   });
+});
+
+test("the real plugin list still has the markers `--builtin` writes before", () => {
+  const real = readFileSync(join(import.meta.dir, "index.ts"), "utf8");
+  expect(real).toContain("// noter-cli: imports above");
+  expect(real).toContain("// noter-cli: plugins above");
 });

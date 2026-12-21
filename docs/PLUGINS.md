@@ -618,11 +618,12 @@ noter plugin path             the plugins folder
 noter --help-cli              help
 ```
 
-The CLI is `src/cli/noter.ts`: one file with no dependencies. The app ships it as
-`Resources/app/cli/noter.ts`. The installed `/usr/bin/noter` runs it on the
-bundled bun (`/opt/noter/bin/bun`) when its first argument is `generate`,
-`plugin` or `--help-cli`. Any other argument still opens files. In a checkout,
-use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
+The CLI is part of the app binary: `noter-tauri --cli …` (desktop/src/cli.rs,
+scaffolds in desktop/templates/). The installed `noter` command hands it its
+arguments when the first one is `generate`, `plugin` or `--help-cli`. Any other
+argument still opens files. In a checkout, use `bun run noter …` (it runs
+`cargo run --release --manifest-path desktop/Cargo.toml -- --cli`, after
+`bun run app` has built the window once). `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 
 ## Built-in plugins
 

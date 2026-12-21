@@ -12,7 +12,7 @@
     "sample": "bun scripts/build-sample.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "noter": "bun src/cli/noter.ts",
+    "noter": "cargo run --quiet --release --manifest-path desktop/Cargo.toml -- --cli",
     "e2e": "bun scripts/e2e.ts",
     "screenshots": "bun scripts/screenshots.ts",
     "coverage": "bun scripts/coverage.ts"

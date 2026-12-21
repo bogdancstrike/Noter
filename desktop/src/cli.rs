@@ -4,10 +4,11 @@
 //!   noter generate plugin <name> [--dir d] [--id i] [--force] [--builtin [--repo r]]
 //!   noter plugin list | ls | path | new <name> | generate <name>
 //!
-//! Same output, exit codes and files written. The scaffolds come from the
-//! TypeScript (desktop/templates/*.txt, written by scripts/gen-cli-templates.ts);
-//! src/cli/noter.tauri.test.ts checks they are fresh and that both
-//! generators write the same files.
+//! The scaffolds are desktop/templates/*.txt (placeholders listed at `fill`).
+//! desktop/tests/cli_golden.rs holds the output, exit codes and files written
+//! to test/fixtures/cli-golden.json (recorded from the retired TypeScript
+//! `noter`); src/plugins/generated.test.ts loads the generated plugins
+//! against the plugin API.
 
 use noter_native::rpc::jsfs;
 use std::collections::HashMap;
@@ -22,7 +23,7 @@ const BUILTIN_TS: &str = include_str!("../templates/builtin.ts.txt");
 const BUILTIN_LANG: &str = include_str!("../templates/builtin-lang.txt");
 const LANGUAGE: &str = include_str!("../templates/language.txt");
 
-/// What a generated plugin can start with (`--kind`), in src/cli/noter.ts's order, with each kind's example.
+/// What a generated plugin can start with (`--kind`), in kinds.txt's order, with each kind's example.
 pub const KINDS: &[(&str, &str)] = &[
     ("command", include_str!("../templates/kinds/command.txt")),
     ("block", include_str!("../templates/kinds/block.txt")),
@@ -96,7 +97,12 @@ fn js_string(value: &str) -> String {
     serde_json::to_string(value).expect("a string serialises")
 }
 
-/// A scaffold with its placeholders filled (scripts/gen-cli-templates.ts lists them).
+/// A scaffold with its placeholders filled. In the frames, README and language, in this order:
+/// `"@@NAME@@ (example language)"` (the name + " (example language)", as a JS string),
+/// `"@@ID@@-lang"` and `".@@ID@@"` (the language id and extension, as JS strings),
+/// `"@@NAME@@"` and `"@@ID@@"` (as JS strings), `@@QNAME@@` (the name with `"` made `'`),
+/// then `@@NAME@@`, `@@ID@@` and `@@FOLDER@@` as they are; `@@BODY@@` is where `activate`'s
+/// body goes. In kinds/*.txt: NAME is the name without `"` and `\`, and `ID.` at a word start is `<id>.`.
 fn fill(template: &str, name: &str, id: &str, folder: &str, js: bool) -> String {
     let mut out = template.to_string();
     if js {
