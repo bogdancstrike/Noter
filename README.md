@@ -12,7 +12,7 @@
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
   <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-back%20end-B7410E?logo=rust&logoColor=white">
-  <img alt="Bun" src="https://img.shields.io/badge/Bun-build%20%26%20test%20tool-000000?logo=bun&logoColor=white">
+  <img alt="Bun (build & tests)" src="https://img.shields.io/badge/Bun-build%20%26%20tests-000000?logo=bun&logoColor=white">
   <img alt="WebKitGTK" src="https://img.shields.io/badge/WebKitGTK-webview-4A86CF?logo=webkit&logoColor=white">
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707">
   <img alt="Excalidraw" src="https://img.shields.io/badge/Excalidraw-0.18-6965DB">
@@ -145,24 +145,27 @@ knowledge graph) is Rust in the same process. Nothing runs on Bun once it is
 installed: the package is 28 MB (39 MB installed). It puts the app in
 `/opt/noter`, a `noter` command, a menu entry, the icon and file
 associations (`.noter.html`, `.mpp`, `.mpt`, `.mpx`), and replaces an
-earlier install (the Electrobun one included); `~/Noter` (settings, the
+earlier install (an Electrobun-era one included); `~/Noter` (settings, the
 session, drafts, templates, plugins) and your notes are kept as they are.
 
 Building needs Rust ([rustup.rs](https://rustup.rs)), the WebKitGTK 4.1
 development files (`sudo apt install libwebkit2gtk-4.1-dev build-essential`),
 `dpkg-deb`, and Bun, which is only the build and test tool: it bundles the
 view pages and runs the tests. Details:
-[`packaging/linux/README.md`](packaging/linux/README.md).
-`--electrobun` still builds the old Electrobun app, until it is removed.
+[`packaging/linux/README.md`](packaging/linux/README.md). The optional
+helpers (PDF export, `.mpp`) use [uv](https://docs.astral.sh/uv/).
 
 ### From source
 
 ```bash
 git clone https://github.com/bogdancstrike/Noter.git && cd Noter
 bun install
-bun run app          # build the view pages and run the Tauri app (cargo run --release in desktop/)
-bun test             # the test suite
-bun run e2e --tauri  # the real-app scenarios against the Tauri app, under Xvfb
+bun run app          # build the view pages and run the app (cargo run --release in desktop/)
+bun run dev          # the same, a debug build
+bun test             # the window's TypeScript tests
+(cd native && cargo test)   # the Rust core, incl. tests/rpc_replay.rs (every request's recorded answer)
+(cd desktop && cargo test)  # the Tauri shell and the noter CLI
+bun run e2e          # the real-app scenarios, under Xvfb
 bun run coverage     # coverage over all of src/ (docs/TESTING.md)
 bun run typecheck    # tsc --noEmit
 ```
@@ -182,8 +185,8 @@ noter generate plugin "My tools"            # installed app
 bun run noter generate plugin "My tools"    # source checkout
 ```
 
-The installed Tauri build answers these itself (`noter-tauri --cli`, no
-Bun), with the same files and output.
+Both run the app binary's own CLI (`noter-tauri --cli`); in a checkout,
+after `bun run app` has built it once.
 
 The first run opens a sample note, so there is something to look at
 before there is anything to save.
@@ -659,7 +662,7 @@ Details: [`docs/VAULT.md`](docs/VAULT.md),
   (`*.noter.html, -*/archive/*`); results grouped by note and page,
   clickable, with replace across open notes.
 - **Indexed**: an inverted word index per note, rebuilt only when a note
-  changes (open notes in the view, files on disk in the Bun process, keyed
+  changes (open notes in the view, files on disk in the Rust back end, keyed
   by modification time).
 
 - **Replace across notes** (`Ctrl Shift H`): a Sublime-style preview of
@@ -855,8 +858,8 @@ noter generate plugin "My tools"            # installed app
 bun run noter generate plugin "My tools"    # source checkout
 ```
 
-The installed Tauri build answers these itself (`noter-tauri --cli`, no
-Bun), with the same files and output.
+Both run the app binary's own CLI (`noter-tauri --cli`); in a checkout,
+after `bun run app` has built it once.
 
 This writes `~/Noter/plugins/my-tools/plugin.js` with example commands
 and a README. Run **Plugins: Reload**, type "My tools" in the palette,
@@ -1232,7 +1235,7 @@ with where its button is.
 | [`ARCH.md`](ARCH.md) | How the code is laid out and the rules it keeps |
 | [`docs/TASKS.md`](docs/TASKS.md) | Every feature request of the current round and its status |
 | [`docs/PLATFORM.md`](docs/PLATFORM.md) | The shared services every feature builds on (read first when changing code) |
-| [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md) | The move from Electrobun + Bun to Tauri + Rust: plan and work packages |
+| [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md) | History: the move from Electrobun + Bun to Tauri + Rust (done 2026-12-21) |
 | [`docs/TESTING.md`](docs/TESTING.md) | Unit, Rust and real-app tests, coverage, screenshots |
 | [`docs/PERFORMANCE-AUDIT.md`](docs/PERFORMANCE-AUDIT.md) | What makes Noter slow or heavy, measured, and the benchmarks |
 | [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) | The look-and-feel audit and its before/after shots |
@@ -1263,18 +1266,16 @@ view owns the open document and all editing, with no UI framework; the
 document crosses to the core only when something is written, so typing
 and dragging never wait on a round trip.
 
-The shell has moved from [Electrobun](https://electrobun.dev) (a Bun
-process) to [**Tauri 2**](https://tauri.app). The window is the same
-webview in both, so the gain is the Bun process itself: one instance
-with one note open measured **190 MB under Tauri against 317 MB** under
-Electrobun. Every request the window sends goes through one Rust entry
-point, `Backend::dispatch(method, params)` in `native/src/rpc/`, which
-both shells call, and each request is ported only once a parity test
-holds its answer, its dialogs and the files it writes to the TypeScript
-handler's on the same test vault. Every request is ported, and
-`./install.sh` builds and installs the Tauri app: Bun is no longer needed
-to run Noter, only to build and test it, and the Electrobun shell is
-being removed. Plan and progress:
+The shell is [**Tauri 2**](https://tauri.app) and the core is Rust,
+linked into the same process. Every request the window sends goes
+through one Rust entry point, `Backend::dispatch(method, params)` in
+`native/src/rpc/`. Bun is only a developer tool: it bundles the window's
+code and runs its TypeScript tests; the installed app has none. Noter
+moved there from Electrobun and a Bun back end on 2026-12-21: one
+instance with one note open went from 317 MB to 190 MB, and each
+request was ported only once a parity test held its answer, its dialogs
+and the files it writes to the old handler's (those answers are now
+replayed by `native/tests/rpc_replay.rs`). The history is in
 [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
 
 ```mermaid
@@ -1287,7 +1288,6 @@ flowchart LR
   end
   subgraph Shell["Shell"]
     TA["desktop/ — Tauri 2 (Rust)<br/>window, menus, dialogs,<br/>clipboard, single instance"]
-    EB["src/bun/ — Electrobun (Bun)<br/>shipped until the switch"]
   end
   subgraph Core["Rust core — native/"]
     RPC["rpc/ — Backend::dispatch<br/>one handler per request"]
@@ -1302,9 +1302,7 @@ flowchart LR
   MV <-- "postMessage" --> CV
   MV --- WASM
   MV <-- "invoke('rpc') / events" --> TA
-  MV -. "typed RPC (today)" .-> EB
   TA --> RPC
-  EB -. "Node-API" .-> RPC
   RPC --> IDX
   RPC --> FMT
   RPC --> KB
@@ -1335,17 +1333,16 @@ sequenceDiagram
 
 | Folder | What lives there |
 | --- | --- |
-| `src/mainview/` | The window: pages and blocks, the explorer, find, the graph, the diagram studio, the planner, settings, the command palette, the plugin host. `transport.ts` talks to whichever shell runs it. |
+| `src/mainview/` | The window: pages and blocks, the explorer, find, the graph, the diagram studio, the planner, settings, the command palette, the plugin host. `transport.ts` sends its requests to the shell (`invoke("rpc")`). |
 | `src/canvasview/` | The Excalidraw view, bundled separately so React stays out of the main bundle. |
-| `src/shared/` | The document model and everything that draws or converts it: blocks, diagrams, sequences, Gantt, Markdown, JSON Canvas, MS Project XML, templates. No DOM, so the window, the shell and the tests all import it. |
+| `src/shared/` | The document model and everything that draws or converts it: blocks, diagrams, sequences, Gantt, Markdown, JSON Canvas, MS Project XML, templates. No DOM, so the window, the scripts and the tests all import it. |
 | `src/plugins/` | The built-in plugins (the same API as user plugins). |
-| `native/` | The Rust core (napi-rs, rayon): `rpc/` answers the window's requests behind a `Host` trait for the OS; the search index, note and Markdown readers, file formats, vault walk, Replace and the knowledge graph run on every core. `forcesim/` is the graph layout, built to WebAssembly. |
-| `desktop/` | The Tauri 2 app: one window, the `rpc` command and its event channel, native dialogs, single instance. Its own cargo workspace. |
-| `src/bun/` | The Electrobun back end, shipped until the switch; each request it answers is the reference the Rust port is tested against. |
-| `src/cli/` | The `noter` command-line tool (`noter generate plugin`, `noter plugin list`). |
+| `native/` | The Rust core (rayon): `rpc/` answers the window's requests behind a `Host` trait for the OS; the search index, note and Markdown readers, file formats, vault walk, Replace and the knowledge graph run on every core. `forcesim/` is the graph layout, built to WebAssembly. `tests/rpc_replay.rs` replays a recorded answer of every request. The tests also build it as a Node-API module (`noter_native.node`) so `bun test` runs the window against the real core. |
+| `desktop/` | The Tauri 2 app: one window, the `rpc` command and its event channel, native dialogs, single instance, and the `noter` command-line tools (`noter-tauri --cli`: `generate plugin`, `plugin list`; scaffolds in `templates/`). Its own cargo workspace. |
 | `tools/` | uv projects for WeasyPrint (PDF export) and MPXJ (`.mpp` plans), set up on first use. |
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
-| `scripts/` | Building the native core and the views, icons, the sample note, the demo vault and screenshots, end-to-end runs, benchmarks. |
+| `scripts/` | Bun scripts for developers: bundling the views, building the core for the tests, icons, the sample note, the demo vault and screenshots, end-to-end runs, benchmarks. |
+| `test/` | The test set-up (`preload.ts`: a DOM and the Rust core in process), helpers, fakes and fixtures. |
 
 The saved file is a normal web page: one `<section>` per page, blocks as
 the tags they mean, diagrams as inline SVG drawn by the same code as the
@@ -1358,23 +1355,21 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 
 | Task | How |
 | --- | --- |
-| Run the app | `bun run app`: the view pages (`bun scripts/build-views.ts`) and the Tauri app (`cargo run --release` in `desktop/`); `bun run dev` still runs the old Electrobun build |
-| Tests | `bun test` (one by name: `bun test -t "name"`); the whole app runs in process under happy-dom ([TESTING.md](docs/TESTING.md)) |
+| Run the app | `bun run app`: the view pages (`bun scripts/build-views.ts`) and the app (`cargo run --release` in `desktop/`); `bun run dev` for a debug build |
+| Tests | `bun test` (one by name: `bun test -t "name"`): the window's TypeScript, in process under happy-dom against the Rust core; `cd native && cargo test` (the core, incl. `tests/rpc_replay.rs`); `cd desktop && cargo test` (the shell, the `noter` CLI) ([TESTING.md](docs/TESTING.md)) |
 | Coverage | `bun run coverage`: lines and functions over all of `src/` ([TESTING.md](docs/TESTING.md#coverage)) |
-| End-to-end tests | `bun run e2e --tauri`: scenarios in the real Tauri app under Xvfb (`bun run e2e` on the Electrobun build, until it goes) ([TESTING.md](docs/TESTING.md#end-to-end-tests), [TAURI-MIGRATION.md](docs/TAURI-MIGRATION.md#e2e-on-tauri)) |
+| End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
-| Typecheck | `bun run typecheck 2>&1 \| grep '^src/'` (errors from `node_modules/electrobun` are known and ignored) |
-| The Rust module | `bun scripts/build-native.ts` builds `native/noter_native.node` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs its Rust tests (`cargo test`) |
-| Time the folder walk and Replace | `bun scripts/bench-files.ts`: script against native on 20,000 and 100,000 files |
-| Time the file formats | `bun scripts/bench-formats.ts` (`--case docx`, `--impl ts\|native`): script against native on large generated files |
+| Typecheck | `bun run typecheck 2>&1 \| grep '^src/\\|^scripts/'` (should print nothing) |
+| The core for the tests | `bun scripts/build-native.ts` builds `native/noter_native.node` and `forcesim.wasm` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs `cargo test` in `native/` |
 | Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` (the Tauri app; [details](packaging/linux/README.md)) |
-| The Tauri app | `desktop/` (its own cargo workspace): `cd desktop && cargo build --release` after `bun scripts/build-views.ts`; `cargo test` for its tests (the e2e bridge, the `noter` CLI) |
+| The app binary | `desktop/` (its own cargo workspace): `cd desktop && cargo build --release` after `bun scripts/build-views.ts`; `cargo test` for its tests (the e2e bridge, the `noter` CLI against `test/fixtures/cli-golden.json`) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |
 | Add a code language | One line in `src/shared/codelangs.ts`, or `api.registerLanguage` ([CODE-BLOCKS.md](docs/CODE-BLOCKS.md)) |
 | Add a plugin | `bun run noter generate plugin "Name" [--builtin]` ([PLUGINS.md](docs/PLUGINS.md)) |
-| Add an RPC request | Declare it in `AppRPC` (`src/shared/types.ts`), handle it in `src/bun/index.ts`, call it from `src/mainview/state.ts` |
+| Add an RPC request | Declare it in `AppRPC` (`src/shared/types.ts`), answer it in `native/src/rpc/` (an entry in `HANDLERS`, `mod.rs`), call it from `src/mainview/state.ts` |
 | Change the icon sets | Edit `scripts/build-icons.ts`, then `bun run icons` |
 | Rebuild the sample note | `bun run sample` |
 
@@ -1385,13 +1380,12 @@ Work in progress and its status is tracked in
 
 ## Performance
 
-The heavy work on the Bun side moves to Rust, module by module: a
-Node-API module in [`native/`](native/), built with the app when Rust is
-installed (`scripts/build-native.ts`, run by Electrobun's `preBuild`).
-Without it, or with `NOTER_NATIVE=0`, the same TypeScript code runs
-instead and gives the same results: every port is checked against it by
-differential tests (`src/bun/*native*.test.ts`), plus Rust unit tests
-(`cargo test` in `native/`).
+Before the switch to Tauri (2026-12-21) the heavy work of the Bun back
+end moved to Rust module by module, each port held to the TypeScript it
+replaced by differential tests. The figures below were measured then,
+Rust against that TypeScript, under Electrobun; the TypeScript back end,
+its tests and the `src/bun/` files named below are gone, and the Rust
+core in [`native/`](native/) is now the only back end.
 
 | In Rust | Since | What it does |
 | --- | --- | --- |
@@ -1697,7 +1691,7 @@ has painted the restored session.
   it measured as missing (`src/mainview/fontprune.ts`; measured once in
   idle time and kept until the font folders change), which draws the
   same text to the pixel.
-- **Messages between the Bun process and the window.** Electrobun's
+- **Messages between the Bun process and the window** (under Electrobun, before the switch). Electrobun's
   base64 made an array of one string per byte for every message; a
   patch (`patches/electrobun@1.18.1.patch`) decodes and encodes in one
   pass, 14 MB in 2–10 ms instead of 103 ms and a 772 MB spike.
