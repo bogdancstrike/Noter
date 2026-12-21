@@ -2233,9 +2233,9 @@ export type AppRPC = {
         params: { folder: string; kind: "note" | "folder"; name: string };
         response: { path: string | null; message: string };
       };
-      /** Moves a vault file or folder into another vault folder (never overwrites). */
+      /** Moves a vault file or folder into another vault folder (never overwrites: a name taken is refused, or with `keepBoth` the moved one becomes "Name 2"). */
       vaultMove: {
-        params: { path: string; folder: string };
+        params: { path: string; folder: string; keepBoth?: boolean };
         response: { path: string | null; message: string };
       };
       /** Renames a vault file or folder in place (never overwrites). */

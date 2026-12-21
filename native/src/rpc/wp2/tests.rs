@@ -148,6 +148,29 @@ fn a_new_note_needs_its_page_from_the_view() {
 }
 
 #[test]
+fn a_move_onto_a_name_taken_is_refused_unless_both_are_kept() {
+    let home = Home::new("keepboth");
+    let (b, _) = home.backend();
+    for dir in ["Noter/a", "Noter/b", "Noter/b/d", "Noter/a/d"] {
+        std::fs::create_dir_all(home.path(dir)).unwrap();
+    }
+    std::fs::write(home.path("Noter/a/x.noter.html"), "new").unwrap();
+    std::fs::write(home.path("Noter/b/x.noter.html"), "old").unwrap();
+    let refused = call(&b, "vaultMove", json!({ "path": home.path("Noter/a/x.noter.html"), "folder": home.path("Noter/b") }));
+    assert_eq!(refused, json!({ "path": null, "message": "b already has something called x.noter.html." }));
+    let kept = call(&b, "vaultMove", json!({ "path": home.path("Noter/a/x.noter.html"), "folder": home.path("Noter/b"), "keepBoth": true }));
+    assert_eq!(kept["path"], json!(home.path("Noter/b/x 2.noter.html")));
+    assert_eq!(std::fs::read_to_string(home.path("Noter/b/x.noter.html")).unwrap(), "old");
+    assert_eq!(std::fs::read_to_string(home.path("Noter/b/x 2.noter.html")).unwrap(), "new");
+    // A folder keeps both as "d 2".
+    let folder = call(&b, "vaultMove", json!({ "path": home.path("Noter/a/d"), "folder": home.path("Noter/b"), "keepBoth": true }));
+    assert_eq!(folder["path"], json!(home.path("Noter/b/d 2")));
+    // Never into itself, whatever is asked.
+    let into_itself = call(&b, "vaultMove", json!({ "path": home.path("Noter/b"), "folder": home.path("Noter/b/d"), "keepBoth": true }));
+    assert_eq!(into_itself["message"], json!("A folder cannot go inside itself."));
+}
+
+#[test]
 fn names_are_made_safe_as_the_explorer_makes_them() {
     assert_eq!(vaultops::safe_file_name(" ..a/b:c? "), "a-b-c-");
     assert_eq!(vaultops::safe_file_name("..."), "");

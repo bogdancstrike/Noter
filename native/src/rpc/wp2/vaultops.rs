@@ -103,7 +103,9 @@ pub fn vault_create(b: &Backend, params: &Value) -> RpcResult {
     })
 }
 
-fn move_in_vault(b: &Backend, path: &str, folder: &str) -> Result<String, String> {
+/// Moves `path` into `folder`. A clash with something of the same name
+/// there is refused, unless `keep_both`: then it lands as `Name 2`, `Name 3`…
+fn move_in_vault(b: &Backend, path: &str, folder: &str, keep_both: bool) -> Result<String, String> {
     let cwd = &b.config.cwd;
     let root = vault_root(b);
     let from = full(b, path);
@@ -126,9 +128,14 @@ fn move_in_vault(b: &Backend, path: &str, folder: &str) -> Result<String, String
     if dirname(&from) == into {
         return Ok(from);
     }
-    let target = join(&into, &basename(&from));
+    let mut target = join(&into, &basename(&from));
     if exists(&target) {
-        return Err(format!("{} already has something called {}.", basename(&into), basename(&from)));
+        if !keep_both {
+            return Err(format!("{} already has something called {}.", basename(&into), basename(&from)));
+        }
+        let base = basename(&from);
+        let ending = if is_dir(&from) { "" } else { kept_ending(&base) };
+        target = fresh_path(b, &into, &base[..base.len() - ending.len()], ending);
     }
     rename(&from, &target)?;
     Ok(target)
@@ -137,7 +144,8 @@ fn move_in_vault(b: &Backend, path: &str, folder: &str) -> Result<String, String
 pub fn vault_move(b: &Backend, params: &Value) -> RpcResult {
     let path = params.get("path").and_then(Value::as_str).unwrap_or("");
     let folder = params.get("folder").and_then(Value::as_str).unwrap_or("");
-    Ok(match move_in_vault(b, path, folder) {
+    let keep_both = params.get("keepBoth").and_then(Value::as_bool).unwrap_or(false);
+    Ok(match move_in_vault(b, path, folder, keep_both) {
         Ok(moved) => json!({ "path": moved, "message": format!("Moved {} to {}", basename(&moved), basename(folder)) }),
         Err(message) => json!({ "path": null, "message": message }),
     })
