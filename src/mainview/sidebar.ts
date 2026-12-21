@@ -51,6 +51,7 @@ import {
   ancestors,
   canIndent,
   canOutdent,
+  nudgePage,
   descendantCount,
   folderKinds,
   hasChildren,
@@ -66,7 +67,7 @@ import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
 import { openRowMenu } from "./rowmenu";
-import { activeNote, clipboard, collapsedPages, pages, paint, rpc, state } from "./state";
+import { activeNote, allNotes, clipboard, collapsedPages, noteLabel, pages, paint, rpc, state } from "./state";
 import { pagesFor, templateGallery } from "./templategallery";
 
 /* ------------------------------------------------------------------ *
@@ -210,6 +211,13 @@ export function quickNew(kind: "page" | "directory", parentId: string | null = n
   closeDocs();
   closeGraph();
   pages.insert([page], whereFor(parentId));
+  renamePageRowWhenDrawn(page.id);
+}
+
+/** A page made at once right after `afterId` (and what is under it), its row in rename mode: Insert on a page row. */
+export function quickNewAfter(afterId: string): void {
+  const page = newPage(freshName("New page", state.doc.pages.map((entry) => entry.title)));
+  pages.insert([page], { afterId });
   renamePageRowWhenDrawn(page.id);
 }
 
@@ -686,10 +694,18 @@ export async function moveSelectionInto(ids: string[]): Promise<void> {
         category: isFolder(page) ? page.folderKind : "Page",
         icon: isFolder(page) ? "lucide:folder" : "lucide:file-text",
       })),
+      // Other open notes: the pages go to the end of that note.
+      ...allNotes()
+        .filter((note) => note.id !== activeNote().id)
+        .map((note) => ({ value: `note:${note.id}`, label: noteLabel(note), hint: "Another open note: at its end", category: "Open note", icon: "lucide:book-open" })),
     ],
-    { placeholder: "Move to which directory or page? Type to search" },
+    { placeholder: "Move to which directory, page or open note? Type to search" },
   );
   if (chosen === null) return;
+  if (chosen.startsWith("note:")) {
+    if (pages.sendToNote(roots, chosen.slice(5))) clearSelection("pages");
+    return;
+  }
   const refused = pages.placeMany(roots, chosen || null, "inside");
   if (refused) {
     toast(refused, "error");
@@ -736,8 +752,8 @@ export function pageMenuEntries(page: DocPage): MenuEntry[] {
       run: () => void pastePages(page.id),
     },
     { separator: true },
-    { label: "Up", shortcut: "Alt ⇧ ↑", run: () => pages.move(page.id, -1) },
-    { label: "Down", shortcut: "Alt ⇧ ↓", run: () => pages.move(page.id, 1) },
+    { label: "Up", shortcut: "Alt ⇧ ↑", disabled: nudgePage(list, page.id, -1) === list, run: () => pages.move(page.id, -1) },
+    { label: "Down", shortcut: "Alt ⇧ ↓", disabled: nudgePage(list, page.id, 1) === list, run: () => pages.move(page.id, 1) },
     { label: "Into the page above", shortcut: "Alt ⇧ →", disabled: !canIndent(list, page.id), run: () => pages.indent(page.id) },
     { label: "Out one level", shortcut: "Alt ⇧ ←", disabled: !canOutdent(list, page.id), run: () => pages.outdent(page.id) },
     { separator: true },
@@ -1152,6 +1168,12 @@ export function pageRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
   }
 
   switch (event.key) {
+    case "Insert":
+      // A page right after this one (with Shift: inside it), its name typed in place.
+      if (event.ctrlKey || event.metaKey || event.altKey) return false;
+      if (event.shiftKey) quickNew("page", page.id);
+      else quickNewAfter(page.id);
+      break;
     case "Enter":
     case " ":
       closeSettings();

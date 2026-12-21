@@ -721,3 +721,53 @@ describe("adding pages", () => {
     await until(() => document.activeElement?.classList.contains("sheet__title") || document.getElementById("doc")?.contains(document.activeElement), 2000, "title");
   });
 });
+
+describe("moving across parents and notes, adding with Insert", () => {
+  const shape = () => state.doc.pages.map((page) => `${page.title}:${page.level ?? 0}`);
+
+  test("Move to… another open note: the page leaves this one and lands at the end of the other", async () => {
+    const { allNotes, tabs } = await import("../state");
+    const here = tabs.activeId();
+    file.openDoc({ version: 1, title: "Other note", print: state.doc.print, pages: [newPage("Home", [paragraph("")])] } as NoterDoc);
+    const other = tabs.activeId();
+    tabs.select(here);
+    await settle();
+    const done = moveSelectionInto([projects.id]);
+    await pickQuick("Other note");
+    await done;
+    expect(state.doc.pages.map((page) => page.title)).toEqual(["Notes", "Misc"]);
+    const target = allNotes().find((note) => note.id === other)!;
+    expect(target.doc.pages.map((page) => `${page.title}:${page.level ?? 0}`)).toEqual(["Home:0", "Projects:0", "Alpha:1", "Beta:1"]);
+    expect(target.dirty).toBe(true);
+    expect(toasts().some((text) => text.startsWith("Moved “Projects” to Other note"))).toBe(true);
+    target.dirty = false;
+    await tabs.close(other);
+  });
+
+  test("the page menu's Up is off where there is nowhere to go", () => {
+    const flat = pageMenuEntries(projects).flatMap((entry) => [entry, ...(typeof entry.submenu === "function" ? entry.submenu() : [])]);
+    expect(flat.find((entry) => entry.label === "Up")?.disabled).toBe(true);
+    expect(flat.find((entry) => entry.label === "Down")?.disabled).toBe(false);
+  });
+
+  test("Alt Shift ↑ on a first sub-page takes it out, before its parent; ↓ on the last, after it", async () => {
+    const row = pageRow(alpha.id)!;
+    row.focus();
+    key("ArrowUp", { alt: true, shift: true }, row);
+    await settle();
+    expect(shape()).toEqual(["Alpha:0", "Projects:0", "Beta:1", "Notes:0", "Misc:0"]);
+    key("ArrowDown", { alt: true, shift: true }, pageRow(beta.id)!);
+    await settle();
+    expect(shape()).toEqual(["Alpha:0", "Projects:0", "Beta:0", "Notes:0", "Misc:0"]);
+  });
+
+  test("Insert on a row makes a page right after it, Shift Insert one inside it, each named in place", async () => {
+    key("Insert", {}, pageRow(notes.id)!);
+    await settle();
+    expect(state.doc.pages[state.doc.pages.findIndex((page) => page.id === notes.id) + 1]!.id).toBe(state.pageId);
+    expect(state.doc.pages.find((page) => page.id === state.pageId)!.title).toBe("New page");
+    key("Insert", { shift: true }, pageRow(misc.id)!);
+    await settle();
+    expect(ancestors(state.doc.pages, state.pageId)[0]?.id).toBe(misc.id);
+  });
+});

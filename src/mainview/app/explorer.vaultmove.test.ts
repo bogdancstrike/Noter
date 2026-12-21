@@ -275,3 +275,27 @@ describe("picking several", () => {
     expect(state.path ?? null).toBe(outside.path ?? null);
   });
 });
+
+describe("drops that must not fall through to the top folder", () => {
+  test("a file over a file of its own folder stays put", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    mkdirSync(p("C"), { recursive: true });
+    writeFileSync(p("C/c1.md"), "# c1\n");
+    writeFileSync(p("C/c2.md"), "# c2\n");
+    await refreshVault();
+    await waitRow(p("C"));
+    if (!fileRow(p("C/c2.md"))) click(fileRow(p("C"))!);
+    await waitRow(p("C/c2.md"));
+    const from = fileRow(p("C/c1.md"))!;
+    from.dispatchEvent(dragEvent("dragstart"));
+    const over = dragEvent("dragover");
+    fileRow(p("C/c2.md"))!.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(false);
+    expect($$(".vault .drop-inside")).toHaveLength(0);
+    fileRow(p("C/c2.md"))!.dispatchEvent(dragEvent("drop"));
+    await settle();
+    expect(backend.callsTo("vaultMove")).toHaveLength(0);
+    expect(existsSync(p("C/c1.md"))).toBe(true);
+    from.dispatchEvent(dragEvent("dragend"));
+  });
+});

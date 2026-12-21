@@ -30,14 +30,15 @@ import {
   indentPage,
   insertAfter,
   insertUnder,
-  movePage,
+  normalizeLevels,
+  nudgePage,
   outdentPage,
   placePage,
   removeSubtree,
   subtree,
   type PagePlacement,
 } from "../shared/pagetree";
-import { placePages } from "../shared/treemoves";
+import { pageRoots, placePages } from "../shared/treemoves";
 import { fitCanvas, newId } from "../shared/diagram";
 import {
   clipBlocks,
@@ -447,6 +448,21 @@ function clone(doc: NoterDoc, near?: NoterDoc): NoterDoc {
   return snapshot(doc, near);
 }
 
+/**
+ * Copies of a run of pages with new ids for the pages and their blocks;
+ * with `named` the first is titled "… copy", as Duplicate does.
+ */
+function copiesOf(run: DocPage[], named = true): DocPage[] {
+  const copies = run.map((page) => {
+    const copy = JSON.parse(JSON.stringify(page)) as DocPage;
+    copy.id = newId("pg");
+    copy.blocks = copyBlocks(copy.blocks);
+    return copy;
+  });
+  if (named && copies[0]) copies[0].title = `${run[0]!.title} copy`;
+  return copies;
+}
+
 /** Records the state to come back to. Call once before a change. */
 export function begin(): void {
   const note = activeNote();
@@ -693,8 +709,88 @@ export const pages = {
     edit((doc) => {
       doc.pages = result.pages;
     }, "sidebar", "doc");
-    if (targetId && placement === "inside") collapsedPages().delete(targetId);
+    if (targetId && (placement === "inside" || placement === "first")) collapsedPages().delete(targetId);
     return null;
+  },
+
+  /**
+   * Copies of several pages (each with what is under it, new ids
+   * throughout) put at one place, as one undo step; the first copy comes
+   * to the front. Returns why not, or null when copied.
+   */
+  copyTo(ids: string[], targetId: string | null, placement: PagePlacement): string | null {
+    const roots = pageRoots(state.doc.pages, ids);
+    if (!roots.length) return "Nothing to copy";
+    // Each copied branch goes in at the end of the note, its root at the top level…
+    const runs = roots.map((id) => {
+      const run = copiesOf(subtree(state.doc.pages, id));
+      const base = run[0]!.level ?? 0;
+      return run.map((page) => ({ ...page, level: (page.level ?? 0) - base }));
+    });
+    const withCopies = normalizeLevels([...state.doc.pages, ...runs.flat()]);
+    const copyRoots = runs.map((run) => run[0]!.id);
+    // …then they move where they were dropped: one list, so one undo step.
+    const result = targetId === null ? { pages: withCopies } : placePages(withCopies, copyRoots, { targetId, placement });
+    if ("refused" in result) return result.refused;
+    edit((doc) => {
+      doc.pages = result.pages;
+    }, "sidebar", "doc");
+    if (targetId && (placement === "inside" || placement === "first")) collapsedPages().delete(targetId);
+    state.pageId = copyRoots[0]!;
+    state.blockId = null;
+    paint();
+    return null;
+  },
+
+  /**
+   * Moves (or, with `copy`, copies) pages, each with what is under it,
+   * to the end of another open note, at its top level. Each note keeps
+   * its own undo: one step here (the pages leaving), one there (them
+   * arriving). A note keeps at least one page.
+   */
+  sendToNote(ids: string[], sessionId: string, copy = false): boolean {
+    const target = sessions.find((session) => session.id === sessionId);
+    if (!target || target.id === activeNote().id) return false;
+    const roots = pageRoots(state.doc.pages, ids);
+    const leaving = roots.flatMap((id) => subtree(state.doc.pages, id));
+    if (!leaving.length) return false;
+    if (!copy && leaving.length >= state.doc.pages.length) {
+      toast("A note keeps at least one page", "error");
+      return false;
+    }
+    // New ids for copies, and for any page whose id the other note already uses.
+    const taken = new Set(target.doc.pages.map((page) => page.id));
+    const arriving = copy || leaving.some((page) => taken.has(page.id)) ? copiesOf(leaving, false) : leaving.map((page) => JSON.parse(JSON.stringify(page)) as DocPage);
+    // Each root comes in at the top level; what is under it keeps its depth below it.
+    let base = 0;
+    const shifted = arriving.map((page, i) => {
+      const level = page.level ?? 0;
+      if (roots.includes(leaving[i]!.id)) base = level;
+      return { ...page, level: level - base };
+    });
+    target.past.push(clone(target.doc, target.past.at(-1)));
+    if (target.past.length > LIMIT) target.past.shift();
+    target.future.length = 0;
+    target.doc.pages = normalizeLevels([...target.doc.pages, ...shifted]);
+    target.revision += 1;
+    target.dirty = true;
+    onChange(target);
+    for (const listener of changeListeners) listener(target);
+    if (!copy) {
+      const gone = new Set(leaving.map((page) => page.id));
+      const at = state.doc.pages.findIndex((page) => gone.has(page.id));
+      edit((doc) => {
+        doc.pages = doc.pages.filter((page) => !gone.has(page.id));
+      });
+      if (gone.has(state.pageId)) {
+        state.pageId = state.doc.pages[Math.max(0, Math.min(at, state.doc.pages.length) - 1)]!.id;
+        state.blockId = null;
+      }
+    }
+    const what = roots.length === 1 ? `“${leaving[0]!.title || "Untitled"}”` : `${roots.length} pages`;
+    toast(`${copy ? "Copied" : "Moved"} ${what} to ${target.doc.title || "the other note"}`, "ok");
+    paint();
+    return true;
   },
 
   /** Shows or hides what is under a page in the sidebar. View state: no undo, not saved. */
@@ -718,14 +814,7 @@ export const pages = {
   duplicate(id: string): void {
     const source = subtree(state.doc.pages, id);
     if (!source.length) return;
-    const copies = source.map((page) => {
-      const copy = JSON.parse(JSON.stringify(page)) as DocPage;
-      copy.id = newId("pg");
-      copy.blocks = copyBlocks(copy.blocks);
-      return copy;
-    });
-    copies[0]!.title = `${source[0]!.title} copy`;
-    this.insert(copies, { afterId: id });
+    this.insert(copiesOf(source), { afterId: id });
   },
 
   /** Deletes a page and everything under it (one undo step brings them all back). */
@@ -776,7 +865,8 @@ export const pages = {
 
   /** Moves a page (and what is under it) past its neighbouring sibling. */
   move(id: string, delta: number): void {
-    const next = movePage(state.doc.pages, id, delta < 0 ? -1 : 1);
+    // Past a sibling, or out of the parent at its first or last child (nudgePage).
+    const next = nudgePage(state.doc.pages, id, delta < 0 ? -1 : 1);
     if (next === state.doc.pages) return;
     edit((doc) => {
       doc.pages = next;

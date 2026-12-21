@@ -677,3 +677,24 @@ describe("files on disk", () => {
     expect(readdirSync(p("Archive"))).toContain("Picked");
   });
 });
+
+describe("the filter box across repaints", () => {
+  test("a selection in it (Ctrl A) survives a repaint of the explorer", async () => {
+    const { paint } = await import("../state");
+    const input = $(".explorer__filter") as HTMLInputElement;
+    input.focus();
+    input.value = "R84 Heading";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    const fresh = $(".explorer__filter") as HTMLInputElement;
+    fresh.setSelectionRange(0, fresh.value.length);
+    paint("sidebar");
+    await settle();
+    const after = $(".explorer__filter") as HTMLInputElement;
+    expect(document.activeElement).toBe(after);
+    expect([after.selectionStart, after.selectionEnd]).toEqual([0, "R84 Heading".length]);
+    after.value = "";
+    after.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+  });
+});

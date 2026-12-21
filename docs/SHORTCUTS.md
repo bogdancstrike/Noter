@@ -131,7 +131,7 @@ their new key in the same places.
 | `Drag a page or tab onto the page` | Split view: drop on an edge, the centre, or a layout at the top | View › Split view › Split view… |
 | `Ctrl hover` | Preview a link: a page link, @mention or backlink (Esc closes) | *Exempt:* A mouse gesture already |
 | `/ on an empty line` | Pick a block to put there | The + beside a block; Insert; right-click the page |
-| `Alt ⇧ ← → ↑ ↓ (page tree)` | Outdent, indent, move a page | Right-click a page › Move |
+| `Alt ⇧ ← → ↑ ↓ (page tree)` | Outdent, indent, move a page (past the first or last sub-page: out of its parent) | Right-click a page › Move |
 | `↓, Enter or Space on a menu button` | Open its menu; the arrows move, Esc closes | *Exempt:* Opens a menu from the keyboard; a click opens it |
 
 ### Explorer
@@ -140,6 +140,7 @@ their new key in the same places.
 | --- | --- | --- |
 | `Enter / Space` | Open the page or note | *Exempt:* A click on the row opens it |
 | `F2` | Rename the page, note or folder in place | Right-click a row › Rename |
+| `Insert / ⇧ Insert` | A page right after the page (Shift: inside it), named in place | The row's + › New page; New inside |
 | `Del` | Delete the page (the picked pages, when several are) | Right-click a row › Delete…; the selection bar's delete button |
 | `Ctrl A` | Pick every page shown | The selection bar's Select every page (after the Select several button) |
 | `Ctrl X` | Cut the row (the picked rows) to move it | Right-click a row › Cut (a page: Move and copy › Cut) |

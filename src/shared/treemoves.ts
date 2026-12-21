@@ -101,14 +101,15 @@ export function pageDropRefusal(pages: readonly DocPage[], ids: readonly string[
   if (!target) return "That page is gone";
   for (const id of roots) {
     const run = subtree(list, id);
+    const into = drop.placement === "inside" || drop.placement === "first";
     if (id === drop.targetId) {
-      if (drop.placement === "inside") return `“${run[0]!.title || "Untitled"}” can't go inside itself`;
+      if (into) return `“${run[0]!.title || "Untitled"}” can't go inside itself`;
       continue;
     }
     if (run.some((page) => page.id === drop.targetId)) {
       return `“${run[0]!.title || "Untitled"}” can't go inside one of its own pages`;
     }
-    const level = levelOf(target) + (drop.placement === "inside" ? 1 : 0);
+    const level = levelOf(target) + (into ? 1 : 0);
     const depth = Math.max(...run.map(levelOf)) - levelOf(run[0]!);
     if (level + depth > MAX_PAGE_LEVEL) return `That would be deeper than ${MAX_PAGE_LEVEL + 1} levels`;
   }
@@ -138,8 +139,8 @@ export function placePages(pages: readonly DocPage[], ids: readonly string[], dr
     }
     return { pages: list };
   }
-  // "before" and "inside" land each one after the one before it in order; "after" lands each right after the target, so it goes backwards.
-  const order = drop.placement === "after" ? [...roots].reverse() : roots;
+  // "before" and "inside" land each one after the one before it in order; "after" and "first" land each right after the target, so they go backwards.
+  const order = drop.placement === "after" || drop.placement === "first" ? [...roots].reverse() : roots;
   for (const id of order) list = placePage(list, id, drop.targetId, drop.placement);
   return { pages: list };
 }

@@ -304,3 +304,50 @@ scenario("Row 161: files and folders: drag into a folder and back to the vault's
   t.equal((await t.file(`${A}/R161F B/R161F Note.noter.html`)).text, before, "the first is still untouched");
   await t.shot("row161-move-files");
 });
+
+scenario("Row 161.6: a page goes first into an open directory, out of its parent with Alt Shift ↑, to another open note on its row; Insert adds a page named in place", async (t) => {
+  await freshNote(t);
+  await newDirectory(t, "R1616 Dir", "Project");
+  await newPage(t, "R1616 Kid", "R1616 Dir");
+  await newPage(t, "R1616 A");
+  const top = levelOf(pageRow("Page 1")());
+  const after = (title: string) => {
+    const order = pageOrder();
+    return order[order.findIndex((entry) => entry.startsWith(`${title}@`)) + 1] ?? "";
+  };
+
+  // The bottom of a directory whose pages show: first inside it, the line right under its row.
+  const seenFirst = await watchDrag(t, pointIn(await inSight(t, pageRow("R1616 A"), "R1616 A"), 0.5), pointIn(pageRow("R1616 Dir")()!, 0.9), 400, markerState);
+  t.expect(seenFirst.some((entry) => /tree-drop--line\|First in “R1616 Dir”/.test(entry)), `a line saying First in “R1616 Dir”: ${seenFirst.join(" ; ")}`);
+  await t.waitFor(() => after("R1616 Dir").startsWith("R1616 A@") || null, 3000, `A first in the directory (${pageOrder().join(", ")})`);
+  t.equal(levelOf(pageRow("R1616 A")()), top + 1, "one level in");
+
+  // Alt Shift ↑ on that first sub-page: out of the directory, just before it.
+  await keyOn(t, pageRow("R1616 A")(), "alt+shift+Up");
+  await t.waitFor(() => (levelOf(pageRow("R1616 A")()) === top && after("R1616 A").startsWith("R1616 Dir@")) || null, 3000, `A out, before the directory (${pageOrder().join(", ")})`);
+
+  // Insert on a row: a page right after it, its name typed in place.
+  await keyOn(t, pageRow("R1616 Kid")(), "Insert");
+  await nameInPlace(t, "R1616 Inserted");
+  await t.waitFor(() => after("R1616 Kid").startsWith("R1616 Inserted@") || null, 3000, `the new page right after Kid (${pageOrder().join(", ")})`);
+
+  // Another open note: a page dropped on its row moves to the end of it.
+  const here = document.querySelector<HTMLElement>("#sidebar .explorer__open .vault__row--on")?.dataset.session;
+  await t.key("ctrl+n");
+  await t.waitFor(() => document.querySelector<HTMLElement>("#sidebar .explorer__open .vault__row--on")?.dataset.session !== here || null, 4000, "a second note");
+  const other = document.querySelector<HTMLElement>("#sidebar .explorer__open .vault__row--on")!.dataset.session!;
+  await t.click(await t.waitFor(() => document.querySelector<HTMLElement>(`#sidebar .explorer__open .vault__row[data-session="${here}"]`), 3000, "the first note's row"));
+  await t.waitFor(pageRow("R1616 A"), 3000, "back on the first note");
+  const otherRow = () => document.querySelector<HTMLElement>(`#sidebar .explorer__open .vault__row[data-session="${other}"]`) ?? undefined;
+  // The rows may still shift as the pointer goes down after the note switch: what counts is the page really dragged (the faded row).
+  const start = pointIn(await inSight(t, pageRow("R1616 A"), "R1616 A"), 0.5);
+  const seenNote = await watchDrag(t, start, pointIn(otherRow()!, 0.5), 500, () => `${otherRow()?.dataset.drop ?? ""}|${document.querySelector("#sidebar .tree__row.is-dragged .tree__title")?.textContent?.trim() ?? ""}`);
+  t.expect(seenNote.some((entry) => entry.startsWith("Move to ")), `the other note's row says Move to …: ${seenNote.join(" ; ")}`);
+  const grabbed = seenNote.map((entry) => entry.split("|")[1]).filter(Boolean).pop() ?? "";
+  t.expect(grabbed.startsWith("R1616"), `a page of this note was dragged ("${grabbed}")`);
+  await t.waitFor(() => !pageRow(grabbed)() || null, 3000, `${grabbed} gone from this note (${pageOrder().join(", ")})`);
+  await t.waitFor(toastWith(new RegExp(`Moved “${grabbed}” to`)), 3000, "the toast saying where it went");
+  await t.click(otherRow()!);
+  await t.waitFor(pageRow(grabbed), 3000, `${grabbed} in the other note`);
+  await t.shot("row161-6-moves");
+});

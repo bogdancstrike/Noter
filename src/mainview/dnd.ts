@@ -16,11 +16,11 @@ import {
   type Clip,
 } from "../shared/clip";
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
-import { levelOf } from "../shared/pagetree";
+import { hasChildren, levelOf, type PagePlacement } from "../shared/pagetree";
 import { pageDropRefusal } from "../shared/treemoves";
 import type { Block, DocPage, TableBlock } from "../shared/types";
 import { h, toast } from "./dom";
-import { blockRange, currentPage, dropEmptyTable, edit, pages, paint, state, tablePick } from "./state";
+import { allNotes, blockRange, collapsedPages, currentPage, dropEmptyTable, edit, noteLabel, pages, paint, state, tablePick, tabs } from "./state";
 
 /**
  * Drag and drop, for everything in the document that has a handle.
@@ -61,9 +61,11 @@ type DropTarget =
   | { kind: "table"; blockId: string; at: number }
   | { kind: "list"; blockId: string; at: number }
   | { kind: "pages"; at: number }
-  | { kind: "tree"; pageId: string; placement: "before" | "after" | "inside" }
+  | { kind: "tree"; pageId: string; placement: PagePlacement }
   /** The note's own row: the note's top level, at its end. */
   | { kind: "tree-root" }
+  /** Another open note's row: the end of that note. */
+  | { kind: "note"; sessionId: string }
   | { kind: "page"; pageId: string };
 
 const TREE_MARKS = ["page--drop", "drop-before", "drop-after", "drop-inside", "drop-root"];
@@ -126,12 +128,12 @@ function redrawTreeMarks(): void {
 }
 
 /** Draws the marker for dropping on `row` with `placement`. */
-function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "inside", ok: boolean, why = ""): void {
+function showTreeMarker(row: HTMLElement, placement: PagePlacement, ok: boolean, why = ""): void {
   const tree = row.closest<HTMLElement>(".tree");
   if (!tree) return;
   const el = treeMarker(tree);
   const pageId = row.dataset.page!;
-  const level = Number(row.getAttribute("aria-level") ?? "1") - 1 + (placement === "inside" ? 1 : 0);
+  const level = Number(row.getAttribute("aria-level") ?? "1") - 1 + (placement === "inside" || placement === "first" ? 1 : 0);
   // "After" a page with pages under it lands after all of them: draw the
   // line under its last row that is showing.
   let bottomRow = row;
@@ -153,7 +155,8 @@ function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "insid
     el.style.height = `${row.offsetHeight}px`;
     el.style.left = `${4 + (level - 1) * 14}px`;
   } else {
-    const y = placement === "before" ? row.offsetTop : bottomRow.offsetTop + bottomRow.offsetHeight;
+    // "First" inside a page draws the line just under its row, one step in.
+    const y = placement === "before" ? row.offsetTop : placement === "first" ? row.offsetTop + row.offsetHeight : bottomRow.offsetTop + bottomRow.offsetHeight;
     el.style.top = `${y - 1}px`;
     el.style.height = "2px";
     el.style.left = `${indent}px`;
@@ -163,7 +166,9 @@ function showTreeMarker(row: HTMLElement, placement: "before" | "after" | "insid
   markerLabel!.textContent = !ok
     ? `Can't go here${why ? ` — ${why}` : ""}`
     : many
-      ? `${many}${placement === "inside" ? "into" : placement} “${title}”`
+      ? `${many}${placement === "inside" ? "into" : placement === "first" ? "first in" : placement} “${title}”`
+      : placement === "first"
+      ? `First in “${title}”`
       : placement === "inside"
       ? `Into “${title}”`
       : placement === "before"
@@ -244,6 +249,7 @@ export function dragging(): DragPayload | null {
 }
 
 function finish(): void {
+  edgeSince = 0;
   payload = null;
   target = null;
   refusal = "";
@@ -297,6 +303,8 @@ function inside(host: HTMLElement, event: DragEvent): boolean {
  * ------------------------------------------------------------------ */
 
 function over(event: DragEvent, host: HTMLElement): void {
+  // A long explorer scrolls under any drag held near its top or bottom edge (files and folders too).
+  if (host === sideHost) sideAutoScroll(event);
   if (!payload) return;
   event.preventDefault();
   event.stopPropagation();
@@ -407,7 +415,7 @@ function sideTarget(event: DragEvent): DropTarget | null {
     refusal = "";
     const moving = payload.pageIds?.length ? payload.pageIds : [payload.pageId];
     for (const id of moving) document.getElementById(`tree-${id}`)?.classList.add("is-dragged");
-    const why = (pageId: string, placement: "before" | "after" | "inside") => pageDropRefusal(state.doc.pages, moving, { targetId: pageId, placement }) ?? "";
+    const why = (pageId: string, placement: PagePlacement) => pageDropRefusal(state.doc.pages, moving, { targetId: pageId, placement }) ?? "";
     const toTop = (on: HTMLElement | null = frontNoteRow()): DropTarget => {
       hideTreeMarker();
       const note = on;
@@ -421,9 +429,24 @@ function sideTarget(event: DragEvent): DropTarget | null {
     const noteRow = under?.closest?.<HTMLElement>(".vault__row");
     if (noteRow) {
       if (noteRow.classList.contains("vault__row--on")) return toTop(noteRow);
-      // Another note or a folder: pages stay in their note.
       hideTreeMarker();
-      refusal = "Pages move within their note: drop on its row for the top level, or use Copy page and Paste in the other note";
+      // Another open note's row: to the end of that note.
+      const sessionId = noteRow.dataset.session ?? (noteRow.dataset.path ? allNotes().find((note) => note.path === noteRow.dataset.path)?.id : undefined);
+      const other = sessionId && sessionId !== tabs.activeId() ? allNotes().find((note) => note.id === sessionId) : undefined;
+      if (other) {
+        noteRow.classList.add("drop-root");
+        const count = moving.length > 1 ? `${moving.length} pages` : "";
+        noteRow.dataset.drop = `${copying() ? "Copy" : "Move"}${count ? ` ${count}` : ""} to ${noteLabel(other)}`;
+        return { kind: "note", sessionId: other.id };
+      }
+      // A folder, or a note that is not open: pages stay in their note.
+      refusal = "Pages go to open notes only: open the other note first, or use Copy page and Paste";
+      return null;
+    }
+    // The open page's headings are not a place for pages.
+    if (under?.closest?.(".outline")) {
+      hideTreeMarker();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
       return null;
     }
     const row = under?.closest?.<HTMLElement>(".page[data-page]") ?? null;
@@ -445,7 +468,10 @@ function sideTarget(event: DragEvent): DropTarget | null {
     }
     const box = row.getBoundingClientRect();
     const y = (event.clientY - box.top) / box.height;
-    const placement = y < 0.28 ? "before" : y > 0.72 ? "after" : "inside";
+    // The bottom of a page whose sub-pages show puts it in first (the line stays by the pointer, not under the whole branch).
+    const index = state.doc.pages.findIndex((page) => page.id === row.dataset.page);
+    const showingChildren = index !== -1 && hasChildren(state.doc.pages, index) && !collapsedPages().has(row.dataset.page!);
+    const placement: PagePlacement = y < 0.28 ? "before" : y > 0.72 ? (showingChildren ? "first" : "after") : "inside";
     const refused = why(row.dataset.page!, placement);
     showTreeMarker(row, placement, !refused, refused);
     // The marker says why; the pointer shows no drop there.
@@ -462,6 +488,48 @@ function sideTarget(event: DragEvent): DropTarget | null {
 /** The row of the note in front in the explorer (Open notes, or its file in the vault): a drop on it is its top level. */
 function frontNoteRow(): HTMLElement | null {
   return sideHost?.querySelector<HTMLElement>(".vault__row--on") ?? null;
+}
+
+/** Since when a drag has been held in an edge zone of the explorer (0: not in one), and which. */
+let edgeSince = 0;
+let edgeKey = "";
+
+/**
+ * Scrolls the explorer while a drag is held near the top or bottom edge
+ * of its scrolling part (the open notes group, or the whole explorer),
+ * faster the nearer the edge. Only after the pointer has stayed in the
+ * edge zone for a moment: a drop on the row at the very edge must not
+ * scroll the rows away under the pointer first.
+ */
+function sideAutoScroll(event: DragEvent): void {
+  let el = event.target instanceof Element ? event.target : null;
+  const stop = sideHost.parentElement;
+  while (el && el !== stop) {
+    if (el instanceof HTMLElement && el.scrollHeight > el.clientHeight + 1) {
+      const overflow = getComputedStyle(el).overflowY;
+      if (overflow === "auto" || overflow === "scroll") break;
+    }
+    el = el.parentElement;
+  }
+  const frame = el instanceof HTMLElement && el !== stop ? el.getBoundingClientRect() : null;
+  const edge = frame ? Math.min(28, frame.height / 5) : 0;
+  const up = !!frame && event.clientY < frame.top + edge && el!.scrollTop > 0;
+  const down = !!frame && event.clientY > frame.bottom - edge && el!.scrollTop + el!.clientHeight < el!.scrollHeight;
+  if (!up && !down) {
+    edgeSince = 0;
+    return;
+  }
+  const key = `${up ? "up" : "down"}`;
+  const now = performance.now();
+  if (!edgeSince || edgeKey !== key) {
+    edgeSince = now;
+    edgeKey = key;
+    return;
+  }
+  if (now - edgeSince < 600) return;
+  const box = el as HTMLElement;
+  if (up) box.scrollTop -= Math.ceil((frame!.top + edge - event.clientY) / 3) + 2;
+  else box.scrollTop += Math.ceil((event.clientY - (frame!.bottom - edge)) / 3) + 2;
 }
 
 function autoScroll(event: DragEvent): void {
@@ -667,33 +735,18 @@ function landPage(pageId: string, where: DropTarget, copy: boolean, pageIds?: st
   const source = state.doc.pages.find((entry) => entry.id === pageId);
   if (!source) return;
 
-  if (where.kind === "tree-root" || (where.kind === "tree" && (pageIds?.length ?? 0) > 1)) {
+  const ids = pageIds?.length ? pageIds : [pageId];
+  if (where.kind === "tree-root" || where.kind === "tree") {
     const targetId = where.kind === "tree" ? where.pageId : null;
     const placement = where.kind === "tree" ? where.placement : "after";
-    let ids = pageIds?.length ? pageIds : [pageId];
-    if (copy) {
-      // Ctrl-drag: copies of the branches go there; the originals stay.
-      ids = ids.map((id) => {
-        pages.duplicate(id);
-        return state.pageId;
-      });
-    }
-    const refused = pages.placeMany(ids, targetId, placement);
+    // Ctrl-drag: copies of the branches go there and the originals stay; either way one undo step.
+    const refused = copy ? pages.copyTo(ids, targetId, placement) : pages.placeMany(ids, targetId, placement);
     if (refused) toast(refused, "error");
     return;
   }
 
-  if (where.kind === "tree") {
-    if (copy) {
-      // Ctrl-drag: a copy of the branch goes there; the original stays.
-      pages.duplicate(pageId);
-      const copyId = state.pageId;
-      if (copyId !== pageId) pages.place(copyId, where.pageId, where.placement);
-      return;
-    }
-    if (!pages.place(pageId, where.pageId, where.placement)) {
-      toast("A page cannot go inside itself, or deeper than six levels", "error");
-    }
+  if (where.kind === "note") {
+    pages.sendToNote(ids, where.sessionId, copy);
     return;
   }
 

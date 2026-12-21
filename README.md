@@ -502,6 +502,13 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   their file, a name already taken is never written over (**Keep both**
   makes "Name 2"), and the toast has **Undo** (`Ctrl Z` on a file row).
   Page moves are one undo step of the note.
+- **Pages across parents and notes**: drop a page near the bottom of an
+  open directory and it goes in *first*; drop it on another open note's
+  row and it moves to the end of that note (`Ctrl`: a copy; **Move to…**
+  lists the open notes too). `Alt Shift ↑ ↓` steps out of the parent at
+  the first or last sub-page, so the keys reach any place; `Insert` makes
+  a page right after the focused row (`Shift Insert`: inside it), named
+  in place. The explorer scrolls while a drag is held near its edge.
 - **Tabs**: several notes open at once; `Ctrl Tab` and `Ctrl 1…9` switch.
 - **Split view**: two pages side by side, or the same page twice — write
   the LLD while reading the HLD. Drag a page from the tree, a tab, or a

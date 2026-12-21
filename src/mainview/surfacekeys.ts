@@ -50,7 +50,7 @@ export const SURFACE_KEYS: readonly SurfaceGroup[] = [
       { keys: "Drag a page or tab onto the page", what: "Split view: drop on an edge, the centre, or a layout at the top", button: "View › Split view › Split view…" },
       { keys: "Mod+hover", what: "Preview a link: a page link, @mention or backlink (Esc closes)", exempt: MOUSE },
       { keys: "/ on an empty line", what: "Pick a block to put there", button: "The + beside a block; Insert; right-click the page" },
-      { keys: "Alt+Shift+← → ↑ ↓ (page tree)", what: "Outdent, indent, move a page", button: "Right-click a page › Move" },
+      { keys: "Alt+Shift+← → ↑ ↓ (page tree)", what: "Outdent, indent, move a page (past the first or last sub-page: out of its parent)", button: "Right-click a page › Move" },
       { keys: "↓, Enter or Space on a menu button", what: "Open its menu; the arrows move, Esc closes", exempt: "Opens a menu from the keyboard; a click opens it" },
     ],
   },
@@ -59,6 +59,7 @@ export const SURFACE_KEYS: readonly SurfaceGroup[] = [
     rows: [
       { keys: "Enter / Space", what: "Open the page or note", exempt: "A click on the row opens it" },
       { keys: "F2", what: "Rename the page, note or folder in place", button: "Right-click a row › Rename" },
+      { keys: "Insert / Shift+Insert", what: "A page right after the page (Shift: inside it), named in place", button: "The row's + › New page; New inside" },
       { keys: "Del", what: "Delete the page (the picked pages, when several are)", button: "Right-click a row › Delete…; the selection bar's delete button" },
       { keys: "Mod+A", what: "Pick every page shown", button: "The selection bar's Select every page (after the Select several button)" },
       { keys: "Mod+X", what: "Cut the row (the picked rows) to move it", button: "Right-click a row › Cut (a page: Move and copy › Cut)" },

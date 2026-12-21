@@ -203,8 +203,12 @@ export function movePage(pages: DocPage[], id: string, delta: -1 | 1): DocPage[]
   return [...pages.slice(0, at), ...pages.slice(end, nextEnd), ...run, ...pages.slice(nextEnd)];
 }
 
-/** Where a page dropped in the sidebar lands, relative to another one. */
-export type PagePlacement = "before" | "after" | "inside";
+/**
+ * Where a page dropped in the sidebar lands, relative to another one:
+ * beside it (before, or after it and everything under it), or inside it
+ * as its last child ("inside") or its first ("first").
+ */
+export type PagePlacement = "before" | "after" | "inside" | "first";
 
 /**
  * Moves a page and its subtree next to (or into) another page. Refuses
@@ -224,11 +228,12 @@ export function placePage(
   const targetAt = rest.findIndex((page) => page.id === targetId);
   const target = rest[targetAt]!;
 
-  const level = levelOf(target) + (placement === "inside" ? 1 : 0);
+  const into = placement === "inside" || placement === "first";
+  const level = levelOf(target) + (into ? 1 : 0);
   const depth = Math.max(...run.map(levelOf)) - levelOf(run[0]!);
   if (level + depth > MAX_PAGE_LEVEL) return pages;
 
-  const landAt = placement === "before" ? targetAt : subtreeEnd(rest, targetAt);
+  const landAt = placement === "before" ? targetAt : placement === "first" ? targetAt + 1 : subtreeEnd(rest, targetAt);
   const moved = shift(run, level - levelOf(run[0]!));
   return [...rest.slice(0, landAt), ...moved, ...rest.slice(landAt)];
 }
@@ -246,6 +251,21 @@ export function insertUnder(pages: DocPage[], parentId: string | null, run: DocP
   const level = levelOf(pages[at]!) + 1;
   const end = subtreeEnd(pages, at);
   return normalizeLevels([...pages.slice(0, end), ...shift(run, level - base), ...pages.slice(end)]);
+}
+
+/**
+ * Moves a page one step up or down the way the keyboard expects, so any
+ * place in the tree can be reached: past its neighbouring sibling while
+ * there is one (`movePage`), and out of its parent at either end — the
+ * first child goes up to just before its parent, the last child down to
+ * just after it. Returns the input when there is nowhere to go.
+ */
+export function nudgePage(pages: DocPage[], id: string, delta: -1 | 1): DocPage[] {
+  const moved = movePage(pages, id, delta);
+  if (moved !== pages) return moved;
+  const parent = parentOf(pages, id);
+  if (!parent) return pages;
+  return placePage(pages, id, parent.id, delta < 0 ? "before" : "after");
 }
 
 /** Inserts pages right after a page's subtree, as its siblings. */

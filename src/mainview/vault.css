@@ -461,7 +461,13 @@
 
 /* Where a drag would land, said in words at the row's right: "Move into
    Projects", "To the top level", or why it can't go (red). */
+/* The row itself only anchors its label: it must stay in the flow, or
+   the rows below jump under a held pointer and the drop lands on them. */
 .vault__row[data-drop],
+.explorer__group--vault[data-drop] {
+  position: relative;
+}
+
 .vault__row[data-drop]::after,
 .explorer__group--vault[data-drop]::after {
   content: attr(data-drop);

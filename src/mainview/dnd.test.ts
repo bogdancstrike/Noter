@@ -8,7 +8,7 @@
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, boot, settle, until } from "../../test/app";
 import { clearToasts, dataTransfer, doc, dragEvent, lastToast, page as makePage, place, rect, toasts } from "../../test/helpers/state-group";
-import { list, paragraph, table } from "../shared/document";
+import { heading, list, paragraph, table } from "../shared/document";
 import type { Block, DocPage, ListBlock, TableBlock } from "../shared/types";
 import { DRAG_MIME, dragging, heldAfter, startDrag } from "./dnd";
 import { blockRange, currentPage, file, paint, pages, state, tablePick, tabs, undo } from "./state";
@@ -557,7 +557,7 @@ describe("pages in the explorer", () => {
     expect(state.doc.pages.map((p) => p.title)).toEqual(["Parent", "Child", "Other"]);
   });
 
-  test("after a page with sub-pages, the line is drawn under its last one", async () => {
+  test("the bottom of a page whose sub-pages show puts it in first; folded, after the whole branch", async () => {
     const parent = makePage("Parent");
     const child = makePage("Child", undefined, 1);
     const other = makePage("Other");
@@ -565,9 +565,67 @@ describe("pages in the explorer", () => {
     layOutTree();
     grabPage(other.id);
     over(row(parent.id), 228);
+    expect($("#sidebar .tree-drop").textContent).toBe("First in “Parent”");
+    drop(row(parent.id), 228);
+    expect(state.doc.pages.map((p) => [p.title, p.level ?? 0])).toEqual([["Parent", 0], ["Other", 1], ["Child", 1]]);
+    undo();
+    // Folded, the same spot is after Parent and everything under it.
+    pages.toggleCollapsed(parent.id, true);
+    paint();
+    await settle();
+    layOutTree();
+    grabPage(other.id);
+    over(row(parent.id), 228);
     expect($("#sidebar .tree-drop").textContent).toBe("After “Parent”");
     drop(row(parent.id), 228);
-    expect(state.doc.pages.map((p) => p.title)).toEqual(["Parent", "Child", "Other"]);
+    expect(state.doc.pages.map((p) => [p.title, p.level ?? 0])).toEqual([["Parent", 0], ["Child", 1], ["Other", 0]]);
+  });
+
+  test("over the open page's headings there is nowhere to drop", async () => {
+    const [one, two] = await note(makePage("One", [paragraph("a")]), makePage("Two", [heading("Head", 1), paragraph("x")]));
+    pages.select(two!.id);
+    paint();
+    await settle();
+    layOutTree();
+    const outline = $("#sidebar .outline");
+    grabPage(one!.id);
+    over(outline, 900);
+    expect(document.querySelector("#sidebar .tree-drop")).toBeNull();
+    drop(outline, 900);
+    expect(state.doc.pages.map((p) => p.title)).toEqual(["One", "Two"]);
+  });
+
+  test("Ctrl-dragged several pages: copies as one undo step", async () => {
+    const [one, two, three_] = await three();
+    startDrag(dragEvent("dragstart"), { type: "page", pageId: one!, pageIds: [one!, two!] }, row(one!));
+    over(row(three_!), yIn(three_!, 0.5), { ctrl: true });
+    drop(row(three_!), yIn(three_!, 0.5), { ctrl: true });
+    expect(state.doc.pages.map((p) => [p.title, p.level ?? 0])).toEqual([["One", 0], ["Two", 0], ["Three", 0], ["One copy", 1], ["Two copy", 1]]);
+    undo();
+    expect(state.doc.pages.map((p) => p.title)).toEqual(["One", "Two", "Three"]);
+  });
+
+  test("dropped on another open note's row, the page moves to the end of that note", async () => {
+    const [one, two] = await note(makePage("One"), makePage("Two"));
+    const here = tabs.activeId();
+    file.openDoc(doc([makePage("Home")]));
+    const other = tabs.activeId();
+    tabs.select(here);
+    paint();
+    await settle();
+    layOutTree();
+    const otherRow = $(`#sidebar .vault__row[data-session="${other}"]`);
+    grabPage(two!.id);
+    over(otherRow, 50);
+    expect(otherRow.classList.contains("drop-root")).toBe(true);
+    drop(otherRow, 50);
+    expect(state.doc.pages.map((p) => p.title)).toEqual(["One"]);
+    const target = tabs.list().find((entry) => entry.id === other)!;
+    expect(target.doc.pages.map((p) => p.title)).toEqual(["Home", "Two"]);
+    expect(lastToast()).toBe("Moved “Two” to Test note");
+    void one;
+    target.dirty = false;
+    await tabs.close(other);
   });
 
   test("held over a folded page, it opens so the page can go deeper", async () => {
@@ -598,7 +656,7 @@ describe("pages in the explorer", () => {
     // Two becomes One's sub-page before the drop: One cannot go inside it now.
     state.doc.pages.find((p) => p.id === two)!.level = 1;
     drop(row(two!), yIn(two!, 0.5));
-    expect(lastToast()).toBe("A page cannot go inside itself, or deeper than six levels");
+    expect(lastToast()).toBe("“One” can't go inside one of its own pages");
   });
 
   test("Ctrl-dragged, a copy of the branch goes there and the original stays", async () => {

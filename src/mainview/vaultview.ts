@@ -328,6 +328,9 @@ function render(host: HTMLElement): void {
   const active = document.activeElement;
   const hadTreeFocus = !!host.querySelector(".vault__tree")?.contains(active) || ((!active || active === document.body) && treeOwnsFocus);
   const filterFocus = document.activeElement?.classList.contains("explorer__filter") ?? false;
+  // Its selection too (Ctrl A, Shift arrows): a repaint between selecting and typing must not drop it.
+  const oldFilter = filterFocus ? (document.activeElement as HTMLInputElement) : null;
+  const filterRange = oldFilter ? { start: oldFilter.selectionStart ?? filter.length, end: oldFilter.selectionEnd ?? filter.length, dir: oldFilter.selectionDirection ?? "none" } : null;
   // The head stays in the page while the rest is redrawn: a repaint that
   // lands between a button's mousedown and its mouseup (a blur's write, the
   // outline catching up after typing) would otherwise swap the button for a
@@ -479,7 +482,7 @@ function render(host: HTMLElement): void {
     const top = listing.root;
     // dragenter answers too: WebKit takes a new element's answer from it (dnd.ts).
     const overTop = (event: DragEvent) => {
-      if (!dragging || (event.target as Element | null)?.closest?.(".explorer__open, .explorer__group--fold")) return;
+      if (!dragging || (event.target as Element | null)?.closest?.(".explorer__open, .explorer__group--fold, .explorer__pages")) return;
       const paths = draggedPaths();
       // Already at the top: nothing to show or drop.
       if (!vaultMovers(paths, top).length) return;
@@ -493,7 +496,7 @@ function render(host: HTMLElement): void {
       if (!tree.contains(event.relatedTarget as Node | null)) tree.classList.remove("drop-inside");
     });
     tree.addEventListener("drop", (event) => {
-      if (!dragging || (event.target as Element | null)?.closest?.(".explorer__open, .explorer__group--fold")) return;
+      if (!dragging || (event.target as Element | null)?.closest?.(".explorer__open, .explorer__group--fold, .explorer__pages")) return;
       event.preventDefault();
       void moveVaultPaths(draggedPaths(), top);
     });
@@ -514,7 +517,9 @@ function render(host: HTMLElement): void {
   markContextRow(tree);
   if (filterFocus) {
     filterInput.focus();
-    filterInput.setSelectionRange(filter.length, filter.length);
+    const max = filterInput.value.length;
+    if (filterRange && filterInput.value === oldFilter!.value) filterInput.setSelectionRange(Math.min(filterRange.start, max), Math.min(filterRange.end, max), filterRange.dir as "forward" | "backward" | "none");
+    else filterInput.setSelectionRange(max, max);
   } else if (hadTreeFocus && stop && !tree.contains(document.activeElement)) {
     focusRow(stop);
     stop.scrollIntoView({ block: "nearest" });
@@ -965,9 +970,13 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     if (!dragging || !into) return;
     const paths = draggedPaths();
     const refused = vaultDropRefusal(paths, into);
-    // Where it already is: the row says nothing (the drop would change nothing).
-    if (!refused && !vaultMovers(paths, into).length) return;
+    // Every row answers a drag from this tree, so it never falls through to the top folder.
     event.stopPropagation();
+    // Where it already is: the row says nothing (the drop would change nothing).
+    if (!refused && !vaultMovers(paths, into).length) {
+      clearDropMarks();
+      return;
+    }
     clearDropMarks();
     // Over a file, the drop goes to the folder holding it: mark that folder's row; red, saying why, where it can't go (and no drop there).
     markFolder(into, paths);
@@ -984,8 +993,11 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
   row.addEventListener("drop", (event) => {
     const into = dropFolder(node);
     if (!dragging || !into) return;
-    event.preventDefault();
     event.stopPropagation();
+    // Where it already is: nothing moves (and nothing falls through to the top folder). A refusal still says why.
+    const paths = draggedPaths();
+    if (!vaultDropRefusal(paths, into) && !vaultMovers(paths, into).length) return;
+    event.preventDefault();
     void moveVaultPaths(draggedPaths(), into);
   });
   tree.append(row);

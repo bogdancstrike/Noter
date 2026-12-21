@@ -18,7 +18,7 @@ export const pagesChapter: DocChapter = {
 - Click the caret beside a page, or use \`→\` and \`←\`, to unfold or fold it. A folded page shows how many pages are inside it.
 - Type in the filter box above the tree to show only pages whose title matches. \`↓\` from the filter goes into the tree; \`Esc\` clears it.
 
-**Keyboard**, with the tree focused: \`↑\` \`↓\` move, \`Home\` \`End\` go to the first or last page, \`→\` \`←\` unfold or fold (or step in and out), \`Enter\` or \`Space\` opens, \`F2\` renames, \`Delete\` deletes (after asking), \`Ctrl A\` selects every page shown, the context-menu key opens the page menu, and \`Alt Shift ↑ ↓ → ←\` move the page up, down, in and out. With the mouse: the page's right-click menu has **Rename**, **Move** and **Delete**, and in select mode the bar at the foot has **Select every page**.`,
+**Keyboard**, with the tree focused: \`↑\` \`↓\` move, \`Home\` \`End\` go to the first or last page, \`→\` \`←\` unfold or fold (or step in and out), \`Enter\` or \`Space\` opens, \`F2\` renames, \`Delete\` deletes (after asking), \`Ctrl A\` selects every page shown, the context-menu key opens the page menu, \`Insert\` makes a page right after the focused one (\`Shift Insert\`: inside it), named in place, and \`Alt Shift ↑ ↓ → ←\` move the page up, down, in and out. With the mouse: the page's right-click menu has **Rename**, **Move** and **Delete**, and in select mode the bar at the foot has **Select every page**.`,
     },
     {
       id: "directories",
@@ -65,18 +65,19 @@ The common templates (ADR, HLD, LLD, test case, meeting notes, runbook) are one 
     {
       id: "moving",
       title: "Moving pages",
-      body: `**Drag and drop** a page in the tree. A marker shows where it will land: a line *before* or *after* a page (at that page's depth), or an outline around a page to drop it *inside*; held over a folded directory, it opens. A page always moves with the pages inside it. Hold \`Ctrl\` while dropping to copy instead of move.
+      body: `**Drag and drop** a page in the tree. A marker shows where it will land: a line *before* or *after* a page (at that page's depth), or an outline around a page to drop it *inside* (as its last sub-page). Near the bottom of a page whose sub-pages are showing, the line goes just under it: *First in* that page. Held over a folded directory, it opens; near the explorer's top or bottom edge, it scrolls. A page always moves with the pages inside it. Hold \`Ctrl\` while dropping to copy instead of move.
 
 - **To the top level:** drop it on the **note's own row** (it says *To the top level*), or below the last row.
+- **To another note:** drop it on another open note's row: it moves to the end of that note (\`Ctrl\`: a copy). Each note keeps its own undo.
 - **Several at once:** drag one of the picked pages (\`Ctrl\`-click to pick) and they all go, in their order.
 - **Where it can't go** — a directory into one of its own pages, or deeper than seven levels — the marker turns red and says why, and the drop does nothing.
 - \`Esc\` while dragging calls the drag off.
 
 Other ways:
 
-- **Move to…** in the page menu (and for several selected pages): a list of every directory and page of the note, and *The top level* first; type to search.
+- **Move to…** in the page menu (and for several selected pages): a list of every directory and page of the note, *The top level* first, and the other open notes; type to search.
 - **Cut and paste:** \`Ctrl X\` on a row (or **Move and copy › Cut**), then \`Ctrl V\` on another row (or **Paste here**): a directory takes the pages inside, a page takes them after it, the note's row takes them to the top level (**Paste at the top level** in its menu). The cut rows fade until the paste; \`Esc\` forgets the cut.
-- The page menu's **Move and copy ›** submenu: Up, Down, Into the page above, Out one level (also \`Alt Shift ↑ ↓ → ←\`).
+- The page menu's **Move and copy ›** submenu: Up, Down, Into the page above, Out one level (also \`Alt Shift ↑ ↓ → ←\`). Up on a first sub-page, or Down on a last one, steps out of its parent, so the keys reach any place.
 - **Copy page** and **Paste after it** in the page menu's **Copy and paste ›** submenu, which also works between notes in different tabs.
 - Drag a page from the tree onto the document area to show it in a [split pane](doc:split-view/splitting); hold \`Shift\` to drop its blocks between blocks of the page instead.
 
