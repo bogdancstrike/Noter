@@ -22,6 +22,7 @@ import { native } from "../../src/bun/native";
 import { after, before, settle } from "../../src/shared/rpcshims";
 import { realBun } from "../fakes/backend";
 import { dialogs, windowCalls, type CapturedRPC } from "../fakes/electrobun-bun";
+import { record, type Recorder } from "./rpcrecord";
 
 /** The Rust back end as the native module exports it (native/src/rpc/node.rs). */
 export interface RustBackend {
@@ -171,7 +172,16 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
   // As bun/index.ts decides it.
   const nativeFrame = process.platform === "linux" && process.env.NOTER_FRAME !== "app" && !process.env.NOTER_E2E;
   // `env`: variables the Rust side's programs see over the process's (Bun's own `process.env` changes do not reach it).
-  const rust = new rpcModule.RpcBackend(JSON.stringify({ home: rustHome, argv: process.argv, cwd: process.cwd(), env: options.env ?? {} }), "light", nativeFrame);
+  const config = { home: rustHome, argv: process.argv, cwd: process.cwd(), env: options.env ?? {} };
+  if (process.env.NOTER_RPC_RECORD && process.platform === "linux") {
+    // The Rust side's dates in UTC, as `bun test` runs the script's (the replay sets the same).
+    const { dlopen, FFIType } = await import("bun:ffi");
+    const libc = dlopen("libc.so.6", { setenv: { args: [FFIType.cstring, FFIType.cstring, FFIType.i32], returns: FFIType.i32 } });
+    libc.symbols.setenv(Buffer.from("TZ\0"), Buffer.from("UTC\0"), 1);
+  }
+  const native = new rpcModule.RpcBackend(JSON.stringify(config), "light", nativeFrame);
+  const recorder: Recorder | null = process.env.NOTER_RPC_RECORD ? record(native, config, "light", nativeFrame) : null;
+  const rust = (recorder?.backend ?? native) as RustBackend;
   const checked = new Set<string>();
 
   async function runTs(method: string, params: unknown, options: CheckOptions): Promise<Outcome> {
@@ -190,8 +200,10 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
     return swapHome({ answer, host }, tsHome, "~") as Outcome;
   }
 
-  async function runRust(method: string, params: unknown, options: CheckOptions): Promise<Outcome> {
+  async function runRust(method: string, params: unknown, options: CheckOptions & { loose?: boolean }): Promise<Outcome> {
+    recorder?.options({ clearing: true });
     rust.takeHostCalls();
+    recorder?.options({ ignore: options.ignore, ignoreMtime: options.ignoreMtime, canonIds: options.canonIds, loose: options.loose });
     for (const answer of options.open ?? []) rust.queueOpen(materialize(answer, rustHome) as string[]);
     for (const button of options.message ?? []) rust.queueMessage(button);
     const sent = before(method, JSON.parse(JSON.stringify(materialize(params, rustHome))));
@@ -202,14 +214,15 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
     };
     const answer = after(method, await settle(method, sent, await send(method, sent), send));
     const host = JSON.parse(rust.takeHostCalls()) as { method: string; args: unknown }[];
+    recorder?.options({});
     // Electrobun's fake answers an empty panel with [""]; both mean "cancelled".
     return swapHome({ answer, host }, rustHome, "~") as Outcome;
   }
 
-  async function both(method: string, params: unknown = {}, options: CheckOptions = {}) {
+  async function both(method: string, params: unknown = {}, options: CheckOptions & { loose?: boolean } = {}) {
     checked.add(method);
     const tsOut = await runTs(method, params, options);
-    const rustOut = await runRust(method, params, options);
+    const rustOut = await runRust(method, params, { ...options, loose: options.loose ?? true });
     return { ts: tsOut, rust: rustOut };
   }
 
@@ -225,7 +238,7 @@ export async function parity(seed: (home: string) => void = () => {}, options: {
       write(rustHome);
     },
     async check(method, params = {}, options = {}) {
-      const { ts: tsOut, rust: rustOut } = await both(method, params, options);
+      const { ts: tsOut, rust: rustOut } = await both(method, params, { ...options, loose: false });
       const keys = [...(options.ignore ?? []), ...(options.ignoreMtime ? ["mtime"] : [])];
       const shown = (answer: unknown) => (options.canonIds ? canonIds(strip(answer, keys)) : strip(answer, keys));
       expect(shown(rustOut.answer)).toEqual(shown(tsOut.answer) as never);
