@@ -36,6 +36,7 @@ export default definePlugin({
   id: "word",
   name: "Word",
   version: "1.0.0",
+  core: true,
   apiVersion: 3,
   description: "Word documents: open .docx (and .doc, .rtf) as notes, save a .docx back as .docx, export a note, a page or the selection as Word, with a preset's header and footer.",
 

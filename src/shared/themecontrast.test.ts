@@ -14,7 +14,7 @@ import { AA, allPairs, checkPairs, cssVars, failures, resolveColour } from "./th
 
 const view = join(import.meta.dir, "..", "mainview");
 const indexCss = readFileSync(join(view, "index.css"), "utf8");
-const plannerCss = readFileSync(join(view, "planner.css"), "utf8");
+const plannerCss = readFileSync(join(import.meta.dir, "..", "plugins", "planner", "planner.css"), "utf8");
 
 const DARK = cssVars(indexCss, ":root");
 const LIGHT = { ...DARK, ...cssVars(indexCss, ':root[data-theme="light"]') };

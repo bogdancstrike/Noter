@@ -152,7 +152,8 @@ export async function toastWith(text: string | RegExp): Promise<string> {
  * overrides cleared.
  */
 export async function resetShell(): Promise<void> {
-  const { tabs, state, studio, planner, file, paint, blockRange, tablePick } = await stateModule();
+  const { tabs, state, studio, file, paint, blockRange, tablePick } = await stateModule();
+  const { closeModes } = await import("../../src/mainview/modes");
   closeMenus();
   closeDialogs();
   backend.reset();
@@ -160,7 +161,7 @@ export async function resetShell(): Promise<void> {
   for (const note of tabs.list()) note.dirty = false;
   state.dirty = false;
   if (state.dia.blockId) studio.close();
-  if (state.plan.blockId) planner.close();
+  closeModes();
   for (const note of [...tabs.list()]) await tabs.close(note.id);
   await file.new();
   for (const note of [...tabs.list()].slice(0, -1)) await tabs.close(note.id);

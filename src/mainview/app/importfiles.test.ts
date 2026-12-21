@@ -13,7 +13,7 @@ import { dialogs } from "../../../test/fakes/host";
 import { makeDocx } from "../../../test/helpers/importfixtures";
 import { resetShell, toastWith } from "../../../test/helpers/shell";
 import { backendEnv } from "../../../test/fakes/backend";
-import { projectToCsv, starterProject } from "../../shared/project";
+import { projectToCsv, starterProject } from "../../plugins/planner/project";
 import { runCommand } from "../commands";
 import { activeNote, currentPage, state, tabs } from "../state";
 

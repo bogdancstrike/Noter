@@ -6,10 +6,9 @@
  * answers, and `buildDoc` makes the note with the document factories
  * the view uses everywhere, so ids are made the same way (shared/rpcshims.ts).
  */
-import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, projectDoc, quote, table, tableRow } from "./document";
+import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, quote, table, tableRow } from "./document";
 import { docFromHtml } from "./import";
-import { projectFromMspdi } from "./mspdi";
-import { projectFromCsv, projectFromRows } from "./project";
+import { missingReader, recipeBuilder } from "./docformats";
 import { escapeHtml } from "./richtext";
 import { base64Bytes, readViewFile } from "./filereaders";
 import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "./types";
@@ -132,12 +131,20 @@ export function buildDoc(recipe: DocRecipe): NoterDoc {
       return textNote(recipe.text, recipe.name);
     case "file":
       return readViewFile(recipe.name, recipe.source ?? null, base64Bytes(recipe.base64));
+    // Plans: read by the planner plugin (shared/docformats.ts). Without it
+    // a task list is still a table; a project file says what reads it.
     case "rows":
-      return projectDoc(projectFromRows(recipe.rows, recipe.name, recipe.levels));
     case "csvPlan":
-      return projectDoc(projectFromCsv(recipe.text, recipe.name));
-    case "mspdi":
-      return projectDoc(projectFromMspdi(recipe.xml, recipe.name));
+    case "mspdi": {
+      const build = recipeBuilder(recipe.kind);
+      if (build) return build(recipe);
+      if (recipe.kind === "rows") {
+        const sheet = table(0, 0, "grid");
+        sheet.rows = recipe.rows.map((cells) => tableRow(cells.map(escapeHtml)));
+        return noteOf(recipe.name, [sheet]);
+      }
+      throw new Error(missingReader(recipe.kind));
+    }
     case "html": {
       const doc = docFromHtml(recipe.html, { title: recipe.title });
       if (!doc.pages.length) throw new Error(`${recipe.name} has nothing in it to read.`);

@@ -5,10 +5,10 @@
  * rewrites it, with the same count and undo as every other link.
  */
 import { describe, expect, test } from "bun:test";
-import { defaultPrint, diagramBlock, newPage, paragraph, projectBlock } from "./document";
-import { makeNode } from "./diagram";
+import { projectBlock } from "../plugins/planner/planblock";
+import { defaultPrint, diagramBlock, newPage, paragraph } from "./document";import { makeNode } from "./diagram";
 import { addCard, boardBlock } from "./kanban";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { planPageRename, renameCounts, type RenameSource } from "./renameplan";
 import { applyChanges } from "./replaceplan";
 import { DOC_VERSION, type BoardBlock, type DiagramBlock, type DocPage, type NoterDoc, type ProjectBlock } from "./types";

@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $, $$, backend, boot, click, settle, until } from "../../../test/app";
 import { closeAllDialogs, dialogButton, onlyNote, toasts, topDialog } from "../../../test/helpers/explorer";
-import { diagramBlock, newFolder, newPage, paragraph } from "../../../src/shared/document";
-import type { DocPage, NoterDoc } from "../../../src/shared/types";
+import { diagramBlock, newFolder, newPage, paragraph } from "../../shared/document";
+import type { DocPage, NoterDoc } from "../../shared/types";
 import { state, tabs } from "../state";
 import {
   exportCanvasDialog,

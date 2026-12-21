@@ -1,48 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  allDiagrams,
-  baseBlock,
-  blockSummary,
-  canvasBlock,
-  code,
-  contents,
-  countBlocks,
-  cover,
-  coverField,
-  diagramBlock,
-  divider,
-  docWordCount,
-  embedBlock,
-  emptyDoc,
-  findBlock,
-  findDiagram,
-  graphBlock,
-  heading,
-  image,
-  isCanvasPage,
-  list,
-  newBlock,
-  newFolder,
-  pageById,
-  copyBlocks,
-  newCanvasPage,
-  newGraphPage,
-  newPage,
-  pageWordCount,
-  paragraph,
-  projectBlock,
-  projectDoc,
-  quote,
-  sequenceBlock,
-  table,
-  textBlocks,
-  timeline,
-  timelineRow,
-} from "./document";
-import { emptyDiagram, makeCaption, makeEntity, makeNode, makeZone } from "./diagram";
+import { projectBlock, projectDoc } from "../plugins/planner/planblock";
+import { allDiagrams, baseBlock, blockSummary, canvasBlock, code, contents, countBlocks, cover, coverField, diagramBlock, divider, docWordCount, embedBlock, emptyDoc, findBlock, findDiagram, graphBlock, heading, image, isCanvasPage, list, newBlock, newFolder, pageById, copyBlocks, newCanvasPage, newGraphPage, newPage, pageWordCount, paragraph, quote, sequenceBlock, table, textBlocks, timeline, timelineRow } from "./document";import { emptyDiagram, makeCaption, makeEntity, makeNode, makeZone } from "./diagram";
 import { makeRack, makeRackItem } from "./rack";
 import { emptySequence } from "./sequence";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { boardBlock } from "./kanban";
 import type { BlockKind, Diagram } from "./types";
 
@@ -98,7 +59,7 @@ describe("canvas and graph pages", () => {
 describe("newBlock", () => {
   const kinds: BlockKind[] = [
     "heading", "list", "table", "quote", "code", "divider", "diagram", "image", "sequence",
-    "cover", "contents", "timeline", "project", "embed", "base", "canvas", "graph", "board", "paragraph",
+    "cover", "contents", "timeline", "embed", "base", "canvas", "graph", "board", "paragraph",
   ];
   test.each(kinds)("makes a %s block", (kind) => {
     expect(newBlock(kind).kind).toBe(kind);

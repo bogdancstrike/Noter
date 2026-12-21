@@ -7,9 +7,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, backend, boot, byText, click, contextMenu, key, settle, type, until } from "../../../test/app";
 import { chooseMenu, closeAllDialogs, escapeMenus, menuItem, menuLabels, onlyNote, waitMenuItem } from "../../../test/helpers/explorer";
-import { newFolder, newPage, paragraph } from "../../../src/shared/document";
-import { boardBlock, newCard } from "../../../src/shared/kanban";
-import type { DocPage, PageProperty } from "../../../src/shared/types";
+import { newFolder, newPage, paragraph } from "../../shared/document";
+import { boardBlock, newCard } from "../../shared/kanban";
+import type { DocPage, PageProperty } from "../../shared/types";
 import { paint, state, tabs } from "../state";
 import { clearSelection, selection } from "../selection";
 

@@ -48,7 +48,15 @@ import {
 } from "./api";
 import { startupRequest } from "../rpcretry";
 import { currentPresets } from "../exportsettings";
-import { askFileName, fileStem, fileType, fileTypes, registerFileType as addFileType, type FileTypeSpec } from "../filetypes";
+import { modeOpening, registerMode as addMode } from "../modes";
+import { registerSurfaceGroup } from "../surfacekeys";
+import { registerItemReveal } from "../reveal";
+import { clearSelection, onSelection, select as selectShared, selection as sharedSelection, selectionSource } from "../selection";
+import { registerFileDrop } from "../filedrops";
+import { registerPracticePage } from "../docs/practice";
+import { exportFormatSpec, noteFormatSpec, registerExportFormat, registerNoteFormat, registerRecipe, registerTextOpener } from "../../shared/docformats";
+import type { ExportFormat } from "../../shared/types";
+import { askFileName, saveAsDialogOn, fileStem, fileType, fileTypes, registerFileType as addFileType, type FileTypeSpec } from "../filetypes";
 import type { NoterDoc } from "../../shared/types";
 
 export type PluginOrigin = "builtin" | "user";
@@ -64,6 +72,80 @@ export interface PluginRecord {
   /** What went wrong while it ran (a throw in a block's drawing, a key already taken), oldest first; the last 20. */
   problems: string[];
   disposers: Disposer[];
+  /** What it added while on, by kind ("commands": 3); Settings › Plugins shows it, and what turning it off takes away. */
+  adds: Partial<Record<AddedKind, number>>;
+}
+
+/** The kinds of thing a plugin adds that Settings › Plugins counts, in the order shown. */
+export const ADDED_KINDS = ["commands", "blocks", "menus", "menu items", "views", "modes", "file types", "formats", "settings", "panels", "status items", "templates", "context menu items"] as const;
+export type AddedKind = (typeof ADDED_KINDS)[number];
+
+/** Which register… call adds which kind. */
+const COUNTED: Partial<Record<keyof PluginAPI, AddedKind>> = {
+  registerCommand: "commands",
+  registerBlock: "blocks",
+  registerMenu: "menus",
+  registerMenuItem: "menu items",
+  registerContextMenuItem: "context menu items",
+  registerView: "views",
+  registerMode: "modes",
+  registerFileType: "file types",
+  registerExportFormat: "formats",
+  registerNoteFormat: "formats",
+  registerSettings: "settings",
+  registerSidebarPanel: "panels",
+  registerStatusItem: "status items",
+  registerTemplate: "templates",
+};
+
+/** The API with its counted register… calls tallied into `record.adds` (and taken off again when undone). */
+function tallied(record: PluginRecord, api: PluginAPI): PluginAPI {
+  const out = { ...api } as Record<string, unknown>;
+  for (const [name, kind] of Object.entries(COUNTED) as [keyof PluginAPI, AddedKind][]) {
+    const register = api[name] as unknown as ((...args: unknown[]) => Disposer) | undefined;
+    if (typeof register !== "function") continue;
+    out[name] = (...args: unknown[]) => {
+      const dispose = register(...args);
+      record.adds[kind] = (record.adds[kind] ?? 0) + 1;
+      let done = false;
+      return () => {
+        if (!done) {
+          done = true;
+          record.adds[kind] = Math.max(0, (record.adds[kind] ?? 1) - 1);
+        }
+        dispose();
+      };
+    };
+  }
+  return out as unknown as PluginAPI;
+}
+
+/** "3 commands, 1 block, 2 menus": what a plugin adds, for Settings › Plugins. */
+export function describeAdds(adds: PluginRecord["adds"]): string[] {
+  return ADDED_KINDS.filter((kind) => (adds[kind] ?? 0) > 0).map((kind) => {
+    const count = adds[kind]!;
+    return `${count} ${count === 1 ? singular(kind) : kind}`;
+  });
+}
+
+const SINGULAR: Record<AddedKind, string> = {
+  commands: "command",
+  blocks: "block",
+  menus: "menu",
+  "menu items": "menu item",
+  views: "view",
+  modes: "mode",
+  "file types": "file type",
+  formats: "format",
+  settings: "settings section",
+  panels: "panel",
+  "status items": "status item",
+  templates: "template",
+  "context menu items": "context menu item",
+};
+
+function singular(kind: AddedKind): string {
+  return SINGULAR[kind];
 }
 
 const records = new Map<string, PluginRecord>();
@@ -268,6 +350,9 @@ function addStyle(pluginId: string, css: string): Disposer {
   return () => style.remove();
 }
 
+/** The menus of the bar (and File's submenus) a plugin adds to by name. */
+const CORE_MENUS = new Set(["file", "file.new", "file.open", "file.export", "edit", "insert", "view", "page.new"]);
+
 function fullId(plugin: NoterPlugin, id: string): string {
   return id.startsWith(`${plugin.id}.`) ? id : `${plugin.id}.${id}`;
 }
@@ -284,7 +369,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
   const failed: Failed = (where, error) => report(record, where, error, true);
   const quiet: Failed = (where, error) => report(record, where, error);
   const settings = settingsFor(plugin.id, record);
-  return {
+  return tallied(record, {
     pluginId: plugin.id,
     apiVersion: PLUGIN_API_VERSION,
     registerCommand(command: PluginCommand): Disposer {
@@ -321,7 +406,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     registerTemplate: (template) => keep(registerNoteTemplate(template)),
     registerPageBadge: (badge) => keep(registerPageBadge(shield(record, "page badge", badge, null))),
     registerBlock(spec) {
-      const type = fullId(plugin, spec.id);
+      const type = spec.kind ?? fullId(plugin, spec.id);
       return keep(
         registerBlockType({
           type,
@@ -330,20 +415,36 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
           hint: spec.hint,
           keywords: spec.keywords,
           group: spec.group,
-          pick: true,
+          pick: spec.pick ?? true,
           create: () => spec.create(),
           ...(spec.sample ? { sample: () => spec.sample!() } : {}),
           render: (ctx) => spec.render(ctx),
           ...(spec.text ? { text: (data) => spec.text!(data) } : {}),
-          ...(spec.html ? { html: (data) => spec.html!(data) } : {}),
-          ...(spec.markdown ? { markdown: (data) => spec.markdown!(data) } : {}),
+          ...(spec.html ? { html: (data, page) => spec.html!(data, page) } : {}),
+          ...(spec.markdown ? { markdown: (data, md) => spec.markdown!(data, md) } : {}),
           ...(spec.menu ? { menu: (ctx) => toMenuEntries(spec.menu!(ctx), failed) } : {}),
+          // A block saved under a kind of its own (the planner's "project"): its reader and the rest.
+          ...(spec.kind ? { kind: spec.kind } : {}),
+          ...(spec.open ? { open: (ctx) => spec.open!(ctx) } : {}),
+          ...(spec.normalize ? { normalize: (raw, id) => spec.normalize!(raw, id) } : {}),
+          ...(spec.docx ? { docx: (data, word) => spec.docx!(data, word) } : {}),
+          ...(spec.pictures ? { pictures: (data) => spec.pictures!(data) } : {}),
+          ...(spec.svg ? { svg: (data) => spec.svg!(data) } : {}),
+          ...(spec.renew ? { renew: (data) => spec.renew!(data) } : {}),
+          ...(spec.noun ? { noun: spec.noun } : {}),
           failed: (where, error) => report(record, `block ${type} ${where}`, error),
         }),
       );
     },
     registerMenuItem(menu, item) {
-      const target = ["file", "edit", "insert", "project", "view"].includes(menu) ? menu : fullId(plugin, menu);
+      // The app's menus by name; "project" is the planner's menu; another plugin's by its full id.
+      const target = CORE_MENUS.has(menu)
+        ? menu
+        : menu === "project"
+          ? "planner.project"
+          : menu.includes(".") && !menu.startsWith(`${plugin.id}.`)
+            ? menu
+            : fullId(plugin, menu);
       return keep(
         contributeToMenu(target, () => {
           try {
@@ -361,6 +462,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         registerTopMenu({
           id,
           title: menu.title,
+          ...(menu.before ? { before: menu.before } : {}),
           entries: () => {
             try {
               return toMenuEntries(typeof menu.items === "function" ? menu.items() : menu.items, failed);
@@ -459,6 +561,57 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       });
     },
     registerStyle: (css) => keep(addStyle(plugin.id, css)),
+    registerMode(spec) {
+      const id = fullId(plugin, spec.id);
+      const guard = <A extends unknown[], R>(where: string, run: (...args: A) => R, fallback: R) => shield(record, `mode ${id} ${where}`, run, fallback);
+      return keep(
+        addMode({
+          id,
+          title: spec.title,
+          mount: guard("mount", (root: HTMLElement) => spec.mount(root), undefined),
+          isOpen: guard("isOpen", () => spec.isOpen(), false),
+          paint: guard("paint", () => spec.paint(), undefined),
+          close: guard("close", () => spec.close(), undefined),
+          ...(spec.key ? { key: guard("key", (event: KeyboardEvent, inText: boolean) => spec.key!(event, inText), false) } : {}),
+          ...(spec.hint ? { hint: guard("hint", () => spec.hint!(), null) } : {}),
+        }),
+      );
+    },
+    registerShortcuts: (group) => keep(registerSurfaceGroup({ group: group.group, ...(group.surface ? { surface: group.surface } : {}), rows: group.rows.map((row) => ({ ...row })) })),
+    registerItemReveal: (kind, revealer) => keep(registerItemReveal(kind, shield(record, `reveal ${kind}`, revealer, false))),
+    registerExportFormat: (spec) => keep(registerExportFormat(spec)),
+    registerNoteFormat: (spec) => keep(registerNoteFormat(spec)),
+    registerTextOpener: (spec) => keep(registerTextOpener(spec)),
+    registerFileRecipe: (kind, build) => keep(registerRecipe(kind, build, plugin.name)),
+    registerFileDrop: (spec) =>
+      keep(
+        registerFileDrop({
+          test: shield(record, "file drop test", (name: string) => spec.test(name), false),
+          open: async (file) => {
+            try {
+              await spec.open(file);
+            } catch (error) {
+              report(record, "file drop", error);
+              toast(`${plugin.name}: ${message(error)}`, "error");
+            }
+          },
+        }),
+      ),
+    registerPracticePage: (title, build) => keep(registerPracticePage(title, build)),
+    selection: {
+      get: () => sharedSelection(),
+      source: () => selectionSource(),
+      set: (refs, from) => selectShared(refs, { from, mode: "replace" }),
+      clear: (from = plugin.id) => clearSelection(from),
+      onChange: (listener) => keep(onSelection(shield(record, "selection listener", listener, undefined))),
+    },
+    backend: {
+      async request<T = unknown>(name: string, params: Record<string, unknown> = {}): Promise<T> {
+        const call = (rpc as unknown as Record<string, ((params: unknown) => Promise<unknown>) | undefined>)[name];
+        if (typeof call !== "function") throw new Error(`The back end has no request “${name}”`);
+        return (await call(params)) as T;
+      },
+    },
     registerFileType(spec) {
       // The type's own functions, each shielded: a throw is the plugin's, reported under it.
       const wrapped: FileTypeSpec = {
@@ -528,6 +681,8 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         return !result.cancelled;
       },
       async saveNoteAs(id) {
+        // A format a plugin saves whole notes in (MS Project XML): the Save as dialog, on that format.
+        if (noteFormatSpec(id)) return saveAsDialogOn(id);
         const type = fileType(id);
         if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
         const asked = await askFileName(`Save note as ${type.label}`, `${fileStem(state.doc.title)}${type.extensions[0]}`);
@@ -538,6 +693,24 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
         return (await rpc.pickFolder({})).path;
       },
       presets: () => currentPresets(),
+      async exportFormat(id, options = {}) {
+        const spec = exportFormatSpec(id);
+        if (!spec) throw new Error(`No export format “${id}” is on`);
+        const asked = await askFileName(options.title ?? `Export ${spec.label}`, options.filename ?? `${fileStem(state.doc.title)}${spec.extension}`);
+        if (!asked) return;
+        await files.export(id as ExportFormat, asked.directory || undefined, asked.filename, options.target);
+      },
+      async saveImage(data, options) {
+        const asked = await askFileName(options.title, options.filename);
+        if (!asked) return;
+        const drawn = typeof data === "function" ? await data() : data;
+        if (!drawn) {
+          toast("The picture could not be drawn.", "error");
+          return;
+        }
+        const result = await rpc.exportImage({ data: drawn, format: options.format, ...(asked.directory ? { directory: asked.directory } : {}), filename: asked.filename });
+        toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
+      },
     },
     events: {
       on(name, listener) {
@@ -558,7 +731,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     },
     editor: editorApi,
     document: documentApi,
-    ui: { ...uiApi, refreshStatus },
+    ui: { ...uiApi, refreshStatus, modeOpening: (id) => modeOpening(fullId(plugin, id)) },
     workspace: workspaceApi,
     settings,
     commands: {
@@ -566,7 +739,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       list: () => allCommands().map(({ id, title, category }) => ({ id, title, category })),
     },
     log: (...args) => console.log(`[plugin ${plugin.id}]`, ...args),
-  };
+  });
 }
 
 /**
@@ -628,6 +801,7 @@ async function activate(record: PluginRecord): Promise<void> {
 }
 
 function undo(record: PluginRecord): void {
+  record.adds = {};
   for (const dispose of record.disposers.splice(0).reverse()) {
     try {
       dispose();
@@ -637,16 +811,23 @@ function undo(record: PluginRecord): void {
   }
 }
 
+/**
+ * Takes away everything the plugin registered first, then calls its
+ * `deactivate`: while its blocks, modes and menus are still being taken
+ * away (and the app repaints) the plugin is still whole, so its own
+ * clean-up cannot pull the ground from under a drawing in progress.
+ */
 async function deactivate(record: PluginRecord): Promise<void> {
-  if (record.active) {
+  const wasActive = record.active;
+  undo(record);
+  record.active = false;
+  if (wasActive) {
     try {
       await record.plugin?.deactivate?.();
     } catch (error) {
       console.error(`plugin ${record.id}: deactivate failed`, error);
     }
   }
-  undo(record);
-  record.active = false;
 }
 
 async function importSource(source: string): Promise<unknown> {
@@ -661,10 +842,28 @@ async function importSource(source: string): Promise<unknown> {
 
 async function loadBuiltins(): Promise<void> {
   for (const plugin of BUILTIN_PLUGINS) {
-    const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, problems: [], disposers: [] };
+    // Already started on its own (`startBuiltin`): kept as it is.
+    if (records.get(plugin.id)?.active) continue;
+    const record: PluginRecord = { id: plugin.id, origin: "builtin", plugin, active: false, problems: [], disposers: [], adds: {} };
     records.set(plugin.id, record);
     if (isPluginEnabled(plugin.id)) await activate(record);
   }
+}
+
+/**
+ * Starts one built-in plugin on its own, before (or without) the rest:
+ * for tests of a part of the app that needs it (the planner) without
+ * booting the whole app. `startPlugins` leaves it as it is.
+ */
+export async function startBuiltin(id: string): Promise<void> {
+  const plugin = BUILTIN_PLUGINS.find((entry) => entry.id === id);
+  if (!plugin) throw new Error(`no built-in plugin ${id}`);
+  let record = records.get(id);
+  if (!record) {
+    record = { id, origin: "builtin", plugin, active: false, problems: [], disposers: [], adds: {} };
+    records.set(id, record);
+  }
+  if (!record.active) await activate(record);
 }
 
 async function loadUserPlugins(): Promise<void> {
@@ -677,7 +876,7 @@ async function loadUserPlugins(): Promise<void> {
   }
   pluginFolder = listing.folder;
   for (const file of listing.plugins) {
-    const record: PluginRecord = { id: file.id, origin: "user", plugin: null, path: file.path, active: false, problems: [], disposers: [] };
+    const record: PluginRecord = { id: file.id, origin: "user", plugin: null, path: file.path, active: false, problems: [], disposers: [], adds: {} };
     try {
       if (file.error || file.source === undefined) throw new Error(file.error ?? "could not be read");
       const plugin = validate(await importSource(file.source), `${file.id}/plugin.js`);
@@ -725,6 +924,8 @@ export async function setPluginEnabled(id: string, enabled: boolean): Promise<vo
   if (!record) return;
   if (enabled) await activate(record);
   else await deactivate(record);
+  // What the status bar counts may have come or gone with it (the planner's plans).
+  refreshStatus();
 }
 
 export function installedPlugins(): PluginRecord[] {

@@ -6,6 +6,7 @@
  * menu paste with its fallbacks.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../plugins/planner/bridge";
 import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
 import { clipboard as desktopClipboard } from "../../test/fakes/host";
 import {
@@ -24,7 +25,7 @@ import {
 import { diagramBlock, embedBlock, heading, list, paragraph, quote, table } from "../shared/document";
 import { clipOfRows } from "../shared/clip";
 import { insertHereEntries } from "./editor";
-import { blockRange, clipboard, currentPage, pages, state, studio, planner, tablePick } from "./state";
+import { blockRange, clipboard, currentPage, pages, state, studio, tablePick } from "./state";
 import type { HeadingBlock, ListBlock, ParagraphBlock } from "../shared/types";
 
 let cmds: ReturnType<typeof recordCommands>;
@@ -43,7 +44,7 @@ beforeEach(async () => {
   blockRange.clear(false);
   tablePick.set(null, false);
   if (state.dia.blockId) studio.close();
-  if (state.plan.blockId) planner.close();
+  if (ui.plan.blockId) planner.close();
   document.getElementById("modal-root")!.replaceChildren();
 });
 
@@ -705,8 +706,8 @@ describe("every kind of block, and the odd corners", () => {
   });
 
   test("a click on a summary's caret in the chart folds it on the page", async () => {
-    const { projectBlock } = await import("../shared/document");
-    const { starterProject } = await import("../shared/project");
+    const { projectBlock } = await import("../plugins/planner/planblock");
+    const { starterProject } = await import("../plugins/planner/project");
     const p = projectBlock(starterProject());
     await page(p);
     const id = p.project.tasks[0]!.id;

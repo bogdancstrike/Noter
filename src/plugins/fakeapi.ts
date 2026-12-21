@@ -44,7 +44,15 @@ import {
   type PromptOptions,
   type FileExportOptions,
   type PluginFileType,
+  type PluginModeSpec,
+  type PluginShortcutGroup,
+  type UIKit,
+  type ExportFormatSpec,
+  type NoteFormatSpec,
+  type RecipeBuilder,
+  type TextOpenerSpec,
 } from "../mainview/plugins/api";
+import type { ItemRef } from "../shared/itemref";
 
 export interface FakeField {
   kind: FieldKind;
@@ -137,6 +145,31 @@ export interface FakeAPI extends PluginAPI {
   savedAs: string[];
   /** What `files.pickFolder` answers (default "/tmp/out"; null: cancelled). */
   folder: string | null;
+  /** Modes registered (`registerMode`). */
+  modes: PluginModeSpec[];
+  /** Shortcut groups registered. */
+  shortcutGroups: PluginShortcutGroup[];
+  /** Item revealers, by kind. */
+  reveals: Map<string, (blockId: string, item: string) => boolean>;
+  exportFormats: ExportFormatSpec[];
+  noteFormats: NoteFormatSpec[];
+  textOpeners: TextOpenerSpec[];
+  recipes: Map<string, RecipeBuilder>;
+  fileDrops: { test(name: string): boolean; open(file: File): Promise<void> }[];
+  practicePages: { title: string; build: () => DocPage }[];
+  /** `files.exportFormat` and `files.saveImage` calls. */
+  formatExports: { id: string; target?: string }[];
+  images: { format: string; filename: string; data: string }[];
+  /** Notes opened with `workspace.openNote`. */
+  openedNotes: { doc: NoterDoc; path?: string | null; format?: string }[];
+  /** Undo snapshots of the note (`document.change`); `undo` puts the last back. */
+  past: NoterDoc[];
+  future: NoterDoc[];
+  dirtyState: boolean;
+  /** Answers for `backend.request`, by name. */
+  backendAnswers: Map<string, unknown>;
+  backendCalls: { name: string; params: Record<string, unknown> }[];
+  selectionState: { refs: ItemRef[]; from: string | null };
   /** Tells the plugin's listeners an event happened. */
   emit<K extends PluginEventName>(name: K, event: PluginEvents[K]): void;
   /** Runs a command by full id ("plugin.command"). Throws if there is none. */
@@ -158,6 +191,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
   const languages = [...(options.languages ?? FAKE_LANGUAGES)];
   const listeners = new Map<PluginEventName, ((event: unknown) => void)[]>();
   const settingListeners: ((key: string, value: unknown) => void)[] = [];
+  const selectionListeners: ((refs: readonly ItemRef[], from: string) => void)[] = [];
   /** Removes `item` from `list` (a registration's disposer). */
   const keep = <T>(list: T[], item: T): Disposer => {
     list.push(item);
@@ -188,6 +222,59 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     openPanels: 0,
     savedAs: [],
     folder: "/tmp/out",
+    modes: [],
+    shortcutGroups: [],
+    reveals: new Map(),
+    exportFormats: [],
+    noteFormats: [],
+    textOpeners: [],
+    recipes: new Map(),
+    fileDrops: [],
+    practicePages: [],
+    formatExports: [],
+    images: [],
+    openedNotes: [],
+    past: [],
+    future: [],
+    dirtyState: false,
+    backendAnswers: new Map(),
+    backendCalls: [],
+    selectionState: { refs: [], from: null },
+    registerMode: (spec) => keep(api.modes, spec),
+    registerShortcuts: (group) => keep(api.shortcutGroups, group),
+    registerItemReveal(kind, reveal) {
+      api.reveals.set(kind, reveal);
+      return () => api.reveals.delete(kind);
+    },
+    registerExportFormat: (spec) => keep(api.exportFormats, spec),
+    registerNoteFormat: (spec) => keep(api.noteFormats, spec),
+    registerTextOpener: (spec) => keep(api.textOpeners, spec),
+    registerFileRecipe(kind, build) {
+      api.recipes.set(kind, build);
+      return () => api.recipes.delete(kind);
+    },
+    registerFileDrop: (spec) => keep(api.fileDrops, spec),
+    registerPracticePage: (title, build) => keep(api.practicePages, { title, build }),
+    selection: {
+      get: () => api.selectionState.refs,
+      source: () => api.selectionState.from,
+      set(refs, from) {
+        api.selectionState = { refs: [...refs], from: refs.length ? from : null };
+        for (const listener of [...selectionListeners]) listener(refs, from);
+      },
+      clear(from = api.pluginId) {
+        api.selectionState = { refs: [], from: null };
+        for (const listener of [...selectionListeners]) listener([], from);
+      },
+      onChange: (listener) => keep(selectionListeners, listener),
+    },
+    backend: {
+      async request<T>(name: string, params: Record<string, unknown> = {}): Promise<T> {
+        api.backendCalls.push({ name, params });
+        if (!api.backendAnswers.has(name)) throw new Error(`no answer for ${name}`);
+        return api.backendAnswers.get(name) as T;
+      },
+    },
     emit(name, event) {
       for (const listener of listeners.get(name) ?? []) listener(event);
     },
@@ -275,6 +362,13 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
         return api.folder;
       },
       presets: () => BUILTIN_PRESETS,
+      async exportFormat(id, exportOptions = {}) {
+        api.formatExports.push({ id, ...(exportOptions.target ? { target: exportOptions.target } : {}) });
+      },
+      async saveImage(data, imageOptions) {
+        const drawn = typeof data === "function" ? await data() : data;
+        api.images.push({ format: imageOptions.format, filename: imageOptions.filename, data: drawn ?? "" });
+      },
     },
     events: {
       on(name, listener) {
@@ -421,6 +515,39 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
         api.caretState = { blockId, itemId: isCell ? null : (focusOptions.itemId ?? null), cellId: isCell ? focusOptions.itemId! : null };
         api.focused.push({ blockId, itemId: focusOptions.itemId });
       },
+      noteId: () => "fake-note",
+      dirty: () => api.dirtyState,
+      undo() {
+        const before = api.past.pop();
+        if (!before) return;
+        api.future.push(structuredClone(api.docState));
+        api.docState = before;
+      },
+      redo() {
+        const after = api.future.pop();
+        if (!after) return;
+        api.past.push(structuredClone(api.docState));
+        api.docState = after;
+      },
+      canUndo: () => api.past.length > 0,
+      canRedo: () => api.future.length > 0,
+      async save() {
+        api.dirtyState = false;
+        return true;
+      },
+      revert() {},
+      change(mutate) {
+        api.past.push(structuredClone(api.docState));
+        api.future.length = 0;
+        api.edits += 1;
+        api.dirtyState = true;
+        mutate(api.docState);
+      },
+      repaint() {},
+      itemRef(blockId, item) {
+        const site = findBlock(api.docState, blockId);
+        return site ? { kind: "block", note: { path: api.pathState, noteId: "fake-note" }, pageId: site.page.id, blockId, item } : null;
+      },
     },
 
     ui: {
@@ -452,6 +579,11 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       refreshStatus(): void {
         api.statusRefreshes += 1;
       },
+      showShortcuts() {},
+      modeOpening() {},
+      get kit(): UIKit {
+        throw new Error("ui.kit needs the app (a DOM): test the plugin's drawing in the app tests");
+      },
     },
 
     workspace: {
@@ -476,6 +608,9 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       },
       async replaceAcross(spec, scope = "everywhere"): Promise<void> {
         api.replaced.push({ spec, scope });
+      },
+      openNote(opened, noteOptions = {}) {
+        api.openedNotes.push({ doc: opened, ...noteOptions });
       },
     },
 

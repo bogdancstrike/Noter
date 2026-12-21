@@ -129,6 +129,7 @@ export default definePlugin({
   id: "syntax-highlighting",
   name: "Syntax highlighting",
   version: "2.0.0",
+  core: true,
   description:
     "Highlight as any language from the palette — the selection, the code block, or the whole page — detect the language, and more languages (Haskell, Erlang, Clojure, Julia, LaTeX, OCaml, F#, …).",
 

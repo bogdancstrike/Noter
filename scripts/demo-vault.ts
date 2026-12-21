@@ -36,7 +36,6 @@ import {
   newCanvasPage,
   newFolder,
   paragraph,
-  projectBlock,
   quote,
   sequenceBlock,
   timeline,
@@ -46,7 +45,8 @@ import {
 import { addCard, addComment, boardBlock, newSubtask } from "../src/shared/kanban";
 import { pageLinkHtml } from "../src/shared/links";
 import { mentionHtml } from "../src/shared/mentions";
-import { assignUids, emptyProject, makeResource, makeTask, schedule } from "../src/shared/project";
+import { assignUids, emptyProject, makeResource, makeTask, schedule } from "../src/plugins/planner/project";
+import { projectBlock } from "../src/plugins/planner/planblock";
 import { newComment, newThread, replyTo, resolveThread, wrapRange } from "../src/shared/comments";
 import { toHtml } from "../src/shared/serialize";
 import { facts, isoDate, longDate, page, props, recordPage, rows, tag, todo } from "../src/shared/templatekit";

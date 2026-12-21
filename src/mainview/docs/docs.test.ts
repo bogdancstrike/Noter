@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { blockLinks } from "../../shared/links";
@@ -6,6 +6,10 @@ import { fromHtml, toHtml } from "../../shared/serialize";
 import { practiceNote } from "./practice";
 import { CHAPTERS } from "./content/index";
 import { docLinksIn, renderDocMarkdown, resolveDocLink, textOf } from "./render";
+import { plannerOn } from "../../../test/helpers/plannerplugin";
+
+// The planner is a built-in plugin: on, as at boot.
+beforeAll(plannerOn);
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** A live tag that runs script: a script, frame or picture tag, an on… attribute, or a javascript: link. */

@@ -111,6 +111,14 @@ export const BUILTIN_OWNERS: Record<string, { plugin: string; name: string; what
   ".pdf": { plugin: "pdf", name: "PDF", what: "a PDF" },
   ".csv": { plugin: "csv", name: "CSV", what: "a CSV file" },
   ".tsv": { plugin: "csv", name: "CSV", what: "a tab-separated file" },
+  // The planner's project files (src/plugins/planner/extensions.ts).
+  ".xml": { plugin: "planner", name: "Project planner", what: "an MS Project XML file" },
+  ...Object.fromEntries(
+    [".mpp", ".mpt", ".mpx", ".xer", ".pmxml", ".pp", ".pod", ".gan", ".planner", ".sdef", ".fts", ".prx", ".ppx", ".cdpx", ".cdpz"].map((ext) => [
+      ext,
+      { plugin: "planner", name: "Project planner", what: "a project file" },
+    ]),
+  ),
 };
 
 function lowerExt(extension: string): string {
@@ -276,6 +284,17 @@ let askName: FileNameAsker = async (_title, suggestion) => ({ directory: "", fil
 
 export function setFileNameDialog(asker: FileNameAsker): void {
   askName = asker;
+}
+
+/** The app's Save as dialog, starting on a save format (index.ts installs it). */
+let saveAsOn: (format: string) => Promise<boolean> = async () => false;
+
+export function setSaveAsDialog(dialog: (format: string) => Promise<boolean>): void {
+  saveAsOn = dialog;
+}
+
+export function saveAsDialogOn(format: string): Promise<boolean> {
+  return saveAsOn(format);
 }
 
 export function askFileName(title: string, suggestion: string): Promise<{ directory: string; filename: string } | null> {

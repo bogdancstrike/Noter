@@ -25,13 +25,12 @@
  * DOM-free and dependency-free: the view reads vaults with it (over the files the back end gathered),
  * the view reads a dropped file with it, and the tests run it.
  */
-import { pluginBlockMarkdown } from "./pluginblocks";
+import { kindBlockMarkdown, pluginBlockMarkdown } from "./pluginblocks";
 import { parseThreadsMarkdown, syncAnchors, THREADS_MARKDOWN, threadsMarkdown } from "./comments";
 import { copyBlocks, gatherContents, BLOCK_LABEL, blockSummary, code as codeBlock, divider, heading, image, imageSource, listItem, newPage, paragraph, quote, tableRow } from "./document";
 import { newId } from "./diagram";
 import { renderDiagram } from "./render";
 import { renderSequence } from "./sequence";
-import { renderGantt } from "./gantt";
 import { graphPages, graphSvg } from "./graphsvg";
 import { cardDone, columnCards, walkSubtasks } from "./kanban";
 import { coerce, inferType } from "./properties";
@@ -266,19 +265,9 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
         .map((target) => `- ${wikiLink(target, "")}`);
       return [drawing(graphSvg(ctx.doc, block.pageIds, block.mode, { title: block.caption }), name, ctx), ...(links.length ? ["", ...links] : [])].join("\n");
     }
-    case "project": {
-      const project = block.project;
-      const name = block.caption || project.name || "Project plan";
-      const rows = project.tasks.map((task) => [
-        `${"&nbsp;".repeat(task.level * 2)}${escapeCell(task.name)}`,
-        task.start,
-        task.finish,
-        `${task.duration}d`,
-        `${task.percent}%`,
-      ]);
-      const table = gfmTable(["Task", "Start", "Finish", "Duration", "Done"], rows);
-      return `${drawing(renderGantt(project, { folding: false }).svg, name, ctx)}\n\n${table}`;
-    }
+    // A plugin's own kind (a plan): its plugin's Markdown, else its name (pluginblocks.ts).
+    case "project":
+      return kindBlockMarkdown(block, { drawing: (svg, name) => drawing(svg, name, ctx), table: gfmTable, cell: escapeCell });
     case "cover": {
       const lines = [`${headingMarks(1, ctx)} ${inlineMd(block.title, ctx, { br: " " }) || "Untitled"}`];
       if (block.subtitle.trim()) lines.push("", `*${escapeMd(block.subtitle.trim())}*`);

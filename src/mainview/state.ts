@@ -1,4 +1,7 @@
 import { createTransport } from "./transport";
+import { closeModes, modeOpen, paintModes, setModeOpening } from "./modes";
+import { noteFormatSpec, textOpener } from "../shared/docformats";
+import { kindFormat, onPluginBlockFormats, PLUGIN_KINDS } from "../shared/pluginblocks";
 import type {
   ListBlock,
   Block,
@@ -19,18 +22,7 @@ import type {
   PageProperty,
 } from "../shared/types";
 import { normalizeProperties } from "../shared/properties";
-import {
-  BLOCK_LABEL,
-  copyBlocks,
-  emptyDoc,
-  findBlock,
-  findDiagram,
-  newBlock,
-  newPage,
-  paragraph,
-  projectDoc,
-} from "../shared/document";
-import { newFolder } from "../shared/document";
+import { BLOCK_LABEL, copyBlocks, emptyDoc, findBlock, findDiagram, newBlock, newPage, paragraph } from "../shared/document";import { newFolder } from "../shared/document";
 import {
   canIndent,
   canOutdent,
@@ -69,8 +61,6 @@ import {
 } from "../shared/clip";
 import { isBlank } from "../shared/richtext";
 import { docFromHtml } from "../shared/import";
-import { looksLikeMspdi, projectFromMspdi } from "../shared/mspdi";
-import { blankProject, projectFromCsv, starterProject } from "../shared/project";
 import { fromHtml, normalizeDoc } from "../shared/serialize";
 import { snapshot, thaw } from "../shared/snapshot";
 import { toast } from "./dom";
@@ -146,7 +136,7 @@ export function log(msg: string): void {
   transport.log(msg);
 }
 
-// The end-to-end bridge (bun/e2e.ts) talks through this; harmless otherwise.
+// The end-to-end bridge (desktop/src/e2e.rs) talks through this; harmless otherwise.
 (globalThis as { __noterLog?: (msg: string) => void }).__noterLog = log;
 
 /* ------------------------------------------------------------------ *
@@ -178,32 +168,6 @@ export interface DiagramUI {
   editing: string | null;
 }
 
-/** The planner's views: Project's Gantt chart and its other sheets. */
-export type PlannerTab = "gantt" | "network" | "calendar" | "resources" | "usage" | "project";
-
-/** Everything the planner needs that is not part of the plan itself. */
-export interface PlannerUI {
-  /** Which project block is open in the planner, or null when it is shut. */
-  blockId: string | null;
-  /** Picked tasks; the first is the one the details panel shows. */
-  selection: string[];
-  /** A picked link, as "predecessorId>successorId". */
-  link: string | null;
-  tab: PlannerTab;
-  /** Tasks whose name or WBS holds this. */
-  filter: string;
-  /** The month the Calendar view shows, "YYYY-MM"; null for the plan's own. */
-  month: string | null;
-  /** Width of the task sheet beside the chart, in pixels. */
-  gridWidth: number;
-  /** The task details panel under the chart. */
-  details: boolean;
-  /** Which calendar the Project tab is editing: "" for the plan's own. */
-  calendar: string;
-  /** The Split tool is armed: the next click on a bar puts a pause there. */
-  splitting: boolean;
-}
-
 /**
  * What the app knows about one open note, on top of the note itself.
  *
@@ -225,7 +189,6 @@ export interface Session {
   pageId: string;
   blockId: string | null;
   dia: DiagramUI;
-  plan: PlannerUI;
   past: NoterDoc[];
   future: NoterDoc[];
   /** Pages folded shut in the sidebar's tree. View state: not saved, not undone. */
@@ -254,7 +217,6 @@ export interface UIState {
   /** The block the caret is in, or that is selected. */
   blockId: string | null;
   dia: DiagramUI;
-  plan: PlannerUI;
 }
 
 let sessionCount = 0;
@@ -284,7 +246,6 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
       zoom: 1,
       editing: null,
     },
-    plan: { blockId: null, selection: [], link: null, tab: "gantt", filter: "", month: null, gridWidth: 640, details: true, calendar: "", splitting: false },
     past: [],
     future: [],
     collapsed: new Set(),
@@ -393,12 +354,6 @@ export const state: UIState = {
   set dia(value: DiagramUI) {
     activeNote().dia = value;
   },
-  get plan(): PlannerUI {
-    return activeNote().plan;
-  },
-  set plan(value: PlannerUI) {
-    activeNote().plan = value;
-  },
 };
 
 export function currentPage(): DocPage {
@@ -413,25 +368,19 @@ export function studioOpen(): boolean {
   return state.dia.blockId !== null;
 }
 
-export function plannerOpen(): boolean {
-  return state.plan.blockId !== null;
-}
-
-/** The plan open in the planner, or null. */
-export function activeProject(): Project | null {
-  const site = findBlock(state.doc, state.plan.blockId);
-  return site && site.block.kind === "project" ? site.block.project : null;
-}
+/** Whether a plugin's mode (the planner) covers the window for the note in front (modes.ts). */
+export { modeOpen };
 
 /* ------------------------------------------------------------------ *
  * Painting
  * ------------------------------------------------------------------ */
 
-export type Pane = "chrome" | "sidebar" | "doc" | "canvas" | "palette" | "inspector" | "planner";
+export type Pane = "chrome" | "sidebar" | "doc" | "canvas" | "palette" | "inspector" | "modes";
 
-const ALL: Pane[] = ["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "planner"];
+const ALL: Pane[] = ["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "modes"];
 
-const painters = new Map<Pane, () => void>();
+// Plugins' modes (the planner) are drawn with every whole-window paint (modes.ts).
+const painters = new Map<Pane, () => void>([["modes", () => paintModes()]]);
 
 export function setPainter(pane: Pane, painter: () => void): void {
   painters.set(pane, painter);
@@ -585,7 +534,6 @@ function restore(doc: NoterDoc): void {
     const ids = new Set(diagram.elements.map((element) => element.id));
     for (const id of [...state.dia.selection]) if (!ids.has(id)) state.dia.selection.delete(id);
   }
-  if (state.plan.blockId && !findBlock(state.doc, state.plan.blockId)) state.plan.blockId = null;
   // Back where it was saved is not a change.
   const note = activeNote();
   note.revision += 1;
@@ -852,14 +800,14 @@ export const pages = {
   },
 
   /**
-   * Goes to a page. The studio and the planner are modes over the page
+   * Goes to a page. The studio and plugins' modes (the planner) are over the page
    * in front, so going to another page leaves them: the sidebar is the
    * way back to the pages from either.
    */
   select(id: string): void {
     navigated();
     if (studioOpen()) studio.close();
-    if (plannerOpen()) planner.close();
+    if (modeOpen()) closeModes();
     if (state.pageId === id) {
       paint("sidebar", "doc", "chrome");
       return;
@@ -1621,7 +1569,7 @@ export const studio = {
   open(blockId: string): void {
     const diagram = findDiagram(state.doc, blockId);
     if (!diagram) return;
-    state.plan.blockId = null;
+    closeModes();
     state.dia.blockId = blockId;
     state.dia.selection.clear();
     state.dia.editing = null;
@@ -1641,31 +1589,11 @@ export const studio = {
   },
 };
 
-/* ------------------------------------------------------------------ *
- * The planner
- * ------------------------------------------------------------------ */
-
-export const planner = {
-  open(blockId: string): void {
-    const site = findBlock(state.doc, blockId);
-    if (!site || site.block.kind !== "project") return;
-    if (studioOpen()) studio.close();
-    state.plan.blockId = blockId;
-    state.plan.selection = [];
-    state.plan.link = null;
-    state.plan.filter = "";
-    state.plan.month = null;
-    state.blockId = blockId;
-    paint();
-  },
-
-  close(): void {
-    state.plan.blockId = null;
-    state.plan.selection = [];
-    state.plan.link = null;
-    paint();
-  },
-};
+// A mode opening (the planner): the studio and any other mode give way.
+setModeOpening((id) => {
+  if (studioOpen()) studio.close();
+  closeModes(id);
+});
 
 /** The page setup a note prints with. */
 export function setPrint(patch: Partial<PrintSetup>): void {
@@ -1709,7 +1637,7 @@ export const DOCUMENT_FILE = /\.(docx|doc|rtf|pdf|csv|xlsx|xlsm)$/i;
  */
 function adoptOpened(opened: { doc: NoterDoc; path: string | null; format?: SaveFormat; source?: string; meta?: Record<string, FileJson> }, name?: string): Session {
   const from = opened.source ?? name ?? null;
-  const type = !opened.path && opened.format !== "mspdi" && from ? openingType(from) : null;
+  const type = !opened.path && !(opened.format && noteFormatSpec(opened.format)) && from ? openingType(from) : null;
   if (!type) return adopt(opened.doc, opened.path, opened.format ?? "noter");
   const info = { name: (from ?? "").split(/[\\/]/).pop() ?? "", path: opened.source ?? null, meta: { ...(opened.meta ?? {}) } };
   if (type.afterOpen) {
@@ -1722,6 +1650,11 @@ function adoptOpened(opened: { doc: NoterDoc; path: string | null; format?: Save
   }
   const back = info.path !== null && savesBack(type, info);
   return adopt(opened.doc, back ? info.path : null, back ? type.id : opened.format ?? "noter", info.meta);
+}
+
+/** A note a plugin made or read (`api.workspace.openNote`), opened in a tab of its own like any other. */
+export function openNoteDoc(doc: NoterDoc, path: string | null = null, format: SaveFormat = "noter"): void {
+  adopt(doc, path, format);
 }
 
 function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter", meta: Record<string, FileJson> = {}): Session {
@@ -1756,8 +1689,6 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
     current.dia.blockId = null;
     current.dia.selection.clear();
     current.dia.editing = null;
-    current.plan.blockId = null;
-    current.plan.selection = [];
     current.past.length = 0;
     current.future.length = 0;
     settleOpened();
@@ -1975,20 +1906,6 @@ export const file = {
     adopt(normalizeDoc(doc) ?? doc, path);
   },
 
-  /**
-   * A new plan in a tab of its own, opened straight in the planner:
-   * empty (one task to type over), or the small worked example.
-   */
-  async newProject(example = false): Promise<void> {
-    const doc = projectDoc(example ? starterProject() : blankProject());
-    adopt(doc, null);
-    const block = doc.pages[0]!.blocks[0]!;
-    planner.open(block.id);
-    state.plan.selection = [block.kind === "project" ? block.project.tasks[0]?.id ?? "" : ""].filter(Boolean);
-    paint("planner");
-    toast(example ? "A new plan from the example. Save it to keep it." : "A new plan. Rename it in the bar, and press Insert to add tasks.", "ok");
-  },
-
   async open(path?: string): Promise<void> {
     // A workspace file (double-clicked, or from the command line) opens its notes.
     if (path && /\.noter-workspace$/i.test(path) && workspaceOpener) {
@@ -2050,33 +1967,6 @@ export const file = {
   },
 
   /**
-   * A project file: .mpp and friends, MS Project XML, a CSV task list.
-   * With no path the panel asks, filtered to the kinds it can read.
-   */
-  async openProject(path?: string): Promise<void> {
-    toast("Reading the plan\u2026", "info");
-    const result = await rpc.openProject(path ? { path } : {});
-    if (result.doc) {
-      adopt(result.doc, result.path, result.format ?? "mspdi");
-      toast(result.message, "ok");
-    } else if (result.message) {
-      toast(result.message, "error");
-    }
-  },
-
-  /** A plan dropped on the window: it has no path, so its bytes make the trip. */
-  async dropProject(item: File): Promise<void> {
-    toast(`Reading ${item.name}\u2026`, "info");
-    const result = await rpc.openProject({ bytes: await fileBase64(item), name: item.name });
-    if (result.doc) {
-      adopt(result.doc, null, "mspdi");
-      toast(result.message, "ok");
-    } else {
-      toast(result.message || `Could not read ${item.name}`, "error");
-    }
-  },
-
-  /**
    * A Word, RTF, PDF, CSV or Excel file dropped on the window: the back
    * end reads it (native/src/rpc/wp3.rs) into a new note in its own tab,
    * or a plan when a sheet is a task list.
@@ -2112,7 +2002,7 @@ export const file = {
   async save(): Promise<boolean> {
     const writer = state.path ? writingType(activeNote().format) : null;
     if (writer && !(await agreeToSaveBack(activeNote(), writer))) return false;
-    if (state.path && activeNote().format === "mspdi" && !writer) warnPlanOnly();
+    if (state.path && noteFormatSpec(activeNote().format) && !writer) warnPlanOnly(activeNote().format);
     if (state.path) runHook("before-save", () => docHooks.beforeSave(activeNote()));
     const doc = forSaving();
     const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: state.path, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
@@ -2137,7 +2027,7 @@ export const file = {
 
   async saveAs(directory?: string, filename?: string, format: SaveFormat = activeNote().format): Promise<boolean> {
     const writer = writingType(format);
-    if (format === "mspdi" && !writer) warnPlanOnly();
+    if (noteFormatSpec(format) && !writer) warnPlanOnly(format);
     runHook("before-save", () => docHooks.beforeSave(activeNote()));
     const doc = forSaving();
     const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
@@ -2214,19 +2104,16 @@ export const file = {
    * it can be, which is what the import does.
    */
   async openText(source: string, name: string): Promise<void> {
-    // A plan as text — MS Project XML or a CSV task list — reads right here.
-    if (/\.xml$/i.test(name) && looksLikeMspdi(source)) {
+    // A file a plugin reads as text (a plan as MS Project XML or a CSV task list: docformats.ts).
+    const opener = textOpener(name, source);
+    if (opener) {
       try {
-        adopt(projectDoc(projectFromMspdi(source, name.replace(/\.[^.]+$/, ""))), null, "mspdi");
-        toast(`Opened ${name}. Save to give it a home.`, "ok");
+        const opened = opener.open(source, name);
+        adopt(opened.doc, null, opened.format ?? "noter");
+        toast(opened.message ?? `Opened ${name}. Save to give it a home.`, "ok");
       } catch (error) {
         toast(error instanceof Error ? error.message : String(error), "error");
       }
-      return;
-    }
-    if (/\.csv$/i.test(name)) {
-      adopt(projectDoc(projectFromCsv(source, name.replace(/\.[^.]+$/, ""))), null, "noter");
-      toast(`Read ${name} as a plan. Save to keep it.`, "ok");
       return;
     }
     const own = fromHtml(source);
@@ -2286,25 +2173,19 @@ async function agreeToSaveBack(note: Session, type: FileType): Promise<boolean> 
 }
 
 /**
- * MS Project XML holds one plan and nothing else, so a note with more in
- * it says so — once per note, not at every Ctrl S.
+ * A note saved in a format that keeps only part of it (a plan as MS
+ * Project XML: docformats.ts `warn`) says so — once per note, not at
+ * every Ctrl S.
  */
 const warned = new Set<string>();
 
-function warnPlanOnly(): void {
+function warnPlanOnly(format: SaveFormat): void {
   const note = activeNote();
   if (warned.has(note.id)) return;
-  const blocks = note.doc.pages.flatMap((page) => page.blocks);
-  const plans = blocks.filter((block) => block.kind === "project").length;
-  const other = blocks.filter((block) => block.kind !== "project" && !(block.kind === "paragraph" && !block.html.trim())).length;
-  if (plans > 1 || other) {
+  const message = noteFormatSpec(format)?.warn?.(note.doc) ?? null;
+  if (message) {
     warned.add(note.id);
-    toast(
-      plans > 1
-        ? "MS Project XML holds one plan: the first one is written. Save as a note to keep the rest."
-        : "Only the plan goes into the MS Project XML. Save as a note to keep the rest of the page.",
-      "info",
-    );
+    toast(message, "info");
   }
 }
 
@@ -2347,6 +2228,51 @@ export function setClosedHook(hook: (note: Session) => void): void {
 }
 
 /** Every open note, in tab order (for drafts and Find in Notes). */
+/**
+ * A plugin's kind of block whose reader came after notes holding it were
+ * opened (plugins start after the first notes are read, or it was turned
+ * on again): those blocks were kept exactly as read; now its reader reads
+ * them, in each open note and in what each note was when opened, so
+ * the note is no more unsaved than it was.
+ */
+const readKinds = new Set<string>();
+
+function rereadKind(kind: string, read: (raw: Record<string, unknown>, id: string) => Block): void {
+  const reread = (doc: NoterDoc) => {
+    for (const page of doc.pages) {
+      page.blocks = page.blocks.map((block) => {
+        if (block.kind !== kind) return block;
+        try {
+          return read(block as unknown as Record<string, unknown>, block.id);
+        } catch (error) {
+          console.error(`reading a ${kind} block again failed`, error);
+          return block;
+        }
+      });
+    }
+  };
+  for (const session of sessions) {
+    if (!session.doc.pages.some((page) => page.blocks.some((block) => block.kind === kind))) continue;
+    reread(session.doc);
+    const original = JSON.parse(session.original) as NoterDoc;
+    reread(original);
+    session.original = JSON.stringify(original);
+  }
+}
+
+onPluginBlockFormats(() => {
+  for (const kind of PLUGIN_KINDS.keys()) {
+    const format = kindFormat(kind);
+    if (!format?.normalize) {
+      readKinds.delete(kind);
+      continue;
+    }
+    if (readKinds.has(kind)) continue;
+    readKinds.add(kind);
+    rereadKind(kind, format.normalize);
+  }
+});
+
 export function allNotes(): readonly Session[] {
   return sessions;
 }

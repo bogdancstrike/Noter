@@ -8,8 +8,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:te
 import { join } from "node:path";
 import { backend, boot, key, settle, until } from "../../../test/app";
 import { closeAllDialogs, dismissQuick, onlyNote, pickQuick, quickPickInput, quickPickLabels, seedVault, toasts } from "../../../test/helpers/explorer";
-import { diagramBlock, heading, newFolder, newPage, paragraph } from "../../../src/shared/document";
-import type { DocPage } from "../../../src/shared/types";
+import { diagramBlock, heading, newFolder, newPage, paragraph } from "../../shared/document";
+import type { DocPage } from "../../shared/types";
 import { allCommands, runCommand } from "../commands";
 import { file, state, tabs } from "../state";
 import { goToHeading, goToPage, openVaultFile, switchTab } from "../workspacecommands";

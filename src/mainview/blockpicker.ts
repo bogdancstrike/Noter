@@ -157,7 +157,6 @@ const CHOICES: Choice[] = [
   { label: "Image", group: "Visuals", icon: "lucide:image", hint: "A picture from a file or the clipboard", keywords: "picture photo screenshot png", make: () => newBlock("image") },
   { label: "Timeline", group: "Visuals", icon: "lucide:milestone", hint: "Milestones along a line", keywords: "roadmap milestones history", make: () => newBlock("timeline") },
 
-  { label: "Project plan", group: "Planning", icon: "lucide:calendar-clock", hint: "Gantt chart, opens the planner", keywords: "gantt schedule tasks ms project", make: () => newBlock("project") },
   {
     label: "Kanban board",
     group: "Planning",

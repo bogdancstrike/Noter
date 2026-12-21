@@ -6,10 +6,16 @@
  * it drew.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { canvasBlock, diagramBlock, emptyDoc, graphBlock, image, newPage, paragraph, projectBlock, sequenceBlock } from "../shared/document";
-import { projectRasterId } from "../shared/gantt";
+import { projectBlock } from "../plugins/planner/planblock";
+import { canvasBlock, diagramBlock, emptyDoc, graphBlock, image, newPage, paragraph, sequenceBlock } from "../shared/document";import { projectRasterId } from "../plugins/planner/gantt";
 import type { NoterDoc } from "../shared/types";
 import { docxRasters, svgToPng } from "./raster";
+import { installPlanFormats } from "../plugins/planner/formats";
+
+// Plans read, print and export through the planner plugin's formats: on, as in the app.
+let uninstallPlanFormats: () => void = () => {};
+beforeAll(() => void (uninstallPlanFormats = installPlanFormats()));
+afterAll(() => uninstallPlanFormats());
 
 const drawn: { src: string; width: number; height: number }[] = [];
 let natural = { width: 0, height: 0 };

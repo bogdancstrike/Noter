@@ -5,15 +5,16 @@
  * the planner's export hooks, a keymap change, and the explorer command.
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { state as ui, planner } from "../../plugins/planner/bridge";
+import { projectBlock } from "../../plugins/planner/planblock";
 import { $, $$, backend, boot, click, key, settle, type, until } from "../../../test/app";
 import { dialogs } from "../../../test/fakes/host";
 import { button, closeDialogs, closeMenus, dialog, entry, labels, resetShell, toastWith, toasts, topDialog } from "../../../test/helpers/shell";
-import { paragraph, projectBlock } from "../../shared/document";
-import { starterProject } from "../../shared/project";
+import { paragraph } from "../../shared/document";import { starterProject } from "../../plugins/planner/project";
 import { runCommand } from "../commands";
 import { rebind, resetBinding } from "../keymap";
-import { exportPlanPicture } from "../planner";
-import { currentPage, file, paint, planner, state, tabs } from "../state";
+import { exportPlanPicture } from "../../plugins/planner/planner";
+import { currentPage, file, paint, state, tabs } from "../state";
 import type { Block } from "../../shared/types";
 
 beforeAll(boot);
@@ -143,7 +144,8 @@ describe("the shortcut sheet", () => {
   });
 
   test("the planner's sheet has only its keys, and a way to all of them; Close closes", async () => {
-    runCommand("menu.view.planner-keyboard-shortcuts");
+    // The planner plugin's command (and View › Planner keyboard shortcuts).
+    runCommand("planner.shortcuts");
     const dlg = await dialog("Planner keyboard shortcuts");
     const count = $$(".shortcuts__group", dlg).length;
     click(button(dlg, "All of Noter's shortcuts"));

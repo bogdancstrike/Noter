@@ -23,7 +23,7 @@
 import { fuzzyFilter, fuzzyMatch } from "./fuzzy";
 import { pageLinkHtml } from "./links";
 import { ancestors } from "./pagetree";
-import { todayIso } from "./project";
+import { todayIso } from "./dates";
 import { escapeHtml } from "./richtext";
 import type { DocPage } from "./types";
 

@@ -28,7 +28,7 @@ import { compileReplacer, replaceInDoc, replaceInHtml, replaceInText } from "../
 import type { Block, DocPage, NoterDoc } from "../shared/types";
 import { h, toast } from "./dom";
 import { binding, eventMatches, withKey } from "./keymap";
-import { currentPage, edit, plannerOpen, studioOpen } from "./state";
+import { currentPage, edit, modeOpen, studioOpen } from "./state";
 
 /* ------------------------------------------------------------------ *
  * Reading the page
@@ -644,7 +644,7 @@ export function selectedQuery(): string {
  * in it. `replace` also folds out the Replace row (Ctrl H / Ctrl R).
  */
 export function openFindBar(replace = false): void {
-  if (studioOpen() || plannerOpen()) return;
+  if (studioOpen() || modeOpen()) return;
   const seed = selectedQuery();
   if (!bar) bar = build();
   if (bar.hidden) {

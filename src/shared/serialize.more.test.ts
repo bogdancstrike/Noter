@@ -1,20 +1,26 @@
-import { describe, expect, test } from "bun:test";
-import { diagramBlock, emptyDoc, newPage, paragraph, projectBlock, sequenceBlock } from "./document";
-import { emptyDiagram, makeNode } from "./diagram";
-import { starterProject } from "./project";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
+import { diagramBlock, emptyDoc, newPage, paragraph, sequenceBlock } from "./document";import { emptyDiagram, makeNode } from "./diagram";
+import { starterProject } from "../plugins/planner/project";
 import { emptySequence } from "./sequence";
+import { normalizeProject } from "../plugins/planner/normalize";
 import {
   DOC_SCRIPT_ID,
   fromHtml,
   isNoterFile,
   normalizeDiagram,
   normalizeDoc,
-  normalizeProject,
   normalizeSequence,
   toHtml,
   toJson,
   toSvg,
 } from "./serialize";
+import { installPlanFormats } from "../plugins/planner/formats";
+
+// Plans read, print and export through the planner plugin's formats: on, as in the app.
+let uninstallPlanFormats: () => void = () => {};
+beforeAll(() => void (uninstallPlanFormats = installPlanFormats()));
+afterAll(() => uninstallPlanFormats());
 
 describe("reading saved notes, more", () => {
   test("a document script holding broken JSON gives no note", () => {

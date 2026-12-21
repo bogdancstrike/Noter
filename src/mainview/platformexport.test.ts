@@ -6,7 +6,7 @@
  * (The pure parts, pagesFromNotes and the action's routing, are in
  * exportanynote.test.ts.)
  */
-import { beforeAll, beforeEach, expect, test } from "bun:test";
+import { beforeAll, beforeEach, expect, test, afterAll } from "bun:test";
 import { $$, backend, boot, byText, click, settle, until } from "../../test/app";
 import { doc, page } from "../../test/helpers/state-group";
 import type { ItemRef } from "../shared/itemref";
@@ -14,6 +14,12 @@ import type { NoterDoc } from "../shared/types";
 import { runAction } from "./actions";
 import { noteKeyOf } from "./platform";
 import { activeNote, file, tabs, type Session } from "./state";
+import { installPlanFormats } from "../plugins/planner/formats";
+
+// Plans read, print and export through the planner plugin's formats: on, as in the app.
+let uninstallPlanFormats: () => void = () => {};
+beforeAll(() => void (uninstallPlanFormats = installPlanFormats()));
+afterAll(() => uninstallPlanFormats());
 
 beforeAll(boot);
 

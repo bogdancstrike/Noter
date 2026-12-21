@@ -7,7 +7,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { boot, click, $, key } from "../../../test/app";
 import { onlyNote } from "../../../test/helpers/explorer";
-import { newPage, paragraph } from "../../../src/shared/document";
+import { newPage, paragraph } from "../../shared/document";
 
 class FakeHighlight {
   ranges: Range[];

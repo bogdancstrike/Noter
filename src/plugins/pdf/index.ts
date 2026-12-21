@@ -23,6 +23,7 @@ export default definePlugin({
   id: "pdf",
   name: "PDF",
   version: "1.0.0",
+  core: true,
   apiVersion: 3,
   description: "PDF: open a PDF as a note; export a note, a page, the selection or each page as PDF, with a preset; page size, orientation and margins from the palette.",
 

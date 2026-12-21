@@ -30,7 +30,7 @@
 
 .findbar {
   position: fixed;
-  z-index: 50; /* under the studio and the planner, which cover #doc */
+  z-index: 50; /* under the studio and plugin modes (the planner), which cover #doc */
   display: grid;
   gap: var(--space-1);
   padding: 6px var(--space-3);
@@ -42,7 +42,7 @@
 
 .findbar[hidden],
 #studio:not([hidden]) ~ .findbar,
-#planner:not([hidden]) ~ .findbar {
+.mode-root:not([hidden]) ~ .findbar {
   display: none;
 }
 

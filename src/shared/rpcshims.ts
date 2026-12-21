@@ -26,7 +26,7 @@
 import { sanitizeCanvasSvg } from "./canvas";
 import { emptyDoc } from "./document";
 import { rasterArtFor } from "./iconraster";
-import { renderCanvasExport, renderExport, renderMarkdownExport, renderMspdi } from "./exportrender";
+import { renderCanvasExport, renderExport, renderMarkdownExport, renderNoteFormat } from "./exportrender";
 import { buildDoc, type DocRecipe } from "./importbuild";
 import { safeFileName } from "./markdown";
 import { planFileMoves, planPageRename, type RenameSource } from "./renameplan";
@@ -45,8 +45,8 @@ type Shim = (value: any) => any;
 function withPage<P extends { doc: NoterDoc; format?: string; rendered?: unknown }>(params: P): P & { html?: string } {
   // A plugin's file type rendered it already (mainview/filetypes.ts): that is what is written; the note stays here.
   if (params.rendered) return { ...params, doc: { title: params.doc.title } as NoterDoc };
-  // A plan saved as MS Project XML: the XML, its name left for the back end to put in.
-  return params.format === "mspdi" ? { ...params, mspdi: renderMspdi(params.doc) } : { ...params, html: toHtml(params.doc) };
+  // A note saved in another format (a plan as MS Project XML, docformats.ts): the text, its name left for the back end to put in.
+  return params.format && params.format !== "noter" ? { ...params, mspdi: renderNoteFormat(params.doc, params.format) } : { ...params, html: toHtml(params.doc) };
 }
 
 /** An export's params with what it writes rendered, and the note itself left behind (only its title is read). */

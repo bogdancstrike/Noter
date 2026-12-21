@@ -50,6 +50,7 @@ import writingGoal from "./writing-goal";
 import developer from "./developer";
 import word from "./word";
 import pdf from "./pdf";
+import planner from "./planner";
 import adr from "./adr";
 import headings from "./headings";
 import sections from "./sections";
@@ -62,6 +63,7 @@ export const BUILTIN_PLUGINS: NoterPlugin[] = [
   csv,
   word,
   pdf,
+  planner,
   jsonTools,
   encode,
   wordCount,

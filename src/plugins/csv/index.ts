@@ -58,6 +58,7 @@ export default definePlugin({
   id: "csv",
   name: "CSV",
   version: "2.0.0",
+  core: true,
   apiVersion: 3,
   description: "CSV and TSV files: open as a table (delimiter and header found), save back, export any table or base; CSV to a table, a table to CSV, TSV, Markdown or SQL.",
 

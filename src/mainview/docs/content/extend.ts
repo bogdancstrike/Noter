@@ -16,9 +16,10 @@ export const plugins: DocChapter = {
     {
       id: "overview",
       title: "What plugins are",
-      body: `A **plugin** can add to every part of Noter: commands to the [command palette](doc:search/palette) (with keys), blocks of its own in a page, entries and whole menus in the menu bar, right-click entries, views over the document, a section of Settings, status-bar items, sidebar panels, and changes as notes are opened and saved. Some ship with Noter (the Callout block, the Tasks view, Bookmarks, the writing goal are plugins); you can write your own, each one JavaScript file.
+      body: `A **plugin** can add to every part of Noter: commands to the [command palette](doc:search/palette) (with keys), blocks of its own in a page, entries and whole menus in the menu bar, right-click entries, views over the document, a section of Settings, status-bar items, sidebar panels, and changes as notes are opened and saved. Some ship with Noter (the project planner, Word, PDF and CSV files, the Callout block, the Tasks view, Bookmarks, the writing goal are plugins); you can write your own, each one JavaScript file.
 
-- Plugins are turned on and off in [Settings › Plugins](doc:settings/plugins), or with *Plugins: List installed* in the palette.
+- Plugins are turned on and off in [Settings › Plugins](doc:settings/plugins), or with *Plugins: List installed* in the palette. Each row says what the plugin adds (commands, blocks, menus, modes, file types …); Noter's own features built as plugins are marked **core feature**. Turning one off asks nothing and says what went.
+- A plugin's blocks stay in your notes while it is off, shown as placeholders and saved exactly as they were: turn the **Project planner** off and your plans are kept, and come back when it is on again.
 - Your own live in \`~/Noter/plugins/<id>/plugin.js\`. *Plugins: Reload* reads them again after you change them; *Plugins: Open plugins folder* shows the folder.
 - **A plugin runs with Noter's rights**: it can do anything the app can. Only install plugins you trust.`,
     },
@@ -75,7 +76,8 @@ export const plugins: DocChapter = {
 | **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
 | **ADR** (adr-tools) | *New decision record…* (the next number, beside the other ADRs or under Decisions), *Set the status of this ADR…*, *Supersede this ADR with a new one…* (links both ways), *Go to a decision record…*, *Insert an index of the decision records*; the status shows in the ADR's page header. |
 | **Headings** (Number Headings) | Number the headings on this page or every page (1, 1.1, 1.1.1) and take the numbers off; promote or demote every heading; *Insert a table of contents*; *Insert links to this page's headings*; copy the page's or note's outline as Markdown; next and previous heading. |
-| **Sections** | A heading and the blocks under it: move it up or down, sort the sections at its level, duplicate, delete, or move it to another page. |`
+| **Sections** | A heading and the blocks under it: move it up or down, sort the sections at its level, duplicate, delete, or move it to another page. |
+| **Project planner** (core feature) | The [project plan](doc:projects/planner) block and the planner over the whole window, the **Project** menu, *New project plan* (Ctrl Shift N), *New project plan from an example*, *Open a project file…*; opens .mpp, .mpx, MS Project XML and other planners' files, saves as MS Project XML, exports an Excel workbook, a CSV task list, a picture and the Gantt in PDF and Word. Off, plans stay in your notes as placeholders, kept exactly. |`
     },
     {
       id: "generate",
@@ -167,7 +169,7 @@ Things to know:
 | Member | What it does |
 | --- | --- |
 | \`api.pluginId\` | The plugin's id. |
-| \`api.apiVersion\` | The plugin API this Noter has (2). A plugin's own \`apiVersion\` says which it was written for; a newer one is refused. |
+| \`api.apiVersion\` | The plugin API this Noter has (4). A plugin's own \`apiVersion\` says which it was written for; a newer one is refused. |
 | \`api.registerCommand(cmd)\` | Adds a palette command: \`{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }\`. The id gets the plugin's id in front. \`when()\` hides it while false. \`keys\` binds a key. \`icon\` is SVG or an icon id such as \`lucide:hash\`. Returns a function that removes it. |
 | \`api.registerBlock(spec)\` | A block of its own: see *Extension points* below. |
 | \`api.registerMenuItem(menu, item)\`, \`registerMenu(menu)\` | An entry at the end of File, Edit, Insert, Project or View; a menu of its own. |
@@ -207,8 +209,15 @@ Things to know:
 | \`api.settings.get(key, fallback?)\`, \`set\`, \`remove\`, \`keys\`, \`onChange\` | Settings kept for this plugin (\`get\` without a fallback gives its field's default). |
 | \`api.commands.run(id)\`, \`list()\` | Run or list any command, menu commands and other plugins' included. |
 | \`api.log(...)\` | Logs to the console, tagged with the plugin's id. |
+| \`api.registerFileType(spec)\`, \`api.files\` | A file format it opens, saves back to and exports (Word, CSV, PDF, project files). |
+| \`api.registerMode(spec)\` | An editor over the whole window, as the planner is: \`{ id, title, mount(root), isOpen(), paint(), close(), key?, hint? }\`. |
+| \`api.registerShortcuts(group)\`, \`api.ui.showShortcuts(surface?)\` | A group of the F1 shortcut sheet, or a sheet of its own. |
+| \`api.registerExportFormat\`, \`registerNoteFormat\`, \`registerTextOpener\`, \`registerFileRecipe\`, \`registerFileDrop\` | Side exports (Excel, CSV), formats whole notes are saved in (MS Project XML), and files it reads. |
+| \`api.registerItemReveal\`, \`api.selection\`, \`api.document.itemRef\` | Reveal an item inside its block; the shared selection. |
+| \`api.document.undo()\`, \`redo()\`, \`save()\`, \`revert()\`, \`change(mutate, parts)\`, \`noteId()\`, \`dirty()\` | The note's undo, save and revert, for an editor with its own buttons. |
+| \`api.ui.kit\`, \`api.backend.request(name)\`, \`api.registerPracticePage\` | Noter's own widgets (menus, dialogs, the date picker); back-end requests by name; a page of the practice note. |
 
-**Lifecycle**: at start Noter activates the built-in plugins, then reads \`~/Noter/plugins/*/plugin.js\` (or \`plugin.mjs\`, at most 2 MB each). Turning a plugin off calls its \`deactivate()\` and removes everything it registered. *Plugins: Reload* deactivates all of them and loads them again.`,
+**Lifecycle**: at start Noter activates the built-in plugins, then reads \`~/Noter/plugins/*/plugin.js\` (or \`plugin.mjs\`, at most 2 MB each). Turning a plugin off removes everything it registered, then calls its \`deactivate()\`. *Plugins: Reload* deactivates all of them and loads them again.`,
     },
     {
       id: "extension-points",
@@ -250,7 +259,7 @@ api.registerSettings({ fields: [{ key: "goal", type: "number", label: "Goal", de
 api.registerStatusItem({ id: "goal", text: () => "Goal: " + api.settings.get("goal") });
 \`\`\`
 
-Also: \`registerMenuItem\` (File, Edit, Insert, Project, View), \`registerContextMenuItem\` (the text, a block, a page, a tab, a split pane), \`registerSidebarPanel\`, \`events.on\`, \`registerTransform\` and \`registerStyle\`. *noter generate plugin "My tools" --kind all* writes a working example of each. The built-in Callout, Tasks, Bookmarks, Writing goal and Developer plugins are bigger examples.`,
+Also: \`registerMenuItem\` (File, Edit, Insert, Project, View), \`registerContextMenuItem\` (the text, a block, a page, a tab, a split pane), \`registerSidebarPanel\`, \`events.on\`, \`registerTransform\` and \`registerStyle\`. *noter generate plugin "My tools" --kind all* writes a working example of each. The built-in Callout, Tasks, Bookmarks, Writing goal and Developer plugins are bigger examples, and the **Project planner** (\`src/plugins/planner\`) is the biggest: its block, its full-window mode, the Project menu, its file types and exports are all registered through \`api\`.`,
     },
     {
       id: "builtin-dev",

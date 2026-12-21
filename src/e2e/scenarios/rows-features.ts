@@ -1498,6 +1498,93 @@ scenario("Row 79: planner: right-click menus on rows, headers, bars and the empt
 });
 
 /* ------------------------------------------------------------------ *
+ * Row 159: the planner is a plugin, turned off and on with a plan open
+ * ------------------------------------------------------------------ */
+
+scenario("Row 159: the planner turned off in Settings › Plugins with a plan open: a placeholder, no Project menu, asks nothing; on again: the plan and the planner back", async (t) => {
+  await onePane(t);
+  await command(t, "Project plan from an example", "from an example");
+  await t.waitFor(() => planRows().length > 5 || null, 6000, "the example plan's rows");
+  await sleep(600);
+  const done = document.querySelector<HTMLElement>("#pl-done");
+  if (done && visible(done)) await t.click(done);
+  await t.waitFor(() => !visible(document.getElementById("planner") ?? document.body) || !document.getElementById("planner") || null, 3000, "the planner closed");
+  await t.waitFor(() => all(".plan__chart").length > 0 || null, 4000, "the plan drawn in the note");
+  const projectMenu = () => byText(".tb__menu .tb__item", /^Project$/)();
+  t.expect(!!projectMenu(), "the Project menu is in the bar");
+
+  const settingsAt = async () => {
+    await t.escape(1);
+    await t.click([Math.round(innerWidth / 2), innerHeight - 6]);
+    await t.key("ctrl+comma");
+    await t.waitFor("#settings-page", 3000);
+    await t.click(await t.waitFor(byText(".set__tab", "Plugins"), 3000, "the Plugins section"));
+    await sleep(400);
+  };
+  const row = () => all("#settings-page .set__item").find((el) => el.dataset.plugin === "planner") ?? null;
+  const toggle = () => row()?.querySelector<HTMLInputElement>("input.switch") ?? null;
+  const closeSettings = async () => {
+    await t.click(await t.waitFor("#settings-page .view__close", 2000));
+    await t.waitFor(() => !all("#settings-page").length || null, 3000, "Settings closed");
+    await sleep(300);
+  };
+
+  await settingsAt();
+  const filter = await t.waitFor(() => document.querySelector<HTMLInputElement>("#settings-page input[aria-label^='Filter plugins']"), 2000, "the plugin filter");
+  await t.click(filter);
+  await t.key("ctrl+a");
+  await t.type("planner");
+  await t.waitFor(toggle, 3000, "the planner's switch");
+  const text = row()!.textContent ?? "";
+  t.log(`the planner's row: ${text}`);
+  t.expect(/core feature/.test(text), "marked a core feature");
+  t.expect(/Adds: \d+ commands, 1 block/.test(text), "says what it adds");
+  await t.shot("row159-plugins-on");
+  await t.click(toggle()!);
+  await t.waitFor(() => toggle()?.checked === false || null, 3000, "the planner off");
+  t.expect(!document.querySelector("#modal-root .modal"), "turning it off asks nothing");
+  const news = await t.waitFor(() => document.querySelector<HTMLElement>("#settings-page .set__news")?.textContent || null, 3000, "what went");
+  t.log(news);
+  t.expect(/Project planner is off\. Gone until you turn it back on: .*1 block/.test(news), "it says what went");
+  await t.shot("row159-plugins-off");
+  await closeSettings();
+
+  // Off: the plan is a placeholder; no Project menu; the palette has no planner command.
+  const placeholder = await t.waitFor(() => document.querySelector<HTMLElement>('.pblock--missing[data-type="project"]'), 4000, "the plan's placeholder");
+  t.expect(/Project plan — its plugin \(Project planner\) is off/.test(placeholder.textContent ?? ""), "the placeholder names the plugin");
+  t.expect(!all(".plan__chart").length, "no plan drawn");
+  t.expect(!projectMenu(), "no Project menu");
+  await t.shot("row159-placeholder");
+  await t.key("ctrl+shift+p");
+  await t.waitFor(".cmdp__input");
+  await sleep(80);
+  await t.type("New project plan");
+  await sleep(400);
+  t.expect(!all(".cmdp__row").some((el) => /New project plan/.test(el.textContent ?? "")), "no planner command in the palette");
+  await t.escape(1);
+
+  // On again: the plan is drawn, the Project menu is back, the planner opens on it.
+  await settingsAt();
+  await t.waitFor(toggle, 3000, "the planner's switch (the filter kept)");
+  await t.click(toggle()!);
+  await t.waitFor(() => toggle()?.checked === true || null, 3000, "the planner on");
+  await t.waitFor(() => /Project planner is on/.test(document.querySelector("#settings-page .set__news")?.textContent ?? "") || null, 3000, "it says it is on");
+  await t.click(filter.isConnected ? filter : await t.waitFor(() => document.querySelector<HTMLInputElement>("#settings-page input[aria-label^='Filter plugins']"), 2000));
+  await t.key("ctrl+a");
+  await t.key("BackSpace");
+  await closeSettings();
+  await t.waitFor(() => all(".plan__chart").length > 0 || null, 4000, "the plan drawn again");
+  t.expect(!document.querySelector('.pblock--missing[data-type="project"]'), "no placeholder");
+  await t.waitFor(projectMenu, 3000, "the Project menu back");
+  await t.click(projectMenu()!);
+  await t.click(await t.waitFor(menuItem(/^Open the planner/), 2000, "Project › Open the planner"));
+  await t.waitFor(() => planRows().length > 5 || null, 6000, "the plan's rows in the planner");
+  await t.shot("row159-back");
+  const again = document.querySelector<HTMLElement>("#pl-done");
+  if (again && visible(again)) await t.click(again);
+});
+
+/* ------------------------------------------------------------------ *
  * Row 65: PlantUML and C4
  * ------------------------------------------------------------------ */
 

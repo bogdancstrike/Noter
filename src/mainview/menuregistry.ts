@@ -24,6 +24,8 @@ export interface TopMenu {
   id: string;
   title: string;
   entries: () => MenuEntry[];
+  /** Placed before one of the app's menus rather than after View. */
+  before?: "edit" | "insert" | "view";
 }
 
 const bar = new Map<string, BarProvider[]>();
@@ -74,7 +76,7 @@ function separated(entries: MenuEntry[]): MenuEntry[] {
   return entries.length ? [{ separator: true }, ...entries] : [];
 }
 
-/** Adds entries to one of the bar's menus ("file", "edit", "insert", "project", "view", or a contributed menu's id). */
+/** Adds entries to one of the bar's menus ("file", "file.new", "file.open", "file.export", "edit", "insert", "view", or a contributed menu's id). */
 export function contributeToMenu(menu: string, provider: BarProvider): () => void {
   return add(bar, menu, provider);
 }
@@ -84,7 +86,12 @@ export function menuContributions(menu: string): MenuEntry[] {
   return separated(gather(bar.get(menu)));
 }
 
-/** Adds a whole menu to the bar, after View. */
+/** What has been added to a menu, without the line (a submenu that is all contributions). */
+export function menuAdditions(menu: string): MenuEntry[] {
+  return gather(bar.get(menu));
+}
+
+/** Adds a whole menu to the bar, after View (or before the app's menu it names). */
 export function registerTopMenu(menu: TopMenu): () => void {
   tops.push(menu);
   changed();

@@ -4,43 +4,25 @@
  * messages the back end sends. RPC goes to the real (Rust) back end over
  * the scratch home folder, or to `backend.on` overrides.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test, beforeAll } from "bun:test";
+import { state as ui } from "../plugins/planner/bridge";
+import { dropProject, newPlan, openProjectFile } from "../plugins/planner/glue";
+import { projectBlock } from "../plugins/planner/planblock";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { emptyDoc, newPage, paragraph, projectBlock } from "../shared/document";
-import { toMspdi } from "../shared/mspdi";
-import { starterProject } from "../shared/project";
+import { emptyDoc, newPage, paragraph } from "../shared/document";import { toMspdi } from "../plugins/planner/mspdi";
+import { starterProject } from "../plugins/planner/project";
 import { toHtml } from "../shared/serialize";
 import type { NoterDoc } from "../shared/types";
 import { backend } from "../../test/fakes/backend";
 import { dialogs } from "../../test/fakes/host";
 import { sendToView } from "../../test/fakes/view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
-import {
-  activeNote,
-  allNotes,
-  closeOtherNotesQuietly,
-  canUndo,
-  edit,
-  file,
-  fileName,
-  noteLabel,
-  onSystemScheme,
-  plannerOpen,
-  reopenNote,
-  restoreDraft,
-  saveFormat,
-  setBeforeQuit,
-  setClosedHook,
-  setLoadedHook,
-  setQuittingHook,
-  setSaveAsPrompt,
-  state,
-  tabs,
-  undo,
-  windowChrome,
-  type Session,
-} from "./state";
+import { activeNote, allNotes, closeOtherNotesQuietly, canUndo, edit, file, fileName, noteLabel, onSystemScheme, reopenNote, restoreDraft, saveFormat, setBeforeQuit, setClosedHook, setLoadedHook, setQuittingHook, setSaveAsPrompt, state, tabs, undo, windowChrome, type Session, modeOpen } from "./state";
+import { plannerOn } from "../../test/helpers/plannerplugin";
+
+// The planner is a built-in plugin: on, as at boot.
+beforeAll(plannerOn);
 
 ensureHosts();
 
@@ -392,19 +374,19 @@ test("import, sample and project files open as new notes, or say why not", async
   expect(toasts()).toEqual([]);
 
   backend.on("openProject", (p) => ({ cancelled: false, path: p.path ?? null, doc: doc([page("P")], "Plan"), message: "Plan read" }));
-  await file.openProject("/p.mpp");
+  await openProjectFile("/p.mpp");
   expect(state.path).toBe("/p.mpp");
   expect(saveFormat()).toBe("mspdi");
   expect(toasts()).toContain("Reading the plan…");
   backend.on("openProject", () => ({ cancelled: false, path: null, doc: doc([page("P")], "Plan2"), format: "noter", message: "ok" }));
-  await file.openProject();
+  await openProjectFile();
   expect(saveFormat()).toBe("noter");
   backend.on("openProject", () => ({ cancelled: true, path: null, doc: null, message: "Java missing" }));
-  await file.openProject();
+  await openProjectFile();
   expect(lastToast()).toBe("Java missing");
   backend.on("openProject", () => ({ cancelled: true, path: null, doc: null, message: "" }));
   clearToasts();
-  await file.openProject();
+  await openProjectFile();
   expect(toasts()).toEqual(["Reading the plan…"]);
   await closeAll();
 });
@@ -415,17 +397,17 @@ test("a plan dropped on the window sends its bytes", async () => {
     sent = p;
     return { cancelled: false, path: null, doc: doc([page("P")], "Dropped"), message: "Opened plan.mpp" };
   });
-  await file.dropProject(new File([new Uint8Array([1, 2, 3, 250])], "plan.mpp"));
+  await dropProject(new File([new Uint8Array([1, 2, 3, 250])], "plan.mpp"));
   expect(sent!.name).toBe("plan.mpp");
   expect([...atob(sent!.bytes)].map((ch) => ch.charCodeAt(0))).toEqual([1, 2, 3, 250]);
   expect(state.doc.title).toBe("Dropped");
   expect(saveFormat()).toBe("mspdi");
   expect(toasts()).toEqual(["Reading plan.mpp…", "Opened plan.mpp"]);
   backend.on("openProject", () => ({ cancelled: true, path: null, doc: null, message: "Unreadable" }));
-  await file.dropProject(new File(["x"], "bad.mpp"));
+  await dropProject(new File(["x"], "bad.mpp"));
   expect(lastToast()).toBe("Unreadable");
   backend.on("openProject", () => ({ cancelled: true, path: null, doc: null, message: "" }));
-  await file.dropProject(new File(["x"], "worse.mpp"));
+  await dropProject(new File(["x"], "worse.mpp"));
   expect(lastToast()).toBe("Could not read worse.mpp");
   await closeAll();
 });
@@ -462,11 +444,11 @@ test("openText reads MS Project XML, CSV, our own HTML and other HTML, and refus
 test("a new note and a new plan; openDoc normalises and can name a file", async () => {
   await file.new();
   expect(lastToast()).toBe("New note");
-  await file.newProject();
-  expect(plannerOpen()).toBe(true);
-  expect(state.plan.selection.length).toBe(1);
+  await newPlan();
+  expect(modeOpen()).toBe(true);
+  expect(ui.plan.selection.length).toBe(1);
   expect(lastToast()).toBe("A new plan. Rename it in the bar, and press Insert to add tasks.");
-  await file.newProject(true);
+  await newPlan(true);
   expect(lastToast()).toBe("A new plan from the example. Save it to keep it.");
   file.openDoc({ ...doc([page("T")], "Template") } as NoterDoc, join(folder, "t.noter.html"));
   expect(state.path).toBe(join(folder, "t.noter.html"));

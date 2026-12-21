@@ -39,8 +39,16 @@ export type PluginFileType = FileTypeSpec;
  *   2  blocks, menus, context menus, views, settings sections, status bar
  *      items, sidebar panels, events and transforms, key bindings, styles
  *   3  file types (`registerFileType`) and `files` (export, open, save text)
+ *   4  what the planner needed to be a plugin: blocks saved under a kind of
+ *      their own (`registerBlock({ kind })`, with their reader, Word and
+ *      picture forms), modes (`registerMode`), export and save formats,
+ *      readers of dropped text and of the back end's recipes, item
+ *      reveal, shortcut groups, the shared selection, undo and save in
+ *      `document`, `workspace.openNote`, `ui.kit` (the app's own widgets)
+ *      and `backend.request`; menus "file.new", "file.open", "file.export"
+ *      and a menu's place (`before`)
  */
-export const PLUGIN_API_VERSION = 3;
+export const PLUGIN_API_VERSION = 4;
 
 /**
  * Something to do with picked things (docs/PLATFORM.md, Actions). It
@@ -190,6 +198,27 @@ export interface DocumentAPI {
   transformPageText(transform: (text: string) => string, options?: { code?: boolean }): number;
   /** Puts the caret in a block (or one of its list items or cells), at its start or end. */
   focus(blockId: string, options?: { itemId?: string; at?: "start" | "end" }): void;
+  /** The id of the note in front (stable while it is open): to keep per-note state of the plugin's own. */
+  noteId(): string;
+  /** Whether the note in front has unsaved changes. */
+  dirty(): boolean;
+  undo(): void;
+  redo(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  /** Saves the note in front (Save as when it has no file yet). True when it ended up on disk. */
+  save(): Promise<boolean>;
+  /** Discard changes (revert to saved): asks first. */
+  revert(): void;
+  /**
+   * One change to the note in front, made in place: one undo step, the
+   * note marked unsaved, then `paint` drawn again (default: everything).
+   */
+  change(mutate: (doc: NoterDoc) => void, paint?: AppPart[]): void;
+  /** Draws parts of the window again; none named: all of it. */
+  repaint(...parts: AppPart[]): void;
+  /** A ref to an item inside a block (a task of a plan, a card of a board), for the selection and actions. */
+  itemRef(blockId: string, item: string): ItemRef | null;
 }
 
 /** Pages, notes and files beyond the page in front. */
@@ -220,6 +249,12 @@ export interface WorkspaceAPI {
     spec: { query: string; replacement: string; regex?: boolean; caseSensitive?: boolean; wholeWord?: boolean },
     scope?: "everywhere" | "open" | "note" | "page",
   ): Promise<void>;
+  /**
+   * Opens a note made by the plugin in a tab of its own (a new plan, a
+   * file it read). `format` is what Save writes ("noter", or a save
+   * format such as "mspdi"); `path` the file it came from.
+   */
+  openNote(doc: NoterDoc, options?: { path?: string | null; format?: string; message?: string }): void;
 }
 
 /** A short label in the page header's meta line ("4 min read"); null shows nothing for that page. */
@@ -256,7 +291,106 @@ export interface UIAPI {
   showHtml(title: string, html: string): void;
   /** Works out the status bar's items again now (they are refreshed as the note changes; call this for a timer). */
   refreshStatus(): void;
+  /** Say so as your mode opens (`registerMode`, its id without the plugin's): the diagram studio and any other mode shut. */
+  modeOpening(id: string): void;
+  /** The keyboard shortcut sheet: everything, or one surface's own keys (`registerShortcuts`). */
+  showShortcuts(surface?: string): void;
+  /**
+   * The app's own widgets, to build views and modes that look and behave
+   * like the rest of Noter: elements, menus, dialogs, the date picker,
+   * the quick picker, the shared actions menu.
+   */
+  kit: UIKit;
 }
+
+/** Parts of the window to draw again: the note, the explorer, the menu bar and tabs, the modes (the planner). */
+export type AppPart = "doc" | "sidebar" | "chrome" | "modes";
+
+/** The app's own widgets (`api.ui.kit`), as mainview/dom.ts, datepicker.ts and the palette make them. */
+export interface UIKit {
+  /** An element: "div.class#id" with props (text, html, onClick …, dataset, aria-*) and children. */
+  h: typeof import("../dom").h;
+  /** Empties an element. */
+  clear: typeof import("../dom").clear;
+  /** A <select> from options, calling back on change. */
+  select: typeof import("../dom").select;
+  /** A menu under an element. */
+  menu: typeof import("../dom").menu;
+  /** A menu at a point (a right-click). */
+  menuAt: typeof import("../dom").menuAt;
+  closeMenu: typeof import("../dom").closeMenu;
+  /** A dialog: `build(close)` gives its body and foot. */
+  modal: typeof import("../dom").modal;
+  /** Says something to a screen reader (a polite live region). */
+  announce(text: string): void;
+  /** The date picker under a field. */
+  openDatePicker: typeof import("../datepicker").openDatePicker;
+  closeDatePicker: typeof import("../datepicker").closeDatePicker;
+  focusDatePicker: typeof import("../datepicker").focusDatePicker;
+  datePickerOpen: typeof import("../datepicker").datePickerOpen;
+  /** A date input with a calendar button beside it. */
+  dateField: typeof import("../datepicker").dateField;
+  /** The palette-style picker: a filter over items; the picked value, or null. */
+  quickPick: typeof import("../commandpalette").quickPick;
+  /** The shared actions for picked items (Open, Copy link, Delete …) around the plugin's own entries, as every surface shows them. */
+  actionsMenu: typeof import("../itemactions").platformMenu;
+  /** A drawing as a PNG data URI (for pictures). */
+  svgToPng(svg: string, scale?: number): Promise<string | null>;
+}
+
+/** The shared selection of items (docs/PLATFORM.md, Selection): what every surface picks into. */
+export interface SelectionAPI {
+  get(): readonly ItemRef[];
+  /** Which surface picked them ("planner", "explorer" …), or null. */
+  source(): string | null;
+  set(refs: readonly ItemRef[], from: string): void;
+  clear(from?: string): void;
+  /** Called when the selection changes (with who changed it). */
+  onChange(listener: (refs: readonly ItemRef[], from: string) => void): Disposer;
+}
+
+/* ------------------------------------------------------------------ *
+ * Modes
+ * ------------------------------------------------------------------ */
+
+/**
+ * A mode: an editor of the plugin's that covers the window for the note
+ * in front, as the planner does (mainview/modes.ts). The plugin keeps
+ * what is open per note (`document.noteId()`).
+ */
+export interface PluginModeSpec {
+  /** Unique within the plugin; the full id is "<plugin id>.<id>". */
+  id: string;
+  title: string;
+  /** Builds the mode's bar and body in `root` (hidden while it is shut; the mode shows and hides it in `paint`). */
+  mount(root: HTMLElement): void;
+  /** Whether it is open for the note in front. */
+  isOpen(): boolean;
+  /** Draws it for the note in front: called on every whole-window paint. */
+  paint(): void;
+  /** Shuts it for the note in front (another page, the studio, the plugin turned off). */
+  close(): void;
+  /** A key while it is open: return true to take it. The app's page-level keys stay out of its way. */
+  key?(event: KeyboardEvent, inText: boolean): boolean;
+  /** The status bar's words while it is open. */
+  hint?(): string | null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Shortcuts, items, formats
+ * ------------------------------------------------------------------ */
+
+/** A group of the keyboard shortcut sheet: keys the plugin's surface answers on its own. */
+export interface PluginShortcutGroup {
+  group: string;
+  /** Listed in this surface's own sheet (`ui.showShortcuts(surface)`) as well as in the whole one. */
+  surface?: string;
+  /** Keys as accelerators ("Mod+F2", "Alt+Shift+→"), what they do, and the button or menu entry that does the same (or why there is none). */
+  rows: { keys: string; what: string; button?: string; exempt?: string }[];
+}
+
+export type { BlockPicture, MarkdownParts, WordParts } from "../../shared/pluginblocks";
+export type { ExportFormatSpec, NoteFormatSpec, RecipeBuilder, TextOpenerSpec } from "../../shared/docformats";
 
 /* ------------------------------------------------------------------ *
  * Blocks
@@ -316,11 +450,35 @@ export interface PluginBlockSpec<D = any> {
   /** The block's words: what search finds, word counts count and the fallbacks print. Kept with the block, so they work without the plugin. */
   text?(data: D): string;
   /** The block as HTML for print, PDF and the saved file. Escape what came from the note (`escapeHtml`). Default: its `text`. */
-  html?(data: D): string;
+  html?(data: D, page?: { orientation: "portrait" | "landscape" }): string;
   /** The block as Markdown (export, Copy as Markdown, a Markdown note). Default: its `text`. */
-  markdown?(data: D): string;
+  markdown?(data: D, md?: import("../../shared/pluginblocks").MarkdownParts): string;
   /** Extra entries for the block's menu (its handle, and a right-click on it). */
   menu?(ctx: BlockContext<D>): PluginMenuItem[];
+  /** Offered in the block picker (default true). */
+  pick?: boolean;
+  /**
+   * Saved as a top-level kind of its own (`{ kind, id, … }`) instead of
+   * `{ kind: "plugin", type, data }`: for a block whose stored form is
+   * older than plugins (the planner's "project"). The block itself is
+   * then its data `D` (kind and id included, and kept by `update`).
+   * Without the plugin such a block is kept exactly as it was read.
+   */
+  kind?: string;
+  /** A kind block as the reader may trust it, from what was read (`id` checked). Without it, kept as read. */
+  normalize?(raw: Record<string, unknown>, id: string): D;
+  /** What "open" does: a pick from the block picker, Enter on it (a mode of the plugin's). */
+  open?(ctx: BlockContext<D>): void;
+  /** The block in a Word document, made of Word parts. Default: its words. */
+  docx?(data: D, word: import("../../shared/pluginblocks").WordParts): string;
+  /** The drawings `docx` shows as figures, each drawn to a PNG under its id before Word is written. */
+  pictures?(data: D): import("../../shared/pluginblocks").BlockPicture[];
+  /** The block as one SVG (File › Export › SVG of a drawing, when it is the one asked for). */
+  svg?(data: D): string;
+  /** Gives a copy of the block (duplicate, paste) new ids for its own parts, in place. */
+  renew?(data: D): void;
+  /** A kind block counted in the status bar as this ("plan": "· 2 plans"). */
+  noun?: string;
 }
 
 /* ------------------------------------------------------------------ *
@@ -354,7 +512,14 @@ export interface PluginMenuItem {
 }
 
 /** The menu bar's menus a plugin can add to, or a menu of its own ("<plugin id>.<menu id>"). */
-export type MenuId = "file" | "edit" | "insert" | "project" | "view" | (string & {});
+/**
+ * The menu bar's menus a plugin can add to: "file" and its submenus
+ * "file.new" (New), "file.open" (Open other) and "file.export" (Export),
+ * "edit", "insert", "view", the explorer's "+ › More" ("page.new": kinds
+ * of page), another plugin's menu by its full id, or one of its own.
+ * "project" is the planner's Project menu ("planner.project").
+ */
+export type MenuId = "file" | "file.new" | "file.open" | "file.export" | "edit" | "insert" | "project" | "view" | "page.new" | (string & {});
 
 /** A menu of the plugin's own in the menu bar, after View. */
 export interface PluginMenu {
@@ -364,6 +529,8 @@ export interface PluginMenu {
   title: string;
   /** Its entries, worked out each time it opens. */
   items: PluginMenuItem[] | (() => PluginMenuItem[]);
+  /** Placed before one of the app's menus ("view") rather than after them all. */
+  before?: "edit" | "insert" | "view";
 }
 
 /** The right-click menus a plugin can add to. */
@@ -600,6 +767,14 @@ export interface FilesAPI {
   pickFolder(): Promise<string | null>;
   /** The export presets (Settings › Export): themes, covers, headers and footers for PDF and Word. */
   presets(): ExportPreset[];
+  /** Asks for the folder and name, then writes a side export in a format added with `registerExportFormat` (of the block `target`, e.g. one plan). */
+  exportFormat(id: string, options?: { target?: string; title?: string; filename?: string }): Promise<void>;
+  /**
+   * Asks for the folder and name, then writes a picture (`data`: SVG text,
+   * or a PNG data URI; or a function that draws it once the name is
+   * chosen, null when it could not be drawn).
+   */
+  saveImage(data: string | (() => Promise<string | null>), options: { format: "png" | "svg"; title: string; filename: string }): Promise<void>;
 }
 
 /* ------------------------------------------------------------------ *
@@ -667,6 +842,28 @@ export interface PluginAPI {
   registerFileType(spec: PluginFileType): Disposer;
   /** Exports, opens and writes files (see `registerFileType`). */
   files: FilesAPI;
+  /** Adds a mode: an editor of the plugin's over the whole window (the planner). */
+  registerMode(spec: PluginModeSpec): Disposer;
+  /** Adds a group to the keyboard shortcut sheet (F1). */
+  registerShortcuts(group: PluginShortcutGroup): Disposer;
+  /** Reveal for items inside the plugin's kind of block ("project": its tasks): open its editor at the item. True when it did. */
+  registerItemReveal(kind: string, reveal: (blockId: string, item: string) => boolean): Disposer;
+  /** A side export of a note in a format of the plugin's (MS Project XML), rendered in the view and written by the back end. */
+  registerExportFormat(spec: import("../../shared/docformats").ExportFormatSpec): Disposer;
+  /** A format a note can be saved in instead of its own (Save as, and Save after): its text written as the file. */
+  registerNoteFormat(spec: import("../../shared/docformats").NoteFormatSpec): Disposer;
+  /** A reader for a file dropped on the window, from its text. */
+  registerTextOpener(spec: import("../../shared/docformats").TextOpenerSpec): Disposer;
+  /** How a recipe the back end sends for a file it read (`kind`) becomes a note. */
+  registerFileRecipe(kind: string, build: import("../../shared/docformats").RecipeBuilder): Disposer;
+  /** A file dropped on the window that the plugin opens from its bytes (a binary format only the back end reads). */
+  registerFileDrop(spec: { test(name: string): boolean; open(file: File): Promise<void> }): Disposer;
+  /** A page the plugin adds to the practice note (Documentation › Try it), made fresh each time. */
+  registerPracticePage(title: string, build: () => import("../../shared/types").DocPage): Disposer;
+  /** The shared selection of items. */
+  selection: SelectionAPI;
+  /** The back end's requests by name (`openProject`, `projectTools` …): what the app itself asks it. */
+  backend: { request<T = unknown>(name: string, params?: Record<string, unknown>): Promise<T> };
   /** Listens to what happens in the app. */
   events: { on<K extends PluginEventName>(name: K, listener: (event: PluginEvents[K]) => void): Disposer };
   views: ViewsAPI;
@@ -696,6 +893,12 @@ export interface NoterPlugin {
   apiVersion?: number;
   /** False: installed but off until turned on in Settings › Plugins (default true). */
   enabledByDefault?: boolean;
+  /**
+   * One of Noter's own features, built as a plugin (the planner, Word,
+   * PDF): Settings › Plugins marks it "core feature". It can still be
+   * turned off.
+   */
+  core?: boolean;
   /** Register commands, blocks, menus and the rest here. May be async. */
   activate(api: PluginAPI): void | Promise<void>;
   /** Anything registered through the api is undone without this; use it for your own timers, listeners. */

@@ -2,50 +2,22 @@
  * state.ts: the open note, painting, history, and the page operations.
  * Unit tests: no app is booted, so painters are whatever a test sets.
  */
-import { beforeEach, expect, test } from "bun:test";
-import { diagramBlock, findBlock, heading, paragraph, projectBlock, table } from "../shared/document";
+import { beforeEach, expect, test, beforeAll } from "bun:test";
+import { state as ui, planner, activeProject } from "../plugins/planner/bridge";
+import { projectBlock } from "../plugins/planner/planblock";
+import { diagramBlock, findBlock, heading, paragraph, table } from "../shared/document";
 import { sentToBackend } from "../../test/fakes/view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
-import {
-  activeDiagram,
-  activeNote,
-  activeProject,
-  begin,
-  canRedo,
-  canUndo,
-  clipboard,
-  collapsedPages,
-  commit,
-  currentPage,
-  edit,
-  file,
-  live,
-  log,
-  onNoteChange,
-  paint,
-  pages,
-  planner,
-  plannerOpen,
-  redo,
-  refit,
-  renameDoc,
-  setChangeHook,
-  setPaintedHook,
-  setPainter,
-  setPrint,
-  state,
-  studio,
-  studioOpen,
-  typed,
-  undo,
-  type Pane,
-  type Session,
-} from "./state";
+import { activeDiagram, activeNote, begin, canRedo, canUndo, clipboard, collapsedPages, commit, currentPage, edit, file, live, log, onNoteChange, paint, pages, redo, refit, renameDoc, setChangeHook, setPaintedHook, setPainter, setPrint, state, studio, studioOpen, typed, undo, type Pane, type Session, modeOpen } from "./state";
+import { plannerOn } from "../../test/helpers/plannerplugin";
+
+// The planner is a built-in plugin: on, as at boot.
+beforeAll(plannerOn);
 
 ensureHosts();
 
 const painted: Pane[] = [];
-for (const pane of ["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "planner"] as Pane[]) {
+for (const pane of ["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "modes"] as Pane[]) {
   setPainter(pane, () => void painted.push(pane));
 }
 
@@ -95,9 +67,6 @@ test("state is a view onto the note in front, and its setters write there", asyn
   const dia = { ...state.dia };
   state.dia = dia;
   expect(note.dia).toBe(dia);
-  const plan = { ...state.plan };
-  state.plan = plan;
-  expect(note.plan).toBe(plan);
   state.recent = ["/a", "/b"];
   expect(state.recent).toEqual(["/a", "/b"]);
   const replaced = doc([page("Z")]);
@@ -114,7 +83,7 @@ test("paint runs the named panes (all by default), survives a failing one and ca
   expect(painted).toEqual(["doc", "chrome"]);
   painted.length = 0;
   paint();
-  expect(painted).toEqual(["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "planner"]);
+  expect(painted).toEqual(["chrome", "sidebar", "doc", "canvas", "palette", "inspector", "modes"]);
   expect(hooks).toBe(2);
 
   const sent = sentToBackend.length;
@@ -242,7 +211,7 @@ test("undo leaves a page, studio or planner that no longer exists", async () => 
   expect(state.pageId).toBe(extra.id);
   state.dia.blockId = dia.id;
   state.dia.selection.add("ghost");
-  state.plan.blockId = proj.id;
+  ui.plan.blockId = proj.id;
   // Restore keeps a selection only of elements still in the diagram.
   edit((d) => void (d.title = "x"));
   undo();
@@ -251,7 +220,8 @@ test("undo leaves a page, studio or planner that no longer exists", async () => 
   undo();
   expect(state.pageId).toBe(a.id);
   expect(state.dia.blockId).toBeNull();
-  expect(state.plan.blockId).toBeNull();
+  // The plan went with the page: the planner is not open over it (its paint shuts it).
+  expect(modeOpen()).toBe(false);
 });
 
 test("undo of a deleted page brings it back to the front; redo of a new page too", async () => {
@@ -518,11 +488,11 @@ test("select goes to a page and leaves the studio and the planner", async () => 
 
   state.pageId = a.id;
   planner.open(proj.id);
-  expect(plannerOpen()).toBe(true);
+  expect(modeOpen()).toBe(true);
   expect(activeProject()).toBe((findBlock(state.doc, proj.id)!.block as typeof proj).project);
   painted.length = 0;
   pages.select(a.id); // same page: just repaints
-  expect(plannerOpen()).toBe(false);
+  expect(modeOpen()).toBe(false);
   expect(state.pageId).toBe(a.id);
   expect(painted.slice(-3)).toEqual(["sidebar", "doc", "chrome"]);
 });
@@ -538,7 +508,7 @@ test("the studio opens only on a diagram, fits an auto-fit canvas on close, and 
   expect(studioOpen()).toBe(false);
   planner.open(proj.id);
   studio.open(dia.id);
-  expect(plannerOpen()).toBe(false); // the studio replaces the planner
+  expect(modeOpen()).toBe(false); // the studio replaces the planner
   state.dia.selection.add("x");
   state.dia.editing = "x";
   liveDia.diagram.canvas.autoFit = true;
@@ -557,22 +527,22 @@ test("the studio opens only on a diagram, fits an auto-fit canvas on close, and 
   expect(activeNote().past.length).toBe(steps + 1);
 
   planner.open(tbl.id);
-  expect(plannerOpen()).toBe(false);
+  expect(modeOpen()).toBe(false);
   planner.open("missing");
-  expect(plannerOpen()).toBe(false);
+  expect(modeOpen()).toBe(false);
   expect(activeProject()).toBeNull();
   studio.open(dia.id);
-  state.plan.selection = ["t"];
+  ui.plan.selection = ["t"];
   planner.open(proj.id);
   expect(studioOpen()).toBe(false); // the planner closes the studio
-  expect(state.plan.selection).toEqual([]);
-  expect(state.blockId).toBe(proj.id);
+  expect(ui.plan.selection).toEqual([]);
+  expect(modeOpen()).toBe(true);
   planner.close();
-  expect(plannerOpen()).toBe(false);
+  expect(modeOpen()).toBe(false);
   // A plan id that names a table is no plan.
-  state.plan.blockId = tbl.id;
+  ui.plan.blockId = tbl.id;
   expect(activeProject()).toBeNull();
-  state.plan.blockId = null;
+  ui.plan.blockId = null;
 });
 
 test("setPrint patches the print setup as one step", async () => {

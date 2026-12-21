@@ -17,7 +17,13 @@ import { captureFocus, quickPick, restoreFocus } from "../commandpalette";
 import { focusBlock } from "../editor";
 import { goTo } from "../navigate";
 import { previewReplace } from "../replaceacross";
-import { currentPage, edit, file, pages, rpc, state } from "../state";
+import { activeNote, canRedo, canUndo, currentPage, edit, file, openNoteDoc, pages, paint, redo, rpc, state, undo, type Pane } from "../state";
+import { discardDialog } from "../discard";
+import { itemRefOf, platformMenu } from "../itemactions";
+import { announce, clear, closeMenu, menu, menuAt, select } from "../dom";
+import { closeDatePicker, dateField, datePickerOpen, focusDatePicker, openDatePicker } from "../datepicker";
+import { svgToPng } from "../raster";
+import { modeOpening, showShortcuts } from "../modes";
 import { findBlock } from "../../shared/document";
 import { transformBlockText } from "../../shared/htmltext";
 import { plainText } from "../../shared/richtext";
@@ -282,6 +288,21 @@ export const documentApi: DocumentAPI = {
     state.blockId = blockId;
     focusBlock(blockId, options.at ?? "end", options.itemId);
   },
+  noteId: () => activeNote().id,
+  dirty: () => state.dirty,
+  undo: () => undo(),
+  redo: () => redo(),
+  canUndo: () => canUndo(),
+  canRedo: () => canRedo(),
+  save: () => file.save(),
+  revert: () => discardDialog(),
+  change(mutate, parts) {
+    edit(mutate, ...((parts ?? []) as Pane[]));
+  },
+  repaint(...parts) {
+    paint(...(parts as Pane[]));
+  },
+  itemRef: (blockId, item) => itemRefOf(blockId, item),
 };
 
 function flattenVault(nodes: VaultNode[], into: VaultNode[] = []): VaultNode[] {
@@ -312,6 +333,10 @@ export const workspaceApi: WorkspaceAPI = {
   },
   async openFile(path: string): Promise<void> {
     await file.open(path);
+  },
+  openNote(doc, options = {}): void {
+    openNoteDoc(doc, options.path ?? null, options.format ?? "noter");
+    if (options.message) toast(options.message, "ok");
   },
   async replaceAcross(spec, scope = "everywhere"): Promise<void> {
     await previewReplace(
@@ -433,4 +458,33 @@ function showHtml(title: string, html: string): void {
   show(title, box);
 }
 
-export const uiApi: UIAPI = { toast, prompt, pick, show, copy, readClipboard, showHtml, refreshStatus };
+export const uiApi: UIAPI = {
+  toast,
+  prompt,
+  pick,
+  show,
+  copy,
+  readClipboard,
+  showHtml,
+  refreshStatus,
+  showShortcuts: (surface) => showShortcuts(surface),
+  modeOpening: (id) => modeOpening(id),
+  kit: {
+    h,
+    clear,
+    select,
+    menu,
+    menuAt,
+    closeMenu,
+    modal,
+    announce,
+    openDatePicker,
+    closeDatePicker,
+    focusDatePicker,
+    datePickerOpen,
+    dateField,
+    quickPick,
+    actionsMenu: platformMenu,
+    svgToPng,
+  },
+};

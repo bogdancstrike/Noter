@@ -4,11 +4,11 @@
  * index seeing links written inside them, search seeing comments.
  */
 import { describe, expect, test } from "bun:test";
+import { projectBlock } from "../plugins/planner/planblock";
 import { blockItems, findItem, itemNoun, withoutItems } from "./blockitems";
-import { defaultPrint, newPage, paragraph, projectBlock } from "./document";
-import { describeRefs, isItemRef, parseRef, refKey, refLabel, refToString, sameRef, type ItemRef } from "./itemref";
+import { defaultPrint, newPage, paragraph } from "./document";import { describeRefs, isItemRef, parseRef, refKey, refLabel, refToString, sameRef, type ItemRef } from "./itemref";
 import { addCard, boardBlock } from "./kanban";
-import { starterProject } from "./project";
+import { starterProject } from "../plugins/planner/project";
 import { docUnits, query, buildIndex, DEFAULT_OPTIONS } from "./search";
 import { DOC_VERSION, type DocPage, type NoterDoc } from "./types";
 import { buildWorkspace, indexNote, itemLinks, occurrences, workspaceGraph } from "./workspaceindex";

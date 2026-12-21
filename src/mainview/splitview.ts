@@ -74,7 +74,7 @@ import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
 import { pageBadgeText } from "./pagebadges";
 import { onScreen } from "./pagetone";
-import { noteLabel, onNoteChange, paint, plannerOpen, state, studioOpen, tabs, type Session } from "./state";
+import { modeOpen, noteLabel, onNoteChange, paint, state, studioOpen, tabs, type Session } from "./state";
 
 /** What a drag that can split carries. */
 type SplitPayload = { kind: "content"; content: PaneContent } | { kind: "pane"; paneId: string };
@@ -731,9 +731,9 @@ function payloadNow(): SplitPayload | null {
   return null;
 }
 
-/** Splitting is about the document: not while Settings, the studio or the planner covers it. */
+/** Splitting is about the document: not while Settings, the studio or a mode (the planner) covers it. */
 function available(): boolean {
-  return !document.body.classList.contains("settings-open") && !document.body.classList.contains("docs-open") && !document.body.classList.contains("view-open") && !studioOpen() && !plannerOpen();
+  return !document.body.classList.contains("settings-open") && !document.body.classList.contains("docs-open") && !document.body.classList.contains("view-open") && !studioOpen() && !modeOpen();
 }
 
 /** The document area's box: all the panes, or `#doc` alone. */

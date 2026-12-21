@@ -38,9 +38,8 @@ import { tildePath } from "../shared/paths";
 import { THEME_PREFERENCES, type AppSettings, type ThemePreference, type UserTemplateInfo } from "../shared/types";
 import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
-import { installedPlugins, reloadPlugins, setPluginEnabled } from "./plugins/host";
+import { describeAdds, installedPlugins, reloadPlugins, setPluginEnabled, type PluginRecord } from "./plugins/host";
 import { onSettingsSections, paintSettingsSection, settingsSectionOf, settingsSections } from "./plugins/settingssections";
-import { allCommands } from "./commands";
 import { changeSettings, DEFAULT_SETTINGS, onSettingsChange, setInterfaceSize, settings } from "./settings";
 import { paintExport } from "./exportsettings";
 import { keyboardSettings } from "./keyboardsettings";
@@ -614,12 +613,32 @@ function paintFiles(body: HTMLElement, repaint: () => void): void {
 
 /** What the Plugins section's filter holds, kept across repaints (a toggle repaints the section). */
 let pluginFilter = "";
+/** What the last switch did, said above the list until the next one ("… is off: its 12 commands … are gone"). */
+let pluginNews = "";
+/** What each plugin added when last seen on, so an off one can still say what turning it on brings back. */
+const lastAdds = new Map<string, string[]>();
+
+/** What turning a plugin off took away, or what turning it on brought back. */
+function switchNews(record: PluginRecord, on: boolean, before: string[]): string {
+  const name = record.plugin?.name ?? record.id;
+  if (record.error) return `${name} could not start: ${record.error}`;
+  if (on) {
+    const now = describeAdds(record.adds);
+    return now.length ? `${name} is on: ${now.join(", ")}.` : `${name} is on.`;
+  }
+  const blocks = (record.adds.blocks ?? 0) > 0 || before.some((part) => /\bblocks?\b/.test(part));
+  return [
+    `${name} is off.`,
+    before.length ? `Gone until you turn it back on: ${before.join(", ")}.` : "",
+    blocks ? "Its blocks stay in your notes as placeholders and are saved exactly as they are." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 function paintPlugins(body: HTMLElement, repaint: () => void): void {
   body.append(h("h2.set__title", { text: "Plugins" }));
   const records = installedPlugins();
-  const commands = allCommands();
-  const commandCount = (id: string) => commands.filter((command) => command.id.startsWith(`${id}.`)).length;
   const filter = h("input.set__filter", {
     type: "search",
     placeholder: `Filter ${records.length} plugins…`,
@@ -631,7 +650,9 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
   const rows: { el: HTMLElement; words: string }[] = [];
   for (const record of records) {
     const plugin = record.plugin;
-    const count = record.active ? commandCount(record.id) : 0;
+    const adds = record.active ? describeAdds(record.adds) : lastAdds.get(record.id) ?? [];
+    if (record.active) lastAdds.set(record.id, adds);
+    const label = plugin?.name ?? record.id;
     const el = h(
       "div.set__item",
       { class: record.active ? "" : "is-off" },
@@ -644,9 +665,11 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
           {},
           plugin?.name ?? record.id,
           h("span.chip.chip--quiet", { text: record.origin === "builtin" ? "built in" : "yours" }),
-          count ? h("span.chip.chip--quiet", { text: `${count} command${count === 1 ? "" : "s"}` }) : null,
+          plugin?.core ? h("span.chip", { text: "core feature", title: "One of Noter's own features, built as a plugin. You can still turn it off." }) : null,
         ),
-        h("div.set__item-desc", { text: record.error ? `Failed: ${record.error}` : plugin?.description ?? "" }),
+        h("div.set__item-desc", { text: record.error ? `Failed: ${record.error}` : plugin?.description || "No description." }),
+        // What it adds (on), or what turning it on brings back (off, when it was seen on).
+        adds.length ? h("div.set__item-adds", { text: `${record.active ? "Adds" : "Would add"}: ${adds.join(", ")}` }) : null,
         // What went wrong while it ran (a block that would not draw, a key already taken), newest first.
         record.problems.length
           ? h(
@@ -660,9 +683,21 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
       record.active && settingsSectionOf(record.id)
         ? h("button.btn.btn--small.btn--quiet", { text: "Settings", "aria-label": `Settings of ${plugin?.name ?? record.id}`, onClick: () => openSettings(`plugin:${record.id}`) })
         : null,
-      toggle(record.active, (on) => void setPluginEnabled(record.id, on).then(repaint), `Turn ${plugin?.name ?? record.id} on or off`),
+      // No question asked: it says what went (or came back) above the list.
+      toggle(
+        record.active,
+        (on) => {
+          const before = describeAdds(record.adds);
+          void setPluginEnabled(record.id, on).then(() => {
+            pluginNews = switchNews(record, on, before);
+            repaint();
+          });
+        },
+        `Turn ${label} on or off`,
+      ),
     );
-    rows.push({ el, words: `${plugin?.name ?? ""} ${record.id} ${plugin?.description ?? ""}`.toLowerCase() });
+    el.dataset.plugin = record.id;
+    rows.push({ el, words: `${plugin?.name ?? ""} ${record.id} ${plugin?.description ?? ""} ${plugin?.core ? "core" : ""} ${adds.join(" ")}`.toLowerCase() });
     list.appendChild(el);
   }
   const applyFilter = () => {
@@ -681,6 +716,7 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
   applyFilter();
   body.append(
     h("p.set__note", { text: "Plugins add commands to the command palette (Ctrl Shift P), each listed under its plugin's name. Turn off the ones you do not use to keep the palette short." }),
+    h("p.set__news", { role: "status", "aria-live": "polite", text: pluginNews, hidden: !pluginNews }),
     filter,
     list,
     h(
