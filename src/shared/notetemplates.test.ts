@@ -191,3 +191,18 @@ describe("templateName", () => {
     expect(templateName(other, "page")).toBe(other.name);
   });
 });
+
+test("Daily stand-up and Release notes are in the gallery and build their pages", () => {
+  const now = new Date(2026, 11, 21, 9, 30);
+  const standup = templateById("daily-standup")!;
+  const release = templateById("release-notes")!;
+  expect(standup.category).toBe("Meetings");
+  expect(release.category).toBe("Engineering");
+  const s = docFromTemplate(standup, { now } as never);
+  expect(s.pages[0]!.title).toBe("Daily — 2026-12-21");
+  expect(JSON.stringify(s.pages[0]!.blocks)).toContain("Blockers");
+  const r = docFromTemplate(release, { now } as never);
+  const text = JSON.stringify(r.pages[0]!.blocks);
+  for (const section of ["Highlights", "New features", "Bug fixes", "Breaking changes", "Upgrade steps", "Known issues"]) expect(text).toContain(section);
+  expect(templateById("daily")!.name).toBe("Daily note");
+});

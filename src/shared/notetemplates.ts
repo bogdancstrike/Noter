@@ -31,6 +31,7 @@ import { ARCHITECTURE_TEMPLATES, adrPage } from "./archtemplates";
 import {
   clock,
   facts,
+  hint,
   isoDate,
   longDate,
   nextNumber,
@@ -143,6 +144,15 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     category: "Meetings",
     keywords: ["minutes", "agenda", "actions"],
     build: ({ now }) => ({ title: `Meeting ${isoDate(now)}`, pages: [meetingPage(now)] }),
+  },
+  {
+    id: "daily-standup",
+    name: "Daily stand-up",
+    description: "The team's daily: yesterday, today and blockers for each person, then follow-ups.",
+    icon: "lucide:calendar-clock",
+    category: "Meetings",
+    keywords: ["daily", "standup", "stand-up", "scrum", "sync", "blockers"],
+    build: ({ now }) => ({ title: `Daily ${isoDate(now)}`, pages: [standupPage(now)] }),
   },
   {
     id: "one-on-one",
@@ -478,6 +488,27 @@ export function dailyPage(now: Date, level = 0): DocPage {
       divider(),
       heading("Tomorrow", 2),
       todo([""]),
+    ],
+    level,
+  );
+}
+
+/** A daily stand-up's page: one row per person, then blockers and follow-ups. */
+export function standupPage(now: Date, level = 0): DocPage {
+  return page(
+    `Daily — ${isoDate(now)}`,
+    [
+      facts([["Date", longDate(now)], ["Team", ""], ["Facilitator", ""]]),
+      heading("Updates", 2),
+      rows([["Who", "Yesterday", "Today", "Blockers"], ["", "", "", ""], ["", "", "", ""], ["", "", "", ""]]),
+      heading("Blockers to solve", 2),
+      hint("Anything that stops someone today: who helps, and by when."),
+      todo([""]),
+      heading("Parking lot", 2),
+      hint("Topics for after the stand-up, with who needs to stay."),
+      list("bullet", [""]),
+      heading("Follow-ups", 2),
+      rows([["Action", "Owner", "By"], ["", "", ""]]),
     ],
     level,
   );
