@@ -155,9 +155,10 @@ Layering: the frame sits at `z-index` 30 for a page, which is under the
 studio and the planner (60), menus (120) and dialogs (140). With the overlay
 (100) it sits at 101.
 
-Electrobun serves a second view's files under `views://<view>/…` the same
-way it serves the main view. An iframe in the main view can load them, and
-the two windows talk with `postMessage`. Each message is tagged
+The app serves the canvas view's files beside the main view's
+(`canvasview/index.html` next to `mainview/`, both in the views Tauri embeds;
+`shared/viewurl.ts`). An iframe in the main view loads them, and the two
+windows talk with `postMessage`. Each message is tagged
 `tag: "noter-canvas"`.
 
 ### Protocol (`ToCanvas` / `FromCanvas` in `shared/canvas.ts`)
@@ -202,12 +203,12 @@ marked dirty.
 ### Offline
 
 Excalidraw fetches its fonts from `EXCALIDRAW_ASSET_PATH`, and only falls
-back to `esm.sh` when that fails. `electrobun.config.ts` copies
+back to `esm.sh` when that fails. `scripts/app-files.ts` (`COPIES`) copies
 `node_modules/@excalidraw/excalidraw/dist/prod/fonts` (about 14 MB, most of
 it the Xiaolai CJK font) to `views/canvasview/fonts`, and copies Excalidraw's
 `index.css` to `views/canvasview/excalidraw.css`. The CSS's own `./fonts/…`
-URLs resolve to the same folder. `index.html` sets the asset path to
-`views://canvasview/`.
+URLs resolve to the same folder. `index.html` sets the asset path to its
+own folder (`new URL("./", location.href)`).
 
 This was verified by building, replacing the `esm.sh` fallback in the built
 bundle with an unresolvable host, and exporting: the SVG still embedded the
@@ -217,8 +218,8 @@ work offline. Web embeds and *Browse libraries* need the network by nature.
 
 ### Build
 
-The view is built by Electrobun like the main view (`build.views.canvasview`).
-Its build sets:
+The view is built by `scripts/build-views.ts` like the main view (its entry in
+`VIEWS`, `scripts/app-files.ts`). Its build sets:
 
 - `splitting: true`, so Mermaid and the locales load only when used;
 - `minify: true`;

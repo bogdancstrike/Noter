@@ -64,7 +64,7 @@ Protocol Buffers, Lua, Perl, R, Swift, CMake.
 ## For developers
 
 - `src/shared/codelangs.ts` is the language registry. It is DOM-free, so the
-  Bun process and tests can use it too.
+  scripts and tests can use it too.
 - `src/mainview/codelangs.ts` re-exports the registry. Plugins should import
   from this path.
 - `src/mainview/codeeditor.ts` provides `mountCodeEditor(host, options)`, the

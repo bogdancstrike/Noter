@@ -72,6 +72,6 @@ The items that were under *Later*, one commit each.
 ## Later
 
 - Real `.mpp` writing via Aspose.Tasks, if a licence is ever bought:
-  `src/bun/projectfiles.ts` `writeProject` is the one place it would go.
+  The `writeProject` handler (`native/src/rpc/`) is the one place it would go.
 - Resource calendars and resource levelling.
 - Costs and earned value.

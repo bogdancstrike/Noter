@@ -68,12 +68,9 @@ How a folder is read:
   cannot be read (no permission, a dangling link) is counted as missing; the
   rest of the folder still comes in.
 - The folder walk (the explorer's listing, the picture index, an import) is
-  done in Rust when the native module is there (`native/src/walk.rs`, through
-  `src/bun/vaultwalk.ts`): every folder read and its entries `stat`ed on every
-  core, each real folder once, names of printable ASCII sorted in the app's
-  collator order. `vault.ts` replays that in the order of its own walks, so
-  the result is the same as without the module (`NOTER_NATIVE=0`), which the
-  differential tests in `src/bun/vault.native.test.ts` hold it to.
+  done in Rust (`native/src/walk.rs`): every folder read and its entries
+  `stat`ed on every core, each real folder once, names of printable ASCII
+  sorted in the app's collator order (`native/src/rpc/collate.rs`).
 
 ### Exporting
 
@@ -164,9 +161,11 @@ pictures. What Markdown cannot hold does not come back:
 | --- | --- |
 | `src/shared/markdown.ts` | DOM-free Markdown writer (`pageToMarkdown`, `noteToMarkdown`) and reader (`markdownToPages`, `markdownToDoc`, `parseFrontMatter`, `resolveWikiLinks`), plus `freshPages` for moving pages between notes |
 | `src/shared/jsoncanvas.ts` | `diagramToCanvas`, `canvasToDiagram`, `canvasJson` |
-| `src/bun/vault.ts` | Files on disk: `readMarkdownFile`, `readCanvasFile`, `readVaultFolder`, `readVaultSource`, `readForImport`, `writeMarkdownVault`, `writeMarkdownFile`, `writeCanvasFile`, `listVault`, `createInVault` |
-| `src/bun/vaultwalk.ts` | The native folder walk (`scanFolder`, `entriesInOrder`, `collatorRanks`), replayed by `vault.ts` |
-| `src/bun/vaultrpc.ts` | The RPC handlers, spread into `index.ts` (`...vaultHandlers`) |
+| `native/src/rpc/wp3vault.rs` | Reading Markdown files, `.canvas` files and folders for opening and import (`markdown_bundle`, `canvas_bundle`, `folder_bundle`) |
+| `native/src/rpc/vault.rs` | `listVault`: the explorer's listing and its `stamp` |
+| `native/src/rpc/wp3.rs` | `readForImport`, `pickVaultSource`, `exportMarkdown`, `exportCanvas` |
+| `native/src/rpc/wp2/vaultops.rs` | `vaultCreate`, `vaultMove`, `vaultRename`, `vaultTrash` |
+| `native/src/walk.rs` | The folder walk, on every core |
 | `src/mainview/vaultops.ts` | The view's commands: open, drop, export, `exportSubtreeDialog(pageId)`, `importIntoDialog(parentPageId)` |
 | `src/mainview/vaultview.ts` | `paintVault(host)`, the explorer: vault folders › notes › pages (styles in `vault.css`) |
 
@@ -181,8 +180,8 @@ pictures. What Markdown cannot hold does not come back:
   `unchanged` and no tree (a big vault's listing is megabytes)
 - `vaultCreate({folder, kind, name})`
 
-Opening needs no request of its own. `readAny` in `bun/index.ts` sends a
-`.md` file, a `.canvas` file or a folder to `readVaultSource`, and returns
+Opening needs no request of its own. `read_any` (`native/src/rpc/files.rs`)
+reads a `.md` file, a `.canvas` file or a folder as a vault source, and returns
 it with no path, so `file.open(path)` works for all three.
 `AppSettings.vaultFolder` (default `~/Noter`, normalised in `files.ts`) is
 the explorer's folder.

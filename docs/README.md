@@ -6,7 +6,7 @@
 | [`../ARCH.md`](../ARCH.md) | How the code is laid out and the rules it keeps |
 | [`PLATFORM.md`](PLATFORM.md) | The shared services every feature builds on (P0: read first) |
 | [`TASKS.md`](TASKS.md) | Every request of the current round and where it stands |
-| [`TAURI-MIGRATION.md`](TAURI-MIGRATION.md) | The move from Electrobun + Bun to Tauri + Rust |
+| [`TAURI-MIGRATION.md`](TAURI-MIGRATION.md) | History: the move from Electrobun + Bun to Tauri + Rust (done 2026-12-21) |
 | [`TESTING.md`](TESTING.md) | The three kinds of tests, coverage and screenshots |
 | [`PERFORMANCE-AUDIT.md`](PERFORMANCE-AUDIT.md) | What makes Noter slow or heavy, measured; the benchmarks in `scripts/bench-*.ts` |
 | [`UX-AUDIT.md`](UX-AUDIT.md) | The look-and-feel audit; its pictures are in `screenshots/ux-audit-2/` |

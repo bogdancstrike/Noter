@@ -18,7 +18,7 @@ This document is the contract every feature builds on. A feature that keeps its 
                  │                               │               │
           ┌──────▼───────────────────────────────▼───────────────▼──────┐
           │ 5 Workspace index (vault-wide: pages, links, mentions, tags, │
-          │   headings, words, dates, activity) — Bun side, incremental   │
+          │   headings, words, dates, activity) — Rust core, incremental   │
           └──────────────────────────────┬──────────────────────────────┘
                                          │
           ┌──────────────────────────────▼──────────────────────────────┐
@@ -84,10 +84,10 @@ interface Action {
 
 ### 5. Workspace index — the vault-wide model
 
-- **Where:** `src/bun/library.ts` grows into it; the shared shapes go in `src/shared/workspaceindex.ts`.
+- **Where:** `native/src/rpc/library/` (`workspace.rs`, `store.rs`); the shared shapes are in `src/shared/workspaceindex.ts`.
 - **What it holds:** for every note in the vault (and every open note, from the view's live copy), per page: title, directory path, tags, properties, headings, outgoing links, mentions and embeds, and created and updated dates. Per file, it also holds the mtime. It is the existing search index, grown sideways.
 - **Updates:** incremental, keyed by path, mtime and size. Open notes push their live state on change, debounced.
-- **Reading files:** changed Markdown files are read natively (`native/src/markdown/`, Rust, on every core, in ~15 ms batches) into exactly the records the TypeScript pipeline makes (`markdownToPages` → `docUnits` → `indexNote`; held to it by `src/bun/nativemarkdown.test.ts`); script reads them without the module or with `NOTER_NATIVE=0`. `.noter.html` notes are read a batch at a time by the Rust note reader (`native/src/note/`, `src/bun/notenative.ts`: the same document as `fromHtml`, held to it by `src/bun/notenative.test.ts`; what it declines is read with `fromHtml`), their search units and entries then made in script. The walk, the stats and the 256 cache shards yield, so a 100,000-note vault keeps the app responsive.
+- **Reading files:** changed Markdown files are read natively (`native/src/markdown/`, Rust, on every core, in ~15 ms batches) into exactly the records the TypeScript pipeline makes (`markdownToPages` → `docUnits` → `indexNote`). `.noter.html` notes are read a batch at a time by the Rust note reader (`native/src/note/`: the same document as `fromHtml`), their search units and entries made in Rust too. The walk, the stats and the 256 cache shards yield, so a 100,000-note vault keeps the app responsive.
 - **RPCs:** `workspaceGraph({ refs, mode, depth, tags?, tree?, maxNodes? })`, `workspaceOccurrences({ target, scope?, text?, limit? })` and `workspaceUpdate({ note, doc, open? })` (the view's push), plus search, which already exists. Dates: a page's `created`/`updated` (or `date`, `modified`…) property, else the file's mtime (`createdFrom`/`updatedFrom` say which).
 - **Consumers:** search, the graph (every note, not just the open one), backlinks across notes, the hover preview and the explorer's counts.
 
@@ -112,7 +112,7 @@ interface Action {
 
 - **Steps 1–2.** `src/mainview/graphactions.ts` registers **Knowledge graph from these** (`graph.from-these`, primary in the selection bar) for any selection, and starts `startWorkspaceSync()`. It calls `openGraph({ refs })`.
 - **The graph's scope.** A Scope control in the graph's bar: **This note** (the open note, drawn from the document as before), **Vault** (every note) and **Chosen** (the refs it was opened with, plus pages within **Reach** links, 0–3). Vault and Chosen read `workspaceGraph` and map it onto the simulation with `indexedGraphData` (`src/shared/graphinput.ts`, pure and tested): colour by note, pages outside the chosen ones dimmer, the filters (orphans, words, hidden, local) on top.
-- **Step 3.** Find matches titles at once and, after a short pause, page text through `workspaceSearch` (Bun side, `src/shared/workspacequery.ts`); everything else dims. Enter and Shift Enter step through the matches and centre each.
+- **Step 3.** Find matches titles at once and, after a short pause, page text through `workspaceSearch` (Rust core, `native/src/rpc/library/`; the view's side in `src/shared/workspacequery.ts`); everything else dims. Enter and Shift Enter step through the matches and centre each.
 - **Step 4.** A click on a page node goes through one function, `revealNode`: the graph docks to the left half and `reveal(ref, { pane: "side", highlight })` opens the page in the right pane, highlighting the Find term (else the page title). The **Where it's mentioned** panel lists `workspaceOccurrences` grouped by note › page, with the matched text marked; a click reveals that block with it highlighted. Esc closes the panel, then undocks, then closes the graph.
 - **Step 5.** Node picks go to the Selection (`from: "graph"`); a node's or the picks' right-click menu ends with `actionsFor` (**More actions**), so Export and the rest are there.
 
@@ -257,7 +257,7 @@ every surface: count ("2 cards, 1 page"), the ranked actions, More, Done.
 | Phase | Scope | Done when |
 | --- | --- | --- |
 | P0-1 | ItemRef, Selection, Actions, Reveal (with highlight). Migrate sidebar and Files multi-select, graph node click, search results, backlinks, outline click, board cards | Every right-click menu and the selection bar come from `actionsFor`; every "open" goes through `reveal`; tests pass. **Built** (`shared/itemref.ts`, `shared/occurrences.ts`, `selection.ts`, `actions.ts`, `reveal.ts`, `platform.ts`); explorer selection and menus, the palette's "Selection" group, outline, Find in Notes, backlinks, mentions, embeds and `goTo` migrated; plugin `registerAction`. Left: the graph's `openNode` seam and node picks (graph agent), board cards' picks (they open through `goTo` already) |
-| P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index. **Index built** (`shared/workspaceindex.ts`, `bun/workspace.ts`, `bun/workspacerpc.ts`, `mainview/workspace.ts`; tests pass; 500 notes: about 300 ms cold, under 1 ms warm, a graph 3–50 ms). Search reads it; the graph view, backlinks across notes and `startWorkspaceSync()` at start-up are wired in P0-4 |
+| P0-2 | Workspace index (vault-wide pages, links, tags, stats) + `workspaceGraph` | A graph from refs spanning several notes works; search and backlinks read the index. **Index built** (`shared/workspaceindex.ts`, then `bun/workspace.ts`, now `native/src/rpc/library/workspace.rs`, `mainview/workspace.ts`; tests pass; 500 notes: about 300 ms cold, under 1 ms warm, a graph 3–50 ms). Search reads it; the graph view, backlinks across notes and `startWorkspaceSync()` at start-up are wired in P0-4 |
 | P0-3 | One explorer (Pages + Files merged) | One tree, no tabs; every row an ItemRef; drag and drop between notes. **Built in `vaultview.ts`** (one tree, no tabs, "Open notes", the open note's page tree under its row, one filter, rows as ItemRefs). Left: pages of notes not in front (needs P0-2's index), dropping a page onto another note |
 | P0-4 | The flagship flow end to end (Analytics on the same services was removed in 143) | The six steps above pass in the preview and the app. **Built** (see "As implemented" above; `graphview.ts`, `graphactions.ts`; pure and tested: `shared/graphinput.ts`, `shared/workspacequery.ts`; RPCs `workspacePages` and `workspaceSearch`). Analytics was removed in 143. Checked in the browser preview; not yet in the packaged app. No 3D view |
 | P0-5 | Integration pass (TASKS row 90): cards, tasks, shapes, drawing elements and comments become platform content | See "Integration matrix", "Menus" and "What remains" above. **Built** (passes 1 and 2); checked in the real app by the `Platform:` e2e scenarios |

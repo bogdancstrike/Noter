@@ -67,7 +67,7 @@ This is a large dialog with the following parts:
   - *These items*: offered when the dialog is opened from the explorer's
     **Find in these…** / **Replace in these…** (right-click, or the
     selection's menu) on folders, notes, pages and directories. Saved notes
-    are narrowed on the Bun side with `scopePages`.
+    are narrowed in the Rust core with `scope_pages`.
 - **File mask**: comma-separated globs. A leading `-` or `!` excludes, for
   example `*.noter.html, -*/archive/*`.
   - A pattern without `/` matches the file name. A pattern with `/` matches
@@ -105,7 +105,7 @@ Sublime's Find in Files replace, with a preview:
 
 1. **Plan.** Every match in scope is planned with
    `shared/replaceplan.ts`: open notes here in the view, from their live
-   documents; saved notes that are not open by the Bun process
+   documents; saved notes that are not open by the Rust core
    (`planReplaceInFiles`, open notes' paths excluded). Fields are what the
    Find bar replaces in (titles, text, headings, quotes, list items, table
    cells, code); diagrams, plans and timelines keep their words. Rich text is
@@ -176,8 +176,8 @@ checked, atomic, backed up, and undone by the same Undo.
 ## How the index works
 
 The search code lives in `src/shared/search.ts`, which works without a DOM.
-Both the view and the Bun process run it, so a query means the same thing
-everywhere.
+The view runs it; the Rust core's port of it (`native/src/rpc/library/`)
+gives the same hits, so a query means the same thing everywhere.
 
 1. **Units.** A note is cut into units: a page title, or one piece of text
    in a block (a paragraph, a table cell, a diagram label, a task name).
@@ -197,7 +197,7 @@ Indexes are rebuilt only when a note changes:
 - **Open notes** are indexed in the view (`mainview/findinnotes.ts`). The
   index is cached per tab and keyed by the session's `revision`, which every
   edit bumps.
-- **Notes on disk** are indexed by the Bun process (`bun/library.ts`). The
+- **Notes on disk** are indexed by the Rust core (`native/src/rpc/library/`). The
   index is cached per path and keyed by modification time and size. A repeat
   search reads only a `stat` per file. The open notes' paths are sent as
   `exclude`, so the unsaved version of a note is the one searched. The File
@@ -221,7 +221,8 @@ query is dropped.
 - `src/shared/renameplan.ts`: `planPageRename`, `planFileMoves`,
   `planFileMove`.
 - `src/shared/glob.ts`: `parseMask`, `compileGlob`, `compileMask`.
-- `src/bun/library.ts`: the on-disk library and its cache.
+- `native/src/rpc/library/`: the on-disk library and its cache (`store.rs`),
+  search (`search.rs`), the workspace index (`workspace.rs`).
 - `src/mainview/findbar.ts`: the Find bar. It uses the CSS Custom Highlight
   API (`::highlight(noter-find)` and `::highlight(noter-find-current)`).
   Where that API is missing, it selects the current match instead.
@@ -229,14 +230,7 @@ query is dropped.
 - `src/mainview/replaceacross.ts`: the preview, apply and undo.
 - `src/mainview/renamelinks.ts`: the rename dialog and its flows.
 - `src/mainview/replaceactions.ts`: Find in these… / Replace in these….
-- `src/bun/replacefiles.ts`, `src/bun/replacerpc.ts`: the disk side.
-- `src/bun/replacenative.ts`, `native/src/replace.rs`: the files in scope
-  searched in Rust first, on every core; the planner reads only those with a
-  match. A count of 0 is never given where the planner would find one (rich
-  text the sanitizer could read otherwise, and JSON or old notes Rust does not
-  read, are left to the planner), and a JavaScript pattern is searched there
-  only where the `regex` crate means the same (no lookaround, no
-  backreferences, `\b` only when case matters); any other pattern is planned
-  in script over every file, as without the module (`NOTER_NATIVE=0`).
-  Differential tests: `src/bun/replace.native.test.ts`.
+- `native/src/rpc/library/replace.rs`: the disk side (plan and apply);
+  `native/src/replace.rs` searches the files in scope first, on every core,
+  so only those with a match are planned.
 - `src/mainview/search.css`: styles for both, using theme variables only.

@@ -1,5 +1,16 @@
 # From Electrobun + Bun to Tauri + Rust
 
+> **Done (2026-12-21).** Noter is a Tauri 2 app with a Rust back end:
+> `desktop/` (the shell and the `noter` CLI) and `native/` (every request,
+> `Backend::dispatch`). The Electrobun shell, the Bun back end (`src/bun/`)
+> and the TypeScript `noter` CLI are deleted; Bun remains only as the
+> developer's build and test tool. The parity tests that held each Rust
+> handler to the TypeScript one were recorded and are replayed by
+> `native/tests/rpc_replay.rs`; the CLI's by `desktop/tests/cli_golden.rs`.
+> Current docs: [README](../README.md), [ARCH.md](../ARCH.md),
+> [TESTING.md](TESTING.md). The rest of this file is the plan and log as it
+> was written, kept as history.
+
 **Decision (user):** rewrite the Bun back end in Rust and move the shell
 from Electrobun to Tauri v2. The view (`src/mainview`, `src/canvasview`)
 stays as it is: the same HTML and TypeScript in the same system WebKitGTK.
