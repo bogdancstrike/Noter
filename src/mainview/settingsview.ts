@@ -40,7 +40,6 @@ import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
 import { describeAdds, installedPlugins, reloadPlugins, setPluginEnabled, type PluginRecord } from "./plugins/host";
 import { onSettingsSections, paintSettingsSection, settingsSectionOf, settingsSections } from "./plugins/settingssections";
-import { allCommands } from "./commands";
 import { changeSettings, DEFAULT_SETTINGS, onSettingsChange, setInterfaceSize, settings } from "./settings";
 import { paintExport } from "./exportsettings";
 import { keyboardSettings } from "./keyboardsettings";
@@ -640,8 +639,6 @@ function switchNews(record: PluginRecord, on: boolean, before: string[]): string
 function paintPlugins(body: HTMLElement, repaint: () => void): void {
   body.append(h("h2.set__title", { text: "Plugins" }));
   const records = installedPlugins();
-  const commands = allCommands();
-  const commandCount = (id: string) => commands.filter((command) => command.id.startsWith(`${id}.`)).length;
   const filter = h("input.set__filter", {
     type: "search",
     placeholder: `Filter ${records.length} plugins…`,
@@ -653,7 +650,6 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
   const rows: { el: HTMLElement; words: string }[] = [];
   for (const record of records) {
     const plugin = record.plugin;
-    const count = record.active ? commandCount(record.id) : 0;
     const adds = record.active ? describeAdds(record.adds) : lastAdds.get(record.id) ?? [];
     if (record.active) lastAdds.set(record.id, adds);
     const label = plugin?.name ?? record.id;
@@ -670,7 +666,6 @@ function paintPlugins(body: HTMLElement, repaint: () => void): void {
           plugin?.name ?? record.id,
           h("span.chip.chip--quiet", { text: record.origin === "builtin" ? "built in" : "yours" }),
           plugin?.core ? h("span.chip", { text: "core feature", title: "One of Noter's own features, built as a plugin. You can still turn it off." }) : null,
-          count ? h("span.chip.chip--quiet", { text: `${count} command${count === 1 ? "" : "s"}` }) : null,
         ),
         h("div.set__item-desc", { text: record.error ? `Failed: ${record.error}` : plugin?.description || "No description." }),
         // What it adds (on), or what turning it on brings back (off, when it was seen on).

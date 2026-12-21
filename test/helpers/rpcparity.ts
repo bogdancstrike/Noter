@@ -22,6 +22,11 @@ import { native } from "../../src/bun/native";
 import { after, before, settle } from "../../src/shared/rpcshims";
 import { realBun } from "../fakes/backend";
 import { dialogs, windowCalls, type CapturedRPC } from "../fakes/electrobun-bun";
+import { installPlanFormats } from "../../src/plugins/planner/formats";
+
+// The view the answers are built in is the app's, with its built-in Project planner on: the
+// back end's plan recipes (CSV, Excel and project files read as plans) are built by it.
+installPlanFormats();
 
 /** The Rust back end as the native module exports it (native/src/rpc/node.rs). */
 export interface RustBackend {

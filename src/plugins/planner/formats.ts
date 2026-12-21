@@ -176,17 +176,34 @@ export const PLAN_TEXT_OPENER: TextOpenerSpec = {
 /**
  * Everything plans need outside the editor, registered straight into the
  * shared registries: for tests and headless use (the plugin registers
- * the same through its API, index.ts). Returns the undo.
+ * the same through its API, index.ts). Returns the undo. Counted: test
+ * files share the registries, so they stay until the last one lets go.
  */
+let installs = 0;
+let uninstall: (() => void) | null = null;
+
 export function installPlanFormats(): () => void {
-  const undo = [
-    registerKindFormat(PLAN_FORMAT),
-    ...PLAN_EXPORTS.map((spec) => registerExportFormat(spec)),
-    registerNoteFormat(PLAN_NOTE_FORMAT),
-    registerTextOpener(PLAN_TEXT_OPENER),
-    ...PLAN_RECIPES.map(([kind, build]) => registerRecipe(kind, build, "Project planner")),
-  ];
+  installs += 1;
+  if (installs === 1) {
+    const undo = [
+      registerKindFormat(PLAN_FORMAT),
+      ...PLAN_EXPORTS.map((spec) => registerExportFormat(spec)),
+      registerNoteFormat(PLAN_NOTE_FORMAT),
+      registerTextOpener(PLAN_TEXT_OPENER),
+      ...PLAN_RECIPES.map(([kind, build]) => registerRecipe(kind, build, "Project planner")),
+    ];
+    uninstall = () => {
+      for (const step of undo.reverse()) step();
+    };
+  }
+  let done = false;
   return () => {
-    for (const step of undo.reverse()) step();
+    if (done) return;
+    done = true;
+    installs -= 1;
+    if (installs === 0) {
+      uninstall?.();
+      uninstall = null;
+    }
   };
 }

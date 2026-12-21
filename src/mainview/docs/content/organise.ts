@@ -270,7 +270,9 @@ An Excel or CSV list needs at least a task-name column; Noter finds the others b
       id: "planner",
       screenshot: { name: "planner", caption: "Select a task to see its dates and assignments below the chart. Drag the divider to adjust the task sheet." },
       title: "The planner",
-      body: `The planner's bar holds the plan's name (click to rename), the views as tabs, **Undo** and **Redo**, **Discard changes**, **Save** (with a dot while there are unsaved changes), **Export**, **Shortcuts** (\`F1\` in the planner) and the **×** that closes it (or \`Esc\`).
+      body: `The planner is the built-in plugin **Project planner**: turn it off in [Settings › Plugins](doc:settings/plugins) and the Project menu, its commands and file types go, while your plans stay in the notes as placeholders, saved exactly, until it is on again. **View › Planner keyboard shortcuts** shows its keys.
+
+The planner's bar holds the plan's name (click to rename), the views as tabs, **Undo** and **Redo**, **Discard changes**, **Save** (with a dot while there are unsaved changes), **Export**, **Shortcuts** (\`F1\` in the planner) and the **×** that closes it (or \`Esc\`).
 
 **Gantt chart**: the task sheet on the left and the chart on the right scroll together; drag the bar between them to widen the sheet. The toolbar, in groups: **Add task**, Milestone, Recurring; Outdent, Indent, move up and down, **Outline** (fold, unfold, show levels); Link, Unlink, Split; Delete; then Day / Week / Month, **Critical path**, **Links**, **Baseline** (set, show, clear), **Today**, a filter box and **Details**.
 

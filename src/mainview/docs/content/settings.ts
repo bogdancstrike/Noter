@@ -121,7 +121,7 @@ A fresh install has one preset per theme; Clean is the default. Changes are save
     {
       id: "plugins",
       title: "Plugins",
-      body: `Every plugin, built in or yours, with its name, description and a switch to turn it on or off. A plugin that failed to load shows its error here. **Reload plugins** reads \`~/Noter/plugins\` again (as does *Plugins: Reload* in the palette).
+      body: `Every plugin, built in or yours, with its name, description, what it adds (commands, blocks, menus, modes, file types …), a **core feature** mark on Noter's own features built as plugins (the planner, Word, PDF, CSV, syntax highlighting), and a switch to turn it on or off. Turning one off asks nothing: a line above the list says what went, and the blocks it added stay in your notes as placeholders, saved as they are. The filter matches names, descriptions, "core" and what a plugin adds. A plugin that failed to load shows its error here. **Reload plugins** reads \`~/Noter/plugins\` again (as does *Plugins: Reload* in the palette).
 
 All plugins are on by default. Which ones are off is remembered by the app (in its local storage), not in \`preferences.json\`. See [Plugins](doc:plugins/overview).`,
     },

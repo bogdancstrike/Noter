@@ -68,11 +68,12 @@ A plugin runs with the same rights as Noter. **Only install plugins you trust.**
 3. **Plugins: Reload** deactivates every plugin, reads the folder again, and
    activates everything that is enabled.
 4. Turning a plugin off (in **Plugins: List installed** or Settings ›
-   Plugins) calls `deactivate()`. It also removes everything the plugin
-   registered through `api`: commands, keys, blocks' drawing (the blocks
-   stay in the notes), menus, views, settings sections, status items,
-   panels, listeners, transforms and styles. Use `deactivate` only for
-   your own timers and listeners.
+   Plugins) first removes everything the plugin registered through `api`:
+   commands, keys, blocks' drawing (the blocks stay in the notes), menus,
+   modes, file types, views, settings sections, status items, panels,
+   listeners, transforms and styles. Then it calls `deactivate()`, so the
+   plugin is still whole while the app repaints without it. Use
+   `deactivate` only for your own timers and listeners.
 
 A plugin that fails (a syntax error, a throw in `activate`, an id already
 taken, or a newer `apiVersion` than the app's) gets an error toast, and the
@@ -80,6 +81,17 @@ error shows in **Settings › Plugins**. The rest of the app and the other
 plugins carry on. A command that throws shows its message in a toast;
 what fails later while it runs (a block that cannot be drawn, a key already
 taken, a listener that throws) is listed under the plugin there too.
+
+**Settings › Plugins** lists every plugin, built in or yours, with a switch.
+Each row shows its description, what it adds while on ("Adds: 4 commands,
+1 block, 1 menu, 7 menu items, 1 mode, 1 file type, 4 formats", counted
+from its `register…` calls), and a **core feature** mark for Noter's own
+features built as plugins (`core: true`: the planner, Word, PDF, CSV,
+syntax highlighting). Turning one off asks nothing: a line above the list
+says what went ("Project planner is off. Gone until you turn it back on:
+…; its blocks stay in your notes as placeholders and are saved exactly as
+they are"), and the row keeps saying what turning it on brings back. The
+filter matches names, descriptions, "core" and what a plugin adds.
 
 Which plugins are off is kept in localStorage (`noter.plugins.disabled`).
 A plugin with `enabledByDefault: false` (the Developer tools) is installed
@@ -92,7 +104,7 @@ but off until turned on (`noter.plugins.enabled`).
 | | |
 | --- | --- |
 | `api.pluginId` | The plugin's id. |
-| `api.apiVersion` | The plugin API this Noter has (3). |
+| `api.apiVersion` | The plugin API this Noter has (4). |
 | `api.registerCommand(cmd)` | Adds a palette command. `cmd` is `{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }`. The id is prefixed with `"<plugin id>."`. `category` defaults to the plugin's name. `when()` hides the command while it returns false. `keys` binds a key to it (see [Commands and keys](#commands-and-keys)); `shortcut` is display only. `icon` is SVG markup or an icon id such as `"lucide:hash"`. Returns a disposer. |
 | `api.registerAction(action)` | Adds an action over picked things (docs/PLATFORM.md, Actions): `{ id, title, group, appliesTo(ctx), run(ctx), icon?, hint?, shortcut?, keywords?, primary?, danger?, order? }`. `ctx` is `{ selection, focus, surface }`: `selection` is the picked items as ItemRefs (`{ kind: "page", note, pageId }`, `{ kind: "note", note: { path, noteId } }`, `{ kind: "folder", path }`, … see `src/shared/itemref.ts`), `focus` the open page, `surface` who asks (`"pages"`, `"files"`, `"palette"`, `"graph"`). `group` is one of `open`, `create`, `view`, `organise`, `share`, `danger` and decides where it sits; `appliesTo` decides whether it is offered and should be cheap. The action shows up at once in every right-click menu over picked things, in a single row's menu, in the command palette's **Selection** group and, with a `primary` rank, in the selection bar. A `danger` action must ask before it changes anything. The id is prefixed with `"<plugin id>."`. Returns a disposer. |
 | `api.registerLanguage(spec)` | Adds a code-block language: `{ id, label, aliases?, extensions?, filenames?, load? }`. `load()` returns a CodeMirror `LanguageSupport`, `Language` or `StreamLanguage`. A plain JS plugin can return a bare **stream parser** instead (`{ name, token(stream, state), startState? }`), and Noter wraps it. `load` runs once, the first time a block uses the language. Without `load`, the language is plain text with a name. Returns a disposer. |
@@ -121,12 +133,33 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.workspace.recentFiles()` | Recently opened notes, newest first (paths). |
 | `api.workspace.vaultFiles()` | Every note, Markdown file and canvas in the vault folder: `{ path, name, kind }[]`. |
 | `api.workspace.openFile(path)` | Opens a note from disk (or switches to it). |
+| `api.document.noteId()` / `dirty()` | The open note's id (stable while it is open, for state of your own per note) and whether it has unsaved changes. |
+| `api.document.undo()` / `redo()` / `canUndo()` / `canRedo()` | The note's own undo history, for a plugin's editor that has its own Undo buttons (the planner's). |
+| `api.document.save()` / `revert()` | Save (as Ctrl+S does), and discard the changes since the last save (asking first, as File › Revert does). |
+| `api.document.change(mutate, paint?)` | Like `edit`, but repaints only the parts named: `"doc"`, `"sidebar"`, `"chrome"`, `"modes"`. For an editor that redraws itself. `api.document.repaint(...parts)` repaints without a change. |
+| `api.document.itemRef(blockId, item)` | An ItemRef for something inside a block (a task in a plan), for actions and the shared selection. |
+| `api.workspace.openNote(doc, { path?, format?, message? })` | Opens a note the plugin built (a project file read into a plan) in a new tab, with the format it should be saved back in. |
 | `api.workspace.replaceAcross({ query, replacement, regex?, caseSensitive?, wholeWord? }, scope?)` | Replace across notes with Find in Notes' preview: every change can be checked before it is applied, and undone after. `scope` is `"everywhere"` (default), `"open"`, `"note"` or `"page"`. |
 | `api.registerFileType(spec)` | A file format of its own: the extensions it opens, how, and how a note is written back to it. See [File types](#file-types). Returns a disposer, which takes the format away (opening such a file then says which plugin to turn on). |
 | `api.files.export(type, { scope?, pageId?, withChildren?, preset?, directory?, filename? })` | Writes the note, a page (with its subpages) or the picked blocks to a file through a registered type's `write`, asking for the name and folder unless given. Resolves to whether a file was written. |
 | `api.files.saveText(text, { extension, filename, title?, directory? })` | Asks where, then writes text to a file (a CSV, an SVG…). |
 | `api.files.saveNoteAs(type)` / `api.files.open()` | Save the note as a registered type (it is then saved back there), or the Open dialog. |
 | `api.files.types()` / `pickFolder()` / `presets()` | The registered types, a folder picker, the export presets (Settings › Export). |
+| `api.files.exportFormat(id, { target?, title?, filename? })` | Exports through a format of `registerExportFormat` (asking for the name). |
+| `api.files.saveImage(data, { format, title, filename })` | Asks where, then writes a picture: SVG text, a PNG data URI, or a function that draws it once the name is chosen. |
+| `api.registerMode(spec)` | An editor over the whole window: see [Modes](#modes). |
+| `api.registerShortcuts({ group, surface?, rows })` | A group of the keyboard-shortcut sheet (F1). With `surface`, the group belongs to the plugin's own sheet: `api.ui.showShortcuts(surface)` shows only those groups and a way to all. |
+| `api.registerItemReveal(kind, (blockId, item) => boolean)` | What "Reveal" does for an ItemRef inside a block of that kind (the planner opens on the task). |
+| `api.registerExportFormat({ id, label, extension, render(doc, target?) })` | A side export (MS Project XML, an Excel workbook, a CSV task list) rendered in the view and written by the back end. |
+| `api.registerNoteFormat({ id, label, extension, write(doc), warn?, available?, hint? })` | A format whole notes are saved in, offered in Save as when `available(doc)` (MS Project XML for a note holding a plan); `warn(doc)` says what it cannot keep. |
+| `api.registerTextOpener({ test(name, text), open(text, name) })` | A dropped or opened text file the plugin reads into a note (an MS Project XML file). |
+| `api.registerFileRecipe(kind, build)` | How a recipe the back end sends (a project file it read) becomes a note. |
+| `api.registerFileDrop({ test(name), open(file) })` | A file dropped on the window that the plugin opens from its bytes (an .mpp). |
+| `api.registerPracticePage(title, build)` | A page of the practice note (Documentation › Practice). |
+| `api.selection` | The shared selection of ItemRefs: `get()`, `source()`, `set(refs, from)`, `clear(from?)`, `onChange(listener)`. |
+| `api.backend.request(name, params?)` | A back-end request by name (the planner's `openProject`, `projectTools`). |
+| `api.ui.kit` | The app's own widgets, so a plugin's editor looks like Noter: `h`, `clear`, `select`, `menu`, `menuAt`, `closeMenu`, `modal`, `announce`, the date picker, `dateField`, `quickPick`, `actionsMenu`, `svgToPng`. |
+| `api.ui.modeOpening(id)` / `api.ui.showShortcuts(surface?)` | Tell the app a mode is opening (other modes and the diagram studio close), and show the shortcut sheet. |
 | `api.registerPageBadge((page, doc) => label \| null)` | Adds a short label to every page header's meta line, after the word count ("4 min read"); refreshed as you type. Returns a disposer. |
 | `api.ui.toast(message, kind?)` | Shows a message: `"info"`, `"ok"` or `"error"`. |
 | `api.ui.prompt({ title, label?, value?, placeholder?, ok?, multiline? })` | Asks for text. Resolves to `null` when cancelled. |
@@ -230,8 +263,14 @@ Three rules hold for every point:
 | Note templates | `registerTemplate` | — (see `shared/notetemplates.ts`) |
 | Page-header labels | `registerPageBadge` | Statistics, ADR |
 | File types (open, save back, export) | `registerFileType`, `files` | Word, CSV, PDF |
-| Blocks | `registerBlock` | Callout |
-| Menu bar entries and menus | `registerMenuItem`, `registerMenu` | Tasks (View › Tasks), Developer (a menu of its own) |
+| Blocks | `registerBlock` | Callout, Project planner (a kind of its own: `kind: "project"`) |
+| Full-window editors | `registerMode` | Project planner |
+| Shortcut sheet groups | `registerShortcuts`, `ui.showShortcuts` | Project planner (its own F1 sheet) |
+| Side exports and note formats | `registerExportFormat`, `registerNoteFormat`, `files.exportFormat` | Project planner (MS Project XML, Excel, CSV task list) |
+| Files read by the plugin | `registerTextOpener`, `registerFileRecipe`, `registerFileDrop` | Project planner |
+| Reveal inside a block, shared selection | `registerItemReveal`, `selection`, `document.itemRef` | Project planner |
+| Practice-note pages | `registerPracticePage` | Project planner |
+| Menu bar entries and menus | `registerMenuItem`, `registerMenu` | Tasks (View › Tasks), Developer (a menu of its own), Project planner (the Project menu, File › New, Open, Export, Insert, the explorer's + › More) |
 | Right-click menus | `registerContextMenuItem`, a block's `menu` | Bookmarks (page, text, tab), Callout (its block menu) |
 | Views | `registerView`, `views.open` | Tasks, Developer |
 | Settings sections | `registerSettings` | Statistics, Date format, JSON, Linter, Writing goal |
@@ -300,6 +339,16 @@ api.registerBlock({
   is its Markdown export; without it the text is.
 - Copy and paste, drag and drop, duplicate, move to another page and undo
   work as for any block: they move the data.
+- **A kind of its own.** With `kind: "project"` the block is saved as
+  `{ kind: "project", id, … }` (the block itself is the data) rather than
+  as `{ kind: "plugin", … }`: how the planner keeps the stored format notes
+  had before it was a plugin. Such a block may also give `normalize(raw,
+  id)` (what the note reader may trust), `open(ctx)` (what double-click
+  does: the planner opens), `docx(data, word)` and `pictures(data)` (Word
+  export), `svg(data)` (one picture), `renew(data)` (new ids for a copy's
+  parts), `pick: false` (kept out of the picker) and `noun: "plan"` (the
+  status bar counts "· 2 plans"). While the plugin is off the block is kept
+  raw, exactly as read; when it comes back the open notes read it again.
 - **The plugin turned off, or never installed:** the block stays in the
   note, shown as a placeholder with its words ("Counter — its plugin
   (my-tools) is off or not installed"), and is saved exactly as it was read.
@@ -309,7 +358,9 @@ api.registerBlock({
 ### Menus
 
 ```js
-// An entry at the end of File, Edit, Insert, Project or View.
+// An entry at the end of File, Edit, Insert or View, of File › New ("file.new"), File › Open
+// other ("file.open"), File › Export ("file.export"), the explorer's + › More ("page.new"),
+// or of another plugin's menu by its full id ("planner.project"; "project" is kept as its alias).
 api.registerMenuItem("view", { label: "Tasks", icon: "lucide:list-checks", command: "tasks.open" });
 // Or entries worked out each time the menu opens.
 api.registerMenuItem("file", () => recent.map((path) => ({ label: path, run: () => api.workspace.openFile(path) })));
@@ -324,6 +375,10 @@ api.registerMenu({
   ],
 });
 ```
+
+A menu of its own goes after View, or before `"edit"`, `"insert"` or
+`"view"` with `before` (the planner's Project menu sits before View, where
+it was when it was part of the core).
 
 An entry runs `run`, or a command by its full id (`command`), whose key
 is then shown beside it. Entries take `icon`, `hint`, `shortcut`,
@@ -486,16 +541,72 @@ A type says **what it opens** and **how it writes**:
 
 Only one plugin may open an extension. Turning the plugin off takes its types away, and
 opening such a file then says which plugin to turn on. The Word, CSV and PDF plugins
-are built this way (`src/plugins/word`, `csv`, `pdf`). A project-plan type (id `mspdi`)
-opens a plan file as a page with a plan block and writes it back the same way.
+are built this way (`src/plugins/word`, `csv`, `pdf`). The Project planner registers the
+project files (`.mpp`, `.mpt`, `.mpx`, MS Project XML and the other planners' formats) with
+`open: "native"`: the Rust back end reads them into a plan.
+
+### Modes
+
+An editor over the whole window, as the planner is: the tabs, the explorer
+and the status bar stay; the page gives way.
+
+```js
+api.registerMode({
+  id: "planner",
+  title: "Planner",
+  mount(root) { /* build your bar and body inside root, once */ },
+  isOpen: () => openBlockId !== null,
+  paint() { /* draw again from the note */ },
+  close() { openBlockId = null; },
+  key(event, inText) { return false; },  // true: handled (Escape, F1, your keys)
+  hint: () => "Drag a bar to move it",   // the status bar's hint while open
+});
+```
+
+Open it by setting your state, calling `api.ui.modeOpening("planner")`
+(other modes and the diagram studio close) and `api.document.repaint("modes")`.
+Choosing a page in the explorer closes every mode. The mode is taken away
+with the plugin; a mode left open when the plugin is turned off simply goes.
 
 ### API version
 
 `apiVersion` in the plugin says which plugin API it was written for
-(`PLUGIN_API_VERSION` in `api.ts`, now **3**: 3 added `registerFileType` and `files`; plugins without one are taken
+(`PLUGIN_API_VERSION` in `api.ts`, now **4**: 3 added `registerFileType` and `files`; 4 added
+what the planner needed to become a plugin: modes, shortcut groups, item reveal, side
+exports and note formats, text openers, file recipes and drops, practice pages, the shared
+selection, `backend.request`, `ui.kit`, the note's undo, save and revert, and kind blocks.
+Plugins without one are taken
 as 1, which still loads). A plugin asking for a newer API than the app has
 is refused, saying which it needs. `api.apiVersion` is the app's.
 
+
+## The big example: the Project planner
+
+The planner (`src/plugins/planner/`) is a whole application inside Noter,
+and it is a plugin like any other: turn it off in Settings › Plugins and
+the Project menu, its commands, its block in the pickers, its file types
+and exports go; notes that hold plans keep them as placeholders, saved byte
+for byte, and get them back when it is on again. The core never imports
+it (`plannerguard.test.ts` fails if anything outside `src/plugins` does),
+and it reaches the app only through `api` (one module, `bridge.ts`, holds
+the api and wraps it for the rest of the planner).
+
+| What | How it is registered |
+| --- | --- |
+| The plan block (Gantt chart, its own toolbar, Word and PDF export) | `registerBlock({ kind: "project", group: "Planning", normalize, open, docx, pictures, svg, renew, noun: "plan", … })`; drawn by `blockview.ts` |
+| The planner over the whole window | `registerMode` (`planner.ts` draws it; its own undo buttons use `document.undo` / `canUndo`; Save and Discard `document.save` / `revert`) |
+| Its CSS | `registerStyle(planner.css)` |
+| The Project menu, before View | `registerMenu({ id: "project", before: "view", items })` |
+| File › New project plan (Ctrl Shift N), from an example, Open a project file, Export, Insert › Project plan, + › More › Project plan | `registerCommand`, `registerMenuItem("file.new" / "file.open" / "file.export" / "insert" / "page.new")` |
+| .mpp, .mpt, .mpx, MS Project XML, Primavera, GanttProject … | `registerFileType({ id: "msproject", open: "native" })`, `registerFileDrop`, `registerTextOpener`, `registerFileRecipe` |
+| MS Project XML, Excel workbook, CSV task list | `registerExportFormat`, `registerNoteFormat` (Save as MS Project XML) |
+| Its F1 sheet and View › Planner keyboard shortcuts | `registerShortcuts({ surface: "planner" })`, `ui.showShortcuts("planner")` |
+| Reveal on a task, tasks in the shared selection | `registerItemReveal("project")`, `selection`, `document.itemRef` |
+| Its page of the practice note | `registerPracticePage` |
+| The .mpp check (Java and the reader) | `backend.request("projectTools")` |
+
+Notes saved before the move open unchanged: the stored kind stayed
+`"project"`, and both note readers keep a block of a plugin kind whole.
 
 ## The CLI
 
@@ -515,8 +626,8 @@ use `bun run noter …`. `$NOTER_PLUGINS_DIR` overrides `~/Noter/plugins`.
 
 ## Built-in plugins
 
-There are 46. Each is one switch in **Settings › Plugins** (with a filter
-and each plugin's number of commands) and one group in the palette: type
+There are 47. Each is one switch in **Settings › Plugins** (with a filter,
+what each adds, and the core features marked) and one group in the palette: type
 its name ("Lines", "Outliner", "Colors" …) to see all it offers. Text
 commands work on the selection, else the whole block or field the caret
 is in, else the code block the caret was last in, and each change is one
@@ -571,6 +682,7 @@ plugins (named after each).
 | **ADR** (adr-tools, log4brains) | `New decision record…` (the next ADR number, under the note's Decisions page or beside the other ADRs), `Set the status of this ADR…`, `Supersede this ADR with a new one…` (status and links written both ways), `Go to a decision record…`, `Insert an index of the decision records` (a table with links); the status in the ADR page's header. |
 | **Headings** (Markdown All in One, Number Headings) | Number the headings on this page or every page (1, 1.1, 1.1.1) and take the numbers off, promote or demote every heading, insert a table of contents or links to this page's headings, copy the page's or the note's outline as Markdown, next and previous heading. |
 | **Sections** (VS Code's outline, Outliner) | A heading and what is under it: move up or down past its neighbour, sort the sections at a level (A→Z, Z→A), duplicate, delete, move to another page. One undo step each. |
+| **Project planner** (core feature) | Project plans: the plan block (a Gantt chart with its own toolbar), the planner over the whole window (task sheet, Gantt, network, calendar, resources, usage, its own undo and F1 sheet), the Project menu, `New project plan` (Ctrl+Shift+N), `New project plan from an example`, `Open a project file…`; opens .mpp, .mpt, .mpx, MS Project XML and other planners' files, saves as MS Project XML, exports an Excel workbook, a CSV task list, a picture (PNG, SVG) and the Gantt in PDF and Word. Off, plans stay in notes as placeholders, kept exactly. |
 | **Developer** (off until turned on) | A Developer menu for plugin writers: a live event log, every command with its id, reload the plugins, open their folder. |
 
 ## More plugin ideas

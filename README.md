@@ -717,7 +717,7 @@ priority and hides hints in narrow windows.
 
 | Plugin commands in the palette | Settings › Plugins |
 | --- | --- |
-| [![The palette filtered to sort lines: commands of the line-tools and text-tools plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Settings, Plugins: every built-in plugin with its description, command count and an on/off switch, and a filter](docs/screenshots/settings-plugins.png)](docs/screenshots/settings-plugins.png) |
+| [![The palette filtered to sort lines: commands of the line-tools and text-tools plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Settings, Plugins: every plugin with its description, what it adds, core features marked, an on/off switch, and a filter](docs/screenshots/settings-plugins.png)](docs/screenshots/settings-plugins.png) |
 | **A plugin's block: a Callout (and a to-do list) on a page** | **A plugin's view: View › Tasks** |
 | [![A page with a to-do list and a Warning callout titled Freeze on Thursday, drawn by the callout plugin](docs/screenshots/plugin-block.png)](docs/screenshots/plugin-block.png) | [![The Tasks view over the document: every to-do of the note by page, with Open, Done and All filters and Keep as a page](docs/screenshots/plugin-view.png)](docs/screenshots/plugin-view.png) |
 | **A plugin's own section of Settings (and its status-bar item)** | |
@@ -731,13 +731,15 @@ priority and hides hints in narrow windows.
   document or become a page (tabs, split view), a **section of Settings**
   drawn from a few fields, **status-bar items**, **sidebar panels**,
   events, save/open transforms and CSS, **file types** (a format a plugin
-  opens, saves back to and exports: Word, CSV and PDF are plugins); plus
+  opens, saves back to and exports: Word, CSV and PDF are plugins),
+  **modes** (an editor over the whole window: the project planner is a
+  plugin), side exports and note formats, shortcut-sheet groups; plus
   code-block languages, note
   templates, page-header labels, actions over picked pages, and the
   selection, the note (one undo step), the vault and dialogs to work
   with. Noter's own blocks, menus and status counts go through the same
   registries, so what a plugin adds looks exactly like them.
-- **46 built-in plugins**, inspired by Sublime Text packages and
+- **47 built-in plugins**, inspired by Sublime Text packages and
   Obsidian community plugins. Each is one group in the palette (type its
   name) and one switch in **Settings › Plugins**; text commands work on
   the selection, else the block, else the last code block, as one undo
@@ -790,6 +792,7 @@ priority and hides hints in narrow windows.
   | `adr` | New ADR with the next number, set its status, supersede it (links both ways), go to one, an index table; the status in the page header |
   | `headings` | Number headings 1, 1.1, 1.1.1 (and back), promote/demote all, table of contents, links to the page's headings, copy the outline |
   | `sections` | Move a heading and its blocks up or down, sort sections, duplicate, delete, move to another page |
+  | `planner` | **The project planner** (a core feature): the plan block (Gantt chart), the planner over the whole window, the Project menu, New project plan (Ctrl+Shift+N); opens .mpp/.mpx/MS Project XML and other planners' files, saves as MS Project XML, exports Excel, CSV, pictures and the Gantt in PDF and Word. Off: plans stay in notes as placeholders, kept exactly |
   | `developer` | A **Developer menu** (off until turned on): live event log, every command's id, reload plugins |
 
 #### What a plugin is
@@ -813,9 +816,13 @@ moves like any block; its menu sits in the same menu bar.
   block, as one undo step (**Ctrl+Z** takes it back).
 - **Picked pages:** plugin actions appear in the explorer's right-click
   menu and the selection bar, next to Noter's own.
-- **Turn one off or on:** **Settings › Plugins** lists every plugin with
-  its description and an on/off switch (or the palette's **Plugins: List
-  installed**). Turning one off removes everything it added at once.
+- **Turn one off or on:** **Settings › Plugins** lists every plugin, built
+  in or yours, with its description, what it adds (commands, blocks,
+  menus, modes, file types …), a **core feature** mark on Noter's own
+  features built as plugins (the planner, Word, PDF, CSV, syntax
+  highlighting), and an on/off switch (or the palette's **Plugins: List
+  installed**). Turning one off asks nothing: it removes everything it
+  added at once and says what went.
 - **Per-plugin options:** a plugin with settings has its own section in
   **Settings**, under "Plugin settings" (and a **Settings** button on its
   row in Settings › Plugins). What went wrong while it ran (a block that
@@ -995,7 +1002,11 @@ repository; others copy it into their plugins folder and reload.
 ### Project planning (Microsoft Project)
 
 A **project plan** block holds a schedule the way Microsoft Project
-keeps one, and opens in the **planner**:
+keeps one, and opens in the **planner**. The planner is the built-in
+plugin **Project planner** (`src/plugins/planner`, the big example in
+[docs/PLUGINS.md](docs/PLUGINS.md)): turn it off in **Settings › Plugins**
+and the Project menu and its commands go, while plans stay in your notes as
+placeholders, saved exactly, until it is on again.
 
 | The plan block on its page | The planner: task sheet and Gantt |
 | --- | --- |
