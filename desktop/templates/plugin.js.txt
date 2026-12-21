@@ -201,6 +201,7 @@
  * @property {string} version
  * @property {number} [apiVersion]  the plugin API it was written for; a newer one than Noter's is refused
  * @property {boolean} [enabledByDefault]  false: installed but off until turned on in Settings › Plugins
+ * @property {boolean} [core]  one of Noter's own features built as a plugin: Settings › Plugins marks it "core feature"
  * @property {string} [description]
  * @property {string} [author]
  * @property {(api: PluginAPI) => void | Promise<void>} activate
