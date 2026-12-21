@@ -16,7 +16,7 @@
  */
 import { copyFileSync, existsSync, readdirSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const crate = join(root, "native");
@@ -96,6 +96,20 @@ function newestWasmSource(): number {
  * wasm32-unknown-unknown target (`rustup target add wasm32-unknown-unknown`);
  * without it the view runs the script physics, with the same positions.
  */
+/** Adds the wasm32 target through rustup (beside cargo) when it is missing. */
+function addWasmTarget(cargo: string, log: (s: string) => void): void {
+  const beside = join(dirname(cargo), "rustup");
+  const rustup = existsSync(beside) ? beside : "rustup";
+  try {
+    const listed = Bun.spawnSync([rustup, "target", "list", "--installed"], { stdout: "pipe", stderr: "ignore" });
+    if (listed.exitCode !== 0 || listed.stdout.toString().includes("wasm32-unknown-unknown")) return;
+    log("forcesim: rustup target add wasm32-unknown-unknown");
+    Bun.spawnSync([rustup, "target", "add", "wasm32-unknown-unknown"], { stdout: "inherit", stderr: "inherit" });
+  } catch {
+    // no rustup (a distribution's Rust): the build below says what is missing
+  }
+}
+
 export function buildForceWasm(log = console.log): boolean {
   if (existsSync(FORCE_WASM) && statSync(FORCE_WASM).mtimeMs >= newestWasmSource()) return true;
   const cargo = findCargo();
@@ -103,6 +117,7 @@ export function buildForceWasm(log = console.log): boolean {
     log("forcesim: Rust (cargo) not found; the graph runs its physics in script (same layout, slower)");
     return existsSync(FORCE_WASM);
   }
+  addWasmTarget(cargo, log);
   log("forcesim: cargo build --release --target wasm32-unknown-unknown");
   const built = Bun.spawnSync([cargo, "build", "--release", "--target", "wasm32-unknown-unknown"], { cwd: wasmCrate, stdout: "inherit", stderr: "inherit" });
   const out = join(wasmCrate, "target", "wasm32-unknown-unknown", "release", "noter_forcesim.wasm");

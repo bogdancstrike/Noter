@@ -5,7 +5,8 @@
 #   packaging/linux/build-deb.sh --skip-build  reuse the last build
 #
 # In order:
-#   1. `bun install` if node_modules is missing.
+#   1. `bun install` if node_modules is missing or older than package.json
+#      or bun.lock (an old checkout's node_modules lacks newer packages).
 #   2. `bun scripts/build-views.ts` (the view pages; Bun is only the build
 #      tool, the package carries no Bun) and `cargo build --release
 #      --features custom-protocol` in desktop/ (the pages are embedded in
@@ -64,9 +65,11 @@ tauri_bin="$tauri_target/release/noter-tauri"
 # ---------------------------------------------------------------- build
 if [ "$skip_build" -eq 0 ]; then
   [ -n "$cargo_bin" ] || die "cargo is required to build Noter (https://rustup.rs)"
-  if [ ! -d node_modules ]; then
+  stamp=node_modules/.noter-installed
+  if [ ! -f "$stamp" ] || [ package.json -nt "$stamp" ] || { [ -f bun.lock ] && [ bun.lock -nt "$stamp" ]; }; then
     say "Installing dependencies (bun install)"
     bun install
+    touch "$stamp"
   fi
   say "Building the view pages (bun scripts/build-views.ts)"
   bun scripts/build-views.ts
