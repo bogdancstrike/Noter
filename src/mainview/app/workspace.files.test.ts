@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { backend, boot, click, settle, until } from "../../../test/app";
 import { button, dialog, isDisabled, menuPath, resetShell, toastWith } from "../../../test/helpers/shell";
 import { doc, page } from "../../../test/helpers/state-group";
-import { listDirectory } from "../../bun/files";
 import { toHtml } from "../../shared/serialize";
 import { file, state, tabs } from "../state";
 
@@ -26,7 +25,7 @@ function noteOnDisk(name: string) {
 
 /** The folder browser starts in `folder` (the real listing, of notes or of workspace files). */
 function browseFolder(): void {
-  backend.on("listDirectory", ({ path, kind }: { path?: string; kind?: "notes" | "workspaces" }) => listDirectory(path || folder, kind));
+  backend.on("listDirectory", ({ path, kind }: { path?: string; kind?: "notes" | "workspaces" }) => backend.real("listDirectory", { path: path || folder, kind }));
 }
 
 beforeAll(boot);

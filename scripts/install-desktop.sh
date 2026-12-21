@@ -80,7 +80,7 @@ Comment=Notes with diagrams and project plans; opens Microsoft Project files
 Exec="$here/noter-open" %F
 Icon=$repo/assets/icon.png
 Terminal=false
-StartupWMClass=ElectrobunKitchenSink-dev
+StartupWMClass=Noter-tauri
 Categories=Office;ProjectManagement;
 MimeType=$mimetypes
 DESKTOP

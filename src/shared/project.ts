@@ -2175,3 +2175,22 @@ export function renameProject(project: Project): void {
 
 /** The task types in order of how hard Project holds to them. */
 export const HARD_CONSTRAINTS: ConstraintType[] = ["mso", "mfo"];
+
+/** Read by MPXJ. The common ones first; `.xml` and `.csv` need no Java. */
+export const PROJECT_EXTENSIONS = [
+  ".mpp",
+  ".mpt",
+  ".mpx",
+  ".xer",
+  ".pmxml",
+  ".pp",
+  ".pod",
+  ".gan",
+  ".planner",
+  ".sdef",
+  ".fts",
+  ".prx",
+  ".ppx",
+  ".cdpx",
+  ".cdpz",
+];

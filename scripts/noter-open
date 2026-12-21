@@ -1,48 +1,36 @@
 #!/bin/sh
-# Opens files in Noter: what the desktop runs when you double-click an
-# .mpp, an .mpx or a .noter.html note (scripts/install-desktop.sh sets that up).
+# Opens files in the checkout's Noter: what the desktop runs when you
+# double-click an .mpp, an .mpx or a .noter.html note
+# (scripts/install-desktop.sh sets that up).
 #
-# The files are queued in ~/Noter/open.queue. A Noter that is already
-# running picks them up and opens each in a new tab; otherwise Noter is
-# started, and opens them as soon as its window is ready.
+# The newest build of the app in this checkout (`bun run app`, or
+# packaging/linux/build-deb.sh) gets the files on its command line; it is
+# one instance per session by itself, so a Noter already running takes them
+# and this one ends at once.
+#
+#   NOTER_NO_LAUNCH=1   only queue the files (~/Noter/open.queue, which a
+#                       running Noter watches), never start Noter
 
 here="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 repo="$(dirname "$here")"
-queue="$HOME/Noter/open.queue"
-mkdir -p "$HOME/Noter"
 
-for file in "$@"; do
-  [ -f "$file" ] && realpath "$file" >> "$queue"
-done
-
-# Already running (or told not to start it): the queue is enough.
-# Whether a Noter of this user is running for this home folder: a test
-# run (NOTER_E2E, under a virtual screen with a home of its own) watches
-# another queue and does not count, or clicking Noter while tests run
-# would do nothing.
-noter_running() {
-  for pid in $(pgrep -u "$(id -u)" -f "Noter[^ ]*/bin/launcher|electrobun dev" 2>/dev/null); do
-    [ -r "/proc/$pid/environ" ] || continue
-    tr '\0' '\n' < "/proc/$pid/environ" | grep -q '^NOTER_E2E=' && continue
-    tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "HOME=$HOME" && return 0
+if [ -n "$NOTER_NO_LAUNCH" ]; then
+  mkdir -p "$HOME/Noter"
+  for file in "$@"; do
+    [ -f "$file" ] && realpath "$file" >> "$HOME/Noter/open.queue"
   done
-  return 1
-}
-[ -n "$NOTER_NO_LAUNCH" ] && exit 0
-if noter_running; then
   exit 0
 fi
 
-# The newest build, started from the repository so it finds tools/mpp.
-launcher="$(ls -t "$repo"/build/*/Noter*/bin/launcher 2>/dev/null | head -n 1)"
-if [ -z "$launcher" ]; then
-  echo "Noter is not built yet: run 'bun run build' in $repo" >&2
+app="$(ls -t "$repo/desktop/target/release/noter-tauri" "$repo/build/tauri/target/release/noter-tauri" 2>/dev/null | head -n 1)"
+if [ -z "$app" ]; then
+  echo "Noter is not built yet: run 'bun run app' in $repo" >&2
   exit 1
 fi
-# Electrobun loads the window icon from "Resources/appIcon.png" relative
-# to bin/, the launcher's working directory; give it that path (see
-# packaging/linux/build-deb.sh).
-bindir="$(dirname "$launcher")"
-[ -e "$bindir/Resources" ] || ln -s ../Resources "$bindir/Resources" 2>/dev/null
+for file in "$@"; do
+  shift
+  [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
+done
+# From the checkout, where the app finds examples/ and tools/.
 cd "$repo" || exit 1
-nohup "$launcher" >/dev/null 2>&1 &
+nohup "$app" "$@" >/dev/null 2>&1 &

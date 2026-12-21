@@ -8,14 +8,14 @@
  * scripts/e2e.ts starts this under the virtual screen (so it shares the
  * app's DISPLAY and X authority) with NOTER_E2E* in the environment. The
  * app (desktop/src/e2e.rs) prints the page's input requests as
- * `E2E-REQ {"request":…,"frame":…}`; this does them with src/bun/e2einput.ts
+ * `E2E-REQ {"request":…,"frame":…}`; this does them with scripts/e2einput.ts
  * (the same code the Electrobun app runs in-process) and answers on the
  * app's stdin with `E2E-ACK {"id":…,"error":…,"value":…}`. Every other
  * line of the app's stdout and stderr is passed through, so scripts/e2e.ts
  * reads E2E-RESULT/DONE/RESTART/LOG as it does from the Electrobun app.
  * Exits with the app's exit code.
  */
-import { perform, type Frame, type InputRequest } from "../src/bun/e2einput";
+import { perform, type Frame, type InputRequest } from "./e2einput";
 
 const [app, ...args] = process.argv.slice(2);
 if (!app) {

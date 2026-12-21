@@ -1,5 +1,8 @@
+/**
+ * A small zip writer and reader for the tests' fixtures (Word and Excel
+ * files made on the fly); the app's own zips are Rust's (native/src/zip.rs).
+ */
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import { nativeFormat } from "./native";
 
 /**
  * Just enough of a zip writer for a .docx.
@@ -7,10 +10,6 @@ import { nativeFormat } from "./native";
  * An Office file is a zip of XML parts and nothing more exotic: no
  * encryption, no zip64, no streaming. Writing one by hand is a page of
  * code, which is cheaper than carrying a library for it.
- *
- * The native module (native/src/zip.rs) writes the same entries when it
- * is there, compressing them on every core at once; `zipScript` is the
- * writer in script.
  */
 
 export interface ZipEntry {
@@ -39,18 +38,6 @@ const DOS_TIME = 0;
 const DOS_DATE = (2020 - 1980) << 9 | 1 << 5 | 1;
 
 export function zip(entries: ZipEntry[]): Uint8Array {
-  const native = nativeFormat("zipPack");
-  if (!native) return zipScript(entries);
-  const encoder = new TextEncoder();
-  const bytes = (data: Uint8Array | string) => (typeof data === "string" ? encoder.encode(data) : data);
-  const out = native(
-    entries.map((entry) => encoder.encode(entry.name)),
-    entries.map((entry) => bytes(entry.data)),
-  );
-  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
-}
-
-export function zipScript(entries: ZipEntry[]): Uint8Array {
   const encoder = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
@@ -123,17 +110,6 @@ export function zipScript(entries: ZipEntry[]): Uint8Array {
  * No zip64, no encryption.
  */
 export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
-  const native = nativeFormat("zipRead");
-  if (!native) return unzipScript(bytes);
-  const entries = new Map<string, Uint8Array>();
-  for (const entry of native(bytes)) {
-    const data = entry.data ? new Uint8Array(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength) : bytes.subarray(entry.start, entry.end);
-    entries.set(entry.name, data);
-  }
-  return entries;
-}
-
-export function unzipScript(bytes: Uint8Array): Map<string, Uint8Array> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const entries = new Map<string, Uint8Array>();
   // The end-of-central-directory record is in the last 64 KiB.

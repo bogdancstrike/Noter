@@ -1,7 +1,7 @@
 [Desktop Entry]
 # Installed as /usr/share/applications/noter.desktop.
-# Exec goes through /usr/bin/noter, which queues the files and starts
-# Noter only if it is not running yet (see packaging/linux/noter).
+# Exec goes through /usr/bin/noter, which hands the files to Noter
+# (a running one takes them; see packaging/linux/noter).
 # MimeType must list every type in noter-mime.xml, plus text/markdown
 # (shared-mime-info defines it; Noter is offered in "Open with", never
 # made the default).
@@ -10,7 +10,6 @@
 # program, WM_CLASS "noter-tauri", "Noter-tauri"; GNOME matches the class.
 # The window is X11 (XWayland) even on a Wayland session.
 # Check with `xprop WM_CLASS`, then click the Noter window.
-# Electrobun build (build-deb.sh --electrobun writes this in, until it is removed): StartupWMClass=ElectrobunKitchenSink-dev
 Version=1.0
 Type=Application
 Name=Noter

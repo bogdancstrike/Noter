@@ -2,8 +2,8 @@
 /**
  * Writes native/src/rpc/constants.json: the lists and defaults the Rust
  * RPC handlers (native/src/rpc/) check settings against, taken from the
- * TypeScript that owns them, so the two never drift. The parity test
- * (src/bun/rpcparity.test.ts) fails when the file is out of date.
+ * TypeScript that owns them, so the two never drift.
+ * scripts/gen-rpc-constants.test.ts fails when the file is out of date.
  *
  *   bun scripts/gen-rpc-constants.ts
  */
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { BUILTIN_PRESETS, DEFAULT_PRESET_ID, EXPORT_FONTS, LOGO_MAX_CHARS, PRESET_FORMATS, THEME_IDS, presetFromTheme } from "../src/shared/exportpresets";
 import { DEFAULT_LOOK, FONTS, SCHEMES } from "../src/shared/personalize";
 import { FILE_EXT, NOTER_EXT, THEME_PREFERENCES } from "../src/shared/types";
-import { PROJECT_EXTENSIONS } from "../src/bun/projectfiles";
+import { PROJECT_EXTENSIONS } from "../src/shared/project";
 
 export const CONSTANTS_PATH = join(import.meta.dir, "..", "native", "src", "rpc", "constants.json");
 

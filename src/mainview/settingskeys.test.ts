@@ -1,7 +1,7 @@
 /**
  * Every setting, one row each: it has a control in Settings, code that
  * reads it outside Settings, a default (the same in the view and in the
- * Bun process) and a normaliser that keeps a good value and turns a bad
+ * Rust back end) and a normaliser that keeps a good value and turns a bad
  * one into the default. A new key in AppSettings or Look fails here
  * until it has a row, so no setting can be added half-wired; a row whose
  * readers are gone fails too, so no setting can stay behind its feature.
@@ -10,7 +10,7 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $$, backend, boot, settle, until } from "../../test/app";
-import { DEFAULT_SETTINGS as BUN_DEFAULTS, normalizeSettings } from "../bun/files";
+import { rustSettings } from "../../test/helpers/native";
 import { DEFAULT_LOOK, normalizeLook, type Look } from "../shared/personalize";
 import type { AppSettings } from "../shared/types";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -43,11 +43,11 @@ const SETTINGS: Record<Exclude<keyof AppSettings, "look">, Row> = {
   drafts: { section: "General", control: "Keep unsaved work as drafts", readers: ["mainview/drafts.ts", "mainview/index.ts"], good: false, bad: "no" },
   reopenSession: { section: "General", control: "Reopen last session's tabs", readers: ["mainview/index.ts"], good: false, bad: 0 },
   authorName: { section: "General", control: "Your name", readers: ["mainview/commentsview.ts"], good: "Ada", bad: "   " },
-  printComments: { section: "General", control: "Include comments when printing", readers: ["bun/files.ts"], good: true, bad: "yes" },
+  printComments: { section: "General", control: "Include comments when printing", readers: ["../native/src/rpc/filetypes.rs"], good: true, bad: "yes" },
   defaultTemplate: { section: "Templates", control: "New notes start from", readers: ["mainview/index.ts", "mainview/templategallery.ts"], good: "adr", bad: 7 },
   defaultPageTemplate: { section: "Templates", control: "New pages start from", readers: ["mainview/templategallery.ts"], good: "meeting", bad: "" },
   hiddenTemplates: { section: "Templates", control: ".set__item input.switch", readers: ["mainview/templategallery.ts"], good: ["adr"], bad: "adr" },
-  vaultFolder: { section: "Files", control: "Vault folder", readers: ["bun/vaultrpc.ts", "bun/library.ts", "mainview/findinnotes.ts"], good: "/srv/notes", bad: "relative/notes" },
+  vaultFolder: { section: "Files", control: "Vault folder", readers: ["../native/src/rpc/vault.rs", "../native/src/rpc/library/mod.rs", "mainview/findinnotes.ts"], good: "/srv/notes", bad: "relative/notes" },
   exportPresets: { section: "Export", control: 'ul[aria-label="Export presets"]', readers: ["mainview/exportsettings.ts"], good: undefined, bad: "none" },
   defaultPreset: { section: "Export", control: 'ul[aria-label="Export presets"] .chip', readers: ["mainview/exportsettings.ts"], good: undefined, bad: "no-such-preset" },
 };
@@ -67,16 +67,20 @@ const LOOK: Record<keyof Look, Row> = {
 
 const source = (file: string) => readFileSync(join(import.meta.dir, "..", file), "utf8");
 
+/** The back end's defaults (a home with no preferences file) and its normaliser (`Prefs::read`). */
+const BACKEND_DEFAULTS = rustSettings();
+const normalizeSettings = (raw: unknown) => rustSettings(raw);
+
 describe("every setting has a row", () => {
   test("the tables name exactly the settings there are", () => {
-    expect(Object.keys(SETTINGS).sort()).toEqual(Object.keys(BUN_DEFAULTS).filter((key) => key !== "look").sort());
+    expect(Object.keys(SETTINGS).sort()).toEqual(Object.keys(BACKEND_DEFAULTS).filter((key) => key !== "look").sort());
     expect(Object.keys(LOOK).sort()).toEqual(Object.keys(DEFAULT_LOOK).sort());
   });
 
-  test("the view's defaults are the Bun process's, but for the two that depend on the machine", () => {
-    const { vaultFolder: _a, authorName: _b, ...bun } = BUN_DEFAULTS;
+  test("the view's defaults are the back end's, but for the two that depend on the machine", () => {
+    const { vaultFolder: _a, authorName: _b, ...backend } = BACKEND_DEFAULTS;
     const { vaultFolder: _c, authorName: _d, ...view } = DEFAULT_SETTINGS;
-    expect(view).toEqual(bun);
+    expect(view).toEqual(backend);
     expect(DEFAULT_SETTINGS.look).toEqual(DEFAULT_LOOK);
   });
 });
@@ -84,9 +88,13 @@ describe("every setting has a row", () => {
 describe("each setting is read outside Settings", () => {
   for (const [key, row] of [...Object.entries(SETTINGS), ...Object.entries(LOOK)]) {
     test(key, () => {
-      // `settings().key`, `.key`, `{ key }` or `look.key`: a use, not the declaration in types.ts.
-      const use = new RegExp(`[.{,]\\s*${key}\\b`);
-      for (const file of row.readers) expect({ file, reads: use.test(source(file)) }).toEqual({ file, reads: true });
+      // `settings().key`, `.key`, `{ key }` or `look.key`: a use, not the declaration in types.ts
+      // (in the Rust back end, `settings.snake_key`).
+      const snake = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+      for (const file of row.readers) {
+        const use = new RegExp(`[.{,]\\s*${file.endsWith(".rs") ? snake : key}\\b`);
+        expect({ file, reads: use.test(source(file)) }).toEqual({ file, reads: true });
+      }
     });
   }
 });
@@ -94,7 +102,7 @@ describe("each setting is read outside Settings", () => {
 describe("each setting is normalised", () => {
   for (const [key, row] of Object.entries(SETTINGS)) {
     test(key, () => {
-      const fallback = BUN_DEFAULTS[key as keyof AppSettings];
+      const fallback = BACKEND_DEFAULTS[key as keyof AppSettings];
       expect(normalizeSettings({ [key]: row.bad })[key as keyof AppSettings]).toEqual(fallback);
       if (row.good !== undefined) expect(normalizeSettings({ [key]: row.good })[key as keyof AppSettings]).toEqual(row.good as never);
     });
@@ -120,7 +128,7 @@ describe("each setting is normalised", () => {
       exportPresets: [{ id: 3 }],
       hiddenTemplates: [1, "adr", null],
     });
-    expect(Object.keys(old).sort()).toEqual(Object.keys(BUN_DEFAULTS).sort());
+    expect(Object.keys(old).sort()).toEqual(Object.keys(BACKEND_DEFAULTS).sort());
     expect(old.theme).toBe("dark");
     expect(old.uiZoom).toBe(1);
     expect(old.look).toEqual(DEFAULT_LOOK);

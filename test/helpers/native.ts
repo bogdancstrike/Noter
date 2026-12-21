@@ -39,3 +39,33 @@ export function rpcNative(): RpcNative | null {
   loaded = existsSync(NATIVE_MODULE) ? (require(NATIVE_MODULE) as RpcNative) : null;
   return loaded?.RpcBackend ? loaded : (loaded = null);
 }
+
+/**
+ * The settings the Rust back end makes of a preferences file holding
+ * `raw` (`Prefs::read`, which normalises every value), or its defaults
+ * with no file: on a home of its own (the same one each time, as the
+ * vault folder's default is under it).
+ */
+export function rustSettings(raw?: unknown): import("../../src/shared/types").AppSettings {
+  const module = rpcNative();
+  if (!module) throw new Error("the Rust back end is not built: bun scripts/build-native.ts");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs") as typeof import("node:fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  settingsHome ??= mkdtempSync(join(tmpdir(), "noter-settings-"));
+  const home = settingsHome;
+  rmSync(join(home, "Noter"), { recursive: true, force: true });
+  {
+    if (raw !== undefined) {
+      mkdirSync(join(home, "Noter"), { recursive: true });
+      writeFileSync(join(home, "Noter", "preferences.json"), JSON.stringify({ settings: raw }));
+    }
+    const backend = new module.RpcBackend(JSON.stringify({ home, argv: ["noter"], cwd: home, env: {}, userName: "noter-test" }), "light", true);
+    const envelope = JSON.parse(backend.dispatch("settings", "{}")) as { ok: boolean; value: { settings: import("../../src/shared/types").AppSettings } };
+    backend.quit();
+    return envelope.value.settings;
+  }
+}
+
+let settingsHome: string | undefined;

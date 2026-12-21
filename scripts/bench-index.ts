@@ -1,35 +1,46 @@
 #!/usr/bin/env bun
 /**
  * Benchmarks the workspace index the way the app uses it: a vault of
- * synthetic Markdown notes (made once, in a temporary folder) indexed
- * cold, read back on a restart, searched with Find in Notes, and the
- * memory it holds.
+ * synthetic notes (made once, in a temporary folder) indexed cold by the
+ * Rust back end's library (native/src/rpc/library, through its requests
+ * as the app asks them; the Node-API build of native/, test/helpers/native.ts),
+ * read back on a restart, searched with Find in Notes, the graph built,
+ * and the memory it holds.
  *
  *   bun scripts/bench-index.ts                     2,000 and 20,000 notes
  *   bun scripts/bench-index.ts --notes 5000        one size
- *   bun scripts/bench-index.ts --source <checkout> another checkout's src/
- *   bun scripts/bench-index.ts --noter             Noter notes (.noter.html, bench-notes.ts's vault) instead of Markdown
- *   NOTER_NATIVE_NOTE_INDEX=0 bun scripts/bench-index.ts --noter   their entries and units made in TypeScript
- *   NOTER_NATIVE=0 bun scripts/bench-index.ts      without the Rust indexer
- *   bun scripts/bench-index.ts --rust              the Rust back end's library (native/src/rpc/library, the
- *                                                  Tauri app's), through its requests; the graph timed too
+ *   bun scripts/bench-index.ts --noter             Noter notes (.noter.html, test/helpers/notecorpus.ts) instead of Markdown
  *
- * Each measurement runs in a fresh Bun process so memory is its own.
- * Works on older checkouts too (no disk cache there: "restart" is then
- * a second cold index).
+ * Each measurement runs in a fresh process so memory is its own.
+ * (The Bun back end's figures, before the switch to Tauri, are in
+ * docs/PERFORMANCE-AUDIT.md and the README's history.)
  */
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { toHtml } from "../src/shared/serialize";
+import { rpcNative } from "../test/helpers/native";
+import { generatedVault } from "../test/helpers/notecorpus";
+import { buildNative } from "./build-native";
+
+/** A vault of `count` Noter notes (five pages each, every kind of block), made once. */
+function noterNotesVault(count: number): string {
+  const dir = join(tmpdir(), `noter-bench-notes-${count}`);
+  if (existsSync(join(dir, "done"))) return dir;
+  const notes = generatedVault(count * 5);
+  notes.forEach((note, n) => {
+    const folder = join(dir, `d${n % 100}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `n${n}.noter.html`), toHtml(note.doc, new Date("2026-02-03T04:05:06.789Z")));
+  });
+  writeFileSync(join(dir, "done"), "");
+  return dir;
+}
 
 const args = process.argv.slice(2);
 const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-// A measuring child gets the source as its fifth argument.
-const source = resolve(args[0] === "--child" ? args[4]! : (arg("--source") ?? join(import.meta.dir, "..")));
-/** Noter notes (`--noter`): a child gets it as its sixth argument. */
-const noter = args[0] === "--child" ? args[5] === "noter" : args.includes("--noter");
-/** The Rust back end's library (`--rust`): a child gets it as its seventh argument. */
-const rust = args[0] === "--child" ? args[6] === "rust" : args.includes("--rust");
+/** Noter notes (`--noter`): a child gets it as its fifth argument. */
+const noter = args[0] === "--child" ? args[4] === "noter" : args.includes("--noter");
 
 /** A vault of `count` notes, 20 paragraphs each, with links and tags, in 200 folders. */
 function vault(count: number): string {
@@ -56,7 +67,7 @@ function vault(count: number): string {
 
 /** One measurement, run in its own process (see `child` below). */
 function measure(mode: string, root: string, cache: string): Record<string, number> {
-  const run = Bun.spawnSync([process.execPath, import.meta.path, "--child", mode, root, cache, source, noter ? "noter" : "md", rust ? "rust" : "ts"], { stderr: "inherit", env: { ...process.env, XDG_CACHE_HOME: cache } });
+  const run = Bun.spawnSync([process.execPath, import.meta.path, "--child", mode, root, cache, noter ? "noter" : "md"], { stderr: "inherit", env: { ...process.env, XDG_CACHE_HOME: cache } });
   const line = run.stdout.toString().trim().split("\n").pop()!;
   return JSON.parse(line);
 }
@@ -85,7 +96,9 @@ async function peakMb(): Promise<number> {
  * library's own (`$XDG_CACHE_HOME/noter/index`, the cache folder here).
  */
 async function rustChild(mode: string, root: string): Promise<void> {
-  const native = (await import(join(source, "src/bun/native.ts"))).native() as { RpcBackend: new (config: string, scheme: string, frame: boolean) => { dispatch(method: string, params: string): string } };
+  buildNative(() => {});
+  const native = rpcNative();
+  if (!native) throw new Error("the Node-API build of native/ is missing: bun scripts/build-native.ts");
   const home = mkdtempSync(join(tmpdir(), "noter-bench-home-"));
   mkdirSync(join(home, "Noter"), { recursive: true });
   writeFileSync(join(home, "Noter", "preferences.json"), JSON.stringify({ recent: [], settings: { vaultFolder: root } }));
@@ -136,93 +149,16 @@ async function rustChild(mode: string, root: string): Promise<void> {
       hits: [word.hits, common.hits, part.hits, regex.hits, whole.hits],
       rssMb: process.memoryUsage().rss / 1e6,
       peakMb: await peakMb(),
-      native: 1,
-    }),
-  );
-}
-
-async function child(mode: string, root: string, cache: string): Promise<void> {
-  if (rust) return rustChild(mode, root);
-  const ws = await import(join(source, "src/bun/workspace.ts"));
-  const engine = await import(join(source, "src/shared/search.ts"));
-  const limits = ws.DEFAULT_LIMITS ? { ...ws.DEFAULT_LIMITS, maxFiles: Infinity, maxDepth: Infinity } : undefined;
-  const store = new ws.WorkspaceStore(() => ({ roots: [root] }), limits, cache);
-  const started = performance.now();
-  if (store.refreshAsync) await store.refreshAsync();
-  else store.refresh();
-  const indexMs = performance.now() - started;
-  if (mode === "cold" && store.flush) await store.flush();
-  const records = store.records();
-  const plain = { caseSensitive: false, wholeWord: false, regex: false };
-  // What Find in Notes does (bun/library.ts searchLibrary): the store's own search when it has one
-  // (the Rust search), else the query over each note's index, 500 rows at most, every match counted.
-  const run = (text: string, options: typeof plain) => {
-    if (store.search) return store.search(text, options, [], 500);
-    let rows = 0;
-    let matchCount = 0;
-    for (const record of records) {
-      const found = engine.query(record.index, text, options, null, Math.max(0, 500 - rows));
-      matchCount += found.matchCount;
-      rows += engine.rowsOf ? engine.rowsOf(record.outline ?? { title: "", pages: [] }, found.hits, record.path, record.path).length : found.hits.length;
-    }
-    return { matchCount };
-  };
-  const find = (text: string, options = plain) => {
-    let best = Infinity;
-    let hits = 0;
-    for (let round = 0; round < 3; round += 1) {
-      const t = performance.now();
-      hits = run(text, options).matchCount;
-      best = Math.min(best, performance.now() - t);
-    }
-    return { ms: best, hits };
-  };
-  find("warm up");
-  // A walk of the disk that finds nothing changed: Find in notes does one first in the app (`afterRefresh`).
-  await Bun.sleep(5); // out of the turn the first refresh settled in
-  const refreshMs = best(() => store.refresh(0)).ms;
-  // The Noter vault's words are common English (test/helpers/notecorpus.ts); its titles carry the note's number.
-  const [rare, often, piece, pattern] = noter ? ["1234", "the", "wat", "wat[a-z]+r"] : ["kernel", "note", "term1", "term1[0-9]+x"];
-  const word = find(rare!);
-  const common = find(often!);
-  const part = find(piece!);
-  const regex = find(pattern!, { ...plain, regex: true });
-  const whole = find(noter ? "water" : rare!, { ...plain, wholeWord: true });
-  // The graph (bun/workspacerpc.ts): over the store's workspace, as the view asks it.
-  let graphMs = Number.NaN;
-  if (store.workspace) {
-    const { workspaceGraph } = await import(join(source, "src/shared/workspaceindex.ts"));
-    // Through JSON both ways, as the answer crosses to the view.
-    graphMs = best(() => JSON.parse(JSON.stringify(workspaceGraph(store.workspace(), { refs: [] })))).ms;
-  }
-  Bun.gc(true);
-  const rss = process.memoryUsage().rss / 1e6;
-  const peak = await peakMb();
-  console.log(
-    JSON.stringify({
-      notes: records.length,
-      indexMs,
-      findWordMs: word.ms,
-      findCommonMs: common.ms,
-      findPartMs: part.ms,
-      findRegexMs: regex.ms,
-      findWholeMs: whole.ms,
-      hits: [word.hits, common.hits, part.hits, regex.hits, whole.hits],
-      graphMs,
-      refreshMs,
-      rssMb: rss,
-      peakMb: peak,
-      native: engine.wordTable?.().name === "native" ? 1 : 0,
     }),
   );
 }
 
 if (args[0] === "--child") {
-  await child(args[1]!, args[2]!, args[3]!);
+  await rustChild(args[1]!, args[2]!);
 } else {
   const sizes = arg("--notes") ? [Number(arg("--notes"))] : [2000, 20000];
-  console.log(`source: ${source}${rust ? " (Rust back end)" : ""}${process.env.NOTER_NATIVE === "0" ? " (NOTER_NATIVE=0)" : ""}${noter ? ` (Noter notes${process.env.NOTER_NATIVE_NOTE_INDEX === "0" ? ", entries in TypeScript" : ""})` : ""}`);
-  const noterVault = noter ? (await import("./bench-notes")).vault : null;
+  console.log(`the Rust back end's library${noter ? " (Noter notes)" : ""}`);
+  const noterVault = noter ? noterNotesVault : null;
   for (const count of sizes) {
     const root = noterVault ? noterVault(count) : vault(count);
     const cache = mkdtempSync(join(tmpdir(), "noter-bench-cache-"));
@@ -232,7 +168,7 @@ if (args[0] === "--child") {
       `${count} notes: cold index ${cold.indexMs!.toFixed(0)} ms | restart ${warm.indexMs!.toFixed(0)} ms | ` +
         `Find ${noter ? '"1234"' : '"kernel"'} ${warm.findWordMs!.toFixed(1)} ms | ${noter ? '"the"' : '"note"'} (common) ${warm.findCommonMs!.toFixed(1)} ms | ` +
         `${noter ? '"wat"' : '"term1"'} (part of words) ${warm.findPartMs!.toFixed(1)} ms | regex ${warm.findRegexMs!.toFixed(1)} ms | ` +
-        `whole words ${warm.findWholeMs!.toFixed(1)} ms | graph ${warm.graphMs!.toFixed(1)} ms | walk, nothing changed ${warm.refreshMs!.toFixed(1)} ms | RAM ${warm.rssMb!.toFixed(0)} MB (cold ${cold.rssMb!.toFixed(0)} MB, peak ${cold.peakMb!.toFixed(0)} MB) | native ${warm.native ? "yes" : "no"} | matches ${JSON.stringify(warm.hits)}`,
+        `whole words ${warm.findWholeMs!.toFixed(1)} ms | graph ${warm.graphMs!.toFixed(1)} ms | walk, nothing changed ${warm.refreshMs!.toFixed(1)} ms | RAM ${warm.rssMb!.toFixed(0)} MB (cold ${cold.rssMb!.toFixed(0)} MB, peak ${cold.peakMb!.toFixed(0)} MB) | matches ${JSON.stringify(warm.hits)}`,
     );
   }
 }

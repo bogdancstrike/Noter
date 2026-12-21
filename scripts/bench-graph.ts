@@ -8,7 +8,10 @@
  *   bun scripts/bench-graph.ts                 everything
  *   bun scripts/bench-graph.ts --index         only the index queries
  *   bun scripts/bench-graph.ts --sim           only the physics
- *   --notes 2000,100000   the vault sizes; --engine script|native   one link engine (memory is then its own)
+ *   --notes 2000,100000   the vault sizes
+ *
+ * (The index here is the view's script one; the app's own graph comes from
+ * the Rust back end's library: scripts/bench-index.ts times `workspaceGraph`.)
  */
 import { buildWorkspace, compactOf, occurrences, pageNodeId, scopePages, setLinkEngine, workspaceGraph, type NoteEntry, type PageEntry, type PageLink } from "../src/shared/workspaceindex";
 import { ForceSim, type SimLink } from "../src/shared/forcesim";
@@ -83,30 +86,10 @@ function time<T>(label: string, fn: () => T, runs = 5): { result: T; ms: number 
   return { result, ms };
 }
 
-async function benchIndex(notes: number, engine: "script" | "native"): Promise<void> {
+async function benchIndex(notes: number): Promise<void> {
   const entries = syntheticEntries(notes);
-  if (engine === "native") {
-    const { KbMirror } = await import("../src/bun/kbnative");
-    const { nativeKb } = await import("../src/bun/native");
-    const kb = nativeKb();
-    if (!kb) return void console.log(`\n${notes} notes: native module not built`);
-    kb.kbClear();
-    const mirror = new KbMirror(kb);
-    setLinkEngine(mirror);
-    const t = performance.now();
-    buildWorkspace(entries);
-    console.log(`\n${notes} notes (${notes * 3} pages), native`);
-    console.log(`  ${"first build (sends every note)".padEnd(44)} ${(performance.now() - t).toFixed(2).padStart(9)} ms`);
-    // One note changed: a fresh entry object.
-    const changed = entries.slice();
-    changed[17] = { ...changed[17]!, title: "Changed" };
-    const t2 = performance.now();
-    buildWorkspace(changed);
-    console.log(`  ${"rebuild after one note changed".padEnd(44)} ${(performance.now() - t2).toFixed(2).padStart(9)} ms`);
-  } else {
-    setLinkEngine(null);
-    console.log(`\n${notes} notes (${notes * 3} pages), script`);
-  }
+  setLinkEngine(null);
+  console.log(`\n${notes} notes (${notes * 3} pages), script`);
   const ws = time("buildWorkspace (nothing new)", () => buildWorkspace(entries), 3).result;
   console.log(`    (${ws.pages.size} pages, ${compactOf(ws).from.length} edges, ${ws.unresolved} unresolved)`);
   time("scopePages (all)", () => scopePages(ws, []));
@@ -202,8 +185,7 @@ if (import.meta.main) {
   const all = !args.includes("--index") && !args.includes("--sim");
   const sizesArg = args.includes("--notes") ? args[args.indexOf("--notes") + 1]!.split(",").map(Number) : null;
   if (all || args.includes("--index")) {
-    const engines = args.includes("--engine") ? [args[args.indexOf("--engine") + 1] as "script" | "native"] : (["script", "native"] as const);
-    for (const n of sizesArg ?? [2000, 20000, 100000]) for (const engine of engines) await benchIndex(n, engine);
+    for (const n of sizesArg ?? [2000, 20000, 100000]) await benchIndex(n);
   }
   if (all || args.includes("--sim")) {
     console.log("\nforce simulation");

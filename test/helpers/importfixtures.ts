@@ -4,7 +4,7 @@
  * a .docx from its parts, a PDF from its objects, an .xlsx from its sheets.
  */
 import { deflateSync } from "node:zlib";
-import { zip, type ZipEntry } from "../../src/bun/zip";
+import { zip, type ZipEntry } from "./zip";
 
 /** A one-pixel PNG. */
 export const PNG = Uint8Array.from(

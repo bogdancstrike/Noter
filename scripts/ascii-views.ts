@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Rewrites the views' scripts in plain ASCII (`→` becomes `\u2192`), run
- * by `electrobun build` after the views are built (postBuild).
+ * by scripts/build-views.ts after the views are bundled.
  *
  * Why: WebKit keeps a script's text in memory for as long as the page
  * lives, in one byte a character when every character fits in Latin-1
@@ -22,7 +22,6 @@
  * syntax tree with the same strings, templates, identifiers and regular
  * expressions (checked with TypeScript's parser, every file).
  *
- *   bun scripts/ascii-views.ts                  the build in $ELECTROBUN_BUILD_DIR (postBuild)
  *   bun scripts/ascii-views.ts <folder>         every .js under a folder
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -141,13 +140,12 @@ export function asciiViews(root: string, onlyViews: boolean, log = console.log):
 }
 
 if (import.meta.main) {
-  const folder = process.argv[2];
-  const root = folder ?? process.env.ELECTROBUN_BUILD_DIR;
+  const root = process.argv[2];
   if (!root) {
-    console.error("Usage: bun scripts/ascii-views.ts <folder> (or run as electrobun's postBuild)");
+    console.error("Usage: bun scripts/ascii-views.ts <folder>");
     process.exit(1);
   }
   const started = performance.now();
-  const count = asciiViews(root, !folder);
+  const count = asciiViews(root, false);
   console.log(`ascii-views: ${count} script${count === 1 ? "" : "s"} written in ASCII (${(performance.now() - started).toFixed(0)} ms)`);
 }

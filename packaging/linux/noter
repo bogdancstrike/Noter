@@ -1,32 +1,28 @@
 #!/bin/sh
 # /usr/bin/noter: starts Noter, and opens files in it.
 #
-#   noter                      start Noter (or do nothing if it is running)
+#   noter                      start Noter (or bring it forward if it is running)
 #   noter plan.mpp note.noter.html ...
 #                              open these files in Noter
 #   noter generate plugin <name>
 #                              scaffold ~/Noter/plugins/<id>/plugin.js
 #   noter plugin list          list your plugins (--help-cli for more)
 #
-# The installed app is the Tauri build (bin/noter-tauri in the prefix), one
-# instance per session by itself: the files go on its command line, and a
-# Noter already running gets them and the new process ends at once. Its
-# command-line tools are `noter-tauri --cli`, no Bun needed.
-#
-# An Electrobun install (bin/launcher, build-deb.sh --electrobun, until it is
-# removed) does not get the files on the command line: their absolute paths
-# are appended to ~/Noter/open.queue (src/bun/openqueue.ts), which a running
-# Noter watches; otherwise Noter is started and takes the queue when ready.
-# This is the installed twin of scripts/noter-open.
+# The app is bin/noter-tauri in the prefix, one instance per session by
+# itself: the files go on its command line, and a Noter already running
+# gets them and the new process ends at once. Its command-line tools are
+# `noter-tauri --cli` (desktop/src/cli.rs). This is the installed twin of
+# scripts/noter-open.
 #
 # Environment:
-#   NOTER_NO_LAUNCH=1   only queue the files, never start Noter
-#   NOTER_PREFIX=dir    where the app bundle lives (default /opt/noter);
-#                       for testing an unpacked .deb without installing it
+#   NOTER_NO_LAUNCH=1   only queue the files (~/Noter/open.queue, which a
+#                       running Noter watches and takes when it starts),
+#                       never start Noter
+#   NOTER_PREFIX=dir    where the app lives (default /opt/noter); for
+#                       testing an unpacked .deb without installing it
 
 prefix="${NOTER_PREFIX:-/opt/noter}"
-launcher="$prefix/bin/launcher"
-tauri="$prefix/bin/noter-tauri"
+app="$prefix/bin/noter-tauri"
 queue="$HOME/Noter/open.queue"
 
 case "$1" in
@@ -35,76 +31,33 @@ case "$1" in
     awk 'NR == 1 { next } !/^#/ { exit } /^# Installed by/ { next } { sub(/^# ?/, ""); print }' "$0"
     exit 0
     ;;
-  generate|plugin|--help-cli)
-    # The Tauri build answers them itself (desktop/src/cli.rs).
-    [ -x "$tauri" ] && exec "$tauri" --cli "$@"
-    # The command-line tools (`noter generate plugin <name>`, `noter plugin
-    # list`): src/cli/noter.ts, shipped in the bundle, run on its own bun.
-    cli="$prefix/Resources/app/cli/noter.ts"
-    bun="$prefix/bin/bun"
-    [ -x "$bun" ] || bun="$(command -v bun)"
-    if [ ! -f "$cli" ] || [ -z "$bun" ]; then
-      echo "noter: $cli or bun is missing; is the noter package installed?" >&2
-      exit 1
-    fi
-    exec "$bun" "$cli" "$@"
-    ;;
 esac
 
-# The Tauri build: files on its command line (absolute, since it starts in
-# bin/), and its single instance does the rest. Only queued when told to.
-if [ -x "$tauri" ]; then
-  if [ -n "$NOTER_NO_LAUNCH" ]; then
-    mkdir -p "$HOME/Noter"
-    for file in "$@"; do
-      [ -f "$file" ] && realpath "$file" >> "$queue"
-    done
-    exit 0
-  fi
-  # The files that exist, made absolute, in place of the arguments (POSIX: no arrays).
-  for file in "$@"; do
-    shift
-    [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
-  done
-  cd "$prefix/bin" || exit 1
-  nohup "$tauri" "$@" >/dev/null 2>&1 &
-  exit 0
-fi
-
-mkdir -p "$HOME/Noter"
-for file in "$@"; do
-  [ -f "$file" ] && realpath "$file" >> "$queue"
-done
-
-# Told only to queue, or a Noter of this user already running (this
-# installed one, a build from a checkout, or `electrobun dev`): they all
-# watch the same queue, so the queue is enough.
-# Whether a Noter of this user is running for this home folder: a test
-# run (NOTER_E2E, under a virtual screen with a home of its own) watches
-# another queue and does not count, or clicking Noter while tests run
-# would do nothing.
-noter_running() {
-  for pid in $(pgrep -u "$(id -u)" -f "^$launcher|Noter[^ ]*/bin/launcher|electrobun dev" 2>/dev/null); do
-    [ -r "/proc/$pid/environ" ] || continue
-    tr '\0' '\n' < "/proc/$pid/environ" | grep -q '^NOTER_E2E=' && continue
-    tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "HOME=$HOME" && return 0
-  done
-  return 1
-}
-[ -n "$NOTER_NO_LAUNCH" ] && exit 0
-if noter_running; then
-  exit 0
-fi
-
-if [ ! -x "$launcher" ]; then
-  echo "noter: $launcher is missing; is the noter package installed?" >&2
+if [ ! -x "$app" ]; then
+  echo "noter: $app is missing; is the noter package installed?" >&2
   exit 1
 fi
 
-# The launcher changes to its own bin/ directory before it starts the app,
-# and the app finds its bundled files (Resources/app/examples, tools/pdf,
-# tools/mpp) relative to that. Start from there anyway, so nothing depends
-# on that detail, and detach so the terminal (or file manager) is free.
+case "$1" in
+  generate|plugin|--help-cli) exec "$app" --cli "$@" ;;
+esac
+
+if [ -n "$NOTER_NO_LAUNCH" ]; then
+  mkdir -p "$HOME/Noter"
+  for file in "$@"; do
+    [ -f "$file" ] && realpath "$file" >> "$queue"
+  done
+  exit 0
+fi
+
+# The files that exist, made absolute (the app starts in bin/), in place of
+# the arguments (POSIX: no arrays).
+for file in "$@"; do
+  shift
+  [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
+done
+# From bin/, where the app finds its files (../Resources/app/examples,
+# tools/pdf, tools/mpp); detached, so the terminal (or file manager) is free.
 cd "$prefix/bin" || exit 1
-nohup "$launcher" >/dev/null 2>&1 &
+nohup "$app" "$@" >/dev/null 2>&1 &
 exit 0

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toDocx } from "../bun/docx";
+import { docxEntries } from "./docx";
 import { blockMarkup } from "./blocks";
 import { copyBlocks, emptyDoc, newPage, projectBlock } from "./document";
 import { dayAt, ganttPages, phaseOf, relatedTasks, renderGantt, rowAt, visibleTasks } from "./gantt";
@@ -166,8 +166,9 @@ describe("the project block", () => {
   test("goes into Word as pictures and an editable task table", () => {
     const doc = emptyDoc("Plan");
     doc.pages = [newPage("Plan", [projectBlock(starterProject(MON))])];
-    const bytes = toDocx(doc);
-    expect(bytes.length).toBeGreaterThan(1000);
+    const entries = docxEntries(doc);
+    const size = entries.reduce((sum, entry) => sum + (typeof entry.data === "string" ? entry.data.length : entry.data.length), 0);
+    expect(size).toBeGreaterThan(1000);
   });
 });
 

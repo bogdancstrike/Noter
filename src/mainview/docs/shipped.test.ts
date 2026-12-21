@@ -1,11 +1,11 @@
 /**
  * The app bundle carries only the Documentation's own pictures
- * (scripts/doc-screenshots.ts, used by electrobun.config.ts).
+ * (scripts/doc-screenshots.ts, used by scripts/app-files.ts).
  */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import config from "../../../electrobun.config";
+import { COPIES } from "../../../scripts/app-files";
 import { docScreenshotCopies, docScreenshotNames } from "../../../scripts/doc-screenshots";
 import { CHAPTERS } from "./content/index";
 
@@ -19,7 +19,7 @@ test("the shipped pictures are exactly the ones the Documentation names", () => 
 });
 
 test("the build copies those pictures one by one, never the whole screenshots folder", () => {
-  const copy = config.build.copy as Record<string, string>;
+  const copy = COPIES;
   expect(copy["docs/screenshots"]).toBeUndefined();
   const shots = Object.entries(copy).filter(([from]) => from.startsWith("docs/screenshots"));
   expect(Object.fromEntries(shots)).toEqual(docScreenshotCopies(ROOT));
