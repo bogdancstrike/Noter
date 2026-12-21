@@ -41,3 +41,7 @@ lto = true
 codegen-units = 1
 opt-level = 3
 strip = true
+
+[dev-dependencies]
+# The test programs (tests/*.rs) link the crate's Node-API exports without Node: looked up at run time, never called.
+napi = { version = "2", default-features = false, features = ["napi4", "dyn-symbols"] }

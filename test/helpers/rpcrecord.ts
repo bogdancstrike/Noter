@@ -63,7 +63,8 @@ function scan(root: string, previous: Tree): Tree {
   const visit = (dir: string) => {
     let names: string[];
     try {
-      names = readdirSync(dir).sort();
+      // The folder's own order (tmpfs: newest first), which listings and the walk follow.
+      names = readdirSync(dir);
     } catch {
       return;
     }
@@ -168,7 +169,7 @@ export function record(inner: Backend, config: { home: string; argv: string[]; c
     for (const [token, path] of roots) {
       const now = scan(path, known.get(token)!);
       const { set, del } = diff(known.get(token)!, now, true);
-      if (Object.keys(set).length || del.length) ops.push({ op: "files", root: token, set: hideEntries(set), del });
+      if (Object.keys(set).length || del.length) ops.push({ op: "files", root: token, set: Object.entries(hideEntries(set)), del });
       known.set(token, now);
     }
     const waited = Math.round(performance.now() - last);
