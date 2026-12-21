@@ -5,7 +5,7 @@
  * The Settings chapter's section ids are the Settings page's section names
  * in lower case: each section's "Docs" button opens `settings/<name>`
  * (settingsview.ts), and docs.test.ts checks that every one resolves.
- * Defaults are DEFAULT_SETTINGS in src/bun/files.ts and DEFAULT_LOOK in
+ * Defaults are default_settings in native/src/rpc/settings.rs (the view's DEFAULT_SETTINGS in mainview/settings.ts matches it) and DEFAULT_LOOK in
  * src/shared/personalize.ts.
  */
 import type { DocChapter } from "../types";

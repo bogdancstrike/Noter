@@ -1,9 +1,9 @@
 /**
  * Documentation: Plugins, Terminal commands, Files and data, and
- * Troubleshooting. The CLI is src/cli/noter.ts and packaging/linux/noter;
- * the installer install.sh; the storage paths src/bun/files.ts,
- * drafts.ts, session.ts, plugins.ts, usertemplates.ts, openqueue.ts and
- * uvproject.ts.
+ * Troubleshooting. The CLI is desktop/src/cli.rs and packaging/linux/noter;
+ * the installer install.sh; the storage paths native/src/rpc/settings.rs
+ * and wp2/ (drafts, session, plugins, templates), the open queue and
+ * wp3tools.rs (the uv project).
  */
 import type { DocChapter } from "../types";
 
@@ -357,10 +357,10 @@ The package puts the app in \`/opt/noter\` (or \`~/.local/opt/noter\`), the \`no
 | Command | Does |
 | --- | --- |
 | \`bun install\` | Installs the dependencies |
-| \`bun run dev\` | Builds and starts the app |
-| \`bun run build\` | Packages the app into \`build/\` |
+| \`bun run dev\` | Builds the view pages and starts the app (Tauri, \`cargo run\` in \`desktop/\`) |
+| \`bun run build\` | Packages the app as a .deb into \`build/\` |
 | \`bun test\` | Runs the tests (\`bun test -t "name"\` runs one by name) |
-| \`bun run typecheck\` | Type-checks (errors from \`node_modules/electrobun\` are known and can be ignored) |
+| \`bun run typecheck\` | Type-checks the view, tests and scripts |
 | \`bun run icons\` | Regenerates the icon sets |
 | \`bun run sample\` | Regenerates the sample note |
 | \`bun run noter …\` | The \`noter\` command-line tools, from the source |
@@ -418,13 +418,13 @@ Nothing changes in how you use Noter: the same commands, the same files. If the 
     },
     {
       id: "tauri",
-      title: "Moving to Tauri",
-      body: `Today the engine runs on **Bun** inside an **Electrobun** app. Noter is moving to **Tauri 2**, with the whole engine in Rust:
+      title: "Built on Tauri",
+      body: `Noter is a **Tauri 2** app with its whole engine in **Rust**:
 
-- **The window stays the same.** Tauri uses the same web view on Linux, so the editor, explorer, graph and drawings run unchanged.
-- **One way in.** Every request the window makes goes through one Rust entry point (\`dispatch\`), which answers it under Bun now and under Tauri after the switch. Each answer is checked against today's on a test vault before anything changes.
-- **Less memory.** The Bun process itself goes, about 200 MB of a typical session. The first Tauri build already opens the vault and its notes on the same screen; the rest of the engine is being moved over piece by piece.
-- **No break in between.** The Electrobun app stays what is built and installed until every feature works under Tauri. Your notes, settings and vault are the same files either way.`,
+- **The system's web view.** The editor, explorer, graph and drawings run in the web view your desktop already has (WebKitGTK on Linux).
+- **One way in.** Every request the window makes goes through one Rust entry point (\`dispatch\`); recorded answers keep it honest in the tests.
+- **Light.** No JavaScript runtime runs beside the window: one window with a note open takes about 190 MB.
+- **Bun only to build.** Bun bundles the window's code and runs its tests, as npm would; the installed app does not use it. Your notes, settings and vault are the same files as before the move.`,
     },
     {
       id: "privacy",
