@@ -1043,6 +1043,235 @@ pub fn pdf_text_blocks(pages: &[String]) -> Vec<Block> {
     blocks
 }
 
+/* ------------------------------------------------------------------ *
+ * Layout: pdftotext -bbox-layout (headings by size, flow across pages)
+ * ------------------------------------------------------------------ */
+
+struct LayoutLine {
+    text: String,
+    /// The tallest word's height: the type's size, near enough.
+    size: f64,
+    top: f64,
+}
+
+struct LayoutBlock {
+    lines: Vec<LayoutLine>,
+}
+
+struct LayoutPage {
+    height: f64,
+    blocks: Vec<LayoutBlock>,
+}
+
+fn number(attr: Option<&str>) -> f64 {
+    attr.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0)
+}
+
+fn collect<'d, 'a>(element: crate::xml::Element<'d, 'a>, name: &str, out: &mut Vec<crate::xml::Element<'d, 'a>>) {
+    for child in element.children() {
+        if child.name() == name {
+            out.push(child);
+        } else {
+            collect(child, name, out);
+        }
+    }
+}
+
+fn layout_pages(xhtml: &str) -> Option<Vec<LayoutPage>> {
+    let doc = crate::xml::parse(xhtml).ok()?;
+    let mut pages = Vec::new();
+    collect(doc.root(), "page", &mut pages);
+    if pages.is_empty() {
+        return None;
+    }
+    Some(
+        pages
+            .into_iter()
+            .map(|page| {
+                let mut blocks = Vec::new();
+                collect(page, "block", &mut blocks);
+                LayoutPage {
+                    height: number(page.attr("height")),
+                    blocks: blocks
+                        .into_iter()
+                        .map(|block| LayoutBlock {
+                            lines: block
+                                .children_named("line")
+                                .map(|line| {
+                                    let words: Vec<_> = line.children_named("word").collect();
+                                    let text = words.iter().map(|w| tidy_line(w.text())).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+                                    let size = words.iter().map(|w| number(w.attr("yMax")) - number(w.attr("yMin"))).fold(0.0, f64::max);
+                                    LayoutLine { text, size, top: number(line.attr("yMin")) }
+                                })
+                                .filter(|line| !line.text.is_empty())
+                                .collect(),
+                        })
+                        .filter(|block| !block.lines.is_empty())
+                        .collect(),
+                }
+            })
+            .collect(),
+    )
+}
+
+/// A line as it repeats from page to page: page numbers and dates are the same line.
+fn line_key(text: &str) -> String {
+    text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c.to_ascii_lowercase() }).collect()
+}
+
+fn ends_sentence(text: &str) -> bool {
+    text.trim_end().ends_with(['.', '!', '?', ':', ';', '"', '\u{201D}', ')'])
+}
+
+fn join_lines(current: &mut String, line: &str) {
+    if current.is_empty() {
+        current.push_str(line);
+        return;
+    }
+    let b = current.as_bytes();
+    if b.len() >= 2 && b[b.len() - 1] == b'-' && b[b.len() - 2].is_ascii_alphabetic() {
+        current.pop();
+    } else {
+        current.push(' ');
+    }
+    current.push_str(line);
+}
+
+/// `pdftotext -bbox-layout`'s XHTML as blocks: headings where the type is
+/// larger than the body's (levels by size), paragraphs joined across
+/// lines and across page breaks, lists where lines start with a bullet or
+/// a number, and the running heads and page numbers every page repeats
+/// left out. None when it carries no text.
+pub fn layout_blocks(xhtml: &str) -> Option<Vec<Block>> {
+    let pages = layout_pages(xhtml)?;
+    // The body's size: the size most of the words are set in.
+    let mut weighted: Vec<(f64, usize)> = pages.iter().flat_map(|p| p.blocks.iter()).flat_map(|b| b.lines.iter()).map(|l| ((l.size * 2.0).round() / 2.0, l.text.len())).collect();
+    if weighted.is_empty() {
+        return None;
+    }
+    weighted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut tally: Vec<(f64, usize)> = Vec::new();
+    for (size, count) in weighted {
+        match tally.last_mut() {
+            Some((last, total)) if (*last - size).abs() < 0.01 => *total += count,
+            _ => tally.push((size, count)),
+        }
+    }
+    let body = tally.iter().max_by_key(|(_, count)| *count).map(|(size, _)| *size).unwrap_or(0.0);
+
+    // Running heads and feet: a line at the top or the bottom of most pages.
+    let mut repeated: HashMap<String, usize> = HashMap::default();
+    if pages.len() >= 2 {
+        for page in &pages {
+            let mut seen: Vec<String> = Vec::new();
+            for line in page.blocks.iter().flat_map(|b| b.lines.iter()) {
+                let edge = page.height > 0.0 && (line.top < page.height * 0.1 || line.top > page.height * 0.88);
+                let key = line_key(&line.text);
+                if edge && !seen.contains(&key) {
+                    *repeated.entry(key.clone()).or_default() += 1;
+                    seen.push(key);
+                }
+            }
+        }
+    }
+    let threshold = (pages.len() as f64 * 0.6).ceil().max(2.0) as usize;
+    let running = |line: &LayoutLine, page: &LayoutPage| {
+        let edge = page.height > 0.0 && (line.top < page.height * 0.1 || line.top > page.height * 0.88);
+        edge && repeated.get(&line_key(&line.text)).copied().unwrap_or(0) >= threshold
+    };
+
+    // Heading sizes, largest first: their level.
+    let mut sizes: Vec<f64> = Vec::new();
+    for page in &pages {
+        for block in &page.blocks {
+            let size = block.lines.iter().map(|l| l.size).fold(0.0, f64::max);
+            let chars: usize = block.lines.iter().map(|l| l.text.len()).sum();
+            if block.lines.len() <= 3 && chars <= 160 && size >= body * 1.15 && !sizes.iter().any(|s| (s - size).abs() < 0.75) {
+                sizes.push(size);
+            }
+        }
+    }
+    sizes.sort_by(|a, b| b.total_cmp(a));
+    let level_of = |size: f64| -> Option<u8> {
+        if size < body * 1.15 {
+            return None;
+        }
+        let rank = sizes.iter().position(|s| (s - size).abs() < 0.75)?;
+        Some((rank + 1).min(3) as u8)
+    };
+
+    let mut blocks: Vec<Block> = Vec::new();
+    // The paragraph being written may go on over a page break.
+    let mut open_paragraph = false;
+    let mut open_list: Option<usize> = None;
+    for (index, page) in pages.iter().enumerate() {
+        let mut first_on_page = true;
+        for block in &page.blocks {
+            let lines: Vec<&LayoutLine> = block.lines.iter().filter(|line| !running(line, page)).collect();
+            if lines.is_empty() {
+                continue;
+            }
+            let size = lines.iter().map(|l| l.size).fold(0.0, f64::max);
+            let chars: usize = lines.iter().map(|l| l.text.len()).sum();
+            if let Some(level) = level_of(size).filter(|_| lines.len() <= 3 && chars <= 160) {
+                let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+                blocks.push(Block::Heading { html: js::escape_html(&text), level });
+                open_paragraph = false;
+                open_list = None;
+                first_on_page = false;
+                continue;
+            }
+            // Lines into paragraphs and list items: an item starts at a bullet or a number.
+            let mut pieces: Vec<(Option<&'static str>, String)> = Vec::new();
+            for line in lines {
+                let item = bullet_len(&line.text).map(|cut| ("bullet", cut)).or_else(|| numbered_len(&line.text).map(|cut| ("ordered", cut)));
+                match item {
+                    Some((style, cut)) => pieces.push((Some(style), line.text[cut..].to_string())),
+                    None => match pieces.last_mut() {
+                        Some((_, text)) => join_lines(text, &line.text),
+                        None => pieces.push((None, line.text.clone())),
+                    },
+                }
+            }
+            for (at, (style, text)) in pieces.into_iter().enumerate() {
+                match style {
+                    Some(style) => {
+                        let list = match open_list {
+                            Some(list) if matches!(&blocks[list], Block::List { style: s, .. } if *s == style) && list + 1 == blocks.len() => list,
+                            _ => {
+                                blocks.push(Block::List { style, items: Vec::new() });
+                                blocks.len() - 1
+                            }
+                        };
+                        if let Block::List { items, .. } = &mut blocks[list] {
+                            items.push((js::escape_html(&text), 0.0));
+                        }
+                        open_list = Some(list);
+                        open_paragraph = false;
+                    }
+                    None => {
+                        // Carried over from the page before: it did not end a sentence and this goes on in lower case.
+                        let continues = first_on_page && at == 0 && index > 0 && open_paragraph && text.chars().next().is_some_and(|c| c.is_lowercase());
+                        if continues {
+                            if let Some(Block::Paragraph { html }) = blocks.last_mut() {
+                                let mut joined = html.clone();
+                                join_lines(&mut joined, &js::escape_html(&text));
+                                *html = joined;
+                            }
+                        } else {
+                            blocks.push(Block::Paragraph { html: js::escape_html(&text) });
+                        }
+                        open_paragraph = !ends_sentence(&text);
+                        open_list = None;
+                    }
+                }
+            }
+            first_on_page = false;
+        }
+    }
+    (!blocks.is_empty()).then_some(blocks)
+}
+
 /// `readPdf`: a PDF's own text as blocks; fails when there is none.
 pub fn read_pdf(bytes: &[u8], name: &str) -> Fallible<Out> {
     let pages = extract_pdf_text(bytes)?;
@@ -1144,6 +1373,79 @@ mod tests {
         assert_eq!(read_pdf(b"hello", "x.pdf").unwrap_err(), "This is not a PDF file.");
         assert_eq!(read_pdf(b"%PDF-1.4\ntrailer << /Encrypt 5 0 R >>", "x.pdf").unwrap_err(), "This PDF is encrypted.");
         assert!(read_pdf(b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj", "x.pdf").unwrap_err().starts_with("No text could be read from x.pdf."));
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    fn word(x: f64, y: f64, size: f64, text: &str) -> String {
+        format!(r#"<word xMin="{x}" yMin="{y}" xMax="{}" yMax="{}">{text}</word>"#, x + 30.0, y + size)
+    }
+    fn line(y: f64, size: f64, text: &str) -> String {
+        let words: String = text.split(' ').enumerate().map(|(i, w)| word(50.0 + i as f64 * 35.0, y, size, w)).collect();
+        format!(r#"<line xMin="50" yMin="{y}" xMax="400" yMax="{}">{words}</line>"#, y + size)
+    }
+    fn block(lines: &[(f64, f64, &str)]) -> String {
+        format!("<block>{}</block>", lines.iter().map(|(y, size, text)| line(*y, *size, text)).collect::<String>())
+    }
+    fn page(blocks: &[String]) -> String {
+        format!(r#"<page width="420" height="600"><flow>{}</flow></page>"#, blocks.concat())
+    }
+
+    #[test]
+    fn headings_by_size_lists_running_heads_and_flow_over_pages() {
+        let one = page(&[
+            block(&[(15.0, 10.0, "Running head")]),
+            block(&[(60.0, 30.0, "Architecture overview")]),
+            block(&[(100.0, 15.0, "The ingest path writes to a log, and the"), (115.0, 15.0, "query path reads from views.")]),
+            block(&[(150.0, 20.0, "Components")]),
+            block(&[(180.0, 15.0, "\u{2022} Gateway accepts requests"), (195.0, 15.0, "\u{2022} Workers process"), (210.0, 15.0, "jobs")]),
+            block(&[(240.0, 15.0, "This paragraph goes on over the page break and so it does not")]),
+            block(&[(560.0, 10.0, "1")]),
+        ]);
+        let two = page(&[
+            block(&[(15.0, 10.0, "Running head")]),
+            block(&[(60.0, 15.0, "end on this page. Then it stops.")]),
+            block(&[(90.0, 20.0, "Decisions")]),
+            block(&[(120.0, 15.0, "1. Use Postgres"), (135.0, 15.0, "2. Keep a log")]),
+            block(&[(560.0, 10.0, "2")]),
+        ]);
+        let xhtml = format!("<html><body><doc>{one}{two}</doc></body></html>");
+        let blocks = layout_blocks(&xhtml).unwrap();
+        let h = |html: &str, level: u8| Block::Heading { html: html.into(), level };
+        let p = |html: &str| Block::Paragraph { html: html.into() };
+        assert_eq!(
+            blocks,
+            vec![
+                h("Architecture overview", 1),
+                p("The ingest path writes to a log, and the query path reads from views."),
+                h("Components", 2),
+                Block::List { style: "bullet", items: vec![("Gateway accepts requests".into(), 0.0), ("Workers process jobs".into(), 0.0)] },
+                p("This paragraph goes on over the page break and so it does not end on this page. Then it stops."),
+                h("Decisions", 2),
+                Block::List { style: "ordered", items: vec![("Use Postgres".into(), 0.0), ("Keep a log".into(), 0.0)] },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_without_words_is_none_and_hyphens_join() {
+        assert!(layout_blocks(r#"<doc><page width="1" height="1"></page></doc>"#).is_none());
+        assert!(layout_blocks("not xml <").is_none());
+        let xhtml = format!("<doc>{}</doc>", page(&[block(&[(100.0, 12.0, "an archi-"), (112.0, 12.0, "tecture & more")])]));
+        assert_eq!(layout_blocks(&xhtml).unwrap(), vec![Block::Paragraph { html: "an architecture &amp; more".into() }]);
+    }
+
+    /// `NOTER_PDF_LAYOUT=file.xhtml cargo test layout_of_a_file -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn layout_of_a_file() {
+        let text = std::fs::read_to_string(std::env::var("NOTER_PDF_LAYOUT").unwrap()).unwrap();
+        for block in layout_blocks(&text).unwrap() {
+            println!("{block:?}");
+        }
     }
 }
 

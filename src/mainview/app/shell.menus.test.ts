@@ -313,13 +313,29 @@ describe("File › Export", () => {
     expect(labels(sub).slice(-4)).toEqual(["MS Project XML", "Excel workbook", "CSV task list", "Picture of a plan (PNG, SVG)…"]);
   });
 
-  test("PDF, Word and JSON ask for a name, then export through the Bun side", async () => {
+  test("PDF and Word (the pdf and word plugins) render in the view and the back end writes what they rendered", async () => {
     state.doc.title = "Report";
-    for (const [label, title, ext, format] of [
+    for (const [label, title, ext, shape] of [
       ["PDF", "Export PDF", "pdf", "pdf"],
-      ["Word document", "Export Word document", "docx", "docx"],
-      ["JSON", "Export JSON", "noter.json", "json"],
+      ["Word document", "Export Word document", "docx", "entries"],
     ] as const) {
+      backend.on("exportRendered", () => ({ cancelled: false, message: "Exported", path: null }));
+      menuPath("File", "Export", label);
+      const dlg = await dialog(title);
+      expect(dlg.querySelector<HTMLInputElement>("#save-name")!.value).toBe(`Report.${ext}`);
+      await until(() => dlg.querySelector(".browser__path")?.textContent);
+      key("Enter", {}, dlg.querySelector("#save-name")!);
+      await until(() => backend.callsTo("exportRendered").length > 0, 4000, label);
+      const call = backend.callsTo("exportRendered").at(-1) as { extension: string; filename: string; rendered: Record<string, unknown> };
+      expect(call).toMatchObject({ extension: `.${ext}`, filename: `Report.${ext}` });
+      expect(Object.keys(call.rendered)).toContain(shape);
+      backend.calls.length = 0;
+    }
+  });
+
+  test("JSON asks for a name, then exports through the back end", async () => {
+    state.doc.title = "Report";
+    for (const [label, title, ext, format] of [["JSON", "Export JSON", "noter.json", "json"]] as const) {
       backend.on("exportFile", () => ({ cancelled: false, message: "Exported", path: "/x" }));
       menuPath("File", "Export", label);
       const dlg = await dialog(title);

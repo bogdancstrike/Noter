@@ -42,7 +42,9 @@ export type RequestName = keyof Requests;
 type Shim = (value: any) => any;
 
 /** A note's page for the Rust writer to put on disk, unless the request is one it does not write a note for. */
-function withPage<P extends { doc: NoterDoc; format?: string }>(params: P): P & { html?: string } {
+function withPage<P extends { doc: NoterDoc; format?: string; rendered?: unknown }>(params: P): P & { html?: string } {
+  // A plugin's file type rendered it already (mainview/filetypes.ts): that is what is written; the note stays here.
+  if (params.rendered) return { ...params, doc: { title: params.doc.title } as NoterDoc };
   // A plan saved as MS Project XML: the XML, its name left for the back end to put in.
   return params.format === "mspdi" ? { ...params, mspdi: renderMspdi(params.doc) } : { ...params, html: toHtml(params.doc) };
 }
@@ -89,7 +91,9 @@ function errorText(error: unknown): string {
 function built<T extends { doc?: NoterDoc | null; docText?: string; build?: DocRecipe }>(answer: T): Omit<T, "build"> {
   if (!answer?.build) return readDocText(answer);
   const { build, ...rest } = answer;
-  return { ...rest, doc: buildDoc(build) } as Omit<T, "build">;
+  // Where an import came from, and what its reader found out: a file type may save back to it.
+  const from = { ...(build.source ? { source: build.source } : {}), ...(build.meta ? { meta: build.meta } : {}) };
+  return { ...rest, doc: buildDoc(build), ...from } as Omit<T, "build">;
 }
 
 /** An `OpenResult` with its note made; a note that does not read is the open's failure, as on the Bun side. */
@@ -152,7 +156,7 @@ function draftFromText(text: string): DraftRecord[] {
     const raw = JSON.parse(text) as Partial<DraftRecord>;
     const doc = normalizeDoc(raw.doc);
     if (!doc || typeof raw.key !== "string") return [];
-    return [{ key: raw.key, path: typeof raw.path === "string" ? raw.path : null, format: raw.format === "mspdi" ? "mspdi" : "noter", savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "", doc }];
+    return [{ key: raw.key, path: typeof raw.path === "string" ? raw.path : null, format: typeof raw.format === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(raw.format) ? raw.format : "noter", savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "", doc }];
   } catch {
     return [];
   }

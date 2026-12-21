@@ -5,9 +5,10 @@
  * remove links. The helpers are in links.ts.
  */
 import { definePlugin, type PluginAPI } from "../../mainview/plugins/api";
-import { escapeHtml } from "../../shared/richtext";
+import { escapeHtml, plainText } from "../../shared/richtext";
+import { blockSummary } from "../../shared/document";
 import { transformText } from "../common";
-import { anchorHtml, bareUrlsToMarkdown, isUrl, linksInBlocks, linksMarkdownList, markdownLink, markdownLinksToUrls, titleFromUrl, unlinkMarkdown } from "./links";
+import { anchorHtml, bareUrlsToMarkdown, brokenLinks, internalMarkdownLink, isUrl, linksInBlocks, linksMarkdownList, markdownLink, markdownLinksToUrls, titleFromUrl, unlinkMarkdown } from "./links";
 
 /** Puts a link where the selection is: its words are the selection, or a title made from the address. */
 function insertLink(api: PluginAPI, url: string): void {
@@ -92,6 +93,73 @@ export default definePlugin({
           return;
         }
         transformText(api, unlinkMarkdown);
+      },
+    });
+    api.registerCommand({
+      id: "broken",
+      title: "Check for broken links in this note",
+      keywords: "dead missing deleted page anchor validate",
+      icon: "lucide:unlink",
+      run: async () => {
+        const doc = api.document.doc();
+        const broken = brokenLinks(doc);
+        if (!broken.length) {
+          api.ui.toast("No broken links in this note", "ok");
+          return;
+        }
+        const title = (id: string) => doc.pages.find((page) => page.id === id)?.title || "Untitled page";
+        const at = await api.ui.pick(
+          `${broken.length} broken link${broken.length === 1 ? "" : "s"}: pick one to go to it`,
+          broken.map((link, index) => ({ value: String(index), label: link.text || "(no words)", hint: `${title(link.pageId)} · ${link.target || "empty link"}` })),
+        );
+        const link = at === null ? undefined : broken[Number(at)];
+        if (link) api.workspace.goTo(link.pageId, link.blockId);
+      },
+    });
+    api.registerCommand({
+      id: "copy-block-link",
+      title: "Copy a link to this block",
+      keywords: "anchor reference markdown clipboard paragraph heading",
+      when: () => api.document.block() !== null,
+      run: async () => {
+        const block = api.document.block();
+        if (!block) {
+          api.ui.toast("Put the caret in a block first");
+          return;
+        }
+        await api.ui.copy(internalMarkdownLink(block.id, blockSummary(block) || api.document.page().title));
+        api.ui.toast("Link to the block copied", "ok");
+      },
+    });
+    api.registerCommand({
+      id: "copy-page-link",
+      title: "Copy a link to this page",
+      keywords: "anchor reference markdown clipboard wikilink",
+      run: async () => {
+        const page = api.document.page();
+        await api.ui.copy(internalMarkdownLink(page.id, page.title || "Untitled page"));
+        api.ui.toast("Link to the page copied", "ok");
+      },
+    });
+    api.registerCommand({
+      id: "link-heading",
+      title: "Link to a heading…",
+      keywords: "anchor section jump insert reference",
+      run: async () => {
+        const doc = api.document.doc();
+        const options = doc.pages.flatMap((page) =>
+          page.blocks.flatMap((block) => (block.kind === "heading" && plainText(block.html).trim() ? [{ value: block.id, label: plainText(block.html).trim(), hint: page.title || "Untitled page" }] : [])),
+        );
+        if (!options.length) {
+          api.ui.toast("This note has no headings");
+          return;
+        }
+        const id = await api.ui.pick("Link to a heading", options);
+        const chosen = options.find((option) => option.value === id);
+        if (!chosen) return;
+        const field = api.editor.field();
+        const done = field === "rich" ? api.editor.insertHtml(`<a href="#${escapeHtml(chosen.value)}">${escapeHtml(api.editor.selection() || chosen.label)}</a>`) : field ? api.editor.replaceSelection(internalMarkdownLink(chosen.value, api.editor.selection() || chosen.label)) : false;
+        if (!done) api.ui.toast("Put the caret in some text first");
       },
     });
   },

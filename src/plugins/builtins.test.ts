@@ -11,7 +11,7 @@ import { urlDecode } from "./encode/encode";
 import { uuid } from "./insert/generate";
 import { errorPlace } from "./json-tools/json";
 import { blockText } from "./word-count/count";
-import csvTools from "./csv-tools";
+import csvTools from "./csv";
 import jsonTools from "./json-tools";
 import syntax from "./syntax-highlighting";
 
@@ -127,13 +127,13 @@ describe("older plugins", () => {
   test("CSV: to a table from a selection or a code block; table exports", async () => {
     const { doc, page } = docWith([code("a,b\n1,2", "csv"), paragraph("x")]);
     const api = await activateAll(fakeApi({ doc, caret: { blockId: page.blocks[0]!.id } }), csvTools);
-    await api.run("csv-tools.csv-to-table");
+    await api.run("csv.csv-to-table");
     expect(api.document.page().blocks[0]!.kind).toBe("table");
     const selected = await activateAll(fakeApi({ field: fieldOf("a;b\n1;2"), caret: { blockId: page.blocks[1]!.id } }), csvTools);
-    await selected.run("csv-tools.csv-to-table");
+    await selected.run("csv.csv-to-table");
     expect(selected.document.page().blocks.at(-1)!.kind).toBe("table");
     const blank = await activateAll(fakeApi({ field: fieldOf("   ") }), csvTools);
-    await blank.run("csv-tools.csv-to-table");
+    await blank.run("csv.csv-to-table");
     expect(blank.toasts.pop()?.message).toContain("Select CSV");
     const grid = table(0, 0);
     grid.rows = [tableRow(["h1", "h2"]), tableRow(["a", "b"])];
@@ -141,12 +141,12 @@ describe("older plugins", () => {
     const t = await activateAll(fakeApi({ doc: tabled.doc, caret: { blockId: grid.id }, answers: ["people", null] }), csvTools);
     for (const id of ["table-to-csv", "table-to-tsv", "table-to-markdown", "table-to-sql", "table-to-sql"]) {
       t.caretState.blockId = grid.id; // the caret stays in the table, as it does in the app
-      await t.run(`csv-tools.${id}`);
+      await t.run(`csv.${id}`);
     }
     expect(t.document.page().blocks.map((block) => block.kind)).toEqual(["table", "code", "code", "code", "code"]);
     expect(t.clipboard).toContain("INSERT INTO people");
     const none = await activateAll(fakeApi(), csvTools);
-    await none.run("csv-tools.table-to-csv");
+    await none.run("csv.table-to-csv");
     expect(none.edits).toBe(0);
   });
 

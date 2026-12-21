@@ -75,6 +75,10 @@ import { fromHtml, normalizeDoc } from "../shared/serialize";
 import { snapshot, thaw } from "../shared/snapshot";
 import { toast } from "./dom";
 import { docxRasters } from "./raster";
+import { docForScope, fileStem, openingType, openRefusal, renderWith, savesBack, extensionsParam, writingType, type FileType, type WriteScope } from "./filetypes";
+import { readViewFile } from "../shared/filereaders";
+import type { ExportPreset } from "../shared/exportpresets";
+import type { JsonValue as FileJson } from "../shared/types";
 
 /**
  * The open document lives here, in the view.
@@ -234,6 +238,10 @@ export interface Session {
   revision: number;
   /** Names this note's draft in ~/Noter/drafts (see `drafts.ts`). */
   draftKey: string;
+  /** What the file it was opened from was like (a CSV's delimiter), for its file type's save back (filetypes.ts). */
+  fileMeta: Record<string, FileJson>;
+  /** The save back to its file was agreed to (asked once per note, filetypes.ts `saveBackNote`). */
+  saveBackAgreed?: boolean;
 }
 
 export interface UIState {
@@ -258,6 +266,7 @@ function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "no
     doc,
     path,
     format,
+    fileMeta: {},
     dirty: false,
     original: JSON.stringify(doc),
     pageId: doc.pages[0]!.id,
@@ -1694,13 +1703,35 @@ async function fileBase64(item: File): Promise<string> {
 /** Files the Bun process reads into a new note (bun/importfile.ts): the window's drop handler asks. */
 export const DOCUMENT_FILE = /\.(docx|doc|rtf|pdf|csv|xlsx|xlsm)$/i;
 
-function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter"): Session {
+/**
+ * A note made from a file: its file type (filetypes.ts) tidies it and,
+ * where it writes the format back, the note keeps the file as its own.
+ */
+function adoptOpened(opened: { doc: NoterDoc; path: string | null; format?: SaveFormat; source?: string; meta?: Record<string, FileJson> }, name?: string): Session {
+  const from = opened.source ?? name ?? null;
+  const type = !opened.path && opened.format !== "mspdi" && from ? openingType(from) : null;
+  if (!type) return adopt(opened.doc, opened.path, opened.format ?? "noter");
+  const info = { name: (from ?? "").split(/[\\/]/).pop() ?? "", path: opened.source ?? null, meta: { ...(opened.meta ?? {}) } };
+  if (type.afterOpen) {
+    try {
+      type.afterOpen(opened.doc, info);
+    } catch (error) {
+      console.error(`file type ${type.id}: afterOpen failed`, error);
+      toast(`${type.pluginName}: ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  }
+  const back = info.path !== null && savesBack(type, info);
+  return adopt(opened.doc, back ? info.path : null, back ? type.id : opened.format ?? "noter", info.meta);
+}
+
+function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter", meta: Record<string, FileJson> = {}): Session {
   runHook("after-open", () => docHooks.afterOpen(doc, { path, format }));
   if (path) {
     const already = sessions.find((session) => session.path === path);
     if (already) {
       already.doc = doc;
       already.format = format;
+      already.fileMeta = meta;
       already.original = JSON.stringify(doc);
       already.dirty = false;
       already.past.length = 0;
@@ -1717,6 +1748,8 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter")
     current.original = JSON.stringify(doc);
     current.path = path;
     current.format = format;
+    current.fileMeta = meta;
+    current.saveBackAgreed = false;
     current.dirty = false;
     current.pageId = doc.pages[0]!.id;
     current.blockId = null;
@@ -1732,6 +1765,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter")
   }
 
   const session = newSession(doc, path, format);
+  session.fileMeta = meta;
   sessions.splice(sessions.indexOf(current) + 1, 0, session);
   bringToFront(session.id);
   settleOpened();
@@ -1964,18 +1998,34 @@ export const file = {
     // Several files at once when the dialog is doing the choosing; a
     // named path — the recent list, a drop — opens just that one.
     if (path) {
-      const result = await rpc.openFile({ path });
+      // A Word, PDF or CSV file whose plugin is off: say which plugin opens it.
+      const refused = openRefusal(path);
+      if (refused) {
+        toast(refused, "error");
+        return;
+      }
+      const result = await rpc.openFile({ path, ...extensionsParam() });
       if (result.doc) {
-        adopt(result.doc, result.path, result.format);
+        adoptOpened({ ...result, doc: result.doc });
         toast(result.message, "ok");
       } else if (result.message) {
         toast(result.message, "error");
       }
       return;
     }
-    const result = await rpc.openFiles({});
-    for (const opened of result.opened) adopt(opened.doc, opened.path, opened.format);
-    if (result.message) toast(result.message, result.opened.length ? "ok" : "error");
+    const result = await rpc.openFiles({ ...extensionsParam() });
+    const refusals: string[] = [];
+    let opened = 0;
+    for (const entry of result.opened) {
+      const refused = entry.source ? openRefusal(entry.source) : null;
+      if (refused) refusals.push(refused);
+      else {
+        adoptOpened(entry);
+        opened += 1;
+      }
+    }
+    if (refusals.length) toast(refusals.join(" "), "error");
+    else if (result.message) toast(result.message, opened ? "ok" : "error");
   },
 
   /** Reads a plain HTML file — one Noter did not write — as a note. */
@@ -2032,11 +2082,23 @@ export const file = {
    * or a plan when a sheet is a task list.
    */
   async dropDocument(item: File): Promise<void> {
+    const refused = openRefusal(item.name);
+    if (refused) {
+      toast(refused, "error");
+      return;
+    }
     toast(`Reading ${item.name}\u2026`, "info");
     try {
+      // A file type a plugin reads in the view: read right here.
+      const type = openingType(item.name);
+      if (type && typeof type.open === "function") {
+        adoptOpened({ doc: readViewFile(item.name, null, new Uint8Array(await item.arrayBuffer())), path: null }, item.name);
+        toast(`Opened ${item.name}. Save it to keep it.`, "ok");
+        return;
+      }
       const result = await rpc.openDocument({ bytes: await fileBase64(item), name: item.name });
       if (result.doc) {
-        adopt(result.doc, null, result.format ?? "noter");
+        adoptOpened({ ...result, doc: result.doc, path: null }, item.name);
         toast(result.message, "ok");
       } else {
         toast(result.message || `Could not read ${item.name}`, "error");
@@ -2048,9 +2110,13 @@ export const file = {
 
   /** Returns true when the note ended up on disk. */
   async save(): Promise<boolean> {
-    if (state.path && activeNote().format === "mspdi") warnPlanOnly();
+    const writer = state.path ? writingType(activeNote().format) : null;
+    if (writer && !(await agreeToSaveBack(activeNote(), writer))) return false;
+    if (state.path && activeNote().format === "mspdi" && !writer) warnPlanOnly();
     if (state.path) runHook("before-save", () => docHooks.beforeSave(activeNote()));
-    const result = await rpc.saveFile({ doc: forSaving(), path: state.path, format: activeNote().format });
+    const doc = forSaving();
+    const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: state.path, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
+    const result = await rpc.saveFile({ doc, path: state.path, format: activeNote().format, ...(rendered ? { rendered } : {}) });
     if (result.needsSaveAs) return saveAsPrompt();
     if (result.cancelled) {
       if (result.message) toast(result.message, "error");
@@ -2070,14 +2136,18 @@ export const file = {
   },
 
   async saveAs(directory?: string, filename?: string, format: SaveFormat = activeNote().format): Promise<boolean> {
-    if (format === "mspdi") warnPlanOnly();
+    const writer = writingType(format);
+    if (format === "mspdi" && !writer) warnPlanOnly();
     runHook("before-save", () => docHooks.beforeSave(activeNote()));
-    const result = await rpc.saveFileAs({ doc: forSaving(), directory, filename, format });
+    const doc = forSaving();
+    const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
+    const result = await rpc.saveFileAs({ doc, directory, filename, format, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}) });
     if (result.cancelled) {
       if (result.message) toast(result.message, "error");
       return false;
     }
     activeNote().format = format;
+    if (writer) activeNote().saveBackAgreed = true; // chosen just now, in the Save as panel
     state.path = result.path;
     state.dirty = false;
     activeNote().original = JSON.stringify(state.doc);
@@ -2174,6 +2244,48 @@ export const file = {
 };
 
 /**
+ * Writes the note (or a page of it, or the selected blocks) as a file
+ * type's format, beside it: `exportRendered` in the folder and under the
+ * name given. The type renders; the back end writes.
+ */
+export async function exportWithType(
+  type: FileType,
+  options: { directory?: string; filename?: string; scope?: WriteScope; pageId?: string | null; blockIds?: string[]; withChildren?: boolean; preset?: ExportPreset; doc?: NoterDoc } = {},
+): Promise<boolean> {
+  const scope = options.scope ?? "note";
+  const whole = forSaving();
+  // A part already cut out (a branch of the explorer), or the note cut to the scope.
+  const doc = options.doc ?? docForScope(whole, scope, { pageId: options.pageId ?? state.pageId, blockIds: options.blockIds, withChildren: options.withChildren });
+  if (type.id === "pdf") toast("Rendering the PDF\u2026", "info");
+  const rendered = await renderWith(type, doc, { reason: "export", path: null, meta: activeNote().fileMeta, scope, whole, ...(options.preset ? { preset: options.preset } : {}) });
+  const result = await rpc.exportRendered({ rendered, extension: type.extensions[0]!, filename: options.filename || fileStem(doc.title), ...(options.directory ? { directory: options.directory } : {}) });
+  toast(result.message || "Export cancelled", result.cancelled ? (result.message ? "error" : "info") : "ok");
+  return !result.cancelled;
+}
+
+/**
+ * Before the first save back to a file Noter did not write (a .docx):
+ * the type's note on what the format does not keep, and a choice. The
+ * shell installs the dialog; without one (tests) it goes ahead.
+ */
+let saveBackConfirm: (type: FileType, path: string) => Promise<"save" | "note" | "cancel"> = async () => "save";
+
+export function setSaveBackConfirm(confirm: typeof saveBackConfirm): void {
+  saveBackConfirm = confirm;
+}
+
+async function agreeToSaveBack(note: Session, type: FileType): Promise<boolean> {
+  if (note.saveBackAgreed || !type.saveBackNote || !note.path) return true;
+  const choice = await saveBackConfirm(type, note.path);
+  if (choice === "save") {
+    note.saveBackAgreed = true;
+    return true;
+  }
+  if (choice === "note") void saveAsPrompt();
+  return false;
+}
+
+/**
  * MS Project XML holds one plan and nothing else, so a note with more in
  * it says so — once per note, not at every Ctrl S.
  */
@@ -2244,7 +2356,7 @@ export function allNotes(): readonly Session[] {
  * opens in a tab, still marked unsaved, still pointing at its file.
  */
 export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFormat, key: string, original: string | null): void {
-  const note = adopt(doc, path, format);
+  const note = adopt(doc, path, restoredFormat(path, format));
   note.draftKey = key;
   // What Discard changes goes back to: the file as it is on disk, when known.
   if (original !== null) note.original = original;
@@ -2257,8 +2369,17 @@ export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFor
  * Opens a note from the last session in a tab of its own, quietly (no
  * toast per tab; `session.ts` sums it up). Returns its tab.
  */
-export function reopenNote(doc: NoterDoc, path: string | null, format: SaveFormat): Session {
+export function reopenNote(doc: NoterDoc, path: string | null, format: SaveFormat, source?: string, meta?: Record<string, FileJson>): Session {
+  // A Word or CSV file kept as its own file: its file type opens it again (filetypes.ts).
+  if (source && !path) return adoptOpened({ doc, path, format, source, ...(meta ? { meta } : {}) });
   return adopt(doc, path, format);
+}
+
+/** The format a note restored with a file of its own saves in: a plugin's, when the file is one it writes back. */
+function restoredFormat(path: string | null, format: SaveFormat): SaveFormat {
+  if (!path || format !== "noter" || /\.noter(\.html)?$|\.html?$/i.test(path)) return format;
+  const type = openingType(path);
+  return type && writingType(type.id) && type.saveBack ? type.id : format;
 }
 
 let workspaceOpener: ((path: string) => Promise<unknown>) | null = null;

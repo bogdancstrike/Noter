@@ -12,6 +12,7 @@ import "./scenarios/uiaudit";
 import "./scenarios/platform";
 import "./scenarios/rows-features";
 import "./scenarios/pluginpoints";
+import "./scenarios/fileformats";
 import "./scenarios/rows-explorer";
 import "./scenarios/open-notes";
 import "./scenarios/rows-editor";
