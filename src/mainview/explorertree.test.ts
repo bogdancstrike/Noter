@@ -1,7 +1,7 @@
 /** explorertree.ts: the list of the explorer's rows, read without drawing it. */
 import { beforeEach, expect, test } from "bun:test";
 import type { ItemRef } from "../shared/itemref";
-import { pickRange, RowList, showRows, type ExplorerRow } from "./explorertree";
+import { filtering, passesFilter, pickRange, RowList, setExplorerFilter, showRows, type ExplorerRow } from "./explorertree";
 import { clearSelection, select, selection, setSelectionAnchor } from "./selection";
 
 const file = (path: string): ItemRef => ({ kind: "note", note: { path, noteId: "" } });
@@ -65,4 +65,15 @@ test("pickRange adds the run from the anchor to what is picked, and says when th
   expect(pickRange(row.p2!, "pages")).toBe(false);
   expect(pickRange(row.p2!, "pages", page("p1"))).toBe(true);
   expect(selection()).toHaveLength(4);
+});
+
+test("the filter takes a name with every word in it, in any order and case; blanks alone filter nothing", () => {
+  setExplorerFilter("  ");
+  expect(filtering()).toBe(false);
+  expect(passesFilter("Anything")).toBe(true);
+  setExplorerFilter(" plan  road ");
+  expect(filtering()).toBe(true);
+  expect(passesFilter("Road map PLAN")).toBe(true);
+  expect(passesFilter("Road map")).toBe(false);
+  setExplorerFilter("");
 });

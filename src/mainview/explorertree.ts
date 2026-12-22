@@ -3,7 +3,7 @@
  * files, pages and headings alike. Drawing makes it (vaultview.ts, and
  * sidebar.ts for the pages); the keys, the Shift range, the roving tab
  * stop and the drags read it, so nothing works the tree out again from
- * the HTML.
+ * the HTML. The filter that decides which rows there are is here too.
  *
  * A list belongs to one drawing: `RowList.add` is called for each row in
  * the order drawn, and `showRows` makes the list the current one once the
@@ -96,6 +96,35 @@ export class RowList {
     return kin.slice(Math.min(start, end), Math.max(start, end) + 1);
   }
 }
+
+/* ------------------------------------------------------------------ *
+ * The filter: one box for files and pages (vaultview.ts draws it)
+ * ------------------------------------------------------------------ */
+
+let filter = "";
+
+export function explorerFilter(): string {
+  return filter;
+}
+
+export function setExplorerFilter(text: string): void {
+  filter = text;
+}
+
+/** Whether the filter narrows anything (blanks alone do not). */
+export function filtering(): boolean {
+  return !!filter.trim();
+}
+
+/** Whether a name passes the filter: every word of it, in any order and case. */
+export function passesFilter(name: string): boolean {
+  const text = name.toLowerCase();
+  return filter.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}
+
+/* ------------------------------------------------------------------ *
+ * The rows
+ * ------------------------------------------------------------------ */
 
 let shown = new RowList();
 

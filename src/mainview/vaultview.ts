@@ -51,11 +51,11 @@ import type { ItemRef } from "../shared/itemref";
 import { templateById } from "../shared/notetemplates";
 import { h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from "./state";
-import { addMenuEntries, focusNewPage, foldPage, newPlaceLabel, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, quickNew, selectAllPages, setPageFilter, TOP_LEVEL } from "./sidebar";
+import { addMenuEntries, focusNewPage, foldPage, newPlaceLabel, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, quickNew, selectAllPages, TOP_LEVEL } from "./sidebar";
 import { clearCut, cutFiles, filesCut, isCutFile, pagesCut, pasteFiles, pastePages } from "./explorercut";
 import { vaultBaseName, vaultDropRefusal, vaultLandsBefore, vaultMovers, vaultParent, vaultPasteFolder, vaultTops } from "../shared/treemoves";
 import { childAt, hideGhosts, showGhosts, type Ghost } from "./dropghost";
-import { explorerRows, pickRange, RowList, showRows, type ExplorerRow } from "./explorertree";
+import { explorerFilter, explorerRows, filtering, passesFilter, pickRange, RowList, setExplorerFilter, showRows, type ExplorerRow } from "./explorertree";
 import { treeMove } from "./keynav";
 import { markContextRow, openRowMenu } from "./rowmenu";
 import { clearSelection, isSelected, select, selection, selectModeOn, setSelectionAnchor } from "./selection";
@@ -89,8 +89,6 @@ const opening = new Set<string>();
 /** For unique label ids (rows are named by their label: `aria-labelledby`). */
 let labelCount = 0;
 const hosts = new Set<HTMLElement>();
-/** The explorer's filter: narrows files and the open note's pages. */
-let filter = "";
 /** Whether the explorer's "Open notes" group is folded (remembered across starts). */
 const OPEN_FOLDED_KEY = "noter.explorer.openNotesFolded";
 let openNotesFolded = (() => {
@@ -290,19 +288,12 @@ function openFoldersFor(path: string | null): void {
   saveOpen();
 }
 
-/** Whether a name passes the filter (every word, any case). */
-function nameMatches(name: string): boolean {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = name.toLowerCase();
-  return words.every((word) => text.includes(word));
-}
-
 /** Whether a node, or anything inside it, passes the filter (the open note also by its pages). */
 function nodeMatches(node: VaultNode): boolean {
-  if (!filter.trim()) return true;
-  if (node.kind === "folder") return nameMatches(node.name) || (node.children ?? []).some(nodeMatches);
+  if (!filtering()) return true;
+  if (node.kind === "folder") return passesFilter(node.name) || (node.children ?? []).some(nodeMatches);
   if (state.path === node.path && pagesMatchFilter()) return true;
-  return nameMatches(shownName(node));
+  return passesFilter(shownName(node));
 }
 
 function render(host: HTMLElement): void {
@@ -327,7 +318,7 @@ function render(host: HTMLElement): void {
   const filterFocus = document.activeElement?.classList.contains("explorer__filter") ?? false;
   // Its selection too (Ctrl A, Shift arrows): a repaint between selecting and typing must not drop it.
   const oldFilter = filterFocus ? (document.activeElement as HTMLInputElement) : null;
-  const filterRange = oldFilter ? { start: oldFilter.selectionStart ?? filter.length, end: oldFilter.selectionEnd ?? filter.length, dir: oldFilter.selectionDirection ?? "none" } : null;
+  const filterRange = oldFilter ? { start: oldFilter.selectionStart ?? explorerFilter().length, end: oldFilter.selectionEnd ?? explorerFilter().length, dir: oldFilter.selectionDirection ?? "none" } : null;
   // The head stays in the page while the rest is redrawn: a repaint that
   // lands between a button's mousedown and its mouseup (a blur's write, the
   // outline catching up after typing) would otherwise swap the button for a
@@ -341,7 +332,6 @@ function render(host: HTMLElement): void {
   host.classList.add("vault", "explorer");
   openFoldersFor(state.path);
   pruneGone();
-  setPageFilter(filter);
   // Right-click: a row's own menu (or the selection's, on a picked row), or the vault root's anywhere else.
   host.oncontextmenu = (event: MouseEvent) => {
     const target = event.target as HTMLElement;
@@ -356,21 +346,21 @@ function render(host: HTMLElement): void {
 
   const filterInput = h("input.side__filter.explorer__filter", {
     type: "search",
-    value: filter,
+    value: explorerFilter(),
     placeholder: "Filter notes and pages",
     "aria-label": "Filter notes and pages",
   }) as HTMLInputElement;
   filterInput.addEventListener("input", () => {
-    filter = filterInput.value;
+    setExplorerFilter(filterInput.value);
     paint("sidebar");
   });
   filterInput.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       host.querySelector<HTMLElement>('.vault__tree [role="treeitem"]')?.focus();
-    } else if (event.key === "Escape" && filter) {
+    } else if (event.key === "Escape" && explorerFilter()) {
       event.stopPropagation();
-      filter = "";
+      setExplorerFilter("");
       paint("sidebar");
     }
   });
@@ -427,11 +417,11 @@ function render(host: HTMLElement): void {
   const rows = new RowList();
 
   // Open notes that are not in the vault come first, each expandable like a vault note.
-  const openList = openNotesList().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
+  const openList = openNotesList().filter((note) => !filtering() || passesFilter(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
   if (openList.length) {
     // A heading that folds the group (remembered), and the group in its own
     // scroll area: with many notes open the vault's folders stay in view.
-    const shut = openNotesFolded && !filter.trim();
+    const shut = openNotesFolded && !filtering();
     tree.append(
       h(
         "button.explorer__group.explorer__group--fold",
@@ -478,7 +468,7 @@ function render(host: HTMLElement): void {
     takeDrops(tree, listing.root);
     const shown = listing.tree.filter(nodeMatches);
     for (const node of shown) addRow(tree, rows, node, 1);
-    if (!shown.length && filter.trim()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
+    if (!shown.length && filtering()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
     if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
   add(tree);
@@ -818,8 +808,7 @@ function addSessionRow(tree: HTMLElement, rows: RowList, note: Session, inVault 
 
 function addRow(tree: HTMLElement, rows: RowList, node: VaultNode, level: number): void {
   const isFolder = node.kind === "folder";
-  const filtering = !!filter.trim();
-  const expanded = isFolder && (open.has(node.path) || filtering);
+  const expanded = isFolder && (open.has(node.path) || filtering());
   const current = !isFolder && state.path === node.path;
   const session = isFolder ? undefined : allNotes().find((note) => note.path === node.path);
   const ref = fileRef(node.path, isFolder);

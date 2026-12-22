@@ -66,7 +66,7 @@ import { cutPages, isCutPage, pagesCut, pastePages } from "./explorercut";
 import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
-import { explorerRows, pickRange, type RowList } from "./explorertree";
+import { explorerRows, filtering, passesFilter, pickRange, type RowList } from "./explorertree";
 import { openRowMenu } from "./rowmenu";
 import { activeNote, allNotes, clipboard, collapsedPages, noteLabel, pages, paint, rpc, state } from "./state";
 import { pagesFor, templateGallery } from "./templategallery";
@@ -830,16 +830,12 @@ function directoryKindDialog(page: DocPage): void {
  * Painting
  * ------------------------------------------------------------------ */
 
-let filter = "";
-
 /** Pages matching the filter, with every ancestor kept for context. */
 function filtered(list: DocPage[]): DocPage[] {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return visiblePages(list, collapsedPages());
+  if (!filtering()) return visiblePages(list, collapsedPages());
   const keep = new Set<string>();
   for (const page of list) {
-    const text = `${page.title} ${page.folderKind}`.toLowerCase();
-    if (words.every((word) => text.includes(word))) {
+    if (passesFilter(`${page.title} ${page.folderKind}`)) {
       keep.add(page.id);
       for (const above of ancestors(list, page.id)) keep.add(above.id);
     }
@@ -1042,14 +1038,9 @@ export function setOutlineShown(shown: boolean): void {
 /** The directories (and pages) the open page sits inside, root first: marked as its path. */
 let openPath = new Set<string>();
 
-/** The explorer's filter, which narrows the pages too (vaultview.ts owns the box). */
-export function setPageFilter(text: string): void {
-  filter = text;
-}
-
 /** Whether the filter leaves any page of the note in front. */
 export function pagesMatchFilter(): boolean {
-  return !filter.trim() || filtered(state.doc.pages).length > 0;
+  return !filtering() || filtered(state.doc.pages).length > 0;
 }
 
 /**
@@ -1106,12 +1097,12 @@ export function pageTree(baseLevel: number, rows: RowList): HTMLElement {
   for (const page of shown) {
     const index = list.indexOf(page);
     tree.appendChild(treeRow(page, index, list, baseLevel, rows));
-    if (page.id === state.pageId && !filter && outlineShown()) {
+    if (page.id === state.pageId && !filtering() && outlineShown()) {
       const outline = outlineOf(page, baseLevel, rows);
       if (outline) tree.appendChild(outline);
     }
   }
-  if (!shown.length) tree.appendChild(h("div.side__empty", { text: filter ? "No page matches the filter." : "No pages." }));
+  if (!shown.length) tree.appendChild(h("div.side__empty", { text: filtering() ? "No page matches the filter." : "No pages." }));
   // Right-click on the empty part of the tree: what can be added.
   tree.addEventListener("contextmenu", (event) => {
     if ((event.target as HTMLElement).closest(".tree__row, .outline")) return;
