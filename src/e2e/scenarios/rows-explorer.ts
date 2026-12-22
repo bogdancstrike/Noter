@@ -470,6 +470,17 @@ export function pointIn(row: HTMLElement, at: number): [number, number] {
   return [Math.round(box.left + Math.min(80, box.width / 3)), Math.round(box.top + box.height * at)];
 }
 
+/** Two such points for one drag, both in sight: scrolling to one moves the other, so they are measured after. */
+export function pointsIn(from: HTMLElement, fromAt: number, to: HTMLElement, toAt: number): [[number, number], [number, number]] {
+  pointIn(to, toAt);
+  pointIn(from, fromAt);
+  const at = (row: HTMLElement, y: number): [number, number] => {
+    const box = row.getBoundingClientRect();
+    return [Math.round(box.left + Math.min(80, box.width / 3)), Math.round(box.top + box.height * y)];
+  };
+  return [at(from, fromAt), at(to, toAt)];
+}
+
 scenario("Row 46: dragging a page puts it before, after or inside another, with its sub-pages", async (t) => {
   await freshNote(t);
   await newPage(t, "R46 A");
@@ -483,14 +494,14 @@ scenario("Row 46: dragging a page puts it before, after or inside another, with 
   t.equal(titles(), ["Page 1", "R46 A", "R46 B", "R46 C", "R46 Dir", "R46 Kid"], "the pages to start with");
 
   // The top part of a row: before it.
-  await t.drag(pointIn(pageRow("R46 C")()!, 0.5), pointIn(pageRow("R46 A")()!, 0.1));
+  await t.drag(...pointsIn(pageRow("R46 C")()!, 0.5, pageRow("R46 A")()!, 0.1));
   await t.waitFor(() => titles().indexOf("R46 C") === titles().indexOf("R46 A") - 1 || null, 3000, `C before A (${titles().join(", ")})`);
   t.equal(levelOf(pageRow("R46 C")()), top, "at A's level");
   // The bottom part: after it.
-  await t.drag(pointIn(pageRow("R46 A")()!, 0.5), pointIn(pageRow("R46 B")()!, 0.9));
+  await t.drag(...pointsIn(pageRow("R46 A")()!, 0.5, pageRow("R46 B")()!, 0.9));
   await t.waitFor(() => titles().indexOf("R46 A") === titles().indexOf("R46 B") + 1 || null, 3000, `A after B (${titles().join(", ")})`);
   // The middle: inside it, and a directory takes its pages along.
-  await t.drag(pointIn(pageRow("R46 Dir")()!, 0.5), pointIn(pageRow("R46 B")()!, 0.5));
+  await t.drag(...pointsIn(pageRow("R46 Dir")()!, 0.5, pageRow("R46 B")()!, 0.5));
   await t.waitFor(() => levelOf(pageRow("R46 Dir")()) === top + 1 || null, 3000, `the directory inside B (${pageOrder().join(", ")})`);
   t.equal(levelOf(pageRow("R46 Kid")()), top + 2, "its page came along, one level deeper");
   t.equal(titles().slice(titles().indexOf("R46 B"), titles().indexOf("R46 B") + 3), ["R46 B", "R46 Dir", "R46 Kid"], "right under B");
@@ -965,8 +976,21 @@ scenario("Row 77: Select mode: tick boxes on pages and files, a bar with Graph, 
  * ------------------------------------------------------------------ */
 
 /** Drags with the button held `hold` ms at the end, noting every state `sample` reads meanwhile (in order, no repeats). */
+/** What the last watched drag met. */
+export let lastDrag = "";
+
 export async function watchDrag(t: T, from: [number, number], to: [number, number], hold: number, sample: () => string): Promise<string[]> {
   const seen: string[] = [];
+  // What the drag met, for the log of one that went wrong.
+  const met: string[] = [];
+  const note = (event: Event) => {
+    const { clientX, clientY } = event as DragEvent;
+    const el = event.target as Element | null;
+    const at = `${event.type} ${el?.closest?.("[role=treeitem], .explorer__group")?.textContent?.trim().slice(0, 14) ?? el?.nodeName}`;
+    if (!met.at(-1)?.startsWith(at)) met.push(`${at} @${clientX},${clientY}`);
+  };
+  const kinds = ["pointerdown", "dragstart", "dragover", "drop", "dragend"];
+  for (const kind of kinds) window.addEventListener(kind, note, true);
   let done = false;
   const drag = t.drag(from, to, { hold }).finally(() => {
     done = true;
@@ -978,6 +1002,8 @@ export async function watchDrag(t: T, from: [number, number], to: [number, numbe
   }
   await drag;
   await sleep(300);
+  for (const kind of kinds) window.removeEventListener(kind, note, true);
+  lastDrag = `${from} -> ${to}: ${met.join("; ")}`;
   return seen;
 }
 
@@ -996,7 +1022,7 @@ scenario("Row 73: while dragging a page a marker shows where it lands: a line at
 
   // Into: an outline round the row, "Into “…”"; the dragged row fades meanwhile.
   let faded = "";
-  const seenInto = await watchDrag(t, pointIn(pageRow("R73 X")()!, 0.5), pointIn(pageRow("R73 Y")()!, 0.5), 500, () => {
+  const seenInto = await watchDrag(t, ...pointsIn(pageRow("R73 X")()!, 0.5, pageRow("R73 Y")()!, 0.5), 500, () => {
     const row = document.querySelector<HTMLElement>(".tree__row.is-dragged");
     if (row) faded ||= getComputedStyle(row).opacity;
     return markerState();
@@ -1007,10 +1033,10 @@ scenario("Row 73: while dragging a page a marker shows where it lands: a line at
   t.equal(levelOf(pageRow("R73 X")()), levelOf(pageRow("R73 Y")()) + 1, "dropped into R73 Y");
 
   // Before: a line at the row's depth — deeper for a deeper row.
-  const seenTop = await watchDrag(t, pointIn(pageRow("R73 X")()!, 0.5), pointIn(pageRow("R73 Dir")()!, 0.08), 400, markerState);
+  const seenTop = await watchDrag(t, ...pointsIn(pageRow("R73 X")()!, 0.5, pageRow("R73 Dir")()!, 0.08), 400, markerState);
   const lineTop = seenTop.filter((entry) => /tree-drop--line\|Before “R73 Dir”/.test(entry)).pop();
   t.expect(lineTop, `a line saying Before “R73 Dir”: ${seenTop.join(" ; ")}`);
-  const seenKid = await watchDrag(t, pointIn(pageRow("R73 X")()!, 0.5), pointIn(pageRow("R73 Kid")()!, 0.92), 400, markerState);
+  const seenKid = await watchDrag(t, ...pointsIn(pageRow("R73 X")()!, 0.5, pageRow("R73 Kid")()!, 0.92), 400, markerState);
   const lineKid = seenKid.filter((entry) => /tree-drop--line\|After “R73 Kid”/.test(entry)).pop();
   t.expect(lineKid, `a line saying After “R73 Kid”: ${seenKid.join(" ; ")}`);
   const leftOf = (entry: string) => Number(entry.split("|")[2]!.replace("px", ""));
@@ -1019,7 +1045,7 @@ scenario("Row 73: while dragging a page a marker shows where it lands: a line at
 
   // Where it can't go (a directory into its own page): red, "Can't go here", and the drop changes nothing.
   const before = pageOrder();
-  const seenNo = await watchDrag(t, pointIn(pageRow("R73 Dir")()!, 0.5), pointIn(pageRow("R73 Kid")()!, 0.5), 400, markerState);
+  const seenNo = await watchDrag(t, ...pointsIn(pageRow("R73 Dir")()!, 0.5, pageRow("R73 Kid")()!, 0.5), 400, markerState);
   t.expect(seenNo.some((entry) => /tree-drop--no\|Can't go here/.test(entry)), `red "Can't go here": ${seenNo.join(" ; ")}`);
   t.equal(pageOrder(), before, "nothing moved");
   t.expect(getComputedStyle(document.body).cursor !== "progress", "the app is not left busy");
@@ -1027,7 +1053,7 @@ scenario("Row 73: while dragging a page a marker shows where it lands: a line at
   // A folded directory opens while a page is held over it, and the page drops inside.
   await t.click(pageRow("R73 Dir")()!.querySelector<HTMLElement>(".tree__caret")!);
   await t.waitFor(() => !pageRow("R73 Kid")() || null, 2000, "R73 Dir folded");
-  const seenOpen = await watchDrag(t, pointIn(pageRow("R73 Y")()!, 0.5), pointIn(pageRow("R73 Dir")()!, 0.5), 1400, () => `${pageRow("R73 Dir")()?.getAttribute("aria-expanded")}|${markerState()}`);
+  const seenOpen = await watchDrag(t, ...pointsIn(pageRow("R73 Y")()!, 0.5, pageRow("R73 Dir")()!, 0.5), 1400, () => `${pageRow("R73 Dir")()?.getAttribute("aria-expanded")}|${markerState()}`);
   t.expect(seenOpen.some((entry) => entry.startsWith("false|") && /Into “R73 Dir”/.test(entry)), `held over the folded directory: ${seenOpen.join(" ; ")}`);
   t.expect(seenOpen.some((entry) => entry.startsWith("true|")), `it opened while held: ${seenOpen.join(" ; ")}`);
   t.equal(levelOf(pageRow("R73 Y")()), levelOf(pageRow("R73 Dir")()) + 1, "dropped inside the directory");

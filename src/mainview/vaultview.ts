@@ -220,8 +220,16 @@ export function shownVaultFolders(limit: number): string[] | null {
 /** Forces a fresh listing, e.g. after saving a note into the vault. */
 export function refreshVault(): Promise<void> {
   fetchedAt = 0;
-  return refresh();
+  if (!fetching) return refresh();
+  // One on its way was asked for before what just changed: one more after it, for all who ask meanwhile.
+  again ??= fetching.then(() => {
+    again = null;
+    return refresh();
+  });
+  return again;
 }
+
+let again: Promise<void> | null = null;
 
 /* ------------------------------------------------------------------ *
  * Drawing

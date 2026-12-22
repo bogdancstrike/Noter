@@ -6,7 +6,7 @@
  * arrow only folds it, and a drop does not make the rows jump.
  */
 import { scenario, sleep, type T } from "../harness";
-import { freshNote, newPage, pageOrder, pageRow, pointIn, until, vaultFolder, vaultRoot, vaultRow, watchDrag } from "./rows-explorer";
+import { freshNote, newPage, pageOrder, pageRow, pointIn, pointsIn, until, vaultFolder, vaultRoot, vaultRow, watchDrag } from "./rows-explorer";
 
 const sidebar = () => document.querySelector<HTMLElement>("#sidebar .explorer")!;
 /** What scrolls: the explorer or the first box round it that does. */
@@ -89,7 +89,7 @@ scenario("Row 168: a drag begins although the explorer is drawn again just after
   await redrawnUnderPresses(async () => {
     for (let i = 0; i < 4; i++) {
       const [to, y] = i % 2 ? ["R168 Two", 0.95] as const : ["R168 One", 0.1] as const;
-      const seen = await watchDrag(t, pointIn(pageRow("R168 Three")()!, 0.5), pointIn(pageRow(to)()!, y), 500, () => document.querySelector("#sidebar .tree__row.is-dragged .tree__title")?.textContent?.trim() ?? "");
+      const seen = await watchDrag(t, ...pointsIn(pageRow("R168 Three")()!, 0.5, pageRow(to)()!, y), 500, () => document.querySelector("#sidebar .tree__row.is-dragged .tree__title")?.textContent?.trim() ?? "");
       if (seen.includes("R168 Three")) begun += 1;
     }
   });
@@ -119,6 +119,9 @@ scenario("Row 168: the explorer stays scrolled where it is when it is drawn agai
   await t.click(pointIn(row, 0.5));
   await sleep(900);
   t.expect(Math.abs(vaultRow("R168 file 22")()!.getBoundingClientRect().top - y) <= 60, `the clicked row stays about where it was: ${y} -> ${vaultRow("R168 file 22")()!.getBoundingClientRect().top}`);
+  // Shut again: open, it keeps later scenarios' rows a screen apart.
+  await t.click(vaultRow("R168 many")()!);
+  await t.waitFor(() => !vaultRow("R168 file 20")() || null, 3000, "the folder shut");
 });
 
 scenario("Row 168: a quick double-click on a folder's arrow folds and unfolds it, and renames nothing", async (t) => {
@@ -152,7 +155,7 @@ scenario("Row 168: a file dropped in a folder goes straight there: the rows do n
     if (on) requestAnimationFrame(look);
   };
   look();
-  await t.drag(pointIn(vaultRow("R168 moved")()!, 0.5), pointIn(vaultRow("R168 Into")()!, 0.5), { hold: 300 });
+  await t.drag(...pointsIn(vaultRow("R168 moved")()!, 0.5, vaultRow("R168 Into")()!, 0.5), { hold: 300 });
   await until(t, async () => (await t.file("~/Noter/R168 Into/R168 moved.md")).exists, 6000, "moved on disk");
   await sleep(800);
   on = false;

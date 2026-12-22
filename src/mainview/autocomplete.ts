@@ -70,10 +70,11 @@ let listCount = 0;
 let autoSpace: { field: HTMLElement; node: Text; offset: number } | null = null;
 
 // The list is placed once, at the caret: scrolling the sheet under it closes it.
+// (Not the explorer's own list, which scrolls by itself when it is drawn again.)
 document.addEventListener(
   "scroll",
   (event) => {
-    if (open && !open.pop.contains(event.target as Node)) close();
+    if (open && (event.target as Node).contains(open.field)) close();
   },
   true,
 );

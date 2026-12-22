@@ -206,9 +206,9 @@ scenario("Row 27: Ctrl Shift P lists every command, matches initials, runs one, 
   await freshParagraph(t);
   const input = await openPalette(t);
   t.expect(paletteRows().length >= 8, `rows with nothing typed (${paletteRows().length})`);
-  // Initials: "nnft" is New note from a template ("nnt" is New page at the top as well).
+  // Initials: "nnft" is New note from a template, and "New: New folder at the top" as well: whichever was used last is first.
   await t.type("nnft");
-  await t.waitFor(() => /New note from a template/.test(paletteLabels()[0] ?? "") || null, 3000, `"nnft" to put New note from a template first (got ${paletteLabels().slice(0, 3).join(" / ")})`);
+  await t.waitFor(() => paletteLabels().slice(0, 2).some((label) => /New note from a template/.test(label)) || null, 3000, `"nnft" to put New note from a template at the top (got ${paletteLabels().slice(0, 3).join(" / ")})`);
   // Stray letters do not list everything.
   await t.key("ctrl+a");
   await t.type("qzxj");

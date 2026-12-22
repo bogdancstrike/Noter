@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { contrast } from "./personalize";
 import { darkColour, darkSvg } from "./darksvg";
 
 const PAPER = "#1d2026";
@@ -36,6 +37,13 @@ describe("darkColour", () => {
     expect(l).toBeLessThan(0.65);
   });
 
+  test("what was ink on white can be read on every dark page: violet and blue too", () => {
+    for (const paper of ["#303841", "#272822", "#1d2026", "#000000"]) {
+      for (const ink of ["#7c3aed", "#4f46e5", "#1d4ed8", "#db2777", "#dc2626", "#0891b2", "#16a34a", "#64748b", "#1f2937"]) {
+        expect(contrast(darkColour(ink, paper), paper), `${ink} on ${paper}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
   test("alpha is kept, and what is not a colour is left alone", () => {
     expect(darkColour("rgba(0, 0, 0, 0.5)", PAPER)).toMatch(/^rgba\(\d+, \d+, \d+, 0\.5\)$/);
     expect(darkColour("none", PAPER)).toBe("none");

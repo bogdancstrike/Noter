@@ -428,7 +428,15 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
     if (row?.kind !== "page") {
       // Below the last row: after the last top-level page (the top level, at its end).
       const last = [...rows].reverse().find((entry) => entry.depth === 0) ?? rows.at(-1)!;
-      const bottom = rows.at(-1)!.el.getBoundingClientRect().bottom;
+      // With another row right after the pages (the next open note, a file),
+      // the space below them is the gap that pushed it down: the gap closes,
+      // and the row is back under the pointer to be dropped on.
+      const end = rows.at(-1)!;
+      if (child === null && list.after(end, true)) {
+        hideTreeMarker();
+        return null;
+      }
+      const bottom = end.el.getBoundingClientRect().bottom;
       if ((child !== null && event.clientY < bottom) || under?.closest?.(".explorer__group")) {
         hideTreeMarker();
         return null;

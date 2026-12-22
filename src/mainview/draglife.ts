@@ -86,6 +86,8 @@ export function endDrag(): void {
 }
 
 document.addEventListener("dragend", endDrag);
+// Called off (Esc) after its row was drawn again: no "dragend" gets here, but the pointer moves on with no button down.
+document.addEventListener("pointermove", (event) => now && event.buttons === 0 && endDrag(), true);
 
 /** Fades the dragged rows. */
 export function fadeDragged(): void {

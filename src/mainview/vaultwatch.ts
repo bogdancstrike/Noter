@@ -58,15 +58,19 @@ export function startVaultWatch(): void {
   // A button held down: the explorer is not redrawn under it (the press's
   // row would be replaced and its click lost); the release lets it through.
   window.addEventListener("pointerdown", () => (held = true), true);
-  for (const type of ["pointerup", "pointercancel", "mouseup", "dragend"]) {
-    window.addEventListener(type, () => {
-      held = false;
-      if (pending) {
-        pending = false;
-        void refreshVault();
-      }
-    }, true);
-  }
+  const letGo = () => {
+    if (!held) return;
+    held = false;
+    if (pending) {
+      pending = false;
+      void refreshVault();
+    }
+  };
+  // A drag whose row was drawn again meanwhile ends without a "dragend"
+  // that reaches the window: its drop tells, or the pointer moving on with
+  // no button down. (Else nothing new was listed until the next click.)
+  for (const type of ["pointerup", "pointercancel", "mouseup", "dragend", "drop"]) window.addEventListener(type, letGo, true);
+  window.addEventListener("pointermove", (event) => event.buttons === 0 && letGo(), true);
   onVaultChanged(() => {
     if (typeof document.hasFocus === "function" && !document.hasFocus()) return;
     if (held) pending = true;

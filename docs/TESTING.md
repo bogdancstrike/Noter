@@ -244,3 +244,28 @@ entry points are measured like everything else: the view's
   - `CSS` is a fresh object on each read, so pin one with `Object.defineProperty` before `boot()`;
   - iframes do not load, so a canvas page's window is a stand-in (see src/mainview/canvaspage.test.ts).
 - Never let a test reach the real desktop: override `vaultTrash` (it runs `gio trash`) and anything else that leaves the scratch home.
+
+## Test plan: the sidebar and the page
+
+The two surfaces most used, and the two redrawn whole on every change. What
+is easy to get wrong there is seldom a result, it is what happens *between*
+two states: a row replaced under a pressed button, a list back at its top, a
+drop that jumps. A DOM test cannot see those (it has no layout and no real
+pointer), so they are checked in the real app.
+
+| Area | Unit and DOM tests (`bun test`) | Real app (`bun run e2e`) | Must hold |
+| --- | --- | --- | --- |
+| Where a drop may land | `treemoves.test.ts`, `explorer.vaultmove.test.ts` | Rows 46, 73, 161, 162 | Every placement and every refusal, with its reason |
+| Clicks and presses | `explorer.*.test.ts` | Row 168 "a click is not lost", "a drag begins" | None lost when the list is redrawn under the press |
+| Staying put | `pagescroll.test.ts` | Row 168 "stays scrolled" (explorer, page), "another page opens" | Nothing moves that the person did not move |
+| After a drop | `dnd.test.ts` | Row 168 "dropped in a folder", "a dragged block" | It lands where the preview or the line said, with no jump back |
+| Keys, caret, selection | `src/mainview/app/` | "Audit:" (139 scenarios) | Undo after each kind of edit |
+| Files on disk | `state.files.test.ts`, `cargo test` | Row 161 "files and folders" | Nothing written over, nothing lost |
+| Looks | `themecontrast.test.ts`, `darksvg.test.ts` | "UI tour" pictures, light and dark | Text at 4.5:1 on every page colour |
+
+A bug in one of these gets a test that fails first, at the lowest level that
+can show it.
+
+Not covered: touch and pen input, dragging between two windows, a screen
+reader's own reading of the tree (its roles and names are tested), and a
+picture-by-picture comparison: the tour's pictures are looked at by a person.

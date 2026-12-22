@@ -88,12 +88,14 @@ import {
   studio,
   tableOps,
   tablePick,
+  tabs,
   onNoteChange,
   typed,
   undo as undoNote,
   redo as redoNote,
 } from "./state";
 import { startDrag } from "./dnd";
+import { keepScroll } from "./pagescroll";
 import { mountCodeEditor, type CodeEditor } from "./codeeditor";
 import { languageFor, languages } from "./codelangs";
 import { clipLabel, spreadGrid } from "../shared/clip";
@@ -3447,6 +3449,7 @@ function pageFooter(): HTMLElement {
 
 export function paintDoc(): void {
   const page = currentPage();
+  const backInPlace = keepScroll(host, `${tabs.activeId()}|${page.id}`);
   // A canvas page is the whiteboard edge to edge, not a sheet (mainview/canvaspage.ts).
   if (isCanvasPage(page)) {
     mountCanvasPage(host, page);
@@ -3530,6 +3533,7 @@ export function paintDoc(): void {
   if (links) sheet.appendChild(links);
   // The comments margin beside the sheet, when the page has any.
   host.appendChild(withComments(sheet, page));
+  backInPlace();
   applyFocus();
 }
 

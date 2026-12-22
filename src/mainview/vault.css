@@ -198,8 +198,18 @@
    "Open notes" group above the vault (vaultview.ts).
    ------------------------------------------------------------------ */
 
+.explorer .vault__head {
+  gap: 2px;
+  padding-right: 4px;
+}
+
+.explorer .vault__head .vault__name {
+  letter-spacing: 0.05em;
+}
+
 .explorer .vault__head .vault__tools {
   align-items: center;
+  gap: 0; /* room for the whole of "EXPLORER" beside every button, with a scrollbar too */
 }
 
 .explorer__group {
@@ -347,7 +357,7 @@
   top: var(--explorer-head, 37px);
   z-index: 1;
   margin: 0;
-  padding: 0 8px 6px;
+  padding: 6px 8px;
   background: var(--panel, var(--raised));
 }
 
@@ -359,14 +369,13 @@
 
 .explorer > .side__search .side__search-icon {
   left: 16px;
-  top: calc(50% - 3px);
 }
 
 /* A row brought into view (keys, Reveal, a search hit) is not left under
    the sticky head and filter, nor under the selection bar at the foot. */
 .explorer {
   --indent: 14px; /* one level in, for every row, its drop marker and preview */
-  scroll-padding-top: calc(var(--explorer-head, 37px) + 70px); /* head, filter and the vault's sticky heading */
+  scroll-padding-top: calc(var(--explorer-head, 37px) + 76px); /* head, filter and the vault's sticky heading */
 }
 
 .explorer:has(> .selbar) {

@@ -10,6 +10,11 @@
  * the drawing as it was made. Raster icons (<image>) are left alone.
  */
 
+import { contrast } from "./personalize";
+
+/** WCAG AA for text. */
+const AA_TEXT = 4.5;
+
 type Rgba = { r: number; g: number; b: number; a: number };
 
 const NAMED: Record<string, string> = { white: "#ffffff", black: "#000000" };
@@ -82,7 +87,24 @@ export function darkColour(value: string, paper: string): string {
   // A pale tint turned deep would be a saturated slab at full saturation:
   // calmer, as dark interfaces tint their surfaces.
   const saturation = lightness < 0.35 ? s * 0.55 : s;
-  return format(fromHsl(h, saturation, lightness, colour.a));
+  if (l >= 0.75) return format(fromHsl(h, saturation, lightness, colour.a));
+  return format(readable(h, saturation, lightness, colour.a, parse(paper)));
+}
+
+/**
+ * What was ink on white (words, lines, accents) can be read on the dark
+ * page too: hue counts for much of how light a colour looks, and violet
+ * or blue turned over alone came out darker than it was.
+ */
+function readable(h: number, s: number, l: number, a: number, page: Rgba | null): Rgba {
+  const solid = (colour: Rgba) => format({ ...colour, a: 1 });
+  let light = l;
+  let colour = fromHsl(h, s, light, a);
+  while (page && light < 0.95 && contrast(solid(colour), solid(page)) < AA_TEXT) {
+    light += 0.02;
+    colour = fromHsl(h, s, light, a);
+  }
+  return colour;
 }
 
 const ATTRIBUTE = /\b(fill|stroke|stop-color|flood-color|lighting-color)="([^"]*)"/g;

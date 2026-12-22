@@ -4,6 +4,7 @@
  */
 import { scenario, sleep, visible, type T } from "../harness";
 import { freshParagraph } from "./helpers";
+import { headAdd } from "./rows-explorer";
 import { KEY_COMMANDS, keyLabel } from "../../mainview/keymap";
 
 const all = <E extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): E[] =>
@@ -98,7 +99,10 @@ async function command(t: T, query: string, label = query, escape = true): Promi
   const input = await t.waitFor(".cmdp__input");
   await sleep(80);
   await t.type(query);
-  const rowFor = () => all(".cmdp__row").find((el) => (el.textContent ?? "").toLowerCase().includes(label.toLowerCase()));
+  // The command of that very name first: "New page" is not "New page at the top level".
+  const rowFor = () =>
+    all(".cmdp__row").find((el) => el.querySelector(".cmdp__label")?.textContent?.trim().toLowerCase() === label.toLowerCase()) ??
+    all(".cmdp__row").find((el) => (el.textContent ?? "").toLowerCase().includes(label.toLowerCase()));
   await t.waitFor(rowFor, 3000, `a palette row "${label}"`);
   await sleep(200);
   await t.click(await t.waitFor(rowFor, 2000, `a palette row "${label}"`));
@@ -320,7 +324,7 @@ scenario("Row 4: Save as a template, {{date}} filled in, and the default templat
 
 /** A new page in the note in front, named, made blank from the New page dialog. */
 async function newBlankPage(t: T, name: string): Promise<HTMLElement> {
-  await command(t, "New page", "New page");
+  await headAdd(t, "Page");
   await t.waitFor(".modal--gallery .tg__name", 3000);
   await sleep(150);
   await t.type(`${name}\n`);

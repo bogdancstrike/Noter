@@ -243,6 +243,9 @@ scenario("Screenshots: explorer", async (t) => {
   for (let el: HTMLElement | null = all(".vault__row")[0] ?? null; el; el = el.parentElement) {
     if (el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== "visible") el.scrollTop = 0;
   }
+  // Off the rows: a row under a resting pointer shows its tooltip.
+  await t.hover([Math.round(window.innerWidth * 0.8), 250]);
+  await sleep(900);
   await snap(t, "explorer");
 });
 

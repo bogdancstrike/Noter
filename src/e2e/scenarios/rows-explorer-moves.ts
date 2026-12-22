@@ -19,14 +19,14 @@ import {
   pageOrder,
   pageRow,
   pageTitle,
-  pointIn,
+  pointIn, pointsIn,
   toastWith,
   until,
   vaultFolder,
   vaultNote,
   vaultRoot,
   vaultRow,
-  watchDrag,
+  watchDrag, lastDrag,
 } from "./rows-explorer";
 
 /** The rename field a quick "New" leaves in its row: it has the keys and the default name selected; types `name` and Enter. */
@@ -160,10 +160,10 @@ scenario("Row 161: a page dragged onto its note's row goes to the top level; int
   t.equal(levelOf(pageRow("R161D Leaf")()), top + 2, "R161D Leaf starts two levels in");
 
   // Onto the note's own row: the top level, and the row says so while held.
-  const seen = await watchDrag(t, pointIn(pageRow("R161D Leaf")()!, 0.5), pointIn(noteRow()!, 0.5), 500, () => noteRow()?.dataset.drop ?? "");
+  const seen = await watchDrag(t, ...pointsIn(pageRow("R161D Leaf")()!, 0.5, noteRow()!, 0.5), 500, () => noteRow()?.dataset.drop ?? "");
   t.expect(seen.includes("To the top level"), `the note's row says "To the top level": ${seen.join(" ; ")}`);
   // (At the end of the top level; WebKit may scroll the Open notes box under a held drag, so the drop can land as "before" the first page: still the top level.)
-  await t.waitFor(() => levelOf(pageRow("R161D Leaf")()) === top || null, 3000, `R161D Leaf at the top level (${pageOrder().join(", ")})`);
+  await t.waitFor(() => levelOf(pageRow("R161D Leaf")()) === top || null, 3000, `R161D Leaf at the top level (${pageOrder().join(", ")}; ${lastDrag})`);
 
   // Ctrl Z with the keys in the tree takes the drag back.
   await keyOn(t, pageRow("R161D Leaf")(), "ctrl+z");
@@ -171,12 +171,12 @@ scenario("Row 161: a page dragged onto its note's row goes to the top level; int
 
   // A directory into one of its own pages: red, saying why, and nothing moves.
   const before = pageOrder();
-  const seenNo = await watchDrag(t, pointIn(pageRow("R161D Dir")()!, 0.5), pointIn(pageRow("R161D Leaf")()!, 0.5), 400, markerState);
+  const seenNo = await watchDrag(t, ...pointsIn(pageRow("R161D Dir")()!, 0.5, pageRow("R161D Leaf")()!, 0.5), 400, markerState);
   t.expect(seenNo.some((entry) => /tree-drop--no\|Can't go here — “R161D Dir” can't go inside one of its own pages/.test(entry)), `red, with why: ${seenNo.join(" ; ")}`);
   t.equal(pageOrder(), before, "nothing moved");
 
   // Esc while dragging calls it off: nothing moves.
-  await t.drag(pointIn(pageRow("Page 1")()!, 0.5), pointIn(pageRow("R161D Dir")()!, 0.5), { hold: 500, cancel: true });
+  await t.drag(...pointsIn(pageRow("Page 1")()!, 0.5, pageRow("R161D Dir")()!, 0.5), { hold: 500, cancel: true });
   await sleep(500);
   t.equal(pageOrder(), before, "Esc: the drag dropped nothing");
   t.expect(!document.querySelector("#sidebar .tree-drop"), "no marker left behind");
@@ -196,7 +196,7 @@ scenario("Row 161: several picked pages drag together; Move to… takes any dire
   await openPage(t, "R161M A");
   await t.click(await t.waitFor(pageTitle("R161M B")), { mods: ["ctrl"] });
   await t.waitFor(() => pageRow("R161M B")()?.classList.contains("is-selected") || null, 2000, "B picked");
-  await t.drag(pointIn(pageRow("R161M A")()!, 0.5), pointIn(pageRow("R161M Dir")()!, 0.5), { hold: 400 });
+  await t.drag(...pointsIn(pageRow("R161M A")()!, 0.5, pageRow("R161M Dir")()!, 0.5), { hold: 400 });
   await t.waitFor(() => (levelOf(pageRow("R161M A")()) === top + 1 && levelOf(pageRow("R161M B")()) === top + 1) || null, 3000, `A and B inside R161M Dir (${pageOrder().join(", ")})`);
   const order = pageOrder().map((entry) => entry.split("@")[0]);
   t.expect(order.indexOf("R161M A") + 1 === order.indexOf("R161M B"), `in their order: ${order.join(", ")}`);
@@ -253,8 +253,8 @@ scenario("Row 161: files and folders: drag into a folder and back to the vault's
   const moved = await inSight(t, vaultRow("R161F B"), "R161F B under A");
   const heading = await t.waitFor("#sidebar .explorer__group--vault");
   t.expect(visible(heading) && heading.getBoundingClientRect().bottom <= moved.getBoundingClientRect().top, "the vault's heading stays in sight above the scrolled rows");
-  const seen = await watchDrag(t, pointIn(moved, 0.5), pointIn(heading, 0.5), 400, () => document.querySelector<HTMLElement>("#sidebar .explorer__group--vault")?.dataset.drop ?? "");
-  t.expect(seen.includes("Move to the top of the vault"), `the heading says where it goes: ${seen.join(" ; ")}`);
+  const seen = await watchDrag(t, ...pointsIn(moved, 0.5, heading, 0.5), 400, () => document.querySelector<HTMLElement>("#sidebar .explorer__group--vault")?.dataset.drop ?? "");
+  t.expect(seen.includes("Move to the top of the vault"), `the heading says where it goes: ${seen.join(" ; ")}; ${lastDrag}`);
   await until(t, () => exists(`${root}/R161F B`), 6000, "R161F B back at the top on disk");
 
   // Undo on the toast puts it back in A.
@@ -264,7 +264,7 @@ scenario("Row 161: files and folders: drag into a folder and back to the vault's
   // A folder never goes inside itself: A over B (which is in A) is red with why, and the drop does nothing.
   await t.waitFor(() => vaultRow("R161F B")()?.dataset.path === `${A}/R161F B` || null, 6000, "the row under A");
   await inSight(t, vaultRow("R161F B"), "R161F B");
-  const seenNo = await watchDrag(t, pointIn(vaultRow("R161F A")()!, 0.5), pointIn(vaultRow("R161F B")()!, 0.5), 400, () => vaultRow("R161F B")()?.dataset.drop ?? "");
+  const seenNo = await watchDrag(t, ...pointsIn(vaultRow("R161F A")()!, 0.5, vaultRow("R161F B")()!, 0.5), 400, () => vaultRow("R161F B")()?.dataset.drop ?? "");
   t.expect(seenNo.some((entry) => /can't go inside itself/.test(entry)), `red, saying why: ${seenNo.join(" ; ")}`);
   await sleep(500);
   t.expect(await exists(A), "R161F A stays where it was");
@@ -317,7 +317,7 @@ scenario("Row 161.6: a page goes first into an open directory, out of its parent
   };
 
   // The bottom of a directory whose pages show: first inside it, the line right under its row.
-  const seenFirst = await watchDrag(t, pointIn(await inSight(t, pageRow("R1616 A"), "R1616 A"), 0.5), pointIn(pageRow("R1616 Dir")()!, 0.9), 400, markerState);
+  const seenFirst = await watchDrag(t, ...pointsIn(await inSight(t, pageRow("R1616 A"), "R1616 A"), 0.5, pageRow("R1616 Dir")()!, 0.9), 400, markerState);
   t.expect(seenFirst.some((entry) => /tree-drop--line\|First in “R1616 Dir”/.test(entry)), `a line saying First in “R1616 Dir”: ${seenFirst.join(" ; ")}`);
   await t.waitFor(() => after("R1616 Dir").startsWith("R1616 A@") || null, 3000, `A first in the directory (${pageOrder().join(", ")})`);
   t.equal(levelOf(pageRow("R1616 A")()), top + 1, "one level in");
@@ -340,9 +340,9 @@ scenario("Row 161.6: a page goes first into an open directory, out of its parent
   await t.waitFor(pageRow("R1616 A"), 3000, "back on the first note");
   const otherRow = () => document.querySelector<HTMLElement>(`#sidebar .explorer__open .vault__row[data-session="${other}"]`) ?? undefined;
   // The rows may still shift as the pointer goes down after the note switch: what counts is the page really dragged (the faded row).
-  const start = pointIn(await inSight(t, pageRow("R1616 A"), "R1616 A"), 0.5);
-  const seenNote = await watchDrag(t, start, pointIn(otherRow()!, 0.5), 500, () => `${otherRow()?.dataset.drop ?? ""}|${document.querySelector("#sidebar .tree__row.is-dragged .tree__title")?.textContent?.trim() ?? ""}`);
-  t.expect(seenNote.some((entry) => entry.startsWith("Move to ")), `the other note's row says Move to …: ${seenNote.join(" ; ")}`);
+  const from = await inSight(t, pageRow("R1616 A"), "R1616 A");
+  const seenNote = await watchDrag(t, ...pointsIn(from, 0.5, otherRow()!, 0.5), 500, () => `${otherRow()?.dataset.drop ?? ""}|${document.querySelector("#sidebar .tree__row.is-dragged .tree__title")?.textContent?.trim() ?? ""}`);
+  t.expect(seenNote.some((entry) => entry.startsWith("Move to ")), `the other note's row says Move to …: ${seenNote.join(" ; ")}; ${lastDrag}`);
   const grabbed = seenNote.map((entry) => entry.split("|")[1]).filter(Boolean).pop() ?? "";
   t.expect(grabbed.startsWith("R1616"), `a page of this note was dragged ("${grabbed}")`);
   await t.waitFor(() => !pageRow(grabbed)() || null, 3000, `${grabbed} gone from this note (${pageOrder().join(", ")})`);

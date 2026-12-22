@@ -65,3 +65,24 @@ test("a vault bigger than the limit is not watched (the focus refreshes it)", ()
   expect(shownVaultFolders(1)).toBeNull();
   expect(shownVaultFolders(WATCH_LIMIT)).not.toBeNull();
 });
+
+test("a drag that ends without a dragend (its row was drawn again) does not hold back what is new", async () => {
+  for (const end of [new Event("drop"), Object.assign(new Event("pointermove"), { buttons: 0 })]) {
+    window.dispatchEvent(new Event("pointerdown"));
+    await settle(2);
+    const before = backend.callsTo("listVault").length;
+    sendToView("vaultChanged", {});
+    await settle(3);
+    expect(backend.callsTo("listVault").length).toBe(before);
+    window.dispatchEvent(end);
+    await until(() => backend.callsTo("listVault").length > before);
+  }
+});
+
+test("asked again while a listing is on its way, the explorer waits for a newer one (once for all who ask)", async () => {
+  await refreshVault();
+  const before = backend.callsTo("listVault").length;
+  void refreshVault();
+  await Promise.all([refreshVault(), refreshVault()]);
+  expect(backend.callsTo("listVault").length).toBe(before + 2);
+});
