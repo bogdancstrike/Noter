@@ -73,6 +73,21 @@ test("the drag ends though a repaint took its row out of the page, and nothing i
   expect(calls).toHaveLength(3);
 });
 
+test("a pointermove with no button down just before the drop (Wayland) does not lose the drop; moving on does end the drag", () => {
+  const move = () => document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0 }));
+  start();
+  row.dispatchEvent(dragEvent("dragover"));
+  move();
+  expect(dragging()).not.toBeNull();
+  row.dispatchEvent(dragEvent("drop"));
+  expect(calls).toContain("drop");
+  for (let i = 0; i < 5; i++) move();
+  expect(dragging()).toBeNull();
+  start();
+  document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, buttons: 1 }));
+  expect(dragging()).toBeNull();
+});
+
 test("held over something shut it opens after a moment, not when the drag moved on or ended", async () => {
   const wait = () => new Promise((done) => setTimeout(done, 700));
   start();

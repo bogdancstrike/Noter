@@ -497,7 +497,10 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
   while held); drop a page on its **note's row** for the note's top
   level, a file on the **vault's heading** for the vault's top; **Move
   to…** in the menu lists every destination (the top level first) to
-  search; `Ctrl X` then `Ctrl V` on the row where it goes. Picked rows
+  search; `Ctrl X` then `Ctrl V` on the row where it goes. A note moves
+  into a folder by its row in the vault or under Open notes, or by its
+  page when it has just one (a page of several stays in its note, and the
+  folder says so). Picked rows
   move together; `Esc` calls a drag off; where something can't go (a
   folder into itself) the row turns red and says why. File moves are
   real moves on disk: links are offered an update, open notes follow

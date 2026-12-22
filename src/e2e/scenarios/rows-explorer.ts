@@ -986,10 +986,12 @@ export async function watchDrag(t: T, from: [number, number], to: [number, numbe
   const note = (event: Event) => {
     const { clientX, clientY } = event as DragEvent;
     const el = event.target as Element | null;
+    // With no button held, though one is: what Wayland may say round a drag.
+    if (event.type === "pointermove" && ((event as PointerEvent).buttons || !met.some((entry) => entry.startsWith("dragstart")))) return;
     const at = `${event.type} ${el?.closest?.("[role=treeitem], .explorer__group")?.textContent?.trim().slice(0, 14) ?? el?.nodeName}`;
     if (!met.at(-1)?.startsWith(at)) met.push(`${at} @${clientX},${clientY}`);
   };
-  const kinds = ["pointerdown", "dragstart", "dragover", "drop", "dragend"];
+  const kinds = ["pointerdown", "pointermove", "dragstart", "dragover", "drop", "dragend"];
   for (const kind of kinds) window.addEventListener(kind, note, true);
   let done = false;
   const drag = t.drag(from, to, { hold }).finally(() => {

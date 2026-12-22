@@ -11,7 +11,7 @@
  */
 
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -84,6 +84,11 @@ const SHIFTED: Record<string, string> = {
   "~": "grave", "|": "backslash", "<": "comma", ">": "period", "?": "slash",
 };
 
+/** On Wayland (`bun run e2e --wayland`) input goes to scripts/e2e-wayland.py, through this FIFO. */
+const WAYLAND = process.env.NOTER_E2E_WL_INPUT ?? "";
+const wayland = (request: Record<string, unknown>) => appendFileSync(WAYLAND, `${JSON.stringify(request)}\n`);
+const keysymName = (name: string) => KEYSYM[name.toLowerCase()] ?? (name.length === 1 ? name.toLowerCase() : name);
+
 /** Keycodes already looked up, by key name: typing asks for the same few keys over and over. */
 const keycodes = new Map<string, number>();
 
@@ -91,7 +96,7 @@ function keycode(name: string): number {
   const known = keycodes.get(name);
   if (known) return known;
   const { x11, display } = xInput();
-  const sym = KEYSYM[name.toLowerCase()] ?? (name.length === 1 ? name.toLowerCase() : name);
+  const sym = keysymName(name);
   // Held in a variable, so the buffer outlives the native call that reads it.
   const bytes = new TextEncoder().encode(`${sym}\0`);
   const keysym = x11.symbols.XStringToKeysym(ptr(bytes));
@@ -102,7 +107,14 @@ function keycode(name: string): number {
   return code;
 }
 
-function press(codes: number[]): void {
+/** Keys by name: down together, then up. */
+function press(names: string[]): void {
+  if (WAYLAND) {
+    hold(names, true);
+    hold(names, false);
+    return;
+  }
+  const codes = names.map(keycode);
   const { xtst, x11, display } = xInput();
   for (const code of codes) xtst.symbols.XTestFakeKeyEvent(display as never, code, 1, 0);
   for (const code of [...codes].reverse()) xtst.symbols.XTestFakeKeyEvent(display as never, code, 0, 0);
@@ -113,7 +125,7 @@ function press(codes: number[]): void {
 function pressCombo(combo: string): void {
   const parts = combo.split("+").map((part) => part.trim()).filter(Boolean);
   if (combo.endsWith("++")) parts.push("plus");
-  press(parts.map(keycode));
+  press(parts);
 }
 
 /**
@@ -128,10 +140,10 @@ export const KEY_GAP_MS = Number(process.env.NOTER_E2E_KEY_GAP ?? 5);
 /** Types text character by character, with Shift where a US layout needs it, paced like fast typing. */
 async function typeText(text: string): Promise<void> {
   for (const char of text) {
-    if (char === "\n") press([keycode("Return")]);
-    else if (SHIFTED[char]) press([keycode("shift"), keycode(SHIFTED[char]!)]);
-    else if (/[A-Z]/.test(char)) press([keycode("shift"), keycode(char.toLowerCase())]);
-    else press([keycode(char)]);
+    if (char === "\n") press(["Return"]);
+    else if (SHIFTED[char]) press(["shift", SHIFTED[char]!]);
+    else if (/[A-Z]/.test(char)) press(["shift", char.toLowerCase()]);
+    else press([char]);
     if (KEY_GAP_MS > 0) await sleep(KEY_GAP_MS);
   }
 }
@@ -139,18 +151,24 @@ async function typeText(text: string): Promise<void> {
 /** Holds keys down (true) or lets them go (false): the modifiers of a Ctrl-click or a Shift-click. */
 function hold(names: string[], down: boolean): void {
   if (!names.length) return;
+  if (WAYLAND) {
+    for (const name of down ? names : [...names].reverse()) wayland({ op: "key", sym: keysymName(name), down });
+    return;
+  }
   const { xtst, x11, display } = xInput();
   for (const name of down ? names : [...names].reverse()) xtst.symbols.XTestFakeKeyEvent(display as never, keycode(name), down ? 1 : 0, 0);
   x11.symbols.XSync(display as never, 0);
 }
 
 function moveTo(point: Point): void {
+  if (WAYLAND) return wayland({ op: "move", x: Math.round(point[0]), y: Math.round(point[1]) });
   const { xtst, x11, display } = xInput();
   xtst.symbols.XTestFakeMotionEvent(display as never, -1, Math.round(point[0]), Math.round(point[1]), 0);
   x11.symbols.XSync(display as never, 0);
 }
 
 function button(which: number, down: boolean): void {
+  if (WAYLAND) return wayland({ op: "button", button: which, down });
   const { xtst, x11, display } = xInput();
   xtst.symbols.XTestFakeButtonEvent(display as never, which, down ? 1 : 0, 0);
   x11.symbols.XSync(display as never, 0);
@@ -216,6 +234,11 @@ export async function shot(name: string, frame: Frame | null, dir = "shots"): Pr
   const folder = join(outDir(), dir.replace(/[^\w.-]+/g, "_"));
   mkdirSync(folder, { recursive: true });
   const file = join(folder, `${name.replace(/[^\w.-]+/g, "_")}.png`);
+  if (WAYLAND) {
+    wayland({ op: "shot", file });
+    await sleep(700);
+    return;
+  }
   const crop: string[] = [];
   if (frame) crop.push("-vf", `crop=${frame.width}:${frame.height}:${frame.x}:${frame.y}`);
   const proc = Bun.spawn(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i", process.env.DISPLAY || ":0", ...crop, "-frames:v", "1", file], {
@@ -237,7 +260,8 @@ export async function shot(name: string, frame: Frame | null, dir = "shots"): Pr
  */
 export async function perform(request: InputRequest, frame: () => Frame): Promise<unknown> {
   const toScreen = (px: number, py: number): Point => {
-    const at = frame();
+    // (A Wayland app is not told where its window is: the shell adds that.)
+    const at = WAYLAND ? { ...frame(), x: 0, y: 0 } : frame();
     // Page coordinates are CSS pixels: with the page zoomed, each is `zoom` screen pixels.
     const zoom = at.zoom ?? 1;
     return [at.x + px * zoom, at.y + py * zoom];

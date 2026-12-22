@@ -18,12 +18,13 @@ import {
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
 import { descendantCount, isFolder, subtree, type PagePlacement } from "../shared/pagetree";
 import { iconSvg } from "../shared/icons";
-import { pageDropRefusal, pagePlacementAt, pageRoots } from "../shared/treemoves";
+import { pageDropRefusal, pageLanding, pageRoots, vaultBaseName, vaultDropRefusal, vaultMovers, vaultPasteFolder } from "../shared/treemoves";
 import type { Block, DocPage, TableBlock } from "../shared/types";
 import { h, toast } from "./dom";
 import { beginDrag, clearMarks, endDrag, fadeDragged, holdOpen, letGo, scrollUnderDrags, takeDrags, type DragPayload } from "./draglife";
 import { explorerRows, type ExplorerRow } from "./explorertree";
 import { childAt, hideGhosts, showGhosts, type Ghost } from "./dropghost";
+import { moveFiles } from "./vaultfiles";
 import { allNotes, blockRange, currentPage, dropEmptyTable, edit, noteLabel, pages, paint, state, tablePick, tabs } from "./state";
 
 /**
@@ -71,10 +72,13 @@ type DropTarget =
   | { kind: "tree-root" }
   /** Another open note's row: the end of that note. */
   | { kind: "note"; sessionId: string }
+  /** A vault folder: the note's file goes there (every page of it was dragged). */
+  | { kind: "folder"; file: string; into: string }
   | { kind: "page"; pageId: string };
 
 /** Why the last place aimed at refused the dragged pages: said in a toast if they are let go there. */
 let refusal = "";
+const PAGES_STAY = "Pages go to open notes only: open the other note first, or use Copy page and Paste. To move the whole note, drag its own row";
 
 /* ------------------------------------------------------------------ *
  * The tree's drop marker: one element that glides to where the page
@@ -396,6 +400,27 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
       if (tree) showGhosts(tree, pageGhosts(moving, null, 0));
       return { kind: "tree-root" };
     };
+    // A vault folder (or a file in it). Pages are not files: they stay in
+    // their note. But the whole of a note is its file, which goes there;
+    // for a note of one page that is what dragging its page means.
+    const toFolder = (into: string, at: HTMLElement): DropTarget | null => {
+      hideTreeMarker();
+      const file = state.path;
+      const whole = !!file && !copying() && new Set(moving.flatMap((id) => subtree(state.doc.pages, id).map((page) => page.id))).size === state.doc.pages.length;
+      const mark = at.classList.contains("explorer__group--vault") ? at : (list.byKey(`file:${into}`)?.el ?? at);
+      if (!whole) {
+        refusal = PAGES_STAY;
+        mark.classList.add("drop-no");
+        mark.dataset.drop = "Pages stay in their note";
+        return null;
+      }
+      if (vaultDropRefusal([file], into) || !vaultMovers([file], into).length) return null;
+      mark.classList.add("drop-inside");
+      mark.dataset.drop = `Move the note into ${vaultBaseName(into)}`;
+      return { kind: "folder", file, into };
+    };
+    const heading = under?.closest?.<HTMLElement>(".explorer__group--vault");
+    if (heading?.dataset.path) return toFolder(heading.dataset.path, heading);
     // The note's row (in Open notes, or in the vault): the top level.
     const found = list.of(under);
     if (found && found.kind !== "page" && found.kind !== "heading") {
@@ -410,8 +435,8 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
         noteRow.dataset.drop = `${copying() ? "Copy" : "Move"}${count ? ` ${count}` : ""} to ${noteLabel(other)}`;
         return { kind: "note", sessionId: other.id };
       }
-      // A folder, or a note that is not open: pages stay in their note.
-      refusal = "Pages go to open notes only: open the other note first, or use Copy page and Paste";
+      if (found.path) return toFolder(vaultPasteFolder(found.path, found.kind === "folder"), noteRow);
+      refusal = PAGES_STAY;
       return null;
     }
     // In the tree, what is at the pointer in the layout, not what the preview's gap moved there.
@@ -451,7 +476,7 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
     // Its place in the layout: the row itself may be on its way to or from the gap.
     const top = child ? tree!.getBoundingClientRect().top + row.el.offsetTop : row.el.getBoundingClientRect().top;
     const y = (event.clientY - top) / (child ? row.el.offsetHeight : row.el.getBoundingClientRect().height);
-    const placement = pagePlacementAt(y, row.expanded === true);
+    const placement = pageLanding(state.doc.pages, moving, row.pageId!, y, row.expanded === true);
     const refused = why(row.pageId!, placement);
     showTreeMarker(row, placement, moving, refused);
     // The marker says why; the pointer shows no drop there.
@@ -673,6 +698,11 @@ function landPage(pageId: string, where: DropTarget, copy: boolean, pageIds?: st
     // Ctrl-drag: copies of the branches go there and the originals stay; either way one undo step.
     const refused = copy ? pages.copyTo(ids, targetId, placement) : pages.placeMany(ids, targetId, placement);
     if (refused) toast(refused, "error");
+    return;
+  }
+
+  if (where.kind === "folder") {
+    void moveFiles([where.file], where.into);
     return;
   }
 

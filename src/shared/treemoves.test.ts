@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { newFolder, newPage } from "./document";
 import {
+  pageLanding,
   pagePlacementAt,
   freshName,
   newPagePlace,
@@ -148,6 +149,18 @@ describe("where a moved file is listed", () => {
     expect(vaultLandsBefore(siblings, at("z.md"))).toBeNull();
     expect(vaultLandsBefore([], at("z.md"))).toBeNull();
   });
+});
+
+test("next to a directory it is already next to, a page goes into it; anywhere else the edges stay edges", () => {
+  const at = (page: DocPage, level: number) => Object.assign(page, { level });
+  const [two, one, zero, page, last] = [at(newFolder("2", "Folder"), 0), at(newFolder("1", "Folder"), 1), at(newFolder("0", "Folder"), 2), at(newPage("Page"), 2), at(newPage("Last"), 0)];
+  const pages = [two, one, zero, page, last];
+  expect(pageLanding(pages, [page.id], zero.id, 0.9, false)).toBe("inside");
+  expect(pageLanding(pages, [page.id], zero.id, 0.1, false)).toBe("before");
+  expect(pageLanding(pages, [last.id], zero.id, 0.9, false)).toBe("after");
+  // A plain page is no directory: its edge changes nothing, and stays so.
+  expect(pageLanding(pages, [zero.id], page.id, 0.1, false)).toBe("before");
+  expect(pageLanding(pages, [zero.id], two.id, 0.5, true)).toBe("inside");
 });
 
 test("a page aimed at a row: before near its top, after near its bottom (first inside when its pages show), else inside", () => {

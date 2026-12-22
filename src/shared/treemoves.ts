@@ -91,6 +91,21 @@ export function pagePlacementAt(y: number, childrenShown: boolean): PagePlacemen
   return "inside";
 }
 
+/**
+ * Where pages aimed at a row land. As `pagePlacementAt`, but next to a
+ * directory they are already next to is into it: that drop would change
+ * nothing, and the edge of the directory's row is the first of it a page
+ * from the row beside it comes to.
+ */
+export function pageLanding(pages: readonly DocPage[], ids: readonly string[], targetId: string, y: number, childrenShown: boolean): PagePlacement {
+  const placement = pagePlacementAt(y, childrenShown);
+  const target = pages.find((page) => page.id === targetId);
+  if (placement === "inside" || !target || !isFolder(target) || pageDropRefusal(pages, ids, { targetId, placement: "inside" })) return placement;
+  const placed = placePages(pages, ids, { targetId, placement });
+  const same = "pages" in placed && placed.pages.every((page, at) => page.id === pages[at]!.id && levelOf(page) === levelOf(pages[at]!));
+  return same ? "inside" : placement;
+}
+
 /** The pages among `ids` that are not inside another of them, in the note's order: what actually moves. */
 export function pageRoots(pages: readonly DocPage[], ids: readonly string[]): string[] {
   const list = pages as DocPage[];

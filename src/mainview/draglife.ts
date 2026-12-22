@@ -71,6 +71,7 @@ export function beginDrag(event: DragEvent, what: DragPayload, look: DragLook = 
   endDrag();
   settled();
   now = { what, look };
+  freeMoves = 0;
   event.target?.addEventListener("dragend", endDrag, { once: true });
 }
 
@@ -86,8 +87,25 @@ export function endDrag(): void {
 }
 
 document.addEventListener("dragend", endDrag);
-// Called off (Esc) after its row was drawn again: no "dragend" gets here, but the pointer moves on with no button down.
-document.addEventListener("pointermove", (event) => now && event.buttons === 0 && endDrag(), true);
+
+/**
+ * Called off (Esc) after its row was drawn again, a drag's "dragend" gets
+ * nowhere. It is over at the next press, or once the pointer moves on with
+ * no button down. One such "pointermove" proves nothing: Wayland sends one
+ * just before the drop, and ending the drag there loses the drop.
+ */
+const MOVES_ON = 5;
+let freeMoves = 0;
+document.addEventListener("pointerdown", endDrag, true);
+document.addEventListener("dragover", () => void (freeMoves = 0), true);
+document.addEventListener(
+  "pointermove",
+  (event) => {
+    freeMoves = now && event.buttons === 0 ? freeMoves + 1 : 0;
+    if (freeMoves >= MOVES_ON) endDrag();
+  },
+  true,
+);
 
 /** Fades the dragged rows. */
 export function fadeDragged(): void {

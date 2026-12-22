@@ -473,8 +473,8 @@
    Projects", "To the top level", or why it can't go (red). */
 /* The row itself only anchors its label: it must stay in the flow, or
    the rows below jump under a held pointer and the drop lands on them. */
-.vault__row[data-drop],
-.explorer__group--vault[data-drop] {
+/* (Not the vault's heading: it is sticky, and made relative its `top` would push it down over the rows.) */
+.vault__row[data-drop] {
   position: relative;
 }
 

@@ -162,6 +162,13 @@ accepted. The whole suite in a sixth of the time: build once, then run
 `bun run e2e --no-build --part 1/6 --out <a folder of its own>` … `6/6` at
 the same time. See the header of `scripts/e2e.ts`.
 
+`--wayland` runs the app on a headless GNOME Shell of its own instead
+(`scripts/e2e-wayland.py`; needs `gnome-shell` and Python's `gi`), with the
+mouse and keys sent through the shell. **Run the drag scenarios both ways**
+(`--only "Row 169"`, `161`, `162`, `73`, `46`, `168`): GTK's drags send other
+events on Wayland than on X11, and a drop lost only there once passed every
+Xvfb run.
+
 What a scenario gets (`T` in `src/e2e/harness.ts`), besides keys, typing,
 clicks, drags and screenshots:
 

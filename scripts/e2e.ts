@@ -17,6 +17,7 @@
  * virtual screen and does the X11 input, shots and file reads
  * (scripts/e2einput.ts; desktop/src/e2e.rs is the app's side).
  *
+ * `--wayland` runs it on a headless GNOME Shell instead (scripts/e2e-wayland.py).
  * The app runs under Xvfb (a virtual X screen, 1600×1000) with HOME set to
  * a fresh folder in build/e2e-tauri/home, so the person's own notes,
  * settings and vault are never touched. Input is real (XTest). Screenshots
@@ -29,7 +30,8 @@
  * with the same home folder and NOTER_E2E_RESUME set, so the run carries
  * on from that scenario.
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -59,6 +61,9 @@ if (part && !/^[1-9]\d*\/[1-9]\d*$/.test(part)) throw new Error(`--part takes "2
 const build = !args.includes("--no-build");
 const seed = args.includes("--seed") ? args[args.indexOf("--seed") + 1] ?? "" : "";
 if (seed && seed !== "demo") throw new Error(`Unknown --seed "${seed}" (only "demo")`);
+
+/** On a headless GNOME Shell of its own instead of Xvfb: drags, focus and the pointer as on a Wayland desktop. */
+const onWayland = args.includes("--wayland");
 
 const binaryArg = args.includes("--binary") ? args[args.indexOf("--binary") + 1] : undefined;
 const launcher = binaryArg ? resolve(binaryArg) : join(root, "desktop", "target", "release", "noter-tauri");
@@ -146,12 +151,17 @@ async function launch(resume: string | null): Promise<void> {
   // The app through its driver (X11 input and shots happen there).
   const app = [process.execPath, join(root, "scripts", "e2e-driver.ts"), launcher];
   const { WAYLAND_DISPLAY: _wayland, ...env } = process.env;
-  const proc = Bun.spawn(["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--", ...app], {
+  const runtime = onWayland ? mkdtempSync(join(tmpdir(), "noter-e2e-")) : "";
+  const screen = onWayland
+    ? ["dbus-run-session", "--", "python3", join(root, "scripts", "e2e-wayland.py")]
+    : ["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--"];
+  const proc = Bun.spawn([...screen, ...app], {
     cwd: root,
     env: {
       // Tauri's GTK must open its window in Xvfb, never on the desktop's Wayland display.
       ...env,
       GDK_BACKEND: "x11",
+      ...(onWayland ? { XDG_RUNTIME_DIR: runtime, NOTER_E2E_WL_INPUT: join(runtime, "input") } : {}),
       XDG_CONFIG_HOME: join(out, "home", ".config"),
       XDG_CACHE_HOME: join(out, "home", ".cache"),
       XDG_DATA_HOME: join(out, "home", ".local", "share"),

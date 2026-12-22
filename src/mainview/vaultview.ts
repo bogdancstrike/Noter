@@ -808,6 +808,9 @@ function addSessionRow(tree: HTMLElement, rows: RowList, note: Session, inVault 
       tabindex: "-1",
       dataset: { session: note.id, kind: "note", key: `note:${note.id}` },
       style: { "--depth": "0" },
+      // The same note as its row in the vault: dragged from here, its file goes too.
+      draggable: insideVault(note.path) ? "true" : null,
+      onDragstart: (event: DragEvent) => note.path && startFileDrag(event, note.path, draggedFiles([note.path])),
       onClick: (event: MouseEvent) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || (selectModeOn() && !(event.target as HTMLElement).closest(".vault__twisty"))) {
           select([ref], { from: "files", mode: event.shiftKey ? "add" : "toggle" });
