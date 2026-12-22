@@ -21,7 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest }
+          # Intel: the Apple silicon runners (macos-latest) were not to be had for hours at a time.
+          # The .dmg is for both.
+          - { name: macOS, os: macos-15-intel }
           - { name: Windows, os: windows-latest }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
