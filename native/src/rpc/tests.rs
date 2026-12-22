@@ -83,8 +83,8 @@ fn a_note_opens_saves_and_is_remembered() {
     assert_eq!(std::fs::read_to_string(home.path("out/Beta.noter.html")).unwrap(), "<p>page</p>");
     assert_eq!(call(&b, "saveFile", json!({ "doc": {}, "path": null }))["needsSaveAs"], true);
 
-    let missing = call(&b, "openFile", json!({ "path": "/no/such.noter.html" }));
-    assert_eq!(missing["message"], "ENOENT: no such file or directory, open '/no/such.noter.html'");
+    let missing = call(&b, "openFile", json!({ "path": home.path("no/such.noter.html") }));
+    assert_eq!(missing["message"], format!("ENOENT: no such file or directory, open '{}'", home.path("no/such.noter.html")));
     std::fs::write(home.path("plain.html"), "<p>hi</p>").unwrap();
     assert_eq!(call(&b, "openFile", json!({ "path": home.path("plain.html") }))["message"], "plain.html does not carry a Noter document.");
     assert_eq!(call(&b, "openFile", json!({ "path": home.path("x.md") }))["message"], format!("ENOENT: no such file or directory, open '{}'", home.path("x.md")));

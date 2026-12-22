@@ -162,6 +162,12 @@ accepted. The whole suite in a sixth of the time: build once, then run
 `bun run e2e --no-build --part 1/6 --out <a folder of its own>` … `6/6` at
 the same time. See the header of `scripts/e2e.ts`.
 
+**macOS and Windows** run the scenarios that need no real keys or pointer:
+`bun scripts/e2e.ts --only "Desktop:" --binary <the installed noter-tauri>`
+(paths, saving, the watcher, links, the Trash, the clipboard, light and dark,
+PDF export). `.github/workflows/desktop.yml` does this on every push, with the
+Rust tests, after installing Noter with each system's own script.
+
 `--wayland` runs the app on a headless GNOME Shell of its own instead
 (`scripts/e2e-wayland.py`; needs `gnome-shell` and Python's `gi`), with the
 mouse and keys sent through the shell. **Run the drag scenarios both ways**

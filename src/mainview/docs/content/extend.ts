@@ -1,7 +1,7 @@
 /**
  * Documentation: Plugins, Terminal commands, Files and data, and
  * Troubleshooting. The CLI is desktop/src/cli.rs and packaging/linux/noter;
- * the installer install-linux.sh; the storage paths native/src/rpc/settings.rs
+ * the installers install-linux.sh, install-mac.sh and install-windows.ps1; the storage paths native/src/rpc/settings.rs
  * and wp2/ (drafts, session, plugins, templates), the open queue and
  * wp3tools.rs (the uv project).
  */
@@ -281,7 +281,7 @@ export const cli: DocChapter = {
   id: "cli",
   title: "Terminal commands",
   icon: "lucide:terminal",
-  summary: "The noter command, install-linux.sh, and the commands for working on Noter itself.",
+  summary: "The noter command, installing Noter, and the commands for working on Noter itself.",
   sections: [
     {
       id: "open",
@@ -300,8 +300,8 @@ Environment variables:
 
 | Variable | Effect |
 | --- | --- |
-| \`NOTER_NO_LAUNCH=1\` | Only queue the files; never start Noter |
-| \`NOTER_PREFIX=dir\` | Where the app is installed (default \`/opt/noter\`), for trying an unpacked package |`,
+| \`NOTER_NO_LAUNCH=1\` | Linux: only queue the files; never start Noter |
+| \`NOTER_PREFIX=dir\` | Linux: where the app is installed (default \`/opt/noter\`), for trying an unpacked package |`,
     },
     {
       id: "plugins",
@@ -328,19 +328,23 @@ In a source checkout, put \`bun run\` in front: \`bun run noter generate plugin 
     },
     {
       id: "install",
-      title: "install-linux.sh: installing and updating",
-      body: `In a copy of Noter's source, on Debian or Ubuntu:
+      title: "Installing and updating",
+      body: `In a copy of Noter's source, one script for each system builds Noter and installs it. Run it again to update; your notes and \`~/Noter\` are never touched.
 
-| Command | Does |
-| --- | --- |
-| \`./install-linux.sh\` | Builds the \`.deb\` package into \`build/\`, then installs it with apt (asks for sudo) |
-| \`./install-linux.sh --user\` | Installs (or updates) for you only, under \`~/.local\`, with no root; safe to re-run to update |
-| \`./install-linux.sh --skip-build\` | Reinstalls the last build without building again (works with \`--user\`) |
-| \`./install-linux.sh --build-only\` | Only builds \`build/noter_<version>_<arch>.deb\` |
-| \`./install-linux.sh --uninstall\` | Removes the installed package (\`--user --uninstall\` removes the per-user install) |
-| \`./install-linux.sh --help\` | Shows the options |
+| System | Install or update | Remove |
+| --- | --- | --- |
+| Debian, Ubuntu | \`./install-linux.sh\` | \`./install-linux.sh --uninstall\` |
+| macOS | \`./install-mac.sh\` | \`./install-mac.sh --uninstall\` |
+| Windows | \`powershell -ExecutionPolicy Bypass -File install-windows.ps1\` | the same with \`-Uninstall\` |
 
-The package puts the app in \`/opt/noter\` (or \`~/.local/opt/noter\`), the \`noter\` command, a menu entry with the icon, and makes \`.noter.html\`, \`.mpp\`, \`.mpt\` and \`.mpx\` files open in Noter. Building needs \`bun\`, \`dpkg-deb\` and \`tar\`.`,
+| Option | On Windows | Does |
+| --- | --- | --- |
+| \`--build-only\` | \`-BuildOnly\` | Only builds the package: a \`.deb\`, a \`.dmg\`, or a setup program |
+| \`--skip-build\` | \`-SkipBuild\` | Reinstalls the last build without building again |
+| \`--no-deps\` | \`-NoDeps\` | Doesn't install what the build needs, only says what is missing |
+| \`--user\` | | Linux: installs for you only, under \`~/.local\`, with no root (also with \`--uninstall\`) |
+
+Each adds the \`noter\` command and makes \`.mpp\`, \`.mpt\` and \`.mpx\` files open in Noter. On Linux \`.noter.html\` files do too; on macOS and Windows they open in the browser, and Noter is in **Open with**.`,
     },
     {
       id: "desktop",

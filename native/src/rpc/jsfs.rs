@@ -278,7 +278,10 @@ pub fn fs_error(error: &std::io::Error, syscall: &str, path: &str) -> String {
 
 /// `readFileSync(path)`.
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
-    let mut file = std::fs::File::open(path).map_err(|e| fs_error(&e, "open", path))?;
+    let mut file = std::fs::File::open(path).map_err(|e| {
+        // Unix opens a folder and refuses to read it; Windows refuses at once, for want of permission.
+        if WINDOWS && Path::new(path).is_dir() { "EISDIR: illegal operation on a directory, read".into() } else { fs_error(&e, "open", path) }
+    })?;
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|e| fs_error(&e, "read", path))?;
     Ok(bytes)

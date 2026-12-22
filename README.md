@@ -13,11 +13,12 @@
   <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-back%20end-B7410E?logo=rust&logoColor=white">
   <img alt="Bun (build & tests)" src="https://img.shields.io/badge/Bun-build%20%26%20tests-000000?logo=bun&logoColor=white">
-  <img alt="WebKitGTK" src="https://img.shields.io/badge/WebKitGTK-webview-4A86CF?logo=webkit&logoColor=white">
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707">
   <img alt="Excalidraw" src="https://img.shields.io/badge/Excalidraw-0.18-6965DB">
   <img alt="WeasyPrint" src="https://img.shields.io/badge/PDF-WeasyPrint-2F6F9F">
   <img alt="Linux .deb" src="https://img.shields.io/badge/Linux-.deb-FCC624?logo=linux&logoColor=black">
+  <img alt="macOS .dmg" src="https://img.shields.io/badge/macOS-.dmg-555555?logo=apple&logoColor=white">
+  <img alt="Windows setup" src="https://img.shields.io/badge/Windows-setup-0078D4">
   <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-informational">
 </p>
 
@@ -129,7 +130,23 @@ Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
 
 ## Install
 
-### As a desktop app (Debian / Ubuntu)
+Noter runs on Linux, macOS and Windows. It is a
+[Tauri 2](https://tauri.app) app: the system's own web view shows the pages
+(WebKitGTK, WKWebView or WebView2), and the whole back end (files, the
+vault, search, formats, the knowledge graph) is Rust in the same process.
+Each installer script builds Noter from this checkout, installs what the
+build needs if it is missing, and can be run again to update:
+
+| System | Install | Remove |
+| --- | --- | --- |
+| Debian, Ubuntu | `./install-linux.sh` | `./install-linux.sh --uninstall` |
+| macOS 12 or newer | `./install-mac.sh` | `./install-mac.sh --uninstall` |
+| Windows 10, 11 (64-bit) | `powershell -ExecutionPolicy Bypass -File install-windows.ps1` | the same with `-Uninstall`, or *Installed apps* |
+
+Your notes and `~/Noter` (settings, the session, drafts, templates,
+plugins; `%USERPROFILE%\Noter` on Windows) are kept, whichever you run.
+
+### Linux (Debian / Ubuntu)
 
 ```bash
 ./install-linux.sh                     # build the .deb into build/, then sudo apt install it
@@ -139,23 +156,59 @@ Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
 ./install-linux.sh --build-only        # only build build/noter_<version>_<arch>.deb
 ```
 
-Noter is a [Tauri 2](https://tauri.app) app: the system WebKitGTK shows the
-pages, and the whole back end (files, the vault, search, formats, the
-knowledge graph) is Rust in the same process. Nothing runs on Bun once it is
-installed: the package is 28 MB (39 MB installed). It puts the app in
-`/opt/noter`, a `noter` command, a menu entry, the icon and file
-associations (`.noter.html`, `.mpp`, `.mpt`, `.mpx`), and replaces an
-earlier install (an Electrobun-era one included); `~/Noter` (settings, the
-session, drafts, templates, plugins) and your notes are kept as they are.
+The package is 28 MB (39 MB installed). It puts the app in `/opt/noter`, a
+`noter` command, a menu entry, the icon and file associations
+(`.noter.html`, `.mpp`, `.mpt`, `.mpx`), and replaces an earlier install (an
+Electrobun-era one included).
 
-On a fresh PC (Ubuntu 22.04, Debian 12 or newer) `install-linux.sh` **installs
-what is missing** first: the compiler and the WebKitGTK 4.1 development files
-with `apt` (it asks for your password), then Rust (1.94.0 or newer, with
-[rustup](https://rustup.rs)), [Bun](https://bun.sh) (only the build and test
-tool) and [uv](https://docs.astral.sh/uv/) (PDF export, `.mpp`) in your home
-folder, without touching your shell's profile. What is there already is left
-alone; `--no-deps` installs nothing and lists what is missing. Details:
-[`packaging/linux/README.md`](packaging/linux/README.md).
+On a fresh PC (Ubuntu 22.04, Debian 12 or newer) `install-linux.sh`
+**installs what is missing** first: the compiler and the WebKitGTK 4.1
+development files with `apt` (it asks for your password), then Rust (1.94.0
+or newer, with [rustup](https://rustup.rs)), [Bun](https://bun.sh) (only the
+build and test tool) and [uv](https://docs.astral.sh/uv/) (PDF export,
+`.mpp`) in your home folder, without touching your shell's profile. What is
+there already is left alone; `--no-deps` installs nothing and lists what is
+missing. Details: [`packaging/linux/README.md`](packaging/linux/README.md).
+
+### macOS
+
+```bash
+./install-mac.sh                 # build Noter.app, then install or update it in Applications
+./install-mac.sh --skip-build    # reinstall the last build without rebuilding
+./install-mac.sh --build-only    # only build Noter.app and the .dmg
+./install-mac.sh --uninstall     # remove the app and the noter command
+```
+
+It needs no root. Missing tools are installed first: Apple's command line
+tools (a system window asks), Rust, Bun and uv. The shortcuts use `Cmd`
+where Linux uses `Ctrl`.
+
+### Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install-windows.ps1               # build the setup program, then run it
+powershell -ExecutionPolicy Bypass -File install-windows.ps1 -SkipBuild    # reinstall the last build
+powershell -ExecutionPolicy Bypass -File install-windows.ps1 -BuildOnly    # only build build\Noter_<version>_x64-setup.exe
+powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Uninstall    # remove it
+```
+
+Noter is installed for you only, with no administrator. Missing tools are
+installed first with `winget`: Visual Studio's C++ build tools (Windows asks
+for permission), Rust, Bun and uv.
+
+### On macOS and Windows
+
+- **Ready-made installers.** Every push builds a `.dmg` (Intel and Apple
+  silicon) and a Windows setup program, and tests both: open a run of
+  [*macOS and Windows*](https://github.com/bogdancstrike/Noter/actions/workflows/desktop.yml)
+  and take them from its **Artifacts** (GitHub asks you to sign in). They
+  are **not signed** yet, so the system warns the first time:
+  [how to open them](packaging/README.md#unsigned-installers).
+- **`.noter.html` files** open in the browser on a double-click, because
+  both systems go by the last ending; use *Open with › Noter*, or
+  **File › Open** in the app. `.mpp`, `.mpt`, `.mpx` and `.noter` open in Noter.
+- **PDF export** also needs Pango, and `.mpp` needs Java:
+  [what to install](packaging/README.md#pdf-export-and-mpp).
 
 ### From source
 
@@ -177,7 +230,7 @@ Optional helpers, each set up once (a built app does it itself on first use):
 ```bash
 cd tools/pdf && uv sync      # PDF export (WeasyPrint)
 cd tools/mpp && uv sync      # open .mpp and other binary plan formats (MPXJ, needs Java 11+)
-scripts/install-desktop.sh   # a checkout in the app menu; .mpp and .noter.html open on double-click
+scripts/install-desktop.sh   # Linux: a checkout in the app menu; .mpp and .noter.html open on double-click
 ```
 
 ### Plugin generator
@@ -1159,9 +1212,9 @@ here?** checks Java and the reader. The full guide is
 - **Settings** (its own item in the menu bar, `Ctrl ,`): General (new
   notes and pages, drafts, reopening the last session), Appearance,
   Personalization, Templates, Files (vault folder), Plugins, Keyboard.
-- **A normal window on Linux.** The desktop draws the window's frame, so
+- **A normal window.** The system draws the window's frame, so
   it moves, resizes from its edges, snaps and maximizes like any other
-  window, under Wayland too. The app's own bar (menus, note name) sits
+  window, on Linux under Wayland too. The app's own bar (menus, note name) sits
   under it. Set `NOTER_FRAME=app` to use the app's bar alone.
 - **Window tiling.** Drag the empty title bar beside the note name.
   With GNOME Tiling Shell, hold your configured tiling key while dragging
@@ -1302,6 +1355,8 @@ with where its button is.
 | [`docs/CANVAS.md`](docs/CANVAS.md) | The Excalidraw canvas |
 | [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md) | Project plans: open an `.mpp`, edit, save, export |
 | [`docs/projects/DESIGN.md`](docs/projects/DESIGN.md) | How plans are modelled, scheduled, drawn and written |
+| [`packaging/README.md`](packaging/README.md) | The three installers: what each builds and installs, unsigned builds, PDF export on macOS and Windows |
+| [`docs/adr/`](docs/adr) | Decisions and their reasons: [macOS and Windows](docs/adr/0001-macos-and-windows-with-tauris-bundler.md) |
 | [`packaging/linux/README.md`](packaging/linux/README.md) | The `.deb`, `install-linux.sh` and the installed layout |
 | [`tools/pdf/README.md`](tools/pdf/README.md), [`tools/mpp/README.md`](tools/mpp/README.md) | The Python helpers: WeasyPrint for PDF export, MPXJ for `.mpp` |
 
@@ -1310,7 +1365,7 @@ with where its button is.
 ## Architecture
 
 Noter is three layers: a **window** (TypeScript in the system's
-WebKitGTK webview: the editor, explorer, graph, diagrams, drawings and
+own web view: the editor, explorer, graph, diagrams, drawings and
 plugins), a thin **shell** that owns the window, menus, dialogs and the
 clipboard, and a **Rust core** that owns the files: reading and writing
 notes, the workspace index and search, Word/PDF/CSV and the other
@@ -1333,7 +1388,7 @@ replayed by `native/tests/rpc_replay`). The history is in
 
 ```mermaid
 flowchart LR
-  subgraph Window["Window: WebKitGTK webview (TypeScript)"]
+  subgraph Window["Window: the system's web view (TypeScript)"]
     MV["mainview/<br/>pages and blocks, explorer, find,<br/>graph, studio, planner, palette"]
     PL["plugins/<br/>built-in and ~/Noter/plugins"]
     CV["canvasview/<br/>Excalidraw (React), in an iframe"]
@@ -1393,7 +1448,7 @@ sequenceDiagram
 | `native/` | The Rust core (rayon): `rpc/` answers the window's requests behind a `Host` trait for the OS; the search index, note and Markdown readers, file formats, vault walk, Replace and the knowledge graph run on every core. `forcesim/` is the graph layout, built to WebAssembly. `tests/rpc_replay` replays a recorded answer of every request. The tests also build it as a Node-API module (`noter_native.node`) so `bun test` runs the window against the real core. |
 | `desktop/` | The Tauri 2 app: one window, the `rpc` command and its event channel, native dialogs, single instance, and the `noter` command-line tools (`noter-tauri --cli`: `generate plugin`, `plugin list`; scaffolds in `templates/`). Its own cargo workspace. |
 | `tools/` | uv projects for WeasyPrint (PDF export) and MPXJ (`.mpp` plans), set up on first use. |
-| `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
+| `packaging/` | `linux/`: the `.deb` build, launcher wrapper, desktop entry and MIME types; `macos/` and `windows/`: the `noter` command and the setup program's hooks. |
 | `scripts/` | Bun scripts for developers: bundling the views, building the core for the tests, icons, the sample note, the demo vault and screenshots, end-to-end runs, benchmarks. |
 | `test/` | The test set-up (`preload.ts`: a DOM and the Rust core in process), helpers, fakes and fixtures. |
 
@@ -1417,6 +1472,7 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/\\|^scripts/'` (should print nothing) |
 | The core for the tests | `bun scripts/build-native.ts` builds `native/noter_native.node` and `forcesim.wasm` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs `cargo test` in `native/` |
 | Build the `.deb` | `./install-linux.sh --build-only`, or `packaging/linux/build-deb.sh` (the Tauri app; [details](packaging/linux/README.md)) |
+| Build the `.dmg` or the Windows setup | `./install-mac.sh --build-only`, `install-windows.ps1 -BuildOnly`, each on its own system ([details](packaging/README.md)); CI does both on every push |
 | The app binary | `desktop/` (its own cargo workspace): `cd desktop && cargo build --release` after `bun scripts/build-views.ts`; `cargo test` for its tests (the e2e bridge, the `noter` CLI against `test/fixtures/cli-golden.json`) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |

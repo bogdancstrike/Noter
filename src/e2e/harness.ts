@@ -319,7 +319,8 @@ export async function runAll(only?: string, part?: string): Promise<void> {
   await sleep(800);
   // Xvfb has no window manager: the window gets keyboard focus from a click.
   // The status bar is a safe place to click.
-  await t.click([Math.round(window.innerWidth / 2), window.innerHeight - 6]);
+  // macOS and Windows have one, and no driver to click with (scripts/e2e.ts).
+  if (/linux/i.test(navigator.platform)) await t.click([Math.round(window.innerWidth / 2), window.innerHeight - 6]);
   let passed = 0;
   let failed = 0;
   // After `quitAndRestart` the app is a new process: skip to the scenario that quit it, which runs again.

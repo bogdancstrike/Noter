@@ -1,3 +1,8 @@
+# The same line endings on every system: the app has some of these files built in, and Git
+# would turn them to CRLF on Windows. cmd.exe reads its own scripts only that way.
+* text=auto eol=lf
+*.cmd text eol=crlf
+
 # Generated data (scripts/build-icons.ts): left out of GitHub's language statistics.
 src/shared/icons.ts linguist-generated=true
 src/shared/iconrasterdata.ts linguist-generated=true

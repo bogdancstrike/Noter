@@ -308,22 +308,28 @@ struct Recipe {
     hint: String,
 }
 
+/// Where WeasyPrint finds Pango on macOS: Homebrew's folders, which the system does not look in by itself.
+fn homebrew_libraries() -> Vec<(String, String)> {
+    if cfg!(target_os = "macos") { vec![("DYLD_FALLBACK_LIBRARY_PATH".into(), "/opt/homebrew/lib:/usr/local/lib:/usr/lib".into())] } else { vec![] }
+}
+
 fn pdf_recipes(b: &Backend, source: &str, target: &str) -> Vec<Recipe> {
     let project = tool_dir(b, "pdf", "pyproject.toml");
     let mut found = Vec::new();
+    let libraries = homebrew_libraries();
     if let Some(project) = &project {
         let uv = uv_project(b, project, "pdf");
         if let Some(venv) = uv.venvs.iter().map(|dir| venv_program(dir, "weasyprint")).find(|bin| exists(bin)) {
-            found.push(Recipe { command: vec![venv, source.into(), target.into()], env: vec![], hint: String::new() });
+            found.push(Recipe { command: vec![venv, source.into(), target.into()], env: libraries.clone(), hint: String::new() });
         }
         let mut command: Vec<String> = vec!["uv".into(), "run".into(), "--project".into(), project.clone()];
         command.extend(uv.uv_args.iter().cloned());
         command.extend(["--quiet".into(), "weasyprint".into(), source.into(), target.into()]);
-        found.push(Recipe { command, env: uv.uv_env, hint: format!("uv could not run WeasyPrint. Try `uv sync` in {project}.") });
+        found.push(Recipe { command, env: [uv.uv_env, libraries.clone()].concat(), hint: format!("uv could not run WeasyPrint. Try `uv sync` in {project}.") });
     }
     found.push(Recipe {
         command: vec!["weasyprint".into(), source.into(), target.into()],
-        env: vec![],
+        env: libraries,
         hint: match &project {
             Some(project) => format!("No WeasyPrint anywhere. Run `uv sync` in {project}."),
             None => "No WeasyPrint, and tools/pdf is not next to the app.".into(),
@@ -830,7 +836,7 @@ mod tests {
         let started = Instant::now();
         let result = run(&b, &sh("sleep 5"), RunOptions { timeout: Some(Duration::from_millis(200)), ..Default::default() });
         assert!(result.timed_out);
-        assert_eq!(result.code, 143);
+        assert_eq!(result.code, if cfg!(windows) { 1 } else { 143 }); // SIGTERM; Windows has no signals
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 

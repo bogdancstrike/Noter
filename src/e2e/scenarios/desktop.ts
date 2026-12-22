@@ -77,3 +77,10 @@ scenario("Desktop: the Trash, the clipboard and the light or dark setting answer
   const sample = await rpc<{ doc?: unknown; docText?: string; cancelled?: boolean }>("openSample");
   t.expect(!sample.cancelled, "the sample note is beside the app");
 });
+
+scenario("Desktop PDF: a page is printed (needs uv and Pango; sets WeasyPrint up the first time)", async (t) => {
+  const { root } = await rpc<{ root: string }>("listVault");
+  const answer = await rpc<{ message: string }>("exportFile", { doc: { title: "Desk Print" }, format: "pdf", directory: root, rendered: { pdf: "<!doctype html><h1>Printed é</h1>" } });
+  t.expect(answer.message === "Exported Desk Print.pdf", answer.message);
+  t.expect(!!(await t.file(`${root}/Desk Print.pdf`)).text?.startsWith("%PDF-"), "the file is a PDF");
+});

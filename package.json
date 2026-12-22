@@ -8,6 +8,7 @@
     "app": "bun scripts/build-views.ts && cd desktop && cargo run --release",
     "dev": "bun scripts/build-views.ts && cd desktop && cargo run",
     "build": "bash packaging/linux/build-deb.sh",
+    "bundle": "bun scripts/bundle.ts",
     "icons": "bun scripts/build-icons.ts",
     "sample": "bun scripts/build-sample.ts",
     "typecheck": "tsc --noEmit",

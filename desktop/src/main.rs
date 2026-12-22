@@ -137,6 +137,11 @@ fn main() {
                 .min_inner_size(640.0, 420.0)
                 .decorations(native_frame)
                 .theme(theme);
+            // The page takes drops itself (files, and its own dragged rows); Tauri's handler would keep them
+            // from it, on Windows even those that start in the page.
+            if cfg!(not(target_os = "linux")) {
+                window = window.disable_drag_drop_handler();
+            }
             if let Some((x, y)) = at {
                 window = window.position(x, y);
             }

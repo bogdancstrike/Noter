@@ -172,6 +172,8 @@ async function launch(resume: string | null): Promise<void> {
       XDG_CACHE_HOME: join(out, "home", ".cache"),
       XDG_DATA_HOME: join(out, "home", ".local", "share"),
       HOME: join(out, "home"),
+      // Nothing is slow without real input: a silence that long is a hang.
+      ...(linux ? {} : { NOTER_E2E_TIMEOUT: process.env.NOTER_E2E_TIMEOUT ?? "240" }),
       ...(process.platform === "win32" ? { USERPROFILE: join(out, "home") } : {}),
       NOTER_E2E: bundlePath,
       NOTER_E2E_OUT: out,
@@ -233,4 +235,6 @@ function blockersTable(all: Result[]): string {
   ].join("\n");
 }
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed${summary ? "" : ` (the run did not finish: see ${join(out, "app.log")})`}`);
-process.exit(failed.length || !summary ? 1 : 0);
+// A run that timed out, or whose name matched nothing, has not passed.
+const ended = summary as { failed: number } | null;
+process.exit(failed.length || !results.length || !ended || ended.failed ? 1 : 0);

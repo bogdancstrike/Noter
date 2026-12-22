@@ -460,14 +460,14 @@ mod tests {
     #[test]
     fn every_field_is_checked() {
         let raw = json!({ "theme": "dark", "uiZoom": 3, "pageWidth": "paper", "hiddenTemplates": ["a", 3, "b"], "drafts": false,
-            "vaultFolder": "  /v  ", "authorName": "  Ada  ", "look": { "accent": "#AABBCC", "pageSize": 30, "corners": "x" },
+            "vaultFolder": if cfg!(windows) { "  c:\\v  " } else { "  /v  " }, "authorName": "  Ada  ", "look": { "accent": "#AABBCC", "pageSize": 30, "corners": "x" },
             "exportPresets": [{ "id": "p", "theme": "academic", "margins": { "top": 1 } }, { "id": "p" }], "defaultPreset": "p-2" });
         let s = normalize_settings(Some(&raw), &defaults());
         assert_eq!(s.theme, "dark");
         assert_eq!(s.ui_zoom, JsNum(1.6));
         assert_eq!(s.hidden_templates, ["a", "b"]);
         assert!(!s.drafts);
-        assert_eq!(s.vault_folder, "/v");
+        assert_eq!(s.vault_folder, if cfg!(windows) { "C:/v" } else { "/v" });
         assert_eq!(s.author_name, "Ada");
         assert_eq!(s.look.accent, "#aabbcc");
         assert_eq!(s.look.page_size, JsNum(22.0));

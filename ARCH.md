@@ -9,6 +9,7 @@ bun install
 bun run app          # bundle the view pages (scripts/build-views.ts), then cargo run --release in desktop/
 bun run dev          # the same, a debug build
 bun run build        # the .deb (packaging/linux/build-deb.sh); ./install-linux.sh builds and installs it
+bun run bundle       # on macOS or Windows: the .dmg or the setup program (scripts/bundle.ts; packaging/README.md)
 bun test             # the window's TypeScript tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
 cd native && cargo test              # the Rust core, incl. tests/rpc_replay (what every request answers)
@@ -34,9 +35,16 @@ to Tauri, and `TASKS.md`, the tracker for current work (its index is
 > **Read [docs/PLATFORM.md](docs/PLATFORM.md) first (P0).** Every feature builds on the shared services there: ItemRef, Selection, Actions, Reveal, the workspace index and the one explorer.
 
 A Tauri 2 app: one process, with the **window** (TypeScript in the system's
-WebKitGTK webview) and the **Rust back end** linked into it. Bun is only a
+own web view: WebKitGTK, WKWebView, WebView2) and the **Rust back end** linked into it. Bun is only a
 developer tool: it bundles the window's code and runs the TypeScript tests,
 the e2e runs and the screenshots; the installed app has no Bun.
+
+Noter runs on Linux, macOS and Windows ([ADR-0001](docs/adr/0001-macos-and-windows-with-tauris-bundler.md)).
+Paths are written with `/` everywhere (`C:/…` on Windows): take them through
+`native/src/rpc/jsfs.rs`, and never test for a leading `/` (`is_absolute`,
+`isRooted`). What a system does differently is in `desktop/src/host.rs`,
+`desktop/src/platform.rs` and `cfg` blocks; a Unix call needs a Windows
+counterpart beside it.
 
 - `desktop/` — the Tauri shell: the window, the native dialogs (the `Host`
   trait, `desktop/src/host.rs`), single instance, the `rpc` command and the

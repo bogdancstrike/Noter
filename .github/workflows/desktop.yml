@@ -68,6 +68,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & "$env:LOCALAPPDATA\Noter\noter.cmd" plugin path
           exit $LASTEXITCODE
+      - uses: astral-sh/setup-uv@v7
+        if: always()
+        with:
+          enable-cache: false
+      - name: PDF export (macOS)
+        if: always() && runner.os == 'macOS'
+        run: |
+          brew install pango
+          bun scripts/e2e.ts --only "Desktop PDF" --out build/e2e-pdf --binary /Applications/Noter.app/Contents/MacOS/noter-tauri
+          codesign --verify --deep --strict /Applications/Noter.app
+      - name: PDF export (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm mingw-w64-x86_64-pango
+          bun scripts/e2e.ts --only "Desktop PDF" --out build/e2e-pdf --binary "$env:LOCALAPPDATA\Noter\noter-tauri.exe"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v5
         if: always()
         with:
