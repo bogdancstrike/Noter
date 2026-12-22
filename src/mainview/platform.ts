@@ -23,6 +23,7 @@ import { iconSvg } from "../shared/icons";
 import { hasNote, noteFileName, sameNote, type ItemRef, type NoteKey } from "../shared/itemref";
 import { ancestors, descendantCount, subtree } from "../shared/pagetree";
 import { plainText } from "../shared/richtext";
+import { vaultBaseName } from "../shared/treemoves";
 import { actionBarFor, actionsFor, registerCoreActions, type ActionContext, type CoreOps } from "./actions";
 import { addCommandSource } from "./commands";
 import { h, menu, modal, toast, type MenuEntry } from "./dom";
@@ -33,7 +34,8 @@ import { clearSelection, pruneSelection, selection, selectModeOn, setSelectMode,
 import { moveSelectionInto } from "./sidebar";
 import { allNotes, pages, state, tabs, type Session } from "./state";
 import type { NoterDoc } from "../shared/types";
-import { movePathsInto, trashPaths } from "./vaultview";
+import { trashFiles } from "./vaultfiles";
+import { movePathsInto } from "./vaultview";
 import { exportNotesDialog } from "./vaultops";
 import { workspacePages } from "./workspace";
 import { describePicks, installItemActions, platformMenu } from "./itemactions";
@@ -175,10 +177,6 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-function baseName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
 /**
  * Names what goes (the pages inside included, files by name) and
  * resolves true only when the Delete button is pressed. Cancel has the
@@ -192,7 +190,7 @@ export function confirmDeleteDialog(what: { pageIds: string[]; paths: string[] }
   const inside = roots.reduce((sum, page) => sum + descendantCount(state.doc.pages, page.id), 0);
   // The pages that go with them, by name (row 63: naming what is inside, not only how many).
   const insideNames = roots.flatMap((page) => subtree(state.doc.pages, page.id).slice(1).map((entry) => entry.title || "Untitled page"));
-  const names = [...roots.map((page) => page.title || "Untitled page"), ...files.map((path) => noteFileName(baseName(path)))];
+  const names = [...roots.map((page) => page.title || "Untitled page"), ...files.map((path) => noteFileName(vaultBaseName(path)))];
   const title =
     total === 1
       ? `Delete “${names[0]}”?`
@@ -365,7 +363,7 @@ export function installPlatform(hooks: PlatformHooks): void {
     },
     confirmDelete: (what) => confirmDeleteDialog(what),
     deletePages: (roots) => pages.removeMany(roots),
-    trashFiles: (paths) => trashPaths(paths),
+    trashFiles: async (paths) => void (await trashFiles(paths)),
     clearSelection: () => clearSelection("app"),
   };
   registerCoreActions(ops);

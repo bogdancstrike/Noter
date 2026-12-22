@@ -17,6 +17,7 @@
 import type { NoteKey } from "../shared/itemref";
 import { planFileMoves, planPageRename, renameCounts, type FileMove, type RenameSource } from "../shared/renameplan";
 import { countLine, type NoteEdit } from "../shared/replaceplan";
+import { vaultBaseName } from "../shared/treemoves";
 import { h, modal, toast } from "./dom";
 import { applyEdits } from "./replaceacross";
 import { activeNote, allNotes, noteLabel, pages, rpc } from "./state";
@@ -132,10 +133,6 @@ export async function renamePageWithLinks(pageId: string, title: string): Promis
  * Vault files and folders
  * ------------------------------------------------------------------ */
 
-function baseName(path: string): string {
-  return path.replace(/\\/g, "/").replace(/\/$/, "").replace(/^.*\//, "");
-}
-
 async function planMoves(moves: FileMove[]): Promise<NoteEdit[]> {
   const edits = planFileMoves(openSources(), moves);
   edits.push(...(await diskEdits({ kind: "files", moves, exclude: openPaths() })));
@@ -160,9 +157,9 @@ export async function moveWithLinks(moves: FileMove[], perform: () => Promise<Fi
     await perform();
     return;
   }
-  const from = moves.length === 1 ? baseName(moves[0]!.from) : `${moves.length} items`;
-  const to = moves.length === 1 ? (verb === "Move" ? moves[0]!.to : baseName(moves[0]!.to)) : "their new places";
-  const choice = await askAboutLinks(moves.length === 1 ? baseName(moves[0]!.from) : `${moves.length} items`, from, to, edits, `${verb} only`);
+  const from = moves.length === 1 ? vaultBaseName(moves[0]!.from) : `${moves.length} items`;
+  const to = moves.length === 1 ? (verb === "Move" ? moves[0]!.to : vaultBaseName(moves[0]!.to)) : "their new places";
+  const choice = await askAboutLinks(moves.length === 1 ? vaultBaseName(moves[0]!.from) : `${moves.length} items`, from, to, edits, `${verb} only`);
   if (choice === "cancel") return;
   const landed = await perform();
   if (!landed || choice === "only") return;

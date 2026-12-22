@@ -66,6 +66,7 @@ import { cutPages, isCutPage, pagesCut, pastePages } from "./explorercut";
 import { PAGE_ROLES, PAGE_ROLE_LABEL, type DocPage } from "../shared/types";
 import { clear, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { startDrag } from "./dnd";
+import { explorerRows, filtering, passesFilter, pickRange, type RowList } from "./explorertree";
 import { openRowMenu } from "./rowmenu";
 import { activeNote, allNotes, clipboard, collapsedPages, noteLabel, pages, paint, rpc, state } from "./state";
 import { pagesFor, templateGallery } from "./templategallery";
@@ -631,14 +632,9 @@ function toggleOne(pageId: string): void {
 function pickRow(pageId: string, range: boolean): void {
   if (!selection().length) select([pageRef(state.pageId)], { from: "pages", mode: "add" });
   if (range) {
-    const rows = [...document.querySelectorAll<HTMLElement>(".tree__row[data-page]")].map((row) => row.dataset.page!);
+    const row = explorerRows().byKey(`page:${pageId}`);
     const anchor = selectionAnchor();
-    const from = rows.indexOf(anchor?.kind === "page" ? anchor.pageId : state.pageId);
-    const to = rows.indexOf(pageId);
-    if (from !== -1 && to !== -1) {
-      const run = rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((id) => pageRef(id));
-      select(run, { from: "pages", mode: "range" });
-    }
+    if (row) pickRange(row, "pages", anchor?.kind === "page" ? anchor : pageRef(state.pageId));
   } else if (picked(pageId) && selection().length > 1) {
     select([pageRef(pageId)], { from: "pages", mode: "toggle" });
   } else {
@@ -834,16 +830,12 @@ function directoryKindDialog(page: DocPage): void {
  * Painting
  * ------------------------------------------------------------------ */
 
-let filter = "";
-
 /** Pages matching the filter, with every ancestor kept for context. */
 function filtered(list: DocPage[]): DocPage[] {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return visiblePages(list, collapsedPages());
+  if (!filtering()) return visiblePages(list, collapsedPages());
   const keep = new Set<string>();
   for (const page of list) {
-    const text = `${page.title} ${page.folderKind}`.toLowerCase();
-    if (words.every((word) => text.includes(word))) {
+    if (passesFilter(`${page.title} ${page.folderKind}`)) {
       keep.add(page.id);
       for (const above of ancestors(list, page.id)) keep.add(above.id);
     }
@@ -861,7 +853,7 @@ export function outlineRowClass(block: { kind: string; level?: number }, under: 
   return under ? `outline__row--dg outline__row--in-h${under}` : "outline__row--dg";
 }
 
-function outlineOf(page: DocPage, baseLevel: number): HTMLElement | null {
+function outlineOf(page: DocPage, baseLevel: number, rows: RowList): HTMLElement | null {
   const outline = h("div.outline", { role: "group", "aria-label": "On this page", style: { "--level": String(levelOf(page)) } });
   let under = 0;
   for (const block of page.blocks) {
@@ -870,29 +862,30 @@ function outlineOf(page: DocPage, baseLevel: number): HTMLElement | null {
     const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || BLOCK_LABEL[block.kind];
     const rowClass = outlineRowClass(block, under);
     if (block.kind === "heading") under = block.level;
-    outline.appendChild(
-      h("button.outline__row", {
-        class: rowClass,
-        style: { "--level": String(levelOf(page) + 1) },
-        text: label,
-        // A row of the explorer tree, one level under its page (Enter goes to it).
-        role: "treeitem",
-        "aria-level": String(baseLevel + levelOf(page) + 2),
-        dataset: { key: `heading:${block.id}` },
-        tabindex: "-1",
-        title: `Go to “${label}”`,
-        onClick: () => {
-          closeGraph();
-          // Opens the page if needed, scrolls the block into view, flashes it, caret at its start.
-          void reveal({ kind: block.kind === "heading" ? "heading" : "block", note: activeNoteKey(), pageId: page.id, blockId: block.id }, { caret: true });
-        },
-      }),
-    );
+    const level = baseLevel + levelOf(page) + 2;
+    const row = h("button.outline__row", {
+      class: rowClass,
+      style: { "--level": String(levelOf(page) + 1) },
+      text: label,
+      // A row of the explorer tree, one level under its page (Enter goes to it).
+      role: "treeitem",
+      "aria-level": String(level),
+      dataset: { key: `heading:${block.id}` },
+      tabindex: "-1",
+      title: `Go to “${label}”`,
+      onClick: () => {
+        closeGraph();
+        // Opens the page if needed, scrolls the block into view, flashes it, caret at its start.
+        void reveal({ kind: block.kind === "heading" ? "heading" : "block", note: activeNoteKey(), pageId: page.id, blockId: block.id }, { caret: true });
+      },
+    });
+    outline.appendChild(row);
+    rows.add({ kind: "heading", key: `heading:${block.id}`, level, depth: levelOf(page) + 1, expanded: null, ref: null, el: row, pageId: page.id });
   }
   return outline.childElementCount ? outline : null;
 }
 
-function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: number): HTMLElement {
+function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: number, rows: RowList): HTMLElement {
   const on = page.id === state.pageId;
   const parent = hasChildren(list, index);
   const folded = collapsedPages().has(page.id);
@@ -1019,6 +1012,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: numbe
     if (selection().length) clearSelection("pages");
     openRowMenu(row, pageMenuEntries(page), event.clientX);
   });
+  rows.add({ kind: "page", key: `page:${page.id}`, level: baseLevel + level + 1, depth: level, expanded: parent ? !folded : null, ref: pageRef(page.id), el: row, pageId: page.id });
   return row;
 }
 
@@ -1044,14 +1038,9 @@ export function setOutlineShown(shown: boolean): void {
 /** The directories (and pages) the open page sits inside, root first: marked as its path. */
 let openPath = new Set<string>();
 
-/** The explorer's filter, which narrows the pages too (vaultview.ts owns the box). */
-export function setPageFilter(text: string): void {
-  filter = text;
-}
-
 /** Whether the filter leaves any page of the note in front. */
 export function pagesMatchFilter(): boolean {
-  return !filter.trim() || filtered(state.doc.pages).length > 0;
+  return !filtering() || filtered(state.doc.pages).length > 0;
 }
 
 /**
@@ -1093,11 +1082,11 @@ export function pageTreeButtons(): HTMLElement[] {
  * The note in front as a tree of its directories and pages (with the
  * open page's outline under it): what the explorer shows under the open
  * note's row. `baseLevel` is the `aria-level` of that row, so the page
- * rows continue the explorer's levels. The explorer owns the keyboard:
+ * rows continue the explorer's levels, and each joins `rows`. The explorer owns the keyboard:
  * its tree moves the focus over these rows as over its own and hands
  * the page keys to `pageRowKey`.
  */
-export function pageTree(baseLevel = 1): HTMLElement {
+export function pageTree(baseLevel: number, rows: RowList): HTMLElement {
   openPath = new Set(ancestors(state.doc.pages, state.pageId).map((page) => page.id));
   // Picked pages that were deleted (or undone away) drop out of the pick.
   pruneGone();
@@ -1107,13 +1096,13 @@ export function pageTree(baseLevel = 1): HTMLElement {
   const shown = filtered(list);
   for (const page of shown) {
     const index = list.indexOf(page);
-    tree.appendChild(treeRow(page, index, list, baseLevel));
-    if (page.id === state.pageId && !filter && outlineShown()) {
-      const outline = outlineOf(page, baseLevel);
+    tree.appendChild(treeRow(page, index, list, baseLevel, rows));
+    if (page.id === state.pageId && !filtering() && outlineShown()) {
+      const outline = outlineOf(page, baseLevel, rows);
       if (outline) tree.appendChild(outline);
     }
   }
-  if (!shown.length) tree.appendChild(h("div.side__empty", { text: filter ? "No page matches the filter." : "No pages." }));
+  if (!shown.length) tree.appendChild(h("div.side__empty", { text: filtering() ? "No page matches the filter." : "No pages." }));
   // Right-click on the empty part of the tree: what can be added.
   tree.addEventListener("contextmenu", (event) => {
     if ((event.target as HTMLElement).closest(".tree__row, .outline")) return;

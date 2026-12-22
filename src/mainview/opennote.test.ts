@@ -6,10 +6,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { paragraph } from "../shared/document";
+import { emptyDoc, paragraph } from "../shared/document";
 import { backend } from "../../test/fakes/backend";
 import { doc, ensureHosts, page } from "../../test/helpers/state-group";
-import { changeNote, type Session } from "./opennote";
+import { changeNote, newSession, noteMoved, redoNote, rereadNote, revertNote, saveNote, undoNote, type Session } from "./opennote";
 import { activeNote, edit, file, onNoteChange, redo, state, tabs, undo } from "./state";
 
 ensureHosts();
@@ -183,4 +183,27 @@ test("only opennote.ts writes a note's history and saved state", () => {
   for (const name of ["inspector", "sequenceview", "baseview", "editor", "canvaspage", "kanban", "replaceacross"]) {
     expect(readFileSync(join(import.meta.dir, `${name}.ts`), "utf8")).not.toMatch(/\.dirty = |\.revision \+= |\.past\.push/);
   }
+});
+
+test("a note whose file went is unsaved until it is saved, whatever is undone or discarded; one whose file moved is as it was", async () => {
+  const note = newSession(emptyDoc("T"), "/t");
+  const heard: (string | null)[] = [];
+  const stop = onNoteChange((changed) => heard.push(changed.path));
+  noteMoved(note, "/u");
+  expect([note.path, note.dirty]).toEqual(["/u", false]);
+  noteMoved(note, null);
+  expect([note.path, note.dirty]).toEqual([null, true]);
+  expect(heard).toEqual(["/u", null]);
+  changeNote(note, (doc) => void (doc.title = "Other"));
+  undoNote(note);
+  expect(note.dirty).toBe(true);
+  revertNote(note);
+  expect([note.doc.title, note.dirty]).toEqual(["T", true]);
+  rereadNote(note, () => {});
+  redoNote(note);
+  undoNote(note);
+  expect(note.dirty).toBe(true);
+  await saveNote(note, async () => ({ path: "/v" }));
+  expect(note.dirty).toBe(false);
+  stop();
 });

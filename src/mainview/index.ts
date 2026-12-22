@@ -119,7 +119,8 @@ import { mountResizeGrips, mountSidebarResizer, restoreSidebar, toggleSidebar, t
 import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./splitview";
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
-import { paintVault, refreshVault, setExplorerHooks } from "./vaultview";
+import { setVaultFilesView } from "./vaultfiles";
+import { paintVault, refreshVault, setExplorerHooks, vaultFilesView } from "./vaultview";
 import { startVaultWatch } from "./vaultwatch";
 import "./graphactions";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog } from "./vaultops";
@@ -2195,6 +2196,7 @@ installRasterIcons(() => paint());
 // The shared services' app side (platform.ts): core actions, the palette's "Selection" group.
 installPlatform({ exportPages: (ids) => exportSubtreeDialog(ids) });
 // The explorer's head ends with the way to hide the sidebar.
+setVaultFilesView(vaultFilesView);
 setExplorerHooks({
   headExtras: () => [
     h("button.side__btn", {

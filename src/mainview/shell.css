@@ -194,7 +194,6 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
 }
 
 .tree__row {
-  --indent: 14px;
   gap: 4px;
   padding: 4px 6px 4px calc(4px + var(--level, 0) * var(--indent));
   min-height: 28px;
@@ -310,27 +309,7 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
 }
 
 .tree .outline {
-  margin-left: calc(26px + var(--level, 0) * 14px);
-}
-
-/* Drop targets while dragging a page (dnd.ts sets these). */
-.tree__row.drop-before::before,
-.tree__row.drop-after::after {
-  content: "";
-  position: absolute;
-  left: calc(8px + var(--level, 0) * 14px);
-  right: 6px;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 1px;
-}
-
-.tree__row.drop-before::before {
-  top: -1px;
-}
-
-.tree__row.drop-after::after {
-  bottom: -1px;
+  margin-left: calc(26px + var(--level, 0) * var(--indent));
 }
 
 .tree__row.drop-inside {
@@ -1701,34 +1680,9 @@ body.settings-open #doc {
   }
 }
 
-/* Where a dragged page or file will land: a line above or below, or the row lit for "inside". */
-.drop-before,
-.drop-after,
+/* The row a dragged page or file goes into, lit. */
 .drop-inside {
   position: relative;
-}
-
-.drop-before::before,
-.drop-after::after {
-  content: "";
-  position: absolute;
-  left: calc(8px + var(--depth, var(--level, 0)) * 14px);
-  right: 6px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
-}
-
-.drop-before::before {
-  top: -1px;
-}
-
-.drop-after::after {
-  bottom: -1px;
-}
-
-.drop-inside {
   background: var(--accent-soft, rgba(99, 102, 241, 0.18)) !important;
   box-shadow: inset 0 0 0 1px var(--accent);
 }
@@ -1931,7 +1885,7 @@ body.window-resizing * {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(13px + (var(--level, 1) - 1) * var(--indent, 14px));
+  left: calc(13px + (var(--level, 1) - 1) * var(--indent));
   width: 2px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--accent) 55%, transparent);
@@ -2066,8 +2020,9 @@ body.window-resizing * {
     height 90ms ease-out;
 }
 
-/* Before / after: a line at the depth it will take, with a dot at its start. */
+/* Before / after: a line at the depth it will take (--level), with a dot at its start. */
 .tree-drop--line {
+  left: calc(6px + var(--level, 0) * var(--indent));
   background: var(--accent);
 }
 
@@ -2085,6 +2040,7 @@ body.window-resizing * {
 
 /* Into: the page it goes into, outlined and tinted. */
 .tree-drop--box {
+  left: calc(4px + var(--level, 0) * var(--indent));
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -2133,9 +2089,18 @@ body.window-resizing * {
 }
 
 /* The preview (dropghost.ts): the rows move apart and what is dragged is
-   drawn in the gap, where and as deep as it will be. */
+   drawn in the gap, where and as deep as it will be: its icon under the
+   icons of the rows at that --level. */
 .vault__tree {
   position: relative;
+}
+
+.tree > .drop-ghost {
+  left: calc(20px + var(--level, 0) * var(--indent));
+}
+
+.vault__tree > .drop-ghost {
+  left: calc(28px + var(--level, 0) * var(--indent));
 }
 
 body.dragging--page .tree > *,

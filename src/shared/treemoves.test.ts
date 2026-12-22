@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { newFolder, newPage } from "./document";
 import {
+  pagePlacementAt,
   freshName,
   newPagePlace,
   pageDropRefusal,
@@ -147,4 +148,9 @@ describe("where a moved file is listed", () => {
     expect(vaultLandsBefore(siblings, at("z.md"))).toBeNull();
     expect(vaultLandsBefore([], at("z.md"))).toBeNull();
   });
+});
+
+test("a page aimed at a row: before near its top, after near its bottom (first inside when its pages show), else inside", () => {
+  expect([0, 0.27, 0.5, 0.73].map((y) => pagePlacementAt(y, false))).toEqual(["before", "before", "inside", "after"]);
+  expect([0.27, 0.72, 0.73].map((y) => pagePlacementAt(y, true))).toEqual(["before", "inside", "first"]);
 });

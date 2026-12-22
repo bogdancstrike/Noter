@@ -49,15 +49,17 @@ import type { VaultListing, VaultNode } from "../shared/types";
 import { iconSvg } from "../shared/icons";
 import type { ItemRef } from "../shared/itemref";
 import { templateById } from "../shared/notetemplates";
-import { actionToast, h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
+import { h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEntry } from "./dom";
 import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from "./state";
-import { addMenuEntries, focusNewPage, foldPage, newPlaceLabel, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, quickNew, selectAllPages, setPageFilter, TOP_LEVEL } from "./sidebar";
+import { addMenuEntries, focusNewPage, foldPage, newPlaceLabel, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, quickNew, selectAllPages, TOP_LEVEL } from "./sidebar";
 import { clearCut, cutFiles, filesCut, isCutFile, pagesCut, pasteFiles, pastePages } from "./explorercut";
-import { vaultDropRefusal, vaultLandsBefore, vaultMovers, vaultPasteFolder, vaultTops } from "../shared/treemoves";
-import { childAt, hideGhosts, showGhosts, type Ghost } from "./dropghost";
+import { vaultBaseName, vaultDropRefusal, vaultParent, vaultPasteFolder, vaultTops } from "../shared/treemoves";
+import { explorerRedrawn, type DraggedFile } from "./draglife";
+import { startFileDrag, takeFileDrops } from "./filedrag";
+import { explorerFilter, explorerRows, filtering, passesFilter, pickRange, RowList, setExplorerFilter, showRows, type ExplorerRow } from "./explorertree";
 import { treeMove } from "./keynav";
 import { markContextRow, openRowMenu } from "./rowmenu";
-import { clearSelection, isSelected, select, selection, selectionAnchor, selectModeOn, setSelectionAnchor } from "./selection";
+import { clearSelection, isSelected, select, selection, selectModeOn, setSelectionAnchor } from "./selection";
 import { fileRef, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
 import { platformMenu } from "./itemactions";
 import { closeSettings } from "./settingsview";
@@ -65,9 +67,8 @@ import { closeDocs } from "./docsview";
 import { closeGraph } from "./graphview";
 import { quickPick } from "./commandpalette";
 import { docFor, templateGallery, type TemplateChoice } from "./templategallery";
-import { moveWithLinks } from "./renamelinks";
 import type { FileMove } from "../shared/renameplan";
-import { safeFileName } from "../shared/markdown";
+import { makeFile, moveFiles, pathAfter, renameFile, undoLastFileMove, type FileChange, type VaultFilesView } from "./vaultfiles";
 import { startupRequest } from "./rpcretry";
 
 /** How long a listing is trusted before the next paint fetches again. */
@@ -89,8 +90,6 @@ const opening = new Set<string>();
 /** For unique label ids (rows are named by their label: `aria-labelledby`). */
 let labelCount = 0;
 const hosts = new Set<HTMLElement>();
-/** The explorer's filter: narrows files and the open note's pages. */
-let filter = "";
 /** Whether the explorer's "Open notes" group is folded (remembered across starts). */
 const OPEN_FOLDED_KEY = "noter.explorer.openNotesFolded";
 let openNotesFolded = (() => {
@@ -242,10 +241,6 @@ const KIND_LABEL: Record<VaultNode["kind"], string> = {
   canvas: "JSON Canvas",
 };
 
-function baseName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
 /** The name a row shows: notes without `.noter.html`, Markdown without `.md`. */
 function shownName(node: VaultNode): string {
   if (node.kind === "note") return node.name.replace(/\.noter\.(html|json)$/i, "");
@@ -286,27 +281,20 @@ function openNotesList(): Session[] {
 function openFoldersFor(path: string | null): void {
   if (!path || path === revealedPath || !insideVault(path) || !listing) return;
   revealedPath = path;
-  let dir = parentOf(path);
+  let dir = vaultParent(path);
   while (dir && dir !== listing.root && dir.length > listing.root.length) {
     open.add(dir);
-    dir = parentOf(dir);
+    dir = vaultParent(dir);
   }
   saveOpen();
 }
 
-/** Whether a name passes the filter (every word, any case). */
-function nameMatches(name: string): boolean {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = name.toLowerCase();
-  return words.every((word) => text.includes(word));
-}
-
 /** Whether a node, or anything inside it, passes the filter (the open note also by its pages). */
 function nodeMatches(node: VaultNode): boolean {
-  if (!filter.trim()) return true;
-  if (node.kind === "folder") return nameMatches(node.name) || (node.children ?? []).some(nodeMatches);
+  if (!filtering()) return true;
+  if (node.kind === "folder") return passesFilter(node.name) || (node.children ?? []).some(nodeMatches);
   if (state.path === node.path && pagesMatchFilter()) return true;
-  return nameMatches(shownName(node));
+  return passesFilter(shownName(node));
 }
 
 function render(host: HTMLElement): void {
@@ -331,7 +319,7 @@ function render(host: HTMLElement): void {
   const filterFocus = document.activeElement?.classList.contains("explorer__filter") ?? false;
   // Its selection too (Ctrl A, Shift arrows): a repaint between selecting and typing must not drop it.
   const oldFilter = filterFocus ? (document.activeElement as HTMLInputElement) : null;
-  const filterRange = oldFilter ? { start: oldFilter.selectionStart ?? filter.length, end: oldFilter.selectionEnd ?? filter.length, dir: oldFilter.selectionDirection ?? "none" } : null;
+  const filterRange = oldFilter ? { start: oldFilter.selectionStart ?? explorerFilter().length, end: oldFilter.selectionEnd ?? explorerFilter().length, dir: oldFilter.selectionDirection ?? "none" } : null;
   // The head stays in the page while the rest is redrawn: a repaint that
   // lands between a button's mousedown and its mouseup (a blur's write, the
   // outline catching up after typing) would otherwise swap the button for a
@@ -345,12 +333,11 @@ function render(host: HTMLElement): void {
   host.classList.add("vault", "explorer");
   openFoldersFor(state.path);
   pruneGone();
-  setPageFilter(filter);
   // Right-click: a row's own menu (or the selection's, on a picked row), or the vault root's anywhere else.
   host.oncontextmenu = (event: MouseEvent) => {
     const target = event.target as HTMLElement;
     if (target.closest(".tree.pages, .selbar, .vault__head, .side__search")) return;
-    const row = target.closest<HTMLElement>(".vault__row");
+    const row = explorerRows().of(target);
     if (!row && !listing?.exists) return;
     event.preventDefault();
     if (row) openVaultRowMenu(row, event.clientX);
@@ -360,21 +347,21 @@ function render(host: HTMLElement): void {
 
   const filterInput = h("input.side__filter.explorer__filter", {
     type: "search",
-    value: filter,
+    value: explorerFilter(),
     placeholder: "Filter notes and pages",
     "aria-label": "Filter notes and pages",
   }) as HTMLInputElement;
   filterInput.addEventListener("input", () => {
-    filter = filterInput.value;
+    setExplorerFilter(filterInput.value);
     paint("sidebar");
   });
   filterInput.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       host.querySelector<HTMLElement>('.vault__tree [role="treeitem"]')?.focus();
-    } else if (event.key === "Escape" && filter) {
+    } else if (event.key === "Escape" && explorerFilter()) {
       event.stopPropagation();
-      filter = "";
+      setExplorerFilter("");
       paint("sidebar");
     }
   });
@@ -427,14 +414,15 @@ function render(host: HTMLElement): void {
   const filterHeight = host.querySelector<HTMLElement>(":scope > .side__search")?.offsetHeight ?? 0;
   if (filterHeight) host.style.setProperty("--explorer-filter", `${filterHeight}px`);
 
-  const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${baseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
+  const tree = h("div.vault__tree", { role: "tree", "aria-label": root ? `Notes in ${vaultBaseName(root)}` : "Notes", "aria-multiselectable": "true", onKeydown: onTreeKey });
+  const rows = new RowList();
 
   // Open notes that are not in the vault come first, each expandable like a vault note.
-  const openList = openNotesList().filter((note) => !filter.trim() || nameMatches(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
+  const openList = openNotesList().filter((note) => !filtering() || passesFilter(noteLabel(note)) || (note.id === tabs.activeId() && pagesMatchFilter()));
   if (openList.length) {
     // A heading that folds the group (remembered), and the group in its own
     // scroll area: with many notes open the vault's folders stay in view.
-    const shut = openNotesFolded && !filter.trim();
+    const shut = openNotesFolded && !filtering();
     tree.append(
       h(
         "button.explorer__group.explorer__group--fold",
@@ -458,7 +446,7 @@ function render(host: HTMLElement): void {
     );
     if (!shut) {
       const group = h("div.explorer__open", { role: "group", "aria-label": "Open notes" });
-      for (const note of openList) addSessionRow(group, note, insideVault(note.path));
+      for (const note of openList) addSessionRow(group, rows, note, insideVault(note.path));
       tree.append(group);
       openGroup = group;
     }
@@ -478,21 +466,33 @@ function render(host: HTMLElement): void {
     );
   } else {
     tree.append(vaultHeading(listing.root));
-    takeDrops(tree, listing.root);
+    takeFileDrops({
+      tree,
+      top: listing.root,
+      open: (folder) => {
+        open.add(folder);
+        saveOpen();
+        repaintHosts();
+      },
+    });
     const shown = listing.tree.filter(nodeMatches);
-    for (const node of shown) addRow(tree, node, 1);
-    if (!shown.length && filter.trim()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
+    for (const node of shown) addRow(tree, rows, node, 1);
+    if (!shown.length && filtering()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
     if (listing.truncated) tree.append(h("p.vault__empty", { text: "Only part of this folder is shown: it is very large." }));
   }
   add(tree);
+  showRows(rows);
   if (openGroup) keepOpenGroup(openGroup);
   const bar = selectionBar("files", selectAllPages);
   if (!bar) keptBar?.remove();
   else if (!keptBar) host.append(bar);
   else if (!sameHead(keptBar, bar)) keptBar.replaceWith(bar);
 
+  // Under a drag, its marks go on the new rows.
+  explorerRedrawn();
+
   // One tab stop for the whole tree, and the keyboard kept where it was across a repaint.
-  const stop = settleRoving(tree);
+  const stop = settleRoving();
   markContextRow(tree);
   if (filterFocus) {
     filterInput.focus();
@@ -520,26 +520,21 @@ export function sameHead(shown: HTMLElement, drawn: HTMLElement): boolean {
   return plain(shown) === plain(drawn);
 }
 
-/** The tree's rows in order: folders, notes, pages and headings. */
-function treeRows(tree: ParentNode): HTMLElement[] {
-  return [...tree.querySelectorAll<HTMLElement>('[role="treeitem"]')];
-}
-
 /**
  * Roving tabindex: the row last focused keeps the one tab stop (else
  * the open page, else the open note, else the first row); every other
  * row has tabindex -1. Returns the tab stop.
  */
-function settleRoving(tree: HTMLElement): HTMLElement | null {
-  const rows = treeRows(tree);
+function settleRoving(): HTMLElement | null {
+  const list = explorerRows();
   const stop =
-    rows.find((row) => row.dataset.key === focusKey) ??
-    rows.find((row) => row.matches('.tree__row[aria-current="page"]')) ??
-    rows.find((row) => row.matches('[aria-current="page"]')) ??
-    rows[0] ??
+    list.byKey(focusKey) ??
+    list.byKey(`page:${state.pageId}`) ??
+    list.rows.find((row) => row.noteId === tabs.activeId()) ??
+    list.rows[0] ??
     null;
-  for (const row of rows) row.tabIndex = row === stop ? 0 : -1;
-  return stop;
+  for (const row of list.rows) row.el.tabIndex = row === stop ? 0 : -1;
+  return stop?.el ?? null;
 }
 
 // Where the focus is decides the tab stop and whether a repaint gives the focus back.
@@ -547,10 +542,10 @@ document.addEventListener("focusin", (event) => {
   const target = event.target as Element | null;
   const tree = target?.closest?.(".vault__tree") as HTMLElement | null;
   treeOwnsFocus = !!tree;
-  const row = tree ? target!.closest<HTMLElement>('[role="treeitem"]') : null;
-  if (!tree || !row?.dataset.key || row.dataset.key === focusKey) return;
-  focusKey = row.dataset.key;
-  for (const other of treeRows(tree)) other.tabIndex = other === row ? 0 : -1;
+  const row = tree ? explorerRows().of(target) : null;
+  if (!row || row.key === focusKey) return;
+  focusKey = row.key;
+  for (const other of explorerRows().rows) other.el.tabIndex = other === row ? 0 : -1;
 });
 
 /** The open notes group's scroll, kept across repaints (each draws a new group). */
@@ -627,21 +622,20 @@ function pickBox(ref: ItemRef, name: string, toggle: (range: boolean) => void): 
   });
 }
 
-/** A row's menu: the selection's on a picked row with others picked, else the row's own. */
-function openVaultRowMenu(row: HTMLElement, x?: number): void {
-  const ref = rowRef(row);
-  if (ref && selection().length > 1 && isSelected(ref)) {
-    openRowMenu(row, selectionMenu("files"), x);
+/** A folder, file or open note's menu: the selection's on a picked row with others picked, else the row's own. */
+function openVaultRowMenu(row: ExplorerRow, x?: number): void {
+  if (row.ref && selection().length > 1 && isSelected(row.ref)) {
+    openRowMenu(row.el, selectionMenu("files"), x);
     return;
   }
   if (selection().length) clearSelection("files");
-  if (row.dataset.session) {
-    const note = allNotes().find((entry) => entry.id === row.dataset.session);
-    if (note) openRowMenu(row, sessionMenu(note), x);
+  if (row.kind === "note") {
+    const note = allNotes().find((entry) => entry.id === row.noteId);
+    if (note) openRowMenu(row.el, sessionMenu(note), x);
     return;
   }
-  const node = findNode(row.dataset.path!);
-  if (node) openRowMenu(row, nodeMenu(node), x);
+  const node = findNode(row.path!);
+  if (node) openRowMenu(row.el, nodeMenu(node), x);
 }
 
 /** What "+" in the head offers: the pages of the open note, then files in the vault. */
@@ -652,10 +646,10 @@ function headAddEntries(): MenuEntry[] {
   const vault: MenuEntry[] = listing?.exists
     ? [
         { separator: true },
-        { group: `In ${baseName(into)}` },
-        { label: "New note file", icon: ic("lucide:file-text"), hint: `A .noter.html in ${baseName(into)}`, run: () => void newEntry("note") },
-        { label: "New folder", icon: ic("lucide:folder"), hint: `In ${baseName(into)}`, run: () => void newVaultFolder() },
-        ...(atTop ? [] : [{ label: "New folder at the top", icon: ic("lucide:folder-plus"), hint: `In ${baseName(listing.root)}`, run: () => void newVaultFolder(listing!.root) }]),
+        { group: `In ${vaultBaseName(into)}` },
+        { label: "New note file", icon: ic("lucide:file-text"), hint: `A .noter.html in ${vaultBaseName(into)}`, run: () => void newEntry("note") },
+        { label: "New folder", icon: ic("lucide:folder"), hint: `In ${vaultBaseName(into)}`, run: () => void newVaultFolder() },
+        ...(atTop ? [] : [{ label: "New folder at the top", icon: ic("lucide:folder-plus"), hint: `In ${vaultBaseName(listing.root)}`, run: () => void newVaultFolder(listing!.root) }]),
       ]
     : [];
   return [...addMenuEntries(null), ...vault];
@@ -672,19 +666,10 @@ function vaultCommandEntries(): MenuEntry[] {
   ];
 }
 
-/** The ref a drawn row stands for. */
-function rowRef(row: HTMLElement): ItemRef | null {
-  if (row.dataset.session) {
-    const note = allNotes().find((entry) => entry.id === row.dataset.session);
-    return note ? { kind: "note", note: noteKeyOf(note) } : null;
-  }
-  return row.dataset.path ? fileRef(row.dataset.path, row.dataset.kind === "folder") : null;
-}
-
 /** The open note's pages, under its row and indented to it. */
-function pagesUnder(tree: HTMLElement, level: number): void {
+function pagesUnder(tree: HTMLElement, rows: RowList, level: number): void {
   const wrap = h("div.explorer__pages", { style: { "--base": String(level) } });
-  wrap.append(pageTree(level));
+  wrap.append(pageTree(level, rows));
   tree.append(wrap);
 }
 
@@ -744,7 +729,7 @@ function noteActs(): HTMLElement {
  * at the vault's top, and a drop zone for "back to the top" (task 161).
  */
 function vaultHeading(root: string): HTMLElement {
-  const name = baseName(root);
+  const name = vaultBaseName(root);
   return h(
     "div.explorer__group.explorer__group--vault",
     { title: root, dataset: { path: root } },
@@ -776,7 +761,7 @@ function vaultHeading(root: string): HTMLElement {
  * the vault tree below, so its row here only brings it forward or closes
  * it. A middle-click closes it too, as on a tab.
  */
-function addSessionRow(tree: HTMLElement, note: Session, inVault = false): void {
+function addSessionRow(tree: HTMLElement, rows: RowList, note: Session, inVault = false): void {
   const front = note.id === tabs.activeId();
   const unfolds = front && !inVault;
   const ref: ItemRef = { kind: "note", note: noteKeyOf(note) };
@@ -829,13 +814,13 @@ function addSessionRow(tree: HTMLElement, note: Session, inVault = false): void 
     }),
   );
   tree.append(row);
-  if (unfolds && !foldedNotes.has(note.id)) pagesUnder(tree, 1);
+  rows.add({ kind: "note", key: `note:${note.id}`, level: 1, depth: 0, expanded: unfolds ? !foldedNotes.has(note.id) : null, ref, el: row, noteId: note.id });
+  if (unfolds && !foldedNotes.has(note.id)) pagesUnder(tree, rows, 1);
 }
 
-function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
+function addRow(tree: HTMLElement, rows: RowList, node: VaultNode, level: number): void {
   const isFolder = node.kind === "folder";
-  const filtering = !!filter.trim();
-  const expanded = isFolder && (open.has(node.path) || filtering);
+  const expanded = isFolder && (open.has(node.path) || filtering());
   const current = !isFolder && state.path === node.path;
   const session = isFolder ? undefined : allNotes().find((note) => note.path === node.path);
   const ref = fileRef(node.path, isFolder);
@@ -894,21 +879,8 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
         }
         activate(node);
       },
-      onDragstart: (event: DragEvent) => {
-        dragging = node.path;
-        // Dragging one of several picked rows moves them all.
-        draggingMany = selection().length > 1 && picked ? pickedPaths() : [];
-        for (const path of draggingMany) rowFor(path)?.classList.add("vault__row--dragging");
-        event.dataTransfer?.setData("text/plain", node.path);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-        row.classList.add("vault__row--dragging");
-      },
-      onDragend: () => {
-        dragging = null;
-        draggingMany = [];
-        cancelOpening();
-        clearDropMarks();
-      },
+      // Dragging one of several picked rows moves them all.
+      onDragstart: (event: DragEvent) => startFileDrag(event, node.path, draggedFiles(selection().length > 1 && picked ? pickedPaths() : [node.path])),
     },
     isFolder ? h("span.vault__twisty", { html: ICON.chevron }) : noteTwisty(current ? session : undefined),
     pickBox(ref, shownName(node), (range) => pickPath(node, range)),
@@ -944,8 +916,19 @@ function addRow(tree: HTMLElement, node: VaultNode, level: number): void {
     }
   });
   tree.append(row);
-  if (current && session && !foldedNotes.has(session.id)) pagesUnder(tree, level);
-  if (expanded) for (const child of (node.children ?? []).filter(nodeMatches)) addRow(tree, child, level + 1);
+  rows.add({
+    kind: isFolder ? "folder" : "file",
+    key: `file:${node.path}`,
+    level,
+    depth: level - 1,
+    expanded: isFolder ? expanded : current ? !foldedNotes.has(session?.id ?? "") : null,
+    ref,
+    el: row,
+    path: node.path,
+    ...(session ? { noteId: session.id } : {}),
+  });
+  if (current && session && !foldedNotes.has(session.id)) pagesUnder(tree, rows, level);
+  if (expanded) for (const child of (node.children ?? []).filter(nodeMatches)) addRow(tree, rows, child, level + 1);
 }
 
 function activate(node: VaultNode): void {
@@ -958,7 +941,7 @@ function activate(node: VaultNode): void {
     return;
   }
   // Opening a note makes its folder the one "New note here" uses.
-  targetFolder = parentOf(node.path);
+  targetFolder = vaultParent(node.path);
   const already = allNotes().find((note) => note.path === node.path);
   if (already) {
     frontNote(already);
@@ -999,12 +982,14 @@ function pathOpen(): boolean {
  * and keynav.ts). Page rows first get their own keys (`pageRowKey`).
  */
 function onTreeKey(event: KeyboardEvent): void {
-  const tree = event.currentTarget as HTMLElement;
-  const row = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+  const list = explorerRows();
+  const row = list.of(event.target as HTMLElement);
   // Keys typed into a field in a row (rename in place) are the field's.
-  if (!row || row !== event.target) return;
-  if (row.dataset.page && pageRowKey(event, row)) return;
-  if (row.matches(".vault__row") && fileRowKey(event, row)) {
+  if (!row || row.el !== event.target) return;
+  const isPage = row.kind === "page";
+  const inPages = isPage || row.kind === "heading";
+  if (isPage && pageRowKey(event, row.el)) return;
+  if (!inPages && fileRowKey(event, row)) {
     event.preventDefault();
     return;
   }
@@ -1014,25 +999,16 @@ function onTreeKey(event: KeyboardEvent): void {
   }
   if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
     event.preventDefault();
-    if (row.matches(".vault__row")) openVaultRowMenu(row);
+    if (!inPages) openVaultRowMenu(row);
     return;
   }
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const rows = treeRows(tree);
-  const at = rows.indexOf(row);
-  const move = treeMove(
-    event.key,
-    rows.map((entry) => ({
-      level: Number(entry.getAttribute("aria-level")) || 1,
-      expanded: entry.hasAttribute("aria-expanded") ? entry.getAttribute("aria-expanded") === "true" : null,
-    })),
-    at,
-  );
+  const move = treeMove(event.key, list.rows, list.rows.indexOf(row));
   if (!move && !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
   if (!move) return;
   if ("focus" in move) {
-    const target = rows[move.focus]!;
+    const target = list.rows[move.focus]!.el;
     focusRow(target);
     target.scrollIntoView({ block: "nearest" });
   } else {
@@ -1048,42 +1024,41 @@ function onTreeKey(event: KeyboardEvent): void {
  * undoes the explorer's last move or rename of files. Returns whether
  * the key was one of them.
  */
-function fileRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
+function fileRowKey(event: KeyboardEvent, row: ExplorerRow): boolean {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
   const key = event.key.toLowerCase();
-  const path = row.dataset.path ?? null;
-  const isFolderRow = row.dataset.kind === "folder";
+  const path = row.path ?? null;
+  const isFolderRow = row.kind === "folder";
   if (key === "x") {
     if (!path || !insideVault(path)) return false;
-    const ref = fileRef(path, isFolderRow);
-    cutFiles(isSelected(ref) && selection().length > 1 ? pickedPaths() : [path]);
+    cutFiles(!!row.ref && isSelected(row.ref) && selection().length > 1 ? pickedPaths() : [path]);
     return true;
   }
   if (key === "v") {
     // The note in front's own row: the cut pages to its top level.
-    if (pagesCut() && row.classList.contains("vault__row--on")) return pastePages(null) || true;
+    if (pagesCut() && row.noteId === tabs.activeId()) return pastePages(null) || true;
     if (filesCut() && path && insideVault(path)) {
-      void pasteFiles(vaultPasteFolder(path, isFolderRow), moveVaultPaths);
+      void pasteFiles(vaultPasteFolder(path, isFolderRow));
       return true;
     }
     return false;
   }
-  if (key === "z") return undoLastFileMove();
+  if (key === "z") return !!undoLastFileMove();
   return false;
 }
 
 /** Opens or closes a row's branch: a folder, the open note's pages, or a page's pages. */
-function setRowOpen(row: HTMLElement, wanted: boolean): void {
-  if (row.dataset.page) {
-    foldPage(row.dataset.page, !wanted);
+function setRowOpen(row: ExplorerRow, wanted: boolean): void {
+  if (row.kind === "page") {
+    foldPage(row.pageId!, !wanted);
     return;
   }
-  if (row.dataset.kind === "folder") {
-    const node = findNode(row.dataset.path!);
+  if (row.kind === "folder") {
+    const node = findNode(row.path!);
     if (node && open.has(node.path) !== wanted) activate(node);
     return;
   }
-  const note = row.dataset.session ? allNotes().find((entry) => entry.id === row.dataset.session) : allNotes().find((entry) => entry.path === row.dataset.path);
+  const note = allNotes().find((entry) => entry.id === row.noteId);
   if (!note) return;
   if (wanted) foldedNotes.delete(note.id);
   else foldedNotes.add(note.id);
@@ -1099,395 +1074,67 @@ function findNode(path: string, nodes: VaultNode[] = listing?.tree ?? []): Vault
   return null;
 }
 
-/* ------------------------------------------------------------------ *
- * Moving files and folders on disk: drag and drop, Move to…, cut and
- * paste — all through `moveVaultPaths`, which offers to update the links
- * first (renamelinks.ts), follows open notes to their new paths, offers
- * "Keep both" on a name taken and Undo afterwards (task 161).
- * ------------------------------------------------------------------ */
-
-/** The path being dragged, while a drag from this tree is on. */
-let dragging: string | null = null;
-
-function parentOf(path: string): string {
-  return path.replace(/[\\/][^\\/]+[\\/]?$/, "");
-}
-
-/** Where a drop on `node` puts things: into it if a folder, else beside it. */
-function dropFolder(node: VaultNode): string | null {
-  return node.kind === "folder" ? node.path : parentOf(node.path);
-}
-
-/** What the drag in progress carries: the picked rows when the dragged one is among them, else it alone. */
-function draggedPaths(): string[] {
-  return draggingMany.length ? draggingMany : dragging ? [dragging] : [];
-}
-
-/** Where a drag over the vault would put things. */
-interface Landing {
-  into: string;
-  /** The row at the pointer; null on the vault's heading or below the rows (its top folder). */
-  row: HTMLElement | null;
-  /** From where down the preview may move rows apart: those above the pointer stay put. */
-  openFrom: number;
-}
-
-/**
- * Where the pointer is aiming: into the folder at it, or the folder
- * holding the file at it; on the vault's heading or below the last row,
- * the vault's top. Null over Open notes and the open note's pages.
- */
-function landingAt(tree: HTMLElement, event: DragEvent, top: string): Landing | null {
-  const under = event.target as Element | null;
-  if (under?.closest?.(".explorer__open, .explorer__group--fold")) return null;
-  if (under?.closest?.(".explorer__group--vault")) return { into: top, row: null, openFrom: 0 };
-  const child = childAt(tree, event.clientY);
-  const at = child === undefined ? under : child;
-  if (at?.closest(".explorer__pages")) return null;
-  const row = at?.closest<HTMLElement>(".vault__row") ?? null;
-  const node = row?.dataset.path ? findNode(row.dataset.path) : null;
-  const into = node && dropFolder(node);
-  if (!row || !into) return { into: top, row: null, openFrom: Infinity };
-  return { into, row, openFrom: row.offsetTop + row.offsetHeight };
-}
-
-/** Makes the vault's rows, heading and empty space take what is dragged from them. */
-function takeDrops(tree: HTMLElement, top: string): void {
-  const over = (event: DragEvent) => {
-    if (!dragging) return;
-    const landing = landingAt(tree, event, top);
-    if (!landing) {
-      clearFolderMarks();
-      hideGhosts();
-      cancelOpening();
-      return;
-    }
-    // Every row answers a drag from this tree, so nothing further out takes a drop it refuses.
-    if (landing.row) event.stopPropagation();
-    const paths = draggedPaths();
-    const refused = vaultDropRefusal(paths, landing.into);
-    clearFolderMarks();
-    // Where it already is: nothing to show (the drop would change nothing).
-    if (!refused && !vaultMovers(paths, landing.into).length) {
-      hideGhosts();
-      cancelOpening();
-      return;
-    }
-    markFolder(landing.into, paths, landing.openFrom);
-    if (refused) {
-      cancelOpening();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
-      return;
-    }
-    event.preventDefault();
-    // Held over a shut folder, it opens: drop deeper.
-    if (landing.row?.dataset.path === landing.into && !open.has(landing.into)) openWhileHeld(landing.into);
-    else cancelOpening();
-  };
-  // dragenter answers too: WebKit takes a new element's answer from it (dnd.ts).
-  tree.addEventListener("dragover", over);
-  tree.addEventListener("dragenter", over);
-  tree.addEventListener("dragleave", (event) => {
-    if (!dragging) return;
-    const into = event.relatedTarget as Node | null;
-    if (into && tree.contains(into)) return;
-    // WebKitGTK gives no relatedTarget: only a pointer outside the tree has left it.
-    const box = tree.getBoundingClientRect();
-    if (!into && event.clientX > box.left && event.clientX < box.right && event.clientY > box.top && event.clientY < box.bottom) return;
-    clearFolderMarks();
-    hideGhosts();
-    cancelOpening();
-  });
-  tree.addEventListener("drop", (event) => {
-    if (!dragging) return;
-    const landing = landingAt(tree, event, top);
-    if (!landing) return;
-    if (landing.row) event.stopPropagation();
-    const paths = draggedPaths();
-    // Where it already is: nothing moves. A refusal still says why.
-    if (!vaultDropRefusal(paths, landing.into) && !vaultMovers(paths, landing.into).length) return;
-    event.preventDefault();
-    void moveVaultPaths(paths, landing.into);
-  });
-}
-
-/** The folder a drop would land in, marked: its row (or the vault's heading), with words saying so; red with why where it can't go. What is dragged shows where it will be listed. */
-function markFolder(folder: string, paths: string[], openFrom: number): void {
-  const why = vaultDropRefusal(paths, folder);
-  const atTop = !!listing && folder === listing.root;
-  const words = why ?? (atTop ? "Move to the top of the vault" : `Move into ${baseName(folder)}`);
-  for (const host of hosts) {
-    if (atTop) {
-      host.querySelector(".vault__tree")?.classList.add("drop-inside");
-      const heading = host.querySelector<HTMLElement>(".explorer__group--vault");
-      if (heading) heading.dataset.drop = words;
-    }
-    for (const row of host.querySelectorAll<HTMLElement>(".vault__row")) {
-      if (row.dataset.path !== folder) continue;
-      row.classList.add(why ? "drop-no" : "drop-inside");
-      row.dataset.drop = words;
-    }
-  }
-  const tree = [...hosts].map((host) => host.querySelector<HTMLElement>(".vault__tree")).find((el) => el?.isConnected);
-  if (why || !tree) hideGhosts();
-  else showGhosts(tree, vaultGhosts(tree, folder, paths), openFrom);
-}
-
-/** What is dragged, where the explorer will list it in `folder`: folders first, then files, by name. */
-function vaultGhosts(tree: HTMLElement, folder: string, paths: string[]): Ghost[] {
-  const rows = [...tree.children] as HTMLElement[];
-  const rowOf = (path: string) => rows.find((el) => el.matches(".vault__row") && el.dataset.path === path) ?? null;
-  const atTop = folder === listing?.root;
-  const folderRow = atTop ? null : rowOf(folder);
-  if (!atTop && !folderRow) return [];
-  const level = folderRow ? Number(folderRow.getAttribute("aria-level") ?? "1") : 0;
-  // The end of the folder: the first row after it that is not inside it.
-  let end = (folderRow ?? tree.querySelector<HTMLElement>(".explorer__group--vault"))?.nextElementSibling as HTMLElement | null;
-  while (end && ((end.matches(".vault__row") && Number(end.getAttribute("aria-level") ?? "1") > level) || end.matches(".explorer__pages"))) {
-    end = end.nextElementSibling as HTMLElement | null;
-  }
-  if (end?.matches(".drop-ghost")) end = null;
-  const shut = folderRow?.getAttribute("aria-expanded") === "false";
-  const inside = shut ? [] : ((atTop ? listing?.tree : findNode(folder)?.children) ?? []).filter(nodeMatches);
-  return vaultMovers(paths, folder)
-    .map((path) => findNode(path))
-    .filter((node): node is VaultNode => !!node)
-    .map((node) => {
-      const next = vaultLandsBefore(inside, node);
-      return { before: (next && rowOf(next.path)) ?? end, left: 28 + level * 14, icon: ICON[node.kind], title: shownName(node) };
-    });
-}
-
-/** Takes the marks off the folders (the dragged rows stay faded). */
-function clearFolderMarks(): void {
-  document.querySelectorAll(".vault .drop-inside, .vault .drop-no").forEach((el) => el.classList.remove("drop-inside", "drop-no"));
-  document.querySelectorAll<HTMLElement>(".vault [data-drop]").forEach((el) => el.removeAttribute("data-drop"));
-}
-
-/** The drag is over: every mark and the preview go. */
-function clearDropMarks(): void {
-  clearFolderMarks();
-  hideGhosts();
-  document.querySelectorAll(".vault__row--dragging").forEach((el) => el.classList.remove("vault__row--dragging"));
-}
-
-/** A shut folder held under a drag opens after a moment, so the drop can go deeper. */
-let openTimer = 0;
-let openFor = "";
-function openWhileHeld(path: string): void {
-  if (openFor === path) return;
-  clearTimeout(openTimer);
-  openFor = path;
-  openTimer = window.setTimeout(() => {
-    openFor = "";
-    if (!dragging || open.has(path)) return;
-    open.add(path);
-    saveOpen();
-    repaintHosts();
-    const paths = draggedPaths();
-    for (const moving of paths) rowFor(moving)?.classList.add("vault__row--dragging");
-    const row = rowFor(path);
-    markFolder(path, paths, row ? row.offsetTop + row.offsetHeight : 0);
-  }, 650);
-}
-
-/** The pointer moved off the shut folder before it opened. */
-function cancelOpening(): void {
-  clearTimeout(openTimer);
-  openFor = "";
-}
-
 /** Renames a row in place (double-click, F2 or the menu), on disk. */
 function startRename(node: VaultNode): void {
   const label = rowFor(node.path)?.querySelector<HTMLElement>(".vault__label");
   if (!label) return;
-  inlineRename(label, shownName(node), (name) => void renameTo(node.path, name));
+  inlineRename(label, shownName(node), (name) => void renameFile(node.path, name, node.kind === "folder"));
 }
 
-/** Where a rename will land, as the back end (native/src/rpc/wp2/vaultops.rs) names it (links are planned against it). */
-function renamedPath(path: string, name: string): string {
-  const folder = findNode(path)?.kind === "folder";
-  const ending = folder ? "" : (/\.noter\.(html|json)$|\.(md|markdown|canvas)$/i.exec(baseName(path))?.[0] ?? "");
-  let clean = safeFileName(name.trim());
-  if (ending && !clean.toLowerCase().endsWith(ending.toLowerCase())) clean += ending;
-  return `${path.slice(0, path.lastIndexOf("/"))}/${clean}`;
-}
+/* ------------------------------------------------------------------ *
+ * What changed on disk, shown (vaultfiles.ts does it and tells)
+ * ------------------------------------------------------------------ */
 
-/** Renames a file or folder, offering first to update the links to it (renamelinks.ts). */
-async function renameTo(path: string, name: string): Promise<void> {
-  const to = renamedPath(path, name);
-  if (to === path) return;
-  await moveWithLinks([{ from: path, to }], async () => {
-    const landed = await renameNow(path, name);
-    return landed ? [{ from: path, to: landed }] : null;
-  });
-}
-
-async function renameNow(path: string, name: string): Promise<string | null> {
-  const result = await rpc.vaultRename({ path, name });
-  if (!result.path) {
-    toast(result.message || "Could not rename it", "error");
-    return null;
-  }
-  const landed = result.path;
-  retarget(path, landed);
-  focusKey = `file:${landed}`;
-  saveOpen();
-  await refreshVault();
-  if (landed !== path) {
-    const back = baseName(path);
-    offerUndo(`Renamed to ${baseName(landed)}`, async () => {
-      await renameTo(landed, back);
-    });
-  }
-  return landed;
-}
-
-/**
- * Every open note whose file was at or under `from` now lives under `to`
- * (each tab, not only the one in front, so a later save writes the file
- * where it is now), and the folders shown open stay open.
- */
-function retarget(from: string, to: string): void {
-  const moved = (path: string) => (path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : null);
-  for (const note of allNotes()) {
-    const next = note.path ? moved(note.path) : null;
-    if (next) note.path = next;
-  }
-  for (const path of [...open]) {
-    const next = moved(path);
-    if (next) {
+/** The folders shown open, the folder "New" goes into and the tab stop follow what moved. */
+function followRows(moves: readonly FileMove[]): void {
+  for (const move of moves) {
+    for (const path of [...open]) {
+      const next = pathAfter(path, move);
+      if (!next) continue;
       open.delete(path);
       open.add(next);
     }
+    if (targetFolder) targetFolder = pathAfter(targetFolder, move) ?? targetFolder;
+    if (focusKey === `file:${move.from}`) focusKey = `file:${move.to}`;
   }
-  if (targetFolder) targetFolder = moved(targetFolder) ?? targetFolder;
 }
 
-/** The last move or rename in the explorer, for its toast's Undo and Ctrl Z on a vault row; one step, so an older toast's Undo goes with it. */
-let lastUndo: (() => Promise<void>) | null = null;
-let undoToast: HTMLElement | null = null;
-
-function offerUndo(message: string, undo: () => Promise<void>): void {
-  const once = async () => {
-    if (lastUndo !== once) return;
-    lastUndo = null;
-    undoToast?.remove();
-    undoToast = null;
-    await undo();
-  };
-  lastUndo = once;
-  undoToast?.remove();
-  undoToast = actionToast(`${message} · Ctrl Z on a row undoes it`, "ok", [{ label: "Undo", run: () => void once() }]);
+/** Opens `folder` in the tree (the vault's top folder always is). */
+function showFolder(folder: string): void {
+  if (listing && folder !== listing.root) open.add(folder);
 }
 
-/** Undoes the explorer's last move or rename of files (its toast's Undo, Ctrl Z on a vault row). Returns whether there was one. */
-export function undoLastFileMove(): boolean {
-  if (!lastUndo) return false;
-  void lastUndo();
-  return true;
-}
-
-/** Puts moved files back where they were (Undo), under their old names. */
-async function moveBack(landed: FileMove[]): Promise<void> {
-  const back = landed.map((move) => ({ from: move.to, to: move.from }));
-  await moveWithLinks(
-    back,
-    async () => {
-      const done: FileMove[] = [];
-      for (const move of back) {
-        const result = await rpc.vaultMove({ path: move.from, folder: parentOf(move.to) });
-        let at = result.path;
-        if (!at) {
-          toast(result.message || "Could not move it back", "error");
-          continue;
-        }
-        // Moved as "Name 2" (Keep both): its old name again.
-        if (baseName(at) !== baseName(move.to)) {
-          const renamed = await rpc.vaultRename({ path: at, name: baseName(move.to) });
-          if (renamed.path) at = renamed.path;
-        }
-        retarget(move.from, at);
-        done.push({ from: move.from, to: at });
-      }
-      saveOpen();
-      await refreshVault();
-      if (done.length) toast(`Moved ${done.length === 1 ? baseName(done[0]!.to) : `${done.length} items`} back`, "ok");
-      return done;
-    },
-    "Move",
-  );
-}
-
-/**
- * Moves vault files and folders into `folder` (a folder moving takes what
- * is in it along). What is already there stays; a folder into itself is
- * refused with why; a name already taken there is refused with "Keep
- * both" on the toast (it then lands as "Name 2"). Links to what moves are
- * offered an update first; the moved rows are selected, their folder
- * opened, and the toast has Undo.
- */
-export async function moveVaultPaths(paths: string[], folder: string, options: { keepBoth?: boolean } = {}): Promise<void> {
-  dragging = null;
-  draggingMany = [];
-  clearDropMarks();
-  const refused = vaultDropRefusal(paths, folder);
-  if (refused) {
-    toast(refused, "error");
-    return;
+/** Shows a change to the vault's files: what moved or was made is in sight, in its open folder, with the tab stop on it. */
+async function filesChanged(change: FileChange): Promise<void> {
+  if ("moves" in change) followRows(change.moves);
+  const first = "moves" in change && change.kind !== "back" ? change.moves[0]?.to : undefined;
+  if (first) focusKey = `file:${first}`;
+  if (change.kind === "moved" && first) {
+    showFolder(change.into);
+    if (selection().length) clearSelection("files");
   }
-  const movers = vaultMovers(paths, folder);
-  if (!movers.length) return;
-  const landed: FileMove[] = [];
-  const clashes: string[] = [];
-  let failed = "";
-  await moveWithLinks(
-    movers.map((path) => ({ from: path, to: `${folder}/${baseName(path)}` })),
-    async () => {
-      for (const path of movers) {
-        const result = await rpc.vaultMove({ path, folder, ...(options.keepBoth ? { keepBoth: true } : {}) });
-        if (!result.path) {
-          if (/already has something called/.test(result.message)) clashes.push(path);
-          else failed = result.message || "Could not move it";
-          continue;
-        }
-        landed.push({ from: path, to: result.path });
-        retarget(path, result.path);
-      }
-      if (listing && folder !== listing.root && landed.length) open.add(folder);
-      saveOpen();
-      if (landed.length) {
-        if (selection().length) clearSelection("files");
-        focusKey = `file:${landed[0]!.to}`;
-      }
-      await refreshVault();
-      return landed;
-    },
-    "Move",
-  );
-  if (landed.length) {
-    const what = landed.length === 1 ? baseName(landed[0]!.to) : `${landed.length} items`;
-    const where = listing && folder === listing.root ? `the top of ${baseName(folder)}` : baseName(folder);
-    offerUndo(`Moved ${what} to ${where}`, () => moveBack(landed));
-    rowFor(landed[0]!.to)?.scrollIntoView({ block: "nearest" });
+  if (change.kind === "made") {
+    showFolder(change.into);
+    if (change.what === "folder") {
+      targetFolder = change.path;
+      focusKey = `file:${change.path}`;
+      treeOwnsFocus = true;
+    }
   }
-  if (clashes.length) {
-    const names = clashes.map(baseName).join(", ");
-    actionToast(`${baseName(folder)} already has something called ${names}. Nothing was written over.`, "error", [
-      { label: "Keep both", run: () => void moveVaultPaths(clashes, folder, { keepBoth: true }) },
-    ]);
-  }
-  if (failed) toast(failed, "error");
+  saveOpen();
+  await refreshVault();
+  if (change.kind === "moved" && first) rowFor(first)?.scrollIntoView({ block: "nearest" });
 }
+
+/** What vaultfiles.ts is given of the explorer (index.ts hands it over once both are loaded). */
+export const vaultFilesView: VaultFilesView = { root: () => listing?.root ?? null, changed: filesChanged };
 
 /* ------------------------------------------------------------------ *
  * Several files at once
  * ------------------------------------------------------------------ */
 
-let draggingMany: string[] = [];
-
 function rowFor(path: string): HTMLElement | undefined {
-  return [...document.querySelectorAll<HTMLElement>(".vault__row")].find((row) => row.dataset.path === path);
+  return explorerRows().byKey(`file:${path}`)?.el;
 }
 
 /** The vault paths picked (files and folders), in the order picked. */
@@ -1497,21 +1144,18 @@ function pickedPaths(): string[] {
     .filter((path): path is string => !!path && insideVault(path));
 }
 
-/** Ctrl-click adds or removes a row; Shift-click takes every row from the anchor. */
+/** What a drag of these paths carries: each as its row shows it. */
+function draggedFiles(paths: string[]): DraggedFile[] {
+  return paths.map((path) => {
+    const node = findNode(path);
+    return node ? { path, name: node.name, kind: node.kind, icon: ICON[node.kind], title: shownName(node) } : { path, name: vaultBaseName(path), kind: "note", icon: ICON.note, title: vaultBaseName(path) };
+  });
+}
+
+/** Ctrl-click adds or removes a row; Shift-click takes every folder and file from the anchor. */
 function pickPath(node: VaultNode, range: boolean): void {
-  const anchor = selectionAnchor();
-  const anchorPath = anchor?.kind === "folder" ? anchor.path : anchor?.kind === "note" ? anchor.note.path : null;
-  if (range && anchorPath) {
-    const rows = [...(rowFor(node.path)?.closest(".vault__tree")?.querySelectorAll<HTMLElement>(".vault__row[data-path]") ?? [])];
-    const paths = rows.map((row) => row.dataset.path!);
-    const from = paths.indexOf(anchorPath);
-    const to = paths.indexOf(node.path);
-    if (from !== -1 && to !== -1) {
-      const run = rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((row) => fileRef(row.dataset.path!, row.dataset.kind === "folder"));
-      select(run, { from: "files", mode: "range" });
-      return;
-    }
-  }
+  const row = explorerRows().byKey(`file:${node.path}`);
+  if (range && row && pickRange(row, "files")) return;
   select([fileRef(node.path, node.kind === "folder")], { from: "files", mode: "toggle" });
 }
 
@@ -1534,38 +1178,20 @@ function allFolders(): string[] {
 export async function movePathsInto(paths: string[]): Promise<void> {
   const root = listing?.root ?? "";
   const tops = vaultTops(paths);
-  const what = tops.length === 1 ? baseName(tops[0]!) : `${tops.length} items`;
+  const what = tops.length === 1 ? vaultBaseName(tops[0]!) : `${tops.length} items`;
   const choice = await quickPick(
     `Move ${what} to`,
     allFolders()
       .filter((folder) => !vaultDropRefusal(tops, folder))
       .map((folder) => ({
         value: folder,
-        label: folder === root ? `${baseName(root)} (the vault's top folder)` : baseName(folder),
+        label: folder === root ? `${vaultBaseName(root)} (the vault's top folder)` : vaultBaseName(folder),
         hint: folder === root ? "" : folder.slice(root.length + 1),
         icon: "lucide:folder",
       })),
     { placeholder: "Move to which folder? Type to search" },
   );
-  if (choice) await moveVaultPaths(tops, choice);
-}
-
-/**
- * Moves vault files and folders to the Trash (after the confirmation the
- * Delete action asks). A note open in a tab stays open, unsaved.
- */
-export async function trashPaths(paths: string[]): Promise<void> {
-  const tops = paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`)));
-  let gone = 0;
-  let failed = "";
-  for (const path of tops) {
-    const result = await rpc.vaultTrash({ path });
-    if (result.ok) gone += 1;
-    else failed = result.message;
-  }
-  if (gone) toast(`Moved ${gone} item${gone === 1 ? "" : "s"} to the Trash`, "ok");
-  if (failed) toast(failed, "error");
-  await refreshVault();
+  if (choice) await moveFiles(tops, choice);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1577,7 +1203,7 @@ async function changeFolder(): Promise<void> {
   if (!path) return;
   await rpc.updateSettings({ vaultFolder: path });
   targetFolder = null;
-  toast(`Files now shows ${baseName(path)}`, "ok");
+  toast(`Files now shows ${vaultBaseName(path)}`, "ok");
   await refreshVault();
 }
 
@@ -1653,14 +1279,14 @@ function folderMenu(folder: string): MenuEntry[] {
         {
           label: "All templates…",
           run: at(() =>
-            templateGallery({ mode: "note", title: `New note in ${baseName(folder)}`, onChoose: (choice) => void newFromTemplate(folder, choice) }),
+            templateGallery({ mode: "note", title: `New note in ${vaultBaseName(folder)}`, onChoose: (choice) => void newFromTemplate(folder, choice) }),
           ),
         },
       ],
     },
     { separator: true },
     ...(isRoot ? [] : [{ label: "Cut", icon: ic("lucide:scissors"), shortcut: "Ctrl X", hint: "Then Paste here where it goes", run: () => cutFiles([folder]) }]),
-    { label: "Paste here", icon: ic("lucide:clipboard-paste"), shortcut: "Ctrl V", disabled: !filesCut(), run: () => void pasteFiles(folder, moveVaultPaths) },
+    { label: "Paste here", icon: ic("lucide:clipboard-paste"), shortcut: "Ctrl V", disabled: !filesCut(), run: () => void pasteFiles(folder) },
     ...(isRoot ? [] : [{ label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => { const node = findNode(folder); if (node) startRename(node); } }]),
     { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: folder }) },
     {
@@ -1692,7 +1318,7 @@ function nodeMenu(node: VaultNode): MenuEntry[] {
     },
     own: [
       { label: "Cut", icon: ic("lucide:scissors"), shortcut: "Ctrl X", hint: "Then Paste here where it goes", run: () => cutFiles([node.path]) },
-      { label: "Paste here", icon: ic("lucide:clipboard-paste"), shortcut: "Ctrl V", hint: `Into ${baseName(parentOf(node.path))}`, disabled: !filesCut(), run: () => void pasteFiles(parentOf(node.path), moveVaultPaths) },
+      { label: "Paste here", icon: ic("lucide:clipboard-paste"), shortcut: "Ctrl V", hint: `Into ${vaultBaseName(vaultParent(node.path))}`, disabled: !filesCut(), run: () => void pasteFiles(vaultParent(node.path)) },
       { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startRename(node) },
       { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
     ],
@@ -1732,19 +1358,14 @@ async function copyPath(path: string): Promise<void> {
 async function newFromTemplate(folder: string, choice: TemplateChoice): Promise<void> {
   const doc = await docFor(choice);
   if (!doc) return;
-  const name = await askName(`New note in ${baseName(folder)}`, doc.title || "Untitled note");
+  const name = await askName(`New note in ${vaultBaseName(folder)}`, doc.title || "Untitled note");
   if (!name) return;
-  const result = await rpc.vaultCreate({ folder, kind: "note", name });
-  if (!result.path) {
-    toast(result.message || "Could not create it", "error");
-    return;
-  }
+  const path = await makeFile("note", folder, name);
+  if (!path) return;
   doc.title = name;
-  file.openDoc(doc, result.path);
+  file.openDoc(doc, path);
   focusNewPage();
   await file.save();
-  if (listing && folder !== listing.root) open.add(folder);
-  saveOpen();
   await refreshVault();
 }
 
@@ -1760,17 +1381,11 @@ async function newEntry(kind: "note" | "folder", folder?: string): Promise<void>
   }
   if (!listing?.exists) return;
   const into = newTarget(folder);
-  const name = await askName(`New note in ${baseName(into)}`, "Untitled note");
+  const name = await askName(`New note in ${vaultBaseName(into)}`, "Untitled note");
   if (!name) return;
-  const result = await rpc.vaultCreate({ folder: into, kind, name });
-  if (!result.path) {
-    toast(result.message || "Could not create it", "error");
-    return;
-  }
-  if (into !== listing.root) open.add(into);
-  saveOpen();
-  await refreshVault();
-  await file.open(result.path);
+  const path = await makeFile(kind, into, name);
+  if (!path) return;
+  await file.open(path);
   focusNewPage();
 }
 
@@ -1791,19 +1406,8 @@ export async function newVaultFolder(folder?: string): Promise<void> {
     toast("There is no vault folder to make it in: choose one in the explorer's ⋯ menu", "error");
     return;
   }
-  const into = newTarget(folder);
-  const result = await rpc.vaultCreate({ folder: into, kind: "folder", name: "New folder" });
-  if (!result.path) {
-    toast(result.message || "Could not create it", "error");
-    return;
-  }
-  const made = result.path;
-  if (into !== listing.root) open.add(into);
-  targetFolder = made;
-  saveOpen();
-  focusKey = `file:${made}`;
-  treeOwnsFocus = true;
-  await refreshVault();
+  const made = await makeFile("folder", newTarget(folder), "New folder");
+  if (!made) return;
   // Rename in place once its row is drawn.
   let frames = 0;
   const step = () => {
@@ -1814,7 +1418,7 @@ export async function newVaultFolder(folder?: string): Promise<void> {
       return;
     }
     label.closest<HTMLElement>(".vault__row")?.scrollIntoView({ block: "nearest" });
-    inlineRename(label, baseName(made), (name) => void renameTo(made, name));
+    inlineRename(label, vaultBaseName(made), (name) => void renameFile(made, name, true));
   };
   requestAnimationFrame(step);
 }

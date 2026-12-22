@@ -78,6 +78,19 @@ export interface PageDrop {
   placement: PagePlacement;
 }
 
+/**
+ * Where a page aimed at another's row lands, `y` being how far down the
+ * row the pointer is (0 to 1): near its top before it, near its bottom
+ * after it, between them inside it. The bottom of a page whose sub-pages
+ * show puts it in first: the line stays by the pointer, not under the
+ * whole branch.
+ */
+export function pagePlacementAt(y: number, childrenShown: boolean): PagePlacement {
+  if (y < 0.28) return "before";
+  if (y > 0.72) return childrenShown ? "first" : "after";
+  return "inside";
+}
+
 /** The pages among `ids` that are not inside another of them, in the note's order: what actually moves. */
 export function pageRoots(pages: readonly DocPage[], ids: readonly string[]): string[] {
   const list = pages as DocPage[];
@@ -206,7 +219,7 @@ export function vaultLandsBefore<T extends Pick<VaultNode, "name" | "kind">>(sib
 }
 
 /**
- * Where a paste on a vault row puts files: into the row when it is a
+ * Where a paste or a drop on a vault row puts files: into the row when it is a
  * folder, else into the folder holding it.
  */
 export function vaultPasteFolder(path: string, isFolderRow: boolean): string {

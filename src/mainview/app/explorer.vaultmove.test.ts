@@ -23,7 +23,8 @@ import {
   waitRow,
   forgetLastClick,
 } from "../../../test/helpers/explorer";
-import { movePathsInto, refreshVault, trashPaths } from "../vaultview";
+import { trashFiles } from "../vaultfiles";
+import { movePathsInto, refreshVault } from "../vaultview";
 import { allNotes, state } from "../state";
 import { clearSelection, selection } from "../selection";
 
@@ -94,6 +95,32 @@ describe("drag and drop", () => {
     fileRow(p("B"))!.dispatchEvent(dragEvent("drop"));
     await settle();
     expect(backend.callsTo("vaultMove")).toHaveLength(0);
+  });
+
+  test("the vault listed again under a held drag: the folder is marked and the dragged row faded on the new rows", async () => {
+    const from = fileRow(p("two.md"))!;
+    from.dispatchEvent(dragEvent("dragstart"));
+    fileRow(p("B"))!.dispatchEvent(dragEvent("dragover"));
+    await refreshVault();
+    expect(fileRow(p("two.md"))).not.toBe(from);
+    expect(fileRow(p("two.md"))!.classList.contains("vault__row--dragging")).toBe(true);
+    expect(fileRow(p("B"))!.dataset.drop).toBe("Move into B");
+    expect($$(".vault .drop-ghost")).toHaveLength(1);
+    // The row it started from is out of the page: its dragend still ends the drag.
+    from.dispatchEvent(new Event("dragend"));
+    expect($$(".vault .drop-inside, .vault .drop-ghost, .vault__row--dragging")).toHaveLength(0);
+  });
+
+  test("held over a shut folder, it opens and stays marked", async () => {
+    const a = fileRow(p("A"))!;
+    if (a.getAttribute("aria-expanded") === "true") click(a);
+    forgetLastClick();
+    fileRow(p("two.md"))!.dispatchEvent(dragEvent("dragstart"));
+    fileRow(p("A"))!.dispatchEvent(dragEvent("dragover"));
+    await until(() => fileRow(p("A"))!.getAttribute("aria-expanded") === "true", 2000, "A to open");
+    expect(fileRow(p("A"))!.classList.contains("drop-inside")).toBe(true);
+    document.dispatchEvent(new Event("dragend"));
+    expect($$(".vault .drop-inside")).toHaveLength(0);
   });
 
   test("a folder cannot go into itself, nor a file where it already is", async () => {
@@ -249,9 +276,9 @@ describe("picking several", () => {
     expect(backend.callsTo("vaultTrash").map((c) => c.path).sort()).toEqual([p("B"), p("four.md")].sort());
   });
 
-  test("trashPaths: a folder takes what is inside along; a failure says why", async () => {
+  test("trashFiles: a folder takes what is inside along; a failure says why", async () => {
     backend.on("vaultTrash", ({ path }) => (path.endsWith("A") ? { ok: false, message: "A is busy" } : { ok: true, message: "" }));
-    await trashPaths([p("A"), p("A/two.md"), p("three.md")]);
+    await trashFiles([p("A"), p("A/two.md"), p("three.md")]);
     expect(backend.callsTo("vaultTrash").map((c) => c.path)).toEqual([p("A"), p("three.md")]);
     expect(toasts()).toContain("Moved 1 item to the Trash");
     expect(toasts()).toContain("A is busy");

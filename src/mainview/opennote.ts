@@ -245,9 +245,33 @@ export function loadNote(note: Session, doc: NoterDoc): void {
 
 /** Unsaved work brought back: compared with `original` (the file as it is on disk), when that is known. */
 export function restoreUnsaved(note: Session, original: string | null): void {
-  if (original !== null) note.original = original;
-  note.dirty = JSON.stringify(note.doc) !== note.original;
+  if (original === null) matchesNoFile(note);
+  else {
+    note.original = original;
+    note.dirty = JSON.stringify(note.doc) !== original;
+  }
   note.revision += 1;
+}
+
+/**
+ * The note's file moved to `path`, or (null) went to the Trash: then the
+ * note has no file, and is unsaved until it is saved again. Its listeners
+ * hear of it (a draft names the file).
+ */
+export function noteMoved(note: Session, path: string | null): void {
+  note.path = path;
+  if (path === null) matchesNoFile(note);
+  changed(note, note.dirty);
+}
+
+/**
+ * No file holds this note: it is unsaved, and undoing or discarding every
+ * change does not make it saved. `original` is still what Discard goes
+ * back to; the space keeps it equal to no document's JSON.
+ */
+function matchesNoFile(note: Session): void {
+  if (!note.original.endsWith(" ")) note.original += " ";
+  note.dirty = true;
 }
 
 /** Reads the note's blocks again in place (a plugin's reader that came late): no more unsaved than it was. */
@@ -255,7 +279,7 @@ export function rereadNote(note: Session, reread: (doc: NoterDoc) => void): void
   reread(note.doc);
   const original = JSON.parse(note.original) as NoterDoc;
   reread(original);
-  note.original = JSON.stringify(original);
+  note.original = JSON.stringify(original) + (note.original.endsWith(" ") ? " " : "");
 }
 
 const saving = new WeakMap<Session, Promise<unknown>>();

@@ -484,9 +484,12 @@ test("restoreDraft opens a note still unsaved, keyed to its draft; reopenNote op
   expect(note.draftKey).toBe("draft-key");
   expect(note.dirty).toBe(true);
   expect(note.path).toBe("/d.noter.html");
-  // With nothing on disk to compare against, the draft is its own original.
+  // No file holds it: unsaved, and closing its tab asks (it used to go, draft and all, without a word).
   restoreDraft(doc([page("E")], "Fresh draft"), null, "noter", "k2", null);
-  expect(activeNote().dirty).toBe(false);
+  expect(activeNote().dirty).toBe(true);
+  edit((d) => void (d.title = "Changed"));
+  undo();
+  expect(activeNote().dirty).toBe(true);
   clearToasts();
   const back = reopenNote(doc([page("R")], "Reopened"), "/r.noter.html", "mspdi");
   expect(back).toBe(activeNote());

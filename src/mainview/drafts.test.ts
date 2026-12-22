@@ -165,7 +165,7 @@ test("a draft whose file is gone, or unreadable, is all there is", async () => {
   });
   await restoreDraftRecord({ key: "k-gone", path: "/gone.noter.html", format: "noter", doc: doc([page("G")], "Gone"), savedAt: 1 } as never);
   expect(activeNote().draftKey).toBe("k-gone");
-  expect(activeNote().dirty).toBe(false); // its own original
+  expect(activeNote().dirty).toBe(true); // no file holds it: closing asks
   backend.on("openFile", () => ({ cancelled: true, path: null, doc: null, message: "" }));
   await restoreDraftRecord({ key: "k-none", path: "/none.noter.html", format: "noter", doc: doc([page("N")], "None"), savedAt: 1 } as never);
   expect(activeNote().draftKey).toBe("k-none");

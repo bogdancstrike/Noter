@@ -5,6 +5,7 @@ import {
   loadNote,
   newSession,
   noteChanged,
+  noteMoved,
   onNoteChange,
   onNoteSaved,
   redoNote,
@@ -193,6 +194,12 @@ function bringToFront(id: string): void {
 /** The pages folded shut in the sidebar, for the note in front. */
 export function collapsedPages(): Set<string> {
   return activeNote().collapsed;
+}
+
+/** An open note's file moved to `path`, or (null) went to the Trash (opennote.ts `noteMoved`): its tab and the title follow. */
+export function noteFileMoved(note: Session, path: string | null): void {
+  noteMoved(note, path);
+  void refreshTitle();
 }
 
 /** The note being edited. Every pane reads the document through this. */

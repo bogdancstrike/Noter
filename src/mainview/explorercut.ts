@@ -18,6 +18,7 @@ import { pageRoots, pasteDropFor, vaultTops } from "../shared/treemoves";
 import { toast } from "./dom";
 import { activeNoteKey } from "./platform";
 import { pages, paint, state } from "./state";
+import { moveFiles } from "./vaultfiles";
 
 type Cut = { kind: "pages"; note: NoteKey; ids: string[] } | { kind: "files"; paths: string[] };
 
@@ -105,12 +106,12 @@ export function pastePages(targetId: string | null): boolean {
   return true;
 }
 
-/** Moves the cut vault files into `folder` (through `move`, the explorer's own move with links and Undo). */
-export async function pasteFiles(folder: string, move: (paths: string[], folder: string) => Promise<void>): Promise<boolean> {
+/** Moves the cut vault files into `folder` (vaultfiles.ts: the links offered an update, and Undo). */
+export async function pasteFiles(folder: string): Promise<boolean> {
   if (cut?.kind !== "files") return false;
   const paths = cut.paths;
   cut = null;
-  await move(paths, folder);
+  await moveFiles(paths, folder);
   paint("sidebar");
   return true;
 }

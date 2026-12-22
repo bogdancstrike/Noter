@@ -2,7 +2,7 @@ import { h } from "./dom";
 
 /**
  * The preview of a drop in the explorer, shared by the page tree
- * (dnd.ts) and the vault's files (vaultview.ts): the rows below the
+ * (dnd.ts) and the vault's files (filedrag.ts): the rows below the
  * landing spot move apart and what is dragged is drawn in the gap, at the
  * depth and in the place it will take.
  *
@@ -16,8 +16,8 @@ import { h } from "./dom";
 export interface Ghost {
   /** The child of the tree it lands in front of; null: after the last one. */
   before: HTMLElement | null;
-  /** Where it starts, in pixels from the tree's left. */
-  left: number;
+  /** How deep it will be in that tree: the style turns it into an indent, as it does the rows'. */
+  depth: number;
   icon: string;
   title: string;
   /** Said dimly after the title ("3 inside"). */
@@ -70,7 +70,7 @@ function atMost(spot: Ghost[]): Ghost[] {
  * with the name on it.
  */
 export function showGhosts(tree: HTMLElement, ghosts: Ghost[], openFrom = 0): void {
-  const key = `${openFrom}|${ghosts.map((g) => `${numberOf(g.before)},${g.left},${g.title},${g.note ?? ""}`).join("|")}`;
+  const key = `${openFrom}|${ghosts.map((g) => `${numberOf(g.before)},${g.depth},${g.title},${g.note ?? ""}`).join("|")}`;
   if (host === tree && tree.isConnected && shown === key && drawn.every((el) => el.isConnected)) return;
   if (host && host !== tree) hideGhosts();
   drawn.forEach((el) => el.remove());
@@ -90,7 +90,7 @@ export function showGhosts(tree: HTMLElement, ghosts: Ghost[], openFrom = 0): vo
     spot.forEach((ghost, i) => {
       const el = h(
         `div.drop-ghost${open ? "" : ".drop-ghost--line"}`,
-        { "aria-hidden": "true", style: { top: `${open ? y + shift + i * step : y - 1}px`, left: `${ghost.left}px`, height: open ? `${height}px` : "2px" } },
+        { "aria-hidden": "true", style: { top: `${open ? y + shift + i * step : y - 1}px`, "--level": String(ghost.depth), height: open ? `${height}px` : "2px" } },
         h(
           "span.drop-ghost__name",
           {},
