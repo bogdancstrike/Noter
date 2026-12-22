@@ -637,8 +637,10 @@ Settings › Templates customises them:
     the logarithm is plain arithmetic and scores are integers.
 - **Hover preview**: hold `Ctrl` (`Cmd`) over a `[[link]]`, an
   `@mention` or a backlink to see the page's title, where it sits and
-  its first blocks in a popover, with **Open**; a link to another note
-  in the vault shows its file name and **Open**. `Esc`, moving away or
+  its first blocks in a popover, with **Open** and **Open to the side**
+  (the next pane, or a new one). A link to another note in the vault
+  shows that note's first blocks, or the page it names, without opening
+  it. `Esc`, moving away or
   letting go of `Ctrl` closes it.
 - **Embeds**: a whole page or a single block shown live elsewhere
   (*Copy link to block*, *Embed this block on another page…*), loop-safe.

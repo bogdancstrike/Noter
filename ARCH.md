@@ -137,7 +137,7 @@ boots and wires everything)
 | `replaceactions.ts` | The platform actions "Find in these…" and "Replace in these…" on folders, notes and pages. |
 | `workspace.ts` | The view's side of the workspace index: typed wrappers over the `workspace*` RPCs, and `startWorkspaceSync()`, which pushes each open note's live document (debounced on `onNoteChange`); every query flushes first, so it answers for what is on screen. |
 | `canvaspage.ts` | Canvas pages and canvas blocks: Excalidraw (`src/canvasview/`) in one long-lived iframe laid over a placeholder; one undo step per spell of drawing. See docs/CANVAS.md. |
-| `hoverpreview.ts` | Ctrl (Cmd) + hover over a page link, `@mention`, backlink or vault-file link: a popover with the page's title, trail and first blocks (embed markup), Open, and a `setOpenToSide` hook for split view. |
+| `hoverpreview.ts` | Ctrl (Cmd) + hover over a page link, `@mention`, backlink or vault-file link: a popover with the page's title, trail and first blocks (embed markup), Open and Open to the side (`reveal`). Another note is read with `readForImport`, which opens nothing; the last few are kept until their file changes. |
 | `mermaidview.ts` | Diagrams as code under a code block's source: Mermaid in the view, C4 through `shared/structurizr.ts` then Mermaid, PlantUML through `renderPlantUml`; the light SVG cached on the block. |
 | `embedview.ts` | The embed block's view (drawn with the saved file's markup, never editable in place) and the pickers that point an embed at a page or block. |
 | `baseview.ts` | The base block's editor: a toolbar over a live table, cards or board computed by `runBase` on every paint. |

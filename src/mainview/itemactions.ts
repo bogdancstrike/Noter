@@ -236,7 +236,7 @@ export function describePicks(refs: readonly ItemRef[]): string {
 const fileStem = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.noter\.(html|json)$/i, "").replace(/\.(md|markdown)$/i, "");
 
 /** Where a link written in a note goes, as a ref; wikilinks are looked up in open notes, then the workspace index. */
-async function resolveTarget(to: PageTarget, from: Session): Promise<ItemRef | null> {
+export async function resolveTarget(to: PageTarget, from: Session): Promise<ItemRef | null> {
   if (to.kind === "page") return from.doc.pages.some((page) => page.id === to.pageId) ? { kind: "page", note: noteKeyOf(from), pageId: to.pageId } : null;
   if (to.kind === "file") {
     const open = allNotes().find((note) => note.path && note.path.replace(/\\/g, "/") === to.path);
@@ -277,6 +277,10 @@ async function resolveTarget(to: PageTarget, from: Session): Promise<ItemRef | n
     const wanted = title.toLowerCase();
     const hit = facts.find((fact) => fact.title.toLowerCase() === wanted && (!noteName || fact.noteTitle.toLowerCase() === noteName));
     if (hit) return hit.ref;
+    // `[[Note]]`, or a page its note does not have: the note itself, at its first page (as the index resolves it).
+    const note = noteName ?? wanted;
+    const first = facts.find((fact) => fact.noteTitle.toLowerCase() === note || (fact.path && fileStem(fact.path).toLowerCase() === note));
+    if (first) return first.ref;
   } catch {
     /* the index is not running (the browser preview): nothing more to find */
   }

@@ -8,7 +8,9 @@
  * panes, and anything tagged `data-preview-page="pg…"`, which the
  * backlinks at the foot of a page are. A link to another note in the
  * vault (`file:` or a relative `.md`, `.noter.html`, `.canvas` path)
- * shows its file name and an Open button.
+ * shows that note's first page, or the page it names (`…#pg…`): from the
+ * open note, else read from its file, which opens nothing and leaves the
+ * recent list alone. The popover is there at once and fills in then.
  *
  * The popover opens when Ctrl goes down while the pointer is on a link,
  * or when the pointer reaches a link with Ctrl already held. It sits
@@ -31,13 +33,14 @@ import { findBlock, pageById } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import { pageByTitle, pageIdOfHref } from "../shared/links";
 import { ancestors } from "../shared/pagetree";
-import type { Block, DocPage } from "../shared/types";
+import { wikiTarget } from "../shared/workspaceindex";
+import type { Block, DocPage, NoterDoc } from "../shared/types";
 import type { ItemRef } from "../shared/itemref";
 import { h, menuAt } from "./dom";
-import { platformMenu } from "./itemactions";
+import { platformMenu, resolveTarget } from "./itemactions";
 import { activeNoteKey } from "./platform";
-import { goTo } from "./navigate";
-import { file, state } from "./state";
+import { reveal } from "./reveal";
+import { activeNote, allNotes, rpc, state } from "./state";
 
 /** How long the pointer has to get from the link into the popover. */
 const GRACE_MS = 200;
@@ -56,24 +59,58 @@ const modHeld = (event: MouseEvent | KeyboardEvent) => (isMac ? event.metaKey : 
 export type Target =
   | { kind: "page"; page: DocPage; block: Block | null }
   | { kind: "missing"; title: string; why: string }
-  | { kind: "file"; path: string; name: string };
+  /** Another note; `part` is the page (or block) of it the link names. `found`: that note, once read (null: it does not read). */
+  | { kind: "file"; path: string; name: string; part?: string | null; found?: NoterDoc | null }
+  /** A `[[Note#Page]]` link that names no page of this note: looked for in the vault. */
+  | { kind: "wiki"; title: string };
+
+/** The page of another note a preview shows: the one named, else its first. */
+function pageOfFile(target: Extract<Target, { kind: "file" }>): { doc: NoterDoc; page: DocPage; block: Block | null; named: boolean } | null {
+  const doc = target.found;
+  if (!doc?.pages.length) return null;
+  const page = target.part ? pageById(doc, target.part) : null;
+  const site = target.part && !page ? findBlock(doc, target.part) : null;
+  return { doc, page: page ?? site?.page ?? doc.pages[0]!, block: site?.block ?? null, named: !!(page ?? site) };
+}
 
 /* ------------------------------------------------------------------ *
- * "Open to the side": a hook for split view
+ * Reading another note
  * ------------------------------------------------------------------ */
 
-let openToSide: ((pageId: string, blockId: string | null) => void) | null = null;
+/** Notes read for a preview, the last used at the end. One that changed since is read again. */
+const read = new Map<string, { doc: NoterDoc; stamp: string }>();
+const KEPT = 6;
 
-/**
- * Lets split view offer "Open to the side" in the popover. Until it is
- * set, only "Open" is shown.
- *
- * TODO(split view): call this from index.ts once split view can open a
- * page of the active note in a new pane, e.g.
- * `setOpenToSide((pageId) => splitWith({ noteId: <active note>, pageId }, "right"))`.
- */
-export function setOpenToSide(open: ((pageId: string, blockId: string | null) => void) | null): void {
-  openToSide = open;
+function openDoc(path: string): NoterDoc | null {
+  return allNotes().find((note) => note.path?.replace(/\\/g, "/") === path.replace(/\\/g, "/"))?.doc ?? null;
+}
+
+/** Where a `[[Note#Page]]` link goes, as the target it stands for. */
+async function lookUp(title: string): Promise<Target> {
+  const to = wikiTarget(title);
+  const ref = to ? await resolveTarget(to, activeNote()).catch(() => null) : null;
+  const path = (ref && "note" in ref ? ref.note.path : null)?.replace(/\\/g, "/");
+  if (!ref || !path) return { kind: "missing", title, why: `No page is called “${title}” yet.` };
+  return fileTarget(path, ref.kind === "page" ? ref.pageId : null);
+}
+
+function fileTarget(path: string, part: string | null): Target {
+  const found = openDoc(path);
+  return { kind: "file", path, name: path.split(/[\\/]/).pop() || path, part, ...(found ? { found } : {}) };
+}
+
+async function readNote(path: string): Promise<NoterDoc | null> {
+  const kept = read.get(path);
+  read.delete(path);
+  if (kept && !(await rpc.filesChanged({ files: [{ path, stamp: kept.stamp }] })).changed.length) {
+    read.set(path, kept);
+    return kept.doc;
+  }
+  const { doc, stamp } = await rpc.readForImport({ path });
+  // Without a stamp (Markdown, a canvas) there is no telling later whether it changed.
+  if (doc && stamp) read.set(path, { doc, stamp });
+  if (read.size > KEPT) read.delete(read.keys().next().value!);
+  return doc;
 }
 
 /* ------------------------------------------------------------------ *
@@ -135,7 +172,7 @@ function targetOf(el: HTMLElement): Target | null {
   if (href.startsWith("#wiki:")) {
     const title = decodeURIComponent(href.slice(6));
     const page = pageByTitle(state.doc, title);
-    return page ? { kind: "page", page, block: null } : { kind: "missing", title, why: `No page is called “${title}” yet.` };
+    return page ? { kind: "page", page, block: null } : { kind: "wiki", title };
   }
   const blockId = /^#([\w-]+)$/.exec(href)?.[1];
   if (blockId) {
@@ -143,7 +180,7 @@ function targetOf(el: HTMLElement): Target | null {
     return site ? { kind: "page", page: site.page, block: site.block } : null;
   }
   const path = filePath(href);
-  if (path) return { kind: "file", path, name: path.split(/[\\/]/).pop() || path };
+  if (path) return fileTarget(path, /#([\w-]+)$/.exec(href)?.[1] ?? null);
   return null;
 }
 
@@ -182,8 +219,8 @@ function close(): void {
 }
 
 /** The directories and pages above a page, "Design › Services". */
-function trailOf(page: DocPage): string {
-  return ancestors(state.doc.pages, page.id)
+function trailOf(doc: NoterDoc, page: DocPage): string {
+  return ancestors(doc.pages, page.id)
     .map((entry) => entry.title || "Untitled")
     .join(" › ");
 }
@@ -203,13 +240,13 @@ function button(label: string, icon: string, run: () => void, primary = false): 
   );
 }
 
-function pageBody(page: DocPage, block: Block | null): HTMLElement {
+function pageBody(doc: NoterDoc, page: DocPage, block: Block | null): HTMLElement {
   const blocks = block ? [block] : page.blocks.slice(0, MAX_BLOCKS);
   if (!blocks.length) return h("p.hoverpreview__empty", { text: "This page is empty." });
   const body = h("div.hoverpreview__body.embed__body.rt", {
     // The printed markup, as an embed draws it: read-only and sanitised.
     html: embeddedMarkup(
-      state.doc,
+      doc,
       // The page's own trail: an embed of itself inside it shows as a loop.
       { status: "ok", page, block, blocks, trail: [`page:${page.id}`] },
       page.orientation,
@@ -231,7 +268,13 @@ export function previewRef(target: Target): ItemRef | null {
     const note = activeNoteKey();
     return target.block ? { kind: "block", note, pageId: target.page.id, blockId: target.block.id } : { kind: "page", note, pageId: target.page.id };
   }
-  if (target.kind === "file") return { kind: "note", note: { path: target.path, noteId: "" } };
+  if (target.kind === "file") {
+    const note = { path: target.path, noteId: "" };
+    const at = pageOfFile(target);
+    // A Markdown file's pages get new ids each time it is read: only the note can be named.
+    if (!at?.named || !/\.noter\.\w+$/i.test(target.path)) return { kind: "note", note };
+    return at.block ? { kind: "block", note, pageId: at.page.id, blockId: at.block.id } : { kind: "page", note, pageId: at.page.id };
+  }
   return null;
 }
 
@@ -241,44 +284,55 @@ function actionsMenu(ref: ItemRef, x: number, y: number): void {
   menuAt(x, y, platformMenu([ref], "preview"));
 }
 
-function build(target: Target): HTMLElement {
-  const title = target.kind === "page" ? target.page.title || "Untitled page" : target.kind === "file" ? target.name : target.title;
-  const trail = target.kind === "page" ? trailOf(target.page) : target.kind === "file" ? target.path.replace(/[\\/][^\\/]*$/, "") : "";
-  const actions = h("div.hoverpreview__actions", {});
+/** What the popover says of a target: its head and its body. */
+function contents(target: Target, ref: ItemRef | null): HTMLElement[] {
+  let title: string;
+  let trail = "";
+  let icon = "lucide:file";
   let body: HTMLElement;
   if (target.kind === "page") {
-    const { page, block } = target;
-    actions.append(button("Open", "lucide:arrow-right", () => goTo(page.id, block?.id ?? null), true));
-    if (openToSide) {
-      const side = openToSide;
-      actions.append(button("Open to the side", "lucide:columns-3", () => side(page.id, block?.id ?? null)));
-    }
-    body = pageBody(page, block);
-  } else if (target.kind === "file") {
-    actions.append(button("Open", "lucide:arrow-right", () => void file.open(target.path), true));
-    body = h("p.hoverpreview__empty", { text: "A note in the vault. Open it to read it." });
+    title = target.page.title || "Untitled page";
+    trail = trailOf(state.doc, target.page);
+    body = pageBody(state.doc, target.page, target.block);
+  } else if (target.kind === "missing" || target.kind === "wiki") {
+    title = target.title;
+    icon = "lucide:file-search";
+    body = h("p.hoverpreview__empty", { text: target.kind === "wiki" ? "Looking in the vault\u2026" : target.why });
   } else {
-    body = h("p.hoverpreview__empty", { text: target.why });
+    title = target.name;
+    trail = target.path.replace(/[\\/][^\\/]*$/, "");
+    icon = "lucide:file-text";
+    const at = pageOfFile(target);
+    if (at) {
+      if (at.named) {
+        title = at.page.title || "Untitled page";
+        trail = [target.name, trailOf(at.doc, at.page)].filter(Boolean).join(" \u203a ");
+      }
+      body = pageBody(at.doc, at.page, at.block);
+    } else {
+      body = h("p.hoverpreview__empty", { text: target.found === undefined ? "Reading the note\u2026" : "A note in the vault. Open it to read it." });
+    }
   }
-  const ref = previewRef(target);
+  const actions = h("div.hoverpreview__actions", {});
   // Beside the Open buttons, not among them: it opens a menu, not the page.
   let more: HTMLElement | null = null;
   if (ref) {
-    more = h(
+    actions.append(
+      button("Open", "lucide:arrow-right", () => void reveal(ref), true),
+      button("Open to the side", "lucide:columns-3", () => void reveal(ref, { pane: "side" })),
+    );
+    const menuButton = h(
       "button.btn.btn--tiny.hoverpreview__more-btn",
       { type: "button", title: "More actions (or right-click the preview)", "aria-label": "More actions" },
       h("span.hoverpreview__icon", { html: iconSvg("lucide:ellipsis", 12), "aria-hidden": "true" }),
     );
-    const button = more;
-    button.addEventListener("click", () => {
-      const rect = button.getBoundingClientRect();
+    menuButton.addEventListener("click", () => {
+      const rect = menuButton.getBoundingClientRect();
       actionsMenu(ref, rect.left, rect.bottom + 2);
     });
+    more = menuButton;
   }
-  const icon = target.kind === "file" ? "lucide:file-text" : target.kind === "missing" ? "lucide:file-search" : "lucide:file";
-  const popover = h(
-    "div.hoverpreview",
-    { role: "dialog", "aria-label": `Preview of ${title}` },
+  return [
     h(
       "div.hoverpreview__head",
       {},
@@ -293,13 +347,36 @@ function build(target: Target): HTMLElement {
       more,
     ),
     h("div.hoverpreview__scroll", { tabindex: "-1" }, body),
-  );
-  if (ref) {
-    popover.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      actionsMenu(ref, event.clientX, event.clientY);
-    });
+  ];
+}
+
+/** Puts a target into the popover: when it opens, and again once another note is read. */
+function fill(popover: HTMLElement, target: Target): void {
+  const ref = previewRef(target);
+  popover.replaceChildren(...contents(target, ref));
+  popover.setAttribute("aria-label", `Preview of ${popover.querySelector(".hoverpreview__title")!.textContent}`);
+  popover.oncontextmenu = (event) => {
+    if (!ref) return;
+    event.preventDefault();
+    actionsMenu(ref, event.clientX, event.clientY);
+  };
+}
+
+/** Finds and reads what the popover could not show at once. Closed meanwhile, or showing another link: left alone. */
+async function complete(popover: HTMLElement, target: Target): Promise<void> {
+  if (target.kind === "wiki") {
+    target = await lookUp(target.title);
+    if (pop !== popover) return;
+    fill(popover, target);
   }
+  if (target.kind !== "file" || target.found) return;
+  const found = await readNote(target.path).catch(() => null);
+  if (pop === popover) fill(popover, { ...target, found });
+}
+
+function build(target: Target): HTMLElement {
+  const popover = h("div.hoverpreview", { role: "dialog" });
+  fill(popover, target);
   popover.addEventListener("pointerenter", () => {
     pointerInPop = true;
     cancelClose();
@@ -334,10 +411,12 @@ function show(link: HTMLElement): void {
   const target = targetOf(link);
   if (!target) return;
   close();
-  pop = build(target);
+  const popover = build(target);
+  pop = popover;
   anchor = link;
-  document.body.appendChild(pop);
-  place(pop, link);
+  document.body.appendChild(popover);
+  place(popover, link);
+  void complete(popover, target);
 }
 
 /* ------------------------------------------------------------------ *

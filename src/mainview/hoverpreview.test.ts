@@ -3,8 +3,12 @@ import { $, $$, backend, boot, click, settle, until } from "../../test/app";
 import { openPages } from "../../test/helpers/blockviews";
 import { heading, newPage, paragraph } from "../shared/document";
 import type { DocPage } from "../shared/types";
-import { closeHoverPreview, setOpenToSide } from "./hoverpreview";
-import { state } from "./state";
+import { emptyDoc } from "../shared/document";
+import { toHtml } from "../shared/serialize";
+import { seedVault } from "../../test/helpers/explorer";
+import { closeHoverPreview } from "./hoverpreview";
+import { closeActivePane, splitActive } from "./splitview";
+import { activeNote, state, tabs } from "./state";
 
 beforeAll(boot);
 
@@ -12,7 +16,6 @@ let host: HTMLElement;
 
 afterEach(() => {
   closeHoverPreview();
-  setOpenToSide(null);
   host?.remove();
   backend.reset();
 });
@@ -60,7 +63,7 @@ test("Ctrl over a page link shows the page: title, trail, first blocks, Open", a
   expect($(".hoverpreview__trail", preview).textContent).toBe("Design");
   expect($(".hoverpreview__body", preview).textContent).toContain("Overview");
   expect($(".hoverpreview__body", preview).innerHTML).toContain("<b>services</b>");
-  expect($$(".hoverpreview__actions button", preview).map((b) => b.textContent?.trim())).toEqual(["Open"]);
+  expect($$(".hoverpreview__actions button", preview).map((b) => b.textContent?.trim())).toEqual(["Open", "Open to the side"]);
   // Placed under the link, inside the window.
   expect(preview.style.width).toBe(`${Math.min(420, window.innerWidth - 16)}px`);
 
@@ -191,7 +194,7 @@ test("what a link can point at: a deleted page, a title, a block, a tagged row, 
     over($("#wiki", root));
     expect($(".hoverpreview__title").textContent).toBe("Services");
     over($("#wikimiss", root));
-    expect(pop()!.textContent).toContain("No page is called “No Such” yet.");
+    await until(() => pop()!.textContent!.includes("No page is called “No Such” yet."));
     expect(pop()!.querySelector(".hoverpreview__actions button")).toBeNull();
 
     over($("#block", root));
@@ -212,7 +215,9 @@ test("what a link can point at: a deleted page, a title, a block, a tagged row, 
     over($("#file", root));
     expect($(".hoverpreview__title").textContent).toBe("Other note.md");
     expect($(".hoverpreview__trail").textContent).toBe("/home/me/vault");
-    expect(pop()!.textContent).toContain("A note in the vault. Open it to read it.");
+    // It is not there: once that is known, the message and Open stay.
+    expect(pop()!.textContent).toContain("Reading the note");
+    await until(() => pop()!.textContent!.includes("A note in the vault. Open it to read it."));
     backend.on("openFile", () => ({ doc: null, path: null, format: "html", message: "" }));
     click($(".hoverpreview__actions button"));
     await until(() => backend.callsTo("openFile").length === 1);
@@ -241,19 +246,11 @@ test("what a link can point at: a deleted page, a title, a block, a tagged row, 
   }
 });
 
-test("a page with no blocks says so; with split view, Open to the side is offered", async () => {
+test("a page with no blocks says so", () => {
   const empty = state.doc.pages.find((p) => p.title === "Empty")!;
   empty.blocks = [];
-  const side: [string, string | null][] = [];
-  setOpenToSide((pageId, blockId) => side.push([pageId, blockId]));
-  const root = links(`<a id="e" href="#${empty.id}">Empty</a>`);
-  over($("#e", root));
+  over($("#e", links(`<a id="e" href="#${empty.id}">Empty</a>`)));
   expect($(".hoverpreview__empty").textContent).toBe("This page is empty.");
-  const buttons = $$(".hoverpreview__actions button");
-  expect(buttons.map((b) => b.textContent?.trim())).toEqual(["Open", "Open to the side"]);
-  click(buttons[1]!);
-  expect(side).toEqual([[empty.id, null]]);
-  expect(pop()).toBeNull();
 });
 
 test("the popover goes above a link near the bottom, and is clamped when there is room on neither side", async () => {
@@ -315,4 +312,111 @@ test("previewRef: a page, a block, a note on disk, or nothing", async () => {
   expect(previewRef({ kind: "page", page: target, block: target.blocks[0]! })).toMatchObject({ kind: "block", blockId: target.blocks[0]!.id });
   expect(previewRef({ kind: "file", path: "/a/b.md", name: "b.md" })).toEqual({ kind: "note", note: { path: "/a/b.md", noteId: "" } });
   expect(previewRef({ kind: "missing", title: "x", why: "y" })).toBeNull();
+});
+
+/* ------------------------------ another note ------------------------------ */
+
+const sideButton = () => $$(".hoverpreview__actions button").find((b) => b.textContent?.trim() === "Open to the side")!;
+const bodyText = () => pop()?.querySelector(".hoverpreview__body")?.textContent ?? "";
+
+/** A note of two pages in the vault; its path. */
+function other(name: string, first: string): string {
+  const doc = emptyDoc(name);
+  doc.pages = [
+    { ...newPage("Start", [paragraph(first)]), id: `pgstart${name.toLowerCase()}` },
+    { ...newPage("Details", [{ ...paragraph("the details"), id: "pdetails" }], "content", 1), id: `pgdet${name.toLowerCase()}` },
+  ];
+  return `${seedVault({ [`${name}.noter.html`]: toHtml(doc) })}/${name}.noter.html`;
+}
+
+test("a link to another note shows its first page, one to a page or a block of it shows that; nothing is opened", async () => {
+  const path = other("Alpha", "hello from alpha");
+  const open = tabs.list().length;
+  const recent = [...state.recent];
+  const root = links(`<a id="n" href="file://${path}">n</a> <a id="p" href="file://${path}#pgdetalpha">p</a> <a id="b" href="file://${path}#pdetails">b</a>`);
+  over($("#n", root));
+  expect($(".hoverpreview__title").textContent).toBe("Alpha.noter.html");
+  await until(() => bodyText().includes("hello from alpha"));
+  over($("#p", root));
+  await until(() => bodyText().includes("the details"));
+  expect($(".hoverpreview__title").textContent).toBe("Details");
+  expect($(".hoverpreview__trail").textContent).toBe("Alpha.noter.html \u203a Start");
+  over($("#b", root));
+  await until(() => bodyText().includes("the details"));
+  expect(tabs.list().length).toBe(open);
+  expect(state.recent).toEqual(recent);
+  // Read once, for the three.
+  expect(backend.callsTo("readForImport")).toHaveLength(1);
+
+  // Written by another program since: read again.
+  other("Alpha", "alpha, second version");
+  closeHoverPreview();
+  over($("#n", root));
+  await until(() => bodyText().includes("second version"));
+  expect(backend.callsTo("readForImport")).toHaveLength(2);
+});
+
+test("left before the note is read, nothing shows afterwards", async () => {
+  const path = other("Slow", "slow words");
+  let answer = () => {};
+  const doc = emptyDoc("Slow");
+  doc.pages = [newPage("Start", [paragraph("slow words")])];
+  backend.on("readForImport", () => new Promise((resolve) => (answer = () => resolve({ docText: JSON.stringify(doc), message: "" }))));
+  const root = links(`<a id="s" href="file://${path}">s</a> <a id="own" href="#${target.id}">own</a>`);
+  over($("#s", root));
+  await until(() => backend.callsTo("readForImport").length === 1);
+  closeHoverPreview();
+  over($("#own", root));
+  answer();
+  await settle(5);
+  expect($(".hoverpreview__title").textContent).toBe("Services");
+  closeHoverPreview();
+  await settle(5);
+  expect(pop()).toBeNull();
+});
+
+test("Open to the side: a new pane, then the next one; for a page here and for another note's", async () => {
+  const path = other("Beta", "hello from beta");
+  const home = activeNote();
+  const root = links(`<a id="own" href="#${target.id}">own</a> <a id="p" href="file://${path}#pgdetbeta">p</a>`);
+  over($("#own", root));
+  click(sideButton());
+  expect(pop()).toBeNull();
+  await until(() => splitActive() && state.pageId === target.id);
+  expect($$(".pane")).toHaveLength(2);
+
+  over($("#p", root));
+  await until(() => bodyText().includes("the details"));
+  click(sideButton());
+  await until(() => activeNote().path === path && state.pageId === "pgdetbeta", 3000);
+  expect($$(".pane")).toHaveLength(2);
+  expect(tabs.list().some((note) => note.id === home.id)).toBe(true);
+
+  // Open in a tab now, its words are those on screen, saved or not.
+  activeNote().doc.pages[0]!.blocks = [paragraph("typed just now")];
+  const again = links(`<a id="n" href="file://${path}">n</a>`);
+  over($("#n", again));
+  expect(bodyText()).toContain("typed just now");
+  closeActivePane();
+});
+
+test("Open goes to the page named of another note", async () => {
+  const path = other("Gamma", "hello from gamma");
+  over($("#p", links(`<a id="p" href="file://${path}#pgdetgamma">p</a>`)));
+  await until(() => bodyText().includes("the details"));
+  click($(".hoverpreview__actions button"));
+  await until(() => activeNote().path === path && state.pageId === "pgdetgamma", 3000);
+});
+
+test("[[Note#Page]] and [[Note]] are found in the vault", async () => {
+  const path = other("Delta", "hello from delta");
+  const page = (pageId: string, title: string) => ({ id: pageId, ref: { kind: "page" as const, note: { path, noteId: "" }, pageId }, title, noteTitle: "Delta", path, trail: [], folder: false });
+  backend.on("workspacePages", () => ({ pages: [page("pgstartdelta", "Start"), page("pgdetdelta", "Details")] }));
+  const root = links(`<a id="p" href="#wiki:Delta%23Details">Details</a> <a id="n" href="#wiki:Delta">Delta</a>`);
+  over($("#p", root));
+  expect(pop()!.textContent).toContain("Looking in the vault");
+  await until(() => bodyText().includes("the details"));
+  expect($(".hoverpreview__title").textContent).toBe("Details");
+  over($("#n", root));
+  await until(() => bodyText().includes("hello from delta"));
 });

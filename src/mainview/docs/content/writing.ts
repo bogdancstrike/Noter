@@ -281,7 +281,7 @@ Links to web addresses: select the words and use the link button, or type \`[tex
     {
       id: "hover-preview",
       title: "Previewing a link",
-      body: `Hold \`Ctrl\` (\`Cmd\` on a Mac) over a page link, an @-mention or a backlink: a popover shows the page's title, the directories above it and its first blocks, with an **Open** button. A link to another note in the vault shows the file's name and **Open**.
+      body: `Hold \`Ctrl\` (\`Cmd\` on a Mac) over a page link, an @-mention or a backlink: a popover shows the page's title, the directories above it and its first blocks, with **Open** and **Open to the side** (in the next pane, or a new one beside this). A link to another note in the vault shows that note's first blocks, or the page the link names (\`[[Note#Page]]\`); the note is only read, not opened.
 
 It closes when you press Esc, move away, or let go of \`Ctrl\` with the pointer outside it.`,
     },
