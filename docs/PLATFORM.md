@@ -97,7 +97,7 @@ interface Action {
   - Notes open from outside the vault sit under "Open notes" at the top.
   - The open note is expanded.
   - The Files/Pages tab strip goes away.
-- **Rows:** every row is an ItemRef. Selection, drag and drop, rename, the context menu and the drop marker work the same at every level. Dropping a page onto another note moves it between notes, after a confirmation.
+- **Rows:** every row is an ItemRef. Selection, drag and drop, rename, the context menu and the drop marker work the same at every level. Ctrl-click mixes kinds freely; a Shift range takes one (pages, or files and folders), because Move to… and Duplicate take one kind and a run of files would otherwise pick up the open note's pages lying between them (`explorertree.ts`). Dropping a page onto another note moves it between notes, after a confirmation.
 
 ## The flagship flow (acceptance test for the P0)
 
