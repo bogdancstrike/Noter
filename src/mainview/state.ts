@@ -1591,10 +1591,25 @@ export const DOCUMENT_FILE = /\.(docx|doc|rtf|pdf|csv|xlsx|xlsm)$/i;
  * A note made from a file: its file type (filetypes.ts) tidies it and,
  * where it writes the format back, the note keeps the file as its own.
  */
-function adoptOpened(opened: { doc: NoterDoc; path: string | null; format?: SaveFormat; source?: string; meta?: Record<string, FileJson> }, name?: string): Session {
+function adoptOpened(opened: OpenedDoc, name?: string): Session {
+  const { doc, path, format, meta } = readied(opened, name);
+  return adopt(doc, path, format, meta, false, path ? opened.stamp : undefined);
+}
+
+interface OpenedDoc {
+  doc: NoterDoc;
+  path: string | null;
+  format?: SaveFormat;
+  source?: string;
+  meta?: Record<string, FileJson>;
+  stamp?: string;
+}
+
+/** What a file opened as, after its file type had its turn: the note, and the file it saves to. */
+function readied(opened: OpenedDoc, name?: string): { doc: NoterDoc; path: string | null; format: SaveFormat; meta: Record<string, FileJson> } {
   const from = opened.source ?? name ?? null;
   const type = !opened.path && !(opened.format && noteFormatSpec(opened.format)) && from ? openingType(from) : null;
-  if (!type) return adopt(opened.doc, opened.path, opened.format ?? "noter");
+  if (!type) return { doc: opened.doc, path: opened.path, format: opened.format ?? "noter", meta: {} };
   const info = { name: (from ?? "").split(/[\\/]/).pop() ?? "", path: opened.source ?? null, meta: { ...(opened.meta ?? {}) } };
   if (type.afterOpen) {
     try {
@@ -1605,7 +1620,17 @@ function adoptOpened(opened: { doc: NoterDoc; path: string | null; format?: Save
     }
   }
   const back = info.path !== null && savesBack(type, info);
-  return adopt(opened.doc, back ? info.path : null, back ? type.id : opened.format ?? "noter", info.meta);
+  return { doc: opened.doc, path: back ? info.path : null, format: back ? type.id : opened.format ?? "noter", meta: info.meta };
+}
+
+/** A note's file read again as it is now, as opening it would: null when it does not read (gone, half written). */
+export async function readAgain(note: Session): Promise<{ doc: NoterDoc; meta: Record<string, FileJson>; stamp: string | null } | null> {
+  if (!note.path) return null;
+  const opened = await rpc.openFile({ path: note.path, ...extensionsParam() });
+  if (!opened.doc) return null;
+  const { doc, path, format, meta } = readied({ ...opened, doc: opened.doc });
+  runHook("after-open", () => docHooks.afterOpen(doc, { path, format }));
+  return { doc, meta, stamp: opened.stamp ?? null };
 }
 
 /** A note a plugin made or read (`api.workspace.openNote`), opened in a tab of its own like any other. */
@@ -1619,7 +1644,7 @@ export function openNoteDoc(doc: NoterDoc, path: string | null = null, format: S
  * comes to the front as it is (`replace` brings back a draft of it, which
  * is newer than what is there).
  */
-function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter", meta: Record<string, FileJson> = {}, replace = false): Session {
+function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter", meta: Record<string, FileJson> = {}, replace = false, seen: string | null = null): Session {
   const dirty = path && !replace ? sessions.find((session) => session.path === path && session.dirty) : undefined;
   if (dirty) {
     bringToFront(dirty.id);
@@ -1632,7 +1657,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
   if (path) {
     const already = sessions.find((session) => session.path === path);
     if (already) {
-      loadNote(already, doc);
+      loadNote(already, doc, seen);
       already.format = format;
       already.fileMeta = meta;
       bringToFront(already.id);
@@ -1643,7 +1668,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
 
   const current = activeNote();
   if (untouched(current)) {
-    loadNote(current, doc);
+    loadNote(current, doc, seen);
     current.path = path;
     current.format = format;
     current.fileMeta = meta;
@@ -1659,6 +1684,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
 
   const session = newSession(doc, path, format);
   session.fileMeta = meta;
+  session.seen = seen;
   sessions.splice(sessions.indexOf(current) + 1, 0, session);
   bringToFront(session.id);
   settleOpened();
@@ -1968,20 +1994,24 @@ export const file = {
     if (note.path && noteFormatSpec(note.format) && !writer) warnPlanOnly(note);
     if (note.path) runHook("before-save", () => docHooks.beforeSave(note));
     let needsSaveAs = false;
+    let changed: string | null = null;
     const saved = await saveNote(note, async () => {
       const doc = forSaving(note);
       const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: note.path, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
-      const result = await rpc.saveFile({ doc, path: note.path, format: note.format, ...(rendered ? { rendered } : {}) });
+      const result = await rpc.saveFile({ doc, path: note.path, format: note.format, ...(rendered ? { rendered } : {}), ...(note.seen ? { seen: note.seen } : {}) });
+      changed = result.changed ?? null;
       needsSaveAs = !!result.needsSaveAs;
       if (!needsSaveAs && result.cancelled && result.message) toast(result.message, "error");
       return needsSaveAs || result.cancelled ? null : result;
     });
     if (needsSaveAs) return askSaveAs(note);
+    if (changed) return settleConflict(note, changed);
     if (saved) announceSaved(note, saved.message);
     return !!saved;
   },
 
-  async saveAs(directory?: string, filename?: string, format?: SaveFormat, note: Session = activeNote()): Promise<boolean> {
+  /** `free`: under a name no file has yet, never over one. */
+  async saveAs(directory?: string, filename?: string, format?: SaveFormat, note: Session = activeNote(), free = false): Promise<boolean> {
     const chosen = format ?? note.format;
     const writer = writingType(chosen);
     if (noteFormatSpec(chosen) && !writer) warnPlanOnly(note, chosen);
@@ -1989,7 +2019,7 @@ export const file = {
     const saved = await saveNote(note, async () => {
       const doc = forSaving(note);
       const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
-      const result = await rpc.saveFileAs({ doc, directory, filename, format: chosen, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}) });
+      const result = await rpc.saveFileAs({ doc, directory, filename, format: chosen, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}), ...(free ? { free } : {}) });
       if (result.cancelled) {
         if (result.message) toast(result.message, "error");
         return null;
@@ -2088,6 +2118,35 @@ function announceSaved(note: Session, message: string): void {
   paint("chrome", "sidebar");
   toast(message, "ok");
   runHook("saved", () => docHooks.saved(note));
+}
+
+/** What to do with a note whose file another program wrote since it was read. */
+export type ConflictChoice = "copy" | "over" | "compare" | "cancel";
+
+/** The dialog that asks (filechange.ts); without one nothing is written. */
+let askConflict: (note: Session) => Promise<ConflictChoice> = async () => "cancel";
+let showConflict: (note: Session) => Promise<void> = async () => {};
+
+export function setConflictDialog(ask: typeof askConflict, show: typeof showConflict): void {
+  askConflict = ask;
+  showConflict = show;
+}
+
+/** A save found something else in the file (`changed`): nothing was written, and the person says what happens. */
+async function settleConflict(note: Session, changed: string): Promise<boolean> {
+  tabs.select(note.id);
+  note.told = changed;
+  const choice = await askConflict(note);
+  if (choice === "compare") await showConflict(note);
+  if (choice === "over") {
+    // Over the version asked about: one written since then asks again.
+    note.seen = changed;
+    return file.save(note);
+  }
+  if (choice !== "copy" || !note.path) return false;
+  const slash = Math.max(note.path.lastIndexOf("/"), note.path.lastIndexOf("\\"));
+  const name = note.path.slice(slash + 1).replace(/(\.noter)?\.[^.]+$/i, "");
+  return file.saveAs(note.path.slice(0, slash) || "/", `${name} (my changes)`, note.format, note, true);
 }
 
 /** Asks where a note goes, with that note in front: the dialog is about what is on screen. */
@@ -2243,8 +2302,8 @@ export function allNotes(): readonly Session[] {
  * Brings back a note that was left unsaved when Noter last closed: it
  * opens in a tab, still marked unsaved, still pointing at its file.
  */
-export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFormat, key: string, original: string | null): void {
-  const note = adopt(doc, path, restoredFormat(path, format), {}, true);
+export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFormat, key: string, original: string | null, seen: string | null = null): void {
+  const note = adopt(doc, path, restoredFormat(path, format), {}, true, seen);
   note.draftKey = key;
   // What Discard changes goes back to: the file as it is on disk, when known.
   restoreUnsaved(note, original);
@@ -2255,10 +2314,10 @@ export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFor
  * Opens a note from the last session in a tab of its own, quietly (no
  * toast per tab; `session.ts` sums it up). Returns its tab.
  */
-export function reopenNote(doc: NoterDoc, path: string | null, format: SaveFormat, source?: string, meta?: Record<string, FileJson>): Session {
+export function reopenNote(doc: NoterDoc, path: string | null, format: SaveFormat, source?: string, meta?: Record<string, FileJson>, stamp?: string): Session {
   // A Word or CSV file kept as its own file: its file type opens it again (filetypes.ts).
-  if (source && !path) return adoptOpened({ doc, path, format, source, ...(meta ? { meta } : {}) });
-  return adopt(doc, path, format);
+  if (source && !path) return adoptOpened({ doc, path, format, source, ...(meta ? { meta } : {}), ...(stamp ? { stamp } : {}) });
+  return adopt(doc, path, format, {}, false, stamp);
 }
 
 /** The format a note restored with a file of its own saves in: a plugin's, when the file is one it writes back. */

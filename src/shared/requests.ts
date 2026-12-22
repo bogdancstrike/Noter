@@ -130,7 +130,7 @@ function draftOf(text: string): DraftRecord[] {
     const raw = JSON.parse(text) as Partial<DraftRecord>;
     const doc = normalizeDoc(raw.doc);
     if (!doc || typeof raw.key !== "string") return [];
-    return [{ key: raw.key, path: typeof raw.path === "string" ? raw.path : null, format: typeof raw.format === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(raw.format) ? raw.format : "noter", savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "", doc }];
+    return [{ key: raw.key, path: typeof raw.path === "string" ? raw.path : null, format: typeof raw.format === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(raw.format) ? raw.format : "noter", savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "", doc, ...(typeof raw.seen === "string" ? { seen: raw.seen } : {}) }];
   } catch {
     return [];
   }

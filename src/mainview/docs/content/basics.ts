@@ -71,6 +71,8 @@ For a guided project, open [Hands-on tutorials](doc:tutorials) and choose **Open
 
 **Drafts keep your work safe in between.** While a note has unsaved changes, Noter keeps a copy of it as a *draft* (in \`~/Noter/drafts\`), written a moment after you stop typing. If Noter closes or the computer goes down, the next start brings every unsaved note back in its tab, still marked unsaved. Saving, closing the note, or undoing back to the saved state removes its draft. It is on by default: [Settings › General](doc:settings/general) turns it off.
 
+**When another program changes the file.** After a \`git pull\`, or when a sync tool or another editor writes a note you have open, Noter notices as you come back to its window. A note with nothing unsaved shows the new version, and **Undo** brings the old one back. A note with unsaved changes stays as it is: Noter tells you, and \`Ctrl S\` asks first. **Save mine as a copy** keeps both versions, **Show what changed** puts them side by side, and **Save over it** replaces the other one with yours.
+
 **Sessions.** Noter also reopens the notes that were open last time, each on the page it was on, and the split view layout (see [Split view](doc:split-view/overview)). This is also a switch in Settings › General.
 
 **Workspaces.** To keep a set of notes together, **File › Workspace › Save the open notes as a workspace** writes them (each on its page, the one in front, the split layout) to a \`.noter-workspace\` file you name. **File › Workspace › Open workspace** opens them all again; a note already open is brought forward with its edits. Only saved notes go into a workspace.
@@ -78,7 +80,7 @@ For a guided project, open [Hands-on tutorials](doc:tutorials) and choose **Open
 Other things worth knowing:
 
 - An unsaved note shows a dot in its tab and in the title bar.
-- **File › Discard changes (revert to saved)** throws away what you changed since the last save. It asks first.
+- **File › Discard changes (revert to saved)** throws away what you changed since the last save. Undo brings it back.
 - Closing a note with unsaved changes asks Save, Don't save or Cancel. **Close all** asks for each unsaved note in turn.
 - **File › Reveal in file manager** shows where the note is on disk.`,
     },

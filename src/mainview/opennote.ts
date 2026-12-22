@@ -81,6 +81,10 @@ export interface Session {
   draftKey: string;
   /** What the file it was opened from was like (a CSV's delimiter), for its file type's save back (filetypes.ts). */
   fileMeta: Record<string, FileJson>;
+  /** What its file held when it was last read or written (a stamp, native/src/rpc/filewrite.rs); null when not known. */
+  seen: string | null;
+  /** What its file was found to hold since, when the person has been told (filechange.ts): each change is told once. */
+  told: string | null;
   /** The save back to its file was agreed to (asked once per note, filetypes.ts `saveBackNote`). */
   saveBackAgreed?: boolean;
 }
@@ -95,6 +99,8 @@ export function newSession(doc: NoterDoc, path: string | null, format: SaveForma
     path,
     format,
     fileMeta: {},
+    seen: null,
+    told: null,
     dirty: false,
     original: JSON.stringify(doc),
     pageId: doc.pages[0]!.id,
@@ -229,8 +235,10 @@ export function revertNote(note: Session): void {
  * Opened and saved
  * ------------------------------------------------------------------ */
 
-/** The note is now this document, just read from its file: saved, and with no history. */
-export function loadNote(note: Session, doc: NoterDoc): void {
+/** The note is now this document, just read from its file (which held `seen`): saved, and with no history. */
+export function loadNote(note: Session, doc: NoterDoc, seen: string | null = null): void {
+  note.seen = seen;
+  note.told = null;
   note.doc = doc;
   note.original = JSON.stringify(doc);
   note.dirty = false;
@@ -241,6 +249,22 @@ export function loadNote(note: Session, doc: NoterDoc): void {
     note.pageId = doc.pages[0]!.id;
     note.blockId = null;
   }
+}
+
+/**
+ * The note's file was written by another program and reads as `doc` now:
+ * the note shows that, saved, as one step undo takes back. Null when it
+ * reads the same as before (only the way it is written changed).
+ */
+export function takeNewVersion(note: Session, doc: NoterDoc, seen: string | null): NoterDoc | null {
+  note.seen = seen;
+  note.told = null;
+  const original = JSON.stringify(doc);
+  if (original === note.original) return null;
+  const step = beginStep(note);
+  note.original = original;
+  restore(note, doc);
+  return step;
 }
 
 /** Unsaved work brought back: compared with `original` (the file as it is on disk), when that is known. */
@@ -260,7 +284,10 @@ export function restoreUnsaved(note: Session, original: string | null): void {
  */
 export function noteMoved(note: Session, path: string | null): void {
   note.path = path;
-  if (path === null) matchesNoFile(note);
+  if (path === null) {
+    note.seen = null;
+    matchesNoFile(note);
+  }
   changed(note, note.dirty);
 }
 
@@ -284,13 +311,18 @@ export function rereadNote(note: Session, reread: (doc: NoterDoc) => void): void
 
 const saving = new WeakMap<Session, Promise<unknown>>();
 
+/** Whether the note is being written right now: its file is then no news. */
+export function isSaving(note: Session): boolean {
+  return saving.has(note);
+}
+
 /**
  * Writes a note: `write` sends the note as it is when its turn comes (a
  * note's saves go one after the other) and answers with where it landed,
  * or null when nothing was written. Whatever happens meanwhile (another
  * tab in front, more typing) the note marked saved is this one, as sent.
  */
-export async function saveNote<T extends { path: string | null }>(note: Session, write: () => Promise<T | null>): Promise<T | null> {
+export async function saveNote<T extends { path: string | null; stamp?: string }>(note: Session, write: () => Promise<T | null>): Promise<T | null> {
   const before = saving.get(note);
   const run = (async () => {
     // A save that failed has said so to whoever asked for it.
@@ -300,6 +332,8 @@ export async function saveNote<T extends { path: string | null }>(note: Session,
     const landed = await write();
     if (!landed) return null;
     note.path = landed.path;
+    note.seen = landed.stamp ?? null;
+    note.told = null;
     note.original = sent;
     note.dirty = note.revision !== revision && JSON.stringify(note.doc) !== sent;
     for (const listener of [...savedListeners]) listener(note);

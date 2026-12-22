@@ -12,6 +12,7 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/Noter/Beta.noter.html",
+        "stamp": "83d130866da55921:614",
         "message": "Opened Beta.noter.html",
         "docText": "\n{\"version\":3,\"title\":\"Beta\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp8m3u\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp7189\",\"html\":\"world\"}]}]}\n"
       },
@@ -53,12 +54,14 @@
             "name": "a.noter",
             "saysWhy": false,
             "path": "<HOME>/docs/a.noter",
+            "stamp": "9819038c00c4639c:616",
             "docText": "\n{\"version\":3,\"title\":\"Alpha\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtco4tvk\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtco3tbe\",\"html\":\"hello\"}]}]}\n"
           },
           {
             "name": "Beta.noter.html",
             "saysWhy": false,
             "path": "<HOME>/Noter/Beta.noter.html",
+            "stamp": "83d130866da55921:614",
             "docText": "\n{\"version\":3,\"title\":\"Beta\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp8m3u\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp7189\",\"html\":\"world\"}]}]}\n"
           }
         ]

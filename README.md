@@ -751,6 +751,11 @@ priority and hides hints in narrow windows.
 - **Hot exit**: unsaved work is kept as drafts and restored at the next
   start; `Ctrl S` still writes the file. On by default, switchable in
   Settings.
+- **Files changed by another program** (a `git pull`, a sync tool, another
+  editor): an open note with nothing unsaved shows the new version, and Undo
+  brings the old one back. A note with unsaved changes is left alone, and
+  `Ctrl S` asks before it writes over the other version: save yours as a
+  copy, see what changed, or save over it.
 
 ### Plugins
 

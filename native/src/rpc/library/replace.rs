@@ -450,13 +450,9 @@ fn apply_text_changes(text: &str, changes: &[Value]) -> Option<String> {
     Some(out)
 }
 
-/// A file's bytes, as a short stamp (the view's part of a replace checks it is still what it read).
+/// A file's text, as a short stamp (the view's part of a replace checks it is still what it read).
 fn stamp_of(text: &str) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in text.bytes() {
-        hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
-    }
-    format!("{:x}:{}", hash, text.len())
+    filewrite::stamp(text.as_bytes())
 }
 
 enum Next {

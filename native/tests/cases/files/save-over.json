@@ -12,7 +12,8 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/Noter/link.noter.html",
-        "message": "Saved link.noter.html"
+        "message": "Saved link.noter.html",
+        "stamp": "eda2153ba5bb4f12:12"
       },
       "host": [{ "setTitle": "Noter  link.noter.html" }],
       "writes": { "real/plan.noter.html": { "as sent": "html", "mode": "600" } }

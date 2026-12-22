@@ -1,0 +1,77 @@
+{
+  "about": "A file another program wrote since the note was read is not written over; the save says what it holds now. Gone, it is written again.",
+  "files": {
+    "Noter/a.noter.html": "theirs",
+    "Noter/b.noter.html": "same",
+    "Noter/a (copy).noter.html": "taken"
+  },
+  "steps": [
+    {
+      "about": "Which of these changed.",
+      "call": "filesChanged",
+      "with": {
+        "files": [
+          { "path": "<HOME>/Noter/a.noter.html", "stamp": "1:4" },
+          { "path": "<HOME>/Noter/gone.noter.html", "stamp": "1:4" }
+        ]
+      },
+      "answer": {
+        "changed": [
+          { "path": "<HOME>/Noter/a.noter.html", "stamp": "236d7955593cb59c:6" },
+          { "path": "<HOME>/Noter/gone.noter.html", "stamp": null }
+        ]
+      }
+    },
+    {
+      "about": "Read with other content.",
+      "call": "saveFile",
+      "with": { "path": "<HOME>/Noter/a.noter.html", "html": "mine", "seen": "1:4" },
+      "answer": { "cancelled": true, "path": null, "message": "", "changed": "236d7955593cb59c:6" }
+    },
+    {
+      "about": "The stamp the refusal named: written.",
+      "call": "saveFile",
+      "with": { "path": "<HOME>/Noter/a.noter.html", "html": "mine", "seen": "<last answer: changed>" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/a.noter.html",
+        "message": "Saved a.noter.html",
+        "stamp": "da4e15a2a78ede96:4"
+      },
+      "host": [{ "setTitle": "Noter  a.noter.html" }],
+      "writes": { "Noter/a.noter.html": { "as sent": "html" } }
+    },
+    {
+      "about": "Not there: nothing to lose.",
+      "call": "saveFile",
+      "with": { "path": "<HOME>/Noter/gone.noter.html", "html": "mine", "seen": "1:4" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/gone.noter.html",
+        "message": "Saved gone.noter.html",
+        "stamp": "da4e15a2a78ede96:4"
+      },
+      "host": [{ "setTitle": "Noter  gone.noter.html" }],
+      "writes": { "Noter/gone.noter.html": { "as sent": "html" } }
+    },
+    {
+      "about": "A copy never takes a name that is there.",
+      "call": "saveFileAs",
+      "with": {
+        "directory": "<HOME>/Noter",
+        "filename": "a (copy)",
+        "free": true,
+        "html": "mine",
+        "doc": { "title": "a" }
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/a (copy) 2.noter.html",
+        "message": "Saved a (copy) 2.noter.html",
+        "stamp": "da4e15a2a78ede96:4"
+      },
+      "host": [{ "setTitle": "Noter  a (copy) 2.noter.html" }],
+      "writes": { "Noter/a (copy) 2.noter.html": { "as sent": "html" } }
+    }
+  ]
+}

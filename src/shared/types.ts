@@ -1758,12 +1758,14 @@ export interface OpenResult {
   source?: string;
   /** What the reader found out about the file (a CSV's delimiter), for its file type. */
   meta?: Record<string, JsonValue>;
+  /** Names the content the file was read with (native/src/rpc/filewrite.rs `stamp`). */
+  stamp?: string;
 }
 
 /** What one Open command brought back: the app opens a tab per note. */
 export interface OpenManyResult {
   cancelled: boolean;
-  opened: { path: string | null; doc: NoterDoc; format?: SaveFormat; source?: string; meta?: Record<string, JsonValue> }[];
+  opened: { path: string | null; doc: NoterDoc; format?: SaveFormat; source?: string; meta?: Record<string, JsonValue>; stamp?: string }[];
   message: string;
 }
 
@@ -1786,6 +1788,10 @@ export interface SaveResult {
   message: string;
   /** The file has never been written, so the view must run Save as. */
   needsSaveAs?: boolean;
+  /** The file holds something else than `seen`: nothing was written, and this is what it holds now (a stamp). */
+  changed?: string;
+  /** Names what the file holds after the save: the next one's `seen`. */
+  stamp?: string;
 }
 
 /**
@@ -1931,6 +1937,8 @@ export interface DraftRecord {
   format: SaveFormat;
   savedAt: string;
   doc: NoterDoc;
+  /** The content of the file these changes were made to, by its stamp. */
+  seen?: string;
 }
 
 /**
@@ -2051,9 +2059,13 @@ export type AppRPC = {
        * one belongs to; a note with no path comes back needing Save as.
        */
       /** With `rendered` (a plugin's file type: Word, CSV …), that is what is written, at `path` as named. */
-      saveFile: { params: { doc: NoterDoc; path: string | null; format?: SaveFormat; rendered?: RenderedFile }; response: SaveResult };
+      /** With `seen` (the stamp the note was read with), a file that holds something else is not written over: `changed`. */
+      saveFile: { params: { doc: NoterDoc; path: string | null; format?: SaveFormat; rendered?: RenderedFile; seen?: string }; response: SaveResult };
+      /** Which of these files hold something else than their stamp says; `stamp` null: gone. */
+      filesChanged: { params: { files: { path: string; stamp: string }[] }; response: { changed: { path: string; stamp: string | null }[] } };
+      /** `free`: under a name no file has yet (`Name 2`), never over one. */
       saveFileAs: {
-        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat; rendered?: RenderedFile; extension?: string };
+        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat; rendered?: RenderedFile; extension?: string; free?: boolean };
         response: SaveResult;
       };
       /**
@@ -2158,7 +2170,7 @@ export type AppRPC = {
       deleteTemplate: { params: { path: string }; response: { ok: boolean; message: string } };
 
       /* Drafts: unsaved changes kept between runs */
-      saveDraft: { params: { key: string; path: string | null; format: SaveFormat; doc: NoterDoc }; response: { ok: boolean } };
+      saveDraft: { params: { key: string; path: string | null; format: SaveFormat; doc: NoterDoc; seen?: string }; response: { ok: boolean } };
       discardDraft: { params: { key: string }; response: { ok: boolean } };
       listDrafts: { params: Record<string, never>; response: { drafts: DraftRecord[] } };
 

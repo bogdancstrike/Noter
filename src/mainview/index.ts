@@ -122,6 +122,7 @@ import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from
 import { setVaultFilesView } from "./vaultfiles";
 import { paintVault, refreshVault, setExplorerHooks, vaultFilesView } from "./vaultview";
 import { startVaultWatch } from "./vaultwatch";
+import { checkOpenFiles, startFileChecks } from "./filechange";
 import "./graphactions";
 import { exportNoteDialog, exportSubtreeDialog, importIntoDialog } from "./vaultops";
 import { openCommandPalette } from "./commandpalette";
@@ -2319,6 +2320,9 @@ void (async () => {
   if (settings().reopenSession) restored = await restoreSession(settings().drafts).catch(() => 0);
   else if (settings().drafts) restored = await restoreDrafts().catch(() => 0);
   logToBackend("STARTUP session restored");
+  startFileChecks();
+  // A draft brought back may be of a file that moved on since.
+  void checkOpenFiles();
   startSession();
   const info = await startupRequest(() => rpc.fileInfo({}));
   // A file opened from the desktop wins over the welcome note.

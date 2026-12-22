@@ -34,7 +34,7 @@ export type NoteText = { xml: string } | { error: string };
 /** A note to write: its page (`html`), its text in another format (`mspdi`), or a file type's own bytes (`rendered`). */
 type Written<P> = Omit<P, "doc"> & { doc: { title: string }; html?: string; mspdi?: NoteText };
 
-export type OpenedFile = FoundNote & { cancelled: boolean; path: string | null; format?: SaveFormat; message: string };
+export type OpenedFile = FoundNote & { cancelled: boolean; path: string | null; format?: SaveFormat; message: string; stamp?: string };
 
 /** One of several files opened, in the order asked for: what it held, or `error`. */
 export type OpenedOne = FoundNote & {
@@ -45,6 +45,7 @@ export type OpenedOne = FoundNote & {
   format?: SaveFormat;
   /** What to say when it is the only one. */
   message?: string;
+  stamp?: string;
   error?: string;
 };
 

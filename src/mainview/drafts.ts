@@ -44,7 +44,7 @@ async function write(note: Session): Promise<void> {
   timers.delete(note.draftKey);
   if (!note.dirty || written.get(note.draftKey) === note.revision) return;
   const revision = note.revision;
-  const result = await rpc.saveDraft({ key: note.draftKey, path: note.path, format: note.format, doc: note.doc });
+  const result = await rpc.saveDraft({ key: note.draftKey, path: note.path, format: note.format, doc: note.doc, ...(note.seen ? { seen: note.seen } : {}) });
   if (result.ok) written.set(note.draftKey, revision);
 }
 
@@ -110,15 +110,18 @@ export function startDrafts(): void {
  */
 export async function restoreDraftRecord(draft: DraftRecord): Promise<void> {
   let original: string | null = null;
+  // The version the changes were made to: when the file moved on since, saving asks (filechange.ts).
+  let seen = draft.seen ?? null;
   if (draft.path) {
     try {
       const onDisk = await rpc.openFile({ path: draft.path });
       if (onDisk.doc) original = JSON.stringify(onDisk.doc);
+      seen ??= onDisk.stamp ?? null;
     } catch {
       /* the file is gone: the draft is all there is */
     }
   }
-  restoreDraft(draft.doc, draft.path, draft.format, draft.key, original);
+  restoreDraft(draft.doc, draft.path, draft.format, draft.key, original, seen);
   written.set(draft.key, -1);
 }
 

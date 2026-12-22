@@ -42,6 +42,21 @@ pub fn save_cache(path: &str, data: &[u8]) -> Result<(), String> {
     put(Path::new(path), false, &|file| file.write_all(data)).map_err(|e| fs_error(&e, "open", path))
 }
 
+/// Names a file's content in a few characters: the same content, the same stamp. A note open in the
+/// window keeps the one it was read with, so a save can tell that another program wrote the file since.
+pub fn stamp(content: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in content {
+        hash = (hash ^ *byte as u64).wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:x}:{}", content.len())
+}
+
+/// The stamp of a file as it is now; None when it is not there (or is no file that can be read).
+pub fn stamp_file(path: &str) -> Option<String> {
+    std::fs::read(path).ok().map(|content| stamp(&content))
+}
+
 /// Leaves nothing in a file others append to (open.queue): in place, as they may hold it open.
 pub fn empty(path: &str) -> Result<(), String> {
     OpenOptions::new().write(true).truncate(true).open(path).map(drop).map_err(|e| fs_error(&e, "open", path))

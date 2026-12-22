@@ -8,6 +8,8 @@ The words Noter's code and docs use for its own ideas. Where each lives is in [A
 
 **Unsaved**: no file holds the note as it is now. A note whose file went to the Trash is unsaved whatever is undone.
 
+**Stamp**: a few characters that name a file's content: the same content, the same stamp (`filewrite.rs`). An open note keeps the one its file had when it was read or saved, so a save can tell that another program wrote the file.
+
 **Draft**: the copy of an unsaved note kept in `~/Noter/drafts`, brought back at the next start.
 
 **Spell**: one stretch of typing or dragging in a control bound to the note, from the first change to leaving it. One spell is one undo step (`spell.ts`).

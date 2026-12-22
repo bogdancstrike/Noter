@@ -304,6 +304,8 @@ pub fn open_file(b: &Backend, params: &Value) -> RpcResult {
         None => pick_notes_with(b, false, &view_types).into_iter().next(),
     };
     let Some(path) = picked else { return Ok(cancelled("")) };
+    // Taken before the file is read: written in between, it reads as changed, never as seen.
+    let stamp = filewrite::stamp_file(&resolve(&b.config.cwd, &path));
     match super::filetypes::read_any_or_view(b, &path, &view_types) {
         Ok(opened) => {
             let mut out = serde_json::Map::new();
@@ -311,6 +313,9 @@ pub fn open_file(b: &Backend, params: &Value) -> RpcResult {
             out.insert("path".into(), opened.path.map(Value::from).unwrap_or(Value::Null));
             if let Some(format) = opened.format {
                 out.insert("format".into(), Value::from(format));
+            }
+            if let Some(stamp) = stamp {
+                out.insert("stamp".into(), Value::from(stamp));
             }
             out.insert("message".into(), Value::from(opened.message.unwrap_or_else(|| format!("Opened {}", basename(&path)))));
             Ok(with_doc(out, opened.read))
@@ -335,6 +340,7 @@ pub fn open_files(b: &Backend, params: &Value) -> RpcResult {
         let mut out = serde_json::Map::new();
         out.insert("name".into(), Value::from(basename(candidate)));
         out.insert("saysWhy".into(), Value::Bool(says_why));
+        let stamp = filewrite::stamp_file(&resolve(&b.config.cwd, candidate));
         opened.push(match super::filetypes::read_any_or_view(b, candidate, &view_types) {
             Ok(one) => {
                 out.insert("path".into(), one.path.map(Value::from).unwrap_or(Value::Null));
@@ -343,6 +349,9 @@ pub fn open_files(b: &Backend, params: &Value) -> RpcResult {
                 }
                 if let Some(message) = one.message {
                     out.insert("message".into(), Value::from(message));
+                }
+                if let Some(stamp) = stamp {
+                    out.insert("stamp".into(), Value::from(stamp));
                 }
                 with_doc(out, one.read)
             }
@@ -388,10 +397,69 @@ fn failed(message: &str) -> Value {
     json!({ "cancelled": true, "path": null, "message": message })
 }
 
+/// A save's answer with the stamp of what is in the file now, for the next save's `seen`.
+fn stamped(mut answer: Value) -> Value {
+    if let Some(stamp) = answer.get("path").and_then(Value::as_str).and_then(filewrite::stamp_file) {
+        answer["stamp"] = Value::from(stamp);
+    }
+    answer
+}
+
+/// `saveFile`: writes the note over its file. With `seen` (the stamp the note was read with), a file
+/// that holds something else by now is left as it is, and `changed` is its stamp. One that is gone
+/// is written again: there is nothing to lose.
 pub fn save_file(b: &Backend, params: &Value) -> RpcResult {
     let Some(path) = opt_str(params, "path") else {
         return Ok(json!({ "cancelled": true, "path": null, "message": "", "needsSaveAs": true }));
     };
+    if let Some(seen) = opt_str(params, "seen") {
+        let full = resolve(&b.config.cwd, path);
+        let other_format = params.get("rendered").is_some_and(|r| !r.is_null()) || opt_str(params, "format") == Some("mspdi");
+        let target = if other_format { full } else { with_extension(&full) };
+        if let Some(now) = filewrite::stamp_file(&target).filter(|now| now != seen) {
+            return Ok(json!({ "cancelled": true, "path": null, "message": "", "changed": now }));
+        }
+    }
+    write_note(b, params, path).map(stamped)
+}
+
+/// `filesChanged`: the files that no longer hold what their stamp names, each with its stamp now
+/// (null: it is gone). One whose size and time are those of the last look is not read again.
+pub fn files_changed(b: &Backend, params: &Value) -> RpcResult {
+    let mut changed: Vec<Value> = Vec::new();
+    for file in params.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+        let (Some(path), Some(stamp)) = (opt_str(file, "path"), opt_str(file, "stamp")) else { continue };
+        let now = b.stamps.of(&resolve(&b.config.cwd, path));
+        if now.as_deref() != Some(stamp) {
+            changed.push(json!({ "path": path, "stamp": now }));
+        }
+    }
+    Ok(json!({ "changed": changed }))
+}
+
+/// What files held at the last look.
+#[derive(Default)]
+pub struct Stamps(std::sync::Mutex<std::collections::HashMap<String, (std::time::SystemTime, u64, String)>>);
+
+impl Stamps {
+    fn of(&self, path: &str) -> Option<String> {
+        let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+        let time = meta.modified().ok()?;
+        let mut known = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, _, stamp)) = known.get(path).filter(|(at, size, _)| *at == time && *size == meta.len()) {
+            return Some(stamp.clone());
+        }
+        let stamp = filewrite::stamp_file(path)?;
+        // Written a moment ago, it may be written again within the clock's step: looked at anew next time.
+        if time.elapsed().is_ok_and(|age| age.as_secs() >= 2) {
+            known.insert(path.to_string(), (time, meta.len(), stamp.clone()));
+        }
+        Some(stamp)
+    }
+}
+
+/// Writes the note in the format it is saved in.
+fn write_note(b: &Backend, params: &Value, path: &str) -> RpcResult {
     // A note in a plugin's file type (a Word or CSV file opened here): written back as that format.
     if params.get("rendered").is_some_and(|r| !r.is_null()) {
         return super::filetypes::save_rendered(b, params, path);
@@ -421,19 +489,35 @@ pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
     let title = params.get("doc").and_then(|d| d.get("title")).and_then(Value::as_str).unwrap_or("");
     let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
     let name = if !given.is_empty() { given } else if !title.is_empty() { title } else { "note" };
+    // `free`: beside what is there, never over it (`Name 2`, `Name 3`…).
+    let free;
+    let name = if params.get("free").and_then(Value::as_bool) == Some(true) {
+        let extension = if rendered {
+            super::filetypes::clean_extension(opt_str(params, "extension").unwrap_or(""))
+        } else if mspdi {
+            ".xml".to_string()
+        } else {
+            settings::constants().file_ext.clone()
+        };
+        let stem = super::filetypes::stem_without(name, &extension);
+        free = basename(&filewrite::free_path(&b.config.cwd, &folder, &stem, &extension)).to_string();
+        free.as_str()
+    } else {
+        name
+    };
     if rendered {
-        return super::filetypes::save_rendered_as(b, params, &folder, name);
+        return super::filetypes::save_rendered_as(b, params, &folder, name).map(stamped);
     }
     if mspdi {
-        return wp3::save_mspdi_as(b, params, &folder, name);
+        return wp3::save_mspdi_as(b, params, &folder, name).map(stamped);
     }
-    Ok(match write_doc(b, html, &with_extension(&join(&folder, name))) {
+    Ok(stamped(match write_doc(b, html, &with_extension(&join(&folder, name))) {
         Ok(written) => {
             b.host.set_title(&title_for(Some(&written)));
             json!({ "cancelled": false, "path": written, "message": format!("Saved {}", basename(&written)) })
         }
         Err(message) => failed(&message),
-    })
+    }))
 }
 
 /* ---- the desktop ---- */

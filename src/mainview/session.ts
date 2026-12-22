@@ -149,7 +149,7 @@ async function reopenTabs(session: SessionRecord | null, missing: string[], draf
         reopened.push(null);
         continue;
       }
-      reopenNote(opened.doc, opened.path, opened.format ?? tab.format, opened.source, opened.meta);
+      reopenNote(opened.doc, opened.path, opened.format ?? tab.format, opened.source, opened.meta, opened.stamp);
     } else {
       reopened.push(null); // an unsaved note whose draft is gone (or drafts are off)
       continue;

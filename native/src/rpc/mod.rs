@@ -95,6 +95,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("openFiles", files::open_files),
     ("saveFile", files::save_file),
     ("saveFileAs", files::save_file_as),
+    ("filesChanged", files::files_changed),
     ("takeOpenRequests", files::take_open_requests),
     ("setTitle", files::set_title),
     ("windowFrame", files::window_frame),
@@ -135,6 +136,8 @@ pub struct Backend {
     pub env: std::collections::HashMap<String, String>,
     /// The window's state and the watchers (work package 5).
     pub shell: shell::Shell,
+    /// What the open notes' files held at the last look (`filesChanged`).
+    pub stamps: files::Stamps,
 }
 
 impl Backend {
@@ -150,7 +153,7 @@ impl Backend {
         }
         let home = PathBuf::from(&config.home);
         let prefs = files::Prefs::read(&home, &config);
-        Backend { home, config, host, prefs: Mutex::new(prefs), env: Default::default(), shell: Default::default() }
+        Backend { home, config, host, prefs: Mutex::new(prefs), env: Default::default(), shell: Default::default(), stamps: Default::default() }
     }
 
     /// `~/Noter`.

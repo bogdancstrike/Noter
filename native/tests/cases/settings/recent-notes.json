@@ -17,6 +17,7 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/Noter/alpha.noter.html",
+        "stamp": "9819038c00c4639c:616",
         "message": "Opened alpha.noter.html",
         "docText": "<JSON of 609 characters, crc32 8904fc6f>"
       },
@@ -29,6 +30,7 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/docs/a.noter",
+        "stamp": "9819038c00c4639c:616",
         "message": "Opened a.noter",
         "docText": "<JSON of 609 characters, crc32 8904fc6f>"
       },
@@ -41,6 +43,7 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/Noter/Beta.noter.html",
+        "stamp": "83d130866da55921:614",
         "message": "Opened Beta.noter.html",
         "docText": "<JSON of 608 characters, crc32 9b6e9606>"
       },
@@ -62,6 +65,7 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/Noter/plan.noter.html",
+        "stamp": "fd0cf736d5a90b7e:4189",
         "message": "Opened plan.noter.html",
         "docText": "<JSON of 4836 characters, crc32 43ce1389>"
       },
@@ -81,6 +85,7 @@
       "answer": {
         "cancelled": false,
         "path": "<HOME>/Noter/Beta.noter.html",
+        "stamp": "83d130866da55921:614",
         "message": "Opened Beta.noter.html",
         "docText": "<JSON of 608 characters, crc32 9b6e9606>"
       },
@@ -108,7 +113,7 @@
       "call": "openFiles",
       "with": { "paths": ["<HOME>/Noter/alpha.noter.html", "<HOME>/Noter/plan.noter.html"] },
       "brief": ["doc", "docText", "opened"],
-      "answer": { "cancelled": false, "opened": "<JSON of 5632 characters, crc32 1f49b9bd>" },
+      "answer": { "cancelled": false, "opened": "<JSON of 5695 characters, crc32 3bc4f950>" },
       "preferences": {
         "recent": [
           "<HOME>/Noter/plan.noter.html",
@@ -122,7 +127,7 @@
       "call": "openFiles",
       "with": { "paths": ["<HOME>/Noter/plan.noter.html"] },
       "brief": ["doc", "docText", "opened"],
-      "answer": { "cancelled": false, "opened": "<JSON of 4929 characters, crc32 055443dd>" }
+      "answer": { "cancelled": false, "opened": "<JSON of 4961 characters, crc32 26715d80>" }
     },
     {
       "call": "openFiles",
@@ -130,7 +135,7 @@
         "paths": ["<HOME>/docs/page.html", "<HOME>/Noter/Beta.noter.html", "<HOME>/docs/nope.noter.html"]
       },
       "brief": ["doc", "docText", "opened"],
-      "answer": { "cancelled": false, "opened": "<JSON of 914 characters, crc32 3a052eb8>" },
+      "answer": { "cancelled": false, "opened": "<JSON of 945 characters, crc32 2c798332>" },
       "preferences": {
         "recent": [
           "<HOME>/Noter/Beta.noter.html",
@@ -144,7 +149,7 @@
       "open panel gives": ["<HOME>/docs/a.noter", "<HOME>/Noter/Beta.noter.html"],
       "call": "openFiles",
       "brief": ["doc", "docText", "opened"],
-      "answer": { "cancelled": false, "opened": "<JSON of 1385 characters, crc32 dc1d48cf>" },
+      "answer": { "cancelled": false, "opened": "<JSON of 1447 characters, crc32 58499d77>" },
       "host": [
         {
           "openFileDialog": {

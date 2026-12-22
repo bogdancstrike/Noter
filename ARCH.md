@@ -145,6 +145,7 @@ boots and wires everything)
 | `graphactions.ts` | Imported once from `index.ts`: starts `startWorkspaceSync()`, registers the action *Knowledge graph from these* and the palette command *Knowledge graph of the vault*. |
 | `splitview.ts` | Split view: the document area as panes (`shared/panes.ts`). The active pane holds `#doc`, the one editor; the others draw their page read-only from the printed markup and redraw on every change to their note. Drag to split with an orange preview, the tiling picker, splitters, pane headers, `Ctrl Alt \ / W / ← →`; the layout is saved with the session. |
 | `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
+| `filechange.ts` | Open notes whose file another program wrote: looked at when the window comes to the front or the vault's watch hears of a change (`filesChanged`), shown as one undo step when nothing is unsaved, asked about at the save otherwise. A note keeps the stamp of what its file held (`Session.seen`); `saveFile` refuses to write over anything else. |
 | `uiicons.ts` | The chrome's own Lucide glyphs, kept apart from the generated `shared/icons.ts`. |
 
 The studio (`studio.ts`, `canvas.ts`, `diagramops.ts`, `palette.ts`,
