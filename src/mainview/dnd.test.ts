@@ -729,12 +729,13 @@ describe("pages in the explorer", () => {
     const ghost = () => $("#sidebar .drop-ghost");
     over(row(kid!.id), yIn(kid!.id, 0.9));
     expect(ghost().textContent!.trim()).toBe("Mover1 inside");
-    const deep = parseFloat(ghost().style.left);
+    const depth = () => Number(ghost().style.getPropertyValue("--level"));
+    const deep = depth();
     expect(row(dir!.id).classList.contains("drop-parent")).toBe(true);
     expect(row(sub!.id).classList.contains("is-dragged")).toBe(true);
     // At the top level: one step out, no directory lit.
     over(row(last!.id), yIn(last!.id, 0.1));
-    expect(deep - parseFloat(ghost().style.left)).toBe(14);
+    expect(deep - depth()).toBe(1);
     expect(document.querySelector("#sidebar .drop-parent")).toBeNull();
     // Where it can't go there is no preview.
     over(row(sub!.id), yIn(sub!.id, 0.5));

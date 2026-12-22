@@ -143,6 +143,6 @@ function fileGhosts({ tree, top }: VaultPlace, folder: string, files: DraggedFil
   return movers.flatMap((path) => {
     const file = files.find((entry) => entry.path === path);
     if (!file) return [];
-    return [{ before: vaultLandsBefore(inside, file)?.row.el ?? end, left: 28 + (into ? into.level : 0) * 14, icon: file.icon, title: file.title }];
+    return [{ before: vaultLandsBefore(inside, file)?.row.el ?? end, depth: into ? into.depth + 1 : 0, icon: file.icon, title: file.title }];
   });
 }

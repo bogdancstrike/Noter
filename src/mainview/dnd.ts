@@ -114,9 +114,6 @@ function hideTreeMarker(): void {
   hideGhosts();
 }
 
-/** Where a page row at `level` (0: the note's top level) starts. */
-const indentOf = (level: number) => 6 + level * 14;
-
 /** The pages a drag moves: the picked ones when the dragged one is among them, else it alone. */
 const movingIds = (what: DraggedPage) => (what.pageIds?.length ? what.pageIds : [what.pageId]);
 
@@ -128,7 +125,7 @@ function pageGhosts(ids: string[], before: HTMLElement | null, level: number): G
     const under = descendantCount(list, id);
     return {
       before,
-      left: indentOf(level) + 14,
+      depth: level,
       icon: iconSvg(isFolder(page) ? "lucide:folder" : "lucide:file-text", 14),
       title: page.title || "Untitled page",
       ...(under ? { note: `${under} inside` } : {}),
@@ -168,15 +165,15 @@ function showTreeMarker(row: ExplorerRow, placement: PagePlacement, ids: string[
   // The tree's own child: a heading's row is in the page's outline.
   const bottomRow = last.kind === "heading" ? last.el.closest<HTMLElement>(".outline")! : last.el;
   el.className = `tree-drop tree-drop--${placement === "inside" ? "box" : "line"}${ok ? "" : " tree-drop--no"}`;
+  // The outline is as deep as the page it goes round, a line as deep as what lands there.
+  el.style.setProperty("--level", String(placement === "inside" ? row.depth : level));
   if (placement === "inside") {
     el.style.top = `${row.el.offsetTop}px`;
     el.style.height = `${row.el.offsetHeight}px`;
-    el.style.left = `${4 + (level - 1) * 14}px`;
   } else {
     const y = placement === "before" ? row.el.offsetTop : bottomRow.offsetTop + bottomRow.offsetHeight;
     el.style.top = `${y - 1}px`;
     el.style.height = "2px";
-    el.style.left = `${indentOf(level)}px`;
   }
   if (ok) {
     const after = list.after(last);

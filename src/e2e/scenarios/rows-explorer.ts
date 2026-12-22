@@ -984,7 +984,7 @@ export async function watchDrag(t: T, from: [number, number], to: [number, numbe
 export const marker = () => document.querySelector<HTMLElement>("#sidebar .tree-drop");
 export const markerState = () => {
   const el = marker();
-  return el ? `${el.className}|${el.textContent}|${el.style.left}` : "";
+  return el ? `${el.className}|${el.textContent}|${getComputedStyle(el).left}` : "";
 };
 
 scenario("Row 73: while dragging a page a marker shows where it lands: a line at its depth (before, after), an outline (into), a label; red where it can't go; the dragged row fades; a folded directory opens under it", async (t) => {

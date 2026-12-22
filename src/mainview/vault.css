@@ -80,7 +80,7 @@
   gap: 5px;
   width: 100%;
   min-width: 0;
-  padding: 4px 8px 4px calc(4px + var(--depth, 0) * 14px);
+  padding: 4px 8px 4px calc(4px + var(--depth, 0) * var(--indent));
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -267,7 +267,7 @@
 
 /* The page tree sits under its note's row, one step in from it. */
 .explorer__pages {
-  margin-left: calc(var(--base, 0) * 14px + 8px);
+  margin-left: calc(var(--base, 0) * var(--indent) + 8px);
   border-left: 1px solid var(--line);
   padding-left: 2px;
 }
@@ -365,6 +365,7 @@
 /* A row brought into view (keys, Reveal, a search hit) is not left under
    the sticky head and filter, nor under the selection bar at the foot. */
 .explorer {
+  --indent: 14px; /* one level in, for every row, its drop marker and preview */
   scroll-padding-top: calc(var(--explorer-head, 37px) + 70px); /* head, filter and the vault's sticky heading */
 }
 
