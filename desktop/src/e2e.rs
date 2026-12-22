@@ -299,7 +299,9 @@ pub fn scripted_message(options: &MessageBox) -> Option<usize> {
 
 /// A path in the test's home folder (`~/x` or relative to it); None when it leads out of it.
 pub fn home_path(path: &str, home: &str) -> Option<PathBuf> {
-    let rest = if path == "~" { "" } else { path.strip_prefix("~/").unwrap_or(path) };
+    // Absolute inside the home folder is the same place as `~/…`, wherever `--out` put it.
+    let inside = Path::new(path).strip_prefix(home).ok().and_then(Path::to_str);
+    let rest = if path == "~" { "" } else { inside.or_else(|| path.strip_prefix("~/")).unwrap_or(path) };
     let mut full = PathBuf::from(home);
     for part in Path::new(rest).components() {
         match part {
@@ -343,6 +345,9 @@ mod tests {
         assert_eq!(home_path("~/Noter/a.md", "/h"), Some(PathBuf::from("/h/Noter/a.md")));
         assert_eq!(home_path("Notes/a.md", "/h"), Some(PathBuf::from("/h/Notes/a.md")));
         assert_eq!(home_path("~", "/h"), Some(PathBuf::from("/h")));
+        assert_eq!(home_path("/h/Vault", "/h"), Some(PathBuf::from("/h/Vault")));
+        assert_eq!(home_path("/h/../x", "/h"), None);
+        assert_eq!(home_path("/hx/a", "/h"), None);
         assert_eq!(home_path("../x", "/h"), None);
         assert_eq!(home_path("/etc/passwd", "/h"), None);
         assert_eq!(home_path("~/../x", "/h"), None);
