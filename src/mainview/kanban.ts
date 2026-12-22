@@ -25,6 +25,7 @@
  * picture blocks its attachments, `DocPage.comments` its comments; an
  * "Open page" button goes to the page for everything else.
  */
+import { bindSpell } from "./spell";
 import { fieldLabel, fieldType, runBase, scopePages, scopeRoot, type BaseResult } from "../shared/bases";
 import { findBlock, image, list as listBlock, newPage, pageById, paragraph } from "../shared/document";
 import { iconSvg } from "../shared/icons";
@@ -89,7 +90,7 @@ import { refToString, type ItemRef } from "../shared/itemref";
 import { itemRefOf, menuRefs, platformMenu, watchSelection } from "./itemactions";
 import { activeNoteKey } from "./platform";
 import { isSelected, select as selectRefs } from "./selection";
-import { begin, edit, paint, rpc, state, typed } from "./state";
+import { edit, paint, rpc, state } from "./state";
 
 /* ------------------------------------------------------------------ *
  * The board component
@@ -883,17 +884,7 @@ interface AttachmentStore {
 
 /** One undo step per spell of typing in a field, the board behind repainted when it is left. */
 function liveField(el: HTMLElement, apply: (value: string) => void, read: () => string): void {
-  let typing = false;
-  el.addEventListener("input", () => {
-    if (!typing) begin();
-    typing = true;
-    apply(read());
-    typed();
-  });
-  el.addEventListener("blur", () => {
-    if (typing) paint("doc");
-    typing = false;
-  });
+  bindSpell(el, apply, { after: ["doc"] }, read);
 }
 
 /** Where the caret goes once a section is drawn again. */

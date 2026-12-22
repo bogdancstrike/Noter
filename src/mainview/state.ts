@@ -1,4 +1,22 @@
 import { createTransport } from "./transport";
+import {
+  beginStep,
+  changeNote,
+  loadNote,
+  newSession,
+  noteChanged,
+  onNoteChange,
+  onNoteSaved,
+  redoNote,
+  rereadNote,
+  restoreUnsaved,
+  revertNote,
+  saveNote,
+  undoNote,
+  type DiagramUI,
+  type Session,
+  type Tool,
+} from "./opennote";
 import { closeModes, modeOpen, paintModes, setModeOpening } from "./modes";
 import { noteFormatSpec, textOpener } from "../shared/docformats";
 import { kindFormat, onPluginBlockFormats, PLUGIN_KINDS } from "../shared/pluginblocks";
@@ -64,7 +82,6 @@ import {
 import { isBlank } from "../shared/richtext";
 import { docFromHtml } from "../shared/import";
 import { fromHtml, normalizeDoc } from "../shared/serialize";
-import { snapshot, thaw } from "../shared/snapshot";
 import { toast } from "./dom";
 import { docxRasters } from "./raster";
 import { docForScope, fileStem, openingType, openRefusal, renderWith, savesBack, extensionsParam, writingType, type FileType, type WriteScope } from "./filetypes";
@@ -145,69 +162,8 @@ export function log(msg: string): void {
  * State
  * ------------------------------------------------------------------ */
 
-export type Tool = "select" | "node" | "entity" | "rack" | "text" | "zone" | "link" | "pan";
-
-/** Everything the diagram studio needs that is not part of the document. */
-export interface DiagramUI {
-  /** Which diagram block is open in the studio, or null when it is shut. */
-  blockId: string | null;
-  selection: Set<string>;
-  tool: Tool;
-  shape: NodeShape;
-  icon: string | null;
-  iconSet: string;
-  /** Which group inside the set is on show, or "all". */
-  iconGroup: string;
-  iconQuery: string;
-  /**
-   * The cable armed on the rail, or null for a plain line. A cable id,
-   * `auto` for Packet Tracer's automatic choice, or `serial_dce` /
-   * `serial_dte` for a serial link clocked from the first or the second
-   * end.
-   */
-  cable: string | null;
-  zoom: number;
-  editing: string | null;
-}
-
-/**
- * What the app knows about one open note, on top of the note itself.
- *
- * Everything here is per-note rather than per-window: the file it came
- * from, whether it needs saving, where the caret is, what the studio is
- * doing, and its own undo stack. Switching tabs is then a matter of
- * pointing `state` at a different one of these, and nothing else in the
- * app has to know that more than one is open.
- */
-export interface Session {
-  id: string;
-  doc: NoterDoc;
-  path: string | null;
-  /** What a save writes: the note, or its plan as MS Project XML. */
-  format: SaveFormat;
-  dirty: boolean;
-  /** The note as last saved or opened, as JSON: what Discard changes goes back to. */
-  original: string;
-  pageId: string;
-  blockId: string | null;
-  dia: DiagramUI;
-  past: NoterDoc[];
-  future: NoterDoc[];
-  /** Pages folded shut in the sidebar's tree. View state: not saved, not undone. */
-  collapsed: Set<string>;
-  /**
-   * Bumped by every change to the document. Whatever is derived from it
-   * and costly to redo — the search index, the draft on disk — compares
-   * revisions rather than documents.
-   */
-  revision: number;
-  /** Names this note's draft in ~/Noter/drafts (see `drafts.ts`). */
-  draftKey: string;
-  /** What the file it was opened from was like (a CSV's delimiter), for its file type's save back (filetypes.ts). */
-  fileMeta: Record<string, FileJson>;
-  /** The save back to its file was agreed to (asked once per note, filetypes.ts `saveBackNote`). */
-  saveBackAgreed?: boolean;
-}
+// What one open note is, and the rules for changing and saving it, are in opennote.ts.
+export { onNoteChange, onNoteSaved, type DiagramUI, type Session, type Tool };
 
 export interface UIState {
   doc: NoterDoc;
@@ -219,41 +175,6 @@ export interface UIState {
   /** The block the caret is in, or that is selected. */
   blockId: string | null;
   dia: DiagramUI;
-}
-
-let sessionCount = 0;
-
-function newSession(doc: NoterDoc, path: string | null, format: SaveFormat = "noter"): Session {
-  sessionCount += 1;
-  return {
-    id: `s${sessionCount}${Math.random().toString(36).slice(2, 6)}`,
-    doc,
-    path,
-    format,
-    fileMeta: {},
-    dirty: false,
-    original: JSON.stringify(doc),
-    pageId: doc.pages[0]!.id,
-    blockId: null,
-    dia: {
-      blockId: null,
-      selection: new Set(),
-      tool: "select",
-      shape: "round",
-      icon: null,
-      iconSet: "cisco",
-      iconGroup: "all",
-      iconQuery: "",
-      cable: null,
-      zoom: 1,
-      editing: null,
-    },
-    past: [],
-    future: [],
-    collapsed: new Set(),
-    revision: 0,
-    draftKey: newId("draft"),
-  };
 }
 
 const sessions: Session[] = [newSession(emptyDoc(), null)];
@@ -272,32 +193,6 @@ function bringToFront(id: string): void {
 /** The pages folded shut in the sidebar, for the note in front. */
 export function collapsedPages(): Set<string> {
   return activeNote().collapsed;
-}
-
-/** Marks the note in front as changed: dirty, and a new revision. */
-function touch(): void {
-  const note = activeNote();
-  note.revision += 1;
-  state.dirty = true;
-  onChange(note);
-  for (const listener of changeListeners) listener(note);
-}
-
-const changeListeners: ((note: Session) => void)[] = [];
-
-/**
- * Listens to every change to any note, typing included (which repaints
- * nothing). The split view redraws the other panes showing that note.
- */
-export function onNoteChange(listener: (note: Session) => void): void {
-  changeListeners.push(listener);
-}
-
-let onChange: (note: Session) => void = () => {};
-
-/** Called after every change to a note (drafts listen here). */
-export function setChangeHook(hook: (note: Session) => void): void {
-  onChange = hook;
 }
 
 /** The note being edited. Every pane reads the document through this. */
@@ -430,24 +325,6 @@ export function setPaintedHook(hook: () => void): void {
   onPainted = hook;
 }
 
-/* ------------------------------------------------------------------ *
- * History
- *
- * Whole-document snapshots, diagrams included: an undo always restores
- * exactly what was on screen. Each snapshot shares with the one before
- * it every page, block and string that did not change
- * (shared/snapshot.ts), so a step of a 20 MB note costs what changed,
- * not 20 MB; the snapshots are never changed, and an undo or redo puts
- * back a copy of one (`thaw`).
- * ------------------------------------------------------------------ */
-
-const LIMIT = 120;
-
-/** The note as a snapshot, sharing what is unchanged with `near` (the snapshot it is likely closest to). */
-function clone(doc: NoterDoc, near?: NoterDoc): NoterDoc {
-  return snapshot(doc, near);
-}
-
 /**
  * Copies of a run of pages with new ids for the pages and their blocks;
  * with `named` the first is titled "… copy", as Duplicate does.
@@ -463,17 +340,18 @@ function copiesOf(run: DocPage[], named = true): DocPage[] {
   return copies;
 }
 
+/* ------------------------------------------------------------------ *
+ * Changing the note in front (opennote.ts keeps its history)
+ * ------------------------------------------------------------------ */
+
 /** Records the state to come back to. Call once before a change. */
 export function begin(): void {
-  const note = activeNote();
-  note.past.push(clone(note.doc, note.past.at(-1)));
-  if (note.past.length > LIMIT) note.past.shift();
-  note.future.length = 0;
+  beginStep(activeNote());
 }
 
 /** A change already applied to `state.doc`: mark dirty and repaint. */
 export function commit(...panes: Pane[]): void {
-  touch();
+  noteChanged(activeNote());
   paint(...panes);
 }
 
@@ -487,16 +365,18 @@ export function edit(mutate: (doc: NoterDoc) => void, ...panes: Pane[]): void {
 /** A change in the middle of a drag: no new snapshot, canvas only. */
 export function live(mutate: (doc: NoterDoc) => void): void {
   mutate(state.doc);
-  touch();
+  noteChanged(activeNote());
   paint("canvas");
 }
 
 /**
  * A change the person is typing: the DOM already shows it, so nothing
- * repaints. One snapshot is taken when a field is first touched.
+ * repaints. One snapshot is taken when a field is first touched (a
+ * control bound to the note: spell.ts). `note` is the one typed into,
+ * when that may no longer be the one in front.
  */
-export function typed(): void {
-  touch();
+export function typed(note: Session = activeNote()): void {
+  noteChanged(note);
   paint("chrome");
   // The explorer shows the page's headings: redraw it once typing pauses,
   // so a heading's new words appear there (it showed "Heading" before).
@@ -533,46 +413,12 @@ export function canRedo(): boolean {
   return activeNote().future.length > 0;
 }
 
-function restore(doc: NoterDoc): void {
-  const had = new Set(state.doc.pages.map((page) => page.id));
-  state.doc = doc;
-  // A page brought back (a delete undone, a new page redone) comes to the
-  // front, shown and marked in the explorer: that is what the step was about.
-  const back = state.doc.pages.find((page) => !had.has(page.id));
-  if (back) {
-    state.pageId = back.id;
-    state.blockId = null;
-  } else if (!state.doc.pages.some((page) => page.id === state.pageId)) {
-    state.pageId = state.doc.pages[0]!.id;
-  }
-  if (state.dia.blockId && !findBlock(state.doc, state.dia.blockId)) state.dia.blockId = null;
-  const diagram = activeDiagram();
-  if (diagram) {
-    const ids = new Set(diagram.elements.map((element) => element.id));
-    for (const id of [...state.dia.selection]) if (!ids.has(id)) state.dia.selection.delete(id);
-  }
-  // Back where it was saved is not a change.
-  const note = activeNote();
-  note.revision += 1;
-  state.dirty = JSON.stringify(state.doc) !== note.original;
-  onChange(note);
-  paint();
-}
-
 export function undo(): void {
-  const note = activeNote();
-  const previous = note.past.pop();
-  if (!previous) return;
-  note.future.push(clone(note.doc, previous));
-  restore(thaw(previous));
+  if (undoNote(activeNote())) paint();
 }
 
 export function redo(): void {
-  const note = activeNote();
-  const next = note.future.pop();
-  if (!next) return;
-  note.past.push(clone(note.doc, next));
-  restore(thaw(next));
+  if (redoNote(activeNote())) paint();
 }
 
 /* ------------------------------------------------------------------ *
@@ -768,14 +614,9 @@ export const pages = {
       if (roots.includes(leaving[i]!.id)) base = level;
       return { ...page, level: level - base };
     });
-    target.past.push(clone(target.doc, target.past.at(-1)));
-    if (target.past.length > LIMIT) target.past.shift();
-    target.future.length = 0;
-    target.doc.pages = normalizeLevels([...target.doc.pages, ...shifted]);
-    target.revision += 1;
-    target.dirty = true;
-    onChange(target);
-    for (const listener of changeListeners) listener(target);
+    changeNote(target, (doc) => {
+      doc.pages = normalizeLevels([...doc.pages, ...shifted]);
+    });
     if (!copy) {
       const gone = new Set(leaving.map((page) => page.id));
       const at = state.doc.pages.findIndex((page) => gone.has(page.id));
@@ -1765,18 +1606,28 @@ export function openNoteDoc(doc: NoterDoc, path: string | null = null, format: S
   adopt(doc, path, format);
 }
 
-function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter", meta: Record<string, FileJson> = {}): Session {
+/**
+ * Opens a document in a tab: the one its file already has, the blank
+ * note in front, or a new one. A file that is open with unsaved changes
+ * comes to the front as it is (`replace` brings back a draft of it, which
+ * is newer than what is there).
+ */
+function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter", meta: Record<string, FileJson> = {}, replace = false): Session {
+  const dirty = path && !replace ? sessions.find((session) => session.path === path && session.dirty) : undefined;
+  if (dirty) {
+    bringToFront(dirty.id);
+    settleOpened();
+    // After the caller's "Opened …", which is not what happened.
+    queueMicrotask(() => toast(`${noteLabel(dirty)} is already open with unsaved changes: they are kept. File › Discard changes goes back to the saved note.`, "info"));
+    return dirty;
+  }
   runHook("after-open", () => docHooks.afterOpen(doc, { path, format }));
   if (path) {
     const already = sessions.find((session) => session.path === path);
     if (already) {
-      already.doc = doc;
+      loadNote(already, doc);
       already.format = format;
       already.fileMeta = meta;
-      already.original = JSON.stringify(doc);
-      already.dirty = false;
-      already.past.length = 0;
-      already.future.length = 0;
       bringToFront(already.id);
       settleOpened();
       return already;
@@ -1785,20 +1636,16 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
 
   const current = activeNote();
   if (untouched(current)) {
-    current.doc = doc;
-    current.original = JSON.stringify(doc);
+    loadNote(current, doc);
     current.path = path;
     current.format = format;
     current.fileMeta = meta;
     current.saveBackAgreed = false;
-    current.dirty = false;
     current.pageId = doc.pages[0]!.id;
     current.blockId = null;
     current.dia.blockId = null;
     current.dia.selection.clear();
     current.dia.editing = null;
-    current.past.length = 0;
-    current.future.length = 0;
     settleOpened();
     return current;
   }
@@ -1878,7 +1725,7 @@ export const tabs = {
     const session = sessions[at]!;
     if (session.dirty) {
       tabs.select(id);
-      if (!(await guard("closing this note"))) return false;
+      if (!(await guard(session, "closing this note"))) return false;
     }
     sessions.splice(at, 1);
     onClosed(session);
@@ -1930,15 +1777,16 @@ async function refreshRecent(): Promise<void> {
  * Offers to save before something would throw work away.
  * Returns false when the person backed out.
  */
-async function guard(action: string): Promise<boolean> {
-  if (!state.dirty) return true;
+async function guard(note: Session, action: string): Promise<boolean> {
+  if (!note.dirty) return true;
   const { choice } = await rpc.confirmDiscard({
     action,
-    detail: state.path ?? `"${state.doc.title || "Untitled note"}" has never been saved.`,
+    detail: note.path ?? `"${note.doc.title || "Untitled note"}" has never been saved.`,
   });
   if (choice === "cancel") return false;
   if (choice === "discard") return true;
-  return file.save();
+  // Words typed while it was being written are not in the file: stay, rather than lose them.
+  return (await file.save(note)) && !note.dirty;
 }
 
 /**
@@ -1950,7 +1798,7 @@ async function guardEvery(action: string): Promise<boolean> {
   for (const session of [...sessions]) {
     if (!session.dirty) continue;
     tabs.select(session.id);
-    if (!(await guard(action))) return false;
+    if (!(await guard(session, action))) return false;
   }
   return true;
 }
@@ -1961,8 +1809,8 @@ async function guardEvery(action: string): Promise<boolean> {
  * takes the same trip through the normaliser on the way out as it does
  * on the way in: tidy markup, no surprises in the file.
  */
-function forSaving(): NoterDoc {
-  const doc = normalizeDoc(JSON.parse(JSON.stringify(state.doc))) ?? state.doc;
+function forSaving(note: Session = activeNote()): NoterDoc {
+  const doc = normalizeDoc(JSON.parse(JSON.stringify(note.doc))) ?? note.doc;
   try {
     docHooks.printing(doc);
   } catch (error) {
@@ -1973,7 +1821,7 @@ function forSaving(): NoterDoc {
 
 /**
  * What the plugin host does at a note's moments (plugins/host.ts):
- * `beforeSave` changes the note in front just before it is written (as
+ * `beforeSave` changes the note just before it is written (as
  * one undo step), `afterOpen` a document just read, before it is shown,
  * `saved` hears that a note was written, and `printing` dresses the copy
  * that is written (a plugin block's printed look).
@@ -2106,57 +1954,45 @@ export const file = {
     }
   },
 
-  /** Returns true when the note ended up on disk. */
-  async save(): Promise<boolean> {
-    const writer = state.path ? writingType(activeNote().format) : null;
-    if (writer && !(await agreeToSaveBack(activeNote(), writer))) return false;
-    if (state.path && noteFormatSpec(activeNote().format) && !writer) warnPlanOnly(activeNote().format);
-    if (state.path) runHook("before-save", () => docHooks.beforeSave(activeNote()));
-    const doc = forSaving();
-    const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: state.path, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
-    const result = await rpc.saveFile({ doc, path: state.path, format: activeNote().format, ...(rendered ? { rendered } : {}) });
-    if (result.needsSaveAs) return saveAsPrompt();
-    if (result.cancelled) {
-      if (result.message) toast(result.message, "error");
-      return false;
-    }
-    state.path = result.path;
-    state.dirty = false;
-    activeNote().original = JSON.stringify(state.doc);
-    onChange(activeNote()); // saved: its draft goes
-    void refreshRecent();
-    void refreshTitle();
-    // The explorer too: the note's row loses its unsaved dot and takes the file's name.
-    paint("chrome", "sidebar");
-    toast(result.message, "ok");
-    runHook("saved", () => docHooks.saved(activeNote()));
-    return true;
+  /** Writes a note to its file (the one in front, unless named). Returns true when it ended up on disk. */
+  async save(note: Session = activeNote()): Promise<boolean> {
+    const writer = note.path ? writingType(note.format) : null;
+    if (writer && !(await agreeToSaveBack(note, writer))) return false;
+    if (note.path && noteFormatSpec(note.format) && !writer) warnPlanOnly(note);
+    if (note.path) runHook("before-save", () => docHooks.beforeSave(note));
+    let needsSaveAs = false;
+    const saved = await saveNote(note, async () => {
+      const doc = forSaving(note);
+      const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: note.path, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
+      const result = await rpc.saveFile({ doc, path: note.path, format: note.format, ...(rendered ? { rendered } : {}) });
+      needsSaveAs = !!result.needsSaveAs;
+      if (!needsSaveAs && result.cancelled && result.message) toast(result.message, "error");
+      return needsSaveAs || result.cancelled ? null : result;
+    });
+    if (needsSaveAs) return askSaveAs(note);
+    if (saved) announceSaved(note, saved.message);
+    return !!saved;
   },
 
-  async saveAs(directory?: string, filename?: string, format: SaveFormat = activeNote().format): Promise<boolean> {
-    const writer = writingType(format);
-    if (noteFormatSpec(format) && !writer) warnPlanOnly(format);
-    runHook("before-save", () => docHooks.beforeSave(activeNote()));
-    const doc = forSaving();
-    const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: activeNote().fileMeta, scope: "note", whole: doc }) : undefined;
-    const result = await rpc.saveFileAs({ doc, directory, filename, format, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}) });
-    if (result.cancelled) {
-      if (result.message) toast(result.message, "error");
-      return false;
-    }
-    activeNote().format = format;
-    if (writer) activeNote().saveBackAgreed = true; // chosen just now, in the Save as panel
-    state.path = result.path;
-    state.dirty = false;
-    activeNote().original = JSON.stringify(state.doc);
-    onChange(activeNote()); // saved: its draft goes
-    void refreshRecent();
-    void refreshTitle();
-    // The explorer too: the note's row loses its unsaved dot and takes the file's name.
-    paint("chrome", "sidebar");
-    toast(result.message, "ok");
-    runHook("saved", () => docHooks.saved(activeNote()));
-    return true;
+  async saveAs(directory?: string, filename?: string, format?: SaveFormat, note: Session = activeNote()): Promise<boolean> {
+    const chosen = format ?? note.format;
+    const writer = writingType(chosen);
+    if (noteFormatSpec(chosen) && !writer) warnPlanOnly(note, chosen);
+    runHook("before-save", () => docHooks.beforeSave(note));
+    const saved = await saveNote(note, async () => {
+      const doc = forSaving(note);
+      const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
+      const result = await rpc.saveFileAs({ doc, directory, filename, format: chosen, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}) });
+      if (result.cancelled) {
+        if (result.message) toast(result.message, "error");
+        return null;
+      }
+      note.format = chosen;
+      if (writer) note.saveBackAgreed = true; // chosen just now, in the Save as panel
+      return result;
+    });
+    if (saved) announceSaved(note, saved.message);
+    return !!saved;
   },
 
   /**
@@ -2170,8 +2006,8 @@ export const file = {
       toast("Nothing to discard: no changes since the last save.", "info");
       return false;
     }
-    begin();
-    restore(JSON.parse(note.original) as NoterDoc);
+    revertNote(note);
+    paint();
     toast("Changes discarded. Undo brings them back.", "ok");
     return true;
   },
@@ -2181,8 +2017,7 @@ export const file = {
     let written = 0;
     for (const session of [...sessions]) {
       if (!session.dirty) continue;
-      tabs.select(session.id);
-      if (await file.save()) written += 1;
+      if (await file.save(session)) written += 1;
     }
     toast(written ? `Saved ${written} note${written === 1 ? "" : "s"}` : "Nothing to save", "ok");
   },
@@ -2238,6 +2073,22 @@ export const file = {
   },
 };
 
+/** After a note was written: the title, the recent list, the explorer's row and the plugins hear of it. */
+function announceSaved(note: Session, message: string): void {
+  void refreshRecent();
+  void refreshTitle();
+  // The explorer too: the note's row loses its unsaved dot and takes the file's name.
+  paint("chrome", "sidebar");
+  toast(message, "ok");
+  runHook("saved", () => docHooks.saved(note));
+}
+
+/** Asks where a note goes, with that note in front: the dialog is about what is on screen. */
+function askSaveAs(note: Session): Promise<boolean> {
+  tabs.select(note.id);
+  return saveAsPrompt();
+}
+
 /**
  * Writes the note (or a page of it, or the selected blocks) as a file
  * type's format, beside it: `exportRendered` in the folder and under the
@@ -2276,7 +2127,7 @@ async function agreeToSaveBack(note: Session, type: FileType): Promise<boolean> 
     note.saveBackAgreed = true;
     return true;
   }
-  if (choice === "note") void saveAsPrompt();
+  if (choice === "note") void askSaveAs(note);
   return false;
 }
 
@@ -2287,8 +2138,7 @@ async function agreeToSaveBack(note: Session, type: FileType): Promise<boolean> 
  */
 const warned = new Set<string>();
 
-function warnPlanOnly(format: SaveFormat): void {
-  const note = activeNote();
+function warnPlanOnly(note: Session, format: SaveFormat = note.format): void {
   if (warned.has(note.id)) return;
   const message = noteFormatSpec(format)?.warn?.(note.doc) ?? null;
   if (message) {
@@ -2361,10 +2211,7 @@ function rereadKind(kind: string, read: (raw: Record<string, unknown>, id: strin
   };
   for (const session of sessions) {
     if (!session.doc.pages.some((page) => page.blocks.some((block) => block.kind === kind))) continue;
-    reread(session.doc);
-    const original = JSON.parse(session.original) as NoterDoc;
-    reread(original);
-    session.original = JSON.stringify(original);
+    rereadNote(session, reread);
   }
 }
 
@@ -2390,12 +2237,10 @@ export function allNotes(): readonly Session[] {
  * opens in a tab, still marked unsaved, still pointing at its file.
  */
 export function restoreDraft(doc: NoterDoc, path: string | null, format: SaveFormat, key: string, original: string | null): void {
-  const note = adopt(doc, path, restoredFormat(path, format));
+  const note = adopt(doc, path, restoredFormat(path, format), {}, true);
   note.draftKey = key;
   // What Discard changes goes back to: the file as it is on disk, when known.
-  if (original !== null) note.original = original;
-  note.dirty = JSON.stringify(doc) !== note.original;
-  note.revision += 1;
+  restoreUnsaved(note, original);
   paint();
 }
 

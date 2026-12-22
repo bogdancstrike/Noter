@@ -1,3 +1,4 @@
+import { bindSpell } from "./spell";
 import {
   BASE_OP_LABEL,
   BASE_VIEWS,
@@ -24,7 +25,7 @@ import { baseBoardView, prepareBaseBoard } from "./kanban";
 import { goTo } from "./navigate";
 import { wirePick } from "./itemactions";
 import { activeNoteKey } from "./platform";
-import { begin, commit, currentPage, edit, state } from "./state";
+import { currentPage, edit, state } from "./state";
 
 /**
  * The base block's editor: a toolbar over a live table (or cards, or a
@@ -106,29 +107,13 @@ export function baseBlockView(block: BaseBlock): HTMLElement {
       else if (block.search) change(block.id, (entry) => (entry.search = ""));
     },
   });
-  // One undo step per spell of typing, taken at the first keystroke so
-  // a visit to the box that changes nothing leaves no step behind.
-  let typing = false;
-  search.addEventListener("input", () => {
-    if (!typing) begin();
-    typing = true;
-    block.search = search.value;
-    state.dirty = true;
-    draw();
-  });
-  search.addEventListener("blur", () => {
-    if (typing) commit("chrome");
-    typing = false;
-  });
+  const spell = bindSpell(search, (value) => void (block.search = value), { during: draw, after: ["chrome"] });
   search.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       event.stopPropagation();
       if (!search.value) return search.blur();
-      if (!typing) begin();
-      typing = true;
       search.value = "";
-      block.search = "";
-      draw();
+      spell.write(() => void (block.search = ""), draw);
       search.blur();
     }
   });

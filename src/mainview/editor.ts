@@ -1,3 +1,4 @@
+import { bindSpell } from "./spell";
 import {
   BLOCK_LABEL,
   blockLabel,
@@ -3298,13 +3299,11 @@ function imageBlockView(block: ImageBlock): HTMLElement {
     step: "5",
     value: String(block.width),
   }) as HTMLInputElement;
-  width.addEventListener("input", () => {
-    block.width = Number(width.value);
-    state.dirty = true;
+  const resize = () => {
     const shown = figure.querySelector(".pic__img") as HTMLElement | null;
     if (shown) shown.style.width = `${block.width}%`;
-  });
-  width.addEventListener("change", () => commit("doc"));
+  };
+  bindSpell(width, (value) => void (block.width = Number(value)), { during: resize, after: ["doc", "chrome"] });
 
   const alt = h("input.pic__alt", {
     value: block.alt,

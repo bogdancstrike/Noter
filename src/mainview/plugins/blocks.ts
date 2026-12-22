@@ -13,6 +13,7 @@
  * left the page. A plugin that throws while drawing gets an error box in
  * its block's place; the page and the block's data are untouched.
  */
+import { newSpell } from "../spell";
 import { findBlock } from "../../shared/document";
 import { iconSvg } from "../../shared/icons";
 import { newId } from "../../shared/diagram";
@@ -32,7 +33,7 @@ import {
 import type { Block, JsonValue, PluginBlock } from "../../shared/types";
 import { registerBlockChoice, registerBlockEditor } from "../blockregistry";
 import { h, type MenuEntry } from "../dom";
-import { begin, edit, onPaint, paint, state, typed } from "../state";
+import { edit, onPaint, paint, state } from "../state";
 import type { BlockContext } from "./api";
 
 /** A block type as the host hands it over: the plugin's spec, its type, and where its failures go. */
@@ -123,7 +124,8 @@ function textOf(kind: BlockType, data: JsonValue): string {
  * its kind and id and replaces its other fields.
  */
 export function kindBlockContext(spec: BlockType, block: Block, el: HTMLElement): BlockContext<any> {
-  let typing = false;
+  // Typing: one undo step for this drawing's whole run of changes.
+  const spell = newSpell();
   const apply = (next: unknown, redraw: boolean) => {
     const site = findBlock(state.doc, block.id);
     if (!site || site.block.kind !== spec.kind) return;
@@ -143,12 +145,7 @@ export function kindBlockContext(spec: BlockType, block: Block, el: HTMLElement)
       }, "doc");
       return;
     }
-    if (!typing) {
-      begin();
-      typing = true;
-    }
-    put(site.block);
-    typed();
+    spell.write(() => put(site.block));
   };
   return {
     id: block.id,
@@ -168,7 +165,8 @@ export function kindBlockContext(spec: BlockType, block: Block, el: HTMLElement)
 
 /** A plugin block's context: its data, and the two ways to change it. */
 export function blockContext(kind: BlockType, block: PluginBlock, el: HTMLElement): BlockContext<any> {
-  let typing = false;
+  // Typing: one undo step for this drawing's whole run of changes.
+  const spell = newSpell();
   const apply = (next: unknown, redraw: boolean) => {
     const site = findBlock(state.doc, block.id);
     if (!site || site.block.kind !== "plugin") return;
@@ -185,14 +183,11 @@ export function blockContext(kind: BlockType, block: PluginBlock, el: HTMLElemen
       }, "doc");
       return;
     }
-    // Typing: one undo step for this drawing's whole run of changes.
-    if (!typing) {
-      begin();
-      typing = true;
-    }
-    site.block.data = data;
-    site.block.text = text;
-    typed();
+    const plugin = site.block;
+    spell.write(() => {
+      plugin.data = data;
+      plugin.text = text;
+    });
   };
   return {
     id: block.id,

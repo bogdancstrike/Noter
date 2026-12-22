@@ -11,9 +11,10 @@
  *
  * `startPlugins()` is called once at boot.
  */
+import { changeNote } from "../opennote";
 import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { h, modal, toast } from "../dom";
-import { blockRange, edit, exportWithType, file as files, rpc, setDocHooks, state } from "../state";
+import { blockRange, edit, exportWithType, file as files, rpc, setDocHooks, state, paint } from "../state";
 import { allCommands, registerCommand, runCommand } from "../commands";
 import { registerAction } from "../actions";
 import { languages, registerLanguage } from "../codelangs";
@@ -319,10 +320,11 @@ setDocHooks({
     const trial = JSON.parse(JSON.stringify(note.doc)) as NoterDoc;
     if (!runTransforms("before-save", trial, { path: note.path, format: note.format })) return;
     // One undo step, and what is saved.
-    edit((doc) => {
+    changeNote(note, (doc) => {
       for (const key of Object.keys(doc)) delete (doc as unknown as Record<string, unknown>)[key];
       Object.assign(doc, trial);
-    }, "doc", "sidebar", "chrome");
+    });
+    paint("doc", "sidebar", "chrome");
   },
   afterOpen(doc, info) {
     if (transforms.some((entry) => entry.name === "after-open")) runTransforms("after-open", doc, info);

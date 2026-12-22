@@ -15,6 +15,7 @@
  * their live documents; saved notes that are not open by the back end
  * (`planReplaceInFiles`), with the open notes' paths left out.
  */
+import { changeNote, undoNote } from "./opennote";
 import { compileMask, type PathMask } from "../shared/glob";
 import { indexNote, scopePages as workspaceScope, pageNodeId } from "../shared/workspaceindex";
 import type { ItemRef } from "../shared/itemref";
@@ -32,7 +33,7 @@ import {
 import { scopePageIds, type SearchScope } from "../shared/search";
 import { h, modal, toast } from "./dom";
 import { reveal } from "./reveal";
-import { activeNote, allNotes, edit, noteLabel, rpc, tabs, undo, type Session } from "./state";
+import { activeNote, allNotes, noteLabel, rpc, undo, type Session, paint } from "./state";
 
 /* ------------------------------------------------------------------ *
  * Scope
@@ -160,10 +161,9 @@ function settleEditing(): void {
 function applyOpen(note: Session, changes: FieldChange[], reverse = false): boolean {
   const probe = JSON.parse(JSON.stringify(note.doc));
   if (!applyChanges(probe, changes, reverse).ok) return false;
-  tabs.select(note.id);
-  edit((doc) => {
+  changeNote(note, (doc) => {
     applyChanges(doc, changes, reverse);
-  }, "doc", "sidebar", "chrome");
+  });
   return true;
 }
 
@@ -175,7 +175,6 @@ function applyOpen(note: Session, changes: FieldChange[], reverse = false): bool
 export async function applyEdits(edits: readonly NoteEdit[], label: string, verb = "Replaced", noun = ""): Promise<ApplyReport> {
   settleEditing();
   const report: ApplyReport = { count: 0, notes: 0, refused: [] };
-  const front = activeNote().id;
   const open: OpenApplied[] = [];
   const files: NoteEdit[] = [];
   for (const item of edits) {
@@ -193,7 +192,7 @@ export async function applyEdits(edits: readonly NoteEdit[], label: string, verb
       report.refused.push({ title: item.title, reason: "It changed since the preview." });
     }
   }
-  tabs.select(front);
+  if (open.length) paint();
   let batch: string | null = null;
   if (files.length) {
     try {
@@ -274,7 +273,6 @@ export async function undoLastReplace(): Promise<void> {
   last = null;
   const problems: string[] = [];
   let restored = 0;
-  const front = activeNote().id;
   for (const item of done?.open ?? []) {
     const note = allNotes().find((entry) => entry.id === item.noteId);
     if (!note) {
@@ -282,13 +280,12 @@ export async function undoLastReplace(): Promise<void> {
       continue;
     }
     if (note.revision === item.revision && note.past.length) {
-      tabs.select(note.id);
-      undo();
+      undoNote(note);
       restored += 1;
     } else if (applyOpen(note, item.changes, true)) restored += 1;
     else problems.push(`${item.title} was edited since`);
   }
-  tabs.select(front);
+  if (restored) paint();
   if (batch) {
     try {
       const result = await rpc.undoReplace({ id: batch });

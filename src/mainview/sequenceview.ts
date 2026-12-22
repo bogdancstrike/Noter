@@ -1,3 +1,4 @@
+import { bindSpell } from "./spell";
 import { iconSvg } from "../shared/icons";
 import {
   ACTOR_COLORS,
@@ -26,7 +27,7 @@ import {
 } from "../shared/types";
 import { h, menu, select } from "./dom";
 import { onScreen } from "./pagetone";
-import { begin, commit, edit, paint, state } from "./state";
+import { edit, paint } from "./state";
 
 /**
  * The sequence block's editor.
@@ -55,8 +56,7 @@ let picked: string | null = null;
 
 /**
  * A text field that shows as you type and lands on the undo stack once.
- * The drawing is redrawn from the model on every keystroke; the model
- * itself only becomes a history entry when the field is left.
+ * The drawing is redrawn from the model on every keystroke.
  */
 function liveField(
   value: string,
@@ -66,13 +66,7 @@ function liveField(
   className = "seq__text",
 ): HTMLInputElement {
   const input = h(`input.${className}`, { value, placeholder }) as HTMLInputElement;
-  input.addEventListener("focus", () => begin());
-  input.addEventListener("input", () => {
-    apply(input.value);
-    state.dirty = true;
-    redraw();
-  });
-  input.addEventListener("blur", () => commit("doc", "chrome"));
+  bindSpell(input, apply, { during: redraw, after: ["doc", "chrome"] });
   return input;
 }
 
@@ -97,12 +91,7 @@ function actorRow(
   const at = sequence.actors.indexOf(actor);
 
   const colour = h("input.color.seq__color", { type: "color", value: actor.color }) as HTMLInputElement;
-  colour.addEventListener("input", () => {
-    actor.color = colour.value;
-    state.dirty = true;
-    redraw();
-  });
-  colour.addEventListener("change", () => commit("doc"));
+  bindSpell(colour, (value) => void (actor.color = value), { during: redraw, after: ["doc", "chrome"] });
 
   return h(
     "div.seq__actor",
@@ -440,12 +429,7 @@ export function sequenceBlockView(block: SequenceBlock): HTMLElement {
     step: "10",
     value: String(sequence.spacing),
   }) as HTMLInputElement;
-  spacing.addEventListener("input", () => {
-    sequence.spacing = Number(spacing.value);
-    state.dirty = true;
-    redraw();
-  });
-  spacing.addEventListener("change", () => commit("doc"));
+  bindSpell(spacing, (value) => void (sequence.spacing = Number(value)), { during: redraw, after: ["doc", "chrome"] });
 
   const messages = walkSteps(sequence.steps).filter((step) => step.kind === "message").length;
 

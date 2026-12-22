@@ -1,3 +1,4 @@
+import { beginStep } from "./opennote";
 import { blockItems } from "../shared/blockitems";
 import { canvasText, CANVAS_TAG, isCanvasPage, svgDataUri, type CanvasMenuAction, type FromCanvas, type ToCanvas } from "../shared/canvas";
 import type { ItemRef } from "../shared/itemref";
@@ -11,7 +12,7 @@ import { registerItemReveal } from "./reveal";
 import { viewUrl } from "../shared/viewurl";
 import { clearSelection, select, selectionSource } from "./selection";
 import { svgToPng } from "./raster";
-import { activeNote, begin, edit, paint, rpc, state, typed, type Session } from "./state";
+import { activeNote, edit, paint, rpc, state, typed, type Session } from "./state";
 import { onScreen } from "./pagetone";
 import { currentTheme, onThemeChange } from "./theme";
 
@@ -58,7 +59,8 @@ const tickets = new Map<string, Ticket>();
 let placeholder: HTMLElement | null = null;
 let overlay: HTMLElement | null = null;
 let watching = 0;
-let spellOpen = false;
+/** The note the open spell of drawing took its undo step on. */
+let spellNote: Session | null = null;
 let spellTimer: ReturnType<typeof setTimeout> | null = null;
 let requestId = 0;
 const waiting = new Map<number, (message: FromCanvas) => void>();
@@ -159,30 +161,24 @@ function blockFor(ticket: Ticket): CanvasBlock | null {
   return site && site.block.kind === "canvas" ? site.block : null;
 }
 
-/** A change to the note a ticket belongs to: undoable if it is the note in front. */
+/** A change to the note a ticket belongs to: undoable there, in front or not. */
 function write(ticket: Ticket, mutate: (block: CanvasBlock) => void, snapshot: boolean): void {
   const block = blockFor(ticket);
   // Undo or another edit replaced the scene since: this message is stale.
   if (!block || block.scene !== ticket.scene) return;
-  if (ticket.note === activeNote()) {
-    if (snapshot && !spellOpen) {
-      begin();
-      spellOpen = true;
-    }
-    mutate(block);
-    ticket.scene = block.scene;
-    typed();
-  } else {
-    mutate(block);
-    ticket.scene = block.scene;
-    ticket.note.dirty = true;
+  if (snapshot && spellNote !== ticket.note) {
+    beginStep(ticket.note);
+    spellNote = ticket.note;
   }
+  mutate(block);
+  ticket.scene = block.scene;
+  typed(ticket.note);
 }
 
 function endSpell(): void {
   if (spellTimer) clearTimeout(spellTimer);
   spellTimer = null;
-  spellOpen = false;
+  spellNote = null;
 }
 
 function onMessage(event: MessageEvent): void {

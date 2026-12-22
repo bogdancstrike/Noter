@@ -308,6 +308,15 @@ Updated after every task.
 | 164 | `install.sh` installs every dependency a fresh PC lacks (user, 2026-12-22): apt packages, Rust (rustup), Bun, uv; leaves what is there alone; `--no-deps` only lists what is missing | DONE | `./install.sh` run to the end in clean Ubuntu 22.04 and Debian 12 containers (nothing but sudo there): built, installed, no library missing; it found and fixed a time-zone question stopping the last step |
 | 165 | Page colours in Settings › Appearance, darker by default, after Sublime (user, 2026-12-22: "in settings add appearance colors for the page canva too, default should be darker (inspire from sublime's)"): one for the dark theme (Mariana `#303841` by default, Monokai, Slate, Midnight, Black, Match the scheme, White, own) and one for the light (White, Ivory, Cream, Sepia, Mist, Sage, own); own colours nudged until text reads; diagrams, drawings, planner and split preview follow. `pageDark`/`pageLight` replace `darkPage`, not carried over: versions before 2026-12-16 saved white as the default | DONE | `personalize.test.ts`, `themecontrast.test.ts` (every page at AA, planner and coloured words too), `settingsview.test.ts`, `settingskeys.test.ts` (Rust normaliser); real app: "Settings audit: Appearance…", Row 81 |
 | 166 | Set up the engineering skills for this repo (user, 2026-12-22: `/setup-matt-pocock-skills`; chose GitHub Issues on `origin` and `AGENTS.md`) | DONE | `AGENTS.md`, `docs/agents/` (issue tracker, triage labels, domain docs); the triage labels exist on `bogdancstrike/Noter` (listed with `gh label list`) |
+| 167 | The architecture review of 2026-12-22, all eight candidates (user: "implement 1 2 3 4 5 6 7 8") | IN PROGRESS | 167.1–167.8 |
+| 167.1 | An open note owns its changes, history and saving (`opennote.ts`). Fixes lost work: a tab switched during a save gave the other note that file; words typed during a save counted as saved; opening a file already open with unsaved changes replaced them. Undo now reaches every listener | DONE | `opennote.test.ts` (each failed before the fix) |
+| 167.2 | One reader for notes that will be edited | TODO | |
+| 167.3 | The request replay as small readable cases | TODO | |
+| 167.4 | One undo rule for controls bound to the note (`spell.ts`): inspector, sequence, base search, card fields, picture width, plugin blocks | DONE | `spell.test.ts` |
+| 167.5 | Two-part requests: one owner, a declared contract | TODO | |
+| 167.6 | One module for writing a person's file | TODO | |
+| 167.7 | Vault file operations out of the explorer's view | TODO | |
+| 167.8 | One list of rows, one drag, for the explorer | TODO | |
 
 ## Audit — 2026-12-16
 

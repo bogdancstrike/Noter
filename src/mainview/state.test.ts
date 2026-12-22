@@ -8,7 +8,7 @@ import { projectBlock } from "../plugins/planner/planblock";
 import { diagramBlock, findBlock, heading, paragraph, table } from "../shared/document";
 import { sentToBackend } from "../../test/fakes/view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
-import { activeDiagram, activeNote, begin, canRedo, canUndo, clipboard, collapsedPages, commit, currentPage, edit, file, live, log, onNoteChange, paint, pages, redo, refit, renameDoc, setChangeHook, setPaintedHook, setPainter, setPrint, state, studio, studioOpen, typed, undo, type Pane, type Session, modeOpen } from "./state";
+import { activeDiagram, activeNote, begin, canRedo, canUndo, clipboard, collapsedPages, commit, currentPage, edit, file, live, log, onNoteChange, paint, pages, redo, refit, renameDoc, setPaintedHook, setPainter, setPrint, state, studio, studioOpen, typed, undo, type Pane, type Session, modeOpen } from "./state";
 import { plannerOn } from "../../test/helpers/plannerplugin";
 
 // The planner is a built-in plugin: on, as at boot.
@@ -128,7 +128,7 @@ test("edit takes a snapshot, marks dirty, bumps the revision and tells the liste
   const changed: Session[] = [];
   const hooked: Session[] = [];
   onNoteChange((n) => changed.push(n));
-  setChangeHook((n) => hooked.push(n));
+  const stop = onNoteChange((n) => hooked.push(n));
   try {
     expect(canUndo()).toBe(false);
     const revision = note.revision;
@@ -166,7 +166,7 @@ test("edit takes a snapshot, marks dirty, bumps the revision and tells the liste
     edit((d) => void (d.title = "Other"));
     expect(canRedo()).toBe(false);
   } finally {
-    setChangeHook(() => {});
+    stop();
   }
 });
 

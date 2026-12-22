@@ -4,8 +4,8 @@
  * The back end's side, and the file format, are in
  * native/src/rpc/wp2/drafts.rs.
  *
- * - Every change to a note reaches `noteChanged` (state.ts's change
- *   hook). A dirty note's draft is written after a short quiet spell, so
+ * - Every change to a note reaches `noteChanged` (opennote.ts
+ *   tells it). A dirty note's draft is written after a short quiet spell, so
  *   a burst of typing makes one write, not one per key.
  * - A note that is clean again — saved, or undone back to the file — has
  *   its draft removed at once; so does a note closed without saving.
@@ -22,11 +22,12 @@ import { onSettingsChange, settings } from "./settings";
 import {
   allNotes,
   askBeforeQuitting,
+  onNoteChange,
+  onNoteSaved,
   paint,
   restoreDraft,
   rpc,
   setBeforeQuit,
-  setChangeHook,
   setClosedHook,
   type Session,
 } from "./state";
@@ -83,7 +84,8 @@ let started = false;
 export function startDrafts(): void {
   if (started) return;
   started = true;
-  setChangeHook(noteChanged);
+  onNoteChange(noteChanged);
+  onNoteSaved(noteChanged); // saved: its draft goes
   setClosedHook(forget);
   setBeforeQuit(async () => {
     // Drafts off: every unsaved note is offered for saving, as without them.

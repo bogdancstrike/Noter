@@ -51,7 +51,6 @@ import {
   itemRange,
   onNavigate,
   blocks,
-  clipboard,
   tableOps,
   tablePick,
   canRedo,
@@ -64,7 +63,6 @@ import {
   paint,
   redo,
   renameDoc,
-  saveFormat,
   setPrint,
   rpc,
   setLoadedHook,
@@ -83,6 +81,7 @@ import {
   windowChrome,
   DOCUMENT_FILE,
   log as logToBackend,
+  activeNote,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
@@ -1336,7 +1335,8 @@ async function saveAsDialog(initial?: string): Promise<boolean> {
   // Formats a plugin saves notes in (Word, CSV …): Save as offers them, and a note saved so keeps the format.
   // Formats a plugin saves notes in: Save as offers those that ask to be offered (`saveAs`) and the
   // one the note came from (a .docx opened here), and a note saved so keeps the format.
-  const current = saveFormat();
+  const note = activeNote();
+  const current = note.format;
   const typed = fileTypes().filter(
     (type) => type.write && !noteFormatSpecs().some((spec) => spec.id === type.id) && (type.saveAs === true || (type.id === current && type.saveAs !== false && !!type.saveBack)),
   );
@@ -1355,7 +1355,7 @@ async function saveAsDialog(initial?: string): Promise<boolean> {
       // A new file in the folder: the explorer lists it (it is read again
       // only now and then otherwise, or when the window comes to the front).
       const chosen = type && options.some((option) => option.value === type) ? type : "noter";
-      if (await file.saveAs(dir, name, chosen)) void refreshVault();
+      if (await file.saveAs(dir, name, chosen, note)) void refreshVault();
     },
     options.length > 1 ? { value: format, options } : undefined,
   );

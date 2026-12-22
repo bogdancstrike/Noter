@@ -1,3 +1,4 @@
+import { bindSpell } from "./spell";
 import {
   LINK_PRESETS,
   PALETTE,
@@ -63,7 +64,7 @@ import {
   ungroupSelected,
 } from "./diagramops";
 import { clear, field, h, panel, select } from "./dom";
-import { begin, commit, live, paint, state } from "./state";
+import { paint, state, type Pane } from "./state";
 
 /**
  * The studio's right panel: everything about what is selected.
@@ -110,6 +111,9 @@ export function paintInspector(): void {
  * Controls
  * ------------------------------------------------------------------ */
 
+/** The drawing follows each key; the page behind once the field is left. */
+const WHILE_TYPING = { during: () => paint("canvas"), after: ["chrome", "doc"] as Pane[] };
+
 export function liveText(
   id: string,
   value: string,
@@ -118,13 +122,7 @@ export function liveText(
 ): HTMLTextAreaElement {
   const area = h("textarea", { id, rows: String(rows) }) as HTMLTextAreaElement;
   area.value = value;
-  area.addEventListener("focus", () => begin());
-  area.addEventListener("input", () => {
-    apply(area.value);
-    state.dirty = true;
-    paint("canvas");
-  });
-  area.addEventListener("blur", () => commit("chrome", "doc"));
+  bindSpell(area, apply, WHILE_TYPING);
   return area;
 }
 
@@ -135,13 +133,7 @@ export function liveInput(
   type = "text",
 ): HTMLInputElement {
   const input = h("input", { id, type, value }) as HTMLInputElement;
-  input.addEventListener("focus", () => begin());
-  input.addEventListener("input", () => {
-    apply(input.value);
-    state.dirty = true;
-    paint("canvas");
-  });
-  input.addEventListener("blur", () => commit("chrome", "doc"));
+  bindSpell(input, apply, WHILE_TYPING);
   return input;
 }
 
@@ -153,15 +145,10 @@ function numberField(
   apply: (value: number) => void,
 ): HTMLElement {
   const input = h("input", { id, type: "number", value: String(Math.round(value)) }) as HTMLInputElement;
-  input.addEventListener("focus", () => begin());
-  input.addEventListener("input", () => {
-    const parsed = Number(input.value);
-    if (!Number.isFinite(parsed)) return;
-    apply(parsed);
-    state.dirty = true;
-    paint("canvas");
-  });
-  input.addEventListener("blur", () => commit("chrome", "doc"));
+  bindSpell(input, (text) => {
+    const parsed = Number(text);
+    if (Number.isFinite(parsed)) apply(parsed);
+  }, WHILE_TYPING);
   return field(label, input);
 }
 
@@ -181,13 +168,10 @@ export function slider(
     value: String(value),
   }) as HTMLInputElement;
   const readout = h("span.slider__value", { text: String(value) });
-  input.addEventListener("pointerdown", () => begin());
-  input.addEventListener("input", () => {
-    const next = Number(input.value);
-    readout.textContent = String(next);
-    live(() => apply(next));
-  });
-  input.addEventListener("change", () => commit("canvas", "chrome", "doc"));
+  bindSpell(input, (text) => {
+    readout.textContent = text;
+    apply(Number(text));
+  }, { during: () => paint("canvas"), after: ["canvas", "chrome", "doc"] });
   return h("div.field.field--slider", {}, h("label", { text: label }), input, readout);
 }
 
@@ -250,8 +234,7 @@ export function colorField(label: string, value: string, apply: (value: string) 
     type: "color",
     value: normaliseColor(value),
   }) as HTMLInputElement;
-  input.addEventListener("input", () => live(() => apply(input.value)));
-  input.addEventListener("change", () => commit("canvas", "doc"));
+  bindSpell(input, apply, { during: () => paint("canvas"), after: ["canvas", "chrome", "doc"] });
   return field(label, input);
 }
 
