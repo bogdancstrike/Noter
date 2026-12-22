@@ -8,6 +8,7 @@
 
 use super::templates::collapse_spaces;
 use super::{full, is_dir, rename};
+use crate::rpc::filewrite::{self, free_path};
 use crate::rpc::jsfs::{self, basename, dirname, exists, join};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -54,17 +55,6 @@ fn strip_suffix_ci<'t>(text: &'t str, suffix: &str) -> &'t str {
     }
 }
 
-/// `freshPath(parent, name, extension)`: `Name`, `Name 2`, … whichever is not there yet.
-fn fresh_path(b: &Backend, parent: &str, name: &str, extension: &str) -> String {
-    let mut candidate = join(parent, &format!("{name}{extension}"));
-    let mut n = 2;
-    while exists(&full(b, &candidate)) {
-        candidate = join(parent, &format!("{name} {n}{extension}"));
-        n += 1;
-    }
-    candidate
-}
-
 fn create(b: &Backend, params: &Value) -> Result<(String, bool), String> {
     let folder = params.get("folder").and_then(Value::as_str).unwrap_or("");
     let kind = params.get("kind").and_then(Value::as_str).unwrap_or("");
@@ -80,15 +70,15 @@ fn create(b: &Backend, params: &Value) -> Result<(String, bool), String> {
     } else {
         "New folder".to_string()
     };
-    jsfs::mkdir_all(&full(b, folder))?;
+    filewrite::make_folder(&full(b, folder))?;
     if kind == "folder" {
-        let path = fresh_path(b, folder, &clean, "");
+        let path = free_path(&b.config.cwd, folder, &clean, "");
         std::fs::create_dir(full(b, &path)).map_err(|e| jsfs::fs_error(&e, "mkdir", &path))?;
         return Ok((path, false));
     }
-    let path = fresh_path(b, folder, &clean, ".noter.html");
+    let path = free_path(&b.config.cwd, folder, &clean, ".noter.html");
     let html = params.get("html").and_then(Value::as_str).ok_or("The new note's page is missing (the view's transport writes it).")?;
-    jsfs::write(&full(b, &path), html.as_bytes())?;
+    filewrite::write(&full(b, &path), html.as_bytes())?;
     Ok((path, true))
 }
 
@@ -135,7 +125,7 @@ fn move_in_vault(b: &Backend, path: &str, folder: &str, keep_both: bool) -> Resu
         }
         let base = basename(&from);
         let ending = if is_dir(&from) { "" } else { kept_ending(&base) };
-        target = fresh_path(b, &into, &base[..base.len() - ending.len()], ending);
+        target = free_path(&b.config.cwd, &into, &base[..base.len() - ending.len()], ending);
     }
     rename(&from, &target)?;
     Ok(target)

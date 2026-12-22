@@ -74,6 +74,8 @@ Each file opens with a comment saying what it is for; this is the index.
 | `mod.rs` | `Backend`, `dispatch`, the `HANDLERS` table. |
 | `host.rs` | `Host`: what the OS does for the handlers (panels, window, desktop); the Tauri app implements it in `desktop/src/host.rs`, the tests record it. |
 | `files.rs` | Notes on disk (open, save, the file dialogs, the window title), the recent list, `takeOpenRequests` (files handed over by the desktop, `~/Noter/open.queue`). |
+| `filewrite.rs` | Every write of a person's file or Noter's own state (`save`, `write`, `save_cache`): into a temporary file beside it that then takes its place, so a failed write leaves the old content; permissions, owner, attributes and symbolic links kept; in place where a folder cannot take the temporary file. Also the free name for a new file (`free_path`) and `make_folder`. Nothing else in the back end calls `std::fs::write` on a file that is kept. |
+| `jsfs.rs` | Paths as Node's `path` makes them, reading, and errors worded for the window (`ENOENT: …, open '…'`). |
 | `settings.rs` | The settings in `~/Noter/preferences.json`, every field checked as `normalizeSettings` does against `DEFAULT_SETTINGS`. |
 | `vault.rs`, `wp3vault.rs` | The explorer's listing (`listVault`); Markdown vaults, JSON Canvas and folders of them opened and written. |
 | `wp2/` | What the back end keeps in `~/Noter` besides notes: `drafts.rs` (hot exit, `~/Noter/drafts/<key>.json`), `session.rs`, `templates.rs` (`~/Noter/templates`), `plugins.rs` (user plugins, `~/Noter/plugins/<id>/plugin.js`; the view runs them), `vaultops.rs` (create, move, rename, move to the Trash), `sample.rs`. |

@@ -626,10 +626,7 @@ impl Store {
                 files: records.iter().map(|r| CachedFile { path: r.path.clone(), mtime: r.mtime, size: r.size, outline: r.outline.clone(), entry: (*r.entry).clone() }).collect(),
             };
             let Ok(text) = serde_json::to_vec(&shard_json) else { continue };
-            let temp = format!("{json_path}.tmp");
-            if std::fs::write(&temp, text).is_ok() {
-                let _ = std::fs::rename(&temp, &json_path);
-            }
+            let _ = crate::rpc::filewrite::save_cache(&json_path, &text);
         }
         self.dirty.clear();
     }

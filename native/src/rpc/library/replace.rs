@@ -22,7 +22,8 @@ use super::model::{same_note, NoteKey};
 use super::store::{is_markdown, Record, Store};
 use super::workspace::{occurrences, parse_refs, ref_count, scope_pages, Workspace};
 use crate::replace::{count_files, Matcher, Query, ReplaceFile, UNDECIDED};
-use crate::rpc::jsfs::{basename, dirname, fs_error, join, mtime_ms, resolve};
+use crate::rpc::filewrite;
+use crate::rpc::jsfs::{basename, fs_error, join, mtime_ms, resolve};
 use crate::rpc::RpcError;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -393,35 +394,6 @@ fn manifest_text(manifest: &Manifest) -> String {
     String::from_utf8(text).expect("JSON is UTF-8")
 }
 
-/// `writeAtomic`: a flushed temporary file beside it, renamed over it; the file's mode kept.
-pub fn write_atomic(path: &str, content: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let dir = dirname(path);
-    let temp = join(&dir, &format!(".{}.{}.{}.tmp", basename(path), std::process::id(), to_base36(now_ms() as u64)));
-    let mode = std::fs::metadata(path).ok().map(|m| m.permissions().mode() & 0o777);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(mode.unwrap_or(0o644));
-    }
-    let mut file = options.open(&temp).map_err(|e| fs_error(&e, "open", &temp))?;
-    file.write_all(content).map_err(|e| fs_error(&e, "write", &temp))?;
-    file.sync_all().map_err(|e| fs_error(&e, "fsync", &temp))?;
-    drop(file);
-    let renamed = (|| {
-        if let Some(mode) = mode {
-            std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(mode)).map_err(|e| fs_error(&e, "chmod", &temp))?;
-        }
-        std::fs::rename(&temp, path).map_err(|e| fs_error(&e, "rename", &temp))
-    })();
-    if renamed.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    renamed
-}
-
 fn to_base36(mut n: u64) -> String {
     const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     if n == 0 {
@@ -598,13 +570,12 @@ pub fn replace_in_files(home: &str, params: &Value, cwd: &str) -> Result<Value, 
         }
         let mut written = false;
         let attempt = (|| -> Result<(), String> {
-            crate::rpc::jsfs::mkdir_all(&dir)?;
             let backup = join(&dir, &format!("{}-{}", manifest.files.len() + 1, basename(&path)));
-            write_atomic(&backup, before.as_bytes())?;
+            filewrite::save(&backup, before.as_bytes())?;
             // Written before the note, so a crash between the two still leaves a way back.
             manifest.files.push(ManifestFile { path: path.clone(), backup, mtime_after: 0.0, size_after: 0.0, count });
-            write_atomic(&join(&dir, "manifest.json"), manifest_text(&manifest).as_bytes())?;
-            write_atomic(&path, after.as_bytes())?;
+            filewrite::save(&join(&dir, "manifest.json"), manifest_text(&manifest).as_bytes())?;
+            filewrite::save(&path, after.as_bytes())?;
             written = true;
             let meta = std::fs::metadata(&path).map_err(|e| fs_error(&e, "stat", &path))?;
             let last = manifest.files.last_mut().expect("just pushed");
@@ -626,7 +597,7 @@ pub fn replace_in_files(home: &str, params: &Value, cwd: &str) -> Result<Value, 
     }
     let mut out_id = Value::Null;
     if !manifest.files.is_empty() {
-        let _ = write_atomic(&join(&dir, "manifest.json"), manifest_text(&manifest).as_bytes());
+        let _ = filewrite::save(&join(&dir, "manifest.json"), manifest_text(&manifest).as_bytes());
         out_id = json!(id);
         prune(&root);
     } else if std::path::Path::new(&dir).exists() {
@@ -697,14 +668,14 @@ pub fn undo_replace(home: &str, id: Option<&str>) -> Value {
                 continue;
             }
         }
-        let result = std::fs::read(&file.backup).map_err(|e| fs_error(&e, "open", &file.backup)).and_then(|bytes| write_atomic(&file.path, String::from_utf8_lossy(&bytes).as_bytes()));
+        let result = std::fs::read(&file.backup).map_err(|e| fs_error(&e, "open", &file.backup)).and_then(|bytes| filewrite::save(&file.path, String::from_utf8_lossy(&bytes).as_bytes()));
         match result {
             Ok(()) => restored.push(file.path.clone()),
             Err(reason) => refused.push(json!({ "path": file.path, "reason": reason })),
         }
     }
     manifest.undone = Some(true);
-    let _ = write_atomic(&join(&join(&root, &manifest.id), "manifest.json"), manifest_text(&manifest).as_bytes());
+    let _ = filewrite::save(&join(&join(&root, &manifest.id), "manifest.json"), manifest_text(&manifest).as_bytes());
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     let message = if refused.is_empty() {
         format!("Restored {} file{}.", restored.len(), plural(restored.len()))

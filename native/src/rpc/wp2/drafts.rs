@@ -3,13 +3,14 @@
 //! read back as tabs at the next start, removed on save or close.
 //!
 //! Requests may arrive on several threads at once (the Tauri app answers
-//! each on its own); the writes take one lock, so two saves of one draft
-//! never interleave in its `.tmp` file.
+//! each on its own); the writes take one lock, so the last save of a draft
+//! is the one that stays.
 
-use super::{full, iso_now, nj, obj_set, owned, parse_js, safe_key, to_j, to_value, write_atomic};
+use super::{full, iso_now, nj, obj_set, owned, parse_js, safe_key, to_j, to_value};
 use crate::note::json::J;
 use crate::rpc::collate::locale_compare;
-use crate::rpc::jsfs::{self, join};
+use crate::rpc::filewrite;
+use crate::rpc::jsfs::join;
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -33,8 +34,6 @@ fn file_for(b: &Backend, key: Option<&Value>) -> Result<String, String> {
 }
 
 fn write_draft(b: &Backend, draft: &Value) -> Result<(), String> {
-    let dir = drafts_dir(b);
-    jsfs::mkdir_all(&full(b, &dir))?;
     let target = file_for(b, draft.get("key"))?;
     // `{ ...draft, savedAt }`
     let mut record = match to_j(draft) {
@@ -44,7 +43,7 @@ fn write_draft(b: &Backend, draft: &Value) -> Result<(), String> {
     obj_set(&mut record, Cow::Borrowed("savedAt"), J::Str(Cow::Owned(iso_now())));
     let text = nj::to_string(&J::Obj(record));
     let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    write_atomic(&full(b, &target), &text)
+    filewrite::save(&full(b, &target), text.as_bytes())
 }
 
 pub fn save_draft(b: &Backend, params: &Value) -> RpcResult {

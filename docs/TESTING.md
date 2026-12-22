@@ -92,6 +92,10 @@ their name. A case or recorded call that needs a program this machine lacks
 `NOTER_RPC_NO_SKIPS=1` makes that a failure. What `preferences.json` holds
 is compared in the settings cases only.
 
+How a file is written (what a failed write leaves, links, permissions, a
+folder that is not writable) is in `native/src/rpc/filewrite_tests.rs`;
+those checks need an ordinary user, as root is refused nothing.
+
 `cd desktop && cargo test` (after `bun scripts/build-views.ts`, which
 Tauri's build needs) runs the shell's tests and `desktop/tests/cli_golden.rs`:
 `noter-tauri --cli` in 24 cases must print, write and exit exactly as

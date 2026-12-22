@@ -7,6 +7,7 @@
 //! `Bun.which` does, and a child that runs too long gets SIGTERM as
 //! `child.kill()` sends it.
 
+use super::super::filewrite;
 use super::super::jsfs::{self, basename, dirname, exists, join, resolve};
 use super::super::Backend;
 use std::io::{Read, Write};
@@ -276,24 +277,28 @@ fn pdf_message(result: &RunResult) -> String {
 /// `writePdf` / `writeHtmlPdf`: the page printed by WeasyPrint to `path`; where it landed.
 pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> Result<String, String> {
     let target = resolve(&b.config.cwd, path);
-    jsfs::mkdir_all(&dirname(&target))?;
+    filewrite::make_folder(&dirname(&target))?;
     let scratch = join(&std::env::temp_dir().to_string_lossy(), &format!("noter-{}{scratch_suffix}.html", now_base36()));
-    jsfs::write(&scratch, html.as_bytes())?;
-    let attempts = pdf_recipes(b, &scratch, &target);
+    jsfs::write_scratch(&scratch, html.as_bytes())?;
+    // Printed beside the page, then put in place whole: a print that fails leaves the PDF that was there.
+    let printed = format!("{}.pdf", &scratch[..scratch.len() - ".html".len()]);
+    let attempts = pdf_recipes(b, &scratch, &printed);
     let mut last = String::new();
     let mut outcome = None;
     for attempt in &attempts {
         let result = run(b, &attempt.command, RunOptions { env: attempt.env.clone(), stdout: true, ..Default::default() });
         if result.error.is_none() && result.code == 0 {
-            outcome = Some(target.clone());
+            outcome = Some(std::fs::read(&printed).map_err(|e| jsfs::fs_error(&e, "open", &printed)).and_then(|bytes| filewrite::write(&target, &bytes)));
             break;
         }
         let message = pdf_message(&result);
         last = if message.is_empty() { attempt.hint.clone() } else { message };
     }
     let _ = std::fs::remove_file(&scratch);
+    let _ = std::fs::remove_file(&printed);
     match outcome {
-        Some(target) => Ok(target),
+        Some(Ok(())) => Ok(target),
+        Some(Err(message)) => Err(format!("Could not write the PDF. {message}")),
         None => Err(format!("Could not write the PDF. {}", if last.is_empty() { attempts.last().map(|a| a.hint.clone()).unwrap_or_default() } else { last })),
     }
 }
@@ -408,7 +413,7 @@ pub fn with_scratch<T>(bytes: &[u8], name: &str, f: impl FnOnce(&str) -> T) -> R
     let dir = scratch_dir("noter-import-")?;
     let base = basename(name);
     let path = join(&dir, if base.is_empty() { "document" } else { &base });
-    let outcome = jsfs::write(&path, bytes).map(|()| f(&path));
+    let outcome = jsfs::write_scratch(&path, bytes).map(|()| f(&path));
     let _ = std::fs::remove_dir_all(&dir);
     outcome
 }
@@ -518,7 +523,7 @@ fn plant_queue() -> &'static Mutex<()> {
 
 /// The pinned jar fetched with curl, checked against its SHA-256, moved into place.
 fn download(b: &Backend, target: &str) -> Result<(), String> {
-    jsfs::mkdir_all(&dirname(target))?;
+    filewrite::make_folder(&dirname(target))?;
     let part = format!("{target}.part");
     let outcome = (|| {
         let command: Vec<String> = vec!["curl".into(), "-sSL".into(), "-o".into(), part.clone(), "-w".into(), "%{http_code}".into(), jar_url()];

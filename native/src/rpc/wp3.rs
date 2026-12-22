@@ -23,6 +23,7 @@ pub mod tools;
 pub mod vault;
 
 use super::files::{self, Opened, Read};
+use super::filewrite::{self, free_path};
 use super::jsfs::{self, basename, dirname, exists, extname, join, resolve};
 use super::{opt_str, Backend, OpenDialog, RpcError, RpcResult};
 use serde_json::{json, Map, Value};
@@ -497,7 +498,7 @@ pub fn open_project(b: &Backend, params: &Value) -> RpcResult {
         let read = (|| {
             let scratch = tools::scratch_dir("noter-drop-")?;
             let path = join(&scratch, if file.is_empty() { "plan.mpp" } else { &file });
-            let outcome = jsfs::write(&path, &base64_decode(bytes)).and_then(|()| read_project(b, &path));
+            let outcome = jsfs::write_scratch(&path, &base64_decode(bytes)).and_then(|()| read_project(b, &path));
             let _ = std::fs::remove_dir_all(&scratch);
             outcome
         })();
@@ -657,9 +658,9 @@ fn mspdi_text(params: &Value, full: &str) -> Result<String, String> {
 /// `writeProject(doc, path, "mspdi")`.
 fn write_mspdi(b: &Backend, params: &Value, path: &str) -> Result<String, String> {
     let full = resolve(&b.config.cwd, path);
-    jsfs::mkdir_all(&dirname(&full))?;
+    filewrite::make_folder(&dirname(&full))?;
     let text = mspdi_text(params, &full)?;
-    jsfs::write(&full, text.as_bytes())?;
+    filewrite::write(&full, text.as_bytes())?;
     Ok(full)
 }
 
@@ -770,19 +771,19 @@ pub fn export_image(b: &Backend, params: &Value) -> RpcResult {
     let target = join(&folder, &format!("{stem}.{format}"));
     let written = (|| -> Result<Option<Value>, String> {
         match format {
-            "html" => jsfs::write(&target, data.as_bytes())?,
+            "html" => filewrite::write(&target, data.as_bytes())?,
             "svg" => {
                 let text = if data.starts_with("<?xml") { data.to_string() } else { format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{data}") };
-                jsfs::write(&target, text.as_bytes())?
+                filewrite::write(&target, text.as_bytes())?
             }
             _ => {
                 let Some(base64) = data.strip_prefix("data:image/png;base64,") else { return Ok(Some(failed("The picture could not be drawn."))) };
-                jsfs::write(&target, &base64_decode(base64))?
+                filewrite::write(&target, &base64_decode(base64))?
             }
         }
         if let Some(markdown) = opt_str(params, "markdown") {
             let notes = join(&folder, &format!("{stem}.md"));
-            jsfs::write(&notes, markdown.as_bytes())?;
+            filewrite::write(&notes, markdown.as_bytes())?;
             return Ok(Some(json!({ "cancelled": false, "path": null, "message": format!("Exported {} and {}", basename(&target), basename(&notes)) })));
         }
         Ok(None)
@@ -794,36 +795,25 @@ pub fn export_image(b: &Backend, params: &Value) -> RpcResult {
     })
 }
 
-/// vault.ts `freshPath(parent, name, extension)`: `Name`, `Name 2`, … whichever is free.
-fn fresh_path(parent: &str, name: &str, extension: &str) -> String {
-    let mut candidate = join(parent, &format!("{name}{extension}"));
-    let mut n = 2;
-    while exists(&candidate) {
-        candidate = join(parent, &format!("{name} {n}{extension}"));
-        n += 1;
-    }
-    candidate
-}
-
 /// Carries out a plan of a Markdown vault (shared/vaultwrite.ts) in `folder`.
 fn write_vault_plan(folder: &str, ops: &[Value]) -> Result<(), String> {
     for step in ops {
         let path = step.get("path").and_then(Value::as_str).unwrap_or("");
         match step.get("op").and_then(Value::as_str) {
-            Some("mkdir") => jsfs::mkdir_all(&join(folder, path))?,
-            Some("write") => jsfs::write(&join(folder, path), step.get("text").and_then(Value::as_str).unwrap_or("").as_bytes())?,
+            Some("mkdir") => filewrite::make_folder(&join(folder, path))?,
+            Some("write") => filewrite::write(&join(folder, path), step.get("text").and_then(Value::as_str).unwrap_or("").as_bytes())?,
             _ => {
                 let dir = join(folder, "attachments");
-                jsfs::mkdir_all(&dir)?;
+                filewrite::make_folder(&dir)?;
                 let target = join(&dir, step.get("name").and_then(Value::as_str).unwrap_or(""));
                 match step.get("text").and_then(Value::as_str) {
-                    Some(text) => jsfs::write(&target, text.as_bytes())?,
-                    None => jsfs::write(&target, &base64_decode(step.get("base64").and_then(Value::as_str).unwrap_or("")))?,
+                    Some(text) => filewrite::write(&target, text.as_bytes())?,
+                    None => filewrite::write(&target, &base64_decode(step.get("base64").and_then(Value::as_str).unwrap_or("")))?,
                 }
             }
         }
     }
-    jsfs::mkdir_all(folder)
+    filewrite::make_folder(folder)
 }
 
 fn plural(count: u64, word: &str) -> String {
@@ -838,20 +828,20 @@ pub fn export_markdown(b: &Backend, params: &Value) -> RpcResult {
     let outcome = (|| -> Result<Value, String> {
         if opt_str(params, "mode") == Some("file") {
             let stem = rendered.get("stem").and_then(Value::as_str).unwrap_or("note");
-            let full = fresh_path(&resolve(&b.config.cwd, &folder), stem, ".md");
+            let full = free_path(&b.config.cwd, &resolve(&b.config.cwd, &folder), stem, ".md");
             // `writeMarkdownFile` makes the folder before it renders.
-            jsfs::mkdir_all(&dirname(&full))?;
+            filewrite::make_folder(&dirname(&full))?;
             if let Some(error) = error {
                 return Err(error.to_string());
             }
-            jsfs::write(&full, rendered.get("markdown").and_then(Value::as_str).unwrap_or("").as_bytes())?;
+            filewrite::write(&full, rendered.get("markdown").and_then(Value::as_str).unwrap_or("").as_bytes())?;
             return Ok(json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&full)) }));
         }
         if let Some(error) = error {
             return Err(error.to_string());
         }
         let name = rendered.get("name").and_then(Value::as_str).unwrap_or("Note");
-        let vault = fresh_path(&resolve(&b.config.cwd, &folder), name, "");
+        let vault = free_path(&b.config.cwd, &resolve(&b.config.cwd, &folder), name, "");
         write_vault_plan(&vault, rendered.get("ops").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
         let written = rendered.get("files").and_then(Value::as_u64).unwrap_or(0);
         let attachments = rendered.get("attachments").and_then(Value::as_u64).unwrap_or(0);
@@ -867,12 +857,12 @@ pub fn export_canvas(b: &Backend, params: &Value) -> RpcResult {
     let rendered = params.get("rendered").cloned().unwrap_or(Value::Null);
     let outcome = (|| -> Result<Value, String> {
         let stem = rendered.get("stem").and_then(Value::as_str).unwrap_or("note");
-        let full = fresh_path(&resolve(&b.config.cwd, &folder), stem, ".canvas");
+        let full = free_path(&b.config.cwd, &resolve(&b.config.cwd, &folder), stem, ".canvas");
         if let Some(error) = rendered.get("error").and_then(Value::as_str) {
             return Err(error.to_string());
         }
-        jsfs::mkdir_all(&dirname(&full))?;
-        jsfs::write(&full, rendered.get("canvas").and_then(Value::as_str).unwrap_or("").as_bytes())?;
+        filewrite::make_folder(&dirname(&full))?;
+        filewrite::write(&full, rendered.get("canvas").and_then(Value::as_str).unwrap_or("").as_bytes())?;
         Ok(json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&full)) }))
     })();
     Ok(outcome.unwrap_or_else(|message| json!({ "cancelled": true, "path": null, "message": message })))

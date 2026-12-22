@@ -10,7 +10,7 @@
 //! `noter`); src/plugins/generated.test.ts loads the generated plugins
 //! against the plugin API.
 
-use noter_native::rpc::jsfs;
+use noter_native::rpc::{filewrite, jsfs};
 use std::collections::HashMap;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
@@ -189,8 +189,7 @@ fn write_new(path: &str, content: &str, force: bool) -> Result<(), String> {
     if Path::new(path).exists() && !force {
         return Err(format!("{path} exists (use --force to overwrite)"));
     }
-    std::fs::create_dir_all(jsfs::dirname(path)).map_err(|e| e.to_string())?;
-    std::fs::write(path, content).map_err(|e| e.to_string())
+    filewrite::save(path, content.as_bytes())
 }
 
 fn home() -> String {
@@ -288,7 +287,7 @@ pub fn scaffold_builtin_plugin(name: &str, repo: Option<&str>, id: Option<&str>,
     let file = jsfs::join(&jsfs::join(&jsfs::join(&repo, "src/plugins"), &id), "index.ts");
     let updated = add_to_plugin_list(&std::fs::read_to_string(&list).map_err(|e| e.to_string())?, &id)?;
     write_new(&file, &builtin_plugin_source(name, &id, kinds), force)?;
-    std::fs::write(&list, updated).map_err(|e| e.to_string())?;
+    filewrite::save(&list, updated.as_bytes())?;
     Ok(Scaffolded { id, files: vec![file], listed: Some(list) })
 }
 

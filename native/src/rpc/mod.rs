@@ -22,6 +22,7 @@
 pub mod appearance;
 pub mod collate;
 pub mod files;
+pub mod filewrite;
 pub mod host;
 pub mod jsfs;
 pub mod library;
