@@ -1,8 +1,8 @@
 /**
  * Task 38, the dock's logo: GNOME ties the running window to a desktop
- * entry by its WM_CLASS. The packaged entry and the checkout's
- * (scripts/install-desktop.sh) name the window's class: GTK's, from the
- * program name `noter-tauri`. The package's entry uses the themed "noter"
+ * entry by its Wayland app id or its X11 WM_CLASS, letter case included.
+ * The packaged entry and the checkout's (scripts/install-desktop.sh) name
+ * the program, `noter-tauri`: the app id, and the first X11 name. The package's entry uses the themed "noter"
  * icon. (The real window's WM_CLASS is read in the running app by the e2e
  * scenario "Row 38".)
  */
@@ -15,11 +15,11 @@ const packaged = readFileSync(join(root, "packaging", "linux", "noter.desktop"),
 const checkout = readFileSync(join(root, "scripts", "install-desktop.sh"), "utf8");
 const field = (text: string, key: string) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1]?.trim();
 
-test("the packaged entry names the Tauri window's class: GTK's, from the program's name", () => {
+test("the packaged entry names the Tauri window: the program's name, as Wayland gives it", () => {
   const cargo = readFileSync(join(root, "desktop", "Cargo.toml"), "utf8");
   const program = cargo.match(/\[\[bin\]\]\s*name = "([^"]+)"/)?.[1];
   expect(program).toBe("noter-tauri");
-  expect(field(packaged, "StartupWMClass")).toBe(program!.charAt(0).toUpperCase() + program!.slice(1));
+  expect(field(packaged, "StartupWMClass")).toBe(program!);
 });
 
 test("the checkout's entry names the same class", () => {

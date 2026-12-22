@@ -351,3 +351,64 @@ scenario("Row 161.6: a page goes first into an open directory, out of its parent
   await t.waitFor(pageRow(grabbed), 3000, `${grabbed} in the other note`);
   await t.shot("row161-6-moves");
 });
+
+/** The preview while a drag is held: each ghost's words, and whether a row overlaps it once things are still. */
+const ghostState = () =>
+  [...document.querySelectorAll<HTMLElement>("#sidebar .drop-ghost")].map((el) => `${el.className}|${el.querySelector(".drop-ghost__title")?.textContent}|${el.style.top}`).join(" + ");
+
+/** Holds a drag from one point to another; once it has settled, runs `look`, and a picture is taken. */
+async function heldDrag<R>(t: T, from: [number, number], to: [number, number], shot: string, look: () => R): Promise<{ seen: R; changes: string[] }> {
+  const drag = t.drag(from, to, { hold: 1800 });
+  await t.waitFor(() => ghostState() || null, 6000, "the preview");
+  await sleep(700);
+  const seen = look();
+  // Held still, the preview stays still.
+  const changes: string[] = [];
+  for (let i = 0; i < 30; i++) {
+    const now = ghostState();
+    if (changes.at(-1) !== now) changes.push(now);
+    await sleep(10);
+  }
+  await t.shot(shot);
+  await drag;
+  await sleep(500);
+  return { seen, changes };
+}
+
+scenario("Row 162: while dragging, rows move apart and the page or file shows where it will land; it lands there", async (t) => {
+  await freshNote(t);
+  await newDirectory(t, "R162 Dir", "Project");
+  await newPage(t, "R162 A", "R162 Dir");
+  await newPage(t, "R162 B", "R162 Dir");
+  await openPage(t, "Page 1");
+  const box = (el: Element) => el.getBoundingClientRect();
+
+  // Page 1 before B: a gap between A and B, the ghost in it.
+  const page = await heldDrag(t, pointIn(pageRow("Page 1")()!, 0.5), pointIn(pageRow("R162 B")()!, 0.1), "row162-page", () => {
+    const ghost = document.querySelector<HTMLElement>("#sidebar .drop-ghost")!;
+    return { text: ghost.textContent!.trim(), top: box(ghost).top, bottom: box(ghost).bottom, a: box(pageRow("R162 A")()!).bottom, b: box(pageRow("R162 B")()!).top, lit: pageRow("R162 Dir")()!.classList.contains("drop-parent") };
+  });
+  t.equal(page.seen.text, "Page 1", "the ghost is named after the page");
+  t.expect(page.seen.top >= page.seen.a - 1 && page.seen.bottom <= page.seen.b + 1, `between A and B, over neither: ${JSON.stringify(page.seen)}`);
+  t.expect(page.seen.lit, "the directory it goes in is lit");
+  t.equal(page.changes.length, 1, `no flicker while held: ${page.changes.join(" ; ")}`);
+  const order = pageOrder().map((entry) => entry.split("@")[0]);
+  t.equal(order.indexOf("Page 1"), order.indexOf("R162 A") + 1, `landed after A: ${order.join(", ")}`);
+  t.equal(order.indexOf("R162 B"), order.indexOf("Page 1") + 1, "and before B");
+  t.expect(!document.querySelector("#sidebar .drop-ghost"), "the preview goes with the drop");
+  t.expect([...document.querySelectorAll<HTMLElement>("#sidebar .tree__row")].every((el) => !el.style.transform), "no row left moved");
+
+  // A folder into another.
+  await vaultFolder(t, "R162 F");
+  const root = vaultRoot();
+  await vaultFolder(t, "R162 G");
+  await inSight(t, vaultRow("R162 F"), "R162 F");
+  const file = await heldDrag(t, pointIn(vaultRow("R162 G")()!, 0.5), pointIn(vaultRow("R162 F")()!, 0.5), "row162-folder", () => {
+    const ghost = document.querySelector<HTMLElement>("#sidebar .drop-ghost")!;
+    return { text: ghost.textContent!.trim(), top: box(ghost).top, f: box(vaultRow("R162 F")()!).bottom, g: box(vaultRow("R162 G")()!).top, bottom: box(ghost).bottom };
+  });
+  t.equal(file.seen.text, "R162 G", "the ghost is named after the folder");
+  t.expect(file.seen.top >= file.seen.f - 1 && file.seen.bottom <= file.seen.g + 1, `under F, over no row: ${JSON.stringify(file.seen)}`);
+  t.equal(file.changes.length, 1, `no flicker while held: ${file.changes.join(" ; ")}`);
+  await until(t, async () => (await t.file(`${root}/R162 F/R162 G`)).exists, 6000, "R162 G inside R162 F on disk");
+});

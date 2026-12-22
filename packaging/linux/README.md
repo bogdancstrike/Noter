@@ -33,6 +33,14 @@ sudo apt install ./build/noter_0.1.0_amd64.deb
 sudo apt remove noter
 ```
 
+`install.sh` installs what is missing before it builds: apt packages
+(`build-essential pkg-config dpkg-dev curl ca-certificates unzip xz-utils
+libwebkit2gtk-4.1-dev libdbus-1-dev`; with `--user` also `desktop-file-utils
+shared-mime-info`), Rust with rustup when there is none, or none as new as
+1.94.0 (`rust_needs`, the highest `rust-version` in `desktop/Cargo.lock`), Bun
+and uv from their own installers. `--no-deps` only lists them.
+`build-deb.sh` on its own installs nothing.
+
 Building needs Rust ([rustup.rs](https://rustup.rs); `cargo` on the `PATH` or in
 `~/.cargo/bin`), the WebKitGTK 4.1 development files
 (`libwebkit2gtk-4.1-dev`), `dpkg-deb`, and Bun as a build tool only: it bundles
@@ -60,7 +68,7 @@ smaller icon sizes. No root is needed to build.
   once); `NOTER_NO_LAUNCH=1` only appends to `~/Noter/open.queue`, which the
   app reads at start and watches while it runs. `noter generate|plugin|--help-cli`
   run `noter-tauri --cli` (`desktop/src/cli.rs`).
-* Desktop entry: `StartupWMClass=Noter-tauri` (GTK names the window after the
+* Desktop entry: `StartupWMClass=noter-tauri` (GTK names the window after the
   program). MIME types and icons as listed below.
 * Upgrading over an older Noter install (including the first, Electrobun-based
   packages): apt (or install.sh --user, which replaces `~/.local/opt/noter`
@@ -209,10 +217,13 @@ package and harmless:
 
 ## Dock and window icon
 
-GNOME ties a running window to a desktop entry by its X11 `WM_CLASS`. GTK names the window after the program, `Noter-tauri`, so every
-Noter `.desktop` file says `StartupWMClass=Noter-tauri`
+GNOME ties a running window to a desktop entry by its name, letter case
+included: the app id on Wayland (`noter-tauri`, GTK's name for the program),
+the `WM_CLASS` on X11 (`noter-tauri`, `Noter-tauri`; either may match). So every
+Noter `.desktop` file says `StartupWMClass=noter-tauri`
 (`scripts/desktopentry.test.ts` checks it against `desktop/Cargo.toml`), and
-the dock shows `Icon=noter` from the hicolor theme. Check with `xprop WM_CLASS`
+the dock shows `Icon=noter` from the hicolor theme. Check with
+`WAYLAND_DEBUG=1 noter-tauri 2>&1 | grep set_app_id`, or on X11 `xprop WM_CLASS`
 and a click on the Noter window. If the binary's name ever changes, change it
 in `noter.desktop` and `scripts/install-desktop.sh` too.
 

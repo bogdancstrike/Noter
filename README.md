@@ -133,7 +133,7 @@ Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
 
 ```bash
 ./install.sh                     # build the .deb into build/, then sudo apt install it
-./install.sh --user              # no root: install or update under ~/.local
+./install.sh --user              # no root (once the tools are there): install or update under ~/.local
 ./install.sh --skip-build        # reinstall the last build without rebuilding (works with --user)
 ./install.sh --uninstall         # remove it (add --user for the per-user install)
 ./install.sh --build-only        # only build build/noter_<version>_<arch>.deb
@@ -148,12 +148,14 @@ associations (`.noter.html`, `.mpp`, `.mpt`, `.mpx`), and replaces an
 earlier install (an Electrobun-era one included); `~/Noter` (settings, the
 session, drafts, templates, plugins) and your notes are kept as they are.
 
-Building needs Rust ([rustup.rs](https://rustup.rs)), the WebKitGTK 4.1
-development files (`sudo apt install libwebkit2gtk-4.1-dev build-essential`),
-`dpkg-deb`, and Bun, which is only the build and test tool: it bundles the
-view pages and runs the tests. Details:
-[`packaging/linux/README.md`](packaging/linux/README.md). The optional
-helpers (PDF export, `.mpp`) use [uv](https://docs.astral.sh/uv/).
+On a fresh PC (Ubuntu 22.04, Debian 12 or newer) `install.sh` **installs
+what is missing** first: the compiler and the WebKitGTK 4.1 development files
+with `apt` (it asks for your password), then Rust (1.94.0 or newer, with
+[rustup](https://rustup.rs)), [Bun](https://bun.sh) (only the build and test
+tool) and [uv](https://docs.astral.sh/uv/) (PDF export, `.mpp`) in your home
+folder, without touching your shell's profile. What is there already is left
+alone; `--no-deps` installs nothing and lists what is missing. Details:
+[`packaging/linux/README.md`](packaging/linux/README.md).
 
 ### From source
 
@@ -529,9 +531,12 @@ See [`docs/CANVAS.md`](docs/CANVAS.md).
 - A page outline (headings and drawings) under the open page — click a
   heading to jump to it (it flashes); a button in the sidebar header
   shows or hides the outline.
-- **Drag and drop with a preview**: an accent line glides to where the
-  page will land, indented to the depth it will take, with a label
-  (*Before “Payments”*, *After “Alpha”*); dropping **into** a page
+- **Drag and drop with a preview** ([picture](docs/screenshots/drag-preview.png)): an accent line glides to where the
+  page will land, and
+  **the rows move apart to show the page itself in its new place**, at the
+  depth it will take, with the directory it goes into lit. Files and folders
+  do the same: they show where they will be listed in the folder under the
+  pointer. Dropping **into** a page
   outlines it, and holding over a folded directory opens it. A place a
   page cannot go (into itself) shows red: *Can't go here*.
 - **Rename** by double-click or `F2`; **delete always asks first**,

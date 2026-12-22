@@ -16,10 +16,12 @@ import {
   type Clip,
 } from "../shared/clip";
 import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
-import { hasChildren, levelOf, type PagePlacement } from "../shared/pagetree";
-import { pageDropRefusal } from "../shared/treemoves";
+import { descendantCount, hasChildren, isFolder, levelOf, subtree, type PagePlacement } from "../shared/pagetree";
+import { iconSvg } from "../shared/icons";
+import { pageDropRefusal, pageRoots } from "../shared/treemoves";
 import type { Block, DocPage, TableBlock } from "../shared/types";
 import { h, toast } from "./dom";
+import { childAt, hideGhosts, showGhosts, type Ghost } from "./dropghost";
 import { allNotes, blockRange, collapsedPages, currentPage, dropEmptyTable, edit, noteLabel, pages, paint, state, tablePick, tabs } from "./state";
 
 /**
@@ -68,10 +70,10 @@ type DropTarget =
   | { kind: "note"; sessionId: string }
   | { kind: "page"; pageId: string };
 
-const TREE_MARKS = ["page--drop", "drop-before", "drop-after", "drop-inside", "drop-root"];
+const TREE_MARKS = ["page--drop", "drop-before", "drop-after", "drop-inside", "drop-root", "drop-parent"];
 
 function clearTreeMarks(): void {
-  sideHost?.querySelectorAll(".page--drop, .drop-before, .drop-after, .drop-inside, .drop-root").forEach((row) => row.classList.remove(...TREE_MARKS));
+  sideHost?.querySelectorAll(".page--drop, .drop-before, .drop-after, .drop-inside, .drop-root, .drop-parent").forEach((row) => row.classList.remove(...TREE_MARKS));
   sideHost?.querySelectorAll("[data-drop]").forEach((row) => row.removeAttribute("data-drop"));
 }
 
@@ -82,6 +84,8 @@ let refusal = "";
  * The tree's drop marker: one element that glides to where the page
  * would land — a line at the right depth (before / after), or an
  * outline round a page (into it) — with a label saying so in words.
+ * The rows below move apart there and the dragged pages are drawn in the
+ * gap (dropghost.ts), so the tree looks as it will after the drop.
  * A spot the page cannot go (into itself, too deep) shows in red.
  * ------------------------------------------------------------------ */
 
@@ -103,12 +107,57 @@ function treeMarker(tree: HTMLElement): HTMLElement {
   return marker;
 }
 
-function hideTreeMarker(): void {
+/** Takes the line or outline away, leaving the preview in the gap. */
+function hideMarkerLine(): void {
   marker?.remove();
   marker = null;
   markerLabel = null;
   clearTimeout(expandTimer);
   expandFor = "";
+}
+
+function hideTreeMarker(): void {
+  hideMarkerLine();
+  hideGhosts();
+}
+
+/** Where a page row at `level` (0: the note's top level) starts. */
+const indentOf = (level: number) => 6 + level * 14;
+
+/** The dragged pages as they will look in front of `before` (null: at the end), at `level`. */
+function pageGhosts(before: HTMLElement | null, level: number): Ghost[] {
+  if (payload?.type !== "page") return [];
+  const list = state.doc.pages;
+  return pageRoots(list, payload.pageIds ?? [payload.pageId]).map((id) => {
+    const page = list.find((entry) => entry.id === id)!;
+    const under = descendantCount(list, id);
+    return {
+      before,
+      left: indentOf(level) + 14,
+      icon: iconSvg(isFolder(page) ? "lucide:folder" : "lucide:file-text", 14),
+      title: page.title || "Untitled page",
+      ...(under ? { note: `${under} inside` } : {}),
+    };
+  });
+}
+
+/** Fades the dragged rows, with the pages under them: all of it moves. */
+function fadeDragged(): void {
+  if (payload?.type !== "page") return;
+  for (const id of payload.pageIds ?? [payload.pageId]) {
+    for (const page of subtree(state.doc.pages, id)) document.getElementById(`tree-${page.id}`)?.classList.add("is-dragged");
+  }
+}
+
+/** The row a page dropped at `level`, above or below `row`, would be inside of. */
+function parentRow(row: HTMLElement): HTMLElement | null {
+  const own = Number(row.getAttribute("aria-level") ?? "1");
+  let above = row.previousElementSibling as HTMLElement | null;
+  while (above) {
+    if (above.matches(".tree__row") && Number(above.getAttribute("aria-level") ?? "1") < own) return above;
+    above = above.previousElementSibling as HTMLElement | null;
+  }
+  return null;
 }
 
 const titleOf = (pageId: string) => state.doc.pages.find((page) => page.id === pageId)?.title || "Untitled";
@@ -121,7 +170,7 @@ const titleOf = (pageId: string) => state.doc.pages.find((page) => page.id === p
  */
 function redrawTreeMarks(): void {
   if (!payload || payload.type !== "page") return;
-  for (const id of payload.pageIds ?? [payload.pageId]) document.getElementById(`tree-${id}`)?.classList.add("is-dragged");
+  fadeDragged();
   if (target?.kind !== "tree") return;
   const row = sideHost?.querySelector<HTMLElement>(`.page[data-page="${CSS.escape(target.pageId)}"]`);
   if (row) showTreeMarker(row, target.placement, true);
@@ -133,34 +182,41 @@ function showTreeMarker(row: HTMLElement, placement: PagePlacement, ok: boolean,
   if (!tree) return;
   const el = treeMarker(tree);
   const pageId = row.dataset.page!;
-  const level = Number(row.getAttribute("aria-level") ?? "1") - 1 + (placement === "inside" || placement === "first" ? 1 : 0);
-  // "After" a page with pages under it lands after all of them: draw the
-  // line under its last row that is showing.
+  const into = placement === "inside" || placement === "first";
+  // The page's own depth in its note (`aria-level` counts the vault's folders above it too).
+  const level = Number(row.style.getPropertyValue("--level") || "0") + (into ? 1 : 0);
+  // The row it lands under: "after" and "inside" go below everything
+  // under the page that is showing, "first" just below the page; the open
+  // page's headings stay with it.
   let bottomRow = row;
-  if (placement === "after") {
-    let next = row.nextElementSibling as HTMLElement | null;
+  if (placement !== "before") {
     const own = Number(row.getAttribute("aria-level") ?? "1");
+    let next = row.nextElementSibling as HTMLElement | null;
     while (next) {
       if (next.matches(".tree__row")) {
-        if (Number(next.getAttribute("aria-level") ?? "1") <= own) break;
-        bottomRow = next;
+        if (placement === "first" || Number(next.getAttribute("aria-level") ?? "1") <= own) break;
       } else if (!next.matches(".outline")) break;
+      bottomRow = next;
       next = next.nextElementSibling as HTMLElement | null;
     }
   }
-  const indent = 6 + level * 14;
   el.className = `tree-drop tree-drop--${placement === "inside" ? "box" : "line"}${ok ? "" : " tree-drop--no"}`;
   if (placement === "inside") {
     el.style.top = `${row.offsetTop}px`;
     el.style.height = `${row.offsetHeight}px`;
     el.style.left = `${4 + (level - 1) * 14}px`;
   } else {
-    // "First" inside a page draws the line just under its row, one step in.
-    const y = placement === "before" ? row.offsetTop : placement === "first" ? row.offsetTop + row.offsetHeight : bottomRow.offsetTop + bottomRow.offsetHeight;
+    const y = placement === "before" ? row.offsetTop : bottomRow.offsetTop + bottomRow.offsetHeight;
     el.style.top = `${y - 1}px`;
     el.style.height = "2px";
-    el.style.left = `${indent}px`;
+    el.style.left = `${indentOf(level)}px`;
   }
+  if (ok) {
+    const after = bottomRow.nextElementSibling as HTMLElement | null;
+    showGhosts(tree, pageGhosts(placement === "before" ? row : after?.matches(".tree__row, .outline") ? after : null, level));
+    // The directory it will be in, lit: the depth alone is hard to read.
+    if (placement !== "inside") (placement === "first" ? row : parentRow(row))?.classList.add("drop-parent");
+  } else hideGhosts();
   const title = titleOf(pageId);
   const many = payload?.type === "page" && (payload.pageIds?.length ?? 0) > 1 ? `${payload.pageIds!.length} pages ` : "";
   markerLabel!.textContent = !ok
@@ -414,15 +470,15 @@ function sideTarget(event: DragEvent): DropTarget | null {
     showLine(null);
     refusal = "";
     const moving = payload.pageIds?.length ? payload.pageIds : [payload.pageId];
-    for (const id of moving) document.getElementById(`tree-${id}`)?.classList.add("is-dragged");
+    fadeDragged();
     const why = (pageId: string, placement: PagePlacement) => pageDropRefusal(state.doc.pages, moving, { targetId: pageId, placement }) ?? "";
-    const toTop = (on: HTMLElement | null = frontNoteRow()): DropTarget => {
-      hideTreeMarker();
-      const note = on;
-      if (note) {
-        note.classList.add("drop-root");
-        note.dataset.drop = moving.length > 1 ? `${moving.length} pages to the top level` : "To the top level";
-      }
+    const toTop = (note: HTMLElement): DropTarget => {
+      hideMarkerLine();
+      note.classList.add("drop-root");
+      note.dataset.drop = moving.length > 1 ? `${moving.length} pages to the top level` : "To the top level";
+      // Previewed where it lands: at the end of the note's pages.
+      const tree = rows[0]!.closest<HTMLElement>(".tree");
+      if (tree) showGhosts(tree, pageGhosts(null, 0));
       return { kind: "tree-root" };
     };
     // The note's row (in Open notes, or in the vault): the top level.
@@ -443,19 +499,23 @@ function sideTarget(event: DragEvent): DropTarget | null {
       refusal = "Pages go to open notes only: open the other note first, or use Copy page and Paste";
       return null;
     }
+    // In the tree, what is at the pointer in the layout, not what the preview's gap moved there.
+    const tree = under?.closest?.<HTMLElement>(".tree");
+    const child = tree ? childAt(tree, event.clientY) : undefined;
+    const at = child === undefined ? under : (child ?? tree!);
     // The open page's headings are not a place for pages.
-    if (under?.closest?.(".outline")) {
+    if (at?.closest?.(".outline")) {
       hideTreeMarker();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
       return null;
     }
-    const row = under?.closest?.<HTMLElement>(".page[data-page]") ?? null;
+    const row = at?.closest?.<HTMLElement>(".page[data-page]") ?? null;
     if (!row) {
       // Below the last row: after the last top-level page (the top level, at its end).
       const topLevel = new Set(state.doc.pages.filter((page) => levelOf(page) === 0).map((page) => page.id));
       const last = [...rows].reverse().find((entry) => topLevel.has(entry.dataset.page!)) ?? rows.at(-1)!;
       const bottom = rows.at(-1)!.getBoundingClientRect().bottom;
-      if (event.clientY < bottom || under?.closest?.(".explorer__group")) {
+      if ((child !== null && event.clientY < bottom) || under?.closest?.(".explorer__group")) {
         hideTreeMarker();
         return null;
       }
@@ -466,8 +526,9 @@ function sideTarget(event: DragEvent): DropTarget | null {
       hideTreeMarker();
       return null;
     }
-    const box = row.getBoundingClientRect();
-    const y = (event.clientY - box.top) / box.height;
+    // Its place in the layout: the row itself may be on its way to or from the gap.
+    const top = child ? tree!.getBoundingClientRect().top + row.offsetTop : row.getBoundingClientRect().top;
+    const y = (event.clientY - top) / (child ? row.offsetHeight : row.getBoundingClientRect().height);
     // The bottom of a page whose sub-pages show puts it in first (the line stays by the pointer, not under the whole branch).
     const index = state.doc.pages.findIndex((page) => page.id === row.dataset.page);
     const showingChildren = index !== -1 && hasChildren(state.doc.pages, index) && !collapsedPages().has(row.dataset.page!);
@@ -483,11 +544,6 @@ function sideTarget(event: DragEvent): DropTarget | null {
   if (!row) return null;
   row.classList.add("page--drop");
   return { kind: "page", pageId: row.dataset.page! };
-}
-
-/** The row of the note in front in the explorer (Open notes, or its file in the vault): a drop on it is its top level. */
-function frontNoteRow(): HTMLElement | null {
-  return sideHost?.querySelector<HTMLElement>(".vault__row--on") ?? null;
 }
 
 /** Since when a drag has been held in an edge zone of the explorer (0: not in one), and which. */

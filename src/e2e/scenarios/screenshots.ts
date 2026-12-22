@@ -246,6 +246,39 @@ scenario("Screenshots: explorer", async (t) => {
   await snap(t, "explorer");
 });
 
+/** Holds `from` over `to` (`at` of its height down) by drag events: a real drag has the pointer until its drop, after which there is nothing to picture. Returns how to call it off. */
+function holdOver(from: HTMLElement, to: HTMLElement, at: number): () => void {
+  const data = new DataTransfer();
+  const fire = (el: HTMLElement, type: string, y: number) => {
+    const box = el.getBoundingClientRect();
+    el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: box.left + 60, clientY: box.top + box.height * y }));
+  };
+  fire(from, "dragstart", 0.5);
+  fire(to, "dragover", at);
+  return () => fire(from, "dragend", 0.5);
+}
+
+scenario("Screenshots: drag preview", async (t) => {
+  await demoNote(t);
+  await openPage(t, "Payments platform");
+  const row = (title: string) => pageRow(title)()!.closest<HTMLElement>(".tree__row")!;
+  row("Checkout HLD").scrollIntoView({ block: "center" });
+  await sleep(300);
+  let stop = holdOver(row("Release board"), row("Checkout LLD"), 0.1);
+  await t.waitFor("#sidebar .drop-ghost", 2000);
+  await snap(t, "drag-preview");
+  stop();
+  // A file into a folder: where the folder will list it.
+  const folders = () => all<HTMLElement>(".vault__tree > .vault__row[data-kind=folder]");
+  const [first, second] = [folders()[0]!, folders()[1]!];
+  first.scrollIntoView({ block: "center" });
+  await sleep(300);
+  stop = holdOver(second, first, 0.5);
+  await t.waitFor("#sidebar .drop-ghost", 2000);
+  await t.shot("drag-preview-file", { window: true });
+  stop();
+});
+
 /* ------------------------------------------------------------------ *
  * One platform: select → knowledge graph → click → highlighted text
  * ------------------------------------------------------------------ */

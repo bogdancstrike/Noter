@@ -7,8 +7,14 @@
 #   ./install.sh --user             install for this user only, in ~/.local (no root)
 #   ./install.sh --user --uninstall remove that per-user install
 #   --skip-build                    reuse the last build instead of rebuilding
+#   --no-deps                       don't install what is missing, only say so
 #   --verbose                       show the whole build log (it goes to build/install.log otherwise)
 #   ./install.sh -h | --help        this help
+#
+# On a fresh PC it first installs what is missing: the build tools and
+# WebKitGTK's development files (apt, asks for sudo), Rust (rustup), Bun and
+# uv (each from its own site, in your home folder). What is there already is
+# left alone, and with nothing missing --user needs no root.
 #
 # Noter is a Tauri 2 app with its whole back end in Rust. Building it needs
 # Rust and Bun (Bun only bundles the view pages, as npm would; the app does
@@ -26,9 +32,10 @@ mode=install
 user=0
 verbose=0
 skip=0
+deps=1
 build_args=""
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 
 for arg in "$@"; do
   case "$arg" in
@@ -36,6 +43,7 @@ for arg in "$@"; do
     --uninstall) mode=uninstall ;;
     --user) user=1 ;;
     --skip-build) skip=1; build_args="$build_args --skip-build" ;;
+    --no-deps) deps=0 ;;
     --tauri) ;;
     --verbose) verbose=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -287,9 +295,6 @@ user_install() {
   if noter_running; then
     warn "Noter is running: the new version applies the next time you start it."
   fi
-  if ! command -v uv >/dev/null 2>&1; then
-    note "Optional: .mpp files and PDF export need uv:  curl -LsSf https://astral.sh/uv/install.sh | sh"
-  fi
   exit 0
 }
 
@@ -318,43 +323,131 @@ if ! command -v dpkg >/dev/null 2>&1; then
   echo "Elsewhere, run 'bun run app' and scripts/install-desktop.sh instead." >&2
   exit 1
 fi
-if ! command -v bun >/dev/null 2>&1; then
-  echo "install.sh: Bun is needed to build Noter (it bundles the view pages; the app does not run on it). Install it first:" >&2
-  echo "  curl -fsSL https://bun.sh/install | bash" >&2
-  exit 1
-fi
-
 banner
 
-# What this machine has, before a build finds out the hard way.
+# ---------------------------------------------------------------- what it needs
+# Installed by their own installers, in the home folder: looked for there
+# too, after the PATH (a shell opened before them does not have them on it).
+PATH="$PATH:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/.local/bin"
+export PATH
+# The oldest Rust that builds the crates in desktop/Cargo.lock.
+rust_needs="1.94.0"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
+in_archive() { apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [^(]'; }
+# Whether version $1 is $2 or newer.
+at_least() { dpkg --compare-versions "$1" ge "$2"; }
+rust_version() { cargo --version 2>/dev/null | cut -d' ' -f2; }
+# A build needs a new enough Rust, and rustup for its WebAssembly target.
+rust_ok() { have cargo && have rustup && at_least "$(rust_version)" "$rust_needs"; }
+
+# The packages apt has to bring, among those named.
+missing_packages() {
+  for pkg in "$@"; do installed "$pkg" || printf '%s ' "$pkg"; done
+}
+
+# Installs packages with apt, asking for the password before the spinner starts.
+apt_install() {
+  if [ -n "$sudo" ]; then
+    if ! have sudo; then
+      fail "installing these needs root, and there is no sudo here. As root:  apt install $*"
+      exit 1
+    fi
+    note "Installing system packages (you may be asked for your password): $*"
+    $sudo -v || { fail "no sudo: ask an administrator to run  apt install $*"; exit 1; }
+  else
+    note "Installing system packages: $*"
+  fi
+  # A third-party source that is down must not stop the rest.
+  run_quiet "Refreshing the package lists" sh -c "$sudo apt-get -o DPkg::Lock::Timeout=300 update || echo 'apt-get update had errors; carrying on'"
+  for pkg in "$@"; do
+    if ! in_archive "$pkg"; then
+      fail "this system's archive has no $pkg."
+      case "$pkg" in *webkit2gtk-4.1*) fail "Noter needs WebKitGTK 4.1: Ubuntu 22.04, Debian 12 or newer." ;; esac
+      exit 1
+    fi
+  done
+  run_quiet "Installing the system packages" $sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y "$@"
+}
+
+# Downloads an installer whole, then runs it: a download cut short runs nothing.
+# $1: its name, $2: its address, $3: the shell it is written for, then its arguments.
+run_installer() {
+  tool="$1" url="$2" shell="$3"
+  shift 3
+  script="$(mktemp)"
+  if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$url" -o "$script"; then
+    rm -f "$script"
+    fail "could not download $tool from $url (is this PC online?)"
+    return 1
+  fi
+  # Shell profiles are left alone: this script finds the tools without them.
+  run_quiet "Installing $tool" env SHELL=/bin/sh UV_NO_MODIFY_PATH=1 "$shell" "$script" "$@"
+  rm -f "$script"
+}
+
 rule "Checking this machine"
-ok "Bun $(bun --version 2>/dev/null) ${dim}(a build tool: the view pages, the package)${plain}"
-cargo_bin="$(command -v cargo 2>/dev/null || true)"
-if [ -z "$cargo_bin" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then cargo_bin="$HOME/.cargo/bin/cargo"; fi
-if [ "$skip" -eq 0 ] && [ -z "$cargo_bin" ]; then
-  fail "building Noter needs Rust: https://rustup.rs"
-  exit 1
+wanted=""
+if [ "$skip" -eq 0 ]; then
+  # curl and unzip: for the installers below; dpkg-dev: the package's exact Depends.
+  wanted="build-essential pkg-config dpkg-dev curl ca-certificates unzip xz-utils libwebkit2gtk-4.1-dev libdbus-1-dev"
+else
+  have bun && have uv || wanted="curl ca-certificates unzip"
 fi
-if [ "$skip" -eq 0 ] && ! pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
-  fail "building Noter needs the WebKitGTK 4.1 development files:"
-  fail "  sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libayatana-appindicator3-dev librsvg2-dev"
-  exit 1
+if [ "$user" -eq 1 ] && [ "$mode" = install ]; then
+  # What apt would bring with the system package: the web view, and the caches' tools.
+  wanted="$wanted libwebkit2gtk-4.1-0 desktop-file-utils shared-mime-info"
 fi
-if [ -z "$cargo_bin" ]; then
+# shellcheck disable=SC2086  # a word list on purpose
+missing="$(missing_packages $wanted)"
+
+if [ "$deps" -eq 0 ]; then
+  lacks=""
+  [ -z "$missing" ] || lacks="$lacks
+  sudo apt install $missing"
+  have bun || lacks="$lacks
+  Bun: https://bun.sh"
+  [ "$skip" -eq 1 ] || rust_ok || lacks="$lacks
+  Rust $rust_needs or newer, with rustup: https://rustup.rs"
+  if [ -n "$lacks" ]; then
+    fail "missing (run without --no-deps to have them installed):$lacks"
+    exit 1
+  fi
+else
+  # shellcheck disable=SC2086
+  [ -z "$missing" ] || apt_install $missing
+  if [ "$skip" -eq 0 ] && ! rust_ok; then
+    if have rustup; then
+      # For this build only: the default toolchain stays what it was.
+      run_quiet "Updating Rust" rustup toolchain install stable --profile minimal
+      RUSTUP_TOOLCHAIN=stable
+      export RUSTUP_TOOLCHAIN
+    else
+      run_installer "Rust" https://sh.rustup.rs sh -y --profile minimal --no-modify-path
+    fi
+    # Ahead of a distribution's older Rust.
+    PATH="$HOME/.cargo/bin:$PATH"
+    rust_ok || { fail "Rust $rust_needs or newer is needed; found: $(rust_version)"; exit 1; }
+  fi
+  if ! have bun; then
+    run_installer "Bun" https://bun.sh/install bash
+    have bun || { fail "Bun did not install; see https://bun.sh"; exit 1; }
+  fi
+  # For .mpp files and PDF export; Noter works without it.
+  if ! have uv; then
+    (run_installer "uv" https://astral.sh/uv/install.sh sh) || warn "uv did not install: .mpp files and PDF export need it (https://docs.astral.sh/uv/)."
+  fi
+fi
+
+[ -z "$wanted" ] || ok "the system packages ${dim}(compiler, WebKitGTK 4.1: the web view Noter draws with)${plain}"
+if [ "$skip" -eq 1 ]; then
   ok "the last build ${dim}(--skip-build: no Rust needed to reinstall it)${plain}"
 else
-  ok "Rust $("$cargo_bin" --version 2>/dev/null | cut -d' ' -f2) ${dim}(the app and its whole back end)${plain}"
+  ok "Rust $(rust_version) ${dim}(the app and its whole back end)${plain}"
 fi
-if dpkg-query -W -f='${Status}' libwebkit2gtk-4.1-0 2>/dev/null | grep -q 'install ok installed'; then
-  ok "WebKitGTK 4.1 ${dim}(the system web view Noter draws with: no bundled Chromium)${plain}"
-else
-  note "WebKitGTK 4.1 is not installed yet; the package pulls it in."
-fi
-if command -v uv >/dev/null 2>&1; then
-  ok "uv ${dim}(opening .mpp files, PDF export)${plain}"
-else
-  note "uv not found: optional, for .mpp files and PDF export."
-fi
+ok "Bun $(bun --version 2>/dev/null) ${dim}(a build tool: the view pages, the package)${plain}"
+if have uv; then ok "uv ${dim}(opening .mpp files, PDF export)${plain}"; fi
 
 if [ "$user" -eq 1 ]; then step_total=3; elif [ "$mode" = build ]; then step_total=1; else step_total=2; fi
 step "Building the Noter package"
@@ -398,12 +491,13 @@ fi
 step "Installing $(basename "$deb") (you may be asked for your password)"
 # apt resolves the dependencies; plain dpkg is the fallback for systems
 # whose apt cannot install a local file.
-# --allow-downgrades: reinstalling an older build (its version carries the
+# noninteractive: a package it pulls in (tzdata, on a bare system) must not
+# stop to ask. --allow-downgrades: reinstalling an older build (its version carries the
 # build time) is a downgrade to apt, and the user asked for it.
-if ! $sudo apt install -y --allow-downgrades "$deb"; then
+if ! $sudo env DEBIAN_FRONTEND=noninteractive apt install -y --allow-downgrades "$deb"; then
   echo "apt could not install it; trying dpkg, then letting apt fix dependencies."
   $sudo dpkg -i "$deb" || true
-  $sudo apt-get -f install -y
+  $sudo env DEBIAN_FRONTEND=noninteractive apt-get -f install -y
 fi
 
 finale "$version" "/opt/noter"
@@ -421,9 +515,4 @@ if [ -f "$HOME/.local/share/applications/noter.desktop" ]; then
   fi
 fi
 
-# Optional helpers the package cannot pull in on every system.
-if ! command -v uv >/dev/null 2>&1; then
-  note "Optional: .mpp files and PDF export (unless WeasyPrint is installed) need uv:"
-  note "  curl -LsSf https://astral.sh/uv/install.sh | sh"
-fi
 printf '\n'

@@ -56,6 +56,10 @@ for file in "$@"; do
   shift
   [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
 done
+# uv (PDF export, .mpp files) lives in ~/.local/bin, which a session started
+# before it was installed does not have on its PATH.
+PATH="$PATH:$HOME/.local/bin"
+export PATH
 # From bin/, where the app finds its files (../Resources/app/examples,
 # tools/pdf, tools/mpp); detached, so the terminal (or file manager) is free.
 cd "$prefix/bin" || exit 1

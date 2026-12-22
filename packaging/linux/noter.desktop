@@ -7,9 +7,9 @@
 # made the default).
 # StartupWMClass is what ties the running window to this entry in the
 # dock (so it shows Icon=noter): GTK names the Tauri window after the
-# program, WM_CLASS "noter-tauri", "Noter-tauri"; GNOME matches the class.
-# The window is X11 (XWayland) even on a Wayland session.
-# Check with `xprop WM_CLASS`, then click the Noter window.
+# program. On Wayland that is the app id "noter-tauri"; on X11 it is
+# WM_CLASS "noter-tauri", "Noter-tauri". GNOME compares letter case too
+# and tries both X11 names, so the lower-case one matches everywhere.
 Version=1.0
 Type=Application
 Name=Noter
@@ -19,7 +19,7 @@ Exec=noter %F
 TryExec=noter
 Icon=noter
 Terminal=false
-StartupWMClass=Noter-tauri
+StartupWMClass=noter-tauri
 Categories=Office;ProjectManagement;
 Keywords=notes;diagram;network;rack;gantt;project;mpp;
 MimeType=application/vnd.ms-project;application/x-mpx;application/x-noter-note;application/x-primavera-xer;application/x-projectlibre;application/x-ganttproject;text/markdown;

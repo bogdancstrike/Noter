@@ -83,10 +83,13 @@ describe("drag and drop", () => {
     expect(from.classList.contains("vault__row--dragging")).toBe(true);
     const over = dragEvent("dragover");
     fileRow(p("B/inB.md"))!.dispatchEvent(over);
+    // Previewed in the folder, and still faded where it comes from.
+    expect($$(".vault .drop-ghost").map((el) => el.textContent!.trim())).toEqual(["two"]);
+    expect(from.classList.contains("vault__row--dragging")).toBe(true);
     expect(over.defaultPrevented).toBe(true);
     expect(fileRow(p("B"))!.classList.contains("drop-inside")).toBe(true);
     from.dispatchEvent(dragEvent("dragend"));
-    expect($$(".vault .drop-inside")).toHaveLength(0);
+    expect($$(".vault .drop-inside, .vault .drop-ghost, .vault__row--dragging")).toHaveLength(0);
     // A drop after the drag ended does nothing.
     fileRow(p("B"))!.dispatchEvent(dragEvent("drop"));
     await settle();

@@ -2103,7 +2103,9 @@ body.window-resizing * {
 .tree-drop__label {
   position: absolute;
   right: 0;
-  top: 50%;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateY(-50%);
   padding: 1px 7px;
   border-radius: 999px;
@@ -2115,11 +2117,103 @@ body.window-resizing * {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
 }
 
+.tree-drop__label {
+  top: 50%;
+}
+
+/* Beside a page the preview in the gap says where; words would cover its name. */
+.tree-drop--line:not(.tree-drop--no) .tree-drop__label {
+  display: none;
+}
+
+/* Why it can't go there is worth the whole row. */
 .tree-drop--no .tree-drop__label {
+  max-width: 100%;
   background: var(--danger, #e05d5d);
 }
 
-/* Files tab: the folder a file would move into. */
+/* The preview (dropghost.ts): the rows move apart and what is dragged is
+   drawn in the gap, where and as deep as it will be. */
+.vault__tree {
+  position: relative;
+}
+
+body.dragging--page .tree > *,
+.vault__tree:has(> .drop-ghost) > * {
+  transition: transform 110ms ease-out;
+}
+
+.drop-ghost {
+  position: absolute;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  border-radius: 6px;
+  pointer-events: none;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel, var(--raised)));
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+  animation: drop-ghost-in 110ms ease-out;
+}
+
+.drop-ghost__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 12.5px;
+}
+
+.drop-ghost__icon {
+  display: grid;
+  flex: none;
+  color: var(--accent);
+}
+
+.drop-ghost__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drop-ghost__note {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Above the pointer nothing moves: a line there, with the name on it. */
+.drop-ghost--line {
+  background: var(--accent);
+  outline: none;
+}
+
+.drop-ghost--line .drop-ghost__name {
+  max-width: 80%;
+  border-radius: 999px;
+  background: var(--panel, var(--raised));
+  box-shadow: 0 0 0 1px var(--accent);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+@keyframes drop-ghost-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The directory the page will be in, when it goes between its pages. */
+.tree__row.drop-parent {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* The folder a file would move into. */
 .vault__row.drop-inside,
 .vault__tree.drop-inside {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -2133,8 +2227,14 @@ body.window-resizing * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tree-drop {
+  .tree-drop,
+  body.dragging--page .tree > *,
+  .vault__tree:has(> .drop-ghost) > * {
     transition: none;
+  }
+
+  .drop-ghost {
+    animation: none;
   }
 }
 

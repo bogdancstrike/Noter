@@ -10,7 +10,8 @@
  * vault's top folder is its root.
  */
 import { ancestors, isFolder, levelOf, MAX_PAGE_LEVEL, parentOf, placePage, subtree, type PagePlacement } from "./pagetree";
-import type { DocPage } from "./types";
+import type { DocPage, VaultNode } from "./types";
+import { NAME_ORDER } from "./vaultread";
 
 /* ------------------------------------------------------------------ *
  * Where "New" goes
@@ -192,6 +193,16 @@ export function vaultDropRefusal(paths: readonly string[], folder: string): stri
 export function vaultMovers(paths: readonly string[], folder: string): string[] {
   if (vaultDropRefusal(paths, folder)) return [];
   return vaultTops(paths).filter((path) => vaultParent(path) !== folder);
+}
+
+/**
+ * What something moved into a folder is listed in front of, among what
+ * the folder shows (null: at the end): folders first, then files, each by
+ * name, as the back end lists them (native/src/rpc/vault.rs).
+ */
+export function vaultLandsBefore<T extends Pick<VaultNode, "name" | "kind">>(siblings: readonly T[], mover: Pick<VaultNode, "name" | "kind">): T | null {
+  const folder = mover.kind === "folder";
+  return siblings.find((node) => (node.kind === "folder") === folder ? NAME_ORDER.compare(mover.name, node.name) < 0 : folder) ?? null;
 }
 
 /**

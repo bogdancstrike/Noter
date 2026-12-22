@@ -9,6 +9,7 @@ import {
   placeLabel,
   placePages,
   vaultDropRefusal,
+  vaultLandsBefore,
   vaultMovers,
   vaultPasteFolder,
   vaultTops,
@@ -131,5 +132,19 @@ describe("moving vault files and folders", () => {
     expect(vaultPasteFolder("/v/A", true)).toBe("/v/A");
     expect(vaultPasteFolder("/v/A/x.md", false)).toBe("/v/A");
     expect(vaultPasteFolder("/v/x.md", false)).toBe(root);
+  });
+});
+
+describe("where a moved file is listed", () => {
+  const at = (name: string, kind: "folder" | "note" | "markdown" = "markdown") => ({ name, kind });
+  const siblings = [at("Alpha", "folder"), at("Gamma", "folder"), at("b2.md"), at("b10.md")];
+
+  test("folders come first, then files, each by name with numbers by value", () => {
+    expect(vaultLandsBefore(siblings, at("beta", "folder"))?.name).toBe("Gamma");
+    expect(vaultLandsBefore(siblings, at("Zeta", "folder"))?.name).toBe("b2.md");
+    expect(vaultLandsBefore(siblings, at("a.md"))?.name).toBe("b2.md");
+    expect(vaultLandsBefore(siblings, at("b3.md"))?.name).toBe("b10.md");
+    expect(vaultLandsBefore(siblings, at("z.md"))).toBeNull();
+    expect(vaultLandsBefore([], at("z.md"))).toBeNull();
   });
 });

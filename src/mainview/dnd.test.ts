@@ -721,6 +721,30 @@ describe("pages in the explorer", () => {
     expect(currentPage().blocks.length).toBe(1);
   });
 
+  test("the dragged page is previewed where it lands, its directory lit, its own pages faded with it", async () => {
+    const [dir, kid, mover, sub, last] = [makePage("Dir"), makePage("Kid", undefined, 1), makePage("Mover"), makePage("Sub", undefined, 1), makePage("Last")];
+    await note(dir!, kid!, mover!, sub!, last!);
+    layOutTree();
+    grabPage(mover!.id);
+    const ghost = () => $("#sidebar .drop-ghost");
+    over(row(kid!.id), yIn(kid!.id, 0.9));
+    expect(ghost().textContent!.trim()).toBe("Mover1 inside");
+    const deep = parseFloat(ghost().style.left);
+    expect(row(dir!.id).classList.contains("drop-parent")).toBe(true);
+    expect(row(sub!.id).classList.contains("is-dragged")).toBe(true);
+    // At the top level: one step out, no directory lit.
+    over(row(last!.id), yIn(last!.id, 0.1));
+    expect(deep - parseFloat(ghost().style.left)).toBe(14);
+    expect(document.querySelector("#sidebar .drop-parent")).toBeNull();
+    // Where it can't go there is no preview.
+    over(row(sub!.id), yIn(sub!.id, 0.5));
+    expect(document.querySelector("#sidebar .drop-ghost")).toBeNull();
+    // Esc (dragend) leaves nothing behind.
+    over(row(last!.id), yIn(last!.id, 0.1));
+    document.dispatchEvent(new Event("dragend"));
+    expect(document.querySelector("#sidebar .drop-ghost, #sidebar .is-dragged")).toBeNull();
+  });
+
   test("leaving the sidebar takes the marker away", async () => {
     const [one, , three_] = await three();
     grabPage(three_!);
