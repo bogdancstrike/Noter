@@ -19,9 +19,9 @@ Windows, and where the installers are built.
    links; `native/src/rpc/jsfs.rs` turns what the system gives into that, and
    back only for programs and calls that need `\`.
 2. **`tauri build` makes the macOS and Windows installers, each on its own
-   system:** `Noter.app` and a `.dmg`, and an NSIS setup program. A GitHub
-   Actions workflow does it on every push, runs the tests there, installs the
-   result with its own script and drives the installed app.
+   system:** `Noter.app` and a `.dmg`, and an NSIS setup program. It is
+   done by hand: the GitHub Actions workflow that built and tested both was
+   removed on 2026-12-22, after its first runs.
 3. **Linux keeps its own `.deb` script.** Installed copies upgrade through it.
 4. **What a system does differently is in few places:** `desktop/src/host.rs`,
    `desktop/src/platform.rs`, and `cfg` blocks beside the Unix code they replace.
@@ -45,8 +45,8 @@ Windows' own calls take `/`. The cost is that a path shown in the app reads
 |---|---|---|
 | macOS | Supported | Not possible: Apple's SDK and signing tools are needed |
 | Windows | Supported | Possible (`cargo-xwin`, NSIS), which Tauri calls a last resort |
-| Tested where it runs | Yes | No |
-| Cost | CI minutes (free for a public repository) | None |
+| Can be tested where it is built | Yes | No |
+| Cost | A Mac and a Windows PC | None |
 
 ### The Windows installer
 
@@ -56,10 +56,11 @@ be added to `targets` when someone needs one.
 
 ## Consequences
 
-- Easier: a change is built and tried on three systems; the files shipped
+- Easier: one back end and one view for three systems; the files shipped
   beside the app are listed once (`scripts/app-files.ts`) for all of them.
 - Harder: new back-end code must not use Unix calls without a Windows
-  counterpart. CI fails when it does.
+  counterpart, and nothing checks it by itself: `cargo check --target
+  x86_64-pc-windows-msvc` in `native/` finds most of it from Linux.
 - The installers are **not signed** by a known publisher, so macOS and Windows
   warn when a downloaded one is opened. One built on the same machine is not
   affected.
@@ -71,5 +72,6 @@ be added to `targets` when someone needs one.
 ## To revisit
 
 1. Signing: an Apple Developer ID with notarisation, and a Windows certificate.
-2. Releases: attach the workflow's installers to a GitHub release per version.
+2. CI on macOS and Windows again, and installers attached to a GitHub release
+   per version.
 3. ARM64 Windows: `--target aarch64-pc-windows-msvc`.

@@ -165,8 +165,9 @@ the same time. See the header of `scripts/e2e.ts`.
 **macOS and Windows** run the scenarios that need no real keys or pointer:
 `bun scripts/e2e.ts --only "Desktop:" --binary <the installed noter-tauri>`
 (paths, saving, the watcher, links, the Trash, the clipboard, light and dark,
-PDF export). `.github/workflows/desktop.yml` does this on every push, with the
-Rust tests, after installing Noter with each system's own script.
+PDF export). Nothing runs this by itself: install Noter with the system's own
+script, then run it and the Rust tests (`cargo test --lib` in `native/`, `cargo
+test` in `desktop/`) on a Mac and a Windows PC after a change to system code.
 
 `--wayland` runs the app on a headless GNOME Shell of its own instead
 (`scripts/e2e-wayland.py`; needs `gnome-shell` and Python's `gi`), with the

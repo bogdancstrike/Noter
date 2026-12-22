@@ -198,11 +198,9 @@ for permission), Rust, Bun and uv.
 
 ### On macOS and Windows
 
-- **Ready-made installers.** Every push builds a `.dmg` (Intel and Apple
-  silicon) and a Windows setup program, and tests both: open a run of
-  [*macOS and Windows*](https://github.com/bogdancstrike/Noter/actions/workflows/desktop.yml)
-  and take them from its **Artifacts** (GitHub asks you to sign in). They
-  are **not signed** yet, so the system warns the first time:
+- **An installer for someone else.** The build-only commands above make a
+  `.dmg` or a setup program to hand on. They are **not signed** yet, so a
+  downloaded one is stopped by a warning the first time:
   [how to open them](packaging/README.md#unsigned-installers).
 - **`.noter.html` files** open in the browser on a double-click, because
   both systems go by the last ending; use *Open with › Noter*, or
@@ -1472,7 +1470,7 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/\\|^scripts/'` (should print nothing) |
 | The core for the tests | `bun scripts/build-native.ts` builds `native/noter_native.node` and `forcesim.wasm` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs `cargo test` in `native/` |
 | Build the `.deb` | `./install-linux.sh --build-only`, or `packaging/linux/build-deb.sh` (the Tauri app; [details](packaging/linux/README.md)) |
-| Build the `.dmg` or the Windows setup | `./install-mac.sh --build-only`, `install-windows.ps1 -BuildOnly`, each on its own system ([details](packaging/README.md)); CI does both on every push |
+| Build the `.dmg` or the Windows setup | `./install-mac.sh --build-only`, `install-windows.ps1 -BuildOnly`, each on its own system ([details](packaging/README.md)) |
 | The app binary | `desktop/` (its own cargo workspace): `cd desktop && cargo build --release` after `bun scripts/build-views.ts`; `cargo test` for its tests (the e2e bridge, the `noter` CLI against `test/fixtures/cli-golden.json`) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |

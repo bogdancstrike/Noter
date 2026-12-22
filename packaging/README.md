@@ -21,9 +21,8 @@ Each is built on its own system. The settings are
 the app reads beside itself (`examples/`, `tools/pdf`, `tools/mpp`) come from
 `scripts/app-files.ts`, as the `.deb`'s do.
 
-`.github/workflows/desktop.yml` does this on every push, runs the tests,
-installs and drives the result, and keeps both installers under the run's
-**Artifacts** (`Noter-macOS`, `Noter-Windows`).
+No CI builds them: run this on a Mac and on a Windows PC, and try the result
+there ([how](../docs/TESTING.md)), before handing an installer on.
 
 ## What is installed
 
