@@ -11,7 +11,7 @@ bun run dev          # the same, a debug build
 bun run build        # the .deb (packaging/linux/build-deb.sh); ./install.sh builds and installs it
 bun test             # the window's TypeScript tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
-cd native && cargo test              # the Rust core, incl. tests/rpc_replay.rs (every request's recorded answer)
+cd native && cargo test              # the Rust core, incl. tests/rpc_replay (what every request answers)
 cd desktop && cargo test             # the Tauri shell and the noter CLI (needs the view pages built)
 bun run e2e          # the real app under Xvfb (scripts/e2e.ts)
 bun run screenshots  # the README and docs pictures, from the real app
@@ -58,8 +58,9 @@ The document lives in the view and only crosses to the back end when something
 needs writing, so typing and dragging never wait on a round trip. The RPC
 contract is `AppRPC` in `src/shared/types.ts` — add a request there first, then
 answer it in `native/src/rpc/` (a handler and its `HANDLERS` entry in `mod.rs`)
-and call it through `rpc` from `src/mainview/state.ts`. A handler's recorded
-answer can be added to `native/tests/rpc_replay.rs`'s fixtures.
+and call it through `rpc` from `src/mainview/state.ts`. Give it a
+case in `native/tests/cases/` (its README says how; the test
+`every_request_is_replayed` fails until there is one).
 
 ### Module map
 

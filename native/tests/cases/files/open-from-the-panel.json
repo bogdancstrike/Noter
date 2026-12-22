@@ -1,0 +1,175 @@
+{
+  "about": "Opening with the desktop's panel: what it offers, one note, several, cancelled.",
+  "recorded": "rpcparity: #119 to #143, 4 calls",
+  "files": {
+    "docs/a.noter": { "note": "samples/alpha.json" },
+    "Noter/Beta.noter.html": { "note": "samples/beta.json" }
+  },
+  "steps": [
+    {
+      "open panel gives": ["<HOME>/Noter/Beta.noter.html"],
+      "call": "openFile",
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/Beta.noter.html",
+        "message": "Opened Beta.noter.html",
+        "doc": {
+          "version": 3,
+          "title": "Beta",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp8m3u",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp7189", "html": "world" }]
+            }
+          ]
+        }
+      },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "allowedFileTypes": "*.noter.html,*.NOTER.HTML,*.noter,*.NOTER,*.html,*.HTML,*.htm,*.HTM,*.noter.json,*.NOTER.JSON,*.json,*.JSON,*.md,*.MD,*.markdown,*.MARKDOWN,*.canvas,*.CANVAS,*.docx,*.DOCX,*.doc,*.DOC,*.rtf,*.RTF,*.pdf,*.PDF,*.csv,*.CSV,*.tsv,*.TSV,*.xlsx,*.XLSX,*.xlsm,*.XLSM,*.mpp,*.MPP,*.mpt,*.MPT,*.mpx,*.MPX,*.xer,*.XER,*.pmxml,*.PMXML,*.pp,*.PP,*.pod,*.POD,*.gan,*.GAN,*.planner,*.PLANNER,*.sdef,*.SDEF,*.fts,*.FTS,*.prx,*.PRX,*.ppx,*.PPX,*.cdpx,*.CDPX,*.cdpz,*.CDPZ,*.xml,*.XML",
+            "canChooseFiles": true,
+            "canChooseDirectory": false,
+            "allowsMultipleSelection": false
+          }
+        },
+        { "setTitle": "Noter  Beta.noter.html" }
+      ]
+    },
+    {
+      "open panel gives": [],
+      "call": "openFile",
+      "answer": { "cancelled": true, "path": null, "doc": null, "message": "" },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "allowedFileTypes": "*.noter.html,*.NOTER.HTML,*.noter,*.NOTER,*.html,*.HTML,*.htm,*.HTM,*.noter.json,*.NOTER.JSON,*.json,*.JSON,*.md,*.MD,*.markdown,*.MARKDOWN,*.canvas,*.CANVAS,*.docx,*.DOCX,*.doc,*.DOC,*.rtf,*.RTF,*.pdf,*.PDF,*.csv,*.CSV,*.tsv,*.TSV,*.xlsx,*.XLSX,*.xlsm,*.XLSM,*.mpp,*.MPP,*.mpt,*.MPT,*.mpx,*.MPX,*.xer,*.XER,*.pmxml,*.PMXML,*.pp,*.PP,*.pod,*.POD,*.gan,*.GAN,*.planner,*.PLANNER,*.sdef,*.SDEF,*.fts,*.FTS,*.prx,*.PRX,*.ppx,*.PPX,*.cdpx,*.CDPX,*.cdpz,*.CDPZ,*.xml,*.XML",
+            "canChooseFiles": true,
+            "canChooseDirectory": false,
+            "allowsMultipleSelection": false
+          }
+        }
+      ]
+    },
+    {
+      "open panel gives": ["<HOME>/docs/a.noter", "<HOME>/Noter/Beta.noter.html"],
+      "call": "openFiles",
+      "answer": {
+        "cancelled": false,
+        "opened": [
+          {
+            "path": "<HOME>/docs/a.noter",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtco4tvk",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtco3tbe", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "path": "<HOME>/Noter/Beta.noter.html",
+            "doc": {
+              "version": 3,
+              "title": "Beta",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8m3u",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp7189", "html": "world" }]
+                }
+              ]
+            }
+          }
+        ],
+        "message": "Opened 2 notes"
+      },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "allowedFileTypes": "*.noter.html,*.NOTER.HTML,*.noter,*.NOTER,*.html,*.HTML,*.htm,*.HTM,*.noter.json,*.NOTER.JSON,*.json,*.JSON,*.md,*.MD,*.markdown,*.MARKDOWN,*.canvas,*.CANVAS,*.docx,*.DOCX,*.doc,*.DOC,*.rtf,*.RTF,*.pdf,*.PDF,*.csv,*.CSV,*.tsv,*.TSV,*.xlsx,*.XLSX,*.xlsm,*.XLSM,*.mpp,*.MPP,*.mpt,*.MPT,*.mpx,*.MPX,*.xer,*.XER,*.pmxml,*.PMXML,*.pp,*.PP,*.pod,*.POD,*.gan,*.GAN,*.planner,*.PLANNER,*.sdef,*.SDEF,*.fts,*.FTS,*.prx,*.PRX,*.ppx,*.PPX,*.cdpx,*.CDPX,*.cdpz,*.CDPZ,*.xml,*.XML",
+            "canChooseFiles": true,
+            "canChooseDirectory": false,
+            "allowsMultipleSelection": true
+          }
+        },
+        { "setTitle": "Noter  Beta.noter.html" }
+      ]
+    },
+    {
+      "open panel gives": [],
+      "call": "openFiles",
+      "answer": { "cancelled": true, "opened": [], "message": "" },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "allowedFileTypes": "*.noter.html,*.NOTER.HTML,*.noter,*.NOTER,*.html,*.HTML,*.htm,*.HTM,*.noter.json,*.NOTER.JSON,*.json,*.JSON,*.md,*.MD,*.markdown,*.MARKDOWN,*.canvas,*.CANVAS,*.docx,*.DOCX,*.doc,*.DOC,*.rtf,*.RTF,*.pdf,*.PDF,*.csv,*.CSV,*.tsv,*.TSV,*.xlsx,*.XLSX,*.xlsm,*.XLSM,*.mpp,*.MPP,*.mpt,*.MPT,*.mpx,*.MPX,*.xer,*.XER,*.pmxml,*.PMXML,*.pp,*.PP,*.pod,*.POD,*.gan,*.GAN,*.planner,*.PLANNER,*.sdef,*.SDEF,*.fts,*.FTS,*.prx,*.PRX,*.ppx,*.PPX,*.cdpx,*.CDPX,*.cdpz,*.CDPZ,*.xml,*.XML",
+            "canChooseFiles": true,
+            "canChooseDirectory": false,
+            "allowsMultipleSelection": true
+          }
+        }
+      ]
+    }
+  ]
+}

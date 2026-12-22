@@ -1,0 +1,312 @@
+{
+  "about": "Workspace files: the same record where the person chose, without the drafts; and why one does not open.",
+  "recorded": "rpcparity.wp2: #97 to #143, 16 calls",
+  "files": { "Noter/templates/notes.txt": "not a template", "Noter/alpha.noter.html": "The note Alpha" },
+  "steps": [
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "<HOME>/work spaces",
+        "filename": "  My wörk.noter-workspace  ",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "path": "<HOME>/work spaces/My wörk.noter-workspace",
+        "message": "Saved the workspace My wörk.noter-workspace"
+      },
+      "writes": {
+        "work spaces": { "folder": true },
+        "work spaces/My wörk.noter-workspace": [
+          "{",
+          "  \"version\": 1,",
+          "  \"active\": 1,",
+          "  \"tabs\": [",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/alpha.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": \"p1\"",
+          "    },",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/gone.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    }",
+          "  ],",
+          "  \"savedAt\": \"<now>\"",
+          "}"
+        ]
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "<HOME>/work spaces",
+        "filename": "plain.JSON",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "path": "<HOME>/work spaces/plain.noter-workspace",
+        "message": "Saved the workspace plain.noter-workspace"
+      },
+      "writes": {
+        "work spaces/plain.noter-workspace": [
+          "{",
+          "  \"version\": 1,",
+          "  \"active\": 1,",
+          "  \"tabs\": [",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/alpha.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": \"p1\"",
+          "    },",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/gone.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    }",
+          "  ],",
+          "  \"savedAt\": \"<now>\"",
+          "}"
+        ]
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "<HOME>/work spaces",
+        "filename": "../escape",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "path": "<HOME>/work spaces/escape.noter-workspace",
+        "message": "Saved the workspace escape.noter-workspace"
+      },
+      "writes": {
+        "work spaces/escape.noter-workspace": [
+          "{",
+          "  \"version\": 1,",
+          "  \"active\": 1,",
+          "  \"tabs\": [",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/alpha.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": \"p1\"",
+          "    },",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/gone.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    }",
+          "  ],",
+          "  \"savedAt\": \"<now>\"",
+          "}"
+        ]
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "",
+        "filename": "x",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": false,
+        "path": null,
+        "message": "Could not save the workspace: No folder to save in."
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "<HOME>/work spaces",
+        "filename": "  ",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": false,
+        "path": null,
+        "message": "Could not save the workspace: A workspace needs a name."
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "<HOME>/work spaces",
+        "filename": ".noter-workspace",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": false,
+        "path": null,
+        "message": "Could not save the workspace: A workspace needs a name."
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": {
+        "directory": "/proc/no-such",
+        "filename": "x",
+        "session": {
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": "later", "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": {
+        "ok": false,
+        "path": null,
+        "message": "Could not save the workspace: ENOENT: no such file or directory, mkdir '/proc/no-such'"
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/work spaces/My wörk.noter-workspace" },
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 0,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": "p1" }
+          ],
+          "savedAt": "<now>"
+        },
+        "missing": ["<HOME>/Noter/gone.noter.html"],
+        "message": ""
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/work spaces/escape.noter-workspace" },
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 0,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": "p1" }
+          ],
+          "savedAt": "<now>"
+        },
+        "missing": ["<HOME>/Noter/gone.noter.html"],
+        "message": ""
+      }
+    },
+    {
+      "files": {
+        "number.noter-workspace": "42",
+        "object.noter-workspace": "{}",
+        "word.noter-workspace": "nope",
+        "page.noter-workspace": "<html></html>",
+        "empty.noter-workspace": ""
+      },
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/missing.noter-workspace" },
+      "answer": {
+        "session": null,
+        "missing": [],
+        "message": "Could not read missing.noter-workspace: ENOENT: no such file or directory, open '<HOME>/missing.noter-workspace'"
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/empty.noter-workspace" },
+      "answer": {
+        "session": null,
+        "missing": [],
+        "message": "Could not read empty.noter-workspace: JSON Parse error: Unexpected EOF"
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/page.noter-workspace" },
+      "answer": {
+        "session": null,
+        "missing": [],
+        "message": "Could not read page.noter-workspace: JSON Parse error: Unrecognized token '<'"
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/word.noter-workspace" },
+      "answer": {
+        "session": null,
+        "missing": [],
+        "message": "Could not read word.noter-workspace: JSON Parse error: Unexpected identifier \"nope\""
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/object.noter-workspace" },
+      "answer": {
+        "session": { "version": 1, "active": 0, "tabs": [], "savedAt": "" },
+        "missing": [],
+        "message": ""
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/number.noter-workspace" },
+      "answer": {
+        "session": { "version": 1, "active": 0, "tabs": [], "savedAt": "" },
+        "missing": [],
+        "message": ""
+      }
+    },
+    {
+      "call": "openWorkspace",
+      "with": { "path": "<HOME>/Noter" },
+      "answer": {
+        "session": null,
+        "missing": [],
+        "message": "Could not read Noter: EISDIR: illegal operation on a directory, read"
+      }
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "about": "The title bar's buttons and the edge grips: a maximised window is not resized, and none gets smaller than 640 × 420.",
+  "recorded": "rpcparity.wp5: #51 to #87, 13 calls",
+  "files": {
+    "elsewhere": { "folder": true },
+    "Noter/Welcome.md": "# Welcome",
+    "Noter/Gone": { "folder": true },
+    "Noter/Old.notes": { "folder": true },
+    "Noter/v1.2": { "folder": true },
+    "Noter/Projects": { "folder": true }
+  },
+  "steps": [
+    {
+      "call": "windowControl",
+      "with": { "action": "minimize" },
+      "answer": { "maximized": false },
+      "host": [{ "minimize": null }]
+    },
+    {
+      "call": "windowControl",
+      "with": { "action": "toggleMaximize" },
+      "answer": { "maximized": true },
+      "host": [{ "maximize": null }]
+    },
+    {
+      "call": "windowResizeStart",
+      "answer": { "x": 10, "y": 20, "width": 1200, "height": 800, "maximized": true }
+    },
+    {
+      "call": "windowSetFrame",
+      "with": { "x": 0, "y": 0, "width": 900, "height": 700 },
+      "answer": { "ok": false }
+    },
+    {
+      "call": "windowControl",
+      "with": { "action": "minimize" },
+      "answer": { "maximized": true },
+      "host": [{ "minimize": null }]
+    },
+    {
+      "call": "windowControl",
+      "with": { "action": "toggleMaximize" },
+      "answer": { "maximized": false },
+      "host": [{ "unmaximize": null }]
+    },
+    {
+      "call": "windowControl",
+      "with": { "action": "close" },
+      "answer": { "maximized": false },
+      "host": [{ "close": null }]
+    },
+    {
+      "call": "windowControl",
+      "with": { "action": "something else" },
+      "answer": { "maximized": false },
+      "host": [{ "close": null }]
+    },
+    {
+      "call": "windowResizeStart",
+      "answer": { "x": 10, "y": 20, "width": 1200, "height": 800, "maximized": false }
+    },
+    {
+      "call": "windowSetFrame",
+      "with": { "x": 10.4, "y": 20.6, "width": 50, "height": 60 },
+      "answer": { "ok": true },
+      "host": [{ "setFrame": [10, 21, 640, 420] }]
+    },
+    {
+      "call": "windowResizeStart",
+      "answer": { "x": 10, "y": 21, "width": 640, "height": 420, "maximized": false }
+    },
+    {
+      "call": "windowSetFrame",
+      "with": { "x": -5.5, "y": 2.5, "width": 1333.5, "height": 777.49 },
+      "answer": { "ok": true },
+      "host": [{ "setFrame": [-5, 3, 1334, 777] }]
+    },
+    {
+      "call": "windowResizeStart",
+      "answer": { "x": -5, "y": 3, "width": 1334, "height": 777, "maximized": false }
+    }
+  ]
+}

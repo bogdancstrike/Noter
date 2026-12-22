@@ -1,0 +1,17 @@
+{
+  "about": "What a second start of Noter asked to open: files that are there, each once; the queue is emptied.",
+  "recorded": "rpcparity: #155, #158",
+  "files": {
+    "docs/9.xml": "<x/>",
+    "docs/a.noter": "The note Alpha",
+    "Noter/open.queue": ["<HOME>/docs/a.noter", "", "<HOME>/missing.noter.html", "<HOME>/docs", ""]
+  },
+  "steps": [
+    {
+      "call": "takeOpenRequests",
+      "answer": { "paths": ["<HOME>/docs/a.noter"] },
+      "writes": { "Noter/open.queue": "" }
+    },
+    { "call": "takeOpenRequests", "answer": { "paths": [] } }
+  ]
+}

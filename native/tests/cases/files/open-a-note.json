@@ -1,0 +1,191 @@
+{
+  "about": "Opening one note by its path, and every reason one does not open.",
+  "recorded": "rpcparity: #88 to #115, 9 calls",
+  "files": {
+    "docs/readme.txt": "",
+    "docs/page.html": "<!doctype html><p>Just a page</p>",
+    "docs/nopages.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{\"title\":\"x\"}</script></body></html>",
+    "docs/bad.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{ not json</script></body></html>",
+    "docs/a.noter": { "note": "samples/alpha.json" },
+    "Noter/plan.noter.html": { "note": "samples/plan.json" },
+    "Noter/Beta.noter.html": { "note": "samples/beta.json" },
+    "Noter/alpha.noter.html": { "note": "samples/alpha.json" }
+  },
+  "steps": [
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/Noter/alpha.noter.html" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/alpha.noter.html",
+        "message": "Opened alpha.noter.html",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtco4tvk",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtco3tbe", "html": "hello" }]
+            }
+          ]
+        }
+      },
+      "host": [{ "setTitle": "Noter  alpha.noter.html" }]
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/a.noter" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/docs/a.noter",
+        "message": "Opened a.noter",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtco4tvk",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtco3tbe", "html": "hello" }]
+            }
+          ]
+        }
+      },
+      "host": [{ "setTitle": "Noter  a.noter" }]
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/../Noter/Beta.noter.html" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/Beta.noter.html",
+        "message": "Opened Beta.noter.html",
+        "doc": {
+          "version": 3,
+          "title": "Beta",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp8m3u",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp7189", "html": "world" }]
+            }
+          ]
+        }
+      },
+      "host": [{ "setTitle": "Noter  Beta.noter.html" }]
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/Noter/plan.noter.html" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/plan.noter.html",
+        "message": "Opened plan.noter.html",
+        "docText": "<4084 characters, crc32 69801142: \n{\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"ma…>"
+      },
+      "host": [{ "setTitle": "Noter  plan.noter.html" }]
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/page.html" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "doc": null,
+        "message": "page.html does not carry a Noter document."
+      }
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/bad.noter.html" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "doc": null,
+        "message": "bad.noter.html does not carry a Noter document."
+      }
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/nopages.noter.html" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "doc": null,
+        "message": "nopages.noter.html does not carry a Noter document."
+      }
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/missing.noter.html" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "doc": null,
+        "message": "ENOENT: no such file or directory, open '<HOME>/docs/missing.noter.html'"
+      }
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/readme.txt" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "doc": null,
+        "message": "readme.txt does not carry a Noter document."
+      }
+    }
+  ]
+}

@@ -1,0 +1,1215 @@
+{
+  "about": "Unsaved changes: written under a safe name, listed oldest first with files that are no drafts left out, removed.",
+  "recorded": "rpcparity.wp2: #2 to #41, 14 calls",
+  "files": {
+    "Noter/drafts/readme.txt": "not a draft",
+    "Noter/drafts/surrogate.json": "{\"key\":\"surrogate\",\"savedAt\":\"2026-12-16T09:30:00.000Z\",\"doc\":{\"version\":3,\"title\":\"Half \\ud800 pair\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp4z44\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp3x38\",\"html\":\"hello\"}]}]}}",
+    "Noter/drafts/array.json": { "json": [1, 2] },
+    "Noter/drafts/null.json": "null",
+    "Noter/drafts/broken.json": "{ not json",
+    "Noter/drafts/strdoc.json": { "json": { "key": "strdoc", "doc": "text" } },
+    "Noter/drafts/nodoc.json": { "json": { "key": "nodoc", "doc": null } },
+    "Noter/drafts/nokey.json": {
+      "json": {
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp4z44",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+            }
+          ]
+        }
+      }
+    },
+    "Noter/drafts/plan.json": {
+      "json": {
+        "key": "plan",
+        "path": null,
+        "format": "noter",
+        "savedAt": "2026-12-16T11:00:00.000Z",
+        "doc": {
+          "version": 3,
+          "title": "New project",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtctmiy4",
+              "title": "New project",
+              "showTitle": false,
+              "role": "content",
+              "orientation": "landscape",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [
+                {
+                  "kind": "project",
+                  "id": "pjtmtctlmep",
+                  "caption": "",
+                  "project": {
+                    "name": "New project",
+                    "scheduler": "time",
+                    "calendars": [],
+                    "start": "2026-12-21",
+                    "statusDate": null,
+                    "calendar": {
+                      "name": "Standard",
+                      "workDays": [false, true, true, true, true, true, false],
+                      "holidays": [],
+                      "hoursPerDay": 8
+                    },
+                    "tasks": [
+                      {
+                        "id": "tktmtcsb4ka",
+                        "uid": 1,
+                        "name": "Plan",
+                        "level": 1,
+                        "mode": "auto",
+                        "start": "2026-12-21",
+                        "finish": "2026-12-30",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 8,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [],
+                        "assignments": [],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcscgyi",
+                        "uid": 2,
+                        "name": "Agree the scope",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2026-12-21",
+                        "finish": "2026-12-23",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 3,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [],
+                        "assignments": [{ "resourceId": "rstmtcs9y8r", "units": 1 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcsdhor",
+                        "uid": 3,
+                        "name": "Design",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2026-12-24",
+                        "finish": "2026-12-30",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 5,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [{ "taskId": "tktmtcscgyi", "type": "FS", "lag": 0 }],
+                        "assignments": [{ "resourceId": "rstmtcsajrq", "units": 1 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcse79x",
+                        "uid": 4,
+                        "name": "Build",
+                        "level": 1,
+                        "mode": "auto",
+                        "start": "2026-12-31",
+                        "finish": "2027-01-13",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 10,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [],
+                        "assignments": [],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcsfcxa",
+                        "uid": 5,
+                        "name": "Do the work",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2026-12-31",
+                        "finish": "2027-01-13",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 10,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [{ "taskId": "tktmtcsdhor", "type": "FS", "lag": 0 }],
+                        "assignments": [{ "resourceId": "rstmtcsajrq", "units": 1 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcsg376",
+                        "uid": 6,
+                        "name": "Review",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2027-01-07",
+                        "finish": "2027-01-11",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 3,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [{ "taskId": "tktmtcsfcxa", "type": "SS", "lag": 5 }],
+                        "assignments": [{ "resourceId": "rstmtcs9y8r", "units": 0.5 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcshq4d",
+                        "uid": 7,
+                        "name": "Done",
+                        "level": 1,
+                        "mode": "auto",
+                        "start": "2027-01-13",
+                        "finish": "2027-01-13",
+                        "startOffset": 1,
+                        "finishOffset": 1,
+                        "duration": 0,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": true,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [
+                          { "taskId": "tktmtcsfcxa", "type": "FS", "lag": 0 },
+                          { "taskId": "tktmtcsg376", "type": "FF", "lag": 0 }
+                        ],
+                        "assignments": [],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      }
+                    ],
+                    "resources": [
+                      {
+                        "id": "rstmtcs9y8r",
+                        "uid": 1,
+                        "name": "Ana",
+                        "type": "work",
+                        "initials": "A",
+                        "group": "",
+                        "maxUnits": 1
+                      },
+                      {
+                        "id": "rstmtcsajrq",
+                        "uid": 2,
+                        "name": "Dan",
+                        "type": "work",
+                        "initials": "D",
+                        "group": "",
+                        "maxUnits": 1
+                      }
+                    ],
+                    "view": {
+                      "scale": "week",
+                      "columns": ["wbs", "name", "duration", "start", "finish"],
+                      "critical": false,
+                      "links": true,
+                      "baseline": false,
+                      "collapsed": []
+                    },
+                    "properties": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Noter/drafts/nosaved.json": {
+      "json": {
+        "key": "nosaved",
+        "path": 5,
+        "format": "odd",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp4z44",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+            }
+          ]
+        }
+      }
+    },
+    "Noter/drafts/earlier.json": {
+      "json": {
+        "key": "earlier",
+        "path": null,
+        "format": "mspdi",
+        "savedAt": "2026-12-16T09:00:00.000Z",
+        "doc": {
+          "version": 3,
+          "title": "Bêta ✓",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp8a8l",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+            }
+          ]
+        }
+      }
+    },
+    "Noter/drafts/later.json": {
+      "json": {
+        "key": "later",
+        "path": "<HOME>/Noter/alpha.noter.html",
+        "format": "noter",
+        "savedAt": "2026-12-16T10:00:00.000Z",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp4z44",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "call": "listDrafts",
+      "answer": {
+        "drafts": [
+          {
+            "fileText": "{\"key\":\"surrogate\",\"savedAt\":\"2026-12-16T09:30:00.000Z\",\"doc\":{\"version\":3,\"title\":\"Half \\ud800 pair\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp4z44\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp3x38\",\"html\":\"hello\"}]}]}}"
+          },
+          {
+            "key": "nosaved",
+            "path": null,
+            "format": "noter",
+            "savedAt": "",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "earlier",
+            "path": null,
+            "format": "mspdi",
+            "savedAt": "2026-12-16T09:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Bêta ✓",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8a8l",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "later",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "format": "noter",
+            "savedAt": "2026-12-16T10:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "plan",
+            "path": null,
+            "format": "noter",
+            "savedAt": "2026-12-16T11:00:00.000Z",
+            "docText": "<4082 characters, crc32 36d0e60a: {\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"mar…>"
+          }
+        ]
+      }
+    },
+    {
+      "call": "saveDraft",
+      "with": {
+        "key": "draft-1 ✓/../x",
+        "path": "<HOME>/Noter/alpha.noter.html",
+        "format": "noter",
+        "doc": {
+          "version": 3,
+          "title": "Bêta ✓",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp8a8l",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+            }
+          ]
+        }
+      },
+      "answer": { "ok": true },
+      "writes": {
+        "Noter/drafts/draft-1x.json": "{\"key\":\"draft-1 ✓/../x\",\"path\":\"<HOME>/Noter/alpha.noter.html\",\"format\":\"noter\",\"doc\":{\"version\":3,\"title\":\"Bêta ✓\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp8a8l\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp707e\",\"html\":\"wörld\"}]}]},\"savedAt\":\"<now>\"}"
+      }
+    },
+    {
+      "call": "saveDraft",
+      "with": {
+        "key": "draft-1 ✓/../x",
+        "path": "<HOME>/Noter/alpha.noter.html",
+        "format": "noter",
+        "doc": {
+          "version": 3,
+          "title": "Bêta ✓",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp8a8l",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+            }
+          ]
+        },
+        "extra": { "n": 1e+21, "small": 1.5e-7, "neg": -0.25, "big": 123456789012 },
+        "savedAt": "ignored"
+      },
+      "answer": { "ok": true },
+      "writes": {
+        "Noter/drafts/draft-1x.json": "{\"key\":\"draft-1 ✓/../x\",\"path\":\"<HOME>/Noter/alpha.noter.html\",\"format\":\"noter\",\"doc\":{\"version\":3,\"title\":\"Bêta ✓\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp8a8l\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp707e\",\"html\":\"wörld\"}]}]},\"extra\":{\"n\":1e+21,\"small\":1.5e-7,\"neg\":-0.25,\"big\":123456789012},\"savedAt\":\"<now>\"}"
+      }
+    },
+    {
+      "call": "listDrafts",
+      "answer": {
+        "drafts": [
+          {
+            "fileText": "{\"key\":\"surrogate\",\"savedAt\":\"2026-12-16T09:30:00.000Z\",\"doc\":{\"version\":3,\"title\":\"Half \\ud800 pair\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp4z44\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp3x38\",\"html\":\"hello\"}]}]}}"
+          },
+          {
+            "key": "nosaved",
+            "path": null,
+            "format": "noter",
+            "savedAt": "",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "earlier",
+            "path": null,
+            "format": "mspdi",
+            "savedAt": "2026-12-16T09:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Bêta ✓",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8a8l",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "later",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "format": "noter",
+            "savedAt": "2026-12-16T10:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "plan",
+            "path": null,
+            "format": "noter",
+            "savedAt": "2026-12-16T11:00:00.000Z",
+            "docText": "<4082 characters, crc32 36d0e60a: {\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"mar…>"
+          },
+          {
+            "key": "draft-1 ✓/../x",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "format": "noter",
+            "savedAt": "<now>",
+            "doc": {
+              "version": 3,
+              "title": "Bêta ✓",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8a8l",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "saveDraft",
+      "with": {
+        "key": "big",
+        "path": null,
+        "format": "noter",
+        "doc": {
+          "version": 3,
+          "title": "Big",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcuq1wn",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [
+                { "kind": "paragraph", "id": "ptmtcup6ar", "html": { "repeat": "x", "times": 4194304 } }
+              ]
+            }
+          ]
+        }
+      },
+      "answer": { "ok": true },
+      "writes": {
+        "Noter/drafts/big.json": "<4194879 characters, crc32 f721caca: {\"key\":\"big\",\"path\":null,\"format\":\"noter\",\"doc\":{\"version\":3…>"
+      }
+    },
+    {
+      "call": "listDrafts",
+      "answer": {
+        "drafts": [
+          {
+            "fileText": "{\"key\":\"surrogate\",\"savedAt\":\"2026-12-16T09:30:00.000Z\",\"doc\":{\"version\":3,\"title\":\"Half \\ud800 pair\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp4z44\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp3x38\",\"html\":\"hello\"}]}]}}"
+          },
+          {
+            "key": "nosaved",
+            "path": null,
+            "format": "noter",
+            "savedAt": "",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "earlier",
+            "path": null,
+            "format": "mspdi",
+            "savedAt": "2026-12-16T09:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Bêta ✓",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8a8l",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "later",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "format": "noter",
+            "savedAt": "2026-12-16T10:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "plan",
+            "path": null,
+            "format": "noter",
+            "savedAt": "2026-12-16T11:00:00.000Z",
+            "docText": "<4082 characters, crc32 36d0e60a: {\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"mar…>"
+          },
+          {
+            "key": "draft-1 ✓/../x",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "format": "noter",
+            "savedAt": "<now>",
+            "doc": {
+              "version": 3,
+              "title": "Bêta ✓",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8a8l",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "big",
+            "path": null,
+            "format": "noter",
+            "savedAt": "<now>",
+            "doc": {
+              "version": 3,
+              "title": "Big",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcuq1wn",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [
+                    {
+                      "kind": "paragraph",
+                      "id": "ptmtcup6ar",
+                      "html": "<4194304 characters, crc32 c79c659a: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…>"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "discardDraft",
+      "with": { "key": "big" },
+      "answer": { "ok": true },
+      "removes": ["Noter/drafts/big.json"]
+    },
+    {
+      "call": "saveDraft",
+      "with": {
+        "key": "!!!",
+        "path": null,
+        "format": "noter",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp4z44",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+            }
+          ]
+        }
+      },
+      "answer": { "ok": false }
+    },
+    {
+      "call": "saveDraft",
+      "with": {
+        "key": 5,
+        "path": null,
+        "format": "noter",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp4z44",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+            }
+          ]
+        }
+      },
+      "answer": { "ok": false }
+    },
+    {
+      "call": "discardDraft",
+      "with": { "key": "draft-1x" },
+      "answer": { "ok": true },
+      "removes": ["Noter/drafts/draft-1x.json"]
+    },
+    { "call": "discardDraft", "with": { "key": "draft-1x" }, "answer": { "ok": true } },
+    { "call": "discardDraft", "with": { "key": "" }, "answer": { "ok": false } },
+    { "call": "discardDraft", "with": { "key": "../preferences" }, "answer": { "ok": true } },
+    {
+      "call": "listDrafts",
+      "answer": {
+        "drafts": [
+          {
+            "fileText": "{\"key\":\"surrogate\",\"savedAt\":\"2026-12-16T09:30:00.000Z\",\"doc\":{\"version\":3,\"title\":\"Half \\ud800 pair\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp4z44\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp3x38\",\"html\":\"hello\"}]}]}}"
+          },
+          {
+            "key": "nosaved",
+            "path": null,
+            "format": "noter",
+            "savedAt": "",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "earlier",
+            "path": null,
+            "format": "mspdi",
+            "savedAt": "2026-12-16T09:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Bêta ✓",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8a8l",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "later",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "format": "noter",
+            "savedAt": "2026-12-16T10:00:00.000Z",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp4z44",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "key": "plan",
+            "path": null,
+            "format": "noter",
+            "savedAt": "2026-12-16T11:00:00.000Z",
+            "docText": "<4082 characters, crc32 36d0e60a: {\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"mar…>"
+          }
+        ]
+      }
+    }
+  ]
+}

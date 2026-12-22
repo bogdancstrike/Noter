@@ -1,0 +1,119 @@
+{
+  "about": "The plugins folder: each folder's plugin.js or plugin.mjs, sorted, one that is too big or a folder says why; the folder is made when it is not there.",
+  "recorded": "rpcparity.wp2: #208 to #220, 4 calls",
+  "files": {
+    "Noter/plugins/locked/plugin.js": "// unreadable",
+    "Noter/plugins/big/plugin.js": { "repeat": "x", "times": 2097852 },
+    "Noter/plugins/bytes/plugin.js": { "base64": "Ly8g//5B4oI=" },
+    "Noter/plugins/dirjs/plugin.js/x": "plugin.js is a folder",
+    "Noter/plugins/notafolder": "a file",
+    "Noter/plugins/empty/readme.md": "no entry",
+    "Noter/plugins/.hidden/plugin.js": "// hidden",
+    "Noter/plugins/Ärger/plugin.js": "// after ASCII",
+    "Noter/plugins/Zed/plugin.js": "// capital first",
+    "Noter/plugins/both/plugin.mjs": "// mjs loses",
+    "Noter/plugins/both/plugin.js": "// js wins",
+    "Noter/plugins/beta/plugin.mjs": "export default { name: 'beta' };",
+    "Noter/plugins/alpha/plugin.js": "export default { name: 'alpha' };"
+  },
+  "steps": [
+    {
+      "files": { "Noter/plugins/locked/plugin.js": { "text": "// unreadable", "mode": "0" } },
+      "call": "listPlugins",
+      "answer": {
+        "folder": "<HOME>/Noter/plugins",
+        "plugins": [
+          { "id": "Zed", "path": "<HOME>/Noter/plugins/Zed/plugin.js", "source": "// capital first" },
+          {
+            "id": "alpha",
+            "path": "<HOME>/Noter/plugins/alpha/plugin.js",
+            "source": "export default { name: 'alpha' };"
+          },
+          {
+            "id": "beta",
+            "path": "<HOME>/Noter/plugins/beta/plugin.mjs",
+            "source": "export default { name: 'beta' };"
+          },
+          {
+            "id": "big",
+            "path": "<HOME>/Noter/plugins/big/plugin.js",
+            "error": "plugin.js is 2049 KB; the limit is 2048 KB"
+          },
+          { "id": "both", "path": "<HOME>/Noter/plugins/both/plugin.js", "source": "// js wins" },
+          { "id": "bytes", "path": "<HOME>/Noter/plugins/bytes/plugin.js", "source": "// ��A�" },
+          {
+            "id": "dirjs",
+            "path": "<HOME>/Noter/plugins/dirjs/plugin.js",
+            "error": "EISDIR: illegal operation on a directory, read"
+          },
+          {
+            "id": "locked",
+            "path": "<HOME>/Noter/plugins/locked/plugin.js",
+            "error": "EACCES: permission denied, open '<HOME>/Noter/plugins/locked/plugin.js'"
+          },
+          { "id": "Ärger", "path": "<HOME>/Noter/plugins/Ärger/plugin.js", "source": "// after ASCII" }
+        ]
+      }
+    },
+    {
+      "files": { "Noter/plugins/locked/plugin.js": { "text": "// unreadable", "mode": "600" } },
+      "call": "listPlugins",
+      "answer": {
+        "folder": "<HOME>/Noter/plugins",
+        "plugins": [
+          { "id": "Zed", "path": "<HOME>/Noter/plugins/Zed/plugin.js", "source": "// capital first" },
+          {
+            "id": "alpha",
+            "path": "<HOME>/Noter/plugins/alpha/plugin.js",
+            "source": "export default { name: 'alpha' };"
+          },
+          {
+            "id": "beta",
+            "path": "<HOME>/Noter/plugins/beta/plugin.mjs",
+            "source": "export default { name: 'beta' };"
+          },
+          {
+            "id": "big",
+            "path": "<HOME>/Noter/plugins/big/plugin.js",
+            "error": "plugin.js is 2049 KB; the limit is 2048 KB"
+          },
+          { "id": "both", "path": "<HOME>/Noter/plugins/both/plugin.js", "source": "// js wins" },
+          { "id": "bytes", "path": "<HOME>/Noter/plugins/bytes/plugin.js", "source": "// ��A�" },
+          {
+            "id": "dirjs",
+            "path": "<HOME>/Noter/plugins/dirjs/plugin.js",
+            "error": "EISDIR: illegal operation on a directory, read"
+          },
+          { "id": "locked", "path": "<HOME>/Noter/plugins/locked/plugin.js", "source": "// unreadable" },
+          { "id": "Ärger", "path": "<HOME>/Noter/plugins/Ärger/plugin.js", "source": "// after ASCII" }
+        ]
+      }
+    },
+    {
+      "files": {
+        "plugins-aside/locked/plugin.js": { "text": "// unreadable", "mode": "600" },
+        "plugins-aside/big/plugin.js": { "repeat": "x", "times": 2097852 },
+        "plugins-aside/bytes/plugin.js": { "base64": "Ly8g//5B4oI=" },
+        "plugins-aside/dirjs/plugin.js/x": "plugin.js is a folder",
+        "plugins-aside/notafolder": "a file",
+        "plugins-aside/empty/readme.md": "no entry",
+        "plugins-aside/.hidden/plugin.js": "// hidden",
+        "plugins-aside/Ärger/plugin.js": "// after ASCII",
+        "plugins-aside/Zed/plugin.js": "// capital first",
+        "plugins-aside/both/plugin.mjs": "// mjs loses",
+        "plugins-aside/both/plugin.js": "// js wins",
+        "plugins-aside/beta/plugin.mjs": "export default { name: 'beta' };",
+        "plugins-aside/alpha/plugin.js": "export default { name: 'alpha' };"
+      },
+      "remove": ["Noter/plugins"],
+      "call": "listPlugins",
+      "answer": { "folder": "<HOME>/Noter/plugins", "plugins": [] },
+      "writes": { "Noter/plugins": { "folder": true } }
+    },
+    {
+      "files": { "Noter/plugins": "a file" },
+      "call": "listPlugins",
+      "answer": { "folder": "<HOME>/Noter/plugins", "plugins": [] }
+    }
+  ]
+}

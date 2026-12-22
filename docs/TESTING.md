@@ -6,7 +6,7 @@ code and runs its tests. The test set, one command each:
 | What | Command | Where |
 | --- | --- | --- |
 | The window's TypeScript: unit and DOM tests, against the Rust core in process | `bun test` | `src/**/*.test.ts`, `scripts/*.test.ts`, `test/` |
-| The Rust core, and every request's recorded answer | `cd native && cargo test` | `native/src/**`, `native/tests/rpc_replay.rs` |
+| The Rust core, and what every request answers | `cd native && cargo test` | `native/src/**`, `native/tests/rpc_replay/`, `native/tests/cases/` |
 | The Tauri shell and the `noter` CLI | `cd desktop && cargo test` | `desktop/src/**`, `desktop/tests/cli_golden.rs` |
 | Coverage over all of `src/` | `bun run coverage` | `scripts/coverage.ts`, report in `coverage/` |
 | End-to-end, in the real app | `bun run e2e` | `src/e2e/`, `scripts/e2e.ts`, `scripts/e2e-driver.ts`, `scripts/e2einput.ts`, `desktop/src/e2e.rs` |
@@ -72,14 +72,25 @@ records what was asked of the window (title, frame, zoom…).
 ### The Rust tests
 
 `cd native && cargo test` (or `bun scripts/build-native.ts --test`) runs
-the core's unit tests and `native/tests/rpc_replay.rs`: recorded sessions
-(`native/tests/fixtures/rpc/*.json.gz`) of every request go through
-`Backend::dispatch` on a fresh home, and each answer, each call to the host
-and every file written or removed must be the recorded one. When an answer
-changes on purpose, `NOTER_RPC_BLESS=1 cargo test --test rpc_replay`
-re-records it (review the diff). These sessions were recorded by the
-parity tests that held each Rust handler to the TypeScript back end it
-replaced, before that back end was deleted.
+the core's unit tests and `native/tests/rpc_replay/`, which sends every
+request through `Backend::dispatch` on a fresh home: each answer, each call
+to the host and every file written or removed must be the stated one.
+
+- **Cases**, `native/tests/cases/<group>/<name>.json`: one readable
+  scenario each. A new request gets one: write the starting files and the
+  calls, run `NOTER_RPC_BLESS=1 cargo test --test rpc_replay -- <group>/<name>`
+  to fill in the rest, and review it. The format is in
+  [native/tests/cases/README.md](../native/tests/cases/README.md).
+- **Recorded sessions**, `native/tests/fixtures/rpc/*.json.gz`: importing
+  and exporting other formats, and search and Replace, as the parity tests
+  recorded them against the TypeScript back end this one replaced, before
+  that was deleted. Blessing one prints what changed.
+
+`cargo test --test rpc_replay -- vault/` runs the tests with that text in
+their name. A case or recorded call that needs a program this machine lacks
+(java, uv, weasyprint) is reported as ignored, with its reason;
+`NOTER_RPC_NO_SKIPS=1` makes that a failure. What `preferences.json` holds
+is compared in the settings cases only.
 
 `cd desktop && cargo test` (after `bun scripts/build-views.ts`, which
 Tauri's build needs) runs the shell's tests and `desktop/tests/cli_golden.rs`:

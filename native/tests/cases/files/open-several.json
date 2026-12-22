@@ -1,0 +1,123 @@
+{
+  "about": "Opening several notes at once: the last one gives the title, those that do not read are named.",
+  "recorded": "rpcparity: #126 to #135, 4 calls",
+  "files": {
+    "docs/page.html": "<!doctype html><p>Just a page</p>",
+    "docs/bad.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{ not json</script></body></html>",
+    "Noter/plan.noter.html": { "note": "samples/plan.json" },
+    "Noter/Beta.noter.html": { "note": "samples/beta.json" },
+    "Noter/alpha.noter.html": { "note": "samples/alpha.json" }
+  },
+  "steps": [
+    {
+      "call": "openFiles",
+      "with": { "paths": ["<HOME>/Noter/alpha.noter.html", "<HOME>/Noter/plan.noter.html"] },
+      "answer": {
+        "cancelled": false,
+        "opened": [
+          {
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "doc": {
+              "version": 3,
+              "title": "Alpha",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtco4tvk",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtco3tbe", "html": "hello" }]
+                }
+              ]
+            }
+          },
+          {
+            "path": "<HOME>/Noter/plan.noter.html",
+            "docText": "<4084 characters, crc32 69801142: \n{\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"ma…>"
+          }
+        ],
+        "message": "Opened 2 notes"
+      },
+      "host": [{ "setTitle": "Noter  plan.noter.html" }]
+    },
+    {
+      "call": "openFiles",
+      "with": { "paths": ["<HOME>/Noter/plan.noter.html"] },
+      "answer": {
+        "cancelled": false,
+        "opened": [
+          {
+            "path": "<HOME>/Noter/plan.noter.html",
+            "docText": "<4084 characters, crc32 69801142: \n{\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"ma…>"
+          }
+        ],
+        "message": "Opened New project"
+      },
+      "host": [{ "setTitle": "Noter  plan.noter.html" }]
+    },
+    {
+      "call": "openFiles",
+      "with": {
+        "paths": ["<HOME>/docs/page.html", "<HOME>/Noter/Beta.noter.html", "<HOME>/docs/nope.noter.html"]
+      },
+      "answer": {
+        "cancelled": false,
+        "opened": [
+          {
+            "path": "<HOME>/Noter/Beta.noter.html",
+            "doc": {
+              "version": 3,
+              "title": "Beta",
+              "print": {
+                "size": "A4",
+                "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+                "headerLeft": "",
+                "headerRight": "",
+                "pageNumbers": true,
+                "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+                "fontSize": 11,
+                "accent": "#2563eb",
+                "ink": "#111111"
+              },
+              "pages": [
+                {
+                  "id": "pgtmtcp8m3u",
+                  "title": "First page",
+                  "showTitle": true,
+                  "role": "content",
+                  "orientation": "portrait",
+                  "level": 0,
+                  "folderKind": "",
+                  "properties": [],
+                  "blocks": [{ "kind": "paragraph", "id": "ptmtcp7189", "html": "world" }]
+                }
+              ]
+            }
+          }
+        ],
+        "message": "Opened Beta · could not read page.html, nope.noter.html"
+      },
+      "host": [{ "setTitle": "Noter  Beta.noter.html" }]
+    },
+    {
+      "call": "openFiles",
+      "with": { "paths": ["<HOME>/docs/page.html", "<HOME>/docs/bad.noter.html"] },
+      "answer": { "cancelled": false, "opened": [], "message": "Could not read page.html, bad.noter.html" }
+    }
+  ]
+}

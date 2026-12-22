@@ -1,5 +1,5 @@
 //! The dispatch and the handlers on a throwaway home. The replayed parity
-//! cases (byte for byte, as the TypeScript handlers answered) are tests/rpc_replay.rs.
+//! cases (byte for byte, as the TypeScript handlers answered) are tests/rpc_replay.
 
 use super::*;
 use serde_json::{json, Value};

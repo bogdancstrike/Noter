@@ -1,0 +1,38 @@
+{
+  "about": "What goes to the desktop: a folder or file to show, web and mail links, and nothing else.",
+  "recorded": "rpcparity.wp5: #18 to #48, 11 calls",
+  "files": { "Noter/Welcome.md": "# Welcome", "Noter/Projects": { "folder": true } },
+  "steps": [
+    {
+      "call": "reveal",
+      "with": { "path": "<HOME>/Noter/Projects" },
+      "answer": { "ok": true },
+      "host": [{ "openExternal": "<HOME>/Noter/Projects" }]
+    },
+    {
+      "call": "reveal",
+      "with": { "path": "<HOME>/Noter/Welcome.md" },
+      "answer": { "ok": true },
+      "host": [{ "openExternal": "<HOME>/Noter/Welcome.md" }]
+    },
+    {
+      "call": "openUrl",
+      "with": { "url": "https://example.com/a?b=c" },
+      "answer": { "ok": true },
+      "host": [{ "openExternal": "https://example.com/a?b=c" }]
+    },
+    {
+      "call": "openUrl",
+      "with": { "url": "  mailto:ada@example.com " },
+      "answer": { "ok": true },
+      "host": [{ "openExternal": "  mailto:ada@example.com " }]
+    },
+    { "call": "openUrl", "with": { "url": "file:///etc/passwd" }, "answer": { "ok": false } },
+    { "call": "openUrl", "with": { "url": "<HOME>/Noter/Welcome.md" }, "answer": { "ok": false } },
+    { "call": "openUrl", "with": { "url": "javascript:alert(1)" }, "answer": { "ok": false } },
+    { "call": "openUrl", "with": { "url": "https://a b" }, "answer": { "ok": false } },
+    { "call": "openUrl", "with": { "url": "https://" }, "answer": { "ok": false } },
+    { "call": "openUrl", "with": { "url": "" }, "answer": { "ok": false } },
+    { "call": "openUrl", "with": { "url": "ftp://x" }, "answer": { "ok": false } }
+  ]
+}

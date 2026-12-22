@@ -1,5 +1,5 @@
 //! The library on a throwaway home: what the replayed parity cases
-//! (tests/rpc_replay.rs) cannot see — the index kept on disk
+//! (tests/rpc_replay) cannot see — the index kept on disk
 //! between runs, the freshness rule, and the undo of a replace refusing
 //! what it must.
 

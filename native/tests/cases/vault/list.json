@@ -1,0 +1,268 @@
+{
+  "about": "The explorer's tree: kinds, links followed once, hidden folders and node_modules left out, and \"unchanged\" for the stamp it was given.",
+  "recorded": "rpcparity: #208 to #219, 5 calls",
+  "times": "1700000000.123456001",
+  "files": {
+    "Noter/open.queue": "",
+    "Noter/dangling.md": { "link": "<HOME>/nowhere" },
+    "Noter/notes.txt": "not listed",
+    "Noter/zeta.canvas": "{}",
+    "Noter/éclair.md": "# É",
+    "Noter/Item 2.md": "# Two",
+    "Noter/item 10.md": "# Ten",
+    "Noter/plan.noter.html": "The note New project",
+    "Noter/Beta.noter.html": "The note Beta",
+    "Noter/alpha.noter.html": "The note Alpha",
+    "Noter/node_modules": { "folder": true },
+    "Noter/.hidden": { "folder": true },
+    "Noter/Projects": { "folder": true },
+    "Noter/Projects/b.MD": "# b",
+    "Noter/Projects/Q1": { "folder": true },
+    "Noter/Projects/Q1/up": { "link": "<HOME>/Noter/Projects" },
+    "Noter/Projects/Q1/report.noter.json": "{}"
+  },
+  "steps": [
+    {
+      "call": "listVault",
+      "ignore": ["stamp"],
+      "answer": {
+        "root": "<HOME>/Noter",
+        "exists": true,
+        "tree": [
+          {
+            "name": "Projects",
+            "path": "<HOME>/Noter/Projects",
+            "kind": "folder",
+            "mtime": 1700000000123.456,
+            "children": [
+              {
+                "name": "Q1",
+                "path": "<HOME>/Noter/Projects/Q1",
+                "kind": "folder",
+                "mtime": 1700000000123.456,
+                "children": [
+                  {
+                    "name": "up",
+                    "path": "<HOME>/Noter/Projects/Q1/up",
+                    "kind": "folder",
+                    "mtime": 1700000000123.456,
+                    "children": []
+                  },
+                  {
+                    "name": "report.noter.json",
+                    "path": "<HOME>/Noter/Projects/Q1/report.noter.json",
+                    "kind": "note",
+                    "mtime": 1700000000123.456
+                  }
+                ]
+              },
+              {
+                "name": "b.MD",
+                "path": "<HOME>/Noter/Projects/b.MD",
+                "kind": "markdown",
+                "mtime": 1700000000123.456
+              }
+            ]
+          },
+          {
+            "name": "alpha.noter.html",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "kind": "note",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "Beta.noter.html",
+            "path": "<HOME>/Noter/Beta.noter.html",
+            "kind": "note",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "éclair.md",
+            "path": "<HOME>/Noter/éclair.md",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "Item 2.md",
+            "path": "<HOME>/Noter/Item 2.md",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "item 10.md",
+            "path": "<HOME>/Noter/item 10.md",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "plan.noter.html",
+            "path": "<HOME>/Noter/plan.noter.html",
+            "kind": "note",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "zeta.canvas",
+            "path": "<HOME>/Noter/zeta.canvas",
+            "kind": "canvas",
+            "mtime": 1700000000123.456
+          }
+        ],
+        "truncated": false,
+        "stamp": "<any>"
+      }
+    },
+    {
+      "call": "listVault",
+      "with": { "path": "<HOME>/Noter/Projects" },
+      "ignore": ["stamp"],
+      "answer": {
+        "root": "<HOME>/Noter/Projects",
+        "exists": true,
+        "tree": [
+          {
+            "name": "Q1",
+            "path": "<HOME>/Noter/Projects/Q1",
+            "kind": "folder",
+            "mtime": 1700000000123.456,
+            "children": [
+              {
+                "name": "up",
+                "path": "<HOME>/Noter/Projects/Q1/up",
+                "kind": "folder",
+                "mtime": 1700000000123.456,
+                "children": []
+              },
+              {
+                "name": "report.noter.json",
+                "path": "<HOME>/Noter/Projects/Q1/report.noter.json",
+                "kind": "note",
+                "mtime": 1700000000123.456
+              }
+            ]
+          },
+          {
+            "name": "b.MD",
+            "path": "<HOME>/Noter/Projects/b.MD",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          }
+        ],
+        "truncated": false,
+        "stamp": "<any>"
+      }
+    },
+    {
+      "call": "listVault",
+      "with": { "path": "<HOME>/missing" },
+      "ignore": ["stamp"],
+      "answer": {
+        "root": "<HOME>/missing",
+        "exists": false,
+        "tree": [],
+        "truncated": false,
+        "stamp": "<any>"
+      }
+    },
+    {
+      "call": "listVault",
+      "ignore": ["stamp"],
+      "answer": {
+        "root": "<HOME>/Noter",
+        "exists": true,
+        "tree": [
+          {
+            "name": "Projects",
+            "path": "<HOME>/Noter/Projects",
+            "kind": "folder",
+            "mtime": 1700000000123.456,
+            "children": [
+              {
+                "name": "Q1",
+                "path": "<HOME>/Noter/Projects/Q1",
+                "kind": "folder",
+                "mtime": 1700000000123.456,
+                "children": [
+                  {
+                    "name": "up",
+                    "path": "<HOME>/Noter/Projects/Q1/up",
+                    "kind": "folder",
+                    "mtime": 1700000000123.456,
+                    "children": []
+                  },
+                  {
+                    "name": "report.noter.json",
+                    "path": "<HOME>/Noter/Projects/Q1/report.noter.json",
+                    "kind": "note",
+                    "mtime": 1700000000123.456
+                  }
+                ]
+              },
+              {
+                "name": "b.MD",
+                "path": "<HOME>/Noter/Projects/b.MD",
+                "kind": "markdown",
+                "mtime": 1700000000123.456
+              }
+            ]
+          },
+          {
+            "name": "alpha.noter.html",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "kind": "note",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "Beta.noter.html",
+            "path": "<HOME>/Noter/Beta.noter.html",
+            "kind": "note",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "éclair.md",
+            "path": "<HOME>/Noter/éclair.md",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "Item 2.md",
+            "path": "<HOME>/Noter/Item 2.md",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "item 10.md",
+            "path": "<HOME>/Noter/item 10.md",
+            "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "plan.noter.html",
+            "path": "<HOME>/Noter/plan.noter.html",
+            "kind": "note",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "zeta.canvas",
+            "path": "<HOME>/Noter/zeta.canvas",
+            "kind": "canvas",
+            "mtime": 1700000000123.456
+          }
+        ],
+        "truncated": false,
+        "stamp": "<any>"
+      }
+    },
+    {
+      "call": "listVault",
+      "with": { "stamp": "<last answer: stamp>" },
+      "answer": {
+        "root": "<HOME>/Noter",
+        "exists": true,
+        "tree": [],
+        "truncated": false,
+        "stamp": "<last answer: stamp>",
+        "unchanged": true
+      }
+    }
+  ]
+}

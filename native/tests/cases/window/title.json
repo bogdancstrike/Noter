@@ -1,0 +1,49 @@
+{
+  "about": "The window's title, \"Noter\" when it is empty.",
+  "recorded": "rpcparity: #82, #85",
+  "files": {
+    "docs/readme.txt": "",
+    "docs/.dot.noter.html": "The note Alpha",
+    "docs/9.xml": "<x/>",
+    "docs/10.xml": "<x/>",
+    "docs/b.json": "{}",
+    "docs/B.json": "{}",
+    "docs/z.noter-workspace": "{}",
+    "docs/table.csv": "a,b",
+    "docs/plan.mpp": "",
+    "docs/page.html": "<!doctype html><p>Just a page</p>",
+    "docs/nopages.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{\"title\":\"x\"}</script></body></html>",
+    "docs/bad.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{ not json</script></body></html>",
+    "docs/a.noter": "The note Alpha",
+    "docs/Älter": { "folder": true },
+    "Noter/open.queue": ["<HOME>/docs/a.noter", "", "<HOME>/missing.noter.html", "<HOME>/docs", ""],
+    "Noter/dangling.md": { "link": "<HOME>/nowhere" },
+    "Noter/notes.txt": "not listed",
+    "Noter/zeta.canvas": "{}",
+    "Noter/éclair.md": "# É",
+    "Noter/Item 2.md": "# Two",
+    "Noter/item 10.md": "# Ten",
+    "Noter/plan.noter.html": "The note New project",
+    "Noter/Beta.noter.html": "The note Beta",
+    "Noter/alpha.noter.html": "The note Alpha",
+    "Noter/node_modules": { "folder": true },
+    "Noter/.hidden": { "folder": true },
+    "Noter/Projects/b.MD": "# b",
+    "Noter/Projects/Q1/up": { "link": "<HOME>/Noter/Projects" },
+    "Noter/Projects/Q1/report.noter.json": "{}"
+  },
+  "steps": [
+    {
+      "call": "setTitle",
+      "with": { "title": "Noter  something *" },
+      "answer": { "ok": true },
+      "host": [{ "setTitle": "Noter  something *" }]
+    },
+    {
+      "call": "setTitle",
+      "with": { "title": "" },
+      "answer": { "ok": true },
+      "host": [{ "setTitle": "Noter" }]
+    }
+  ]
+}
