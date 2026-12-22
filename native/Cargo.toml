@@ -13,6 +13,10 @@ crate-type = ["cdylib", "rlib"]
 # for the window's unit tests (src/rpc/node.rs). Off for the app and for `cargo test`.
 node = ["dep:napi", "dep:napi-derive", "dep:napi-build"]
 
+[[test]]
+name = "rpc_replay"
+harness = false
+
 [dependencies]
 napi = { version = "2", default-features = false, features = ["napi4"], optional = true }
 napi-derive = { version = "2", optional = true }
@@ -37,6 +41,10 @@ icu_collator = "2"
 libc = "0.2"
 # The shell's watchers (src/rpc/watch.rs): the explorer's folders, the open queue
 notify = { version = "9", default-features = false }
+
+[dev-dependencies]
+# tests/rpc_replay names its tests from the case files, and reports a case it cannot run as ignored.
+libtest-mimic = "0.8"
 
 [build-dependencies]
 napi-build = { version = "2", optional = true }

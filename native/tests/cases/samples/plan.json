@@ -1,0 +1,342 @@
+{
+  "version": 3,
+  "title": "New project",
+  "print": {
+    "size": "A4",
+    "margin": {
+      "top": 22,
+      "right": 20,
+      "bottom": 28,
+      "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+  },
+  "pages": [
+    {
+      "id": "pgtmtctmmko",
+      "title": "New project",
+      "showTitle": false,
+      "role": "content",
+      "orientation": "landscape",
+      "level": 0,
+      "folderKind": "",
+      "properties": [],
+      "blocks": [
+        {
+          "kind": "project",
+          "id": "pjtmtctlsb1",
+          "caption": "",
+          "project": {
+            "name": "New project",
+            "scheduler": "time",
+            "calendars": [],
+            "start": "2026-12-21",
+            "statusDate": null,
+            "calendar": {
+              "name": "Standard",
+              "workDays": [
+                false,
+                true,
+                true,
+                true,
+                true,
+                true,
+                false
+              ],
+              "holidays": [],
+              "hoursPerDay": 8
+            },
+            "tasks": [
+              {
+                "id": "tktmtcrb5ee",
+                "uid": 1,
+                "name": "Plan",
+                "level": 1,
+                "mode": "auto",
+                "start": "2026-12-21",
+                "finish": "2026-12-30",
+                "startOffset": 0,
+                "finishOffset": 1,
+                "duration": 8,
+                "calendar": "",
+                "splits": [],
+                "milestone": false,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [],
+                "assignments": [],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              },
+              {
+                "id": "tktmtcrccqb",
+                "uid": 2,
+                "name": "Agree the scope",
+                "level": 2,
+                "mode": "auto",
+                "start": "2026-12-21",
+                "finish": "2026-12-23",
+                "startOffset": 0,
+                "finishOffset": 1,
+                "duration": 3,
+                "calendar": "",
+                "splits": [],
+                "milestone": false,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [],
+                "assignments": [
+                  {
+                    "resourceId": "rstmtcr985l",
+                    "units": 1
+                  }
+                ],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              },
+              {
+                "id": "tktmtcrd1dy",
+                "uid": 3,
+                "name": "Design",
+                "level": 2,
+                "mode": "auto",
+                "start": "2026-12-24",
+                "finish": "2026-12-30",
+                "startOffset": 0,
+                "finishOffset": 1,
+                "duration": 5,
+                "calendar": "",
+                "splits": [],
+                "milestone": false,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [
+                  {
+                    "taskId": "tktmtcrccqb",
+                    "type": "FS",
+                    "lag": 0
+                  }
+                ],
+                "assignments": [
+                  {
+                    "resourceId": "rstmtcram5q",
+                    "units": 1
+                  }
+                ],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              },
+              {
+                "id": "tktmtcre096",
+                "uid": 4,
+                "name": "Build",
+                "level": 1,
+                "mode": "auto",
+                "start": "2026-12-31",
+                "finish": "2027-01-13",
+                "startOffset": 0,
+                "finishOffset": 1,
+                "duration": 10,
+                "calendar": "",
+                "splits": [],
+                "milestone": false,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [],
+                "assignments": [],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              },
+              {
+                "id": "tktmtcrfqdv",
+                "uid": 5,
+                "name": "Do the work",
+                "level": 2,
+                "mode": "auto",
+                "start": "2026-12-31",
+                "finish": "2027-01-13",
+                "startOffset": 0,
+                "finishOffset": 1,
+                "duration": 10,
+                "calendar": "",
+                "splits": [],
+                "milestone": false,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [
+                  {
+                    "taskId": "tktmtcrd1dy",
+                    "type": "FS",
+                    "lag": 0
+                  }
+                ],
+                "assignments": [
+                  {
+                    "resourceId": "rstmtcram5q",
+                    "units": 1
+                  }
+                ],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              },
+              {
+                "id": "tktmtcrg2vj",
+                "uid": 6,
+                "name": "Review",
+                "level": 2,
+                "mode": "auto",
+                "start": "2027-01-07",
+                "finish": "2027-01-11",
+                "startOffset": 0,
+                "finishOffset": 1,
+                "duration": 3,
+                "calendar": "",
+                "splits": [],
+                "milestone": false,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [
+                  {
+                    "taskId": "tktmtcrfqdv",
+                    "type": "SS",
+                    "lag": 5
+                  }
+                ],
+                "assignments": [
+                  {
+                    "resourceId": "rstmtcr985l",
+                    "units": 0.5
+                  }
+                ],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              },
+              {
+                "id": "tktmtcrhwee",
+                "uid": 7,
+                "name": "Done",
+                "level": 1,
+                "mode": "auto",
+                "start": "2027-01-13",
+                "finish": "2027-01-13",
+                "startOffset": 1,
+                "finishOffset": 1,
+                "duration": 0,
+                "calendar": "",
+                "splits": [],
+                "milestone": true,
+                "percent": 0,
+                "constraint": {
+                  "type": "asap",
+                  "date": null
+                },
+                "links": [
+                  {
+                    "taskId": "tktmtcrfqdv",
+                    "type": "FS",
+                    "lag": 0
+                  },
+                  {
+                    "taskId": "tktmtcrg2vj",
+                    "type": "FF",
+                    "lag": 0
+                  }
+                ],
+                "assignments": [],
+                "notes": "",
+                "deadline": null,
+                "priority": 500,
+                "recurrence": null,
+                "color": "",
+                "baseline": null
+              }
+            ],
+            "resources": [
+              {
+                "id": "rstmtcr985l",
+                "uid": 1,
+                "name": "Ana",
+                "type": "work",
+                "initials": "A",
+                "group": "",
+                "maxUnits": 1
+              },
+              {
+                "id": "rstmtcram5q",
+                "uid": 2,
+                "name": "Dan",
+                "type": "work",
+                "initials": "D",
+                "group": "",
+                "maxUnits": 1
+              }
+            ],
+            "view": {
+              "scale": "week",
+              "columns": [
+                "wbs",
+                "name",
+                "duration",
+                "start",
+                "finish"
+              ],
+              "critical": false,
+              "links": true,
+              "baseline": false,
+              "collapsed": []
+            },
+            "properties": []
+          }
+        }
+      ]
+    }
+  ]
+}

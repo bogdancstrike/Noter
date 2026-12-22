@@ -1,0 +1,19 @@
+{
+  "about": "The bundled sample opens as an untitled note, and the welcome counts as seen.",
+  "recorded": "rpcparity.wp2: #374, #377, #380",
+  "files": { "Noter": { "folder": true } },
+  "steps": [
+    { "call": "fileInfo", "answer": { "recent": [], "firstRun": true } },
+    {
+      "call": "openSample",
+      "brief": ["doc"],
+      "answer": {
+        "cancelled": false,
+        "path": null,
+        "message": "Sample note loaded. Save it to keep your changes.",
+        "docText": "<62002 characters, crc32 8870a088: \n{\"version\":3,\"title\":\"Welcome to Noter\",\"print\":{\"size\":\"A4…>"
+      }
+    },
+    { "call": "fileInfo", "answer": { "recent": [], "firstRun": false } }
+  ]
+}

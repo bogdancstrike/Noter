@@ -1,0 +1,10 @@
+{
+  "about": "A home with nothing in it: the welcome note is due, the folder is ~/Noter, the frame is the desktop's.",
+  "recorded": "rpcparity: #2, #8, #14",
+  "files": { "Noter": { "folder": true } },
+  "steps": [
+    { "call": "fileInfo", "answer": { "recent": [], "firstRun": true } },
+    { "call": "homeDirectory", "answer": { "path": "<HOME>/Noter" } },
+    { "call": "windowFrame", "answer": { "native": true } }
+  ]
+}

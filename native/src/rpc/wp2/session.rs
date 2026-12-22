@@ -6,10 +6,11 @@
 //! tabs, never a failed start.
 
 use super::drafts::{drafts_dir, WRITES};
-use super::{full, iso_now, json_error, obj_set, parse_js, safe_key, stringify_pretty, to_j, to_value, write_atomic};
+use super::{full, iso_now, json_error, obj_set, parse_js, safe_key, stringify_pretty, to_j, to_value};
 use crate::note::js::to_num;
 use crate::note::json::J;
-use crate::rpc::jsfs::{self, basename, dirname, exists, join};
+use crate::rpc::filewrite;
+use crate::rpc::jsfs::{self, basename, exists, join};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -222,9 +223,8 @@ fn write_session(b: &Backend, session: Option<&Value>, path: &str) -> Result<(),
     obj_set(&mut fields, Cow::Borrowed("savedAt"), J::Str(Cow::Owned(iso_now())));
     let clean = normalize_session(&J::Obj(fields));
     let path = full(b, path);
-    jsfs::mkdir_all(&dirname(&path))?;
     let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    write_atomic(&path, &stringify_pretty(&clean.to_j()))
+    filewrite::save(&path, stringify_pretty(&clean.to_j()).as_bytes())
 }
 
 pub fn session_path(b: &Backend) -> String {

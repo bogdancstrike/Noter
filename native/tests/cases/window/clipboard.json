@@ -1,0 +1,18 @@
+{
+  "about": "The clipboard's text, and none where it cannot be read.",
+  "recorded": "rpcparity.wp5: #100 to #112, 4 calls",
+  "files": {
+    "elsewhere": { "folder": true },
+    "Noter/Welcome.md": "# Welcome",
+    "Noter/Gone": { "folder": true },
+    "Noter/Old.notes": { "folder": true },
+    "Noter/v1.2": { "folder": true },
+    "Noter/Projects": { "folder": true }
+  },
+  "steps": [
+    { "clipboard holds": "hello\nworld", "call": "clipboardText", "answer": { "text": "hello\nworld" } },
+    { "clipboard holds": "ünï 🙂", "call": "clipboardText", "answer": { "text": "ünï 🙂" } },
+    { "clipboard holds": "", "call": "clipboardText", "answer": { "text": "" } },
+    { "clipboard holds": null, "call": "clipboardText", "answer": { "text": null } }
+  ]
+}

@@ -8,6 +8,7 @@
 //! the view as `docText`, the document as the file holds it.
 
 use super::{full, read_note};
+use crate::rpc::filewrite;
 use crate::rpc::jsfs::{self, join, mtime_ms};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -123,14 +124,14 @@ pub fn read_template(b: &Backend, params: &Value) -> RpcResult {
 
 fn write_template(b: &Backend, params: &Value) -> Result<String, String> {
     let dir = templates_dir(b);
-    jsfs::mkdir_all(&full(b, &dir))?;
+    filewrite::make_folder(&full(b, &dir))?;
     let name = params.get("name").and_then(Value::as_str).ok_or("A template needs a name.")?;
     // `overrides.replace(/[^\w-]/g, "")`
     let id: String = params.get("overrides").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
     let file = if id.is_empty() { template_file_name(name) } else { format!("{OVERRIDE_PREFIX}{id}{EXT}") };
     let path = join(&dir, &file);
     let html = params.get("html").and_then(Value::as_str).ok_or("The template's page is missing (the view's transport writes it).")?;
-    jsfs::write(&full(b, &path), html.as_bytes())?;
+    filewrite::write(&full(b, &path), html.as_bytes())?;
     Ok(path)
 }
 

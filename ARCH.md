@@ -11,7 +11,7 @@ bun run dev          # the same, a debug build
 bun run build        # the .deb (packaging/linux/build-deb.sh); ./install.sh builds and installs it
 bun test             # the window's TypeScript tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
-cd native && cargo test              # the Rust core, incl. tests/rpc_replay.rs (every request's recorded answer)
+cd native && cargo test              # the Rust core, incl. tests/rpc_replay (what every request answers)
 cd desktop && cargo test             # the Tauri shell and the noter CLI (needs the view pages built)
 bun run e2e          # the real app under Xvfb (scripts/e2e.ts)
 bun run screenshots  # the README and docs pictures, from the real app
@@ -58,8 +58,9 @@ The document lives in the view and only crosses to the back end when something
 needs writing, so typing and dragging never wait on a round trip. The RPC
 contract is `AppRPC` in `src/shared/types.ts` — add a request there first, then
 answer it in `native/src/rpc/` (a handler and its `HANDLERS` entry in `mod.rs`)
-and call it through `rpc` from `src/mainview/state.ts`. A handler's recorded
-answer can be added to `native/tests/rpc_replay.rs`'s fixtures.
+and call it through `rpc` from `src/mainview/state.ts`. Give it a
+case in `native/tests/cases/` (its README says how; the test
+`every_request_is_replayed` fails until there is one).
 
 ### Module map
 
@@ -73,6 +74,8 @@ Each file opens with a comment saying what it is for; this is the index.
 | `mod.rs` | `Backend`, `dispatch`, the `HANDLERS` table. |
 | `host.rs` | `Host`: what the OS does for the handlers (panels, window, desktop); the Tauri app implements it in `desktop/src/host.rs`, the tests record it. |
 | `files.rs` | Notes on disk (open, save, the file dialogs, the window title), the recent list, `takeOpenRequests` (files handed over by the desktop, `~/Noter/open.queue`). |
+| `filewrite.rs` | Every write of a person's file or Noter's own state (`save`, `write`, `save_cache`): into a temporary file beside it that then takes its place, so a failed write leaves the old content; permissions, owner, attributes and symbolic links kept; in place where a folder cannot take the temporary file. Also the free name for a new file (`free_path`) and `make_folder`. Nothing else in the back end calls `std::fs::write` on a file that is kept. |
+| `jsfs.rs` | Paths as Node's `path` makes them, reading, and errors worded for the window (`ENOENT: …, open '…'`). |
 | `settings.rs` | The settings in `~/Noter/preferences.json`, every field checked as `normalizeSettings` does against `DEFAULT_SETTINGS`. |
 | `vault.rs`, `wp3vault.rs` | The explorer's listing (`listVault`); Markdown vaults, JSON Canvas and folders of them opened and written. |
 | `wp2/` | What the back end keeps in `~/Noter` besides notes: `drafts.rs` (hot exit, `~/Noter/drafts/<key>.json`), `session.rs`, `templates.rs` (`~/Noter/templates`), `plugins.rs` (user plugins, `~/Noter/plugins/<id>/plugin.js`; the view runs them), `vaultops.rs` (create, move, rename, move to the Trash), `sample.rs`. |

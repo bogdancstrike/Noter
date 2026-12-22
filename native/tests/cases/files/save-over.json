@@ -1,0 +1,39 @@
+{
+  "about": "Saving over a note: a link stays a link and the note it leads to is written, the note keeps its permissions, one that may not be written is refused and stays as it was.",
+  "files": {
+    "Noter/link.noter.html": { "link": "../real/plan.noter.html" },
+    "real/plan.noter.html": { "text": "the old note", "mode": "600" },
+    "Noter/locked.noter.html": { "text": "the old note", "mode": "444" }
+  },
+  "steps": [
+    {
+      "call": "saveFile",
+      "with": { "path": "<HOME>/Noter/link.noter.html", "html": "the new note" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/link.noter.html",
+        "message": "Saved link.noter.html"
+      },
+      "host": [{ "setTitle": "Noter  link.noter.html" }],
+      "writes": { "real/plan.noter.html": { "as sent": "html", "mode": "600" } }
+    },
+    {
+      "call": "saveFile",
+      "with": { "path": "<HOME>/Noter/locked.noter.html", "html": "the new note" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "EACCES: permission denied, open '<HOME>/Noter/locked.noter.html'"
+      }
+    },
+    {
+      "call": "saveFile",
+      "with": { "path": "<HOME>/real/plan.noter.html/in.noter.html", "html": "x" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "EEXIST: file already exists, mkdir '<HOME>/real/plan.noter.html'"
+      }
+    }
+  ]
+}

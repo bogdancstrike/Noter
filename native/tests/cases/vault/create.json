@@ -1,0 +1,429 @@
+{
+  "about": "New notes and folders: a safe name, a free one when it is taken, only inside the vault; then the whole tree.",
+  "recorded": "rpcparity.wp2: #224 to #260, 13 calls",
+  "ignore": ["stamp", "mtime"],
+  "files": {
+    "Noter/plugins/locked/plugin.js": { "text": "// unreadable", "mode": "600" },
+    "Noter/plugins/big/plugin.js": "x",
+    "Noter/plugins/bytes/plugin.js": { "base64": "Ly8g//5B4oI=" },
+    "Noter/plugins/dirjs/plugin.js/x": "plugin.js is a folder",
+    "Noter/plugins/notafolder": "a file",
+    "Noter/plugins/empty/readme.md": "no entry",
+    "Noter/plugins/.hidden/plugin.js": "// hidden",
+    "Noter/plugins/Ärger/plugin.js": "// after ASCII",
+    "Noter/plugins/Zed/plugin.js": "// capital first",
+    "Noter/plugins/both/plugin.mjs": "// mjs loses",
+    "Noter/plugins/both/plugin.js": "// js wins",
+    "Noter/plugins/beta/plugin.mjs": "export default { name: 'beta' };",
+    "Noter/plugins/alpha/plugin.js": "export default { name: 'alpha' };",
+    "Noter/templates/builtin-meetingx.noter.html": "The note Customised",
+    "Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html": "The note Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓",
+    "Noter/templates/Weekly plan v2 final.noter.html": "The note Weekly: plan? &lt;v2&gt; | &quot;final&quot;",
+    "Noter/Ünïcødé note.noter.html": "The note Alpha",
+    "outside/note.noter.html": "The note Alpha",
+    "Noter/templates/dir.noter.html/inside.txt": "a folder with a template's name",
+    "Noter/templates/notes.txt": "not a template",
+    "Noter/templates/broken.noter.html": "<p>no document</p>",
+    "Noter/templates/Plan.NOTER.HTML": "The note New project",
+    "Noter/templates/builtin-meeting.noter.html": "The note My meeting",
+    "Noter/templates/Weekly.noter.html": "The note Weekly",
+    "Noter/Projects/Deep/inner.md": "# In",
+    "Noter/Projects/ideas.md": "# Ideas",
+    "Noter/Projects/brief.noter.html": "The note Alpha",
+    "Noter/alpha.noter.html": "The note Alpha",
+    "Noter/drafts": { "folder": true }
+  },
+  "steps": [
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter", "kind": "note", "name": "Kickoff", "html": "The note Kickoff" },
+      "answer": { "path": "<HOME>/Noter/Kickoff.noter.html", "message": "Created Kickoff.noter.html" },
+      "writes": { "Noter/Kickoff.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": {
+        "folder": "<HOME>/Noter",
+        "kind": "note",
+        "name": "Kickoff.noter.html",
+        "html": "The note Kickoff"
+      },
+      "answer": { "path": "<HOME>/Noter/Kickoff 2.noter.html", "message": "Created Kickoff 2.noter.html" },
+      "writes": { "Noter/Kickoff 2.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": {
+        "folder": "<HOME>/Noter",
+        "kind": "note",
+        "name": "../../evil: a/b?",
+        "html": "The note evil- a-b-"
+      },
+      "answer": { "path": "<HOME>/Noter/evil- a-b-.noter.html", "message": "Created evil- a-b-.noter.html" },
+      "writes": { "Noter/evil- a-b-.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": {
+        "folder": "<HOME>/Noter",
+        "kind": "note",
+        "name": "  Ünïcødé   ✓ name. ",
+        "html": "The note Ünïcødé ✓ name"
+      },
+      "answer": {
+        "path": "<HOME>/Noter/Ünïcødé ✓ name.noter.html",
+        "message": "Created Ünïcødé ✓ name.noter.html"
+      },
+      "writes": { "Noter/Ünïcødé ✓ name.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter", "kind": "note", "name": "...", "html": "The note Untitled note" },
+      "answer": {
+        "path": "<HOME>/Noter/Untitled note.noter.html",
+        "message": "Created Untitled note.noter.html"
+      },
+      "writes": { "Noter/Untitled note.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": {
+        "folder": "<HOME>/Noter/new/deep",
+        "kind": "note",
+        "name": "",
+        "html": "The note Untitled note"
+      },
+      "answer": {
+        "path": "<HOME>/Noter/new/deep/Untitled note.noter.html",
+        "message": "Created Untitled note.noter.html"
+      },
+      "writes": {
+        "Noter/new": { "folder": true },
+        "Noter/new/deep": { "folder": true },
+        "Noter/new/deep/Untitled note.noter.html": { "as sent": "html" }
+      }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter", "kind": "folder", "name": "Projects" },
+      "answer": { "path": "<HOME>/Noter/Projects 2", "message": "Created the folder Projects 2" },
+      "writes": { "Noter/Projects 2": { "folder": true } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter", "kind": "folder", "name": "" },
+      "answer": { "path": "<HOME>/Noter/New folder", "message": "Created the folder New folder" },
+      "writes": { "Noter/New folder": { "folder": true } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter", "kind": "other", "name": "", "html": "The note New folder" },
+      "answer": {
+        "path": "<HOME>/Noter/New folder.noter.html",
+        "message": "Created the folder New folder.noter.html"
+      },
+      "writes": { "Noter/New folder.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/outside", "kind": "note", "name": "Out", "html": "The note Out" },
+      "answer": { "path": null, "message": "That folder is not inside the vault." }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter/../outside", "kind": "folder", "name": "Out" },
+      "answer": { "path": null, "message": "That folder is not inside the vault." }
+    },
+    {
+      "call": "vaultCreate",
+      "with": { "folder": "<HOME>/Noter-sibling", "kind": "folder", "name": "Out" },
+      "answer": { "path": null, "message": "That folder is not inside the vault." }
+    },
+    {
+      "call": "listVault",
+      "answer": {
+        "root": "<HOME>/Noter",
+        "exists": true,
+        "tree": [
+          {
+            "name": "drafts",
+            "path": "<HOME>/Noter/drafts",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": []
+          },
+          {
+            "name": "new",
+            "path": "<HOME>/Noter/new",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": [
+              {
+                "name": "deep",
+                "path": "<HOME>/Noter/new/deep",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": [
+                  {
+                    "name": "Untitled note.noter.html",
+                    "path": "<HOME>/Noter/new/deep/Untitled note.noter.html",
+                    "kind": "note",
+                    "mtime": "<any>"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "New folder",
+            "path": "<HOME>/Noter/New folder",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": []
+          },
+          {
+            "name": "plugins",
+            "path": "<HOME>/Noter/plugins",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": [
+              {
+                "name": "alpha",
+                "path": "<HOME>/Noter/plugins/alpha",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "Ärger",
+                "path": "<HOME>/Noter/plugins/Ärger",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "beta",
+                "path": "<HOME>/Noter/plugins/beta",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "big",
+                "path": "<HOME>/Noter/plugins/big",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "both",
+                "path": "<HOME>/Noter/plugins/both",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "bytes",
+                "path": "<HOME>/Noter/plugins/bytes",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "dirjs",
+                "path": "<HOME>/Noter/plugins/dirjs",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/dirjs/plugin.js",
+                    "kind": "folder",
+                    "mtime": "<any>",
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "empty",
+                "path": "<HOME>/Noter/plugins/empty",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": [
+                  {
+                    "name": "readme.md",
+                    "path": "<HOME>/Noter/plugins/empty/readme.md",
+                    "kind": "markdown",
+                    "mtime": "<any>"
+                  }
+                ]
+              },
+              {
+                "name": "locked",
+                "path": "<HOME>/Noter/plugins/locked",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "Zed",
+                "path": "<HOME>/Noter/plugins/Zed",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "Projects",
+            "path": "<HOME>/Noter/Projects",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": [
+              {
+                "name": "Deep",
+                "path": "<HOME>/Noter/Projects/Deep",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": [
+                  {
+                    "name": "inner.md",
+                    "path": "<HOME>/Noter/Projects/Deep/inner.md",
+                    "kind": "markdown",
+                    "mtime": "<any>"
+                  }
+                ]
+              },
+              {
+                "name": "brief.noter.html",
+                "path": "<HOME>/Noter/Projects/brief.noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "ideas.md",
+                "path": "<HOME>/Noter/Projects/ideas.md",
+                "kind": "markdown",
+                "mtime": "<any>"
+              }
+            ]
+          },
+          {
+            "name": "Projects 2",
+            "path": "<HOME>/Noter/Projects 2",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": []
+          },
+          {
+            "name": "templates",
+            "path": "<HOME>/Noter/templates",
+            "kind": "folder",
+            "mtime": "<any>",
+            "children": [
+              {
+                "name": "dir.noter.html",
+                "path": "<HOME>/Noter/templates/dir.noter.html",
+                "kind": "folder",
+                "mtime": "<any>",
+                "children": []
+              },
+              {
+                "name": "broken.noter.html",
+                "path": "<HOME>/Noter/templates/broken.noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "builtin-meeting.noter.html",
+                "path": "<HOME>/Noter/templates/builtin-meeting.noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "builtin-meetingx.noter.html",
+                "path": "<HOME>/Noter/templates/builtin-meetingx.noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "Plan.NOTER.HTML",
+                "path": "<HOME>/Noter/templates/Plan.NOTER.HTML",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html",
+                "path": "<HOME>/Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "Weekly plan v2 final.noter.html",
+                "path": "<HOME>/Noter/templates/Weekly plan v2 final.noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "Weekly.noter.html",
+                "path": "<HOME>/Noter/templates/Weekly.noter.html",
+                "kind": "note",
+                "mtime": "<any>"
+              }
+            ]
+          },
+          {
+            "name": "alpha.noter.html",
+            "path": "<HOME>/Noter/alpha.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "evil- a-b-.noter.html",
+            "path": "<HOME>/Noter/evil- a-b-.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "Kickoff 2.noter.html",
+            "path": "<HOME>/Noter/Kickoff 2.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "Kickoff.noter.html",
+            "path": "<HOME>/Noter/Kickoff.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "New folder.noter.html",
+            "path": "<HOME>/Noter/New folder.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "Ünïcødé ✓ name.noter.html",
+            "path": "<HOME>/Noter/Ünïcødé ✓ name.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "Ünïcødé note.noter.html",
+            "path": "<HOME>/Noter/Ünïcødé note.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          },
+          {
+            "name": "Untitled note.noter.html",
+            "path": "<HOME>/Noter/Untitled note.noter.html",
+            "kind": "note",
+            "mtime": "<any>"
+          }
+        ],
+        "truncated": false,
+        "stamp": "<any>"
+      }
+    }
+  ]
+}

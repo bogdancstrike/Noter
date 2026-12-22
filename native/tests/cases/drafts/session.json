@@ -1,0 +1,941 @@
+{
+  "about": "The tabs to reopen: written clean, read back without the notes that are gone, whatever the file holds.",
+  "recorded": "rpcparity.wp2: #44 to #94, 14 calls",
+  "files": {
+    "outside/note.noter.html": "The note Alpha",
+    "Noter/Ünïcødé note.noter.html": "The note Alpha",
+    "Noter/Projects/Deep/inner.md": "# In",
+    "Noter/Projects/ideas.md": "# Ideas",
+    "Noter/Projects/brief.noter.html": "The note Alpha",
+    "Noter/alpha.noter.html": "The note Alpha",
+    "Noter/drafts/plan.json": {
+      "json": {
+        "key": "plan",
+        "path": null,
+        "format": "noter",
+        "savedAt": "2026-12-16T11:00:00.000Z",
+        "doc": {
+          "version": 3,
+          "title": "New project",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtctmiy4",
+              "title": "New project",
+              "showTitle": false,
+              "role": "content",
+              "orientation": "landscape",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [
+                {
+                  "kind": "project",
+                  "id": "pjtmtctlmep",
+                  "caption": "",
+                  "project": {
+                    "name": "New project",
+                    "scheduler": "time",
+                    "calendars": [],
+                    "start": "2026-12-21",
+                    "statusDate": null,
+                    "calendar": {
+                      "name": "Standard",
+                      "workDays": [false, true, true, true, true, true, false],
+                      "holidays": [],
+                      "hoursPerDay": 8
+                    },
+                    "tasks": [
+                      {
+                        "id": "tktmtcsb4ka",
+                        "uid": 1,
+                        "name": "Plan",
+                        "level": 1,
+                        "mode": "auto",
+                        "start": "2026-12-21",
+                        "finish": "2026-12-30",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 8,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [],
+                        "assignments": [],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcscgyi",
+                        "uid": 2,
+                        "name": "Agree the scope",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2026-12-21",
+                        "finish": "2026-12-23",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 3,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [],
+                        "assignments": [{ "resourceId": "rstmtcs9y8r", "units": 1 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcsdhor",
+                        "uid": 3,
+                        "name": "Design",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2026-12-24",
+                        "finish": "2026-12-30",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 5,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [{ "taskId": "tktmtcscgyi", "type": "FS", "lag": 0 }],
+                        "assignments": [{ "resourceId": "rstmtcsajrq", "units": 1 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcse79x",
+                        "uid": 4,
+                        "name": "Build",
+                        "level": 1,
+                        "mode": "auto",
+                        "start": "2026-12-31",
+                        "finish": "2027-01-13",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 10,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [],
+                        "assignments": [],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcsfcxa",
+                        "uid": 5,
+                        "name": "Do the work",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2026-12-31",
+                        "finish": "2027-01-13",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 10,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [{ "taskId": "tktmtcsdhor", "type": "FS", "lag": 0 }],
+                        "assignments": [{ "resourceId": "rstmtcsajrq", "units": 1 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcsg376",
+                        "uid": 6,
+                        "name": "Review",
+                        "level": 2,
+                        "mode": "auto",
+                        "start": "2027-01-07",
+                        "finish": "2027-01-11",
+                        "startOffset": 0,
+                        "finishOffset": 1,
+                        "duration": 3,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": false,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [{ "taskId": "tktmtcsfcxa", "type": "SS", "lag": 5 }],
+                        "assignments": [{ "resourceId": "rstmtcs9y8r", "units": 0.5 }],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      },
+                      {
+                        "id": "tktmtcshq4d",
+                        "uid": 7,
+                        "name": "Done",
+                        "level": 1,
+                        "mode": "auto",
+                        "start": "2027-01-13",
+                        "finish": "2027-01-13",
+                        "startOffset": 1,
+                        "finishOffset": 1,
+                        "duration": 0,
+                        "calendar": "",
+                        "splits": [],
+                        "milestone": true,
+                        "percent": 0,
+                        "constraint": { "type": "asap", "date": null },
+                        "links": [
+                          { "taskId": "tktmtcsfcxa", "type": "FS", "lag": 0 },
+                          { "taskId": "tktmtcsg376", "type": "FF", "lag": 0 }
+                        ],
+                        "assignments": [],
+                        "notes": "",
+                        "deadline": null,
+                        "priority": 500,
+                        "recurrence": null,
+                        "color": "",
+                        "baseline": null
+                      }
+                    ],
+                    "resources": [
+                      {
+                        "id": "rstmtcs9y8r",
+                        "uid": 1,
+                        "name": "Ana",
+                        "type": "work",
+                        "initials": "A",
+                        "group": "",
+                        "maxUnits": 1
+                      },
+                      {
+                        "id": "rstmtcsajrq",
+                        "uid": 2,
+                        "name": "Dan",
+                        "type": "work",
+                        "initials": "D",
+                        "group": "",
+                        "maxUnits": 1
+                      }
+                    ],
+                    "view": {
+                      "scale": "week",
+                      "columns": ["wbs", "name", "duration", "start", "finish"],
+                      "critical": false,
+                      "links": true,
+                      "baseline": false,
+                      "collapsed": []
+                    },
+                    "properties": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Noter/drafts/earlier.json": {
+      "json": {
+        "key": "earlier",
+        "path": null,
+        "format": "mspdi",
+        "savedAt": "2026-12-16T09:00:00.000Z",
+        "doc": {
+          "version": 3,
+          "title": "Bêta ✓",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp8a8l",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+            }
+          ]
+        }
+      }
+    },
+    "Noter/drafts/later.json": {
+      "json": {
+        "key": "later",
+        "path": "<HOME>/Noter/alpha.noter.html",
+        "format": "noter",
+        "savedAt": "2026-12-16T10:00:00.000Z",
+        "doc": {
+          "version": 3,
+          "title": "Alpha",
+          "print": {
+            "size": "A4",
+            "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+            "headerLeft": "",
+            "headerRight": "",
+            "pageNumbers": true,
+            "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+            "fontSize": 11,
+            "accent": "#2563eb",
+            "ink": "#111111"
+          },
+          "pages": [
+            {
+              "id": "pgtmtcp4z44",
+              "title": "First page",
+              "showTitle": true,
+              "role": "content",
+              "orientation": "portrait",
+              "level": 0,
+              "folderKind": "",
+              "properties": [],
+              "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    { "call": "loadSession", "answer": { "session": null, "missing": [] } },
+    {
+      "call": "saveSession",
+      "with": {
+        "session": {
+          "active": 3,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": "p1" },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": "p2" },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": null, "format": "mspdi", "pageId": "" },
+            { "path": null, "draft": "later", "format": "noter", "pageId": null },
+            { "path": "   ", "draft": null },
+            { "path": "<HOME>/Noter/gone.noter.html", "draft": "no-such-draft" },
+            "not a tab",
+            {
+              "path": "<HOME>/Noter/Ünïcødé note.noter.html",
+              "draft": "a b/c",
+              "format": "noter",
+              "pageId": 7
+            }
+          ],
+          "layout": {
+            "root": {
+              "direction": "row",
+              "ratio": 0.95,
+              "a": { "tab": 0, "pageId": "p1" },
+              "b": {
+                "direction": "column",
+                "ratio": "0.3",
+                "a": { "tab": 3 },
+                "b": { "tab": 7, "pageId": "" }
+              }
+            },
+            "active": 9
+          }
+        }
+      },
+      "answer": { "ok": true },
+      "writes": {
+        "Noter/session.json": [
+          "{",
+          "  \"version\": 1,",
+          "  \"active\": 2,",
+          "  \"tabs\": [",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/alpha.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": \"p1\"",
+          "    },",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/gone.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"mspdi\",",
+          "      \"pageId\": null",
+          "    },",
+          "    {",
+          "      \"path\": null,",
+          "      \"draft\": \"later\",",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    },",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/gone.noter.html\",",
+          "      \"draft\": \"no-such-draft\",",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    },",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/Ünïcødé note.noter.html\",",
+          "      \"draft\": \"abc\",",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    }",
+          "  ],",
+          "  \"savedAt\": \"<now>\",",
+          "  \"layout\": {",
+          "    \"root\": {",
+          "      \"direction\": \"row\",",
+          "      \"ratio\": 0.9,",
+          "      \"a\": {",
+          "        \"tab\": 0,",
+          "        \"pageId\": \"p1\"",
+          "      },",
+          "      \"b\": {",
+          "        \"direction\": \"column\",",
+          "        \"ratio\": 0.3,",
+          "        \"a\": {",
+          "          \"tab\": 2,",
+          "          \"pageId\": null",
+          "        },",
+          "        \"b\": {",
+          "          \"tab\": 4,",
+          "          \"pageId\": null",
+          "        }",
+          "      }",
+          "    },",
+          "    \"active\": 2",
+          "  }",
+          "}"
+        ]
+      }
+    },
+    {
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": "p1" },
+            { "path": null, "draft": "later", "format": "noter", "pageId": null },
+            {
+              "path": "<HOME>/Noter/Ünïcødé note.noter.html",
+              "draft": null,
+              "format": "noter",
+              "pageId": null
+            }
+          ],
+          "savedAt": "<now>",
+          "layout": {
+            "root": {
+              "direction": "row",
+              "ratio": 0.9,
+              "a": { "tab": 0, "pageId": "p1" },
+              "b": {
+                "direction": "column",
+                "ratio": 0.3,
+                "a": { "tab": 1, "pageId": null },
+                "b": { "tab": 2, "pageId": null }
+              }
+            },
+            "active": 2
+          }
+        },
+        "missing": ["<HOME>/Noter/gone.noter.html", "<HOME>/Noter/gone.noter.html"]
+      }
+    },
+    {
+      "remove": ["Noter/Ünïcødé note.noter.html"],
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": "p1" },
+            { "path": null, "draft": "later", "format": "noter", "pageId": null }
+          ],
+          "savedAt": "<now>",
+          "layout": {
+            "root": {
+              "direction": "row",
+              "ratio": 0.9,
+              "a": { "tab": 0, "pageId": "p1" },
+              "b": { "tab": 1, "pageId": null }
+            },
+            "active": 1
+          }
+        },
+        "missing": [
+          "<HOME>/Noter/gone.noter.html",
+          "<HOME>/Noter/gone.noter.html",
+          "<HOME>/Noter/Ünïcødé note.noter.html"
+        ]
+      }
+    },
+    {
+      "files": { "Noter/Ünïcødé note.noter.html": "The note Alpha", "Noter/session.json": "{ not json" },
+      "call": "loadSession",
+      "answer": { "session": null, "missing": [] }
+    },
+    {
+      "files": { "Noter/session.json": "" },
+      "call": "loadSession",
+      "answer": { "session": null, "missing": [] }
+    },
+    {
+      "files": { "Noter/session.json": "null" },
+      "call": "loadSession",
+      "answer": { "session": { "version": 1, "active": 0, "tabs": [], "savedAt": "" }, "missing": [] }
+    },
+    {
+      "files": { "Noter/session.json": "[]" },
+      "call": "loadSession",
+      "answer": { "session": { "version": 1, "active": 0, "tabs": [], "savedAt": "" }, "missing": [] }
+    },
+    {
+      "files": { "Noter/session.json": { "json": { "tabs": "no", "active": "x", "savedAt": 5 } } },
+      "call": "loadSession",
+      "answer": { "session": { "version": 1, "active": 0, "tabs": [], "savedAt": "" }, "missing": [] }
+    },
+    {
+      "files": {
+        "Noter/session.json": {
+          "json": {
+            "active": 150,
+            "savedAt": "then",
+            "tabs": [
+              { "draft": "d0", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d1", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d2", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d3", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d4", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d5", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d6", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d7", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d8", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d9", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d10", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d11", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d12", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d13", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d14", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d15", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d16", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d17", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d18", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d19", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d20", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d21", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d22", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d23", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d24", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d25", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d26", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d27", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d28", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d29", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d30", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d31", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d32", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d33", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d34", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d35", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d36", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d37", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d38", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d39", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d40", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d41", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d42", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d43", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d44", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d45", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d46", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d47", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d48", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d49", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d50", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d51", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d52", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d53", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d54", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d55", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d56", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d57", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d58", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d59", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d60", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d61", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d62", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d63", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d64", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d65", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d66", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d67", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d68", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d69", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d70", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d71", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d72", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d73", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d74", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d75", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d76", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d77", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d78", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d79", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d80", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d81", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d82", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d83", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d84", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d85", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d86", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d87", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d88", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d89", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d90", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d91", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d92", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d93", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d94", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d95", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d96", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d97", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d98", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d99", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d100", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d101", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d102", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d103", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d104", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d105", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d106", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d107", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d108", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d109", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d110", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d111", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d112", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d113", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d114", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d115", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d116", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d117", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d118", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d119", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d120", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d121", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d122", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d123", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d124", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d125", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d126", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d127", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d128", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d129", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d130", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d131", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d132", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d133", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d134", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d135", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d136", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d137", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d138", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d139", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d140", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d141", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d142", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d143", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d144", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d145", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d146", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d147", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d148", "path": "<HOME>/Noter/alpha.noter.html" },
+              { "draft": "d149", "path": "<HOME>/Noter/alpha.noter.html" }
+            ]
+          }
+        }
+      },
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 99,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ],
+          "savedAt": "then"
+        },
+        "missing": []
+      }
+    },
+    {
+      "files": {
+        "Noter/session.json": {
+          "json": {
+            "active": -2,
+            "tabs": [
+              { "path": "<HOME>/Noter/alpha.noter.html" },
+              { "path": "<HOME>/outside/note.noter.html" }
+            ],
+            "layout": { "root": { "direction": "row", "a": { "tab": 0 }, "b": { "tab": 1.5 } } }
+          }
+        }
+      },
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 0,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/outside/note.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ],
+          "savedAt": ""
+        },
+        "missing": []
+      }
+    },
+    {
+      "files": {
+        "Noter/session.json": {
+          "json": {
+            "active": 1,
+            "tabs": [
+              { "path": "<HOME>/Noter/alpha.noter.html" },
+              { "path": "<HOME>/outside/note.noter.html" }
+            ],
+            "layout": {
+              "root": {
+                "direction": "column",
+                "ratio": null,
+                "a": { "tab": 0 },
+                "b": { "direction": "row", "a": { "tab": 1 }, "b": { "tab": 9 } }
+              },
+              "active": 1
+            }
+          }
+        }
+      },
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 1,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/outside/note.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ],
+          "savedAt": "",
+          "layout": {
+            "root": {
+              "direction": "column",
+              "ratio": 0.1,
+              "a": { "tab": 0, "pageId": null },
+              "b": { "tab": 1, "pageId": null }
+            },
+            "active": 1
+          }
+        },
+        "missing": []
+      }
+    },
+    {
+      "files": {
+        "Noter/session.json": {
+          "json": {
+            "tabs": [
+              { "path": "<HOME>/Noter/alpha.noter.html" },
+              { "path": "<HOME>/outside/note.noter.html" }
+            ],
+            "layout": {
+              "root": { "direction": "row", "ratio": [0.2], "a": { "tab": 0 }, "b": { "tab": 1 } },
+              "active": "1"
+            }
+          }
+        }
+      },
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 0,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null },
+            { "path": "<HOME>/outside/note.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ],
+          "savedAt": "",
+          "layout": {
+            "root": {
+              "direction": "row",
+              "ratio": 0.2,
+              "a": { "tab": 0, "pageId": null },
+              "b": { "tab": 1, "pageId": null }
+            },
+            "active": 0
+          }
+        },
+        "missing": []
+      }
+    },
+    {
+      "files": {
+        "Noter/session.json": "{\"tabs\":[{\"path\":\"<HOME>/Noter/alpha.noter.html\",\"path\":\"<HOME>/outside/note.noter.html\"}],\"__proto__\":{\"x\":1}}"
+      },
+      "call": "loadSession",
+      "answer": {
+        "session": {
+          "version": 1,
+          "active": 0,
+          "tabs": [
+            { "path": "<HOME>/outside/note.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ],
+          "savedAt": ""
+        },
+        "missing": []
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@
 //! format is a plugin's (a Word or CSV file opened and saved back).
 
 use super::files;
+use super::filewrite;
 use super::jsfs::{self, basename, dirname, join, resolve};
 use super::wp3::{base64_decode, MSPDI_NAME_TOKEN};
 use super::wp3::tools;
@@ -38,12 +39,12 @@ fn escape_xml(text: &str) -> String {
 
 /// Writes a rendered file at `full` (its folder made first); the path written.
 pub fn write_rendered(b: &Backend, rendered: &Value, full: &str) -> Result<String, String> {
-    jsfs::mkdir_all(&dirname(full))?;
+    filewrite::make_folder(&dirname(full))?;
     if let Some(error) = rendered.get("error").and_then(Value::as_str) {
         return Err(error.to_string());
     }
     if let Some(entries) = rendered.get("entries").and_then(Value::as_array) {
-        jsfs::write(full, &zip_of(entries))?;
+        filewrite::write(full, &zip_of(entries))?;
         return Ok(full.to_string());
     }
     if let Some(html) = rendered.get("pdf").and_then(Value::as_str) {
@@ -54,15 +55,15 @@ pub fn write_rendered(b: &Backend, rendered: &Value, full: &str) -> Result<Strin
     }
     if let Some(xml) = rendered.get("mspdi").and_then(Value::as_str) {
         let text = xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", escape_xml(&basename(full))), 1);
-        jsfs::write(full, text.as_bytes())?;
+        filewrite::write(full, text.as_bytes())?;
         return Ok(full.to_string());
     }
     if let Some(base64) = rendered.get("base64").and_then(Value::as_str) {
-        jsfs::write(full, &base64_decode(base64))?;
+        filewrite::write(full, &base64_decode(base64))?;
         return Ok(full.to_string());
     }
     let text = rendered.get("text").and_then(Value::as_str).ok_or_else(|| "the file (from the view's transport) is missing".to_string())?;
-    jsfs::write(full, text.as_bytes())?;
+    filewrite::write(full, text.as_bytes())?;
     Ok(full.to_string())
 }
 

@@ -1,0 +1,85 @@
+{
+  "about": "Delete goes to the desktop's Trash, only from inside the vault; a session then misses the note.",
+  "recorded": "rpcparity.wp2: #348 to #371, 8 calls",
+  "files": {
+    "Noter/Projects 2026.x/Ideas ✓ ünïcode.md": "# Ideas",
+    "Noter/Projects 2026.x/Kickoff.noter.html": "The note Alpha",
+    "Noter/Projects 2026.x/Kickoff 2.noter.html": "The note Kickoff",
+    "Noter/Projects 2026.x/brief.noter.html": "The note Alpha",
+    "Noter/Projects 2": { "folder": true },
+    "outside/note.noter.html": "The note Alpha",
+    "Noter/alpha.noter.html": "The note Alpha"
+  },
+  "steps": [
+    {
+      "call": "saveSession",
+      "with": {
+        "session": {
+          "active": 0,
+          "tabs": [
+            { "path": "<HOME>/Noter/alpha.noter.html", "draft": null, "format": "noter", "pageId": null }
+          ]
+        }
+      },
+      "answer": { "ok": true },
+      "writes": {
+        "Noter/session.json": [
+          "{",
+          "  \"version\": 1,",
+          "  \"active\": 0,",
+          "  \"tabs\": [",
+          "    {",
+          "      \"path\": \"<HOME>/Noter/alpha.noter.html\",",
+          "      \"draft\": null,",
+          "      \"format\": \"noter\",",
+          "      \"pageId\": null",
+          "    }",
+          "  ],",
+          "  \"savedAt\": \"<now>\"",
+          "}"
+        ]
+      }
+    },
+    {
+      "call": "vaultTrash",
+      "with": { "path": "<HOME>/Noter/alpha.noter.html" },
+      "answer": { "ok": true, "message": "Moved alpha.noter.html to the Trash" },
+      "host": [{ "moveToTrash": "<HOME>/Noter/alpha.noter.html" }]
+    },
+    {
+      "remove": ["Noter/alpha.noter.html"],
+      "call": "vaultTrash",
+      "with": { "path": "<HOME>/Noter/Projects 2026.x" },
+      "answer": { "ok": true, "message": "Moved Projects 2026.x to the Trash" },
+      "host": [{ "moveToTrash": "<HOME>/Noter/Projects 2026.x" }]
+    },
+    {
+      "remove": ["Noter/Projects 2026.x"],
+      "call": "loadSession",
+      "answer": {
+        "session": { "version": 1, "active": 0, "tabs": [], "savedAt": "<now>" },
+        "missing": ["<HOME>/Noter/alpha.noter.html"]
+      }
+    },
+    {
+      "call": "vaultTrash",
+      "with": { "path": "<HOME>/Noter" },
+      "answer": { "ok": false, "message": "Only files inside the vault can be deleted." }
+    },
+    {
+      "call": "vaultTrash",
+      "with": { "path": "<HOME>/outside/note.noter.html" },
+      "answer": { "ok": false, "message": "Only files inside the vault can be deleted." }
+    },
+    {
+      "call": "vaultTrash",
+      "with": { "path": "<HOME>/Noter/alpha.noter.html" },
+      "answer": { "ok": false, "message": "alpha.noter.html is no longer there." }
+    },
+    {
+      "call": "vaultTrash",
+      "with": { "path": "<HOME>/Noter/../outside/note.noter.html" },
+      "answer": { "ok": false, "message": "Only files inside the vault can be deleted." }
+    }
+  ]
+}

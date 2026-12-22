@@ -3,6 +3,7 @@
 //! files; the view runs them.
 
 use super::{full, is_dir};
+use crate::rpc::filewrite;
 use crate::rpc::jsfs::{self, join};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -19,7 +20,7 @@ fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
 /// `listPlugins(folder)`.
 pub fn plugins_in(b: &Backend, folder: &str) -> Value {
     let dir = full(b, folder);
-    if jsfs::mkdir_all(&dir).is_err() {
+    if filewrite::make_folder(&dir).is_err() {
         return json!({ "folder": folder, "plugins": [] });
     }
     let Ok(entries) = std::fs::read_dir(&dir) else { return json!({ "folder": folder, "plugins": [] }) };

@@ -217,14 +217,10 @@ pub fn read_window_state(path: &str) -> Option<WindowState> {
     [state.x, state.y, state.width, state.height].iter().all(|n| n.is_finite()).then_some(state)
 }
 
-/// Written next to the preferences, through a temporary file; never fatal.
+/// Written next to the preferences; never fatal.
 pub fn write_window_state(path: &str, state: &WindowState) {
     let Ok(text) = serde_json::to_string_pretty(state) else { return };
-    let _ = super::jsfs::mkdir_all(&super::jsfs::dirname(path));
-    let tmp = format!("{path}.tmp");
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
-    }
+    let _ = super::filewrite::save_cache(path, text.as_bytes());
 }
 
 /// Where a saved window goes back: on the screen (`areas`, the monitors' work areas) that holds

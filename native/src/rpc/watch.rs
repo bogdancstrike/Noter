@@ -543,6 +543,24 @@ mod tests {
     }
 
     #[test]
+    fn a_save_is_told_as_one_change_and_noters_own_files_as_none() {
+        use crate::rpc::filewrite::save;
+        let (count, on_change) = counter();
+        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(150));
+        let dir = Dir::new("saved");
+        for name in ["note.noter.html", "preferences.json", "session.json"] {
+            save(&dir.path(name), b"old").unwrap();
+        }
+        assert_eq!(watch.set("/", std::slice::from_ref(&dir.0), None), 1);
+        save(&dir.path("preferences.json"), b"new").unwrap();
+        save(&dir.path("session.json"), b"new").unwrap();
+        assert_eq!(settle(&count, 1, Duration::from_millis(500)), 0);
+        save(&dir.path("note.noter.html"), b"new").unwrap();
+        assert_eq!(settle(&count, 1, Duration::from_secs(3)), 1);
+        assert_eq!(settle(&count, 2, Duration::from_millis(500)), 1);
+    }
+
+    #[test]
     fn a_deleted_folder_with_a_dot_in_its_name_is_seen_and_its_watch_dropped() {
         let (count, on_change) = counter();
         let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(50));

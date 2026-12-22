@@ -1,0 +1,90 @@
+{
+  "about": "The question before closing a note with changes: its words, and what each button means.",
+  "recorded": "rpcparity.wp5: #3 to #15, 4 calls",
+  "files": {
+    "elsewhere": { "folder": true },
+    "Noter/Welcome.md": "# Welcome",
+    "Noter/Gone": { "folder": true },
+    "Noter/Old.notes": { "folder": true },
+    "Noter/v1.2": { "folder": true },
+    "Noter/Projects": { "folder": true }
+  },
+  "steps": [
+    {
+      "message box gives": 0,
+      "call": "confirmDiscard",
+      "with": { "action": "closing" },
+      "answer": { "choice": "save" },
+      "host": [
+        {
+          "showMessageBox": {
+            "type": "question",
+            "title": "Unsaved changes",
+            "message": "Save this note before closing?",
+            "detail": "This note has never been saved.",
+            "buttons": ["Save", "Discard", "Cancel"],
+            "defaultId": 0,
+            "cancelId": 2
+          }
+        }
+      ]
+    },
+    {
+      "message box gives": 1,
+      "call": "confirmDiscard",
+      "with": { "action": "closing", "detail": "<HOME>/Noter/plan.noter.html" },
+      "answer": { "choice": "discard" },
+      "host": [
+        {
+          "showMessageBox": {
+            "type": "question",
+            "title": "Unsaved changes",
+            "message": "Save this note before closing?",
+            "detail": "<HOME>/Noter/plan.noter.html",
+            "buttons": ["Save", "Discard", "Cancel"],
+            "defaultId": 0,
+            "cancelId": 2
+          }
+        }
+      ]
+    },
+    {
+      "message box gives": 2,
+      "call": "confirmDiscard",
+      "with": { "action": "quitting", "detail": "" },
+      "answer": { "choice": "cancel" },
+      "host": [
+        {
+          "showMessageBox": {
+            "type": "question",
+            "title": "Unsaved changes",
+            "message": "Save this note before quitting?",
+            "detail": "This note has never been saved.",
+            "buttons": ["Save", "Discard", "Cancel"],
+            "defaultId": 0,
+            "cancelId": 2
+          }
+        }
+      ]
+    },
+    {
+      "message box gives": 5,
+      "call": "confirmDiscard",
+      "with": { "action": "opening another note" },
+      "answer": { "choice": "cancel" },
+      "host": [
+        {
+          "showMessageBox": {
+            "type": "question",
+            "title": "Unsaved changes",
+            "message": "Save this note before opening another note?",
+            "detail": "This note has never been saved.",
+            "buttons": ["Save", "Discard", "Cancel"],
+            "defaultId": 0,
+            "cancelId": 2
+          }
+        }
+      ]
+    }
+  ]
+}

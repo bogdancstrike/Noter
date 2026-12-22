@@ -1,0 +1,633 @@
+{
+  "about": "Templates people save: listed newest first, saved under a safe name, read and removed only inside their folder.",
+  "recorded": "rpcparity.wp2: #146 to #204, 20 calls",
+  "files": {
+    "outside/note.noter.html": {
+      "note": {
+        "version": 3,
+        "title": "Alpha",
+        "print": {
+          "size": "A4",
+          "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+          "headerLeft": "",
+          "headerRight": "",
+          "pageNumbers": true,
+          "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+          "fontSize": 11,
+          "accent": "#2563eb",
+          "ink": "#111111"
+        },
+        "pages": [
+          {
+            "id": "pgtmtcp4z44",
+            "title": "First page",
+            "showTitle": true,
+            "role": "content",
+            "orientation": "portrait",
+            "level": 0,
+            "folderKind": "",
+            "properties": [],
+            "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+          }
+        ]
+      }
+    },
+    "Noter/templates/dir.noter.html": { "folder": true, "time": "1797830118.178978204" },
+    "Noter/templates/dir.noter.html/inside.txt": {
+      "text": "a folder with a template's name",
+      "time": "1797830118.178978204"
+    },
+    "Noter/templates/notes.txt": { "text": "not a template", "time": "1797830118.178978204" },
+    "Noter/templates/broken.noter.html": { "text": "<p>no document</p>", "time": "1700000050" },
+    "Noter/templates/Plan.NOTER.HTML": { "note": "samples/plan-template.json", "time": "1700000100" },
+    "Noter/templates/builtin-meeting.noter.html": {
+      "note": {
+        "version": 3,
+        "title": "My meeting",
+        "print": {
+          "size": "A4",
+          "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+          "headerLeft": "",
+          "headerRight": "",
+          "pageNumbers": true,
+          "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+          "fontSize": 11,
+          "accent": "#2563eb",
+          "ink": "#111111"
+        },
+        "pages": [
+          {
+            "id": "pgtmtcvuccp",
+            "title": "First page",
+            "showTitle": true,
+            "role": "content",
+            "orientation": "portrait",
+            "level": 0,
+            "folderKind": "",
+            "properties": [],
+            "blocks": [{ "kind": "paragraph", "id": "ptmtcvt78n", "html": "x" }]
+          }
+        ]
+      },
+      "time": "1700000200"
+    },
+    "Noter/templates/Weekly.noter.html": {
+      "note": {
+        "version": 3,
+        "title": "Alpha",
+        "print": {
+          "size": "A4",
+          "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+          "headerLeft": "",
+          "headerRight": "",
+          "pageNumbers": true,
+          "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+          "fontSize": 11,
+          "accent": "#2563eb",
+          "ink": "#111111"
+        },
+        "pages": [
+          {
+            "id": "pgtmtcp4z44",
+            "title": "First page",
+            "showTitle": true,
+            "role": "content",
+            "orientation": "portrait",
+            "level": 0,
+            "folderKind": "",
+            "properties": [],
+            "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+          }
+        ]
+      },
+      "time": "1700000300"
+    },
+    "Noter/alpha.noter.html": {
+      "note": {
+        "version": 3,
+        "title": "Alpha",
+        "print": {
+          "size": "A4",
+          "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+          "headerLeft": "",
+          "headerRight": "",
+          "pageNumbers": true,
+          "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+          "fontSize": 11,
+          "accent": "#2563eb",
+          "ink": "#111111"
+        },
+        "pages": [
+          {
+            "id": "pgtmtcp4z44",
+            "title": "First page",
+            "showTitle": true,
+            "role": "content",
+            "orientation": "portrait",
+            "level": 0,
+            "folderKind": "",
+            "properties": [],
+            "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "call": "listTemplates",
+      "answer": {
+        "templates": [
+          { "path": "<HOME>/Noter/templates/Weekly.noter.html", "name": "Alpha", "pages": 1, "overrides": "" },
+          {
+            "path": "<HOME>/Noter/templates/builtin-meeting.noter.html",
+            "name": "My meeting",
+            "pages": 1,
+            "overrides": "meeting"
+          },
+          {
+            "path": "<HOME>/Noter/templates/Plan.NOTER.HTML",
+            "name": "New project",
+            "pages": 1,
+            "overrides": ""
+          }
+        ],
+        "folder": "<HOME>/Noter/templates"
+      }
+    },
+    {
+      "call": "saveTemplate",
+      "with": {
+        "doc": { "title": "Alpha" },
+        "name": "  Weekly: plan? <v2> | \"final\"  ",
+        "html": {
+          "note": {
+            "version": 3,
+            "title": "Weekly: plan? <v2> | \"final\"",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp4z44",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+              }
+            ]
+          }
+        }
+      },
+      "answer": {
+        "path": "<HOME>/Noter/templates/Weekly plan v2 final.noter.html",
+        "message": "Saved the template \"  Weekly: plan? <v2> | \"final\"  \""
+      },
+      "writes": { "Noter/templates/Weekly plan v2 final.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "saveTemplate",
+      "with": {
+        "doc": { "title": "Alpha" },
+        "name": "",
+        "html": {
+          "note": {
+            "version": 3,
+            "title": "Alpha",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp4z44",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+              }
+            ]
+          }
+        }
+      },
+      "answer": { "path": "<HOME>/Noter/templates/Template.noter.html", "message": "Saved the template \"\"" },
+      "writes": { "Noter/templates/Template.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "saveTemplate",
+      "with": {
+        "doc": { "title": "Alpha" },
+        "name": "Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ ",
+        "html": {
+          "note": {
+            "version": 3,
+            "title": "Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp4z44",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+              }
+            ]
+          }
+        }
+      },
+      "answer": {
+        "path": "<HOME>/Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html",
+        "message": "Saved the template \"Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ \""
+      },
+      "writes": {
+        "Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html": {
+          "as sent": "html"
+        }
+      }
+    },
+    {
+      "call": "saveTemplate",
+      "with": {
+        "doc": { "title": "Bêta ✓" },
+        "name": "Customised",
+        "overrides": "meet ing/../x",
+        "html": {
+          "note": {
+            "version": 3,
+            "title": "Customised",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp8a8l",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+              }
+            ]
+          }
+        }
+      },
+      "answer": {
+        "path": "<HOME>/Noter/templates/builtin-meetingx.noter.html",
+        "message": "Saved the template \"Customised\""
+      },
+      "writes": { "Noter/templates/builtin-meetingx.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "saveTemplate",
+      "with": {
+        "doc": { "title": "Bêta ✓" },
+        "name": "Weekly",
+        "html": {
+          "note": {
+            "version": 3,
+            "title": "Weekly",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp8a8l",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+              }
+            ]
+          }
+        }
+      },
+      "answer": {
+        "path": "<HOME>/Noter/templates/Weekly.noter.html",
+        "message": "Saved the template \"Weekly\""
+      },
+      "writes": { "Noter/templates/Weekly.noter.html": { "as sent": "html" } }
+    },
+    {
+      "files": {
+        "Noter/templates/builtin-meetingx.noter.html": {
+          "note": {
+            "version": 3,
+            "title": "Customised",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp8a8l",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp707e", "html": "wörld" }]
+              }
+            ]
+          },
+          "time": "1700001020"
+        },
+        "Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html": {
+          "note": {
+            "version": 3,
+            "title": "Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp4z44",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+              }
+            ]
+          },
+          "time": "1600000000"
+        },
+        "Noter/templates/Template.noter.html": {
+          "note": {
+            "version": 3,
+            "title": "Alpha",
+            "print": {
+              "size": "A4",
+              "margin": { "top": 22, "right": 20, "bottom": 28, "left": 20 },
+              "headerLeft": "",
+              "headerRight": "",
+              "pageNumbers": true,
+              "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+              "fontSize": 11,
+              "accent": "#2563eb",
+              "ink": "#111111"
+            },
+            "pages": [
+              {
+                "id": "pgtmtcp4z44",
+                "title": "First page",
+                "showTitle": true,
+                "role": "content",
+                "orientation": "portrait",
+                "level": 0,
+                "folderKind": "",
+                "properties": [],
+                "blocks": [{ "kind": "paragraph", "id": "ptmtcp3x38", "html": "hello" }]
+              }
+            ]
+          },
+          "time": "1700001010"
+        }
+      },
+      "call": "listTemplates",
+      "answer": {
+        "templates": [
+          {
+            "path": "<HOME>/Noter/templates/Weekly.noter.html",
+            "name": "Weekly",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/Weekly plan v2 final.noter.html",
+            "name": "Weekly: plan? <v2> | \"final\"",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/builtin-meetingx.noter.html",
+            "name": "Customised",
+            "pages": 1,
+            "overrides": "meetingx"
+          },
+          {
+            "path": "<HOME>/Noter/templates/Template.noter.html",
+            "name": "Alpha",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/builtin-meeting.noter.html",
+            "name": "My meeting",
+            "pages": 1,
+            "overrides": "meeting"
+          },
+          {
+            "path": "<HOME>/Noter/templates/Plan.NOTER.HTML",
+            "name": "New project",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html",
+            "name": "Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓",
+            "pages": 1,
+            "overrides": ""
+          }
+        ],
+        "folder": "<HOME>/Noter/templates"
+      }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/Noter/templates/Weekly.noter.html" },
+      "answer": {
+        "docText": "\n{\"version\":3,\"title\":\"Weekly\",\"print\":{\"size\":\"A4\",\"margin\":{\"top\":22,\"right\":20,\"bottom\":28,\"left\":20},\"headerLeft\":\"\",\"headerRight\":\"\",\"pageNumbers\":true,\"fontFamily\":\"'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif\",\"fontSize\":11,\"accent\":\"#2563eb\",\"ink\":\"#111111\"},\"pages\":[{\"id\":\"pgtmtcp8a8l\",\"title\":\"First page\",\"showTitle\":true,\"role\":\"content\",\"orientation\":\"portrait\",\"level\":0,\"folderKind\":\"\",\"properties\":[],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"ptmtcp707e\",\"html\":\"wörld\"}]}]}\n",
+        "message": ""
+      }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/Noter/templates/Plan.NOTER.HTML" },
+      "answer": {
+        "docText": "<4084 characters, crc32 89dda21b: \n{\"version\":3,\"title\":\"New project\",\"print\":{\"size\":\"A4\",\"ma…>",
+        "message": ""
+      }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/Noter/templates/broken.noter.html" },
+      "answer": { "doc": null, "message": "That template could not be read." }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/Noter/templates/missing.noter.html" },
+      "answer": {
+        "doc": null,
+        "message": "ENOENT: no such file or directory, open '<HOME>/Noter/templates/missing.noter.html'"
+      }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/Noter/templates/../alpha.noter.html" },
+      "answer": { "doc": null, "message": "That file is not in the templates folder." }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/Noter/templates" },
+      "answer": { "doc": null, "message": "That file is not in the templates folder." }
+    },
+    {
+      "call": "readTemplate",
+      "with": { "path": "<HOME>/outside/note.noter.html" },
+      "answer": { "doc": null, "message": "That file is not in the templates folder." }
+    },
+    {
+      "call": "deleteTemplate",
+      "with": { "path": "<HOME>/Noter/templates/Template.noter.html" },
+      "answer": { "ok": true, "message": "Template removed" },
+      "removes": ["Noter/templates/Template.noter.html"]
+    },
+    {
+      "call": "deleteTemplate",
+      "with": { "path": "<HOME>/Noter/templates/Template.noter.html" },
+      "answer": { "ok": true, "message": "Template removed" }
+    },
+    {
+      "call": "deleteTemplate",
+      "with": { "path": "<HOME>/Noter/templates/dir.noter.html" },
+      "answer": {
+        "ok": false,
+        "message": "Path is a directory: rm returned EISDIR (is a directory) <HOME>/Noter/templates/dir.noter.html"
+      }
+    },
+    {
+      "call": "deleteTemplate",
+      "with": { "path": "<HOME>/Noter/alpha.noter.html" },
+      "answer": { "ok": false, "message": "That file is not in the templates folder." }
+    },
+    {
+      "call": "deleteTemplate",
+      "with": { "path": "<HOME>/Noter/templates/../alpha.noter.html" },
+      "answer": { "ok": false, "message": "That file is not in the templates folder." }
+    },
+    {
+      "call": "listTemplates",
+      "answer": {
+        "templates": [
+          {
+            "path": "<HOME>/Noter/templates/Weekly.noter.html",
+            "name": "Weekly",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/Weekly plan v2 final.noter.html",
+            "name": "Weekly: plan? <v2> | \"final\"",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/builtin-meetingx.noter.html",
+            "name": "Customised",
+            "pages": 1,
+            "overrides": "meetingx"
+          },
+          {
+            "path": "<HOME>/Noter/templates/builtin-meeting.noter.html",
+            "name": "My meeting",
+            "pages": 1,
+            "overrides": "meeting"
+          },
+          {
+            "path": "<HOME>/Noter/templates/Plan.NOTER.HTML",
+            "name": "New project",
+            "pages": 1,
+            "overrides": ""
+          },
+          {
+            "path": "<HOME>/Noter/templates/Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ .noter.html",
+            "name": "Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓ Ünïcødé ✓",
+            "pages": 1,
+            "overrides": ""
+          }
+        ],
+        "folder": "<HOME>/Noter/templates"
+      }
+    }
+  ]
+}

@@ -1,0 +1,183 @@
+{
+  "about": "The recent list: each note opened goes first, one opened again moves up, Clear empties it; it is kept in preferences.json.",
+  "recorded": "rpcparity: #88 to #152, 13 calls",
+  "preferences": "checked",
+  "files": {
+    "docs/page.html": "<!doctype html><p>Just a page</p>",
+    "docs/a.noter": { "note": "samples/alpha.json" },
+    "Noter/plan.noter.html": { "note": "samples/plan.json" },
+    "Noter/Beta.noter.html": { "note": "samples/beta.json" },
+    "Noter/alpha.noter.html": { "note": "samples/alpha.json" }
+  },
+  "steps": [
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/Noter/alpha.noter.html" },
+      "brief": ["doc", "docText", "opened"],
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/alpha.noter.html",
+        "message": "Opened alpha.noter.html",
+        "docText": "<JSON of 609 characters, crc32 8904fc6f>"
+      },
+      "preferences": "<first written>"
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/a.noter" },
+      "brief": ["doc", "docText", "opened"],
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/docs/a.noter",
+        "message": "Opened a.noter",
+        "docText": "<JSON of 609 characters, crc32 8904fc6f>"
+      },
+      "preferences": { "recent": ["<HOME>/docs/a.noter", "<HOME>/Noter/alpha.noter.html"] }
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/docs/../Noter/Beta.noter.html" },
+      "brief": ["doc", "docText", "opened"],
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/Beta.noter.html",
+        "message": "Opened Beta.noter.html",
+        "docText": "<JSON of 608 characters, crc32 9b6e9606>"
+      },
+      "preferences": {
+        "recent": ["<HOME>/Noter/Beta.noter.html", "<HOME>/docs/a.noter", "<HOME>/Noter/alpha.noter.html"]
+      }
+    },
+    {
+      "call": "fileInfo",
+      "answer": {
+        "recent": ["<HOME>/Noter/Beta.noter.html", "<HOME>/docs/a.noter", "<HOME>/Noter/alpha.noter.html"],
+        "firstRun": true
+      }
+    },
+    {
+      "call": "openFile",
+      "with": { "path": "<HOME>/Noter/plan.noter.html" },
+      "brief": ["doc", "docText", "opened"],
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/plan.noter.html",
+        "message": "Opened plan.noter.html",
+        "docText": "<JSON of 4836 characters, crc32 43ce1389>"
+      },
+      "preferences": {
+        "recent": [
+          "<HOME>/Noter/plan.noter.html",
+          "<HOME>/Noter/Beta.noter.html",
+          "<HOME>/docs/a.noter",
+          "<HOME>/Noter/alpha.noter.html"
+        ]
+      }
+    },
+    {
+      "open panel gives": ["<HOME>/Noter/Beta.noter.html"],
+      "call": "openFile",
+      "brief": ["doc", "docText", "opened"],
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/Noter/Beta.noter.html",
+        "message": "Opened Beta.noter.html",
+        "docText": "<JSON of 608 characters, crc32 9b6e9606>"
+      },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "allowedFileTypes": "*.noter.html,*.NOTER.HTML,*.noter,*.NOTER,*.html,*.HTML,*.htm,*.HTM,*.noter.json,*.NOTER.JSON,*.json,*.JSON,*.md,*.MD,*.markdown,*.MARKDOWN,*.canvas,*.CANVAS,*.docx,*.DOCX,*.doc,*.DOC,*.rtf,*.RTF,*.pdf,*.PDF,*.csv,*.CSV,*.tsv,*.TSV,*.xlsx,*.XLSX,*.xlsm,*.XLSM,*.mpp,*.MPP,*.mpt,*.MPT,*.mpx,*.MPX,*.xer,*.XER,*.pmxml,*.PMXML,*.pp,*.PP,*.pod,*.POD,*.gan,*.GAN,*.planner,*.PLANNER,*.sdef,*.SDEF,*.fts,*.FTS,*.prx,*.PRX,*.ppx,*.PPX,*.cdpx,*.CDPX,*.cdpz,*.CDPZ,*.xml,*.XML",
+            "canChooseFiles": true,
+            "canChooseDirectory": false,
+            "allowsMultipleSelection": false
+          }
+        }
+      ],
+      "preferences": {
+        "recent": [
+          "<HOME>/Noter/Beta.noter.html",
+          "<HOME>/Noter/plan.noter.html",
+          "<HOME>/docs/a.noter",
+          "<HOME>/Noter/alpha.noter.html"
+        ]
+      }
+    },
+    {
+      "call": "openFiles",
+      "with": { "paths": ["<HOME>/Noter/alpha.noter.html", "<HOME>/Noter/plan.noter.html"] },
+      "brief": ["doc", "docText", "opened"],
+      "answer": { "cancelled": false, "opened": "<JSON of 5632 characters, crc32 1f49b9bd>" },
+      "preferences": {
+        "recent": [
+          "<HOME>/Noter/plan.noter.html",
+          "<HOME>/Noter/alpha.noter.html",
+          "<HOME>/Noter/Beta.noter.html",
+          "<HOME>/docs/a.noter"
+        ]
+      }
+    },
+    {
+      "call": "openFiles",
+      "with": { "paths": ["<HOME>/Noter/plan.noter.html"] },
+      "brief": ["doc", "docText", "opened"],
+      "answer": { "cancelled": false, "opened": "<JSON of 4929 characters, crc32 055443dd>" }
+    },
+    {
+      "call": "openFiles",
+      "with": {
+        "paths": ["<HOME>/docs/page.html", "<HOME>/Noter/Beta.noter.html", "<HOME>/docs/nope.noter.html"]
+      },
+      "brief": ["doc", "docText", "opened"],
+      "answer": { "cancelled": false, "opened": "<JSON of 914 characters, crc32 3a052eb8>" },
+      "preferences": {
+        "recent": [
+          "<HOME>/Noter/Beta.noter.html",
+          "<HOME>/Noter/plan.noter.html",
+          "<HOME>/Noter/alpha.noter.html",
+          "<HOME>/docs/a.noter"
+        ]
+      }
+    },
+    {
+      "open panel gives": ["<HOME>/docs/a.noter", "<HOME>/Noter/Beta.noter.html"],
+      "call": "openFiles",
+      "brief": ["doc", "docText", "opened"],
+      "answer": { "cancelled": false, "opened": "<JSON of 1385 characters, crc32 dc1d48cf>" },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "allowedFileTypes": "*.noter.html,*.NOTER.HTML,*.noter,*.NOTER,*.html,*.HTML,*.htm,*.HTM,*.noter.json,*.NOTER.JSON,*.json,*.JSON,*.md,*.MD,*.markdown,*.MARKDOWN,*.canvas,*.CANVAS,*.docx,*.DOCX,*.doc,*.DOC,*.rtf,*.RTF,*.pdf,*.PDF,*.csv,*.CSV,*.tsv,*.TSV,*.xlsx,*.XLSX,*.xlsm,*.XLSM,*.mpp,*.MPP,*.mpt,*.MPT,*.mpx,*.MPX,*.xer,*.XER,*.pmxml,*.PMXML,*.pp,*.PP,*.pod,*.POD,*.gan,*.GAN,*.planner,*.PLANNER,*.sdef,*.SDEF,*.fts,*.FTS,*.prx,*.PRX,*.ppx,*.PPX,*.cdpx,*.CDPX,*.cdpz,*.CDPZ,*.xml,*.XML",
+            "canChooseFiles": true,
+            "canChooseDirectory": false,
+            "allowsMultipleSelection": true
+          }
+        }
+      ],
+      "preferences": {
+        "recent": [
+          "<HOME>/Noter/Beta.noter.html",
+          "<HOME>/docs/a.noter",
+          "<HOME>/Noter/plan.noter.html",
+          "<HOME>/Noter/alpha.noter.html"
+        ]
+      }
+    },
+    {
+      "call": "fileInfo",
+      "answer": {
+        "recent": [
+          "<HOME>/Noter/Beta.noter.html",
+          "<HOME>/docs/a.noter",
+          "<HOME>/Noter/plan.noter.html",
+          "<HOME>/Noter/alpha.noter.html"
+        ],
+        "firstRun": true
+      }
+    },
+    { "call": "clearRecent", "answer": { "ok": true }, "preferences": { "recent": [] } },
+    { "call": "fileInfo", "answer": { "recent": [], "firstRun": true } }
+  ]
+}

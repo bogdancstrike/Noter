@@ -1,0 +1,87 @@
+{
+  "about": "The folders the explorer has open are watched: many changes are told once, Noter's own files are not, a deleted folder is dropped, nothing after quitting.",
+  "recorded": "rpcparity.wp5: #115 to #148, 6 calls",
+  "files": {
+    "elsewhere": { "folder": true },
+    "Noter/Welcome.md": "# Welcome",
+    "Noter/Gone": { "folder": true },
+    "Noter/Old.notes": { "folder": true },
+    "Noter/v1.2": { "folder": true },
+    "Noter/Projects": { "folder": true }
+  },
+  "steps": [
+    { "call": "watchVault", "with": { "folders": [] }, "answer": { "watching": 0 } },
+    {
+      "call": "watchVault",
+      "with": {
+        "folders": [
+          "<HOME>/Noter",
+          "<HOME>/Noter/Projects",
+          "<HOME>/Noter/Projects",
+          "<HOME>/elsewhere",
+          "<HOME>/Noter/missing",
+          "",
+          "<HOME>/Noter/../Noter/v1.2"
+        ]
+      },
+      "answer": { "watching": 3 }
+    },
+    {
+      "call": "watchVault",
+      "with": { "folders": ["<HOME>/Noter", "<HOME>/Noter/Old.notes", "<HOME>/Noter/Gone"] },
+      "answer": { "watching": 3 }
+    },
+    {
+      "files": {
+        "Noter/n29.md": "# x",
+        "Noter/n27.md": "# x",
+        "Noter/n25.md": "# x",
+        "Noter/n23.md": "# x",
+        "Noter/n21.md": "# x",
+        "Noter/n19.md": "# x",
+        "Noter/n17.md": "# x",
+        "Noter/n15.md": "# x",
+        "Noter/n13.md": "# x",
+        "Noter/n11.md": "# x",
+        "Noter/n9.md": "# x",
+        "Noter/n7.md": "# x",
+        "Noter/n5.md": "# x",
+        "Noter/n3.md": "# x",
+        "Noter/n1.md": "# x"
+      },
+      "wait": 700,
+      "host": [{ "send": { "name": "vaultChanged", "payload": {} } }]
+    },
+    {
+      "files": {
+        "Noter/draft.md.swp": "x",
+        "Noter/.hidden.md": "x",
+        "Noter/session.json": "{}",
+        "Noter/preferences.json": "{}"
+      },
+      "wait": 500
+    },
+    { "remove": ["Noter/v1.2"], "wait": 700, "host": [{ "send": { "name": "vaultChanged", "payload": {} } }] },
+    { "remove": ["Noter/Gone"], "wait": 700, "host": [{ "send": { "name": "vaultChanged", "payload": {} } }] },
+    {
+      "remove": ["Noter/Old.notes"],
+      "wait": 700,
+      "host": [{ "send": { "name": "vaultChanged", "payload": {} } }]
+    },
+    {
+      "call": "watchVault",
+      "with": { "folders": ["<HOME>/Noter", "<HOME>/Noter/Old.notes", "<HOME>/Noter/Gone"] },
+      "answer": { "watching": 1 }
+    },
+    { "call": "watchVault", "with": { "folders": [] }, "answer": { "watching": 0 } },
+    { "files": { "Noter/late.md": "x" }, "wait": 400 },
+    { "call": "watchVault", "with": { "folders": ["<HOME>/Noter"] }, "answer": { "watching": 1 } },
+    {
+      "files": { "Noter/later.md": "x" },
+      "wait": 700,
+      "host": [{ "send": { "name": "vaultChanged", "payload": {} } }]
+    },
+    { "quit": true, "wait": 0 },
+    { "files": { "Noter/after-quit.md": "x" }, "wait": 400 }
+  ]
+}

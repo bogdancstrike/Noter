@@ -11,7 +11,7 @@
 use super::collate::locale_compare;
 use super::jsfs::{self, basename, dirname, exists, join, resolve};
 use super::settings::{self, default_settings, normalize_settings, Settings};
-use super::{opt_str, req_str, wp3, Backend, OpenDialog, RpcError, RpcResult};
+use super::{filewrite, opt_str, req_str, wp3, Backend, OpenDialog, RpcError, RpcResult};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -82,8 +82,7 @@ impl Prefs {
         if file.serialize(&mut ser).is_err() {
             return;
         }
-        let _ = jsfs::mkdir_all(&self.root);
-        let _ = std::fs::write(&self.path, text);
+        let _ = filewrite::save(&self.path.to_string_lossy(), &text);
     }
 
     pub fn remember(&mut self, path: &str) {
@@ -380,8 +379,7 @@ fn page_of(params: &Value) -> Result<&str, RpcError> {
 /// `writeDoc(doc, path)`: the path it landed on.
 fn write_doc(b: &Backend, html: &str, path: &str) -> Result<String, String> {
     let full = with_extension(&resolve(&b.config.cwd, path));
-    jsfs::mkdir_all(&dirname(&full))?;
-    jsfs::write(&full, html.as_bytes())?;
+    filewrite::save(&full, html.as_bytes())?;
     b.prefs.lock().unwrap().remember(&full);
     Ok(full)
 }
@@ -464,7 +462,7 @@ pub fn take_open_requests_from(b: &Backend, include_args: bool) -> Vec<String> {
     if exists(&queue) {
         if let Ok(text) = std::fs::read_to_string(&queue) {
             paths.extend(text.split('\n').map(|line| crate::js::trim(line).to_string()).filter(|line| !line.is_empty()));
-            let _ = std::fs::write(&queue, "");
+            let _ = filewrite::empty(&queue);
         }
     }
     if include_args {

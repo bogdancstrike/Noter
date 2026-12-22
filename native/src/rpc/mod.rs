@@ -8,8 +8,9 @@
 //! - With the `node` feature, the Node-API module exposes the same
 //!   `dispatch` (`node.rs`): the window's unit tests run the view against
 //!   it under `bun test`.
-//! - tests/rpc_replay.rs replays the answers, host calls and files the
-//!   parity cases recorded when this was held to the TypeScript handlers.
+//! - tests/rpc_replay holds every request to its stated answer, host calls
+//!   and files (tests/cases, and sessions recorded from the TypeScript
+//!   handlers).
 //!
 //! Everything the operating system does for a handler (dialogs, the
 //! window, opening a URL, the Trash, the desktop's colour scheme) goes
@@ -21,6 +22,7 @@
 pub mod appearance;
 pub mod collate;
 pub mod files;
+pub mod filewrite;
 pub mod host;
 pub mod jsfs;
 pub mod library;

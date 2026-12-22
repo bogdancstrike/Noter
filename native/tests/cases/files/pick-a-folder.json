@@ -1,0 +1,51 @@
+{
+  "about": "The desktop's folder panel: a folder, an empty choice, cancelled.",
+  "recorded": "rpcparity: #72, #76, #79",
+  "files": { "Noter": { "folder": true } },
+  "steps": [
+    {
+      "open panel gives": ["<HOME>/docs"],
+      "call": "pickFolder",
+      "answer": { "path": "<HOME>/docs" },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "canChooseFiles": false,
+            "canChooseDirectory": true,
+            "allowsMultipleSelection": false
+          }
+        }
+      ]
+    },
+    {
+      "open panel gives": [],
+      "call": "pickFolder",
+      "answer": { "path": null },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "canChooseFiles": false,
+            "canChooseDirectory": true,
+            "allowsMultipleSelection": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "pickFolder",
+      "answer": { "path": null },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "canChooseFiles": false,
+            "canChooseDirectory": true,
+            "allowsMultipleSelection": false
+          }
+        }
+      ]
+    }
+  ]
+}

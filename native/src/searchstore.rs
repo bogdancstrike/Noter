@@ -30,7 +30,6 @@
 use crate::replace::Matcher;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap as HashMap;
-use std::io::Write;
 
 /// A unit without a block (a page title, a card comment).
 const NO_BLOCK: u32 = u32::MAX;
@@ -539,9 +538,7 @@ impl SearchStore {
     /// `save_shard` without Node-API types.
     pub fn save_units(&self, path: &str, token: u32, slots: &[u32]) -> bool {
         let bytes = self.encode(token, slots);
-        let temp = format!("{path}.tmp");
-        let written = std::fs::File::create(&temp).and_then(|mut file| file.write_all(&bytes));
-        written.is_ok() && std::fs::rename(&temp, path).is_ok()
+        crate::rpc::filewrite::save_cache(path, &bytes).is_ok()
     }
 
     /// `load_shard` without Node-API types.

@@ -1,0 +1,132 @@
+{
+  "about": "The in-app file dialog: folders first, then the notes, sorted as people read them, hidden files and links to nowhere left out.",
+  "recorded": "rpcparity: #50 to #68, 7 calls",
+  "files": {
+    "docs/readme.txt": "",
+    "docs/.dot.noter.html": "The note Alpha",
+    "docs/9.xml": "<x/>",
+    "docs/10.xml": "<x/>",
+    "docs/b.json": "{}",
+    "docs/B.json": "{}",
+    "docs/z.noter-workspace": "{}",
+    "docs/table.csv": "a,b",
+    "docs/plan.mpp": "",
+    "docs/page.html": "<!doctype html><p>Just a page</p>",
+    "docs/nopages.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{\"title\":\"x\"}</script></body></html>",
+    "docs/bad.noter.html": "<html><body><script type=\"application/json\" id=\"noter-document\">{ not json</script></body></html>",
+    "docs/a.noter": "The note Alpha",
+    "docs/Älter": { "folder": true },
+    "Noter/open.queue": ["<HOME>/docs/a.noter", "", "<HOME>/missing.noter.html", "<HOME>/docs", ""],
+    "Noter/dangling.md": { "link": "<HOME>/nowhere" },
+    "Noter/notes.txt": "not listed",
+    "Noter/zeta.canvas": "{}",
+    "Noter/éclair.md": "# É",
+    "Noter/Item 2.md": "# Two",
+    "Noter/item 10.md": "# Ten",
+    "Noter/plan.noter.html": "The note New project",
+    "Noter/Beta.noter.html": "The note Beta",
+    "Noter/alpha.noter.html": "The note Alpha",
+    "Noter/node_modules": { "folder": true },
+    "Noter/.hidden": { "folder": true },
+    "Noter/Projects/b.MD": "# b",
+    "Noter/Projects/Q1/up": { "link": "<HOME>/Noter/Projects" },
+    "Noter/Projects/Q1/report.noter.json": "{}",
+    "Noter/preferences.json": "{}"
+  },
+  "steps": [
+    {
+      "call": "listDirectory",
+      "with": { "path": "<HOME>/docs" },
+      "answer": {
+        "path": "<HOME>/docs",
+        "parent": "<HOME>",
+        "entries": [
+          { "name": "Älter", "path": "<HOME>/docs/Älter", "isDirectory": true },
+          { "name": "10.xml", "path": "<HOME>/docs/10.xml", "isDirectory": false },
+          { "name": "9.xml", "path": "<HOME>/docs/9.xml", "isDirectory": false },
+          { "name": "a.noter", "path": "<HOME>/docs/a.noter", "isDirectory": false },
+          { "name": "b.json", "path": "<HOME>/docs/b.json", "isDirectory": false },
+          { "name": "B.json", "path": "<HOME>/docs/B.json", "isDirectory": false },
+          { "name": "bad.noter.html", "path": "<HOME>/docs/bad.noter.html", "isDirectory": false },
+          { "name": "nopages.noter.html", "path": "<HOME>/docs/nopages.noter.html", "isDirectory": false },
+          { "name": "page.html", "path": "<HOME>/docs/page.html", "isDirectory": false },
+          { "name": "plan.mpp", "path": "<HOME>/docs/plan.mpp", "isDirectory": false },
+          { "name": "table.csv", "path": "<HOME>/docs/table.csv", "isDirectory": false }
+        ]
+      }
+    },
+    {
+      "call": "listDirectory",
+      "with": { "path": "<HOME>/docs", "kind": "workspaces" },
+      "answer": {
+        "path": "<HOME>/docs",
+        "parent": "<HOME>",
+        "entries": [
+          { "name": "Älter", "path": "<HOME>/docs/Älter", "isDirectory": true },
+          { "name": "z.noter-workspace", "path": "<HOME>/docs/z.noter-workspace", "isDirectory": false }
+        ]
+      }
+    },
+    {
+      "call": "listDirectory",
+      "with": { "path": "<HOME>/Noter" },
+      "answer": {
+        "path": "<HOME>/Noter",
+        "parent": "<HOME>",
+        "entries": [
+          { "name": "node_modules", "path": "<HOME>/Noter/node_modules", "isDirectory": true },
+          { "name": "Projects", "path": "<HOME>/Noter/Projects", "isDirectory": true },
+          { "name": "alpha.noter.html", "path": "<HOME>/Noter/alpha.noter.html", "isDirectory": false },
+          { "name": "Beta.noter.html", "path": "<HOME>/Noter/Beta.noter.html", "isDirectory": false },
+          { "name": "plan.noter.html", "path": "<HOME>/Noter/plan.noter.html", "isDirectory": false },
+          { "name": "preferences.json", "path": "<HOME>/Noter/preferences.json", "isDirectory": false }
+        ]
+      }
+    },
+    {
+      "call": "listDirectory",
+      "answer": {
+        "path": "<HOME>/Noter",
+        "parent": "<HOME>",
+        "entries": [
+          { "name": "node_modules", "path": "<HOME>/Noter/node_modules", "isDirectory": true },
+          { "name": "Projects", "path": "<HOME>/Noter/Projects", "isDirectory": true },
+          { "name": "alpha.noter.html", "path": "<HOME>/Noter/alpha.noter.html", "isDirectory": false },
+          { "name": "Beta.noter.html", "path": "<HOME>/Noter/Beta.noter.html", "isDirectory": false },
+          { "name": "plan.noter.html", "path": "<HOME>/Noter/plan.noter.html", "isDirectory": false },
+          { "name": "preferences.json", "path": "<HOME>/Noter/preferences.json", "isDirectory": false }
+        ]
+      }
+    },
+    {
+      "call": "listDirectory",
+      "with": { "path": "   " },
+      "answer": {
+        "path": "<HOME>/Noter",
+        "parent": "<HOME>",
+        "entries": [
+          { "name": "node_modules", "path": "<HOME>/Noter/node_modules", "isDirectory": true },
+          { "name": "Projects", "path": "<HOME>/Noter/Projects", "isDirectory": true },
+          { "name": "alpha.noter.html", "path": "<HOME>/Noter/alpha.noter.html", "isDirectory": false },
+          { "name": "Beta.noter.html", "path": "<HOME>/Noter/Beta.noter.html", "isDirectory": false },
+          { "name": "plan.noter.html", "path": "<HOME>/Noter/plan.noter.html", "isDirectory": false },
+          { "name": "preferences.json", "path": "<HOME>/Noter/preferences.json", "isDirectory": false }
+        ]
+      }
+    },
+    {
+      "call": "listDirectory",
+      "with": { "path": "<HOME>/no/such/folder" },
+      "answer": { "path": "<HOME>/no/such/folder", "parent": "<HOME>/no/such", "entries": [] }
+    },
+    {
+      "call": "listDirectory",
+      "with": { "path": "<HOME>/docs/../Noter/Projects/" },
+      "answer": {
+        "path": "<HOME>/Noter/Projects",
+        "parent": "<HOME>/Noter",
+        "entries": [{ "name": "Q1", "path": "<HOME>/Noter/Projects/Q1", "isDirectory": true }]
+      }
+    }
+  ]
+}

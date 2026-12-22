@@ -6,7 +6,7 @@
 > and the TypeScript `noter` CLI are deleted; Bun remains only as the
 > developer's build and test tool. The parity tests that held each Rust
 > handler to the TypeScript one were recorded and are replayed by
-> `native/tests/rpc_replay.rs`; the CLI's by `desktop/tests/cli_golden.rs`.
+> `native/tests/rpc_replay/`; the CLI's by `desktop/tests/cli_golden.rs`.
 > Current docs: [README](../README.md), [ARCH.md](../ARCH.md),
 > [TESTING.md](TESTING.md). The rest of this file is the plan and log as it
 > was written, kept as history (its `src/shared/rpcshims.ts` is now

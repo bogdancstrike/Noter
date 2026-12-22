@@ -1,0 +1,193 @@
+{
+  "about": "Save and Save as: the folder is made, the extension put right, the title is the name when none is given, and why a save failed.",
+  "recorded": "rpcparity: #161 to #202, 14 calls",
+  "files": { "Noter": { "folder": true } },
+  "steps": [
+    {
+      "call": "saveFile",
+      "with": { "doc": { "title": "Gamma" }, "path": null },
+      "answer": { "cancelled": true, "path": null, "message": "", "needsSaveAs": true }
+    },
+    {
+      "call": "saveFile",
+      "with": { "doc": { "title": "Gamma" }, "path": "<HOME>/out/gamma.noter.html", "html": "The note Gamma" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/gamma.noter.html",
+        "message": "Saved gamma.noter.html"
+      },
+      "writes": { "out": { "folder": true }, "out/gamma.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  gamma.noter.html" }]
+    },
+    {
+      "call": "saveFile",
+      "with": {
+        "doc": { "title": "Gamma" },
+        "path": "<HOME>/out/deeper/plain.html",
+        "html": "The note Gamma"
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/deeper/plain.noter.html",
+        "message": "Saved plain.noter.html"
+      },
+      "writes": { "out/deeper": { "folder": true }, "out/deeper/plain.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  plain.noter.html" }]
+    },
+    {
+      "call": "saveFile",
+      "with": { "doc": { "title": "Gamma" }, "path": "<HOME>/out/short.noter", "html": "The note Gamma" },
+      "answer": { "cancelled": false, "path": "<HOME>/out/short.noter", "message": "Saved short.noter" },
+      "writes": { "out/short.noter": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  short.noter" }]
+    },
+    {
+      "call": "saveFile",
+      "with": { "doc": { "title": "Gamma" }, "path": "<HOME>/out/dotted.noter.txt", "html": "The note Gamma" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/dotted.noter.html",
+        "message": "Saved dotted.noter.html"
+      },
+      "writes": { "out/dotted.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  dotted.noter.html" }]
+    },
+    {
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Gamma" },
+        "directory": "<HOME>/out",
+        "filename": "  named  ",
+        "html": "The note Gamma"
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/named.noter.html",
+        "message": "Saved named.noter.html"
+      },
+      "writes": { "out/named.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  named.noter.html" }]
+    },
+    {
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Gamma" },
+        "directory": "<HOME>/out",
+        "filename": "",
+        "html": "The note Gamma"
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/Gamma.noter.html",
+        "message": "Saved Gamma.noter.html"
+      },
+      "writes": { "out/Gamma.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  Gamma.noter.html" }]
+    },
+    {
+      "call": "saveFileAs",
+      "with": { "doc": { "title": "" }, "directory": "<HOME>/out", "html": "The note Note" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/note.noter.html",
+        "message": "Saved note.noter.html"
+      },
+      "writes": { "out/note.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  note.noter.html" }]
+    },
+    {
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Gamma" },
+        "directory": "<HOME>/out",
+        "filename": "x.noter.html",
+        "html": "The note Gamma"
+      },
+      "answer": { "cancelled": false, "path": "<HOME>/out/x.noter.html", "message": "Saved x.noter.html" },
+      "writes": { "out/x.noter.html": { "as sent": "html" } },
+      "host": [{ "setTitle": "Noter  x.noter.html" }]
+    },
+    {
+      "open panel gives": ["<HOME>/chosen"],
+      "call": "saveFileAs",
+      "with": { "doc": { "title": "Gamma" }, "html": "The note Gamma" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/chosen/Gamma.noter.html",
+        "message": "Saved Gamma.noter.html"
+      },
+      "writes": { "chosen": { "folder": true }, "chosen/Gamma.noter.html": { "as sent": "html" } },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "canChooseFiles": false,
+            "canChooseDirectory": true,
+            "allowsMultipleSelection": false
+          }
+        },
+        { "setTitle": "Noter  Gamma.noter.html" }
+      ]
+    },
+    {
+      "open panel gives": [],
+      "call": "saveFileAs",
+      "with": { "doc": { "title": "Gamma" }, "html": "The note Gamma" },
+      "answer": { "cancelled": true, "path": null, "message": "" },
+      "host": [
+        {
+          "openFileDialog": {
+            "startingFolder": "<HOME>/Noter",
+            "canChooseFiles": false,
+            "canChooseDirectory": true,
+            "allowsMultipleSelection": false
+          }
+        }
+      ]
+    },
+    {
+      "call": "fileInfo",
+      "answer": {
+        "recent": [
+          "<HOME>/chosen/Gamma.noter.html",
+          "<HOME>/out/x.noter.html",
+          "<HOME>/out/note.noter.html",
+          "<HOME>/out/Gamma.noter.html",
+          "<HOME>/out/named.noter.html",
+          "<HOME>/out/dotted.noter.html",
+          "<HOME>/out/short.noter",
+          "<HOME>/out/deeper/plain.noter.html",
+          "<HOME>/out/gamma.noter.html"
+        ],
+        "firstRun": true
+      }
+    },
+    {
+      "call": "saveFile",
+      "with": {
+        "doc": { "title": "Gamma" },
+        "path": "/proc/noter-cannot/x.noter.html",
+        "html": "The note Gamma"
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "ENOENT: no such file or directory, mkdir '/proc/noter-cannot'"
+      }
+    },
+    {
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Gamma" },
+        "directory": "/proc",
+        "filename": "nope",
+        "html": "The note Gamma"
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "ENOENT: no such file or directory, open '/proc/nope.noter.html'"
+      }
+    }
+  ]
+}

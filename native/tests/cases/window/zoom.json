@@ -1,0 +1,32 @@
+{
+  "about": "The page zoom stays between 0.7 and 1.6.",
+  "recorded": "rpcparity.wp5: #90, #93, #96",
+  "files": {
+    "elsewhere": { "folder": true },
+    "Noter/Welcome.md": "# Welcome",
+    "Noter/Gone": { "folder": true },
+    "Noter/Old.notes": { "folder": true },
+    "Noter/v1.2": { "folder": true },
+    "Noter/Projects": { "folder": true }
+  },
+  "steps": [
+    {
+      "call": "setPageZoom",
+      "with": { "zoom": 3 },
+      "answer": { "ok": true },
+      "host": [{ "setPageZoom": 1.6 }]
+    },
+    {
+      "call": "setPageZoom",
+      "with": { "zoom": 0.1 },
+      "answer": { "ok": true },
+      "host": [{ "setPageZoom": 0.7 }]
+    },
+    {
+      "call": "setPageZoom",
+      "with": { "zoom": 1.25 },
+      "answer": { "ok": true },
+      "host": [{ "setPageZoom": 1.25 }]
+    }
+  ]
+}

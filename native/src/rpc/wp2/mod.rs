@@ -164,13 +164,6 @@ pub(crate) fn iso_time(ms: i64) -> String {
     )
 }
 
-/// Writes `text` to `path` through `<path>.tmp` and a rename: a half-written file never replaces a whole one.
-pub(crate) fn write_atomic(path: &str, text: &str) -> Result<(), String> {
-    let scratch = format!("{path}.tmp");
-    jsfs::write(&scratch, text.as_bytes())?;
-    rename(&scratch, path)
-}
-
 /// `renameSync(from, to)`, failing as Bun words it.
 pub(crate) fn rename(from: &str, to: &str) -> Result<(), String> {
     std::fs::rename(from, to).map_err(|e| jsfs::fs_error(&e, "rename", &format!("{from}' -> '{to}")))

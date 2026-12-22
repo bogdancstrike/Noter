@@ -156,14 +156,9 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// `writeFileSync(path, data)`.
-pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
+/// A scratch file for a program to read, in a folder of its own; a file that is kept goes through filewrite.rs.
+pub fn write_scratch(path: &str, data: &[u8]) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| fs_error(&e, "open", path))
-}
-
-/// `mkdirSync(path, { recursive: true })`.
-pub fn mkdir_all(path: &str) -> Result<(), String> {
-    std::fs::create_dir_all(path).map_err(|e| fs_error(&e, "mkdir", path))
 }
 
 /// `String.prototype.slice(0, max)` in UTF-16 units (a pair cut in two is left whole: Rust strings hold no lone halves).
