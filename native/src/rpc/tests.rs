@@ -72,9 +72,10 @@ fn a_note_opens_saves_and_is_remembered() {
     let opened = call(&b, "openFile", json!({ "path": "a.noter.html" }));
     assert_eq!(opened["cancelled"], false);
     assert_eq!(opened["path"], home.path("a.noter.html"));
-    assert_eq!(opened["doc"]["title"], "Alpha");
+    assert!(opened["docText"].as_str().unwrap().contains("Alpha"));
     assert_eq!(opened["message"], "Opened a.noter.html");
-    assert_eq!(host.take_calls()[0].args, json!("Noter  a.noter.html"));
+    // The title bar is the view's to set, once the note is in front.
+    assert!(host.take_calls().is_empty());
     assert_eq!(call(&b, "fileInfo", json!({}))["recent"], json!([home.path("a.noter.html")]));
 
     let saved = call(&b, "saveFileAs", json!({ "doc": { "title": "Beta" }, "directory": home.path("out"), "html": "<p>page</p>" }));

@@ -2,7 +2,7 @@
  * Reading Markdown and JSON Canvas into a note — one `.md` file, one
  * `.canvas`, or a whole folder of them (an Obsidian vault) — over a file
  * system handed in (`VaultFs`): the view reads the files the Rust back
- * end gathered (shared/rpcshims.ts; native/src/rpc/wp3vault.rs, which
+ * end gathered (shared/requests.ts; native/src/rpc/wp3vault.rs, which
  * says what is gathered how).
  */
 import { canvasToDiagram } from "./jsoncanvas";

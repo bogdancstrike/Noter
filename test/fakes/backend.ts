@@ -6,8 +6,8 @@
  *   1. an override a test set with `backend.on(name, fn)`;
  *   2. the Rust back end (native/src/rpc, loaded as a Node-API module:
  *      test/helpers/native.ts) over the scratch home folder test/preload.ts
- *      made, through the view's shims (shared/rpcshims.ts) as the Tauri
- *      transport sends it (mainview/transport.ts).
+ *      made, through the view's part of it (shared/requests.ts), as the Tauri
+ *      transport does (mainview/transport.ts).
  * Params and replies are copied through JSON both ways, as the real IPC
  * carries them. Every request is recorded in `backend.calls`.
  *
@@ -17,7 +17,7 @@
  * the view are delivered as the app's `noter://message` event would).
  */
 import { join } from "node:path";
-import { after, before, settle } from "../../src/shared/rpcshims";
+import { completeRequest } from "../../src/shared/requests";
 import { rpcNative, type RustBackend } from "../helpers/native";
 import { clipboard, dialogs, trashed, windowCalls } from "./host";
 
@@ -83,7 +83,7 @@ function drain(): void {
   }
 }
 
-/** One request to the Rust back end, as the Tauri transport sends it: shims, the `rpc` command, its steps. */
+/** One request to the Rust back end, as the Tauri transport sends it. */
 async function dispatch(name: string, params: unknown): Promise<unknown> {
   const backend = rustBackend();
   drain();
@@ -97,8 +97,7 @@ async function dispatch(name: string, params: unknown): Promise<unknown> {
     if (!envelope.ok) throw new Error(envelope.error ?? `${step} failed`);
     return envelope.value;
   };
-  const sent = before(name, params);
-  return after(name, await settle(name, sent, await send(name, sent), send));
+  return completeRequest(name as never, (params ?? {}) as never, send);
 }
 
 const overrides = new Map<string, Handler>();

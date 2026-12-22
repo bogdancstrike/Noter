@@ -81,13 +81,13 @@ describe("the transport over Tauri", () => {
     expect(sent[2]!.html).toBeUndefined();
   });
 
-  test("a note the Rust reader left to the view arrives read", async () => {
+  test("a note arrives read", async () => {
     const doc = emptyDoc("Plan");
     doc.pages = [newPage("Only", [paragraph("x")])];
     fakeTauri(({ args }) =>
       args.method === "openFile"
         ? { cancelled: false, path: "/p.noter.html", message: "Opened p.noter.html", docText: JSON.stringify(doc) }
-        : { cancelled: false, opened: [{ path: "/p.noter.html", docText: JSON.stringify(doc) }, { path: "/q.noter.html", doc }], message: "Opened 2 notes" },
+        : { cancelled: false, opened: ["p", "q"].map((name) => ({ name, saysWhy: false, path: `/${name}.noter.html`, docText: JSON.stringify(doc) })) },
     );
     const transport = createTransport(noMessages);
     const one = await transport.request.openFile({ path: "/p.noter.html" });

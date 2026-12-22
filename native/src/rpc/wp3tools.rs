@@ -626,7 +626,7 @@ fn render_once(b: &Backend, jar: &str, source: &str, dark: bool) -> (Option<Stri
     (Some(svg), String::new(), true)
 }
 
-/// `renderPlantUml(source, dark)`, its SVG not yet sanitized (the view's `AFTER` does that).
+/// `renderPlantUml(source, dark)`, its SVG not yet sanitized (shared/requests.ts does that).
 pub fn render_plantuml(b: &Backend, source: &str, dark: bool) -> PlantAnswer {
     if crate::js::trim(source).is_empty() {
         return PlantAnswer { svg: None, message: String::new(), pending: false };

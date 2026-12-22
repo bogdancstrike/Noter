@@ -3,11 +3,11 @@
 //! copy of a built-in is `builtin-<id>.noter.html`.
 //!
 //! The page written for a template is the view's (`toHtml`, with the
-//! template's name as its title), sent as `html` (rpcshims
-//! `BEFORE.saveTemplate`). A template the Rust reader declines comes back
-//! as `docText` for the view to read (`AFTER.listTemplates/readTemplate`).
+//! template's name as its title), sent as `html`
+//! (src/shared/requests.ts `saveTemplate`). A template read back goes to
+//! the view as `docText`, the document as the file holds it.
 
-use super::{full, read_note, NoteRead};
+use super::{full, read_note};
 use crate::rpc::jsfs::{self, join, mtime_ms};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -83,19 +83,15 @@ pub fn list_templates(b: &Backend, _: &Value) -> RpcResult {
                 continue;
             }
             let path = join(&dir, &name);
-            let Ok(Some(read)) = read_note(&full(b, &path)) else { continue };
+            let Ok(Some(text)) = read_note(&full(b, &path)) else { continue };
             let Ok(meta) = std::fs::metadata(full(b, &path)) else { continue };
             let overrides = override_of(&name);
-            let info = match read {
-                NoteRead::Doc(json) => {
-                    let doc: Value = serde_json::from_str(&json).expect("the note reader writes JSON");
-                    let title = doc.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from).unwrap_or_else(|| stem_of(&name));
-                    let pages = doc.get("pages").and_then(Value::as_array).map_or(0, Vec::len);
-                    json!({ "path": path, "name": title, "pages": pages, "overrides": overrides })
-                }
-                // Read by the view (`AFTER.listTemplates`): left out there when it holds no document.
-                NoteRead::Text(text) => json!({ "path": path, "name": stem_of(&name), "pages": 0, "overrides": overrides, "docText": text }),
-            };
+            // Only named and counted here; the view reads the one that is used (`readTemplate`).
+            let doc: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            let title = doc.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from).unwrap_or_else(|| stem_of(&name));
+            // A version 1 drawing reads as one page.
+            let pages = doc.get("pages").and_then(Value::as_array).map_or(1, |list| list.len().max(1));
+            let info = json!({ "path": path, "name": title, "pages": pages, "overrides": overrides });
             found.push((mtime_ms(&meta), info));
         }
     }
@@ -119,9 +115,7 @@ pub fn read_template(b: &Backend, params: &Value) -> RpcResult {
     let path = params.get("path").and_then(Value::as_str).unwrap_or("");
     let read = inside_templates(b, path).and_then(|full| read_note(&full));
     Ok(match read {
-        Ok(Some(NoteRead::Doc(json))) => json!({ "doc": serde_json::from_str::<Value>(&json).expect("the note reader writes JSON"), "message": "" }),
-        // Read by the view (`AFTER.readTemplate`), which says so when it holds no document.
-        Ok(Some(NoteRead::Text(text))) => json!({ "doc": null, "docText": text, "message": "" }),
+        Ok(Some(text)) => json!({ "docText": text, "message": "" }),
         Ok(None) => json!({ "doc": null, "message": "That template could not be read." }),
         Err(message) => json!({ "doc": null, "message": message }),
     })

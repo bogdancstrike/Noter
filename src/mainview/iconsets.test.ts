@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { loadRasterArt, rasterArtLoaded, resetRasterArtForTests } from "../shared/iconraster";
+import { loadRasterArt, rasterArtLoaded, resetRasterArtForTests, setRasterLoader } from "../shared/iconraster";
 import { RASTER_ART } from "../shared/iconrasterdata";
-import { needsPage } from "../shared/rpcshims";
+import { completeRequest } from "../shared/requests";
+import { emptyDoc, paragraph } from "../shared/document";
 import { installRasterIcons, loadRasterScript } from "./iconsets";
 
 type Scope = { __noterRasterArt?: unknown };
@@ -77,11 +78,27 @@ describe("the raster icon sets' script", () => {
   });
 });
 
-describe("requests the view renders for (Tauri)", () => {
-  test("saving, exporting and new notes wait for the raster sets; other requests do not", () => {
-    for (const method of ["saveFile", "saveFileAs", "exportFile", "exportMarkdown", "exportCanvas", "saveTemplate", "vaultCreate"]) {
-      expect(needsPage(method)).toBe(true);
-    }
-    for (const method of ["saveDraft", "listDrafts", "openFile", "searchLibrary2"]) expect(needsPage(method)).toBe(false);
+describe("requests the view renders for", () => {
+  test("a note drawn for a save or an export waits for its picture icons; one only sent on does not", async () => {
+    resetRasterArtForTests(true);
+    let arrive!: (art: typeof RASTER_ART) => void;
+    setRasterLoader(() => new Promise((resolve) => (arrive = resolve)));
+    const doc = emptyDoc("Icons");
+    doc.pages[0]!.blocks = [paragraph(Object.keys(RASTER_ART).slice(0, 1).join(""))];
+    const sent: string[] = [];
+    const send = async (method: string) => (sent.push(method), { cancelled: false, path: "/x", message: "", ok: true });
+    const saving = [
+      completeRequest("saveFile", { doc, path: "/x" }, send),
+      completeRequest("saveFileAs", { doc }, send),
+      completeRequest("exportCanvas", { doc }, send).catch(() => {}),
+      completeRequest("saveTemplate", { doc, name: "T" }, send),
+    ];
+    await completeRequest("saveDraft", { key: "k", path: null, format: "noter", doc }, send);
+    expect(sent).toEqual(["saveDraft"]);
+    arrive(RASTER_ART);
+    await Promise.all(saving);
+    expect(sent).toContain("saveFile");
+    expect(sent).toContain("saveFileAs");
+    expect(sent).toContain("saveTemplate");
   });
 });

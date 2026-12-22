@@ -310,10 +310,10 @@ Updated after every task.
 | 166 | Set up the engineering skills for this repo (user, 2026-12-22: `/setup-matt-pocock-skills`; chose GitHub Issues on `origin` and `AGENTS.md`) | DONE | `AGENTS.md`, `docs/agents/` (issue tracker, triage labels, domain docs); the triage labels exist on `bogdancstrike/Noter` (listed with `gh label list`) |
 | 167 | The architecture review of 2026-12-22, all eight candidates (user: "implement 1 2 3 4 5 6 7 8") | IN PROGRESS | 167.1–167.8 |
 | 167.1 | An open note owns its changes, history and saving (`opennote.ts`). Fixes lost work: a tab switched during a save gave the other note that file; words typed during a save counted as saved; opening a file already open with unsaved changes replaced them. Undo now reaches every listener | DONE | `opennote.test.ts` (each failed before the fix) |
-| 167.2 | One reader for notes that will be edited | TODO | |
+| 167.2 | One reader for notes that will be edited: Rust hands over the JSON its file holds (`note::editable`), `serialize.ts` reads it; opening measured at 4 ms for 40 pages, 56 ms for a 5.8 MB note (33 before), 11 ms for 15 MB of pictures (34 before). Drafts keep a plugin's format | DONE | `note/tests.rs`, `requests.test.ts` |
 | 167.3 | The request replay as small readable cases | TODO | |
 | 167.4 | One undo rule for controls bound to the note (`spell.ts`): inspector, sequence, base search, card fields, picture width, plugin blocks | DONE | `spell.test.ts` |
-| 167.5 | Two-part requests: one owner, a declared contract | TODO | |
+| 167.5 | Two-part requests have one owner (`shared/requests.ts` `completeRequest`), used by the app's and the tests' transports; what crosses is declared in `shared/wire.ts`; the message for several opened files is worded once | DONE | `requests.test.ts`, `transport.test.ts`, `iconsets.test.ts` |
 | 167.6 | One module for writing a person's file | TODO | |
 | 167.7 | Vault file operations out of the explorer's view | TODO | |
 | 167.8 | One list of rows, one drag, for the explorer | TODO | |

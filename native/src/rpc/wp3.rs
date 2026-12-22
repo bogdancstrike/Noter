@@ -10,10 +10,10 @@
 //! importpdf, importsheet, the Markdown reader, the folder walk); what
 //! they find goes to the view as a *recipe* (`build`), and the view's
 //! transport makes the note with the document's own factories
-//! (shared/importbuild.ts `buildDoc`, through `AFTER` in
-//! shared/rpcshims.ts), so ids, defaults and plans come out the same.
+//! (shared/importbuild.ts `buildDoc`, through
+//! shared/requests.ts), so ids, defaults and plans come out the same.
 //! Exports the other way round: the view renders (HTML, SVG, JSON, the
-//! Word and Excel parts, MS Project XML, Markdown plans) in `BEFORE`, and
+//! Word and Excel parts, MS Project XML, Markdown plans) before sending, and
 //! this side picks the folder, finds the name, zips, prints the PDF and
 //! writes. The programs outside the app are in wp3tools.rs.
 
@@ -383,21 +383,18 @@ pub fn read_project(b: &Backend, path: &str) -> Result<(Value, bool), String> {
 
 /// Markdown, a canvas or a folder as a new note with no path (`readVaultSource`).
 pub(crate) fn open_vault_source(b: &Backend, full: &str) -> Result<Opened, RpcError> {
-    let (bundle, succeeds, remember) = if vault::is_markdown(full) {
-        (vault::markdown_bundle(full).map_err(RpcError::Failed)?, true, true)
+    let (bundle, remember) = if vault::is_markdown(full) {
+        (vault::markdown_bundle(full).map_err(RpcError::Failed)?, true)
     } else if vault::is_canvas(full) {
         let (bundle, reads) = vault::canvas_bundle(full).map_err(RpcError::Failed)?;
-        (bundle, reads, reads)
+        (bundle, reads)
     } else {
-        let (bundle, readable) = vault::folder_bundle(full);
-        (bundle, readable, false)
+        (vault::folder_bundle(full), false)
     };
     if remember {
         b.prefs.lock().unwrap().remember(full);
     }
-    // The note's title (`noteOf`): the file's stem, the folder's name.
-    let title = if vault::is_markdown(full) || vault::is_canvas(full) { vault::stem(full) } else { basename(full) };
-    Ok(Opened { path: None, read: Read::Build(json!({ "kind": "vault", "bundle": bundle })), format: None, message: None, succeeds, title: Some(if title.is_empty() { "Untitled note".into() } else { title }) })
+    Ok(Opened { path: None, read: Read::Build(json!({ "kind": "vault", "bundle": bundle })), format: None, message: None })
 }
 
 /// A document (Word, RTF, PDF, CSV, Excel) as a new note, or a plan (`importPath`), remembered.
@@ -410,7 +407,7 @@ pub(crate) fn open_import(b: &Backend, full: &str) -> Result<Opened, RpcError> {
     if let Some(object) = build.as_object_mut() {
         object.insert("source".into(), Value::from(full));
     }
-    Ok(Opened { path: None, read: Read::Build(build), format: imported.plan.then_some("mspdi"), message: Some(message), succeeds: true, title: None })
+    Ok(Opened { path: None, read: Read::Build(build), format: imported.plan.then_some("mspdi"), message: Some(message) })
 }
 
 /// A project file as a plan; MS Project XML keeps its path (saving writes it back).
@@ -420,7 +417,7 @@ pub(crate) fn open_project_file(b: &Backend, full: &str) -> Result<Opened, RpcEr
     if succeeds {
         b.prefs.lock().unwrap().remember(full);
     }
-    Ok(Opened { path: keeps_path.then(|| full.to_string()), read: Read::Build(build), format: Some("mspdi"), message: None, succeeds, title: None })
+    Ok(Opened { path: keeps_path.then(|| full.to_string()), read: Read::Build(build), format: Some("mspdi"), message: None })
 }
 
 fn answer_of(cancelled: bool, path: Option<String>, opened: Read, format: Option<&str>, message: String) -> Value {
@@ -465,7 +462,6 @@ pub fn import_file(b: &Backend, params: &Value) -> RpcResult {
         }
     };
     // An import is a new note: it keeps no path, so the first save asks where to put it.
-    b.host.set_title(files::APP_NAME);
     Ok(answer_of(false, None, read, None, format!("Imported {}. Save it to keep it.", basename(&chosen))))
 }
 
@@ -518,9 +514,6 @@ pub fn open_project(b: &Backend, params: &Value) -> RpcResult {
     let Some(chosen) = chosen else { return Ok(failed_open(String::new())) };
     match files::read_any(b, &chosen, true) {
         Ok(opened) => {
-            if opened.succeeds {
-                b.host.set_title(&files::title_for(opened.path.as_deref()));
-            }
             let message = if opened.path.is_some() { format!("Opened {}", basename(&chosen)) } else { format!("Opened {}. Saving writes MS Project XML beside it.", basename(&chosen)) };
             Ok(answer_of(false, opened.path, opened.read, opened.format, message))
         }
@@ -613,7 +606,7 @@ pub fn project_tools(b: &Backend, _: &Value) -> RpcResult {
     }))
 }
 
-/// `renderPlantUml`: the SVG (the view's `AFTER` sanitizes it) or why there is none.
+/// `renderPlantUml`: the SVG (the view sanitizes it) or why there is none.
 pub fn render_plantuml(b: &Backend, params: &Value) -> RpcResult {
     let source = opt_str(params, "source").unwrap_or("");
     let dark = params.get("dark").and_then(Value::as_bool).unwrap_or(false);
@@ -644,7 +637,7 @@ fn escape_xml(text: &str) -> String {
     out
 }
 
-/// The plan's MS Project XML as the view rendered it (`BEFORE`), the file's name put in.
+/// The plan's MS Project XML as the view rendered it, the file's name put in.
 fn mspdi_text(params: &Value, full: &str) -> Result<String, String> {
     let rendered = params.get("mspdi").ok_or_else(|| "the plan's MS Project XML (from the view's transport) is missing".to_string())?;
     if let Some(error) = rendered.get("error").and_then(Value::as_str) {
@@ -736,7 +729,7 @@ fn export_suffix(format: &str, extension: Option<&str>) -> String {
     .to_string()
 }
 
-/// `exportFile`: a side export in a folder; the view rendered it (`rendered`, see shared/rpcshims.ts).
+/// `exportFile`: a side export in a folder; the view rendered it (`rendered`, see shared/requests.ts).
 pub fn export_file(b: &Backend, params: &Value) -> RpcResult {
     let format = opt_str(params, "format").unwrap_or("");
     let Some(folder) = picked_folder(b, params) else { return Ok(cancelled_save()) };

@@ -9,7 +9,8 @@
 > `native/tests/rpc_replay.rs`; the CLI's by `desktop/tests/cli_golden.rs`.
 > Current docs: [README](../README.md), [ARCH.md](../ARCH.md),
 > [TESTING.md](TESTING.md). The rest of this file is the plan and log as it
-> was written, kept as history.
+> was written, kept as history (its `src/shared/rpcshims.ts` is now
+> `src/shared/requests.ts`, and what crosses is declared in `wire.ts`).
 
 **Decision (user):** rewrite the Bun back end in Rust and move the shell
 from Electrobun to Tauri v2. The view (`src/mainview`, `src/canvasview`)

@@ -4,6 +4,20 @@
 use super::json::{parse, to_string, J};
 use super::*;
 
+/// `fromHtml(source)` as JSON: `Some("null")` where the script gives null.
+fn read_text(source: &str) -> Result<String, Bail> {
+    let text = doc_text(source).ok_or(Bail)?;
+    let raw = json::parse(text)?;
+    Ok(match norm::normalize_doc(&raw)? {
+        Some(doc) => {
+            let mut out = String::with_capacity(text.len() + 256);
+            json::write(&mut out, &doc);
+            out
+        }
+        None => "null".into(),
+    })
+}
+
 fn read(source: &str) -> Option<String> {
     read_text(source).ok()
 }
@@ -197,4 +211,19 @@ fn holds_the_same_lists_of_allowed_values_as_the_view() {
         let rust: Vec<String> = list.iter().map(|value| value.to_string()).collect();
         assert_eq!((name, rust), (name, script_list(name)));
     }
+}
+
+#[test]
+fn a_note_to_edit_is_handed_over_as_found() {
+    let page = |json: &str| format!(r#"<html><script type="application/json" id="noter-document">{json}</script></html>"#);
+    // A field nothing here knows, and a lone surrogate a Rust string cannot hold, are the window's to keep.
+    let json = r#"{"title":"\ud800","future":{"a":[1]},"pages":[{"new":true}]}"#;
+    assert_eq!(editable(&page(json)), Some(json));
+    assert_eq!(editable(json), Some(json));
+    let drawing = r#"{"elements":[]}"#;
+    assert_eq!(editable(drawing), Some(drawing));
+    for none in ["{}", r#"{"pages":{}}"#, r#"{"pages":[}"#, r#"{"elements":"x","pages":3}"#, "null", "[]"] {
+        assert_eq!(editable(&page(none)), None, "{none}");
+    }
+    assert_eq!(editable("<html></html>"), None);
 }

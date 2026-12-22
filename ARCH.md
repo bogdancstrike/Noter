@@ -96,6 +96,7 @@ boots and wires everything)
 | --- | --- |
 | `opennote.ts` | One open note (`Session`): its history, whether it is saved, who hears of a change (`onNoteChange`, `onNoteSaved`), and saves that end on the note they began with (`saveNote`, one after the other). Every function names its note; `state.ts` adds the note in front (`edit`, `undo`, `file.save`). Nothing else writes `dirty`, `past` or `original`. |
 | `spell.ts` | Controls bound to the note (`bindSpell`): a field, slider or colour is one undo step per spell, taken at the first real change. Use it for any new control that writes into the document. |
+| `transport.ts` | Sends requests over Tauri. The window's part of a request (drawing the page to save, making notes of the files that come back, Replace's steps, the wording) is all in `shared/requests.ts` (`completeRequest`); what really crosses to Rust is declared in `shared/wire.ts`: change it with the Rust handler. |
 | `editor.ts` | The sheet: every block's view (`blockView`) and the editing around it. |
 | `commentsview.ts` | Review comments, Word-style: the margin beside the sheet (`withComments`; cards aligned to their words by `stackCards`, a connector to the active one, a slide-over when narrow), add / reply / edit / delete / resolve (one undo step each), highlights as a stylesheet keyed by thread id (never written into the text), `Ctrl Alt M`, `Ctrl Alt ↓ ↑`, `F6`, View › Comments and the palette's "Comments" group; "Go to a comment…" opens through `reveal`. |
 | `sidebar.ts` | The open note's page tree, drawn inside the explorer under the note's row (`pageTree`, `pageTreeButtons`): the note's pages as a tree of directories (pages with a named kind) and pages, read through `shared/pagetree.ts`; fold, drag (before, after, inside), keyboard, filter, rename in place, right-click quick create; the outline of the page in front. Every change goes through `pages` in `state.ts`. |
@@ -295,7 +296,11 @@ only that script tag.
 **Every field read from disk passes through the `normalize*` functions in
 `serialize.ts`.** A new field added to `types.ts` that is not normalized is
 silently dropped on reopen — treat the normalizer as part of any model change,
-and add a round-trip test alongside the existing ones.
+and add a round-trip test alongside the existing ones. It is the only reader of
+notes that are edited: the Rust back end finds a note's JSON in its file and
+hands it over untouched (`note::editable`), for opening, drafts, templates and
+Replace. The reader in `native/src/note/` serves the index and search alone; a
+field it does not know costs a search hit, never the field.
 
 ### Printing
 

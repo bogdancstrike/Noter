@@ -1,12 +1,11 @@
 //! Files, settings and the recent list: their handlers (open, save, the
 //! in-app file dialogs, the window title) and `takeOpenRequests`.
 //!
-//! Opening reads Noter's own notes (`.noter.html`, `.noter`, `.html`,
-//! `.json`) with the Rust note reader (crate::note). Where that reader
-//! declines (a project plan, values it cannot carry), the answer holds
-//! `docText`, the document's JSON as found in the file, and the view's
-//! transport reads it with `fromHtml` (src/mainview/transport.ts,
-//! `AFTER`). Markdown, canvases, folders, documents (.docx, .pdf, …) and
+//! Opening finds the document in one of Noter's own notes (`.noter.html`,
+//! `.noter`, `.html`, `.json`) and answers its JSON as the file holds it
+//! (`docText`, crate::note::editable); the window reads it
+//! (src/shared/requests.ts, `fromHtml`), the one reader of what is
+//! edited. Markdown, canvases, folders, documents (.docx, .pdf, …) and
 //! project files are work package 3's (wp3.rs): they answer a recipe (`build`).
 
 use super::collate::locale_compare;
@@ -222,13 +221,11 @@ pub fn pick_folder(b: &Backend, _: &Value) -> RpcResult {
 
 /* ---- opening ---- */
 
-/// What a file opened as: a document (as JSON text the view parses), one the view must read itself,
-/// or a recipe the view builds the note from (work package 3, shared/importbuild.ts `buildDoc`).
+/// What a file opened as. The view makes the note of both (src/shared/requests.ts).
 pub(crate) enum Read {
-    Doc(String),
-    /// The note reader declined; the document's JSON as found in the file.
-    Text(String),
-    /// Markdown, a canvas, a folder, a document or a plan: what the readers found, for the view to make the note of.
+    /// A Noter note: the document's JSON as found in the file.
+    Note(String),
+    /// Markdown, a canvas, a folder, a document or a plan: what the readers found (shared/importbuild.ts `buildDoc`).
     Build(Value),
 }
 
@@ -239,41 +236,16 @@ pub(crate) struct Opened {
     pub read: Read,
     pub format: Option<&'static str>,
     pub message: Option<String>,
-    /// False where the view's build is known to throw (`readAny` would): no title is set.
-    pub succeeds: bool,
-    /// The note's title where the read does not carry it (a recipe's).
-    pub title: Option<String>,
 }
 
 /// `readDoc(path)`: the note's document, or why not. Remembers it in the recent list.
 pub(crate) fn read_doc(b: &Backend, path: &str, remember: bool) -> Result<Read, String> {
     let bytes = jsfs::read(path)?;
-    let missing = || format!("{} does not carry a Noter document.", basename(path));
-    let read = match std::str::from_utf8(&bytes) {
-        Ok(text) => match crate::note::read_text(text) {
-            Ok(json) if json == "null" => return Err(missing()),
-            Ok(json) => Read::Doc(json),
-            Err(_) => declined(text).ok_or_else(missing)?,
-        },
-        Err(_) => declined(&String::from_utf8_lossy(&bytes)).ok_or_else(missing)?,
-    };
+    let read = read_note_bytes(&bytes).ok_or_else(|| format!("{} does not carry a Noter document.", basename(path)))?;
     if remember {
         b.prefs.lock().unwrap().remember(&resolve(&b.config.cwd, path));
     }
     Ok(read)
-}
-
-/// A note the Rust reader declines: its JSON for the view to read, or None where `fromHtml` gives null.
-fn declined(text: &str) -> Option<Read> {
-    let json = crate::note::doc_text(text)?;
-    let value: Value = serde_json::from_str(json).ok()?;
-    let object = value.as_object()?;
-    // `normalizeDoc`: pages, or a version 1 drawing's elements.
-    if object.get("pages").is_some_and(Value::is_array) || object.get("elements").is_some_and(Value::is_array) {
-        Some(Read::Text(json.to_string()))
-    } else {
-        None
-    }
 }
 
 /// index.ts `readAny(path, planOnly)`.
@@ -289,13 +261,12 @@ pub(crate) fn read_any(b: &Backend, path: &str, plan_only: bool) -> Result<Opene
         return wp3::open_project_file(b, &full);
     }
     let read = read_doc(b, &full, true).map_err(RpcError::Failed)?;
-    Ok(Opened { path: Some(full), read, format: None, message: None, succeeds: true, title: None })
+    Ok(Opened { path: Some(full), read, format: None, message: None })
 }
 
 pub(crate) fn with_doc(mut out: serde_json::Map<String, Value>, read: Read) -> Value {
     match read {
-        Read::Doc(json) => out.insert("doc".into(), serde_json::from_str(&json).expect("the note reader writes JSON")),
-        Read::Text(text) => out.insert("docText".into(), Value::from(text)),
+        Read::Note(text) => out.insert("docText".into(), Value::from(text)),
         Read::Build(recipe) => out.insert("build".into(), recipe),
     };
     Value::Object(out)
@@ -304,11 +275,7 @@ pub(crate) fn with_doc(mut out: serde_json::Map<String, Value>, read: Read) -> V
 /// A note's own bytes read as `readDoc` does, or None where they carry no document (an import reads them as HTML).
 pub(crate) fn read_note_bytes(bytes: &[u8]) -> Option<Read> {
     let text = String::from_utf8_lossy(bytes);
-    match crate::note::read_text(&text) {
-        Ok(json) if json == "null" => None,
-        Ok(json) => Some(Read::Doc(json)),
-        Err(_) => declined(&text),
-    }
+    crate::note::editable(&text).map(|json| Read::Note(json.to_string()))
 }
 
 fn cancelled(message: &str) -> Value {
@@ -340,9 +307,6 @@ pub fn open_file(b: &Backend, params: &Value) -> RpcResult {
     let Some(path) = picked else { return Ok(cancelled("")) };
     match super::filetypes::read_any_or_view(b, &path, &view_types) {
         Ok(opened) => {
-            if opened.succeeds {
-                b.host.set_title(&title_for(opened.path.as_deref()));
-            }
             let mut out = serde_json::Map::new();
             out.insert("cancelled".into(), Value::Bool(false));
             out.insert("path".into(), opened.path.map(Value::from).unwrap_or(Value::Null));
@@ -364,81 +328,33 @@ pub fn open_files(b: &Backend, params: &Value) -> RpcResult {
     if picked.is_empty() {
         return Ok(json!({ "cancelled": true, "opened": [], "message": "" }));
     }
+    // Each file in turn: what it opened as, or why not. The view makes the notes and words the message.
     let mut opened: Vec<Value> = Vec::new();
-    let mut titles: Vec<String> = Vec::new();
-    let mut failures: Vec<String> = Vec::new();
-    let mut last_path: Option<Option<String>> = None;
-    let mut single = String::new();
-    let mut builds = false;
-    let mut failed_at: Vec<usize> = Vec::new();
     for candidate in &picked {
         // A project file or a document says why it did not read: Java, tools/mpp, a missing converter.
         let says_why = wp3::is_project_file(candidate) || wp3::is_importable(candidate) || super::filetypes::is_view_type(candidate, &view_types);
-        match super::filetypes::read_any_or_view(b, candidate, &view_types) {
+        let mut out = serde_json::Map::new();
+        out.insert("name".into(), Value::from(basename(candidate)));
+        out.insert("saysWhy".into(), Value::Bool(says_why));
+        opened.push(match super::filetypes::read_any_or_view(b, candidate, &view_types) {
             Ok(one) => {
-                let mut out = serde_json::Map::new();
-                out.insert("path".into(), one.path.clone().map(Value::from).unwrap_or(Value::Null));
+                out.insert("path".into(), one.path.map(Value::from).unwrap_or(Value::Null));
                 if let Some(format) = one.format {
                     out.insert("format".into(), Value::from(format));
                 }
-                // `normalizeDoc`'s title: the file's, or "Untitled note".
-                let title = match &one.read {
-                    Read::Doc(json) | Read::Text(json) => serde_json::from_str::<Value>(json).ok().and_then(|d| d.get("title").and_then(Value::as_str).map(String::from)),
-                    Read::Build(_) => {
-                        builds = true;
-                        // The view builds it and tells whether it read (`messageParts`); it names the file if not.
-                        out.insert("name".into(), Value::from(basename(candidate)));
-                        out.insert("saysWhy".into(), Value::Bool(says_why));
-                        one.title.clone()
-                    }
-                };
-                if let (false, Some(said)) = (one.succeeds, &one.message) {
-                    out.insert("said".into(), Value::from(said.clone()));
+                if let Some(message) = one.message {
+                    out.insert("message".into(), Value::from(message));
                 }
-                if !one.succeeds {
-                    // The build will throw: the view moves it to the failures with its error (`messageParts`).
-                    out.insert("fails".into(), Value::Bool(true));
-                    opened.push(with_doc(out, one.read));
-                    continue;
-                }
-                titles.push(title.filter(|t| !t.is_empty()).unwrap_or_else(|| "Untitled note".into()));
-                if let Some(said) = &one.message {
-                    single = said.clone();
-                    if builds {
-                        out.insert("said".into(), Value::from(said.clone()));
-                    }
-                }
-                opened.push(with_doc(out, one.read));
-                last_path = Some(one.path);
+                with_doc(out, one.read)
             }
             Err(RpcError::Failed(why)) => {
-                failures.push(if says_why { format!("{} ({why})", basename(candidate)) } else { basename(candidate) });
-                failed_at.push(opened.len());
+                out.insert("error".into(), Value::from(why));
+                Value::Object(out)
             }
             Err(other) => return Err(other),
-        }
+        });
     }
-    if let Some(path) = &last_path {
-        b.host.set_title(&title_for(path.as_deref()));
-    }
-    let failed = if failures.is_empty() { String::new() } else { format!(" \u{b7} could not read {}", failures.join(", ")) };
-    let message = if titles.is_empty() {
-        format!("Could not read {}", failures.join(", "))
-    } else if titles.len() == 1 && !single.is_empty() {
-        format!("{single}{failed}")
-    } else if titles.len() == 1 {
-        format!("Opened {}{failed}", titles[0])
-    } else {
-        format!("Opened {} notes{failed}", titles.len())
-    };
-    let mut answer = json!({ "cancelled": false, "opened": opened, "message": message });
-    if builds {
-        // The view's transport builds the recipes and words the message again from these (shared/rpcshims.ts).
-        // Each failure with the number of entries in `opened` before it, so the view keeps the order.
-        let placed: Vec<Value> = failed_at.iter().zip(&failures).map(|(at, text)| json!([at, text])).collect();
-        answer["messageParts"] = json!({ "failures": placed });
-    }
-    Ok(answer)
+    Ok(json!({ "cancelled": false, "opened": opened }))
 }
 
 /* ---- saving ---- */
@@ -456,7 +372,7 @@ pub fn with_extension(path: &str) -> String {
     format!("{stem}{}", c.file_ext)
 }
 
-/// The page the view rendered for the note (`toHtml(doc)`, transport.ts `BEFORE`).
+/// The page the view rendered for the note (`toHtml(doc)`, shared/requests.ts `saveFile`).
 fn page_of(params: &Value) -> Result<&str, RpcError> {
     opt_str(params, "html").ok_or_else(|| RpcError::BadParams("`html` (the page, from the view's transport) is missing".into()))
 }

@@ -11,9 +11,9 @@
 //! - `sample`: openSample (`samplePath`).
 //!
 //! Pure document transforms stay on the view's side
-//! (src/shared/rpcshims.ts): the new note's and the template's page
-//! (`toHtml`) come in as `html`; a document the Rust reader declines
-//! goes back as `docText` for `fromHtml`/`normalizeDoc` there.
+//! (src/shared/requests.ts): the new note's and the template's page
+//! (`toHtml`) come in as `html`; a note, template or draft goes back
+//! as the text its file holds, which is read there.
 //!
 //! JSON written to disk goes through `note::json` (`J`), which keeps
 //! JavaScript's key order and writes numbers as `JSON.stringify` does, so
@@ -186,21 +186,8 @@ pub(crate) fn is_dir(path: &str) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-/// A note's document as `readNotePath` reads it.
-pub(crate) enum NoteRead {
-    /// The document, normalised (JSON).
-    Doc(String),
-    /// The Rust reader declined it: the document's JSON as found in the file, for the view's `fromHtml`.
-    Text(String),
-}
-
-/// `readNotePath(path)`: `Ok(None)` where `fromHtml` gives null, `Err` as `readFileSync` throws.
-pub(crate) fn read_note(path: &str) -> Result<Option<NoteRead>, String> {
+/// The document of the note at `path`, for the view to read (`note::editable`): `Ok(None)` where it carries none, `Err` where it does not read.
+pub(crate) fn read_note(path: &str) -> Result<Option<String>, String> {
     let bytes = jsfs::read(path)?;
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(match crate::note::read_text(&text) {
-        Ok(json) if json == "null" => None,
-        Ok(json) => Some(NoteRead::Doc(json)),
-        Err(_) => crate::note::doc_text(&text).map(|found| NoteRead::Text(found.to_string())),
-    })
+    Ok(crate::note::editable(&String::from_utf8_lossy(&bytes)).map(String::from))
 }

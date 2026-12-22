@@ -6,9 +6,8 @@
 //! each on its own); the writes take one lock, so two saves of one draft
 //! never interleave in its `.tmp` file.
 
-use super::{full, iso_now, nj, obj_set, owned, parse_js, safe_key, to_j, to_value, write_atomic};
+use super::{full, iso_now, nj, obj_set, safe_key, to_j, write_atomic};
 use crate::note::json::J;
-use crate::rpc::collate::locale_compare;
 use crate::rpc::jsfs::{self, join};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -65,75 +64,17 @@ pub fn discard_draft(b: &Backend, params: &Value) -> RpcResult {
     Ok(json!({ "ok": removed.is_ok() }))
 }
 
-/// One draft as `listDrafts` gives it, before sorting.
-struct Found {
-    saved_at: String,
-    record: Value,
-}
-
-/// Whether JSON text holds an escaped UTF-16 surrogate (`\ud800`), which a Rust string cannot hold alone.
-fn has_surrogate_escape(text: &str) -> bool {
-    text.as_bytes().windows(4).any(|w| w[0] == b'\\' && w[1] == b'u' && matches!(w[2], b'd' | b'D') && matches!(w[3], b'8'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
-}
-
-fn read_draft(path: &str) -> Option<Found> {
-    let bytes = std::fs::read(path).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    let Some(raw) = parse_js(&text) else {
-        // Possibly a lone surrogate, which JavaScript reads: the view reads the whole file (`AFTER.listDrafts`).
-        return has_surrogate_escape(&text).then(|| Found { saved_at: String::new(), record: json!({ "fileText": text }) });
-    };
-    // `raw.doc` (a null file throws, and is skipped).
-    if matches!(raw, J::Null) {
-        return None;
-    }
-    let doc = raw.get("doc")?;
-    let mut record = serde_json::Map::new();
-    let key = raw.get("key").and_then(J::as_str);
-    match crate::note::norm::normalize_doc(doc) {
-        Ok(Some(doc)) => {
-            record.insert("key".into(), Value::from(key?));
-            record.insert("doc".into(), to_value(&doc));
-        }
-        Ok(None) => return None,
-        // Values the Rust normaliser cannot carry: the view normalises it (rpcshims `AFTER.listDrafts`).
-        Err(_) => {
-            record.insert("key".into(), Value::from(key?));
-            record.insert("docText".into(), Value::from(nj::to_string(&owned(doc))));
-        }
-    }
-    let path_field = raw.get("path").and_then(J::as_str).map(Value::from).unwrap_or(Value::Null);
-    record.insert("path".into(), path_field);
-    record.insert("format".into(), Value::from(if raw.get("format").and_then(J::as_str) == Some("mspdi") { "mspdi" } else { "noter" }));
-    let saved_at = raw.get("savedAt").and_then(J::as_str).unwrap_or("").to_string();
-    record.insert("savedAt".into(), Value::from(saved_at.clone()));
-    Some(Found { saved_at, record: Value::Object(record) })
-}
-
+/// `listDrafts`: every draft file as it was written, in the folder's order.
+/// The view reads each (one that is no draft is left out) and sorts them.
 pub fn list_drafts(b: &Backend, _: &Value) -> RpcResult {
     let dir = full(b, &drafts_dir(b));
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(json!({ "drafts": [] })) };
-    let mut found: Vec<Found> = entries
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(json!({ "files": [] })) };
+    let files: Vec<String> = entries
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| name.ends_with(".json"))
-        .filter_map(|name| read_draft(&join(&dir, &name)))
+        .filter_map(|name| std::fs::read(join(&dir, &name)).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .collect();
-    // Oldest first; a stable sort keeps the folder's order for equal times, as `Array.prototype.sort` does.
-    found.sort_by(|a, b| locale_compare(&a.saved_at, &b.saved_at));
-    // Field order as the TypeScript record lists them.
-    let drafts: Vec<Value> = found
-        .into_iter()
-        .map(|f| {
-            let Value::Object(mut map) = f.record else { unreachable!() };
-            let mut out = serde_json::Map::new();
-            for key in ["key", "path", "format", "savedAt", "doc", "docText", "fileText"] {
-                if let Some(value) = map.remove(key) {
-                    out.insert(key.into(), value);
-                }
-            }
-            Value::Object(out)
-        })
-        .collect();
-    Ok(json!({ "drafts": drafts }))
+    Ok(json!({ "files": files }))
 }

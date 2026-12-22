@@ -122,7 +122,7 @@ pub(crate) fn read_any_or_view(b: &Backend, path: &str, view_types: &[String]) -
     let bytes = jsfs::read(&full).map_err(super::RpcError::Failed)?;
     b.prefs.lock().unwrap().remember(&full);
     let recipe = json!({ "kind": "file", "name": basename(&full), "source": full, "base64": super::wp3::base64_encode(&bytes) });
-    Ok(files::Opened { path: None, read: files::Read::Build(recipe), format: None, message: Some(format!("Opened {}", basename(&full))), succeeds: true, title: None })
+    Ok(files::Opened { path: None, read: files::Read::Build(recipe), format: None, message: Some(format!("Opened {}", basename(&full))) })
 }
 
 fn failed(message: &str) -> Value {

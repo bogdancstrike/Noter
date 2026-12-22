@@ -6,7 +6,7 @@
 //! reader reads whole (crate::markdown::import), the texts it leaves to
 //! the script, the canvases, the pictures notes embed and the `stat`s the
 //! reader takes — and sends it as a bundle (`VaultBundle`). The view's
-//! transport reads the bundle (`AFTER`, shared/rpcshims.ts). A file or
+//! transport reads the bundle (shared/requests.ts). A file or
 //! picture the bundle does not hold is "not there" to the reader, so the
 //! bundle holds every file a reference could name: each Markdown text is
 //! searched for the references the script resolves (`![[…]]`, `![…](…)`,
@@ -464,7 +464,7 @@ fn visit(dirs: &[Dir], d: usize, dir: &str, seen: &mut HashSet<usize>, found: &m
 
 /// A folder: the walk, the Markdown read natively, the rest's texts, what they embed; and whether
 /// the import will find a page in it (the reader throws "has no Markdown notes in it" otherwise).
-pub fn folder_bundle(root: &str) -> (Value, bool) {
+pub fn folder_bundle(root: &str) -> Value {
     let dirs = walk::scan(Path::new(root), walk::MODE_ALL);
     let mut gather = Gather::new(root, &dirs);
     // The lister's walk: depth first in the collator's order, each folder once, under the path it is first met by.
@@ -481,14 +481,11 @@ pub fn folder_bundle(root: &str) -> (Value, bool) {
     let paths: Vec<String> = markdown.iter().map(|(path, _)| path.clone()).collect();
     let titles: Vec<String> = markdown.iter().map(|(_, title)| title.clone()).collect();
     let pages = crate::markdown::import::read_markdown_pages(paths.clone(), titles.clone());
-    let mut readable = false;
     for ((path, title), page) in markdown.iter().zip(pages) {
         if page.is_empty() {
             gather.add_text(path);
-            readable |= gather.texts.contains_key(path);
         } else {
             gather.pages.insert(path.clone(), json!([title, page]));
-            readable = true;
         }
     }
     for (path, _) in &folder_notes {
@@ -496,9 +493,8 @@ pub fn folder_bundle(root: &str) -> (Value, bool) {
     }
     for path in &canvases {
         gather.add_text(path);
-        readable |= gather.texts.get(path).and_then(Value::as_str).is_some_and(canvas_reads);
     }
-    (gather.bundle("folder", root, true), readable)
+    gather.bundle("folder", root, true)
 }
 
 #[cfg(test)]

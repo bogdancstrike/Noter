@@ -67,9 +67,10 @@ fn concurrent_saves_of_one_draft_never_leave_half_a_file() {
         thread.join().unwrap();
     }
     let drafts = call(&b, "listDrafts", json!({}));
-    let list = drafts["drafts"].as_array().unwrap();
+    let list = drafts["files"].as_array().unwrap();
     assert_eq!(list.len(), 1);
-    assert!(list[0]["doc"]["title"].as_str().unwrap().starts_with("version "));
+    let draft: Value = serde_json::from_str(list[0].as_str().unwrap()).unwrap();
+    assert!(draft["doc"]["title"].as_str().unwrap().starts_with("version "));
     assert!(!std::path::Path::new(&home.path("Noter/drafts/same.json.tmp")).exists());
 }
 

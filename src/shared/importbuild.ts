@@ -4,7 +4,7 @@
  * the plan readers, the folder walk) run in the back end; what they find
  * comes to the view as a *recipe* (`DocRecipe`) when the Rust back end
  * answers, and `buildDoc` makes the note with the document factories
- * the view uses everywhere, so ids are made the same way (shared/rpcshims.ts).
+ * the view uses everywhere, so ids are made the same way (shared/requests.ts).
  */
 import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, quote, table, tableRow } from "./document";
 import { docFromHtml } from "./import";

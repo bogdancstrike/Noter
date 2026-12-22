@@ -142,7 +142,7 @@ fn a_noter_note_in_a_replace_is_handed_to_the_view_then_written_as_it_renders_it
     let edit = json!({ "note": { "path": home.path("Noter/a.noter.html"), "noteId": "" }, "path": home.path("Noter/a.noter.html"), "format": "doc", "title": "Alpha", "count": 1, "changes": [] });
     let first = call(&b, "replaceInFiles", json!({ "edits": [edit] }));
     let render = first["$render"].as_array().unwrap();
-    assert_eq!(render[0]["doc"]["title"], "Alpha");
+    assert!(render[0]["docText"].as_str().unwrap().contains("Alpha"));
     let stamp = render[0]["stamp"].clone();
     // A stale stamp is refused; the right one is written.
     let stale = call(&b, "replaceInFiles", json!({ "edits": [edit], "$rendered": [{ "index": 0, "stamp": "0:0", "html": "x" }] }));

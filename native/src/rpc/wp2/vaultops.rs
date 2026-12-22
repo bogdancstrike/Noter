@@ -4,7 +4,7 @@
 //! to the desktop's Trash (`Host::move_to_trash`, `gio trash` in the app).
 //!
 //! A new note's page is the view's (`toHtml(emptyDoc(name))`), sent as
-//! `html` (rpcshims `BEFORE.vaultCreate`).
+//! `html` (requests.ts `vaultCreate`).
 
 use super::templates::collapse_spaces;
 use super::{full, is_dir, rename};

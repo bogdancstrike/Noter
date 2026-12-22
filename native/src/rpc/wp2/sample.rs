@@ -2,8 +2,7 @@
 //! `samplePath`): opened as an untitled note, so nobody writes over it,
 //! and the welcome note counts as seen.
 
-use super::{read_note, NoteRead};
-use crate::rpc::files::APP_NAME;
+use super::read_note;
 use crate::rpc::jsfs::{exists, join, resolve};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -51,12 +50,5 @@ pub fn open_sample(b: &Backend, _: &Value) -> RpcResult {
         prefs.seen = true;
         prefs.write();
     }
-    b.host.set_title(APP_NAME);
-    let mut out = json!({ "cancelled": false, "path": null, "message": "Sample note loaded. Save it to keep your changes." });
-    match doc {
-        NoteRead::Doc(json) => out["doc"] = serde_json::from_str(&json).expect("the note reader writes JSON"),
-        // Read by the view (`AFTER.openSample`).
-        NoteRead::Text(text) => out["docText"] = Value::from(text),
-    }
-    Ok(out)
+    Ok(json!({ "cancelled": false, "path": null, "message": "Sample note loaded. Save it to keep your changes.", "docText": doc }))
 }

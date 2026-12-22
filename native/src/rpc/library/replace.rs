@@ -2,7 +2,7 @@
 //! view's code does: planning the matches in a document
 //! (`shared/replaceplan.ts`), the link edits of a rename
 //! (`shared/renameplan.ts`) and writing a note (`toHtml`). See
-//! src/shared/rpcshims.ts `CONTINUE`.
+//! src/shared/requests.ts.
 //!
 //! - `planReplaceInFiles`: the candidates (scope, File mask, open notes
 //!   left out) are counted here on every core; the notes with a match go
@@ -73,20 +73,9 @@ fn source_of(path: &str, title: &str, at: Option<usize>, page_ids: Option<&Vec<S
     if is_markdown(path) {
         out["markdown"] = Value::String(text);
     } else {
-        let (key, doc) = doc_of(&text)?;
-        out[key] = doc;
+        out["docText"] = Value::from(crate::note::editable(&text)?);
     }
     Some((out, size))
-}
-
-/// A Noter note's document as the view reads it (`fromHtml`): read here (`doc`), or, where the
-/// Rust reader declines, its JSON as found for the view to read (`docText`); None where there is none.
-fn doc_of(text: &str) -> Option<(&'static str, Value)> {
-    match crate::note::read_text(text) {
-        Ok(json) if json == "null" => None,
-        Ok(json) => serde_json::from_str(&json).ok().map(|doc| ("doc", doc)),
-        Err(_) => crate::note::doc_text(text).map(|found| ("docText", Value::String(found.to_owned()))),
-    }
 }
 
 fn spec_matcher(spec: &Value) -> (Option<Matcher>, bool) {
@@ -555,8 +544,8 @@ pub fn replace_in_files(home: &str, params: &Value, cwd: &str) -> Result<Value, 
             }
             if let Ok(Next::Render { text }) = plan_file(edit, &path, None) {
                 let mut item = json!({ "index": index, "stamp": stamp_of(&text) });
-                if let Some((key, doc)) = doc_of(&text) {
-                    item[key] = doc;
+                if let Some(doc) = crate::note::editable(&text) {
+                    item["docText"] = Value::from(doc);
                 }
                 render.push(item);
             }

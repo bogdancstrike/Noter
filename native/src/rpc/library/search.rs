@@ -7,7 +7,7 @@
 //! `replace.rs`, which reads a pattern the `regex` crate cannot as
 //! JavaScript does through an ECMAScript engine. A pattern that does not
 //! compile is reported with JavaScript's own message, which the view adds
-//! to the request (`patternError`, src/shared/rpcshims.ts).
+//! to the request (`patternError`, src/shared/requests.ts).
 
 use super::model::page_node_id;
 use super::store::Store;

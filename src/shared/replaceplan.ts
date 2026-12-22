@@ -3,7 +3,7 @@
  * its preview, and the edits that applying it sends (docs/SEARCH.md).
  *
  * The plan is made in two steps, both DOM-free and pure, so the view
- * (open notes) and the shims for notes on disk (shared/rpcshims.ts, over
+ * (open notes) and the window's part of the request for notes on disk (shared/requests.ts, over
  * what the Rust back end sends) plan alike:
  *
  *   1. `planDocReplace` / `planMarkdownReplace` find every match in a
