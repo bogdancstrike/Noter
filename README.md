@@ -165,7 +165,7 @@ bun install
 bun run app          # build the view pages and run the app (cargo run --release in desktop/)
 bun run dev          # the same, a debug build
 bun test             # the window's TypeScript tests
-(cd native && cargo test)   # the Rust core, incl. tests/rpc_replay.rs (every request's recorded answer)
+(cd native && cargo test)   # the Rust core, incl. tests/rpc_replay (what every request must answer)
 (cd desktop && cargo test)  # the Tauri shell and the noter CLI
 bun run e2e          # the real-app scenarios, under Xvfb
 bun run coverage     # coverage over all of src/ (docs/TESTING.md)
@@ -1313,7 +1313,7 @@ moved there from Electrobun and a Bun back end on 2026-12-21: one
 instance with one note open went from 317 MB to 190 MB, and each
 request was ported only once a parity test held its answer, its dialogs
 and the files it writes to the old handler's (those answers are now
-replayed by `native/tests/rpc_replay.rs`). The history is in
+replayed by `native/tests/rpc_replay`). The history is in
 [`docs/TAURI-MIGRATION.md`](docs/TAURI-MIGRATION.md).
 
 ```mermaid
@@ -1375,7 +1375,7 @@ sequenceDiagram
 | `src/canvasview/` | The Excalidraw view, bundled separately so React stays out of the main bundle. |
 | `src/shared/` | The document model and everything that draws or converts it: blocks, diagrams, sequences, Gantt, Markdown, JSON Canvas, MS Project XML, templates. No DOM, so the window, the scripts and the tests all import it. |
 | `src/plugins/` | The built-in plugins (the same API as user plugins). |
-| `native/` | The Rust core (rayon): `rpc/` answers the window's requests behind a `Host` trait for the OS; the search index, note and Markdown readers, file formats, vault walk, Replace and the knowledge graph run on every core. `forcesim/` is the graph layout, built to WebAssembly. `tests/rpc_replay.rs` replays a recorded answer of every request. The tests also build it as a Node-API module (`noter_native.node`) so `bun test` runs the window against the real core. |
+| `native/` | The Rust core (rayon): `rpc/` answers the window's requests behind a `Host` trait for the OS; the search index, note and Markdown readers, file formats, vault walk, Replace and the knowledge graph run on every core. `forcesim/` is the graph layout, built to WebAssembly. `tests/rpc_replay` replays a recorded answer of every request. The tests also build it as a Node-API module (`noter_native.node`) so `bun test` runs the window against the real core. |
 | `desktop/` | The Tauri 2 app: one window, the `rpc` command and its event channel, native dialogs, single instance, and the `noter` command-line tools (`noter-tauri --cli`: `generate plugin`, `plugin list`; scaffolds in `templates/`). Its own cargo workspace. |
 | `tools/` | uv projects for WeasyPrint (PDF export) and MPXJ (`.mpp` plans), set up on first use. |
 | `packaging/linux/` | The `.deb` build, launcher wrapper, desktop entry and MIME types. |
@@ -1394,7 +1394,7 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | Task | How |
 | --- | --- |
 | Run the app | `bun run app`: the view pages (`bun scripts/build-views.ts`) and the app (`cargo run --release` in `desktop/`); `bun run dev` for a debug build |
-| Tests | `bun test` (one by name: `bun test -t "name"`): the window's TypeScript, in process under happy-dom against the Rust core; `cd native && cargo test` (the core, incl. `tests/rpc_replay.rs`); `cd desktop && cargo test` (the shell, the `noter` CLI) ([TESTING.md](docs/TESTING.md)) |
+| Tests | `bun test` (one by name: `bun test -t "name"`): the window's TypeScript, in process under happy-dom against the Rust core; `cd native && cargo test` (the core, incl. `tests/rpc_replay`); `cd desktop && cargo test` (the shell, the `noter` CLI) ([TESTING.md](docs/TESTING.md)) |
 | Coverage | `bun run coverage`: lines and functions over all of `src/` ([TESTING.md](docs/TESTING.md#coverage)) |
 | End-to-end tests | `bun run e2e`: scenarios in the real app under Xvfb ([TESTING.md](docs/TESTING.md#end-to-end-tests)) |
 | Screenshots | `bun run screenshots` (`--no-build` to reuse the last build): the README and documentation pictures, retaken in the real app on a demo vault (`scripts/demo-vault.ts`) and copied, made smaller, into `docs/screenshots/` |
@@ -1461,7 +1461,8 @@ the vault for changes, then searching.
 | Peak memory, first index | 244 MB | **160 MB** | 713 MB | **485 MB** | 2,738 MB | **1,395 MB** |
 
 Both stores found the same matches at every size; the Rust tests replay
-every request's recorded answers (`native/tests/rpc_replay.rs`).
+every request's expected answers (`native/tests/rpc_replay`; the cases are
+plain JSON in `native/tests/cases`, whose README says how to add one).
 
 ### Since the first TypeScript version
 
