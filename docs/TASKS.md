@@ -326,7 +326,7 @@ Updated after every task.
 | 171.3 | Tasks of every note with due dates; a change made there is saved and is there in the next session (issue #3) | DONE | `worklist.test.ts`, `app/vaulttasks.test.ts` (real files), `plugins/tasks/plugin.test.ts`, `library/tests.rs`, e2e "Issue 3" (quits and starts again) |
 | 171.4 | Link previews show other notes, and open to the side (issue #4) | DONE | `hoverpreview.test.ts`, e2e "Issue 4" |
 | 171.5 | A base over the whole vault, opened straight from the View menu as Tasks is, and more of them made there (issue #5) | DONE | `bases.vault.test.ts`, `app/vaultrows.test.ts` (real files), `plugins/database/plugin.test.ts`, `library/tests.rs`, `cases/vault/rows.json`, e2e "Issue 5" (quits and starts again). 20,000 notes (50,005 pages): read in 0.48 s, again in 0.16 s, drawn in 0.1 s |
-| 172 | Windows and macOS, with an installer for each; `install.sh` renamed `install-linux.sh`; Tauri's own bundler; README updated (user, 2026-12-22) | DOING | [ADR-0001](adr/0001-macos-and-windows-with-tauris-bundler.md) |
+| 172 | Windows and macOS, with an installer for each; `install.sh` renamed `install-linux.sh`; Tauri's own bundler; README updated (user, 2026-12-22) | DOING | Windows: built, installed, driven ("Desktop:" scenarios, PDF export) and removed on a GitHub runner, `.github/workflows/desktop.yml`. macOS: the first run on a real Mac has not finished. Not tried on either: real mouse and keys, opening from Finder or Explorer. [ADR-0001](adr/0001-macos-and-windows-with-tauris-bundler.md) |
 
 ## Audit — 2026-12-16
 
