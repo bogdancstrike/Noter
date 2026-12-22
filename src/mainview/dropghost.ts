@@ -2,7 +2,7 @@ import { h } from "./dom";
 
 /**
  * The preview of a drop in the explorer, shared by the page tree
- * (dnd.ts) and the vault's files (vaultview.ts): the rows below the
+ * (dnd.ts) and the vault's files (filedrag.ts): the rows below the
  * landing spot move apart and what is dragged is drawn in the gap, at the
  * depth and in the place it will take.
  *

@@ -53,8 +53,9 @@ import { h, inlineRename, isSecondClick, menu, menuAt, modal, toast, type MenuEn
 import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from "./state";
 import { addMenuEntries, focusNewPage, foldPage, newPlaceLabel, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, quickNew, selectAllPages, TOP_LEVEL } from "./sidebar";
 import { clearCut, cutFiles, filesCut, isCutFile, pagesCut, pasteFiles, pastePages } from "./explorercut";
-import { vaultBaseName, vaultDropRefusal, vaultLandsBefore, vaultMovers, vaultParent, vaultPasteFolder, vaultTops } from "../shared/treemoves";
-import { childAt, hideGhosts, showGhosts, type Ghost } from "./dropghost";
+import { vaultBaseName, vaultDropRefusal, vaultParent, vaultPasteFolder, vaultTops } from "../shared/treemoves";
+import { explorerRedrawn, type DraggedFile } from "./draglife";
+import { startFileDrag, takeFileDrops } from "./filedrag";
 import { explorerFilter, explorerRows, filtering, passesFilter, pickRange, RowList, setExplorerFilter, showRows, type ExplorerRow } from "./explorertree";
 import { treeMove } from "./keynav";
 import { markContextRow, openRowMenu } from "./rowmenu";
@@ -465,7 +466,15 @@ function render(host: HTMLElement): void {
     );
   } else {
     tree.append(vaultHeading(listing.root));
-    takeDrops(tree, listing.root);
+    takeFileDrops({
+      tree,
+      top: listing.root,
+      open: (folder) => {
+        open.add(folder);
+        saveOpen();
+        repaintHosts();
+      },
+    });
     const shown = listing.tree.filter(nodeMatches);
     for (const node of shown) addRow(tree, rows, node, 1);
     if (!shown.length && filtering()) tree.append(h("p.vault__empty", { text: "Nothing matches the filter." }));
@@ -478,6 +487,9 @@ function render(host: HTMLElement): void {
   if (!bar) keptBar?.remove();
   else if (!keptBar) host.append(bar);
   else if (!sameHead(keptBar, bar)) keptBar.replaceWith(bar);
+
+  // Under a drag, its marks go on the new rows.
+  explorerRedrawn();
 
   // One tab stop for the whole tree, and the keyboard kept where it was across a repaint.
   const stop = settleRoving();
@@ -867,16 +879,8 @@ function addRow(tree: HTMLElement, rows: RowList, node: VaultNode, level: number
         }
         activate(node);
       },
-      onDragstart: (event: DragEvent) => {
-        dragging = node.path;
-        // Dragging one of several picked rows moves them all.
-        draggingMany = selection().length > 1 && picked ? pickedPaths() : [];
-        for (const path of draggingMany) rowFor(path)?.classList.add("vault__row--dragging");
-        event.dataTransfer?.setData("text/plain", node.path);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-        row.classList.add("vault__row--dragging");
-      },
-      onDragend: endDrag,
+      // Dragging one of several picked rows moves them all.
+      onDragstart: (event: DragEvent) => startFileDrag(event, node.path, draggedFiles(selection().length > 1 && picked ? pickedPaths() : [node.path])),
     },
     isFolder ? h("span.vault__twisty", { html: ICON.chevron }) : noteTwisty(current ? session : undefined),
     pickBox(ref, shownName(node), (range) => pickPath(node, range)),
@@ -1070,195 +1074,6 @@ function findNode(path: string, nodes: VaultNode[] = listing?.tree ?? []): Vault
   return null;
 }
 
-/* ------------------------------------------------------------------ *
- * Dragging files and folders: where a drop would put them, shown. The
- * move itself is vaultfiles.ts.
- * ------------------------------------------------------------------ */
-
-/** The path being dragged, while a drag from this tree is on. */
-let dragging: string | null = null;
-
-/** What the drag in progress carries: the picked rows when the dragged one is among them, else it alone. */
-function draggedPaths(): string[] {
-  return draggingMany.length ? draggingMany : dragging ? [dragging] : [];
-}
-
-/** Where a drag over the vault would put things. */
-interface Landing {
-  into: string;
-  /** The row at the pointer; null on the vault's heading or below the rows (its top folder). */
-  row: ExplorerRow | null;
-  /** From where down the preview may move rows apart: those above the pointer stay put. */
-  openFrom: number;
-}
-
-/**
- * Where the pointer is aiming: into the folder at it, or the folder
- * holding the file at it; on the vault's heading or below the last row,
- * the vault's top. Null over Open notes and the open note's pages.
- */
-function landingAt(tree: HTMLElement, event: DragEvent, top: string): Landing | null {
-  const under = event.target as Element | null;
-  if (under?.closest?.(".explorer__open, .explorer__group--fold")) return null;
-  if (under?.closest?.(".explorer__group--vault")) return { into: top, row: null, openFrom: 0 };
-  const child = childAt(tree, event.clientY);
-  const at = child === undefined ? under : child;
-  if (at?.closest(".explorer__pages")) return null;
-  const found = explorerRows().of(at);
-  const row = found?.path ? found : null;
-  const into = row && (row.kind === "folder" ? row.path! : vaultParent(row.path!));
-  if (!row || !into) return { into: top, row: null, openFrom: Infinity };
-  return { into, row, openFrom: row.el.offsetTop + row.el.offsetHeight };
-}
-
-/** Makes the vault's rows, heading and empty space take what is dragged from them. */
-function takeDrops(tree: HTMLElement, top: string): void {
-  const over = (event: DragEvent) => {
-    if (!dragging) return;
-    const landing = landingAt(tree, event, top);
-    if (!landing) {
-      clearFolderMarks();
-      hideGhosts();
-      cancelOpening();
-      return;
-    }
-    // Every row answers a drag from this tree, so nothing further out takes a drop it refuses.
-    if (landing.row) event.stopPropagation();
-    const paths = draggedPaths();
-    const refused = vaultDropRefusal(paths, landing.into);
-    clearFolderMarks();
-    // Where it already is: nothing to show (the drop would change nothing).
-    if (!refused && !vaultMovers(paths, landing.into).length) {
-      hideGhosts();
-      cancelOpening();
-      return;
-    }
-    markFolder(landing.into, paths, landing.openFrom);
-    if (refused) {
-      cancelOpening();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
-      return;
-    }
-    event.preventDefault();
-    // Held over a shut folder, it opens: drop deeper.
-    if (landing.row?.path === landing.into && !open.has(landing.into)) openWhileHeld(landing.into);
-    else cancelOpening();
-  };
-  // dragenter answers too: WebKit takes a new element's answer from it (dnd.ts).
-  tree.addEventListener("dragover", over);
-  tree.addEventListener("dragenter", over);
-  tree.addEventListener("dragleave", (event) => {
-    if (!dragging) return;
-    const into = event.relatedTarget as Node | null;
-    if (into && tree.contains(into)) return;
-    // WebKitGTK gives no relatedTarget: only a pointer outside the tree has left it.
-    const box = tree.getBoundingClientRect();
-    if (!into && event.clientX > box.left && event.clientX < box.right && event.clientY > box.top && event.clientY < box.bottom) return;
-    clearFolderMarks();
-    hideGhosts();
-    cancelOpening();
-  });
-  tree.addEventListener("drop", (event) => {
-    if (!dragging) return;
-    const landing = landingAt(tree, event, top);
-    if (!landing) return;
-    if (landing.row) event.stopPropagation();
-    const paths = draggedPaths();
-    // Where it already is: nothing moves. A refusal still says why.
-    if (!vaultDropRefusal(paths, landing.into) && !vaultMovers(paths, landing.into).length) return;
-    event.preventDefault();
-    endDrag();
-    void moveFiles(paths, landing.into);
-  });
-}
-
-/** The folder a drop would land in, marked: its row (or the vault's heading), with words saying so; red with why where it can't go. What is dragged shows where it will be listed. */
-function markFolder(folder: string, paths: string[], openFrom: number): void {
-  const why = vaultDropRefusal(paths, folder);
-  const atTop = !!listing && folder === listing.root;
-  const words = why ?? (atTop ? "Move to the top of the vault" : `Move into ${vaultBaseName(folder)}`);
-  for (const host of hosts) {
-    if (atTop) {
-      host.querySelector(".vault__tree")?.classList.add("drop-inside");
-      const heading = host.querySelector<HTMLElement>(".explorer__group--vault");
-      if (heading) heading.dataset.drop = words;
-    }
-    for (const row of host.querySelectorAll<HTMLElement>(".vault__row")) {
-      if (row.dataset.path !== folder) continue;
-      row.classList.add(why ? "drop-no" : "drop-inside");
-      row.dataset.drop = words;
-    }
-  }
-  const tree = [...hosts].map((host) => host.querySelector<HTMLElement>(".vault__tree")).find((el) => el?.isConnected);
-  if (why || !tree) hideGhosts();
-  else showGhosts(tree, vaultGhosts(tree, folder, paths), openFrom);
-}
-
-/** What is dragged, where the explorer will list it in `folder`: folders first, then files, by name. */
-function vaultGhosts(tree: HTMLElement, folder: string, paths: string[]): Ghost[] {
-  const list = explorerRows();
-  const into = folder === listing?.root ? null : list.byKey(`file:${folder}`);
-  if (!into && folder !== listing?.root) return [];
-  const shown = into ? list.under(into) : list.rows;
-  const inside = shown.flatMap((row) => {
-    const node = row.path && row.parent === into ? findNode(row.path) : null;
-    return node ? [{ row, name: node.name, kind: node.kind }] : [];
-  });
-  // The end of the folder: the row after everything in it, or the words that end the list.
-  const end = (into && list.after(into, true)?.el) || tree.querySelector<HTMLElement>(":scope > .vault__empty");
-  return vaultMovers(paths, folder)
-    .map((path) => findNode(path))
-    .filter((node): node is VaultNode => !!node)
-    .map((node) => ({
-      before: vaultLandsBefore(inside, node)?.row.el ?? end,
-      left: 28 + (into ? into.level : 0) * 14,
-      icon: ICON[node.kind],
-      title: shownName(node),
-    }));
-}
-
-/** Takes the marks off the folders (the dragged rows stay faded). */
-function clearFolderMarks(): void {
-  document.querySelectorAll(".vault .drop-inside, .vault .drop-no").forEach((el) => el.classList.remove("drop-inside", "drop-no"));
-  document.querySelectorAll<HTMLElement>(".vault [data-drop]").forEach((el) => el.removeAttribute("data-drop"));
-}
-
-/** The drag is over: every mark and the preview go. */
-function endDrag(): void {
-  dragging = null;
-  draggingMany = [];
-  cancelOpening();
-  clearFolderMarks();
-  hideGhosts();
-  document.querySelectorAll(".vault__row--dragging").forEach((el) => el.classList.remove("vault__row--dragging"));
-}
-
-/** A shut folder held under a drag opens after a moment, so the drop can go deeper. */
-let openTimer = 0;
-let openFor = "";
-function openWhileHeld(path: string): void {
-  if (openFor === path) return;
-  clearTimeout(openTimer);
-  openFor = path;
-  openTimer = window.setTimeout(() => {
-    openFor = "";
-    if (!dragging || open.has(path)) return;
-    open.add(path);
-    saveOpen();
-    repaintHosts();
-    const paths = draggedPaths();
-    for (const moving of paths) rowFor(moving)?.classList.add("vault__row--dragging");
-    const row = rowFor(path);
-    markFolder(path, paths, row ? row.offsetTop + row.offsetHeight : 0);
-  }, 650);
-}
-
-/** The pointer moved off the shut folder before it opened. */
-function cancelOpening(): void {
-  clearTimeout(openTimer);
-  openFor = "";
-}
-
 /** Renames a row in place (double-click, F2 or the menu), on disk. */
 function startRename(node: VaultNode): void {
   const label = rowFor(node.path)?.querySelector<HTMLElement>(".vault__label");
@@ -1318,8 +1133,6 @@ export const vaultFilesView: VaultFilesView = { root: () => listing?.root ?? nul
  * Several files at once
  * ------------------------------------------------------------------ */
 
-let draggingMany: string[] = [];
-
 function rowFor(path: string): HTMLElement | undefined {
   return explorerRows().byKey(`file:${path}`)?.el;
 }
@@ -1329,6 +1142,14 @@ function pickedPaths(): string[] {
   return selection()
     .map((ref) => (ref.kind === "folder" ? ref.path : ref.kind === "note" ? ref.note.path : null))
     .filter((path): path is string => !!path && insideVault(path));
+}
+
+/** What a drag of these paths carries: each as its row shows it. */
+function draggedFiles(paths: string[]): DraggedFile[] {
+  return paths.map((path) => {
+    const node = findNode(path);
+    return node ? { path, name: node.name, kind: node.kind, icon: ICON[node.kind], title: shownName(node) } : { path, name: vaultBaseName(path), kind: "note", icon: ICON.note, title: vaultBaseName(path) };
+  });
 }
 
 /** Ctrl-click adds or removes a row; Shift-click takes every folder and file from the anchor. */

@@ -97,6 +97,32 @@ describe("drag and drop", () => {
     expect(backend.callsTo("vaultMove")).toHaveLength(0);
   });
 
+  test("the vault listed again under a held drag: the folder is marked and the dragged row faded on the new rows", async () => {
+    const from = fileRow(p("two.md"))!;
+    from.dispatchEvent(dragEvent("dragstart"));
+    fileRow(p("B"))!.dispatchEvent(dragEvent("dragover"));
+    await refreshVault();
+    expect(fileRow(p("two.md"))).not.toBe(from);
+    expect(fileRow(p("two.md"))!.classList.contains("vault__row--dragging")).toBe(true);
+    expect(fileRow(p("B"))!.dataset.drop).toBe("Move into B");
+    expect($$(".vault .drop-ghost")).toHaveLength(1);
+    // The row it started from is out of the page: its dragend still ends the drag.
+    from.dispatchEvent(new Event("dragend"));
+    expect($$(".vault .drop-inside, .vault .drop-ghost, .vault__row--dragging")).toHaveLength(0);
+  });
+
+  test("held over a shut folder, it opens and stays marked", async () => {
+    const a = fileRow(p("A"))!;
+    if (a.getAttribute("aria-expanded") === "true") click(a);
+    forgetLastClick();
+    fileRow(p("two.md"))!.dispatchEvent(dragEvent("dragstart"));
+    fileRow(p("A"))!.dispatchEvent(dragEvent("dragover"));
+    await until(() => fileRow(p("A"))!.getAttribute("aria-expanded") === "true", 2000, "A to open");
+    expect(fileRow(p("A"))!.classList.contains("drop-inside")).toBe(true);
+    document.dispatchEvent(new Event("dragend"));
+    expect($$(".vault .drop-inside")).toHaveLength(0);
+  });
+
   test("a folder cannot go into itself, nor a file where it already is", async () => {
     const a = fileRow(p("A"))!;
     a.dispatchEvent(dragEvent("dragstart"));

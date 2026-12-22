@@ -99,6 +99,10 @@ boots and wires everything)
 | `sidebar.ts` | The open note's page tree, drawn inside the explorer under the note's row (`pageTree`, `pageTreeButtons`): the note's pages as a tree of directories (pages with a named kind) and pages, read through `shared/pagetree.ts`; fold, drag (before, after, inside), keyboard, filter, rename in place, right-click quick create; the outline of the page in front. Every change goes through `pages` in `state.ts`. |
 | `vaultview.ts` | The explorer, the sidebar's one tree (docs/PLATFORM.md §6): "Open notes" (outside the vault, unsaved), then the vault folder (`vaultFolder` setting, `~/Noter` by default) as folders › notes (`.noter.html`, `.md`, `.canvas`), the note in front unfolding into its pages (`sidebar.ts`); one filter for files and pages; every row an ItemRef in the Selection. `paintVault(host)` redraws from a cached listing and refreshes it from `listVault`; `movePathsInto` asks for the folder of "Move to…". What happens to files on disk is `vaultfiles.ts`, which tells it each change to show (`vaultFilesView`). |
 | `explorertree.ts` | The rows the explorer shows as one ordered list (`RowList`: what each is, level, parent, open or shut, its ItemRef), and the one filter for files and pages. Drawing makes the list; the keys, the Shift range (`pickRange`), the tab stop and the drags read it instead of the HTML. |
+| `draglife.ts` | One drag from start to end, whatever it carries: its payload, the places that take it (`takeDrags`, with the WebKit answers from dragenter and on dragleave), hold to open, the marks put back when the explorer is drawn again, scrolling at the edges, the cleanup. |
+| `dnd.ts` | What is dragged on the sheet and in the page tree (blocks, table rows and columns, pages): where each lands, its marker, and the drop. |
+| `filedrag.ts` | Vault files and folders dragged in the explorer: the folder aimed at, its mark and preview; the drop goes to `vaultfiles.ts`. |
+| `dropghost.ts` | The preview of a drop in the explorer, for pages and files: rows move apart by a transform only, the pointer is read against the unmoved layout (`childAt`). |
 | `vaultfiles.ts` | Vault files on disk, whoever asks (a drag, cut and paste, "Move to…", a rename in place, Delete): `moveFiles`, `renameFile`, `makeFile`, `trashFiles`, `undoLastFileMove`. Owns the refusals, the link offer (`renamelinks.ts`), the requests, open tabs following their files (one whose file was trashed becomes unsaved, with no file), "Keep both" on a name taken, partial failure and the one-step undo; returns and tells its view (`setVaultFilesView`) what landed. Knows no rows. |
 | `explorercut.ts` | Cut and paste in the explorer: what is cut (pages of a note, or vault files) until a paste moves it. |
 | `selection.ts` | The Selection (PLATFORM §2): one app-wide list of picked ItemRefs, whatever surface picked them: `select(refs, { from, mode })` (replace, add, toggle, range), `selection()`, `onSelection`, `clearSelection`, the range anchor and select mode. DOM-free. |
@@ -380,7 +384,7 @@ pasted into a cell come back as rows while words copied from elsewhere since
 paste as words.
 
 `mainview/dnd.ts` is HTML5 drag and drop, because a drag has to cross between
-the sheet and the sidebar. The payload stays in the module and the data
+the sheet and the sidebar. The payload stays in the window (`draglife.ts`) and the data
 transfer carries only `application/x-noter-drag`, so a stray drop on a text
 field pastes nothing and a file dragged in from outside still reaches the
 window's open-on-drop handler. Drops reuse the clip conversions.
