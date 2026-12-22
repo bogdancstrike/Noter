@@ -38,6 +38,7 @@ import type { FieldChange, FieldPath, LinkChange, NoteEdit } from "./replaceplan
 import { escapeHtml, plainText } from "./richtext";
 import type { NoterDoc } from "./types";
 import { itemNoun } from "./blockitems";
+import { fileUrlPath, isRooted, pathOfFileUrl } from "./paths";
 import { mentionPrefixes } from "./workspaceindex";
 
 /** One note to plan over: a document (open, or read from a `.noter.html`) or a Markdown file's raw text. */
@@ -83,7 +84,7 @@ export function stemOf(path: string): string {
 /** Joins and normalises (`.` and `..`). */
 export function joinPath(folder: string, relative: string): string {
   const rel = norm(relative);
-  const parts = (rel.startsWith("/") ? rel : `${norm(folder)}/${rel}`).split("/");
+  const parts = (isRooted(rel) ? rel : `${norm(folder)}/${rel}`).split("/");
   const out: string[] = [];
   for (const part of parts) {
     if (part === "..") {
@@ -356,14 +357,14 @@ function hrefTarget(href: string, notePath: string | null): { local?: string; pa
   if (/^file:/i.test(href)) {
     const rest = href.replace(/^file:(\/\/)?/i, "");
     const [bare, hash = ""] = rest.split("#") as [string, string?];
-    path = safeDecode(bare.startsWith("/") ? bare : `/${bare}`);
+    path = pathOfFileUrl(safeDecode(bare.startsWith("/") ? bare : `/${bare}`));
     fragment = hash;
   } else if (!/^[a-z][\w+.-]*:/i.test(href)) {
     const [bare, hash = ""] = href.split("#") as [string, string?];
     const clean = safeDecode(bare.split("?")[0]!);
     if (!NOTE_FILE.test(clean)) return null;
     fragment = hash;
-    if (clean.startsWith("/")) path = clean;
+    if (isRooted(clean)) path = clean;
     else if (notePath) path = joinPath(dirOf(notePath), clean);
   }
   if (!path) return null;
@@ -533,12 +534,12 @@ export function planFileMoves(entries: readonly RenameSource[], moves: readonly 
         if (!moved) return null;
         const encoded = /%[0-9a-f]{2}/i.test(bare);
         const prefix = /^file:\/\//i.test(href) ? "file://" : "file:";
-        return { href: `${prefix}${encoded ? encodeURI(moved) : moved}${fragment}`, label: labelFor(label, to.path, moved) };
+        return { href: `${prefix}${encoded ? encodeURI(fileUrlPath(moved)) : fileUrlPath(moved)}${fragment}`, label: labelFor(label, to.path, moved) };
       }
       // A relative or absolute path to a note or another file.
       const clean = safeDecode(bare.split("?")[0]!);
       if (!clean) return null;
-      const absolute = clean.startsWith("/");
+      const absolute = isRooted(clean);
       if (!absolute && !oldHome) return null;
       const was = absolute ? norm(clean) : joinPath(dirOf(oldHome!), clean);
       const now = movedPath(was, real) ?? was;

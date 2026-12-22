@@ -239,6 +239,14 @@ export async function shot(name: string, frame: Frame | null, dir = "shots"): Pr
     await sleep(700);
     return;
   }
+  if (process.platform !== "linux") {
+    // The whole screen, by the system's own means.
+    const grab = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location, [Drawing.Point]::Empty, $s.Size); $b.Save($env:NOTER_SHOT)`;
+    const command = process.platform === "darwin" ? ["screencapture", "-x", file] : ["powershell", "-NoProfile", "-Command", grab];
+    const taken = Bun.spawn(command, { stdout: "ignore", stderr: "pipe", env: { ...process.env, NOTER_SHOT: file } });
+    if ((await taken.exited) !== 0) throw new Error(`${command[0]}: ${await new Response(taken.stderr).text()}`);
+    return;
+  }
   const crop: string[] = [];
   if (frame) crop.push("-vf", `crop=${frame.width}:${frame.height}:${frame.x}:${frame.y}`);
   const proc = Bun.spawn(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i", process.env.DISPLAY || ":0", ...crop, "-frames:v", "1", file], {

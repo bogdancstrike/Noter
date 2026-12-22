@@ -1,12 +1,17 @@
 //! Noter, the app: one Tauri window showing the view pages (built by
 //! scripts/build-views.ts), whose requests all go to the Rust back end
 //! (`noter_native::rpc::Backend::dispatch`) through the `rpc` command.
-//! This is the app packaging/linux/build-deb.sh and install.sh ship.
+//! This is the app the installers ship: packaging/linux/build-deb.sh on Linux,
+//! `tauri build` (scripts/bundle.ts) on macOS and Windows; what differs there is platform.rs.
+
+// A windowed program on Windows: no console opens beside it (`--cli` writes to the one it was called from).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod cli;
 mod devscript;
 mod e2e;
 mod host;
+mod platform;
 mod shell;
 
 use host::{TauriHost, MAIN};
@@ -85,11 +90,16 @@ fn main() {
     // `noter-tauri --cli generate plugin …`: the command-line tools, no window (the `noter` wrapper's subcommands).
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--cli") {
+        platform::attach_console();
         cli::run(&args[2..]);
     }
     // The system draws the frame on Linux unless NOTER_FRAME=app (or a test run).
     let native_frame = std::env::var("NOTER_FRAME").as_deref() != Ok("app") && std::env::var_os("NOTER_E2E").is_none();
-    tauri::Builder::default()
+    platform::find_programs();
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = platform::with_menu(builder);
+    builder
         // A second `noter file.md` hands its files to this window and quits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let paths: Vec<String> = file_args(&backend_argv(argv.into_iter().skip(1)))
@@ -108,7 +118,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![rpc, rpc_message])
         .setup(move |app| {
             let host = TauriHost { app: app.handle().clone(), native_frame };
-            let config = Config { argv: backend_argv(std::env::args().skip(1)), ..Config::default() };
+            let (cwd, args) = platform::working_folder(std::env::args().skip(1).collect());
+            let config = Config { argv: backend_argv(args), cwd, ..Config::default() };
             let backend = Arc::new(Backend::new(config, Box::new(host)));
             // The library is indexed in the background a moment after start.
             noter_native::rpc::library::warm_up(&backend);
@@ -125,7 +136,7 @@ fn main() {
                 .inner_size(width, height)
                 .min_inner_size(640.0, 420.0)
                 .decorations(native_frame)
-                .theme(Some(theme));
+                .theme(theme);
             if let Some((x, y)) = at {
                 window = window.position(x, y);
             }
@@ -147,6 +158,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Noter could not start")
         .run(|app, event| {
+            // Finder's double-click and "Open With": macOS sends the files as an event, not as arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                platform::queue_files(urls.iter().filter_map(|url| url.to_file_path().ok()));
+            }
             // The quit hook: the watchers stopped, their children ended.
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {

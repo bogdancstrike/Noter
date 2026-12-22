@@ -72,7 +72,7 @@ pub fn listed_file(name: &str) -> bool {
 }
 
 /// Milliseconds since the epoch, as Bun's `mtimeMs` gives them.
-fn mtime_ms(meta: &fs::Metadata) -> f64 {
+pub(crate) fn mtime_ms(meta: &fs::Metadata) -> f64 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

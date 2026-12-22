@@ -193,11 +193,11 @@ fn write_new(path: &str, content: &str, force: bool) -> Result<(), String> {
 }
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+    jsfs::home_dir()
 }
 
 fn cwd() -> String {
-    std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| home())
+    std::env::current_dir().map(|p| jsfs::from_os(&p)).unwrap_or_else(|_| home())
 }
 
 pub fn default_plugins_dir() -> String {

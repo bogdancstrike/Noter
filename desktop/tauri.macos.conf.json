@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "category": "Productivity",
+    "icon": [
+      "../assets/icon.iconset/icon_16x16.png",
+      "../assets/icon.iconset/icon_32x32.png",
+      "../assets/icon.iconset/icon_32x32@2x.png",
+      "../assets/icon.iconset/icon_128x128.png",
+      "../assets/icon.iconset/icon_256x256.png",
+      "../assets/icon.iconset/icon_512x512.png",
+      "../assets/icon.iconset/icon_512x512@2x.png"
+    ],
+    "macOS": { "minimumSystemVersion": "12.0", "signingIdentity": "-" },
+    "fileAssociations": [
+      { "ext": ["mpp", "mpt", "mpx"], "name": "Project plan", "role": "Editor", "rank": "Alternate" },
+      { "ext": ["xer", "pod", "gan"], "name": "Project plan (other formats)", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["noter"], "name": "Noter note", "role": "Editor", "rank": "Owner" },
+      { "ext": ["html", "md", "markdown", "canvas"], "name": "Note", "role": "Editor", "rank": "Alternate" }
+    ]
+  }
+}

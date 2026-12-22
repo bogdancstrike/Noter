@@ -38,6 +38,7 @@ import type { Block, DocPage, NoterDoc } from "../shared/types";
 import type { ItemRef } from "../shared/itemref";
 import { h, menuAt } from "./dom";
 import { platformMenu, resolveTarget } from "./itemactions";
+import { isRooted, pathOfFileUrl } from "../shared/paths";
 import { activeNoteKey } from "./platform";
 import { reveal } from "./reveal";
 import { activeNote, allNotes, rpc, state } from "./state";
@@ -131,7 +132,7 @@ function candidateOf(node: EventTarget | null): HTMLElement | null {
 function filePath(href: string): string | null {
   if (/^file:/i.test(href)) {
     try {
-      return decodeURIComponent(new URL(href).pathname);
+      return pathOfFileUrl(decodeURIComponent(new URL(href).pathname));
     } catch {
       return null;
     }
@@ -139,7 +140,7 @@ function filePath(href: string): string | null {
   if (/^[a-z][\w+.-]*:/i.test(href) || href.startsWith("#")) return null;
   const clean = decodeURIComponent(href.split(/[?#]/)[0]!);
   if (!NOTE_FILE.test(clean)) return null;
-  if (clean.startsWith("/")) return clean;
+  if (isRooted(clean)) return clean;
   const base = state.path ? state.path.replace(/[\\/][^\\/]*$/, "") : null;
   if (!base) return null;
   // Resolve ./ and ../ by hand: the view has no path module.

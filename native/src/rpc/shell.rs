@@ -188,7 +188,14 @@ pub fn start_open_queue_watch(b: &Arc<Backend>) {
 }
 
 /// The desktop's light/dark setting followed while the app runs: `on_change` gets the new one
+/// (the app sends `systemScheme` and sets its window's theme). On macOS and Windows the window
+/// itself hears of it (desktop/src/shell.rs `ThemeChanged`), so nothing is watched.
+#[cfg(any(target_os = "macos", windows))]
+pub fn start_scheme_watch(_: &Backend, _: impl Fn(String) + Send + Sync + 'static) {}
+
+/// The desktop's light/dark setting followed while the app runs: `on_change` gets the new one
 /// (the app sends `systemScheme` and sets its window's theme).
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn start_scheme_watch(b: &Backend, on_change: impl Fn(String) + Send + Sync + 'static) {
     let home = b.config.home.clone();
     let watch = SchemeWatch::start(move || super::appearance::system_scheme(&home), on_change);

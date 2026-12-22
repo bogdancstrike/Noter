@@ -24,9 +24,54 @@ pub fn env(b: &Backend, name: &str) -> Option<String> {
     b.env.get(name).cloned().or_else(|| std::env::var(name).ok())
 }
 
+#[cfg(unix)]
 fn is_executable(path: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(windows)]
+fn is_executable(path: &str) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
+}
+
+/// The endings a program's file may have. Windows' `.cmd` and `.bat` are left out:
+/// they pass their arguments through a second parser, and none of the tools here is one.
+const PROGRAM_ENDINGS: &[&str] = if cfg!(windows) { &[".exe", ".com"] } else { &[""] };
+
+/// A program in a Python environment's folder (`.venv/bin/python`; `.venv/Scripts/python.exe` on Windows).
+fn venv_program(venv: &str, name: &str) -> String {
+    if cfg!(windows) { join(venv, &format!("Scripts/{name}.exe")) } else { join(venv, &format!("bin/{name}")) }
+}
+
+/// A local file's address, for a program's command line.
+fn file_address(path: &str) -> String {
+    format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" })
+}
+
+/// Asks a child that ran too long to stop: SIGTERM, as `child.kill()` sends it.
+#[cfg(unix)]
+fn stop_child(child: &mut std::process::Child) {
+    // SAFETY: a signal to a child not yet waited for.
+    unsafe {
+        libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+    }
+}
+
+#[cfg(windows)]
+fn stop_child(child: &mut std::process::Child) {
+    let _ = child.kill();
+}
+
+#[cfg(unix)]
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+}
+
+#[cfg(windows)]
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    status.code().unwrap_or(-1)
 }
 
 /// `Bun.which(program)`: the program's full path, or None.
@@ -35,13 +80,16 @@ pub fn which(b: &Backend, program: &str) -> Option<String> {
         return is_executable(program).then(|| program.to_string());
     }
     let path = env(b, "PATH").unwrap_or_default();
-    path.split(':').filter(|dir| !dir.is_empty()).map(|dir| join(dir, program)).find(|candidate| is_executable(candidate))
+    path.split(if cfg!(windows) { ';' } else { ':' })
+        .filter(|dir| !dir.is_empty())
+        .flat_map(|dir| PROGRAM_ENDINGS.iter().map(move |ending| join(dir, &format!("{program}{ending}"))))
+        .find(|candidate| is_executable(candidate))
 }
 
 /// `noterCacheDir()`: `$XDG_CACHE_HOME/noter`, or `~/.cache/noter` when that is unset or not absolute.
 pub fn cache_dir(b: &Backend) -> String {
     let base = match env(b, "XDG_CACHE_HOME") {
-        Some(xdg) if xdg.starts_with('/') => xdg,
+        Some(xdg) if jsfs::is_absolute(&xdg) => xdg,
         _ => join(&b.config.home, ".cache"),
     };
     join(&base, "noter")
@@ -49,7 +97,7 @@ pub fn cache_dir(b: &Backend) -> String {
 
 /// `mkdtempSync(join(tmpdir(), prefix))`.
 pub fn scratch_dir(prefix: &str) -> Result<String, String> {
-    let base = std::env::temp_dir().to_string_lossy().into_owned();
+    let base = jsfs::temp_dir();
     for attempt in 0..100u32 {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let suffix = base36((stamp as u64) ^ (u64::from(std::process::id()) << 20) ^ u64::from(attempt).wrapping_mul(0x9E37_79B9));
@@ -140,6 +188,12 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
     child.stdin(if options.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     child.stdout(if options.stdout { Stdio::piped() } else { Stdio::null() });
     child.stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        // No console window of its own flashing up over the app.
+        use std::os::windows::process::CommandExt;
+        child.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
     let mut child = match child.spawn() {
         Ok(child) => child,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RunResult::failed(format!("ENOENT: no such file or directory, posix_spawn '{resolved}'")),
@@ -178,10 +232,7 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
         if let Some(deadline) = deadline {
             if !timed_out && Instant::now() >= deadline {
                 timed_out = true;
-                // `child.kill()`: SIGTERM.
-                unsafe {
-                    libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-                }
+                stop_child(&mut child);
             }
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -192,8 +243,7 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
     if let (Some(writer), false) = (writer, timed_out) {
         let _ = writer.join();
     }
-    use std::os::unix::process::ExitStatusExt;
-    let code = status.map(|status| status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))).unwrap_or(-1);
+    let code = status.map(exit_code).unwrap_or(-1);
     RunResult { code, stdout, stderr, timed_out, error: None }
 }
 
@@ -207,16 +257,34 @@ pub struct UvProject {
     pub uv_env: Vec<(String, String)>,
 }
 
+#[cfg(unix)]
 fn writable(dir: &str) -> bool {
     let Ok(path) = std::ffi::CString::new(dir) else { return false };
     // SAFETY: a NUL-terminated path.
     unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
 }
 
+/// Asked by making a file: a folder's read-only mark says nothing about its access list on Windows.
+#[cfg(windows)]
+fn writable(dir: &str) -> bool {
+    let probe = join(dir, &format!(".noter-{}-{}.tmp", std::process::id(), now_base36()));
+    let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
+    if made {
+        let _ = std::fs::remove_file(&probe);
+    }
+    made
+}
+
+/// Whether the project is part of an installed macOS or Windows app rather than a checkout. Its folder may
+/// be writable all the same, but an environment made there would break the app's signature, or outlive it.
+fn sealed(project: &str) -> bool {
+    cfg!(any(target_os = "macos", windows)) && !exists(&resolve(project, "../../package.json"))
+}
+
 /// `uvProject(project, name)`.
 pub fn uv_project(b: &Backend, project: &str, name: &str) -> UvProject {
     let local = join(project, ".venv");
-    if writable(project) {
+    if writable(project) && !sealed(project) {
         return UvProject { venvs: vec![local], uv_args: vec![], uv_env: vec![] };
     }
     let environment = join(&cache_dir(b), &format!("venv-{name}"));
@@ -245,7 +313,7 @@ fn pdf_recipes(b: &Backend, source: &str, target: &str) -> Vec<Recipe> {
     let mut found = Vec::new();
     if let Some(project) = &project {
         let uv = uv_project(b, project, "pdf");
-        if let Some(venv) = uv.venvs.iter().map(|dir| join(dir, "bin/weasyprint")).find(|bin| exists(bin)) {
+        if let Some(venv) = uv.venvs.iter().map(|dir| venv_program(dir, "weasyprint")).find(|bin| exists(bin)) {
             found.push(Recipe { command: vec![venv, source.into(), target.into()], env: vec![], hint: String::new() });
         }
         let mut command: Vec<String> = vec!["uv".into(), "run".into(), "--project".into(), project.clone()];
@@ -278,7 +346,7 @@ fn pdf_message(result: &RunResult) -> String {
 pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> Result<String, String> {
     let target = resolve(&b.config.cwd, path);
     filewrite::make_folder(&dirname(&target))?;
-    let scratch = join(&std::env::temp_dir().to_string_lossy(), &format!("noter-{}{scratch_suffix}.html", now_base36()));
+    let scratch = join(&jsfs::temp_dir(), &format!("noter-{}{scratch_suffix}.html", now_base36()));
     jsfs::write_scratch(&scratch, html.as_bytes())?;
     // Printed beside the page, then put in place whole: a print that fails leaves the PDF that was there.
     let printed = format!("{}.pdf", &scratch[..scratch.len() - ".html".len()]);
@@ -327,7 +395,7 @@ pub fn convert_with_mpxj(b: &Backend, source: &str) -> Result<String, String> {
     let script = join(&project, "convert.py");
     let uv = uv_project(b, &project, "mpp");
     let mut attempts: Vec<Recipe> = Vec::new();
-    if let Some(venv) = uv.venvs.iter().map(|dir| join(dir, "bin/python")).find(|python| exists(python)) {
+    if let Some(venv) = uv.venvs.iter().map(|dir| venv_program(dir, "python")).find(|python| exists(python)) {
         attempts.push(Recipe { command: vec![venv, "-I".into(), script.clone(), source.into(), target.clone()], env: vec![], hint: String::new() });
     }
     let mut command: Vec<String> = vec!["uv".into(), "run".into(), "--project".into(), project.clone()];
@@ -399,7 +467,7 @@ pub fn convert_to_docx(b: &Backend, path: &str) -> Option<Vec<u8>> {
     let soffice = libre_office(b)?;
     let out = scratch_dir("noter-lo-").ok()?;
     // Its own profile, so a LibreOffice already open does not block it.
-    let profile = format!("file://{}", join(&out, "profile"));
+    let profile = file_address(&join(&out, "profile"));
     let command: Vec<String> = vec![soffice, format!("-env:UserInstallation={profile}"), "--headless".into(), "--convert-to".into(), "docx".into(), "--outdir".into(), out.clone(), path.into()];
     let result = run(b, &command, RunOptions { timeout: Some(CONVERT_TIMEOUT), stdout: true, ..Default::default() });
     let target = join(&out, &format!("{}.docx", stem_of(&basename(path))));
@@ -808,6 +876,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(out);
     }
 
+    #[cfg(unix)]
     /// An app folder whose bundled tools fail: WeasyPrint with four lines on stderr, the .mpp reader by exit code.
     fn failing_app() -> (Backend, String) {
         use std::os::unix::fs::PermissionsExt;
@@ -830,6 +899,7 @@ mod tests {
         (b, app)
     }
 
+    #[cfg(unix)]
     #[test]
     fn failing_tools_say_why_as_the_script_does() {
         let (b, app) = failing_app();

@@ -1,0 +1,22 @@
+#!/bin/sh
+# noter: starts Noter and opens files in it, from a terminal (Linux's is packaging/linux/noter).
+#
+#   noter                         start Noter, or bring it forward
+#   noter plan.mpp note.md ...    open these files
+#   noter generate plugin NAME    scaffold a plugin; `noter --help-cli` for more
+#
+# It lives in Noter.app/Contents/Resources/app; install-mac.sh links it into a folder on the PATH.
+
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+app="$(cd "$(dirname "$self")/../../.." && pwd)"
+
+case "${1:-}" in
+  -h|--help) sed -n '2,6p' "$self" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  generate|plugin|--help-cli) exec "$app/Contents/MacOS/noter-tauri" --cli "$@" ;;
+esac
+if [ $# -eq 0 ]; then exec open "$app"; fi
+exec open -a "$app" "$@"

@@ -17,7 +17,7 @@ impl Home {
         let dir = std::env::temp_dir().join(format!("noter-wp2-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Home { dir: dir.to_string_lossy().into_owned() }
+        Home { dir: crate::rpc::jsfs::from_os(&dir) }
     }
     fn backend_with(&self, host: Box<dyn Host>) -> Backend {
         let config = Config { home: self.dir.clone(), cwd: self.dir.clone(), user_name: "ada".into(), argv: vec![] };
@@ -85,6 +85,7 @@ fn draft_files_keep_the_order_the_view_sent() {
     assert!(text[cut..].starts_with(r#","savedAt":"20"#) && text.ends_with("Z\"}"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_trash_says_why_it_failed() {
     let dir = Home::new("trash");

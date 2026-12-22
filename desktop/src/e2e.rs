@@ -268,7 +268,7 @@ pub fn scripted_open(options: &OpenDialog) -> Option<Vec<String>> {
         return None;
     }
     let answer = next_answer("file", "", &options.starting_folder, "", &[]);
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = noter_native::rpc::jsfs::home_dir();
     let repo = std::env::var("NOTER_E2E_REPO").ok().filter(|r| !r.is_empty());
     let paths = answer.as_ref().and_then(|a| a.get("paths")).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut out = Vec::new();

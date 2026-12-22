@@ -132,11 +132,11 @@ Use `Ctrl S` to keep your changes. Select any screenshot to see it full size
 ### As a desktop app (Debian / Ubuntu)
 
 ```bash
-./install.sh                     # build the .deb into build/, then sudo apt install it
-./install.sh --user              # no root (once the tools are there): install or update under ~/.local
-./install.sh --skip-build        # reinstall the last build without rebuilding (works with --user)
-./install.sh --uninstall         # remove it (add --user for the per-user install)
-./install.sh --build-only        # only build build/noter_<version>_<arch>.deb
+./install-linux.sh                     # build the .deb into build/, then sudo apt install it
+./install-linux.sh --user              # no root (once the tools are there): install or update under ~/.local
+./install-linux.sh --skip-build        # reinstall the last build without rebuilding (works with --user)
+./install-linux.sh --uninstall         # remove it (add --user for the per-user install)
+./install-linux.sh --build-only        # only build build/noter_<version>_<arch>.deb
 ```
 
 Noter is a [Tauri 2](https://tauri.app) app: the system WebKitGTK shows the
@@ -148,7 +148,7 @@ associations (`.noter.html`, `.mpp`, `.mpt`, `.mpx`), and replaces an
 earlier install (an Electrobun-era one included); `~/Noter` (settings, the
 session, drafts, templates, plugins) and your notes are kept as they are.
 
-On a fresh PC (Ubuntu 22.04, Debian 12 or newer) `install.sh` **installs
+On a fresh PC (Ubuntu 22.04, Debian 12 or newer) `install-linux.sh` **installs
 what is missing** first: the compiler and the WebKitGTK 4.1 development files
 with `apt` (it asks for your password), then Rust (1.94.0 or newer, with
 [rustup](https://rustup.rs)), [Bun](https://bun.sh) (only the build and test
@@ -1302,7 +1302,7 @@ with where its button is.
 | [`docs/CANVAS.md`](docs/CANVAS.md) | The Excalidraw canvas |
 | [`docs/projects/GUIDE.md`](docs/projects/GUIDE.md) | Project plans: open an `.mpp`, edit, save, export |
 | [`docs/projects/DESIGN.md`](docs/projects/DESIGN.md) | How plans are modelled, scheduled, drawn and written |
-| [`packaging/linux/README.md`](packaging/linux/README.md) | The `.deb`, `install.sh` and the installed layout |
+| [`packaging/linux/README.md`](packaging/linux/README.md) | The `.deb`, `install-linux.sh` and the installed layout |
 | [`tools/pdf/README.md`](tools/pdf/README.md), [`tools/mpp/README.md`](tools/mpp/README.md) | The Python helpers: WeasyPrint for PDF export, MPXJ for `.mpp` |
 
 ---
@@ -1416,7 +1416,7 @@ Older files are normalised on the way in. More in [`ARCH.md`](ARCH.md).
 | A demo vault to try | `bun scripts/demo-vault.ts <folder>`: the *Payments platform* project and its notes, built with the app's own document builders |
 | Typecheck | `bun run typecheck 2>&1 \| grep '^src/\\|^scripts/'` (should print nothing) |
 | The core for the tests | `bun scripts/build-native.ts` builds `native/noter_native.node` and `forcesim.wasm` (needs Rust: [rustup.rs](https://rustup.rs), found in `~/.cargo/bin` or the `PATH`); `--test` runs `cargo test` in `native/` |
-| Build the `.deb` | `./install.sh --build-only`, or `packaging/linux/build-deb.sh` (the Tauri app; [details](packaging/linux/README.md)) |
+| Build the `.deb` | `./install-linux.sh --build-only`, or `packaging/linux/build-deb.sh` (the Tauri app; [details](packaging/linux/README.md)) |
 | The app binary | `desktop/` (its own cargo workspace): `cd desktop && cargo build --release` after `bun scripts/build-views.ts`; `cargo test` for its tests (the e2e bridge, the `noter` CLI against `test/fixtures/cli-golden.json`) |
 | Add a note template | A `NoteTemplate` in `src/shared/notetemplates.ts` or `archtemplates.ts`, or `api.registerTemplate` from a plugin ([PLUGINS.md](docs/PLUGINS.md)) |
 | Add a block kind | Its type in `src/shared/types.ts`, factory in `document.ts`, markup in `blocks.ts`, normaliser in `serialize.ts`, editor in `mainview/`, entry in `blockpicker.ts` ([ARCH.md](ARCH.md)) |

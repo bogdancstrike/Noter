@@ -4,6 +4,7 @@
 //! GTK_THEME), since WebKitGTK on GTK 3 does not hear the freedesktop
 //! setting itself.
 
+#[cfg(not(windows))]
 fn run(program: &str, args: &[&str]) -> String {
     match std::process::Command::new(program).args(args).stderr(std::process::Stdio::null()).output() {
         Ok(out) if out.status.success() => crate::js::trim(&String::from_utf8_lossy(&out.stdout)).to_string(),
@@ -25,7 +26,26 @@ pub fn scheme_from(text: &str) -> Option<&'static str> {
     }
 }
 
+/// `systemScheme()`: the global setting, which is only there in dark mode.
+#[cfg(target_os = "macos")]
+pub fn system_scheme(_: &str) -> String {
+    scheme_from(&run("/usr/bin/defaults", &["read", "-g", "AppleInterfaceStyle"])).unwrap_or("light").into()
+}
+
+/// `systemScheme()`: "Choose your mode" for apps, in the registry.
+#[cfg(windows)]
+pub fn system_scheme(_: &str) -> String {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), wide("AppsUseLightTheme"));
+    let (mut light, mut size) = (1u32, 4u32);
+    // SAFETY: NUL-terminated names, and a four-byte value with its size.
+    let found = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut light as *mut u32).cast(), &mut size) };
+    if found == 0 && light == 0 { "dark" } else { "light" }.into()
+}
+
 /// `systemScheme()` for this home.
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn system_scheme(home: &str) -> String {
     let color_scheme = scheme_from(&run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]));
     if color_scheme == Some("dark") {

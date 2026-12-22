@@ -24,8 +24,9 @@ pub fn inside(cwd: &str, root: &str, path: &str) -> bool {
     let path = jsfs::resolve(cwd, path);
     let rel: &str = if path == root {
         ""
-    } else if root == "/" {
-        &path[1..]
+    } else if root.ends_with('/') && path.starts_with(&root) {
+        // The top of the disk, or of a drive.
+        &path[root.len()..]
     } else if let Some(rest) = path.strip_prefix(&format!("{root}/")) {
         rest
     } else {

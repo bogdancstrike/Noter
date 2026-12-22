@@ -135,6 +135,22 @@ impl FolderInner {
         });
     }
 
+    /// The folder's path as it was asked for: macOS reports real paths (`/private/tmp/x` for `/tmp/x`),
+    /// so a vault behind a link would never match.
+    #[cfg(target_os = "macos")]
+    fn as_watched(&self, path: String) -> String {
+        let folders = self.folders.lock().unwrap();
+        if folders.iter().any(|(folder, _)| *folder == path) {
+            return path;
+        }
+        folders.iter().find(|(folder, _)| std::fs::canonicalize(folder).is_ok_and(|real| real == Path::new(&path))).map(|(folder, _)| folder.clone()).unwrap_or(path)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn as_watched(&self, path: String) -> String {
+        path
+    }
+
     fn handle(self: &Arc<Self>, event: Event) {
         if matches!(event.kind, EventKind::Access(_)) {
             return;
@@ -148,7 +164,7 @@ impl FolderInner {
             return;
         }
         for path in &event.paths {
-            let full = path.to_string_lossy();
+            let full = self.as_watched(super::jsfs::from_os(path));
             let watched_self = self.folders.lock().unwrap().iter().any(|(folder, _)| *folder == full);
             if watched_self {
                 if matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))) && !path.is_dir() {
@@ -157,7 +173,7 @@ impl FolderInner {
                 continue;
             }
             let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { continue };
-            self.event(&parent.to_string_lossy(), Some(&name.to_string_lossy()));
+            self.event(&self.as_watched(super::jsfs::from_os(parent)), Some(&name.to_string_lossy()));
         }
     }
 }
@@ -409,7 +425,7 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("noter-watch-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            Dir(dir.to_string_lossy().into_owned())
+            Dir(crate::rpc::jsfs::from_os(&dir))
         }
         fn path(&self, rel: &str) -> String {
             format!("{}/{rel}", self.0)

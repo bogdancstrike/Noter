@@ -5,7 +5,7 @@
 //! them. The allowed values come from constants.json, generated from the
 //! TypeScript (scripts/gen-rpc-constants.ts).
 
-use super::jsfs::{is_absolute, js_round, slice_units};
+use super::jsfs::{is_absolute, js_round, slashed, slice_units};
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -423,7 +423,7 @@ pub fn normalize_settings(raw: Option<&Value>, defaults: &Settings) -> Settings 
         drafts: get(raw, "drafts").and_then(Value::as_bool) != Some(false),
         reopen_session: get(raw, "reopenSession").and_then(Value::as_bool) != Some(false),
         vault_folder: match string(get(raw, "vaultFolder")) {
-            Some(s) if is_absolute(crate::js::trim(s)) => crate::js::trim(s).to_string(),
+            Some(s) if is_absolute(crate::js::trim(s)) => slashed(crate::js::trim(s)),
             _ => defaults.vault_folder.clone(),
         },
         look: normalize_look(get(raw, "look")),

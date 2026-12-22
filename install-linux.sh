@@ -1,15 +1,15 @@
 #!/bin/sh
 # Installs Noter on Debian or Ubuntu, as a .deb package.
 #
-#   ./install.sh                    build the package, then install it (asks for sudo)
-#   ./install.sh --build-only       only build build/noter_<version>_<arch>.deb
-#   ./install.sh --uninstall        remove the installed package
-#   ./install.sh --user             install for this user only, in ~/.local (no root)
-#   ./install.sh --user --uninstall remove that per-user install
+#   ./install-linux.sh                    build the package, then install it (asks for sudo)
+#   ./install-linux.sh --build-only       only build build/noter_<version>_<arch>.deb
+#   ./install-linux.sh --uninstall        remove the installed package
+#   ./install-linux.sh --user             install for this user only, in ~/.local (no root)
+#   ./install-linux.sh --user --uninstall remove that per-user install
 #   --skip-build                    reuse the last build instead of rebuilding
 #   --no-deps                       don't install what is missing, only say so
 #   --verbose                       show the whole build log (it goes to build/install.log otherwise)
-#   ./install.sh -h | --help        this help
+#   ./install-linux.sh -h | --help        this help
 #
 # On a fresh PC it first installs what is missing: the build tools and
 # WebKitGTK's development files (apt, asks for sudo), Rust (rustup), Bun and
@@ -47,7 +47,7 @@ for arg in "$@"; do
     --tauri) ;;
     --verbose) verbose=1 ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "install.sh: unknown option: $arg" >&2; echo >&2; usage >&2; exit 2 ;;
+    *) echo "install-linux.sh: unknown option: $arg" >&2; echo >&2; usage >&2; exit 2 ;;
   esac
 done
 
@@ -162,6 +162,7 @@ user_apps="$local_root/share/applications"
 user_desktop="$user_apps/noter.desktop"
 user_mime="$local_root/share/mime"
 user_icons="$local_root/share/icons/hicolor"
+# The script's name when the first of them were written: changing it would orphan those installs.
 marker="Installed by noter install.sh --user"
 
 refresh_user_caches() {
@@ -245,7 +246,7 @@ user_install() {
   mkdir -p "$stage"
   dpkg-deb -x "$deb" "$stage"
   if [ ! -x "$stage/opt/noter/bin/noter-tauri" ]; then
-    echo "install.sh: $deb has no opt/noter/bin/noter-tauri" >&2
+    echo "install-linux.sh: $deb has no opt/noter/bin/noter-tauri" >&2
     exit 1
   fi
 
@@ -319,7 +320,7 @@ if [ "$mode" = uninstall ]; then
 fi
 
 if ! command -v dpkg >/dev/null 2>&1; then
-  echo "install.sh: this installer is for Debian and Ubuntu (no dpkg here)." >&2
+  echo "install-linux.sh: this installer is for Debian and Ubuntu (no dpkg here)." >&2
   echo "Elsewhere, run 'bun run app' and scripts/install-desktop.sh instead." >&2
   exit 1
 fi
@@ -507,8 +508,8 @@ note "Double-clicking .noter.html, .mpp, .mpt or .mpx files opens them in Noter.
 if [ -f "$HOME/.local/share/applications/noter.desktop" ]; then
   echo
   if grep -qs "$marker" "$HOME/.local/share/applications/noter.desktop"; then
-    warn "You also have a per-user Noter in ~/.local (./install.sh --user): the menu starts"
-    warn "that one, not /opt/noter. To use this package instead:  ./install.sh --user --uninstall"
+    warn "You also have a per-user Noter in ~/.local (./install-linux.sh --user): the menu starts"
+    warn "that one, not /opt/noter. To use this package instead:  ./install-linux.sh --user --uninstall"
   else
     warn "A per-user desktop entry from scripts/install-desktop.sh takes precedence and starts"
     warn "Noter from this checkout. To use the package instead:  scripts/install-desktop.sh --remove"

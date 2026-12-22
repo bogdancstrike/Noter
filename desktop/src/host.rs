@@ -1,12 +1,12 @@
 //! The desktop for the Rust back end, through Tauri: the main window,
 //! the native panels (tauri-plugin-dialog, GTK's on Linux), messages to
 //! the view (the `noter://message` event), and the few commands the back end
-//! runs (`xdg-open`, `gio trash`).
+//! runs (`xdg-open`, `gio trash` on Linux; the system's own calls on macOS and Windows).
 
 use noter_native::rpc::host::{Frame, Messenger};
+use noter_native::rpc::jsfs;
 use noter_native::rpc::{Host, MessageBox, OpenDialog};
 use std::sync::Arc;
-use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
@@ -46,7 +46,7 @@ impl Host for TauriHost {
         }
         let mut dialog = self.app.dialog().file();
         if !options.starting_folder.is_empty() {
-            dialog = dialog.set_directory(&options.starting_folder);
+            dialog = dialog.set_directory(jsfs::to_os(&options.starting_folder));
         }
         if let Some(window) = self.window() {
             dialog = dialog.set_parent(&window);
@@ -65,7 +65,7 @@ impl Host for TauriHost {
         } else {
             dialog.blocking_pick_file().into_iter().collect()
         };
-        paths.into_iter().filter_map(|path| path.into_path().ok()).map(|path| path.to_string_lossy().into_owned()).collect()
+        paths.into_iter().filter_map(|path| path.into_path().ok()).map(|path| jsfs::from_os(&path)).collect()
     }
 
     fn message_box(&self, options: &MessageBox) -> usize {
@@ -103,8 +103,7 @@ impl Host for TauriHost {
 
     fn system_scheme(&self) -> String {
         // From the desktop's own sources (rpc/appearance.rs): the window's own theme does not hear GNOME's setting.
-        let home = std::env::var("HOME").unwrap_or_default();
-        noter_native::rpc::appearance::system_scheme(&home)
+        noter_native::rpc::appearance::system_scheme(&jsfs::home_dir())
     }
 
     fn send(&self, name: &str, payload: Value) {
@@ -162,7 +161,7 @@ impl Host for TauriHost {
         took
     }
     fn open_external(&self, target: &str) -> bool {
-        std::process::Command::new("xdg-open").arg(target).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
+        shell::open_external(target)
     }
     fn clipboard_text(&self) -> Option<String> {
         shell::clipboard_text(self)
@@ -171,8 +170,7 @@ impl Host for TauriHost {
         shell::messenger(self)
     }
     fn move_to_trash(&self, path: &str) -> Result<(), String> {
-        // `gio trash`, with its messages.
-        noter_native::rpc::wp2::vaultops::gio_trash(path)
+        shell::move_to_trash(path)
     }
 }
 
@@ -188,8 +186,51 @@ mod shell {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn open_external(target: &str) -> bool {
+        std::process::Command::new("xdg-open").arg(target).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
+    }
+
+    /// `open` on macOS, `ShellExecute` on Windows. An address keeps its slashes; a path gets the system's.
+    #[cfg(not(target_os = "linux"))]
+    pub fn open_external(target: &str) -> bool {
+        let target = if jsfs::is_absolute(target) { jsfs::to_os(target) } else { target.to_string() };
+        open::that_detached(target).is_ok()
+    }
+
+    /// `gio trash`, with its messages.
+    #[cfg(target_os = "linux")]
+    pub fn move_to_trash(path: &str) -> Result<(), String> {
+        noter_native::rpc::wp2::vaultops::gio_trash(path)
+    }
+
+    /// The Trash on macOS, the Recycle Bin on Windows.
+    #[cfg(not(target_os = "linux"))]
+    pub fn move_to_trash(path: &str) -> Result<(), String> {
+        #[allow(unused_mut)]
+        let mut trash = trash::TrashContext::new();
+        #[cfg(target_os = "macos")]
+        {
+            // Not through Finder, which would first ask to be controlled by Noter.
+            use trash::macos::{DeleteMethod, TrashContextExtMacos};
+            trash.set_delete_method(DeleteMethod::NsFileManager);
+        }
+        trash.delete(jsfs::to_os(path)).map_err(|error| format!("Could not move {} to the {}: {error}.", jsfs::basename(path), if cfg!(windows) { "Recycle Bin" } else { "Trash" }))
+    }
+
+    /// The clipboard's text: `""` when it holds no text, `None` when it cannot be read.
+    #[cfg(not(target_os = "linux"))]
+    pub fn clipboard_text(_: &TauriHost) -> Option<String> {
+        match arboard::Clipboard::new().ok()?.get_text() {
+            Ok(text) => Some(text),
+            Err(arboard::Error::ContentNotAvailable) => Some(String::new()),
+            Err(_) => None,
+        }
+    }
+
     /// The clipboard's text through GTK, on the main thread: `""` when it holds no text, `None`
     /// when it cannot be read in time (the view gives up after 2 s too).
+    #[cfg(target_os = "linux")]
     pub fn clipboard_text(host: &TauriHost) -> Option<String> {
         let (tx, rx) = std::sync::mpsc::channel();
         host.app
@@ -198,7 +239,7 @@ mod shell {
                 let _ = tx.send(clipboard.wait_for_text().map(|text| text.to_string()).unwrap_or_default());
             })
             .ok()?;
-        rx.recv_timeout(Duration::from_millis(1800)).ok()
+        rx.recv_timeout(std::time::Duration::from_millis(1800)).ok()
     }
 
     pub fn messenger(host: &TauriHost) -> Messenger {

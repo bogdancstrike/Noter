@@ -143,10 +143,10 @@ pub struct Backend {
 impl Backend {
     pub fn new(mut config: Config, host: Box<dyn Host>) -> Backend {
         if config.home.is_empty() {
-            config.home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+            config.home = jsfs::home_dir();
         }
         if config.cwd.is_empty() {
-            config.cwd = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| config.home.clone());
+            config.cwd = std::env::current_dir().map(|p| jsfs::from_os(&p)).unwrap_or_else(|_| config.home.clone());
         }
         if config.user_name.is_empty() {
             config.user_name = files::os_user_name();

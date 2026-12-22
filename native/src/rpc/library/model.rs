@@ -515,7 +515,11 @@ fn local_tm(ms: f64) -> Option<libc::tm> {
     // SAFETY: localtime_r fills the struct given; both live for the call.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        (!libc::localtime_r(&secs, &mut tm).is_null()).then_some(tm)
+        #[cfg(unix)]
+        let filled = !libc::localtime_r(&secs, &mut tm).is_null();
+        #[cfg(windows)]
+        let filled = libc::localtime_s(&mut tm, &secs) == 0;
+        filled.then_some(tm)
     }
 }
 
@@ -530,10 +534,20 @@ pub fn day_of(ms: f64) -> String {
 /// Reads the time zone again (`TZ` may have changed since the process started: a test runner sets it).
 pub fn sync_time_zone() {
     extern "C" {
+        #[cfg_attr(windows, link_name = "_tzset")]
         fn tzset();
     }
     // SAFETY: tzset only reads the environment and sets libc's zone globals.
     unsafe { tzset() }
+}
+
+#[cfg(unix)]
+use libc::mktime;
+#[cfg(windows)]
+extern "C" {
+    /// The C runtime's; the libc crate leaves it out on Windows. Days before 1970 it does not know.
+    #[link_name = "_mktime64"]
+    fn mktime(tm: *mut libc::tm) -> libc::time_t;
 }
 
 /// `new Date(y, m - 1, d).getTime()`: local midnight (dates roll over as JavaScript's do).
@@ -545,7 +559,7 @@ pub fn local_midnight(y: i64, m: i64, d: i64) -> f64 {
         tm.tm_mon = (m - 1) as libc::c_int;
         tm.tm_mday = d as libc::c_int;
         tm.tm_isdst = -1;
-        let t = libc::mktime(&mut tm);
+        let t = mktime(&mut tm);
         if t == -1 && !(tm.tm_year == 69 && tm.tm_mon == 11 && tm.tm_mday == 31) {
             return f64::NAN;
         }

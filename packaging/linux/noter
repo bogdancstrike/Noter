@@ -27,7 +27,7 @@ queue="$HOME/Noter/open.queue"
 
 case "$1" in
   -h|--help)
-    # The comment block above, minus install.sh --user's marker line.
+    # The comment block above, minus install-linux.sh --user's marker line.
     awk 'NR == 1 { next } !/^#/ { exit } /^# Installed by/ { next } { sub(/^# ?/, ""); print }' "$0"
     exit 0
     ;;

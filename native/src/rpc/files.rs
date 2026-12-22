@@ -39,6 +39,13 @@ struct PrefsFile<'a> {
 }
 
 /// The OS user's name (`os.userInfo().username`), "Me" when there is none.
+#[cfg(windows)]
+pub fn os_user_name() -> String {
+    std::env::var("USERNAME").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| "Me".into())
+}
+
+/// The OS user's name (`os.userInfo().username`), "Me" when there is none.
+#[cfg(unix)]
 pub fn os_user_name() -> String {
     // SAFETY: getpwuid_r writes into the buffers given; the name is read before they go.
     unsafe {
@@ -577,7 +584,21 @@ pub fn window_frame(b: &Backend, _: &Value) -> RpcResult {
     Ok(json!({ "native": b.host.native_frame() }))
 }
 
+/// The folders fonts live in.
+#[cfg(target_os = "macos")]
+fn font_folders(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    vec!["/System/Library/Fonts".into(), "/Library/Fonts".into(), home.join("Library/Fonts")]
+}
+
+/// The folders fonts live in: the system's and the user's own.
+#[cfg(windows)]
+fn font_folders(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:/Windows".into());
+    vec![std::path::Path::new(&windows).join("Fonts"), home.join("AppData/Local/Microsoft/Windows/Fonts")]
+}
+
 /// The folders fonts and fontconfig's caches live in (`fontFolders`, Linux).
+#[cfg(not(any(target_os = "macos", windows)))]
 fn font_folders(home: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut folders: Vec<std::path::PathBuf> = ["/usr/share/fonts", "/usr/local/share/fonts", "/var/cache/fontconfig"].iter().map(std::path::PathBuf::from).collect();
     folders.push(home.join(".local").join("share").join("fonts"));

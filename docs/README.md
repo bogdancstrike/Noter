@@ -20,7 +20,7 @@
 | [`BACKLOG.md`](BACKLOG.md) | The project-plans backlog (all done) and what was left for later |
 | [`projects/GUIDE.md`](projects/GUIDE.md) | Working with project plans: open an `.mpp`, edit, save, export |
 | [`projects/DESIGN.md`](projects/DESIGN.md) | How project plans are modelled, scheduled, drawn and written |
-| [`../packaging/linux/README.md`](../packaging/linux/README.md) | The `.deb`, `install.sh` and the installed layout |
+| [`../packaging/linux/README.md`](../packaging/linux/README.md) | The `.deb`, `install-linux.sh` and the installed layout |
 | [`../tools/pdf/README.md`](../tools/pdf/README.md) | PDF export (WeasyPrint, a uv project) |
 | [`../tools/mpp/README.md`](../tools/mpp/README.md) | Reading `.mpp` and other plans (MPXJ, a uv project, Java 11+) |
 

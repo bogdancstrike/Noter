@@ -19,7 +19,7 @@ fn tree(dir: &Path) -> BTreeMap<String, String> {
             if path.is_dir() {
                 walk(root, &path, out);
             } else {
-                let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
                 out.insert(rel, fs::read_to_string(&path).unwrap());
             }
         }
@@ -43,7 +43,7 @@ fn cli_matches_the_golden_outputs() {
         let dir = root.join(name.chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect::<String>());
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let d = dir.to_string_lossy().into_owned();
+        let d = noter_native::rpc::jsfs::from_os(&dir);
         let put = |s: &str| s.replace(DIR, &d);
         let take = |s: &str| s.replace(&d, DIR);
         for (rel, body) in case["before"].as_object().unwrap() {
@@ -57,6 +57,7 @@ fn cli_matches_the_golden_outputs() {
             .args(&args)
             .current_dir(&dir)
             .env("HOME", dir.join("home"))
+            .env("USERPROFILE", dir.join("home"))
             .env("NOTER_PLUGINS_DIR", "")
             .output()
             .unwrap();

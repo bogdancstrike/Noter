@@ -78,6 +78,7 @@ import { levelOf } from "./pagetree";
 import { plainText } from "./richtext";
 import { blockItems, featureName, featureNoun, withoutItems } from "./blockitems";
 import { similarity, type ContentRelations } from "./kbcontent";
+import { isRooted, pathOfFileUrl } from "./paths";
 import { docUnits, valueTexts, type SearchUnit } from "./search";
 import { pageTags, tagAncestors, tagParent } from "./tags";
 import type { Block, DocPage, GraphMode, NoterDoc, PageProperty } from "./types";
@@ -314,7 +315,7 @@ export function targetOfHref(href: string, notePath: string | null, blockPage: (
   if (/^file:/i.test(href)) {
     try {
       const url = new URL(href);
-      path = decode(url.pathname);
+      path = pathOfFileUrl(decode(url.pathname));
       fragment = url.hash.slice(1);
     } catch {
       return null;
@@ -324,7 +325,7 @@ export function targetOfHref(href: string, notePath: string | null, blockPage: (
     const clean = decode(bare.split("?")[0]!);
     if (!NOTE_FILE.test(clean)) return null;
     fragment = hash;
-    if (clean.startsWith("/")) path = clean;
+    if (isRooted(clean)) path = clean;
     else {
       if (!notePath) return null;
       path = joinPath(normPath(notePath).replace(/\/[^/]*$/, ""), clean);

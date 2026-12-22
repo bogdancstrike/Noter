@@ -14,7 +14,7 @@ impl Home {
         let dir = std::env::temp_dir().join(format!("noter-rpc-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Home { dir: dir.to_string_lossy().into_owned() }
+        Home { dir: crate::rpc::jsfs::from_os(&dir) }
     }
     fn backend(&self) -> (Backend, Arc<RecordingHost>) {
         let host = Arc::new(RecordingHost::new("light", true));
@@ -112,7 +112,11 @@ fn the_vault_lists_folders_first_in_name_order() {
     for name in ["item 10.md", "Item 2.md", "x.txt", "n.noter.html", "b folder/c.canvas"] {
         std::fs::write(format!("{root}/{name}"), "").unwrap();
     }
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&root, format!("{root}/b folder/loop")).unwrap();
+    // A link needs no special right as a junction.
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(crate::rpc::jsfs::to_os(&format!("{root}/b folder/loop"))).arg(crate::rpc::jsfs::to_os(&root)).output().unwrap().status.success());
     let listing = call(&b, "listVault", json!({}));
     let names: Vec<&str> = listing["tree"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["b folder", "Item 2.md", "item 10.md", "n.noter.html"]);

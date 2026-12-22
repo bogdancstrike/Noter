@@ -30,7 +30,7 @@ pub fn sample_candidates(cwd: &str, exe: Option<&str>) -> Vec<String> {
 }
 
 pub fn sample_path(b: &Backend) -> Option<String> {
-    let exe = std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned());
+    let exe = std::env::current_exe().ok().map(|p| crate::rpc::jsfs::from_os(&p));
     sample_candidates(&b.config.cwd, exe.as_deref()).into_iter().find(|path| exists(path))
 }
 

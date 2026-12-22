@@ -6,6 +6,8 @@
  *   bun run e2e --only "[ ]"    only scenarios whose name contains the text
  *   bun run e2e --no-build      reuse the last app build
  *   bun run e2e --out <dir>     write home, shots and report there
+ *   bun run e2e --only "Desktop:" --binary <the installed noter-tauri>
+ *                               what differs between systems; runs on macOS and Windows too
  *   bun run e2e --part 2/6      the second sixth of the scenarios: with --no-build and an
  *                               --out each, the parts run at the same time
  *   bun run e2e --seed demo     start on the demo vault (scripts/demo-vault.ts) in ~/Notes
@@ -40,7 +42,9 @@ const root = resolve(import.meta.dir, "..");
 // lock file. A run that builds nothing and has a folder of its own shares nothing (its home,
 // screen and session bus are its own), so it does not wait.
 const alone = process.argv.includes("--no-build") && process.argv.includes("--out");
-if (!alone && !process.env.NOTER_E2E_LOCKED) {
+/** macOS and Windows have no virtual screen: the app opens on the desktop, without real keys or pointer ("Desktop:" needs none). */
+const linux = process.platform === "linux";
+if (linux && !alone && !process.env.NOTER_E2E_LOCKED) {
   mkdirSync(join(root, "build"), { recursive: true });
   const locked = Bun.spawn(["flock", join(root, "build", ".e2e.lock"), process.execPath, import.meta.path, ...process.argv.slice(2)], {
     stdout: "inherit",
@@ -66,7 +70,7 @@ if (seed && seed !== "demo") throw new Error(`Unknown --seed "${seed}" (only "de
 const onWayland = args.includes("--wayland");
 
 const binaryArg = args.includes("--binary") ? args[args.indexOf("--binary") + 1] : undefined;
-const launcher = binaryArg ? resolve(binaryArg) : join(root, "desktop", "target", "release", "noter-tauri");
+const launcher = binaryArg ? resolve(binaryArg) : join(root, "desktop", "target", "release", linux || process.platform === "darwin" ? "noter-tauri" : "noter-tauri.exe");
 
 async function run(cmd: string[], cwd = root): Promise<void> {
   const proc = Bun.spawn(cmd, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -152,7 +156,9 @@ async function launch(resume: string | null): Promise<void> {
   const app = [process.execPath, join(root, "scripts", "e2e-driver.ts"), launcher];
   const { WAYLAND_DISPLAY: _wayland, ...env } = process.env;
   const runtime = onWayland ? mkdtempSync(join(tmpdir(), "noter-e2e-")) : "";
-  const screen = onWayland
+  const screen = !linux
+    ? []
+    : onWayland
     ? ["dbus-run-session", "--", "python3", join(root, "scripts", "e2e-wayland.py")]
     : ["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--"];
   const proc = Bun.spawn([...screen, ...app], {
@@ -166,6 +172,7 @@ async function launch(resume: string | null): Promise<void> {
       XDG_CACHE_HOME: join(out, "home", ".cache"),
       XDG_DATA_HOME: join(out, "home", ".local", "share"),
       HOME: join(out, "home"),
+      ...(process.platform === "win32" ? { USERPROFILE: join(out, "home") } : {}),
       NOTER_E2E: bundlePath,
       NOTER_E2E_OUT: out,
       // The repository, for scenarios that open its own files (the README).

@@ -1,7 +1,7 @@
 /**
  * Documentation: Plugins, Terminal commands, Files and data, and
  * Troubleshooting. The CLI is desktop/src/cli.rs and packaging/linux/noter;
- * the installer install.sh; the storage paths native/src/rpc/settings.rs
+ * the installer install-linux.sh; the storage paths native/src/rpc/settings.rs
  * and wp2/ (drafts, session, plugins, templates), the open queue and
  * wp3tools.rs (the uv project).
  */
@@ -281,7 +281,7 @@ export const cli: DocChapter = {
   id: "cli",
   title: "Terminal commands",
   icon: "lucide:terminal",
-  summary: "The noter command, install.sh, and the commands for working on Noter itself.",
+  summary: "The noter command, install-linux.sh, and the commands for working on Noter itself.",
   sections: [
     {
       id: "open",
@@ -328,17 +328,17 @@ In a source checkout, put \`bun run\` in front: \`bun run noter generate plugin 
     },
     {
       id: "install",
-      title: "install.sh: installing and updating",
+      title: "install-linux.sh: installing and updating",
       body: `In a copy of Noter's source, on Debian or Ubuntu:
 
 | Command | Does |
 | --- | --- |
-| \`./install.sh\` | Builds the \`.deb\` package into \`build/\`, then installs it with apt (asks for sudo) |
-| \`./install.sh --user\` | Installs (or updates) for you only, under \`~/.local\`, with no root; safe to re-run to update |
-| \`./install.sh --skip-build\` | Reinstalls the last build without building again (works with \`--user\`) |
-| \`./install.sh --build-only\` | Only builds \`build/noter_<version>_<arch>.deb\` |
-| \`./install.sh --uninstall\` | Removes the installed package (\`--user --uninstall\` removes the per-user install) |
-| \`./install.sh --help\` | Shows the options |
+| \`./install-linux.sh\` | Builds the \`.deb\` package into \`build/\`, then installs it with apt (asks for sudo) |
+| \`./install-linux.sh --user\` | Installs (or updates) for you only, under \`~/.local\`, with no root; safe to re-run to update |
+| \`./install-linux.sh --skip-build\` | Reinstalls the last build without building again (works with \`--user\`) |
+| \`./install-linux.sh --build-only\` | Only builds \`build/noter_<version>_<arch>.deb\` |
+| \`./install-linux.sh --uninstall\` | Removes the installed package (\`--user --uninstall\` removes the per-user install) |
+| \`./install-linux.sh --help\` | Shows the options |
 
 The package puts the app in \`/opt/noter\` (or \`~/.local/opt/noter\`), the \`noter\` command, a menu entry with the icon, and makes \`.noter.html\`, \`.mpp\`, \`.mpt\` and \`.mpx\` files open in Noter. Building needs \`bun\`, \`dpkg-deb\` and \`tar\`.`,
     },

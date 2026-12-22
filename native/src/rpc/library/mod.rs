@@ -61,7 +61,7 @@ pub fn library(b: &Backend) -> Arc<Library> {
 /// `~/.cache/noter/index` (`$XDG_CACHE_HOME` when it is absolute), as `noterCacheDir()`.
 pub fn cache_dir(home: &str) -> String {
     let base = match std::env::var("XDG_CACHE_HOME") {
-        Ok(xdg) if xdg.starts_with('/') => xdg,
+        Ok(xdg) if super::jsfs::is_absolute(&xdg) => xdg,
         _ => super::jsfs::join(home, ".cache"),
     };
     super::jsfs::join(&super::jsfs::join(&base, "noter"), "index")

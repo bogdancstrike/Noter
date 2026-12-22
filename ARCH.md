@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 bun install
 bun run app          # bundle the view pages (scripts/build-views.ts), then cargo run --release in desktop/
 bun run dev          # the same, a debug build
-bun run build        # the .deb (packaging/linux/build-deb.sh); ./install.sh builds and installs it
+bun run build        # the .deb (packaging/linux/build-deb.sh); ./install-linux.sh builds and installs it
 bun test             # the window's TypeScript tests (*.test.ts beside the code, under src/)
 bun test -t "a nested list nests"    # one test by name
 cd native && cargo test              # the Rust core, incl. tests/rpc_replay (what every request answers)

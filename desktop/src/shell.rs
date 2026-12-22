@@ -48,13 +48,16 @@ impl ShellState {
         self.last_heard.store(now_ms(), Ordering::SeqCst);
     }
 
-    /// The desktop's scheme at start, for the window's theme.
-    pub fn theme(&self) -> Theme {
-        if *self.scheme.lock().unwrap() == "dark" {
+    /// The desktop's scheme at start, for the window's theme; None where the window follows the system by itself.
+    pub fn theme(&self) -> Option<Theme> {
+        if cfg!(not(target_os = "linux")) {
+            return None;
+        }
+        Some(if *self.scheme.lock().unwrap() == "dark" {
             Theme::Dark
         } else {
             Theme::Light
-        }
+        })
     }
 
     /// A new scheme from the desktop: the window's theme (so the page's `prefers-color-scheme`
@@ -67,7 +70,10 @@ impl ShellState {
             }
             *last = scheme.to_string();
         }
-        app.set_theme(Some(if scheme == "dark" { Theme::Dark } else { Theme::Light }));
+        // Elsewhere the window follows the system by itself; a theme set here would stop it hearing the next change.
+        if cfg!(target_os = "linux") {
+            app.set_theme(Some(if scheme == "dark" { Theme::Dark } else { Theme::Light }));
+        }
         if let Some(state) = app.try_state::<AppState>() {
             state.0.host.send("systemScheme", json!({ "scheme": scheme }));
         }
@@ -148,7 +154,7 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
             });
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => shell.track(window),
-        // GTK's own theme switched (an X settings daemon): the same as the desktop's setting.
+        // GTK's own theme switched (an X settings daemon), or macOS's or Windows' mode: the desktop's setting.
         WindowEvent::ThemeChanged(theme) => shell.scheme_changed(app, if *theme == Theme::Dark { "dark" } else { "light" }),
         WindowEvent::Destroyed if window.label() == MAIN => {
             if let Some(frame) = *shell.frame.lock().unwrap() {

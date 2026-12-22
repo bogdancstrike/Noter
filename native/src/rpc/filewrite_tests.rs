@@ -1,7 +1,8 @@
 //! What a write keeps, what a failed one leaves, and what nobody sees of it.
 
 use super::*;
-use std::os::unix::fs::symlink;
+use std::fs::Permissions;
+use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 
 struct Folder(PathBuf);
 

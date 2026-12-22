@@ -3,7 +3,7 @@ name = "noter-desktop"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Noter: the view pages over the system WebKit (Tauri 2), with the Rust back end (native/src/rpc)."
+description = "Noter: the view pages over the system's web view (Tauri 2: WebKitGTK, WKWebView, WebView2), with the Rust back end (native/src/rpc)."
 
 # Its own workspace: `cargo` in native/ never builds it,
 # and it needs the WebKitGTK dev packages native/ does not (docs/TAURI-MIGRATION.md).
@@ -14,7 +14,7 @@ name = "noter-tauri"
 path = "src/main.rs"
 
 [features]
-# The packaged build (packaging/linux/build-deb.sh): Tauri's production mode, the
+# The packaged build (packaging/linux/build-deb.sh; `tauri build` sets it by itself): Tauri's production mode, the
 # view pages served from the binary through its own protocol, no dev server looked for.
 custom-protocol = ["tauri/custom-protocol"]
 
@@ -25,14 +25,25 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
-# The clipboard read for the menus' Paste (host.rs), on the GTK tauri already runs.
-gtk = "0.19"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 noter-native = { path = "../native" }
 # The command-line tools (src/cli.rs): plugin ids and `plugin list`'s fields.
 unicode-normalization = "0.1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "perf"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The clipboard read for the menus' Paste (host.rs), on the GTK tauri already runs.
+gtk = "0.19"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# What host.rs asks of macOS and Windows: the clipboard, the Trash or Recycle Bin, a file's or address's own app.
+arboard = { version = "3", default-features = false }
+trash = "5"
+open = { version = "5", features = ["shellexecute-on-windows"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [profile.release]
 lto = true

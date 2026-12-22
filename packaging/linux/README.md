@@ -9,17 +9,17 @@ under [Read-only install](#read-only-install).
 ## Quick start
 
 ```bash
-./install.sh               # build the .deb, then sudo apt install it
-./install.sh --build-only  # only build build/noter_<version>_<arch>.deb
-./install.sh --uninstall   # sudo apt remove noter
+./install-linux.sh               # build the .deb, then sudo apt install it
+./install-linux.sh --build-only  # only build build/noter_<version>_<arch>.deb
+./install-linux.sh --uninstall   # sudo apt remove noter
 ```
 
 Without root (per-user, under `~/.local`):
 
 ```bash
-./install.sh --user                # build, then install or update in ~/.local
-./install.sh --user --skip-build   # reinstall the last build without rebuilding (no Rust needed)
-./install.sh --user --uninstall    # take it out again
+./install-linux.sh --user                # build, then install or update in ~/.local
+./install-linux.sh --user --skip-build   # reinstall the last build without rebuilding (no Rust needed)
+./install-linux.sh --user --uninstall    # take it out again
 ```
 
 `--skip-build` works with every mode and reuses the last build.
@@ -33,7 +33,7 @@ sudo apt install ./build/noter_0.1.0_amd64.deb
 sudo apt remove noter
 ```
 
-`install.sh` installs what is missing before it builds: apt packages
+`install-linux.sh` installs what is missing before it builds: apt packages
 (`build-essential pkg-config dpkg-dev curl ca-certificates unzip xz-utils
 libwebkit2gtk-4.1-dev libdbus-1-dev`; with `--user` also `desktop-file-utils
 shared-mime-info`), Rust with rustup when there is none, or none as new as
@@ -58,7 +58,7 @@ smaller icon sizes. No root is needed to build.
   Rust back end (`native/src/rpc`) is linked in.
 * Version: `<package.json version>+<UTC build time>` (e.g.
   `0.1.0+20261220215810`), so apt takes every new build over the installed one,
-  an earlier package of the same upstream version included; install.sh passes
+  an earlier package of the same upstream version included; install-linux.sh passes
   `--allow-downgrades` so reinstalling an older build works too.
 * Layout: `/opt/noter/bin/noter-tauri`, and `/opt/noter/Resources/app/` with
   `examples/` and `tools/{pdf,mpp}` (the copies `scripts/app-files.ts` lists
@@ -71,7 +71,7 @@ smaller icon sizes. No root is needed to build.
 * Desktop entry: `StartupWMClass=noter-tauri` (GTK names the window after the
   program). MIME types and icons as listed below.
 * Upgrading over an older Noter install (including the first, Electrobun-based
-  packages): apt (or install.sh --user, which replaces `~/.local/opt/noter`
+  packages): apt (or install-linux.sh --user, which replaces `~/.local/opt/noter`
   whole) swaps the app tree; `~/Noter` (preferences, session, drafts,
   templates, plugins, the open queue) is not touched, so the open tabs, unsaved
   drafts and settings carry over (docs/TAURI-MIGRATION.md › Packaging).
@@ -231,8 +231,8 @@ in `noter.desktop` and `scripts/install-desktop.sh` too.
 
 - If `scripts/install-desktop.sh` was used before, its per-user
   `~/.local/share/applications/noter.desktop` shadows the packaged entry; run
-  `scripts/install-desktop.sh --remove`. `install.sh` warns about this.
+  `scripts/install-desktop.sh --remove`. `install-linux.sh` warns about this.
 - The package is built for the machine's own architecture
   (`dpkg --print-architecture`); build on arm64 for an arm64 package.
 - The app never updates itself. Upgrade by installing a newer `.deb` (or
-  re-running `./install.sh --user`).
+  re-running `./install-linux.sh --user`).

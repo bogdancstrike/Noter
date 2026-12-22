@@ -329,6 +329,16 @@ fn file_url(href: &str) -> R<(&str, &str)> {
     Ok((&href[..8 + path.len()][7..], hash))
 }
 
+/// `/C:/x`, a Windows file's path in its address, as the path itself (shared/paths.ts `pathOfFileUrl`).
+fn without_drive_slash(path: String) -> String {
+    let bytes = path.as_bytes();
+    if bytes.len() >= 4 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' && bytes[3] == b'/' {
+        path[1..].to_string()
+    } else {
+        path
+    }
+}
+
 /// `targetOfHref`: `block_page` finds the page of a block of this note.
 /// Bail for a `file:` address the URL parser might rewrite (read in script).
 pub(crate) fn href_target(href: &str, note_path: &str, block_page: &dyn Fn(&str) -> Option<String>) -> R<Option<Target>> {
@@ -347,7 +357,7 @@ pub(crate) fn href_target(href: &str, note_path: &str, block_page: &dyn Fn(&str)
     }
     let (path, fragment) = if href.len() >= 5 && href.as_bytes()[..5].eq_ignore_ascii_case(b"file:") {
         let (path, hash) = file_url(href)?;
-        (decode_component(path), hash)
+        (without_drive_slash(decode_component(path)), hash)
     } else {
         if js_re!(r"^[a-z][\w+.-]*:", i).is_match(href) {
             return Ok(None);

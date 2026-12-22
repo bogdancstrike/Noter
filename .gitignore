@@ -5,3 +5,6 @@ tools/pdf/.venv/
 tools/mpp/.venv/
 .idea/
 coverage/
+# Written by the build on each system; Linux's is kept, for the editor.
+desktop/gen/schemas/macOS-schema.json
+desktop/gen/schemas/windows-schema.json

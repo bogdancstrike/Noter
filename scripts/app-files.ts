@@ -6,7 +6,7 @@
  * under `views/` go beside the bundles; the rest are the files the back end
  * reads beside the app (`<prefix>/Resources/app/…`: the sample note, the
  * PDF exporter's and the project reader's uv projects), staged by
- * packaging/linux/build-deb.sh and install.sh.
+ * packaging/linux/build-deb.sh and install-linux.sh.
  *
  *   bun scripts/app-files.ts --resources   the resources, one `from<TAB>to` per line
  */

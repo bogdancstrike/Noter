@@ -24,28 +24,103 @@ fn normalize_string(path: &str, allow_above_root: bool) -> String {
     out.join("/")
 }
 
+/// Whether paths here may start with a drive (`C:/…`) or a share (`//server/share/…`).
+const WINDOWS: bool = cfg!(windows);
+
+/// A path as the back end and the view write it: `/` between its parts on every system.
+/// Windows takes `/` too, so one spelling serves the disk, the preferences, links and comparisons:
+/// a drive's letter is a capital, and the `\\?\` form `canonicalize` answers is undone.
+pub fn slashed(path: &str) -> String {
+    slashed_on(WINDOWS, path)
+}
+
+fn slashed_on(windows: bool, path: &str) -> String {
+    if !windows {
+        return path.to_string();
+    }
+    let path = path.replace('\\', "/");
+    let mut path = match (path.strip_prefix("//?/UNC/"), path.strip_prefix("//?/")) {
+        (Some(share), _) => format!("//{share}"),
+        (None, Some(plain)) => plain.to_string(),
+        _ => path,
+    };
+    // `/C:/x`: how a `file:///C:/x` address names it.
+    if has_drive(path.trim_start_matches('/')) && path.starts_with('/') {
+        path = path.trim_start_matches('/').to_string();
+    }
+    if has_drive(&path) {
+        path[..1].make_ascii_uppercase();
+    }
+    path
+}
+
+fn has_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes.len() == 2 || bytes[2] == b'/')
+}
+
+/// A path the system gave (`current_dir`, a panel, a watcher), spelled as `slashed`.
+pub fn from_os(path: &Path) -> String {
+    slashed(&path.to_string_lossy())
+}
+
+/// The same path with the system's own separators, for the programs and Windows calls that want them.
+pub fn to_os(path: &str) -> String {
+    if WINDOWS { path.replace('/', "\\") } else { path.to_string() }
+}
+
+/// The user's home folder: `HOME`, or `USERPROFILE` on Windows (where `HOME` is some other program's idea).
+pub fn home_dir() -> String {
+    std::env::var(if WINDOWS { "USERPROFILE" } else { "HOME" }).map(|home| slashed(&home)).unwrap_or_else(|_| "/".into())
+}
+
+/// The folder for scratch files.
+pub fn temp_dir() -> String {
+    from_os(&std::env::temp_dir())
+}
+
+/// A slashed path's root, with its slash (`/`, `C:/`, `//server/share/`), "" for a relative one, and what follows it.
+fn split_root(windows: bool, path: &str) -> (String, &str) {
+    if windows {
+        if has_drive(path) {
+            return (format!("{}/", &path[..2]), path[2..].trim_start_matches('/'));
+        }
+        if let Some(share) = path.strip_prefix("//").filter(|rest| !rest.starts_with('/')) {
+            let mut parts = share.splitn(3, '/');
+            if let (Some(server), Some(folder)) = (parts.next(), parts.next().filter(|folder| !folder.is_empty())) {
+                return (format!("//{server}/{folder}/"), parts.next().unwrap_or(""));
+            }
+        }
+    }
+    match path.strip_prefix('/') {
+        Some(rest) => ("/".into(), rest),
+        None => (String::new(), path),
+    }
+}
+
 /// `path.normalize`.
 pub fn normalize(path: &str) -> String {
+    normalize_on(WINDOWS, path)
+}
+
+fn normalize_on(windows: bool, path: &str) -> String {
     if path.is_empty() {
         return ".".into();
     }
-    let absolute = path.starts_with('/');
+    let path = slashed_on(windows, path);
+    let (root, rest) = split_root(windows, &path);
     let trailing = path.ends_with('/');
-    let mut body = normalize_string(path, !absolute);
+    let mut body = normalize_string(rest, root.is_empty());
     if body.is_empty() {
-        if absolute {
-            return "/".into();
+        if !root.is_empty() {
+            return root;
         }
         return if trailing { "./".into() } else { ".".into() };
     }
     if trailing {
         body.push('/');
     }
-    if absolute {
-        format!("/{body}")
-    } else {
-        body
-    }
+    format!("{root}{body}")
 }
 
 /// `path.join(a, b)`.
@@ -61,20 +136,50 @@ pub fn join(a: &str, b: &str) -> String {
 
 /// `path.resolve(cwd, path)`: absolute, normalised, no trailing slash.
 pub fn resolve(cwd: &str, path: &str) -> String {
-    let full = if path.starts_with('/') { path.to_string() } else { format!("{cwd}/{path}") };
-    let body = normalize_string(&full, false);
-    format!("/{body}")
+    resolve_on(WINDOWS, cwd, path)
+}
+
+fn resolve_on(windows: bool, cwd: &str, path: &str) -> String {
+    let path = slashed_on(windows, path);
+    let (root, rest) = split_root(windows, &path);
+    let (root, body) = if root.is_empty() || (windows && root == "/") {
+        // Relative; or from the top of the working folder's drive.
+        let cwd = slashed_on(windows, cwd);
+        let (base, folder) = split_root(windows, &cwd);
+        let full = if root.is_empty() { format!("{folder}/{rest}") } else { rest.to_string() };
+        (if base.is_empty() { "/".into() } else { base }, normalize_string(&full, false))
+    } else {
+        (root, normalize_string(rest, false))
+    };
+    format!("{root}{body}")
 }
 
 /// `path.isAbsolute`.
 pub fn is_absolute(path: &str) -> bool {
-    path.starts_with('/')
+    is_absolute_on(WINDOWS, path)
+}
+
+fn is_absolute_on(windows: bool, path: &str) -> bool {
+    let path = slashed_on(windows, path);
+    if windows { !matches!(split_root(true, &path).0.as_str(), "" | "/") } else { path.starts_with('/') }
 }
 
 /// `path.dirname`.
 pub fn dirname(path: &str) -> String {
+    dirname_on(WINDOWS, path)
+}
+
+fn dirname_on(windows: bool, path: &str) -> String {
     if path.is_empty() {
         return ".".into();
+    }
+    let path = &slashed_on(windows, path);
+    let (root, rest) = split_root(windows, path);
+    if windows && root.len() > 1 {
+        return match rest.trim_end_matches('/').rfind('/') {
+            Some(at) => format!("{root}{}", rest[..at].trim_end_matches('/')),
+            None => root,
+        };
     }
     let bytes = path.as_bytes();
     let has_root = bytes[0] == b'/';
@@ -99,6 +204,7 @@ pub fn dirname(path: &str) -> String {
 
 /// `path.basename`.
 pub fn basename(path: &str) -> String {
+    let path = &slashed(path);
     let trimmed = path.trim_end_matches('/');
     if trimmed.is_empty() {
         return if path.is_empty() { String::new() } else { String::new() };
@@ -122,25 +228,47 @@ pub fn exists(path: &str) -> bool {
 
 /// `stats.mtimeMs` as Bun computes it.
 pub fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
-    use std::os::unix::fs::MetadataExt;
-    meta.mtime() as f64 * 1000.0 + meta.mtime_nsec() as f64 / 1_000_000.0
+    crate::walk::mtime_ms(meta)
+}
+
+/// The system's error number by the name Node gives it, with its description.
+#[cfg(unix)]
+fn error_name(number: i32) -> Option<(&'static str, &'static str)> {
+    Some(match number {
+        libc::ENOENT => ("ENOENT", "no such file or directory"),
+        libc::EACCES => ("EACCES", "permission denied"),
+        libc::EPERM => ("EPERM", "operation not permitted"),
+        libc::EISDIR => ("EISDIR", "illegal operation on a directory"),
+        libc::ENOTDIR => ("ENOTDIR", "not a directory"),
+        libc::EEXIST => ("EEXIST", "file already exists"),
+        libc::ENOSPC => ("ENOSPC", "no space left on device"),
+        libc::EROFS => ("EROFS", "read-only file system"),
+        libc::ENAMETOOLONG => ("ENAMETOOLONG", "name too long"),
+        libc::ELOOP => ("ELOOP", "too many symbolic links encountered"),
+        _ => return None,
+    })
+}
+
+/// Windows' own numbers (winerror.h), as libuv names them.
+#[cfg(windows)]
+fn error_name(number: i32) -> Option<(&'static str, &'static str)> {
+    Some(match number {
+        2 | 3 | 15 | 53 | 67 | 123 | 161 => ("ENOENT", "no such file or directory"),
+        5 => ("EACCES", "permission denied"),
+        32 | 33 => ("EBUSY", "resource busy or locked"),
+        19 => ("EROFS", "read-only file system"),
+        39 | 112 => ("ENOSPC", "no space left on device"),
+        80 | 183 => ("EEXIST", "file already exists"),
+        206 => ("ENAMETOOLONG", "name too long"),
+        267 => ("ENOTDIR", "not a directory"),
+        1921 => ("ELOOP", "too many symbolic links encountered"),
+        _ => return None,
+    })
 }
 
 /// An `fs` error as Bun words it: `CODE: description, syscall 'path'`.
 pub fn fs_error(error: &std::io::Error, syscall: &str, path: &str) -> String {
-    let (code, text) = match error.raw_os_error() {
-        Some(2) => ("ENOENT", "no such file or directory"),
-        Some(13) => ("EACCES", "permission denied"),
-        Some(1) => ("EPERM", "operation not permitted"),
-        Some(21) => ("EISDIR", "illegal operation on a directory"),
-        Some(20) => ("ENOTDIR", "not a directory"),
-        Some(17) => ("EEXIST", "file already exists"),
-        Some(28) => ("ENOSPC", "no space left on device"),
-        Some(30) => ("EROFS", "read-only file system"),
-        Some(36) => ("ENAMETOOLONG", "name too long"),
-        Some(40) => ("ELOOP", "too many symbolic links encountered"),
-        _ => return format!("{error}, {syscall} '{path}'"),
-    };
+    let Some((code, text)) = error.raw_os_error().and_then(error_name) else { return format!("{error}, {syscall} '{path}'") };
     // Bun names no path for a read of a folder.
     if code == "EISDIR" && syscall == "read" {
         return format!("{code}: {text}, read");
@@ -182,6 +310,31 @@ pub fn js_round(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows' paths, checked on every system.
+    #[test]
+    fn windows_paths_keep_their_drive_or_share() {
+        let resolve = |cwd: &str, path: &str| resolve_on(true, cwd, path);
+        assert_eq!(resolve("C:\\Users\\Ada", "notes\\a.md"), "C:/Users/Ada/notes/a.md");
+        assert_eq!(resolve("C:/Users/Ada", "d:\\x\\..\\b.md"), "D:/b.md");
+        assert_eq!(resolve("C:/Users/Ada", "\\b.md"), "C:/b.md");
+        assert_eq!(resolve("C:/", ".."), "C:/");
+        assert_eq!(resolve("C:/x", "/C:/Notes/a.md"), "C:/Notes/a.md");
+        assert_eq!(resolve("C:/x", r"\\nas\notes\team\..\a.md"), "//nas/notes/a.md");
+        assert_eq!(resolve("C:/x", r"\\?\C:\y"), "C:/y");
+        assert_eq!(slashed_on(true, r"\\?\UNC\nas\notes\a.md"), "//nas/notes/a.md");
+        assert_eq!(normalize_on(true, "C:/a/../../b/"), "C:/b/");
+        assert_eq!(dirname_on(true, "C:/a/b.md"), "C:/a");
+        assert_eq!(dirname_on(true, "C:/a"), "C:/");
+        assert_eq!(dirname_on(true, "C:/"), "C:/");
+        assert_eq!(dirname_on(true, "//nas/notes/a"), "//nas/notes/");
+        assert_eq!(dirname_on(true, "a/b"), "a");
+        assert!(is_absolute_on(true, "c:\\x") && is_absolute_on(true, r"\\nas\notes"));
+        assert!(!is_absolute_on(true, "\\x") && !is_absolute_on(true, "x"));
+        // Elsewhere those are plain names.
+        assert_eq!(resolve_on(false, "/h", "C:/a\\b"), "/h/C:/a\\b");
+        assert!(!is_absolute_on(false, "C:/x"));
+    }
 
     #[test]
     fn paths_as_node_makes_them() {

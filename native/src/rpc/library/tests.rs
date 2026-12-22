@@ -17,7 +17,7 @@ impl Home {
         let dir = std::env::temp_dir().join(format!("noter-lib-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Noter")).unwrap();
-        Home { dir: dir.to_string_lossy().into_owned() }
+        Home { dir: crate::rpc::jsfs::from_os(&dir) }
     }
     fn path(&self, rel: &str) -> String {
         format!("{}/{rel}", self.dir)
@@ -154,6 +154,7 @@ fn a_noter_note_in_a_replace_is_handed_to_the_view_then_written_as_it_renders_it
 
 /// The heap the store holds over a vault, by part, and the graph's time (a profile, not a check):
 /// `NOTER_HEAP_VAULT=/tmp/noter-bench-20000 cargo test --release heap_profile -- --ignored --nocapture`.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn heap_profile() {

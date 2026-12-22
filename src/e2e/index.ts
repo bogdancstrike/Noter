@@ -5,6 +5,7 @@
  */
 import { runAll } from "./harness";
 import "./scenarios/smoke";
+import "./scenarios/desktop";
 import "./scenarios/perf-memory";
 import "./scenarios/markdown";
 import "./scenarios/uitour";
