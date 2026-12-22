@@ -1122,7 +1122,7 @@ here?** checks Java and the reader. The full guide is
 
 | Settings › Appearance | Settings › Personalization |
 | --- | --- |
-| [![Settings, Appearance: theme, interface size, page width, page colour on screen and Restore the defaults](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
+| [![Settings, Appearance: theme, interface size, page width, page colours and Restore the defaults](docs/screenshots/settings-appearance.png)](docs/screenshots/settings-appearance.png) | [![Settings, Personalization: accent, colour schemes, fonts and density with a live preview](docs/screenshots/settings-personalization.png)](docs/screenshots/settings-personalization.png) |
 | **Settings › Keyboard** | **A narrow document area** |
 | [![Settings, Keyboard: every shortcut with a filter, its keys and where its button is](docs/screenshots/settings-keyboard.png)](docs/screenshots/settings-keyboard.png) | [![The page in a narrow document area: the text column, tables and diagrams reflow](docs/screenshots/narrow.png)](docs/screenshots/narrow.png) |
 
@@ -1131,6 +1131,11 @@ here?** checks Java and the reader. The full guide is
 - **Interface zoom** (`Ctrl +`, `Ctrl −`, `Ctrl 0`).
 - **Full-width or Paper** page: the page fills the document area, or
   shows at its printed width.
+- **Page colours** (Settings › Appearance): the page you write on has a
+  colour of its own in each theme — dark in **Sublime Text's Mariana** by
+  default, or Monokai, Slate, Midnight, Black, white; light in White, Ivory,
+  Cream, Sepia, Mist, Sage — or any colour, kept readable. Printing, PDF and
+  the saved file stay white.
 - **Personalization** (Settings › Personalization, with a live
   preview): accent colour (presets or any colour, kept readable), colour
   schemes (Default, Graphite, Nord, Solarized, Forest, Rosé), highlight

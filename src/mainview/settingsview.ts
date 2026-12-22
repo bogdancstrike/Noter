@@ -6,8 +6,8 @@
  *                   session's tabs, the name comments are signed with,
  *                   comments in a plain PDF export
  *   Appearance      theme (System, Light, Dark), interface size, page
- *                   width, page colour on screen (follow the theme, or
- *                   always white)
+ *                   width, the page's colour in the dark and
+ *                   in the light theme
  *   Personalization accent, colour scheme, highlight, fonts, text size,
  *                   line height, corners, density
  *   Templates       what new notes and pages start from; customise, hide
@@ -35,7 +35,7 @@ import { hint, page as templatePage } from "../shared/templatekit";
 import { iconSvg } from "../shared/icons";
 import { allTemplates, TEMPLATE_CATEGORIES, templateName, templateSource, type NoteTemplate } from "../shared/notetemplates";
 import { tildePath } from "../shared/paths";
-import { THEME_PREFERENCES, type AppSettings, type ThemePreference, type UserTemplateInfo } from "../shared/types";
+import { THEME_PREFERENCES, type AppSettings, type ColorScheme, type ThemePreference, type UserTemplateInfo } from "../shared/types";
 import { clear, h, modal, toast, viewClose } from "./dom";
 import { openDocs } from "./docsview";
 import { describeAdds, installedPlugins, reloadPlugins, setPluginEnabled, type PluginRecord } from "./plugins/host";
@@ -45,7 +45,10 @@ import { paintExport } from "./exportsettings";
 import { keyboardSettings } from "./keyboardsettings";
 import {
   ACCENT_PRESETS,
+  DARK_PAGES,
   DEFAULT_LOOK,
+  LIGHT_PAGES,
+  pageVars,
   FONTS,
   FONT_LABEL,
   HIGHLIGHT_PRESETS,
@@ -54,7 +57,6 @@ import {
   type Density,
   type FontChoice,
   type Look,
-  type PageTone,
 } from "../shared/personalize";
 import { file, rpc } from "./state";
 
@@ -393,6 +395,42 @@ function authorField(): HTMLElement {
   return input;
 }
 
+/** The page colours of one theme as cards, each a sample of the page, and any colour of one's own. */
+function pageColours(theme: ColorScheme, repaint: () => void): HTMLElement {
+  const look = settings().look;
+  const key = theme === "dark" ? "pageDark" : "pageLight";
+  const value = look[key];
+  const pages = theme === "dark" ? DARK_PAGES : LIGHT_PAGES;
+  const raised = SCHEMES.find((scheme) => scheme.id === look.scheme)?.[theme]?.raised;
+  const choose = (choice: string) => void changeLook({ [key]: choice }).then(repaint);
+  const sample = (choice: string) => {
+    const vars = pageVars(choice, theme, raised);
+    return h("span.pagecolour", { "aria-hidden": "true", text: "Aa", style: { background: vars["--paper"] ?? "#ffffff", color: vars["--ink"] ?? "#1f2937" } });
+  };
+  const own = value.startsWith("#");
+  const input = h("input.swatch__pick", {
+    type: "color",
+    value: own ? value : pageVars(value, theme, raised)["--paper"] ?? "#ffffff",
+    title: "Any colour…",
+    "aria-label": `Pick any page colour for the ${theme} theme`,
+    class: own ? "is-on" : "",
+  }) as HTMLInputElement;
+  input.addEventListener("change", () => choose(input.value.toLowerCase()));
+  return h(
+    "div.schemes",
+    { role: "radiogroup", "aria-label": `Page colour, ${theme} theme` },
+    ...pages.map((page) =>
+      h(
+        "button.scheme",
+        { role: "radio", "aria-checked": value === page.id ? "true" : "false", dataset: { page: page.id }, onClick: () => choose(page.id) },
+        sample(page.id),
+        h("span.scheme__name", { text: page.name }),
+      ),
+    ),
+    h("label.scheme.scheme--own", {}, own ? sample(value) : null, input, h("span.scheme__name", { text: "Your own" })),
+  );
+}
+
 function paintAppearance(body: HTMLElement, repaint: () => void): void {
   const zoom = h("input", { type: "range", min: "70", max: "160", step: "5", value: String(Math.round(settings().uiZoom * 100)), "aria-label": "Interface size" }) as HTMLInputElement;
   const zoomLabel = h("span.set__value", { text: `${zoom.value}%` });
@@ -420,20 +458,17 @@ function paintAppearance(body: HTMLElement, repaint: () => void): void {
       selectOf<"full" | "paper">([["full", "Full width"], ["paper", "Paper"]], settings().pageWidth, (value) => void changeSettings({ pageWidth: value })),
     ),
     row(
-      "Page colour on screen",
-      "Follow theme draws the page, its diagrams and drawings, the planner's task sheet and its chart dark in the dark theme. Always white shows them as printed. Printing, PDF and the saved file are always white.",
-      selectOf<PageTone>(
-        [["dark", "Follow theme"], ["paper", "Always white"]],
-        settings().look.darkPage,
-        (darkPage) => void changeSettings({ look: { ...settings().look, darkPage } }),
-      ),
+      "Page colour, dark theme",
+      "The page you write on, with its diagrams, drawings and the planner's sheet. Your own colour is darkened if light text would not read on it. Printing, PDF and the saved file are always white.",
+      pageColours("dark", repaint),
     ),
+    row("Page colour, light theme", "The same for the light theme.", pageColours("light", repaint)),
     restoreDefaults(
       () => ({
         theme: DEFAULT_SETTINGS.theme,
         uiZoom: DEFAULT_SETTINGS.uiZoom,
         pageWidth: DEFAULT_SETTINGS.pageWidth,
-        look: { ...settings().look, darkPage: DEFAULT_SETTINGS.look.darkPage },
+        look: { ...settings().look, pageDark: DEFAULT_SETTINGS.look.pageDark, pageLight: DEFAULT_SETTINGS.look.pageLight },
       }),
       repaint,
     ),

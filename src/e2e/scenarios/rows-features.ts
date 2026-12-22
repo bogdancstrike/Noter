@@ -932,19 +932,20 @@ scenario("Row 81: Personalization: accent, scheme, highlight, fonts, size, line 
   await t.shot("row81-personalized");
   // Dark page: in the dark theme the page follows it, or stays white (Appearance).
   await t.click(await t.waitFor(byText(".set__tab", /Appearance/), 2000));
-  const theme = await t.waitFor("#set-theme", 2000) as HTMLSelectElement;
+  let theme = await t.waitFor("#set-theme", 2000) as HTMLSelectElement;
   const themeBefore = theme.value;
   theme.focus();
   for (let i = 0; i < 4 && theme.value !== "dark"; i++) await t.key(i < 2 ? "Down" : "Up");
   await t.waitFor(() => document.documentElement.dataset.theme === "dark" || null, 3000, "the dark theme");
   await t.waitFor(() => document.documentElement.dataset.page === "dark" || null, 3000, "the page dark with it");
-  const tone = await t.waitFor("#set-page-colour-on-screen", 2000) as HTMLSelectElement;
-  tone.focus();
-  await t.key("Down");
-  await t.waitFor(() => document.documentElement.dataset.page === "white" || null, 3000, "Always white: the page white in the dark theme");
+  const paper = (id: string) => t.waitFor(`[aria-label="Page colour, dark theme"] [data-page="${id}"]`, 2000) as Promise<HTMLElement>;
+  await t.click(await paper("white"));
+  await t.waitFor(() => document.documentElement.dataset.page === "white" || null, 3000, "White: the page white in the dark theme");
   await t.shot("row81-dark-white-page");
-  await t.key("Up");
-  await t.waitFor(() => document.documentElement.dataset.page === "dark" || null, 3000, "Follow theme again");
+  await t.click(await paper("mariana"));
+  await t.waitFor(() => document.documentElement.dataset.page === "dark" || null, 3000, "the dark page again");
+  // A chosen card repaints the section.
+  theme = await t.waitFor("#set-theme", 2000) as HTMLSelectElement;
   theme.focus();
   for (let i = 0; i < 4 && theme.value !== themeBefore; i++) await t.key(i < 2 ? "Up" : "Down");
   t.equal(theme.value, themeBefore, "the theme back");

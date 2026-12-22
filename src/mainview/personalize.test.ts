@@ -36,9 +36,15 @@ describe("the look", () => {
 
   test("the dark theme with a dark page marks the page dark", () => {
     theme.setThemePreference("dark");
-    look.applyLook({ ...settings.settings().look, darkPage: "dark" });
+    look.applyLook({ ...settings.settings().look, pageDark: "monokai" });
     expect(html.dataset.page).toBe("dark");
+    expect(html.dataset.paper).toBe("#272822");
+    look.applyLook({ ...settings.settings().look, pageDark: "white" });
+    expect(html.dataset.page).toBe("white");
     theme.setThemePreference("light");
+    look.applyLook({ ...settings.settings().look, pageLight: "sepia" });
+    expect(html.dataset.page).toBe("tint");
+    look.applyLook();
   });
 
   test("applyCachedLook puts the last variables back; nonsense in the cache is ignored", () => {

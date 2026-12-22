@@ -46,7 +46,8 @@ The settings are kept in \`~/Noter/preferences.json\`, together with the recent 
 | **Theme** | **System** follows your desktop's light or dark setting, live, as it changes. **Light** and **Dark** stay put. Also in **View › Theme**. | System |
 | **Interface size** | Scales the whole window, 70% to 160%. \`Ctrl +\`, \`Ctrl −\` and \`Ctrl 0\` change it too. | 100% |
 | **Page width** | **Full width** uses the whole document area; **Paper** shows the page at its printed width, like a sheet on a desk. | Full width |
-| **Page colour on screen** | **Follow theme** draws the page, its diagrams and drawings, the planner's task sheet and its Gantt chart dark in the dark theme; **Always white** shows them as they print. Printing, PDF and the saved file are always white. | Follow theme |
+| **Page colour, dark theme** | The page you write on, with its diagrams, drawings, the planner's task sheet and its Gantt chart: **Mariana** and **Monokai** (Sublime Text's colours), **Slate**, **Midnight**, **Black**, **Match the scheme** (goes with your colour scheme), **White, as printed**, or a colour of your own (darkened if light text would not read on it). Printing, PDF and the saved file are always white. | Mariana |
+| **Page colour, light theme** | The same for the light theme: **White**, **Ivory**, **Cream**, **Sepia**, **Mist**, **Sage** or your own. | White |
 
 Colours, fonts and shapes are in [Personalization](doc:settings/personalization).`,
     },
@@ -163,7 +164,7 @@ export const personalize: DocChapter = {
       title: "Theme",
       body: `Noter has a light and a dark theme. **System** (the default) follows your desktop: GNOME's or KDE's light or dark setting, or \`GTK_THEME\`, and switches live when the desktop does. The Excalidraw canvas, Mermaid diagrams and the graph follow the theme too.
 
-In the dark theme the page follows it and is dark too, on screen; choose **Always white** in Settings › Appearance › **Page colour on screen** to see it as it prints. Printed and exported files are always light.
+Each theme has its own page colour, on screen: in the dark theme the page is dark too (Sublime Text's Mariana). Change it in Settings › Appearance › **Page colour, dark theme**; **White, as printed** shows it as it prints. Printed and exported files are always light.
 
 Both themes meet WCAG AA contrast: text and hints read at 4.5:1 or more against what they sit on, and controls at 3:1.`,
     },

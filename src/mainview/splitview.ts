@@ -528,7 +528,7 @@ function paintPreviews(now: PaneLayout): void {
     const note = noteById(pane.noteId);
     if (!preview || !note) continue;
     const page = pageOf(note, pane.pageId);
-    const stamp = `${note.id}|${page.id}|${note.revision}|${note.past.length}|${note.future.length}|${document.documentElement.dataset.page}`;
+    const stamp = `${note.id}|${page.id}|${note.revision}|${note.past.length}|${note.future.length}|${document.documentElement.dataset.page}|${document.documentElement.dataset.paper}`;
     if (drawnAs.get(pane.id) === stamp && preview.childElementCount) continue;
     drawnAs.set(pane.id, stamp);
     const top = preview.scrollTop;

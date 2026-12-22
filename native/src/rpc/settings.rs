@@ -16,6 +16,8 @@ use std::sync::OnceLock;
 pub struct Constants {
     pub theme_preferences: Vec<String>,
     pub scheme_ids: Vec<String>,
+    pub page_dark_ids: Vec<String>,
+    pub page_light_ids: Vec<String>,
     pub fonts: Vec<String>,
     pub default_look: Look,
     pub theme_ids: Vec<String>,
@@ -64,7 +66,8 @@ pub struct Look {
     pub line_height: JsNum,
     pub corners: String,
     pub density: String,
-    pub dark_page: String,
+    pub page_dark: String,
+    pub page_light: String,
     pub highlight: String,
 }
 
@@ -248,6 +251,11 @@ pub fn normalize_look(raw: Option<&Value>) -> Look {
         Some(s) if is_hex(s) => s.to_ascii_lowercase(),
         _ => String::new(),
     };
+    // `pageChoice`: a colour of one's own, or a preset.
+    let page = |key: &str, ids: &[String], fallback: &str| match string(get(raw, key)) {
+        Some(s) if is_hex(s) => s.to_ascii_lowercase(),
+        _ => one_of(get(raw, key), ids, fallback),
+    };
     Look {
         accent: hex("accent"),
         scheme: one_of(get(raw, "scheme"), &c.scheme_ids, "default"),
@@ -257,7 +265,8 @@ pub fn normalize_look(raw: Option<&Value>) -> Look {
         line_height: num("lineHeight", 1.3, 2.0, d.line_height),
         corners: one_of_str(get(raw, "corners"), &["sharp", "soft", "round"], "soft"),
         density: one_of_str(get(raw, "density"), &["compact", "comfortable", "spacious"], "comfortable"),
-        dark_page: one_of_str(get(raw, "darkPage"), &["paper", "dark"], &d.dark_page),
+        page_dark: page("pageDark", &c.page_dark_ids, &d.page_dark),
+        page_light: page("pageLight", &c.page_light_ids, &d.page_light),
         highlight: hex("highlight"),
     }
 }

@@ -6,7 +6,7 @@ import {
   TAG_CLASSES,
   TEXT_CLASSES,
 } from "../shared/richtext";
-import { SCHEMES, darkPageVars } from "../shared/personalize";
+import { pagePapers } from "../shared/personalize";
 
 /**
  * Colour, highlight and tags, done to whatever the person has selected.
@@ -35,10 +35,9 @@ export function installRichTextCss(): void {
   const style = document.createElement("style");
   style.id = "noter-richtext-css";
   // The toolbar's swatches preview the real thing, so they get it too.
-  // On a dark page (Page colour on screen: Follow theme) coloured words
-  // are lightened to read on it, for every scheme's dark page.
-  const papers = [undefined, ...SCHEMES.map((scheme) => scheme.dark?.raised)].map((raised) => darkPageVars(raised)["--paper"]!);
-  style.textContent = `${richTextCss(".rt")}\n${richTextCss(".fmt")}\n${darkPageTextCss(':root[data-page="dark"] .rt', papers)}`;
+  // On a dark page (Settings › Appearance › Page colour) coloured words are
+  // lightened to read on it, on a tinted one darkened: on every page there is.
+  style.textContent = `${richTextCss(".rt")}\n${richTextCss(".fmt")}\n${darkPageTextCss(':root[data-page="dark"] .rt', pagePapers("dark"))}\n${darkPageTextCss(':root[data-page="tint"] .rt', pagePapers("light"), "#000000")}`;
   document.head.appendChild(style);
 }
 

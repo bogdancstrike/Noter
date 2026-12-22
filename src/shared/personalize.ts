@@ -8,13 +8,12 @@
  * for this look in this theme"; the view (`mainview/personalize.ts`)
  * sets them on <html>. Every value it emits overrides a variable that
  * index.css already defines, so a default look emits nothing but the
- * dark page (in the dark theme) and the stylesheet's own values stand.
+ * page (Sublime's Mariana, in the dark theme) and the stylesheet's own values stand.
  */
 import type { ColorScheme } from "./types";
 
 export type Corners = "sharp" | "soft" | "round";
 export type Density = "compact" | "comfortable" | "spacious";
-export type PageTone = "paper" | "dark";
 export type FontChoice = "system" | "humanist" | "serif" | "mono" | "rounded";
 
 export interface Look {
@@ -33,11 +32,13 @@ export interface Look {
   corners: Corners;
   density: Density;
   /**
-   * The page's colour on screen in the dark theme: "dark" follows the
-   * theme (a dark page, the default), "paper" keeps it white as printed.
-   * Printing, PDF and the saved file are always white either way.
+   * The page's colour on screen in the dark theme and in the light one: a
+   * preset id (`DARK_PAGES`, `LIGHT_PAGES`) or a #rrggbb colour. Printing,
+   * PDF and the saved file are always white. (They took the place of
+   * `darkPage`, whose "always white" older versions saved as the default.)
    */
-  darkPage: PageTone;
+  pageDark: string;
+  pageLight: string;
   /** "" for the default yellow, otherwise a #rrggbb highlight colour. */
   highlight: string;
 }
@@ -51,7 +52,8 @@ export const DEFAULT_LOOK: Look = {
   lineHeight: 1.62,
   corners: "soft",
   density: "comfortable",
-  darkPage: "dark",
+  pageDark: "mariana",
+  pageLight: "white",
   highlight: "",
 };
 
@@ -76,6 +78,36 @@ export const HIGHLIGHT_PRESETS: { name: string; color: string }[] = [
   { name: "Blue", color: "#74c0fc" },
   { name: "Pink", color: "#faa2c1" },
   { name: "Orange", color: "#ffa94d" },
+];
+
+/** A page colour to pick: its paper, and the ink written on it (the usual one when it has none). */
+export interface PageColour {
+  id: string;
+  name: string;
+  /** "" for a paper worked out from the colour scheme. */
+  paper: string;
+  ink?: string;
+}
+
+/** Pages for the dark theme. The first is the default: Sublime Text's own colours, Mariana. */
+export const DARK_PAGES: PageColour[] = [
+  { id: "mariana", name: "Mariana (Sublime)", paper: "#303841", ink: "#d8dee9" },
+  { id: "monokai", name: "Monokai", paper: "#272822", ink: "#f8f8f2" },
+  { id: "slate", name: "Slate", paper: "#282c34", ink: "#d7dae0" },
+  { id: "midnight", name: "Midnight", paper: "#12161c", ink: "#dfe4ea" },
+  { id: "black", name: "Black", paper: "#000000", ink: "#e3e7ec" },
+  { id: "scheme", name: "Match the scheme", paper: "" },
+  { id: "white", name: "White, as printed", paper: "#ffffff" },
+];
+
+/** Pages for the light theme. */
+export const LIGHT_PAGES: PageColour[] = [
+  { id: "white", name: "White", paper: "#ffffff" },
+  { id: "ivory", name: "Ivory", paper: "#fdfbf5" },
+  { id: "cream", name: "Cream", paper: "#faf4e6" },
+  { id: "sepia", name: "Sepia", paper: "#f4ead5" },
+  { id: "mist", name: "Mist", paper: "#f1f4f8" },
+  { id: "sage", name: "Sage", paper: "#edf3ec" },
 ];
 
 /** The chrome's surfaces for one theme: background, panels, lines. */
@@ -160,6 +192,9 @@ const HEX = /^#[0-9a-f]{6}$/i;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+const pageChoice = (value: unknown, pages: PageColour[], fallback: string): string =>
+  typeof value !== "string" ? fallback : HEX.test(value) ? value.toLowerCase() : pages.some((page) => page.id === value) ? value : fallback;
+
 /** A look from anything (a settings file, an old version): every field checked, defaults for the rest. */
 export function normalizeLook(raw: unknown): Look {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -176,7 +211,8 @@ export function normalizeLook(raw: unknown): Look {
     lineHeight: num(input.lineHeight, 1.3, 2, DEFAULT_LOOK.lineHeight),
     corners: pick(input.corners, ["sharp", "soft", "round"] as const, "soft"),
     density: pick(input.density, ["compact", "comfortable", "spacious"] as const, "comfortable"),
-    darkPage: pick(input.darkPage, ["paper", "dark"] as const, DEFAULT_LOOK.darkPage),
+    pageDark: pageChoice(input.pageDark, DARK_PAGES, DEFAULT_LOOK.pageDark),
+    pageLight: pageChoice(input.pageLight, LIGHT_PAGES, DEFAULT_LOOK.pageLight),
     highlight: typeof input.highlight === "string" && HEX.test(input.highlight) ? input.highlight.toLowerCase() : "",
   };
 }
@@ -330,7 +366,7 @@ export function lookVars(look: Look, theme: ColorScheme): Record<string, string>
   if (look.density === "compact") vars["--control-h"] = "24px";
   else if (look.density === "spacious") vars["--control-h"] = "32px";
 
-  if (theme === "dark" && look.darkPage === "dark") Object.assign(vars, darkPageVars(surfaces?.raised));
+  Object.assign(vars, pageVars(theme === "dark" ? look.pageDark : look.pageLight, theme, surfaces?.raised));
   return vars;
 }
 
@@ -340,24 +376,60 @@ function schemeSurfaces(surfaces: Surfaces): string[] {
 }
 
 /**
- * The page in dark tokens (Page colour on screen: Follow theme): a dark
- * sheet with light ink, a shade under the chrome's raised surface. Only
- * the screen: printing and the saved file have their own white page.
+ * The page's own tokens for a chosen page colour (a preset id or a
+ * #rrggbb): none for white, which is the stylesheet's. A colour of the
+ * person's own is kept as dark, or as light, as the presets go, so
+ * everything drawn on the page reads on it too.
  */
-export function darkPageVars(raised = "#1b2027"): Record<string, string> {
-  const paper = mix(raised, "#000000", 0.15);
+export function pageVars(choice: string, theme: ColorScheme, raised?: string): Record<string, string> {
+  const pages = theme === "dark" ? DARK_PAGES : LIGHT_PAGES;
+  const preset = pages.find((page) => page.id === choice);
+  const paper = preset ? preset.paper : ownPaper(choice, theme);
+  if (paper === "#ffffff") return {};
+  if (theme === "dark") return paper ? darkPaper(paper, preset?.ink) : darkPageVars(raised);
   return {
     "--paper": paper,
-    "--ink": "#e3e7ec",
-    "--ink-dim": ensureContrast("#9aa5b3", [paper, mix(paper, "#e3e7ec", 0.08)], AA_TEXT, "#ffffff"),
-    "--ink-line": mix(raised, "#ffffff", 0.12),
+    "--ink-dim": ensureContrast("#5a6a80", [paper, mix(paper, "#1f2937", 0.08)], AA_TEXT, "#000000"),
+    "--ink-line": mix(paper, "#1f2937", 0.12),
+  };
+}
+
+/** A colour of the person's own, darkened (or lightened) to within the presets' range. */
+function ownPaper(hex: string, theme: ColorScheme): string {
+  const dark = theme === "dark";
+  const range = (dark ? DARK_PAGES : LIGHT_PAGES).filter((page) => page.paper && !(dark && page.id === "white")).map((page) => luminance(page.paper));
+  const fits = (colour: string) => (dark ? luminance(colour) <= Math.max(...range) : luminance(colour) >= Math.min(...range));
+  let out = hex;
+  for (let step = 1; step <= 50 && !fits(out); step += 1) out = mix(hex, dark ? "#000000" : "#ffffff", step * 0.02);
+  return out;
+}
+
+/** Every page a theme can have, for what must read on all of them: a colour of one's own lies within their range. */
+export function pagePapers(theme: ColorScheme): string[] {
+  if (theme === "light") return LIGHT_PAGES.map((page) => page.paper);
+  const schemes = [undefined, ...SCHEMES.map((scheme) => scheme.dark?.raised)].map((raised) => darkPageVars(raised)["--paper"]!);
+  return [...DARK_PAGES.filter((page) => page.paper && page.id !== "white").map((page) => page.paper), ...schemes];
+}
+
+/** The page that goes with the colour scheme: a shade under the chrome's raised surface. */
+export function darkPageVars(raised = "#1b2027"): Record<string, string> {
+  return { ...darkPaper(mix(raised, "#000000", 0.15)), "--ink-line": mix(raised, "#ffffff", 0.12) };
+}
+
+/** A dark sheet with light ink. Only the screen: printing and the saved file have their own white page. */
+function darkPaper(paper: string, ink = "#e3e7ec"): Record<string, string> {
+  return {
+    "--paper": paper,
+    "--ink": ink,
+    "--ink-dim": ensureContrast("#9aa5b3", [paper, mix(paper, ink, 0.08)], AA_TEXT, "#ffffff"),
+    "--ink-line": mix(paper, "#ffffff", 0.14),
     "--sheet-shadow": "0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 46px rgba(0, 0, 0, 0.45)",
   };
 }
 
 /** True when `vars` (from `lookVars`) put the page in dark tokens. */
 export function pageIsDark(vars: Record<string, string>): boolean {
-  return "--paper" in vars;
+  return !!vars["--paper"] && luminance(vars["--paper"]) < 0.2;
 }
 
 /** Every variable `lookVars` can set, so the view can clear the ones a new look no longer sets. */

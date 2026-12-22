@@ -172,15 +172,25 @@ describe("Appearance", () => {
     expect(settings().uiZoom).toBe(1.2);
 
     type(control<HTMLSelectElement>("Page width"), "paper");
-    type(control<HTMLSelectElement>("Page colour on screen"), "paper");
     await settle();
+    const card = (theme: string, id: string) => page()!.querySelector<HTMLButtonElement>(`[aria-label="Page colour, ${theme} theme"] [data-page="${id}"]`)!;
+    expect(card("dark", "mariana").getAttribute("aria-checked")).toBe("true");
+    card("dark", "monokai").click();
+    await until(() => card("dark", "monokai").getAttribute("aria-checked") === "true");
+    card("light", "sepia").click();
+    await until(() => settings().look.pageLight === "sepia");
+    // Any colour of one's own.
+    const own = page()!.querySelector<HTMLInputElement>('[aria-label="Pick any page colour for the light theme"]')!;
+    own.value = "#ffeedd";
+    own.dispatchEvent(new Event("change"));
+    await until(() => settings().look.pageLight === "#ffeedd");
     expect(settings().pageWidth).toBe("paper");
-    expect(settings().look.darkPage).toBe("paper");
+    expect(settings().look.pageDark).toBe("monokai");
 
     // Restore the defaults: theme, size, width and page colour, the look's other parts kept.
     await changeSettings({ look: { ...settings().look, accent: "#e03131" } });
     click($(".set__restore", page()!));
-    await until(() => settings().theme === "system" && settings().uiZoom === 1 && settings().pageWidth === "full" && settings().look.darkPage === "dark");
+    await until(() => settings().theme === "system" && settings().uiZoom === 1 && settings().pageWidth === "full" && settings().look.pageDark === "mariana" && settings().look.pageLight === "white");
     expect(settings().look.accent).toBe("#e03131");
     await until(() => ($(".set__restore", page()!) as HTMLButtonElement).disabled);
     await changeSettings({ look: { ...DEFAULT_LOOK } });

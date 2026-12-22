@@ -12,6 +12,23 @@
     "forest",
     "rose"
   ],
+  "pageDarkIds": [
+    "mariana",
+    "monokai",
+    "slate",
+    "midnight",
+    "black",
+    "scheme",
+    "white"
+  ],
+  "pageLightIds": [
+    "white",
+    "ivory",
+    "cream",
+    "sepia",
+    "mist",
+    "sage"
+  ],
   "fonts": [
     "system",
     "humanist",
@@ -28,7 +45,8 @@
     "lineHeight": 1.62,
     "corners": "soft",
     "density": "comfortable",
-    "darkPage": "dark",
+    "pageDark": "mariana",
+    "pageLight": "white",
     "highlight": ""
   },
   "themeIds": [

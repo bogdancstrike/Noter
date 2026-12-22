@@ -8,10 +8,10 @@
    Every chrome colour is a variable. `:root` holds the dark theme;
    `:root[data-theme="light"]` overrides it (src/mainview/theme.ts sets
    the attribute from View › Theme: System, Light or Dark). The paper
-   variables (--paper, --ink …) below are the white page; in the dark
-   theme Settings › Appearance › "Page colour on screen: Follow
-   theme" (the default) swaps them for dark ones on screen (see
-   shared/personalize.ts darkPageVars, and <html data-page="dark">).
+   variables (--paper, --ink …) below are the white page;
+   Settings › Appearance › "Page colour" swaps them on screen for the
+   colour chosen for each theme (dark in the dark theme by default; see
+   shared/personalize.ts pageVars, and <html data-page>).
    Printing, PDF and the saved file always use their own white page.
    A new rule should use these variables, never a literal colour, so it
    works in both themes and on both pages for free.

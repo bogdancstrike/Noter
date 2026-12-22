@@ -1,18 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ACCENT_PRESETS,
-  DEFAULT_LOOK,
-  LOOK_VARIABLES,
-  SCHEMES,
-  contrast,
-  inkOn,
-  lookVars,
-  mix,
-  normalizeLook,
-  readableAccent,
-  ensureContrast,
-  THEME_TOKENS,
-} from "./personalize";
+import { ACCENT_PRESETS, contrast, DEFAULT_LOOK, ensureContrast, inkOn, LOOK_VARIABLES, lookVars, mix, normalizeLook, pageVars, readableAccent, SCHEMES, THEME_TOKENS } from "./personalize";
 
 describe("normalizeLook", () => {
   test("anything that is not a look gives the default", () => {
@@ -77,10 +64,10 @@ describe("colours", () => {
 });
 
 describe("lookVars", () => {
-  test("the default look changes nothing but the page, which follows the dark theme", () => {
+  test("the default look changes nothing but the page, dark in the dark theme", () => {
     expect(lookVars(DEFAULT_LOOK, "light")).toEqual({});
     expect(Object.keys(lookVars(DEFAULT_LOOK, "dark")).sort()).toEqual(["--ink", "--ink-dim", "--ink-line", "--paper", "--sheet-shadow"]);
-    expect(lookVars({ ...DEFAULT_LOOK, darkPage: "paper" }, "dark")).toEqual({});
+    expect(lookVars({ ...DEFAULT_LOOK, pageDark: "white" }, "dark")).toEqual({});
   });
 
   test("an accent sets the accent family, with readable ink", () => {
@@ -104,11 +91,31 @@ describe("lookVars", () => {
   });
 
   test("the dark page only applies in the dark theme", () => {
-    const look = { ...DEFAULT_LOOK, darkPage: "dark" as const };
+    const look = { ...DEFAULT_LOOK, pageDark: "scheme" };
     expect(lookVars(look, "dark")["--paper"]).toBeDefined();
     expect(lookVars(look, "light")["--paper"]).toBeUndefined();
     const vars = lookVars(look, "dark");
     expect(contrast(vars["--ink"]!, vars["--paper"]!)).toBeGreaterThanOrEqual(7);
+  });
+
+  test("the page's colours: Sublime's Mariana by default, a preset, or one's own kept readable", () => {
+    expect(lookVars(DEFAULT_LOOK, "dark")["--paper"]).toBe("#303841");
+    expect(lookVars({ ...DEFAULT_LOOK, pageDark: "monokai" }, "dark")).toMatchObject({ "--paper": "#272822", "--ink": "#f8f8f2" });
+    expect(lookVars({ ...DEFAULT_LOOK, pageLight: "sepia" }, "light")["--paper"]).toBe("#f4ead5");
+    // One theme's page does not touch the other's.
+    expect(lookVars({ ...DEFAULT_LOOK, pageDark: "monokai" }, "light")).toEqual({});
+    expect(pageVars("#101820", "dark")["--paper"]).toBe("#101820");
+    for (const hex of ["#ffffff", "#ffd43b", "#777777", "#000000", "#e03131"]) {
+      const dark = pageVars(hex, "dark");
+      expect(contrast(dark["--ink"] ?? "#1f2937", dark["--paper"] ?? "#ffffff")).toBeGreaterThanOrEqual(7);
+      const light = pageVars(hex, "light");
+      expect(contrast("#1f2937", light["--paper"] ?? "#ffffff")).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  test("the old darkPage is not carried over: older versions saved white as the default", () => {
+    expect(normalizeLook({ darkPage: "paper" }).pageDark).toBe("mariana");
+    expect(normalizeLook({ pageDark: "#ABCDEF", pageLight: "monokai" })).toMatchObject({ pageDark: "#abcdef", pageLight: "white" });
   });
 
   test("fonts, size, corners and density", () => {
@@ -122,7 +129,7 @@ describe("lookVars", () => {
 
   test("every variable it can set is listed, so a change of look can clear it", () => {
     const everything = lookVars(
-      { ...DEFAULT_LOOK, accent: "#4c6ef5", scheme: "nord", uiFont: "serif", pageFont: "mono", pageSize: 18, lineHeight: 1.9, corners: "round", density: "spacious", darkPage: "dark", highlight: "#8ce99a" },
+      { ...DEFAULT_LOOK, accent: "#4c6ef5", scheme: "nord", uiFont: "serif", pageFont: "mono", pageSize: 18, lineHeight: 1.9, corners: "round", density: "spacious", pageDark: "scheme", highlight: "#8ce99a" },
       "dark",
     );
     for (const name of Object.keys(everything)) expect(LOOK_VARIABLES as readonly string[]).toContain(name);

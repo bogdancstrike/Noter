@@ -324,7 +324,7 @@ async function savedSettings(t: T): Promise<Record<string, unknown>> {
       await t.waitFor(() => document.querySelectorAll(".sheet [data-block]").length > 3 || null, 6000, "blocks");
       await sleep(400);
       report.push(...contrastFailures(document.querySelector("#app")!).map((line) => `page: ${line}`));
-      // A17: the page follows the dark theme on screen ("Follow theme" is the default).
+      // A17: the page is dark in the dark theme by default.
       if (theme === "dark") {
         const paper = parseColour(getComputedStyle(document.querySelector(".sheet")!).backgroundColor);
         const behind = backdrop(document.querySelector(".sheet")!)!;

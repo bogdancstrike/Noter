@@ -53,7 +53,8 @@ const SETTINGS: Record<Exclude<keyof AppSettings, "look">, Row> = {
 };
 
 const LOOK: Record<keyof Look, Row> = {
-  darkPage: { section: "Appearance", control: "Page colour on screen", readers: ["shared/personalize.ts"], good: "paper", bad: "grey" },
+  pageDark: { section: "Appearance", control: "Page colour, dark theme", readers: ["shared/personalize.ts"], good: "monokai", bad: "sepia" },
+  pageLight: { section: "Appearance", control: "Page colour, light theme", readers: ["shared/personalize.ts"], good: "#ffeedd", bad: "monokai" },
   accent: { section: "Personalization", control: "Accent colour", readers: ["shared/personalize.ts"], good: "#e03131", bad: "red" },
   scheme: { section: "Personalization", control: "Colour scheme", readers: ["shared/personalize.ts"], good: "nord", bad: "dracula" },
   highlight: { section: "Personalization", control: "Highlight colour", readers: ["shared/personalize.ts"], good: "#8ce99a", bad: "#xyz" },

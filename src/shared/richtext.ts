@@ -101,14 +101,15 @@ export function richTextCss(scope = ""): string {
 }
 
 /**
- * The coloured words on a dark page (on screen only: Page colour on
- * screen, Follow theme): each ink mixed toward white until it reads at
- * 4.5:1 on every one of `papers` (the dark page of each colour scheme).
+ * The coloured words on a page that is not white (on screen only:
+ * Settings › Appearance › Page colour): each ink mixed toward white (on a
+ * dark page; black on a tinted one) until it reads at 4.5:1 on every one
+ * of `papers`.
  * Highlights and tags keep their light washes and dark inks, which read
  * on any page. `scope` prefixes each rule.
  */
-export function darkPageTextCss(scope: string, papers: string[]): string {
-  return TEXT_COLOURS.map((colour) => `${scope} .${colourClass.text(colour.id)} { color: ${ensureContrast(colour.ink, papers, 4.5, "#ffffff")}; }`).join("\n");
+export function darkPageTextCss(scope: string, papers: string[], toward = "#ffffff"): string {
+  return TEXT_COLOURS.map((colour) => `${scope} .${colourClass.text(colour.id)} { color: ${ensureContrast(colour.ink, papers, 4.5, toward)}; }`).join("\n");
 }
 
 /**

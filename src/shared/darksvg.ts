@@ -1,8 +1,7 @@
 /**
  * A drawing's colours for the dark page (U20). Diagrams, sequence
  * diagrams and canvas pictures are drawn for white paper; on the dark
- * page (Settings › Appearance › Page colour on screen: Follow theme, in
- * the dark theme) their light fills would glare. This turns each colour's
+ * page (Settings › Appearance › Page colour, in the dark theme) their light fills would glare. This turns each colour's
  * lightness over, keeping its hue and saturation: pale fills become deep
  * tints of the same hue, dark text and lines become light, mid-tone
  * accents stay much as they were. Near-white becomes the page itself.

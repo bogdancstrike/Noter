@@ -1,8 +1,8 @@
 /**
  * Drawings on the dark page (U20). `personalize.ts` marks the page as
- * <html data-page="dark"> when it is drawn dark (Page colour on screen:
- * Follow theme, in the dark theme); "Always white" and the light theme
- * leave it "white". Diagrams, sequence diagrams and canvas pictures on
+ * <html data-page="dark"> when it is drawn dark (Settings › Appearance ›
+ * Page colour, in the dark theme); a white or light page is "white" or
+ * "tint". Diagrams, sequence diagrams and canvas pictures on
  * the page are then shown in their dark-page colours (`darkSvg`); what
  * prints, exports and saves is never touched, since only the copy put on
  * screen is turned.
@@ -23,12 +23,13 @@ export function onScreen(svg: string): string {
   return pageIsDark() ? darkSvg(svg, paper()) : svg;
 }
 
-/** Calls `listener` whenever the page turns dark or white. */
+/** Calls `listener` whenever the page changes colour. */
 export function onPageTone(listener: () => void): void {
-  let tone = document.documentElement.dataset.page;
+  const now = () => `${document.documentElement.dataset.page}|${document.documentElement.dataset.paper}`;
+  let tone = now();
   new MutationObserver(() => {
-    if (document.documentElement.dataset.page === tone) return;
-    tone = document.documentElement.dataset.page;
+    if (now() === tone) return;
+    tone = now();
     listener();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-page"] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-page", "data-paper"] });
 }

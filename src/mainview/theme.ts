@@ -5,7 +5,7 @@
  * <html>. index.css defines the chrome's colours as variables in
  * `:root` (dark) and overrides them under `:root[data-theme="light"]`,
  * so nothing else in the app knows themes exist. The page follows the
- * theme on screen unless Settings › Appearance says "Always white"
+ * theme on screen in the colour Settings › Appearance gives it
  * (personalize.ts sets its colours); it always prints white.
  *
  * "System" is answered by two sources, and dark wins if either says so:

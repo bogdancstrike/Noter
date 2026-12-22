@@ -168,9 +168,19 @@ scenario("Settings audit: Appearance — theme, page width, page colour, interfa
   await t.waitFor(() => document.body.classList.contains("page-paper") || null, 2000, "the page at paper width");
   await saved(t, "pageWidth: paper", (s) => s.pageWidth === "paper");
   t.equal(document.documentElement.dataset.page, "dark", "the page follows the dark theme by default");
-  await choose(t, "Page colour on screen", "paper");
+  const card = (theme: string, id: string) => () => document.querySelector<HTMLElement>(`#settings-page [aria-label="Page colour, ${theme} theme"] [data-page="${id}"]`);
+  const paperNow = () => getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+  t.equal(paperNow(), "#303841", "Sublime's Mariana by default");
+  await t.shot("settings-page-colours");
+  await t.click(await t.waitFor(card("dark", "monokai"), 2000));
+  await t.waitFor(() => paperNow() === "#272822" || null, 2000, "the page in Monokai");
+  await saved(t, "look.pageDark: monokai", (s) => s.look?.pageDark === "monokai");
+  await t.click(await t.waitFor(card("light", "sepia"), 2000));
+  await saved(t, "look.pageLight: sepia", (s) => s.look?.pageLight === "sepia");
+  t.equal(paperNow(), "#272822", "the light theme's page changes nothing in the dark theme");
+  await t.click(await t.waitFor(card("dark", "white"), 2000));
   await t.waitFor(() => document.documentElement.dataset.page === "white" || null, 2000, "the page white in the dark theme");
-  await saved(t, "look.darkPage: paper", (s) => s.look?.darkPage === "paper");
+  await saved(t, "look.pageDark: white", (s) => s.look?.pageDark === "white");
   await t.shot("settings-appearance-changed");
   // The interface size: the window takes it, or (a web view with no page zoom) says it can't.
   const zoom = document.querySelector<HTMLInputElement>('#settings-page input[aria-label="Interface size"]')!;
@@ -183,7 +193,7 @@ scenario("Settings audit: Appearance — theme, page width, page colour, interfa
   t.expect(size === 1.1 || /can't change here/.test(toastText), `the size is taken (${size}) or refused with a reason (${toastText})`);
   t.log(`interface size: saved ${size}; toast: ${toastText || "none"}`);
   await restore(t);
-  await saved(t, "Appearance's defaults", (s) => s.theme === "system" && s.pageWidth === "full" && s.look?.darkPage === "dark" && (s.uiZoom ?? 1) === 1);
+  await saved(t, "Appearance's defaults", (s) => s.theme === "system" && s.pageWidth === "full" && s.look?.pageDark === "mariana" && s.look?.pageLight === "white" && (s.uiZoom ?? 1) === 1);
   t.expect(!document.body.classList.contains("page-paper"), "full width again");
   await t.escape(2);
 });

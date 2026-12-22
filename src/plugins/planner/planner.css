@@ -3,8 +3,8 @@
    A project block opened over the document area, the way the studio
    opens a diagram: chrome (themed, light or dark) for the bars and
    panels, paper for the task sheet and the chart: white, as printed,
-   or — in the dark theme with Settings › Appearance › "Page colour on
-   screen: Follow theme" (the default) — dark tokens on screen, set
+   or — in the dark theme, unless Settings › Appearance › "Page
+   colour" is white — dark tokens on screen, set
    under :root[data-page="dark"] below. Pictures, PDF and the saved
    file are drawn by shared/gantt.ts and stay white.
 
@@ -72,8 +72,8 @@
   --pl-off-day: rgba(15, 23, 42, 0.045);
 }
 
-/* The paper in dark tokens on screen (Page colour on screen: Follow
-   theme, in the dark theme; personalize.ts sets data-page). Text pairs
+/* The paper in dark tokens on screen (Settings › Appearance ›
+   Page colour; personalize.ts sets data-page). Text pairs
    are held to AA by src/shared/themecontrast.test.ts. */
 :root[data-page="dark"] {
   --pl-paper: var(--paper);
@@ -82,16 +82,16 @@
   --pl-paper-line: color-mix(in srgb, var(--ink) 9%, var(--paper));
   --pl-paper-rule: color-mix(in srgb, var(--ink) 22%, var(--paper));
   --pl-paper-ink: var(--ink);
-  --pl-paper-dim: var(--ink-dim);
-  --pl-paper-faint: var(--ink-dim);
+  --pl-paper-dim: color-mix(in srgb, var(--ink-dim) 75%, var(--ink));
+  --pl-paper-faint: color-mix(in srgb, var(--ink-dim) 75%, var(--ink));
   --pl-paper-grip: var(--ink-dim);
   --pl-row-hover: color-mix(in srgb, var(--ink) 6%, var(--paper));
-  --pl-row-on: color-mix(in srgb, var(--accent) 24%, var(--paper));
+  --pl-row-on: color-mix(in srgb, var(--accent) 18%, var(--paper));
   --pl-row-on-edge: var(--accent);
-  --pl-row-related: color-mix(in srgb, var(--accent) 10%, var(--paper));
-  --pl-teal: #4fb3cf;
-  --pl-critical: #f0857d;
-  --pl-warn: #f59e5b;
+  --pl-row-related: color-mix(in srgb, var(--accent) 8%, var(--paper));
+  --pl-teal: #7ccbe2;
+  --pl-critical: #f8b0aa;
+  --pl-warn: #f8b684;
   --pl-manual: #e59a6f;
   --pl-split: color-mix(in srgb, var(--ink) 14%, var(--paper));
   --pl-field: color-mix(in srgb, var(--ink) 6%, var(--paper));

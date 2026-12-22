@@ -10,7 +10,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILTIN_PRESETS, DEFAULT_PRESET_ID, EXPORT_FONTS, LOGO_MAX_CHARS, PRESET_FORMATS, THEME_IDS, presetFromTheme } from "../src/shared/exportpresets";
-import { DEFAULT_LOOK, FONTS, SCHEMES } from "../src/shared/personalize";
+import { DARK_PAGES, DEFAULT_LOOK, FONTS, LIGHT_PAGES, SCHEMES } from "../src/shared/personalize";
 import { FILE_EXT, NOTER_EXT, THEME_PREFERENCES } from "../src/shared/types";
 import { PROJECT_EXTENSIONS } from "../src/plugins/planner/extensions";
 
@@ -20,6 +20,8 @@ export function rpcConstants(): string {
   const constants = {
     themePreferences: THEME_PREFERENCES,
     schemeIds: SCHEMES.map((scheme) => scheme.id),
+    pageDarkIds: DARK_PAGES.map((page) => page.id),
+    pageLightIds: LIGHT_PAGES.map((page) => page.id),
     fonts: FONTS,
     defaultLook: DEFAULT_LOOK,
     themeIds: THEME_IDS,

@@ -5,9 +5,10 @@
  * at start, whenever the settings change and whenever the theme flips
  * (a scheme and an accent have a value for each theme).
  *
- * <html data-page="dark"> marks a page drawn in dark tokens (Page colour
- * on screen: Follow theme, in the dark theme), for the stylesheets that
- * keep paper colours of their own.
+ * <html data-page> says how the page is drawn (Settings › Appearance ›
+ * Page colour): "dark", "tint" (a light colour other than white) or
+ * "white", for the stylesheets that keep paper colours of their own;
+ * <html data-paper> is its colour, so drawings follow a change of it.
  *
  * The last variables are cached in localStorage and put back before the
  * first paint, like the theme, so the window never flashes the default
@@ -30,8 +31,9 @@ function setVars(vars: Record<string, string>): void {
     else style.removeProperty(name);
   }
   // Stylesheets with paper colours of their own (planner.css's task
-  // sheet and chart) switch them on this: "dark" or "white".
-  document.documentElement.dataset.page = pageIsDark(vars) ? "dark" : "white";
+  // sheet and chart) switch them on this: "dark", "tint" or "white".
+  document.documentElement.dataset.paper = vars["--paper"] ?? "#ffffff";
+  document.documentElement.dataset.page = pageIsDark(vars) ? "dark" : vars["--paper"] ? "tint" : "white";
 }
 
 /** Applies `look` now (Settings uses this to preview before saving). */
