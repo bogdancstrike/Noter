@@ -93,8 +93,8 @@ export function baseRows(doc: NoterDoc, base: BaseBlock, hostPageId: string | nu
   const rows: Rows = [["Title", ...result.columns.map((column) => column.label)]];
   for (const group of result.groups) {
     for (const row of group.rows) {
-      if (seen.has(row.pageId)) continue;
-      seen.add(row.pageId);
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
       rows.push([row.title, ...row.cells]);
     }
   }

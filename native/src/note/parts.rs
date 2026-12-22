@@ -12,7 +12,7 @@ use crate::markdown::js::js_re;
 use rustc_hash::FxHashSet as HashSet;
 
 const BASE_OPS: &[&str] = &["is", "is-not", "contains", "empty", "not-empty", "gt", "lt", "before", "after", "checked", "unchecked"];
-const BASE_SCOPES: &[&str] = &["note", "subtree"];
+const BASE_SCOPES: &[&str] = &["note", "subtree", "vault"];
 const BASE_VIEWS: &[&str] = &["table", "cards", "board"];
 const PROPERTY_TYPES: &[&str] = &["text", "number", "date", "list", "checkbox"];
 const DEFAULT_COLUMNS: &[&str] = &["TO DO", "IN PROGRESS", "DONE"];

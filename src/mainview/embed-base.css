@@ -584,6 +584,21 @@ button.embed__link:focus-visible .embed__title {
   margin: 0 0 8px;
 }
 
+.base__more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0 2px;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.base__note {
+  margin-inline-start: 8px;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
 .base__fix {
   display: flex;
   flex-wrap: wrap;

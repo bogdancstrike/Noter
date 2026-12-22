@@ -8,7 +8,7 @@
  * `~/Noter/plugins/<id>/plugin.js` that default-export the same shape.
  * `src/mainview/plugins/host.ts` loads both. See docs/PLUGINS.md.
  */
-import type { Block, CodeBlock, DocPage, JsonValue, NoterDoc, TableBlock } from "../../shared/types";
+import type { BaseBlock, Block, CodeBlock, DocPage, JsonValue, NoterDoc, TableBlock } from "../../shared/types";
 import type { NoteTemplate } from "../../shared/templatekit";
 import type { CodeLanguage, CodeLanguageSpec } from "../codelangs";
 import type { ItemRef, NoteKey, TextRange } from "../../shared/itemref";
@@ -48,7 +48,8 @@ export type PluginFileType = FileTypeSpec;
  *      `document`, `workspace.openNote`, `ui.kit` (the app's own widgets)
  *      and `backend.request`; menus "file.new", "file.open", "file.export"
  *      and a menu's place (`before`)
- *   5  `vault`: the tasks of every note, open or saved; the event "vault-change"
+ *   5  `vault`: the tasks of every note, open or saved, and a base over
+ *      them (`showBase`); the event "vault-change"; a view's `asBlocks`
  */
 export const PLUGIN_API_VERSION = 5;
 
@@ -261,7 +262,8 @@ export interface WorkspaceAPI {
 
 /**
  * The tasks of every open note and of every note saved in the vault:
- * to-dos, and board cards with a deadline (shared/worklist.ts).
+ * to-dos, and board cards with a deadline (shared/worklist.ts); and
+ * their pages, as a base.
  */
 export interface VaultAPI {
   /** The note in front, named as the tasks name theirs. */
@@ -281,6 +283,13 @@ export interface VaultAPI {
   addTask(text: string): Promise<boolean>;
   /** Opens the task's note, at the task. */
   showTask(task: WorkItem): Promise<void>;
+  /**
+   * Draws a base over every page of the vault in `el`: its toolbar and
+   * its rows, which follow the notes as they change. `change` is given
+   * the base after each change made in it, for the plugin to keep;
+   * `leave` is called before a page is opened from it.
+   */
+  showBase(el: HTMLElement, base: BaseBlock, options: { change(base: BaseBlock): void; leave?(): void }): void;
 }
 
 /** A short label in the page header's meta line ("4 min read"); null shows nothing for that page. */
@@ -627,6 +636,8 @@ export interface PluginViewSpec<S = any> {
   html?(state: S): string;
   /** The view as words (search, word count) when it is a page. */
   text?(state: S): string;
+  /** What "Keep as a page" puts on the new page instead of the view: blocks of the app's own, and the page's title. */
+  asBlocks?(state: S): { title: string; blocks: Block[] };
 }
 
 export interface ViewsAPI {

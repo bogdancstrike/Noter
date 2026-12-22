@@ -15,7 +15,7 @@ import { emptyDoc, findBlock, newPage } from "../shared/document";
 import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { transformBlockText } from "../shared/htmltext";
 import { plainText } from "../shared/richtext";
-import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
+import type { BaseBlock, Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
 import { setWorkDone, workOf, type WorkItem } from "../shared/worklist";
 import {
   PLUGIN_API_VERSION,
@@ -174,6 +174,8 @@ export interface FakeAPI extends PluginAPI {
   taskReads: number;
   addedTasks: string[];
   shownTasks: WorkItem[];
+  /** Bases drawn by `vault.showBase`: what they were given. */
+  shownBases: { el: HTMLElement; base: BaseBlock; change(base: BaseBlock): void; leave?(): void }[];
   backendCalls: { name: string; params: Record<string, unknown> }[];
   selectionState: { refs: ItemRef[]; from: string | null };
   /** Tells the plugin's listeners an event happened. */
@@ -248,6 +250,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     taskReads: 0,
     addedTasks: [],
     shownTasks: [],
+    shownBases: [],
     backendCalls: [],
     selectionState: { refs: [], from: null },
     registerMode: (spec) => keep(api.modes, spec),
@@ -642,6 +645,9 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       },
       async showTask(task) {
         api.shownTasks.push(task);
+      },
+      showBase(el, base, options) {
+        api.shownBases.push({ el, base, ...options });
       },
     },
 

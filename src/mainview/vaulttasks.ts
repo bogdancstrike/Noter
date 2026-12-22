@@ -84,7 +84,7 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** A change to an open note. Saved at once when it had nothing else unsaved: nothing goes with it that the person has not saved. */
-async function changeOpen(note: Session, mutate: (doc: NoterDoc) => void): Promise<true> {
+export async function changeOpen(note: Session, mutate: (doc: NoterDoc) => void): Promise<true> {
   const clean = !note.dirty && !!note.path && note.format === "noter";
   changeNote(note, mutate);
   paint();
@@ -142,7 +142,7 @@ async function told(run: () => Promise<boolean>): Promise<boolean> {
   }
 }
 
-export const vaultApi: VaultAPI = {
+export const vaultApi: Omit<VaultAPI, "showBase"> = {
   front: () => noteKeyOf(activeNote()),
   tasks,
   readTasks,

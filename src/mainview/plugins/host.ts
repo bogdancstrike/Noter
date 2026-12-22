@@ -30,6 +30,7 @@ import { pluginBlockHtml } from "../../shared/pluginblocks";
 import { pluginBlockFormat } from "../../shared/pluginblocks";
 import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
 import { vaultApi } from "../vaulttasks";
+import { showBase } from "../baseview";
 import { registerBlockType } from "./blocks";
 import { openViewPage, openViewPanel, closeViewPanel, refreshView, registerViewType, viewPanelOpen } from "./views";
 import { fieldDefault, registerSettingsSection } from "./settingssections";
@@ -509,6 +510,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
           render: (ctx) => spec.render(ctx),
           ...(spec.html ? { html: (data) => spec.html!(data) } : {}),
           ...(spec.text ? { text: (data) => spec.text!(data) } : {}),
+          ...(spec.asBlocks ? { asBlocks: (data) => spec.asBlocks!(data) } : {}),
           failed: (where, error) => report(record, `view ${id} ${where}`, error),
         }),
       );
@@ -736,7 +738,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     document: documentApi,
     ui: { ...uiApi, refreshStatus, modeOpening: (id) => modeOpening(fullId(plugin, id)) },
     workspace: workspaceApi,
-    vault: vaultApi,
+    vault: { ...vaultApi, showBase },
     settings,
     commands: {
       run: (id) => runCommand(id),

@@ -1,7 +1,7 @@
 import { kindBlockHtml, pluginBlockHtml } from "./pluginblocks";
 import { canvasMarkup, sanitizeCanvasSvg, svgDataUri } from "./canvas";
 import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage } from "./mdinput";
-import { fieldLabel, runBase } from "./bases";
+import { fieldLabel, hiddenText, printLimit, runBase } from "./bases";
 import { embedTitle, pageTrail, resolveEmbed, type EmbedResolution } from "./embeds";
 import { renderDiagram } from "./render";
 import { escapeHtml, sanitizeHtml } from "./richtext";
@@ -312,7 +312,12 @@ export function embeddedMarkup(
 export function baseMarkup(block: BaseBlock, context?: MarkupContext): string {
   const title = block.title ? `<p class="noter-base__title">${escapeHtml(block.title)}</p>` : "";
   if (!context) return `<div class="noter-base" id="${block.id}">${title || "<p>Base</p>"}</div>`;
-  const result = runBase(context.doc, block, { hostPageId: context.host?.id ?? null });
+  const result = runBase(context.doc, block, { hostPageId: context.host?.id ?? null, ...printLimit(block) });
+  const named = result.columns.some((column) => column.key === "note-name");
+  const here = new Set(context.doc.pages.map((page) => page.id));
+  // A page of another note is named, not linked: where that file is from here is not this file's to say.
+  const titleOf = (row: (typeof result.groups)[number]["rows"][number]) =>
+    here.has(row.pageId) ? `<a href="#${escapeHtml(row.pageId)}">${escapeHtml(row.title)}</a>` : escapeHtml(row.title) + (named || !row.from ? "" : ` <small>${escapeHtml(row.from.title)}</small>`);
   const head = `<thead><tr>${result.columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("")}</tr></thead>`;
   const table = (rows: (typeof result.groups)[number]["rows"]) =>
     `<div class="noter-table noter-table--grid"><table>${head}<tbody>` +
@@ -322,7 +327,7 @@ export function baseMarkup(block: BaseBlock, context?: MarkupContext): string {
           `<tr>${row.cells
             .map((cell, index) =>
               result.columns[index]!.key === "title"
-                ? `<td><a href="#${escapeHtml(row.pageId)}">${escapeHtml(row.title)}</a></td>`
+                ? `<td>${titleOf(row)}</td>`
                 : `<td>${escapeHtml(cell)}</td>`,
             )
             .join("")}</tr>`,
@@ -336,10 +341,10 @@ export function baseMarkup(block: BaseBlock, context?: MarkupContext): string {
           (group) =>
             (grouped
               ? `<p class="noter-base__group">${escapeHtml(fieldLabel(block.groupBy!))}: ` +
-                `<strong>${escapeHtml(group.label)}</strong> <span>${group.rows.length}</span></p>`
+                `<strong>${escapeHtml(group.label)}</strong> <span>${group.count}</span></p>`
               : "") + table(group.rows),
         )
-        .join("")
+        .join("") + (result.hidden ? `<p class="noter-base__empty">${hiddenText(result)}</p>` : "")
     : `<p class="noter-base__empty">No pages match.</p>`;
   return `<div class="noter-base" id="${block.id}">${title}${body}</div>`;
 }

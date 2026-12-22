@@ -46,8 +46,10 @@ A base is a table of pages, built from their properties.
     matches titles, paths and property values. Esc clears it.
   - **Table / Cards / Board** switches the layout. A board needs a
     group, and gives one column per value.
-  - **Scope** offers "Under this page", "Under another page…" or "Whole
-    note". The page the base looks under is never listed itself.
+  - **Scope** offers "Under this page", "Under another page…", "Whole
+    note" or "Every page of the vault". The page the base looks under is
+    never listed itself, nor the base's own page over the vault.
+    **View › Database** opens such a base straight away.
   - **Filter** takes conditions (`is`, `is not`, `contains`, `is empty`,
     `>`/`<`, `before`/`after` (a date or `today`), `checked`), matched
     as *all* or *any*.
@@ -56,7 +58,8 @@ A base is a table of pages, built from their properties.
   - **Group** takes a property. A page whose list property is
     `[a, b]` appears in both the *a* group and the *b* group.
   - **Columns** chooses which fields to show and in what order. Besides
-    properties there are built-ins: Title, Path, Level, Blocks, Words.
+    properties there are built-ins: Title, Note (the note a page is in, over the
+    vault), Path, Level, Blocks, Words.
 - Click a title to open the page. Double-click a property cell to edit it
   in place: Enter saves, Esc cancels. On a checkbox, a double-click
   toggles it. If the page lacks the property, it is created with the
@@ -216,7 +219,7 @@ interface EmbedBlock { kind: "embed"; id; pageId: string | null; blockId: string
 
 interface BaseBlock {
   kind: "base"; id; title: string;
-  source: { scope: "note" | "subtree"; pageId: string | null };  // subtree + null = the base's own page
+  source: { scope: "note" | "subtree" | "vault"; pageId: string | null };  // subtree + null = the base's own page
   filters: { key; op: BaseOp; value: string }[];  // is, is-not, contains, empty, not-empty, gt, lt, before, after, checked, unchecked
   match: "all" | "any";
   sort: { key; dir: "asc" | "desc" }[];

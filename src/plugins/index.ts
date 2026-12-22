@@ -11,6 +11,7 @@ import syntaxHighlighting from "./syntax-highlighting";
 import textTools from "./text-tools";
 import insert from "./insert";
 import csv from "./csv";
+import database from "./database";
 import jsonTools from "./json-tools";
 import encode from "./encode";
 import wordCount from "./word-count";
@@ -61,6 +62,7 @@ export const BUILTIN_PLUGINS: NoterPlugin[] = [
   textTools,
   insert,
   csv,
+  database,
   word,
   pdf,
   planner,

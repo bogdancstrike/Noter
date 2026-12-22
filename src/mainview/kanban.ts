@@ -91,6 +91,7 @@ import { itemRefOf, menuRefs, platformMenu, watchSelection } from "./itemactions
 import { activeNoteKey } from "./platform";
 import { isSelected, select as selectRefs } from "./selection";
 import { edit, paint, rpc, state } from "./state";
+import { canChange, changeRows, openRow } from "./vaultrows";
 
 /* ------------------------------------------------------------------ *
  * The board component
@@ -673,6 +674,18 @@ export function boardBlockView(block: BoardBlock): HTMLElement {
  * A base as a board
  * ------------------------------------------------------------------ */
 
+/** Where a base's query is kept: a block of the note, or a view of its own (baseview.ts). */
+export interface BaseHome {
+  /** The page the base is on; null when it is on none. */
+  hostId: string | null;
+  /** Changes the query, and draws the base again. */
+  change(mutate: (base: BaseBlock) => void): void;
+  /** Keeps what is typed in the search box, drawing the rows as it is. Returns what clears it. */
+  typing(field: HTMLInputElement, base: BaseBlock, draw: () => void): () => void;
+  /** Called before a row's page is gone to. */
+  leave?(): void;
+}
+
 const NO_VALUE = "";
 /** Where a page keeps its deadline and its labels, first match wins. */
 const DEADLINE_KEYS = ["deadline", "due", "due date"];
@@ -732,7 +745,7 @@ function settleColumns(base: BaseBlock, values: string[]): void {
  * unless it already groups by something, and a board with no values to
  * show yet starts with TO DO, IN PROGRESS, DONE.
  */
-export function prepareBaseBoard(base: BaseBlock, hostPageId: string): void {
+export function prepareBaseBoard(base: BaseBlock, hostPageId: string | null): void {
   if (!base.groupBy) base.groupBy = DEFAULT_BOARD_FIELD;
   if (base.boardColumns.length) return;
   const result = runBase(state.doc, base, { hostPageId });
@@ -741,7 +754,7 @@ export function prepareBaseBoard(base: BaseBlock, hostPageId: string): void {
 
 /** The fields a board can make columns of: text and list properties. */
 function columnFields(base: BaseBlock): string[] {
-  const keys = propertyKeys(state.doc.pages)
+  const keys = propertyKeys(base.source.scope === "vault" ? scopePages(state.doc, base) : state.doc.pages)
     .filter((entry) => entry.type === "text" || entry.type === "list")
     .map((entry) => entry.key);
   for (const key of [base.groupBy ?? "", DEFAULT_BOARD_FIELD]) {
@@ -750,8 +763,10 @@ function columnFields(base: BaseBlock): string[] {
   return keys;
 }
 
-export function baseBoardView(base: BaseBlock, result: BaseResult, hostPageId: string): HTMLElement {
+export function baseBoardView(base: BaseBlock, result: BaseResult, home: BaseHome): HTMLElement {
   ensureKeysHelp();
+  if (base.source.scope === "vault") return vaultBoardView(base, result, home);
+  const hostPageId = home.hostId;
   const id = base.id;
   const key = base.groupBy || DEFAULT_BOARD_FIELD;
   const scoped = scopePages(state.doc, base, hostPageId);
@@ -854,6 +869,96 @@ export function baseBoardView(base: BaseBlock, result: BaseResult, hostPageId: s
         run,
       );
     },
+  });
+}
+
+/**
+ * The board of a base over the vault. A card is a page of any note: one
+ * of an open note moves between columns as in any board; one of a note
+ * that is not open stays where its file says, and says why.
+ */
+function vaultBoardView(base: BaseBlock, result: BaseResult, home: BaseHome): HTMLElement {
+  const key = base.groupBy || DEFAULT_BOARD_FIELD;
+  const scoped = scopePages(state.doc, base, home.hostId);
+  const type: PropertyType = fieldType(scoped, key) === "list" ? "list" : "text";
+  const groups = new Map(result.groups.map((group) => [group.key, group]));
+  const values = boardColumnValues(
+    base.boardColumns,
+    result.groups.filter((group) => group.key !== NO_VALUE).map((group) => group.label),
+  );
+  const rows = new Map(result.groups.flatMap((group) => group.rows.map((row) => [row.id, row])));
+  const cardsOf = (value: string): CardFace[] =>
+    (groups.get(value)?.rows ?? []).map((row) => ({ ...pageFace(row.page), id: row.id, title: row.from ? `${row.title} \u00b7 ${row.from.title}` : row.title }));
+  const pick = select(
+    columnFields(base).map((field) => ({ value: field, label: fieldLabel(field) })),
+    key,
+    (next) =>
+      home.change((entry) => {
+        entry.groupBy = next;
+        entry.boardColumns = [];
+        prepareBaseBoard(entry, home.hostId);
+      }),
+  );
+  pick.setAttribute("aria-label", "Columns by property");
+  /** Changes every page with a value, when all of them are in open notes. */
+  const withValue = (value: string, what: string, mutate: (page: DocPage) => void, then: () => void) => {
+    const all = runBase(state.doc, { ...base, filters: [], search: "" }, { hostPageId: home.hostId }).groups.find((group) => group.key === value.toLowerCase())?.rows ?? [];
+    const shut = all.filter((row) => !canChange(row)).length;
+    if (shut) return toast(`${plural(shut, "page")} with \u201c${value}\u201d ${shut === 1 ? "is in a note that is" : "are in notes that are"} not open, so the column cannot be ${what} here.`, "info");
+    const run = () => {
+      changeRows(all, mutate);
+      then();
+    };
+    if (!all.length) return run();
+    confirmBox(what === "renamed" ? "Rename column" : "Delete column", `This changes ${fieldLabel(key)} on ${plural(all.length, "page")}, in every open note that has it.`, what === "renamed" ? "Rename" : "Delete column", run);
+  };
+  return boardView({
+    name: `${base.title || "Base"} board by ${fieldLabel(key)}`,
+    noun: "page",
+    ordered: false,
+    columns: [
+      ...(groups.has(NO_VALUE) ? [{ id: NO_VALUE, title: `No ${fieldLabel(key)}`, cards: cardsOf(NO_VALUE), fixed: true }] : []),
+      ...values.map((value) => ({ id: value, title: value, cards: cardsOf(value.toLowerCase()) })),
+    ],
+    extra: h("label.kb__field", {}, h("span", { text: "Columns by" }), pick),
+    moveCard: (id, from, to) => {
+      const row = rows.get(id);
+      if (!row || from === to) return;
+      if (!canChange(row)) return toast(`\u201c${row.from!.title}\u201d is not open. Open it to change its ${fieldLabel(key)}.`, "info");
+      changeRows([row], (page) => setGroupValue(page, key, from === NO_VALUE ? null : from, to === NO_VALUE ? null : to, type));
+    },
+    openCard: (id) => {
+      const row = rows.get(id);
+      if (!row) return;
+      home.leave?.();
+      void openRow(row);
+    },
+    refOf: (id) => {
+      const row = rows.get(id);
+      return row ? { kind: "page", note: row.from?.note ?? activeNoteKey(), pageId: row.pageId } : null;
+    },
+    // A new page has to be in some note: the one in front.
+    addCard: (value, title) => {
+      edit((doc) => {
+        const page = newPage(title, [paragraph()]);
+        setGroupValue(page, key, null, value, type);
+        doc.pages.push(page);
+      }, "doc", "sidebar");
+      toast(`Added to \u201c${state.doc.title || "Untitled note"}\u201d, the note in front.`, "ok");
+    },
+    addColumn: (title) => {
+      if (!values.some((value) => value.toLowerCase() === title.toLowerCase())) home.change((entry) => settleColumns(entry, [...values, title]));
+    },
+    renameColumn: (value, title) =>
+      withValue(value, "renamed", (page) => renameGroupValue([page], key, value, title), () => home.change((entry) => settleColumns(entry, values.map((other) => (other === value ? title : other))))),
+    moveColumn: (value, beforeId) => {
+      const order = values.filter((other) => other !== value);
+      const at = beforeId === null ? order.length : order.indexOf(beforeId);
+      order.splice(at === -1 ? order.length : at, 0, value);
+      home.change((entry) => settleColumns(entry, order));
+    },
+    removeColumn: (value) =>
+      withValue(value, "deleted", (page) => clearGroupValue([page], key, value), () => home.change((entry) => settleColumns(entry, values.filter((other) => other !== value)))),
   });
 }
 
@@ -1300,7 +1405,7 @@ function openBoardCard(blockId: string, cardId: string): void {
 
 /* ---- a page's card ---- */
 
-function openPageCard(pageId: string, baseId: string, hostPageId: string): void {
+function openPageCard(pageId: string, baseId: string, hostPageId: string | null): void {
   const page = () => pageById(state.doc, pageId) ?? null;
   const changePage = (mutate: (page: DocPage) => void, ...extra: "sidebar"[]) =>
     edit(() => {

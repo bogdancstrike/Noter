@@ -12,12 +12,13 @@
  *          (undo covers it), it is in the note's tab and the explorer,
  *          and it can be dragged into a split pane.
  *
- * "Keep as a page" in the panel's bar turns the one into the other.
+ * "Keep as a page" in the panel's bar turns the one into the other; a
+ * view with `asBlocks` puts blocks of the app's own on the page instead.
  */
 import { newPage } from "../../shared/document";
 import { iconSvg } from "../../shared/icons";
 import { jsonValue, pluginBlock } from "../../shared/pluginblocks";
-import type { JsonValue, PluginBlock } from "../../shared/types";
+import type { Block, JsonValue, PluginBlock } from "../../shared/types";
 import { clear, h, viewClose } from "../dom";
 import { onNoteChange, pages, paint, state } from "../state";
 import type { ViewContext } from "./api";
@@ -33,6 +34,7 @@ export interface ViewType {
   render(ctx: ViewContext<any>): void | (() => void);
   html?(state: any): string;
   text?(state: any): string;
+  asBlocks?(state: any): { title: string; blocks: Block[] };
   failed(where: string, error: unknown): void;
 }
 
@@ -221,6 +223,12 @@ function viewPageOf(id: string) {
 export function openViewPage(id: string, initial?: unknown): void {
   const view = views.get(id);
   if (!view) throw new Error(`There is no view “${id}”`);
+  if (view.asBlocks) {
+    const { title, blocks } = view.asBlocks(initial === undefined ? safeInitial(view) : structuredClone(initial));
+    closeViewPanel();
+    pages.insert([newPage(title, blocks)], { afterId: state.pageId });
+    return;
+  }
   closeViewPanel();
   const found = viewPageOf(id);
   if (found) {

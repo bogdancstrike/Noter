@@ -40,6 +40,7 @@ export const plugins: DocChapter = {
 | **Text tools** | Sort lines (A→Z, Z→A, natural), unique, reverse lines or characters, trim, remove blank lines; UPPER, lower, Title, Sentence, camelCase, PascalCase, snake case, CONSTANT case, kebab-case; slugify. |
 | **Insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum. |
 | **CSV** | Opens **.csv** and **.tsv** files as a table (the delimiter, quotes, a UTF-8 BOM and the header row are worked out) and saves them back the same way. *CSV: Open a CSV file…*, *Save the note as a CSV file…*, *Convert CSV to table*, *Export base as CSV…*, *Copy base as a table below it*; in a table, *Copy as CSV*, *Copy as TSV*, *Copy as Markdown table*, *Save as a CSV / TSV file…*, *Export as … SQL INSERT statements*. |
+| **Database** | *Open the database of every page* (also **View › Database**), *New database of every page*: see [Database of the vault](doc:writing/database). |
 | **Word** | Opens **.docx** (with footnotes and review comments), .doc and .rtf; a .docx is saved back as .docx (Noter asks once whether that is what you want, since some things do not fit in Word). *Word: Open…*, *Export note…*, *Export page…*, *Export page with its subpages…*, *Export selected blocks…*, *Export note with a preset…*, *Save note as a Word document…*. Review comments, their replies and which are resolved go both ways as Word's own (Word does not keep who resolved one); callouts, tables, pictures and the preset's header and footer are kept. |
 | **PDF** | Opens **.pdf** (headings found by type size, paragraphs joined over page breaks, running heads and page numbers left out) and exports. *PDF: Open…*, *Export note…*, *Export page…*, *Export page with its subpages…*, *Export selected blocks…*, *Export note with a preset…*, *Export each page as PDF…*, *Page size…*, *Orientation of this page…*, *Orientation of every page…*, *Margins…*. |
 | **JSON tools** | Format, minify, sort keys, validate; an array of objects to a table. |
@@ -175,6 +176,7 @@ Things to know:
 | \`api.registerMenuItem(menu, item)\`, \`registerMenu(menu)\` | An entry at the end of File, Edit, Insert, Project or View; a menu of its own. |
 | \`api.registerContextMenuItem(where, item)\` | A right-click entry: \`"editor"\`, \`"block"\`, \`"page"\`, \`"tab"\` or \`"pane"\`. |
 | \`api.registerView(spec)\`, \`api.views.open(id, { asPage? })\`, \`close\`, \`isOpen\`, \`refresh\` | A view over the document, or kept as a page. |
+| \`api.vault\` | The tasks of every note (\`tasks\`, \`readTasks\`, \`setTask\`, \`addTask\`, \`showTask\`), and \`showBase(el, base, { change })\`, a base over every page of the vault. |
 | \`api.registerSettings({ fields })\` | Its own section of Settings. |
 | \`api.registerStatusItem(item)\`, \`registerSidebarPanel(panel)\` | A status-bar label or button; a sidebar panel. |
 | \`api.events.on(name, fn)\`, \`api.registerTransform(name, fn)\` | What happens (\`"note-open"\`, \`"page-change"\`, \`"change"\`, \`"save"\` …); changes \`"before-save"\` and \`"after-open"\`. |

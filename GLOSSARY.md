@@ -12,6 +12,8 @@ The words Noter's code and docs use for its own ideas. Where each lives is in [A
 
 **Task**: a to-do, or a board's card with a deadline (`worklist.ts`). A card is done in its board's last column. _Avoid_: task, for a row of a project plan where both could be meant.
 
+**Database**: a base over every page of the vault, opened from the View menu and kept by the Database plugin (`plugins/database`). As a block of a note it is a base with the scope "every page of the vault". _Avoid_: database, for a base of one note.
+
 **Draft**: the copy of an unsaved note kept in `~/Noter/drafts`, brought back at the next start.
 
 **Spell**: one stretch of typing or dragging in a control bound to the note, from the first change to leaving it. One spell is one undo step (`spell.ts`).

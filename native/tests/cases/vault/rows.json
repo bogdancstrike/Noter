@@ -1,0 +1,83 @@
+{
+  "about": "A base over the vault gets every saved note's pages with their properties and how many blocks they have, not the blocks; whole notes when their words are to be counted.",
+  "files": {
+    "Noter/plan.noter.html": {
+      "note": {
+        "version": 6,
+        "title": "Plan",
+        "pages": [
+          {
+            "id": "pg1",
+            "title": "Page",
+            "level": 0,
+            "properties": [{ "key": "status", "type": "text", "value": "draft" }],
+            "blocks": [{ "kind": "paragraph", "id": "p1", "html": "words" }]
+          }
+        ]
+      }
+    },
+    "Noter/shop.md": "---\nstatus: final\n---\ntea\n"
+  },
+  "steps": [
+    {
+      "call": "workspaceRows",
+      "with": { "known": {} },
+      "answer": {
+        "notes": [
+          {
+            "path": "<HOME>/Noter/plan.noter.html",
+            "stamp": "5715712b522f561e:295",
+            "rows": {
+              "title": "Plan",
+              "pages": [
+                {
+                  "id": "pg1",
+                  "title": "Page",
+                  "level": 0,
+                  "properties": [{ "key": "status", "type": "text", "value": "draft" }],
+                  "blocks": 1
+                }
+              ]
+            }
+          },
+          {
+            "path": "<HOME>/Noter/shop.md",
+            "stamp": "<id>:26",
+            "rows": {
+              "title": "",
+              "pages": [
+                {
+                  "id": "<id>",
+                  "title": "shop",
+                  "level": 0,
+                  "properties": [{ "key": "status", "type": "text", "value": "final" }],
+                  "blocks": 1
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "ids": "any"
+    },
+    {
+      "about": "With their words.",
+      "call": "workspaceRows",
+      "with": { "known": {}, "words": true },
+      "answer": {
+        "notes": [
+          {
+            "path": "<HOME>/Noter/plan.noter.html",
+            "stamp": "5715712b522f561e:295",
+            "docText": "\n{\"version\":6,\"title\":\"Plan\",\"pages\":[{\"id\":\"pg1\",\"title\":\"Page\",\"level\":0,\"properties\":[{\"key\":\"status\",\"type\":\"text\",\"value\":\"draft\"}],\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p1\",\"html\":\"words\"}]}]}\n"
+          },
+          {
+            "path": "<HOME>/Noter/shop.md",
+            "stamp": "f5b94c5a2e1f88cf:26",
+            "markdown": "---\nstatus: final\n---\ntea\n"
+          }
+        ]
+      }
+    }
+  ]
+}

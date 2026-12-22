@@ -15,6 +15,9 @@
  * Scope. `note` is every page of the note; `subtree` is the pages under
  * `source.pageId` — or under the base's own page when that is null — not
  * counting that page itself, which is usually the index the base sits on.
+ * `vault` is every page of every note, open or saved, but the base's own;
+ * the app says what they are (`setVaultNotes`), and where nothing does (a
+ * test, a tool) it is the pages of the note.
  *
  * Filters. Joined by `match` (all / any); a filter with no field is
  * ignored, and no filters passes everything.
@@ -42,6 +45,7 @@
 import { baseBlock, blockSummary, newPage, pageById, paragraph } from "./document";
 import { ancestors, levelOf, subtree } from "./pagetree";
 import { displayValue, propertyKeys, propertyOf } from "./properties";
+import type { NoteKey } from "./itemref";
 import type {
   BaseBlock,
   BaseFilter,
@@ -101,14 +105,19 @@ export const OPS_FOR_TYPE: Record<PropertyType, BaseOp[]> = {
 
 export const BASE_VIEWS: BaseView[] = ["table", "cards", "board"];
 export const BASE_VIEW_LABEL: Record<BaseView, string> = { table: "Table", cards: "Cards", board: "Board" };
-export const BASE_SCOPES: BaseScope[] = ["note", "subtree"];
+export const BASE_SCOPES: BaseScope[] = ["note", "subtree", "vault"];
 
-/** Fields every page has, whatever its properties. */
-export const BUILTIN_FIELDS = ["title", "path", "level", "blocks", "words"] as const;
+/**
+ * Fields every page has, whatever its properties. `note-name` is the note
+ * the page is in, told apart in a base over the vault (not called `note`:
+ * pages have properties of that name).
+ */
+export const BUILTIN_FIELDS = ["title", "note-name", "path", "level", "blocks", "words"] as const;
 export type BuiltinField = (typeof BUILTIN_FIELDS)[number];
 
 export const BUILTIN_LABEL: Record<BuiltinField, string> = {
   title: "Title",
+  "note-name": "Note",
   path: "Path",
   level: "Level",
   blocks: "Blocks",
@@ -117,6 +126,7 @@ export const BUILTIN_LABEL: Record<BuiltinField, string> = {
 
 const BUILTIN_TYPE: Record<BuiltinField, PropertyType> = {
   title: "text",
+  "note-name": "text",
   path: "text",
   level: "number",
   blocks: "number",
@@ -125,6 +135,47 @@ const BUILTIN_TYPE: Record<BuiltinField, PropertyType> = {
 
 export function isBuiltin(key: string): key is BuiltinField {
   return (BUILTIN_FIELDS as readonly string[]).includes(key);
+}
+
+/* ------------------------------------------------------------------ *
+ * The notes of the vault
+ * ------------------------------------------------------------------ */
+
+/** A note a base over the vault looks at. */
+export interface VaultNote {
+  note: NoteKey;
+  title: string;
+  /** The note when it is open; of a saved one its pages with their properties, without their blocks. */
+  doc: NoterDoc;
+  /** Whether it is open in the window: then its properties can be changed from the base. */
+  open: boolean;
+  /** Of a saved note, per page id: how many blocks it has, and words when they were counted. */
+  counts?: Map<string, { blocks: number; words?: number }>;
+}
+
+let vaultNotes: () => VaultNote[] | null = () => null;
+
+/** Says where a base over the vault gets its notes from (mainview/vaultrows.ts). */
+export function setVaultNotes(source: () => VaultNote[] | null): void {
+  vaultNotes = source;
+}
+
+/** Whether a base asks for the words of its pages, which are only counted when it does. */
+export function usesWords(base: BaseBlock): boolean {
+  const keys = [...base.filters.map((filter) => filter.key), ...base.sort.map((entry) => entry.key), ...base.columns, base.groupBy ?? ""];
+  return keys.includes("words");
+}
+
+/** Whether the document has a base over the vault. */
+export function usesVault(doc: NoterDoc): BaseBlock[] {
+  return doc.pages.flatMap((page) => page.blocks.filter((block): block is BaseBlock => block.kind === "base" && block.source.scope === "vault"));
+}
+
+/** A page a base looks at, and the note it is in (`from` null: the note of the base). */
+export interface BaseSite {
+  doc: NoterDoc;
+  page: DocPage;
+  from: VaultNote | null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -137,7 +188,7 @@ export interface FieldValue {
   value: PageProperty["value"];
 }
 
-function wordCount(page: DocPage): number {
+export function wordCount(page: DocPage): number {
   let words = 0;
   for (const block of page.blocks) {
     if (block.kind === "embed" || block.kind === "base") continue;
@@ -151,18 +202,21 @@ export function pagePath(doc: NoterDoc, page: DocPage): string {
   return [...ancestors(doc.pages, page.id), page].map((entry) => entry.title || "Untitled page").join(" › ");
 }
 
-export function fieldValue(doc: NoterDoc, page: DocPage, key: string): FieldValue {
+export function fieldValue(doc: NoterDoc, page: DocPage, key: string, from: VaultNote | null = null): FieldValue {
+  const counts = from?.counts?.get(page.id);
   switch (key) {
+    case "note-name":
+      return { type: "text", value: from?.title ?? doc.title };
     case "title":
       return { type: "text", value: page.title };
     case "path":
-      return { type: "text", value: pagePath(doc, page) };
+      return { type: "text", value: from ? `${from.title} › ${pagePath(doc, page)}` : pagePath(doc, page) };
     case "level":
       return { type: "number", value: levelOf(page) };
     case "blocks":
-      return { type: "number", value: page.blocks.length };
+      return { type: "number", value: counts?.blocks ?? page.blocks.length };
     case "words":
-      return { type: "number", value: wordCount(page) };
+      return { type: "number", value: counts ? counts.words ?? null : wordCount(page) };
   }
   const property = propertyOf(page, key);
   return property ? { type: property.type, value: property.value } : { type: "text", value: null };
@@ -312,7 +366,11 @@ export interface BaseColumn {
 }
 
 export interface BaseRow {
+  /** Tells the row apart in this result: the page's id, with its note's when it is another note's. */
+  id: string;
   pageId: string;
+  /** The note it is from, in a base over the vault. */
+  from: VaultNote | null;
   title: string;
   page: DocPage;
   /** One text per column, in the order of `columns`. */
@@ -323,6 +381,8 @@ export interface BaseGroup {
   /** The group's value in lower case ("" for no value); "" too when there is no grouping. */
   key: string;
   label: string;
+  /** How many pages it has: more than `rows` when the rows were limited. */
+  count: number;
   rows: BaseRow[];
 }
 
@@ -332,6 +392,8 @@ export interface BaseResult {
   /** Pages in scope before filtering and search, and pages shown (each once). */
   inScope: number;
   matched: number;
+  /** Rows left out by `limit`. */
+  hidden: number;
 }
 
 export interface RunOptions {
@@ -339,6 +401,21 @@ export interface RunOptions {
   hostPageId?: string | null;
   /** Today as `YYYY-MM-DD`, for `today` in a date filter; tests pin it. */
   today?: string;
+  /** The most rows to give. A vault has more pages than anyone reads in one table. */
+  limit?: number;
+}
+
+/** The most rows of a base over the vault that go into a saved or printed note. */
+export const PRINTED_ROWS = 1000;
+
+/** What a base is printed with: over the vault, not more rows than a note should carry. */
+export function printLimit(base: BaseBlock): { limit?: number } {
+  return base.source.scope === "vault" ? { limit: PRINTED_ROWS } : {};
+}
+
+/** "… and 12 more pages", for a result with rows left out; "" otherwise. */
+export function hiddenText(result: BaseResult): string {
+  return result.hidden ? `\u2026 and ${result.hidden} more page${result.hidden === 1 ? "" : "s"}` : "";
 }
 
 /** The page a base gathers under: its own source page, or the page it sits on. */
@@ -347,17 +424,38 @@ export function scopeRoot(doc: NoterDoc, base: BaseBlock, hostPageId: string | n
   return pageById(doc, base.source.pageId ?? hostPageId ?? null) ?? null;
 }
 
+/** The pages a base looks at, before filters, each with its note. */
+export function scopeSites(doc: NoterDoc, base: BaseBlock, hostPageId: string | null = null): BaseSite[] {
+  if (base.source.scope !== "vault") return scopePages(doc, base, hostPageId).map((page) => ({ doc, page, from: null }));
+  const notes = vaultNotes();
+  const all = notes ? notes.flatMap((from) => from.doc.pages.map((page) => ({ doc: from.doc, page, from }))) : doc.pages.map((page) => ({ doc, page, from: null }));
+  return all.filter((site) => site.page.id !== hostPageId);
+}
+
 /** The pages a base looks at, before filters. */
 export function scopePages(doc: NoterDoc, base: BaseBlock, hostPageId: string | null = null): DocPage[] {
   if (base.source.scope === "note") return doc.pages;
+  if (base.source.scope === "vault") return scopeSites(doc, base, hostPageId).map((site) => site.page);
   const root = scopeRoot(doc, base, hostPageId);
   return root ? subtree(doc.pages, root.id).slice(1) : [];
 }
 
-/** The columns a base shows: its own list, or the title and every property in scope. */
+/** The properties most of the vault's pages have: all of them would be a table nobody can read. */
+const VAULT_COLUMNS = 6;
+
+function commonKeys(pages: DocPage[]): string[] {
+  const count = new Map<string, number>();
+  for (const page of pages) for (const property of page.properties) count.set(property.key.toLowerCase(), (count.get(property.key.toLowerCase()) ?? 0) + 1);
+  const keys = propertyKeys(pages).map((entry) => entry.key);
+  return keys.sort((a, b) => count.get(b.toLowerCase())! - count.get(a.toLowerCase())!).slice(0, VAULT_COLUMNS);
+}
+
+/** The columns a base shows: its own list, or the title and every property in scope (of the vault: the note, and the commonest). */
 export function baseColumns(base: BaseBlock, pages: DocPage[]): BaseColumn[] {
-  const keys = base.columns.length ? base.columns : ["title", ...propertyKeys(pages).map((entry) => entry.key)];
-  return keys.map((key) => ({ key, label: fieldLabel(key), type: fieldType(pages, key) }));
+  const all = propertyKeys(pages);
+  const own = base.source.scope === "vault" ? ["title", "note-name", ...commonKeys(pages)] : ["title", ...all.map((entry) => entry.key)];
+  const typeOf = (key: string) => (isBuiltin(key) ? BUILTIN_TYPE[key] : all.find((entry) => entry.key.toLowerCase() === key.toLowerCase())?.type ?? "text");
+  return (base.columns.length ? base.columns : own).map((key) => ({ key, label: fieldLabel(key), type: typeOf(key) }));
 }
 
 function localToday(): string {
@@ -366,10 +464,11 @@ function localToday(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-function matchesSearch(doc: NoterDoc, page: DocPage, words: string[]): boolean {
+function matchesSearch({ doc, page, from }: BaseSite, words: string[]): boolean {
   if (!words.length) return true;
   const haystack = [
     page.title,
+    from?.title ?? "",
     pagePath(doc, page),
     ...page.properties.flatMap((property) => [property.key, displayValue(property)]),
   ]
@@ -380,52 +479,67 @@ function matchesSearch(doc: NoterDoc, page: DocPage, words: string[]): boolean {
 
 export function runBase(doc: NoterDoc, base: BaseBlock, options: RunOptions = {}): BaseResult {
   const today = options.today ?? localToday();
-  const scoped = scopePages(doc, base, options.hostPageId ?? null);
-  const columns = baseColumns(base, scoped);
+  const scoped = scopeSites(doc, base, options.hostPageId ?? null);
+  const columns = baseColumns(base, scoped.map((site) => site.page));
+  const valueOf = (site: BaseSite, key: string) => fieldValue(site.doc, site.page, key, site.from);
 
   const filters = base.filters.filter((filter) => filter.key.trim());
   const words = base.search.toLowerCase().split(/\s+/).filter(Boolean);
-  const kept = scoped.filter((page) => {
+  const kept = scoped.filter((site) => {
     if (filters.length) {
-      const results = filters.map((filter) => passes(fieldValue(doc, page, filter.key), filter, today));
+      const results = filters.map((filter) => passes(valueOf(site, filter.key), filter, today));
       const ok = base.match === "any" ? results.some(Boolean) : results.every(Boolean);
       if (!ok) return false;
     }
-    return matchesSearch(doc, page, words);
+    return matchesSearch(site, words);
   });
 
-  const order = new Map(doc.pages.map((page, index) => [page.id, index]));
   const sorts = base.sort.filter((entry) => entry.key.trim());
+  // Pages that tie keep their order: the sort is stable.
   const sorted = [...kept].sort((a, b) => {
     for (const entry of sorts) {
-      const result = compareFields(fieldValue(doc, a, entry.key), fieldValue(doc, b, entry.key), entry.dir, today);
+      const result = compareFields(valueOf(a, entry.key), valueOf(b, entry.key), entry.dir, today);
       if (result) return result;
     }
-    return (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
+    return 0;
   });
 
-  const row = (page: DocPage): BaseRow => ({
-    pageId: page.id,
-    title: page.title || "Untitled page",
-    page,
-    cells: columns.map((column) => fieldText(fieldValue(doc, page, column.key))),
+  const row = (site: BaseSite): BaseRow => ({
+    id: site.from ? `${site.from.note.path ?? site.from.note.noteId}#${site.page.id}` : site.page.id,
+    pageId: site.page.id,
+    from: site.from,
+    title: site.page.title || "Untitled page",
+    page: site.page,
+    cells: columns.map((column) => fieldText(valueOf(site, column.key))),
   });
+  /** The first rows, over all the groups, up to the limit. */
+  const answer = (groups: { key: string; label: string; sites: BaseSite[] }[]): BaseResult => {
+    let left = options.limit ?? Infinity;
+    let hidden = 0;
+    const shown = groups.map(({ key, label, sites }) => {
+      const taken = sites.slice(0, left);
+      left -= taken.length;
+      hidden += sites.length - taken.length;
+      return { key, label, count: sites.length, rows: taken.map(row) };
+    });
+    return { groups: shown.filter((group) => group.rows.length || !group.count), columns, inScope: scoped.length, matched: sorted.length, hidden };
+  };
 
   const groupBy = base.groupBy?.trim();
   if (!groupBy) {
-    return { groups: [{ key: "", label: "", rows: sorted.map(row) }], columns, inScope: scoped.length, matched: sorted.length };
+    return answer([{ key: "", label: "", sites: sorted }]);
   }
 
-  const groups = new Map<string, { group: BaseGroup; sample: FieldValue }>();
-  const add = (key: string, label: string, sample: FieldValue, page: DocPage) => {
-    const entry = groups.get(key) ?? { group: { key, label, rows: [] }, sample };
-    entry.group.rows.push(row(page));
+  const groups = new Map<string, { group: { key: string; label: string; sites: BaseSite[] }; sample: FieldValue }>();
+  const add = (key: string, label: string, sample: FieldValue, site: BaseSite) => {
+    const entry = groups.get(key) ?? { group: { key, label, sites: [] }, sample };
+    entry.group.sites.push(site);
     groups.set(key, entry);
   };
-  for (const page of sorted) {
-    const field = fieldValue(doc, page, groupBy);
+  for (const site of sorted) {
+    const field = valueOf(site, groupBy);
     if (isEmptyValue(field.value)) {
-      add("", "No value", field, page);
+      add("", "No value", field, site);
     } else if (Array.isArray(field.value)) {
       // A page tagged [a, b] belongs in both groups, once each.
       const seen = new Set<string>();
@@ -433,11 +547,11 @@ export function runBase(doc: NoterDoc, base: BaseBlock, options: RunOptions = {}
         const key = item.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
-        add(key, item, { type: "text", value: item }, page);
+        add(key, item, { type: "text", value: item }, site);
       }
     } else {
       const label = fieldText(field);
-      add(label.toLowerCase(), label, field, page);
+      add(label.toLowerCase(), label, field, site);
     }
   }
   const dir: "asc" | "desc" =
@@ -445,7 +559,7 @@ export function runBase(doc: NoterDoc, base: BaseBlock, options: RunOptions = {}
   const ordered = [...groups.values()]
     .sort((a, b) => compareFields(a.sample, b.sample, dir, today))
     .map((entry) => entry.group);
-  return { groups: ordered, columns, inScope: scoped.length, matched: sorted.length };
+  return answer(ordered);
 }
 
 /* ------------------------------------------------------------------ *

@@ -592,8 +592,8 @@ Settings › Templates customises them:
 | [![Typed page properties under the title: type, status, owner, version and tags](docs/screenshots/page-hld.png)](docs/screenshots/page-hld.png) | [![A Base block listing every ADR as a table grouped by status (accepted, proposed, superseded)](docs/screenshots/base-table.png)](docs/screenshots/base-table.png) |
 | **The same Base as a board** | **An embed, live from another page** |
 | [![The Base shown as a board, a column per status, the pages as cards](docs/screenshots/base-board.png)](docs/screenshots/base-board.png) | [![A table embedded live from the HLD on the Checkout page](docs/screenshots/embed.png)](docs/screenshots/embed.png) |
-| **@ mention picker** | |
-| [![Typing @Pri offers matching pages, with Create page at the end](docs/screenshots/mention-picker.png)](docs/screenshots/mention-picker.png) | |
+| **@ mention picker** | **View › Database: the decisions of every note** |
+| [![Typing @Pri offers matching pages, with Create page at the end](docs/screenshots/mention-picker.png)](docs/screenshots/mention-picker.png) | [![The Database view over the document: the ADRs of the vault as a table with their note, status, date and deciders](docs/screenshots/vault-database.png)](docs/screenshots/vault-database.png) |
 | **Backlinks, from this note and others** | **Graph of the whole vault** |
 | [![Linked from: places in this note and in other notes of the vault that link to the page](docs/screenshots/backlinks.png)](docs/screenshots/backlinks.png) | [![The knowledge graph scoped to the whole vault: notes, pages, people and tags](docs/screenshots/graph-vault.png)](docs/screenshots/graph-vault.png) |
 
@@ -648,7 +648,11 @@ Settings › Templates customises them:
   checkbox; rename, retype and remove.
 - **Bases**: a block that queries pages by their properties, as a
   **table**, **cards** or a **board**, with filters, multi-key sorts,
-  group-by, search, chosen columns and in-place editing.
+  group-by, search, chosen columns and in-place editing. A base looks
+  at a branch, the note, or **every page of the vault**.
+- **View › Database**: the pages of every note as one table or board,
+  one click away: every page, decisions, by status, and any you make
+  yourself, each in the View menu and kept as you left it.
 - **Graph view** (Obsidian-style knowledge graph): the whole note
   (`Ctrl G`) or the pages around one page (`Ctrl Shift G`, or **Open local
   graph** in a page's menu; depth 1–5).
@@ -785,7 +789,7 @@ priority and hides hints in narrow windows.
   selection, the note (one undo step), the vault and dialogs to work
   with. Noter's own blocks, menus and status counts go through the same
   registries, so what a plugin adds looks exactly like them.
-- **47 built-in plugins**, inspired by Sublime Text packages and
+- **48 built-in plugins**, inspired by Sublime Text packages and
   Obsidian community plugins. Each is one group in the palette (type its
   name) and one switch in **Settings › Plugins**; text commands work on
   the selection, else the block, else the last code block, as one undo
@@ -832,6 +836,7 @@ priority and hides hints in narrow windows.
   | `color-tools` | Hex ↔ rgb() ↔ hsl(), lighten, darken, invert, mix, WCAG contrast |
   | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
   | `callout` | A **block**: note, tip, warning or danger box (`/callout`); Markdown `> [!note]` callouts read and written |
+  | `database` | A **view** (View › Database): the pages of every note as a base; ready-made ones and your own, each in the View menu; keep one as a page |
   | `tasks` | A **view** (View › Tasks): the to-dos of every note and the board cards with a deadline, overdue first; tick them off (saved even when the note is not open), add one; keep it as a page |
   | `bookmarks` | A **sidebar panel** of bookmarked pages; Bookmark in the page, text and tab menus |
   | `writing-goal` | A word target in the **status bar**, set in **Settings › Writing goal** |

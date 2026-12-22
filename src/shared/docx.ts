@@ -1,5 +1,5 @@
 import { findBlock, tableRow } from "./document";
-import { baseText, runBase } from "./bases";
+import { baseText, hiddenText, printLimit, runBase } from "./bases";
 import { embedPlainLines, embedText, pageTrail } from "./embeds";
 import { kindBlockText, kindFormat, kindLabel, type WordParts } from "./pluginblocks";
 import { renderDiagram } from "./render";
@@ -1218,8 +1218,9 @@ class DocxWriter {
       }
       case "base": {
         const host = findBlock(this.doc, block.id)?.page.id ?? null;
-        const result = runBase(this.doc, block, { hostPageId: host });
-        const titles = result.groups.flatMap((group) => group.rows.map((row) => row.title));
+        const result = runBase(this.doc, block, { hostPageId: host, ...printLimit(block) });
+        const titles = result.groups.flatMap((group) => group.rows.map((row) => (row.from ? `${row.title} (${row.from.title})` : row.title)));
+        if (result.hidden) titles.push(hiddenText(result));
         return (
           this.p(textRun(baseText(this.doc, block, host), { bold: true })) +
           [...new Set(titles)].map((title) => this.p(textRun(`\u2022 ${title}`, {}))).join("")

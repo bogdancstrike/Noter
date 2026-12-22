@@ -107,6 +107,7 @@
  * @property {(ctx: {el: HTMLElement, state: any, setState(next: any): void, mode: "panel" | "page", close(): void}) => void | (() => void)} render
  * @property {(state: any) => string} [html]
  * @property {(state: any) => string} [text]
+ * @property {(state: any) => {title: string, blocks: any[]}} [asBlocks]  what "Keep as a page" puts on the page instead of the view
  *
  * @typedef {{key: string, label: string, hint?: string, type: "toggle" | "text" | "number" | "select", default: any, placeholder?: string, multiline?: boolean, min?: number, max?: number, step?: number, options?: {value: string, label: string}[]}} SettingField
  *
@@ -185,7 +186,8 @@
  *   setTask(task: any, done: boolean): Promise<boolean>,
  *   addTask(text: string): Promise<boolean>,
  *   showTask(task: any): Promise<void>,
- * }} vault  the tasks of every note, open or saved
+ *   showBase(el: HTMLElement, base: any, options: {change(base: any): void, leave?(): void}): void,
+ * }} vault  the tasks of every note, open or saved, and a base over their pages
  * @property {{
  *   toast(message: string, kind?: "info" | "ok" | "error"): void,
  *   prompt(options: {title: string, label?: string, value?: string, placeholder?: string, ok?: string, multiline?: boolean}): Promise<string | null>,

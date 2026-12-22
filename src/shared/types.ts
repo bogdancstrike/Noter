@@ -1553,7 +1553,8 @@ export interface BoardBlock {
   cards: KanbanCard[];
 }
 
-export type BaseScope = "note" | "subtree";
+/** `vault`: every page of every note; an older Noter reads it as `note`. */
+export type BaseScope = "note" | "subtree" | "vault";
 export type BaseOp =
   | "is"
   | "is-not"
@@ -1567,6 +1568,15 @@ export type BaseOp =
   | "checked"
   | "unchecked";
 export type BaseView = "table" | "cards" | "board";
+
+/** A page of a saved note as a base's row (`workspaceRows`): as in the file, its blocks counted. */
+export interface NoteRow {
+  id: string;
+  title: string;
+  level: number;
+  properties: unknown;
+  blocks: number;
+}
 
 export interface BaseFilter {
   /** A property name, or a built-in field: title, path, level, blocks, words. */
@@ -2226,6 +2236,14 @@ export type AppRPC = {
       readForImport: { params: { path: string }; response: { doc: NoterDoc | null; message: string; stamp?: string } };
       /** The saved notes that may hold tasks (shared/worklist.ts), those in `known` (path → stamp) without their content; `folder` is the vault's. */
       workspaceTasks: { params: { known: Record<string, string> }; response: { folder: string; notes: { path: string; stamp: string; docText?: string; markdown?: string }[] } };
+      /**
+       * The pages of every saved note, for a base over the vault (shared/bases.ts), those in `known` (path → stamp) without them.
+       * `words`: whole notes, for the window to count their words. A Markdown file only the window reads comes as its text.
+       */
+      workspaceRows: {
+        params: { known: Record<string, string>; words?: boolean };
+        response: { notes: { path: string; stamp: string; rows?: { title: string | null; pages: NoteRow[] }; docText?: string; markdown?: string }[] };
+      };
       /** Writes a note that is not open, only over the version named (`seen`; null: no file yet). `changed`: what is there instead. */
       writeNoteFile: { params: { path: string; seen: string | null; doc?: NoterDoc; markdown?: string }; response: { stamp?: string; changed?: string | null; error?: string } };
       /** `vault`: a folder of Markdown; `file`: one self-contained .md. No directory asks. */

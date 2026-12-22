@@ -806,6 +806,14 @@ scenario("Screenshots: plugins (a plugin's block, view and settings section)", a
   await t.waitFor(".view-panel .tasks", 3000);
   await t.click(await t.waitFor(byText(".tasks__filter", "All"), 2000, "All"));
   await snap(t, "plugin-view", 400);
+  await t.escape(2);
+
+  // View › Database: the decisions of every note.
+  await t.click(await t.waitFor("#tb-menu-view", 2000));
+  await t.click(await t.waitFor(menuEntry("Database"), 2000, "View › Database"));
+  await t.click(await t.waitFor(byText(".view-panel .dbs__tab", /^Decisions$/), 3000, "Decisions"));
+  await t.waitFor(byText(".view-panel .base__open", /ADR-/), 5000, "a decision");
+  await snap(t, "vault-database", 600);
   await t.key("Escape");
   await sleep(300);
 

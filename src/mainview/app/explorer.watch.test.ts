@@ -80,13 +80,14 @@ test("a drag that ends without a dragend (its row was drawn again) does not hold
 });
 
 test("asked again while a listing is on its way, the explorer waits for a newer one (once for all who ask)", async () => {
-  // The folder opened above has a listing of its own on its way: waited for, not counted.
+  // The folder opened above has a listing of its own on its way, and the watcher says what the tests
+  // before wrote up to 250 ms later (native/src/rpc/watch.rs DEBOUNCE): waited for, not counted.
   let listed = -1;
   while (listed !== backend.callsTo("listVault").length) {
     listed = backend.callsTo("listVault").length;
     await refreshVault();
     listed += 1;
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await new Promise((resolve) => setTimeout(resolve, 400));
   }
   const before = backend.callsTo("listVault").length;
   void refreshVault();

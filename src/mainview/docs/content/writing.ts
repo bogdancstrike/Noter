@@ -321,13 +321,27 @@ The toolbar:
 
 - **Search** (the magnifier) filters rows by title, path and values as you type.
 - **Table**, **Cards** or **Board** switch the layout. A board needs a group and makes a column per value; drag cards between columns to change the property (see [Kanban board](doc:page-types/kanban)).
-- **Scope**: *Under this page*, *Under another page…* or *Whole note*.
+- **Scope**: *Under this page*, *Under another page…*, *Whole note* or *Every page of the vault* (see [Database of the vault](doc:writing/database)).
 - **Filter**: conditions such as *is*, *is not*, *contains*, *is empty*, greater or less than, *before* or *after* a date (or \`today\`), *checked*, matched as **all** or **any**.
 - **Sort**: one or more keys. Clicking a column header sorts too (again to reverse, a third time to stop).
 - **Group** by a property. A page whose list property holds two values appears in both groups.
-- **Columns**: which fields to show and in what order. Besides properties: Title, Path, Level, Blocks and Words.
+- **Columns**: which fields to show and in what order. Besides properties: Title, Path, Level, Blocks and Words, and over the vault the Note.
 
 Click a title to open the page. Double-click a cell to edit the property in place (Enter saves, Esc cancels). Printed, a base is a table per group with links to the pages. The **Decision log** template is a worked example: an ADR index grouped by status.`,
+    },
+    {
+      id: "database",
+      title: "Database of the vault",
+      screenshot: { name: "vault-database", caption: "View › Database, on Decisions: the ADRs of every note in one table." },
+      body: `**View › Database** shows the pages of every note, open or saved in the vault, as one [base](doc:writing/bases): search, filter, sort, group and choose columns as in any base.
+
+- Three are ready: **Every page**, **Decisions** (ADRs: pages with deciders, or called ADR-…) and **By status** (a board).
+- **+ New** makes one of your own, starting as the one in sight. Give it a name: it is then in the **View** menu too.
+- Everything you change is kept for the next time. **Reset** puts a ready-made one back; **Delete** removes one of yours (never the pages).
+- Click a title to open that note at the page.
+- **Keep as a page** puts the base in the note in front. When the note is saved or printed it carries the rows last read, up to 1,000.
+
+Properties of a note that is open can be edited in the table or by dragging a card. Those of a note that is not open are shown as they are in its file: open it to change them. Up to 200 rows are drawn at once; **Show more** adds more.`,
     },
     {
       id: "tags",

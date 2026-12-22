@@ -1852,6 +1852,11 @@ function forSaving(note: Session = activeNote()): NoterDoc {
   return doc;
 }
 
+/** Waits only when there is something to wait for: a save starts at once otherwise. */
+function prepared(doc: NoterDoc): Promise<void> | void {
+  return docHooks.preparing(doc) ?? undefined;
+}
+
 /**
  * What the plugin host does at a note's moments (plugins/host.ts):
  * `beforeSave` changes the note just before it is written (as
@@ -1864,9 +1869,11 @@ export interface DocHooks {
   afterOpen(doc: NoterDoc, info: { path: string | null; format: SaveFormat }): void;
   saved(note: Session): void;
   printing(doc: NoterDoc): void;
+  /** What the document needs read before it is written (a base over the vault: vaultrows.ts); null: nothing. */
+  preparing(doc: NoterDoc): Promise<void> | null;
 }
 
-const docHooks: DocHooks = { beforeSave: () => {}, afterOpen: () => {}, saved: () => {}, printing: () => {} };
+const docHooks: DocHooks = { beforeSave: () => {}, afterOpen: () => {}, saved: () => {}, printing: () => {}, preparing: () => null };
 
 export function setDocHooks(hooks: Partial<DocHooks>): void {
   Object.assign(docHooks, hooks);
@@ -1993,6 +2000,8 @@ export const file = {
     if (writer && !(await agreeToSaveBack(note, writer))) return false;
     if (note.path && noteFormatSpec(note.format) && !writer) warnPlanOnly(note);
     if (note.path) runHook("before-save", () => docHooks.beforeSave(note));
+    const ready = prepared(note.doc);
+    if (ready) await ready;
     let needsSaveAs = false;
     let changed: string | null = null;
     const saved = await saveNote(note, async () => {
@@ -2016,6 +2025,8 @@ export const file = {
     const writer = writingType(chosen);
     if (noteFormatSpec(chosen) && !writer) warnPlanOnly(note, chosen);
     runHook("before-save", () => docHooks.beforeSave(note));
+    const ready = prepared(note.doc);
+    if (ready) await ready;
     const saved = await saveNote(note, async () => {
       const doc = forSaving(note);
       const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
@@ -2067,6 +2078,8 @@ export const file = {
   ): Promise<void> {
     // WeasyPrint takes a moment over a long note, so say what is happening.
     if (format === "pdf") toast("Rendering the PDF\u2026", "info");
+    const ready = prepared(state.doc);
+    if (ready) await ready;
     const doc = forSaving();
     // Word wants a PNG beside every SVG, and only the view can draw one.
     const rasters = format === "docx" ? await docxRasters(doc) : undefined;
@@ -2165,6 +2178,8 @@ export async function exportWithType(
   options: { directory?: string; filename?: string; scope?: WriteScope; pageId?: string | null; blockIds?: string[]; withChildren?: boolean; preset?: ExportPreset; doc?: NoterDoc } = {},
 ): Promise<boolean> {
   const scope = options.scope ?? "note";
+  const ready = prepared(state.doc);
+  if (ready) await ready;
   const whole = forSaving();
   // A part already cut out (a branch of the explorer), or the note cut to the scope.
   const doc = options.doc ?? docForScope(whole, scope, { pageId: options.pageId ?? state.pageId, blockIds: options.blockIds, withChildren: options.withChildren });

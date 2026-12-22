@@ -180,6 +180,7 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.registerStyle(css)` | CSS for the app: see [Styles](#styles). |
 | `api.commands.run(id)` / `list()` | Runs or lists any command, including menu commands (`menu.file.save`, …) and other plugins' commands. |
 | `api.vault.tasks()` / `readTasks()` / `setTask(task, done)` / `addTask(text)` / `showTask(task)` / `front()` | The to-dos and dated board cards of every note, open or saved. `tasks()` answers at once with what is known; `readTasks()` reads the saved notes that changed (true: ask again). `setTask` is one undo step in an open note and is written to the file of one that is not, never over a version that was not read. |
+| `api.vault.showBase(el, base, { change, leave? })` | Draws a base over every page of the vault in `el`, following the notes as they change. `change(base)` is given the query after each change, for the plugin to keep; `leave()` is called before a page is opened from it. |
 | `api.log(...)` | `console.log`, tagged with the plugin id. |
 
 An action, offered wherever pages are picked (the explorer's menus and
@@ -273,7 +274,7 @@ Three rules hold for every point:
 | Practice-note pages | `registerPracticePage` | Project planner |
 | Menu bar entries and menus | `registerMenuItem`, `registerMenu` | Tasks (View › Tasks), Developer (a menu of its own), Project planner (the Project menu, File › New, Open, Export, Insert, the explorer's + › More) |
 | Right-click menus | `registerContextMenuItem`, a block's `menu` | Bookmarks (page, text, tab), Callout (its block menu) |
-| Views | `registerView`, `views.open` | Tasks, Developer |
+| Views | `registerView`, `views.open` | Tasks, Database, Developer |
 | Settings sections | `registerSettings` | Statistics, Date format, JSON, Linter, Writing goal |
 | Status bar | `registerStatusItem` | Writing goal (and Noter's own counts) |
 | Sidebar panels | `registerSidebarPanel` | Bookmarks |
@@ -428,7 +429,9 @@ changes. Its **Keep as a page** button (or `views.open(id, { asPage: true })`)
 makes it a page of the note: saved with it (the state is the page's block
 data), in its tab, in split view, undoable, and "Open as a panel" again.
 `views.refresh(id)` draws it again when something it shows changed
-elsewhere; `views.close(id)` and `views.isOpen(id)` do what they say.
+elsewhere; `views.close(id)` and `views.isOpen(id)` do what they say. A
+view with `asBlocks(state)` puts blocks of the app's own on that page
+instead of itself (Database: a base).
 
 ### Settings
 
@@ -679,6 +682,7 @@ plugins (named after each).
 | **Colors** (ColorHelper) | Convert colours between hex, rgb() and hsl(), cycle the format, lighten, darken, invert, mix two, WCAG contrast with swatches, a random colour. |
 | **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
 | **Callout** (Obsidian and GitHub callouts) | A block: a note, tip, warning or danger box with a title and words, in the `/` picker under Text and Insert; its kind changed from its menu or its button. `Insert a callout` (Ctrl+Alt+Shift+C) wraps the selected words. Printed in colour; Markdown `> [!warning] Title`, and imported Markdown callouts come back as callouts. |
+| **Database** (Obsidian Bases) | View › Database: the pages of every note as a base over the vault: *Every page*, *Decisions*, *By status*, and the person's own, each in the View menu too. Kept as they were left; "Keep as a page" adds a base block to the note. |
 | **Tasks** (Obsidian Tasks) | View › Tasks: the to-dos of every note, or of this one, by note and page, and first the board cards with a deadline, soonest first, the overdue marked. Ticked off in place: one undo step in an open note, written to the file of one that is not. A line at the top adds to the note *Tasks*. "Keep as a page" adds the list to the note. |
 | **Bookmarks** (Obsidian Bookmarks) | Bookmark a page from its menu, the text's right-click menu, a tab's menu or the explorer's selection; a Bookmarks panel in the sidebar opens them (any saved note), follows renames, removes them. |
 | **Writing goal** (Better Word Count goals) | A word target for the note or the page, its progress in the status bar (click to change it), a toast when it is reached; set in Settings › Writing goal. |

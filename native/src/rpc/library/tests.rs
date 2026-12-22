@@ -263,3 +263,43 @@ fn a_note_that_is_not_open_is_written_only_over_the_version_named() {
     assert!(!std::path::Path::new(&path).exists());
     assert!(b.prefs.lock().unwrap().recent.is_empty());
 }
+
+#[test]
+fn a_database_of_the_vault_gets_the_pages_with_their_properties_and_only_when_a_note_changed() {
+    let home = Home::new("rows");
+    let doc = json!({ "version": 6, "title": "A", "pages": [
+        { "id": "pg1", "title": "Plan", "level": 0, "properties": [{ "key": "status", "type": "text", "value": "draft" }], "blocks": [{ "kind": "image", "id": "im", "src": "data:big" }, { "kind": "paragraph", "id": "p", "html": "x" }] },
+        { "id": "pg2", "title": "Under", "level": 1, "blocks": [] },
+    ] });
+    home.write("Noter/a.noter.html", &format!("<script type=\"application/json\" id=\"noter-document\">{doc}</script>"));
+    home.write("Noter/b.md", "---\nstatus: final\n---\n# Head\n\nwords\n");
+    home.write("Noter/c.md", "![[picture.png]]\n");
+    home.write("Noter/page.html", "<p>not a note</p>");
+    let b = home.backend();
+    let sorted = |answer: Value| {
+        let mut notes = answer["notes"].as_array().unwrap().clone();
+        notes.sort_by_key(|n| n["path"].as_str().unwrap().to_owned());
+        notes
+    };
+    let notes = sorted(call(&b, "workspaceRows", json!({ "known": {} })));
+    assert_eq!(notes.len(), 3);
+    assert_eq!(notes[0]["rows"]["title"], "A");
+    assert_eq!(notes[0]["rows"]["pages"][0], json!({ "id": "pg1", "title": "Plan", "level": 0, "properties": [{ "key": "status", "type": "text", "value": "draft" }], "blocks": 2 }));
+    assert!(!notes[0].to_string().contains("data:big"));
+    assert_eq!(notes[1]["rows"]["pages"][0]["title"], "b");
+    assert_eq!(notes[1]["rows"]["pages"][0]["properties"][0]["value"], "final");
+    assert_eq!(notes[1]["rows"]["pages"][0]["blocks"], 2);
+    // Only the window reads a picture's place in the vault.
+    assert_eq!(notes[2]["markdown"], "![[picture.png]]\n");
+
+    let known: Value = notes.iter().map(|n| (n["path"].as_str().unwrap().to_owned(), n["stamp"].clone())).collect::<serde_json::Map<_, _>>().into();
+    home.write("Noter/b.md", "changed\n");
+    for n in sorted(call(&b, "workspaceRows", json!({ "known": known }))) {
+        assert_eq!(n.get("rows").is_some(), n["path"].as_str().unwrap().ends_with("b.md"));
+        assert!(n.get("markdown").is_none());
+    }
+    // With their words: whole notes, for the window to count.
+    let whole = sorted(call(&b, "workspaceRows", json!({ "known": {}, "words": true })));
+    assert!(whole[0]["docText"].as_str().unwrap().contains("data:big"));
+    assert_eq!(whole[1]["markdown"], "changed\n");
+}
