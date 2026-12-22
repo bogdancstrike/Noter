@@ -7,6 +7,9 @@
  */
 import { scenario, sleep, visible, type T } from "../harness";
 import { freshParagraph } from "./helpers";
+import { defaultPrint, newPage, paragraph } from "../../shared/document";
+import { toHtml } from "../../shared/serialize";
+import { DOC_VERSION } from "../../shared/types";
 
 const all = <E extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): E[] => [...root.querySelectorAll<E>(selector)].filter(visible);
 
@@ -117,6 +120,45 @@ scenario("Row 158: Word: Export note writes a .docx that opens again and is save
   t.expect(after !== first && after.startsWith("PK"), "the .docx written again");
   t.expect((await t.file("Noter")).entries.every((name) => !name.startsWith("wordtrip.noter")), "no Noter note made beside it");
   await t.waitFor(() => (!/\*|•/.test(document.querySelector("#tabs .tab--on")?.textContent ?? "") && !document.querySelector("#tabs .tab--on.is-dirty")) || null, 3000, "the tab clean after the save");
+});
+
+scenario("Issue 2: the comments of a Word file are in the margin, and still there after it was saved back and opened again", async (t) => {
+  const block = paragraph('We use <b><span class="cmt" data-c="wr1">Postgres</span></b><span class="cmt" data-c="wr1"> everywhere</span>, for now.');
+  const at = "2026-12-01T10:00:00Z";
+  const anchor = { blockId: block.id, field: 0, start: 7, end: 26, quote: "Postgres everywhere" };
+  const page = { ...newPage("Storage", [block]), threads: [{ id: "wr1", anchor, comments: [{ id: "wc1", author: "Ada", at, text: "Why not MySQL?" }, { id: "wc2", author: "Bo", at, text: "Licensing." }] }] };
+  await t.writeFile("Noter/wreview.noter.html", toHtml({ version: DOC_VERSION, title: "wreview", print: defaultPrint(), pages: [page] }));
+  await t.answerDialogs([{ paths: ["~/Noter/wreview.noter.html"] }]);
+  await t.escape(1);
+  await t.key("ctrl+o");
+  await t.waitFor(() => (/wreview/.test(activeTitle()) && /for now/.test(sheet().textContent ?? "")) || null, 8000, "the note opened");
+  await command(t, "Word: Export note", "Word: Export note");
+  await nameFile(t, "wordreview");
+  const path = await written(t, "wordreview", ".docx");
+
+  const open = async (words: RegExp) => {
+    await t.answerDialogs([{ paths: [`~/${path}`] }]);
+    await t.key("ctrl+o");
+    await t.waitFor(() => (/wordreview/.test(activeTitle()) && words.test(sheet().textContent ?? "")) || null, 8000, "the .docx opened");
+    const card = await t.waitFor(() => all(".cmt-card").find((el) => /Why not MySQL\?/.test(el.textContent ?? "")), 4000, "the comment in the margin");
+    t.expect(/Ada/.test(card.textContent ?? "") && /Bo/.test(card.textContent ?? "") && /Licensing\./.test(card.textContent ?? ""), "who said it, and the reply");
+    const marked = all(".sheet .cmt").map((el) => el.textContent).join("");
+    t.expect(marked === "Postgres everywhere", `on the same words (${marked})`);
+  };
+  await open(/for now/);
+  await t.shot("word-comments", { window: true });
+
+  await t.click(await t.waitFor(() => all(".sheet .blk--paragraph [contenteditable]").find((el) => /for now/.test(el.textContent ?? "")), 3000, "its paragraph"));
+  await t.key("End");
+  await t.type(" Until June.");
+  await sleep(300);
+  const first = (await t.file(path)).text ?? "";
+  await saveBack(t, ".docx");
+  for (let i = 0; i < 40 && ((await t.file(path)).text ?? "") === first; i++) await sleep(200);
+  await t.waitFor(() => !document.querySelector("#tabs .tab--on.is-dirty") || null, 3000, "saved");
+  await t.key("ctrl+w");
+  await t.waitFor(() => !/wordreview/.test(activeTitle()) || null, 4000, "closed");
+  await open(/Until June/);
 });
 
 scenario("Row 158: PDF: Export page writes a PDF, and PDF: Margins changes the note's print margins", async (t) => {

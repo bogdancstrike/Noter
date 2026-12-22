@@ -43,6 +43,25 @@ pub enum Block {
 pub struct Out {
     pub blocks: Vec<Block>,
     pub notes: Vec<String>,
+    /// Review threads: the n-th one's words are marked `<span class="cmt" data-c="w{n}">` in the blocks' text (none where it is about no text).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub threads: Vec<Thread>,
+}
+
+/// A review comment and its replies, oldest first.
+#[derive(Serialize, Default, Debug, Clone, PartialEq)]
+pub struct Thread {
+    pub comments: Vec<Comment>,
+    pub resolved: bool,
+}
+
+#[derive(Serialize, Default, Debug, Clone, PartialEq)]
+pub struct Comment {
+    pub author: String,
+    /// As the file says it (ISO), or nothing.
+    pub at: String,
+    /// Plain text with **bold** and *italic*, as Noter keeps a comment.
+    pub text: String,
 }
 
 impl Out {
@@ -59,6 +78,8 @@ pub struct RunStyle {
     pub underline: Option<bool>,
     pub strike: Option<bool>,
     pub href: Option<Vec<u16>>,
+    /// The review threads about it, by number (`Out::threads`).
+    pub threads: Vec<usize>,
 }
 
 impl RunStyle {
@@ -68,6 +89,7 @@ impl RunStyle {
             && self.underline.unwrap_or(false) == other.underline.unwrap_or(false)
             && self.strike.unwrap_or(false) == other.strike.unwrap_or(false)
             && self.href.as_deref().unwrap_or(&[]) == other.href.as_deref().unwrap_or(&[])
+            && self.threads == other.threads
     }
 
     /// `{ ...self, ...over }`: what `over` sets wins.
@@ -78,6 +100,7 @@ impl RunStyle {
             underline: over.underline.or(self.underline),
             strike: over.strike.or(self.strike),
             href: over.href.clone().or_else(|| self.href.clone()),
+            threads: if over.threads.is_empty() { self.threads.clone() } else { over.threads.clone() },
         }
     }
 }
@@ -133,6 +156,21 @@ impl InlineBuilder {
         self.parts.push(Part { text: Vec::new(), style: RunStyle::default(), br: true });
     }
 
+    /// Marks the last word written as what a thread is about. False when there is none.
+    pub fn mark_last_word(&mut self, thread: usize) -> bool {
+        let space = |unit: &u16| js::trim_units(std::slice::from_ref(unit)).is_empty();
+        let Some(at) = self.parts.iter().rposition(|part| !part.br && !part.text.iter().all(space)) else { return false };
+        let part = &mut self.parts[at];
+        let end = part.text.iter().rposition(|unit| !space(unit)).map_or(0, |i| i + 1);
+        let start = part.text[..end].iter().rposition(space).map_or(0, |i| i + 1);
+        let after = Part { text: part.text.split_off(end), style: part.style.clone(), br: false };
+        let mut word = Part { text: part.text.split_off(start), style: part.style.clone(), br: false };
+        word.style.threads.push(thread);
+        self.parts.splice(at + 1..at + 1, [word, after]);
+        self.parts.retain(|part| part.br || !part.text.is_empty());
+        true
+    }
+
     /// Whether there is any visible text.
     pub fn empty(&self) -> bool {
         !self.parts.iter().any(|part| !js::trim_units(&part.text).is_empty())
@@ -166,7 +204,13 @@ impl InlineBuilder {
             for tag in &tags {
                 push(&mut out, &format!("<{tag}>"));
             }
+            for thread in &style.threads {
+                push(&mut out, &format!("<span class=\"cmt\" data-c=\"w{thread}\">"));
+            }
             js::escape_html_units(&part.text, &mut out);
+            for _ in &style.threads {
+                push(&mut out, "</span>");
+            }
             for tag in tags.iter().rev() {
                 push(&mut out, &format!("</{tag}>"));
             }
@@ -247,7 +291,7 @@ mod tests {
     #[test]
     fn every_look_nests_as_the_script_nests_it() {
         let mut b = InlineBuilder::default();
-        let all = RunStyle { bold: Some(true), italic: Some(true), underline: Some(true), strike: Some(true), href: Some(u(" https://x.y/?a=\"1\" ")) };
+        let all = RunStyle { bold: Some(true), italic: Some(true), underline: Some(true), strike: Some(true), threads: vec![], href: Some(u(" https://x.y/?a=\"1\" ")) };
         b.add(&u("t"), &all);
         assert_eq!(b.html().unwrap(), "<a href=\"https://x.y/?a=&quot;1&quot;\"><b><i><u><s>t</s></u></i></b></a>");
         let mut unsafe_link = InlineBuilder::default();

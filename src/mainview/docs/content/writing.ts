@@ -336,7 +336,7 @@ Tags can nest with a slash (\`#area/network\`). The [graph view](doc:graph/modes
 - **On a card:** Reply, Resolve ✓, and **…** (Edit, Delete, Copy link). Resolved threads fold into **Resolved (n)**; Reopen brings one back.
 - **Keys:** \`Ctrl Alt ↓\` / \`↑\` step through comments, \`F6\` moves between the page and the margin.
 - If the commented words are deleted, the thread stays, marked "text removed"; it re-attaches when the words come back.
-- Markdown export keeps comments as one \`<!-- comments … -->\` block per page (read back on import). To print them, turn on Settings › General › **Include comments when printing**. Comments are signed with **Your name** from Settings › General.`,
+- Markdown export keeps comments as one \`<!-- comments … -->\` block per page (read back on import). A Word file keeps them as Word comments, both ways. To print them, turn on Settings › General › **Include comments when printing**. Comments are signed with **Your name** from Settings › General.`,
       screenshot: { name: "comments", caption: "Comments on a requirements page: each thread sits beside its words in the right margin; a resolved one is folded away at the foot." },
     },
     {

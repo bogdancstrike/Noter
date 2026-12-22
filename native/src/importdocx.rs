@@ -6,7 +6,7 @@
 //! hyperlinks, content controls, tables with merged cells, and pictures
 //! out of word/media. Text is built in UTF-16, as the script builds it.
 
-use crate::importcommon::{heading_html, picture_block, picture_type, plural, Block, InlineBuilder, Out, RunStyle};
+use crate::importcommon::{heading_html, picture_block, picture_type, plural, Block, Comment, InlineBuilder, Out, RunStyle, Thread};
 use crate::js::{self, Fallible};
 use crate::xml::{self, child, children, Element};
 use crate::zip;
@@ -38,6 +38,135 @@ struct Context<'p> {
     /// Footnotes and endnotes by id ("f2", "e1"), as rich text; and those cited, in the order the text cites them.
     notes: HashMap<String, String>,
     cited: Vec<String>,
+    /// Review comments: the thread each one that starts one is (a reply's place is its thread's),
+    /// the ranges being read, and the threads that have their words.
+    thread_of: HashMap<String, usize>,
+    ranges: Vec<(String, usize)>,
+    anchored: Vec<bool>,
+}
+
+impl Context<'_> {
+    /// A comment's range starts or ends here.
+    fn comment_mark(&mut self, node: Element) {
+        let id = node.attr("id").unwrap_or("");
+        if node.name() == "commentRangeEnd" {
+            self.ranges.retain(|(open, _)| open != id);
+        } else if let Some(&thread) = self.thread_of.get(id) {
+            if !self.anchored[thread] && !self.ranges.iter().any(|(_, open)| *open == thread) {
+                self.ranges.push((id.to_string(), thread));
+            }
+        }
+    }
+
+    /// Text was read inside the open ranges.
+    fn comments_have_words(&mut self) {
+        for (_, thread) in &self.ranges {
+            self.anchored[*thread] = true;
+        }
+    }
+
+    /// A paragraph ends. A thread is about words of one paragraph in Noter: the first its range has any in.
+    fn end_of_paragraph(&mut self) {
+        let anchored = &self.anchored;
+        self.ranges.retain(|(_, thread)| !anchored[*thread]);
+    }
+}
+
+/// A comment's text: a line for each paragraph, its bold and italics as Noter writes them.
+fn comment_text(comment: Element) -> String {
+    fn runs(element: Element, out: &mut Vec<(String, &'static str)>) {
+        for node in element.children() {
+            if node.name() != "r" {
+                if !matches!(node.name(), "del" | "pPr") {
+                    runs(node, out);
+                }
+                continue;
+            }
+            let look = run_style_of(node.child("rPr"));
+            let mark = if look.bold == Some(true) { "**" } else if look.italic == Some(true) { "*" } else { "" };
+            let mut text = String::new();
+            for part in node.children() {
+                match part.name() {
+                    "t" => text.push_str(part.text()),
+                    "tab" => text.push(' '),
+                    "br" | "cr" => text.push('\n'),
+                    "noBreakHyphen" => text.push('-'),
+                    _ => {}
+                }
+            }
+            match out.last_mut() {
+                Some((last, same)) if *same == mark => last.push_str(&text),
+                _ => out.push((text, mark)),
+            }
+        }
+    }
+    let mut paragraphs = Vec::new();
+    descendants(comment, "p", &mut paragraphs);
+    let lines: Vec<String> = paragraphs
+        .into_iter()
+        .map(|p| {
+            let mut found = Vec::new();
+            runs(p, &mut found);
+            found
+                .iter()
+                .map(|(text, mark)| {
+                    let word = text.trim();
+                    // The marks hold only around words of one line without a mark of their own.
+                    if mark.is_empty() || word.is_empty() || word.contains(['*', '\n']) {
+                        return text.clone();
+                    }
+                    text.replacen(word, &format!("{mark}{word}{mark}"), 1)
+                })
+                .collect::<String>()
+        })
+        .collect();
+    lines.join("\n").trim().to_string()
+}
+
+/// word/comments.xml and commentsExtended.xml (who answers whom, what is done): the threads, and the
+/// thread each comment that starts one is.
+fn read_comments(root: Element, extended: Option<Element>) -> (Vec<Thread>, HashMap<String, usize>) {
+    // A comment is named there by its last paragraph.
+    let more: HashMap<&str, (&str, bool)> = children(extended, "commentEx").map(|entry| (entry.attr("paraId").unwrap_or(""), (entry.attr("paraIdParent").unwrap_or(""), matches!(entry.attr("done"), Some("1" | "true"))))).collect();
+    let mut threads: Vec<Thread> = Vec::new();
+    let mut thread_of: HashMap<String, usize> = HashMap::default();
+    let mut by_paragraph: HashMap<&str, usize> = HashMap::default();
+    let comments: Vec<(Element, &str)> = root
+        .children_named("comment")
+        .map(|comment| {
+            let mut paragraphs = Vec::new();
+            descendants(comment, "p", &mut paragraphs);
+            (comment, paragraphs.last().and_then(|p| p.attr("paraId")).unwrap_or(""))
+        })
+        .collect();
+    // Those that start a thread first: a reply may come before what it answers.
+    for answers in [false, true] {
+        for (comment, paragraph) in &comments {
+            let (parent, done) = more.get(paragraph).copied().unwrap_or(("", false));
+            let known = comments.iter().any(|(_, other)| !parent.is_empty() && *other == parent);
+            if known != answers {
+                continue;
+            }
+            let read = Comment {
+                author: js::trim(comment.attr("author").unwrap_or("")).to_string(),
+                at: comment.attr("date").filter(|date| date.len() >= 16 && date.as_bytes()[10] == b'T').unwrap_or("").to_string(),
+                text: comment_text(*comment),
+            };
+            let thread = match by_paragraph.get(parent).filter(|_| answers) {
+                Some(&thread) => thread,
+                None => {
+                    threads.push(Thread { comments: Vec::new(), resolved: done });
+                    thread_of.insert(comment.attr("id").unwrap_or("").to_string(), threads.len() - 1);
+                    threads.len() - 1
+                }
+            };
+            threads[thread].comments.push(read);
+            if !paragraph.is_empty() {
+                by_paragraph.insert(paragraph, thread);
+            }
+        }
+    }
+    (threads, thread_of)
 }
 
 fn key(value: f64) -> u64 {
@@ -84,6 +213,7 @@ fn run_style_of(r_pr: Option<Element>) -> RunStyle {
         underline: on(r_pr.child("u")),
         strike: on(r_pr.child("strike")).or_else(|| on(r_pr.child("dstrike"))),
         href: None,
+        threads: Vec::new(),
     }
 }
 
@@ -287,7 +417,8 @@ fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, ba
             "r" => {
                 let r_pr = node.child("rPr");
                 let named = resolve_style(ctx, child(r_pr, "rStyle").and_then(|s| s.attr("val")).unwrap_or("")).map(|s| s.run).unwrap_or_default();
-                let style = base.merged(&named).merged(&run_style_of(r_pr));
+                let mut style = base.merged(&named).merged(&run_style_of(r_pr));
+                style.threads = ctx.ranges.iter().map(|(_, thread)| *thread).collect();
                 for part in node.children() {
                     let name = part.name();
                     if name == "fldChar" {
@@ -298,8 +429,18 @@ fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, ba
                         }
                     } else if in_field {
                         continue;
+                    } else if name == "commentReference" {
+                        // A comment on no words of its own (a point, a picture) is about the word before it.
+                        if let Some(&thread) = ctx.thread_of.get(part.attr("id").unwrap_or("")) {
+                            if !ctx.anchored[thread] && text.mark_last_word(thread) {
+                                ctx.anchored[thread] = true;
+                            }
+                        }
                     } else if name == "t" {
                         text.add_str(part.text(), &style);
+                        if !js::trim(part.text()).is_empty() {
+                            ctx.comments_have_words();
+                        }
                     } else if name == "tab" || name == "ptab" {
                         text.add_str(" ", &style);
                     } else if name == "br" || name == "cr" {
@@ -343,6 +484,7 @@ fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, ba
                     None => read_inline(ctx, node, text, base, after),
                 }
             }
+            "commentRangeStart" | "commentRangeEnd" => ctx.comment_mark(node),
             "del" | "moveFrom" | "pPr" | "proofErr" | "bookmarkStart" | "bookmarkEnd" => {}
             "sdt" => read_inline(ctx, node.child("sdtContent").unwrap_or(node), text, base, after),
             // ins, smartTag, fldSimple, customXml, moveTo …: what they hold.
@@ -381,6 +523,7 @@ fn read_paragraph(ctx: &mut Context, p: Element) -> ParaRead {
     let mut after = Vec::new();
     let base = style.as_ref().map(|s| s.run.clone()).unwrap_or_default();
     read_inline(ctx, p, &mut text, &base, &mut after);
+    ctx.end_of_paragraph();
     let kind = match &style {
         Some(s) if s.heading != 0 => Kind::Heading(s.heading),
         _ if !num_id.is_empty() && num_id != "0" => {
@@ -407,6 +550,7 @@ fn cell_html(ctx: &mut Context, cell: Element, after: &mut Vec<Block>) -> Fallib
                     }
                 }
                 "tbl" | "tr" | "tc" | "sdt" | "sdtContent" => walk(ctx, node, after, lines)?,
+                "commentRangeStart" | "commentRangeEnd" => ctx.comment_mark(node),
                 _ => {}
             }
         }
@@ -499,6 +643,7 @@ fn read_body(ctx: &mut Context, body: Element) -> Fallible<Vec<Block>> {
                 }
                 "sdt" => walk(ctx, node.child("sdtContent").unwrap_or(node), out, open)?,
                 "customXml" | "ins" | "smartTag" => walk(ctx, node, out, open)?,
+                "commentRangeStart" | "commentRangeEnd" => ctx.comment_mark(node),
                 _ => {}
             }
         }
@@ -525,7 +670,17 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
     let numbering_doc = parse(numbering_xml.as_deref())?;
     let rels_doc = parse(rels_xml.as_deref())?;
     let (numbering, levels) = read_numbering(numbering_doc.as_ref().map(|d| d.root()));
+    let comments_xml = text("word/comments.xml");
+    let extended_xml = text("word/commentsExtended.xml");
+    // Comments that do not read leave the document as it is without them, and it is said.
+    let comments_doc = parse(comments_xml.as_deref()).unwrap_or(None);
+    let extended_doc = parse(extended_xml.as_deref()).unwrap_or(None);
+    let lost_comments = comments_xml.is_some() && comments_doc.is_none();
+    let (threads, thread_of) = comments_doc.as_ref().map(|d| read_comments(d.root(), extended_doc.as_ref().map(|e| e.root()))).unwrap_or_default();
     let mut ctx = Context {
+        thread_of,
+        ranges: Vec::new(),
+        anchored: vec![false; threads.len()],
         styles: read_styles(styles_doc.as_ref().map(|d| d.root())),
         numbering,
         levels,
@@ -566,7 +721,10 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
         blocks.push(Block::Divider);
         blocks.push(Block::List { style: "ordered", items: ctx.cited.drain(..).map(|note| (note, 0.0)).collect() });
     }
-    let mut out = Out { blocks, notes: Vec::new() };
+    let mut out = Out { blocks, notes: Vec::new(), threads };
+    if lost_comments {
+        out.notes.push("its review comments could not be read and are left out".into());
+    }
     if ctx.skipped_pictures > 0 {
         out.notes.push(format!("{} in a format Noter cannot show (EMF, WMF, TIFF) left out", plural(ctx.skipped_pictures, "picture")));
     }
@@ -617,6 +775,73 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    fn said(author: &str, at: &str, text: &str) -> Comment {
+        Comment { author: author.into(), at: at.into(), text: text.into() }
+    }
+
+    fn with_comments(body: &str, comments: &str, extended: &str) -> Out {
+        let comments = format!("<w:comments {W}>{comments}</w:comments>");
+        let extended = format!("<w15:commentsEx>{extended}</w15:commentsEx>");
+        read_docx(&docx(body, "", "", "", &[("word/comments.xml", comments.as_bytes()), ("word/commentsExtended.xml", extended.as_bytes())]), "c.docx").unwrap()
+    }
+
+    const ONE: &str = r#"<w:comment w:id="4" w:author="Ada Lovelace" w:date="2026-12-01T10:00:00Z" w:initials="AL"><w:p w14:paraId="0A"><w:r><w:annotationRef/></w:r><w:r><w:t xml:space="preserve">Why not </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>MySQL</w:t></w:r><w:r><w:t>?</w:t></w:r></w:p></w:comment>"#;
+    const REF: &str = r#"<w:r><w:commentReference w:id="4"/></w:r>"#;
+
+    #[test]
+    fn a_comment_is_on_the_words_it_is_about_whatever_they_look_like() {
+        let body = format!(r#"<w:p><w:r><w:t xml:space="preserve">Use </w:t></w:r><w:commentRangeStart w:id="4"/><w:r><w:rPr><w:b/></w:rPr><w:t>Postgres</w:t></w:r><w:r><w:t xml:space="preserve"> for all</w:t></w:r><w:commentRangeEnd w:id="4"/>{REF}<w:r><w:t xml:space="preserve"> of it</w:t></w:r></w:p>"#);
+        let out = with_comments(&body, ONE, "");
+        assert_eq!(out.blocks, vec![p(r#"Use <b><span class="cmt" data-c="w0">Postgres</span></b><span class="cmt" data-c="w0"> for all</span> of it"#)]);
+        assert_eq!(out.threads, vec![Thread { comments: vec![said("Ada Lovelace", "2026-12-01T10:00:00Z", "Why not **MySQL**?")], resolved: false }]);
+    }
+
+    #[test]
+    fn replies_join_their_thread_and_done_is_resolved() {
+        let comments = format!(r#"<w:comment w:id="5" w:author="Bo" w:date="2026-12-01T11:00:00Z"><w:p w14:paraId="0B1"><w:r><w:t>Licensing.</w:t></w:r></w:p><w:p w14:paraId="0B"><w:r><w:t>And habit.</w:t></w:r></w:p></w:comment>{ONE}<w:comment w:id="6" w:author="Cy"><w:p w14:paraId="0C"><w:r><w:t>Agreed</w:t></w:r></w:p></w:comment>"#);
+        let extended = r#"<w15:commentEx w15:paraId="0A" w15:done="1"/><w15:commentEx w15:paraId="0B" w15:paraIdParent="0A" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0A" w15:done="1"/>"#;
+        let ranges = |edge: &str| ["4", "5", "6"].map(|id| format!(r#"<w:commentRange{edge} w:id="{id}"/>"#)).join("");
+        let body = format!(r#"<w:p>{}<w:r><w:t>Postgres</w:t></w:r>{}{REF}</w:p>"#, ranges("Start"), ranges("End"));
+        let out = with_comments(&body, &comments, extended);
+        assert_eq!(out.blocks, vec![p(r#"<span class="cmt" data-c="w0">Postgres</span>"#)]);
+        assert_eq!(out.threads, vec![Thread { comments: vec![said("Ada Lovelace", "2026-12-01T10:00:00Z", "Why not **MySQL**?"), said("Bo", "2026-12-01T11:00:00Z", "Licensing.\nAnd habit."), said("Cy", "", "Agreed")], resolved: true }]);
+    }
+
+    #[test]
+    fn a_comment_over_paragraphs_is_on_the_first_with_words() {
+        let body = format!(r#"<w:commentRangeStart w:id="4"/><w:p/><w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r><w:commentRangeEnd w:id="4"/>{REF}</w:p>"#);
+        assert_eq!(with_comments(&body, ONE, "").blocks, vec![p(r#"<span class="cmt" data-c="w0">one</span>"#), p("two")]);
+    }
+
+    #[test]
+    fn a_comment_on_a_point_is_on_the_word_before_it_and_one_on_no_text_stays() {
+        let body = format!(r#"<w:p><w:r><w:t xml:space="preserve">Pick one now. </w:t></w:r>{REF}<w:r><w:t>Then go</w:t></w:r></w:p>"#);
+        assert_eq!(with_comments(&body, ONE, "").blocks, vec![p(r#"Pick one <span class="cmt" data-c="w0">now.</span> Then go"#)]);
+        let out = with_comments(&format!("<w:p>{REF}</w:p>"), ONE, "");
+        assert!(out.blocks.is_empty());
+        assert_eq!(out.threads.len(), 1);
+    }
+
+    #[test]
+    fn comments_in_a_cell_a_list_item_and_over_each_other() {
+        let two = format!(r#"{ONE}<w:comment w:id="7" w:author="Bo"><w:p><w:r><w:t>And?</w:t></w:r></w:p></w:comment>"#);
+        let body = format!(r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:commentRangeStart w:id="4"/><w:r><w:t>b </w:t></w:r><w:commentRangeStart w:id="7"/><w:r><w:t>c</w:t></w:r><w:commentRangeEnd w:id="4"/><w:commentRangeEnd w:id="7"/></w:p></w:tc></w:tr></w:tbl>"#);
+        assert_eq!(
+            with_comments(&body, &two, "").blocks,
+            vec![Block::Table { rows: vec![vec!["a".into(), r#"<span class="cmt" data-c="w0">b </span><span class="cmt" data-c="w0"><span class="cmt" data-c="w1">c</span></span>"#.into()]] }]
+        );
+        let item = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="5"/></w:numPr></w:pPr><w:commentRangeStart w:id="4"/><w:r><w:t>one</w:t></w:r><w:commentRangeEnd w:id="4"/></w:p>"#;
+        assert_eq!(with_comments(item, ONE, "").blocks, vec![Block::List { style: "bullet", items: vec![(r#"<span class="cmt" data-c="w0">one</span>"#.into(), 0.0)] }]);
+    }
+
+    #[test]
+    fn damaged_comments_leave_the_document_and_say_so() {
+        let body = format!(r#"<w:p><w:commentRangeStart w:id="4"/><w:r><w:t>words</w:t></w:r><w:commentRangeEnd w:id="4"/>{REF}</w:p>"#);
+        let out = read_docx(&docx(&body, "", "", "", &[("word/comments.xml", b"<w:comments><w:comment w:id=")]), "c.docx").unwrap();
+        assert_eq!(out.blocks, vec![p("words")]);
+        assert_eq!(out.notes, vec!["its review comments could not be read and are left out"]);
     }
 
     #[test]

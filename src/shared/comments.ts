@@ -647,7 +647,7 @@ export function threadsMarkdown(page: DocPage): string {
   if (!threads.length) return "";
   const lines = ["<!-- comments"];
   threads.forEach((thread, index) => {
-    const state = thread.resolved ? ` (resolved by ${thread.resolved.by})` : thread.orphaned ? " (text removed)" : "";
+    const state = thread.resolved ? (thread.resolved.by ? ` (resolved by ${thread.resolved.by})` : " (resolved)") : thread.orphaned ? " (text removed)" : "";
     lines.push(commentSafe(`${index + 1}. "${thread.anchor.quote.replace(/\s+/g, " ").trim()}"${state}`));
     for (const comment of thread.comments) {
       lines.push(commentSafe(`   - ${comment.author}, ${stamp(comment.at)}: ${comment.text.replace(/\r?\n/g, " ")}`));
@@ -669,13 +669,13 @@ export const THREADS_MARKDOWN = /(?:^|\n)<!-- comments\n([\s\S]*?)\n-->[ \t]*(?=
 export function parseThreadsMarkdown(body: string, makeId: (prefix: string) => string): CommentThread[] {
   const threads: CommentThread[] = [];
   for (const line of body.split("\n")) {
-    const head = /^\d+\. "(.*)"(?: \((?:resolved by (.*)|text removed)\))?\s*$/.exec(line);
+    const head = /^\d+\. "(.*)"(?: \((?:resolved by (.*)|(resolved)|text removed)\))?\s*$/.exec(line);
     if (head) {
       threads.push({
         id: makeId("cm"),
         anchor: { blockId: "", field: 0, start: 0, end: 0, quote: head[1]! },
         comments: [],
-        ...(head[2] !== undefined ? { resolved: { by: head[2], at: "" } } : {}),
+        ...(head[2] !== undefined || head[3] ? { resolved: { by: head[2] ?? "", at: "" } } : {}),
       });
       continue;
     }
@@ -698,7 +698,7 @@ export function reviewMarkdown(doc: NoterDoc, pages: DocPage[] = doc.pages): str
     if (!threads.length) continue;
     parts.push(`## ${page.title || "Untitled page"}`);
     threads.forEach((thread, index) => {
-      const state = thread.resolved ? ` *(resolved by ${thread.resolved.by}, ${stamp(thread.resolved.at)})*` : thread.orphaned ? " *(text removed)*" : "";
+      const state = thread.resolved ? (thread.resolved.by ? ` *(resolved by ${thread.resolved.by}, ${stamp(thread.resolved.at)})*` : " *(resolved)*") : thread.orphaned ? " *(text removed)*" : "";
       const lines = [`${index + 1}. > ${thread.anchor.quote.replace(/\s+/g, " ").trim()}${state}`, ""];
       for (const comment of thread.comments) {
         lines.push(`   - **${comment.author}** (${stamp(comment.at)}): ${comment.text.replace(/\r?\n/g, "\n     ")}`);

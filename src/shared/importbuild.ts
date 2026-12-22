@@ -6,12 +6,14 @@
  * answers, and `buildDoc` makes the note with the document factories
  * the view uses everywhere, so ids are made the same way (shared/requests.ts).
  */
+import { syncAnchors } from "./comments";
+import { newId } from "./diagram";
 import { defaultPrint, divider, heading, image, list, listItem, newPage, paragraph, quote, table, tableRow } from "./document";
 import { docFromHtml } from "./import";
 import { missingReader, recipeBuilder } from "./docformats";
 import { escapeHtml } from "./richtext";
 import { base64Bytes, readViewFile } from "./filereaders";
-import { DOC_VERSION, type Block, type ListStyle, type NoterDoc } from "./types";
+import { DOC_VERSION, type Block, type CommentThread, type ListStyle, type NoterDoc } from "./types";
 import { readBundle, type VaultBundle } from "./vaultread";
 
 /** "Report.final.docx" → "Report.final". */
@@ -21,14 +23,14 @@ export function stemOf(name: string): string {
 }
 
 /** A new note of one page, titled after the file, holding `blocks`. */
-export function noteOf(name: string, blocks: Block[]): NoterDoc {
+export function noteOf(name: string, blocks: Block[], threads: CommentThread[] = []): NoterDoc {
   const title = stemOf(name);
-  return {
-    version: DOC_VERSION,
-    title,
-    print: defaultPrint(),
-    pages: [newPage(title, blocks.length ? blocks : [paragraph()])],
-  };
+  const page = newPage(title, blocks.length ? blocks : [paragraph()]);
+  if (threads.length) {
+    page.threads = threads;
+    syncAnchors(page, { rewrap: true });
+  }
+  return { version: DOC_VERSION, title, print: defaultPrint(), pages: [page] };
 }
 
 /** Plain text as a note, a paragraph per line. */
@@ -59,8 +61,22 @@ export type NativeBlock =
  * A native reader's answer made into the editor's blocks; `picture(i)` is
  * the i-th picture's bytes in base64 (pictures travel beside the JSON).
  */
-export function nativeBlocks(json: string, picture: (index: number) => string): { blocks: Block[]; notes: string[] } {
-  const out = JSON.parse(json) as { blocks: NativeBlock[]; notes: string[] };
+export function nativeBlocks(json: string, picture: (index: number) => string): { blocks: Block[]; notes: string[]; threads: CommentThread[] } {
+  // Review threads get ids of their own: two files read into one note keep theirs apart.
+  // (A quote in the text itself is `&quot;`, so only the reader's own spans match.)
+  const ids: string[] = [];
+  const own = json.replace(/data-c=\\"w(\d+)\\"/g, (_, n: string) => `data-c=\\"${(ids[Number(n)] ??= newId("t"))}\\"`);
+  const out = JSON.parse(own) as { blocks: NativeBlock[]; notes: string[]; threads?: { comments: { author: string; at: string; text: string }[]; resolved: boolean }[] };
+  const threads = (out.threads ?? []).map(
+    ({ comments, resolved }, n): CommentThread => ({
+      id: ids[n] ?? newId("t"),
+      // Where it is comes from its span (`syncAnchors`).
+      anchor: { blockId: "", field: 0, start: 0, end: 0, quote: "" },
+      comments: comments.map((comment) => ({ id: newId("c"), ...comment, author: comment.author || "Someone" })),
+      // Word does not say who resolved it, nor when.
+      ...(resolved ? { resolved: { by: "", at: "" } } : {}),
+    }),
+  );
   const blocks: Block[] = [];
   let pictures = 0;
   for (const spec of out.blocks) {
@@ -94,7 +110,7 @@ export function nativeBlocks(json: string, picture: (index: number) => string): 
         break;
     }
   }
-  return { blocks, notes: out.notes };
+  return { blocks, notes: out.notes, threads };
 }
 
 /** What a reader in the Rust back end found, for the view to make the note of. */
@@ -125,8 +141,10 @@ export type DocRecipe = (
 /** The note a recipe makes. Throws (with a message to show) when the file does not make a note. */
 export function buildDoc(recipe: DocRecipe): NoterDoc {
   switch (recipe.kind) {
-    case "blocks":
-      return noteOf(recipe.name, nativeBlocks(recipe.json, (i) => recipe.pictures?.[i] ?? "").blocks);
+    case "blocks": {
+      const { blocks, threads } = nativeBlocks(recipe.json, (i) => recipe.pictures?.[i] ?? "");
+      return noteOf(recipe.name, blocks, threads);
+    }
     case "text":
       return textNote(recipe.text, recipe.name);
     case "file":

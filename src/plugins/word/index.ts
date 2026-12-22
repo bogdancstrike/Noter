@@ -1,11 +1,11 @@
 /**
  * Word: .docx files as a file type (docs/PLUGINS.md, File types). A .docx
  * opens as a note (the back end's reader: headings, lists, tables,
- * pictures, links, footnotes), keeps the file as its own and is saved
+ * pictures, links, footnotes, review comments), keeps the file as its own and is saved
  * back to it as a .docx; any note, page or selection is exported as one,
  * plain or with an export preset (heading font and colour, running heads
  * and footers). Old Word (.doc) and RTF files open as notes. The writer
- * is shared/docx.ts; review comments go in as Word comments.
+ * is shared/docx.ts; review comments go both ways as Word comments.
  */
 import { definePlugin, type FileWriteContext, type PluginAPI } from "../../mainview/plugins/api";
 import type { NoterDoc } from "../../shared/types";
@@ -49,7 +49,7 @@ export default definePlugin({
       open: "native",
       saveBack: true,
       saveBackNote:
-        "Headings, lists, tables, pictures, links, code, callouts and review comments are kept. What only Word has (its styles and fonts, tracked changes, text boxes, fields) is not: keep a copy, or save as a Noter note.",
+        "Headings, lists, tables, pictures, links, code, callouts and review comments (with their replies, and which are resolved) are kept. What only Word has (its styles and fonts, tracked changes, text boxes, fields) is not: keep a copy, or save as a Noter note.",
       write: writeDocx,
     });
     api.registerFileType({

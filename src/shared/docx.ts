@@ -305,6 +305,17 @@ function textRun(text: string, style: RunStyle = {}): string {
   return `<w:r>${runProps(style)}${body}</w:r>`;
 }
 
+/** A line of a comment as runs: its **bold** and *italic* as Word's, everything else as it was typed. */
+function commentRuns(line: string): string {
+  let out = "";
+  let at = 0;
+  for (const match of line.matchAll(/\*\*([^*]+)\*\*|(?<!\*)\*([^*]+)\*(?!\*)/g)) {
+    out += textRun(line.slice(at, match.index)) + (match[1] ? textRun(match[1], { bold: true }) : textRun(match[2]!, { italic: true }));
+    at = match.index + match[0].length;
+  }
+  return out + textRun(line.slice(at));
+}
+
 /* ------------------------------------------------------------------ *
  * Paragraph properties, written in the order the schema insists on
  * ------------------------------------------------------------------ */
@@ -432,6 +443,7 @@ class DocxWriter {
   /** Review threads by id (shared/comments.ts), and those whose span was written: they become Word comments. */
   private readonly threads = new Map<string, CommentThread>();
   private readonly commentIds = new Map<string, number>();
+  private commentCount = 0;
 
   constructor(private readonly doc: NoterDoc, options: DocxOptions) {
     this.print = doc.print;
@@ -452,7 +464,7 @@ class DocxWriter {
     this.relCount += 1;
     const id = `rIdX${this.relCount}`;
     this.rels.push(
-      `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" ` +
+      `<Relationship Id="${id}" Type="${type.includes(":") ? type : `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}`}" ` +
         `Target="${xml(target)}"${external ? ` TargetMode="External"` : ""}/>`,
     );
     return id;
@@ -487,7 +499,10 @@ class DocxWriter {
   private segments(html: string, base: RunStyle, size: number): Segment[] {
     const source = sanitizeHtml(html);
     const segments: Segment[] = [];
-    const stack: { name: string; style: RunStyle; line: "para" | "indent" | null; comment?: number }[] = [];
+    const stack: { name: string; style: RunStyle; line: "para" | "indent" | null; thread?: string }[] = [];
+    // A thread's span may be in pieces (its words are partly bold): its range goes from the first to the last.
+    const pieces = new Map<string, number>();
+    for (const [, id] of source.matchAll(/<span class="cmt" data-c="([^"]*)"/g)) if (this.threads.has(id!) && !this.commentIds.has(id!)) pieces.set(id!, (pieces.get(id!) ?? 0) + 1);
     let current: Segment = { indent: false, runs: [] };
 
     const style = () => stack[stack.length - 1]?.style ?? base;
@@ -513,8 +528,12 @@ class DocxWriter {
         const at = stack.map((entry) => entry.name).lastIndexOf(name);
         if (at === -1) continue;
         // A review comment's span ends: its range closes and its mark goes after it.
-        for (const entry of stack.slice(at).reverse())
-          if (entry.comment !== undefined) current.runs.push(`<w:commentRangeEnd w:id="${entry.comment}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${entry.comment}"/></w:r>`);
+        for (const entry of stack.slice(at).reverse()) {
+          if (entry.thread === undefined) continue;
+          const left = pieces.get(entry.thread)! - 1;
+          pieces.set(entry.thread, left);
+          if (!left) current.runs.push(this.commentMarks(entry.thread, true));
+        }
         const ended = stack.slice(at).some((entry) => entry.line);
         stack.length = at;
         if (ended) flush();
@@ -586,16 +605,12 @@ class DocxWriter {
           break;
       }
       // A review comment's anchor (`<span class="cmt" data-c>`): a Word comment over the same words.
-      let comment: number | undefined;
-      if (name === "span" && classes.includes("cmt")) {
-        const thread = this.threads.get(/data-c="([^"]*)"/.exec(match[3] ?? "")?.[1] ?? "");
-        if (thread && !this.commentIds.has(thread.id)) {
-          comment = this.commentIds.size;
-          this.commentIds.set(thread.id, comment);
-          current.runs.push(`<w:commentRangeStart w:id="${comment}"/>`);
-        }
+      const thread = name === "span" && classes.includes("cmt") ? (/data-c="([^"]*)"/.exec(match[3] ?? "")?.[1] ?? "") : "";
+      if (pieces.has(thread) && !this.commentIds.has(thread)) {
+        const { first, count } = this.numberComments(thread);
+        for (let i = 0; i < count; i += 1) current.runs.push(`<w:commentRangeStart w:id="${first + i}"/>`);
       }
-      stack.push({ name, style: next, line, ...(comment !== undefined ? { comment } : {}) });
+      stack.push({ name, style: next, line, ...(pieces.has(thread) ? { thread } : {}) });
       if (line) current.indent = indented();
     }
     flush();
@@ -1078,23 +1093,66 @@ class DocxWriter {
 
   /* ------------------------------- comments ----------------------------- */
 
-  /** word/comments.xml: each thread whose words were written, its replies as further paragraphs. */
-  private commentsPart(): string | null {
+  /** Gives a thread's comments their numbers: its first one's, and one after the other for its replies. */
+  private numberComments(threadId: string): { first: number; count: number } {
+    const count = this.threads.get(threadId)!.comments.length;
+    const first = this.commentIds.get(threadId) ?? this.commentCount;
+    if (!this.commentIds.has(threadId)) {
+      this.commentIds.set(threadId, first);
+      this.commentCount += count;
+    }
+    return { first, count };
+  }
+
+  /** The marks of a thread's comments, a reply's beside the one it answers (as Word has them); their ranges end first when they have one. */
+  private commentMarks(threadId: string, ranged: boolean): string {
+    const { first, count } = this.numberComments(threadId);
+    return Array.from({ length: count }, (_, i) => (ranged ? `<w:commentRangeEnd w:id="${first + i}"/>` : "") + `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${first + i}"/></w:r>`).join("");
+  }
+
+  /**
+   * A page's threads whose words are gone (the margin shows them at its
+   * top): on the page's first paragraph, so the file keeps them.
+   */
+  private lostComments(page: DocPage, written: string[]): void {
+    const marks = (page.threads ?? []).filter((thread) => thread.orphaned && this.threads.has(thread.id) && !this.commentIds.has(thread.id)).map((thread) => this.commentMarks(thread.id, false));
+    if (!marks.length) return;
+    const at = written.findIndex((xml) => xml.includes("</w:p>"));
+    if (at === -1) written.push(`<w:p>${marks.join("")}</w:p>`);
+    else written[at] = written[at]!.replace("</w:p>", () => `${marks.join("")}</w:p>`);
+  }
+
+  /**
+   * word/comments.xml: every comment and reply of the threads written, and
+   * commentsExtended.xml: which answers which, and which are done. A
+   * comment is named there by its last paragraph's id.
+   */
+  private commentsParts(): { comments: string; extended: string } | null {
     if (!this.commentIds.size) return null;
-    const entries = [...this.commentIds].map(([threadId, id]) => {
+    const paragraphId = (n: number) => (0x10000000 + n).toString(16).toUpperCase();
+    const entries: string[] = [];
+    const extended: string[] = [];
+    for (const [threadId, first] of this.commentIds) {
       const thread = this.threads.get(threadId)!;
-      const first = thread.comments[0]!;
-      const initials = first.author.split(/\s+/).filter(Boolean).map((word) => word[0]!.toUpperCase()).join("").slice(0, 3) || "N";
-      const paragraphs = thread.comments.map((comment, index) => {
-        const who = index ? textRun(`${comment.author}: `, { bold: true }) : "";
-        const mark = index ? "" : `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:annotationRef/></w:r>`;
-        return `<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>${mark}${who}${textRun(comment.text.replace(/[*`]/g, ""), {})}</w:p>`;
+      thread.comments.forEach((comment, index) => {
+        const initials = comment.author.split(/\s+/).filter(Boolean).map((word) => word[0]!.toUpperCase()).join("").slice(0, 3) || "N";
+        const lines = comment.text.split(/\r?\n/);
+        const paragraphs = lines.map((line, at) => {
+          const mark = at ? "" : `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:annotationRef/></w:r>`;
+          const named = at === lines.length - 1 ? ` w14:paraId="${paragraphId(first + index)}"` : "";
+          return `<w:p${named}><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>${mark}${commentRuns(line)}</w:p>`;
+        });
+        const date = /^\d{4}-\d{2}-\d{2}T/.test(comment.at) ? ` w:date="${xml(comment.at.replace(/\.\d+Z$/, "Z"))}"` : "";
+        entries.push(`<w:comment w:id="${first + index}" w:author="${xml(comment.author || "Noter")}" w:initials="${xml(initials)}"${date}>${paragraphs.join("")}</w:comment>`);
+        extended.push(`<w15:commentEx w15:paraId="${paragraphId(first + index)}"${index ? ` w15:paraIdParent="${paragraphId(first)}"` : ""} w15:done="${thread.resolved ? 1 : 0}"/>`);
       });
-      if (thread.resolved) paragraphs.push(`<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>${textRun(`Resolved by ${thread.resolved.by}`, { italic: true })}</w:p>`);
-      const date = /^\d{4}-\d{2}-\d{2}T/.test(first.at) ? ` w:date="${xml(first.at.replace(/\.\d+Z$/, "Z"))}"` : "";
-      return `<w:comment w:id="${id}" w:author="${xml(first.author || "Noter")}" w:initials="${xml(initials)}"${date}>${paragraphs.join("")}</w:comment>`;
-    });
-    return part("w:comments", entries.join(""));
+    }
+    const compatible = (prefix: string, year: string, name: string) =>
+      `xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:${prefix}="http://schemas.microsoft.com/office/word/${year}/${name}" mc:Ignorable="${prefix}"`;
+    return {
+      comments: part("w:comments", entries.join("")).replace("<w:comments ", () => `<w:comments ${compatible("w14", "2010", "wordml")} `),
+      extended: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:commentsEx ${compatible("w15", "2012", "wordml")}>${extended.join("")}</w15:commentsEx>`,
+    };
   }
 
   /* ------------------------------- blocks ----------------------------- */
@@ -1335,7 +1393,9 @@ class DocxWriter {
       const section = this.section(page);
       this.pendingBookmarks.push(page.id);
       if (page.showTitle && page.title) body.push(this.p(textRun(page.title), { style: "Heading1" }));
-      for (const block of page.blocks) body.push(this.block(block, section));
+      const written = page.blocks.map((block) => this.block(block, section));
+      this.lostComments(page, written);
+      body.push(...written);
       if (this.pendingBookmarks.length) body.push(this.p(""));
       if (index < pages.length - 1) {
         body.push(
@@ -1349,12 +1409,15 @@ class DocxWriter {
     const document = part("w:document", `<w:body>${body.join("")}</w:body>`);
     const styles = this.styles();
     const numbering = this.numbering();
-    const comments = this.commentsPart();
+    const comments = this.commentsParts();
 
     this.rel("styles", "styles.xml");
     this.rel("numbering", "numbering.xml");
     this.rel("settings", "settings.xml");
-    if (comments) this.rel("comments", "comments.xml");
+    if (comments) {
+      this.rel("comments", "comments.xml");
+      this.rel("http://schemas.microsoft.com/office/2011/relationships/commentsExtended", "commentsExtended.xml");
+    }
 
     const mediaTypes = new Set(this.media.map((entry) => entry.name.split(".").pop()!));
     const contentTypes =
@@ -1372,7 +1435,7 @@ class DocxWriter {
       `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
       `<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>` +
       `<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>` +
-      (comments ? `<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>` : "") +
+      (comments ? `<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/>` : "") +
       headerFiles
         .map(
           (file) =>
@@ -1427,7 +1490,7 @@ class DocxWriter {
       { name: "word/styles.xml", data: styles },
       { name: "word/numbering.xml", data: numbering },
       { name: "word/settings.xml", data: settings },
-      ...(comments ? [{ name: "word/comments.xml", data: comments }] : []),
+      ...(comments ? [{ name: "word/comments.xml", data: comments.comments }, { name: "word/commentsExtended.xml", data: comments.extended }] : []),
       ...headerFiles,
       ...this.media,
     ];

@@ -237,14 +237,14 @@ fn import_pdf(b: &Backend, bytes: &[u8], name: &str) -> Result<Value, String> {
         let layout = tools::with_scratch(bytes, name, |path| tools::run(b, &[pdftotext.clone(), "-bbox-layout".into(), "-enc".into(), "UTF-8".into(), path.into(), "-".into()], tools::RunOptions { timeout: Some(tools::PDFTOTEXT_TIMEOUT), stdout: true, ..Default::default() }))?;
         if layout.code == 0 {
             if let Some(blocks) = crate::importpdf::layout_blocks(&layout.stdout_text()) {
-                return Ok(blocks_recipe(name, crate::importcommon::Out { blocks, notes: Vec::new() }));
+                return Ok(blocks_recipe(name, crate::importcommon::Out { blocks, notes: Vec::new(), threads: Vec::new() }));
             }
         }
         let result = tools::with_scratch(bytes, name, |path| tools::run(b, &[pdftotext.clone(), "-enc".into(), "UTF-8".into(), path.into(), "-".into()], tools::RunOptions { timeout: Some(tools::PDFTOTEXT_TIMEOUT), stdout: true, ..Default::default() }))?;
         let text = result.stdout_text();
         if result.code == 0 && !crate::js::trim(&text).is_empty() {
             let blocks = crate::importpdf::pdf_text_blocks(&split_pdftotext(&text));
-            return Ok(blocks_recipe(name, crate::importcommon::Out { blocks, notes: Vec::new() }));
+            return Ok(blocks_recipe(name, crate::importcommon::Out { blocks, notes: Vec::new(), threads: Vec::new() }));
         }
     }
     let out = crate::importpdf::read_pdf(bytes, name).map_err(|e| declined(e, name))?;

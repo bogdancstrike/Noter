@@ -91,7 +91,7 @@ Other things worth knowing:
 
 | File | What you get |
 | --- | --- |
-| Word \`.docx\` | Headings (Title and Heading 1–3; deeper ones become level 3), paragraphs with bold, italic, underline, strike-through and links, bulleted and numbered lists with their levels, tables, pictures, and footnotes and endnotes (numbered in the text, listed at the end) |
+| Word \`.docx\` | Headings (Title and Heading 1–3; deeper ones become level 3), paragraphs with bold, italic, underline, strike-through and links, bulleted and numbered lists with their levels, tables, pictures, footnotes and endnotes (numbered in the text, listed at the end), and review comments with their replies, in the margin beside their words |
 | Old Word \`.doc\` | The same, when LibreOffice is installed (it converts the file first); with only \`catdoc\`, the text as paragraphs |
 | \`.rtf\` | Paragraphs, bold, italic, underline, links, headings, lists, simple tables, and PNG or JPEG pictures |
 | \`.pdf\` | Headings where the type is larger than the body's (levels by size), paragraphs joined across lines and page breaks, running heads and page numbers left out; lines starting with a bullet or a number become lists |

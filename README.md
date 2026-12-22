@@ -795,7 +795,7 @@ priority and hides hints in narrow windows.
   | `text-tools` | Sort, unique, reverse, trim; UPPER / lower / Title / camelCase / snake_case / kebab-case, slugify |
   | `insert` | Date, time, ISO and Unix timestamps, UUID, lorem ipsum |
   | `csv` | **.csv/.tsv file type**: open as a table (delimiter, quotes, BOM, header detected), save back; copy or save a table or base as CSV/TSV/Markdown; CSV to table; SQL `INSERT` |
-  | `word` | **.docx file type**: open (with footnotes), save back as .docx, export a page, the note or the selection (comments as Word comments, callouts, preset header and footer); opens .doc/.rtf |
+  | `word` | **.docx file type**: open (with footnotes and review comments), save back as .docx, export a page, the note or the selection (comments, replies and which are resolved as Word's own, callouts, preset header and footer); opens .doc/.rtf |
   | `pdf` | **.pdf file type**: open (headings by type size, paragraphs over page breaks, running heads dropped), export page/note/selection/each page; page size, orientation, margins |
   | `json-tools` | Format, minify, sort keys, validate; array of objects to table |
   | `encode` | Base64, URL and HTML encode/decode; SHA-1, SHA-256, SHA-512 |

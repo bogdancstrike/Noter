@@ -1279,7 +1279,7 @@ pub fn read_pdf(bytes: &[u8], name: &str) -> Fallible<Out> {
             "No text could be read from {name}. It may be scanned pictures, or use fonts this reader does not know; installing pdftotext (poppler-utils) helps."
         ));
     }
-    Ok(Out { blocks: pdf_text_blocks(&pages), notes: Vec::new() })
+    Ok(Out { blocks: pdf_text_blocks(&pages), notes: Vec::new(), threads: Vec::new() })
 }
 
 #[cfg(test)]

@@ -684,7 +684,7 @@ pub fn read_rtf(source: &[u8], name: &str) -> Fallible<Out> {
         r.end_para()?;
     }
     r.flush_table()?;
-    let mut out = Out { blocks: r.out, notes: Vec::new() };
+    let mut out = Out { blocks: r.out, notes: Vec::new(), threads: Vec::new() };
     if r.skipped_pictures > 0 {
         out.notes.push(format!("{} in a format Noter cannot show left out", plural(r.skipped_pictures, "picture")));
     }

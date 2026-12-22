@@ -203,7 +203,7 @@ function card(thread: CommentThread): HTMLElement {
     "aria-label": first ? `Comment by ${first.author} on “${quote}”` : `New comment on “${quote}”`,
   });
   if (thread.orphaned) {
-    el.append(h("div.cmt-card__orphan", { text: `The text this was on is gone: “${clip(quote, 60)}”` }));
+    el.append(h("div.cmt-card__orphan", { text: quote ? `The text this was on is gone: “${clip(quote, 60)}”` : "Not about any text on this page" }));
   } else if (thread.resolved) {
     el.append(h("div.cmt-card__quote", { text: `“${clip(quote, 80)}”` }));
   }
@@ -256,7 +256,7 @@ function card(thread: CommentThread): HTMLElement {
           "footer.cmt-card__foot",
           {},
           thread.resolved
-            ? h("span.cmt-card__by", { text: `Resolved by ${thread.resolved.by}` })
+            ? h("span.cmt-card__by", { text: thread.resolved.by ? `Resolved by ${thread.resolved.by}` : "Resolved" })
             : h("button.cmt-card__btn", { text: "Reply", onClick: () => startReplying(thread.id) }),
           thread.resolved
             ? h("button.cmt-card__btn", { text: "Reopen", onClick: () => reopen(thread.id) })
