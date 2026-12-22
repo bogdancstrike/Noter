@@ -283,6 +283,23 @@ function touch(): void {
   for (const listener of changeListeners) listener(note);
 }
 
+/**
+ * An open note's file moved to `path`, or (null) went to the Trash: then
+ * the note has no file and is unsaved until it is saved again. A draft of
+ * it is written anew, naming the new place.
+ */
+export function noteFileMoved(note: Session, path: string | null): void {
+  note.path = path;
+  if (path === null) {
+    note.dirty = true;
+    // Still what Discard changes goes back to, but equal to no document: undoing every change does not make it saved.
+    note.original = `${note.original} `;
+  }
+  note.revision += 1;
+  onChange(note);
+  void refreshTitle();
+}
+
 const changeListeners: ((note: Session) => void)[] = [];
 
 /**

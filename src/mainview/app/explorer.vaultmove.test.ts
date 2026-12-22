@@ -23,7 +23,8 @@ import {
   waitRow,
   forgetLastClick,
 } from "../../../test/helpers/explorer";
-import { movePathsInto, refreshVault, trashPaths } from "../vaultview";
+import { trashFiles } from "../vaultfiles";
+import { movePathsInto, refreshVault } from "../vaultview";
 import { allNotes, state } from "../state";
 import { clearSelection, selection } from "../selection";
 
@@ -249,9 +250,9 @@ describe("picking several", () => {
     expect(backend.callsTo("vaultTrash").map((c) => c.path).sort()).toEqual([p("B"), p("four.md")].sort());
   });
 
-  test("trashPaths: a folder takes what is inside along; a failure says why", async () => {
+  test("trashFiles: a folder takes what is inside along; a failure says why", async () => {
     backend.on("vaultTrash", ({ path }) => (path.endsWith("A") ? { ok: false, message: "A is busy" } : { ok: true, message: "" }));
-    await trashPaths([p("A"), p("A/two.md"), p("three.md")]);
+    await trashFiles([p("A"), p("A/two.md"), p("three.md")]);
     expect(backend.callsTo("vaultTrash").map((c) => c.path)).toEqual([p("A"), p("three.md")]);
     expect(toasts()).toContain("Moved 1 item to the Trash");
     expect(toasts()).toContain("A is busy");
