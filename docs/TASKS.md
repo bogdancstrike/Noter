@@ -323,7 +323,7 @@ Updated after every task.
 | 171 | "turn 1 2 3 4 5 […] into specs and implement and test them after implementation. git commit and push after each one." (user, 2026-12-22): five features from the feature report, each with its spec as a GitHub issue | IN PROGRESS | Rows 171.1 to 171.5 |
 | 171.1 | An open note notices when its file changes on disk; a save never writes over another program's version unasked (issue #1) | DONE | `filechange.test.ts`, `native/tests/cases/files/changed-meanwhile.json`, e2e "Issue 1" |
 | 171.2 | Word comments survive opening and saving a `.docx` (issue #2). Also fixed: a comment on partly bold words covered only the first piece in Word; `*` and backticks typed in a comment were dropped | DONE | `importdocx.rs` tests, `plugins/word/comments.test.ts` (to Word and back twice), `docx.comments.test.ts`, e2e "Issue 2"; read and re-saved by LibreOffice with the same threads |
-| 171.3 | Tasks of every note with due dates; a change made there is saved and is there in the next session (issue #3) | TODO | |
+| 171.3 | Tasks of every note with due dates; a change made there is saved and is there in the next session (issue #3) | DONE | `worklist.test.ts`, `app/vaulttasks.test.ts` (real files), `plugins/tasks/plugin.test.ts`, `library/tests.rs`, e2e "Issue 3" (quits and starts again) |
 | 171.4 | Link previews show other notes, and open to the side (issue #4) | TODO | |
 | 171.5 | A base over the whole vault, opened straight from the View menu as Tasks is (issue #5) | TODO | |
 

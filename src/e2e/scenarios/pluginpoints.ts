@@ -148,11 +148,16 @@ scenario("Row 153: View › Tasks lists the note's to-dos, ticks one off in the 
   await barMenu(t, "view");
   await t.click(await t.waitFor(menuItem("Tasks"), 2000, "View › Tasks"));
   const panel = await t.waitFor(".view-panel", 3000);
+  await t.click(await t.waitFor(byText(".tasks__filter", "This note", panel), 2000, "This note"));
   await t.waitFor(() => all(".tasks__row", panel).length === 2 || null, 3000, "the two to-dos listed");
   t.expect(!visible(document.querySelector("#doc")!) || document.body.classList.contains("view-open"), "the view stands in the document's place");
   // Ticked here: ticked in the note.
   await t.click(all<HTMLInputElement>(".tasks__row input", panel)[0]!);
-  await t.waitFor(() => all(".tasks__row", panel).length === 1 || null, 3000, "the open list down to one");
+  await t.waitFor(() => all(".tasks__row.is-done", panel).length === 1 || null, 3000, "the first struck through, still in sight");
+  await t.click(await t.waitFor(byText(".tasks__filter", "Done", panel), 2000, "the Done filter"));
+  await t.waitFor(() => all(".tasks__row", panel).length === 1 || null, 3000, "Done shows the one");
+  await t.click(await t.waitFor(byText(".tasks__filter", "Open", panel), 2000, "the Open filter"));
+  await t.waitFor(() => (all(".tasks__row", panel).length === 1 && !all(".tasks__row.is-done", panel).length) || null, 3000, "the open list down to one");
   await t.click(await t.waitFor(byText(".tasks__filter", "All", panel), 2000, "the All filter"));
   await t.waitFor(() => all(".tasks__row", panel).length === 2 || null, 3000, "All shows both");
   await t.key("Escape");

@@ -80,7 +80,14 @@ test("a drag that ends without a dragend (its row was drawn again) does not hold
 });
 
 test("asked again while a listing is on its way, the explorer waits for a newer one (once for all who ask)", async () => {
-  await refreshVault();
+  // The folder opened above has a listing of its own on its way: waited for, not counted.
+  let listed = -1;
+  while (listed !== backend.callsTo("listVault").length) {
+    listed = backend.callsTo("listVault").length;
+    await refreshVault();
+    listed += 1;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
   const before = backend.callsTo("listVault").length;
   void refreshVault();
   await Promise.all([refreshVault(), refreshVault()]);

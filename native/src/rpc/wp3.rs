@@ -530,9 +530,9 @@ pub fn read_for_import(b: &Backend, params: &Value) -> RpcResult {
     let lower = full.to_lowercase();
     let message = format!("Imported {}", basename(&full));
     if [".noter.html", ".html", ".htm", ".noter.json", ".json"].iter().any(|ext| lower.ends_with(ext)) {
-        let read = jsfs::read(&full).map(|bytes| files::read_note_bytes(&bytes));
+        let read = jsfs::read(&full).map(|bytes| files::read_note_bytes(&bytes).map(|read| (read, super::filewrite::stamp(&bytes))));
         return Ok(match read {
-            Ok(Some(read)) => files::with_doc(Map::from_iter([("message".into(), Value::from(message))]), read),
+            Ok(Some((read, stamp))) => files::with_doc(Map::from_iter([("message".into(), Value::from(message)), ("stamp".into(), Value::from(stamp))]), read),
             Ok(None) => json!({ "doc": null, "message": format!("{} does not carry a Noter document.", basename(&full)) }),
             Err(error) => json!({ "doc": null, "message": error }),
         });

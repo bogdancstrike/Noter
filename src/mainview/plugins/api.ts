@@ -12,6 +12,7 @@ import type { Block, CodeBlock, DocPage, JsonValue, NoterDoc, TableBlock } from 
 import type { NoteTemplate } from "../../shared/templatekit";
 import type { CodeLanguage, CodeLanguageSpec } from "../codelangs";
 import type { ItemRef, NoteKey, TextRange } from "../../shared/itemref";
+import type { WorkItem } from "../../shared/worklist";
 import type { ActionContext, ActionGroup } from "../actions";
 import type { FileOpenInfo, FileOutput, FileTypeSpec, FileWriteContext, WriteScope } from "../filetypes";
 import type { FileInput } from "../../shared/filereaders";
@@ -47,8 +48,9 @@ export type PluginFileType = FileTypeSpec;
  *      `document`, `workspace.openNote`, `ui.kit` (the app's own widgets)
  *      and `backend.request`; menus "file.new", "file.open", "file.export"
  *      and a menu's place (`before`)
+ *   5  `vault`: the tasks of every note, open or saved; the event "vault-change"
  */
-export const PLUGIN_API_VERSION = 4;
+export const PLUGIN_API_VERSION = 5;
 
 /**
  * Something to do with picked things (docs/PLATFORM.md, Actions). It
@@ -255,6 +257,30 @@ export interface WorkspaceAPI {
    * format such as "mspdi"); `path` the file it came from.
    */
   openNote(doc: NoterDoc, options?: { path?: string | null; format?: string; message?: string }): void;
+}
+
+/**
+ * The tasks of every open note and of every note saved in the vault:
+ * to-dos, and board cards with a deadline (shared/worklist.ts).
+ */
+export interface VaultAPI {
+  /** The note in front, named as the tasks name theirs. */
+  front(): NoteKey;
+  /** The tasks as known now: open notes as they are on screen, saved ones as last read. */
+  tasks(): WorkItem[];
+  /** Reads the saved notes that changed. True when `tasks()` answers differently since. */
+  readTasks(): Promise<boolean>;
+  /**
+   * Marks a task done, or not. In an open note it is one undo step (and
+   * is saved when the note had nothing else unsaved); in one that is not
+   * open it is written to its file at once, never over a version that
+   * was not read. False when it could not be (the person was told).
+   */
+  setTask(task: WorkItem, done: boolean): Promise<boolean>;
+  /** Adds a to-do to the vault's note "Tasks", made when there is none, and saves it. */
+  addTask(text: string): Promise<boolean>;
+  /** Opens the task's note, at the task. */
+  showTask(task: WorkItem): Promise<void>;
 }
 
 /** A short label in the page header's meta line ("4 min read"); null shows nothing for that page. */
@@ -710,6 +736,8 @@ export interface PluginEvents {
   change: { noteId: string; path: string | null };
   /** A note was written to disk. */
   save: { noteId: string; path: string };
+  /** Files came, went or changed in the vault (while the explorer watches it). */
+  "vault-change": Record<string, never>;
   /** The selected text changed (a moment after the selection settles). */
   "selection-change": { text: string; blockId: string | null };
 }
@@ -871,6 +899,8 @@ export interface PluginAPI {
   document: DocumentAPI;
   ui: UIAPI;
   workspace: WorkspaceAPI;
+  /** The tasks across the vault. */
+  vault: VaultAPI;
   settings: SettingsAPI;
   commands: {
     /** Runs any command by full id (yours, another plugin's, or a menu's). */

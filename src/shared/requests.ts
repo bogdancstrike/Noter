@@ -115,10 +115,10 @@ function openedMany(answer: { cancelled: boolean; opened: OpenedOne[] }): Respon
 }
 
 /** What a file held as a note to use, not to open: null with the reason. */
-function forUse(answer: FoundNote & { message: string }, unread?: string): { doc: NoterDoc | null; message: string } {
+function forUse(answer: FoundNote & { message: string; stamp?: string }, unread?: string): { doc: NoterDoc | null; message: string; stamp?: string } {
   if (answer.docText === undefined && !answer.build) return { doc: null, message: answer.message };
   try {
-    return { ...noteOf(answer), message: answer.message };
+    return { ...noteOf(answer), message: answer.message, ...(answer.stamp ? { stamp: answer.stamp } : {}) };
   } catch (error) {
     return { doc: null, message: unread ?? errorText(error) };
   }
@@ -240,6 +240,7 @@ const PARTS: { [K in keyof Wire]?: Part<K> } = {
   // A note with no file yet is not drawn: the answer is that it needs Save as.
   saveFile: { draws: true, send: (params) => (params.path ? written(params) : { ...params, doc: { title: params.doc.title } }) },
   saveFileAs: { draws: true, send: written },
+  writeNoteFile: { draws: true, send: ({ doc, ...params }) => (doc ? { ...params, html: toHtml(doc) } : params) },
   exportFile: { draws: true, send: (params) => rendered(params, renderExport) },
   exportMarkdown: { draws: true, send: (params) => rendered(params, renderMarkdownExport) },
   exportCanvas: { draws: true, send: (params) => rendered(params, renderCanvasExport) },

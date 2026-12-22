@@ -2223,7 +2223,11 @@ export type AppRPC = {
       /** A native panel for one kind of vault source; null when cancelled. */
       pickVaultSource: { params: { kind: VaultPick }; response: { path: string | null } };
       /** Reads a note, .md, .canvas or folder without opening it: for importing into the open note. */
-      readForImport: { params: { path: string }; response: { doc: NoterDoc | null; message: string } };
+      readForImport: { params: { path: string }; response: { doc: NoterDoc | null; message: string; stamp?: string } };
+      /** The saved notes that may hold tasks (shared/worklist.ts), those in `known` (path → stamp) without their content; `folder` is the vault's. */
+      workspaceTasks: { params: { known: Record<string, string> }; response: { folder: string; notes: { path: string; stamp: string; docText?: string; markdown?: string }[] } };
+      /** Writes a note that is not open, only over the version named (`seen`; null: no file yet). `changed`: what is there instead. */
+      writeNoteFile: { params: { path: string; seen: string | null; doc?: NoterDoc; markdown?: string }; response: { stamp?: string; changed?: string | null; error?: string } };
       /** `vault`: a folder of Markdown; `file`: one self-contained .md. No directory asks. */
       exportMarkdown: {
         params: { doc: NoterDoc; mode: "vault" | "file"; directory?: string; filename?: string };

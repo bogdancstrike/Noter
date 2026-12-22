@@ -1,0 +1,74 @@
+{
+  "about": "The notes that hold tasks are sent with only those blocks, and not again while they are the version the window has; one that is not open is written only over the version named, and is not recent for it.",
+  "files": {
+    "Noter/plan.noter.html": {
+      "note": {
+        "version": 6,
+        "title": "Plan",
+        "pages": [
+          {
+            "id": "pg1",
+            "title": "Page",
+            "level": 0,
+            "blocks": [
+              { "kind": "paragraph", "id": "p1", "html": "words" },
+              {
+                "kind": "list",
+                "id": "ul1",
+                "style": "todo",
+                "items": [{ "id": "li1", "html": "milk", "indent": 0, "done": false }]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Noter/shop.md": "- [ ] tea\n",
+    "Noter/plain.md": "words\n"
+  },
+  "ignore": ["message"],
+  "steps": [
+    {
+      "call": "workspaceTasks",
+      "with": { "known": {} },
+      "answer": {
+        "folder": "<HOME>/Noter",
+        "notes": [
+          {
+            "path": "<HOME>/Noter/plan.noter.html",
+            "stamp": "3dc4c6454713c47f:336",
+            "docText": "{\"version\":6,\"title\":\"Plan\",\"pages\":[{\"id\":\"pg1\",\"title\":\"Page\",\"level\":0,\"blocks\":[{\"kind\":\"list\",\"id\":\"ul1\",\"style\":\"todo\",\"items\":[{\"id\":\"li1\",\"html\":\"milk\",\"indent\":0,\"done\":false}]}]}]}"
+          },
+          { "path": "<HOME>/Noter/shop.md", "stamp": "25cc5a5657577a16:10", "markdown": "- [ ] tea\n" }
+        ]
+      },
+      "ids": "any"
+    },
+    {
+      "about": "A new note.",
+      "call": "writeNoteFile",
+      "with": { "path": "<HOME>/Noter/Tasks.noter.html", "seen": null, "html": "one" },
+      "answer": { "stamp": "1a08aa1921ca5caf:3" },
+      "writes": { "Noter/Tasks.noter.html": { "as sent": "html" } }
+    },
+    {
+      "about": "It is there now.",
+      "call": "writeNoteFile",
+      "with": { "path": "<HOME>/Noter/Tasks.noter.html", "seen": null, "html": "two" },
+      "answer": { "changed": "1a08aa1921ca5caf:3" }
+    },
+    {
+      "about": "The version there named: written.",
+      "call": "writeNoteFile",
+      "with": { "path": "<HOME>/Noter/Tasks.noter.html", "seen": "<last answer: changed>", "html": "two" },
+      "answer": { "stamp": "5714d319447c9709:3" },
+      "writes": { "Noter/Tasks.noter.html": { "as sent": "html" } }
+    },
+    {
+      "about": "A Markdown file's text.",
+      "call": "writeNoteFile",
+      "with": { "path": "<HOME>/Noter/shop.md", "seen": "1:4", "markdown": "- [x] tea\n" },
+      "answer": { "changed": "25cc5a5657577a16:10" }
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import "./scenarios/page-steady";
 import "./scenarios/nested-moves";
 import "./scenarios/open-notes";
 import "./scenarios/file-changes";
+import "./scenarios/vaulttasks";
 import "./scenarios/rows-editor";
 import "./scenarios/rows-shell";
 import "./scenarios/audit-2026-12-16";

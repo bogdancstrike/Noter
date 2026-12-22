@@ -78,7 +78,8 @@ export interface Wire {
   importFile: { params: Params<"importFile">; answer: OpenedFile };
   openDocument: { params: Params<"openDocument">; answer: OpenedFile };
   openProject: { params: Params<"openProject">; answer: OpenedFile };
-  readForImport: { params: Params<"readForImport">; answer: FoundNote & { message: string } };
+  readForImport: { params: Params<"readForImport">; answer: FoundNote & { message: string; stamp?: string } };
+  writeNoteFile: { params: Omit<Params<"writeNoteFile">, "doc"> & { html?: string }; answer: Requests["writeNoteFile"]["response"] };
   readTemplate: { params: Params<"readTemplate">; answer: FoundNote & { message: string } };
   /** Every draft file, as text. */
   listDrafts: { params: Params<"listDrafts">; answer: { files: string[] } };

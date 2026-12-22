@@ -206,3 +206,60 @@ fn heap_profile() {
     println!("  the rest {:.1} MB", before - live());
 }
 
+
+fn note(title: &str, blocks: Value) -> String {
+    let doc = json!({ "version": 6, "title": title, "pages": [{ "id": "pg1", "title": "Page", "level": 0, "blocks": blocks }] });
+    format!("<!doctype html><script type=\"application/json\" id=\"noter-document\">{doc}</script>")
+}
+
+#[test]
+fn the_task_list_is_sent_only_the_blocks_it_reads_and_only_when_a_note_changed() {
+    let home = Home::new("tasks");
+    let todo = json!({ "kind": "list", "id": "ul", "style": "todo", "items": [{ "id": "li", "html": "milk", "done": false }] });
+    let board = |deadline: Value| json!({ "kind": "board", "id": "bd", "columns": [], "cards": [{ "id": "c", "deadline": deadline }] });
+    home.write("Noter/a.noter.html", &note("A", json!([{ "kind": "image", "id": "im", "src": "data:big" }, todo, board(Value::Null)])));
+    home.write("Noter/b.noter.html", &note("B", json!([board(json!("2026-12-01"))])));
+    home.write("Noter/none.noter.html", &note("None", json!([board(Value::Null), { "kind": "paragraph", "id": "p", "html": "\"todo\"" }])));
+    home.write("Noter/broken.noter.html", "\"todo\"");
+    home.write("Noter/c.md", "- [ ] tea\n");
+    home.write("Noter/d.md", "no tasks\n");
+    let b = home.backend();
+    let first = call(&b, "workspaceTasks", json!({ "known": {} }));
+    assert_eq!(first["folder"], home.path("Noter"));
+    let mut notes = first["notes"].as_array().unwrap().clone();
+    notes.sort_by_key(|n| n["path"].as_str().unwrap().to_owned());
+    let paths: Vec<&str> = notes.iter().map(|n| n["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, [home.path("Noter/a.noter.html"), home.path("Noter/b.noter.html"), home.path("Noter/c.md")]);
+    let a = notes[0]["docText"].as_str().unwrap();
+    assert!(a.contains("milk") && !a.contains("data:big") && !a.contains("board"));
+    assert_eq!(notes[2]["markdown"], "- [ ] tea\n");
+
+    // Known: named, not sent. Changed: sent.
+    let known: Value = notes.iter().map(|n| (n["path"].as_str().unwrap().to_owned(), n["stamp"].clone())).collect::<serde_json::Map<_, _>>().into();
+    home.write("Noter/c.md", "- [x] tea\n");
+    let again = call(&b, "workspaceTasks", json!({ "known": known }));
+    for n in again["notes"].as_array().unwrap() {
+        let changed = n["path"].as_str().unwrap().ends_with("c.md");
+        assert_eq!(n.get("markdown").is_some(), changed);
+        assert!(n.get("docText").is_none());
+    }
+}
+
+#[test]
+fn a_note_that_is_not_open_is_written_only_over_the_version_named() {
+    let home = Home::new("writenote");
+    let b = home.backend();
+    let path = home.path("Noter/t.noter.html");
+    let made = call(&b, "writeNoteFile", json!({ "path": path, "seen": null, "html": "one" }));
+    let stamp = made["stamp"].as_str().unwrap().to_owned();
+    // It is there now: `null` no longer names it.
+    assert_eq!(call(&b, "writeNoteFile", json!({ "path": path, "seen": null, "html": "two" }))["changed"], stamp.as_str());
+    let second = call(&b, "writeNoteFile", json!({ "path": path, "seen": stamp, "html": "two" }));
+    assert!(second["stamp"].is_string());
+    assert_eq!(call(&b, "writeNoteFile", json!({ "path": path, "seen": stamp, "html": "three" }))["changed"], second["stamp"]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(call(&b, "writeNoteFile", json!({ "path": path, "seen": second["stamp"], "html": "three" })), json!({ "changed": null }));
+    assert!(!std::path::Path::new(&path).exists());
+    assert!(b.prefs.lock().unwrap().recent.is_empty());
+}

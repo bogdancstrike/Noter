@@ -108,6 +108,19 @@ Right-click on selected words: Highlight, Bold, Italic, **Link to a page…**, t
 A list can be bullets, numbers, to-dos or plain indented lines; change it from the block's menu (**Turn into**).`,
     },
     {
+      id: "tasks",
+      title: "Tasks of every note",
+      body: `**View › Tasks** lists what is left to do: the to-dos of every note, open or saved in the vault, and the cards of [Kanban boards](doc:page-types/kanban) that have a deadline.
+
+- Cards come first, under **Due**, the soonest at the top; overdue ones are marked. To-dos follow, by note and page.
+- **Tick one** and its note changes. If the note is not open, its file is saved at once; if it is open, it is a change like any other (\`Ctrl Z\` takes it back), saved at once unless the note has other unsaved changes. A card goes to its board's last column.
+- **Add a task** in the line at the top: it goes to a note called *Tasks* in the vault, made the first time.
+- **All notes** or **This note**, and **Open**, **Done** or **All**: remembered for the next time.
+- The arrow opens the note at the task. **Keep as a page** adds the list to the note.
+
+If another program changed a file since the list was read, nothing is written over it: the list shows the new version and you tick again.`,
+    },
+    {
       id: "tables",
       screenshot: { name: "table", caption: "To move a column, drag its top grip. To move a row, drag its left grip." },
       title: "Tables",

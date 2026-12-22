@@ -29,6 +29,7 @@ import { onAppEvent, emitAppEvent } from "../appevents";
 import { pluginBlockHtml } from "../../shared/pluginblocks";
 import { pluginBlockFormat } from "../../shared/pluginblocks";
 import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
+import { vaultApi } from "../vaulttasks";
 import { registerBlockType } from "./blocks";
 import { openViewPage, openViewPanel, closeViewPanel, refreshView, registerViewType, viewPanelOpen } from "./views";
 import { fieldDefault, registerSettingsSection } from "./settingssections";
@@ -735,6 +736,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
     document: documentApi,
     ui: { ...uiApi, refreshStatus, modeOpening: (id) => modeOpening(fullId(plugin, id)) },
     workspace: workspaceApi,
+    vault: vaultApi,
     settings,
     commands: {
       run: (id) => runCommand(id),

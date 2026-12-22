@@ -763,7 +763,7 @@ priority and hides hints in narrow windows.
 | --- | --- |
 | [![The palette filtered to sort lines: commands of the line-tools and text-tools plugins](docs/screenshots/palette-plugins.png)](docs/screenshots/palette-plugins.png) | [![Settings, Plugins: every plugin with its description, what it adds, core features marked, an on/off switch, and a filter](docs/screenshots/settings-plugins.png)](docs/screenshots/settings-plugins.png) |
 | **A plugin's block: a Callout (and a to-do list) on a page** | **A plugin's view: View › Tasks** |
-| [![A page with a to-do list and a Warning callout titled Freeze on Thursday, drawn by the callout plugin](docs/screenshots/plugin-block.png)](docs/screenshots/plugin-block.png) | [![The Tasks view over the document: every to-do of the note by page, with Open, Done and All filters and Keep as a page](docs/screenshots/plugin-view.png)](docs/screenshots/plugin-view.png) |
+| [![A page with a to-do list and a Warning callout titled Freeze on Thursday, drawn by the callout plugin](docs/screenshots/plugin-block.png)](docs/screenshots/plugin-block.png) | [![The Tasks view over the document: the cards with a deadline first, then the to-dos of every note, with All notes and This note, Open, Done and All, and a line to add a task](docs/screenshots/plugin-view.png)](docs/screenshots/plugin-view.png) |
 | **A plugin's own section of Settings (and its status-bar item)** | |
 | [![Settings, Writing goal under Plugin settings: a switch, a number and a choice drawn from the plugin's fields; the goal in the status bar](docs/screenshots/settings-plugin-section.png)](docs/screenshots/settings-plugin-section.png) | |
 
@@ -830,7 +830,7 @@ priority and hides hints in narrow windows.
   | `color-tools` | Hex ↔ rgb() ↔ hsl(), lighten, darken, invert, mix, WCAG contrast |
   | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
   | `callout` | A **block**: note, tip, warning or danger box (`/callout`); Markdown `> [!note]` callouts read and written |
-  | `tasks` | A **view** (View › Tasks): every to-do of the note by page, ticked off in place; keep it as a page |
+  | `tasks` | A **view** (View › Tasks): the to-dos of every note and the board cards with a deadline, overdue first; tick them off (saved even when the note is not open), add one; keep it as a page |
   | `bookmarks` | A **sidebar panel** of bookmarked pages; Bookmark in the page, text and tab menus |
   | `writing-goal` | A word target in the **status bar**, set in **Settings › Writing goal** |
   | `adr` | New ADR with the next number, set its status, supersede it (links both ways), go to one, an index table; the status in the page header |

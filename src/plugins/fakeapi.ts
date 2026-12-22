@@ -16,6 +16,7 @@ import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { transformBlockText } from "../shared/htmltext";
 import { plainText } from "../shared/richtext";
 import type { Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
+import { setWorkDone, workOf, type WorkItem } from "../shared/worklist";
 import {
   PLUGIN_API_VERSION,
   type Caret,
@@ -168,6 +169,11 @@ export interface FakeAPI extends PluginAPI {
   dirtyState: boolean;
   /** Answers for `backend.request`, by name. */
   backendAnswers: Map<string, unknown>;
+  /** Tasks of notes that are not open (`vault.tasks`), and what was asked of `vault`. */
+  savedTasks: WorkItem[];
+  taskReads: number;
+  addedTasks: string[];
+  shownTasks: WorkItem[];
   backendCalls: { name: string; params: Record<string, unknown> }[];
   selectionState: { refs: ItemRef[]; from: string | null };
   /** Tells the plugin's listeners an event happened. */
@@ -238,6 +244,10 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     future: [],
     dirtyState: false,
     backendAnswers: new Map(),
+    savedTasks: [],
+    taskReads: 0,
+    addedTasks: [],
+    shownTasks: [],
     backendCalls: [],
     selectionState: { refs: [], from: null },
     registerMode: (spec) => keep(api.modes, spec),
@@ -611,6 +621,27 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       },
       openNote(opened, noteOptions = {}) {
         api.openedNotes.push({ doc: opened, ...noteOptions });
+      },
+    },
+
+    vault: {
+      front: () => ({ path: api.pathState, noteId: "front" }),
+      tasks: () => [...workOf(api.docState, { path: api.pathState, noteId: "front" }), ...api.savedTasks],
+      readTasks: async () => {
+        api.taskReads += 1;
+        return false;
+      },
+      async setTask(task, done) {
+        if (task.note.noteId === "front") api.document.edit((doc) => void setWorkDone(doc, task, done));
+        else for (const saved of api.savedTasks) if (saved.itemId === task.itemId) saved.done = done;
+        return true;
+      },
+      async addTask(text) {
+        api.addedTasks.push(text);
+        return true;
+      },
+      async showTask(task) {
+        api.shownTasks.push(task);
       },
     },
 

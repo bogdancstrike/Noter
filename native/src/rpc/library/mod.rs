@@ -14,6 +14,7 @@ pub mod model;
 pub mod replace;
 pub mod search;
 pub mod store;
+pub mod tasks;
 pub mod workspace;
 #[cfg(test)]
 mod tests;
@@ -36,6 +37,8 @@ const DEFAULT_MENTIONS: f64 = 200.0;
 /// One home's store.
 pub struct Library {
     store: Arc<Mutex<Store>>,
+    /// The files the task list looked at (tasks.rs).
+    looked: Mutex<tasks::Looked>,
 }
 
 /// The library of a back end's home (one per home for the life of the process).
@@ -47,7 +50,7 @@ pub fn library(b: &Backend) -> Arc<Library> {
     if let Some((_, found)) = all.iter().find(|(h, _)| *h == home) {
         return found.clone();
     }
-    let made = Arc::new(Library { store: Arc::new(Mutex::new(Store::new(Some(cache_dir(&home))))) });
+    let made = Arc::new(Library { store: Arc::new(Mutex::new(Store::new(Some(cache_dir(&home))))), looked: Mutex::default() });
     all.push((home, made.clone()));
     made
 }

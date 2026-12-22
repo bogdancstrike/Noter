@@ -79,7 +79,7 @@ Each file opens with a comment saying what it is for; this is the index.
 | `settings.rs` | The settings in `~/Noter/preferences.json`, every field checked as `normalizeSettings` does against `DEFAULT_SETTINGS`. |
 | `vault.rs`, `wp3vault.rs` | The explorer's listing (`listVault`); Markdown vaults, JSON Canvas and folders of them opened and written. |
 | `wp2/` | What the back end keeps in `~/Noter` besides notes: `drafts.rs` (hot exit, `~/Noter/drafts/<key>.json`), `session.rs`, `templates.rs` (`~/Noter/templates`), `plugins.rs` (user plugins, `~/Noter/plugins/<id>/plugin.js`; the view runs them), `vaultops.rs` (create, move, rename, move to the Trash), `sample.rs`. |
-| `library/` | The workspace store (docs/PLATFORM.md service 5) and Find in Notes over the notes on disk (`store.rs`, `search.rs`, `workspace.rs`), Replace across notes on disk with its backups and undo (`replace.rs`). |
+| `library/` | The workspace store (docs/PLATFORM.md service 5) and Find in Notes over the notes on disk (`store.rs`, `search.rs`, `workspace.rs`), Replace across notes on disk with its backups and undo (`replace.rs`), the notes that hold tasks and the writing of a note that is not open (`tasks.rs`). |
 | `wp3.rs`, `wp3tools.rs` | Opening, importing and exporting the formats Noter does not write itself: documents, project files through MPXJ (`tools/mpp`), the PDF export through WeasyPrint (`tools/pdf`), Word and Excel exports, PlantUML (`renderPlantUml`), images. |
 | `filetypes.rs` | A plugin's file type: the view renders, the back end writes. |
 | `appearance.rs` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`). |
@@ -146,6 +146,7 @@ boots and wires everything)
 | `splitview.ts` | Split view: the document area as panes (`shared/panes.ts`). The active pane holds `#doc`, the one editor; the others draw their page read-only from the printed markup and redraw on every change to their note. Drag to split with an orange preview, the tiling picker, splitters, pane headers, `Ctrl Alt \ / W / ← →`; the layout is saved with the session. |
 | `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
 | `filechange.ts` | Open notes whose file another program wrote: looked at when the window comes to the front or the vault's watch hears of a change (`filesChanged`), shown as one undo step when nothing is unsaved, asked about at the save otherwise. A note keeps the stamp of what its file held (`Session.seen`); `saveFile` refuses to write over anything else. |
+| `vaulttasks.ts` | The tasks of every note (`api.vault`, drawn by the Tasks plugin): open notes' from their documents, saved ones' read with their stamps (`workspaceTasks`, `native/src/rpc/library/tasks.rs`) and written only over the version read (`writeNoteFile`). |
 | `uiicons.ts` | The chrome's own Lucide glyphs, kept apart from the generated `shared/icons.ts`. |
 
 The studio (`studio.ts`, `canvas.ts`, `diagramops.ts`, `palette.ts`,
@@ -163,6 +164,7 @@ block editors are described in their sections below.
 | `paths.ts` | Paths as people read them (`tildePath`: `~` for the home folder). |
 | `pagetree.ts` | The page tree: one flat list in outline order with a `level` per page; pure functions that return a new list. |
 | `panes.ts` | The split view's layout: a binary tree of splits whose leaves are panes (a note and a page); split, close, resize, move, swap, maximise, the tiling presets, and the saved form (tabs by index). |
+| `worklist.ts` | What a task is, the order tasks are listed in, and what marking one done changes in a note or in a Markdown file's text. |
 | `itemref.ts` | ItemRef (PLATFORM §1): one way to point at a folder, note, page, block, heading or tag; `NoteKey`, `TextRange`; `refToString`/`parseRef` (round-trip safe), `sameRef`, `refKey`, `refLabel`, `refIcon`, `refParent`, `describeRefs`. |
 | `occurrences.ts` | Where a text occurs on a page (`findOccurrences`, case-insensitive, link and mention text included) and `textAtRange`: what Reveal highlights and steps through. |
 | `links.ts` | Page links (`<a href="#pg…">`), outgoing links, backlinks, unlinked mentions and linking one in place, `[[Title]]` resolution, the link graph and orphans. |
