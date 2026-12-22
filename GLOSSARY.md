@@ -1,0 +1,23 @@
+# Glossary
+
+The words Noter's code and docs use for its own ideas. Where each lives is in [ARCH.md](ARCH.md).
+
+**Note**: a document with pages, saved as one file (`.noter.html`). _Avoid_: document, for the file.
+
+**Open note**: a note in a tab, with its unsaved changes, undo history and saving (`opennote.ts`). The one being edited is the note _in front_.
+
+**Unsaved**: no file holds the note as it is now. A note whose file went to the Trash is unsaved whatever is undone.
+
+**Draft**: the copy of an unsaved note kept in `~/Noter/drafts`, brought back at the next start.
+
+**Spell**: one stretch of typing or dragging in a control bound to the note, from the first change to leaving it. One spell is one undo step (`spell.ts`).
+
+**Vault**: the folder the explorer shows. **Vault files** are its files and folders, and what is done with them (`vaultfiles.ts`).
+
+**Row**: one visible line of the explorer: a folder, a file, a page or a heading (`explorertree.ts`).
+
+**Landing**: where a dragged row would go if let go now, shown by the preview (`treemoves.ts`).
+
+**Request**: one thing the window asks of the back end. Its **window's part** (drawing a page, reading a note) is in `shared/requests.ts`; what crosses is in `shared/wire.ts`.
+
+**Case**: one scenario of requests with the answers they must give (`native/tests/cases`). To **bless** is to take this run's answers as the right ones, for review.

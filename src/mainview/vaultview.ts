@@ -54,6 +54,7 @@ import { allNotes, file, noteLabel, paint, rpc, state, tabs, type Session } from
 import { addMenuEntries, focusNewPage, foldPage, newPlaceLabel, pageRowKey, pageTree, pageTreeButtons, pagesMatchFilter, QUICK_TEMPLATES, quickNew, selectAllPages, TOP_LEVEL } from "./sidebar";
 import { clearCut, cutFiles, filesCut, isCutFile, pagesCut, pasteFiles, pastePages } from "./explorercut";
 import { vaultBaseName, vaultDropRefusal, vaultParent, vaultPasteFolder, vaultTops } from "../shared/treemoves";
+import { holdPlace, inSight, justPressed, waitForRelease } from "./steady";
 import { explorerRedrawn, type DraggedFile } from "./draglife";
 import { startFileDrag, takeFileDrops } from "./filedrag";
 import { explorerFilter, explorerRows, filtering, passesFilter, pickRange, RowList, setExplorerFilter, showRows, type ExplorerRow } from "./explorertree";
@@ -308,7 +309,14 @@ function render(host: HTMLElement): void {
     }
     return;
   }
+  // Not between a press and its release: the click or the drag would be lost with the row (steady.ts).
+  if (waitForRelease(repaintHosts)) return;
   onRendered();
+  const sticky = [":scope > .vault__head", ":scope > .side__search", ".explorer__group--vault"].reduce((sum, part) => sum + (host.querySelector<HTMLElement>(part)?.offsetHeight ?? 0), 0);
+  const backInPlace = holdPlace(host, focusKey, sticky);
+  const focusedRow = explorerRows().byKey(focusKey)?.el;
+  // Scrolled away from with the wheel, the focused row stays away.
+  const followFocus = !focusedRow?.isConnected || inSight(host, focusedRow);
   // The open notes' own scroll, as the old group had it: the new one starts there, not at the top.
   const oldGroup = host.querySelector<HTMLElement>(".explorer__open");
   if (oldGroup) openScroll = oldGroup.scrollTop;
@@ -491,6 +499,7 @@ function render(host: HTMLElement): void {
   // Under a drag, its marks go on the new rows.
   explorerRedrawn();
 
+  backInPlace();
   // One tab stop for the whole tree, and the keyboard kept where it was across a repaint.
   const stop = settleRoving();
   markContextRow(tree);
@@ -501,9 +510,19 @@ function render(host: HTMLElement): void {
     else filterInput.setSelectionRange(max, max);
   } else if (hadTreeFocus && stop && !tree.contains(document.activeElement)) {
     focusRow(stop);
-    stop.scrollIntoView({ block: "nearest" });
+    if (followFocus) stop.scrollIntoView({ block: "nearest" });
+  }
+  // Another page came to the front from elsewhere (a link, a tab, a search): its row is shown.
+  const front = `${tabs.activeId()}|${state.pageId}`;
+  if (front !== shownFront) {
+    shownFront = front;
+    const row = explorerRows().byKey(`page:${state.pageId}`)?.el;
+    if (row && !justPressed() && !row.closest(".explorer__open")) row.scrollIntoView({ block: "nearest" });
   }
 }
+
+/** The note and page in front when the explorer was last drawn. */
+let shownFront = "";
 
 /**
  * Whether the head drawn now is the one on screen: the same markup (so
@@ -871,7 +890,8 @@ function addRow(tree: HTMLElement, rows: RowList, node: VaultNode, level: number
         if (selection().length) clearSelection("files");
         setSelectionAnchor(ref);
         // Double-click renames in place.
-        if (isSecondClick(`file:${node.path}`)) {
+        // (The arrow only folds and unfolds, however fast.)
+        if (!onTwisty && isSecondClick(`file:${node.path}`)) {
           // Undo what the first click did to a folder (it opened or closed it).
           if (node.kind === "folder") activate(node);
           startRename(node);

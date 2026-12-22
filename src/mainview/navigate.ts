@@ -1,4 +1,4 @@
-import { findBlock } from "../shared/document";
+import { findBlock, pageById } from "../shared/document";
 import { pageIdOfHref } from "../shared/links";
 import { activeNoteKey } from "./platform";
 import { reveal } from "./reveal";
@@ -23,7 +23,8 @@ export function goTo(pageId: string | null, blockId: string | null = null): void
  */
 export function followHref(href: string | null): boolean {
   const pageId = pageIdOfHref(href);
-  if (pageId) {
+  // Notes from before 2026-12-22 hold a few paragraphs whose id starts like a page's (diagram.ts `newId`).
+  if (pageId && !(!pageById(state.doc, pageId) && findBlock(state.doc, pageId))) {
     goTo(pageId);
     return true;
   }

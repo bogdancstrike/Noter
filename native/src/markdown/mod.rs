@@ -36,6 +36,8 @@ pub fn new_id(prefix: &str) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let stamp = base36(now);
     let stamp = &stamp[stamp.len().saturating_sub(5)..];
+    // A paragraph ("p") made while the time starts with g would read as a page ("pg"), as in `newId`.
+    let stamp = if prefix == "p" && stamp.starts_with('g') { format!("0{}", &stamp[1..]) } else { stamp.to_string() };
     // A small mix of the counter and the time stands in for Math.random.
     let mut x = count.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ now.rotate_left(17);
     x ^= x >> 29;

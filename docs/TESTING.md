@@ -158,7 +158,9 @@ and WebKit as a person's would. Options: `--only "<text>"`, `--no-build`,
 `scripts/demo-vault.ts`: notes in `~/Notes`, settings and the session in
 `~/Noter`), `--binary <path>` (another `noter-tauri`, e.g. an installed
 package's). `--tauri` and `--app tauri`, from before the switch, are still
-accepted. See the header of `scripts/e2e.ts`.
+accepted. The whole suite in a sixth of the time: build once, then run
+`bun run e2e --no-build --part 1/6 --out <a folder of its own>` … `6/6` at
+the same time. See the header of `scripts/e2e.ts`.
 
 What a scenario gets (`T` in `src/e2e/harness.ts`), besides keys, typing,
 clicks, drags and screenshots:

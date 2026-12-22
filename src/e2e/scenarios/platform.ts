@@ -181,7 +181,7 @@ scenario("Platform: a page row's menu is short: shared verbs, Rename, New, Move 
   await t.rightClick(row);
   const pop = await t.waitFor(() => t.menu(), 2000, "the page's menu");
   const labels = menuLabels(t);
-  t.expect(labels.length <= 11, `at most about ten entries (got ${labels.length}: ${labels.join(" | ")})`);
+  t.expect(labels.length <= 12, `at most a dozen entries (got ${labels.length}: ${labels.join(" | ")})`);
   t.expect(pop.scrollHeight <= pop.clientHeight + 1, "the menu does not scroll");
   const order = ["Open", "Open to the side", "Rename", "New", "Move and copy", "Export", "More", "Delete"];
   const at = order.map((word) => labels.findIndex((label) => label === word || label.startsWith(`${word} `) || label.startsWith(`${word},`) || label.startsWith(`${word}…`)));

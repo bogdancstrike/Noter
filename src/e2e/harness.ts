@@ -309,8 +309,8 @@ export function scenario(name: string, run: (t: T) => Promise<void>): void {
 /** More open notes than this and the harness closes the others before a scenario. */
 const OPEN_NOTES_KEPT = 12;
 
-/** Runs every registered scenario (or those whose name contains NOTER_E2E_ONLY), reporting each. */
-export async function runAll(only?: string): Promise<void> {
+/** Runs every registered scenario (or those whose name contains NOTER_E2E_ONLY; with NOTER_E2E_PART "2/6", the second sixth of them), reporting each. */
+export async function runAll(only?: string, part?: string): Promise<void> {
   const t = new T();
   // Which document runs the scenarios (one per page load; more than one means the page was replaced mid-run).
   t.log(`scenarios start in ${location.href} (document from ${new Date(performance.timeOrigin).toISOString()})`);
@@ -328,9 +328,12 @@ export async function runAll(only?: string): Promise<void> {
     await send("result", { name: resume, ok: false, error: "the restarted app has no scenario of that name", ms: 0 });
     resume = "";
   }
-  for (const { name, run } of scenarios) {
-    // "a|b" runs the scenarios whose name has a or b (scripts/screenshots.ts resumes with the ones left).
-    if (only && !only.split("|").some((part) => name.toLowerCase().includes(part.trim().toLowerCase()))) continue;
+  const [nth, parts] = (part || "1/1").split("/").map(Number) as [number, number];
+  // "a|b" runs the scenarios whose name has a or b (scripts/screenshots.ts resumes with the ones left).
+  const chosen = scenarios.filter(({ name }) => !only || only.split("|").some((part) => name.toLowerCase().includes(part.trim().toLowerCase())));
+  // Neighbours stay together: some scenarios go on from the one before.
+  const from = (n: number) => Math.round((chosen.length * n) / parts);
+  for (const { name, run } of chosen.slice(from(nth - 1), from(nth))) {
     if (resume) {
       if (name !== resume) continue;
       resume = "";

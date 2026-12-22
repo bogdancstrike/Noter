@@ -315,8 +315,9 @@ Updated after every task.
 | 167.4 | One undo rule for controls bound to the note (`spell.ts`): inspector, sequence, base search, card fields, picture width, plugin blocks | DONE | `spell.test.ts` |
 | 167.5 | Two-part requests have one owner (`shared/requests.ts` `completeRequest`), used by the app's and the tests' transports; what crosses is declared in `shared/wire.ts`; the message for several opened files is worded once | DONE | `requests.test.ts`, `transport.test.ts`, `iconsets.test.ts` |
 | 167.6 | One module writes files (`native/src/rpc/filewrite.rs`): a failed save leaves the old note whole; links, permissions and owner kept; written in place where the folder takes no temporary file | DONE | `filewrite_tests.rs`, `watch.rs` |
-| 167.7 | Vault file operations out of the explorer's view | TODO | |
-| 167.8 | One list of rows, one drag, for the explorer | TODO | |
+| 167.7 | Vault file operations in one module (`vaultfiles.ts`): make, move, rename, trash, undo, with open tabs following. A note whose file is trashed, or a draft restored without a file, is unsaved until it is saved (closing it used to lose it without asking) | DONE | `opennote.test.ts`, `state.files.test.ts`, `drafts.test.ts` |
+| 167.8 | One list of explorer rows (`explorertree.ts`) for keys, ranges, filter and drops; one drag lifecycle (`draglife.ts`), landing rules pure in `treemoves.ts` | DONE | `draglife.test.ts`, e2e explorer rows |
+| 168 | "the clicks seems glitchy in sidebar, reordering by drag and drop, etc. Do an audit of UI and UX in both sidebar and in page canva again. Find bugs. Solve them." (user, 2026-12-22) | IN PROGRESS | |
 
 ## Audit — 2026-12-16
 

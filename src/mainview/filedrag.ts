@@ -9,7 +9,7 @@
  * a page or inside it, files only in a folder.
  */
 import { vaultBaseName, vaultDropRefusal, vaultLandsBefore, vaultMovers, vaultPasteFolder } from "../shared/treemoves";
-import { beginDrag, clearMarks, endDrag, fadeDragged, holdOpen, leave, letGo, takeDrags, type DraggedFile } from "./draglife";
+import { beginDrag, clearMarks, endDrag, fadeDragged, holdOpen, leave, letGo, settle, takeDrags, type DraggedFile } from "./draglife";
 import { childAt, hideGhosts, showGhosts, type Ghost } from "./dropghost";
 import { explorerRows, type ExplorerRow } from "./explorertree";
 import { moveFiles } from "./vaultfiles";
@@ -40,7 +40,7 @@ export function startFileDrag(event: DragEvent, path: string, files: DraggedFile
     event,
     { type: "files", files },
     {
-      faded: { rows: () => paths.map((moving) => explorerRows().byKey(`file:${moving}`)?.el), as: "vault__row--dragging" },
+      faded: fading(paths),
       redraw: () => {
         if (!landing) return;
         // The row it is over may have moved, or be gone.
@@ -55,6 +55,9 @@ export function startFileDrag(event: DragEvent, path: string, files: DraggedFile
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
   fadeDragged();
 }
+
+/** The rows of `paths`, faded while they are on the move. */
+const fading = (paths: string[]) => ({ rows: () => paths.map((moving) => explorerRows().byKey(`file:${moving}`)?.el), as: "vault__row--dragging" });
 
 const bottomOf = (row: ExplorerRow) => row.el.offsetTop + row.el.offsetHeight;
 
@@ -110,8 +113,10 @@ export function takeFileDrops(vault: VaultPlace): void {
       // Where it already is: nothing moves. A refusal still says why.
       if (!vaultDropRefusal(paths, at.into) && !vaultMovers(paths, at.into).length) return;
       event.preventDefault();
+      const refused = vaultDropRefusal(paths, at.into);
       endDrag();
-      void moveFiles(paths, at.into);
+      const moved = moveFiles(paths, at.into);
+      if (!refused) settle({ faded: fading(paths), redraw: () => mark(at, files) }, moved);
     },
   });
 }

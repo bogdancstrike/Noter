@@ -125,6 +125,9 @@ function targetOf(el: HTMLElement): Target | null {
   const pageId = pageIdOfHref(href);
   if (pageId) {
     const page = pageById(state.doc, pageId);
+    // An older note's paragraph may have an id that starts like a page's (diagram.ts `newId`).
+    const site = page ? null : findBlock(state.doc, pageId);
+    if (site) return { kind: "page", page: site.page, block: site.block };
     return page
       ? { kind: "page", page, block: null }
       : { kind: "missing", title: el.textContent?.replace(/^@/, "") || "Page", why: "This page has been deleted." };

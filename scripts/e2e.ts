@@ -5,7 +5,9 @@
  *   bun run e2e                 build the app, run every scenario
  *   bun run e2e --only "[ ]"    only scenarios whose name contains the text
  *   bun run e2e --no-build      reuse the last app build
- *   bun run e2e --out <dir>     write home, shots and report there (parallel runs)
+ *   bun run e2e --out <dir>     write home, shots and report there
+ *   bun run e2e --part 2/6      the second sixth of the scenarios: with --no-build and an
+ *                               --out each, the parts run at the same time
  *   bun run e2e --seed demo     start on the demo vault (scripts/demo-vault.ts) in ~/Notes
  *   bun run e2e --binary <path> against another noter-tauri (an installed package's)
  *   (`--tauri` and `--app tauri`, from before the switch, are still accepted)
@@ -32,9 +34,11 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 
-// One run at a time: building the app and its virtual screen are shared, so
-// parallel callers (agents) queue on a lock file instead of colliding.
-if (!process.env.NOTER_E2E_LOCKED) {
+// One build at a time, and one run at a time in the default folder: those callers queue on a
+// lock file. A run that builds nothing and has a folder of its own shares nothing (its home,
+// screen and session bus are its own), so it does not wait.
+const alone = process.argv.includes("--no-build") && process.argv.includes("--out");
+if (!alone && !process.env.NOTER_E2E_LOCKED) {
   mkdirSync(join(root, "build"), { recursive: true });
   const locked = Bun.spawn(["flock", join(root, "build", ".e2e.lock"), process.execPath, import.meta.path, ...process.argv.slice(2)], {
     stdout: "inherit",
@@ -50,6 +54,8 @@ if (appArg !== "tauri") throw new Error(`Unknown --app "${appArg}" (the app is t
 const outArg = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : undefined;
 const out = outArg ? resolve(outArg) : join(root, "build", "e2e-tauri");
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] ?? "" : "";
+const part = args.includes("--part") ? args[args.indexOf("--part") + 1] ?? "" : "";
+if (part && !/^[1-9]\d*\/[1-9]\d*$/.test(part)) throw new Error(`--part takes "2/6", not "${part}"`);
 const build = !args.includes("--no-build");
 const seed = args.includes("--seed") ? args[args.indexOf("--seed") + 1] ?? "" : "";
 if (seed && seed !== "demo") throw new Error(`Unknown --seed "${seed}" (only "demo")`);
@@ -86,7 +92,7 @@ if (seed === "demo") {
 const bundled = await Bun.build({
   entrypoints: [join(root, "src", "e2e", "index.ts")],
   target: "browser",
-  define: { NOTER_E2E_ONLY: JSON.stringify(only) },
+  define: { NOTER_E2E_ONLY: JSON.stringify(only), NOTER_E2E_PART: JSON.stringify(part) },
 });
 if (!bundled.success) {
   for (const log of bundled.logs) console.error(log);
@@ -95,7 +101,7 @@ if (!bundled.success) {
 const bundlePath = join(out, "bundle.js");
 writeFileSync(bundlePath, await bundled.outputs[0]!.text());
 
-console.log(`Running scenarios${only ? ` matching "${only}"` : ""} in the real app…`);
+console.log(`Running scenarios${only ? ` matching "${only}"` : ""}${part ? `, part ${part},` : ""} in the real app…`);
 
 type Result = { name: string; ok: boolean; error?: string; ms: number; notPorted?: string[] };
 const results: Result[] = [];

@@ -15,6 +15,7 @@ import "./scenarios/pluginpoints";
 import "./scenarios/fileformats";
 import "./scenarios/rows-explorer";
 import "./scenarios/rows-explorer-moves";
+import "./scenarios/explorer-steady";
 import "./scenarios/open-notes";
 import "./scenarios/rows-editor";
 import "./scenarios/rows-shell";
@@ -26,5 +27,6 @@ import "./scenarios/screenshots";
 import "./scenarios/graph-perf";
 
 declare const NOTER_E2E_ONLY: string;
+declare const NOTER_E2E_PART: string;
 
-void runAll(typeof NOTER_E2E_ONLY === "string" ? NOTER_E2E_ONLY : "");
+void runAll(typeof NOTER_E2E_ONLY === "string" ? NOTER_E2E_ONLY : "", typeof NOTER_E2E_PART === "string" ? NOTER_E2E_PART : "");

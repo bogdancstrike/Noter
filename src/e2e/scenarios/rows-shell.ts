@@ -255,9 +255,10 @@ async function savedSettings(t: T): Promise<Record<string, unknown>> {
     const classes = [...wmClass.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
     t.expect(classes.length >= 2, `a WM_CLASS on the app window (${wmClass})`);
     const startup = (text: string) => text.match(/^StartupWMClass=(.+)$/m)?.[1]?.trim();
-    // GNOME matches StartupWMClass against the class (second string), then the instance.
-    t.equal(startup(packagedDesktop), classes[1], "packaging/linux/noter.desktop's StartupWMClass");
-    t.equal(startup(checkoutDesktop), classes[1], "scripts/install-desktop.sh's StartupWMClass");
+    // GNOME matches StartupWMClass against the instance (the first string) as well as the class. The
+    // instance is also the window's app id on Wayland, where the class does not exist.
+    t.equal(startup(packagedDesktop), classes[0], "packaging/linux/noter.desktop's StartupWMClass");
+    t.equal(startup(checkoutDesktop), classes[0], "scripts/install-desktop.sh's StartupWMClass");
     t.expect(/^Icon=noter$/m.test(packagedDesktop), "the packaged entry's icon is the themed 'noter' icon");
     const title = await t.windowProperty("WM_NAME").catch((error: Error) => error.message);
     t.log(`WM_NAME ${title}`);

@@ -4,7 +4,7 @@
  * reveal.ts, so the result is the page in front.
  */
 import { expect, test } from "bun:test";
-import { heading, paragraph } from "../shared/document";
+import { heading, newPage, paragraph } from "../shared/document";
 import { doc, ensureHosts, page } from "../../test/helpers/state-group";
 import { followHref, goTo } from "./navigate";
 import { file, state } from "./state";
@@ -36,6 +36,23 @@ test("goTo a page, a block (its page found from the block), or nothing", async (
   goTo(null, null);
   await settle();
   expect(state.pageId).toBe(a.id);
+});
+
+test("a paragraph never gets a page's id, whatever the time; an older one that has it is still followed as a paragraph", async () => {
+  const now = Date.now;
+  try {
+    // The clock's last five base 36 digits start with g for half an hour in every 17.
+    Date.now = () => parseInt("mttg0000", 36);
+    expect(newPage("P").id).toStartWith("pgg");
+    expect(paragraph("x").id).toStartWith("p0");
+  } finally {
+    Date.now = now;
+  }
+  const old = { ...paragraph("old"), id: "pg4uep1702" };
+  state.doc.pages[1]!.blocks.push(old);
+  expect(followHref("#pg4uep1702")).toBe(true);
+  await settle();
+  expect(state.blockId as string | null).toBe("pg4uep1702");
 });
 
 test("followHref opens #pg… pages and #block ids, and leaves other links alone", async () => {

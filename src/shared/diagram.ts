@@ -252,9 +252,13 @@ export function hue(id: string): Hue {
 
 let counter = 0;
 
+/** A new id: its kind's prefix, the time, a counter and three random characters. */
 export function newId(prefix = "e"): string {
   counter += 1;
-  const stamp = Date.now().toString(36).slice(-5);
+  let stamp = Date.now().toString(36).slice(-5);
+  // "pg" says page (links.ts). For half an hour in every 17 the time starts
+  // with g, and a paragraph ("p") would read as one: links to it broke.
+  if (prefix === "p" && stamp.startsWith("g")) stamp = `0${stamp.slice(1)}`;
   return `${prefix}${stamp}${counter.toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 }
 

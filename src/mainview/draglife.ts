@@ -69,6 +69,7 @@ export function dragging(): DragPayload | null {
 /** A drag starts (call from its dragstart). */
 export function beginDrag(event: DragEvent, what: DragPayload, look: DragLook = {}): void {
   endDrag();
+  settled();
   now = { what, look };
   event.target?.addEventListener("dragend", endDrag, { once: true });
 }
@@ -92,8 +93,42 @@ export function fadeDragged(): void {
   if (faded) for (const row of faded.rows()) row?.classList.add(faded.as);
 }
 
+/** What was dropped, while it is being carried out. */
+let settling: DragLook | null = null;
+
+/**
+ * Keeps a drop looking dropped until `done`, for one that takes a moment
+ * (files moved on disk): the dragged rows stay faded and the preview
+ * where it is, instead of everything going back and then jumping. `redraw`
+ * marks the landing place. Call after `endDrag`.
+ */
+export function settle(look: DragLook, done: Promise<unknown>): void {
+  settling = look;
+  explorerRedrawn();
+  const over = () => settling === look && settled();
+  done.then(over, over);
+}
+
+function settled(): void {
+  const look = settling;
+  settling = null;
+  if (!look) return;
+  clearMarks();
+  hideGhosts();
+  if (look.faded) document.querySelectorAll(`.${look.faded.as}`).forEach((row) => row.classList.remove(look.faded!.as));
+}
+
 /** The explorer was drawn again; under a drag its marks go back on. */
 export function explorerRedrawn(): void {
+  if (settling) {
+    const rows = settling.faded?.rows().filter((row) => !!row) ?? [];
+    // Listed in its new place already: the preview has done its work.
+    if (!rows.length) settled();
+    else {
+      for (const row of rows) row!.classList.add(settling.faded!.as);
+      settling.redraw?.();
+    }
+  }
   if (!now) return;
   fadeDragged();
   now.look.redraw?.();
