@@ -1,6 +1,6 @@
 #!/bin/sh
 # Opens files in the checkout's Noter: what the desktop runs when you
-# double-click an .mpp, an .mpx or a .noter.html note
+# double-click an .mpp, an .mpx or a .noter.html note, or open a folder with Noter
 # (scripts/install-desktop.sh sets that up).
 #
 # The newest build of the app in this checkout (`bun run app`, or
@@ -17,7 +17,7 @@ repo="$(dirname "$here")"
 if [ -n "$NOTER_NO_LAUNCH" ]; then
   mkdir -p "$HOME/Noter"
   for file in "$@"; do
-    [ -f "$file" ] && realpath "$file" >> "$HOME/Noter/open.queue"
+    [ -e "$file" ] && realpath "$file" >> "$HOME/Noter/open.queue"
   done
   exit 0
 fi
@@ -29,7 +29,7 @@ if [ -z "$app" ]; then
 fi
 for file in "$@"; do
   shift
-  [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
+  [ -e "$file" ] && set -- "$@" "$(realpath "$file")"
 done
 # From the checkout, where the app finds examples/ and tools/.
 cd "$repo" || exit 1

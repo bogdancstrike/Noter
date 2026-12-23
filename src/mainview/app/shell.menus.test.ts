@@ -81,6 +81,7 @@ describe("File", () => {
       "New note from a template…",
       "New",
       "Open file…",
+      "Open folder…",
       "Open recent",
       "Open other",
       "Workspace",

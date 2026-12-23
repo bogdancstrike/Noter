@@ -17,7 +17,7 @@ repo="$(dirname "$here")"
 apps="$HOME/.local/share/applications"
 mime="$HOME/.local/share/mime"
 desktop="$apps/noter.desktop"
-types="application/vnd.ms-project application/x-mpx application/x-noter-note application/x-primavera-xer application/x-projectlibre application/x-ganttproject text/markdown"
+types="application/vnd.ms-project application/x-mpx application/x-noter-note application/x-primavera-xer application/x-projectlibre application/x-ganttproject text/markdown inode/directory"
 defaults="application/vnd.ms-project application/x-mpx application/x-noter-note"
 
 if [ "$1" = "--remove" ]; then

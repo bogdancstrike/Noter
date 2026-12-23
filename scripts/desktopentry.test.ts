@@ -27,6 +27,12 @@ test("the checkout's entry names the same class", () => {
   expect(packaged).not.toMatch(/electrobun/i);
 });
 
+test("folders are offered Noter in \"Open with\", in both entries, never as their default", () => {
+  expect(field(packaged, "MimeType")).toContain("inode/directory;");
+  expect(checkout.match(/^types="(.*)"$/m)?.[1]).toContain("inode/directory");
+  expect(checkout.match(/^defaults="(.*)"$/m)?.[1]).not.toContain("inode/directory");
+});
+
 test("the packaged entry uses the themed icon the package installs", () => {
   expect(field(packaged, "Icon")).toBe("noter");
   const build = readFileSync(join(root, "packaging", "linux", "build-deb.sh"), "utf8");

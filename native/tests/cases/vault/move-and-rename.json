@@ -305,42 +305,90 @@
                 "path": "<HOME>/Noter/plugins/alpha",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/alpha/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "Ärger",
                 "path": "<HOME>/Noter/plugins/Ärger",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/Ärger/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "beta",
                 "path": "<HOME>/Noter/plugins/beta",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.mjs",
+                    "path": "<HOME>/Noter/plugins/beta/plugin.mjs",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "big",
                 "path": "<HOME>/Noter/plugins/big",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/big/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "both",
                 "path": "<HOME>/Noter/plugins/both",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/both/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  },
+                  {
+                    "name": "plugin.mjs",
+                    "path": "<HOME>/Noter/plugins/both/plugin.mjs",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "bytes",
                 "path": "<HOME>/Noter/plugins/bytes",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/bytes/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "dirjs",
@@ -353,7 +401,14 @@
                     "path": "<HOME>/Noter/plugins/dirjs/plugin.js",
                     "kind": "folder",
                     "mtime": "<any>",
-                    "children": []
+                    "children": [
+                      {
+                        "name": "x",
+                        "path": "<HOME>/Noter/plugins/dirjs/plugin.js/x",
+                        "kind": "file",
+                        "mtime": "<any>"
+                      }
+                    ]
                   }
                 ]
               },
@@ -376,14 +431,34 @@
                 "path": "<HOME>/Noter/plugins/locked",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/locked/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "Zed",
                 "path": "<HOME>/Noter/plugins/Zed",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "plugin.js",
+                    "path": "<HOME>/Noter/plugins/Zed/plugin.js",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
+              },
+              {
+                "name": "notafolder",
+                "path": "<HOME>/Noter/plugins/notafolder",
+                "kind": "file",
+                "mtime": "<any>"
               }
             ]
           },
@@ -437,7 +512,14 @@
                 "path": "<HOME>/Noter/templates/dir.noter.html",
                 "kind": "folder",
                 "mtime": "<any>",
-                "children": []
+                "children": [
+                  {
+                    "name": "inside.txt",
+                    "path": "<HOME>/Noter/templates/dir.noter.html/inside.txt",
+                    "kind": "file",
+                    "mtime": "<any>"
+                  }
+                ]
               },
               {
                 "name": "broken.noter.html",
@@ -455,6 +537,12 @@
                 "name": "builtin-meetingx.noter.html",
                 "path": "<HOME>/Noter/templates/builtin-meetingx.noter.html",
                 "kind": "note",
+                "mtime": "<any>"
+              },
+              {
+                "name": "notes.txt",
+                "path": "<HOME>/Noter/templates/notes.txt",
+                "kind": "file",
                 "mtime": "<any>"
               },
               {

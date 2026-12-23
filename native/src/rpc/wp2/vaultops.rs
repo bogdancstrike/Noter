@@ -125,7 +125,7 @@ fn move_in_vault(b: &Backend, path: &str, folder: &str, keep_both: bool) -> Resu
             return Err(format!("{} already has something called {}.", basename(&into), basename(&from)));
         }
         let base = basename(&from);
-        let ending = if is_dir(&from) { "" } else { kept_ending(&base) };
+        let ending = if is_dir(&from) { "" } else { numbered_ending(&base) };
         target = free_path(&b.config.cwd, &into, &base[..base.len() - ending.len()], ending);
     }
     rename(&from, &target)?;
@@ -151,6 +151,14 @@ fn kept_ending(name: &str) -> &str {
         }
     }
     ""
+}
+
+/// The ending a file keeps when a number goes into its name: `main.py` becomes `main 2.py`.
+fn numbered_ending(name: &str) -> &str {
+    match (kept_ending(name), name.rfind('.')) {
+        ("", Some(dot)) if dot > 0 => &name[dot..],
+        (ending, _) => ending,
+    }
 }
 
 fn rename_in_vault(b: &Backend, path: &str, name: &str) -> Result<String, String> {
@@ -232,4 +240,16 @@ pub fn gio_trash_with(program: &str, path: &str) -> Result<(), String> {
 
 pub fn gio_trash(path: &str) -> Result<(), String> {
     gio_trash_with("gio", path)
+}
+
+#[cfg(test)]
+mod ending_tests {
+    use super::numbered_ending;
+
+    #[test]
+    fn a_number_goes_before_the_ending_of_any_file() {
+        for (name, ending) in [("a.noter.html", ".noter.html"), ("main.py", ".py"), ("a.tar.gz", ".gz"), ("Makefile", ""), (".env", ""), ("é.txt", ".txt")] {
+            assert_eq!(numbered_ending(name), ending, "{name}");
+        }
+    }
 }

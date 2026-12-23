@@ -137,9 +137,9 @@ A delete is one undo step: \`Ctrl Z\` brings the pages back, opens the page that
     {
       id: "files-tab",
       title: "The explorer and the vault",
-      body: `The explorer shows the **vault folder**: \`~/Noter\` unless you choose another in [Settings › Files](doc:settings/files), for example an Obsidian vault. It lists folders, notes (\`.noter.html\`), Markdown files (\`.md\`) and canvases (\`.canvas\`).
+      body: `The explorer shows the **vault folder**: \`~/Noter\` unless you choose another in [Settings › Files](doc:settings/files), for example an Obsidian vault. **File › Open folder…** opens another one, as do \`noter <folder>\` in a terminal and *Open with › Noter* in the file manager. It lists folders and every file in them, except hidden ones and \`node_modules\`.
 
-- Click a note to open it in a tab (or bring its tab to the front); the note in front is highlighted and unfolds into its pages. A Markdown file or a canvas opens as a new, untitled note: Noter never writes over a \`.md\` or \`.canvas\` file.
+- Click a note to open it in a tab (or bring its tab to the front); the note in front is highlighted and unfolds into its pages. A Markdown file or a canvas opens as a new, untitled note: Noter never writes over a \`.md\` or \`.canvas\` file. A file Noter does not read (code, a picture) opens in its own application; a program is never started, its folder is shown instead.
 - The header: **+** (New note file, New folder — in the folder you last clicked, which the menu names — besides the kinds of page) and **⋯** (Refresh, Reveal in file manager, Change vault folder).
 - **New at the vault's top:** the vault's heading (its folder's name, above its folders) has **New note file** and **New folder**; a folder's row has **+** for a note or a folder inside it. A new folder appears at once, named "New folder" and in rename mode: type its name, Enter.
 - Right-click a folder for New note, New folder, New from a template, Cut, Paste here, Rename, Show in file manager, Copy the path; a file for Open, Cut, Paste here, Rename, Show in file manager, Copy the path, Open to the side, Move to… and Delete…; the empty space for the vault's top folder.

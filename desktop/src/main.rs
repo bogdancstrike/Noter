@@ -15,11 +15,10 @@ mod platform;
 mod shell;
 
 use host::{TauriHost, MAIN};
-use noter_native::rpc::files::file_args;
-use noter_native::rpc::jsfs::resolve;
+use noter_native::rpc::files::{named_args, OpenRequests};
 use noter_native::rpc::{Backend, Config};
 use serde_json::value::RawValue;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -100,16 +99,12 @@ fn main() {
     #[cfg(target_os = "macos")]
     let builder = platform::with_menu(builder);
     builder
-        // A second `noter file.md` hands its files to this window and quits.
+        // A second `noter file.md` (or `noter folder`) hands what it names to this window and quits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            let paths: Vec<String> = file_args(&backend_argv(argv.into_iter().skip(1)))
-                .into_iter()
-                .map(|path| resolve(&cwd, &path))
-                .filter(|path| std::fs::metadata(path).is_ok_and(|m| m.is_file()))
-                .collect();
+            let asked = OpenRequests::sorted(&cwd, named_args(&cwd, &backend_argv(argv.into_iter().skip(1))));
             if let Some(state) = app.try_state::<AppState>() {
-                if !paths.is_empty() {
-                    state.0.host.send("openPaths", json!({ "paths": paths }));
+                if !asked.is_empty() {
+                    state.0.host.send("openPaths", asked.to_json());
                 }
                 state.0.host.activate();
             }
@@ -184,6 +179,6 @@ mod tests {
     #[test]
     fn the_command_line_reads_as_bun_reads_it() {
         let argv = backend_argv(["/opt/noter/noter-tauri".to_string(), "a.noter.html".into(), "--x".into()].into_iter().skip(1));
-        assert_eq!(file_args(&argv), ["a.noter.html"]);
+        assert_eq!(named_args("/", &argv), ["a.noter.html"]);
     }
 }

@@ -127,9 +127,15 @@ and line styles are lost.
 ### The explorer
 
 The sidebar's explorer shows the **vault folder**: `~/Noter` unless you choose
-another, such as an Obsidian vault. It lists folders, notes (`.noter.html`),
-Markdown files and canvases. Click a note to open it. The note in front is
-highlighted.
+another, such as an Obsidian vault. It lists folders and every
+file in them; hidden ones, `node_modules` and Noter's own files in `~/Noter`
+are left out. Click a note to open it. The note in front is highlighted.
+A file Noter does not read (code, a picture) opens in the desktop's
+application for it; a program is never started, its folder is shown instead
+(`src/mainview/openany.ts`).
+
+A folder becomes the vault with **File › Open folder…**, `noter <folder>`, or
+*Open with › Noter* in the file manager.
 
 The note in front unfolds into its pages right under its row, and notes
 open from outside the vault (or not saved yet) are listed at the top under

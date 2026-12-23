@@ -4,6 +4,7 @@
 #   noter                      start Noter (or bring it forward if it is running)
 #   noter plan.mpp note.noter.html ...
 #                              open these files in Noter
+#   noter ~/notes              open this folder: it becomes the vault
 #   noter generate plugin <name>
 #                              scaffold ~/Noter/plugins/<id>/plugin.js
 #   noter plugin list          list your plugins (--help-cli for more)
@@ -45,16 +46,16 @@ esac
 if [ -n "$NOTER_NO_LAUNCH" ]; then
   mkdir -p "$HOME/Noter"
   for file in "$@"; do
-    [ -f "$file" ] && realpath "$file" >> "$queue"
+    [ -e "$file" ] && realpath "$file" >> "$queue"
   done
   exit 0
 fi
 
-# The files that exist, made absolute (the app starts in bin/), in place of
+# The files and folders that exist, made absolute (the app starts in bin/), in place of
 # the arguments (POSIX: no arrays).
 for file in "$@"; do
   shift
-  [ -f "$file" ] && set -- "$@" "$(realpath "$file")"
+  [ -e "$file" ] && set -- "$@" "$(realpath "$file")"
 done
 # uv (PDF export, .mpp files) lives in ~/.local/bin, which a session started
 # before it was installed does not have on its PATH.

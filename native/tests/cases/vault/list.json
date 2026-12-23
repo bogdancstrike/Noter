@@ -1,11 +1,11 @@
 {
-  "about": "The explorer's tree: kinds, links followed once, hidden folders and node_modules left out, and \"unchanged\" for the stamp it was given.",
+  "about": "The explorer's tree: kinds, links followed once, every file listed, Noter's own (open.queue), hidden folders and node_modules left out, and \"unchanged\" for the stamp it was given.",
   "recorded": "rpcparity: #208 to #219, 5 calls",
   "times": "1700000000.123456001",
   "files": {
     "Noter/open.queue": "",
     "Noter/dangling.md": { "link": "<HOME>/nowhere" },
-    "Noter/notes.txt": "not listed",
+    "Noter/notes.txt": "a plain file",
     "Noter/zeta.canvas": "{}",
     "Noter/éclair.md": "# É",
     "Noter/Item 2.md": "# Two",
@@ -92,6 +92,12 @@
             "name": "item 10.md",
             "path": "<HOME>/Noter/item 10.md",
             "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "notes.txt",
+            "path": "<HOME>/Noter/notes.txt",
+            "kind": "file",
             "mtime": 1700000000123.456
           },
           {
@@ -233,6 +239,12 @@
             "name": "item 10.md",
             "path": "<HOME>/Noter/item 10.md",
             "kind": "markdown",
+            "mtime": 1700000000123.456
+          },
+          {
+            "name": "notes.txt",
+            "path": "<HOME>/Noter/notes.txt",
+            "kind": "file",
             "mtime": 1700000000123.456
           },
           {

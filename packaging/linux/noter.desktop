@@ -3,8 +3,8 @@
 # Exec goes through /usr/bin/noter, which hands the files to Noter
 # (a running one takes them; see packaging/linux/noter).
 # MimeType must list every type in noter-mime.xml, plus text/markdown
-# (shared-mime-info defines it; Noter is offered in "Open with", never
-# made the default).
+# and inode/directory (shared-mime-info defines both; Noter is offered in
+# "Open with", never made the default). A folder opened becomes the vault.
 # StartupWMClass is what ties the running window to this entry in the
 # dock (so it shows Icon=noter): GTK names the Tauri window after the
 # program. On Wayland that is the app id "noter-tauri"; on X11 it is
@@ -22,4 +22,4 @@ Terminal=false
 StartupWMClass=noter-tauri
 Categories=Office;ProjectManagement;
 Keywords=notes;diagram;network;rack;gantt;project;mpp;
-MimeType=application/vnd.ms-project;application/x-mpx;application/x-noter-note;application/x-primavera-xer;application/x-projectlibre;application/x-ganttproject;text/markdown;
+MimeType=application/vnd.ms-project;application/x-mpx;application/x-noter-note;application/x-primavera-xer;application/x-projectlibre;application/x-ganttproject;text/markdown;inode/directory;

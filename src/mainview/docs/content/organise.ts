@@ -171,7 +171,7 @@ Plugins add commands here: see [Plugins](doc:plugins/overview).`,
 | --- | --- |
 | \`Ctrl P\` | **Go to page**: every page of the note, by name or directory path |
 | \`Ctrl R\` | **Go to heading** on this page (and drawings, tables, code) |
-| \`Ctrl Alt P\` | **Open a file from the vault**: notes, Markdown files and canvases in the vault folder |
+| \`Ctrl Alt P\` | **Open a file from the vault**: every file in the vault folder that Noter opens |
 
 They are quick pickers like the palette: type to filter, Enter to go. The palette also has *Go to › Tab…* when several notes are open.`,
     },

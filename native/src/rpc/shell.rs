@@ -178,9 +178,9 @@ pub fn start_open_queue_watch(b: &Arc<Backend>) {
     let weak: Weak<Backend> = Arc::downgrade(b);
     let watch = QueueWatch::start(&b.root_dir(), move || {
         let Some(b) = weak.upgrade() else { return };
-        let paths = super::files::take_open_requests_from(&b, false);
-        if !paths.is_empty() {
-            b.host.messenger()("openPaths", json!({ "paths": paths }));
+        let asked = super::files::take_open_requests_from(&b, false);
+        if !asked.is_empty() {
+            b.host.messenger()("openPaths", asked.to_json());
             b.host.activate();
         }
     });

@@ -1,5 +1,5 @@
 {
-  "about": "What a second start of Noter asked to open: files that are there, each once; the queue is emptied.",
+  "about": "What a second start of Noter asked to open: files that are there, each once, and the folder to make the vault; the queue is emptied.",
   "recorded": "rpcparity: #155, #158",
   "files": {
     "docs/9.xml": "<x/>",
@@ -9,7 +9,7 @@
   "steps": [
     {
       "call": "takeOpenRequests",
-      "answer": { "paths": ["<HOME>/docs/a.noter"] },
+      "answer": { "paths": ["<HOME>/docs/a.noter"], "folder": "<HOME>/docs" },
       "writes": { "Noter/open.queue": "" }
     },
     { "call": "takeOpenRequests", "answer": { "paths": [] } }

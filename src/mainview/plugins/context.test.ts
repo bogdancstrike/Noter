@@ -393,6 +393,7 @@ describe("workspace files", () => {
       tree: [
         { kind: "folder", path: "/v/a", name: "a", children: [{ kind: "note", path: "/v/a/one.noter.html", name: "one" }, { kind: "folder", path: "/v/a/b", name: "b" }] },
         { kind: "markdown", path: "/v/two.md", name: "two" },
+        { kind: "file", path: "/v/main.py", name: "main.py" },
       ],
     }));
     expect(await workspaceApi.vaultFiles()).toEqual([

@@ -546,8 +546,51 @@ pub fn file_args(argv: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// What was asked to be opened: files, and the folder that becomes the vault.
+#[derive(Debug, Default, PartialEq)]
+pub struct OpenRequests {
+    pub paths: Vec<String>,
+    pub folder: Option<String>,
+}
+
+impl OpenRequests {
+    /// Sorts what was named into files (each once) and a folder (the last one named); what is not there is dropped.
+    pub fn sorted(cwd: &str, named: impl IntoIterator<Item = String>) -> OpenRequests {
+        let mut out = OpenRequests::default();
+        for name in named {
+            let full = resolve(cwd, &name);
+            let Ok(meta) = std::fs::metadata(&full) else { continue };
+            if meta.is_dir() {
+                out.folder = Some(full);
+            } else if meta.is_file() && !out.paths.contains(&full) {
+                out.paths.push(full);
+            }
+        }
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty() && self.folder.is_none()
+    }
+
+    /// The `openPaths` message and `takeOpenRequests`'s answer; `folder` only when there is one.
+    pub fn to_json(&self) -> Value {
+        match &self.folder {
+            Some(folder) => json!({ "paths": self.paths, "folder": folder }),
+            None => json!({ "paths": self.paths }),
+        }
+    }
+}
+
+/// The files and folders a command line names: `file_args`, and any argument that is a folder.
+pub fn named_args(cwd: &str, argv: &[String]) -> Vec<String> {
+    let files = file_args(argv);
+    let is_folder = |arg: &String| std::fs::metadata(resolve(cwd, arg)).is_ok_and(|m| m.is_dir());
+    argv.iter().skip(2).filter(|arg| files.contains(*arg) || (!arg.is_empty() && !arg.starts_with('-') && is_folder(arg))).cloned().collect()
+}
+
 /// openqueue.ts `takeOpenRequests(includeArgs)`.
-pub fn take_open_requests_from(b: &Backend, include_args: bool) -> Vec<String> {
+pub fn take_open_requests_from(b: &Backend, include_args: bool) -> OpenRequests {
     let queue = join(&b.root_dir(), "open.queue");
     let mut paths: Vec<String> = Vec::new();
     if exists(&queue) {
@@ -557,21 +600,13 @@ pub fn take_open_requests_from(b: &Backend, include_args: bool) -> Vec<String> {
         }
     }
     if include_args {
-        paths.extend(file_args(&b.config.argv));
+        paths.extend(named_args(&b.config.cwd, &b.config.argv));
     }
-    let mut out: Vec<String> = Vec::new();
-    for path in paths {
-        let full = resolve(&b.config.cwd, &path);
-        if !out.contains(&full) {
-            out.push(full);
-        }
-    }
-    out.retain(|path| std::fs::metadata(path).is_ok_and(|m| m.is_file()));
-    out
+    OpenRequests::sorted(&b.config.cwd, paths)
 }
 
 pub fn take_open_requests(b: &Backend, _: &Value) -> RpcResult {
-    Ok(json!({ "paths": take_open_requests_from(b, true) }))
+    Ok(take_open_requests_from(b, true).to_json())
 }
 
 pub fn set_title(b: &Backend, params: &Value) -> RpcResult {

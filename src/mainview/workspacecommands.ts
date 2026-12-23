@@ -24,6 +24,7 @@ import { closeDocs } from "./docsview";
 import { kindEntries, pageMenuEntries, quickCreateEntries, quickNew, TOP_LEVEL } from "./sidebar";
 import { newVaultFolder, vaultTopFolder } from "./vaultview";
 import { insertHereEntries } from "./editor";
+import { opensInNoter } from "./openany";
 import { currentPage, file, pages, rpc, state, tabs } from "./state";
 
 export interface WorkspaceHooks {
@@ -90,7 +91,7 @@ function flatten(nodes: VaultNode[], into: VaultNode[] = []): VaultNode[] {
   return into;
 }
 
-/** Ctrl Alt P: a note, Markdown file or canvas from the vault folder. */
+/** Ctrl Alt P: a file Noter opens, from the vault folder. */
 export async function openVaultFile(): Promise<void> {
   const listing = await rpc.listVault({});
   if (!listing.exists) {
@@ -98,7 +99,7 @@ export async function openVaultFile(): Promise<void> {
     return;
   }
   const root = listing.root.replace(/[\\/]+$/, "");
-  const items: QuickPickItem[] = flatten(listing.tree).map((node) => ({
+  const items: QuickPickItem[] = flatten(listing.tree).filter((node) => node.kind !== "file" || opensInNoter(node.path)).map((node) => ({
     value: node.path,
     label: node.name.replace(/\.noter\.(html|json)$/i, ""),
     hint: node.path.slice(root.length + 1).replace(/[\\/]?[^\\/]+$/, ""),

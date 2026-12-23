@@ -329,7 +329,7 @@ export const workspaceApi: WorkspaceAPI = {
   async vaultFiles() {
     const listing = await rpc.listVault({});
     if (!listing.exists) return [];
-    return flattenVault(listing.tree).map((node) => ({ path: node.path, name: node.name, kind: node.kind }));
+    return flattenVault(listing.tree).filter((node) => node.kind !== "file").map((node) => ({ path: node.path, name: node.name, kind: node.kind }));
   },
   async openFile(path: string): Promise<void> {
     await file.open(path);

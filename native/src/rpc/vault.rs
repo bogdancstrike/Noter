@@ -1,9 +1,9 @@
 //! The Files explorer's tree: the `listVault` handler (`listVault` and
 //! `stampedListing`).
 //!
-//! Folders first, then notes, each sorted as `NAME_ORDER` sorts them;
-//! only folders, links and the files the explorer lists are `stat`ed; a
-//! link back up the tree is listed once, as an empty folder after that.
+//! Folders first, then every file, each sorted as `NAME_ORDER` sorts them;
+//! hidden names and Noter's own bookkeeping are left out; a link back up
+//! the tree is listed once, as an empty folder after that.
 //!
 //! The stamp names the listing as the TypeScript one does (`<count>.<hash
 //! in base 36>`), with a hash of its own: the view only hands it back.
@@ -30,17 +30,25 @@ fn skipped(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules" || name == "__pycache__"
 }
 
-/// vault.ts `kindOfFile`.
-pub fn kind_of_file(name: &str) -> Option<&'static str> {
+/// Noter's own files in `~/Noter`, its default vault: not the person's, so not listed.
+fn bookkeeping(own: &str, dir: &str, name: &str) -> bool {
+    if dir == own {
+        return ["open.queue", "preferences.json", "session.json", "window.json"].contains(&name);
+    }
+    name.starts_with("draft") && name.ends_with(".json") && dir == join(own, "drafts")
+}
+
+/// What a file is to the explorer: one Noter reads as a note, or any other `file`.
+pub fn kind_of_file(name: &str) -> &'static str {
     let lower = name.to_lowercase();
     if lower.ends_with(".noter.html") || lower.ends_with(".noter.json") {
-        Some("note")
+        "note"
     } else if lower.ends_with(".md") || lower.ends_with(".markdown") {
-        Some("markdown")
+        "markdown"
     } else if lower.ends_with(".canvas") {
-        Some("canvas")
+        "canvas"
     } else {
-        None
+        "file"
     }
 }
 
@@ -52,7 +60,7 @@ fn first_visit(seen: &mut HashSet<std::path::PathBuf>, dir: &str) -> bool {
     }
 }
 
-fn walk(seen: &mut HashSet<std::path::PathBuf>, dir: &str) -> Vec<Node> {
+fn walk(seen: &mut HashSet<std::path::PathBuf>, own: &str, dir: &str) -> Vec<Node> {
     if !first_visit(seen, dir) {
         return vec![];
     }
@@ -60,14 +68,14 @@ fn walk(seen: &mut HashSet<std::path::PathBuf>, dir: &str) -> Vec<Node> {
     let mut kinds: Vec<(String, &'static str)> = Vec::new();
     for item in items.flatten() {
         let name = item.file_name().to_string_lossy().into_owned();
-        if skipped(&name) {
+        if skipped(&name) || bookkeeping(own, dir, &name) {
             continue;
         }
         let Ok(kind) = item.file_type() else { continue };
         let kind = if kind.is_dir() {
             Some("folder")
         } else if kind.is_file() {
-            kind_of_file(&name)
+            Some(kind_of_file(&name))
         } else if kind.is_symlink() {
             Some("link")
         } else {
@@ -79,35 +87,34 @@ fn walk(seen: &mut HashSet<std::path::PathBuf>, dir: &str) -> Vec<Node> {
     }
     kinds.sort_by(|a, b| name_order(&a.0, &b.0));
     let mut folders = Vec::new();
-    let mut notes = Vec::new();
+    let mut files = Vec::new();
     for (name, kind) in kinds {
         let path = join(dir, &name);
         let Ok(meta) = std::fs::metadata(&path) else { continue };
         let mtime = mtime_ms(&meta);
         if kind == "folder" || kind == "link" {
             if meta.is_dir() {
-                let children = walk(seen, &path);
+                let children = walk(seen, own, &path);
                 folders.push(Node { name, path, kind: "folder", mtime, children: Some(children) });
             } else if meta.is_file() {
-                if let Some(kind) = kind_of_file(&name) {
-                    notes.push(Node { name, path, kind, mtime, children: None });
-                }
+                let kind = kind_of_file(&name);
+                files.push(Node { name, path, kind, mtime, children: None });
             }
             continue;
         }
-        notes.push(Node { name, path, kind, mtime, children: None });
+        files.push(Node { name, path, kind, mtime, children: None });
     }
-    folders.extend(notes);
+    folders.extend(files);
     folders
 }
 
-/// `listVault(root)`.
-pub fn list(cwd: &str, root: &str) -> (String, bool, Vec<Node>) {
+/// `listVault(root)`; `own` is Noter's folder (`~/Noter`).
+pub fn list(cwd: &str, own: &str, root: &str) -> (String, bool, Vec<Node>) {
     let full = resolve(cwd, root);
     if !exists(&full) {
         return (full, false, vec![]);
     }
-    let tree = walk(&mut HashSet::new(), &full);
+    let tree = walk(&mut HashSet::new(), own, &full);
     (full, true, tree)
 }
 
@@ -139,7 +146,7 @@ pub fn list_vault(b: &Backend, params: &Value) -> RpcResult {
         Some(path) => path.to_string(),
         None => b.prefs.lock().unwrap().settings.vault_folder.clone(),
     };
-    let (root, exists, tree) = list(&b.config.cwd, &root);
+    let (root, exists, tree) = list(&b.config.cwd, &b.root_dir(), &root);
     let stamp = stamp(&root, &tree);
     if opt_str(params, "stamp").is_some_and(|known| !known.is_empty() && known == stamp) {
         return Ok(json!({ "root": root, "exists": exists, "tree": [], "truncated": false, "stamp": stamp, "unchanged": true }));

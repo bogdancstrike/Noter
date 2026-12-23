@@ -26,6 +26,7 @@ import {
   forgetLastClick,
 } from "../../../test/helpers/explorer";
 import { refreshVault } from "../vaultview";
+import { settings } from "../settings";
 import { allNotes, paint, state, tabs } from "../state";
 import { clearSelection, selection } from "../selection";
 
@@ -261,7 +262,7 @@ describe("listing states", () => {
     backend.on("listVault", () => ({ root: "/nowhere/Notes", exists: false, tree: [], truncated: false }));
     await refreshVault();
     backend.on("pickFolder", () => ({ path: "/srv/Other" }));
-    backend.on("updateSettings", (params) => ({ ...params }));
+    backend.on("updateSettings", (params) => ({ settings: { ...settings(), ...(params as object) } }));
     click($(".vault__pick"));
     await until(() => backend.callsTo("updateSettings").length, 2000, "updateSettings");
     expect(backend.callsTo("updateSettings")[0]).toEqual({ vaultFolder: "/srv/Other" });

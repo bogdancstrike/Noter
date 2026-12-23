@@ -63,6 +63,8 @@ import { markContextRow, openRowMenu } from "./rowmenu";
 import { clearSelection, isSelected, select, selection, selectModeOn, setSelectionAnchor } from "./selection";
 import { fileRef, noteKeyOf, pruneGone, selectionBar, selectionMenu } from "./platform";
 import { platformMenu } from "./itemactions";
+import { openAnyFile } from "./openany";
+import { changeSettings } from "./settings";
 import { closeSettings } from "./settingsview";
 import { closeDocs } from "./docsview";
 import { closeGraph } from "./graphview";
@@ -240,6 +242,7 @@ const ICON = {
   folder: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.4 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`,
   note: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3 M5.5 8h5 M5.5 10.5h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
   markdown: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1" y="3.5" width="14" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 10V6l2 2.2L7.5 6v4 M11 6v4 M9.5 8.6L11 10l1.5-1.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/></svg>`,
+  file: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
   canvas: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2" width="5" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9.5" y="10" width="5" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 6v3.5a2 2 0 0 0 2 2h3.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`,
 };
 
@@ -248,6 +251,7 @@ const KIND_LABEL: Record<VaultNode["kind"], string> = {
   note: "Noter note",
   markdown: "Markdown",
   canvas: "JSON Canvas",
+  file: "File",
 };
 
 /** The name a row shows: notes without `.noter.html`, Markdown without `.md`. */
@@ -990,7 +994,7 @@ async function openFile(node: VaultNode): Promise<void> {
   opening.add(node.path);
   repaintHosts();
   try {
-    await file.open(node.path);
+    await openAnyFile(node.path);
   } catch (error) {
     toast(`Could not open ${shownName(node)}: ${error instanceof Error ? error.message : String(error)}`, "error");
   } finally {
@@ -1229,10 +1233,16 @@ export async function movePathsInto(paths: string[]): Promise<void> {
  * Commands
  * ------------------------------------------------------------------ */
 
-async function changeFolder(): Promise<void> {
+/** Asks for a folder and makes it the vault. */
+export async function changeFolder(): Promise<void> {
   const { path } = await rpc.pickFolder({});
   if (!path) return;
-  await rpc.updateSettings({ vaultFolder: path });
+  await showVaultFolder(path);
+}
+
+/** Makes `path` the vault: the explorer lists it (File › Open folder, "Open with Noter", `noter <folder>`). */
+export async function showVaultFolder(path: string): Promise<void> {
+  await changeSettings({ vaultFolder: path });
   targetFolder = null;
   toast(`Files now shows ${vaultBaseName(path)}`, "ok");
   await refreshVault();
@@ -1344,14 +1354,14 @@ function nodeMenu(node: VaultNode): MenuEntry[] {
   // actions (Knowledge graph from these, Move to…), the file's own entries, Delete.
   return platformMenu([fileRef(node.path, false)], "files", {
     verbs: {
-      open: { label: "Open", icon: ic("lucide:file-text"), run: () => void file.open(node.path) },
+      open: { label: "Open", icon: ic("lucide:file-text"), run: () => void openAnyFile(node.path) },
       copy: { label: "Copy the path", icon: ic("lucide:copy"), run: () => void copyPath(node.path) },
     },
     own: [
       { label: "Cut", icon: ic("lucide:scissors"), shortcut: "Ctrl X", hint: "Then Paste here where it goes", run: () => cutFiles([node.path]) },
       { label: "Paste here", icon: ic("lucide:clipboard-paste"), shortcut: "Ctrl V", hint: `Into ${vaultBaseName(vaultParent(node.path))}`, disabled: !filesCut(), run: () => void pasteFiles(vaultParent(node.path)) },
       { label: "Rename", icon: ic("lucide:pencil"), shortcut: "F2", run: () => startRename(node) },
-      { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.path }) },
+      { label: "Show in file manager", icon: ic("lucide:folder-open"), run: () => void rpc.reveal({ path: node.kind === "file" ? vaultParent(node.path) : node.path }) },
     ],
   });
 }

@@ -112,6 +112,13 @@ export function onVaultChanged(listener: () => void): void {
   vaultListeners.push(listener);
 }
 
+/** Makes a folder the vault; set by index.ts (the explorer imports this module, not the other way round). */
+let openVaultFolder: (folder: string) => Promise<void> = async () => {};
+
+export function setVaultFolderOpener(opener: (folder: string) => Promise<void>): void {
+  openVaultFolder = opener;
+}
+
 // The Tauri app's requests to the Rust back end (transport.ts).
 const transport = createTransport({
   command: ({ name }: { name: string }) => {
@@ -120,8 +127,9 @@ const transport = createTransport({
     // the same questions as the app's own close button.
     if (name === "close") void windowChrome.control("close");
   },
-  openPaths: ({ paths }: { paths: string[] }) => {
+  openPaths: ({ paths, folder }: { paths: string[]; folder?: string }) => {
     void (async () => {
+      if (folder) await openVaultFolder(folder);
       for (const path of paths) await file.open(path);
     })();
   },

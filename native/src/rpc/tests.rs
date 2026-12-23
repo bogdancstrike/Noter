@@ -119,13 +119,13 @@ fn the_vault_lists_folders_first_in_name_order() {
     assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(crate::rpc::jsfs::to_os(&format!("{root}/b folder/loop"))).arg(crate::rpc::jsfs::to_os(&root)).output().unwrap().status.success());
     let listing = call(&b, "listVault", json!({}));
     let names: Vec<&str> = listing["tree"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["b folder", "Item 2.md", "item 10.md", "n.noter.html"]);
+    assert_eq!(names, ["b folder", "Item 2.md", "item 10.md", "n.noter.html", "x.txt"]);
     let inner = &listing["tree"][0]["children"];
     assert_eq!(inner[0]["name"], "loop");
     assert_eq!(inner[1]["name"], "c.canvas");
     assert_eq!(inner[0]["children"], json!([]));
     let stamp = listing["stamp"].as_str().unwrap();
-    assert!(stamp.starts_with("4."));
+    assert!(stamp.starts_with("5."));
     let again = call(&b, "listVault", json!({ "stamp": stamp }));
     assert_eq!(again["unchanged"], true);
     assert_eq!(again["tree"], json!([]));
@@ -143,6 +143,34 @@ fn queued_and_command_line_files_are_taken_once() {
     let b = Backend::new(config, Box::new(host));
     assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [note] }));
     assert_eq!(std::fs::read_to_string(home.path("Noter/open.queue")).unwrap(), "");
+}
+
+#[test]
+fn a_folder_on_the_command_line_becomes_the_vault_whatever_its_name() {
+    let home = Home::new("openfolder");
+    for folder in ["work", "my.notes"] {
+        std::fs::create_dir_all(home.path(folder)).unwrap();
+        for (cwd, arg) in [(home.dir.clone(), folder.to_string()), (home.path(folder), ".".to_string()), (home.dir.clone(), home.path(folder))] {
+            let config = Config { home: home.dir.clone(), cwd, user_name: "ada".into(), argv: vec!["noter".into(), "app".into(), arg, "--flag".into(), "missing".into()] };
+            let b = Backend::new(config, Box::new(Arc::new(RecordingHost::new("light", true))));
+            assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [], "folder": home.path(folder) }));
+        }
+    }
+}
+
+#[test]
+fn noters_own_files_are_not_listed_in_its_folder_but_are_the_persons_elsewhere() {
+    let home = Home::new("ownfiles");
+    let (b, _) = home.backend();
+    std::fs::create_dir_all(home.path("Noter/drafts")).unwrap();
+    std::fs::create_dir_all(home.path("site")).unwrap();
+    for name in ["Noter/session.json", "Noter/window.json", "Noter/mine.json", "Noter/drafts/draftab.json", "site/session.json"] {
+        std::fs::write(home.path(name), "{}").unwrap();
+    }
+    let names = |path: &str| -> Vec<String> { call(&b, "listVault", json!({ "path": path }))["tree"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap().to_string()).collect() };
+    assert_eq!(names(&home.path("Noter")), ["drafts", "mine.json"]);
+    assert!(names(&home.path("Noter/drafts")).is_empty());
+    assert_eq!(names(&home.path("site")), ["session.json"]);
 }
 
 #[test]

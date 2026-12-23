@@ -1910,12 +1910,12 @@ export interface AppSettings {
   defaultPreset: string;
 }
 
-/** One entry of the Files explorer: a folder, or a note it can open. */
+/** One entry of the Files explorer: a folder or a file. */
 export interface VaultNode {
   name: string;
   path: string;
-  /** `note` is a .noter.html; `markdown` a .md; `canvas` a JSON Canvas. */
-  kind: "folder" | "note" | "markdown" | "canvas";
+  /** `note` is a .noter.html; `markdown` a .md; `canvas` a JSON Canvas; `file` any other file. */
+  kind: "folder" | "note" | "markdown" | "canvas" | "file";
   /** Last change, in milliseconds since the epoch. */
   mtime: number;
   children?: VaultNode[];
@@ -2129,7 +2129,7 @@ export type AppRPC = {
         response: SaveResult;
       };
       /** Files the desktop asked Noter to open before the window was ready. */
-      takeOpenRequests: { params: Record<string, never>; response: { paths: string[] } };
+      takeOpenRequests: { params: Record<string, never>; response: { paths: string[]; folder?: string } };
       /**
        * A PlantUML code block drawn locally by plantuml.jar under Java
        * (native/src/rpc/wp3tools.rs; the jar is downloaded once, nothing else
@@ -2306,7 +2306,7 @@ export type AppRPC = {
       /** The back end asking the view to run one of its own commands, e.g. "save". */
       command: { name: string };
       /** Files opened from the desktop while Noter runs: each opens in a tab. */
-      openPaths: { paths: string[] };
+      openPaths: { paths: string[]; folder?: string };
       /** A file or folder came, went or was renamed in a watched vault folder: list it again. */
       vaultChanged: Record<string, never>;
       /** The desktop switched between light and dark. */

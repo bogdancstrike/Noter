@@ -82,6 +82,7 @@ import {
   DOCUMENT_FILE,
   log as logToBackend,
   activeNote,
+  setVaultFolderOpener,
 } from "./state";
 import { mountStudio, paintStudio } from "./studio";
 import { arrowDelta, nudgeStep } from "../shared/studiogeom";
@@ -120,7 +121,7 @@ import { mountSplitView, renderPanes, splitViewEntries, startTabDrag } from "./s
 import { restoreDrafts, startDrafts } from "./drafts";
 import { openWorkspaceFile, restoreSession, saveWorkspaceAs, startSession } from "./session";
 import { setVaultFilesView } from "./vaultfiles";
-import { paintVault, refreshVault, setExplorerHooks, vaultFilesView } from "./vaultview";
+import { changeFolder, paintVault, refreshVault, setExplorerHooks, showVaultFolder, vaultFilesView } from "./vaultview";
 import { startVaultWatch } from "./vaultwatch";
 import { checkOpenFiles, startFileChecks } from "./filechange";
 import "./graphactions";
@@ -165,6 +166,7 @@ function fileEntries(): MenuEntry[] {
     { label: "New", submenu: newEntries },
     { separator: true },
     { label: "Open file\u2026", hint: "Notes, Word, PDF, spreadsheets, text and code", shortcut: keyLabel("note.open"), run: () => void file.open() },
+    { label: "Open folder\u2026", hint: "The explorer shows it: it becomes the vault", run: () => void changeFolder() },
     { label: "Open recent", submenu: recentEntries },
     { label: "Open other", submenu: openOtherEntries },
     { label: "Workspace", submenu: workspaceEntries },
@@ -2198,6 +2200,7 @@ installRasterIcons(() => paint());
 installPlatform({ exportPages: (ids) => exportSubtreeDialog(ids) });
 // The explorer's head ends with the way to hide the sidebar.
 setVaultFilesView(vaultFilesView);
+setVaultFolderOpener(showVaultFolder);
 setExplorerHooks({
   headExtras: () => [
     h("button.side__btn", {
@@ -2325,8 +2328,9 @@ void (async () => {
   void checkOpenFiles();
   startSession();
   const info = await startupRequest(() => rpc.fileInfo({}));
-  // A file opened from the desktop wins over the welcome note.
-  const paths = (await startupRequest(() => rpc.takeOpenRequests({}))).paths ?? [];
+  // A folder opened from the desktop becomes the vault; a file wins over the welcome note.
+  const { paths = [], folder } = await startupRequest(() => rpc.takeOpenRequests({}));
+  if (folder) await showVaultFolder(folder);
   if (paths.length) {
     for (const path of paths) await file.open(path);
   } else if (info.firstRun && !restored) await file.sample();

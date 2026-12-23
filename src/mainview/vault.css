@@ -123,6 +123,7 @@
   color: var(--text-dim);
 }
 
+.vault__row--file .vault__icon,
 .vault__row--markdown .vault__icon,
 .vault__row--canvas .vault__icon {
   color: var(--muted);

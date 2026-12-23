@@ -161,7 +161,7 @@ Every menu entry is also a command in the [command palette](doc:search/palette),
       body: `The sidebar is one tree, the **explorer**:
 
 - **Open notes** at the top: every note open in a tab, in tab order, each with a **×** to close it (a middle-click closes too). Click the heading to fold the group away; with many notes open it scrolls on its own, so the vault stays in view.
-- Then the [vault folder](doc:pages/files-tab) on disk: folders, notes, Markdown files and canvases. Click a note to open it. Files that other programs add, remove or rename show up within about a second while Noter is in front.
+- Then the [vault folder](doc:pages/files-tab) on disk: its folders and every file in them. Click a note to open it; a file Noter does not read opens in its own application. Files that other programs add, remove or rename show up within about a second while Noter is in front.
 - The note in front unfolds into its **pages and directories**, right under its row; the caret beside it folds them away. Under the open page, its headings and drawings form an *outline*; click one to jump there. All about the pages in [Pages and directories](doc:pages/tree).
 
 The header shows the vault's name and small buttons: **+** to add a page, a directory, a note file or a folder; select several; fold every directory; show or hide the headings under the open page; and **⋯** for the vault (Refresh, Reveal in file manager, Change vault folder). The filter box below narrows files and pages together.
