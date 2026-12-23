@@ -170,13 +170,13 @@ Things to know:
 | Member | What it does |
 | --- | --- |
 | \`api.pluginId\` | The plugin's id. |
-| \`api.apiVersion\` | The plugin API this Noter has (4). A plugin's own \`apiVersion\` says which it was written for; a newer one is refused. |
+| \`api.apiVersion\` | The plugin API this Noter has (6). A plugin's own \`apiVersion\` says which it was written for; a newer one is refused. |
 | \`api.registerCommand(cmd)\` | Adds a palette command: \`{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }\`. The id gets the plugin's id in front. \`when()\` hides it while false. \`keys\` binds a key. \`icon\` is SVG or an icon id such as \`lucide:hash\`. Returns a function that removes it. |
 | \`api.registerBlock(spec)\` | A block of its own: see *Extension points* below. |
 | \`api.registerMenuItem(menu, item)\`, \`registerMenu(menu)\` | An entry at the end of File, Edit, Insert, Project or View; a menu of its own. |
 | \`api.registerContextMenuItem(where, item)\` | A right-click entry: \`"editor"\`, \`"block"\`, \`"page"\`, \`"tab"\` or \`"pane"\`. |
 | \`api.registerView(spec)\`, \`api.views.open(id, { asPage? })\`, \`close\`, \`isOpen\`, \`refresh\` | A view over the document, or kept as a page. |
-| \`api.vault\` | The tasks of every note (\`tasks\`, \`readTasks\`, \`setTask\`, \`addTask\`, \`showTask\`), and \`showBase(el, base, { change })\`, a base over every page of the vault. |
+| \`api.vault\` | The tasks of every note (\`tasks\`, \`readTasks\`, \`setTask\`, \`changeTask\`, \`removeTask\`, \`addTask\`, \`showTask\`), and \`showBase(el, base, { change })\`, a base over every page of the vault. |
 | \`api.registerSettings({ fields })\` | Its own section of Settings. |
 | \`api.registerStatusItem(item)\`, \`registerSidebarPanel(panel)\` | A status-bar label or button; a sidebar panel. |
 | \`api.events.on(name, fn)\`, \`api.registerTransform(name, fn)\` | What happens (\`"note-open"\`, \`"page-change"\`, \`"change"\`, \`"save"\` …); changes \`"before-save"\` and \`"after-open"\`. |

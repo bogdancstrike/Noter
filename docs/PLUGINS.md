@@ -104,7 +104,7 @@ but off until turned on (`noter.plugins.enabled`).
 | | |
 | --- | --- |
 | `api.pluginId` | The plugin's id. |
-| `api.apiVersion` | The plugin API this Noter has (4). |
+| `api.apiVersion` | The plugin API this Noter has (6). |
 | `api.registerCommand(cmd)` | Adds a palette command. `cmd` is `{ id, title, category?, keywords?, keys?, shortcut?, icon?, hint?, when?, run }`. The id is prefixed with `"<plugin id>."`. `category` defaults to the plugin's name. `when()` hides the command while it returns false. `keys` binds a key to it (see [Commands and keys](#commands-and-keys)); `shortcut` is display only. `icon` is SVG markup or an icon id such as `"lucide:hash"`. Returns a disposer. |
 | `api.registerAction(action)` | Adds an action over picked things (docs/PLATFORM.md, Actions): `{ id, title, group, appliesTo(ctx), run(ctx), icon?, hint?, shortcut?, keywords?, primary?, danger?, order? }`. `ctx` is `{ selection, focus, surface }`: `selection` is the picked items as ItemRefs (`{ kind: "page", note, pageId }`, `{ kind: "note", note: { path, noteId } }`, `{ kind: "folder", path }`, … see `src/shared/itemref.ts`), `focus` the open page, `surface` who asks (`"pages"`, `"files"`, `"palette"`, `"graph"`). `group` is one of `open`, `create`, `view`, `organise`, `share`, `danger` and decides where it sits; `appliesTo` decides whether it is offered and should be cheap. The action shows up at once in every right-click menu over picked things, in a single row's menu, in the command palette's **Selection** group and, with a `primary` rank, in the selection bar. A `danger` action must ask before it changes anything. The id is prefixed with `"<plugin id>."`. Returns a disposer. |
 | `api.registerLanguage(spec)` | Adds a code-block language: `{ id, label, aliases?, extensions?, filenames?, load? }`. `load()` returns a CodeMirror `LanguageSupport`, `Language` or `StreamLanguage`. A plain JS plugin can return a bare **stream parser** instead (`{ name, token(stream, state), startState? }`), and Noter wraps it. `load` runs once, the first time a block uses the language. Without `load`, the language is plain text with a name. Returns a disposer. |
@@ -179,7 +179,7 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.events.on(name, listener)` / `api.registerTransform(name, fn)` | See [Events and transforms](#events-and-transforms). |
 | `api.registerStyle(css)` | CSS for the app: see [Styles](#styles). |
 | `api.commands.run(id)` / `list()` | Runs or lists any command, including menu commands (`menu.file.save`, …) and other plugins' commands. |
-| `api.vault.tasks()` / `readTasks()` / `setTask(task, done)` / `addTask(text)` / `showTask(task)` / `front()` | The to-dos and dated board cards of every note, open or saved. `tasks()` answers at once with what is known; `readTasks()` reads the saved notes that changed (true: ask again). `setTask` is one undo step in an open note and is written to the file of one that is not, never over a version that was not read. |
+| `api.vault.tasks()` / `readTasks()` / `setTask(task, done)` / `changeTask(task, { status, text, deadline })` / `removeTask(task)` / `addTask(text, { status, deadline })` / `showTask(task)` / `front()` | The to-dos and dated board cards of every note, open or saved. `tasks()` answers at once with what is known; `readTasks()` reads the saved notes that changed (true: ask again). `setTask` is one undo step in an open note and is written to the file of one that is not, never over a version that was not read. |
 | `api.vault.showBase(el, base, { change, leave? })` | Draws a base over every page of the vault in `el`, following the notes as they change. `change(base)` is given the query after each change, for the plugin to keep; `leave()` is called before a page is opened from it. |
 | `api.log(...)` | `console.log`, tagged with the plugin id. |
 
@@ -575,11 +575,12 @@ with the plugin; a mode left open when the plugin is turned off simply goes.
 ### API version
 
 `apiVersion` in the plugin says which plugin API it was written for
-(`PLUGIN_API_VERSION` in `api.ts`, now **5**: 3 added `registerFileType` and `files`; 4 added
+(`PLUGIN_API_VERSION` in `api.ts`, now **6**: 3 added `registerFileType` and `files`; 4 added
 what the planner needed to become a plugin: modes, shortcut groups, item reveal, side
 exports and note formats, text openers, file recipes and drops, practice pages, the shared
 selection, `backend.request`, `ui.kit`, the note's undo, save and revert, and kind blocks; 5
-added `vault` and the event "vault-change".
+added `vault` and the event "vault-change"; 6 added `vault.changeTask` and `removeTask`, and a
+stage and a deadline to `addTask`.
 Plugins without one are taken
 as 1, which still loads). A plugin asking for a newer API than the app has
 is refused, saying which it needs. `api.apiVersion` is the app's.
@@ -683,7 +684,7 @@ plugins (named after each).
 | **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
 | **Callout** (Obsidian and GitHub callouts) | A block: a note, tip, warning or danger box with a title and words, in the `/` picker under Text and Insert; its kind changed from its menu or its button. `Insert a callout` (Ctrl+Alt+Shift+C) wraps the selected words. Printed in colour; Markdown `> [!warning] Title`, and imported Markdown callouts come back as callouts. |
 | **Database** (Obsidian Bases) | View › Database: the pages of every note as a base over the vault: *Every page*, *Decisions*, *By status*, and the person's own, each in the View menu too. Kept as they were left; "Keep as a page" adds a base block to the note. |
-| **Tasks** (Obsidian Tasks) | View › Tasks: the to-dos of every note, or of this one, by note and page, and first the board cards with a deadline, soonest first, the overdue marked. Ticked off in place: one undo step in an open note, written to the file of one that is not. A line at the top adds to the note *Tasks*. "Keep as a page" adds the list to the note. |
+| **Tasks** (Obsidian Tasks) | View › Tasks: one to-do planner, as a board (To do, In progress, Done) or a list. Tasks added there go to the board of the note `~/Noter/Tasks.noter.html`, whatever the vault; the to-dos of every note and the board cards with a deadline are in it too. Added, dragged on, changed, given a deadline, ticked and deleted (with Undo) in place: one undo step in an open note, written to the file of one that is not. `Add a task…` from the palette. "Keep as a page" adds the view to the note. |
 | **Bookmarks** (Obsidian Bookmarks) | Bookmark a page from its menu, the text's right-click menu, a tab's menu or the explorer's selection; a Bookmarks panel in the sidebar opens them (any saved note), follows renames, removes them. |
 | **Writing goal** (Better Word Count goals) | A word target for the note or the page, its progress in the status bar (click to change it), a toast when it is reached; set in Settings › Writing goal. |
 | **ADR** (adr-tools, log4brains) | `New decision record…` (the next ADR number, under the note's Decisions page or beside the other ADRs), `Set the status of this ADR…`, `Supersede this ADR with a new one…` (status and links written both ways), `Go to a decision record…`, `Insert an index of the decision records` (a table with links); the status in the ADR page's header. |

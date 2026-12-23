@@ -1398,11 +1398,14 @@ export function moveTaskStart(project: Project, id: string, iso: string, minutes
   }
 }
 
+/** The longest a task can be, in working days (some 38 years): the schedule and the chart walk every one of them. */
+export const MAX_DURATION = 10_000;
+
 /** New duration in working days (fractions are hours), keeping the start. */
 export function setDuration(project: Project, id: string, days: number): void {
   const task = project.tasks.find((entry) => entry.id === id);
   if (!task) return;
-  task.duration = Math.max(0, roundMinutes(days, project.calendar.hoursPerDay));
+  task.duration = Math.min(MAX_DURATION, Math.max(0, roundMinutes(days, project.calendar.hoursPerDay)));
   if (project.scheduler === "days") task.duration = Math.ceil(task.duration - 1e-9);
   task.milestone = task.duration === 0;
   if (task.mode === "manual") {
@@ -1455,9 +1458,15 @@ export function clearBaseline(project: Project): void {
  * "5", "5d", "5 days", "2w", "16h", "90m", "1.5d", "1mo", "0" — into
  * working days of `hoursPerDay` hours. Hours and minutes are kept as
  * fractions of a day (4h is 0.5 on an 8-hour day), to the minute. Null
- * when it is not a duration.
+ * when it is not a duration, or is over `MAX_DURATION`.
  */
 export function parseDuration(text: string, hoursPerDay = 8): number | null {
+  const days = readDuration(text, hoursPerDay);
+  return days !== null && days > MAX_DURATION ? null : days;
+}
+
+/** A duration however long, as a file may have it. */
+function readDuration(text: string, hoursPerDay = 8): number | null {
   const match = /^\s*(\d+(?:[.,]\d+)?)\s*(d|day|days|z|zi|zile|w|wk|wks|week|weeks|h|hr|hrs|hour|hours|ore|m|min|mins|minute|minutes|mo|mon|month|months)?\??\s*$/i.exec(text);
   if (!match) return null;
   const value = parseFloat(match[1]!.replace(",", "."));
@@ -1852,13 +1861,13 @@ export function projectFromRows(rows: string[][], name = "Imported plan", outlin
         : c.wbs >= 0 && get(c.wbs)
           ? get(c.wbs).split(".").length
           : (outline?.[i + 1] ?? 0) + 1;
-    const duration = parseDuration(get(c.duration));
+    const duration = readDuration(get(c.duration));
     const task = makeTask({
       name: get(nameCol),
       level,
       start,
       finish: finish ?? undefined,
-      duration: duration ?? 1,
+      duration: Math.min(MAX_DURATION, duration ?? 1),
       percent: parseFloat(get(c.percent)) || 0,
       mode: /manual/i.test(get(c.mode)) ? "manual" : "auto",
       notes: get(c.notes),
@@ -1876,9 +1885,9 @@ export function projectFromRows(rows: string[][], name = "Imported plan", outlin
   const cal = workCalendar(project.calendar);
   tasks.forEach((task, i) => {
     const cells = body[i]!;
-    if (parseDuration((cells[c.duration] ?? "").trim()) === null && c.finish >= 0) {
+    if (readDuration((cells[c.duration] ?? "").trim()) === null && c.finish >= 0) {
       const finish = parseDate(cells[c.finish] ?? "");
-      if (finish) task.duration = workdaysBetween(cal, dayNumber(task.start), dayNumber(finish)) || 1;
+      if (finish) task.duration = Math.min(MAX_DURATION, workdaysBetween(cal, dayNumber(task.start), dayNumber(finish)) || 1);
     }
     task.milestone = task.duration === 0;
     if (c.preds >= 0) {
@@ -1994,7 +2003,7 @@ export function normalizeRecurrence(raw: unknown): Recurrence | null {
     from: rule.from,
     until: isIsoDate(rule.until) ? rule.until : null,
     count: isIsoDate(rule.until) ? null : count ?? 10,
-    duration: Math.max(0, Math.round(num(rule.duration, 1) * 1440) / 1440),
+    duration: Math.min(MAX_DURATION, Math.max(0, Math.round(num(rule.duration, 1) * 1440) / 1440)),
   };
 }
 

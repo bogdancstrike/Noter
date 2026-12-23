@@ -592,7 +592,7 @@ export function setField(taskId: string, field: TaskField, text: string): boolea
       case "duration": {
         if (summary && task.mode !== "manual") return "A summary's duration comes from its tasks.";
         const days = parseDuration(text, project.calendar.hoursPerDay);
-        if (days === null) return `"${text}" is not a duration. Try 5, 5d, 2w, 1.5d, 16h or 90m.`;
+        if (days === null) return `"${text}" is not a duration. Try 5, 5d, 2w, 1.5d, 16h or 90m, up to 10000 days.`;
         setDuration(project, task.id, days);
         return undefined;
       }

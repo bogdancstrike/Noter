@@ -133,6 +133,7 @@ import { refreshStatus, registerStatusItem, setStatusRefresh, statusItems } from
 import { setSidebarPanelHost } from "./sidebarpanels";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
 import { startPlugins } from "./plugins/host";
+import { viewPanelOpen } from "./plugins/views";
 import { uiIcon } from "./uiicons";
 import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
@@ -2046,7 +2047,9 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (itemRange.active()) {
+  // What is picked in the note is out of sight under a view: its keys would change it unseen.
+  const picks = !viewPanelOpen();
+  if (picks && itemRange.active()) {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       itemRange.remove();
@@ -2064,7 +2067,7 @@ document.addEventListener("keydown", (event) => {
     }
   }
 
-  if (blockRange.active()) {
+  if (picks && blockRange.active()) {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       blockRange.remove();

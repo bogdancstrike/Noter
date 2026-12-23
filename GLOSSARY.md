@@ -10,7 +10,7 @@ The words Noter's code and docs use for its own ideas. Where each lives is in [A
 
 **Stamp**: a few characters that name a file's content: the same content, the same stamp (`filewrite.rs`). An open note keeps the one its file had when it was read or saved, so a save can tell that another program wrote the file.
 
-**Task**: a to-do, or a board's card with a deadline (`worklist.ts`). A card is done in its board's last column. _Avoid_: task, for a row of a project plan where both could be meant.
+**Task**: a to-do, a board's card with a deadline, or any card of the note "Tasks" (`worklist.ts`). Its stage is to do, in progress or done: a card's by its column (first, between, last), a to-do's by its tick. _Avoid_: task, for a row of a project plan where both could be meant.
 
 **Database**: a base over every page of the vault, opened from the View menu and kept by the Database plugin (`plugins/database`). As a block of a note it is a base with the scope "every page of the vault". _Avoid_: database, for a base of one note.
 

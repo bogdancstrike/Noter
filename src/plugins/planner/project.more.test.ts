@@ -364,3 +364,27 @@ describe("workStretches", () => {
     expect(stretches.reduce((t, s) => t + s.hours, 0)).toBe(0);
   });
 });
+
+test("a duration too long to walk day by day is refused, and one in a file is cut", async () => {
+  const { MAX_DURATION, parseDuration, setDuration, starterProject } = await import("./project");
+  const { normalizeProject } = await import("./normalize");
+  const { renderGantt } = await import("./gantt");
+  expect([parseDuration("99999"), parseDuration("10000d"), parseDuration("2001w")]).toEqual([null, MAX_DURATION, null]);
+  const project = starterProject("2026-10-05");
+  const id = project.tasks[1]!.id;
+  setDuration(project, id, 1e9);
+  expect(project.tasks[1]!.duration).toBe(MAX_DURATION);
+  project.tasks[1]!.duration = 1e9;
+  const read = normalizeProject(project)!;
+  expect(read.tasks[1]!.duration).toBe(MAX_DURATION);
+  const { projectFromCsv } = await import("./project");
+  expect(projectFromCsv("Name,Duration\nLong,99999d\nShort,3d\n").tasks.map((task) => task.duration)).toEqual([MAX_DURATION, 3]);
+  // Three in a row are over a century: drawn by the week, whatever was asked.
+  for (const [at, task] of read.tasks.slice(1, 4).entries()) {
+    task.duration = MAX_DURATION;
+    task.links = at ? [{ taskId: read.tasks[at]!.id, type: "FS", lag: 0 }] : [];
+  }
+  const day = renderGantt(read, { scale: "day" });
+  expect(day.geometry.ppd).toBe(renderGantt(read, { scale: "week" }).geometry.ppd);
+  expect(day.geometry.ppd).not.toBe(renderGantt(starterProject("2026-10-05"), { scale: "day" }).geometry.ppd);
+});

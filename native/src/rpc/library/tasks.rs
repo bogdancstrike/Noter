@@ -41,7 +41,7 @@ fn has(content: &[u8], words: &[&str]) -> bool {
 }
 
 /// A note's document with only its to-do lists, and its boards with a dated card.
-fn only_tasks(source: &str) -> Option<String> {
+fn only_tasks(source: &str, own: bool) -> Option<String> {
     let doc: Value = serde_json::from_str(crate::note::doc_text(source)?).ok()?;
     let mut any = false;
     let pages: Vec<Value> = doc
@@ -57,7 +57,7 @@ fn only_tasks(source: &str) -> Option<String> {
                 .iter()
                 .filter(|block| match block.get("kind").and_then(Value::as_str) {
                     Some("list") => block.get("style").and_then(Value::as_str) == Some("todo"),
-                    Some("board") => block.get("cards").and_then(Value::as_array).is_some_and(|cards| cards.iter().any(|card| card.get("deadline").is_some_and(Value::is_string))),
+                    Some("board") => block.get("cards").and_then(Value::as_array).is_some_and(|cards| cards.iter().any(|card| own || card.get("deadline").is_some_and(Value::is_string))),
                     _ => false,
                 })
                 .collect();
@@ -76,7 +76,8 @@ fn tasks_in(path: &str, content: Vec<u8>) -> Option<(String, &'static str, Value
         let text = Value::from(source.as_str());
         return Some((source, "markdown", text));
     }
-    let doc = only_tasks(&source)?;
+    // Every card of the note "Tasks" is a task; elsewhere, those with a deadline.
+    let doc = only_tasks(&source, path.ends_with("/Tasks.noter.html"))?;
     Some((source, "docText", Value::from(doc)))
 }
 
@@ -155,12 +156,11 @@ fn changed_notes(b: &Backend, params: &Value, looked: &Mutex<Looked>, read: Read
     notes
 }
 
-/// `workspaceTasks`: the saved notes that may hold tasks, with the blocks they are in.
+/// `workspaceTasks`: the saved notes that may hold tasks, with the blocks they are in, and the
+/// folder of the note "Tasks": always `~/Noter`, so the person has one list whatever the vault.
 pub fn workspace_tasks(b: &Backend, params: &Value) -> RpcResult {
     let notes = changed_notes(b, params, &library(b).looked, tasks_in);
-    let chosen = b.prefs.lock().unwrap_or_else(|e| e.into_inner()).settings.vault_folder.clone();
-    let folder = resolve(&b.config.cwd, &if chosen.is_empty() { b.root_dir() } else { chosen });
-    Ok(json!({ "folder": folder, "notes": notes }))
+    Ok(json!({ "folder": b.root_dir(), "notes": notes }))
 }
 
 /// `workspaceRows`: the pages of every saved note, for a database of the vault: their titles,

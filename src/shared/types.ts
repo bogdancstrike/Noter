@@ -2234,7 +2234,7 @@ export type AppRPC = {
       pickVaultSource: { params: { kind: VaultPick }; response: { path: string | null } };
       /** Reads a note, .md, .canvas or folder without opening it: for importing into the open note. */
       readForImport: { params: { path: string }; response: { doc: NoterDoc | null; message: string; stamp?: string } };
-      /** The saved notes that may hold tasks (shared/worklist.ts), those in `known` (path → stamp) without their content; `folder` is the vault's. */
+      /** The saved notes that may hold tasks (shared/worklist.ts), those in `known` (path → stamp) without their content; `folder` is where the note "Tasks" is (~/Noter). */
       workspaceTasks: { params: { known: Record<string, string> }; response: { folder: string; notes: { path: string; stamp: string; docText?: string; markdown?: string }[] } };
       /**
        * The pages of every saved note, for a base over the vault (shared/bases.ts), those in `known` (path → stamp) without them.

@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { emptyDoc, list, newPage, paragraph } from "./document";
 import { addCard, boardBlock } from "./kanban";
 import { markdownToDoc } from "./markdown";
-import type { ListBlock, NoterDoc } from "./types";
-import { addTodo, groupsOf, markMarkdownTask, setWorkDone, workKey, workOf, workSummary, workText } from "./worklist";
+import type { NoterDoc } from "./types";
+import { changeWork } from "./workchange";
+import { groupsOf, markMarkdownTask, stagesOf, workKey, workOf, workSummary, workText, type WorkItem } from "./worklist";
+
+const setWorkDone = (doc: NoterDoc, item: WorkItem, done: boolean) => changeWork(doc, item, { status: done ? "done" : "todo" });
 
 const TODAY = "2026-12-22";
 const key = (path: string) => ({ path, noteId: "" });
@@ -106,16 +109,17 @@ describe("marking one", () => {
   });
 });
 
-describe("adding one", () => {
-  test("at the end of the first to-do list, the empty one it starts with filled", () => {
-    const doc = emptyDoc("Tasks");
-    addTodo(doc, " buy <milk> ");
-    addTodo(doc, "bread");
-    expect(doc.pages[0]!.blocks).toHaveLength(1);
-    expect((doc.pages[0]!.blocks[0] as ListBlock).items.map((item) => item.html)).toEqual(["buy &lt;milk&gt;", "bread"]);
-    const blank = emptyDoc();
-    blank.pages = [newPage("A", [paragraph("words"), list("todo", [""])])];
-    addTodo(blank, "x");
-    expect(workOf(blank, key("/b")).map((item) => item.text)).toEqual(["x"]);
+describe("the board's stages", () => {
+  test("a card's column by its place; the dated first in each stage", () => {
+    const items = workOf(plan(), key("/p"), "Plan", true);
+    expect(items.map((item) => [item.text, item.status, item.stages.length])).toEqual([["Later", "todo", 3], ["No date", "todo", 3], ["Late", "doing", 3], ["Shipped", "done", 3], ["report & slides", "todo", 3], ["call Ada", "done", 3]]);
+    const stages = stagesOf(items, TODAY);
+    expect(stages.todo.map((item) => item.text)).toEqual(["Later", "No date", "report & slides"]);
+    expect(stages.doing.map((item) => [item.text, item.overdue])).toEqual([["Late", true]]);
+  });
+
+  test("a to-do on a page has two stages, and says when its words are more than plain", () => {
+    const [, , , report, call] = workOf(plan(), key("/p"));
+    expect([report!.stages, report!.rich, call!.rich]).toEqual([["todo", "done"], undefined, true]);
   });
 });

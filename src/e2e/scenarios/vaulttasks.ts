@@ -1,6 +1,7 @@
 /**
- * View › Tasks over every note (issue 3), in the real app: marked in a
- * note that is not open, added at the top, and still so after a restart.
+ * View › Tasks over every note (issue 3), in the real app: the list,
+ * marked in a note that is not open, added at the top, and still so after
+ * a restart; and the board (row 175), added to, dragged, changed, deleted.
  */
 import { scenario, sleep, visible, type T } from "../harness";
 import { defaultPrint, list, newPage } from "../../shared/document";
@@ -39,6 +40,7 @@ scenario(NAME, async (t) => {
     await t.writeFile("~/Noter/VT Home.noter.html", note("VT Home", [list("todo", ["VT fix the tap", "VT paint"])]));
     await t.writeFile("~/Noter/VT Shop.md", "# VT Shop\n\n- [ ] VT milk\n");
     await openTasks(t);
+    await t.click(button("List")!);
     await t.waitFor(() => row("VT fix the tap") && row("VT milk") && row("VT late card"), 6000, "the saved notes' tasks");
     const order = all(".view-panel .tasks__text").map((el) => el.textContent);
     t.expect(order.indexOf("VT late card") === 0 && order.indexOf("VT later card") < order.indexOf("VT fix the tap"), `the dated first, the overdue at the top (${order.join(", ")})`);
@@ -75,4 +77,48 @@ scenario(NAME, async (t) => {
   await t.click(button("Open")!);
   await t.click(await t.waitFor(() => row("VT paint")?.querySelector<HTMLElement>(".tasks__go"), 3000, "its arrow"));
   await t.waitFor(() => /VT paint/.test(document.querySelector(".sheet")?.textContent ?? "") || null, 5000, "its note opened");
+});
+
+const column = (status: string) => all(`.view-panel [data-status="${status}"]`)[0]!;
+const card = (text: string, status?: string) => all(`.view-panel ${status ? `[data-status="${status}"] ` : ""}.tasks__card`).find((el) => el.querySelector(".tasks__text")?.textContent === text);
+const middle = (el: HTMLElement): [number, number] => {
+  const box = el.getBoundingClientRect();
+  return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)];
+};
+
+scenario("Row 175: the tasks' board: add, drag on, change, give a deadline, delete and undo", async (t) => {
+  await openTasks(t);
+  await t.click(button("Board")!);
+  await t.click(await t.waitFor(() => column("todo")?.querySelector<HTMLElement>(".tasks__field"), 4000, "the add line"));
+  await t.type("TB write\n");
+  await t.waitFor(() => card("TB write", "todo"), 4000, "added to To do");
+  const long = "TB a task whose words go on for much longer than a column of the board is wide, to its very end";
+  await t.type(`${long}\n`);
+  const wide = await t.waitFor(() => card(long, "todo"), 4000, "a long one");
+  t.expect(wide.getBoundingClientRect().right <= column("todo").getBoundingClientRect().right, "a card stays inside its column");
+  await t.type("TB plan\n");
+  await t.waitFor(() => card("TB plan", "todo"), 4000, "the next one, with the caret still there");
+
+  await t.drag(card("TB write")!.querySelector<HTMLElement>(".tasks__text")!, middle(column("doing")));
+  await t.waitFor(() => card("TB write", "doing"), 4000, "dragged to In progress");
+  await t.shot("tasks-board", { window: true });
+
+  await t.click(card("TB plan")!.querySelector<HTMLElement>("button.tasks__edit")!);
+  await t.waitFor(".view-panel input.tasks__edit", 2000);
+  await t.key("ctrl+a");
+  await t.type("TB plan it\n");
+  await t.waitFor(() => card("TB plan it", "todo"), 4000, "its words changed");
+  await says(t, "~/Noter/Tasks.noter.html", "TB plan it");
+
+  await t.click(card("TB plan it")!.querySelector<HTMLElement>(".tasks__date.tasks__act")!);
+  await t.click(await t.waitFor(".dp .dp__day--focus", 3000));
+  await t.waitFor(() => card("TB plan it")?.querySelector("span.tasks__date"), 4000, "a deadline");
+
+  await t.click(card("TB write")!.querySelector<HTMLElement>("input[type=checkbox]")!);
+  await t.waitFor(() => card("TB write", "done"), 4000, "ticked, it is in Done");
+
+  await t.click(card("TB plan it")!.querySelector<HTMLElement>(".tasks__delete")!);
+  await t.waitFor(() => (!card("TB plan it") && all(".view-panel .tasks__undo")[0]) || null, 4000, "deleted, with a way back");
+  await t.click(".view-panel .tasks__undo");
+  await t.waitFor(() => card("TB plan it", "todo"), 4000, "put back");
 });

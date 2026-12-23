@@ -18,7 +18,7 @@ import { vaultApi } from "../vaulttasks";
 
 let root = "";
 const at = (rel: string) => join(root, rel);
-const onDisk = (rel: string) => workOf(fromHtml(readFileSync(at(rel), "utf8"))!, { path: null, noteId: "" }).map((item) => [item.text, item.done]);
+const onDisk = (rel: string) => workOf(fromHtml(readFileSync(at(rel), "utf8"))!, { path: null, noteId: "" }, "", rel === "Tasks.noter.html").map((item) => [item.text, item.done]);
 const find = (text: string) => vaultApi.tasks().find((item) => item.text === text)!;
 const texts = () => vaultApi.tasks().map((item) => item.text);
 
@@ -117,6 +117,80 @@ test("a task added goes to the note Tasks, made for the first one and saved at o
   await vaultApi.addTask("third");
   expect(onDisk("Tasks.noter.html").map(([text]) => text)).toEqual(["buy <milk>", "call Ada", "third"]);
   await tabs.close(activeNote().id);
+});
+
+test("a task added is moved, changed, deleted and put back in its file", async () => {
+  expect(await vaultApi.addTask("draft", { status: "doing", deadline: "2027-01-05" })).toBe(true);
+  expect(find("draft")).toMatchObject({ own: true, status: "doing", deadline: "2027-01-05" });
+  expect(await vaultApi.changeTask(find("draft"), { text: "final", status: "done", deadline: null })).toBe(true);
+  expect(find("final")).toMatchObject({ status: "done", deadline: null });
+  const back = await vaultApi.removeTask(find("final"));
+  expect(find("final")).toBeUndefined();
+  expect(readFileSync(at("Tasks.noter.html"), "utf8")).not.toContain("final");
+  expect(await back!()).toBe(true);
+  expect(find("final").status).toBe("done");
+  expect(readFileSync(at("Tasks.noter.html"), "utf8")).toContain("final");
+});
+
+test("the only task of a note, deleted, is put back though the note is listed no more", async () => {
+  const board = boardBlock("Solo", ["To do", "Done"]);
+  addCard(board, board.columns[0]!.id, "alone").deadline = "2026-12-05";
+  const doc = emptyDoc("Solo");
+  doc.pages = [newPage("Board", [board])];
+  writeFileSync(at("Solo.noter.html"), toHtml(doc));
+  await vaultApi.readTasks();
+  const back = await vaultApi.removeTask(find("alone"));
+  await vaultApi.readTasks();
+  expect(onDisk("Solo.noter.html")).toEqual([]);
+  expect(await back!()).toBe(true);
+  expect(find("alone")).toBeDefined();
+  expect(onDisk("Solo.noter.html")).toEqual([["alone", false]]);
+
+  // The file is another now: nothing is written, and it is said.
+  const again = await vaultApi.removeTask(find("alone"));
+  const theirs = toHtml(note("Solo", "theirs too"));
+  writeFileSync(at("Solo.noter.html"), theirs);
+  expect(await again!()).toBe(false);
+  expect(toasts().join()).toContain("could not be put back");
+  expect(readFileSync(at("Solo.noter.html"), "utf8")).toBe(theirs);
+});
+
+test("with a view over the note, Delete leaves the blocks picked in it", async () => {
+  const { blockRange } = await import("../state");
+  const { openViewPanel, closeViewPanel, registerViewType } = await import("../plugins/views");
+  await file.open(at("Plain.noter.html"));
+  const { edit } = await import("../state");
+  edit((doc) => void (doc.pages[0]!.blocks = [paragraph("keep"), paragraph("me")]));
+  const ids = state.doc.pages[0]!.blocks.map((block) => block.id);
+  blockRange.set(ids[0]!, ids[0]!);
+  const gone = registerViewType({ id: "test.over", title: "Over", initialState: () => null, render() {}, failed() {} });
+  openViewPanel("test.over");
+  document.querySelector<HTMLElement>(".view-panel .view__body")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+  expect(state.doc.pages[0]!.blocks.map((block) => block.id)).toEqual(ids);
+  closeViewPanel();
+  gone();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+  expect(state.doc.pages[0]!.blocks.map((block) => block.id)).not.toEqual(ids);
+});
+
+test("what a to-do or a Markdown file cannot hold is refused, with the reason", async () => {
+  const milk = readFileSync(at("Shop.md"), "utf8");
+  expect(await vaultApi.changeTask(find("milk"), { status: "doing" })).toBe(false);
+  expect(toasts().join()).toContain("open or done");
+  expect(await vaultApi.removeTask(find("milk"))).toBeNull();
+  expect(toasts().join()).toContain("can only be ticked here");
+  expect(readFileSync(at("Shop.md"), "utf8")).toBe(milk);
+});
+
+test("another vault, the same tasks: they are the person's, not the folder's", async () => {
+  const { changeSettings, settings } = await import("../settings");
+  const was = settings().vaultFolder;
+  await changeSettings({ vaultFolder: at("Work") });
+  await vaultApi.readTasks();
+  expect(await vaultApi.addTask("anywhere")).toBe(true);
+  expect(existsSync(at("Work/Tasks.noter.html"))).toBe(false);
+  expect(readFileSync(at("Tasks.noter.html"), "utf8")).toContain("anywhere");
+  await changeSettings({ vaultFolder: was });
 });
 
 test("a note Tasks that does not read is left as it is", async () => {

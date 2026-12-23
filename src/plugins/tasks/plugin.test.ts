@@ -17,8 +17,8 @@ function note() {
 
 describe("the view's state", () => {
   test("a filter and which notes; a list kept as a page before there was a choice is of its note", () => {
-    expect(stateOf({ filter: "bogus" })).toEqual({ filter: "open", scope: "note" });
-    expect(stateOf({ filter: "done", scope: "all" })).toEqual({ filter: "done", scope: "all" });
+    expect(stateOf({ filter: "bogus" })).toEqual({ layout: "list", filter: "open", scope: "note" });
+    expect(stateOf({ layout: "board", filter: "done", scope: "all" })).toEqual({ layout: "board", filter: "done", scope: "all" });
   });
 
   test("this note's: by its session, or by its file", () => {
@@ -40,7 +40,7 @@ describe("tasks plugin", () => {
     return { el, states, closed: () => closed };
   }
 
-  test("a view, a View menu item and two commands", async () => {
+  test("a view, a View menu item and its commands", async () => {
     const api = await activateAll(fakeApi({ doc: note() }), plugin);
     expect(api.viewSpecs.map((spec) => [spec.id, spec.title])).toEqual([["tasks", "Tasks"]]);
     expect(api.menuItems.map((entry) => [entry.menu, (entry.item as { command?: string }).command])).toEqual([["view", "tasks.open"]]);
@@ -50,8 +50,8 @@ describe("tasks plugin", () => {
   });
 
   const texts = (el: HTMLElement) => [...el.querySelectorAll(".tasks__text")].map((span) => span.textContent);
-  const NOTE: TasksState = { filter: "open", scope: "note" };
-  const ALL: TasksState = { filter: "open", scope: "all" };
+  const NOTE: TasksState = { layout: "list", filter: "open", scope: "note" };
+  const ALL: TasksState = { layout: "list", filter: "open", scope: "all" };
   /** A task of a note that is not open. */
   const other = (text: string, more: Partial<WorkItem> = {}): WorkItem => ({ ...workOf(note(), { path: "/vault/Other.noter.html", noteId: "" }, "Other")[0]!, itemId: text, text, ...more });
 
@@ -61,7 +61,7 @@ describe("tasks plugin", () => {
     expect(texts(el)).toEqual(["milk", "report"]);
     expect(el.querySelector(".tasks__summary")!.textContent).toBe("2 open, 1 done");
     el.querySelector<HTMLButtonElement>('[data-filter="done"]')!.click();
-    expect(states).toEqual([{ filter: "done", scope: "note" }]);
+    expect(states).toEqual([{ layout: "list", filter: "done", scope: "note" }]);
     const box = el.querySelector<HTMLInputElement>(".tasks__row input")!;
     box.checked = true;
     box.dispatchEvent(new Event("change"));
@@ -104,11 +104,12 @@ describe("tasks plugin", () => {
 
   test("which notes and which tasks are remembered for the next time it opens", async () => {
     const api = await activateAll(fakeApi({ doc: note() }), plugin);
-    expect(api.viewSpecs[0]!.initialState!()).toEqual(ALL);
+    expect(api.viewSpecs[0]!.initialState!()).toEqual({ ...ALL, layout: "board" });
     const { el } = view(api, ALL);
+    el.querySelector<HTMLButtonElement>('[data-layout="list"]')!.click();
     el.querySelector<HTMLButtonElement>('[data-scope="note"]')!.click();
     el.querySelector<HTMLButtonElement>('[data-filter="all"]')!.click();
-    expect(api.viewSpecs[0]!.initialState!()).toEqual({ filter: "all", scope: "note" });
+    expect(api.viewSpecs[0]!.initialState!()).toEqual({ layout: "list", filter: "all", scope: "note" });
   });
 
   test("the line at the top adds a task, and is empty again after", async () => {
@@ -132,5 +133,174 @@ describe("tasks plugin", () => {
     expect(el.querySelector(".tasks__empty")!.textContent).toContain("/todo");
     api.docState = note();
     expect(api.viewSpecs[0]!.text!({ filter: "done" })).toBe("Shop\n[x] bread");
+  });
+
+  describe("the board", () => {
+    const BOARD: TasksState = { layout: "board", filter: "open", scope: "all" };
+    const column = (el: HTMLElement, status: string) => el.querySelector<HTMLElement>(`[data-status="${status}"]`)!;
+    const card = (el: HTMLElement, text: string) => [...el.querySelectorAll<HTMLElement>(".tasks__card")].find((one) => one.querySelector(".tasks__text")?.textContent === text)!;
+    const mine = (text: string, more: Partial<WorkItem> = {}) => other(text, { kind: "card", own: true, stages: ["todo", "doing", "done"], ...more });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const press = (el: HTMLElement, key: string, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+
+    async function board() {
+      const api = await activateAll(fakeApi(), plugin);
+      api.savedTasks.push(mine("write"), mine("review", { status: "doing" }), mine("ship", { status: "done", done: true }), other("on a page"));
+      return { api, el: view(api, BOARD).el };
+    }
+
+    test("a column for each stage, with its tasks and how many", async () => {
+      const { el } = await board();
+      expect(["todo", "doing", "done"].map((status) => texts(column(el, status)))).toEqual([["write", "on a page"], ["review"], ["ship"]]);
+      expect([...el.querySelectorAll(".tasks__count")].map((count) => count.textContent)).toEqual(["2", "1", "1"]);
+      expect(card(el, "on a page").querySelector(".tasks__where")!.textContent).toBe("Other \u203a Shop");
+    });
+
+    test("a card dragged to a column goes to its stage", async () => {
+      const { api, el } = await board();
+      card(el, "write").dispatchEvent(new Event("dragstart", { bubbles: true }));
+      column(el, "doing").dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }));
+      expect(column(el, "doing").classList.contains("is-over")).toBe(true);
+      column(el, "doing").dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+      await settle();
+      expect(api.taskChanges).toEqual([{ text: "write", status: "doing" }]);
+      expect(texts(column(view(api, BOARD).el, "doing"))).toEqual(["write", "review"]);
+    });
+
+    test("the keyboard: Ctrl and an arrow move it on, a stage it cannot be at is stepped over, Delete deletes", async () => {
+      const { api, el } = await board();
+      press(card(el, "write"), "ArrowRight", { ctrlKey: true });
+      press(card(el, "on a page"), "ArrowRight", { ctrlKey: true });
+      press(card(el, "ship"), "ArrowRight", { ctrlKey: true });
+      expect(api.taskChanges).toEqual([{ text: "write", status: "doing" }, { text: "on a page", status: "done" }]);
+      press(card(el, "review"), "Delete");
+      await settle();
+      expect(api.savedTasks.map((task) => task.text)).not.toContain("review");
+    });
+
+    test("deleted, it can be put back", async () => {
+      const { api, el } = await board();
+      card(el, "review").querySelector<HTMLElement>(".tasks__delete")!.click();
+      await settle();
+      const after = view(api, BOARD).el;
+      expect(after.querySelector(".tasks__deleted")!.textContent).toContain("review");
+      after.querySelector<HTMLElement>(".tasks__undo")!.click();
+      await settle();
+      const back = view(api, BOARD).el;
+      expect(texts(column(back, "doing"))).toEqual(["review"]);
+      expect(back.querySelector(".tasks__deleted")).toBeNull();
+    });
+
+    test("its words change in place: Enter keeps them, Escape does not", async () => {
+      const { api, el } = await board();
+      const edit = (from: HTMLElement) => {
+        card(from, "write").querySelector<HTMLElement>("button.tasks__edit")!.click();
+        const field = view(api, BOARD).el.querySelector<HTMLInputElement>("input.tasks__edit")!;
+        field.value = "write it up";
+        field.dispatchEvent(new Event("input"));
+        return field;
+      };
+      press(edit(el), "Escape");
+      expect(api.taskChanges).toEqual([]);
+      press(edit(view(api, BOARD).el), "Enter");
+      expect(api.taskChanges).toEqual([{ text: "write it up" }]);
+    });
+
+    test("a note that changes meanwhile leaves the caret where it was", async () => {
+      const { api } = await board();
+      const el = document.body.appendChild(document.createElement("div"));
+      const show = () => {
+        el.replaceChildren();
+        api.viewSpecs[0]!.render({ el, state: BOARD, mode: "panel", setState() {}, close() {} } as never);
+      };
+      show();
+      const field = column(el, "todo").querySelector<HTMLInputElement>(".tasks__field")!;
+      field.focus();
+      field.value = "one three";
+      field.setSelectionRange(4, 4);
+      field.dispatchEvent(new Event("input"));
+      show();
+      const after = column(el, "todo").querySelector<HTMLInputElement>(".tasks__field")!;
+      expect([after === field, after.value, after.selectionStart, document.activeElement === after]).toEqual([false, "one three", 4, true]);
+      el.remove();
+    });
+
+    test("Delete on a card is not heard by the document behind", async () => {
+      const { el } = await board();
+      const heard: string[] = [];
+      const outer = document.body.appendChild(document.createElement("div"));
+      outer.append(el);
+      outer.addEventListener("keydown", (event) => heard.push(event.key));
+      for (const key of ["Delete", "Backspace", "Enter", "ArrowDown", "z"]) press(card(el, "write"), key);
+      expect(heard).toEqual(["z"]);
+      outer.remove();
+    });
+
+    test("not put back, it is still offered", async () => {
+      const { api, el } = await board();
+      api.vault.removeTask = async () => async () => false;
+      card(el, "review").querySelector<HTMLElement>(".tasks__delete")!.click();
+      await settle();
+      view(api, BOARD).el.querySelector<HTMLElement>(".tasks__undo")!.click();
+      await settle();
+      const after = view(api, BOARD).el;
+      expect(after.querySelector(".tasks__deleted")!.textContent).toContain("review");
+      after.querySelector<HTMLElement>(".tasks__dismiss")!.click();
+      expect(view(api, BOARD).el.querySelector(".tasks__deleted")).toBeNull();
+    });
+
+    test("words that could not be kept stay in the field; those of a Markdown file are not opened for change", async () => {
+      const { api, el } = await board();
+      api.savedTasks.push(mine("in md", { tickOnly: true }));
+      card(el, "write").querySelector<HTMLElement>("button.tasks__edit")!.click();
+      const shown = view(api, BOARD).el;
+      expect(card(shown, "in md").querySelectorAll(".tasks__act")).toHaveLength(1);
+      const field = shown.querySelector<HTMLInputElement>("input.tasks__edit")!;
+      api.vault.changeTask = async () => false;
+      field.value = "typed";
+      press(field, "Enter");
+      await settle();
+      expect(view(api, BOARD).el.querySelector<HTMLInputElement>("input.tasks__edit")!.value).toBe("typed");
+    });
+
+    test("leaving a field by a click waits for the click before drawing again", async () => {
+      const { api } = await board();
+      const el = document.body.appendChild(document.createElement("div"));
+      const show = () => {
+        el.replaceChildren();
+        api.viewSpecs[0]!.render({ el, state: BOARD, mode: "panel", setState() {}, close() {} } as never);
+      };
+      show();
+      card(el, "write").querySelector<HTMLElement>("button.tasks__edit")!.click();
+      show();
+      const field = el.querySelector<HTMLInputElement>("input.tasks__edit")!;
+      field.value = "write more";
+      window.dispatchEvent(new Event("pointerdown"));
+      field.dispatchEvent(new Event("blur"));
+      await settle();
+      expect(api.taskChanges).toEqual([]);
+      window.dispatchEvent(new Event("pointerup"));
+      await settle();
+      expect(api.taskChanges).toEqual([{ text: "write more" }]);
+      el.remove();
+    });
+
+    test("added in a column, it starts there", async () => {
+      const { api, el } = await board();
+      const field = column(el, "doing").querySelector<HTMLInputElement>(".tasks__field")!;
+      field.value = "started";
+      field.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await settle();
+      expect([api.addedTasks, api.taskOptions]).toEqual([["started"], [{ status: "doing" }]]);
+    });
+
+    test("many finished ones are folded until asked for", async () => {
+      const { api } = await board();
+      for (let i = 0; i < 30; i++) api.savedTasks.push(mine(`old ${i}`, { status: "done", done: true }));
+      const { el } = view(api, BOARD);
+      expect(column(el, "done").querySelectorAll(".tasks__card")).toHaveLength(20);
+      column(el, "done").querySelector<HTMLElement>(".tasks__more")!.click();
+      expect(column(view(api, BOARD).el, "done").querySelectorAll(".tasks__card")).toHaveLength(31);
+    });
   });
 });

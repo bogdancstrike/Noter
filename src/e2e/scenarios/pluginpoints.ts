@@ -148,6 +148,7 @@ scenario("Row 153: View › Tasks lists the note's to-dos, ticks one off in the 
   await barMenu(t, "view");
   await t.click(await t.waitFor(menuItem("Tasks"), 2000, "View › Tasks"));
   const panel = await t.waitFor(".view-panel", 3000);
+  await t.click(await t.waitFor(byText(".tasks__filter", "List", panel), 2000, "List"));
   await t.click(await t.waitFor(byText(".tasks__filter", "This note", panel), 2000, "This note"));
   await t.waitFor(() => all(".tasks__row", panel).length === 2 || null, 3000, "the two to-dos listed");
   t.expect(!visible(document.querySelector("#doc")!) || document.body.classList.contains("view-open"), "the view stands in the document's place");

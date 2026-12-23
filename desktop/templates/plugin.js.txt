@@ -184,7 +184,9 @@
  *   tasks(): any[],
  *   readTasks(): Promise<boolean>,
  *   setTask(task: any, done: boolean): Promise<boolean>,
- *   addTask(text: string): Promise<boolean>,
+ *   changeTask(task: any, change: { status?: "todo" | "doing" | "done", text?: string, deadline?: string | null }): Promise<boolean>,
+ *   removeTask(task: any): Promise<(() => Promise<boolean>) | null>,
+ *   addTask(text: string, options?: { status?: "todo" | "doing" | "done", deadline?: string | null }): Promise<boolean>,
  *   showTask(task: any): Promise<void>,
  *   showBase(el: HTMLElement, base: any, options: {change(base: any): void, leave?(): void}): void,
  * }} vault  the tasks of every note, open or saved, and a base over their pages
@@ -223,7 +225,7 @@ export default {
   id: "@@ID@@",
   name: "@@NAME@@",
   version: "0.1.0",
-  apiVersion: 5,
+  apiVersion: 6,
   description: "What @@QNAME@@ does, in one line.",
 
   activate(api) {

@@ -804,7 +804,13 @@ scenario("Screenshots: plugins (a plugin's block, view and settings section)", a
   await t.click(await t.waitFor("#tb-menu-view", 2000));
   await t.click(await t.waitFor(menuEntry("Tasks"), 2000, "View › Tasks"));
   await t.waitFor(".view-panel .tasks", 3000);
-  await t.click(await t.waitFor(byText(".tasks__filter", "All"), 2000, "All"));
+  for (const [status, text] of [["todo", "Book the load-test window"], ["todo", "Write the rollback plan"], ["doing", "Review the threat model"]] as const) {
+    await t.click(await t.waitFor(`.tasks [data-add="${status}"]`, 2000));
+    await t.type(`${text}\n`);
+    await t.waitFor(byText(".tasks__text", text), 3000, text);
+  }
+  for (const card of document.querySelectorAll(".tasks__card"))
+    t.expect(card.getBoundingClientRect().right <= card.closest(".tasks__col")!.getBoundingClientRect().right, "a card stays inside its column");
   await snap(t, "plugin-view", 400);
   await t.escape(2);
 

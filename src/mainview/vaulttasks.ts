@@ -4,84 +4,22 @@
  * it changes is shared/worklist.ts.
  *
  * An open note's tasks are those on screen, unsaved ones included. A
- * saved note's are read from its file (`workspaceTasks`) and kept with
- * the stamp of that version, so a change to one is written only over
- * the version it was made to.
+ * saved note's are read from its file (savedtasks.ts) with the stamp of
+ * that version, so a change to one is written only over the version it
+ * was made to.
  */
 import { emptyDoc, newPage } from "../shared/document";
-import { fromHtml } from "../shared/serialize";
 import { markdownToDoc } from "../shared/markdown";
 import type { NoterDoc } from "../shared/types";
-import { addTodo, markMarkdownTask, setWorkDone, workOf, type WorkItem } from "../shared/worklist";
+import { addWork, changeWork, putWorkBack, takeWork, workRefusal, type TakenWork, type WorkChange } from "../shared/workchange";
+import { markMarkdownTask, type WorkItem } from "../shared/worklist";
 import type { VaultAPI } from "./plugins/api";
 import { toast } from "./dom";
 import { changeNote } from "./opennote";
 import { reveal } from "./reveal";
+import { inTurn, nameOf, openAt, readTasks, saved, savedNote, stemOf, tasks, tasksPath, type Saved } from "./savedtasks";
 import { activeNote, allNotes, file, paint, rpc, type Session } from "./state";
 import { noteKeyOf } from "./workspace";
-
-interface Saved {
-  stamp: string;
-  title: string;
-  items: WorkItem[];
-  /** A Markdown file's text. */
-  markdown?: string;
-}
-
-const saved = new Map<string, Saved>();
-let folder = "";
-
-const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
-const stemOf = (path: string) => nameOf(path).replace(/(\.noter)?\.(html|md|markdown)$/i, "");
-const norm = (path: string) => path.replace(/\\/g, "/");
-const openAt = (path: string | null) => (path ? allNotes().find((note) => note.path && norm(note.path) === norm(path)) : undefined);
-
-function savedNote(path: string, stamp: string, doc: NoterDoc, markdown?: string): Saved {
-  const title = doc.title.trim() || stemOf(path);
-  return { stamp, title, items: workOf(doc, { path, noteId: "" }, title), ...(markdown === undefined ? {} : { markdown }) };
-}
-
-function tasks(): WorkItem[] {
-  const open = allNotes().flatMap((note) => workOf(note.doc, noteKeyOf(note), note.doc.title.trim() || "Untitled note"));
-  const files = [...saved].filter(([path]) => !openAt(path)).sort(([a, x], [b, y]) => x.title.localeCompare(y.title) || a.localeCompare(b));
-  return [...open, ...files.flatMap(([, note]) => note.items)];
-}
-
-let reading: Promise<boolean> | null = null;
-
-function readTasks(): Promise<boolean> {
-  reading ??= inTurn(async () => {
-    const answer = await rpc.workspaceTasks({ known: Object.fromEntries([...saved].map(([path, note]) => [path, note.stamp])) });
-    folder = answer.folder;
-    let changed = false;
-    const there = new Set<string>();
-    for (const note of answer.notes) {
-      there.add(note.path);
-      if (saved.get(note.path)?.stamp === note.stamp) continue;
-      changed = true;
-      try {
-        const doc = note.markdown !== undefined ? markdownToDoc(note.markdown, stemOf(note.path)) : note.docText !== undefined ? fromHtml(note.docText) : null;
-        if (doc) saved.set(note.path, savedNote(note.path, note.stamp, doc, note.markdown));
-        else saved.delete(note.path);
-      } catch (error) {
-        // One note that does not read leaves the others listed.
-        console.error(`the tasks of ${note.path} could not be read`, error);
-        saved.delete(note.path);
-      }
-    }
-    for (const path of [...saved.keys()]) if (!there.has(path)) changed = saved.delete(path);
-    return changed;
-  }).finally(() => (reading = null));
-  return reading;
-}
-
-/** Reads and writes of the files, one after the other: a change is made to what the one before it left. */
-let last: Promise<unknown> = Promise.resolve();
-function inTurn<T>(run: () => Promise<T>): Promise<T> {
-  const next = last.then(run, run);
-  last = next.catch(() => {});
-  return next;
-}
 
 /** A change to an open note. Saved at once when it had nothing else unsaved: nothing goes with it that the person has not saved. */
 export async function changeOpen(note: Session, mutate: (doc: NoterDoc) => void): Promise<true> {
@@ -92,11 +30,13 @@ export async function changeOpen(note: Session, mutate: (doc: NoterDoc) => void)
   return true;
 }
 
-async function markOpen(note: Session, item: WorkItem, done: boolean): Promise<boolean> {
+/** What is done to a task's note: false when the task is not in it any more. */
+type Mutate = (doc: NoterDoc) => boolean;
+
+async function inOpen(note: Session, mutate: Mutate): Promise<boolean> {
   // Gone from the note since it was listed: not a step of its undo.
-  const there = workOf(note.doc, item.note).find((one) => one.itemId === item.itemId && one.blockId === item.blockId);
-  if (!there || there.fixed) return false;
-  return changeOpen(note, (doc) => void setWorkDone(doc, item, done));
+  if (!mutate(structuredClone(note.doc))) return false;
+  return changeOpen(note, (doc) => void mutate(doc));
 }
 
 function changedMeanwhile(path: string): false {
@@ -116,20 +56,69 @@ function landed(path: string, answer: { stamp?: string; changed?: string | null;
   return false;
 }
 
-async function changeFile(path: string, item: WorkItem, done: boolean): Promise<boolean> {
+async function inFile(path: string, item: WorkItem, mutate: Mutate, done?: boolean): Promise<boolean> {
   const known = saved.get(path);
   if (!known) return changedMeanwhile(path);
   if (known.markdown !== undefined) {
-    const markdown = markMarkdownTask(known.markdown, item.nth, done);
+    const markdown = done === undefined ? null : markMarkdownTask(known.markdown, item.nth, done);
     if (markdown === null) {
-      toast(`This one is not written as a task in ${nameOf(path)}. Open the file to change it.`, "info");
+      toast(done === undefined ? `Tasks of a Markdown file can only be ticked here. Open ${nameOf(path)} to change this one.` : `This one is not written as a task in ${nameOf(path)}. Open the file to change it.`, "info");
       return false;
     }
     return landed(path, await rpc.writeNoteFile({ path, seen: known.stamp, markdown }), (stamp) => savedNote(path, stamp, markdownToDoc(markdown, stemOf(path)), markdown));
   }
   const { doc, stamp } = await rpc.readForImport({ path });
-  if (!doc || stamp !== known.stamp || !setWorkDone(doc, item, done)) return changedMeanwhile(path);
+  if (!doc || stamp !== known.stamp || !mutate(doc)) return changedMeanwhile(path);
   return landed(path, await rpc.writeNoteFile({ path, seen: known.stamp, doc }), (now) => savedNote(path, now, doc));
+}
+
+/** Changes a task's note where it is now: on screen, or in its file. `done`: the change is only a tick, which a Markdown file can take. */
+function inNote(item: WorkItem, mutate: Mutate, done?: boolean): Promise<boolean> {
+  const open = () => allNotes().find((note) => note.id === item.note.noteId) ?? openAt(item.note.path);
+  return told(async () => {
+    const note = open();
+    if (note) return inOpen(note, mutate);
+    return inTurn(async () => {
+      // Opened while this waited its turn: then it is the open note's to change.
+      const now = open();
+      if (now) return inOpen(now, mutate);
+      return item.note.path ? inFile(item.note.path, item, mutate, done) : false;
+    });
+  });
+}
+
+async function changeTask(item: WorkItem, change: WorkChange): Promise<boolean> {
+  const why = workRefusal(item, change);
+  if (why) {
+    toast(why, "info");
+    return false;
+  }
+  const tick = change.status && change.text === undefined && change.deadline === undefined ? change.status === "done" : undefined;
+  return inNote(item, (doc) => changeWork(doc, item, change), tick);
+}
+
+/**
+ * Puts a deleted task back. In a file that is not open this is into the
+ * file as it is now, not the version the task was listed from: its place
+ * is known by its list, and a note left without tasks is listed no more.
+ */
+function putBack(item: WorkItem, taken: TakenWork): Promise<boolean> {
+  const mutate: Mutate = (doc) => putWorkBack(doc, structuredClone(taken));
+  const noPlace = (): false => {
+    toast(`\u201c${item.text}\u201d could not be put back: the list or board it was on is gone.`, "error");
+    return false;
+  };
+  return told(() =>
+    inTurn(async () => {
+      const { path } = item.note;
+      const open = allNotes().find((note) => note.id === item.note.noteId) ?? openAt(path);
+      if (open) return (await inOpen(open, mutate)) || noPlace();
+      if (!path) return noPlace();
+      const { doc, stamp } = await rpc.readForImport({ path });
+      if (!doc || !stamp || !mutate(doc)) return noPlace();
+      return landed(path, await rpc.writeNoteFile({ path, seen: stamp, doc }), (now) => savedNote(path, now, doc));
+    }),
+  );
 }
 
 /** Runs one change; what goes wrong on the way is said, never thrown at the view. */
@@ -146,29 +135,25 @@ export const vaultApi: Omit<VaultAPI, "showBase"> = {
   front: () => noteKeyOf(activeNote()),
   tasks,
   readTasks,
-  setTask: (item, done) =>
-    told(async () => {
-      const open = () => allNotes().find((note) => note.id === item.note.noteId) ?? openAt(item.note.path);
-      const note = open();
-      if (note) return markOpen(note, item, done);
-      return inTurn(async () => {
-        // Opened while this waited its turn: then it is the open note's to change.
-        const now = open();
-        if (now) return markOpen(now, item, done);
-        return item.note.path ? changeFile(item.note.path, item, done) : false;
-      });
-    }),
-  addTask: (text) =>
+  setTask: (item, done) => (item.fixed ? Promise.resolve(false) : changeTask(item, { status: done ? "done" : "todo" })),
+  changeTask,
+  async removeTask(item) {
+    let taken: TakenWork | null = null;
+    const gone = await inNote(item, (doc) => !!(taken = takeWork(doc, item)));
+    if (!gone || !taken) return null;
+    const back = taken;
+    return () => putBack(item, back);
+  },
+  addTask: (text, options) =>
     told(async () => {
       if (!text.trim()) return false;
-      if (!folder) await readTasks();
-      const path = `${folder.replace(/[\\/]$/, "")}/Tasks.noter.html`;
+      const path = await tasksPath();
       return inTurn(async () => {
         const open = openAt(path);
-        if (open) return changeOpen(open, (doc) => addTodo(doc, text));
+        if (open) return changeOpen(open, (doc) => addWork(doc, text, options));
         const read = await rpc.readForImport({ path });
         const doc = read.doc ?? { ...emptyDoc("Tasks"), pages: [newPage("Tasks")] };
-        addTodo(doc, text);
+        addWork(doc, text, options);
         const answer = await rpc.writeNoteFile({ path, seen: read.stamp ?? null, doc });
         if (!read.doc && answer.changed) {
           // `seen: null` is for no file: one that is there but does not read is left as it is.

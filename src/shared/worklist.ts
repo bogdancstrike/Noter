@@ -1,14 +1,17 @@
 /**
- * The tasks of notes: every to-do, and every board card with a deadline.
- * One reading for an open note and for a saved one, and the one place
- * that says what marking a task done changes. DOM-free; "today" is given.
+ * The tasks of notes: every to-do, every board card with a deadline, and
+ * every card of the note "Tasks". One reading for an open note and for a
+ * saved one; what a change does is workchange.ts. DOM-free; "today" is given.
  */
-import { list, listItem } from "./document";
 import type { NoteKey } from "./itemref";
-import { cardDone, isOverdue, moveCard } from "./kanban";
+import { isOverdue } from "./kanban";
 import { markdownToDoc } from "./markdown";
-import { fromPlainText, isBlank, plainText } from "./richtext";
-import type { Block, NoterDoc } from "./types";
+import { plainText } from "./richtext";
+import type { NoterDoc } from "./types";
+import { cardStatus } from "./workchange";
+
+/** The stages of a task, and the columns of the tasks' board. */
+export type WorkStatus = "todo" | "doing" | "done";
 
 export interface WorkItem {
   kind: "todo" | "card";
@@ -20,6 +23,15 @@ export interface WorkItem {
   itemId: string;
   text: string;
   done: boolean;
+  status: WorkStatus;
+  /** The stages it can be moved to. */
+  stages: WorkStatus[];
+  /** It is in the note "Tasks", where tasks are added. */
+  own?: boolean;
+  /** Its words have formatting or links, which a plain line would lose. */
+  rich?: boolean;
+  /** Of a Markdown file that is not open: it can be ticked, and nothing else. */
+  tickOnly?: boolean;
   /** `YYYY-MM-DD`; to-dos have none. */
   deadline: string | null;
   /** A card's column. */
@@ -32,20 +44,30 @@ export interface WorkItem {
 
 export type WorkFilter = "open" | "done" | "all";
 
-/** A note's tasks, in its own order. A card without a deadline is work on its board, not a task here. */
-export function workOf(doc: NoterDoc, note: NoteKey, noteTitle = doc.title): WorkItem[] {
+const STAGES: WorkStatus[] = ["todo", "doing", "done"];
+const ENDS: WorkStatus[] = ["todo", "done"];
+
+/** A note's tasks, in its own order. A card without a deadline is work on its board, not a task here, unless the note is "Tasks" (`own`). */
+export function workOf(doc: NoterDoc, note: NoteKey, noteTitle = doc.title, own = false): WorkItem[] {
   const out: WorkItem[] = [];
   let nth = 0;
   for (const page of doc.pages) {
-    const at = { note, noteTitle, pageId: page.id, page: page.title || "Untitled page" };
+    const at = { note, noteTitle, pageId: page.id, page: page.title || "Untitled page", ...(own ? { own } : {}) };
     for (const block of page.blocks) {
       if (block.kind === "list" && block.style === "todo") {
-        for (const item of block.items) out.push({ ...at, kind: "todo", blockId: block.id, itemId: item.id, text: plainText(item.html).trim(), done: item.done, deadline: null, nth: nth++ });
+        for (const item of block.items) {
+          const text = plainText(item.html).trim();
+          // A tag, not a comparison: quotes and spaces are written in more than one way.
+          const rich = /<[a-z]/i.test(item.html);
+          out.push({ ...at, kind: "todo", blockId: block.id, itemId: item.id, text, done: item.done, status: item.done ? "done" : "todo", stages: own ? STAGES : ENDS, ...(rich ? { rich } : {}), deadline: null, nth: nth++ });
+        }
       } else if (block.kind === "board") {
         for (const card of block.cards) {
-          if (!card.deadline) continue;
+          if (!card.deadline && !own) continue;
           const column = block.columns.find((entry) => entry.id === card.column)?.title;
-          out.push({ ...at, kind: "card", blockId: block.id, itemId: card.id, text: card.title.trim(), done: cardDone(block, card), deadline: card.deadline, ...(column ? { column } : {}), ...(block.columns.length < 2 ? { fixed: true } : {}), nth: -1 });
+          const status = cardStatus(block, card);
+          const stages = block.columns.length > 2 ? STAGES : block.columns.length === 2 ? ENDS : [];
+          out.push({ ...at, kind: "card", blockId: block.id, itemId: card.id, text: card.title.trim(), done: status === "done", status, stages, deadline: card.deadline, ...(column ? { column } : {}), ...(block.columns.length < 2 ? { fixed: true } : {}), nth: -1 });
         }
       }
     }
@@ -82,25 +104,6 @@ export function groupsOf(items: WorkItem[], filter: WorkFilter, today: string, o
   return [...(due.length ? [{ kind: "due" as const, title: "Due", items: due }] : []), ...pages.values()];
 }
 
-/** Marks a task done in its note: a to-do is ticked, a card goes to the board's last column (and back to its first). False when it is no longer there. */
-export function setWorkDone(doc: NoterDoc, item: WorkItem, done: boolean): boolean {
-  let block: Block | undefined;
-  for (const page of doc.pages) block ??= page.blocks.find((entry) => entry.id === item.blockId);
-  if (block?.kind === "list") {
-    const entry = block.items.find((one) => one.id === item.itemId);
-    if (!entry) return false;
-    entry.done = done;
-    return true;
-  }
-  if (block?.kind === "board") {
-    const card = block.cards.find((one) => one.id === item.itemId);
-    if (!card || block.columns.length < 2) return false;
-    if (cardDone(block, card) !== done) moveCard(block, card.id, (done ? block.columns.at(-1)! : block.columns[0]!).id);
-    return true;
-  }
-  return false;
-}
-
 const TASK_LINE = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])(\](?:[ \t]|\r?$))/gm;
 
 const todoStates = (source: string) => workOf(markdownToDoc(source, "x"), { path: null, noteId: "" }).map((item) => `${item.done}\n${item.text}`);
@@ -129,21 +132,12 @@ export function markMarkdownTask(source: string, nth: number, done: boolean): st
   return null;
 }
 
-/** Adds a to-do at the end of the note's first to-do list, or in a new one on its first page. */
-export function addTodo(doc: NoterDoc, text: string): void {
-  const html = fromPlainText(text.trim());
-  for (const page of doc.pages) {
-    for (const block of page.blocks) {
-      if (block.kind !== "list" || block.style !== "todo") continue;
-      if (block.items.length === 1 && isBlank(block.items[0]!.html)) block.items = [];
-      block.items.push(listItem(html));
-      return;
-    }
-  }
-  const page = doc.pages[0]!;
-  const only = page.blocks[0];
-  if (page.blocks.length === 1 && only?.kind === "paragraph" && isBlank(only.html)) page.blocks = [];
-  page.blocks.push(list("todo", [html]));
+/** The tasks of each stage, for the board: the dated first, soonest at the top, then in their notes' order. */
+export function stagesOf(items: WorkItem[], today: string): Record<WorkStatus, WorkGroup["items"]> {
+  const out: Record<WorkStatus, WorkGroup["items"]> = { todo: [], doing: [], done: [] };
+  for (const item of items) out[item.status].push({ ...item, overdue: !item.done && isOverdue(item.deadline, today) });
+  for (const stage of STAGES) out[stage].sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
+  return out;
 }
 
 /** "3 open, 1 overdue": what the list's head says. */

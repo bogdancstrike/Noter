@@ -12,7 +12,8 @@ import type { BaseBlock, Block, CodeBlock, DocPage, JsonValue, NoterDoc, TableBl
 import type { NoteTemplate } from "../../shared/templatekit";
 import type { CodeLanguage, CodeLanguageSpec } from "../codelangs";
 import type { ItemRef, NoteKey, TextRange } from "../../shared/itemref";
-import type { WorkItem } from "../../shared/worklist";
+import type { WorkChange } from "../../shared/workchange";
+import type { WorkItem, WorkStatus } from "../../shared/worklist";
 import type { ActionContext, ActionGroup } from "../actions";
 import type { FileOpenInfo, FileOutput, FileTypeSpec, FileWriteContext, WriteScope } from "../filetypes";
 import type { FileInput } from "../../shared/filereaders";
@@ -50,8 +51,10 @@ export type PluginFileType = FileTypeSpec;
  *      and a menu's place (`before`)
  *   5  `vault`: the tasks of every note, open or saved, and a base over
  *      them (`showBase`); the event "vault-change"; a view's `asBlocks`
+ *   6  `vault.changeTask` and `removeTask`; `addTask` takes a stage and a
+ *      deadline; a task's `status` and `stages`
  */
-export const PLUGIN_API_VERSION = 5;
+export const PLUGIN_API_VERSION = 6;
 
 /**
  * Something to do with picked things (docs/PLATFORM.md, Actions). It
@@ -279,8 +282,15 @@ export interface VaultAPI {
    * was not read. False when it could not be (the person was told).
    */
   setTask(task: WorkItem, done: boolean): Promise<boolean>;
-  /** Adds a to-do to the vault's note "Tasks", made when there is none, and saves it. */
-  addTask(text: string): Promise<boolean>;
+  /**
+   * Changes a task's stage, words or deadline, as `setTask` does. A stage
+   * the task cannot be at (`task.stages`) is refused, and the person told why.
+   */
+  changeTask(task: WorkItem, change: WorkChange): Promise<boolean>;
+  /** Takes a task out of its note. Answers what puts it back, or null when it could not be taken out. */
+  removeTask(task: WorkItem): Promise<(() => Promise<boolean>) | null>;
+  /** Adds a task to the board of the person's note "Tasks" (~/Noter/Tasks.noter.html, made when there is none), and saves it. */
+  addTask(text: string, options?: { status?: WorkStatus; deadline?: string | null }): Promise<boolean>;
   /** Opens the task's note, at the task. */
   showTask(task: WorkItem): Promise<void>;
   /**

@@ -1,4 +1,5 @@
 import {
+  MAX_DURATION,
   Clock,
   assignUids,
   calendarOf,
@@ -265,7 +266,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
       finish,
       startOffset,
       finishOffset,
-      duration: milestone ? 0 : roundMinutes(hours / hoursPerDay, hoursPerDay),
+      duration: milestone ? 0 : Math.min(MAX_DURATION, roundMinutes(hours / hoursPerDay, hoursPerDay)),
       calendar: calendarName,
       milestone,
       percent: numberOf(entry, "PercentComplete", 0),

@@ -201,6 +201,15 @@ function range(project: Project, info: TaskInfo[], scale: GanttScale, today: num
   return { d0, d1: hi + (scale === "day" ? 5 : 10) };
 }
 
+/** The most days a chart draws at a scale; a longer plan is drawn at the next one, as its picture would stop the window. */
+const MAX_SPAN = { day: 20_000, week: 100_000 };
+
+function drawnScale(project: Project, info: TaskInfo[], asked: GanttScale, today: number): GanttScale {
+  if (asked === "month") return asked;
+  const { d0, d1 } = range(project, info, "week", today);
+  return d1 - d0 > MAX_SPAN.week ? "month" : d1 - d0 > MAX_SPAN.day ? "week" : asked;
+}
+
 /** Every chart gets its own marker ids: several share a page when a plan prints in runs. */
 let charts = 0;
 
@@ -208,7 +217,6 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function renderGantt(project: Project, options: GanttOptions = {}): GanttRender {
-  const scale = options.scale ?? project.view.scale;
   const showCritical = options.critical ?? project.view.critical;
   const showLinks = options.links ?? project.view.links;
   const showBaseline = options.baseline ?? project.view.baseline;
@@ -230,6 +238,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
   const cal = workCalendar(project.calendar);
   const todayIsoText = options.today !== undefined ? options.today : project.statusDate;
   const today = dayNumber(todayIsoText && isIsoDate(todayIsoText) ? todayIsoText : todayIso());
+  const scale = drawnScale(project, info, options.scale ?? project.view.scale, today);
   // On screen a short plan still fills the chart; in print it is as wide as it is.
   const { d0, d1 } = range(project, info, scale, today, interactive);
   const ppd = DAY_WIDTH[scale];

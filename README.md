@@ -888,7 +888,7 @@ priority and hides hints in narrow windows.
   | `id-generator` | ULID, UUID v7, nanoid, passwords, random numbers, dice |
   | `callout` | A **block**: note, tip, warning or danger box (`/callout`); Markdown `> [!note]` callouts read and written |
   | `database` | A **view** (View › Database): the pages of every note as a base; ready-made ones and your own, each in the View menu; keep one as a page |
-  | `tasks` | A **view** (View › Tasks): the to-dos of every note and the board cards with a deadline, overdue first; tick them off (saved even when the note is not open), add one; keep it as a page |
+  | `tasks` | A **view** (View › Tasks): one to-do planner over every note, as a board (To do, In progress, Done) or a list: add tasks, drag them along, give deadlines, tick off, delete; the to-dos of every note and dated board cards are in it too; keep it as a page |
   | `bookmarks` | A **sidebar panel** of bookmarked pages; Bookmark in the page, text and tab menus |
   | `writing-goal` | A word target in the **status bar**, set in **Settings › Writing goal** |
   | `adr` | New ADR with the next number, set its status, supersede it (links both ways), go to one, an index table; the status in the page header |

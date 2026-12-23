@@ -7,7 +7,7 @@
 import { newId } from "../../shared/diagram";
 import { isIsoDate, todayIso } from "../../shared/dates";
 import { CONSTRAINT_TYPES, GANTT_COLUMNS, GANTT_SCALES, LINK_TYPES, RESOURCE_TYPES, type Project, type ProjectBlock, type ProjectTask } from "../../shared/types";
-import { assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, normalizeRecurrence, schedule, tidyLevels } from "./project";
+import { MAX_DURATION, assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, normalizeRecurrence, schedule, tidyLevels } from "./project";
 
 function num(value: unknown, fallback: number): number {
   const parsed = typeof value === "number" ? value : Number(value);
@@ -79,7 +79,7 @@ export function normalizeProject(raw: unknown): Project {
     const taskStart = date(task.start, start);
     const constraintIn = (task.constraint ?? {}) as Record<string, unknown>;
     const baselineIn = task.baseline as Record<string, unknown> | null | undefined;
-    const duration = Math.max(0, Math.round(num(task.duration, 1) * 1440) / 1440);
+    const duration = Math.min(MAX_DURATION, Math.max(0, Math.round(num(task.duration, 1) * 1440) / 1440));
     return {
       id: str(task.id) || newId("tk"),
       uid: Math.max(0, Math.round(num(task.uid, 0))),

@@ -221,6 +221,7 @@ fn the_task_list_is_sent_only_the_blocks_it_reads_and_only_when_a_note_changed()
     home.write("Noter/a.noter.html", &note("A", json!([{ "kind": "image", "id": "im", "src": "data:big" }, todo, board(Value::Null)])));
     home.write("Noter/b.noter.html", &note("B", json!([board(json!("2026-12-01"))])));
     home.write("Noter/none.noter.html", &note("None", json!([board(Value::Null), { "kind": "paragraph", "id": "p", "html": "\"todo\"" }])));
+    home.write("Noter/Tasks.noter.html", &note("Tasks", json!([board(Value::Null)])));
     home.write("Noter/broken.noter.html", "\"todo\"");
     home.write("Noter/c.md", "- [ ] tea\n");
     home.write("Noter/d.md", "no tasks\n");
@@ -230,10 +231,10 @@ fn the_task_list_is_sent_only_the_blocks_it_reads_and_only_when_a_note_changed()
     let mut notes = first["notes"].as_array().unwrap().clone();
     notes.sort_by_key(|n| n["path"].as_str().unwrap().to_owned());
     let paths: Vec<&str> = notes.iter().map(|n| n["path"].as_str().unwrap()).collect();
-    assert_eq!(paths, [home.path("Noter/a.noter.html"), home.path("Noter/b.noter.html"), home.path("Noter/c.md")]);
-    let a = notes[0]["docText"].as_str().unwrap();
+    assert_eq!(paths, [home.path("Noter/Tasks.noter.html"), home.path("Noter/a.noter.html"), home.path("Noter/b.noter.html"), home.path("Noter/c.md")]);
+    let a = notes[1]["docText"].as_str().unwrap();
     assert!(a.contains("milk") && !a.contains("data:big") && !a.contains("board"));
-    assert_eq!(notes[2]["markdown"], "- [ ] tea\n");
+    assert_eq!(notes[3]["markdown"], "- [ ] tea\n");
 
     // Known: named, not sent. Changed: sent.
     let known: Value = notes.iter().map(|n| (n["path"].as_str().unwrap().to_owned(), n["stamp"].clone())).collect::<serde_json::Map<_, _>>().into();

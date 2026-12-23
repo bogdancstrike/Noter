@@ -110,13 +110,16 @@ A list can be bullets, numbers, to-dos or plain indented lines; change it from t
     {
       id: "tasks",
       title: "Tasks of every note",
-      body: `**View › Tasks** lists what is left to do: the to-dos of every note, open or saved in the vault, and the cards of [Kanban boards](doc:page-types/kanban) that have a deadline.
+      body: `**View › Tasks** is one to-do planner for everything: the tasks you add there, the to-dos of every note, open or saved in the vault, and the cards of [Kanban boards](doc:page-types/kanban) that have a deadline.
 
-- Cards come first, under **Due**, the soonest at the top; overdue ones are marked. To-dos follow, by note and page.
+- **Board** has a column for each stage: *To do*, *In progress*, *Done*. **List** has the dated ones first, under **Due**, then the to-dos by note and page. Overdue ones are marked.
+- **Add a task** in the line at the top of a column (or with **Add a task…** in the command palette, from anywhere). Your tasks are kept in a note of their own, \`~/Noter/Tasks.noter.html\`, so they are the same whichever folder is your vault.
+- **Move** a card by dragging it, or with \`Ctrl ←\` \`→\`. The arrows go between cards, \`Enter\` changes the words, \`Space\` ticks, \`Delete\` deletes.
+- The buttons of a task change its words (or double-click them), give it a deadline, **delete** it (with **Undo** at the top) and open its note.
+- A to-do on another page is only open or done: it cannot be in progress or have a deadline. One in a Markdown file can only be ticked.
 - **Tick one** and its note changes. If the note is not open, its file is saved at once; if it is open, it is a change like any other (\`Ctrl Z\` takes it back), saved at once unless the note has other unsaved changes. A card goes to its board's last column.
-- **Add a task** in the line at the top: it goes to a note called *Tasks* in the vault, made the first time.
-- **All notes** or **This note**, and **Open**, **Done** or **All**: remembered for the next time.
-- The arrow opens the note at the task. **Keep as a page** adds the list to the note.
+- **Board** or **List**, **All notes** or **This note**, and the list's **Open**, **Done** or **All**: remembered for the next time.
+- **Keep as a page** adds the view to the note.
 
 If another program changed a file since the list was read, nothing is written over it: the list shows the new version and you tick again.`,
     },

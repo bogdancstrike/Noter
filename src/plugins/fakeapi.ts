@@ -16,7 +16,8 @@ import { BUILTIN_PRESETS } from "../shared/exportpresets";
 import { transformBlockText } from "../shared/htmltext";
 import { plainText } from "../shared/richtext";
 import type { BaseBlock, Block, CodeBlock, DocPage, NoterDoc, TableBlock } from "../shared/types";
-import { setWorkDone, workOf, type WorkItem } from "../shared/worklist";
+import { changeWork, putWorkBack, takeWork } from "../shared/workchange";
+import { workOf, type WorkItem } from "../shared/worklist";
 import {
   PLUGIN_API_VERSION,
   type Caret,
@@ -173,6 +174,10 @@ export interface FakeAPI extends PluginAPI {
   savedTasks: WorkItem[];
   taskReads: number;
   addedTasks: string[];
+  /** The stage and deadline each was added with. */
+  taskOptions: { status?: string; deadline?: string | null }[];
+  /** What `changeTask` was asked, with the task's words. */
+  taskChanges: Record<string, unknown>[];
   shownTasks: WorkItem[];
   /** Bases drawn by `vault.showBase`: what they were given. */
   shownBases: { el: HTMLElement; base: BaseBlock; change(base: BaseBlock): void; leave?(): void }[];
@@ -249,6 +254,8 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
     savedTasks: [],
     taskReads: 0,
     addedTasks: [],
+    taskOptions: [],
+    taskChanges: [],
     shownTasks: [],
     shownBases: [],
     backendCalls: [],
@@ -635,12 +642,26 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
         return false;
       },
       async setTask(task, done) {
-        if (task.note.noteId === "front") api.document.edit((doc) => void setWorkDone(doc, task, done));
-        else for (const saved of api.savedTasks) if (saved.itemId === task.itemId) saved.done = done;
+        return this.changeTask(task, { status: done ? "done" : "todo" });
+      },
+      async changeTask(task, change) {
+        api.taskChanges.push({ text: task.text, ...change });
+        if (task.note.noteId === "front") api.document.edit((doc) => void changeWork(doc, task, change));
+        else for (const saved of api.savedTasks) if (saved.itemId === task.itemId) Object.assign(saved, change, change.status ? { done: change.status === "done" } : {});
         return true;
       },
-      async addTask(text) {
+      async removeTask(task) {
+        if (task.note.noteId === "front") {
+          const taken = takeWork(api.docState, task);
+          return taken && (async () => putWorkBack(api.docState, taken));
+        }
+        const at = api.savedTasks.findIndex((saved) => saved.itemId === task.itemId);
+        const [gone] = api.savedTasks.splice(at, 1);
+        return async () => !!api.savedTasks.splice(at, 0, gone!);
+      },
+      async addTask(text, options) {
         api.addedTasks.push(text);
+        if (options) api.taskOptions.push(options);
         return true;
       },
       async showTask(task) {
