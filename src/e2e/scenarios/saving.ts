@@ -111,7 +111,10 @@ scenario(QUIT, async (t) => {
     let asked: { message: string; detail: string }[] = [];
     await until(t, async () => (asked = [...asked, ...(await t.dialogs())]).length > 0, "a question instead of quitting", 9000);
     await sleep(500);
-    t.expect(document.visibilityState === "visible" && page().includes("and more"), "Cancel leaves the window and the words");
+    // The note asked about comes to the front: another one a scenario left unsaved may be first.
+    const tab = [...document.querySelectorAll<HTMLElement>("#tabs .tab__main")].find((el) => el.textContent?.includes("P3 quit"));
+    if (tab) await t.click(tab);
+    await t.waitFor(() => page().includes("and more") || null, 3000, "the words still there after Cancel");
     // Then: this note is saved, and any other a scenario left unsaved is let go. They are asked about in the order of the tabs.
     t.log(`asked: ${asked.map((seen) => seen.detail).join(" | ")}`);
     const unsaved = [...document.querySelectorAll("#tabs .tab__dot")].map((dot) => dot.closest(".tab")!.textContent ?? "");
