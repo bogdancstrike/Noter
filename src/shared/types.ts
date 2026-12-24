@@ -2186,8 +2186,8 @@ export type AppRPC = {
       listTemplates: { params: Record<string, never>; response: { templates: UserTemplateInfo[]; folder: string } };
       readTemplate: { params: { path: string }; response: { doc: NoterDoc | null; message: string } };
       saveTemplate: {
-        params: { doc: NoterDoc; name: string; overrides?: string };
-        response: { path: string | null; message: string };
+        params: { doc: NoterDoc; name: string; overrides?: string; overwrite?: boolean };
+        response: { path: string | null; message: string; taken?: Taken };
       };
       deleteTemplate: { params: { path: string }; response: { ok: boolean; message: string } };
 

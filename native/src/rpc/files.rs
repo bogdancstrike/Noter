@@ -605,19 +605,26 @@ pub fn named_args(cwd: &str, argv: &[String]) -> Vec<String> {
     argv.iter().skip(2).filter(|arg| files.contains(*arg) || (!arg.is_empty() && !arg.starts_with('-') && is_folder(arg))).cloned().collect()
 }
 
+/// How long a program may take from opening the queue to having written its line.
+const QUEUE_WRITE: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// The lines of the open queue, which is gone after. It is taken aside before it is read: a line
+/// written meanwhile makes a new queue, and none is lost between the reading and the emptying.
+/// Who had it open already still writes to the one aside, so that is read a moment later.
+fn take_queue(root: &str) -> Vec<String> {
+    let aside = join(root, &format!("open.queue.{}-{}", std::process::id(), super::wp3::tools::now_base36()));
+    if std::fs::rename(join(root, "open.queue"), &aside).is_err() {
+        return Vec::new(); // nothing is queued
+    }
+    std::thread::sleep(QUEUE_WRITE);
+    let text = std::fs::read(&aside).unwrap_or_default();
+    let _ = std::fs::remove_file(&aside);
+    String::from_utf8_lossy(&text).split('\n').map(|line| crate::js::trim(line).to_string()).filter(|line| !line.is_empty()).collect()
+}
+
 /// openqueue.ts `takeOpenRequests(includeArgs)`.
 pub fn take_open_requests_from(b: &Backend, include_args: bool) -> OpenRequests {
-    let queue = join(&b.root_dir(), "open.queue");
-    let mut paths: Vec<String> = Vec::new();
-    if exists(&queue) {
-        if let Ok(text) = std::fs::read_to_string(&queue) {
-            paths.extend(text.split('\n').map(|line| crate::js::trim(line).to_string()).filter(|line| !line.is_empty()));
-            // Emptying it is a change of its own, which the watcher tells: only when there was something.
-            if !text.is_empty() {
-                let _ = filewrite::empty(&queue);
-            }
-        }
-    }
+    let mut paths = take_queue(&b.root_dir());
     if include_args {
         paths.extend(named_args(&b.config.cwd, &b.config.argv));
     }

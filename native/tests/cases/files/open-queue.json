@@ -10,7 +10,7 @@
     {
       "call": "takeOpenRequests",
       "answer": { "paths": ["<HOME>/docs/a.noter"], "folder": "<HOME>/docs" },
-      "writes": { "Noter/open.queue": "" }
+      "removes": ["Noter/open.queue"]
     },
     { "call": "takeOpenRequests", "answer": { "paths": [] } }
   ]

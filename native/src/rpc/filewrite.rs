@@ -80,11 +80,6 @@ pub fn stamp_file(path: &str) -> Option<String> {
     std::fs::read(path).ok().map(|content| stamp(&content))
 }
 
-/// Leaves nothing in a file others append to (open.queue): in place, as they may hold it open.
-pub fn empty(path: &str) -> Result<(), String> {
-    OpenOptions::new().write(true).truncate(true).open(path).map(drop).map_err(|e| fs_error(&e, "open", path))
-}
-
 /// Makes a folder and those above it; one that is there is fine.
 pub fn make_folder(path: &str) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|e| fs_error(&e, "mkdir", path))
