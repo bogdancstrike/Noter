@@ -21,6 +21,7 @@
 | [`projects/GUIDE.md`](projects/GUIDE.md) | Working with project plans: open an `.mpp`, edit, save, export |
 | [`projects/DESIGN.md`](projects/DESIGN.md) | How project plans are modelled, scheduled, drawn and written |
 | [`../packaging/README.md`](../packaging/README.md) | The installers for Linux, macOS and Windows |
+| [`AUDIT-FIXES.md`](AUDIT-FIXES.md) | The audit of 2026-12-24: the shared designs behind its fixes, who does what and in which order |
 | [`adr/`](adr) | Decisions and their reasons |
 | [`../packaging/linux/README.md`](../packaging/linux/README.md) | The `.deb`, `install-linux.sh` and the installed layout |
 | [`../tools/pdf/README.md`](../tools/pdf/README.md) | PDF export (WeasyPrint, a uv project) |
