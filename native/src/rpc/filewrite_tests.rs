@@ -196,7 +196,7 @@ fn a_temporary_file_is_seen_by_no_listing_and_no_watcher() {
         assert_eq!(names.len(), 2, "{names:?}");
         let temporary = names.iter().find(|name| *name != "note.md").unwrap();
         assert!(crate::rpc::watch::ignored_name(temporary));
-        assert!(!crate::rpc::watch::listable(&root, Some(temporary), None));
+        assert!(!crate::rpc::watch::listable("", &root, Some(temporary)));
         assert!(crate::walk::skipped(temporary));
         let (_, _, tree) = crate::rpc::vault::list("/", "/none", &root);
         assert_eq!(tree.iter().map(|node| node.name.as_str()).collect::<Vec<_>>(), ["note.md"]);

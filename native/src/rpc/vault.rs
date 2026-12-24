@@ -38,6 +38,11 @@ fn bookkeeping(own: &str, dir: &str, name: &str) -> bool {
     name.starts_with("draft") && name.ends_with(".json") && dir == join(own, "drafts")
 }
 
+/// Whether the explorer lists a file or folder of this name in `dir`; `own` is `~/Noter`.
+pub fn lists(own: &str, dir: &str, name: &str) -> bool {
+    !skipped(name) && !bookkeeping(own, dir, name)
+}
+
 /// What a file is to the explorer: one Noter reads as a note, or any other `file`.
 pub fn kind_of_file(name: &str) -> &'static str {
     let lower = name.to_lowercase();
@@ -68,7 +73,7 @@ fn walk(seen: &mut HashSet<std::path::PathBuf>, own: &str, dir: &str) -> Vec<Nod
     let mut kinds: Vec<(String, &'static str)> = Vec::new();
     for item in items.flatten() {
         let name = item.file_name().to_string_lossy().into_owned();
-        if skipped(&name) || bookkeeping(own, dir, &name) {
+        if !lists(own, dir, &name) {
             continue;
         }
         let Ok(kind) = item.file_type() else { continue };

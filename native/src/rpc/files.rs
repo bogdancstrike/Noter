@@ -579,6 +579,16 @@ impl OpenRequests {
         self.paths.is_empty() && self.folder.is_none()
     }
 
+    /// `more` too: its files each once, its folder over this one's.
+    pub fn add(&mut self, more: OpenRequests) {
+        for path in more.paths {
+            if !self.paths.contains(&path) {
+                self.paths.push(path);
+            }
+        }
+        self.folder = more.folder.or(self.folder.take());
+    }
+
     /// The `openPaths` message and `takeOpenRequests`'s answer; `folder` only when there is one.
     pub fn to_json(&self) -> Value {
         match &self.folder {
@@ -615,7 +625,9 @@ pub fn take_open_requests_from(b: &Backend, include_args: bool) -> OpenRequests 
 }
 
 pub fn take_open_requests(b: &Backend, _: &Value) -> RpcResult {
-    Ok(take_open_requests_from(b, true).to_json())
+    let mut asked = take_open_requests_from(b, true);
+    asked.add(super::shell::kept_open_requests(b));
+    Ok(asked.to_json())
 }
 
 pub fn set_title(b: &Backend, params: &Value) -> RpcResult {

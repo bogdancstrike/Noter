@@ -66,12 +66,11 @@ pub fn attach_console() {
     }
 }
 
-/// The files Finder asked to open go the way the Linux opener's do: `~/Noter/open.queue`, read when the
-/// view starts and watched while it runs. The event may come before there is a window to tell.
-#[cfg(target_os = "macos")]
-pub fn queue_files(files: impl Iterator<Item = std::path::PathBuf>) {
+/// What Finder, or a second start, asked to open goes the way the Linux opener's does: `~/Noter/open.queue`,
+/// read when the view starts and watched while it runs. It may be asked before there is a window to tell.
+pub fn queue_files(files: impl Iterator<Item = String>) {
     use std::io::Write;
-    let lines: String = files.map(|file| format!("{}\n", file.to_string_lossy())).collect();
+    let lines: String = files.map(|file| format!("{file}\n")).collect();
     if lines.is_empty() {
         return;
     }
