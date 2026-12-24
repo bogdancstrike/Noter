@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { code, heading, list, paragraph, quote, table, tableRow, divider } from "../../shared/document";
 import { newPage } from "../../shared/document";
-import { COMPARE_CELLS } from "../../shared/limits";
-import { diffArrays } from "./arrays";
+import { COMPARE_STEPS } from "../../shared/limits";
+import { diffArrays, type Budget } from "./arrays";
 import { blockLabel, blockText, diffLines, diffStats, pageText, splitLines, statsLabel, unifiedDiff, words } from "./diff";
 
 const apply = (ops: { kind: string; value: string }[]) => ({
@@ -64,12 +64,12 @@ describe("diffArrays", () => {
 
 describe("however different the lists are", () => {
   const list = (length: number, name: (i: number) => string) => Array.from({ length }, (_, i) => name(i));
-  /** What it cost, in steps; the memory of a step is four bytes. */
+  /** What it cost, in steps. */
   const cost = (a: string[], b: string[]) => {
-    const budget = { cells: COMPARE_CELLS };
+    const budget: Budget = { steps: COMPARE_STEPS };
     const ops = diffArrays(a, b, undefined, budget);
     expect(apply(ops)).toEqual({ a, b });
-    return { ops, steps: COMPARE_CELLS - budget.cells };
+    return { ops, coarse: !!budget.coarse, steps: COMPARE_STEPS - budget.steps };
   };
 
   test("the steps are bounded, and the answer is a true one", () => {
@@ -82,7 +82,7 @@ describe("however different the lists are", () => {
       [list(30_000, (i) => (i % 2 ? "x" : "y")), list(29_000, (i) => (i % 3 ? "x" : "y"))],
       [list(20_000, (i) => `s${i}`), list(20_000, (i) => `s${19_999 - i}`)],
     ];
-    for (const [a, b] of inputs) expect(cost(a, b).steps).toBeLessThan(COMPARE_CELLS * 1.1);
+    for (const [a, b] of inputs) expect(cost(a, b).steps).toBeLessThan(COMPARE_STEPS * 1.5);
   });
 
   test("three changes in a long text are found, however long it is", () => {
@@ -94,6 +94,31 @@ describe("however different the lists are", () => {
     const { ops, steps } = cost(a, b);
     expect(diffStats(ops)).toEqual({ added: 2, removed: 2 });
     expect(steps).toBeLessThan(1_000_000);
+  });
+
+  test("lines that repeat, as in a settings file: the least that changed", () => {
+    let seed = 5;
+    const rand = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000) * n);
+    const line = (i: number, value: number) => ["{", `  "enabled": ${value % 2 === 0}`, `  "level": ${value % 7}`, "},"][i % 4]!;
+    const a = list(6_000, (i) => line(i, rand(1_000)));
+    const b = a.map((old, i) => (rand(5) ? old : line(i, rand(1_000))));
+    const changed = a.filter((old, i) => old !== b[i]).length;
+    const { ops, coarse } = cost(a, b);
+    expect(coarse).toBe(false);
+    expect(changed).toBeGreaterThan(300);
+    expect(diffStats(ops).added).toBeLessThanOrEqual(changed);
+    // Two long lists of a hundred words, past the budget: less fine, but nowhere near all of it, and it says so.
+    let state = 7;
+    const word = () => {
+      // Better numbers than `rand`'s: long stretches of those are alike.
+      state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9;
+      return ((state ^ (state >>> 12)) >>> 0) % 100;
+    };
+    const [long, other] = [0, 0].map(() => list(60_000, () => `${word()}`)) as [string[], string[]];
+    const rough = cost(long, other);
+    expect(rough.coarse).toBe(true);
+    expect(rough.steps).toBeLessThan(COMPARE_STEPS * 1.5);
+    expect(rough.ops.filter((op) => op.kind === "same").length).toBeGreaterThan(8_000);
   });
 
   test("too many changes for one go: cut at what is the same, the rest still compared", () => {

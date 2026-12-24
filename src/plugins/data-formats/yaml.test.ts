@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { isPlainSafe, jsonToYaml, parseYaml, plain, stripComment, toYaml, yamlScalar, yamlToJson } from "./yaml";
 
+const yamlScalarOf = (value: unknown) => jsonToYaml(JSON.stringify(value));
+
 describe("writing YAML", () => {
   test("plain-safe strings", () => {
     for (const ok of ["hello", "a b", "path/to/x", "x:y", "a#b", "caf\u00e9"]) expect(isPlainSafe(ok)).toBe(true);
@@ -193,6 +195,23 @@ describe("reading YAML", () => {
   });
   test("yamlToJson", () => {
     expect(yamlToJson("a: [1]")).toBe('{\n  "a": [\n    1\n  ]\n}');
+  });
+  test("any string comes back as it was, and as PyYAML reads it", () => {
+    // Quoted: a break or a space first, a break alone, what looks like the end of the text, what YAML does not print.
+    const quoted = ["\n    SELECT 1\n      FROM t\n", "\n", "\n---", "  a\nb", "=", "<<", "a\u0085b", "a\u2028b", "\ufeffa", "a\n\u00a0"];
+    for (const text of quoted) expect(yamlScalarOf({ k: text })).toStartWith('k: "');
+    expect(jsonToYaml('"a\\n---"')).toBe('"a\\n---"\n');
+    expect(jsonToYaml('{"a":"\\u0085\\u2028"}')).toBe('a: "\\u0085\\u2028"\n');
+    const parts = ["a", "b", " ", "\n", "\t", '"', "\\", ":", "#", "-", "{", "]", ",", "'", "1", "&", "*", "|", ">", "%", "@", "~", "é", "\u00a0", "\u0085", "\u2028", "?", "=", "---", "...", "true", "12:30", "\u{1F600}"];
+    let seed = 3;
+    const rand = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000) * n);
+    const text = () => Array.from({ length: 1 + rand(5) }, () => parts[rand(parts.length)]).join("");
+    for (let i = 0; i < 3_000; i++) {
+      const json = JSON.stringify({ k: text(), l: [text(), { [text()]: text() }] });
+      expect(JSON.stringify(JSON.parse(yamlToJson(jsonToYaml(json))))).toBe(json);
+      const alone = JSON.stringify(text());
+      expect(yamlToJson(jsonToYaml(alone))).toBe(alone);
+    }
   });
   test("no number is changed on the way, nor a key lost", () => {
     const json = '{\n  "id": 1234567890123456789,\n  "big": 1e400,\n  "constructor": 1,\n  "__proto__": 2\n}';

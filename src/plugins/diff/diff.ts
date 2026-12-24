@@ -6,15 +6,15 @@
  */
 import { plainText } from "../../shared/richtext";
 import type { Block, DocPage } from "../../shared/types";
-import { diffArrays, type Op } from "./arrays";
+import { diffArrays, type Budget, type Op } from "./arrays";
 
 export function splitLines(text: string): string[] {
   if (text === "") return [];
   return text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
 }
 
-export function diffLines(a: string, b: string): Op[] {
-  return diffArrays(splitLines(a), splitLines(b));
+export function diffLines(a: string, b: string, budget?: Budget): Op[] {
+  return diffArrays(splitLines(a), splitLines(b), undefined, budget);
 }
 
 /** Words, runs of spaces and single punctuation marks. */

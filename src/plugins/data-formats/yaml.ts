@@ -21,12 +21,21 @@ import { ExactNumber, isObject, nodeOf, numberOf, readJson, valueOf, writeJson, 
 const RESERVED = /^(?:true|false|yes|no|on|off|y|n|null|~)$/i;
 const NUMBERISH = /^[-+]?(?:\d|\.\d|\.(?:inf|nan)$)|^0[box]|^\.(?:inf|nan)$/i;
 
+/** Characters YAML does not print, or takes for a line break. */
+const UNPRINTED = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]|\p{Surrogate}/u;
+
+/** A string in double quotes, what YAML would not print escaped. */
+function quoted(text: string): string {
+  return JSON.stringify(text).replace(new RegExp(UNPRINTED, "gu"), (ch) => (ch.length > 1 ? ch : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`));
+}
+
 /** Whether a string can be written without quotes and still read back as that string. */
 export function isPlainSafe(text: string): boolean {
   if (text === "" || text !== text.trim()) return false;
   if (RESERVED.test(text) || NUMBERISH.test(text)) return false;
   if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(text)) return false;
-  if (/: |:$| #|[\u0000-\u001f\u007f]/.test(text)) return false;
+  // "=" and "<<" are YAML's own words, and "..." ends its text.
+  if (/: |:$| #|^(?:=|<<|\.\.\.)$|^\.\.\.\s/.test(text) || UNPRINTED.test(text)) return false;
   return true;
 }
 
@@ -38,12 +47,12 @@ export function yamlScalar(value: null | boolean | number | ExactNumber | string
     return String(value);
   }
   if (typeof value === "boolean") return String(value);
-  return isPlainSafe(value) ? value : JSON.stringify(value);
+  return isPlainSafe(value) ? value : quoted(value);
 }
 
-/** A multi-line string that a `|` block can carry exactly. */
+/** A multi-line string that a `|` block can carry exactly. One that starts with a break or a space cannot: a block's indentation is that of its first words. */
 function blockable(text: string): boolean {
-  return text.includes("\n") && !/^[ \t]/.test(text) && !/[\r\u0000-\u0008\u000b-\u001f]/.test(text) && !/\n\n$/.test(text) && !/[ \t]\n|[ \t]$/.test(text);
+  return text.includes("\n") && !/^\s/.test(text) && !UNPRINTED.test(text.replace(/[\n\t]/g, "")) && !/\n\n$/.test(text) && !/[^\S\n](?:\n|$)/.test(text);
 }
 
 function block(text: string, pad: string): string {
@@ -73,14 +82,15 @@ function lines(value: Json, indent: number): string[] {
     const out: string[] = [];
     for (const key of keys) {
       const item = value[key]!;
-      const name = isPlainSafe(key) ? key : JSON.stringify(key);
+      const name = isPlainSafe(key) ? key : quoted(key);
       if ((Array.isArray(item) || isObject(item)) && (Array.isArray(item) ? item.length : Object.keys(item).length)) {
         out.push(`${pad}${name}:`, ...lines(item, indent + 2));
       } else out.push(`${pad}${name}: ${inline(item, indent + 2)}`);
     }
     return out;
   }
-  return [pad + inline(value, indent)];
+  // Alone it is quoted: a block needs an indentation, and "---" at a line's start ends the text.
+  return [pad + (typeof value === "string" ? yamlScalar(value) : inline(value, indent))];
 }
 
 /** A scalar, an empty collection, or a `|` block, for after "key: " or "- ". */
@@ -135,7 +145,7 @@ export function stripComment(text: string): string {
       else if (ch === quote) quote = "";
     } else if (ch === '"' || ch === "'") {
       if (i === 0 || /[\s:[{,-]/.test(text[i - 1]!)) quote = ch;
-    } else if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]!))) return text.slice(0, i).trimEnd();
+    } else if (ch === "#" && (i === 0 || /[ \t]/.test(text[i - 1]!))) return text.slice(0, i).trimEnd();
   }
   return text.trimEnd();
 }
@@ -151,13 +161,14 @@ function readLines(source: string): Line[] {
       const indentation = /^[ \t]*/.exec(raw)![0];
       if (indentation.includes("\t") && raw.trim()) fail(number, "tabs cannot indent YAML");
       const text = stripComment(raw.slice(indentation.length));
-      if (/^(?:---|\.\.\.)(?:\s|$)/.test(text)) {
+      // Marks of the whole text only at a line's start: indented they are words of a value.
+      if (!indentation && /^(?:---|\.\.\.)(?:\s|$)/.test(text)) {
         if (started || text.startsWith("...")) fail(number, "only one document is supported");
         started = true;
         if (text.slice(3).trim()) fail(number, "content after --- is not supported");
         return;
       }
-      if (/^%/.test(text)) fail(number, "directives are not supported");
+      if (!indentation && /^%/.test(text)) fail(number, "directives are not supported");
       if (text) started = true;
       out.push({ number, indent: indentation.length, text, raw });
     });
