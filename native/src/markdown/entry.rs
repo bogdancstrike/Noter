@@ -3,10 +3,11 @@
 //! for the blocks a Markdown file makes, with `pageTags` (src/shared/tags.ts).
 
 use super::frontmatter::Property;
-use super::inline::after_last_slash;
+use super::links::after_last_slash;
 use super::js::{decode_component, is_ws, js_re, trim, Bail, R};
 use super::json::{Key, V};
 use super::rich::plain_text;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 
 pub struct Unit {
@@ -67,7 +68,7 @@ fn block_texts(block: &V) -> Vec<String> {
     }
 }
 
-/// `docUnits` for one page without comments.
+/// `docUnits` for one page, its comments apart (page.rs).
 pub fn page_units(title: &str, blocks: &[V]) -> Vec<Unit> {
     let mut units = Vec::new();
     if !trim(title).is_empty() {
@@ -182,15 +183,14 @@ fn page_tags(properties: &[Property], blocks: &[V]) -> Vec<String> {
             block_tags(block, None, &mut raw);
         }
     }
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: FxHashSet<String> = FxHashSet::default();
     let mut out = Vec::new();
     for entry in raw {
         let tag = normalize_tag(&entry);
         let key = tag.to_lowercase();
-        if tag.is_empty() || seen.contains(&key) {
+        if tag.is_empty() || !seen.insert(key) {
             continue;
         }
-        seen.push(key);
         out.push(tag);
     }
     out
@@ -391,10 +391,11 @@ pub(crate) fn href_target(href: &str, note_path: &str, block_page: &dyn Fn(&str)
     Ok(Some(Target::File(path, is_page_id(fragment).then(|| fragment.to_owned()))))
 }
 
-/// `targetOfHref` for a one-page note whose blocks are `block_ids`.
-fn target_of_href(href: &str, note_path: &str, page_id: &str, block_ids: &[&str]) -> R<Option<V>> {
-    let block_page = |id: &str| block_ids.contains(&id).then(|| page_id.to_owned());
-    Ok(href_target(href, note_path, &block_page)?.map(|to| to.to_v()))
+/// `targetOfHref` for a one-page note whose blocks are `block_ids`. An address it declines is no
+/// link: the note is still read.
+fn target_of_href(href: &str, note_path: &str, page_id: &str, block_ids: &FxHashSet<&str>) -> Option<V> {
+    let block_page = |id: &str| block_ids.contains(id).then(|| page_id.to_owned());
+    href_target(href, note_path, &block_page).ok()?.map(|to| to.to_v())
 }
 
 pub(crate) fn unescape_attr(value: &str) -> String {
@@ -406,7 +407,7 @@ fn link(to: V, block_id: &str, text: String) -> V {
 }
 
 /// `linksIn` for a block without items.
-fn links_in(block: &V, texts: &[&str], note_path: &str, page_id: &str, block_ids: &[&str], links: &mut Vec<V>, mentions: &mut Vec<V>) -> R<()> {
+fn links_in(block: &V, texts: &[&str], note_path: &str, page_id: &str, block_ids: &FxHashSet<&str>, links: &mut Vec<V>, mentions: &mut Vec<V>) {
     let block_id = id_of(block);
     let mut strings = Vec::new();
     markup_strings(block, &mut strings);
@@ -418,7 +419,7 @@ fn links_in(block: &V, texts: &[&str], note_path: &str, page_id: &str, block_ids
             if href.is_empty() {
                 continue;
             }
-            let Some(to) = target_of_href(&unescape_attr(href), note_path, page_id, block_ids)? else { continue };
+            let Some(to) = target_of_href(&unescape_attr(href), note_path, page_id, block_ids) else { continue };
             if to.get("kind").and_then(V::as_str) == Some("page") && to.get("pageId").and_then(V::as_str) == Some(page_id) {
                 continue;
             }
@@ -434,16 +435,12 @@ fn links_in(block: &V, texts: &[&str], note_path: &str, page_id: &str, block_ids
     }
     let wiki_text = js_re!(r"\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]");
     for text in texts {
-        if !text.contains("[[") {
-            continue;
-        }
         for caps in wiki_text.captures_iter(text) {
             if let Some(to) = wiki_target(&caps[1]) {
                 links.push(link(to, block_id, caps[0].to_owned()));
             }
         }
     }
-    Ok(())
 }
 
 /* ------------------------------ the entry ------------------------------ */
@@ -463,20 +460,23 @@ pub(crate) fn index_key(key: &str) -> Option<u64> {
 /// `indexNote`'s page entry for a one-page note, without its dates (the
 /// caller adds them: local days and `Date.parse` are its own) and with
 /// `note: null` for the caller to fill.
-pub fn page_entry(page_id: &str, title: &str, properties: &[Property], blocks: &[V], units: &[Unit], note_path: &str) -> R<V> {
+pub fn page_entry(page_id: &str, title: &str, properties: &[Property], blocks: &[V], units: &[Unit], note_path: &str) -> V {
     let mut record: Vec<(Key, V)> = Vec::new();
     for property in properties {
-        let key = property.key.to_lowercase();
-        match record.iter_mut().find(|(k, _)| *k == key) {
-            Some(slot) => slot.1 = property.value.clone(),
-            None => record.push((Cow::Owned(key), property.value.clone())),
-        }
+        // No two have the same key in lower case (`properties_of`).
+        record.push((Cow::Owned(property.key.to_lowercase()), property.value.clone()));
     }
     let (mut indexed, rest): (Vec<_>, Vec<_>) = record.into_iter().partition(|(k, _)| index_key(k).is_some());
     indexed.sort_by_key(|(k, _)| index_key(k));
     indexed.extend(rest);
 
-    let block_ids: Vec<&str> = blocks.iter().map(id_of).collect();
+    let block_ids: FxHashSet<&str> = blocks.iter().map(id_of).collect();
+    let mut wiki_texts: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
+    for unit in units.iter().filter(|unit| unit.text.contains("[[")) {
+        if let Some(id) = &unit.block_id {
+            wiki_texts.entry(id).or_default().push(&unit.text);
+        }
+    }
     let mut headings = Vec::new();
     let mut links = Vec::new();
     let mut mentions = Vec::new();
@@ -489,10 +489,10 @@ pub fn page_entry(page_id: &str, title: &str, properties: &[Property], blocks: &
             }
         }
         let id = id_of(block);
-        let texts: Vec<&str> = units.iter().filter(|u| u.block_id.as_deref() == Some(id) && u.text.contains("[[")).map(|u| u.text.as_str()).collect();
-        links_in(block, &texts, note_path, page_id, &block_ids, &mut links, &mut mentions)?;
+        let texts = wiki_texts.get(id).map_or(&[][..], Vec::as_slice);
+        links_in(block, texts, note_path, page_id, &block_ids, &mut links, &mut mentions);
     }
-    Ok(V::obj(vec![
+    V::obj(vec![
         ("note", V::Null),
         ("pageId", V::s(page_id)),
         ("title", V::s(if title.is_empty() { "Untitled page" } else { title })),
@@ -503,12 +503,12 @@ pub fn page_entry(page_id: &str, title: &str, properties: &[Property], blocks: &
         ("tags", V::A(page_tags(properties, blocks).into_iter().map(V::S).collect())),
         ("properties", V::O(indexed)),
         ("headings", V::A(headings)),
-        ("blockIds", V::A(block_ids.iter().map(|id| V::s(*id)).collect())),
+        ("blockIds", V::A(blocks.iter().map(|block| V::s(id_of(block))).collect())),
         ("links", V::A(links)),
         ("mentions", V::A(mentions)),
         ("embeds", V::A(Vec::new())),
         ("features", V::A(Vec::new())),
-    ]))
+    ])
 }
 
 /// `stemOf`: a file's name without Noter's extensions.

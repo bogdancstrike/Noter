@@ -106,30 +106,51 @@ export function groupsOf(items: WorkItem[], filter: WorkFilter, today: string, o
 
 const TASK_LINE = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])(\](?:[ \t]|\r?$))/gm;
 
-const todoStates = (source: string) => workOf(markdownToDoc(source, "x"), { path: null, noteId: "" }).map((item) => `${item.done}\n${item.text}`);
+const todosOf = (source: string) => workOf(markdownToDoc(source, "x"), { path: null, noteId: "" });
+const stateOf = (item: Pick<WorkItem, "done" | "text">) => `${item.done}\n${item.text}`;
+
+/**
+ * The line of the `nth` to-do: every line that looks like a task is
+ * numbered in its words and the text read once, so that the to-do itself
+ * says which it is, however many a code block holds.
+ */
+function lineOfTodo(source: string, lines: RegExpExecArray[], nth: number): RegExpExecArray | undefined {
+  let numbered = "";
+  let from = 0;
+  lines.forEach((line, index) => {
+    // Just past the box.
+    const at = line.index + line[1]!.length + 2;
+    numbered += `${source.slice(from, at)} \ue000${index}\ue001`;
+    from = at;
+  });
+  const words = todosOf(numbered + source.slice(from))[nth]?.text ?? "";
+  const number = /^\ue000(\d+)\ue001/.exec(words);
+  return number ? lines[Number(number[1])] : undefined;
+}
 
 /**
  * A Markdown file's text with its `nth` to-do marked: one character
  * changes. Null when that to-do cannot be told from its line (it is not
  * written as a task). The text is read again to be sure that this to-do
  * changed and no other: a line inside a code block only looks like one.
+ * It is read four times at most, whatever is in it.
  */
 export function markMarkdownTask(source: string, nth: number, done: boolean): string | null {
-  const want = todoStates(source);
-  if (want[nth] === undefined) return null;
-  if (want[nth]!.startsWith(`${done}\n`)) return source;
-  want[nth] = `${done}\n${want[nth]!.slice(want[nth]!.indexOf("\n") + 1)}`;
-  const lines = [...source.matchAll(TASK_LINE)];
-  // Nearly always the nth line that looks like a task: tried first.
-  const order = [lines[nth], ...lines.filter((_, at) => at !== nth)];
-  for (const line of order) {
-    if (!line || /x/i.test(line[2]!) === done) continue;
+  const todos = todosOf(source);
+  const todo = todos[nth];
+  if (!todo) return null;
+  if (todo.done === done) return source;
+  const wanted = todos.map((item, i) => stateOf(i === nth ? { done, text: todo.text } : item));
+  const marked = (line: RegExpExecArray | undefined): string | null => {
+    if (!line || /x/i.test(line[2]!) === done) return null;
     const at = line.index + line[1]!.length;
     const made = `${source.slice(0, at)}${done ? "x" : " "}${source.slice(at + 1)}`;
-    const now = todoStates(made);
-    if (now.length === want.length && now.every((state, i) => state === want[i])) return made;
-  }
-  return null;
+    const now = todosOf(made);
+    return now.length === wanted.length && now.every((item, i) => stateOf(item) === wanted[i]) ? made : null;
+  };
+  const lines = [...source.matchAll(TASK_LINE)];
+  // Nearly always the nth line that looks like a task is the one.
+  return (lines.length === todos.length ? marked(lines[nth]) : null) ?? marked(lineOfTodo(source, lines, nth));
 }
 
 /** The tasks of each stage, for the board: the dated first, soonest at the top, then in their notes' order. */

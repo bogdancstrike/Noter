@@ -1,8 +1,9 @@
 //! `parseFrontMatter`, `unquote` and `propertiesOf` (src/shared/markdown.ts,
 //! src/shared/properties.ts): YAML front matter as page properties.
 
-use super::js::{is_lt, is_ws, number_json, number_to_string, trim, trim_start, Bail, R};
+use super::js::{is_lt, is_ws, number_json, number_to_string, trim, trim_start};
 use super::json::V;
+use rustc_hash::FxHashSet;
 
 /// A front matter value before it is typed.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,10 +22,10 @@ pub struct Entry {
 }
 
 /// The text with BOM and CR line ends gone, and the front matter split off.
-pub fn parse_front_matter(source: &str) -> R<(Vec<Entry>, String)> {
+pub fn parse_front_matter(source: &str) -> (Vec<Entry>, String) {
     let source = source.strip_prefix('\u{FEFF}').unwrap_or(source);
     let text = if source.contains('\r') { source.replace("\r\n", "\n").replace('\r', "\n") } else { source.to_owned() };
-    let Some((inner, end)) = front_matter_span(&text) else { return Ok((Vec::new(), text)) };
+    let Some((inner, end)) = front_matter_span(&text) else { return (Vec::new(), text) };
     let lines: Vec<&str> = inner.split('\n').collect();
     let mut data = Vec::new();
     let mut i = 0;
@@ -38,10 +39,10 @@ pub fn parse_front_matter(source: &str) -> R<(Vec<Entry>, String)> {
             i += 1;
             continue;
         };
-        let key = match unquote(trim(key_raw))? {
-            (Raw::Str(key), _) => key,
-            // A key that reads as a number, true or null is not a string: TypeScript throws on it.
-            _ => return Err(Bail),
+        // A key is text whatever it looks like (`2024:`, `true:`).
+        let key = match unquote(trim(key_raw)) {
+            (Raw::Str(key), true) => key,
+            _ => trim(key_raw).to_owned(),
         };
         let raw = trim(raw.unwrap_or(""));
         if matches!(raw, "" | "|" | ">" | "|-" | ">-") {
@@ -54,7 +55,7 @@ pub fn parse_front_matter(source: &str) -> R<(Vec<Entry>, String)> {
                     continue;
                 }
                 if raw.is_empty() && inner.starts_with("- ") {
-                    items.push(raw_string(unquote(trim(&inner[2..]))?.0));
+                    items.push(raw_string(unquote(trim(&inner[2..])).0));
                 } else if raw.is_empty() && inner == "-" {
                     items.push(String::new());
                 } else {
@@ -76,18 +77,18 @@ pub fn parse_front_matter(source: &str) -> R<(Vec<Entry>, String)> {
             let mut items = Vec::new();
             if !inner.is_empty() {
                 for item in split_flow(inner) {
-                    items.push(raw_string(unquote(trim(&item))?.0));
+                    items.push(raw_string(unquote(trim(&item)).0));
                 }
             }
             data.push(Entry { key, value: Raw::List(items.into_iter().filter(|s| !s.is_empty()).collect()), quoted: false });
             i += 1;
             continue;
         }
-        let (value, quoted) = unquote(&strip_comment(raw))?;
+        let (value, quoted) = unquote(&strip_comment(raw));
         data.push(Entry { key, value, quoted });
         i += 1;
     }
-    Ok((data, text[end..].to_owned()))
+    (data, text[end..].to_owned())
 }
 
 /// `/^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/`: the inside and where the match ends.
@@ -225,78 +226,46 @@ fn raw_string(value: Raw) -> String {
     }
 }
 
-/// `JSON.parse` of a string literal; None where it throws; Bail for a lone surrogate.
-fn json_string(raw: &str) -> R<Option<String>> {
-    let chars: Vec<char> = raw.chars().collect();
+/// `JSON.parse` of a string literal; None where it throws. Half a surrogate pair is U+FFFD.
+fn json_string(raw: &str) -> Option<String> {
+    let b = raw.as_bytes();
+    let unit_at = |k: usize| raw.get(k..k + 4).filter(|digits| digits.bytes().all(|d| d.is_ascii_hexdigit())).and_then(|digits| u16::from_str_radix(digits, 16).ok());
     let mut out = String::new();
     let mut k = 1;
-    let mut pending_high: Option<u32> = None;
-    let flush = |out: &mut String, pending: &mut Option<u32>| -> R<()> {
-        if pending.take().is_some() {
-            return Err(Bail);
-        }
-        let _ = out;
-        Ok(())
-    };
-    while k < chars.len() {
-        let c = chars[k];
-        if c == '"' {
-            if k != chars.len() - 1 {
-                return Ok(None);
+    while k + 1 < b.len() {
+        match b[k] {
+            b'"' | 0..=0x1f => return None,
+            b'\\' => {
+                let escaped = b[k + 1];
+                k += 2;
+                match escaped {
+                    b'"' | b'\\' | b'/' => out.push(escaped as char),
+                    b'b' => out.push('\u{8}'),
+                    b'f' => out.push('\u{c}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        let first = unit_at(k)?;
+                        k += 4;
+                        let second = if raw[k..].starts_with("\\u") { unit_at(k + 2) } else { None };
+                        let decoded = char::decode_utf16([first].into_iter().chain(second)).next();
+                        let c = decoded.and_then(Result::ok).unwrap_or('\u{FFFD}');
+                        k += if c.len_utf16() == 2 { 6 } else { 0 };
+                        out.push(c);
+                    }
+                    _ => return None,
+                }
             }
-            flush(&mut out, &mut pending_high)?;
-            return Ok(Some(out));
-        }
-        if (c as u32) < 0x20 {
-            return Ok(None);
-        }
-        if c != '\\' {
-            flush(&mut out, &mut pending_high)?;
-            out.push(c);
-            k += 1;
-            continue;
-        }
-        let Some(&e) = chars.get(k + 1) else { return Ok(None) };
-        k += 2;
-        let simple = match e {
-            '"' => Some('"'),
-            '\\' => Some('\\'),
-            '/' => Some('/'),
-            'b' => Some('\u{8}'),
-            'f' => Some('\u{c}'),
-            'n' => Some('\n'),
-            'r' => Some('\r'),
-            't' => Some('\t'),
-            'u' => None,
-            _ => return Ok(None),
-        };
-        if let Some(s) = simple {
-            flush(&mut out, &mut pending_high)?;
-            out.push(s);
-            continue;
-        }
-        if k + 4 > chars.len() {
-            return Ok(None);
-        }
-        let digits: String = chars[k..k + 4].iter().collect();
-        let Ok(unit) = u32::from_str_radix(&digits, 16) else { return Ok(None) };
-        if !digits.chars().all(|d| d.is_ascii_hexdigit()) {
-            return Ok(None);
-        }
-        k += 4;
-        if (0xD800..0xDC00).contains(&unit) {
-            flush(&mut out, &mut pending_high)?;
-            pending_high = Some(unit);
-        } else if (0xDC00..0xE000).contains(&unit) {
-            let Some(high) = pending_high.take() else { return Err(Bail) };
-            let code = 0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00);
-            out.push(char::from_u32(code).ok_or(Bail)?);
-        } else {
-            flush(&mut out, &mut pending_high)?;
-            out.push(char::from_u32(unit).ok_or(Bail)?);
+            _ => {
+                let c = raw[k..].chars().next()?;
+                out.push(c);
+                k += c.len_utf8();
+            }
         }
     }
-    Ok(None)
+    // A backslash before the last quote leaves the string open.
+    (k + 1 == b.len()).then_some(out)
 }
 
 fn is_number(raw: &str) -> bool {
@@ -340,27 +309,28 @@ fn is_number(raw: &str) -> bool {
 }
 
 /// `unquote`: the value and whether it was quoted.
-pub fn unquote(raw: &str) -> R<(Raw, bool)> {
+pub fn unquote(raw: &str) -> (Raw, bool) {
     if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
-        return Ok(match json_string(raw)? {
+        return match json_string(raw) {
             Some(s) => (Raw::Str(s), true),
             None => (Raw::Str(raw[1..raw.len() - 1].to_owned()), true),
-        });
+        };
     }
     if raw.len() >= 2 && raw.starts_with('\'') && raw.ends_with('\'') {
-        return Ok((Raw::Str(raw[1..raw.len() - 1].replace("''", "'")), true));
+        return (Raw::Str(raw[1..raw.len() - 1].replace("''", "'")), true);
     }
     if raw.eq_ignore_ascii_case("true") || raw.eq_ignore_ascii_case("false") {
-        return Ok((Raw::Bool(raw.eq_ignore_ascii_case("true")), false));
+        return (Raw::Bool(raw.eq_ignore_ascii_case("true")), false);
     }
     if raw.eq_ignore_ascii_case("null") || raw == "~" {
-        return Ok((Raw::Null, false));
+        return (Raw::Null, false);
     }
     if is_number(raw) {
-        let x: f64 = raw.trim_start_matches('+').parse().map_err(|_| Bail)?;
-        return Ok((Raw::Num(x), false));
+        if let Ok(x) = raw.trim_start_matches('+').parse() {
+            return (Raw::Num(x), false);
+        }
     }
-    Ok((Raw::Str(raw.to_owned()), false))
+    (Raw::Str(raw.to_owned()), false)
 }
 
 fn iso_date(s: &str) -> bool {
@@ -378,15 +348,13 @@ pub struct Property {
 
 /// `propertiesOf`: front matter as page properties, typed by what they hold.
 pub fn properties_of(data: Vec<Entry>) -> Vec<Property> {
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: FxHashSet<String> = FxHashSet::default();
     let mut out = Vec::new();
     for Entry { key, value, quoted } in data {
         let name = trim(&key).to_owned();
-        let lower = name.to_lowercase();
-        if name.is_empty() || seen.contains(&lower) {
+        if name.is_empty() || !seen.insert(name.to_lowercase()) {
             continue;
         }
-        seen.push(lower);
         let kind = if quoted || value == Raw::Null {
             "text"
         } else {

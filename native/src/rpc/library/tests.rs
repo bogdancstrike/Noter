@@ -104,6 +104,27 @@ fn workspace_queries_reuse_a_fresh_walk_find_in_notes_always_walks() {
 }
 
 #[test]
+fn every_markdown_file_is_found_whatever_is_in_it() {
+    let home = Home::new("odd");
+    home.write("Noter/plain.md", "zebra\n");
+    home.write("Noter/review.md", "zebra\n\n<!-- comments\n1. \"zebra\"\n   - Ana, 2026-12-16 14:05: the giraffe\n-->\n");
+    home.write("Noter/year.md", "---\n2024: a year\n---\nzebra\n");
+    home.write("Noter/new.md", "zebra \u{A7CE}\n");
+    home.write("Noter/link.md", "zebra [x](file://server/a.md)\n");
+    std::fs::write(home.path("Noter/latin.md"), b"zebra caf\xe9\n").unwrap();
+    let b = home.backend();
+    assert_eq!(rows(&b, "zebra")["matchCount"], 6);
+    assert_eq!(rows(&b, "giraffe")["matchCount"], 1);
+    assert_eq!(call(&b, "workspacePages", json!({ "refs": [] }))["pages"].as_array().unwrap().len(), 6);
+
+    // Found, but not rewritten: its \xe9 would be lost.
+    let edit = json!({ "path": home.path("Noter/latin.md"), "format": "md", "changes": [{ "loc": { "path": ["$text"] }, "before": "zebra caf\u{FFFD}\n", "after": "horse caf\u{FFFD}\n" }] });
+    let done = call(&b, "replaceInFiles", json!({ "edits": [edit] }));
+    assert_eq!(done["refused"][0]["reason"], "The file is not UTF-8 text, so writing it would lose characters.");
+    assert_eq!(std::fs::read(home.path("Noter/latin.md")).unwrap(), b"zebra caf\xe9\n");
+}
+
+#[test]
 fn a_replace_is_undone_only_where_the_file_is_as_the_replace_left_it() {
     let home = Home::new("undo");
     home.write("Noter/a.md", "zebra one\n");

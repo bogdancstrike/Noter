@@ -168,9 +168,6 @@ struct Read {
 
 fn read_markdown(path: &str) -> Option<Read> {
     let (json, page_id, units) = crate::markdown::read_path_units(path).ok()?;
-    if units.iter().any(|unit| crate::searchstore::has_unassigned(&unit.text)) {
-        return None;
-    }
     let note: ReadNote = serde_json::from_str(&json).ok()?;
     let units = units.into_iter().map(|unit| (page_id.clone(), unit.block_id, unit.kind, unit.text)).collect();
     Some(Read { note, units })

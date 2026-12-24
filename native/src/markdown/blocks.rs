@@ -3,11 +3,13 @@
 //! Read as the workspace store reads a file: no attachments or canvases
 //! resolved, so only `data:` and web pictures become pictures.
 
+use super::html::{html_to_blocks, is_html_block};
 use super::inline::parse_inline;
-use super::js::{is_ws, js_re, trim, utf16_len, Bail, R};
+use super::js::{is_ws, js_re, trim, utf16_len};
 use super::json::V;
 use super::new_id;
 use super::rich::{plain_text, sanitize_html};
+use super::table::{is_table_rule, split_row};
 
 /* ----------------------------- the blocks ----------------------------- */
 
@@ -23,7 +25,7 @@ fn code(text: String, language: String) -> V {
     V::obj(vec![("kind", V::s("code")), ("id", V::S(new_id("c"))), ("text", V::S(text)), ("language", V::S(language))])
 }
 
-fn divider() -> V {
+pub fn divider() -> V {
     V::obj(vec![("kind", V::s("divider")), ("id", V::S(new_id("hr")))])
 }
 
@@ -39,7 +41,7 @@ fn table_row(cells: Vec<String>) -> V {
 
 /// `image(src, alt)`. The bytes of a `data:` picture are not kept: nothing
 /// the store reads looks at `src` beyond whether there is one.
-fn image(src: &str, alt: &str) -> V {
+pub fn image(src: &str, alt: &str) -> V {
     let kept = if image_source(src).is_empty() { "" } else { "src" };
     V::obj(vec![
         ("kind", V::s("image")),
@@ -64,7 +66,7 @@ pub fn image_source(value: &str) -> &str {
     }
 }
 
-fn set(block: &mut V, key: &str, value: V) {
+pub fn set(block: &mut V, key: &str, value: V) {
     if let Some(slot) = block.get_mut(key) {
         *slot = value;
     }
@@ -125,60 +127,6 @@ fn is_quote(line: &str) -> bool {
     spaces <= 3 && line[spaces..].starts_with('>')
 }
 
-/// `/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/`
-fn is_table_rule(line: &str) -> bool {
-    let chars: Vec<char> = line.chars().collect();
-    let n = chars.len();
-    let mut k = 0;
-    let skip_ws = |k: &mut usize| {
-        while *k < n && is_ws(chars[*k]) {
-            *k += 1;
-        }
-    };
-    let cell = |k: &mut usize| -> bool {
-        let mut j = *k;
-        if j < n && chars[j] == ':' {
-            j += 1;
-        }
-        let dashes = j;
-        while j < n && chars[j] == '-' {
-            j += 1;
-        }
-        if j == dashes {
-            return false;
-        }
-        if j < n && chars[j] == ':' {
-            j += 1;
-        }
-        while j < n && is_ws(chars[j]) {
-            j += 1;
-        }
-        *k = j;
-        true
-    };
-    skip_ws(&mut k);
-    if k < n && chars[k] == '|' {
-        k += 1;
-    }
-    skip_ws(&mut k);
-    if !cell(&mut k) {
-        return false;
-    }
-    loop {
-        if k < n && chars[k] == '|' {
-            let mut j = k + 1;
-            skip_ws(&mut j);
-            if cell(&mut j) {
-                k = j;
-                continue;
-            }
-            k += 1;
-        }
-        skip_ws(&mut k);
-        return k == n;
-    }
-}
-
 fn is_embed(line: &str) -> bool {
     js_re!(r"^\s*!\[\[([^\]]+)\]\]\s*$").is_match(line)
 }
@@ -188,7 +136,7 @@ fn is_math_fence(line: &str) -> bool {
 }
 
 fn table_starts(line: &str, next: Option<&str>) -> bool {
-    line.contains('|') && next.is_some_and(|next| is_table_rule(next) && next.contains('-'))
+    line.contains('|') && next.is_some_and(is_table_rule)
 }
 
 fn starts_block(line: &str, next: Option<&str>) -> bool {
@@ -237,293 +185,7 @@ fn looks_hard_wrapped(lines: &[&str]) -> bool {
     paragraphs >= 3 && wrapped as f64 / paragraphs as f64 >= 0.6
 }
 
-/* ------------------------------ HTML ------------------------------ */
-
-/// `decodeEntities` (markdown.ts); Bail where `String.fromCodePoint` throws or makes a lone surrogate.
-fn decode_entities(text: &str) -> R<String> {
-    if !text.contains('&') {
-        return Ok(text.to_owned());
-    }
-    let mut failed = false;
-    let out = js_re!(r"&(#x[0-9a-f]+|#\d+|[a-z]+\d*);", i).replace_all(text, |caps: &regex::Captures| {
-        let lower = caps[1].to_ascii_lowercase();
-        let code = if let Some(hex) = lower.strip_prefix("#x") {
-            u32::from_str_radix(hex.trim_start_matches('0'), 16).ok().or(if hex.trim_start_matches('0').is_empty() { Some(0) } else { None })
-        } else if lower.starts_with('#') && lower != "#39" {
-            let digits = lower[1..].trim_start_matches('0');
-            if digits.is_empty() { Some(0) } else { digits.parse::<u32>().ok() }
-        } else {
-            return match lower.as_str() {
-                "amp" => "&".into(),
-                "lt" => "<".into(),
-                "gt" => ">".into(),
-                "quot" => "\"".into(),
-                "apos" | "#39" => "'".into(),
-                "nbsp" => "\u{A0}".into(),
-                _ => caps[0].to_owned(),
-            };
-        };
-        match code.and_then(char::from_u32) {
-            Some(c) => c.to_string(),
-            None => {
-                failed = true;
-                String::new()
-            }
-        }
-    });
-    if failed {
-        return Err(Bail);
-    }
-    Ok(out.into_owned())
-}
-
-/// `tagAttr`: an attribute of one HTML tag, entities decoded.
-fn tag_attr(tag: &str, name: &str) -> R<String> {
-    let re = match name {
-        "src" => js_re!(r#"\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, i),
-        "alt" => js_re!(r#"\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, i),
-        "width" => js_re!(r#"\swidth\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, i),
-        "title" => js_re!(r#"\stitle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, i),
-        "href" => js_re!(r#"\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, i),
-        _ => unreachable!(),
-    };
-    let value = re.captures(tag).and_then(|caps| caps.get(1).or(caps.get(2)).or(caps.get(3)).map(|m| m.as_str().to_owned())).unwrap_or_default();
-    decode_entities(&value)
-}
-
-/// `Number.parseInt(text, 10)` as a double (NaN when no digits).
-fn parse_int(text: &str) -> f64 {
-    let t = text.trim_start_matches(is_ws);
-    let (sign, digits) = match t.as_bytes().first() {
-        Some(b'-') => (-1.0, &t[1..]),
-        Some(b'+') => (1.0, &t[1..]),
-        _ => (1.0, t),
-    };
-    let run: String = digits.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if run.is_empty() {
-        return f64::NAN;
-    }
-    sign * run.parse::<f64>().unwrap_or(f64::NAN)
-}
-
-/// `s.replace(/<(a|b)>([\s\S]*?)<\/\1>/gi, wrap)`: a pair of tags of one name (either of `names`, tried in order).
-fn replace_pairs(s: &str, names: &[&str], wrap: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
-    let mut start = 0;
-    let mut i = 0;
-    'scan: while i < b.len() {
-        if b[i] == b'<' {
-            for name in names {
-                let open_end = i + 1 + name.len();
-                if open_end < b.len() && b[i + 1..open_end].eq_ignore_ascii_case(name.as_bytes()) && b[open_end] == b'>' {
-                    let content = open_end + 1;
-                    let mut k = content;
-                    while k + 3 + name.len() <= b.len() {
-                        if b[k] == b'<' && b[k + 1] == b'/' && b[k + 2..k + 2 + name.len()].eq_ignore_ascii_case(name.as_bytes()) && b[k + 2 + name.len()] == b'>' {
-                            out.push_str(&s[start..i]);
-                            out.push_str(wrap);
-                            out.push_str(&s[content..k]);
-                            out.push_str(wrap);
-                            i = k + 3 + name.len();
-                            start = i;
-                            continue 'scan;
-                        }
-                        k += 1;
-                    }
-                }
-            }
-        }
-        i += 1;
-    }
-    out.push_str(&s[start..]);
-    out
-}
-
-/// `htmlInline`: inline HTML as Markdown the inline reader takes.
-fn html_inline(html: &str) -> R<String> {
-    let s = js_re!(r"\s*\n\s*").replace_all(html, " ");
-    let mut failed = false;
-    let s = js_re!(r"<a\b[^>]*>([\s\S]*?)<\/a>", i).replace_all(&s, |caps: &regex::Captures| {
-        let href = match tag_attr(&caps[0], "href") {
-            Ok(href) => href,
-            Err(_) => {
-                failed = true;
-                String::new()
-            }
-        };
-        if href.is_empty() {
-            caps[1].to_owned()
-        } else {
-            let label = js_re!(r"<[^>]+>").replace_all(&caps[1], "");
-            format!("[{}]({href})", trim(&label))
-        }
-    });
-    if failed {
-        return Err(Bail);
-    }
-    let s = replace_pairs(&s, &["b", "strong"], "**");
-    let s = replace_pairs(&s, &["i", "em"], "*");
-    let s = replace_pairs(&s, &["code"], "`");
-    let s = js_re!(r"<br\s*\/?>", i).replace_all(&s, "\n");
-    let s = js_re!(r"<\/?[a-z][^>]*>", i).replace_all(&s, "");
-    let s = s.split('\n').map(trim).collect::<Vec<_>>().join("\n");
-    let s = js_re!(r"\n{2,}").replace_all(&s, "\n");
-    let s = decode_entities(&s)?;
-    Ok(s.trim_matches('\n').to_owned())
-}
-
-/// `htmlToBlocks`: a block of HTML in a Markdown file, as blocks.
-fn html_to_blocks(html: &str, inline: &dyn Fn(&str) -> String) -> R<Vec<V>> {
-    let mut blocks = Vec::new();
-    let source = js_re!(r"<!--[\s\S]*?-->").replace_all(html, "");
-    let splitter = js_re!(r"(<h[1-6][^>]*>[\s\S]*?<\/h[1-6]>|<hr\s*\/?>)", i);
-    let mut pieces: Vec<&str> = Vec::new();
-    let mut last = 0;
-    for m in splitter.find_iter(&source) {
-        pieces.push(&source[last..m.start()]);
-        pieces.push(m.as_str());
-        last = m.end();
-    }
-    pieces.push(&source[last..]);
-    let img = js_re!(r"<img\b[^>]*>", i);
-    for piece in pieces {
-        if trim(piece).is_empty() {
-            continue;
-        }
-        let t = trim(piece);
-        if let Some((level, inner)) = heading_tag(t) {
-            blocks.push(heading(inline(&html_inline(inner)?), level.min(3)));
-            continue;
-        }
-        if t.len() >= 3 && t.as_bytes()[..3].eq_ignore_ascii_case(b"<hr") {
-            blocks.push(divider());
-            continue;
-        }
-        let images: Vec<&str> = img.find_iter(piece).map(|m| m.as_str()).collect();
-        let without = img.replace_all(piece, "");
-        let words = html_inline(&without)?;
-        let words = js_re!(r"[·|•]").replace_all(&words, " ");
-        let words = trim(&words);
-        if images.len() == 1 && words.is_empty() {
-            let tag = images[0];
-            let url = tag_attr(tag, "src")?;
-            let src = image_source(&url).to_owned();
-            if !src.is_empty() {
-                let mut picture = image(&src, &tag_attr(tag, "alt")?);
-                let width = parse_int(&tag_attr(tag, "width")?);
-                if width > 0.0 && width < 400.0 {
-                    set(&mut picture, "width", V::int(10f64.max((width / 900.0 * 100.0).round()) as i64));
-                }
-                if js_re!(r#"align\s*=\s*"?center"#, i).is_match(piece) {
-                    set(&mut picture, "align", V::s("center"));
-                }
-                blocks.push(picture);
-                continue;
-            }
-        }
-        if images.len() > 1 && words.is_empty() {
-            let mut names = Vec::new();
-            for tag in &images {
-                let alt = tag_attr(tag, "alt")?;
-                let name = if alt.is_empty() { tag_attr(tag, "title")? } else { alt };
-                if !name.is_empty() {
-                    names.push(name);
-                }
-            }
-            if !names.is_empty() {
-                blocks.push(paragraph(inline(&names.join(" · "))));
-            }
-            continue;
-        }
-        let mut failed = false;
-        let alts = img.replace_all(piece, |caps: &regex::Captures| match tag_attr(&caps[0], "alt") {
-            Ok(alt) => alt,
-            Err(_) => {
-                failed = true;
-                String::new()
-            }
-        });
-        if failed {
-            return Err(Bail);
-        }
-        let text = html_inline(&alts)?;
-        let text = trim(&text);
-        if !text.is_empty() {
-            blocks.push(paragraph(inline(text)));
-        }
-    }
-    Ok(blocks)
-}
-
-/// `/^<h([1-6])[^>]*>([\s\S]*?)<\/h\1>$/i`: the level and the inside.
-fn heading_tag(t: &str) -> Option<(i64, &str)> {
-    let b = t.as_bytes();
-    if b.len() < 3 || b[0] != b'<' || !(b[1] == b'h' || b[1] == b'H') || !(b'1'..=b'6').contains(&b[2]) {
-        return None;
-    }
-    let digit = b[2];
-    let open = t[3..].find('>')? + 3;
-    let content = open + 1;
-    if content + 5 > b.len() {
-        return None;
-    }
-    let tail = &b[b.len() - 5..];
-    if !(tail[0] == b'<' && tail[1] == b'/' && (tail[2] == b'h' || tail[2] == b'H') && tail[3] == digit && tail[4] == b'>') {
-        return None;
-    }
-    Some(((digit - b'0') as i64, &t[content..t.len() - 5]))
-}
-
 /* ---------------------------- tables ---------------------------- */
-
-fn split_row(line: &str) -> Vec<String> {
-    let mut text = trim(line);
-    if let Some(rest) = text.strip_prefix('|') {
-        text = rest;
-    }
-    if text.ends_with('|') && !text.ends_with("\\|") {
-        text = &text[..text.len() - 1];
-    }
-    let b = text.as_bytes();
-    let mut cells = Vec::new();
-    let mut current = String::new();
-    let mut in_code = false;
-    let mut in_wiki = 0;
-    let mut i = 0;
-    let mut piece_start = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c == b'\\' && b.get(i + 1) == Some(&b'|') {
-            current.push_str(&text[piece_start..i]);
-            current.push_str(if in_wiki > 0 { "|" } else { "\\|" });
-            i += 2;
-            piece_start = i;
-            continue;
-        }
-        if c == b'`' {
-            in_code = !in_code;
-        }
-        if b[i..].starts_with(b"[[") {
-            in_wiki += 1;
-        }
-        if b[i..].starts_with(b"]]") && in_wiki > 0 {
-            in_wiki -= 1;
-        }
-        if c == b'|' && !in_code && in_wiki == 0 {
-            current.push_str(&text[piece_start..i]);
-            cells.push(trim(&current).to_owned());
-            current.clear();
-            i += 1;
-            piece_start = i;
-            continue;
-        }
-        i += 1;
-    }
-    current.push_str(&text[piece_start..]);
-    cells.push(trim(&current).to_owned());
-    cells
-}
 
 /// `CELL_IMAGE.exec(cell)`: alt and address of a cell that is only a picture.
 fn cell_image(cell: &str) -> Option<(String, String)> {
@@ -591,7 +253,7 @@ fn is_indented(s: &str) -> bool {
     !lead.is_empty() && lead.len() < s.len()
 }
 
-fn parse_list(lines: &[&str], start: usize) -> R<(Vec<Vec<RawItem>>, usize)> {
+fn parse_list(lines: &[&str], start: usize) -> (Vec<Vec<RawItem>>, usize) {
     let mut groups: Vec<Vec<RawItem>> = vec![Vec::new()];
     let mut stack: Vec<usize> = Vec::new();
     let mut i = start;
@@ -619,8 +281,7 @@ fn parse_list(lines: &[&str], start: usize) -> R<(Vec<Vec<RawItem>>, usize)> {
             let item = RawItem { depth, text: text.to_owned(), done, task, ordered };
             let group = groups.last_mut().unwrap();
             if depth == 0 && !group.is_empty() {
-                let first = group.iter().find(|entry| entry.depth == 0).ok_or(Bail)?;
-                if first.ordered != ordered {
+                if group.iter().find(|entry| entry.depth == 0).is_some_and(|first| first.ordered != ordered) {
                     groups.push(vec![item]);
                 } else {
                     group.push(item);
@@ -658,7 +319,7 @@ fn parse_list(lines: &[&str], start: usize) -> R<(Vec<Vec<RawItem>>, usize)> {
         }
         break;
     }
-    Ok((groups.into_iter().filter(|g| !g.is_empty()).collect(), i))
+    (groups.into_iter().filter(|g| !g.is_empty()).collect(), i)
 }
 
 fn list_block(items: Vec<RawItem>, inline: &dyn Fn(&str) -> String) -> V {
@@ -687,10 +348,6 @@ fn image_line(line: &str) -> Option<(String, String)> {
     Some((caps[1].to_owned(), caps[2].to_owned()))
 }
 
-fn is_html_block(line: &str) -> bool {
-    js_re!(r"^ {0,3}<(p|div|h[1-6]|img|picture|a|center|details|summary|br|hr|table|figure)(\s|>|\/>|$)", i).is_match(line)
-}
-
 pub fn inline_html(text: &str) -> String {
     sanitize_html(&parse_inline(text))
 }
@@ -707,7 +364,7 @@ fn closes(line: &str, mark: &str) -> bool {
     run >= mark.len() && rest[run..].chars().all(is_ws)
 }
 
-pub fn parse_blocks(lines: &[&str]) -> R<Vec<V>> {
+pub fn parse_blocks(lines: &[&str]) -> Vec<V> {
     let mut blocks: Vec<V> = Vec::new();
     let inline = |text: &str| inline_html(text);
     let soft_wraps = looks_hard_wrapped(lines);
@@ -761,7 +418,7 @@ pub fn parse_blocks(lines: &[&str]) -> R<Vec<V>> {
                 body.push(lines[i]);
                 i += 1;
             }
-            blocks.extend(html_to_blocks(&body.join("\n"), &inline)?);
+            blocks.extend(html_to_blocks(&body.join("\n"), &inline));
             continue;
         }
 
@@ -779,7 +436,7 @@ pub fn parse_blocks(lines: &[&str]) -> R<Vec<V>> {
             continue;
         }
 
-        if line.contains('|') && i + 1 < lines.len() && is_table_rule(lines[i + 1]) && lines[i + 1].contains('-') {
+        if table_starts(line, lines.get(i + 1).copied()) {
             let mut rows: Vec<Vec<String>> = vec![split_row(line)];
             i += 2;
             while i < lines.len() && !trim(lines[i]).is_empty() && lines[i].contains('|') {
@@ -843,7 +500,7 @@ pub fn parse_blocks(lines: &[&str]) -> R<Vec<V>> {
         }
 
         if list_match(line).is_some_and(|m| m.text.is_some()) {
-            let (groups, end) = parse_list(lines, i)?;
+            let (groups, end) = parse_list(lines, i);
             for group in groups {
                 blocks.push(list_block(group, &inline));
             }
@@ -906,6 +563,6 @@ pub fn parse_blocks(lines: &[&str]) -> R<Vec<V>> {
             blocks.push(paragraph(inline(&text)));
         }
     }
-    Ok(blocks)
+    blocks
 }
 
