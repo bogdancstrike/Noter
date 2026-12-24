@@ -7,7 +7,7 @@
  * listeners. A listener that throws is logged and the others still hear.
  */
 import type { PluginEventName, PluginEvents } from "./plugins/api";
-import { activeNote, onNoteChange, onNoteLeave, onPaint, onVaultChanged, state, tabs } from "./state";
+import { activeNote, onNoteChange, onNoteLeave, onPaint, onVaultChanged, state, tabs, type Session } from "./state";
 
 type Listener<K extends PluginEventName> = (event: PluginEvents[K]) => void;
 
@@ -35,7 +35,8 @@ let started = false;
 let known = new Map<string, string | null>();
 let front = "";
 let page = "";
-let changeTimer: ReturnType<typeof setTimeout> | null = null;
+/** Each changed note's own quiet spell: two notes changed together are both told. */
+const changeTimers = new Map<Session, ReturnType<typeof setTimeout>>();
 let selectionTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSelection = "";
 
@@ -69,11 +70,12 @@ function start(): void {
   onNoteLeave(() => emitAppEvent("note-leave", { noteId: activeNote().id, path: activeNote().path }));
   onVaultChanged(() => emitAppEvent("vault-change", {}));
   onNoteChange((note) => {
-    if (changeTimer) clearTimeout(changeTimer);
-    changeTimer = setTimeout(() => {
-      changeTimer = null;
+    clearTimeout(changeTimers.get(note));
+    const tell = () => {
+      changeTimers.delete(note);
       emitAppEvent("change", { noteId: note.id, path: note.path });
-    }, 120);
+    };
+    changeTimers.set(note, setTimeout(tell, 120));
   });
   if (typeof document !== "undefined") {
     document.addEventListener("selectionchange", () => {

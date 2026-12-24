@@ -238,6 +238,36 @@ describe("word counts", () => {
     expect(pageWordCount(doc.pages[1]!)).toBe(3);
     expect(docWordCount(doc)).toBe(7);
   });
+
+  test("a table and code count whole, not the summary's six cells and first line", () => {
+    const big = table(10, 5);
+    for (const row of big.rows) for (const cell of row.cells) cell.html = "one <b>two</b> three";
+    expect(pageWordCount(newPage("T", [big]))).toBe(150);
+    expect(pageWordCount(newPage("C", [code("a b\n".repeat(50))]))).toBe(100);
+  });
+
+  test("counted again only where the text changed", () => {
+    const words = paragraph("one two");
+    const cells = table(2, 2);
+    const page = newPage("A", [words, paragraph("three"), cells]);
+    let read = 0;
+    for (const row of cells.rows) for (const cell of row.cells) cell.html = "x";
+    expect(pageWordCount(page)).toBe(7);
+    const split = String.prototype.split;
+    String.prototype.split = function (this: string, ...args: never[]) {
+      read += 1;
+      return (split as (...args: never[]) => string[]).apply(this, args);
+    } as never;
+    try {
+      expect(pageWordCount(page)).toBe(7);
+      expect(read).toBe(0);
+      words.html = "one two three";
+      expect(pageWordCount(page)).toBe(8);
+      expect(read).toBe(1);
+    } finally {
+      String.prototype.split = split;
+    }
+  });
 });
 
 describe("folders, pages by id, copies", () => {

@@ -14,7 +14,7 @@
  * second Ctrl X elsewhere, forgets it. Pages move within their own note.
  */
 import { sameNote, type NoteKey } from "../shared/itemref";
-import { pageRoots, pasteDropFor, vaultTops } from "../shared/treemoves";
+import { pageRoots, pasteDropFor, vaultParent, vaultTops } from "../shared/treemoves";
 import { toast } from "./dom";
 import { activeNoteKey } from "./platform";
 import { pages, paint, state } from "./state";
@@ -106,12 +106,16 @@ export function pastePages(targetId: string | null): boolean {
   return true;
 }
 
-/** Moves the cut vault files into `folder` (vaultfiles.ts: the links offered an update, and Undo). */
+/** Moves the cut vault files into `folder` (vaultfiles.ts: the links offered an update, and Undo). What did not move, or a question backed out of, stays cut. */
 export async function pasteFiles(folder: string): Promise<boolean> {
   if (cut?.kind !== "files") return false;
-  const paths = cut.paths;
-  cut = null;
-  await moveFiles(paths, folder);
+  const pasted = cut;
+  const { landed } = await moveFiles(pasted.paths, folder);
+  // Unless something else was cut meanwhile.
+  if (cut === pasted) {
+    const left = pasted.paths.filter((path) => vaultParent(path) !== folder && !landed.some((move) => move.from === path));
+    cut = left.length ? { kind: "files", paths: left } : null;
+  }
   paint("sidebar");
   return true;
 }

@@ -12,6 +12,7 @@
  * The dialog shows the picture and the Markdown before anything is
  * written; the files go where the person picks (`rpc.exportImage`).
  */
+import { writeNew } from "./writenew";
 import { blockItems, featureName } from "../shared/blockitems";
 import { svgDataUri } from "../shared/canvas";
 import { findBlock } from "../shared/document";
@@ -119,7 +120,7 @@ export async function exportItemsPicture(selected: readonly ItemRef[], linksOf: 
       close();
       const data = format === "svg" ? svg : await picture(block, refs, "png");
       if (!data) return toast(`The ${noun}s could not be drawn.`, "error");
-      const result = await rpc.exportImage({ data, format, filename: stem, ...(withMarkdown.checked ? { markdown: markdownText() } : {}) });
+      const result = await writeNew((how) => rpc.exportImage({ data, format, filename: stem, ...(withMarkdown.checked ? { markdown: markdownText() } : {}), ...how }));
       toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
     };
     return [

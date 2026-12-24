@@ -66,6 +66,8 @@ const fakeOs = { ...realOs, homedir: () => home };
 mock.module("node:os", () => ({ ...fakeOs, default: fakeOs }));
 mock.module("os", () => ({ ...fakeOs, default: fakeOs }));
 (globalThis as { __testHome?: string }).__testHome = home;
+// A turn that waits for itself fails with its key instead of hanging the test (mainview/inturn.ts).
+(globalThis as { __noterTurnLimit?: number }).__noterTurnLimit = 4000;
 
 /* 2. DOM ------------------------------------------------------------ */
 

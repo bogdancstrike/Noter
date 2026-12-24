@@ -9,7 +9,8 @@ import { doc, page } from "../../test/helpers/state-group";
 import { paragraph } from "../shared/document";
 import type { NoteEdit } from "../shared/replaceplan";
 import { moveWithLinks, renamePageWithLinks } from "./renamelinks";
-import { activeNote, file, state, tabs } from "./state";
+import { activeNote, file, pages, state, tabs } from "./state";
+import { hold } from "../../test/helpers/hold";
 
 beforeAll(boot);
 
@@ -48,7 +49,7 @@ function diskEdit(count = 1): NoteEdit {
 }
 
 test("a page no link names is renamed at once, without asking", async () => {
-  await renamePageWithLinks(betaId, "Gamma");
+  await renamePageWithLinks(activeNote(), betaId, "Gamma");
   expect(pageTitle(betaId)).toBe("Gamma");
   expect(dialog()).toBeNull();
   // The saved notes were asked too (excluding the open ones).
@@ -56,15 +57,15 @@ test("a page no link names is renamed at once, without asking", async () => {
 });
 
 test("nothing happens for an unknown page, a blank name or the same name", async () => {
-  await renamePageWithLinks("no-such-page", "X");
-  await renamePageWithLinks(alphaId, "   ");
-  await renamePageWithLinks(alphaId, "Alpha");
+  await renamePageWithLinks(activeNote(), "no-such-page", "X");
+  await renamePageWithLinks(activeNote(), alphaId, "   ");
+  await renamePageWithLinks(activeNote(), alphaId, "Alpha");
   expect(pageTitle(alphaId)).toBe("Alpha");
   expect(backend.callsTo("planRenameInFiles")).toEqual([]);
 });
 
 test("links to the page: the dialog counts them, lists them, and Update links rewrites them", async () => {
-  const done = renamePageWithLinks(alphaId, "Omega");
+  const done = renamePageWithLinks(activeNote(), alphaId, "Omega");
   await until(dialog, 2000, "the rename dialog");
   const box = dialog()!;
   expect(box.textContent).toContain("“Alpha”");
@@ -81,19 +82,19 @@ test("links to the page: the dialog counts them, lists them, and Update links re
 });
 
 test("Rename only renames and leaves the links; Cancel and Esc change nothing", async () => {
-  let done = renamePageWithLinks(alphaId, "Omega");
+  let done = renamePageWithLinks(activeNote(), alphaId, "Omega");
   await until(dialog, 2000, "the rename dialog");
   click(byText("Cancel", "button", dialog()!));
   await done;
   expect(pageTitle(alphaId)).toBe("Alpha");
 
-  done = renamePageWithLinks(alphaId, "Omega");
+  done = renamePageWithLinks(activeNote(), alphaId, "Omega");
   await until(dialog, 2000, "the rename dialog");
   key("Escape", {}, dialog()!);
   await done;
   expect(pageTitle(alphaId)).toBe("Alpha");
 
-  done = renamePageWithLinks(alphaId, "Omega");
+  done = renamePageWithLinks(activeNote(), alphaId, "Omega");
   await until(dialog, 2000, "the rename dialog");
   click(byText("Rename only", "button", dialog()!));
   await done;
@@ -101,23 +102,50 @@ test("Rename only renames and leaves the links; Cancel and Esc change nothing", 
   expect(betaText()).toContain("[[Alpha]]");
 });
 
-test("the note changing while the dialog is up renames nothing, and says so", async () => {
+test("another note in front while the dialog is up: the page is renamed in its own note", async () => {
   const note = activeNote();
-  const done = renamePageWithLinks(alphaId, "Omega");
+  const done = renamePageWithLinks(note, alphaId, "Omega");
   await until(dialog, 2000, "the rename dialog");
-  file.openDoc(doc([page("Elsewhere")], "Another"));
-  await settle();
-  click(byText("Update links", "button", dialog()!));
+  // A copy of the note's file has the same page ids.
+  file.openDoc(structuredClone(note.doc));
+  const copy = activeNote();
+  expect(copy).not.toBe(note);
+  click(byText("Rename only", "button", dialog()!));
   await done;
-  expect(note.doc.pages.find((entry) => entry.id === alphaId)!.title).toBe("Alpha");
-  expect($$("#toasts .toast").some((el) => /nothing was renamed/.test(el.textContent ?? ""))).toBe(true);
+  expect(note.doc.pages.find((entry) => entry.id === alphaId)!.title).toBe("Omega");
+  expect(copy.doc.pages.find((entry) => entry.id === alphaId)!.title).toBe("Alpha");
+  expect(copy.past).toHaveLength(0);
   tabs.select(note.id);
+});
+
+test("another note in front before the back end answered: the same, with no dialog", async () => {
+  const note = activeNote();
+  const plan = hold("planRenameInFiles", () => ({ edits: [] }));
+  const done = renamePageWithLinks(note, betaId, "Omega");
+  await settle();
+  file.openDoc(structuredClone(note.doc));
+  const copy = activeNote();
+  plan.release();
+  await done;
+  expect(note.doc.pages.find((entry) => entry.id === betaId)!.title).toBe("Omega");
+  expect(copy.doc.pages.find((entry) => entry.id === betaId)!.title).toBe("Beta");
+  tabs.select(note.id);
+});
+
+test("the page deleted or the note closed while the dialog is up: nothing is renamed, and that is said", async () => {
+  const note = activeNote();
+  const done = renamePageWithLinks(note, alphaId, "Omega");
+  await until(dialog, 2000, "the rename dialog");
+  pages.remove(alphaId);
+  click(byText("Rename only", "button", dialog()!));
+  await done;
+  expect($$("#toasts .toast").some((el) => /nothing was renamed/.test(el.textContent ?? ""))).toBe(true);
 });
 
 test("links in saved notes count too, and are updated through replaceInFiles", async () => {
   backend.on("planRenameInFiles", () => ({ edits: [diskEdit()] }));
   backend.on("replaceInFiles", () => ({ id: "batch1", applied: [{ path: "/vault/other.noter.html", count: 1 }], refused: [] }));
-  const done = renamePageWithLinks(alphaId, "Omega");
+  const done = renamePageWithLinks(activeNote(), alphaId, "Omega");
   await until(dialog, 2000, "the rename dialog");
   expect(dialog()!.textContent).toMatch(/3 links in 2 notes point to it/);
   click(byText("Update links", "button", dialog()!));
@@ -125,15 +153,44 @@ test("links in saved notes count too, and are updated through replaceInFiles", a
   expect(backend.callsTo("replaceInFiles")[0].edits.map((edit: NoteEdit) => edit.path)).toEqual(["/vault/other.noter.html"]);
 });
 
-test("a back end that cannot plan is taken as no links on disk", async () => {
+test("links that could not be checked are not taken as none: it asks, and Cancel renames nothing", async () => {
   backend.on("planRenameInFiles", () => {
     throw new Error("index unavailable");
   });
-  await renamePageWithLinks(betaId, "Gamma");
-  expect(pageTitle(betaId)).toBe("Gamma");
+  let done = renamePageWithLinks(activeNote(), betaId, "Gamma");
+  await until(dialog, 2000, "the question");
+  expect(dialog()!.textContent).toContain("Links could not be checked");
+  click(byText("Cancel", "button", dialog()!));
+  await done;
+  expect(pageTitle(betaId)).toBe("Beta");
   backend.on("planRenameInFiles", () => ({ edits: "junk" }));
-  await renamePageWithLinks(betaId, "Delta");
+  done = renamePageWithLinks(activeNote(), betaId, "Delta");
+  await until(dialog, 2000, "the question");
+  click(byText("Rename anyway", "button", dialog()!));
+  await done;
   expect(pageTitle(betaId)).toBe("Delta");
+});
+
+test("a move whose links could not be checked asks too, and says whether anything moved", async () => {
+  backend.on("planRenameInFiles", () => {
+    throw new Error("index unavailable");
+  });
+  const moves = [{ from: "/vault/a.md", to: "/vault/x/a.md" }];
+  let performed = 0;
+  const perform = async () => {
+    performed += 1;
+    return moves;
+  };
+  let done = moveWithLinks(moves, perform, "Move");
+  await until(dialog, 2000, "the question");
+  click(byText("Cancel", "button", dialog()!));
+  expect(await done).toBe(false);
+  expect(performed).toBe(0);
+  done = moveWithLinks(moves, perform, "Move");
+  await until(dialog, 2000, "the question");
+  click(byText("Move anyway", "button", dialog()!));
+  expect(await done).toBe(true);
+  expect(performed).toBe(1);
 });
 
 /* ---------- vault files ---------- */

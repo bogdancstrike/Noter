@@ -20,7 +20,8 @@ import { countLine, type NoteEdit } from "../shared/replaceplan";
 import { vaultBaseName } from "../shared/treemoves";
 import { h, modal, toast } from "./dom";
 import { applyEdits } from "./replaceacross";
-import { activeNote, allNotes, noteLabel, pages, rpc } from "./state";
+import { changeNote } from "./opennote";
+import { allNotes, noteLabel, paint, rpc, type Session } from "./state";
 
 type Choice = "update" | "only" | "cancel";
 
@@ -32,18 +33,29 @@ function openPaths(): string[] {
   return allNotes().flatMap((note) => (note.path ? [note.path] : []));
 }
 
-/** The link edits in the saved notes, or none when the back end cannot say. */
-async function diskEdits(params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<NoteEdit[]> {
+/** The link edits, in the open notes and the saved ones; `unchecked`: the back end could not say about the saved ones. */
+interface Links {
+  edits: NoteEdit[];
+  unchecked: boolean;
+}
+
+async function withDisk(open: NoteEdit[], params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<Links> {
   try {
-    const result = await rpc.planRenameInFiles(params);
-    return Array.isArray(result?.edits) ? result.edits : [];
-  } catch {
-    return [];
+    const { edits } = await rpc.planRenameInFiles(params);
+    if (!Array.isArray(edits)) throw new Error("not a plan");
+    return { edits: [...open, ...edits], unchecked: false };
+  } catch (error) {
+    console.error("the links could not be checked", error);
+    return { edits: open, unchecked: true };
   }
 }
 
-/** The dialog: the count first, the list folded under it. */
-function askAboutLinks(what: string, from: string, to: string, edits: readonly NoteEdit[], onlyLabel: string): Promise<Choice> {
+/**
+ * What to do about the links to what is renamed: asked when there are any,
+ * and when it is not known. The count first, the list folded under it.
+ */
+async function askAboutLinks(what: string, from: string, to: string, { edits, unchecked }: Links, verb: "Rename" | "Move" = "Rename"): Promise<Choice> {
+  if (!edits.length && !unchecked) return "only";
   const { links, notes } = renameCounts(edits);
   return new Promise((done) => {
     let answered = false;
@@ -54,9 +66,10 @@ function askAboutLinks(what: string, from: string, to: string, edits: readonly N
       done(choice);
     };
     modal(
-      `Rename ${what}`,
+      `${verb} ${what}`,
       (close) => {
-        const update = h("button.btn.btn--primary", { type: "button", text: "Update links", onClick: () => answer("update", close) });
+        const update = edits.length ? h("button.btn.btn--primary", { type: "button", text: "Update links", onClick: () => answer("update", close) }) : null;
+        const only = h("button.btn", { type: "button", text: unchecked && !update ? `${verb} anyway` : `${verb} only`, onClick: () => answer("only", close) });
         const list = h(
           "ul.rename-links__list",
           {},
@@ -65,20 +78,21 @@ function askAboutLinks(what: string, from: string, to: string, edits: readonly N
             ...edit.changes.flatMap((change) => (change.links ?? []).map((link) => h("li", { text: `${link.from}  →  ${link.to}` }))),
           ]),
         );
-        setTimeout(() => update.focus(), 20);
+        setTimeout(() => (update ?? only).focus(), 20);
         return [
           h(
             "div.modal__body.rename-links",
             {},
-            h("p", {}, "Rename ", h("strong", { text: `“${from}”` }), " to ", h("strong", { text: `“${to}”` }), "?"),
-            h("p", { text: `${countLine(links, notes, "link")} ${links === 1 ? "points" : "point"} to it.` }),
-            h("details", {}, h("summary", { text: "Show the links" }), list),
+            h("p", {}, `${verb} `, h("strong", { text: `“${from}”` }), " to ", h("strong", { text: `“${to}”` }), "?"),
+            unchecked ? h("p", { text: `Links ${update ? "in the notes that are not open " : ""}could not be checked: some may still point to the old ${verb === "Move" ? "place" : "name"}.` }) : null,
+            update ? h("p", { text: `${countLine(links, notes, "link")} ${links === 1 ? "points" : "point"} to it.` }) : null,
+            update ? h("details", {}, h("summary", { text: "Show the links" }), list) : null,
           ),
           h(
             "div.modal__foot",
             {},
             h("button.btn.btn--quiet", { type: "button", text: "Cancel", onClick: () => answer("cancel", close) }),
-            h("button.btn", { type: "button", text: onlyLabel, onClick: () => answer("only", close) }),
+            only,
             update,
           ),
         ];
@@ -98,45 +112,38 @@ function askAboutLinks(what: string, from: string, to: string, edits: readonly N
  * ------------------------------------------------------------------ */
 
 /**
- * Renames a page of the note in front (inline, F2, the menu), offering
- * to update the links that name it by title first.
+ * Renames a page of `note` (inline, F2, the menu), offering to update the
+ * links that name it by title first. The note may no longer be in front
+ * when the answer comes: it is renamed there all the same.
  */
-export async function renamePageWithLinks(pageId: string, title: string): Promise<void> {
-  const note = activeNote();
+export async function renamePageWithLinks(note: Session, pageId: string, title: string): Promise<void> {
   const page = note.doc.pages.find((entry) => entry.id === pageId);
   const next = title.trim();
   if (!page || !next || page.title === next) return;
   const old = page.title;
   const noteKey: NoteKey = { path: note.path, noteId: note.id };
   const target = { note: noteKey, pageId, noteTitle: note.doc.title || noteLabel(note) };
-  let edits: NoteEdit[] = [];
-  if (old.trim()) {
-    edits = planPageRename(openSources(), target, old, next);
-    edits.push(...(await diskEdits({ kind: "page", target, oldTitle: old, newTitle: next, exclude: openPaths() })));
-  }
-  if (!edits.length) {
-    pages.rename(pageId, next);
-    return;
-  }
-  const choice = await askAboutLinks("page", old, next, edits, "Rename only");
+  let links: Links = { edits: [], unchecked: false };
+  if (old.trim()) links = await withDisk(planPageRename(openSources(), target, old, next), { kind: "page", target, oldTitle: old, newTitle: next, exclude: openPaths() });
+  const choice = await askAboutLinks("page", old, next, links);
   if (choice === "cancel") return;
-  // The note in front may have changed while the dialog was up.
-  if (activeNote().id !== note.id || !note.doc.pages.some((entry) => entry.id === pageId)) {
-    toast("The note changed while the dialog was open; nothing was renamed.", "error");
+  if (!allNotes().includes(note) || !note.doc.pages.some((entry) => entry.id === pageId)) {
+    toast(`“${old}” is no longer open; nothing was renamed.`, "error");
     return;
   }
-  pages.rename(pageId, next);
-  if (choice === "update") await applyEdits(edits, `Update links to “${next}”`, "Updated", "link");
+  changeNote(note, (doc) => {
+    doc.pages.find((entry) => entry.id === pageId)!.title = next;
+  });
+  paint("sidebar", "chrome");
+  if (choice === "update") await applyEdits(links.edits, `Update links to “${next}”`, "Updated", "link");
 }
 
 /* ------------------------------------------------------------------ *
  * Vault files and folders
  * ------------------------------------------------------------------ */
 
-async function planMoves(moves: FileMove[]): Promise<NoteEdit[]> {
-  const edits = planFileMoves(openSources(), moves);
-  edits.push(...(await diskEdits({ kind: "files", moves, exclude: openPaths() })));
-  return edits;
+function planMoves(moves: FileMove[]): Promise<Links> {
+  return withDisk(planFileMoves(openSources(), moves), { kind: "files", moves, exclude: openPaths() });
 }
 
 /**
@@ -144,29 +151,24 @@ async function planMoves(moves: FileMove[]): Promise<NoteEdit[]> {
  * are expected to land), offering to update the links to them first.
  * `perform` does the move and answers where each really landed (null:
  * it failed, and said so). Links are planned again when a name came out
- * different from the one expected.
+ * different from the one expected. True when something moved: not when the
+ * person backed out.
  */
-export async function moveWithLinks(moves: FileMove[], perform: () => Promise<FileMove[] | null>, verb: "Rename" | "Move" = "Rename"): Promise<void> {
-  let edits: NoteEdit[] = [];
-  try {
-    edits = await planMoves(moves);
-  } catch {
-    edits = [];
-  }
-  if (!edits.length) {
-    await perform();
-    return;
-  }
-  const from = moves.length === 1 ? vaultBaseName(moves[0]!.from) : `${moves.length} items`;
-  const to = moves.length === 1 ? (verb === "Move" ? moves[0]!.to : vaultBaseName(moves[0]!.to)) : "their new places";
-  const choice = await askAboutLinks(moves.length === 1 ? vaultBaseName(moves[0]!.from) : `${moves.length} items`, from, to, edits, `${verb} only`);
-  if (choice === "cancel") return;
+export async function moveWithLinks(moves: FileMove[], perform: () => Promise<FileMove[] | null>, verb: "Rename" | "Move" = "Rename"): Promise<boolean> {
+  const links = await planMoves(moves);
+  const one = moves.length === 1 ? moves[0]! : null;
+  const from = one ? vaultBaseName(one.from) : `${moves.length} items`;
+  const to = one ? (verb === "Move" ? one.to : vaultBaseName(one.to)) : "their new places";
+  const choice = await askAboutLinks(from, from, to, links, verb);
+  if (choice === "cancel") return false;
   const landed = await perform();
-  if (!landed || choice === "only") return;
+  if (!landed?.length) return false;
   const real = landed.filter((move) => move.from !== move.to);
-  if (!real.length) return;
+  if (choice === "only" || !real.length) return true;
   const same = real.length === moves.length && real.every((move, at) => move.to === moves[at]?.to && move.from === moves[at]?.from);
   // Planned again when a name came out different (the disk's rules for names).
-  const final = same ? edits : await planMoves(real);
-  if (final.length) await applyEdits(final, `Update links after ${verb.toLowerCase()}`, "Updated", "link");
+  const final = same ? links : await planMoves(real);
+  if (!same && final.unchecked) toast("Some links could not be checked, and may still point to the old name.", "error");
+  if (final.edits.length) await applyEdits(final.edits, `Update links after ${verb.toLowerCase()}`, "Updated", "link");
+  return true;
 }

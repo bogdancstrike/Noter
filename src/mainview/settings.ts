@@ -12,6 +12,7 @@ import { rpc } from "./state";
 import { toast } from "./dom";
 import { DEFAULT_LOOK } from "../shared/personalize";
 import { BUILTIN_PRESETS, DEFAULT_PRESET_ID } from "../shared/exportpresets";
+import { inTurn } from "./inturn";
 import { startupRequest } from "./rpcretry";
 
 /**
@@ -65,12 +66,17 @@ export function fontStamp(): string {
 export async function changeSettings(change: Partial<AppSettings>): Promise<AppSettings> {
   // Optimistic: the interface follows at once; the answer corrects it.
   apply({ ...current, ...change });
-  const saving = rpc.updateSettings(change);
+  const asked = (changes += 1);
+  // In the order they were made: each answer has every change before it.
+  const saving = inTurn("settings", () => rpc.updateSettings(change));
   saved = saving.then(() => undefined, () => undefined);
   const result = await saving;
-  apply(result.settings);
+  // An older answer does not know what was changed since: it would undo it until the next one.
+  if (asked === changes) apply(result.settings);
   return current;
 }
+
+let changes = 0;
 
 let saved: Promise<void> = Promise.resolve();
 
