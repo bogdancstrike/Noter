@@ -297,3 +297,42 @@ test("a card deleted while its dialog is open says so", async () => {
   await settle();
   expect(topDialog()).toBeNull();
 });
+
+test("what is typed in a field is kept when something else in the card changes: a comment not posted, labels not left", async () => {
+  const { get } = await openTask((card) => card.subtasks.push(newSubtask("Step")));
+  type($(".kbd__comment", dlg()) as HTMLTextAreaElement, "Half a com");
+  const labels = $(".kbd__labels", dlg()) as HTMLInputElement;
+  labels.focus();
+  labels.value = "ui";
+  // A script's tick, with the labels still in use: they are taken first.
+  const tick = $(".kbd__check", dlg()) as HTMLInputElement;
+  tick.checked = true;
+  tick.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  expect(get().labels).toEqual(["ui"]);
+  expect(get().subtasks[0]!.done).toBe(true);
+  const box = $(".kbd__comment", dlg()) as HTMLTextAreaElement;
+  expect(box.value).toBe("Half a com");
+  click(dialogButton("Comment"));
+  await settle();
+  expect(get().comments.map((comment) => comment.text)).toEqual(["Half a com"]);
+  expect(($(".kbd__comment", dlg()) as HTMLTextAreaElement).value).toBe("");
+});
+
+test("a press on a button that takes the focus from a changed field is still a click", async () => {
+  const { get } = await openTask();
+  const labels = $(".kbd__labels", dlg()) as HTMLInputElement;
+  labels.focus();
+  labels.value = "ui";
+  const add = dialogButton(/Add a subtask/);
+  add.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  labels.blur();
+  labels.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(add.isConnected).toBe(true);
+  add.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  click(add);
+  await settle();
+  await until(() => subInputs().length === 1);
+  expect(get().labels).toEqual(["ui"]);
+  expect(get().subtasks).toHaveLength(1);
+});
