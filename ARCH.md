@@ -83,11 +83,13 @@ Each file opens with a comment saying what it is for; this is the index.
 | `host.rs` | `Host`: what the OS does for the handlers (panels, window, desktop); the Tauri app implements it in `desktop/src/host.rs`, the tests record it. |
 | `files.rs` | Notes on disk (open, save, the file dialogs, the window title), the recent list, `takeOpenRequests` (files handed over by the desktop, `~/Noter/open.queue`). |
 | `filewrite.rs` | Every write of a person's file or Noter's own state (`save`, `write`, `save_cache`): into a temporary file beside it that then takes its place, so a failed write leaves the old content; permissions, owner, attributes and symbolic links kept; in place where a folder cannot take the temporary file. Also the free name for a new file (`free_path`) and `make_folder`. Nothing else in the back end calls `std::fs::write` on a file that is kept. |
+| `taken.rs` | The answer when a name is taken: nothing is written, the window asks (docs/adr/0003-writing-files.md). |
+| `child.rs`, `child/` | Every helper program (WeasyPrint, MPXJ, PlantUML, `pdftotext`): a time limit, bounded output, ended with whatever it started. |
 | `jsfs.rs` | Paths as Node's `path` makes them, reading, and errors worded for the window (`ENOENT: …, open '…'`). |
 | `settings.rs` | The settings in `~/Noter/preferences.json`, every field checked as `normalizeSettings` does against `DEFAULT_SETTINGS`. |
 | `vault.rs`, `wp3vault.rs` | The explorer's listing (`listVault`); Markdown vaults, JSON Canvas and folders of them opened and written. |
 | `wp2/` | What the back end keeps in `~/Noter` besides notes: `drafts.rs` (hot exit, `~/Noter/drafts/<key>.json`), `session.rs`, `templates.rs` (`~/Noter/templates`), `plugins.rs` (user plugins, `~/Noter/plugins/<id>/plugin.js`; the view runs them), `vaultops.rs` (create, move, rename, move to the Trash), `sample.rs`. |
-| `library/` | The workspace store (docs/PLATFORM.md service 5) and Find in Notes over the notes on disk (`store.rs`, `search.rs`, `workspace.rs`), Replace across notes on disk with its backups and undo (`replace.rs`), the notes that hold tasks and the writing of a note that is not open (`tasks.rs`). |
+| `library/` | The workspace store (docs/PLATFORM.md service 5) and Find in Notes over the notes on disk (`store.rs`, `search.rs`, `workspace.rs`; `mask.rs` its file masks), Replace across notes on disk with its backups and undo (`replace.rs`), the notes that hold tasks and the writing of a note that is not open (`tasks.rs`). |
 | `wp3.rs`, `wp3tools.rs` | Opening, importing and exporting the formats Noter does not write itself: documents, project files through MPXJ (`tools/mpp`), the PDF export through WeasyPrint (`tools/pdf`), Word and Excel exports, PlantUML (`renderPlantUml`), images. |
 | `filetypes.rs` | A plugin's file type: the view renders, the back end writes. |
 | `appearance.rs` | Light or dark desktop, for the System theme (gsettings, KDE's kdeglobals, `GTK_THEME`). |
@@ -95,9 +97,13 @@ Each file opens with a comment saying what it is for; this is the index.
 | `node.rs` | The same back end as a Node-API module (`native/noter_native.node`, `scripts/build-native.ts`) for `bun test`; the app does not use it. |
 
 Beside it in `native/src/`: `markdown/` and `note/` (the Markdown and note
-readers), `searchstore.rs` and `kb.rs`/`kbtext.rs` (the search index, the
+readers), `limits.rs` and `budget.rs` (what one request or one opened file may
+cost, docs/adr/0002-low-resource-use.md), `encode.rs` (HTML, XML and ids, the
+twin of `shared/encode.ts`), `pattern.rs` (a person's regular expression, which
+always ends, docs/adr/0004), `searchstore.rs` and `kb.rs`/`kbtext.rs` (the search index, the
 knowledge graph's links), `walk.rs`, `replace.rs`, `zip.rs` (zip and inflate),
-`import*.rs` (Word, PDF, RTF, spreadsheets), `render/` (the sanitizer).
+`import*.rs` (Word, PDF, RTF, spreadsheets; `importtable.rs` keeps a table to
+what a note can show), `render/` (the sanitizer).
 
 **`src/mainview/`** (the webview; no framework, `dom.ts` provides `h()`,
 menus, modals and toasts; `state.ts` the store, sessions and undo; `index.ts`
@@ -107,14 +113,19 @@ boots and wires everything)
 | --- | --- |
 | `opennote.ts` | One open note (`Session`): its history, whether it is saved, who hears of a change (`onNoteChange`, `onNoteSaved`), and saves that end on the note they began with (`saveNote`, one after the other). Every function names its note; `state.ts` adds the note in front (`edit`, `undo`, `file.save`). Nothing else writes `dirty`, `past` or `original`. |
 | `spell.ts` | Controls bound to the note (`bindSpell`): a field, slider or colour is one undo step per spell, taken at the first real change. Use it for any new control that writes into the document. |
+| `reach.ts` | Whether a key may change the page in front (`keysReach`): not under a dialog, Settings, the graph or a view that covers it. |
+| `finishedit.ts` | Redrawing under the person's hands: `finishField` takes what is typed first, `afterRelease` waits for the mouse button. |
+| `inturn.ts`, `writenew.ts`, `savetemplate.ts` | Work on one note that must not overlap (`inTurn`); writing under a chosen name, asking when it is taken; a note saved as a template. |
 | `transport.ts` | Sends requests over Tauri. The window's part of a request (drawing the page to save, making notes of the files that come back, Replace's steps, the wording) is all in `shared/requests.ts` (`completeRequest`); what really crosses to Rust is declared in `shared/wire.ts`: change it with the Rust handler. |
 | `editor.ts` | The sheet: every block's view (`blockView`) and the editing around it. |
 | `commentsview.ts` | Review comments, Word-style: the margin beside the sheet (`withComments`; cards aligned to their words by `stackCards`, a connector to the active one, a slide-over when narrow), add / reply / edit / delete / resolve (one undo step each), highlights as a stylesheet keyed by thread id (never written into the text), `Ctrl Alt M`, `Ctrl Alt ↓ ↑`, `F6`, View › Comments and the palette's "Comments" group; "Go to a comment…" opens through `reveal`. |
 | `sidebar.ts` | The open note's page tree, drawn inside the explorer under the note's row (`pageTree`, `pageTreeButtons`): the note's pages as a tree of directories (pages with a named kind) and pages, read through `shared/pagetree.ts`; fold, drag (before, after, inside), keyboard, filter, rename in place, right-click quick create; the outline of the page in front. Every change goes through `pages` in `state.ts`. |
 | `vaultview.ts` | The explorer, the sidebar's one tree (docs/PLATFORM.md §6): "Open notes" (outside the vault, unsaved), then the vault folder (`vaultFolder` setting, `~/Noter` by default) as folders › notes (`.noter.html`, `.md`, `.canvas`), the note in front unfolding into its pages (`sidebar.ts`); one filter for files and pages; every row an ItemRef in the Selection. `paintVault(host)` redraws from a cached listing and refreshes it from `listVault`; `movePathsInto` asks for the folder of "Move to…". What happens to files on disk is `vaultfiles.ts`, which tells it each change to show (`vaultFilesView`). |
 | `explorertree.ts` | The rows the explorer shows as one ordered list (`RowList`: what each is, level, parent, open or shut, its ItemRef), and the one filter for files and pages. Drawing makes the list; the keys, the Shift range (`pickRange`), the tab stop and the drags read it instead of the HTML. |
+| `rowwindow.ts`, `rowboxes.ts` | Only the explorer's rows in sight are in the page; a row out of sight has no element, so code that needs one asks `rowElement(key)`. |
+| `explorerfilter.ts` | The explorer's filter box, made once and never drawn again; the rows follow a pause in typing. |
 | `draglife.ts` | One drag from start to end, whatever it carries: its payload, the places that take it (`takeDrags`, with the WebKit answers from dragenter and on dragleave), hold to open, the marks put back when the explorer is drawn again, scrolling at the edges, the cleanup. |
-| `dnd.ts` | What is dragged on the sheet and in the page tree (blocks, table rows and columns, pages): where each lands, its marker, and the drop. |
+| `dnd.ts` | What is dragged on the sheet and in the page tree (table rows and columns, pages; a block is not dragged): where each lands, its marker, and the drop. |
 | `filedrag.ts` | Vault files and folders dragged in the explorer: the folder aimed at, its mark and preview; the drop goes to `vaultfiles.ts`. |
 | `dropghost.ts` | The preview of a drop in the explorer, for pages and files: rows move apart by a transform only, the pointer is read against the unmoved layout (`childAt`). |
 | `vaultfiles.ts` | Vault files on disk, whoever asks (a drag, cut and paste, "Move to…", a rename in place, Delete): `moveFiles`, `renameFile`, `makeFile`, `trashFiles`, `undoLastFileMove`. Owns the refusals, the link offer (`renamelinks.ts`), the requests, open tabs following their files (one whose file was trashed becomes unsaved, with no file), "Keep both" on a name taken, partial failure and the one-step undo; returns and tells its view (`setVaultFilesView`) what landed. Knows no rows. |
@@ -133,7 +144,7 @@ boots and wires everything)
 | `theme.ts` | Light, Dark or System (the default): one `data-theme` attribute on `<html>`; System is dark when the desktop (`native/src/rpc/appearance.rs`) or the engine's `prefers-color-scheme` says so (`resolveTheme`); the last theme is cached so the first paint is right. |
 | `layout.ts` | The window's frame: the studio and planner laid over the document area only (`trackOverlayFrame`), the sidebar shown or collapsed. |
 | `pageheader.ts` | Around a page's blocks: the breadcrumb, the typed properties editor, and at the foot backlinks and unlinked mentions ("Link it"). |
-| `blockpicker.ts` | The block picker behind "+ Add a block", the "+" beside a block, "/" and right-click: grouped choices, a filter that knows Markdown triggers, and a live preview of each block drawn as the saved file draws it. |
+| `blockpicker.ts` | The block picker behind "+ Add a block", "/" and right-click: grouped choices, a filter that knows Markdown triggers, and a live preview of each block drawn as the saved file draws it. |
 | `commands.ts` | The command registry: `registerCommand` (stable ids, used by plugins), command sources (`addCommandSource`; the menu bar is exposed through `registerShellCommands`), recently run commands first. |
 | `commandpalette.ts` | The palette (Ctrl Shift P): a virtual, fuzzy-filtered list that gives focus and selection back before a command runs. `quickPick(title, items)` is the same look over any list, resolving to the chosen value or null; plugins' `ui.pick` uses it. |
 | `workspacecommands.ts` | Palette commands that are not on a menu: go to page (Ctrl P), heading (Ctrl R), vault file (Ctrl Alt P) and tab; quick create; the page menu's actions for the page in front; Settings sections; the sidebar tabs. |
@@ -147,11 +158,13 @@ boots and wires everything)
 | `canvaspage.ts` | Canvas pages and canvas blocks: Excalidraw (`src/canvasview/`) in one long-lived iframe laid over a placeholder; one undo step per spell of drawing. See docs/CANVAS.md. |
 | `hoverpreview.ts` | Ctrl (Cmd) + hover over a page link, `@mention`, backlink or vault-file link: a popover with the page's title, trail and first blocks (embed markup), Open and Open to the side (`reveal`). Another note is read with `readForImport`, which opens nothing; the last few are kept until their file changes. |
 | `mermaidview.ts` | Diagrams as code under a code block's source: Mermaid in the view, C4 through `shared/structurizr.ts` then Mermaid, PlantUML through `renderPlantUml`; the light SVG cached on the block. |
+| `drawings.ts`, `framefollow.ts` | Diagrams kept with what they were drawn from, so a repaint draws none again; an iframe held over its place without a frame loop (`canvasview/rest.ts` rests the canvas itself). |
 | `embedview.ts` | The embed block's view (drawn with the saved file's markup, never editable in place) and the pickers that point an embed at a page or block. |
 | `baseview.ts` | The base's editor: a toolbar over a live table, cards or board computed by `runBase` on every paint. The query is kept by a `BaseHome`: the block, or the Database plugin (`api.vault.showBase`). |
 | `vaultrows.ts` | The pages of every note as a base's rows (scope `vault`): open notes' from their documents, saved ones' read with their stamps (`workspaceRows`, `native/src/rpc/library/tasks.rs`); draws the bases that show them again, and changes pages of open notes. A note with such a base waits for its first reading before it is written. |
 | `graphview.ts` | The graph view: an overlay drawing the open note's `linkGraph()`, or the workspace index's graph for the vault or chosen refs (`openGraph({ refs })`, mapped by `shared/graphinput.ts`), on a canvas with live physics (`shared/forcesim.ts`), colour groups (`shared/graphgroups.ts`), Forces/Display panels, Find over titles and page text, node menus ending in `actionsFor`, picks in the Selection, keyboard navigation, Animate, local graph, and a plain list for screen readers. A node click goes through `revealNode`: the graph docks left, the page opens in the side pane highlighted, and the "Where it's mentioned" panel lists its occurrences. |
 | `graphactions.ts` | Imported once from `index.ts`: starts `startWorkspaceSync()`, registers the action *Knowledge graph from these* and the palette command *Knowledge graph of the vault*. |
+| `graphlist.ts`, `ownids.ts` | The graph as a list; the ids of markup shown a second time on the screen. |
 | `splitview.ts` | Split view: the document area as panes (`shared/panes.ts`). The active pane holds `#doc`, the one editor; the others draw their page read-only from the printed markup and redraw on every change to their note. Drag to split with an orange preview, the tiling picker, splitters, pane headers, `Ctrl Alt \ / W / ← →`; the layout is saved with the session. |
 | `drafts.ts` | The view's side of hot exit: a dirty note's draft written after a quiet spell, removed when it is clean or closed; drafts restored as unsaved tabs at start-up. |
 | `filechange.ts` | Open notes whose file another program wrote: looked at when the window comes to the front or the vault's watch hears of a change (`filesChanged`), shown as one undo step when nothing is unsaved, asked about at the save otherwise. A note keeps the stamp of what its file held (`Session.seen`); `saveFile` refuses to write over anything else. |
@@ -167,6 +180,7 @@ block editors are described in their sections below.
 | Module | What it does |
 | --- | --- |
 | `types.ts` | The whole model and the `AppRPC` contract. |
+| `encode.ts`, `limits.ts` | The one place text is put into HTML, XML, CSS, a pattern or an id, and read back; the window's limits on work whose size it does not choose. |
 | `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
 | `exportpresets.ts`, `exportthemes.ts` | Export presets (`AppSettings.exportPresets`): the model, normalising, header/footer tokens, `applyPreset` (print setup, cover and contents pages); the five themes as CSS for paged media (`@page` margin boxes, cover page), `presetHtml` for the PDF and `previewHtml` for Settings. |
 | `personalize.ts`, `themecontrast.ts` | The look (accent, scheme, fonts, the page's colour on screen) as CSS variables, with the WCAG arithmetic (`contrast`, `ensureContrast`, `readableAccent`, `darkPageVars`); `themecontrast.ts` reads the stylesheets' tokens (`cssVars`, `resolveColour`) so `themecontrast.test.ts` holds both themes, both pages, every accent and scheme to AA. |
@@ -197,7 +211,7 @@ block editors are described in their sections below.
 | `codelangs.ts`, `codehighlight.ts` | The code block's language registry and the static highlighter for the saved file and PDF. |
 | `clip.ts` | Clipboard and drag and drop shapes (section below). |
 | `diagram.ts`, `render.ts`, `layout.ts`, `sequence.ts`, `rack.ts`, `network.ts`, `recolour.ts`, `icons.ts` | Diagrams (sections below). |
-| `project.ts`, `clock.ts`, `workdays.ts`, `limits.ts`, `gantt.ts`, `planviews.ts`, `usage.ts`, `plancache.ts`, `mspdi.ts`, `mspdidays.ts`, `xml.ts`, `xlsxread.ts`, `pictures.ts` | Project plans (section below). |
+| `project.ts`, `clock.ts`, `workdays.ts`, `limits.ts`, `gantt.ts`, `planviews.ts`, `usage.ts`, `plancache.ts`, `mspdi.ts`, `mspdidays.ts`, `xml.ts`, `pictures.ts` | Project plans (section below). |
 
 ### Document model
 
@@ -416,10 +430,11 @@ A browser will not carry a text selection from one editable into the
 next, so a selection across blocks is a run of whole blocks instead:
 `blockRange` in `state.ts`, picked by a drag that leaves the block it
 started in (`onSweep` in `editor.ts`), a shift-click, or select-all out of
-a field. Copy, cut, paste over, duplicate, delete and a handle drag act on
-the run as one. Right-click anywhere on the sheet or a sidebar page opens
+a field. Copy, cut, paste over, duplicate, delete and Alt+Shift+↑/↓ act on
+the run as one. Nothing shows beside a line: a block's menu opens with a
+right-click, the Menu key or Shift+F10. Right-click anywhere on the sheet or a sidebar page opens
 a menu at the pointer (`menuAt` in `dom.ts`); the block, text, range and
-page menus share their entries with the handle and page buttons.
+page menus share their entries with the page buttons.
 
 The timeline block's editor is `mainview/timelineview.ts`: pointer drags
 (not HTML5 drag and drop — nothing leaves the block) to slide, stretch,
@@ -502,9 +517,9 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   a pick, a scroll or a filter draws again without scheduling. New
   whole-plan work for the planner's views goes through `perRevision`.
 - `shared/usage.ts` is Resource Usage: hours per task per day, per
-  resource per period, over-allocation. `shared/xlsxread.ts` reads an
-  `.xlsx` task sheet (the back end opens the zip, `native/src/zip.rs` `unzip`) into the
-  rows `projectFromRows` takes, the same as CSV. **`schedule()` runs inside every edit**: the
+  resource per period, over-allocation. An `.xlsx` task sheet is read by the
+  back end (`native/src/importxlsx.rs`) into the rows `projectFromRows`
+  takes, the same as CSV. **`schedule()` runs inside every edit**: the
   stored dates are always the scheduled ones, so a reader of the file
   never needs the engine. Manual tasks keep their dates, and a manual
   *summary* keeps its own span — which is what makes a real `.mpp` come

@@ -513,7 +513,8 @@ export const troubleshooting: DocChapter = {
 
 - Install \`uv\` if it is missing (see docs.astral.sh/uv).
 - In a source checkout, run \`cd tools/pdf && uv sync\`.
-- A \`weasyprint\` on your \`PATH\` is used as a last resort.
+- A \`weasyprint\` on your \`PATH\` is used as a last resort. It must be version 67 or newer.
+- A picture that links to a file on your disk is left out, so a note from someone else cannot read your files. Paste the picture into the note to keep it.
 
 The error message shows the last lines WeasyPrint printed. Meanwhile you can open the saved \`.noter.html\` in a browser and print it to PDF, or export to Word.`,
     },
