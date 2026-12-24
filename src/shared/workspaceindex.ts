@@ -76,7 +76,7 @@ import { refKey, sameNote, type ItemRef, type NoteKey } from "./itemref";
 import type { GraphNode } from "./links";
 import { levelOf } from "./pagetree";
 import { plainText } from "./richtext";
-import { blockItems, featureName, featureNoun, withoutItems } from "./blockitems";
+import { blockItems, findItem, featureName, featureNoun, withoutItems } from "./blockitems";
 import { similarity, type ContentRelations } from "./kbcontent";
 import { isRooted, pathOfFileUrl } from "./paths";
 import { docUnits, valueTexts, type SearchUnit } from "./search";
@@ -477,7 +477,7 @@ export function itemLinks(
   notePath: string | null,
   blockPage: (blockId: string) => string | null = () => null,
 ): PageLink[] {
-  const item = blockItems(block).find((entry) => entry.id === itemId);
+  const item = findItem(block, itemId);
   if (!item) return [];
   const found = linksIn(item.value, item.texts, { blockId: block.id, pageId, notePath, blockPage, item: item.id });
   return [...found.links, ...found.mentions];

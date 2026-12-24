@@ -27,6 +27,11 @@ export function setPlanRevision(source: (project: Project) => string | null): vo
   revisionOf = source;
 }
 
+/** What changes with every change to the open plan; null for any other plan. */
+export function planRevision(project: Project): string | null {
+  return revisionOf(project);
+}
+
 /**
  * `make()`, or what it gave last for this plan at this revision. `stamp`
  * is what else the value depends on (a zoom, the folds): one value is

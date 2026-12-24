@@ -1,8 +1,11 @@
-import { visibleTasks } from "./gantt";
 import { canPlaceTask, movingIds, type TaskPlacement } from "./projecttree";
 import { announce, h } from "./bridge";
 import { peekOpen, placeRows, plan, select as pick, selectRange } from "./plannerops";
+import { nameLeft } from "./sheetcolumns";
+import { ROW } from "./sheetrows";
+import { shownRows } from "./shownrows";
 import { state, whileHere } from "./bridge";
+import type { ProjectTask } from "../../shared/types";
 
 /**
  * Dragging rows in the planner's task sheet: the same language as the
@@ -36,6 +39,19 @@ interface Drop {
   ok: boolean;
 }
 
+
+/** The rows being dragged, subtasks and all: they fade, the ones that scroll into view too. */
+let dragged: ReadonlySet<string> = new Set();
+
+export const isDragged = (id: string): boolean => dragged.has(id);
+
+function fade(ids: ReadonlySet<string>): void {
+  dragged = ids;
+  for (const row of document.querySelectorAll<HTMLElement>("#pl-grid .pl-row[data-task]")) row.classList.toggle("pl-row--dragged", ids.has(row.dataset.task!));
+}
+
+/** The press that began a drag has begun picking text too, which nothing else would let go of. */
+const unpickText = () => window.getSelection()?.removeAllRanges();
 
 const nameOf = (id: string) => plan()?.tasks.find((task) => task.id === id)?.name || "(unnamed)";
 
@@ -97,45 +113,42 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
     const gbody = grid()?.querySelector<HTMLElement>(".pl-gbody");
     const sheet = gbody?.querySelector<HTMLElement>(".pl-sheet");
     if (!gbody || !sheet) return;
-    const rows = [...sheet.querySelectorAll<HTMLElement>(".pl-row[data-task]")];
-    // The dragged rows fade (again, after a repaint).
-    for (const row of rows) row.classList.toggle("pl-row--dragged", inside.has(row.dataset.task!));
-    if (!rows.length) return hideMarker();
-    const top = rows[0]!.getBoundingClientRect().top;
-    const height = rows[0]!.offsetHeight || 26;
-    const index = Math.floor((pointer.y - top) / height);
-    let row: HTMLElement;
+    const current = plan();
+    const shown = current && shownRows(current, state.plan.filter);
+    if (!shown?.ids.length) return hideMarker();
+    // From the plan, not from the page: only the rows in view are there.
+    const rows = shown.tasks.map((i) => current!.tasks[i]!);
+    const top = sheet.getBoundingClientRect().top;
+    const index = Math.floor((pointer.y - top) / ROW);
+    let at: number;
     let placement: TaskPlacement;
     if (index >= rows.length) {
       // Below the last row: after the last top-level task.
-      row = [...rows].reverse().find((entry) => entry.getAttribute("aria-level") === "1") ?? rows.at(-1)!;
+      at = Math.max(0, rows.findLastIndex((task) => task.level === 1));
       placement = "after";
     } else {
-      row = rows[Math.max(0, index)]!;
-      const fraction = index < 0 ? 0 : (pointer.y - top - index * height) / height;
+      at = Math.max(0, index);
+      const fraction = index < 0 ? 0 : (pointer.y - top - index * ROW) / ROW;
       placement = fraction < 0.28 ? "before" : fraction > 0.72 ? "after" : "inside";
       // The bottom of an open summary: first under it, where the line shows.
-      const next = rows[index + 1];
-      const level = Number(row.getAttribute("aria-level") ?? "1");
-      if (placement === "after" && next && Number(next.getAttribute("aria-level") ?? "1") > level) {
-        row = next;
+      if (placement === "after" && (rows[at + 1]?.level ?? 0) > rows[at]!.level) {
+        at += 1;
         placement = "before";
       }
     }
-    const targetId = row.dataset.task!;
+    const targetId = rows[at]!.id;
     if (moving.includes(targetId)) {
       // Over a dragged row itself: nowhere to go, nothing to say. Over
       // one of its subtasks the drop is refused, in red.
       drop = null;
       return hideMarker();
     }
-    const current = plan();
-    const ok = !!current && canPlaceTask(current.tasks, moving, targetId);
+    const ok = canPlaceTask(current!.tasks, moving, targetId);
     drop = { targetId, placement, ok };
-    draw(gbody, sheet, row, rows, drop);
+    draw(gbody, sheet, rows, at, drop);
 
     // Holding over a folded summary unfolds it, so the drop can go deeper.
-    if (placement === "inside" && ok && row.getAttribute("aria-expanded") === "false") {
+    if (placement === "inside" && ok && current!.view.collapsed.includes(targetId)) {
       if (expandFor !== targetId) {
         clearTimeout(expandTimer);
         expandFor = targetId;
@@ -151,31 +164,25 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
   };
 
   /** The line (before, after) or the box (inside), with its pill. */
-  const draw = (gbody: HTMLElement, sheet: HTMLElement, row: HTMLElement, rows: HTMLElement[], at: Drop) => {
+  const draw = (gbody: HTMLElement, sheet: HTMLElement, rows: ProjectTask[], row: number, at: Drop) => {
     const el = markerIn(sheet);
-    const level = Number(row.getAttribute("aria-level") ?? "1");
-    const name = row.querySelector<HTMLElement>("[data-field='name']");
-    const nameLeft = name ? name.offsetLeft : 60;
+    const level = rows[row]!.level;
+    const left0 = nameLeft();
     // "After" a summary lands after its subtree: the line goes under its last row showing.
-    let bottom = row;
-    if (at.placement === "after") {
-      for (let i = rows.indexOf(row) + 1; i < rows.length; i += 1) {
-        if (Number(rows[i]!.getAttribute("aria-level") ?? "1") <= level) break;
-        bottom = rows[i]!;
-      }
-    }
+    let end = row + 1;
+    if (at.placement === "after") while (end < rows.length && rows[end]!.level > level) end += 1;
     const depth = level - 1 + (at.placement === "inside" ? 1 : 0);
     const right = gbody.scrollLeft + gbody.clientWidth - 8;
     el.className = `tree-drop pl-drop tree-drop--${at.placement === "inside" ? "box" : "line"}${at.ok ? "" : " tree-drop--no"}`;
     if (at.placement === "inside") {
-      const left = nameLeft + 2 + (level - 1) * ROW_INDENT;
-      el.style.top = `${row.offsetTop}px`;
-      el.style.height = `${row.offsetHeight}px`;
+      const left = left0 + 2 + (level - 1) * ROW_INDENT;
+      el.style.top = `${row * ROW}px`;
+      el.style.height = `${ROW}px`;
       el.style.left = `${left}px`;
       el.style.width = `${Math.max(80, right - left)}px`;
     } else {
-      const left = nameLeft + 8 + depth * ROW_INDENT;
-      const y = at.placement === "before" ? row.offsetTop : bottom.offsetTop + bottom.offsetHeight;
+      const left = left0 + 8 + depth * ROW_INDENT;
+      const y = (at.placement === "before" ? row : end) * ROW;
       el.style.top = `${y - 1}px`;
       el.style.height = "2px";
       el.style.left = `${left}px`;
@@ -203,6 +210,8 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
   const begin = () => {
     live = true;
     document.body.classList.add("pl-dragging");
+    unpickText();
+    fade(inside);
     const first = project.tasks.find((task) => task.id === moving[0]);
     const extra = inside.size - 1;
     ghost = document.body.appendChild(
@@ -221,7 +230,8 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
     document.body.classList.remove("pl-dragging");
     hideMarker();
     ghost?.remove();
-    for (const row of document.querySelectorAll(".pl-row--dragged")) row.classList.remove("pl-row--dragged");
+    fade(new Set());
+    if (live) unpickText();
   };
 
   const onMove = (moveEvent: PointerEvent) => {
@@ -244,8 +254,7 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
     if (!wasLive) {
       const current = plan();
       if (!current) return;
-      const visible = visibleTasks(current, { filter: state.plan.filter }).map((i) => current.tasks[i]!.id);
-      if (upEvent.shiftKey) selectRange(id, visible);
+      if (upEvent.shiftKey) selectRange(id, shownRows(current, state.plan.filter).ids);
       else pick(id, upEvent.ctrlKey || upEvent.metaKey);
       return;
     }

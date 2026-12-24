@@ -6,6 +6,8 @@
  * - while the pointer is down inside the view nothing is rebuilt, so the
  *   press, the field it takes the focus from and the click it ends in all
  *   meet the same controls; one redraw follows the release;
+ * - a Tab is held in the same way, until the focus has moved: what it
+ *   moves to must still be there, and is where the focus is after;
  * - what was typed belongs to what the view was on (`about`): `take()` it
  *   before turning to something else, or it is dropped, never moved over;
  * - after a redraw the focus, the caret and what was typed but not yet
@@ -60,6 +62,7 @@ export class SteadyPaint {
     private readonly view: SteadyView,
   ) {
     root.addEventListener("pointerdown", (event) => this.hold(event), true);
+    root.addEventListener("keydown", (event) => this.holdTab(event));
     root.addEventListener("focusin", (event) => {
       const field = fieldOf(event.target as Element);
       this.taken = field && { field, value: field.value };
@@ -125,6 +128,16 @@ export class SteadyPaint {
     on("change", (e) => (e.target as Element).matches?.("select"));
     on("keydown", (e) => !["Shift", "Control", "Alt", "Meta"].includes((e as KeyboardEvent).key));
     on("pointermove", (e) => (e as PointerEvent).buttons === 0);
+  }
+
+  /** Leaving a field by Tab takes what it holds first, and only then finds the next one. A Tab with another use (the next cell) is not held. */
+  private holdTab(event: KeyboardEvent): void {
+    if (event.key !== "Tab" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || this.held) return;
+    this.held = true;
+    setTimeout(() => {
+      this.held = false;
+      if (this.due) this.paint();
+    });
   }
 
   /* ---------- the control in use ---------- */
