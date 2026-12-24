@@ -104,6 +104,23 @@ describe("marking one", () => {
     expect(markMarkdownTask("- [ ] call\n- [ ] call\n", 1, true)).toBe("- [ ] call\n- [x] call\n");
   });
 
+  test("the last of 2,000 tasks under 1,000 sample ones in a code block, without reading the file for each", () => {
+    const sample = `\`\`\`\n${"- [ ] sample\n".repeat(1000)}\`\`\`\n\n`;
+    const source = `${sample}- [ ] #tag first\n${"- [ ] task\n".repeat(1998)}- [ ]\n`;
+    const started = performance.now();
+    expect(markMarkdownTask(source, 1999, true)).toBe(`${source.slice(0, -3)}x]\n`);
+    expect(markMarkdownTask(source, 0, true)).toBe(source.replace("[ ] #tag", "[x] #tag"));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("a line that looks like a task and is none is not counted, wherever it is", () => {
+    const source = "- plain\n- [ ] a\n\n<p>\n- [ ] html\n</p>\n\n- [ ] b\n";
+    expect(markMarkdownTask(source, 2, true)).toBe(source.replace("[ ] b", "[x] b"));
+    expect(markMarkdownTask(source, 0, true)).toBeNull();
+    // As many such lines as to-dos, and still not the same ones.
+    expect(markMarkdownTask("```\n- [ ] x\n```\n- plain\n- [ ] a\n", 1, true)).toBe("```\n- [ ] x\n```\n- plain\n- [x] a\n");
+  });
+
   test("a plain item in a list of tasks has no box to change", () => {
     expect(markMarkdownTask("- [ ] a\n- plain\n", 1, true)).toBeNull();
   });
