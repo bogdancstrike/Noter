@@ -20,6 +20,7 @@
 //! docs/TAURI-MIGRATION.md for the work packages that port the rest.
 
 pub mod appearance;
+mod child;
 pub mod collate;
 pub mod files;
 pub mod filewrite;

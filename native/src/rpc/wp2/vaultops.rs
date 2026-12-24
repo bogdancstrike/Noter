@@ -219,14 +219,14 @@ pub fn vault_trash(b: &Backend, params: &Value) -> RpcResult {
 /// `gio trash -- <path>` with the messages the handler always gave; the
 /// Tauri host's `Host::move_to_trash`. `program` is "gio" (a test names another).
 pub fn gio_trash_with(program: &str, path: &str) -> Result<(), String> {
-    let out = std::process::Command::new(program)
-        .args(["trash", "--", path])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
+    let mut command = std::process::Command::new(program);
+    command.args(["trash", "--", path]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+    let out = crate::rpc::child::run(command, None, crate::limits::CHILD)
         .map_err(|_| "No Trash is available here (gio was not found), so nothing was deleted.".to_string())?;
-    if out.status.success() {
+    if out.timed_out {
+        return Err(format!("Could not move {} to the Trash: it took longer than {} s and was stopped.", basename(path), crate::limits::CHILD.as_secs()));
+    }
+    if out.code == 0 {
         return Ok(());
     }
     let detail = String::from_utf8_lossy(&out.stderr);

@@ -50,8 +50,7 @@ pub fn write_rendered(b: &Backend, rendered: &Value, full: &str, existing: Exist
     if let Some(html) = rendered.get("pdf").and_then(Value::as_str) {
         let comments = b.prefs.lock().unwrap().settings.print_comments;
         let page = if comments { rendered.get("pdfComments").and_then(Value::as_str).unwrap_or(html) } else { html };
-        let suffix = if rendered.get("preset").and_then(Value::as_bool) == Some(true) { "-preset" } else { "" };
-        return tools::write_pdf(b, page, full, suffix, existing);
+        return tools::write_pdf(b, page, full, existing);
     }
     if let Some(xml) = rendered.get("mspdi").and_then(Value::as_str) {
         let text = xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", escape_xml(&basename(full))), 1);

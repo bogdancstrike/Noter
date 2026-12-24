@@ -27,6 +27,7 @@ use super::filetypes::without_ending;
 use super::filewrite::{self, Existing, Written};
 use super::jsfs::{self, basename, dirname, exists, extname, join, resolve};
 use super::{opt_str, taken, Backend, OpenDialog, RpcError, RpcResult};
+use crate::limits;
 use serde_json::{json, Map, Value};
 
 /* ------------------------------------------------------------------ *
@@ -186,7 +187,7 @@ fn import_doc(b: &Backend, bytes: &[u8], name: &str, notes: &mut Vec<String>) ->
         }
         let catdoc = tools::import_tool(b, "catdoc");
         if let Some(catdoc) = &catdoc {
-            let result = tools::run(b, &[catdoc.clone(), "-w".into(), "-d".into(), "utf-8".into(), path.into()], tools::RunOptions { timeout: Some(tools::CATDOC_TIMEOUT), stdout: true, ..Default::default() });
+            let result = tools::run(b, &[catdoc.clone(), "-w".into(), "-d".into(), "utf-8".into(), path.into()], tools::RunOptions::output_within(limits::CATDOC));
             let text = result.stdout_text();
             if result.code == 0 && !crate::js::trim(&text).is_empty() {
                 notes.push("read as plain text (install LibreOffice to keep headings, lists and tables)".into());
@@ -235,13 +236,13 @@ fn split_pdftotext(output: &str) -> Vec<String> {
 fn import_pdf(b: &Backend, bytes: &[u8], name: &str) -> Result<Value, String> {
     if let Some(pdftotext) = tools::import_tool(b, "pdftotext") {
         // The layout first: where each line is and how big its type is (headings, page heads, flow over pages).
-        let layout = tools::with_scratch(bytes, name, |path| tools::run(b, &[pdftotext.clone(), "-bbox-layout".into(), "-enc".into(), "UTF-8".into(), path.into(), "-".into()], tools::RunOptions { timeout: Some(tools::PDFTOTEXT_TIMEOUT), stdout: true, ..Default::default() }))?;
+        let layout = tools::with_scratch(bytes, name, |path| tools::run(b, &[pdftotext.clone(), "-bbox-layout".into(), "-enc".into(), "UTF-8".into(), path.into(), "-".into()], tools::RunOptions::output_within(limits::PDFTOTEXT)))?;
         if layout.code == 0 {
             if let Some(blocks) = crate::importpdf::layout_blocks(&layout.stdout_text()) {
                 return Ok(blocks_recipe(name, crate::importcommon::Out { blocks, notes: Vec::new(), threads: Vec::new() }));
             }
         }
-        let result = tools::with_scratch(bytes, name, |path| tools::run(b, &[pdftotext.clone(), "-enc".into(), "UTF-8".into(), path.into(), "-".into()], tools::RunOptions { timeout: Some(tools::PDFTOTEXT_TIMEOUT), stdout: true, ..Default::default() }))?;
+        let result = tools::with_scratch(bytes, name, |path| tools::run(b, &[pdftotext.clone(), "-enc".into(), "UTF-8".into(), path.into(), "-".into()], tools::RunOptions::output_within(limits::PDFTOTEXT)))?;
         let text = result.stdout_text();
         if result.code == 0 && !crate::js::trim(&text).is_empty() {
             let blocks = crate::importpdf::pdf_text_blocks(&split_pdftotext(&text));
