@@ -94,6 +94,28 @@ scenario("Row 158: a semicolon CSV with a BOM opens as a table with a header and
   t.expect((await t.file("Noter")).entries.every((name) => !name.startsWith("people.noter")), "no Noter note made beside it");
 });
 
+scenario("Row 158: a CSV's line breaks, spaces and quotes are in the file after an edit as they were", async (t) => {
+  const before = 'Item,Note\n5" pipe,"two\nlines"\n  led ,"a ""b"" ,c"\n,\nlast,x\n';
+  await t.writeFile("Noter/cells.csv", before);
+  await t.answerDialogs([{ paths: ["~/Noter/cells.csv"] }]);
+  await t.escape(1);
+  await t.key("ctrl+o");
+  await t.waitFor(() => (/cells/.test(activeTitle()) && sheet().querySelector(".blk--table")) || null, 8000, "the CSV as a table");
+  await intoCell(t, "x");
+  await t.type(" y  z");
+  await sleep(300);
+  await t.shot("csv-cells", { window: true });
+  await saveBack(t, ".csv");
+  // What needs quotes has them; what each cell says is as it was.
+  const wanted = 'Item,Note\n"5"" pipe","two\nlines"\n"  led ","a ""b"" ,c"\n,\nlast,x y  z\n';
+  let text = "";
+  for (let i = 0; i < 40 && !text.includes("last,x "); i++) {
+    await sleep(200);
+    text = (await t.file("Noter/cells.csv")).text ?? "";
+  }
+  t.expect(text === wanted, `only the cell typed in is other (${JSON.stringify(text)})`);
+});
+
 scenario("Row 158: Word: Export note writes a .docx that opens again and is saved back as .docx", async (t) => {
   await freshParagraph(t);
   await t.type("Hello from the Word plugin");

@@ -8,6 +8,7 @@
  */
 import { tableRow } from "../../shared/document";
 import { newId } from "../../shared/diagram";
+import { escapeHtml } from "../../shared/encode";
 import { plainText } from "../../shared/richtext";
 import type { TableCell, TableRow } from "../../shared/types";
 
@@ -224,7 +225,7 @@ export function splitColumn(rows: Rows, col: number, separator: string, header =
   return squared(rows).map((row, index) => {
     let parts = pieces[index]!;
     if (header && index === 0 && parts.length < most) parts = [parts.join(separator), ...Array.from({ length: most - 1 }, (_, i) => `${parts.join(separator)} ${i + 2}`)];
-    const made = Array.from({ length: most }, (_, i) => ({ id: newId("td"), html: escapeCell(parts[i] ?? "") }));
+    const made = Array.from({ length: most }, (_, i) => ({ id: newId("td"), html: escapeHtml(parts[i] ?? "") }));
     const cells = [...row.cells];
     cells.splice(col, 1, ...made);
     return { ...row, cells };
@@ -239,11 +240,7 @@ export function mergeColumns(rows: Rows, col: number, joiner: string): TableRow[
     const right = cellText(row.cells[col + 1]);
     const text = left && right ? `${left}${joiner}${right}` : left || right;
     const cells = [...row.cells];
-    cells.splice(col, 2, { id: row.cells[col]!.id, html: escapeCell(text) });
+    cells.splice(col, 2, { id: row.cells[col]!.id, html: escapeHtml(text) });
     return { ...row, cells };
   });
-}
-
-function escapeCell(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

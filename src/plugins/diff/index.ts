@@ -2,11 +2,13 @@
  * Compare: a line diff (with the changed words marked) of the selection
  * against the clipboard, of this block against another, of this page
  * against another, or of two pasted texts; and the last diff copied as a
- * unified diff. The diff itself is in diff.ts.
+ * unified diff. The diff itself is in arrays.ts and diff.ts, the dialog in
+ * diffview.ts.
  */
 import { definePlugin, type PluginAPI } from "../../mainview/plugins/api";
 import { sourceText } from "../common";
-import { blockLabel, blockText, diffHtml, diffLines, pageText, unifiedDiff } from "./diff";
+import { blockLabel, blockText, diffLines, pageText, unifiedDiff } from "./diff";
+import { diffHtml } from "./diffview";
 
 export default definePlugin({
   id: "diff",

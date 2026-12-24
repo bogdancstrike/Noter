@@ -289,6 +289,21 @@ describe("the three kinds of field", () => {
     expect(view.state.doc.toString()).toBe("xCONST RESULT = 42; // DONE");
   });
 
+  test("a code block's editor takes text with Windows line breaks: the caret and the selection are where the text is", async () => {
+    const [block] = await page(code("ab"));
+    const view = await until(() => (document.querySelector(`#doc [data-block="${block!.id}"] .cm-editor`) ? codeView(block!.id) : null));
+    view.focus();
+    view.dispatch({ selection: { anchor: 2 } });
+    editorApi.insertText("1\r\n2\r\n3");
+    expect([view.state.doc.toString(), view.state.selection.main.head]).toEqual(["ab1\n2\n3", 7]);
+    editorApi.replaceSelection("x\r\ny");
+    expect([view.state.selection.main.from, view.state.selection.main.to]).toEqual([7, 10]);
+    view.dispatch({ selection: EditorSelection.create([EditorSelection.range(0, 1), EditorSelection.range(1, 2)]) });
+    editorApi.transformSelections((text) => `${text}\r\n`);
+    expect(view.state.doc.toString()).toBe("a\nb\n1\n2\n3x\ny");
+    expect(view.state.selection.ranges.map((range) => [range.from, range.to])).toEqual([[0, 2], [2, 4]]);
+  });
+
   test("a rich text block: its words, the whole block when nothing is picked", async () => {
     const [p] = await page(paragraph("rich words"));
     const el = field(p!.id);

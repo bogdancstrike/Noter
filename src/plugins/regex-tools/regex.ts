@@ -4,7 +4,7 @@
  * tester's report, replacing, extracting and escaping. DOM-free, tested
  * in regex.test.ts.
  */
-import { escapeHtml } from "../../shared/richtext";
+import { escapeHtml, escapeRegex as escape } from "../../shared/encode";
 
 /** The most matches the tester lists and extract returns. */
 export const MATCH_CAP = 500;
@@ -53,8 +53,9 @@ export function findMatches(text: string, pattern: RegExp, cap = MATCH_CAP): { m
       groups: found.slice(1).map((group) => group ?? null),
       named: Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, value ?? null])),
     });
-    // An empty match would find itself again for ever.
-    if (found[0] === "") regex.lastIndex = found.index + (pattern.unicode && (text.codePointAt(found.index) ?? 0) > 0xffff ? 2 : 1);
+    // An empty match would find itself again for ever. With `u` or `v` a character is a whole
+    // pair: from the middle of one the engine goes back to its start.
+    if (found[0] === "") regex.lastIndex = found.index + ((pattern.unicode || pattern.unicodeSets) && (text.codePointAt(found.index) ?? 0) > 0xffff ? 2 : 1);
   }
   return { matches, truncated: false };
 }
@@ -71,9 +72,9 @@ export function extractMatches(text: string, pattern: RegExp): string {
   return matches.map((match) => match.text).join("\n");
 }
 
-/** A literal string as a pattern source: `a.b` → `a\.b`. */
+/** A literal string as a pattern source: `a.b` → `a\.b`; also inside `/…/` and `[…]`. */
 export function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+  return escape(text).replace(/[/-]/g, "\\$&");
 }
 
 /** The text with every match in a `<mark>`, escaped. */

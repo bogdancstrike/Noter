@@ -22,6 +22,26 @@ describe("outline helpers", () => {
     expect(numberHeadings([paragraph("none")])).toBe(0);
   });
 
+  test("a number that is part of the words stays; one that is a place is replaced", () => {
+    const numbered = (...lines: string[]) => {
+      const blocks = lines.map((line) => heading(line, 2));
+      numberHeadings(blocks);
+      return blocks.map((block) => block.html);
+    };
+    expect(numbered("2024 roadmap", "3 little pigs", "Notes")).toEqual(["1 2024 roadmap", "2 3 little pigs", "3 Notes"]);
+    expect(numbered("7 dwarfs", "3 pigs")).toEqual(["1 7 dwarfs", "2 3 pigs"]);
+    // One added, one taken out, the first taken out.
+    expect(numbered("1 Intro", "New", "2 Body")).toEqual(["1 Intro", "2 New", "3 Body"]);
+    expect(numbered("1 Intro", "3 End")).toEqual(["1 Intro", "2 End"]);
+    expect(numbered("2 Body", "3 End")).toEqual(["1 Body", "2 End"]);
+    const blocks = [heading("2024 roadmap", 2), heading("3 little pigs", 2)];
+    expect(unnumberHeadings(blocks)).toBe(0);
+    numberHeadings(blocks);
+    expect(numberHeadings(blocks)).toBe(0);
+    expect(unnumberHeadings(blocks)).toBe(2);
+    expect(texts(blocks)).toEqual(["2:2024 roadmap", "2:3 little pigs"]);
+  });
+
   test("shifts levels only when every heading stays within 1 to 3", () => {
     const blocks = [heading("A", 1), heading("B", 2)];
     expect(shiftHeadings(blocks, -1)).toBe(false);

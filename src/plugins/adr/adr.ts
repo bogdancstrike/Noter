@@ -3,6 +3,7 @@
  * numbers and statuses, where a new one goes, and an index table. The
  * record itself is the MADR page the templates make (`adrPage`).
  */
+import { escapeHtml } from "../../shared/encode";
 import { pageLinkHtml } from "../../shared/links";
 import { parentOf } from "../../shared/pagetree";
 import { table, tableRow } from "../../shared/document";
@@ -86,13 +87,9 @@ export function indexTable(doc: NoterDoc): TableBlock | null {
   block.header = true;
   block.rows = [
     tableRow(["ADR", "Decision", "Status", "Date"]),
-    ...list.map((entry) => tableRow([pageLinkHtml(entry.page, entry.number), escape(entry.title), escape(entry.status), escape(entry.date)])),
+    ...list.map((entry) => tableRow([pageLinkHtml(entry.page, entry.number), escapeHtml(entry.title), escapeHtml(entry.status), escapeHtml(entry.date)])),
   ];
   return block;
-}
-
-function escape(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /** A short line for a pick list: "accepted · 2026-12-01". */

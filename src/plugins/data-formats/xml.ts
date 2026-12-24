@@ -1,7 +1,7 @@
 /**
  * XML and HTML, re-indented or squeezed: a small tokenizer (tags with
  * quoted attributes, comments, CDATA, processing instructions, doctype,
- * the raw text of script and style) and an indenter on top of it. Not a
+ * the raw text of script, style, pre and textarea) and an indenter on top of it. Not a
  * validator: unbalanced markup is laid out as well as it can be.
  * DOM-free, tested in xml.test.ts.
  */
@@ -14,12 +14,15 @@ export interface XmlToken {
   raw: string;
   /** Tag name, lower-cased for matching (open, close, empty). */
   name?: string;
+  /** Text whose spaces and line breaks are its own, never laid out. */
+  verbatim?: true;
 }
 
 /** HTML elements that never have a closing tag. */
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-/** HTML elements whose content is raw text. */
-const RAW = new Set(["script", "style"]);
+/** HTML elements whose content is kept as it is written: code, and text whose spaces and line breaks show. */
+const RAW = new Set(["script", "style", "pre", "textarea"]);
+const TAG_NAME = /<\/?([A-Za-z_:][^\s/>]*)/y;
 
 /** Splits markup into tokens. Throws for text with no markup at all. */
 export function tokenizeXml(source: string): XmlToken[] {
@@ -53,6 +56,14 @@ export function tokenizeXml(source: string): XmlToken[] {
       end = until(">", i + 2);
       kind = "doctype";
     } else {
+      TAG_NAME.lastIndex = i;
+      const name = TAG_NAME.exec(source)?.[1]?.toLowerCase();
+      if (!name) {
+        // A stray "<": text.
+        tokens.push({ kind: "text", raw: "<" });
+        i += 1;
+        continue;
+      }
       // A tag: find its ">" outside quotes.
       let j = i + 1;
       let quote = "";
@@ -66,22 +77,16 @@ export function tokenizeXml(source: string): XmlToken[] {
       }
       end = Math.min(source.length, j + 1);
       const raw = source.slice(i, end);
-      const name = /^<\/?([A-Za-z_:][^\s/>]*)/.exec(raw)?.[1]?.toLowerCase();
-      if (!name) {
-        // A stray "<": text.
-        tokens.push({ kind: "text", raw: "<" });
-        i += 1;
-        continue;
-      }
       if (raw.startsWith("</")) kind = "close";
       else if (/\/\s*>$/.test(raw) || VOID.has(name)) kind = "empty";
       else kind = "open";
       tokens.push({ kind, raw, name });
       i = end;
       if (kind === "open" && RAW.has(name)) {
-        const close = source.toLowerCase().indexOf(`</${name}`, i);
-        const stop = close === -1 ? source.length : close;
-        if (stop > i) tokens.push({ kind: "text", raw: source.slice(i, stop) });
+        const close = new RegExp(`</${name}(?![^\\s/>])`, "gi");
+        close.lastIndex = i;
+        const stop = close.exec(source)?.index ?? source.length;
+        if (stop > i) tokens.push({ kind: "text", raw: source.slice(i, stop), verbatim: true });
         i = stop;
       }
       continue;
@@ -110,6 +115,9 @@ export function formatXml(source: string, indent = "  "): string {
         if (next?.kind === "close" && next.name === token.name) {
           line(token.raw + next.raw);
           i += 1;
+        } else if (next?.verbatim) {
+          line(token.raw + next.raw + (after?.raw ?? ""));
+          i += 2;
         } else if (
           next?.kind === "text" &&
           after?.kind === "close" &&
@@ -142,10 +150,10 @@ export function formatXml(source: string, indent = "  "): string {
   return lines.join("\n");
 }
 
-/** Drops the whitespace between tags; text, comments and CDATA are kept as they are. */
+/** Drops the whitespace between tags; text, comments, CDATA and what `pre` or a script holds are kept as they are. */
 export function minifyXml(source: string): string {
   return tokenizeXml(source.trim())
-    .filter((token) => token.kind !== "text" || token.raw.trim() !== "")
+    .filter((token) => token.kind !== "text" || token.verbatim || token.raw.trim() !== "")
     .map((token) => token.raw)
     .join("");
 }

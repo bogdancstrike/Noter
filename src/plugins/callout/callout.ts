@@ -102,8 +102,9 @@ export function calloutsFromQuotes(doc: NoterDoc): number {
   for (const page of doc.pages) {
     page.blocks = page.blocks.map((block): Block => {
       if (block.kind !== "quote") return block;
-      const tone = ALIASES[block.cite.trim().toLowerCase()];
-      if (!tone) return block;
+      const cite = block.cite.trim().toLowerCase();
+      if (!Object.hasOwn(ALIASES, cite)) return block;
+      const tone = ALIASES[cite]!;
       count += 1;
       const body = block.html
         .split(/<br\s*\/?>/i)

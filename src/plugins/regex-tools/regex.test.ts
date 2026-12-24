@@ -32,6 +32,8 @@ describe("findMatches", () => {
     expect(findMatches("abc", /x*/).matches).toHaveLength(4);
     expect(findMatches("\u{1F600}a", /x*/u).matches).toHaveLength(3);
     expect(findMatches("\u{1F600}a", /x*/).matches).toHaveLength(4);
+    // Capped, so that a reader that goes round for ever fails here and does not hang.
+    expect(findMatches("hi \u{1F600}", new RegExp("x*", "v"), 20).matches.map((match) => match.index)).toEqual([0, 1, 2, 3, 5]);
   });
   test("capped", () => {
     const result = findMatches("a".repeat(MATCH_CAP + 5), /a/);

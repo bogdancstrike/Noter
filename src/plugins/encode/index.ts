@@ -1,5 +1,6 @@
 /** Encode: Base64, URL and HTML encoding both ways, and SHA hashes of the selection. */
 import { definePlugin } from "../../mainview/plugins/api";
+import { decodeEntities } from "../../shared/encode";
 import * as e from "./encode";
 
 export default definePlugin({
@@ -24,7 +25,7 @@ export default definePlugin({
     transform("url-encode", "URL encode", "percent uri component escape", e.urlEncode);
     transform("url-decode", "URL decode", "percent uri component unescape", e.urlDecode);
     transform("html-escape", "HTML escape", "entities encode", e.htmlEscape);
-    transform("html-unescape", "HTML unescape", "entities decode", e.htmlUnescape);
+    transform("html-unescape", "HTML unescape", "entities decode", decodeEntities);
 
     const hash = (id: string, title: string, fn: (text: string) => Promise<string>) =>
       api.registerCommand({

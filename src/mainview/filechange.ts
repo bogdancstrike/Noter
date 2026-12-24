@@ -14,7 +14,8 @@
  * stamp of what its file held (`Session.seen`, opennote.ts): it is the
  * content that counts, as a checkout may touch a file and change nothing.
  */
-import { diffHtml, diffLines, pageText } from "../plugins/diff/diff";
+import { diffLines, pageText } from "../plugins/diff/diff";
+import { diffHtml } from "../plugins/diff/diffview";
 import type { NoterDoc } from "../shared/types";
 import { actionToast, h, modal, toast } from "./dom";
 import { isSaving, onNoteChange, takeNewVersion, undoNote } from "./opennote";

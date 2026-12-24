@@ -115,6 +115,8 @@ describe("conversion", () => {
     expect(convertAtDates("Call @tomorrow, ship @next-friday. Mail bob@example.com about @nope", NOW)).toBe(
       "Call 2026-12-18, ship 2026-12-18. Mail bob@example.com about @nope",
     );
+    // Words every object has are not dates.
+    expect(convertAtDates("@constructor @in-constructor-days", NOW)).toBe("@constructor @in-constructor-days");
     expect(convertAtDates("due @in-3-days- ok", NOW)).toBe("due 2026-12-20- ok");
   });
 });

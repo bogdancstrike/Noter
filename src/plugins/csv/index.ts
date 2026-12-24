@@ -8,21 +8,17 @@
  * clipboard, or as a file).
  */
 import { code, table, tableRow } from "../../shared/document";
-import { escapeHtml, plainText } from "../../shared/richtext";
 import type { BaseBlock, NoterDoc, TableBlock } from "../../shared/types";
 import { definePlugin, type FileOpenInfo, type FileWriteContext, type PluginAPI } from "../../mainview/plugins/api";
-import { parseCsv, toCsv, toMarkdownTable, toSqlInserts, type Rows } from "./csv";
-import { baseRows, csvText, firstTable, looksLikeHeader, styleOf, tableCount, tableRows } from "./csvfile";
+import { cellHtml, fromReader } from "./celltext";
+import { csvText, parseCsv, toMarkdownTable, toSqlInserts, type Rows } from "./csv";
+import { baseRows, firstTable, looksLikeHeader, styleOf, tableCount, tableRows } from "./csvfile";
 
 export function rowsToTable(rows: Rows, header = true): TableBlock {
   const block = table(0, 0);
   block.header = header;
-  block.rows = rows.map((row) => tableRow(row.map((value) => escapeHtml(value))));
+  block.rows = rows.map((row) => tableRow(row.map(cellHtml)));
   return block;
-}
-
-export function tableToRows(block: TableBlock): Rows {
-  return block.rows.map((row) => row.cells.map((cell) => plainText(cell.html)));
 }
 
 async function emit(api: PluginAPI, block: TableBlock, text: string, language: string, what: string): Promise<void> {
@@ -42,10 +38,11 @@ function writeCsv(doc: NoterDoc, ctx: FileWriteContext, extension: ".csv" | ".ts
   return { text: csvText(tableRows(block), style) };
 }
 
-/** The table read from a CSV file: its header row guessed, kept in the note's meta. */
+/** The table read from a CSV file: its spaces kept, its header row guessed and kept in the note's meta. */
 function tidyOpened(doc: NoterDoc, info: FileOpenInfo): void {
   const block = firstTable(doc);
   if (!block) return;
+  for (const row of block.rows) for (const cell of row.cells) cell.html = fromReader(cell.html);
   const header = looksLikeHeader(tableRows(block));
   block.header = header;
   info.meta.header = header;
@@ -148,7 +145,7 @@ export default definePlugin({
         run: async () => {
           const block = api.document.tableBlock();
           if (!block) return;
-          const made = await make(tableToRows(block), block);
+          const made = await make(tableRows(block), block);
           if (made) await emit(api, block, ...made);
         },
       });
@@ -164,12 +161,12 @@ export default definePlugin({
         run: async () => {
           const found = api.document.tableBlock();
           if (!found) return;
-          const copied = await api.ui.copy(make(tableToRows(found), found));
+          const copied = await api.ui.copy(make(tableRows(found), found));
           api.ui.toast(copied ? `Table copied as ${what}` : "The clipboard could not be written", copied ? "ok" : "error");
         },
       });
-    copyTable("copy-csv", "Copy as CSV", "comma separated", (rows) => toCsv(rows), "CSV");
-    copyTable("copy-tsv", "Copy as TSV (paste into a spreadsheet)", "tab excel sheets", (rows) => toCsv(rows, "\t"), "TSV");
+    copyTable("copy-csv", "Copy as CSV", "comma separated", (rows) => csvText(rows), "CSV");
+    copyTable("copy-tsv", "Copy as TSV (paste into a spreadsheet)", "tab excel sheets", (rows) => csvText(rows, { delimiter: "\t" }), "TSV");
     copyTable("copy-markdown", "Copy as Markdown table", "md gfm github", (rows, found) => toMarkdownTable(rows, found.header), "a Markdown table");
 
     const tableName = () => {
@@ -186,7 +183,7 @@ export default definePlugin({
       when: inTable,
       run: async () => {
         const found = api.document.tableBlock();
-        if (found) await saveRows(tableToRows(found), ".csv", tableName());
+        if (found) await saveRows(tableRows(found), ".csv", tableName());
       },
     });
     api.registerCommand({
@@ -197,7 +194,7 @@ export default definePlugin({
       when: inTable,
       run: async () => {
         const found = api.document.tableBlock();
-        if (found) await saveRows(tableToRows(found), ".tsv", tableName());
+        if (found) await saveRows(tableRows(found), ".tsv", tableName());
       },
     });
     const baseOf = () => {
@@ -231,8 +228,8 @@ export default definePlugin({
       },
     });
 
-    fromTable("table-to-csv", "Export as CSV", "comma separated copy", (rows) => [toCsv(rows), "text", "CSV"]);
-    fromTable("table-to-tsv", "Export as TSV (tab separated)", "tab spreadsheet paste excel", (rows) => [toCsv(rows, "\t"), "text", "TSV"]);
+    fromTable("table-to-csv", "Export as CSV", "comma separated copy", (rows) => [csvText(rows), "text", "CSV"]);
+    fromTable("table-to-tsv", "Export as TSV (tab separated)", "tab spreadsheet paste excel", (rows) => [csvText(rows, { delimiter: "\t" }), "text", "TSV"]);
     fromTable("table-to-markdown", "Export as Markdown table", "md gfm github", (rows, block) => [toMarkdownTable(rows, block.header), "markdown", "Markdown table"]);
     fromTable("table-to-sql", "Export as SQL INSERT statements", "database insert rows", async (rows, block) => {
       const name = await api.ui.prompt({ title: "SQL INSERT statements", label: "Table name", value: api.settings.get("sqlTable", "my_table"), ok: "Make" });

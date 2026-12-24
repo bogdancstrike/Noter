@@ -1,108 +1,12 @@
 /**
- * Line and word diffs for the Compare plugin: Myers' algorithm over
- * arrays, a unified diff (as `diff -u` writes it), and the side-by-side
- * HTML the dialog shows, with the changed words marked inside a changed
- * line. Also the text of a block or a page, as compared. DOM-free,
+ * Line and word diffs for the Compare plugin, a unified diff (as
+ * `diff -u` writes it), and the text of a block or a page, as compared.
+ * What changed is found by arrays.ts and shown by diffview.ts. DOM-free,
  * tested in diff.test.ts.
  */
-import { escapeHtml, plainText } from "../../shared/richtext";
+import { plainText } from "../../shared/richtext";
 import type { Block, DocPage } from "../../shared/types";
-
-export type OpKind = "same" | "add" | "del";
-
-export interface Op<T = string> {
-  kind: OpKind;
-  value: T;
-}
-
-/**
- * The shortest edit script from `a` to `b` (Myers, O((N+M)·D)), with the
- * common start and end taken off first. Deletions come before
- * insertions within a change.
- */
-export function diffArrays<T>(a: readonly T[], b: readonly T[], equal: (x: T, y: T) => boolean = (x, y) => x === y): Op<T>[] {
-  let start = 0;
-  while (start < a.length && start < b.length && equal(a[start]!, b[start]!)) start++;
-  let endA = a.length;
-  let endB = b.length;
-  while (endA > start && endB > start && equal(a[endA - 1]!, b[endB - 1]!)) {
-    endA--;
-    endB--;
-  }
-  const head: Op<T>[] = a.slice(0, start).map((value) => ({ kind: "same", value }));
-  const tail: Op<T>[] = a.slice(endA).map((value) => ({ kind: "same", value }));
-  const x = a.slice(start, endA);
-  const y = b.slice(start, endB);
-  return [...head, ...myers(x, y, equal), ...tail];
-}
-
-function myers<T>(a: readonly T[], b: readonly T[], equal: (x: T, y: T) => boolean): Op<T>[] {
-  const n = a.length;
-  const m = b.length;
-  if (!n) return b.map((value) => ({ kind: "add", value }));
-  if (!m) return a.map((value) => ({ kind: "del", value }));
-  const max = n + m;
-  const offset = max;
-  let v: Int32Array = new Int32Array(2 * max + 2);
-  const trace: Int32Array[] = [];
-  let done = false;
-  for (let d = 0; d <= max && !done; d++) {
-    trace.push(v.slice());
-    for (let k = -d; k <= d; k += 2) {
-      let xi = k === -d || (k !== d && v[offset + k - 1]! < v[offset + k + 1]!) ? v[offset + k + 1]! : v[offset + k - 1]! + 1;
-      let yi = xi - k;
-      while (xi < n && yi < m && equal(a[xi]!, b[yi]!)) {
-        xi++;
-        yi++;
-      }
-      v[offset + k] = xi;
-      if (xi >= n && yi >= m) {
-        done = true;
-        break;
-      }
-    }
-  }
-  // Walk back through the trace.
-  const ops: Op<T>[] = [];
-  let xi = n;
-  let yi = m;
-  for (let d = trace.length - 1; d >= 0; d--) {
-    v = trace[d]!;
-    const k = xi - yi;
-    const prevK = k === -d || (k !== d && v[offset + k - 1]! < v[offset + k + 1]!) ? k + 1 : k - 1;
-    const prevX = v[offset + prevK]!;
-    const prevY = prevX - prevK;
-    while (xi > prevX && yi > prevY) {
-      ops.push({ kind: "same", value: a[--xi]! });
-      yi--;
-    }
-    if (d > 0) {
-      if (xi === prevX) ops.push({ kind: "add", value: b[--yi]! });
-      else ops.push({ kind: "del", value: a[--xi]! });
-    }
-  }
-  return reorder(ops.reverse());
-}
-
-/** Within each run of changes, deletions first, then insertions. */
-function reorder<T>(ops: Op<T>[]): Op<T>[] {
-  const out: Op<T>[] = [];
-  let dels: Op<T>[] = [];
-  let adds: Op<T>[] = [];
-  const flush = () => {
-    out.push(...dels, ...adds);
-    dels = [];
-    adds = [];
-  };
-  for (const op of ops) {
-    if (op.kind === "same") {
-      flush();
-      out.push(op);
-    } else (op.kind === "del" ? dels : adds).push(op);
-  }
-  flush();
-  return out;
-}
+import { diffArrays, type Op } from "./arrays";
 
 export function splitLines(text: string): string[] {
   if (text === "") return [];
@@ -141,6 +45,7 @@ interface Numbered extends Op {
   bLine: number;
 }
 
+/** Each line with its number on both sides. */
 function numbered(ops: readonly Op[]): Numbered[] {
   let aLine = 0;
   let bLine = 0;
@@ -183,55 +88,6 @@ export function unifiedDiff(a: string, b: string, options: { context?: number; a
     for (const op of slice) lines.push(`${op.kind === "same" ? " " : op.kind === "add" ? "+" : "-"}${op.value}`);
   }
   return `${lines.join("\n")}\n`;
-}
-
-/* ---------- the dialog ---------- */
-
-const STYLE = {
-  same: "color:var(--muted,#777)",
-  del: "background:rgba(220,38,38,.14)",
-  add: "background:rgba(22,163,74,.14)",
-  delWord: "background:rgba(220,38,38,.35);border-radius:2px",
-  addWord: "background:rgba(22,163,74,.35);border-radius:2px",
-};
-
-/** A changed line with the words that differ from `other` marked. */
-function markedLine(line: string, other: string, side: "del" | "add"): string {
-  const ops = diffArrays(words(other), words(line));
-  return ops
-    .filter((op) => op.kind !== "del")
-    .map((op) => (op.kind === "add" ? `<span style="${side === "del" ? STYLE.delWord : STYLE.addWord}">${escapeHtml(op.value)}</span>` : escapeHtml(op.value)))
-    .join("");
-}
-
-/** The diff as a table: line numbers on both sides, a sign, the line; changed words marked. */
-export function diffHtml(ops: readonly Op[], names: { a?: string; b?: string } = {}): string {
-  const rows = numbered(ops);
-  const body: string[] = [];
-  for (let i = 0; i < rows.length; i++) {
-    const op = rows[i]!;
-    if (op.kind === "same") {
-      body.push(row(op.aLine, op.bLine, " ", escapeHtml(op.value), STYLE.same));
-      continue;
-    }
-    // A run of deletions then additions: pair them up for word marks.
-    let j = i;
-    while (j < rows.length && rows[j]!.kind === "del") j++;
-    let k = j;
-    while (k < rows.length && rows[k]!.kind === "add") k++;
-    const dels = rows.slice(i, j);
-    const adds = rows.slice(j, k);
-    dels.forEach((del, n) => body.push(row(del.aLine, "", "−", adds[n] ? markedLine(del.value, adds[n]!.value, "del") : escapeHtml(del.value), STYLE.del)));
-    adds.forEach((add, n) => body.push(row("", add.bLine, "+", dels[n] ? markedLine(add.value, dels[n]!.value, "add") : escapeHtml(add.value), STYLE.add)));
-    i = k - 1;
-  }
-  const head = `<p><b>${escapeHtml(statsLabel(ops))}</b>${names.a || names.b ? ` · <span style="${STYLE.del}">${escapeHtml(names.a ?? "a")}</span> → <span style="${STYLE.add}">${escapeHtml(names.b ?? "b")}</span>` : ""}</p>`;
-  return `${head}<table class="plugin-diff" style="border-collapse:collapse;font-family:var(--mono,monospace);font-size:12px;width:100%"><tbody>${body.join("")}</tbody></table>`;
-}
-
-function row(aLine: number | string, bLine: number | string, sign: string, html: string, style: string): string {
-  const num = "color:var(--muted,#999);text-align:right;padding:0 6px;user-select:none;vertical-align:top";
-  return `<tr style="${style}"><td style="${num}">${aLine}</td><td style="${num}">${bLine}</td><td style="padding:0 4px;user-select:none">${sign}</td><td style="white-space:pre-wrap;word-break:break-word">${html}</td></tr>`;
 }
 
 /* ---------- what a block or page says ---------- */

@@ -1,4 +1,5 @@
 /** Encodings and hashes for the encode plugin. Pure, DOM-free (Web Crypto is in both the view and the test runner). */
+import { escapeHtml } from "../../shared/encode";
 
 /** Base64 of the text's UTF-8 bytes. */
 export function base64Encode(text: string): string {
@@ -31,19 +32,7 @@ export function urlDecode(text: string): string {
 }
 
 export function htmlEscape(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-export function htmlUnescape(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, name: string) => {
-    if (name[0] === "#") {
-      const code = name[1]!.toLowerCase() === "x" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : all;
-    }
-    return ENTITIES[name.toLowerCase()] ?? all;
-  });
+  return escapeHtml(text).replace(/'/g, "&#39;");
 }
 
 async function digest(algorithm: "SHA-1" | "SHA-256" | "SHA-512", text: string): Promise<string> {

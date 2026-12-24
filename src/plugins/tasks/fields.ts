@@ -11,7 +11,7 @@ function keepCaret(field: HTMLInputElement, memory: Memory): void {
   for (const event of ["input", "keyup", "pointerup", "select"]) field.addEventListener(event, keep);
 }
 
-/** A line that adds a task at a stage. What could not be added stays in it. */
+/** A line that adds a task at a stage: empty at once for the next one, and what could not be added is back in it. */
 export function addLine(at: Drawing, status: WorkStatus): HTMLFormElement {
   const { api, memory } = at;
   const form = make("form", "tasks__add");
@@ -27,16 +27,19 @@ export function addLine(at: Drawing, status: WorkStatus): HTMLFormElement {
   // Taken away by a new drawing it is not the person who left.
   field.addEventListener("blur", () => field.isConnected && memory.typing === status && (memory.typing = null));
   form.append(field);
-  let adding = false;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = field.value.trim();
-    if (!text || adding) return;
-    adding = true;
+    if (!text) return;
+    field.value = memory.drafts[status] = "";
+    memory.caret = null;
     void api.vault.addTask(text, { status }).then((added) => {
-      adding = false;
-      if (added && memory.drafts[status]?.trim() === text) memory.drafts[status] = "";
-      memory.caret = null;
+      if (!added) {
+        // Before what was typed meanwhile, in the field and in the drawing after it.
+        const draft = [text, memory.drafts[status]].filter(Boolean).join(" ");
+        memory.drafts[status] = field.value = draft;
+        memory.caret = null;
+      }
       redraw(at);
     });
   });
@@ -49,13 +52,6 @@ export function startEdit(at: Drawing, task: ShownTask): void {
   at.memory.caret = null;
   at.memory.editing = { key: workKey(task), text: task.text };
   redraw(at);
-}
-
-/** Once the click under way has reached what it is on. */
-function afterClick(run: () => void): void {
-  const once = new AbortController();
-  for (const event of ["pointerup", "pointercancel", "dragend"])
-    window.addEventListener(event, () => (once.abort(), setTimeout(run, 0)), { capture: true, signal: once.signal });
 }
 
 /** A task's words; a field with them while they are changed. */
@@ -91,8 +87,8 @@ export function words(at: Drawing, task: ShownTask): HTMLElement {
         redraw(at);
       });
     };
-    if (memory.pressed) afterClick(finish);
-    else finish();
+    // Left by a press: once its click has reached what it is on.
+    api.ui.afterRelease(field, finish);
   };
   field.addEventListener("keydown", (event) => {
     event.stopPropagation();

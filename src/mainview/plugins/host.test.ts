@@ -46,6 +46,7 @@ export default {
     api.registerLanguage({ id: "plainlang", label: "Plain lang" });
     api.registerTemplate({ id: "good-template", name: "Good template", description: "d", icon: "lucide:star", category: "personal", build: () => ({ pages: [] }) });
     api.registerPageBadge(() => "good badge");
+    api.settings.onChange((key) => (log.heard ??= []).push(key));
     log.disposeLater = api.registerCommand({ id: "temporary", title: "Temporary", run: () => {} });
   },
   deactivate() { log.deactivated += 1; },
@@ -294,6 +295,10 @@ describe("turning plugins off and on", () => {
     expect(good().activated).toBe(2);
     expect(getCommand("good.shout")).toBeDefined();
     expect(isPluginEnabled("good")).toBe(true);
+    // Heard once: what it listened to before it was turned off is no longer told.
+    good().heard = [];
+    good().api.settings.set("size", 4);
+    expect(good().heard).toEqual(["size"]);
   });
 
   test("a deactivate that throws is logged and the plugin is still turned off", async () => {

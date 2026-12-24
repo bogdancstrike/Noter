@@ -120,4 +120,8 @@ describe("finding, mixing, contrast", () => {
     expect(randomColor(() => 0.999)).toBe("#ffffff");
     expect(randomColor()).toMatch(/^#[0-9a-f]{6}$/);
   });
+  test("a word every object has is not a colour", () => {
+    expect(findColors("constructor")).toEqual([]);
+    expect(() => convertColors("constructor", "hex")).toThrow("No colours");
+  });
 });

@@ -1,4 +1,5 @@
-/** JSON formatting and checking for the json-tools plugin. Pure, DOM-free. */
+/** JSON formatting and checking for the json-tools plugin. What is written is what was read, only laid out (exact.ts). Pure, DOM-free. */
+import { readJson, writeJson, type Node } from "./exact";
 
 export interface JsonCheck {
   ok: boolean;
@@ -8,7 +9,6 @@ export interface JsonCheck {
   column?: number;
 }
 
-/** Where a parse error is, from the engine's message (V8: "at position 12"; JSC says less). */
 /** Where a JSON.parse message says the error is (engines word it differently). Exported for the tests. */
 export function errorPlace(text: string, message: string): { line: number; column: number } | null {
   const lineCol = /line (\d+) column (\d+)/i.exec(message);
@@ -34,50 +34,43 @@ export function checkJson(text: string): JsonCheck {
   }
 }
 
-function parse(text: string): unknown {
+function parse(text: string): Node {
   const check = checkJson(text);
   if (!check.ok) throw new Error(check.message);
-  return JSON.parse(text);
+  return readJson(text);
 }
+
+const trailing = (text: string) => (text.endsWith("\n") ? "\n" : "");
 
 /** Pretty-prints JSON; throws with a readable message when it is not valid. */
 export function formatJson(text: string, indent: number | string = 2): string {
-  const trailing = text.endsWith("\n") ? "\n" : "";
-  return JSON.stringify(parse(text), null, indent) + trailing;
+  return writeJson(parse(text), indent) + trailing(text);
 }
 
 export function minifyJson(text: string): string {
-  return JSON.stringify(parse(text));
+  return writeJson(parse(text));
 }
+
+const nameOf = (key: string) => JSON.parse(key) as string;
 
 /** Sorts every object's keys, recursively, and pretty-prints. */
 export function sortJsonKeys(text: string, indent: number | string = 2): string {
-  const sort = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(sort);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(
-        Object.keys(value as Record<string, unknown>)
-          .sort()
-          .map((key) => [key, sort((value as Record<string, unknown>)[key])]),
-      );
-    }
-    return value;
+  const sort = (node: Node): Node => {
+    if (typeof node === "string") return node;
+    if (Array.isArray(node)) return node.map(sort);
+    const named = node.entries.map(([key, value]) => ({ name: nameOf(key), key, value }));
+    named.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return { entries: named.map(({ key, value }) => [key, sort(value)]) };
   };
-  const trailing = text.endsWith("\n") ? "\n" : "";
-  return JSON.stringify(sort(parse(text)), null, indent) + trailing;
+  return writeJson(sort(parse(text)), indent) + trailing(text);
 }
 
-/** An array of flat objects as rows (header first), for turning JSON into a table. */
+/** An array of flat objects as rows (header first), for turning JSON into a table. A key written twice in one object has its last value. */
 export function jsonToRows(text: string): string[][] {
-  const value = parse(text);
-  const items = Array.isArray(value) ? value : [value];
-  const keys: string[] = [];
-  for (const item of items) {
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-      for (const key of Object.keys(item)) if (!keys.includes(key)) keys.push(key);
-    }
-  }
+  const node = parse(text);
+  const items = (Array.isArray(node) ? node : [node]).map((item) => new Map(typeof item === "string" || Array.isArray(item) ? [] : item.entries.map(([key, value]) => [nameOf(key), value])));
+  const keys = [...new Set(items.flatMap((item) => [...item.keys()]))];
   if (!keys.length) throw new Error("Expected an object or an array of objects");
-  const show = (cell: unknown) => (cell === null || cell === undefined ? "" : typeof cell === "object" ? JSON.stringify(cell) : String(cell));
-  return [keys, ...items.map((item) => keys.map((key) => show((item as Record<string, unknown>)?.[key])))];
+  const show = (cell: Node | undefined) => (cell === undefined || cell === "null" ? "" : typeof cell === "string" ? (cell.startsWith('"') ? nameOf(cell) : cell) : writeJson(cell));
+  return [keys, ...items.map((item) => keys.map((key) => show(item.get(key))))];
 }

@@ -36,7 +36,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
 
 /** What a block is called: its kind's name, or for a plugin's block the name its plugin gives it. */
 export function blockLabel(block: Block): string {
-  return block.kind === "plugin" ? typeLabel(block.type) : (BLOCK_LABEL[block.kind] ?? kindLabel(block.kind));
+  return block.kind === "plugin" ? typeLabel(block.type) : Object.hasOwn(BLOCK_LABEL, block.kind) ? BLOCK_LABEL[block.kind] : kindLabel(block.kind);
 }
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
