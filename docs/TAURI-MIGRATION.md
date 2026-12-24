@@ -406,8 +406,8 @@ How it is split:
   and `AFTER.renderPlantUml` sanitizes the SVG as the Bun side does.
 * **Programs**: the same command lines and messages. Each has a time limit
   (`native/src/limits.rs`; the PDF export's is 120 s) after which it and what
-  it started are stopped (`rpc/child.rs`). Bun's spawn errors
-  are reproduced (`Executable not found in $PATH: "x"`, `ENOENT: …
+  it started are stopped, and so are those still running when the app
+  quits (`rpc/child.rs`). Bun's spawn errors are reproduced (`Executable not found in $PATH: "x"`, `ENOENT: …
   posix_spawn '…'`, code 143 for a stopped program). Tools are found
   relative to the working folder as on the Bun side (`tools/pdf`,
   `tools/mpp`, `../Resources/app/tools`, `build/tools`); WP7 must put

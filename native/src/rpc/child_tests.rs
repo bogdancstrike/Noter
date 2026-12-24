@@ -63,3 +63,32 @@ fn the_app_is_not_in_the_programs_group() {
     // SAFETY: a plain call.
     assert_ne!(numbers[0], unsafe { libc::getpgrp() });
 }
+
+/// Quitting is for the whole process, so this test plays the app in another one: itself, started again.
+#[cfg(target_os = "linux")]
+#[test]
+fn quitting_ends_what_still_runs_and_starts_nothing_more() {
+    const PLAY: &str = "NOTER_TEST_QUITS";
+    if std::env::var_os(PLAY).is_some() {
+        let running = std::thread::spawn(|| sh("trap '' TERM; sleep 60 & echo $! $$ >&3; wait", Duration::from_secs(60)));
+        std::thread::sleep(SOON);
+        end_all();
+        assert_eq!(running.join().unwrap().code, 128 + libc::SIGKILL);
+        let mut late = Command::new("sh");
+        late.args(["-c", "exit 0"]);
+        assert!(run(late, None, SOON).is_err());
+        return;
+    }
+    let mut app = Command::new("sh");
+    let test = "rpc::child::tests::quitting_ends_what_still_runs_and_starts_nothing_more";
+    app.args(["-c", "exec 3>&1; exec \"$0\" --exact \"$1\" --nocapture"]).arg(std::env::current_exe().unwrap()).arg(test).env(PLAY, "1");
+    let started = Instant::now();
+    let out = app.output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{said}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(started.elapsed() < Duration::from_secs(30));
+    let numbers: Vec<i32> = said.lines().find_map(|line| line.split_whitespace().map(|word| word.parse().ok()).collect::<Option<Vec<i32>>>().filter(|found| found.len() == 2)).expect("both numbers");
+    for number in numbers {
+        assert!(wait_until(Instant::now() + Duration::from_secs(5), || !alive(number)), "{number} still runs");
+    }
+}

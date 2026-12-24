@@ -163,8 +163,9 @@ fn main() {
             if let tauri::RunEvent::Opened { urls } = &event {
                 platform::queue_files(urls.iter().filter_map(|url| url.to_file_path().ok()).map(|file| file.to_string_lossy().into_owned()));
             }
-            // The quit hook: the watchers stopped, their children ended.
+            // The quit hook: every program a request waits for ended, the watchers stopped.
             if let tauri::RunEvent::Exit = event {
+                noter_native::rpc::end_programs();
                 if let Some(state) = app.try_state::<AppState>() {
                     state.0.shell.quit();
                 }
