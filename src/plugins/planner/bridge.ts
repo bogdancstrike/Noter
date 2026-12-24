@@ -61,9 +61,9 @@ const perNote = new Map<string, PlannerUI>();
 const selectionListeners = new Set<(refs: readonly ItemRef[], from: string) => void>();
 
 /** Painted by the mode (planner.ts `paintPlanner`), set by index.ts. */
-let paintMode: () => void = () => {};
+let paintMode: (now?: boolean) => void = () => {};
 
-export function setModePainter(painter: () => void): void {
+export function setModePainter(painter: (now?: boolean) => void): void {
   paintMode = painter;
 }
 
@@ -141,6 +141,11 @@ export function paint(...panes: Pane[]): void {
     return;
   }
   api.document.repaint(...(panes.map((pane) => (pane === "planner" ? "modes" : pane)) as AppPart[]));
+}
+
+/** Draws the planner at once, for a change made by a drag still going on (the rest waits for the pointer: steadypaint.ts). */
+export function paintNow(): void {
+  if (api) paintMode(true);
 }
 
 /** One change to the note: one undo step, then the parts named drawn again. */

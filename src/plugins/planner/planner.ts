@@ -13,6 +13,8 @@ import {
 import { planSchedule } from "./plancache";
 import { iconSvg } from "../../shared/icons";
 import { dayRules } from "./datecal";
+import { clearProblem, planDateField, sayProblem } from "./datefield";
+import { dateProblem, FIRST_DATE, LAST_DATE, stoppedText } from "./limits";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "./planviews";
 import type { PlanView } from "./pictures";
 import { hoursLabel, overallocatedTasks, resourceUsage } from "./usage";
@@ -110,7 +112,6 @@ import {
   clear,
   closeDatePicker,
   closeMenu,
-  dateField,
   file,
   focusDatePicker,
   h,
@@ -129,6 +130,7 @@ import {
   type PlannerTab,
 } from "./bridge";
 import { startRowDrag } from "./plannerdrag";
+import { SteadyPaint } from "./steadypaint";
 import { columnMenu, confirmRemove, emptyMenu, linkMenu, menuForPick, taskMenu } from "./plannermenus";
 
 /**
@@ -153,7 +155,7 @@ let body: HTMLElement;
 const scroll = { top: 0, left: 0, keyed: "" };
 
 /** A cell being typed into: which task and which column. */
-let editing: { taskId: string; field: TaskField; seed?: string } | null = null;
+let editing: { taskId: string; field: TaskField; seed?: string; /** Not drawn yet. */ fresh: boolean } | null = null;
 
 /** Set by the shell: how File's export commands are reached from here. */
 let exportHandler: (format: ExportFormat, blockId: string) => void = () => {};
@@ -189,7 +191,10 @@ export function mountPlanner(root: HTMLElement, barHost: HTMLElement, bodyHost: 
   // screen reader is said here, beside the code that fills them.
   shell.setAttribute("aria-label", "Project planner");
   body.setAttribute("role", "tabpanel");
+  // Where the focus lands when nothing nearer to what had it is left.
+  body.tabIndex = -1;
   body.addEventListener("scroll", () => hideTip(), true);
+  steady = new SteadyPaint(shell, { draw: drawPlanner, lost: focusNear });
 }
 
 /* ------------------------------------------------------------------ *
@@ -416,51 +421,37 @@ function moreTool(id: string, hint: string, entries: () => MenuEntry[]): HTMLBut
 /** Whether the last paint showed the planner: the first paint after opening moves the focus in. */
 let wasOpen = false;
 
-/** Where the focus was before a repaint, in terms that survive the rebuild. */
-interface FocusMark {
-  id: string;
-  /** The roving row it was in, to land on another of its buttons if that one went. */
-  row: string;
-  /** A cell was being typed into: the focus goes back to the task sheet after. */
-  fromEdit: boolean;
+/** Opening the planner puts the focus on its sheet (on "Add the first task" in an empty plan), or on the view's tab. */
+function focusFirst(): void {
+  for (const id of ["pl-empty-task", "pl-grid", `pl-tab-${state.plan.tab}`]) if (focusOn(id)) return;
 }
 
-function focusBefore(): FocusMark {
-  const active = document.activeElement as HTMLElement | null;
-  return {
-    id: active?.id ?? "",
-    row: active?.closest<HTMLElement>("[data-roving]")?.id ?? "",
-    fromEdit: !!active?.classList.contains("pl-cell__edit"),
-  };
+/** Puts the focus on an element, or on the button of a toolbar that holds its Tab stop. */
+function focusOn(id: string): boolean {
+  const found = document.getElementById(id);
+  const el = found?.dataset.roving ? found.querySelector<HTMLElement>('[tabindex="0"]') : found;
+  if (!el || (el as HTMLButtonElement).disabled || (el.tabIndex < 0 && !el.hasAttribute("tabindex"))) return false;
+  el.focus({ preventScroll: true });
+  return document.activeElement === el;
 }
 
 /**
- * Puts the focus back where it was. Everything is rebuilt on a change,
- * so it is found again by id; a button that is now disabled (Delete,
- * once nothing is picked) hands it to its row; a finished cell edit
- * hands it to the sheet, so the arrows go on working. Opening the
- * planner puts it on the sheet (or the view's tab) to begin with.
+ * The control in use went with the redraw: a button now disabled hands
+ * the focus to its toolbar, a finished cell to the sheet (so the arrows
+ * go on working), a link taken off to the task form.
  */
-function focusAfter(mark: FocusMark, opening: boolean): void {
-  const tryFocus = (el: HTMLElement | null) => {
-    if (!el || (el as HTMLButtonElement).disabled) return false;
-    if (el !== document.activeElement) el.focus({ preventScroll: true });
-    return document.activeElement === el;
-  };
-  if (opening) {
-    // An empty plan: straight onto "Add the first task".
-    tryFocus(document.getElementById("pl-empty-task")) ||
-      tryFocus(document.getElementById("pl-grid")) ||
-      tryFocus(document.getElementById(`pl-tab-${state.plan.tab}`));
-    return;
-  }
-  if (mark.id && tryFocus(document.getElementById(mark.id))) return;
-  if (mark.row && tryFocus(document.getElementById(mark.row)?.querySelector<HTMLElement>('[tabindex="0"]') ?? null)) return;
-  if (mark.fromEdit) tryFocus(document.getElementById("pl-grid"));
+function focusNear(within: string[]): void {
+  if (state.plan.blockId !== null) [...within, "planner-body"].some(focusOn);
 }
 
-export function paintPlanner(): void {
-  if (!shell) return;
+let steady: SteadyPaint | null = null;
+
+/** Draws the planner again: once the pointer is up, unless `now` (steadypaint.ts). */
+export function paintPlanner(now = false): void {
+  if (shell) steady?.paint(now || !wasOpen || state.plan.blockId === null);
+}
+
+function drawPlanner(): void {
   const open = state.plan.blockId !== null;
   shell.hidden = !open;
   document.body.classList.toggle("planner-open", open);
@@ -469,19 +460,21 @@ export function paintPlanner(): void {
   if (!open || !project) {
     clear(bar);
     clear(body);
+    editing = null;
     wasOpen = false;
     return;
   }
 
-  // Keep the scroll and the focused field across the rebuild.
+  // Keep the scroll across the rebuild: the chart's, and the task form's while it is about the same task.
   const scroller = body.querySelector<HTMLElement>(".pl-cbody");
   if (scroller && scroll.keyed === state.plan.blockId) {
     scroll.top = scroller.scrollTop;
     scroll.left = scroller.scrollLeft;
   }
+  const form = body.querySelector<HTMLElement>(".pl-details");
+  const formAt = form && { about: form.dataset.about, top: form.scrollTop };
   const opening = scroll.keyed !== state.plan.blockId || !wasOpen;
   scroll.keyed = state.plan.blockId!;
-  const focus = focusBefore();
 
   // Drop picks of tasks that are gone (an undo can take them away).
   const ids = new Set(project.tasks.map((task) => task.id));
@@ -506,14 +499,20 @@ export function paintPlanner(): void {
     restored.scrollLeft = scroll.left;
     syncScroll(restored);
   }
-  focusAfter(focus, opening);
+  const formNow = body.querySelector<HTMLElement>(".pl-details");
+  if (formNow && formAt && formAt.about === formNow.dataset.about) formNow.scrollTop = formAt.top;
+
+  clearProblem();
+  if (opening) focusFirst();
   wasOpen = true;
-  const input = body.querySelector<HTMLInputElement>(".pl-cell__edit");
-  if (input) {
-    input.focus();
-    if (editing?.seed !== undefined) {
-      input.setSelectionRange(input.value.length, input.value.length);
-    } else input.select();
+  const box = body.querySelector<HTMLInputElement>(".pl-cell__edit");
+  // The cell is not on show (its row filtered or folded away, its column hidden): nothing is being typed into.
+  if (!box) editing = null;
+  else if (editing!.fresh) {
+    editing!.fresh = false;
+    box.focus();
+    if (editing!.seed !== undefined) box.setSelectionRange(box.value.length, box.value.length);
+    else box.select();
   }
 }
 
@@ -835,11 +834,25 @@ function ganttView(project: Project): HTMLElement {
     "div.pl",
     {},
     tools(project),
+    stoppedNote(project),
     timelineStrip(project, info),
     legend(project),
     // The rows and the task form under them; on a narrow planner the
     // form is a drawer over this area's right side (planner.css).
     h("div.pl-work", {}, stage, state.plan.details && selected ? details(project, info) : null),
+  );
+}
+
+/** The warning over a plan whose tasks would run past the dates a plan can hold: they are shown stopped there. */
+function stoppedNote(project: Project): HTMLElement | null {
+  const { stopped } = planSchedule(project);
+  if (!stopped.length) return null;
+  return h(
+    "p.pl-stopped",
+    { role: "status" },
+    h("span", { html: icon("lucide:triangle-alert", 13) }),
+    h("span", { text: stoppedText(stopped.length) }),
+    h("button.pl-linkish", { type: "button", id: "pl-stopped-go", text: "Show the first", onClick: () => revealTask(stopped[0]!) }),
   );
 }
 
@@ -892,6 +905,8 @@ function emptyState(): HTMLElement {
 
 /** A new task under the picked one (or at the end), with its name ready to type over. */
 function addAndName(milestone: boolean): void {
+  // The new row has to be on show to be named: no filter knows its name yet.
+  state.plan.filter = "";
   const id = addTask(milestone);
   if (id) startEdit(id, "name");
 }
@@ -1361,26 +1376,36 @@ function addRow(): HTMLElement {
 }
 
 export function startEdit(taskId: string, field: TaskField, seed?: string): void {
-  editing = { taskId, field, seed };
+  editing = { taskId, field, seed, fresh: true };
   state.plan.selection = [taskId];
   paint("planner");
 }
 
-const EDIT_ORDER: TaskField[] = ["name", "duration", "start", "finish", "predecessors", "resources", "percent"];
+/** The cells Tab walks: the columns on show that can be typed into. */
+const editOrder = () => shownColumns().map((column) => column.field).filter((field): field is TaskField => field !== "id" && field !== "mode" && field !== "wbs");
 
 function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInputElement {
   const seeded = editing?.seed;
   const column = COLUMNS.find((entry) => entry.field === field);
   const input = h("input.pl-cell__edit", {
+    id: `pl-edit-${task.id}-${field}`,
     "aria-label": `${column?.label || field} of ${task.name || "the task"}${field === "start" || field === "finish" ? " (Alt \u2193 opens the calendar)" : ""}`,
     value: seeded ?? editValue(project, task, field),
     placeholder: field === "start" || field === "finish" ? "2026-10-19" : field === "predecessors" ? "3, 5SS+2d" : "",
   }) as HTMLInputElement;
   let settled = false;
+  const isDate = field === "start" || field === "finish";
   const finish = (save: boolean, next?: TaskField | "down" | "up") => {
     if (settled) return;
     settled = true;
     const value = input.value;
+    const problem = save && next && isDate ? dateProblem(value) : null;
+    if (problem) {
+      // Said at the cell, which stays open to put it right.
+      settled = false;
+      sayProblem(input, problem);
+      return;
+    }
     editing = null;
     closeDatePicker();
     if (save && value !== editValue(project, task, field)) setField(task.id, field, value);
@@ -1408,20 +1433,24 @@ function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInp
       finish(false);
     } else if (event.key === "Tab") {
       event.preventDefault();
-      const at = EDIT_ORDER.indexOf(field) + (event.shiftKey ? -1 : 1);
-      finish(true, EDIT_ORDER[Math.max(0, Math.min(EDIT_ORDER.length - 1, at))]);
+      const order = editOrder();
+      const at = order.indexOf(field) + (event.shiftKey ? -1 : 1);
+      finish(true, order[Math.max(0, Math.min(order.length - 1, at))]);
     }
   });
   // A repaint takes the box away and fires blur on the way out; only a
   // person leaving the field should end the edit — and going into the
   // calendar beside it is not leaving.
-  input.addEventListener("blur", () =>
-    setTimeout(() => {
-      if (!input.isConnected || settled) return;
-      if ((document.activeElement as HTMLElement | null)?.closest(".dp")) return;
-      finish(true);
-    }),
-  );
+  const left = () => {
+    if (!input.isConnected || settled || document.activeElement === input) return;
+    if ((document.activeElement as HTMLElement | null)?.closest(".dp")) return;
+    finish(true);
+  };
+  input.addEventListener("blur", (event) => {
+    // Straight to the sheet or the chart: taken at once, before what the press there does.
+    if (input.isConnected && (event.relatedTarget as Element | null)?.id === "pl-grid") finish(true);
+    else setTimeout(left);
+  });
   input.addEventListener("click", (event) => event.stopPropagation());
 
   // Start and finish drop a calendar down, the way Project's date cells do.
@@ -1493,6 +1522,9 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
 
   chart.addEventListener("mousedown", (event) => {
     if (event.button !== 0) return;
+    // What is being typed in a cell or the form is taken before the chart acts:
+    // a press on a bar keeps the browser from moving the focus itself.
+    document.getElementById("pl-grid")?.focus({ preventScroll: true });
     const target = event.target as Element;
     const linkHit = target.closest("[data-link]");
     if (linkHit) {
@@ -1943,14 +1975,14 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
   });
   const ownCalendar = calendarOf(project, task);
   const withTime = project.scheduler !== "days";
-  const start = dateField("pl-d-start", whenValue(project, task, false), (value) => setField(task.id, "start", value), {
+  const start = planDateField("pl-d-start", whenValue(project, task, false), (value) => setField(task.id, "start", value), {
     disabled: fixedDates,
     placeholder: withTime ? "2026-10-19 or 2026-10-19 13:00" : "2026-10-19",
     withTime,
     calendar: dayRules(ownCalendar),
     today: project.statusDate,
   });
-  const finish = dateField("pl-d-finish", whenValue(project, task, true), (value) => setField(task.id, "finish", value), {
+  const finish = planDateField("pl-d-finish", whenValue(project, task, true), (value) => setField(task.id, "finish", value), {
     disabled: fixedDates,
     placeholder: withTime ? "2026-10-23 or 2026-10-23 12:00" : "2026-10-23",
     withTime,
@@ -2096,7 +2128,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
   const constraintDate =
     task.constraint.type === "asap" || task.constraint.type === "alap"
       ? null
-      : dateField(
+      : planDateField(
           "pl-d-cdate",
           task.constraint.date ?? "",
           (value) =>
@@ -2113,7 +2145,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
       if (value && !date) return "Pick a date for the deadline, or clear it.";
       t.deadline = date;
     });
-  const deadline = dateField("pl-d-deadline", task.deadline ?? "", setDeadline, {
+  const deadline = planDateField("pl-d-deadline", task.deadline ?? "", setDeadline, {
     calendar: dayRules(ownCalendar),
     today: project.statusDate,
     placeholder: "None",
@@ -2181,7 +2213,7 @@ function details(project: Project, info: TaskInfo[]): HTMLElement | null {
 
   return h(
     "section.pl-details",
-    { "aria-labelledby": "pl-details-name" },
+    { id: "pl-details", tabindex: "-1", "aria-labelledby": "pl-details-name", dataset: { about: task.id } },
     h(
       "header.pl-details__head",
       {},
@@ -2537,7 +2569,7 @@ function projectView(project: Project): HTMLElement {
       if (c.holidays.includes(date)) return "That day is already off.";
       c.holidays = [...c.holidays, date].sort();
     });
-  const holidayInput = dateField("pl-holiday", "", addHoliday, { calendar: dayRules(shown), placeholder: "Pick a day to take off" });
+  const holidayInput = planDateField("pl-holiday", "", addHoliday, { calendar: dayRules(shown), placeholder: "Pick a day to take off" });
   const holidays = h(
     "div.pl-chips",
     {},
@@ -2623,12 +2655,12 @@ function projectView(project: Project): HTMLElement {
         h(
           "div.pair",
           {},
-          field("Start date", dateField("pl-p-start", project.start, (value) => patchProject((p) => {
+          field("Start date", planDateField("pl-p-start", project.start, (value) => patchProject((p) => {
             const date = parseDate(value);
             if (!date) return "Pick a start date.";
             p.start = date;
           }), { calendar: dayRules(project.calendar) })),
-          field("Status date (blank: today)", dateField("pl-p-status", project.statusDate ?? "", (value) => patchProject((p) => void (p.statusDate = value ? parseDate(value) : null)), {
+          field("Status date (blank: today)", planDateField("pl-p-status", project.statusDate ?? "", (value) => patchProject((p) => void (p.statusDate = value ? parseDate(value) : null)), {
             calendar: dayRules(project.calendar),
             placeholder: "Today",
             onClear: () => patchProject((p) => void (p.statusDate = null)),
@@ -2936,7 +2968,7 @@ export function recurrenceDialog(project: Project, summary: ProjectTask | null):
       }),
     );
     const monthDay = h("input", { type: "number", min: "1", max: "31", value: String(rule.monthDay), id: "pl-r-monthday" }) as HTMLInputElement;
-    const from = h("input", { type: "date", value: rule.from, id: "pl-r-from" }) as HTMLInputElement;
+    const from = h("input", { type: "date", min: FIRST_DATE, max: LAST_DATE, value: rule.from, id: "pl-r-from" }) as HTMLInputElement;
     const endKind = select(
       [
         { value: "count", label: "After a number of times" },
@@ -2955,31 +2987,38 @@ export function recurrenceDialog(project: Project, summary: ProjectTask | null):
       },
     );
     const count = h("input", { type: "number", min: "1", max: String(RECURRENCE_LIMIT), value: String(rule.count ?? 10), id: "pl-r-count" }) as HTMLInputElement;
-    const until = h("input", { type: "date", value: rule.until ?? "", id: "pl-r-until" }) as HTMLInputElement;
-    const preview = h("p.pl-muted", {});
+    const until = h("input", { type: "date", min: FIRST_DATE, max: LAST_DATE, value: rule.until ?? "", id: "pl-r-until" }) as HTMLInputElement;
+    const preview = h("p.pl-muted", { "aria-live": "polite" });
     const weekly = labelled("On", days);
     const monthly = labelled("Day of the month", monthDay);
     const countField = labelled("Times", count);
     const untilField = labelled("Until", until);
 
-    const read = (): boolean => {
+    /** Reads the form into the rule; what is wrong with it, or null. */
+    const read = (): string | null => {
       const days = parseDuration(duration.value, hpd);
-      if (days === null) return false;
+      if (days === null) return `"${duration.value}" is not a duration.`;
+      for (const input of rule.until === null ? [from] : [from, until]) {
+        const problem = dateProblem(input.value);
+        input.setAttribute("aria-invalid", String(!!problem));
+        if (problem) return problem;
+      }
       rule.duration = days;
       rule.interval = Math.max(1, Math.min(52, Math.round(Number(interval.value) || 1)));
       rule.monthDay = Math.max(1, Math.min(31, Math.round(Number(monthDay.value) || 1)));
       rule.from = isIsoDate(from.value) ? from.value : rule.from;
       if (rule.until !== null) rule.until = isIsoDate(until.value) ? until.value : rule.from;
       else rule.count = Math.max(1, Math.min(RECURRENCE_LIMIT, Math.round(Number(count.value) || 1)));
-      return true;
+      return null;
     };
     const refresh = () => {
       weekly.hidden = rule.every !== "week";
       monthly.hidden = rule.every !== "month";
       countField.hidden = rule.until !== null;
       untilField.hidden = rule.until === null;
-      if (!read()) {
-        preview.textContent = `"${duration.value}" is not a duration.`;
+      const problem = read();
+      if (problem) {
+        preview.textContent = problem;
         return;
       }
       const dates = occurrences(rule, project.calendar);
@@ -3010,7 +3049,8 @@ export function recurrenceDialog(project: Project, summary: ProjectTask | null):
         h("button.btn.btn--primary", {
           text: summary ? "Update" : "Insert",
           onClick: () => {
-            if (!read()) return toast(`"${duration.value}" is not a duration.`, "error");
+            const problem = read();
+            if (problem) return toast(problem, "error");
             if (!occurrences(rule, project.calendar).length) return toast("That never falls on a working day.", "error");
             close();
             if (summary) setRecurrence(summary.id, name.value, rule);

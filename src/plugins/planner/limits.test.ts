@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type { Project, ProjectTask } from "../../shared/types";
 import { clampDay, dateNotice, dateProblem, FileDates, FIRST_DATE, LAST_DATE, LAST_DAY, stoppedText } from "./limits";
 import { addLink, assignUids, Clock, dayNumber, defaultCalendar, emptyProject, isoDate, makeTask, MAX_DURATION, schedule, scheduleByDays, workCalendar } from "./project";
+import { planHtml } from "./formats";
 import { nextWorkday, prevWorkday, workdaysBetween, addWorkdays } from "./workdays";
 
 const MON = "2026-10-05";
@@ -188,4 +189,9 @@ test("a milestone that follows a milestone is on its day, not the day before", (
     expect(on).toMatchObject({ Kickoff: MON, Signed: MON, Done: done, Told: done, Go: "2026-10-19", After: "2026-10-20", Later: "2026-10-19" });
     expect(isoDate(result.start)).toBe(MON);
   }
+});
+
+test("what is printed of such a plan says so", () => {
+  const project = chain(4, MAX_DURATION);
+  expect(planHtml({ kind: "project", id: 'b"1', caption: "", project }, "landscape")).toMatch(/<figure[^>]* id="b&quot;1">.*tasks run past the dates a plan can hold/);
 });

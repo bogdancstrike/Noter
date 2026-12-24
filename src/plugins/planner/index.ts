@@ -89,7 +89,11 @@ function register(api: PluginAPI): void {
   });
 
   // The planner over the whole window, one per note.
-  setModePainter(() => paintPlanner());
+  setModePainter((now) => paintPlanner(now));
+  // A save paints the bars of the window, not the modes: the unsaved dot and Discard are the planner's own.
+  api.events.on("save", () => {
+    if (plannerShowing()) paintPlanner();
+  });
   api.registerMode({
     id: "planner",
     title: "Project planner",

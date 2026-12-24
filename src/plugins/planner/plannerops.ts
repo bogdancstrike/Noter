@@ -33,11 +33,12 @@ import {
   regenerateRecurring,
   clampPriority,
 } from "./project";
+import { dateProblem } from "./limits";
 import { copyTasks, insertCopies, placeTask, refreshCopies, rootIndexes, sameOutline, sortSiblings, type TaskPlacement } from "./projecttree";
 import type { GanttScale, LinkType, Project, ProjectResource, ProjectTask, Recurrence } from "../../shared/types";
 import { findBlock } from "../../shared/document";
 import type { ItemRef } from "../../shared/itemref";
-import { activeProject, clearSelection, edit, itemRefOf, onSelection, paint, selectShared, selectionSource, sharedSelection, state, tabs, toast } from "./bridge";
+import { activeProject, clearSelection, edit, itemRefOf, onSelection, paint, paintNow, selectShared, selectionSource, sharedSelection, state, tabs, toast } from "./bridge";
 
 /**
  * Everything the planner does to a plan.
@@ -259,7 +260,7 @@ export function peekOpen(id: string): void {
   const project = plan();
   if (!project || !project.view.collapsed.includes(id)) return;
   project.view.collapsed = project.view.collapsed.filter((entry) => entry !== id);
-  paint("planner");
+  paintNow();
 }
 
 /** A new task as the last subtask of `parentId`, picked in its place. */
@@ -605,6 +606,8 @@ export function setField(taskId: string, field: TaskField, text: string): boolea
         const when = parseDateTime(text);
         if (!when) return `"${text}" is not a date. Try 2026-10-19, 19.10.2026 or 2026-10-19 13:00.`;
         if (summary && task.mode !== "manual") return "Move a summary by moving its tasks.";
+        const problem = dateProblem(when.date);
+        if (problem) return problem;
         moveTaskStart(project, task.id, when.date, project.scheduler === "days" ? null : when.minutes);
         return undefined;
       }
@@ -612,6 +615,8 @@ export function setField(taskId: string, field: TaskField, text: string): boolea
         const when = parseDateTime(text);
         if (!when) return `"${text}" is not a date. Try 2026-10-23, 23.10.2026 or 2026-10-23 12:00.`;
         if (summary && task.mode !== "manual") return "A summary finishes when its last task does.";
+        const problem = dateProblem(when.date);
+        if (problem) return problem;
         if (when.date < task.start) return "A task cannot finish before it starts.";
         setFinish(project, task.id, when.date, project.scheduler === "days" ? null : when.minutes);
         return undefined;
@@ -710,9 +715,7 @@ export function setSplit(taskId: string, index: number, patch: { at?: number; ga
 }
 
 export function dragStart(taskId: string, iso: string): void {
-  change((project) => {
-    moveTaskStart(project, taskId, iso);
-  });
+  change((project) => dateProblem(iso) ?? moveTaskStart(project, taskId, iso));
 }
 
 /**
@@ -725,6 +728,8 @@ export function dragBegin(taskId: string, iso: string): void {
     const task = project.tasks.find((entry) => entry.id === taskId);
     if (!task) return "That task is gone.";
     if (iso > task.finish) return "A task cannot start after it finishes.";
+    const problem = dateProblem(iso);
+    if (problem) return problem;
     const { finish } = task;
     // The finish is kept to the minute.
     const finishMinutes = offsetToMinutes(task.finishOffset, calendarOf(project, task).hoursPerDay, true);
@@ -739,9 +744,7 @@ export function dragBegin(taskId: string, iso: string): void {
 }
 
 export function dragFinish(taskId: string, iso: string): void {
-  change((project) => {
-    setFinish(project, taskId, iso);
-  });
+  change((project) => dateProblem(iso) ?? setFinish(project, taskId, iso));
 }
 
 export function dragProgress(taskId: string, percent: number): void {

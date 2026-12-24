@@ -22,10 +22,10 @@ import type { Block, ProjectBlock } from "../../shared/types";
 import { ganttPages, projectRasterId, renderGantt } from "./gantt";
 import { looksLikeMspdi, projectFromMspdi, toMspdi } from "./mspdi";
 import { normalizeProjectBlock } from "./normalize";
-import { dateNotice } from "./limits";
+import { dateNotice, stoppedText } from "./limits";
 import { pickProject, plansOf, projectDoc } from "./planblock";
 import { projectXlsxEntries } from "./planxlsx";
-import { formatDate, formatPredecessors, formatResources, outline, projectFromCsv, projectFromRows, projectStats, projectToCsv, renameProject } from "./project";
+import { formatDate, formatPredecessors, formatResources, outline, projectFromCsv, projectFromRows, projectStats, projectToCsv, renameProject, schedule } from "./project";
 
 /** Rows per printed run, which the sheet's shape decides. */
 const PLAN_ROWS: Record<"portrait" | "landscape", number> = { landscape: 26, portrait: 40 };
@@ -37,6 +37,7 @@ const PLAN_ROWS: Record<"portrait" | "landscape", number> = { landscape: 26, por
  */
 export function planHtml(block: ProjectBlock, orientation: "portrait" | "landscape"): string {
   const project = block.project;
+  const { stopped } = schedule(project, false);
   const stats = projectStats(project);
   const runs = ganttPages(project, PLAN_ROWS[orientation], { first: PLAN_ROWS[orientation] - 7 });
   const charts = runs
@@ -46,6 +47,7 @@ export function planHtml(block: ProjectBlock, orientation: "portrait" | "landsca
     `<p class="noter-plan__facts">${escapeHtml(project.name)} · ${stats.tasks} tasks · ` +
     `${escapeHtml(stats.start)} → ${escapeHtml(stats.finish)} · ${stats.workdays} working days` +
     (stats.percent ? ` · ${stats.percent}% complete` : "") +
+    (stopped.length ? ` · ${escapeHtml(stoppedText(stopped.length))}` : "") +
     `</p>`;
   return (
     `<figure class="noter-figure noter-plan" id="${escapeHtml(block.id)}">` +

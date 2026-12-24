@@ -1,0 +1,209 @@
+/**
+ * The planner under someone's hands: clicks and typing survive the redraw
+ * a change brings, rows never go deaf, dates no plan can hold are refused
+ * where they are typed, and a save shows.
+ */
+import { beforeEach, describe, expect, test } from "bun:test";
+import { $, $$, click, settle } from "../../../../test/app";
+import { cell, clearToasts, id, lastToast, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
+import { activeNote, canUndo, paint, state as app, undo } from "../../../mainview/state";
+import { emitAppEvent } from "../../../mainview/appevents";
+import { state as ui } from "../bridge";
+import { LAST_DATE } from "../limits";
+import { startEdit, toggleColumn, showAllColumns } from "../planner";
+import { change } from "../plannerops";
+
+const pointer = (type: string, on: EventTarget) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, buttons: type === "pointerdown" ? 1 : 0 }));
+const mouse = (type: string, on: EventTarget) => on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 300, clientY: 40 }));
+const box = () => document.querySelector<HTMLInputElement>(".pl-cell__edit");
+const input = (selector: string) => $(selector) as HTMLInputElement;
+
+/** A press and release as a window makes them: the focus moves in between, unless the press was refused it. */
+function press(el: HTMLElement | SVGElement, focus: HTMLElement | null = el as HTMLElement): void {
+  pointer("pointerdown", el);
+  if (mouse("mousedown", el)) focus?.focus();
+  pointer("pointerup", el);
+  mouse("mouseup", el);
+  mouse("click", el);
+}
+
+beforeEach(async () => {
+  await openPlan(true);
+  showAllColumns();
+  ui.plan.details = true;
+  pickRows("Design");
+  clearToasts();
+});
+
+describe("the task form", () => {
+  test("a name typed, then a button clicked: the name is taken and the click counts, one undo step each", async () => {
+    const name = input("#pl-d-name");
+    name.focus();
+    name.value = "Drawings";
+    press($("#pl-critical"));
+    await settle(2);
+    expect(names()).toContain("Drawings");
+    expect(project().view.critical).toBe(true);
+    expect(document.activeElement?.id).toBe("pl-critical");
+    undo();
+    expect(names()).toContain("Drawings");
+    undo();
+    expect(names()).toContain("Design");
+  });
+
+  test("a control with no id of its own keeps the focus; one that went hands it to the form, not to the page", async () => {
+    pickRows("Review");
+    const lag = $(".pl-linkrow .pl-lag") as HTMLInputElement;
+    lag.focus();
+    lag.value = "2d";
+    lag.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(task("Review").links[0]!.lag).toBe(2);
+    expect(document.activeElement === $(".pl-linkrow .pl-lag")).toBe(true);
+    press($(".pl-linkrow .pl-remove"));
+    await settle(2);
+    expect(task("Review").links).toEqual([]);
+    expect(!!document.activeElement?.closest("#pl-details")).toBe(true);
+    // What is typed next names no task.
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+    expect(box() === null).toBe(true);
+  });
+
+  test("text typed in the form is taken by a press on a bar of the chart", async () => {
+    input("#pl-d-notes").focus();
+    input("#pl-d-notes").value = "Ask Dan";
+    press($(`.ng-hit[data-task="${id("Review")}"]`) as unknown as SVGElement, $("#pl-grid"));
+    await settle(2);
+    expect(task("Design").notes).toBe("Ask Dan");
+    expect(ui.plan.selection).toEqual([id("Review")]);
+    expect(input("#pl-d-notes").value).toBe("");
+  });
+
+  test("a redraw from elsewhere leaves the half-typed name where it is", () => {
+    input("#pl-d-name").focus();
+    input("#pl-d-name").value = "Desi";
+    paint("modes");
+    expect(input("#pl-d-name").value).toBe("Desi");
+    expect(document.activeElement === input("#pl-d-name")).toBe(true);
+    expect(names()).toContain("Design");
+  });
+});
+
+describe("a cell being typed into", () => {
+  test("a press on the chart takes the text, on a bar or beside it", async () => {
+    for (const [name, target] of [["Drawings", () => $(`.ng-hit[data-task="${id("Review")}"]`)], ["Plans", () => $(".pl-chart svg")]] as const) {
+      const old = ui.plan.selection[0]!;
+      startEdit(old, "name");
+      box()!.value = name;
+      press(target(), $("#pl-grid"));
+      await settle(2);
+      expect(project().tasks.find((entry) => entry.id === old)!.name).toBe(name);
+      expect(box() === null).toBe(true);
+    }
+  });
+
+  test("a redraw from elsewhere keeps the box and its text, and Enter still takes it", () => {
+    startEdit(id("Design"), "duration");
+    box()!.value = "12";
+    paint("modes");
+    expect(box()!.value).toBe("12");
+    box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(task("Design").duration).toBe(12);
+    expect(document.activeElement?.id).toBe("pl-grid");
+  });
+
+  test("a cell that is not on show is not typed into: the rows go on answering", async () => {
+    startEdit(id("Design"), "name");
+    ui.plan.filter = "Review";
+    paint("modes");
+    expect(box() === null).toBe(true);
+    pointer("pointerdown", row("Review"));
+    pointer("pointerup", window);
+    expect(ui.plan.selection).toEqual([id("Review")]);
+  });
+
+  test("Add task with a filter on shows the new row, ready to be named", () => {
+    ui.plan.filter = "Review";
+    paint("modes");
+    click($("#pl-add"));
+    expect(box()?.value).toBe("New task");
+    expect(ui.plan.filter).toBe("");
+  });
+
+  test("Tab goes to the next cell on show", () => {
+    toggleColumn("duration");
+    startEdit(id("Design"), "name");
+    box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(box()!.closest<HTMLElement>("[data-field]")!.dataset.field).toBe("start");
+    box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }));
+    expect(box()!.closest<HTMLElement>("[data-field]")!.dataset.field).toBe("name");
+  });
+});
+
+describe("dates a plan cannot hold", () => {
+  const problem = () => document.getElementById("pl-problem")?.textContent ?? "";
+
+  test("a form's date is refused beside the field, with the text left to correct", () => {
+    const before = JSON.stringify(project());
+    for (const field of ["pl-d-start", "pl-d-finish", "pl-d-deadline"]) {
+      const el = input(`#${field}`);
+      el.focus();
+      el.value = "2101-01-01";
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(problem()).toContain("1900-01-01 to 2100-12-31");
+      expect([el.value, el.getAttribute("aria-invalid"), el.isConnected]).toEqual(["2101-01-01", "true", true]);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(problem()).toBe("");
+    }
+    expect(JSON.stringify(project())).toBe(before);
+    const deadline = input("#pl-d-deadline");
+    deadline.value = LAST_DATE;
+    deadline.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(task("Design").deadline).toBe(LAST_DATE);
+  });
+
+  test("a cell's date keeps the cell open until it is right", () => {
+    startEdit(id("Design"), "start");
+    box()!.value = "9999-12-31";
+    box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(problem()).toContain("9999-12-31 is outside");
+    expect(box()!.value).toBe("9999-12-31");
+    box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect([box(), problem()]).toEqual([null, ""]);
+    expect(canUndo()).toBe(false);
+  });
+
+  test("the plan's own dates and days off are refused the same way", () => {
+    ui.plan.tab = "project";
+    paint("modes");
+    for (const field of ["pl-p-start", "pl-p-status", "pl-holiday"]) {
+      input(`#${field}`).value = "1899-12-31";
+      input(`#${field}`).dispatchEvent(new Event("change", { bubbles: true }));
+      expect(problem()).toContain("1899-12-31 is outside");
+    }
+    ui.plan.tab = "gantt";
+  });
+
+  test("a plan whose tasks run past 2100 says so, and leads to the first", () => {
+    expect($$(".pl-stopped")).toHaveLength(0);
+    change((p) => {
+      for (const entry of p.tasks) if (entry.duration > 1) entry.duration = 10_000;
+    });
+    expect($(".pl-stopped").textContent).toContain("past the dates a plan can hold");
+    expect(task("Done").finish).toBe(LAST_DATE);
+    ui.plan.selection = [];
+    click($("#pl-stopped-go"));
+    expect(ui.plan.selection).toHaveLength(1);
+    expect(lastToast()).toBe("");
+  });
+});
+
+test("a save takes the unsaved dot away and closes Discard", async () => {
+  change((p) => void (p.name = "Renamed"));
+  expect($$(".pl-dirty")).toHaveLength(1);
+  activeNote().dirty = false;
+  paint("chrome", "sidebar");
+  emitAppEvent("save", { noteId: activeNote().id, path: "/n/a.noter" });
+  expect(app.dirty).toBe(false);
+  expect($$(".pl-dirty")).toHaveLength(0);
+  expect(($("#pl-discard") as HTMLButtonElement).disabled).toBe(true);
+});

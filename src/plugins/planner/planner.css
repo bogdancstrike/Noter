@@ -449,6 +449,49 @@
   background: var(--pl-dirty);
 }
 
+/* Why a date typed in a field was refused: beside it, over everything. */
+.pl-problem {
+  position: fixed;
+  z-index: 1000;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: var(--pl-shadow-sm);
+}
+
+#planner input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Tasks stopped at the last date a plan can hold. */
+.pl-stopped {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-2);
+  margin: 0;
+  padding: 6px var(--pl-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--pl-over-bg);
+  color: var(--pl-over-text);
+  font-size: 12px;
+}
+
+.pl-stopped .pl-linkish {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* They take the focus only when what had it is gone: nothing to ring. */
+#planner #planner-body:focus-visible,
+#planner .pl-details:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* ------------------------------------------------------------------
    A view: its toolbar, then its content.
    ------------------------------------------------------------------ */
