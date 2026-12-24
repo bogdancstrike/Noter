@@ -277,6 +277,9 @@ pointer), so they are checked in the real app.
 | At rest | `framesAfter` in `test/helpers/work.ts` | "At rest:" | No animation frame while nothing happens; no diagram drawn twice |
 | Keys, caret, selection | `src/mainview/app/` | "Audit:" (139 scenarios) | Undo after each kind of edit |
 | Files on disk | `state.files.test.ts`, `cargo test` | Row 161 "files and folders" | Nothing written over, nothing lost |
+| Saves, drafts, renames and closing at the same time | `saving.test.ts` (each race with its request held open: `hold` in `test/helpers/hold.ts`), `inturn.test.ts`, `shell.taken.test.ts` | "Saving:", Row 23, Row 24 | No word lost, no file replaced unasked, and the window can always be closed |
+| Keys under what covers the page | `shell.reach.test.ts` | "Saving: Ctrl Z, Delete…" | The note is as it was |
+| What a key costs | `shell.typing.test.ts` | "Saving: typing in a 10 MB note" | No words counted before a pause |
 | Looks | `themecontrast.test.ts`, `darksvg.test.ts` | "UI tour" pictures, light and dark | Text at 4.5:1 on every page colour |
 
 A bug in one of these gets a test that fails first, at the lowest level that

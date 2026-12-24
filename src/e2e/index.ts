@@ -30,6 +30,7 @@ import "./scenarios/rows-shell";
 import "./scenarios/audit-2026-12-16";
 import "./scenarios/settings";
 import "./scenarios/rows-writing";
+import "./scenarios/saving";
 import "./scenarios/audit-editor";
 import "./scenarios/screenshots";
 import "./scenarios/graph-perf";

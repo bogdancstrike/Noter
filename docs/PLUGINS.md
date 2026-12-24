@@ -142,11 +142,11 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.workspace.replaceAcross({ query, replacement, regex?, caseSensitive?, wholeWord? }, scope?)` | Replace across notes with Find in Notes' preview: every change can be checked before it is applied, and undone after. `scope` is `"everywhere"` (default), `"open"`, `"note"` or `"page"`. |
 | `api.registerFileType(spec)` | A file format of its own: the extensions it opens, how, and how a note is written back to it. See [File types](#file-types). Returns a disposer, which takes the format away (opening such a file then says which plugin to turn on). |
 | `api.files.export(type, { scope?, pageId?, withChildren?, preset?, directory?, filename? })` | Writes the note, a page (with its subpages) or the picked blocks to a file through a registered type's `write`, asking for the name and folder unless given. Resolves to whether a file was written. |
-| `api.files.saveText(text, { extension, filename, title?, directory? })` | Asks where, then writes text to a file (a CSV, an SVG…). |
+| `api.files.saveText(text, { extension, filename, title?, directory? })` | Asks where, then writes text to a file (a CSV, an SVG…). A name that is taken is asked about, never replaced by itself. |
 | `api.files.saveNoteAs(type)` / `api.files.open()` | Save the note as a registered type (it is then saved back there), or the Open dialog. |
 | `api.files.types()` / `pickFolder()` / `presets()` | The registered types, a folder picker, the export presets (Settings › Export). |
 | `api.files.exportFormat(id, { target?, title?, filename? })` | Exports through a format of `registerExportFormat` (asking for the name). |
-| `api.files.saveImage(data, { format, title, filename })` | Asks where, then writes a picture: SVG text, a PNG data URI, or a function that draws it once the name is chosen. |
+| `api.files.saveImage(data, { format, title, filename })` | Asks where, then writes a picture: SVG text, a PNG data URI, or a function that draws it once the name is chosen. A taken name is asked about too. |
 | `api.registerMode(spec)` | An editor over the whole window: see [Modes](#modes). |
 | `api.registerShortcuts({ group, surface?, rows })` | A group of the keyboard-shortcut sheet (F1). With `surface`, the group belongs to the plugin's own sheet: `api.ui.showShortcuts(surface)` shows only those groups and a way to all. |
 | `api.registerItemReveal(kind, (blockId, item) => boolean)` | What "Reveal" does for an ItemRef inside a block of that kind (the planner opens on the task). |
