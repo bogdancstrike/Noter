@@ -25,6 +25,7 @@ beforeAll(async () => {
 });
 
 const plus = () => $('#sidebar .vault__tools [aria-label="Add"]');
+const shows = (title: string) => $$("#sidebar .tree__title").some((el) => el.textContent === title);
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 test("an unchanged title left by blur keeps the explorer's buttons; a changed one repaints it with the new name", async () => {
@@ -44,15 +45,14 @@ test("an unchanged title left by blur keeps the explorer's buttons; a changed on
   expect($$("#sidebar .tree__title").some((el) => el.textContent?.trim() === "Renamed here")).toBe(true);
 });
 
-test("a repaint keeps the head's buttons while they look the same, and draws them anew when they change", async () => {
+test("a repaint keeps the head's buttons and the rows while they look the same, and draws them anew when they change", async () => {
   await page(paragraph("x"));
   await settle();
   const button = plus();
   const row = $("#sidebar .tree__row[data-page]");
   paint("sidebar");
   expect(button.isConnected).toBe(true);
-  // The rest of the explorer is redrawn.
-  expect(row.isConnected).toBe(false);
+  expect(row.isConnected).toBe(true);
   // Select mode presses the Select button: a new head.
   setSelectMode(true, "pages");
   await settle();
@@ -113,21 +113,21 @@ test("sameHead: the same markup is the same head; a pressed state differs; an op
 test("a button held down holds back the outline's catch-up after typing; the release lets it through", async () => {
   await page(paragraph("x"));
   await settle();
-  const row = $("#sidebar .tree__row[data-page]");
   document.dispatchEvent(new Event("pointerdown"));
+  currentPage().title = "Typed under a press";
   typed();
   await sleep(600);
-  expect(row.isConnected).toBe(true);
+  expect(shows("Typed under a press")).toBe(false);
   document.dispatchEvent(new Event("pointerup"));
-  await until(() => !row.isConnected, 1000, "the explorer redrawn after the release");
+  await until(() => shows("Typed under a press"), 1000, "the explorer redrawn after the release");
 });
 
 test("without a press the catch-up comes after a short pause", async () => {
   await page(paragraph("x"));
   await settle();
-  const row = $("#sidebar .tree__row[data-page]");
+  currentPage().title = "Typed and paused";
   typed();
   await sleep(100);
-  expect(row.isConnected).toBe(true);
-  await until(() => !row.isConnected, 1000, "the explorer redrawn");
+  expect(shows("Typed and paused")).toBe(false);
+  await until(() => shows("Typed and paused"), 1000, "the explorer redrawn");
 });

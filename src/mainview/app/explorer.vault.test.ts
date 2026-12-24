@@ -80,13 +80,12 @@ describe("the tree", () => {
     expect(localStorage.getItem("noter.explorer.openNotesFolded")).toBe("0");
   });
 
-  test("a repaint keeps where Open notes was scrolled (each draws a new group)", async () => {
+  test("a repaint keeps where Open notes was scrolled", async () => {
     const group = () => $(".explorer__open", explorer());
     const first = group();
     first.scrollTop = 37;
     paint("sidebar");
     await settle();
-    expect(group()).not.toBe(first);
     expect(group().scrollTop).toBe(37);
   });
 

@@ -154,8 +154,9 @@ function redrawTreeMarks(ids: string[]): void {
 /** Draws the marker for dropping the pages `ids` on `row` with `placement`; `why` says it can't go there. */
 function showTreeMarker(row: ExplorerRow, placement: PagePlacement, ids: string[], why = ""): void {
   const ok = !why;
-  const tree = row.el.closest<HTMLElement>(".tree");
-  if (!tree) return;
+  const at = row.el;
+  const tree = at?.closest<HTMLElement>(".tree");
+  if (!at || !tree) return;
   const el = treeMarker(tree);
   const pageId = row.pageId!;
   const into = placement === "inside" || placement === "first";
@@ -166,25 +167,26 @@ function showTreeMarker(row: ExplorerRow, placement: PagePlacement, ids: string[
   const list = explorerRows();
   const under = placement === "before" ? [] : list.under(row);
   const last = (placement === "first" ? under.filter((entry) => entry.kind === "heading" && entry.pageId === pageId) : under).at(-1) ?? row;
-  // The tree's own child: a heading's row is in the page's outline.
-  const bottomRow = last.kind === "heading" ? last.el.closest<HTMLElement>(".outline")! : last.el;
+  // The tree's own child: a heading's row is in the page's outline. A row out of sight (rowwindow.ts) is below all that is seen.
+  const bottomRow = last.kind === "heading" ? tree.querySelector<HTMLElement>(":scope > .outline") : last.el;
+  const bottom = bottomRow ? bottomRow.offsetTop + bottomRow.offsetHeight : tree.offsetHeight;
   el.className = `tree-drop tree-drop--${placement === "inside" ? "box" : "line"}${ok ? "" : " tree-drop--no"}`;
   // The outline is as deep as the page it goes round, a line as deep as what lands there.
   el.style.setProperty("--level", String(placement === "inside" ? row.depth : level));
   if (placement === "inside") {
-    el.style.top = `${row.el.offsetTop}px`;
-    el.style.height = `${row.el.offsetHeight}px`;
+    el.style.top = `${at.offsetTop}px`;
+    el.style.height = `${at.offsetHeight}px`;
   } else {
-    const y = placement === "before" ? row.el.offsetTop : bottomRow.offsetTop + bottomRow.offsetHeight;
+    const y = placement === "before" ? at.offsetTop : bottom;
     el.style.top = `${y - 1}px`;
     el.style.height = "2px";
   }
   if (ok) {
     const after = list.after(last);
-    showGhosts(tree, pageGhosts(ids, placement === "before" ? row.el : after?.kind === "page" ? after.el : null, level));
+    showGhosts(tree, pageGhosts(ids, placement === "before" ? at : after?.kind === "page" ? after.el : null, level));
     // The directory it will be in, lit: the depth alone is hard to read.
     const dir = placement === "first" ? row : row.parent;
-    if (placement !== "inside" && dir?.kind === "page") dir.el.classList.add("drop-parent");
+    if (placement !== "inside" && dir?.kind === "page") dir.el?.classList.add("drop-parent");
   } else hideGhosts();
   const title = titleOf(pageId);
   const many = ids.length > 1 ? `${ids.length} pages ` : "";
@@ -286,7 +288,7 @@ function over(event: DragEvent, host: HTMLElement, what: Dragged): void {
   if (event.dataTransfer) event.dataTransfer.dropEffect = copying() ? "copy" : "move";
   clearMarks();
   if (host === docHost) hideTreeMarker();
-  target = host === docHost ? sheetTarget(event, what) : sideTarget(event, what);
+  target = host === docHost ? sheetTarget(event, what) : sideTarget(event, host, what);
   if (host === docHost) autoScroll(event);
 }
 
@@ -378,7 +380,7 @@ function sheetTarget(event: DragEvent, what: Dragged): DropTarget | null {
   return { kind: "blocks", at };
 }
 
-function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
+function sideTarget(event: DragEvent, host: HTMLElement, what: Dragged): DropTarget | null {
   const under = event.target as Element | null;
   const list = explorerRows();
   const rows = list.rows.filter((entry) => entry.kind === "page");
@@ -396,7 +398,7 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
       note.classList.add("drop-root");
       note.dataset.drop = moving.length > 1 ? `${moving.length} pages to the top level` : "To the top level";
       // Previewed where it lands: at the end of the note's pages.
-      const tree = rows[0]!.el.closest<HTMLElement>(".tree");
+      const tree = host.querySelector<HTMLElement>(".tree.pages");
       if (tree) showGhosts(tree, pageGhosts(moving, null, 0));
       return { kind: "tree-root" };
     };
@@ -423,8 +425,8 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
     if (heading?.dataset.path) return toFolder(heading.dataset.path, heading);
     // The note's row (in Open notes, or in the vault): the top level.
     const found = list.of(under);
-    if (found && found.kind !== "page" && found.kind !== "heading") {
-      const noteRow = found.el;
+    const noteRow = found?.el;
+    if (found && noteRow && found.kind !== "page" && found.kind !== "heading") {
       if (found.noteId === tabs.activeId()) return toTop(noteRow);
       hideTreeMarker();
       // Another open note's row: to the end of that note.
@@ -444,13 +446,14 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
     const child = tree ? childAt(tree, event.clientY) : undefined;
     const at = child === undefined ? under : (child ?? tree!);
     // The open page's headings are not a place for pages.
-    if (at?.closest?.(".outline")) {
+    if (at?.closest?.(".outline, .explorer__gap")) {
       hideTreeMarker();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
       return null;
     }
     const row = list.of(at);
-    if (row?.kind !== "page") {
+    const rowEl = row?.el;
+    if (row?.kind !== "page" || !rowEl) {
       // Below the last row: after the last top-level page (the top level, at its end).
       const last = [...rows].reverse().find((entry) => entry.depth === 0) ?? rows.at(-1)!;
       // With another row right after the pages (the next open note, a file),
@@ -461,7 +464,7 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
         hideTreeMarker();
         return null;
       }
-      const bottom = end.el.getBoundingClientRect().bottom;
+      const bottom = end.el?.getBoundingClientRect().bottom ?? Infinity;
       if ((child !== null && event.clientY < bottom) || under?.closest?.(".explorer__group")) {
         hideTreeMarker();
         return null;
@@ -474,8 +477,8 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
       return null;
     }
     // Its place in the layout: the row itself may be on its way to or from the gap.
-    const top = child ? tree!.getBoundingClientRect().top + row.el.offsetTop : row.el.getBoundingClientRect().top;
-    const y = (event.clientY - top) / (child ? row.el.offsetHeight : row.el.getBoundingClientRect().height);
+    const top = child ? tree!.getBoundingClientRect().top + rowEl.offsetTop : rowEl.getBoundingClientRect().top;
+    const y = (event.clientY - top) / (child ? rowEl.offsetHeight : rowEl.getBoundingClientRect().height);
     const placement = pageLanding(state.doc.pages, moving, row.pageId!, y, row.expanded === true);
     const refused = why(row.pageId!, placement);
     showTreeMarker(row, placement, moving, refused);
@@ -486,7 +489,7 @@ function sideTarget(event: DragEvent, what: Dragged): DropTarget | null {
   showLine(null);
   const row = list.of(under);
   if (row?.kind !== "page") return null;
-  row.el.classList.add("page--drop");
+  row.el?.classList.add("page--drop");
   return { kind: "page", pageId: row.pageId! };
 }
 

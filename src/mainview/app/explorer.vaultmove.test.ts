@@ -4,7 +4,7 @@
  * Shift click), their shared menu, "Move to…" and Delete.
  */
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, $$, backend, boot, click, contextMenu, key, settle, until } from "../../../test/app";
 import {
@@ -101,6 +101,8 @@ describe("drag and drop", () => {
     const from = fileRow(p("two.md"))!;
     from.dispatchEvent(dragEvent("dragstart"));
     fileRow(p("B"))!.dispatchEvent(dragEvent("dragover"));
+    // Another program wrote a file: another listing, so every row is drawn anew.
+    writeFileSync(p("zz meanwhile.md"), "x\n");
     await refreshVault();
     expect(fileRow(p("two.md"))).not.toBe(from);
     expect(fileRow(p("two.md"))!.classList.contains("vault__row--dragging")).toBe(true);

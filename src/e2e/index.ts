@@ -36,6 +36,7 @@ import "./scenarios/screenshots";
 import "./scenarios/graph-perf";
 import "./scenarios/planner-hands";
 import "./scenarios/frame-gaps";
+import "./scenarios/big-vault";
 
 declare const NOTER_E2E_ONLY: string;
 declare const NOTER_E2E_PART: string;
