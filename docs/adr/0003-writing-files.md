@@ -38,6 +38,13 @@ enough.
    the stamp it was read with), and what Noter keeps for itself (drafts,
    session, settings, index, backups).
 
+7. **Of two writes to one file, the one asked for last stays.** A disk that
+   hangs can hold a save for minutes while the person saves the note again over
+   the same file. Each write is numbered when it is asked for, and the last step
+   of an older one is refused once a newer one has landed
+   (`filewrite/order.rs`). This holds within one running Noter; what another
+   program writes is what the stamp is for.
+
 ## Options considered
 
 | | Back end refuses, window asks (chosen) | The dialog checks the listing first | The system's save panel |

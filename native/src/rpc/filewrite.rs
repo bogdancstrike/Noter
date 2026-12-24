@@ -17,6 +17,9 @@
 //! `Existing::Refuse` unless they said to replace what is there; refusing
 //! and writing are one step (fresh.rs).
 //!
+//! Of two writes to one file the one asked for last stays, whichever ends
+//! last: an older one that hung is refused with `OVERTAKEN` (order.rs).
+//!
 //! The temporary name starts with a dot and ends in `.tmp`, which the
 //! explorer (vault.rs), the walk behind the index (walk.rs) and the
 //! watchers (watch.rs, `ignored_name`) all pass over. Errors are worded as
@@ -56,13 +59,17 @@ pub fn write(path: &str, data: &[u8], existing: Existing) -> Result<Written, Str
         Existing::Replace => put(Path::new(path), true, fill).map(|()| Written::Done),
         Existing::Refuse => fresh::put_new(Path::new(path), fill),
     }
-    .map_err(|e| fs_error(&e, "open", path))
+    .map_err(|e| told(&e, path))
+}
+
+fn told(error: &io::Error, path: &str) -> String {
+    if order::is_overtaken(error) { OVERTAKEN.to_string() } else { fs_error(error, "open", path) }
 }
 
 /// `save` without waiting for the disk, for what can be made again (the index, the window's place).
 pub fn save_cache(path: &str, data: &[u8]) -> Result<(), String> {
     make_folder(&dirname(path))?;
-    put(Path::new(path), false, &|file| file.write_all(data)).map_err(|e| fs_error(&e, "open", path))
+    put(Path::new(path), false, &|file| file.write_all(data)).map_err(|e| told(&e, path))
 }
 
 /// Names a file's content in a few characters: the same content, the same stamp. A note open in the
@@ -89,6 +96,7 @@ pub fn make_folder(path: &str) -> Result<(), String> {
 type Fill<'a> = &'a dyn Fn(&mut File) -> io::Result<()>;
 
 fn put(path: &Path, flush: bool, fill: Fill) -> io::Result<()> {
+    let asked = order::number();
     let target = behind_links(path)?;
     let old = match std::fs::metadata(&target) {
         Ok(meta) => {
@@ -102,8 +110,8 @@ fn put(path: &Path, flush: bool, fill: Fill) -> io::Result<()> {
         }
         Err(_) => None,
     };
-    if old.as_ref().is_some_and(|meta| system::has_other_names(&target, meta)) || !replace(&target, old.as_ref(), flush, fill)? {
-        return in_place(&target, old.is_some(), flush, fill);
+    if old.as_ref().is_some_and(|meta| system::has_other_names(&target, meta)) || !replace(&asked, &target, old.as_ref(), flush, fill)? {
+        return asked.land(&target, || in_place(&target, old.is_some(), flush, fill));
     }
     Ok(())
 }
@@ -148,7 +156,7 @@ fn temporary_beside(target: &Path, mode: u32) -> io::Result<(File, Temporary)> {
 
 /// Puts a new file in `target`'s place. False where that cannot be done here, with nothing changed;
 /// an error where the content could not be written, which writing in place would not survive either.
-fn replace(target: &Path, old: Option<&Metadata>, flush: bool, fill: Fill) -> io::Result<bool> {
+fn replace(asked: &order::Asked, target: &Path, old: Option<&Metadata>, flush: bool, fill: Fill) -> io::Result<bool> {
     let (mut file, mut temporary) = match temporary_beside(target, if old.is_some() { 0o600 } else { 0o666 }) {
         Ok(made) => made,
         Err(e) if no_room(&e) => return Err(e),
@@ -164,8 +172,9 @@ fn replace(target: &Path, old: Option<&Metadata>, flush: bool, fill: Fill) -> io
         flushed(&file)?;
     }
     drop(file);
-    if system::put_in_place(&temporary.path, target, old.is_some()).is_err() {
-        return Ok(false);
+    let placed = asked.land(target, || system::put_in_place(&temporary.path, target, old.is_some()));
+    if let Err(error) = placed {
+        return if order::is_overtaken(&error) { Err(error) } else { Ok(false) };
     }
     temporary.done = true;
     Ok(true)
@@ -211,6 +220,11 @@ mod system;
 #[path = "filewrite/fresh.rs"]
 mod fresh;
 pub use fresh::{first_free, free_name, is_taken, make_new_folder, rename_new, write_free};
+
+/// Of two writes to one file, the one asked for last.
+#[path = "filewrite/order.rs"]
+mod order;
+pub use order::{asked, OVERTAKEN};
 
 /// What holds on every system; permissions, owners and links are filewrite_tests.rs', on Unix.
 #[cfg(test)]

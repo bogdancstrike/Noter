@@ -294,3 +294,29 @@ fn an_imported_file_says_where_it_came_from_and_view_types_come_as_bytes() {
     call(&b, "openFiles", json!({ "extensions": [".org"] }));
     assert!(host.take_calls()[0].args["allowedFileTypes"].as_str().unwrap().contains("*.org"));
 }
+
+/// A disk that stops answering while the note's file is read for its stamp: here a pipe in the file's
+/// place, which answers only when the test writes to it. Meanwhile the note is saved again over the file.
+#[cfg(unix)]
+#[test]
+fn a_save_that_hung_leaves_what_was_saved_over_its_file_since() {
+    use std::io::Write;
+    let home = Home::new("hung");
+    let (b, _) = home.backend();
+    let path = home.path("N.noter.html");
+    let made = std::process::Command::new("mkfifo").arg(&path).status().unwrap();
+    assert!(made.success());
+    let mut disk = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    std::thread::scope(|scope| {
+        let older = scope.spawn(|| call(&b, "saveFile", json!({ "html": "OLDER", "path": path, "seen": filewrite::stamp(b"x") })));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!older.is_finished(), "it waits for the disk");
+        std::fs::remove_file(&path).unwrap();
+        let newer = call(&b, "saveFileAs", json!({ "html": "NEWER", "directory": home.dir, "filename": "N", "overwrite": true }));
+        assert_eq!(newer["path"], json!(path));
+        disk.write_all(b"x").unwrap();
+        drop(disk);
+        assert_eq!(older.join().unwrap(), json!({ "cancelled": true, "path": null, "message": "" }));
+    });
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "NEWER");
+}
