@@ -49,6 +49,8 @@ import {
   TIMEPHASED_ORDER,
   WEEKDAY_ORDER,
 } from "./mspdi-schema";
+import { FileDates } from "./limits";
+import { datePart, exceptionDates } from "./mspdidays";
 
 /**
  * MS Project XML (MSPDI): the format Microsoft Project writes under
@@ -85,11 +87,6 @@ export function looksLikeMspdi(text: string): boolean {
  * Reading
  * ------------------------------------------------------------------ */
 
-function datePart(value: string): string | null {
-  const match = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/.exec(value.trim());
-  return match && isIsoDate(match[1]) ? match[1]! : null;
-}
-
 function timePart(value: string): number {
   const match = /T(\d{2}):(\d{2})/.exec(value);
   return match ? +match[1]! * 60 + +match[2]! : 0;
@@ -105,16 +102,6 @@ export function parseIsoDuration(value: string): number {
 
 function hoursToDays(hours: number, hoursPerDay: number): number {
   return Math.max(0, Math.ceil(hours / hoursPerDay - 1e-6));
-}
-
-/** Expands a FromDate…ToDate period into its dates, a year at most. */
-function periodDates(period: XmlElement | undefined): string[] {
-  const from = datePart(textOf(period, "FromDate"));
-  const to = datePart(textOf(period, "ToDate")) ?? from;
-  if (!from || !to) return [];
-  const dates: string[] = [];
-  for (let day = dayNumber(from); day <= dayNumber(to) && dates.length < 366; day += 1) dates.push(isoDate(day));
-  return dates;
 }
 
 function minutesOf(text: string): number {
@@ -144,12 +131,12 @@ function calendarFrom(entry: XmlElement, fallbackHours: number): ProjectCalendar
       }
     }
     // Day type 0 is how Project 2003 wrote an exception.
-    else if (type === 0 && !working) for (const date of periodDates(child(day, "TimePeriod"))) holidays.add(date);
+    else if (type === 0 && !working) for (const date of exceptionDates(day)) holidays.add(date);
   }
   if (hours > 0) calendar.hoursPerDay = Math.round(hours * 100) / 100;
   for (const exception of children(child(entry, "Exceptions"), "Exception")) {
     if (textOf(exception, "DayWorking") === "1") continue;
-    for (const date of periodDates(child(exception, "TimePeriod"))) holidays.add(date);
+    for (const date of exceptionDates(exception)) holidays.add(date);
   }
   calendar.holidays = [...holidays].sort();
   return calendar;
@@ -202,13 +189,11 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
   project.calendar.hoursPerDay = minutesPerDay > 0 ? minutesPerDay / 60 : 8;
   const hoursPerDay = project.calendar.hoursPerDay;
   const calendarNames = readCalendars(root, project);
-  project.start = datePart(textOf(root, "StartDate")) ?? project.start;
-  project.statusDate = datePart(textOf(root, "StatusDate"));
-  const dayStart = (() => {
-    const text = textOf(root, "DefaultStartTime");
-    const match = /^(\d{2}):(\d{2})/.exec(text);
-    return match ? +match[1]! * 60 + +match[2]! : 8 * 60;
-  })();
+  // Every date of the file, brought to what a plan can hold.
+  const fileDates = new FileDates();
+  const dateIn = (entry: XmlElement | undefined, name: string) => fileDates.read(datePart(textOf(entry, name)));
+  project.start = dateIn(root, "StartDate") ?? project.start;
+  project.statusDate = dateIn(root, "StatusDate");
 
   for (const [label, field] of [
     ["Author", "Author"],
@@ -222,7 +207,6 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
     if (value) project.properties.push({ label, value: field.endsWith("Date") || field === "LastSaved" ? value.replace("T", " ").slice(0, 16) : value });
   }
 
-  const cal = workCalendar(project.calendar);
   const byUid = new Map<string, ProjectTask>();
   const fileStart = new Map<ProjectTask, string>();
   const pending: { task: ProjectTask; links: XmlElement[] }[] = [];
@@ -239,13 +223,14 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
     const finishText = textOf(entry, "Finish");
     const calendarName = calendarNames.get(textOf(entry, "CalendarUID")) ?? "";
     const taskHours = (calendarName && project.calendars.find((c) => c.name === calendarName)?.hoursPerDay) || hoursPerDay;
-    const start = datePart(startText) ?? project.start;
-    let finish = datePart(finishText) ?? start;
-    let startOffset = minutesToOffset(timePart(startText) || dayStart, taskHours);
+    const start = dateIn(entry, "Start") ?? project.start;
+    let finish = dateIn(entry, "Finish") ?? start;
+    let startOffset = startText.includes("T") ? minutesToOffset(timePart(startText), taskHours) : 0;
     let finishOffset = finishText.includes("T") ? minutesToOffset(timePart(finishText), taskHours) : 1;
     // A finish at the very start of a day means the work ended the day before.
     if (finish > start && finishOffset <= 0) {
-      finish = isoDate(prevWorkday(cal, dayNumber(finish) - 1));
+      const own = project.calendars.find((c) => c.name === calendarName) ?? project.calendar;
+      finish = isoDate(prevWorkday(workCalendar(own), dayNumber(finish) - 1));
       finishOffset = 1;
     }
     // A start at the very end of a working day is the next day's start, except for a milestone.
@@ -255,8 +240,8 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
     const hours = parseIsoDuration(textOf(entry, "Duration"));
     const constraintCode = numberOf(entry, "ConstraintType", 0);
     const baselineEntry = children(entry, "Baseline").find((b) => numberOf(b, "Number", 0) === 0);
-    const baseStart = baselineEntry ? datePart(textOf(baselineEntry, "Start")) : null;
-    const baseFinish = baselineEntry ? datePart(textOf(baselineEntry, "Finish")) : null;
+    const baseStart = baselineEntry ? dateIn(baselineEntry, "Start") : null;
+    const baseFinish = baselineEntry ? dateIn(baselineEntry, "Finish") : null;
     const task = makeTask({
       uid: Number(uid) || 0,
       name: textOf(entry, "Name"),
@@ -272,14 +257,15 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
       percent: numberOf(entry, "PercentComplete", 0),
       constraint: {
         type: CONSTRAINT_CODES[constraintCode] ?? "asap",
-        date: datePart(textOf(entry, "ConstraintDate")),
+        date: dateIn(entry, "ConstraintDate"),
       },
       notes: textOf(entry, "Notes"),
-      deadline: datePart(textOf(entry, "Deadline")),
+      deadline: dateIn(entry, "Deadline"),
       priority: numberOf(entry, "Priority", DEFAULT_PRIORITY),
       baseline: baseStart && baseFinish ? { start: baseStart, finish: baseFinish } : null,
     });
     if (task.constraint.type === "asap" || task.constraint.type === "alap") task.constraint.date = null;
+    else if (!task.constraint.date) task.constraint.type = "asap";
     byUid.set(uid, task);
     fileStart.set(task, start);
     project.tasks.push(task);
@@ -306,7 +292,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
       const value = textOf(attribute, "Value");
       if (numberOf(attribute, "FieldID", 0) !== RECURRENCE_FIELD || !value.startsWith(RECURRENCE_PREFIX)) continue;
       try {
-        task.recurrence = normalizeRecurrence(JSON.parse(value.slice(RECURRENCE_PREFIX.length)));
+        task.recurrence = normalizeRecurrence(JSON.parse(value.slice(RECURRENCE_PREFIX.length)), fileDates);
       } catch {
         /* a field someone typed into by hand: ignored */
       }
@@ -338,6 +324,7 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
   readSplits(root, project, byUid);
   tidyLevels(project.tasks);
   assignUids(project);
+  fileDates.tell(project);
   holdImportedDates(project, fileStart);
   schedule(project);
   return project;
@@ -429,8 +416,9 @@ function workingTimes(hoursPerDay: number): string {
     .join("")}</WorkingTimes>`;
 }
 
-function finishTime(hoursPerDay: number): string {
-  return hoursPerDay === 8 ? "17:00:00" : `${String(Math.min(23, 8 + Math.round(hoursPerDay))).padStart(2, "0")}:00:00`;
+/** The time a day's work starts, or ends, as MSPDI writes a time. */
+function dayEdge(hoursPerDay: number, end: boolean, last = 24 * 60 - 1): string {
+  return `${clockText(Math.min(last, offsetToMinutes(end ? 1 : 0, hoursPerDay, end)))}:00`;
 }
 
 /** Holidays as Project 2007+ exceptions, a run of days at a time. */
@@ -497,15 +485,15 @@ export function toMspdi(project: Project, source = "project.xml"): string {
   const result = schedule(project, false);
   const out = outline(project.tasks);
   const hpd = project.calendar.hoursPerDay > 0 ? project.calendar.hoursPerDay : 8;
-  const endTime = finishTime(hpd);
   const prop = (label: string) => project.properties.find((entry) => entry.label === label)?.value ?? "";
-  const finishAt = (date: string) => `${date}T${endTime}`;
-  const startAt = (date: string) => `${date}T08:00:00`;
+  // A date on its own (a deadline, a status date) stays on its day, also where the day ends at midnight.
+  const finishAt = (date: string) => `${date}T${dayEdge(hpd, true)}`;
+  const startAt = (date: string) => `${date}T${dayEdge(hpd, false)}`;
   const calendarUid = new Map<string, number>(project.calendars.map((entry, i) => [entry.name, i + 2]));
   // A task's own times, from its offsets on its own calendar.
   const when = (task: ProjectTask, date: string, offset: number, end: boolean) => {
     const own = task.calendar ? project.calendars.find((entry) => entry.name === task.calendar) : undefined;
-    return `${date}T${clockText(offsetToMinutes(offset, own?.hoursPerDay ?? hpd, end))}:00`;
+    return momentText(dayNumber(date) + offsetToMinutes(offset, own?.hoursPerDay ?? hpd, end) / 1440);
   };
   const stamp = `${todayIso()}T08:00:00`;
 
@@ -748,8 +736,8 @@ export function toMspdi(project: Project, source = "project.xml"): string {
     field("FinishDate", finishAt(isoDate(result.finish))),
     field("CriticalSlackLimit", 0),
     field("CalendarUID", 1),
-    field("DefaultStartTime", "08:00:00"),
-    field("DefaultFinishTime", endTime),
+    field("DefaultStartTime", dayEdge(hpd, false)),
+    field("DefaultFinishTime", dayEdge(hpd, true, 24 * 60)),
     field("MinutesPerDay", Math.round(hpd * 60)),
     field("MinutesPerWeek", Math.round(hpd * 60 * project.calendar.workDays.filter(Boolean).length)),
     field("DaysPerMonth", 20),
