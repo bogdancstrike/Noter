@@ -464,7 +464,10 @@ function render(host: HTMLElement): void {
     onRendered();
   }
   const sticky = [":scope > .vault__head", ":scope > .side__search", ".explorer__group--vault"].reduce((sum, part) => sum + (host.querySelector<HTMLElement>(part)?.offsetHeight ?? 0), 0);
-  const backInPlace = holdPlace(host, focusKey, sticky);
+  // What a new filter finds is read from its first row on; anything else drawn again stays where it was.
+  const found = filtering() && explorerFilter() !== filterDrawn;
+  filterDrawn = explorerFilter();
+  const backInPlace = found ? () => void (host.scrollTop = 0) : holdPlace(host, focusKey, sticky);
   const focusedRow = explorerRows().byKey(focusKey)?.el;
   // Scrolled away from with the wheel, the focused row stays away.
   const followFocus = !focusedRow?.isConnected || inSight(host, focusedRow);
@@ -680,6 +683,8 @@ document.addEventListener("focusin", (event) => {
   stopAt(row.key);
 });
 
+/** The filter the rows were last drawn for. */
+let filterDrawn = "";
 /** The open notes group's scroll, kept across repaints (each draws a new group). */
 let openScroll = 0;
 /** The note and page in front when the group last brought them into sight. */

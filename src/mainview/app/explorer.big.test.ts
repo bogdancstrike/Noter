@@ -9,7 +9,7 @@ import { $, $$, backend, boot, key, settle, until } from "../../../test/app";
 import { callsTo } from "../../../test/helpers/work";
 import { newPage, paragraph } from "../../shared/document";
 import type { VaultNode } from "../../shared/types";
-import { explorerRows, rowElement } from "../explorertree";
+import { explorerFilter, explorerRows, rowElement } from "../explorertree";
 import { arrange } from "../rowboxes";
 import { currentPage, paint, state } from "../state";
 import { refreshVault } from "../vaultview";
@@ -125,4 +125,20 @@ test("a space that changes sides is what moves: a row in place stays in the page
   expect(names(moved).filter((name) => name !== "explorer__gap")).toEqual([]);
   expect(document.activeElement?.className).toBe("a");
   box.remove();
+});
+
+test("what a new filter finds is shown from its first row, however far the list was scrolled; any other redraw stays put", async () => {
+  const list = $(".explorer")!;
+  letters("");
+  await until(() => box().value === "" && explorerFilter() === "", 2000, "no filter");
+  list.scrollTop = 500;
+  paint("sidebar");
+  await settle();
+  expect(list.scrollTop).toBe(500);
+  letters("note 7");
+  await until(() => explorerFilter() === "note 7", 2000, "the filter");
+  await settle();
+  expect(list.scrollTop).toBe(0);
+  letters("");
+  await until(() => explorerFilter() === "", 2000, "no filter");
 });
