@@ -1417,5 +1417,86 @@
     }
    ]
   }
+ },
+ {
+  "name": "a link that writes an old id as an address does still names it",
+  "raw": {
+   "version": 4,
+   "title": "T",
+   "pages": [
+    {
+     "id": "page one",
+     "title": "One",
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "a",
+       "html": "<a href=\"#page%20one\">x</a> <a href=\"#page one\">y</a> <a href=\"#page%zz\">z</a> <a href=\"#page%2520one\">w</a>"
+      },
+      {
+       "kind": "heading",
+       "id": "h%20é",
+       "level": 2,
+       "html": "H"
+      },
+      {
+       "kind": "paragraph",
+       "id": "b",
+       "html": "<a href=\"#h%20é\">x</a> <a href=\"#h%2520%C3%A9\">y</a>"
+      }
+     ]
+    }
+   ]
+  },
+  "doc": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "size": "A4",
+    "margin": {
+     "top": 22,
+     "right": 20,
+     "bottom": 28,
+     "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+   },
+   "pages": [
+    {
+     "id": "page_one_aa1e219a",
+     "title": "One",
+     "showTitle": true,
+     "role": "content",
+     "orientation": "portrait",
+     "level": 0,
+     "folderKind": "",
+     "properties": [],
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "a",
+       "html": "<a href=\"#page_one_aa1e219a\">x</a> <a href=\"#page_one_aa1e219a\">y</a> <a href=\"#page%zz\">z</a> <a href=\"#page%2520one\">w</a>"
+      },
+      {
+       "kind": "heading",
+       "id": "h_20__e774ec27",
+       "level": 2,
+       "html": "H"
+      },
+      {
+       "kind": "paragraph",
+       "id": "b",
+       "html": "<a href=\"#h_20__e774ec27\">x</a> <a href=\"#h_20__e774ec27\">y</a>"
+      }
+     ]
+    }
+   ]
+  }
  }
 ]

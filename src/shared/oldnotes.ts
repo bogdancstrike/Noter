@@ -50,6 +50,15 @@ function changedIds(pages: unknown[]): Set<string> {
   return new Set(ids.filter((id): id is string => typeof id === "string" && safeId(id) !== id));
 }
 
+/** `decodeURIComponent`, the value itself where that cannot read it. */
+function unescaped(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /** The document as read from its file, with what is told above put right. */
 export function repaired(input: Record<string, unknown>): Record<string, unknown> {
   if (!Array.isArray(input.pages)) return input;
@@ -58,7 +67,10 @@ export function repaired(input: Record<string, unknown>): Record<string, unknown
   if (!old && !changed.size) return input;
   return fixed(input, "", (stored) => {
     const href = old ? escapedOnce(stored) : stored;
-    const id = changed.size && href.startsWith("#") ? decodeEntities(href.slice(1)) : "";
-    return changed.has(id) ? `#${escapeHtml(safeId(id))}` : href;
+    if (!changed.size || !href.startsWith("#")) return href;
+    const written = decodeEntities(href.slice(1));
+    // As it stands, or as an address writes it (`#page%20one`).
+    const id = [written, unescaped(written)].find((one) => changed.has(one));
+    return id === undefined ? href : `#${escapeHtml(safeId(id))}`;
   }) as Record<string, unknown>;
 }
