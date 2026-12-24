@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { backend } from "../../test/fakes/backend";
+import { hold } from "../../test/helpers/hold";
 import { changeSettings, loadSettings, onSettingsChange, settings } from "./settings";
 
 /*
@@ -50,6 +51,22 @@ describe("settings", () => {
     expect(settings().uiZoom).toBe(1.6);
     expect(seen).toEqual([9, 1.6]);
     stop();
+  });
+
+  test("two changes in a row: neither is undone for a moment by the other's answer, and they reach the back end in order", async () => {
+    await changeSettings({ drafts: true, theme: "system" });
+    const held = hold("updateSettings");
+    const seen: string[] = [];
+    const stop = onSettingsChange((next) => seen.push(`${next.theme} ${next.drafts}`));
+    const both = [changeSettings({ theme: "dark" }), changeSettings({ drafts: false })];
+    held.release();
+    await Promise.all(both);
+    expect(seen).toEqual(["dark true", "dark false"]);
+    expect(backend.callsTo("updateSettings").slice(-2)).toEqual([{ theme: "dark" }, { drafts: false }]);
+    await loadSettings();
+    expect(settings()).toMatchObject({ theme: "dark", drafts: false });
+    stop();
+    await changeSettings({ drafts: true, theme: "system" });
   });
 
   test("no change, no news; an unsubscribed listener hears nothing", async () => {
