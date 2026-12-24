@@ -108,6 +108,29 @@ describe("thread operations", () => {
 });
 
 describe("re-anchoring", () => {
+  test("characters are counted as strings count them: an emoji before the words, in them, or as an entity", () => {
+    const page = pageWith("😀😀 hello world", "world");
+    syncAnchors(page);
+    expect(page.threads![0]!.anchor).toMatchObject({ start: 11, end: 16, quote: "world" });
+    // The span lost: the quote and its place put it back on the same words.
+    para(page).html = "world 😀😀 hello world";
+    page.threads![0]!.anchor.start = 17;
+    syncAnchors(page, { rewrap: true });
+    expect(para(page).html).toBe('world 😀😀 hello <span class="cmt" data-c="t1">world</span>');
+    expect(wrapRange("a&#128512;b 😀 c", 1, 3, "x")).toBe('a<span class="cmt" data-c="x">&#128512;</span>b 😀 c');
+    const inside = pageWith("say 😀 now", "😀 now");
+    syncAnchors(inside);
+    expect(inside.threads![0]!.anchor.quote).toBe("😀 now");
+  });
+
+  test("it says whether it changed anything", () => {
+    const page = pageWith("The fox", "fox");
+    syncAnchors(page, { rewrap: true });
+    expect(syncAnchors(page, { rewrap: true })).toBe(false);
+    para(page).html = "The fox";
+    expect(syncAnchors(page, { rewrap: true })).toBe(true);
+  });
+
   test("text typed before the span: the anchor follows it", () => {
     const page = pageWith("The fox jumps", "fox");
     para(page).html = `A very quick ${para(page).html}`;

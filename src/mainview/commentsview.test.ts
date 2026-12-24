@@ -12,6 +12,7 @@ import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { $, $$, backend, boot, click, key, settle, type, until } from "../../test/app";
 import { closeAllDialogs, openPageWith, toasts } from "../../test/helpers/blockviews";
 import { newComment, newThread, replyTo, resolveThread, wrapRange } from "../shared/comments";
+import { framesAfter } from "../../test/helpers/work";
 import { paragraph } from "../shared/document";
 import type { CommentThread, DocPage } from "../shared/types";
 import { getCommand, runCommand } from "./commands";
@@ -44,11 +45,11 @@ afterEach(async () => {
  * ------------------------------------------------------------------ */
 
 function wide(): void {
-  Object.defineProperty($("#doc"), "clientWidth", { configurable: true, get: () => 1400 });
+  Object.defineProperty($("#doc"), "offsetWidth", { configurable: true, get: () => 1400 });
 }
 
 function narrow(): void {
-  Object.defineProperty($("#doc"), "clientWidth", { configurable: true, get: () => 600 });
+  Object.defineProperty($("#doc"), "offsetWidth", { configurable: true, get: () => 600 });
 }
 
 async function frames(): Promise<void> {
@@ -682,4 +683,48 @@ test("comments export as Markdown to a file and to the clipboard", async () => {
   runCommand("comments.export");
   expect(toasts().join(" ")).toContain("This note has no comments.");
   state.doc.pages.forEach((page, i) => (page.threads = saved[i]));
+});
+
+/* ------------------------------------------------------------------ *
+ * At rest
+ * ------------------------------------------------------------------ */
+
+test("the margin comes to rest where its own width brings the scrollbar", async () => {
+  // Beside the margin the text is taller and #doc gets a scrollbar 10 px wide; without it there is none.
+  const doc = $("#doc");
+  const folded = () => $(".review").classList.contains("review--narrow");
+  Object.defineProperty(doc, "offsetWidth", { configurable: true, get: () => 925 });
+  Object.defineProperty(doc, "clientWidth", { configurable: true, get: () => (folded() ? 925 : 915) });
+  // An observer that tells of the sheet's new size when the margin folds or unfolds, as the engine does.
+  const real = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    private readonly watch: MutationObserver;
+    constructor(told: () => void) {
+      let was = false;
+      this.watch = new MutationObserver(() => {
+        if (folded() === was) return;
+        was = !was;
+        told();
+      });
+    }
+    observe(el: Element) {
+      if (el.matches(".sheet")) queueMicrotask(() => this.watch.observe(el.parentElement!, { attributeFilter: ["class"] }));
+    }
+    unobserve() {}
+    disconnect() {
+      this.watch.disconnect();
+    }
+  } as unknown as typeof ResizeObserver;
+  try {
+    const frames = await framesAfter(async () => {
+      await reviewPage([{ id: "rest", word: "fox", comments: [["Ann", "Which one?"]] }], "Resting");
+      window.dispatchEvent(new Event("resize"));
+    });
+console.log("FR", frames, folded(), doc.clientWidth);
+    expect(frames).toBeLessThan(10);
+    expect(folded()).toBe(false);
+  } finally {
+    globalThis.ResizeObserver = real;
+    delete (doc as { clientWidth?: number }).clientWidth;
+  }
 });
