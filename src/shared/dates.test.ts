@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readDate, todayIso } from "./dates";
+import { formatDate, parseDate, readDate, todayIso } from "./dates";
 
 /** What `run` prints in a process of its own that lives in `zone`. */
 function inZone(zone: string, run: string): unknown {
@@ -29,7 +29,7 @@ describe("readDate", () => {
 
   test.each(["Europe/Bucharest", "America/New_York", "UTC"])("reads the day that is written, in %s", (zone) => {
     const script = `
-      import { readDate, todayIso } from "./dates";
+      import { formatDate, parseDate, readDate, todayIso } from "./dates";
       import { coerce } from "./properties";
       import { passes } from "./bases";
       const field = (value) => ({ type: "date", value });
@@ -55,4 +55,11 @@ describe("readDate", () => {
     const now = new Date();
     expect(todayIso(now).endsWith(String(now.getDate()).padStart(2, "0"))).toBe(true);
   });
+});
+
+test("a year of two digits is one of this century, read as written; any other is written out", () => {
+  expect(formatDate("2026-10-19", true)).toBe("Mon 19 Oct 26");
+  expect(formatDate("2100-12-31")).toBe("31 Dec 2100");
+  expect(formatDate("1999-01-02")).toBe("2 Jan 1999");
+  expect(parseDate("31.12.99")).toBe("2099-12-31");
 });

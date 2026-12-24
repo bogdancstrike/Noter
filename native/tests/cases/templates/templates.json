@@ -330,6 +330,7 @@
       "with": {
         "doc": { "title": "Bêta ✓" },
         "name": "Weekly",
+        "overwrite": true,
         "html": {
           "note": {
             "version": 3,

@@ -56,7 +56,7 @@ function monthIndex(word: string): number {
 
 function amount(word: string): number | null {
   if (/^\d+$/.test(word)) return Number(word);
-  return SMALL_NUMBERS[word] ?? null;
+  return Object.hasOwn(SMALL_NUMBERS, word) ? SMALL_NUMBERS[word]! : null;
 }
 
 type Unit = "day" | "week" | "month" | "year";
@@ -128,7 +128,7 @@ function parseDay(text: string, now: Date): Date | null {
     "day after tomorrow": 2, "the day after tomorrow": 2,
     "day before yesterday": -2, "the day before yesterday": -2,
   };
-  if (phrase in fixed) return addDays(today, fixed[phrase]!);
+  if (Object.hasOwn(fixed, phrase)) return addDays(today, fixed[phrase]!);
 
   let match: RegExpExecArray | null;
   // ISO, kept as it is.

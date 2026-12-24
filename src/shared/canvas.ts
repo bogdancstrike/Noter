@@ -1,3 +1,4 @@
+import { escapeHtml } from "./encode";
 import type { CanvasBlock, CanvasFile, CanvasScene, DocPage } from "./types";
 
 export type { CanvasScene };
@@ -169,21 +170,17 @@ export function isCanvasPage(page: DocPage | null | undefined): boolean {
   return !!page && page.blocks.length === 1 && page.blocks[0]!.kind === "canvas";
 }
 
-function escapeAttr(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 /**
  * The printed canvas: its cached SVG as a picture, scaled to the
  * column. A canvas never opened since it was made has no SVG yet and
  * prints as its caption alone.
  */
 export function canvasMarkup(block: CanvasBlock): string {
-  const caption = block.caption ? `<figcaption>${escapeAttr(block.caption)}</figcaption>` : "";
+  const caption = block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "";
   const picture = block.svg
-    ? `<img class="noter-canvas-img" alt="${escapeAttr(block.caption || "Canvas")}" src="${svgDataUri(block.svg)}" />`
-    : `<div class="noter-canvas-empty">${escapeAttr(block.caption || "Empty canvas")}</div>`;
-  return `<figure class="noter-figure noter-canvas-figure" id="${escapeAttr(block.id)}">${picture}${caption}</figure>`;
+    ? `<img class="noter-canvas-img" alt="${escapeHtml(block.caption || "Canvas")}" src="${svgDataUri(block.svg)}" />`
+    : `<div class="noter-canvas-empty">${escapeHtml(block.caption || "Empty canvas")}</div>`;
+  return `<figure class="noter-figure noter-canvas-figure" id="${escapeHtml(block.id)}">${picture}${caption}</figure>`;
 }
 
 /** Print CSS for the canvas figure, added to the saved file's stylesheet. */

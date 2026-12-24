@@ -1,7 +1,7 @@
-//! The workbook import (shared/xlsxread.ts): an Excel workbook as a table
+//! The workbook import: an Excel workbook as a table
 //! per sheet, or as the rows a plan is read from; the same rows, cells,
-//! percentages and error messages as the script. Two things it reads
-//! right that the script does not: a workbook that counts its days from
+//! percentages and error messages as the script it was ported from. Two things it reads
+//! right that the script did not: a workbook that counts its days from
 //! 1904, and a serial below 1, which is a time (importxlsx/cells.rs).
 
 mod cells;
@@ -173,7 +173,7 @@ pub fn read_xlsx(bytes: &[u8], name: &str) -> Fallible<Out> {
         out.notes.extend(notes.into_iter().map(|note| if many { note } else { note.replacen(&format!("Sheet {sheet}"), name, 1) }));
         let Some(block) = block else { continue };
         if many {
-            out.blocks.push(Block::Heading { html: js::escape_html(&sheet), level: 2 });
+            out.blocks.push(Block::Heading { html: crate::encode::escape_html(&sheet), level: 2 });
         }
         out.blocks.push(block);
     }

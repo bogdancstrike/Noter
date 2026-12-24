@@ -152,3 +152,26 @@ test("told before it turns, the view takes the text where it was typed", () => {
   steady.paint();
   expect(taken).toEqual(["one:for the note"]);
 });
+
+test("Tab out of a changed field moves the focus to what follows, still there, and one redraw keeps it there", async () => {
+  field().focus();
+  field().value = "new";
+  field().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  // What the browser does next, by itself: the change, then the focus on the next control.
+  const next = button("Up");
+  field().dispatchEvent(new Event("change", { bubbles: true }));
+  expect([draws, next.isConnected]).toEqual([1, true]);
+  next.focus();
+  await settle(2);
+  expect([taken, draws]).toEqual([["one:new"], 2]);
+  expect(document.activeElement === button("Up")).toBe(true);
+});
+
+test("a Tab the view has a use for itself is not held", () => {
+  field().addEventListener("keydown", (event) => {
+    event.preventDefault();
+    steady.paint();
+  });
+  field().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  expect(draws).toBe(2);
+});

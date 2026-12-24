@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { docWith } from "../fakeapi";
 import { code, list, paragraph, quote, table, tableRow } from "../../shared/document";
 import * as l from "./links";
 
@@ -63,5 +64,9 @@ describe("finding links", () => {
   });
   test("as a Markdown list without repeats", () => {
     expect(l.linksMarkdownList([{ href: "u", text: "T" }, { href: "u", text: "T" }, { href: "v", text: "" }])).toBe("- [T](u)\n- [v](v)");
+  });
+  test("an address not written as one, #100%, is looked for as it is", () => {
+    const { doc } = docWith([paragraph('<a href="#100%">half</a> <a href="#gone">g</a>')]);
+    expect(l.brokenLinks(doc).map((link) => link.target)).toEqual(["#100%", "#gone"]);
   });
 });

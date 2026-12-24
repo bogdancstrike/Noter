@@ -6,14 +6,15 @@
 
 use super::diagram::{normalize_diagram, normalize_sequence};
 use super::js::*;
-use super::json::{J, S};
+use super::json::{obj_set, J, S};
+use super::old::repaired;
 use std::borrow::Cow;
 use super::parts::*;
 use super::Bail;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet as HashSet;
 
-const DOC_VERSION: f64 = 3.0;
+const DOC_VERSION: f64 = 4.0;
 const LIST_STYLES: &[&str] = &["bullet", "ordered", "todo", "plain"];
 const TABLE_STYLES: &[&str] = &["grid", "records", "flat", "rows"];
 const PAGE_ROLES: &[&str] = &["content", "front", "cover"];
@@ -21,6 +22,8 @@ const PAGE_SIZES: &[&str] = &["A4", "A5", "Letter", "Legal"];
 const GRAPH_MODES: &[&str] = &["links", "tags", "tagtree", "dirtree"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const ORIENTATIONS: &[&str] = &["portrait", "landscape"];
+/// Kinds Noter no longer has.
+const RETIRED_KINDS: &[&str] = &["analytics"];
 const DIAGRAM_LANGUAGES: &[&str] = &["mermaid", "plantuml", "puml", "uml", "structurizr", "c4"];
 const MAX_PAGE_LEVEL: f64 = 6.0;
 /// From how many pages a note's pages are normalised in parallel.
@@ -165,7 +168,7 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
                 ("id", id),
                 ("title", html(get("title"))),
                 ("subtitle", str_j(get("subtitle"))),
-                ("stripe", J::Str(str_or(get("stripe"), "#222222"))),
+                ("stripe", J::Str(css_or(get("stripe"), "#222222"))),
                 ("fields", J::Arr(fields)),
             ])
         }
@@ -180,7 +183,7 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
                         ("text", str_j(field(row, "text"))),
                         ("level", n(clamp(round(num(field(row, "level"), 0.0)), 0.0, 3.0))),
                         ("page", str_j(field(row, "page"))),
-                        ("target", str_j(field(row, "target"))),
+                        ("target", J::Str(id_of(field(row, "target")))),
                     ])
                 })
                 .collect();
@@ -217,7 +220,7 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
                                 ("label", str_j(field(item, "label"))),
                                 ("from", n(from)),
                                 ("to", n(to)),
-                                ("color", J::Str(str_nonempty(field(item, "color"), "#54c6f9"))),
+                                ("color", J::Str(css_nonempty(field(item, "color"), "#54c6f9"))),
                             ])
                         })
                         .collect();
@@ -248,8 +251,8 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
         "graph" => {
             let page_ids = match get("pageIds") {
                 Some(J::Arr(items)) => {
-                    let mut seen: HashSet<&str> = HashSet::default();
-                    J::Arr(items.iter().filter_map(|item| match item { J::Str(id) if !id.is_empty() && seen.insert(id.as_ref()) => Some(J::Str(cow(id))), _ => None }).collect())
+                    let mut seen: HashSet<S<'a>> = HashSet::default();
+                    J::Arr(items.iter().map(|item| id_of(Some(item))).filter(|id| !id.is_empty() && seen.insert(id.clone())).map(J::Str).collect())
                 }
                 _ => J::Null,
             };
@@ -257,7 +260,15 @@ fn normalize_block<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
         }
         // A plugin's block is kept whole, plugin or no plugin: its data is the plugin's business.
         "plugin" => J::obj([("kind", J::s("plugin")), ("id", id), ("type", str_j(get("type"))), ("data", get("data").cloned().unwrap_or(J::Null)), ("text", str_j(get("text")))]),
-        _ => return Ok(None),
+        kind if kind.is_empty() || RETIRED_KINDS.contains(&kind) => return Ok(None),
+        // `keptAsRead`: a kind this version does not know stays as it was read.
+        _ => match raw.clone() {
+            J::Obj(mut fields) => {
+                obj_set(&mut fields, Cow::Borrowed("id"), id);
+                J::Obj(fields)
+            }
+            other => other,
+        },
     };
     Ok(Some(block))
 }
@@ -364,10 +375,10 @@ fn normalize_print<'a>(raw: Option<&J<'a>>) -> J<'a> {
         ("headerLeft", str_j(field(setup, "headerLeft"))),
         ("headerRight", str_j(field(setup, "headerRight"))),
         ("pageNumbers", J::Bool(boolean(field(setup, "pageNumbers"), true))),
-        ("fontFamily", J::Str(str_nonempty(field(setup, "fontFamily"), FONT_FAMILY))),
+        ("fontFamily", J::Str(css_nonempty(field(setup, "fontFamily"), FONT_FAMILY))),
         ("fontSize", n(clamp(num(field(setup, "fontSize"), 11.0), 6.0, 24.0))),
-        ("accent", J::Str(str_nonempty(field(setup, "accent"), "#2563eb"))),
-        ("ink", J::Str(str_nonempty(field(setup, "ink"), "#111111"))),
+        ("accent", J::Str(css_nonempty(field(setup, "accent"), "#2563eb"))),
+        ("ink", J::Str(css_nonempty(field(setup, "ink"), "#111111"))),
     ])
 }
 
@@ -380,7 +391,8 @@ pub fn normalize_doc<'a>(raw: &J<'a>) -> R<Option<J<'a>>> {
     if !raw.truthy() || !raw.is_object() {
         return Ok(None);
     }
-    let input = Some(raw);
+    let put_right = repaired(raw);
+    let input = Some(put_right.as_ref().unwrap_or(raw));
     let title = str_nonempty(field(input, "title"), "Untitled note");
     let doc = |title: S<'a>, print: J<'a>, pages: Vec<J<'a>>| J::obj([("version", n(DOC_VERSION)), ("title", J::Str(title)), ("print", print), ("pages", J::Arr(pages))]);
 

@@ -6,7 +6,8 @@ use super::frontmatter::Property;
 use super::links::after_last_slash;
 use super::js::{decode_component, is_ws, js_re, trim, Bail, R};
 use super::json::{Key, V};
-use super::rich::plain_text;
+use crate::encode::decode_entities;
+use crate::render::plain::plain_text;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 
@@ -398,10 +399,6 @@ fn target_of_href(href: &str, note_path: &str, page_id: &str, block_ids: &FxHash
     href_target(href, note_path, &block_page).ok()?.map(|to| to.to_v())
 }
 
-pub(crate) fn unescape_attr(value: &str) -> String {
-    value.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
-}
-
 fn link(to: V, block_id: &str, text: String) -> V {
     V::obj(vec![("to", to), ("blockId", V::s(block_id)), ("text", V::S(text))])
 }
@@ -419,7 +416,7 @@ fn links_in(block: &V, texts: &[&str], note_path: &str, page_id: &str, block_ids
             if href.is_empty() {
                 continue;
             }
-            let Some(to) = target_of_href(&unescape_attr(href), note_path, page_id, block_ids) else { continue };
+            let Some(to) = target_of_href(&decode_entities(href), note_path, page_id, block_ids) else { continue };
             if to.get("kind").and_then(V::as_str) == Some("page") && to.get("pageId").and_then(V::as_str) == Some(page_id) {
                 continue;
             }

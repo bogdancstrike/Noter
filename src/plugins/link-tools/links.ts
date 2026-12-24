@@ -3,7 +3,7 @@
  * made from one, Markdown links in and out of text, and the links in
  * stored rich text. Pure and DOM-free, tested in links.test.ts.
  */
-import { decodeEntities } from "../../shared/htmltext";
+import { decodeEntities } from "../../shared/encode";
 import { escapeHtml, plainText } from "../../shared/richtext";
 import type { Block, NoterDoc } from "../../shared/types";
 
@@ -155,6 +155,15 @@ function linkStrings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
+/** The id an address inside the note names; one that is not written as an address should be (`#100%`) is taken as it is. */
+function idOf(href: string): string {
+  try {
+    return decodeURIComponent(href.slice(1));
+  } catch {
+    return href.slice(1);
+  }
+}
+
 /** Links to a page or block that is not in the note (deleted, or pasted from another note), and empty links. */
 export function brokenLinks(doc: NoterDoc): BrokenLink[] {
   const ids = idsOf(doc);
@@ -165,7 +174,7 @@ export function brokenLinks(doc: NoterDoc): BrokenLink[] {
         for (const match of text.matchAll(ANCHOR)) {
           const href = match[1]!.trim();
           const words = match[2]!.replace(/<[^>]*>/g, "").trim();
-          const broken = href === "" || href === "#" || (href.startsWith("#") && !ids.has(decodeURIComponent(href.slice(1))));
+          const broken = href === "" || href === "#" || (href.startsWith("#") && !ids.has(idOf(href)));
           if (broken) found.push({ pageId: page.id, blockId: block.id, target: href, text: words });
         }
       }

@@ -53,7 +53,7 @@ fn parses_as_json_parse_does() {
 #[test]
 fn normalises_a_small_note() {
     let out = read(r#"{"title":"","pages":[{"id":"pgA","title":"","level":5,"blocks":[{"kind":"heading","id":"h1","level":"3","html":"a & b"},{"kind":"nope"},{"kind":"graph","id":"g","pageIds":["pgA","pgB","pgA",""]}]}]}"#).unwrap();
-    assert!(out.starts_with(r#"{"version":3,"title":"Untitled note","print":{"size":"A4","margin":{"top":22,"right":20,"bottom":28,"left":20}"#), "{out}");
+    assert!(out.starts_with(r#"{"version":4,"title":"Untitled note","print":{"size":"A4","margin":{"top":22,"right":20,"bottom":28,"left":20}"#), "{out}");
     assert!(out.contains(r#""id":"pgA","title":"Page 1","showTitle":true,"role":"content","orientation":"portrait","level":0,"#), "{out}");
     assert!(out.contains(r#"{"kind":"heading","id":"h1","level":3,"html":"a &amp; b"}"#), "{out}");
     assert!(out.contains(r#"{"kind":"graph","id":"g","pageIds":["pgA"],"mode":"links","caption":""}"#), "{out}");
@@ -67,11 +67,11 @@ fn normalises_a_small_note() {
 
 #[test]
 fn keeps_a_plugins_block_whole() {
-    // Data of every JSON type, kept as it was, in its order; text and type as strings; an unknown kind still dropped.
+    // Data of every JSON type, kept as it was, in its order; text and type as strings; an unknown kind as it was read.
     let out = read(r#"{"title":"P","pages":[{"id":"pg","blocks":[{"kind":"plugin","id":"pb1","type":"callout.callout","data":{"tone":"warning","n":1.50,"list":[true,null,{"html":"<b>x</b>"}],"2":"two"},"text":"Mind the gap"},{"kind":"plugin","id":"pb2","type":7},{"kind":"from-the-future","id":"f"}]}]}"#).unwrap();
     assert!(out.contains(r#"{"kind":"plugin","id":"pb1","type":"callout.callout","data":{"2":"two","tone":"warning","n":1.5,"list":[true,null,{"html":"<b>x</b>"}]},"text":"Mind the gap"}"#), "{out}");
     assert!(out.contains(r#"{"kind":"plugin","id":"pb2","type":"","data":null,"text":""}"#), "{out}");
-    assert!(!out.contains("from-the-future"), "{out}");
+    assert!(out.contains(r#"{"kind":"from-the-future","id":"f"}"#), "{out}");
     // Read again, it comes back the same: the block survives any number of round trips.
     assert_eq!(read(&out).as_deref(), Some(&*out));
 }
@@ -101,8 +101,7 @@ fn sanitises_rich_text_as_the_script_does() {
         {"kind":"paragraph","id":"p1","html":"  <strong>a</strong> &amp; <em class=\"x\">b</em><script>x</script><br> "},
         {"kind":"paragraph","id":"p2","html":"  plain  "}]}]}"#;
     let out = read(doc).unwrap();
-    // `.replace(/(<br>)+$/, "").trim()`: the space after the break keeps it (as sanitizeHtml does).
-    assert!(out.contains(r#""html":"<b>a</b> &amp; <i>b</i><br>""#), "{out}");
+    assert!(out.contains(r#""html":"<b>a</b> &amp; <i>b</i>""#), "{out}");
     assert!(out.contains(r#""html":"plain""#), "{out}");
 }
 
@@ -226,4 +225,14 @@ fn a_note_to_edit_is_handed_over_as_found() {
         assert_eq!(editable(&page(none)), None, "{none}");
     }
     assert_eq!(editable("<html></html>"), None);
+}
+
+/// The documents shared with the window (`test/reader-cases.test.ts`).
+#[test]
+fn the_shared_documents_are_read_as_the_file_says() {
+    let cases: serde_json::Value = serde_json::from_str(include_str!("../../../test/fixtures/reader-cases.json")).expect("the cases are JSON");
+    for case in cases.as_array().expect("a list of cases") {
+        let read: serde_json::Value = serde_json::from_str(&read_text(&case["raw"].to_string()).unwrap()).unwrap();
+        assert_eq!(read, case["doc"], "{}", case["name"]);
+    }
 }

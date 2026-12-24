@@ -1,6 +1,6 @@
 import { emptyDiagram, newId } from "./diagram";
 import { plainText } from "./richtext";
-import { isPluginKind, kindBlockText, kindFormat, pluginBlockText, typeLabel } from "./pluginblocks";
+import { isPluginKind, kindBlockText, kindFormat, kindLabel, pluginBlockText, typeLabel } from "./pluginblocks";
 import { canvasText, emptyScene } from "./canvas";
 import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
@@ -36,7 +36,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
 
 /** What a block is called: its kind's name, or for a plugin's block the name its plugin gives it. */
 export function blockLabel(block: Block): string {
-  return block.kind === "plugin" ? typeLabel(block.type) : BLOCK_LABEL[block.kind];
+  return block.kind === "plugin" ? typeLabel(block.type) : Object.hasOwn(BLOCK_LABEL, block.kind) ? BLOCK_LABEL[block.kind] : kindLabel(block.kind);
 }
 
 export function heading(html = "", level: 1 | 2 | 3 = 2): HeadingBlock {
@@ -522,8 +522,6 @@ export function blockSummary(block: Block): string {
       return block.title;
     case "timeline":
       return block.rows.map((row) => row.label).filter(Boolean).slice(0, 6).join(", ");
-    case "project":
-      return kindBlockText(block).replace(/\s+/g, " ").trim();
     case "base":
       return block.title;
     case "canvas":
@@ -539,7 +537,7 @@ export function blockSummary(block: Block): string {
     case "embed":
       return "";
     default:
-      return "";
+      return kindBlockText(block).replace(/\s+/g, " ").trim();
   }
 }
 

@@ -4,20 +4,7 @@ import { DEFAULT_PRIORITY, formatResources, outline, subtreeIds } from "./projec
 import { rootIndexes } from "./projecttree";
 import { GANTT_SCALES, LINK_TYPES, LINK_TYPE_LABEL, type LinkType, type Project, type ProjectTask } from "../../shared/types";
 import { h, itemRefOf, menuAt, modal, paint, platformMenu, quickPick, state, stillHere, type MenuEntry, type PlannerTab } from "./bridge";
-import {
-  COLUMNS,
-  columnShown,
-  linkDialog,
-  openDetails,
-  outlineEntries,
-  recurrenceDialog,
-  scrollToToday,
-  showAllColumns,
-  startEdit,
-  SWATCHES,
-  toggleColumn,
-  type Column,
-} from "./planner";
+import { outlineEntries, recurrenceDialog, SWATCHES } from "./planner";
 import {
   addSubtask,
   addTask,
@@ -49,6 +36,10 @@ import {
   unlink,
   unlinkSelected,
 } from "./plannerops";
+import { type Column, COLUMNS, columnShown, toggleColumn, showAllColumns } from "./sheetcolumns";
+import { startEdit } from "./celledit";
+import { linkDialog } from "./linkdialog";
+import { scrollToToday, openDetails } from "./reveal";
 
 /**
  * The planner's right-click menus: a task (or several), a bar, a link,

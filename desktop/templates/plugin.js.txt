@@ -143,7 +143,7 @@
  * @property {(title: string, build: () => any) => Disposer} registerPracticePage  a page of the practice note
  * @property {{ get(): any[], source(): string | null, set(refs: any[], from: string): void, clear(from?: string): void, onChange(listener: (refs: any[], from: string) => void): Disposer }} selection  the shared selection
  * @property {{ request(name: string, params?: object): Promise<any> }} backend  the back end's requests by name
- * @property {{ on(name: "note-open" | "note-close" | "note-leave" | "note-switch" | "page-change" | "change" | "save" | "vault-change" | "selection-change", listener: (event: any) => void): Disposer }} events
+ * @property {{ on(name: "note-open" | "note-close" | "note-leave" | "note-read" | "note-switch" | "page-change" | "change" | "save" | "vault-change" | "selection-change", listener: (event: any) => void): Disposer }} events
  * @property {{ open(id: string, options?: {state?: any, asPage?: boolean}): void, close(id: string): void, isOpen(id: string): boolean, refresh(id: string): void }} views
  * @property {{
  *   field(): "input" | "code" | "rich" | null,
@@ -199,6 +199,8 @@
  *   readClipboard(): Promise<string>,
  *   showHtml(title: string, html: string): void,
  *   refreshStatus(): void,
+ *   afterRelease(key: object, repaint: () => void): void,
+ *   finishField(root: HTMLElement): boolean,
  *   modeOpening(id: string): void,
  *   showShortcuts(surface?: string): void,
  *   kit: any,  the app's widgets: h, clear, select, menu, menuAt, closeMenu, modal, announce, date picker, quickPick, actionsMenu, svgToPng

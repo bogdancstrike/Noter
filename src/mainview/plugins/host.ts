@@ -15,7 +15,7 @@ import { writeNew } from "../writenew";
 import { changeNote } from "../opennote";
 import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { h, modal, toast } from "../dom";
-import { blockRange, edit, exportWithType, file as files, rpc, setDocHooks, state, paint } from "../state";
+import { activeNote, blockRange, edit, exportWithType, file as files, rpc, setDocHooks, state, paint } from "../state";
 import { allCommands, registerCommand, runCommand } from "../commands";
 import { registerAction } from "../actions";
 import { languages, registerLanguage } from "../codelangs";
@@ -26,7 +26,7 @@ import { registerKeyCommand } from "../keymap";
 import { contributeToContextMenu, contributeToMenu, registerTopMenu } from "../menuregistry";
 import { refreshStatus, registerStatusItem } from "../statusitems";
 import { paintPanels, registerSidebarPanel } from "../sidebarpanels";
-import { onAppEvent, emitAppEvent } from "../appevents";
+import { onAppEvent, emitAppEvent, noteRead } from "../appevents";
 import { pluginBlockHtml } from "../../shared/pluginblocks";
 import { pluginBlockFormat } from "../../shared/pluginblocks";
 import { documentApi, editorApi, uiApi, workspaceApi } from "./context";
@@ -319,6 +319,7 @@ function runTransforms(name: PluginTransformName, doc: NoterDoc, info: { path: s
 
 setDocHooks({
   beforeSave(note) {
+    if (note.id === activeNote().id) noteRead();
     if (!transforms.some((entry) => entry.name === "before-save")) return;
     const trial = JSON.parse(JSON.stringify(note.doc)) as NoterDoc;
     if (!runTransforms("before-save", trial, { path: note.path, format: note.format })) return;
@@ -373,7 +374,8 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
   };
   const failed: Failed = (where, error) => report(record, where, error, true);
   const quiet: Failed = (where, error) => report(record, where, error);
-  const settings = settingsFor(plugin.id, record);
+  const own = settingsFor(plugin.id, record);
+  const settings: SettingsAPI = { ...own, onChange: (listener) => keep(own.onChange(listener)) };
   return tallied(record, {
     pluginId: plugin.id,
     apiVersion: PLUGIN_API_VERSION,
@@ -654,6 +656,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       async export(id, options = {}) {
         const type = fileType(id);
         if (!type?.write) throw new Error(`No file type “${id}” that writes files is on`);
+        noteRead();
         const scope = options.scope ?? "note";
         const page = state.doc.pages.find((entry) => entry.id === (options.pageId ?? state.pageId));
         const blockIds = scope === "selection" ? (blockRange.active() ? blockRange.ids() : state.blockId ? [state.blockId] : []) : undefined;
@@ -702,6 +705,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
       async exportFormat(id, options = {}) {
         const spec = exportFormatSpec(id);
         if (!spec) throw new Error(`No export format “${id}” is on`);
+        noteRead();
         const asked = await askFileName(options.title ?? `Export ${spec.label}`, options.filename ?? `${fileStem(state.doc.title)}${spec.extension}`);
         if (!asked) return;
         await files.export(id as ExportFormat, asked.directory || undefined, asked.filename, options.target);

@@ -193,7 +193,7 @@ impl InlineBuilder {
             let href = style.href.as_deref().and_then(safe_href);
             if let Some(href) = href {
                 push(&mut out, "<a href=\"");
-                js::escape_html_units(href, &mut out);
+                crate::encode::escape_html_units(href, &mut out);
                 push(&mut out, "\">");
             }
             let tags: Vec<&str> = [(style.bold, "b"), (style.italic, "i"), (style.underline, "u"), (style.strike, "s")]
@@ -207,7 +207,7 @@ impl InlineBuilder {
             for thread in &style.threads {
                 push(&mut out, &format!("<span class=\"cmt\" data-c=\"w{thread}\">"));
             }
-            js::escape_html_units(&part.text, &mut out);
+            crate::encode::escape_html_units(&part.text, &mut out);
             for _ in &style.threads {
                 push(&mut out, "</span>");
             }

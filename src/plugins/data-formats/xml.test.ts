@@ -50,3 +50,20 @@ describe("minifyXml", () => {
     expect(minifyXml("<a>\n  <b> x y </b>\n  <!-- c -->\n</a>\n")).toBe("<a><b> x y </b><!-- c --></a>");
   });
 });
+
+describe("text whose spaces count", () => {
+  const source = "<div><pre>  a\n\n    b <i>c</i>\n</pre><textarea>\n x </textarea><script>const t = `\n  x`;\n</script><pre>  </pre></div>";
+  test("pre, textarea, script and style are laid out around, never inside", () => {
+    expect(formatXml(source)).toBe(["<div>", "  <pre>  a\n\n    b <i>c</i>\n</pre>", "  <textarea>\n x </textarea>", "  <script>const t = `\n  x`;\n</script>", "  <pre>  </pre>", "</div>"].join("\n"));
+    expect(minifyXml(source)).toBe(source);
+  });
+  test("a script ends at its own end tag, however it is written and whatever is before it", () => {
+    // "İ" is two letters in lower case: places in a lowered copy are not places in the text.
+    const tokens = tokenizeXml("<p>İİİ</p><SCRIPT>a</scripts> b</Script ><b>x</b>");
+    expect(tokens.map((token) => token.raw)).toEqual(["<p>", "İİİ", "</p>", "<SCRIPT>", "a</scripts> b", "</Script >", "<b>", "x", "</b>"]);
+  });
+  test("many scripts, or many stray <, take time by the length and not by its square", () => {
+    expect(tokenizeXml("<script>x</script>".repeat(20_000))).toHaveLength(60_000);
+    expect(tokenizeXml("< ".repeat(100_000))).toHaveLength(200_000);
+  }, 5_000);
+});

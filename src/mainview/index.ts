@@ -1,5 +1,5 @@
 import { noteFocusBeforeMenu, sublimeEditEntries } from "./editmenu";
-import { BLOCK_LABEL, blockSummary, countBlocks, docWordCount, findBlock } from "../shared/document";
+import { blockLabel, blockSummary, countBlocks, docWordCount, findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import { installRasterIcons } from "./iconsets";
 import { plainText } from "../shared/richtext";
@@ -136,6 +136,7 @@ import { setSidebarPanelHost } from "./sidebarpanels";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
 import { startPlugins } from "./plugins/host";
 import { keysReach } from "./reach";
+import { saveTemplateAs } from "./savetemplate";
 import { uiIcon } from "./uiicons";
 import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
@@ -566,8 +567,9 @@ function saveAsTemplateDialog(): void {
     "Template name",
     state.doc.title || "My template",
     async (name) => {
-      const result = await rpc.saveTemplate({ doc: state.doc, name });
-      toast(result.path ? `Saved the template \u201c${name}\u201d. It is in the gallery under Yours.` : result.message, result.path ? "ok" : "error");
+      const saved = await saveTemplateAs(state.doc, name);
+      if (saved.path) toast(`Saved the template \u201c${saved.name}\u201d. It is in the gallery under Yours.`, "ok");
+      else if (saved.message) toast(saved.message, "error");
     },
     "Save template",
   );
@@ -1452,7 +1454,7 @@ async function exportDiagram(): Promise<void> {
       {},
       ...found.map((entry) =>
         h("button.browser__row", {
-          text: `${entry.page.title} — ${blockSummary(entry.block) || BLOCK_LABEL[entry.block.kind]}`,
+          text: `${entry.page.title} — ${blockSummary(entry.block) || blockLabel(entry.block)}`,
           onClick: () => {
             close();
             void exportAs("svg", entry.block.id);

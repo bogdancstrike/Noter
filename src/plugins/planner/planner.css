@@ -427,6 +427,17 @@
   display: none;
 }
 
+/* Messages come up under the toolbars: at the bottom they lay over the task form, and took its clicks. */
+body.planner-open #toasts {
+  top: 104px;
+  bottom: auto;
+  pointer-events: none;
+}
+
+body.planner-open #toasts button {
+  pointer-events: auto;
+}
+
 /* The rows and the task form under them (a drawer when narrow). */
 .pl-work {
   flex: 1;
@@ -674,8 +685,18 @@
   pointer-events: none;
 }
 
-/* The phases, each a button that scrolls to it. */
+/* How many phases found no room in the strip. */
+.pl-timeline__more {
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* The phases, each a button that scrolls to it: three lines at most, the rest scrolls. */
 .pl-legend {
+  flex: none;
+  max-height: 72px;
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   gap: var(--pl-1) var(--pl-4);
@@ -696,6 +717,11 @@
   font-size: 12px;
   cursor: pointer;
   padding: 1px 2px;
+}
+
+.pl-legend__more {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 .pl-legend__item:hover {
@@ -793,7 +819,14 @@
   cursor: default;
 }
 
-.pl-row:nth-child(even) {
+/* Only the rows in view are in the page, each at its own height in the sheet (sheetrows.ts). */
+.pl-sheet > .pl-row {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+.pl-row--odd {
   background: var(--pl-paper-stripe);
 }
 
@@ -1096,6 +1129,7 @@
 body.pl-dragging,
 body.pl-dragging * {
   cursor: grabbing !important;
+  -webkit-user-select: none;
   user-select: none;
 }
 

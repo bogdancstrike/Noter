@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { checkJson, formatJson, jsonToRows, minifyJson, sortJsonKeys } from "./json-tools/json";
-import { base64Decode, base64Encode, htmlEscape, htmlUnescape, sha256, urlDecode, urlEncode } from "./encode/encode";
+import { decodeEntities } from "../shared/encode";
+import { base64Decode, base64Encode, htmlEscape, sha256, urlDecode, urlEncode } from "./encode/encode";
 import { blocksText, textStats } from "./word-count/count";
 import { isoTimestamp, loremIpsum, uuid } from "./insert/generate";
 import { detectLanguage } from "./syntax-highlighting/detect";
 import { list, paragraph, table, tableRow, code } from "../shared/document";
 
 describe("json-tools", () => {
+  test("no number or key is changed by laying out, sorting or making a table", () => {
+    const source = '{"b":1234567890123456789,"a":1e400,"b":2.0}';
+    expect(minifyJson(formatJson(source))).toBe(source);
+    expect(sortJsonKeys(source, 0)).toBe('{"a":1e400,"b":1234567890123456789,"b":2.0}');
+    expect(jsonToRows('[{"id":1234567890123456789,"n":"x","o":{"p":1.0}}]')).toEqual([["id", "n", "o"], ["1234567890123456789", "x", '{"p":1.0}']]);
+  });
   test("format, minify, sort keys", () => {
     expect(formatJson('{"b":1,"a":[1,2]}')).toBe('{\n  "b": 1,\n  "a": [\n    1,\n    2\n  ]\n}');
     expect(minifyJson('{ "a" : 1 }')).toBe('{"a":1}');
@@ -33,7 +40,7 @@ describe("encode", () => {
     expect(urlEncode("a b&c")).toBe("a%20b%26c");
     expect(urlDecode("a+b%26c")).toBe("a b&c");
     expect(htmlEscape(`<a href="x">'</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&lt;/a&gt;");
-    expect(htmlUnescape("&lt;&#x41;&#66;&amp;&unknown;")).toBe("<AB&&unknown;");
+    expect(decodeEntities("&lt;&#x41;&#66;&amp;&unknown;")).toBe("<AB&&unknown;");
   });
   test("SHA-256", async () => {
     expect(await sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

@@ -205,7 +205,7 @@ function planRename(answer: Wire["planRenameInFiles"]["answer"], params: PlanRen
       if (doc) sources.push({ ...base, doc });
     }
   }
-  if (params.kind === "page") return { edits: planPageRename(sources, params.target, params.oldTitle, params.newTitle) };
+  if (params.kind === "page") return { edits: planPageRename(sources, { ...params.target, vault: sent.vault }, params.oldTitle, params.newTitle), vault: sent.vault };
   return { edits: planFileMoves(sources, params.moves) };
 }
 

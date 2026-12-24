@@ -44,6 +44,7 @@
  */
 import { readDate, todayIso } from "./dates";
 import { baseBlock, blockSummary, newPage, pageById, paragraph } from "./document";
+import { safeId } from "./encode";
 import { ancestors, levelOf, subtree } from "./pagetree";
 import { displayValue, propertyKeys, propertyOf } from "./properties";
 import type { NoteKey } from "./itemref";
@@ -590,7 +591,7 @@ export function normalizeBase(raw: Record<string, unknown>, id: string): BaseBlo
     .map((entry) => text(entry).trim())
     .filter((entry, index, all) => entry && all.indexOf(entry) === index);
   const groupBy = text(raw.groupBy).trim();
-  const pageId = text(source.pageId).trim();
+  const pageId = safeId(text(source.pageId).trim());
   return {
     kind: "base",
     id,

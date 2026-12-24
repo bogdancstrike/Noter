@@ -67,6 +67,20 @@ function indexOfRef(list: readonly ItemRef[], ref: ItemRef): number {
   return list.findIndex((entry) => sameRef(entry, ref));
 }
 
+/** The refs, each thing once. Only refs that name the same page, block and item are compared: thousands of tasks are picked at once. */
+function distinct(refs: readonly ItemRef[]): ItemRef[] {
+  const alike = new Map<string, ItemRef[]>();
+  return refs.filter((ref) => {
+    const { kind, pageId = "", blockId = "", item = "" } = ref as { kind: string; pageId?: string; blockId?: string; item?: string };
+    const key = JSON.stringify([kind, pageId, blockId, item]);
+    const seen = alike.get(key);
+    if (seen && indexOfRef(seen, ref) !== -1) return false;
+    if (seen) seen.push(ref);
+    else alike.set(key, [ref]);
+    return true;
+  });
+}
+
 function sameList(a: readonly ItemRef[], b: readonly ItemRef[]): boolean {
   return a.length === b.length && a.every((ref, at) => sameRef(ref, b[at]!));
 }
@@ -78,13 +92,11 @@ export function select(refs: readonly ItemRef[], options: SelectOptions): void {
   let next: ItemRef[];
   switch (mode) {
     case "replace":
-      next = [];
-      for (const ref of refs) if (indexOfRef(next, ref) === -1) next.push(ref);
+      next = distinct(refs);
       break;
     case "add":
     case "range":
-      next = [...picked];
-      for (const ref of refs) if (indexOfRef(next, ref) === -1) next.push(ref);
+      next = distinct([...picked, ...refs]);
       break;
     case "toggle":
       next = [...picked];

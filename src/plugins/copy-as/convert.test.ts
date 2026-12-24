@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { code, diagramBlock, divider, heading, image, list, paragraph, quote, table, tableRow } from "../../shared/document";
-import type { ListBlock } from "../../shared/types";
+import type { Block, ListBlock } from "../../shared/types";
 import { blockToHtml, blockToText, blocksToHtml, blocksToText } from "./convert";
 
 function nested(style: ListBlock["style"]): ListBlock {
@@ -12,6 +12,13 @@ function nested(style: ListBlock["style"]): ListBlock {
 }
 
 describe("HTML", () => {
+  test("a block of a kind this version does not know is named, and its name cannot leave the comment", () => {
+    const of = (kind: string) => blockToHtml({ kind, id: "x" } as unknown as Block);
+    expect(of("hologram")).toBe("<!-- Hologram -->");
+    expect(of("constructor")).toBe("<!-- Constructor -->");
+    expect(of("--><img src=x>")).toBe("<!-- --&gt;&lt;img src=x&gt; -->");
+  });
+
   test("text blocks keep their markup", () => {
     expect(blockToHtml(heading("<b>H</b>", 2))).toBe("<h2><b>H</b></h2>");
     expect(blockToHtml(paragraph("p"))).toBe("<p>p</p>");

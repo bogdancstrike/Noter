@@ -1033,7 +1033,7 @@ pub fn pdf_text_blocks(pages: &[String]) -> Vec<Block> {
                 (None, Some(cut)) => ("ordered", cut),
                 _ => {
                     open = None;
-                    blocks.push(Block::Paragraph { html: js::escape_html(&text) });
+                    blocks.push(Block::Paragraph { html: crate::encode::escape_html(&text) });
                     continue;
                 }
             };
@@ -1046,7 +1046,7 @@ pub fn pdf_text_blocks(pages: &[String]) -> Vec<Block> {
             };
             open = Some(at);
             if let Block::List { items, .. } = &mut blocks[at] {
-                items.push((js::escape_html(&text[cut..]), 0.0));
+                items.push((crate::encode::escape_html(&text[cut..]), 0.0));
             }
         }
     }
@@ -1225,7 +1225,7 @@ pub fn layout_blocks(xhtml: &str) -> Option<Vec<Block>> {
             let chars: usize = lines.iter().map(|l| l.text.len()).sum();
             if let Some(level) = level_of(size).filter(|_| lines.len() <= 3 && chars <= 160) {
                 let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
-                blocks.push(Block::Heading { html: js::escape_html(&text), level });
+                blocks.push(Block::Heading { html: crate::encode::escape_html(&text), level });
                 open_paragraph = false;
                 open_list = None;
                 first_on_page = false;
@@ -1254,7 +1254,7 @@ pub fn layout_blocks(xhtml: &str) -> Option<Vec<Block>> {
                             }
                         };
                         if let Block::List { items, .. } = &mut blocks[list] {
-                            items.push((js::escape_html(&text), 0.0));
+                            items.push((crate::encode::escape_html(&text), 0.0));
                         }
                         open_list = Some(list);
                         open_paragraph = false;
@@ -1265,11 +1265,11 @@ pub fn layout_blocks(xhtml: &str) -> Option<Vec<Block>> {
                         if continues {
                             if let Some(Block::Paragraph { html }) = blocks.last_mut() {
                                 let mut joined = html.clone();
-                                join_lines(&mut joined, &js::escape_html(&text));
+                                join_lines(&mut joined, &crate::encode::escape_html(&text));
                                 *html = joined;
                             }
                         } else {
-                            blocks.push(Block::Paragraph { html: js::escape_html(&text) });
+                            blocks.push(Block::Paragraph { html: crate::encode::escape_html(&text) });
                         }
                         open_paragraph = !ends_sentence(&text);
                         open_list = None;

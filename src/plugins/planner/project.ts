@@ -477,11 +477,37 @@ export function removeLink(project: Project, fromId: string, toId: string): bool
   return to.links.length !== before;
 }
 
-/** Links the tasks in the order given, each to the next: Ctrl F2 in Project. */
+/** Links the tasks in the order given, each to the next: Ctrl F2 in Project. Links that cannot be are left out. */
 export function chainTasks(project: Project, ids: string[]): number {
-  let made = 0;
-  for (let i = 1; i < ids.length; i += 1) if (!addLink(project, ids[i - 1]!, ids[i]!)) made += 1;
-  return made;
+  if (hasCycle(project)) return 0;
+  const index = new Map(project.tasks.map((task, i) => [task.id, i]));
+  const { parent } = outline(project.tasks);
+  const inside = (i: number, of: number) => {
+    for (let at = parent[i]!; at >= 0; at = parent[at]!) if (at === of) return true;
+    return false;
+  };
+  const links: { from: ProjectTask; to: ProjectTask }[] = [];
+  ids.slice(1).forEach((id, n) => {
+    const from = index.get(ids[n]!);
+    const to = index.get(id);
+    if (from === undefined || to === undefined || from === to || inside(from, to) || inside(to, from)) return;
+    links.push({ from: project.tasks[from]!, to: project.tasks[to]! });
+  });
+  return linkAll(project, links);
+}
+
+/** Makes the links that close no loop, in order. One look for loops serves them all, or tells which half to look closer at. */
+function linkAll(project: Project, links: { from: ProjectTask; to: ProjectTask }[]): number {
+  const made = links.filter(({ from, to }) => {
+    if (to.links.some((link) => link.taskId === from.id)) return false;
+    to.links.push({ taskId: from.id, type: "FS", lag: 0 });
+    return true;
+  });
+  if (!made.length || !hasCycle(project)) return made.length;
+  for (const { to } of made.reverse()) to.links.pop();
+  if (links.length === 1) return 0;
+  const half = links.length >> 1;
+  return linkAll(project, links.slice(0, half)) + linkAll(project, links.slice(half));
 }
 
 /* ------------------------------------------------------------------ *

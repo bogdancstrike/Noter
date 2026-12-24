@@ -20,6 +20,7 @@ import {
   timelineRow,
 } from "./document";
 import { newId } from "./diagram";
+import { TagScanner } from "./htmltags";
 import { plainText, sanitizeHtml } from "./richtext";
 import {
   DOC_VERSION,
@@ -117,9 +118,6 @@ const CLOSES: Record<string, Set<string>> = {
   h6: new Set(BLOCK_OPENERS),
 };
 
-const TOKEN =
-  /<!--[\s\S]*?-->|<![^>]*>|<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)\/?>/g;
-
 function parseAttrs(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
@@ -140,22 +138,22 @@ export function parseHtml(source: string): Element {
     stack[stack.length - 1]!.children.push(node);
   };
 
-  for (const match of source.matchAll(TOKEN)) {
-    const before = source.slice(cursor, match.index);
-    cursor = match.index + match[0].length;
+  const scanner = new TagScanner(source);
+  for (let found = scanner.next(); found; found = scanner.next()) {
+    const before = source.slice(cursor, found.start);
+    cursor = found.end;
     if (before && !skipping) push({ text: before });
 
-    const name = match[1];
-    if (!name) continue; // comment or doctype
-    const tag = name.toLowerCase();
-    const closing = match[0].startsWith("</");
+    if (!found.name) continue; // comment or doctype
+    const tag = found.name.toLowerCase();
+    const closing = found.closing;
 
     if (skipping) {
       if (closing && tag === skipping) skipping = "";
       continue;
     }
     if (SKIP.has(tag)) {
-      if (!closing && !match[0].endsWith("/>")) skipping = tag;
+      if (!closing && !found.selfClosing) skipping = tag;
       continue;
     }
 
@@ -169,9 +167,9 @@ export function parseHtml(source: string): Element {
     const closes = CLOSES[stack[stack.length - 1]!.tag];
     if (closes?.has(tag)) stack.pop();
 
-    const element: Element = { tag, attrs: parseAttrs(match[2] ?? ""), children: [] };
+    const element: Element = { tag, attrs: parseAttrs(found.attrs), children: [] };
     push(element);
-    if (!VOID.has(tag) && !match[0].endsWith("/>")) stack.push(element);
+    if (!VOID.has(tag) && !found.selfClosing) stack.push(element);
   }
 
   const tail = source.slice(cursor);

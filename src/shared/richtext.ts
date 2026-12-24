@@ -8,7 +8,11 @@
  * always the same short list of tags. The sanitizer is plain string
  * work: it runs where there is no DOM too (the shims, the tests).
  */
+import { decodeEntities, escapeHtml } from "./encode";
+import { attribute, TagScanner } from "./htmltags";
 import { ensureContrast } from "./personalize";
+
+export { escapeHtml };
 
 /** Tags kept as-is. */
 const KEEP = new Set(["b", "i", "u", "s", "code", "a", "br", "mark", "sub", "sup", "span"]);
@@ -157,24 +161,16 @@ const RENAME: Record<string, string> = {
 /** Tags whose content is dropped along with the tag. */
 const DROP_CONTENT = new Set(["script", "style", "head", "title", "svg", "iframe", "object"]);
 
-/** Tags that never have a closing partner. */
-const VOID = new Set(["br", "img", "hr", "input", "meta", "link"]);
-
 /** Tags that mean "a line ended here". */
 const BREAKS = new Set(["p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"]);
 
-const TAG = /<!--[\s\S]*?-->|<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+/** Table cells: side by side, so their words are kept apart. */
+const CELLS = new Set(["td", "th"]);
 
 function safeHref(value: string): string | null {
   const trimmed = value.trim();
   if (/^(https?:|mailto:|file:|#|\/|\.)/i.test(trimmed)) return trimmed;
   return null;
-}
-
-function attribute(attrs: string, name: string): string | null {
-  const match = new RegExp(`${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(attrs);
-  if (!match) return null;
-  return match[2] ?? match[3] ?? match[4] ?? null;
 }
 
 /** A thread id as an anchor may carry it: short, and nothing to escape. */
@@ -191,138 +187,131 @@ export function commentAnchorId(attrs: string): string | null {
   return THREAD_ID.test(id) ? id : null;
 }
 
-const HTML_SPECIAL = /[&<>"]/;
+/** Text between tags: entities stay as they are written, anything else that is markup is escaped. */
+function escapeText(raw: string): string {
+  return raw.replace(/&(?!#?[a-zA-Z0-9]{1,8};)/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 
-export function escapeHtml(value: string): string {
-  // Most text has nothing to escape: one scan instead of four replaces.
-  if (!HTML_SPECIAL.test(value)) return value;
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+/** A tag that is open: written, or dropped with only its words kept (its end is dropped too). */
+interface Open {
+  name: string;
+  written: boolean;
+}
+
+/** How many tags may be open at once: formatting has eleven kinds, so only a crafted text goes deeper. */
+const DEEPEST = 100;
+
+/** The start tag as the document writes it, or null for one that is dropped. */
+function startTag(name: string, attrs: string): string | null {
+  const classes = (attribute(attrs, "class") ?? "").split(/\s+/);
+  if (name === "a") {
+    const href = safeHref(attribute(attrs, "href") ?? "");
+    if (!href) return null;
+    // An `@` mention is a page link dressed as a chip (see mentions.ts).
+    return classes.includes("mention") ? `<a href="${escapeHtml(href)}" class="mention">` : `<a href="${escapeHtml(href)}">`;
+  }
+  if (name === "span") {
+    // A review comment's anchor (shared/comments.ts): `class="cmt"`
+    // with the thread's id, and nothing else, so it nests cleanly.
+    const thread = commentAnchorId(attrs);
+    if (thread) return `<span class="cmt" data-c="${thread}">`;
+  }
+  // Google Docs wraps all it copies in a <b> that is not bold.
+  if (name === "b" && /font-weight\s*:\s*(normal|400)/i.test(attribute(attrs, "style") ?? "")) return null;
+  const kept = classes.filter((entry) => CLASSES[name]?.has(entry));
+  if (kept.length) return `<${name} class="${kept.join(" ")}">`;
+  // A bare <span> carries nothing, so it is only worth keeping when
+  // one of the document's own classes came with it.
+  return name === "span" ? null : `<${name}>`;
+}
+
+/** Without the line breaks and white space it ends with, and the white space it starts with. */
+function trimmed(html: string): string {
+  let out = html.trim();
+  while (out.endsWith("<br>")) out = out.slice(0, -4).trimEnd();
+  return out;
 }
 
 /**
  * Strips a fragment down to the allowed tags, closes anything left open
- * and drops every attribute but a vetted `href`.
+ * and drops every attribute but a vetted `href`. What it writes holds no
+ * `<` but those of its own tags, and comes through again unchanged.
  */
 export function sanitizeHtml(input: string): string {
-  if (!input) return "";
+  if (!/[<>&]/.test(input)) return input.trim();
   const out: string[] = [];
-  const open: string[] = [];
+  const open: Open[] = [];
   let skipDepth = 0;
   let skipTag = "";
   let cursor = 0;
+  /** Whether the line being written has words. */
+  let words = false;
 
   const text = (raw: string) => {
     if (skipDepth > 0 || !raw) return;
-    // Entities already in the source are left alone; bare `&` is escaped.
-    out.push(raw.replace(/&(?!#?[a-zA-Z0-9]{1,8};)/g, "&amp;"));
+    out.push(escapeText(raw));
+    if (/\S/.test(raw)) words = true;
+  };
+  const lineEnd = () => {
+    out.push("<br>");
+    words = false;
   };
 
-  for (const match of input.matchAll(TAG)) {
-    text(input.slice(cursor, match.index));
-    cursor = match.index + match[0].length;
+  const tags = new TagScanner(input);
+  for (let tag = tags.next(); tag; tag = tags.next()) {
+    text(input.slice(cursor, tag.start));
+    cursor = tag.end;
+    if (!tag.name) continue; // a comment
 
-    const rawName = match[1];
-    if (!rawName) continue; // a comment
-    const closing = match[0].startsWith("</");
-    const lower = rawName.toLowerCase();
-
-    if (DROP_CONTENT.has(lower)) {
-      if (closing) {
-        if (skipTag === lower && skipDepth > 0) skipDepth -= 1;
-      } else if (!match[0].endsWith("/>")) {
-        skipTag = lower;
+    if (skipDepth > 0 ? tag.name === skipTag : DROP_CONTENT.has(tag.name)) {
+      if (tag.closing) skipDepth = Math.max(0, skipDepth - 1);
+      else if (!tag.selfClosing) {
+        skipTag = tag.name;
         skipDepth += 1;
       }
       continue;
     }
     if (skipDepth > 0) continue;
 
-    const name = RENAME[lower] ?? lower;
+    const name = RENAME[tag.name] ?? tag.name;
 
     if (!KEEP.has(name)) {
-      // Unknown block-level markup still ends a line.
-      if (BREAKS.has(lower) && out.length && !out[out.length - 1]!.endsWith("<br>")) {
-        if (closing || lower === "br") out.push("<br>");
-      }
+      // Unknown block-level markup still starts a line and ends one, and a cell stands apart from the last.
+      if (BREAKS.has(tag.name)) {
+        if (tag.closing ? out.length && !out[out.length - 1]!.endsWith("<br>") : words) lineEnd();
+      } else if (CELLS.has(tag.name) && !tag.closing && words && !/\s$/.test(out[out.length - 1]!)) out.push(" ");
       continue;
     }
 
-    if (VOID.has(name)) {
-      out.push("<br>");
+    if (name === "br") {
+      lineEnd();
       continue;
     }
 
-    if (closing) {
-      const at = open.lastIndexOf(name);
+    if (tag.closing) {
+      const at = open.findLastIndex((entry) => entry.name === name);
       if (at === -1) continue;
-      // Close everything opened inside it, innermost first.
-      for (let i = open.length - 1; i >= at; i -= 1) out.push(`</${open[i]}>`);
-      open.splice(at, 1);
+      // Close everything opened inside it, innermost first. A dropped tag has nothing to close.
+      const inside = open.splice(at, open[at]!.written ? open.length - at : 1);
+      for (const entry of inside.reverse()) if (entry.written) out.push(`</${entry.name}>`);
       continue;
     }
 
-    if (name === "a") {
-      const href = safeHref(attribute(match[2] ?? "", "href") ?? "");
-      if (!href) continue;
-      // An `@` mention is a page link dressed as a chip (see mentions.ts).
-      const mention = (attribute(match[2] ?? "", "class") ?? "").split(/\s+/).includes("mention");
-      out.push(mention ? `<a href="${escapeHtml(href)}" class="mention">` : `<a href="${escapeHtml(href)}">`);
-    } else {
-      const allowed = CLASSES[name];
-      const kept = allowed
-        ? (attribute(match[2] ?? "", "class") ?? "")
-            .split(/\s+/)
-            .filter((entry) => allowed.has(entry))
-        : [];
-      // A review comment's anchor (shared/comments.ts): `class="cmt"`
-      // with the thread's id, and nothing else, so it nests cleanly.
-      if (name === "span") {
-        const thread = commentAnchorId(match[2] ?? "");
-        if (thread) {
-          out.push(`<span class="cmt" data-c="${thread}">`);
-          open.push(name);
-          continue;
-        }
-      }
-      // A bare <span> carries nothing, so it is only worth keeping when
-      // one of the document's own classes came with it.
-      if (name === "span" && !kept.length) continue;
-      out.push(kept.length ? `<${name} class="${kept.join(" ")}">` : `<${name}>`);
-    }
-    open.push(name);
+    if (open.length >= DEEPEST) continue;
+    const start = startTag(name, tag.attrs);
+    if (start) out.push(start);
+    open.push({ name, written: start !== null });
   }
 
   text(input.slice(cursor));
-  for (let i = open.length - 1; i >= 0; i -= 1) out.push(`</${open[i]}>`);
-
-  return out
-    .join("")
-    .replace(/(<br>)+$/, "")
-    .trim();
+  for (const entry of open.reverse()) if (entry.written) out.push(`</${entry.name}>`);
+  return trimmed(out.join(""));
 }
-
-const ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  "#39": "'",
-};
 
 /** The words, with the markup taken off. Used for search and outlines. */
 export function plainText(html: string): string {
-  return html
-    .replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(#?[a-zA-Z0-9]+);/g, (whole, code: string) => ENTITIES[code.toLowerCase()] ?? whole)
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = html.replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, " ").replace(/<[^>]*>/g, "");
+  return decodeEntities(text).replace(/\s+/g, " ").trim();
 }
 
 export function isBlank(html: string): boolean {

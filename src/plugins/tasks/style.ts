@@ -41,6 +41,7 @@ button.tasks__pagetitle:hover { color: var(--accent); }
 .tasks__act:hover { color: var(--accent); }
 .tasks__act.tasks__delete:hover { color: var(--danger); }
 .tasks__empty, .tasks__deleted { color: var(--text-dim); font-size: 13px; }
+.tasks__deleted { position: sticky; top: 0; z-index: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; }
 .tasks__undo, .tasks__more { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
 .tasks__dismiss { margin-inline-start: 12px; color: var(--text-dim); }
 .tasks__more { margin-top: 8px; font-size: 12px; }

@@ -1,5 +1,5 @@
 import { dayNumber, isIsoDate } from "./dates";
-import { escapeXml } from "./xml";
+import { escapeXml } from "./encode";
 import type { ZipEntry } from "./docx";
 
 /**

@@ -63,13 +63,18 @@ describe("reading saved notes, more", () => {
     expect(project.properties).toEqual([{ label: "Owner", value: "Ann" }, { label: "Code", value: "" }]);
   });
 
-  test("a heading of an impossible level becomes level 2; unknown blocks are dropped", () => {
+  test("a heading of an impossible level becomes level 2; a block of a kind not known here is kept as it was read", () => {
     const doc = normalizeDoc({
       title: "T",
-      pages: [{ title: "P", blocks: [{ kind: "heading", level: 7, html: "Hi" }, { kind: "spaceship" }, { kind: "paragraph", html: "x" }] }],
+      pages: [{ title: "P", blocks: [{ kind: "heading", level: 7, html: "Hi" }, { kind: "spaceship", id: "s1", crew: ["Ann"], html: "<i onclick=x>up" }, { kind: "paragraph", html: "x" }] }],
     })!;
     const blocks = doc.pages[0]!.blocks;
-    expect(blocks.map((b) => b.kind)).toEqual(["heading", "paragraph"]);
+    expect(blocks.map((b) => b.kind)).toEqual(["heading", "spaceship" as never, "paragraph"]);
+    expect(blocks[1] as unknown).toEqual({ kind: "spaceship", id: "s1", crew: ["Ann"], html: "<i onclick=x>up" });
+    expect(toJson(doc)).toContain("<i onclick=x>up");
+    const page = toHtml(doc);
+    expect(page.slice(0, page.indexOf("<script"))).toContain(">Spaceship<");
+    expect(page.slice(0, page.indexOf("<script"))).not.toContain("onclick");
     expect(blocks[0]!.kind === "heading" && blocks[0]!.level).toBe(2);
   });
   test("an old note's analytics block (a kind Noter no longer has) is dropped, and the note still saves and reads", () => {

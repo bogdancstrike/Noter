@@ -15,7 +15,7 @@
  * the lot. With no link pointing at it, a rename just happens.
  */
 import type { NoteKey } from "../shared/itemref";
-import { planFileMoves, planPageRename, renameCounts, type FileMove, type RenameSource } from "../shared/renameplan";
+import { planFileMoves, planPageRename, renameCounts, type FileMove, type RenameSource, type TitleInVault } from "../shared/renameplan";
 import { countLine, type NoteEdit } from "../shared/replaceplan";
 import { vaultBaseName } from "../shared/treemoves";
 import { h, modal, toast } from "./dom";
@@ -39,14 +39,15 @@ interface Links {
   unchecked: boolean;
 }
 
-async function withDisk(open: NoteEdit[], params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<Links> {
+/** `open` plans the open notes, told what the saved ones say of the page's title: another page may bear it. */
+async function withDisk(open: (vault?: TitleInVault) => NoteEdit[], params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<Links> {
   try {
-    const { edits } = await rpc.planRenameInFiles(params);
+    const { edits, vault } = await rpc.planRenameInFiles(params);
     if (!Array.isArray(edits)) throw new Error("not a plan");
-    return { edits: [...open, ...edits], unchecked: false };
+    return { edits: [...open(vault), ...edits], unchecked: false };
   } catch (error) {
     console.error("the links could not be checked", error);
-    return { edits: open, unchecked: true };
+    return { edits: open(), unchecked: true };
   }
 }
 
@@ -122,9 +123,10 @@ export async function renamePageWithLinks(note: Session, pageId: string, title: 
   if (!page || !next || page.title === next) return;
   const old = page.title;
   const noteKey: NoteKey = { path: note.path, noteId: note.id };
-  const target = { note: noteKey, pageId, noteTitle: note.doc.title || noteLabel(note) };
+  const first = note.doc.pages.find((entry) => entry.title.trim().toLowerCase() === old.trim().toLowerCase())?.id === pageId;
+  const target = { note: noteKey, pageId, noteTitle: note.doc.title || noteLabel(note), first };
   let links: Links = { edits: [], unchecked: false };
-  if (old.trim()) links = await withDisk(planPageRename(openSources(), target, old, next), { kind: "page", target, oldTitle: old, newTitle: next, exclude: openPaths() });
+  if (old.trim()) links = await withDisk((vault) => planPageRename(openSources(), { ...target, vault }, old, next), { kind: "page", target, oldTitle: old, newTitle: next, exclude: openPaths() });
   const choice = await askAboutLinks("page", old, next, links);
   if (choice === "cancel") return;
   if (!allNotes().includes(note) || !note.doc.pages.some((entry) => entry.id === pageId)) {
@@ -143,7 +145,7 @@ export async function renamePageWithLinks(note: Session, pageId: string, title: 
  * ------------------------------------------------------------------ */
 
 function planMoves(moves: FileMove[]): Promise<Links> {
-  return withDisk(planFileMoves(openSources(), moves), { kind: "files", moves, exclude: openPaths() });
+  return withDisk(() => planFileMoves(openSources(), moves), { kind: "files", moves, exclude: openPaths() });
 }
 
 /**

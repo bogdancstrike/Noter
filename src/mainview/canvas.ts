@@ -24,7 +24,8 @@ import {
   type Point,
   type Rect,
 } from "../shared/diagram";
-import { FONT_STACK, esc, gridFill, sceneBody, sceneDefs } from "../shared/render";
+import { escapeHtml } from "../shared/encode";
+import { FONT_STACK, gridFill, sceneBody, sceneDefs } from "../shared/render";
 import { nextPort } from "../shared/network";
 import { clientToDiagram, diagramToClient, nearestBox, type View } from "../shared/studiogeom";
 import {
@@ -306,7 +307,7 @@ export function paintCanvas(): void {
 
   svg.innerHTML =
     sceneDefs(d) +
-    `<rect x="0" y="0" width="${d.canvas.width}" height="${d.canvas.height}" fill="${esc(d.canvas.background)}" />` +
+    `<rect x="0" y="0" width="${d.canvas.width}" height="${d.canvas.height}" fill="${escapeHtml(d.canvas.background)}" />` +
     (d.canvas.showGrid
       ? `<rect x="0" y="0" width="${d.canvas.width}" height="${d.canvas.height}" fill="${gridFill(d)}" />`
       : "") +

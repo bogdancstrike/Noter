@@ -3,7 +3,7 @@ import { state as ui, planner, announce } from "../bridge";
 import { $, $$, settle, until } from "../../../../test/app";
 import { clearToasts, id, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
-import { paint, state } from "../../../mainview/state";
+import { edit, paint, state } from "../../../mainview/state";
 import { unlinkSelected } from "../plannerops";
 
 
@@ -140,14 +140,22 @@ describe("dragging rows", () => {
 
   test("after a summary with its subtree, the line goes under its last row", () => {
     pickRows("Done");
-    project().tasks = project().tasks.filter((t) => t.name !== "Done");
-    paint("modes");
+    edit(() => void (project().tasks = project().tasks.filter((t) => t.name !== "Done")), "modes");
     press("Agree the scope");
     moveTo(visible().length * H + 40);
     expect(pill()).toBe("After “Build”");
     release(visible().length * H + 40);
     expect(names().at(-1)).toBe("Agree the scope");
     expect(task("Agree the scope").level).toBe(1);
+  });
+
+  test("no text is left selected by a drag, refused or not", () => {
+    press("Plan");
+    window.getSelection()!.selectAllChildren($(".pl-sheet"));
+    moveTo(yOver("Design", 0.5));
+    window.getSelection()!.selectAllChildren($(".pl-sheet"));
+    release(yOver("Design", 0.5));
+    expect(window.getSelection()!.toString()).toBe("");
   });
 
   test("into its own subtask is refused, in red", async () => {

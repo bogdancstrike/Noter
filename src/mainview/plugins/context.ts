@@ -16,6 +16,7 @@ import { refreshStatus } from "../statusitems";
 import { captureFocus, quickPick, restoreFocus } from "../commandpalette";
 import { focusBlock } from "../editor";
 import { goTo } from "../navigate";
+import { afterRelease, finishField } from "../finishedit";
 import { previewReplace } from "../replaceacross";
 import { activeNote, canRedo, canUndo, currentPage, edit, file, openNoteDoc, pages, paint, redo, rpc, state, undo, type Pane } from "../state";
 import { discardDialog } from "../discard";
@@ -92,9 +93,10 @@ function put(field: Field, text: string, select: boolean): void {
   if (field.kind === "code") {
     const { view } = field;
     const { from, to } = view.state.selection.main;
+    const insert = lineBreaks(text);
     view.dispatch({
-      changes: { from, to, insert: text },
-      selection: select ? { anchor: from, head: from + text.length } : { anchor: from + text.length },
+      changes: { from, to, insert },
+      selection: select ? { anchor: from, head: from + insert.length } : { anchor: from + insert.length },
       scrollIntoView: true,
       userEvent: "input.plugin",
     });
@@ -103,6 +105,9 @@ function put(field: Field, text: string, select: boolean): void {
   // Rich text: the way the engine would type it, so its input listeners run.
   document.execCommand("insertText", false, text);
 }
+
+/** Line breaks as a code editor holds them: one character each, so that a length counted in the text is a length in the editor. */
+const lineBreaks = (text: string) => text.replace(/\r\n?/g, "\n");
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -113,7 +118,7 @@ function transformRanges(field: Field, transform: (text: string, index: number, 
   if (field.kind === "code") {
     const { view } = field;
     const ranges = view.state.selection.ranges;
-    const outputs = ranges.map((range, index) => transform(view.state.sliceDoc(range.from, range.to), index, ranges.length));
+    const outputs = ranges.map((range, index) => lineBreaks(transform(view.state.sliceDoc(range.from, range.to), index, ranges.length)));
     let shift = 0;
     const changes = ranges.map((range, index) => ({ from: range.from, to: range.to, insert: outputs[index]! }));
     const selection = EditorSelection.create(
@@ -468,6 +473,8 @@ export const uiApi: UIAPI = {
   readClipboard,
   showHtml,
   refreshStatus,
+  afterRelease,
+  finishField,
   showShortcuts: (surface) => showShortcuts(surface),
   modeOpening: (id) => modeOpening(id),
   kit: {

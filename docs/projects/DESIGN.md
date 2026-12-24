@@ -53,7 +53,7 @@ src/shared/mspdi-schema.ts the schema's element order, for the writer
 src/shared/pictures.ts     every view as one SVG, for PNG/SVG exports
 src/shared/xml.ts          a small, strict-enough XML reader for the above
 src/shared/usage.ts        hours per resource per day, over-allocation (Resource Usage)
-src/shared/xlsxread.ts     an .xlsx task sheet as rows of text (import)
+native/src/importxlsx.rs   an .xlsx task sheet as rows of text (import)
 src/shared/gantt.ts        Gantt chart as SVG — one renderer for the block
                            preview, the planner, the saved file and the PDF
 src/shared/blocks.ts       printed markup for the block (paginated chart)
@@ -196,7 +196,8 @@ the scale (`day`, `week`, `month`), the table columns, the row range (for
 paging in print), whether to draw links / critical path / baseline /
 status line, and `interactive`, which only adds `data-*` ids and
 invisible hit targets — the drawing itself is identical, the same rule
-`render.ts` follows for diagrams.
+`render.ts` follows for diagrams. The planner draws the same parts a
+stretch of rows at a time (`planChart`): only the rows in view.
 
 Drawn: a header with two tiers (months over weeks or days), shaded
 non-working days, a status line, a table of columns at the left, summary
@@ -211,7 +212,7 @@ links in red, and baseline bars as a thin grey line under each bar.
 | open | `.mpp` `.mpt` `.mpx` `.xer` `.pmxml` `.pp` `.pod` `.gan` `.planner` … | `tools/mpp` (MPXJ) converts to MSPDI, then `mspdi.ts` reads it |
 | open | `.xml` (MS Project XML) | `mspdi.ts` directly — no Java needed |
 | open | `.csv` (task list) | `project.ts` `projectFromCsv` |
-| open | `.xlsx` `.xlsm` (task list) | `bun/zip.ts` `unzip`, `xlsxread.ts`, then `projectFromRows` — the CSV reader's columns, nesting from a level/WBS column or Excel's row grouping |
+| open | `.xlsx` `.xlsm` (task list) | `native/src/zip.rs`, `importxlsx.rs`, then `projectFromRows` — the CSV reader's columns, nesting from a level/WBS column or Excel's row grouping |
 | save | `.noter.html` | the ordinary note; the plan rides in the document JSON |
 | save | `.xml` (MSPDI) | `mspdi.ts` `toMspdi` — Ctrl S writes it back if the note came from one |
 | export | `.xlsx` | `bun/xlsx.ts`: Tasks, Resources, and Calendar sheets |
@@ -250,7 +251,7 @@ is open (`state.plan.blockId`). Layout:
 │          Delete ……… Day/Week/Month Critical Links Baseline ▾ Today │ filter Details│
 ├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
 ├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
-├ legend: a chip per phase ───────────────────────────────────────────────────────────┤
+├ legend: a chip per phase, 16 and "+N more" ────────────────────────────────────────┤
 │ sheet header (HTML)               ║ chart header (SVG, part "header")              │
 │ sheet rows (HTML, editable cells) ║ chart rows (SVG, part "body", interactive)     │
 ├ task form: heading + facts · schedule · dependencies · resources and limits ───────┤

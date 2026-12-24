@@ -62,10 +62,10 @@ fn opt_nonempty<'a>(v: Option<&J<'a>>) -> J<'a> {
 
 fn endpoint<'a>(value: Option<&J<'a>>, known: &HashSet<S<'a>>) -> J<'a> {
     let node_id = match field(value, "nodeId") {
-        Some(J::Str(id)) if known.contains(id) => Some(cow(id)),
+        Some(value @ J::Str(_)) => Some(id_of(Some(value))).filter(|id| !id.is_empty() && known.contains(id)),
         _ => None,
     };
-    let live = node_id.as_deref().is_some_and(|id| !id.is_empty());
+    let live = node_id.is_some();
     let anchor_in = field(value, "anchor");
     let anchor = match anchor_in {
         Some(a) if live && a.truthy() && a.is_object() => J::obj([
@@ -75,7 +75,7 @@ fn endpoint<'a>(value: Option<&J<'a>>, known: &HashSet<S<'a>>) -> J<'a> {
         _ => J::Null,
     };
     let field_ref = match field(value, "field") {
-        Some(J::Str(f)) if live => J::Str(cow(f)),
+        Some(value @ J::Str(_)) if live => J::Str(id_of(Some(value))),
         _ => J::Null,
     };
     J::obj([
@@ -128,7 +128,7 @@ fn rack_items<'a>(value: Option<&J<'a>>, units: f64) -> J<'a> {
             continue;
         }
         taken.extend(spans);
-        let mut id = s(entry.get("id"));
+        let mut id = id_of(entry.get("id"));
         if id.is_empty() || seen.contains(&id) {
             id = new_id("ru").into();
         }
@@ -139,7 +139,7 @@ fn rack_items<'a>(value: Option<&J<'a>>, units: f64) -> J<'a> {
             ("kind", J::s(one_of(entry.get("kind"), RACK_DEVICE_KINDS, "server"))),
             ("unit", n(unit)),
             ("size", n(size)),
-            ("color", opt_nonempty(entry.get("color"))),
+            ("color", opt_str(css(entry.get("color")).filter(|value| !value.is_empty()))),
         ]));
     }
     J::Arr(out)
@@ -185,7 +185,7 @@ fn link_marks<'a>(value: Option<&J<'a>>) -> R<J<'a>> {
         if !mark.truthy() || !mark.is_object() {
             continue;
         }
-        let mut id = s(mark.get("id"));
+        let mut id = id_of(mark.get("id"));
         if id.is_empty() || seen.contains(&id) {
             id = new_id("mk").into();
         }
@@ -197,7 +197,7 @@ fn link_marks<'a>(value: Option<&J<'a>>) -> R<J<'a>> {
             ("t", n(clamp(num(mark.get("t"), 0.5), 0.0, 1.0))),
             ("side", n(if side < 0.0 { -1.0 } else if side > 0.0 { 1.0 } else { 0.0 })),
             ("size", n(clamp(num(mark.get("size"), 1.0), 0.5, 2.5))),
-            ("color", opt_nonempty(mark.get("color"))),
+            ("color", opt_str(css(mark.get("color")).filter(|value| !value.is_empty()))),
             ("text", J::Str(slice16(s(mark.get("text")), 24)?)),
             ("glyph", J::Str(str_or(mark.get("glyph"), "lock"))),
             ("icon", opt_nonempty(mark.get("icon"))),
@@ -221,7 +221,7 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
     let canvas = J::obj([
         ("width", n(120f64.max(num(field(canvas_in, "width"), 900.0)))),
         ("height", n(120f64.max(num(field(canvas_in, "height"), 520.0)))),
-        ("background", J::Str(str_or(field(canvas_in, "background"), "#ffffff"))),
+        ("background", J::Str(css_or(field(canvas_in, "background"), "#ffffff"))),
         ("grid", n(2f64.max(num(field(canvas_in, "grid"), 10.0)))),
         ("showGrid", J::Bool(boolean(field(canvas_in, "showGrid"), false))),
         ("snap", J::Bool(boolean(field(canvas_in, "snap"), true))),
@@ -233,9 +233,7 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
     let mut node_ids: HashSet<S<'a>> = HashSet::default();
     for element in elements_in {
         if element.truthy() && matches!(element.get("kind").and_then(J::as_str), Some("node" | "entity")) {
-            if let Some(J::Str(id)) = element.get("id") {
-                node_ids.insert(cow(id));
-            }
+            node_ids.insert(id_of(element.get("id")));
         }
     }
 
@@ -246,13 +244,13 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
             continue;
         }
         let get = |key: &str| element.get(key);
-        let mut id = s(get("id"));
+        let mut id = id_of(get("id"));
         if id.is_empty() || seen.contains(&id) {
             id = new_id("e").into();
         }
         seen.insert(id.clone());
         let group = match get("group") {
-            Some(J::Str(g)) => J::Str(cow(g)),
+            group @ Some(J::Str(_)) => J::Str(id_of(group)),
             _ => J::Null,
         };
         let x = n(num(get("x"), 0.0));
@@ -278,19 +276,13 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                 ),
                 ("iconPlacement", J::s(one_of(get("iconPlacement"), ICON_PLACEMENTS, "top"))),
                 ("iconSize", n(num(get("iconSize"), 28.0))),
-                (
-                    "iconColor",
-                    match get("iconColor") {
-                        Some(J::Str(c)) => J::Str(cow(c)),
-                        _ => J::Null,
-                    },
-                ),
-                ("fill", J::Str(str_or(get("fill"), "#eef2ff"))),
-                ("stroke", J::Str(str_or(get("stroke"), "#4f46e5"))),
+                ("iconColor", opt_str(css(get("iconColor")))),
+                ("fill", J::Str(css_or(get("fill"), "#eef2ff"))),
+                ("stroke", J::Str(css_or(get("stroke"), "#4f46e5"))),
                 ("strokeWidth", n(num(get("strokeWidth"), 1.5))),
                 ("dashed", J::Bool(boolean(get("dashed"), false))),
                 ("radius", n(num(get("radius"), 10.0))),
-                ("textColor", J::Str(str_or(get("textColor"), INK))),
+                ("textColor", J::Str(css_or(get("textColor"), INK))),
                 ("fontSize", n(num(get("fontSize"), 14.0))),
                 ("align", J::s(one_of(get("align"), ALIGNS, "center"))),
                 ("opacity", n(num(get("opacity"), 1.0))),
@@ -307,7 +299,7 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                 ("h", n(16f64.max(num(get("h"), 60.0)))),
                 ("text", J::Str(s(get("text")))),
                 ("fontSize", n(num(get("fontSize"), 14.0))),
-                ("color", J::Str(str_or(get("color"), INK))),
+                ("color", J::Str(css_or(get("color"), INK))),
                 ("align", J::s(one_of(get("align"), ALIGNS, "left"))),
                 ("bold", J::Bool(boolean(get("bold"), false))),
                 ("italic", J::Bool(boolean(get("italic"), false))),
@@ -323,12 +315,12 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                 ("h", n(40f64.max(num(get("h"), 200.0)))),
                 ("label", J::Str(s(get("label")))),
                 ("style", J::s(one_of(get("style"), ZONE_STYLES, "corner"))),
-                ("fill", J::Str(str_or(get("fill"), "#6366f1"))),
-                ("stroke", J::Str(str_or(get("stroke"), "#6366f1"))),
+                ("fill", J::Str(css_or(get("fill"), "#6366f1"))),
+                ("stroke", J::Str(css_or(get("stroke"), "#6366f1"))),
                 ("dashed", J::Bool(boolean(get("dashed"), true))),
                 ("radius", n(num(get("radius"), 14.0))),
                 ("opacity", n(num(get("opacity"), 0.08))),
-                ("labelColor", J::Str(str_or(get("labelColor"), "#4f46e5"))),
+                ("labelColor", J::Str(css_or(get("labelColor"), "#4f46e5"))),
                 ("fontSize", n(num(get("fontSize"), 13.0))),
                 ("shape", J::s(one_of(get("shape"), ZONE_SHAPES, "rect"))),
                 ("security", J::s(security_level(get("security")))),
@@ -350,7 +342,7 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                     ("arrowStart", J::s(one_of(get("arrowStart"), ARROWS, "none"))),
                     ("arrowEnd", J::s(one_of(get("arrowEnd"), ARROWS, "arrow"))),
                     ("label", J::Str(s(get("label")))),
-                    ("stroke", J::Str(str_or(get("stroke"), "#64748b"))),
+                    ("stroke", J::Str(css_or(get("stroke"), "#64748b"))),
                     ("strokeWidth", n(num(get("strokeWidth"), 1.6))),
                     ("dash", J::s(one_of(get("dash"), LINK_DASHES, dashed))),
                     ("fontSize", n(num(get("fontSize"), 12.0))),
@@ -386,11 +378,11 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                     ("name", J::Str(str_or(get("name"), "Entity"))),
                     ("note", J::Str(note)),
                     ("fields", J::Arr(fields)),
-                    ("fill", J::Str(str_or(get("fill"), "#ffffff"))),
-                    ("headerFill", J::Str(str_or(get("headerFill"), "#4f46e5"))),
-                    ("headerText", J::Str(str_or(get("headerText"), "#ffffff"))),
-                    ("stroke", J::Str(str_or(get("stroke"), "#4f46e5"))),
-                    ("textColor", J::Str(str_or(get("textColor"), INK))),
+                    ("fill", J::Str(css_or(get("fill"), "#ffffff"))),
+                    ("headerFill", J::Str(css_or(get("headerFill"), "#4f46e5"))),
+                    ("headerText", J::Str(css_or(get("headerText"), "#ffffff"))),
+                    ("stroke", J::Str(css_or(get("stroke"), "#4f46e5"))),
+                    ("textColor", J::Str(css_or(get("textColor"), INK))),
                     ("fontSize", n(font_size)),
                     ("radius", n(num(get("radius"), 8.0))),
                     ("shadow", J::Bool(boolean(get("shadow"), false))),
@@ -421,8 +413,8 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                     ("labelWidth", n(label_width)),
                     ("leaders", J::Bool(boolean(get("leaders"), true))),
                     ("items", rack_items(get("items"), units)),
-                    ("frame", J::Str(str_or(get("frame"), "#3b4048"))),
-                    ("textColor", J::Str(str_or(get("textColor"), INK))),
+                    ("frame", J::Str(css_or(get("frame"), "#3b4048"))),
+                    ("textColor", J::Str(css_or(get("textColor"), INK))),
                     ("fontSize", n(font_size)),
                 ]))
             }
@@ -434,7 +426,7 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                         J::obj([
                             ("id", J::Str(id_or(field(row, "id"), "le"))),
                             ("label", J::Str(s(field(row, "label")))),
-                            ("stroke", J::Str(str_or(field(row, "stroke"), INK))),
+                            ("stroke", J::Str(css_or(field(row, "stroke"), INK))),
                             ("strokeWidth", n(num(field(row, "strokeWidth"), 1.6))),
                             ("dash", J::s(one_of(field(row, "dash"), LINK_DASHES, "solid"))),
                             ("router", J::s(one_of(field(row, "router"), ROUTERS, "straight"))),
@@ -452,9 +444,9 @@ pub fn normalize_diagram<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                     ("h", n(40f64.max(num(get("h"), legend_height)))),
                     ("title", J::Str(str_or(get("title"), "Legend"))),
                     ("entries", J::Arr(entries)),
-                    ("fill", J::Str(str_or(get("fill"), "#ffffff"))),
-                    ("stroke", J::Str(str_or(get("stroke"), "#94a3b8"))),
-                    ("textColor", J::Str(str_or(get("textColor"), INK))),
+                    ("fill", J::Str(css_or(get("fill"), "#ffffff"))),
+                    ("stroke", J::Str(css_or(get("stroke"), "#94a3b8"))),
+                    ("textColor", J::Str(css_or(get("textColor"), INK))),
                     ("fontSize", n(num(get("fontSize"), 13.0))),
                 ]))
             }
@@ -490,7 +482,7 @@ fn normalize_steps<'a>(raw: Option<&J<'a>>, known: &HashSet<S<'a>>, depth: usize
         let step = Some(entry);
         match field(step, "kind").and_then(J::as_str) {
             Some("note") => {
-                let over: Vec<J<'a>> = list(field(step, "over")).iter().map(|id| s(Some(id))).filter(|id| known.contains(id)).map(J::Str).collect();
+                let over: Vec<J<'a>> = list(field(step, "over")).iter().map(|id| id_of(Some(id))).filter(|id| known.contains(id)).map(J::Str).collect();
                 if over.is_empty() {
                     continue;
                 }
@@ -527,8 +519,8 @@ fn normalize_steps<'a>(raw: Option<&J<'a>>, known: &HashSet<S<'a>>, depth: usize
                 ]));
             }
             _ => {
-                let from = s(field(step, "from"));
-                let to = s(field(step, "to"));
+                let from = id_of(field(step, "from"));
+                let to = id_of(field(step, "to"));
                 if !known.contains(&from) || !known.contains(&to) {
                     continue;
                 }
@@ -575,7 +567,7 @@ pub fn normalize_sequence<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
                 ("id", J::Str(id)),
                 ("name", J::Str(str_or(field(actor, "name"), "Participant"))),
                 ("kind", J::s(one_of(field(actor, "kind"), ACTOR_KINDS, "participant"))),
-                ("color", J::Str(str_nonempty(field(actor, "color"), "#4f46e5"))),
+                ("color", J::Str(css_nonempty(field(actor, "color"), "#4f46e5"))),
             ])
         })
         .collect();
@@ -586,6 +578,6 @@ pub fn normalize_sequence<'a>(raw: Option<&J<'a>>) -> R<J<'a>> {
         clamp(round(num(field(input, "spacing"), 170.0)), 90.0, 420.0),
         boolean(field(input, "activations"), true),
         boolean(field(input, "numbered"), false),
-        str_nonempty(field(input, "background"), "#ffffff"),
+        css_nonempty(field(input, "background"), "#ffffff"),
     ))
 }

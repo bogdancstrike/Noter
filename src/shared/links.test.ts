@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BY_LENGTH, costGrowth } from "../../test/helpers/work";
 import { emptyDoc, heading, list, newPage, paragraph, quote, table } from "./document";
 import {
   backlinks,
@@ -201,4 +202,16 @@ describe("titles and the graph", () => {
     a.blocks = [paragraph(link(b))];
     expect(orphanPages(noteOf(a, b, lonely, child))).toEqual([lonely, child]);
   });
+});
+
+test("a note's graph costs by its pages, not by their square", () => {
+  const pagesOf = new Map<number, NoterDoc>();
+  const noteWith = (count: number) => {
+    const pages = Array.from({ length: count }, (_, i) => newPage(`P${i}`));
+    pages.forEach((page, i) => (page.blocks = [paragraph(pageLinkHtml(pages[(i + 1) % count]!, "next"))]));
+    return noteOf(...pages);
+  };
+  for (const count of [600, 600 * 16]) pagesOf.set(count, noteWith(count));
+  expect(linkGraph(pagesOf.get(600)!, false).edges).toHaveLength(600);
+  expect(costGrowth((count) => linkGraph(pagesOf.get(count)!), 600)).toBeLessThan(BY_LENGTH);
 });

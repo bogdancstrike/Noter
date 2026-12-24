@@ -2,114 +2,10 @@
 //! `sanitizeHtml` and `plainText` (src/shared/richtext.ts), output for
 //! output the same (the differential tests hold it to the script).
 
-use super::js::{is_js_ws, js_trim, push_escaped};
-
-/// One match of `TAG` in richtext.ts:
-/// `/<!--[\s\S]*?-->|<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g`.
-struct Tag {
-    start: usize,
-    end: usize,
-    /// The name's and the attributes' byte ranges; none for a comment.
-    name: Option<(usize, usize)>,
-    attrs: (usize, usize),
-}
-
-/// The first match of `TAG` at or after `from`. Scanned by hand rather
-/// than with the `regex` crate (whose captures are slow): the pattern
-/// never needs to backtrack — a quote with no partner fails the tag at
-/// that `<` whatever went before it, as every other path does too.
-fn next_tag(input: &str, from: usize) -> Option<Tag> {
-    let b = input.as_bytes();
-    let mut at = from;
-    while let Some(k) = memchr::memchr(b'<', &b[at..]) {
-        let i = at + k;
-        at = i + 1;
-        if b[i + 1..].starts_with(b"!--") {
-            if let Some(close) = memchr::memmem::find(&b[i + 4..], b"-->") {
-                let end = i + 4 + close + 3;
-                return Some(Tag { start: i, end, name: None, attrs: (end, end) });
-            }
-            continue;
-        }
-        let mut j = i + 1;
-        if b.get(j) == Some(&b'/') {
-            j += 1;
-        }
-        if !b.get(j).is_some_and(u8::is_ascii_alphabetic) {
-            continue;
-        }
-        let name_start = j;
-        while b.get(j).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-') {
-            j += 1;
-        }
-        let name_end = j;
-        let found = loop {
-            match b.get(j) {
-                None => break None,
-                Some(b'>') => break Some(j),
-                Some(&q) if q == b'"' || q == b'\'' => match memchr::memchr(q, &b[j + 1..]) {
-                    Some(close) => j += close + 2,
-                    None => break None,
-                },
-                Some(_) => j += 1,
-            }
-        };
-        if let Some(gt) = found {
-            return Some(Tag { start: i, end: gt + 1, name: Some((name_start, name_end)), attrs: (name_end, gt) });
-        }
-    }
-    None
-}
-
-/// `attribute(attrs, name)`: the first match of
-/// `name\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))`, ASCII case ignored, no
-/// word boundary; scanned by hand (the pattern never backtracks into a
-/// different answer: a quote with no partner is read as a bare value).
-fn attribute<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
-    let b = attrs.as_bytes();
-    let n = name.len();
-    // The byte length of the JavaScript white space at `i`, or 0.
-    let ws_at = |i: usize| -> usize {
-        match b[i] {
-            b'\t' | b'\n' | 0x0B | 0x0C | b'\r' | b' ' => 1,
-            c if c < 0x80 => 0,
-            _ => attrs[i..].chars().next().filter(|c| is_js_ws(*c)).map_or(0, char::len_utf8),
-        }
-    };
-    let mut p = 0;
-    while p + n <= b.len() {
-        if !b[p..p + n].eq_ignore_ascii_case(name.as_bytes()) {
-            p += 1;
-            continue;
-        }
-        let mut j = p + n;
-        while j < b.len() && ws_at(j) > 0 {
-            j += ws_at(j);
-        }
-        if b.get(j) == Some(&b'=') {
-            j += 1;
-            while j < b.len() && ws_at(j) > 0 {
-                j += ws_at(j);
-            }
-            if let Some(&q) = b.get(j) {
-                if q == b'"' || q == b'\'' {
-                    if let Some(close) = memchr::memchr(q, &b[j + 1..]) {
-                        return Some(&attrs[j + 1..j + 1 + close]);
-                    }
-                }
-                let mut k = j;
-                while k < b.len() && b[k] != b'>' && ws_at(k) == 0 {
-                    k += attrs[k..].chars().next().map_or(1, char::len_utf8);
-                }
-                if k > j {
-                    return Some(&attrs[j..k]);
-                }
-            }
-        }
-        p += 1;
-    }
-    None
-}
+use super::js::{is_js_ws, js_trim};
+use super::tags::{attribute, TagScanner};
+use crate::encode::escape_html;
+use crate::markdown::js::js_re;
 
 /// `safeHref`: http(s), mailto, file, `#`, `/` or `.`, case ignored.
 fn safe_href(value: &str) -> Option<&str> {
@@ -122,19 +18,18 @@ fn safe_href(value: &str) -> Option<&str> {
     }
 }
 
-fn split_ws(value: &str) -> impl Iterator<Item = &str> {
-    value.split(is_js_ws).filter(|part| !part.is_empty())
+fn classes(attrs: &str) -> Vec<String> {
+    attribute(attrs, "class").map_or_else(Vec::new, |value| value.split(is_js_ws).filter(|part| !part.is_empty()).map(str::to_owned).collect())
 }
 
 /// `commentAnchorId`: the thread id of `<span class="cmt" data-c="…">`.
-fn comment_anchor_id(attrs: &str) -> Option<&str> {
-    let classes = attribute(attrs, "class").unwrap_or("");
-    if !split_ws(classes).any(|c| c == "cmt") {
+fn comment_anchor_id(attrs: &str) -> Option<String> {
+    if !classes(attrs).iter().any(|c| c == "cmt") {
         return None;
     }
-    let id = attribute(attrs, "data-c").unwrap_or("");
+    let id = attribute(attrs, "data-c")?;
     let ok = !id.is_empty() && id.len() <= 48 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    ok.then_some(id)
+    ok.then(|| id.into_owned())
 }
 
 const COLOURS: [&str; 9] = ["grey", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"];
@@ -150,10 +45,6 @@ fn class_allowed(tag: &str, class: &str) -> bool {
         "mark" => class.strip_prefix("hl-").is_some_and(|c| COLOURS.contains(&c)),
         _ => false,
     }
-}
-
-fn has_class_list(tag: &str) -> bool {
-    matches!(tag, "span" | "code" | "mark")
 }
 
 /// `RENAME[lower] ?? lower` when the result is in `KEEP`; None for a tag that is not kept.
@@ -180,172 +71,152 @@ fn drop_content(lower: &str) -> Option<&'static str> {
 }
 
 fn breaks(lower: &str) -> bool {
-    matches!(lower, "p" | "div" | "br" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+    matches!(lower, "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
-/// Text between tags: a bare `&` (not starting an entity) becomes `&amp;`.
+/// `escapeText`, text between tags: entities stay as they are written, anything else that is markup is escaped.
 fn push_text(out: &mut String, raw: &str) {
     let bytes = raw.as_bytes();
     let mut from = 0;
     for (i, &b) in bytes.iter().enumerate() {
-        if b != b'&' {
-            continue;
-        }
-        // &(?!#?[a-zA-Z0-9]{1,8};)
-        let mut j = i + 1;
-        if bytes.get(j) == Some(&b'#') {
-            j += 1;
-        }
-        let start = j;
-        while j < bytes.len() && bytes[j].is_ascii_alphanumeric() {
-            j += 1;
-        }
-        let run = j - start;
-        let entity = (1..=8).contains(&run) && bytes.get(j) == Some(&b';');
-        if !entity {
-            out.push_str(&raw[from..i]);
-            out.push_str("&amp;");
-            from = i + 1;
-        }
+        let written = match b {
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'&' if !starts_entity(&bytes[i + 1..]) => "&amp;",
+            _ => continue,
+        };
+        out.push_str(&raw[from..i]);
+        out.push_str(written);
+        from = i + 1;
     }
     out.push_str(&raw[from..]);
 }
 
+/// `#?[a-zA-Z0-9]{1,8};` right after an `&`.
+fn starts_entity(after: &[u8]) -> bool {
+    let name = after.strip_prefix(b"#").unwrap_or(after);
+    let run = name.iter().take(9).take_while(|b| b.is_ascii_alphanumeric()).count();
+    (1..=8).contains(&run) && name.get(run) == Some(&b';')
+}
+
+/// Whether a `<b>` says it is not bold (`font-weight: normal`), as the one Google Docs wraps all it copies in.
+fn not_bold(attrs: &str) -> bool {
+    attribute(attrs, "style").is_some_and(|style| js_re!(r"font-weight\s*:\s*(normal|400)", i).is_match(&style))
+}
+
+/// `startTag`: the start tag as the document writes it; None for one that is dropped.
+fn start_tag(name: &str, attrs: &str) -> Option<String> {
+    if name == "a" {
+        let href = attribute(attrs, "href")?;
+        let href = escape_html(safe_href(&href)?);
+        let mention = if classes(attrs).iter().any(|c| c == "mention") { " class=\"mention\"" } else { "" };
+        return Some(format!("<a href=\"{href}\"{mention}>"));
+    }
+    if name == "span" {
+        if let Some(thread) = comment_anchor_id(attrs) {
+            return Some(format!("<span class=\"cmt\" data-c=\"{thread}\">"));
+        }
+    }
+    if name == "b" && not_bold(attrs) {
+        return None;
+    }
+    let kept: Vec<String> = classes(attrs).into_iter().filter(|c| class_allowed(name, c)).collect();
+    match (kept.is_empty(), name) {
+        (false, _) => Some(format!("<{name} class=\"{}\">", kept.join(" "))),
+        (true, "span") => None,
+        (true, _) => Some(format!("<{name}>")),
+    }
+}
+
+/// How many tags may be open at once (`DEEPEST`).
+const DEEPEST: usize = 100;
+
 /// `sanitizeHtml(input)`.
 pub fn sanitize_html(input: &str) -> String {
-    if input.is_empty() {
-        return String::new();
+    if !input.bytes().any(|b| matches!(b, b'<' | b'>' | b'&')) {
+        return js_trim(input).to_string();
     }
     let mut out = String::with_capacity(input.len());
-    // Where the last piece pushed begins, for "does the last piece end with <br>".
-    let mut last_piece: Option<usize> = None;
-    let mut open: Vec<&'static str> = Vec::new();
-    let mut skip_depth = 0usize;
-    let mut skip_tag = "";
+    // A tag that is open, and whether it was written.
+    let mut open: Vec<(&'static str, bool)> = Vec::new();
+    let mut skip = ("", 0usize);
     let mut cursor = 0;
+    // Whether the line being written has words.
+    let mut words = false;
 
-    macro_rules! piece {
-        ($s:expr) => {{
-            last_piece = Some(out.len());
-            out.push_str($s);
-        }};
-    }
-
-    let mut scan = 0;
-    while let Some(found) = next_tag(input, scan) {
-        scan = found.end;
-        let raw = &input[cursor..found.start];
-        if skip_depth == 0 && !raw.is_empty() {
-            last_piece = Some(out.len());
+    for tag in TagScanner::new(input) {
+        if skip.1 == 0 {
+            let raw = &input[cursor..tag.start];
             push_text(&mut out, raw);
+            words |= !js_trim(raw).is_empty();
         }
-        cursor = found.end;
-        let Some((name_start, name_end)) = found.name else { continue };
-        let text = &input[found.start..found.end];
-        let closing = text.starts_with("</");
-        // No tag the lists name is longer than six letters: a longer one is passed over.
-        if name_end - name_start > 8 {
+        cursor = tag.end;
+        // No tag the lists name is longer than six letters.
+        if tag.name.is_empty() || tag.name.len() > 8 {
             continue;
         }
-        let mut buffer = [0u8; 8];
-        let lower_bytes = &mut buffer[..name_end - name_start];
-        lower_bytes.copy_from_slice(&input.as_bytes()[name_start..name_end]);
-        lower_bytes.make_ascii_lowercase();
-        let lower = std::str::from_utf8(lower_bytes).expect("a tag name is ASCII");
-        let attrs = &input[found.attrs.0..found.attrs.1];
-
-        if let Some(dropped) = drop_content(lower) {
-            if closing {
-                if skip_tag == dropped && skip_depth > 0 {
-                    skip_depth -= 1;
-                }
-            } else if !text.ends_with("/>") {
-                skip_tag = dropped;
-                skip_depth += 1;
+        let lower = tag.name.to_ascii_lowercase();
+        let dropped = if skip.1 > 0 { (skip.0 == lower).then_some(skip.0) } else { drop_content(&lower) };
+        if let Some(name) = dropped {
+            if tag.closing {
+                skip.1 = skip.1.saturating_sub(1);
+            } else if !tag.self_closing {
+                skip = (name, skip.1 + 1);
             }
             continue;
         }
-        if skip_depth > 0 {
+        if skip.1 > 0 {
             continue;
         }
-        let Some(name) = kept_name(lower) else {
-            if breaks(lower) {
-                let ends_br = last_piece.is_some_and(|at| out[at..].ends_with("<br>"));
-                if last_piece.is_some() && !ends_br && (closing || lower == "br") {
-                    piece!("<br>");
+        let Some(name) = kept_name(&lower) else {
+            // Block-level markup still starts a line and ends one, and a cell stands apart from the last.
+            if breaks(&lower) {
+                if if tag.closing { !out.is_empty() && !out.ends_with("<br>") } else { words } {
+                    out.push_str("<br>");
+                    words = false;
                 }
+            } else if !tag.closing && matches!(lower.as_str(), "td" | "th") && words && !out.ends_with(is_js_ws) {
+                out.push(' ');
             }
             continue;
         };
         if name == "br" {
-            piece!("<br>");
+            out.push_str("<br>");
+            words = false;
             continue;
         }
-        if closing {
-            let Some(at) = open.iter().rposition(|tag| *tag == name) else { continue };
-            for i in (at..open.len()).rev() {
-                last_piece = Some(out.len());
-                out.push_str("</");
-                out.push_str(open[i]);
-                out.push('>');
-            }
-            open.remove(at);
+        if tag.closing {
+            let Some(at) = open.iter().rposition(|entry| entry.0 == name) else { continue };
+            // Close everything opened inside it, innermost first. A dropped tag has nothing to close.
+            let end = if open[at].1 { open.len() } else { at + 1 };
+            let inside: Vec<_> = open.drain(at..end).collect();
+            close_all(&mut out, &inside);
             continue;
         }
-        if name == "a" {
-            let Some(href) = safe_href(attribute(attrs, "href").unwrap_or("")) else { continue };
-            let mention = split_ws(attribute(attrs, "class").unwrap_or("")).any(|c| c == "mention");
-            let mut tag = String::from("<a href=\"");
-            push_escaped(&mut tag, href);
-            tag.push_str(if mention { "\" class=\"mention\">" } else { "\">" });
-            piece!(&tag);
-        } else {
-            let kept: Vec<&str> = if has_class_list(name) {
-                split_ws(attribute(attrs, "class").unwrap_or("")).filter(|c| class_allowed(name, c)).collect()
-            } else {
-                Vec::new()
-            };
-            if name == "span" {
-                if let Some(thread) = comment_anchor_id(attrs) {
-                    let tag = format!("<span class=\"cmt\" data-c=\"{}\">", thread);
-                    piece!(&tag);
-                    open.push(name);
-                    continue;
-                }
-                if kept.is_empty() {
-                    continue;
-                }
-            }
-            last_piece = Some(out.len());
-            out.push('<');
-            out.push_str(name);
-            if !kept.is_empty() {
-                out.push_str(" class=\"");
-                out.push_str(&kept.join(" "));
-                out.push('"');
-            }
-            out.push('>');
+        if open.len() >= DEEPEST {
+            continue;
         }
-        open.push(name);
+        let start = start_tag(name, tag.attrs);
+        out.push_str(start.as_deref().unwrap_or(""));
+        open.push((name, start.is_some()));
     }
 
-    let rest = &input[cursor..];
-    if skip_depth == 0 && !rest.is_empty() {
-        push_text(&mut out, rest);
+    if skip.1 == 0 {
+        push_text(&mut out, &input[cursor..]);
     }
-    for tag in open.iter().rev() {
+    close_all(&mut out, &open);
+    // Without the line breaks and white space it ends with, and the white space it starts with.
+    let mut end = out.trim_end_matches(is_js_ws);
+    while let Some(rest) = end.strip_suffix("<br>") {
+        end = rest.trim_end_matches(is_js_ws);
+    }
+    js_trim(end).to_string()
+}
+
+fn close_all(out: &mut String, open: &[(&'static str, bool)]) {
+    for (name, _) in open.iter().rev().filter(|entry| entry.1) {
         out.push_str("</");
-        out.push_str(tag);
+        out.push_str(name);
         out.push('>');
-    }
-    // .replace(/(<br>)+$/, "").trim()
-    while out.ends_with("<br>") {
-        out.truncate(out.len() - 4);
-    }
-    let trimmed = js_trim(&out);
-    if trimmed.len() == out.len() {
-        out
-    } else {
-        trimmed.to_string()
     }
 }

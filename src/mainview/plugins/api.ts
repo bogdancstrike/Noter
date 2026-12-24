@@ -338,6 +338,15 @@ export interface UIAPI {
   showHtml(title: string, html: string): void;
   /** Works out the status bar's items again now (they are refreshed as the note changes; call this for a timer). */
   refreshStatus(): void;
+  /**
+   * Runs `repaint` when no mouse button is held: at once, or after the
+   * release and its click, once for each key. A redraw between a press and
+   * its click takes away what is being clicked. `views.refresh` and
+   * `setState` wait like this by themselves.
+   */
+  afterRelease(key: object, repaint: () => void): void;
+  /** Finishes the field in use inside `root`, as leaving it would, before you change what it shows. True when there was one. */
+  finishField(root: HTMLElement): boolean;
   /** Say so as your mode opens (`registerMode`, its id without the plugin's): the diagram studio and any other mode shut. */
   modeOpening(id: string): void;
   /** The keyboard shortcut sheet: everything, or one surface's own keys (`registerShortcuts`). */
@@ -753,6 +762,8 @@ export interface PluginEvents {
   "note-close": { noteId: string; path: string | null };
   /** The note in front is about to give way to another, or to close, and is still in front: keep what is half typed in it now. */
   "note-leave": { noteId: string; path: string | null };
+  /** The note in front is about to be read, to save it, to export it or before Noter closes: put what is half typed in it now. */
+  "note-read": { noteId: string; path: string | null };
   /** Another tab came to the front. */
   "note-switch": { noteId: string; path: string | null };
   /** Another page came to the front. */

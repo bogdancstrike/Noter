@@ -218,14 +218,3 @@ fn a_free_name_counts_up() {
     dir.put("Note 2.md", "");
     assert_eq!(write_free(&root, "Note", ".md", b"").unwrap(), dir.path("Note 3.md"));
 }
-
-#[test]
-fn a_queue_is_emptied_in_place() {
-    let dir = Folder::new("queue");
-    let path = dir.put("open.queue", "/a.md\n");
-    let mut writer = OpenOptions::new().append(true).open(&path).unwrap();
-    empty(&path).unwrap();
-    assert_eq!(read(&path), "");
-    writer.write_all(b"/b.md\n").unwrap();
-    assert_eq!(read(&path), "/b.md\n");
-}

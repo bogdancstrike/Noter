@@ -1,15 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { decodeEntities, parseXml } from "./xml";
-
-describe("decodeEntities", () => {
-  test("numeric entities in decimal and hex, named ones in any case", () => {
-    expect(decodeEntities("&#65;&#x42;&#X43;&AMP;&lt;")).toBe("ABC&<");
-  });
-
-  test("unknown named entities are left as written", () => {
-    expect(decodeEntities("&nbsp; &copy;")).toBe("&nbsp; &copy;");
-  });
-});
+import { parseXml } from "./xml";
 
 describe("parseXml, declarations", () => {
   test("a DOCTYPE is skipped", () => {

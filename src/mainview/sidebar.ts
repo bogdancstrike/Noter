@@ -32,7 +32,7 @@
  * jump to, as before.
  */
 import { contextContributions, menuAdditions } from "./menuregistry";
-import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";
+import { blockLabel, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";
 import { sameNote } from "../shared/itemref";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
 import { iconSvg } from "../shared/icons";
@@ -874,7 +874,7 @@ function outlineOf(page: DocPage, row: ExplorerRow): Strip | null {
   outlineBox.style.setProperty("--level", String(levelOf(page)));
   const look = (entry: ExplorerRow) => {
     const block = entry.source as Block;
-    const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || BLOCK_LABEL[block.kind];
+    const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || blockLabel(block);
     return { label, class: outlineRowClass(block, under.get(block.id) ?? 0), level: entry.level, depth: entry.depth, page: page.id };
   };
   return {

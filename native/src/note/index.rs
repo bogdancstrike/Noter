@@ -19,9 +19,10 @@
 use super::js::list;
 use super::json::{write, write_str, J};
 use super::Bail;
-use crate::markdown::entry::{href_target, index_key, inline_tags_of_html, normalize_tag, stem_of, unescape_attr, Target, NOT_PROSE, TEXT_FIELDS, TEXT_KEYS};
+use crate::markdown::entry::{href_target, index_key, inline_tags_of_html, normalize_tag, stem_of, Target, NOT_PROSE, TEXT_FIELDS, TEXT_KEYS};
 use crate::markdown::js::{is_ws, js_re, trim};
-use crate::markdown::rich::plain_text;
+use crate::encode::decode_entities;
+use crate::render::plain::plain_text;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::borrow::Cow;
 
@@ -422,7 +423,7 @@ fn links_in(value: &J<'_>, texts: &[&str], block_id: &str, page_id: &str, note_p
             if href.is_empty() {
                 continue;
             }
-            let Some(to) = href_target(&unescape_attr(href), note_path, block_page)? else { continue };
+            let Some(to) = href_target(&decode_entities(href), note_path, block_page)? else { continue };
             if matches!(&to, Target::Page(id) if id == page_id) {
                 continue;
             }

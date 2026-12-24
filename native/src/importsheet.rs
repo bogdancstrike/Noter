@@ -29,10 +29,16 @@ pub fn detect_separator(text: &str) -> char {
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
     let mut quoted = false;
+    // Nothing but spaces in this cell so far: only there a quote opens; in `5" pipe` it is a character.
+    let mut blank = true;
     for ch in text.chars() {
-        if ch == '"' {
+        if ch == '"' && (quoted || blank) {
             quoted = !quoted;
+            blank = true;
             continue;
+        }
+        if !quoted {
+            blank = ch == ' ' && blank || ch == '\n' || ch == '\r' || SEPARATORS.contains(&ch);
         }
         if !quoted && (ch == '\n' || ch == '\r') {
             if !line.is_empty() {
@@ -52,7 +58,7 @@ pub fn detect_separator(text: &str) -> char {
     }
     let mut separator = ',';
     let mut best = 0usize;
-    for candidate in [',', ';', '\t', '|'] {
+    for candidate in SEPARATORS {
         let counts: Vec<usize> = lines.iter().map(|l| l.matches(candidate).count()).collect();
         let first = counts.first().copied().unwrap_or(0);
         if first == 0 {
@@ -69,13 +75,19 @@ pub fn detect_separator(text: &str) -> char {
     separator
 }
 
-/// `parseCsv`: the separator found by `detect_separator`; quotes as RFC 4180 has them.
+const SEPARATORS: [char; 4] = [',', ';', '\t', '|'];
+
+/// `parseCsv`: the separator found by `detect_separator`; quotes as RFC 4180 has them, and one inside
+/// an unquoted cell (`5" pipe`) is a character. A line with nothing on it is no row; a row of empty
+/// cells is one, unless nothing follows.
 pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
     let separator = detect_separator(text);
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut cell = String::new();
+    // Inside quotes, and whether this cell was quoted.
     let mut quoted = false;
+    let mut was_quoted = false;
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
         if quoted {
@@ -87,30 +99,44 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
             } else {
                 cell.push(ch);
             }
-        } else if ch == '"' {
+        } else if ch == '"' && !was_quoted && cell.bytes().all(|b| b == b' ') {
             quoted = true;
+            was_quoted = true;
         } else if ch == separator {
             row.push(std::mem::take(&mut cell));
+            was_quoted = false;
         } else if ch == '\n' || ch == '\r' {
             if ch == '\r' && chars.peek() == Some(&'\n') {
                 chars.next();
             }
-            row.push(std::mem::take(&mut cell));
-            rows.push(std::mem::take(&mut row));
+            if !cell.is_empty() || !row.is_empty() || was_quoted {
+                row.push(std::mem::take(&mut cell));
+                rows.push(std::mem::take(&mut row));
+            }
+            was_quoted = false;
         } else {
             cell.push(ch);
         }
     }
-    if !cell.is_empty() || !row.is_empty() {
+    if !cell.is_empty() || !row.is_empty() || was_quoted {
         row.push(cell);
         rows.push(row);
     }
-    rows.retain(|entry| entry.iter().any(|value| !js::trim(value).is_empty()));
+    while rows.last().is_some_and(|row| !has_words(row)) {
+        rows.pop();
+    }
     rows
 }
 
+fn has_words(row: &Vec<String>) -> bool {
+    row.iter().any(|value| !js::trim(value).is_empty())
+}
+
+/// The rows that say something: what a plan is read from.
 pub fn csv_rows(bytes: &[u8]) -> Vec<Vec<String>> {
-    parse_csv(&decode_text(bytes))
+    let mut rows = parse_csv(&decode_text(bytes));
+    rows.retain(has_words);
+    rows
 }
 
 /* ------------------------------------------------------------------ *
@@ -138,7 +164,7 @@ pub fn looks_like_plan(rows: &[Vec<String>]) -> bool {
 
 /// `tableOf`: a grid table, the first rows and columns of `rows`.
 pub fn table_of(rows: &[Vec<String>]) -> Table {
-    let cell = |cell: &String| js::escape_html(cell).replace("\r\n", "<br>").replace('\n', "<br>");
+    let cell = |cell: &String| crate::encode::escape_html(cell).replace("\r\n", "<br>").replace('\n', "<br>");
     let mut table = Table::default();
     for row in rows.iter().take(limits::ROWS) {
         table.push(row.iter().take(limits::COLUMNS).map(cell).collect(), row.len());
@@ -147,7 +173,7 @@ pub fn table_of(rows: &[Vec<String>]) -> Table {
 }
 
 pub fn read_csv(bytes: &[u8], name: &str) -> Out {
-    let rows = csv_rows(bytes);
+    let rows = parse_csv(&decode_text(bytes));
     let mut out = Out::default();
     if !rows.is_empty() {
         out.blocks.extend(Cells::default().fit(table_of(&rows), name, &mut out.notes));
@@ -172,8 +198,19 @@ mod tests {
         assert_eq!(rows("x,\"two\nlines\"\r\n , \n"), vec![vec!["x", "two\nlines"]]);
         assert_eq!(rows("lone\rcr"), vec![vec!["lone"], vec!["cr"]]);
         assert!(rows("").is_empty());
+        // Between others an empty row is one; a line with nothing on it never is.
+        assert_eq!(rows("a,b\n,\n\n1,2\n"), vec![vec!["a", "b"], vec!["", ""], vec!["1", "2"]]);
+        assert_eq!(rows("a\n\n\"\"\nb\n"), vec![vec!["a"], vec![""], vec!["b"]]);
         // Ties go to the comma, then the semicolon.
         assert_eq!(rows("a,b;c\n")[0], vec!["a", "b;c"]);
+    }
+
+    #[test]
+    fn a_quote_inside_an_unquoted_cell_is_a_character() {
+        assert_eq!(rows("size,n\n5\" pipe,1\n6\" pipe,2\n"), vec![vec!["size", "n"], vec!["5\" pipe", "1"], vec!["6\" pipe", "2"]]);
+        assert_eq!(rows("size;n,m\n5\" pipe;1\n6\" pipe;2\n")[1], vec!["5\" pipe", "1"]);
+        // Spaces before the first quote are the cell's; the quotation still holds.
+        assert_eq!(rows("a, \"b, c\"\n"), vec![vec!["a", " b, c"]]);
     }
 
     #[test]

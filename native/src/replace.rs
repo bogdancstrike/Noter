@@ -24,6 +24,7 @@
 //!
 //! Positions are UTF-8 byte offsets inside.
 
+use crate::encode::entity;
 use crate::js::is_js_space;
 use crate::pattern::{Matcher, Patience, JS_SPACE};
 use rayon::prelude::*;
@@ -157,7 +158,7 @@ fn sanitizer_tag(bytes: &[u8], at: usize) -> Option<(usize, &[u8])> {
 }
 
 /// Decodes one run of text between tags into `out` (`replace.ts` `decodePiece`);
-/// None where the sanitizer would read the run otherwise, or a lone surrogate comes out.
+/// None where the sanitizer would read the run otherwise.
 fn decode_run(raw: &str, out: &mut String) -> Option<()> {
     let bytes = raw.as_bytes();
     let mut i = 0;
@@ -167,64 +168,12 @@ fn decode_run(raw: &str, out: &mut String) -> Option<()> {
             i += 1;
             continue;
         }
-        // `&(#x[0-9a-f]+|#\d+|[a-z]+);` (any case) within 12 characters.
-        let window = &bytes[i..(i + 12).min(bytes.len())];
-        let mut j = 1;
-        let kind = if window.get(1) == Some(&b'#') {
-            if matches!(window.get(2), Some(b'x' | b'X')) && window.get(3).is_some_and(u8::is_ascii_hexdigit) {
-                j = 3;
-                16
-            } else if window.get(2).is_some_and(u8::is_ascii_digit) {
-                j = 2;
-                10
-            } else {
-                0
+        // An entity, within 12 characters.
+        if let Some((ch, length)) = entity(&raw[i..]).filter(|(_, length)| *length <= 12) {
+            if bytes[i + 1] == b'#' && length - 3 > 8 {
+                // Longer than the sanitizer keeps: it escapes the `&`, and the entity is text.
+                return None;
             }
-        } else if window.get(1).is_some_and(u8::is_ascii_alphabetic) {
-            1
-        } else {
-            0
-        };
-        let decoded: Option<(usize, char)> = if kind == 0 {
-            None
-        } else {
-            let body_start = j;
-            while window.get(j).is_some_and(|b| match kind {
-                16 => b.is_ascii_hexdigit(),
-                10 => b.is_ascii_digit(),
-                _ => b.is_ascii_alphabetic(),
-            }) {
-                j += 1;
-            }
-            if window.get(j) != Some(&b';') {
-                None
-            } else {
-                let body = std::str::from_utf8(&window[body_start..j]).expect("ascii");
-                let value = if kind == 1 {
-                    match body.to_ascii_lowercase().as_str() {
-                        "amp" => Some('&'),
-                        "lt" => Some('<'),
-                        "gt" => Some('>'),
-                        "quot" => Some('"'),
-                        "apos" => Some('\''),
-                        "nbsp" => Some('\u{A0}'),
-                        _ => None,
-                    }
-                } else {
-                    match u32::from_str_radix(body, kind) {
-                        Ok(code) if (0xD800..0xE000).contains(&code) => return None, // a lone surrogate
-                        Ok(code) => char::from_u32(code),
-                        Err(_) => None, // too big for a code point
-                    }
-                };
-                if kind != 1 && value.is_some() && j - 2 > 8 {
-                    // `&#…;` longer than the sanitizer keeps: it escapes the `&`, and the entity is text.
-                    return None;
-                }
-                value.map(|ch| (j + 1, ch))
-            }
-        };
-        if let Some((length, ch)) = decoded {
             out.push_str(&raw[plain..i]);
             out.push(ch);
             i += length;

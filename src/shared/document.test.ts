@@ -217,7 +217,7 @@ describe("normalising what came off disk", () => {
 
 describe("inline formatting", () => {
   test("only the short list of tags survives", () => {
-    expect(sanitizeHtml("<b>b</b><em>i</em><script>x</script><div>d</div>")).toBe("<b>b</b><i>i</i>d");
+    expect(sanitizeHtml("<b>b</b><em>i</em><script>x</script><div>d</div>")).toBe("<b>b</b><i>i</i><br>d");
   });
 
   test("dangerous links are dropped, good ones kept", () => {

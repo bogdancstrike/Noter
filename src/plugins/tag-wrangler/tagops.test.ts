@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { emptyDoc, code, list, newPage, paragraph, table, tableRow } from "../../shared/document";
+import { escapeRegex } from "../../shared/encode";
+import { addCard, boardBlock } from "../../shared/kanban";
+import { emptyDoc, code, list, newPage, paragraph, quote, table, tableRow } from "../../shared/document";
 import { compilePattern } from "../../shared/search";
 import { expandReplacement } from "../../shared/replace";
 import type { DocPage } from "../../shared/types";
 import {
   addTagToPage,
-  escapeRegex,
   hashtagSource,
   removeTagFromPage,
   renamedTag,
@@ -119,5 +120,17 @@ describe("renameTagInDoc", () => {
     expect(grid.rows[0]!.cells[0]!.html).toBe("#job");
     expect((a!.blocks[3] as ReturnType<typeof code>).text).toBe("#work");
     expect(a!.properties[0]!.value).toEqual(["job"]);
+  });
+
+  test("plain fields stay plain: an & or a < in a card, a caption or a citation is not made an entity", () => {
+    const doc = emptyDoc("n");
+    const board = boardBlock("Q&A #old", ["To do"]);
+    addCard(board, board.columns[0]!.id, "R&D #old, a < b");
+    const cover = { kind: "cover", id: "c", title: "R&amp;D #old", subtitle: "", stripe: "#222222", fields: [] } as unknown as (typeof doc.pages)[0]["blocks"][0];
+    doc.pages = [newPage("A", [board, quote("Q &amp; A #old", "Ann & Bob #old"), cover])];
+    expect(renameTagInDoc(doc, "old", "new")).toBe(5);
+    expect([board.title, board.cards[0]!.title]).toEqual(["Q&A #new", "R&D #new, a < b"]);
+    expect(doc.pages[0]!.blocks[1]).toMatchObject({ html: "Q &amp; A #new", cite: "Ann & Bob #new" });
+    expect(cover).toMatchObject({ title: "R&amp;D #new" });
   });
 });

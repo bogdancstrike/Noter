@@ -10,6 +10,7 @@
  * handlers are in native/src/rpc; change both sides together.
  */
 import type { DocRecipe } from "./importbuild";
+import type { TitleInVault } from "./renameplan";
 import type { PlanReplaceResult, ReplaceFilesResult } from "./replaceplan";
 import type { AppRPC, SaveFormat } from "./types";
 
@@ -101,7 +102,7 @@ export interface Wire {
 
   /** In steps: the plan's first part, then the following ones by `$continue`. Without `$plan` the answer is final. */
   planReplaceInFiles: { params: Params<"planReplaceInFiles"> | { $continue: { token: number; from: number } }; answer: PlanReplaceResult | { $plan: PlanPart } };
-  planRenameInFiles: { params: Params<"planRenameInFiles">; answer: Requests["planRenameInFiles"]["response"] | { $rename: { sources: SentSource[] } } };
+  planRenameInFiles: { params: Params<"planRenameInFiles">; answer: Requests["planRenameInFiles"]["response"] | { $rename: { sources: SentSource[]; vault?: TitleInVault } } };
   /** In two steps: the notes to change come back (`$render`) and are sent again written out (`$rendered`). */
   replaceInFiles: {
     params: Params<"replaceInFiles"> & { $rendered?: ({ index: number; stamp: string } & ({ html: string } | { reason: string }))[] };

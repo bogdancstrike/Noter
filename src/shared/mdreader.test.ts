@@ -4,6 +4,7 @@
  * length of the text.
  */
 import { describe, expect, test } from "bun:test";
+import { BY_LENGTH, costGrowth } from "../../test/helpers/work";
 import cases from "../../native/tests/markdown/cases.json";
 import { markdownToDoc, markdownToPages, noteToMarkdown } from "./markdown";
 import { parseInline } from "./mdinline";
@@ -14,12 +15,6 @@ const withoutIds = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(withoutIds);
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value).flatMap(([key, inner]) => (key === "id" ? [] : [[key, key === "src" ? "src" : withoutIds(inner)]])));
-};
-
-const ms = (work: () => unknown): number => {
-  const started = performance.now();
-  work();
-  return performance.now() - started;
 };
 
 describe("both readers", () => {
@@ -37,7 +32,7 @@ describe("both readers", () => {
 
 test("half a character pair in a note's name does not stop the import", () => {
   const html = JSON.stringify(markdownToPages("<div>[[a&#xD800;b]]</div>", "T")[0]!.blocks);
-  expect(html).toContain("a%EF%BF%BDb");
+  expect(html).toContain("#wiki:a%26%23xD800%3Bb"); // half a pair is no character: the entity stays text
   expect(parseInline("[[a\uD800b]]")).toContain("#wiki:a%EF%BF%BDb");
 });
 
@@ -59,29 +54,21 @@ describe("the time follows the length", () => {
     "*.ts ", "_name of x\n", "==x ", "~~x ", "**a ", "***a ", "*a **b ", "_a* ", "__m128i ", ".__b ", "self.__name = x\n", "a*b**c",
     "`a ``b ", "[", "[[", "[a](", "[a](<", "[[|", "![a](", "%%a", "<a ", "<http://a", "<span class=\"a", "#a_ ", "\\", " ", "(",
   ];
-  // Each unit repeated: reading four times as much may not take a square's sixteen times.
+  /** `unit` over and over, `length` characters of it. */
+  const full = (unit: string, length: number) => unit.repeat(Math.ceil(length / unit.length));
+
   test.each(units)("%j", (unit) => {
-    const best = (length: number) => {
-      const text = unit.repeat(Math.ceil(length / unit.length));
-      return Math.min(...[1, 2, 3].map(() => ms(() => parseInline(text))));
-    };
-    const [small, large] = [best(50_000), best(200_000)];
-    expect(best(100_000)).toBeLessThan(200);
-    // Below a few milliseconds the clock says nothing.
-    expect(large).toBeLessThan(Math.max(50, small * 10));
+    expect(costGrowth((length) => parseInline(full(unit, length)), 25_000)).toBeLessThan(BY_LENGTH);
   });
 
-  test("200 lines of C with SIMD names, not in a code block", () => {
+  test("lines of C with SIMD names, not in a code block", () => {
     const line = "    __m128i __a = _mm_add_epi32(_mm_loadu_si128((__m128i*)p + 1), _mm_set1_epi32(*q));\n";
-    expect(ms(() => markdownToPages(line.repeat(200), "c"))).toBeLessThan(200);
-    expect(ms(() => markdownToPages(line.trimStart().repeat(1_200), "c"))).toBeLessThan(400);
+    for (const unit of [line, line.trimStart()]) expect(costGrowth((length) => markdownToPages(full(unit, length), "c"), 25_000)).toBeLessThan(BY_LENGTH);
   });
 
-  test("whole files of one opening", () => {
-    for (const unit of ["<b>", "<h1>", "<a href=x>", "<!--", "| `a ", "| [[a ", "> [!", "- [ ] *a\n", "a: "]) {
-      const text = `${unit.startsWith("<") ? "<div>" : ""}${unit.repeat(Math.ceil(100_000 / unit.length))}`;
-      expect([unit, ms(() => markdownToPages(text, "t")) < 1_000]).toEqual([unit, true]);
-    }
+  test.each(["<b>", "<h1>", "<a href=x>", "<!--", "| `a ", "| [[a ", "> [!", "- [ ] *a\n", "a: "])("a whole file of %j", (unit) => {
+    const text = (length: number) => `${unit.startsWith("<") ? "<div>" : ""}${full(unit, length)}`;
+    expect(costGrowth((length) => markdownToPages(text(length), "t"), 25_000)).toBeLessThan(BY_LENGTH);
   });
 });
 

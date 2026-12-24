@@ -300,7 +300,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "weasyprint", specifier = ">=62" }]
+requires-dist = [{ name = "weasyprint", specifier = ">=67" }]
 
 [[package]]
 name = "pillow"

@@ -1,14 +1,14 @@
 /**
  * A CSV file as a note and back, for the csv plugin's file type: whether
  * the first row is a header (as Python's csv.Sniffer guesses it), the
- * table a CSV file is written from, the text written (the delimiter,
- * byte order mark and line ends it came with), and a base's rows.
+ * table a CSV file is written from, the style it came in, and a base's
+ * rows. The text written is csv.ts, a cell's words celltext.ts.
  * Pure, DOM-free; tested in csvfile.test.ts.
  */
 import { runBase } from "../../shared/bases";
-import { plainText } from "../../shared/richtext";
 import type { BaseBlock, Block, NoterDoc, TableBlock } from "../../shared/types";
-import type { Rows } from "./csv";
+import { cellText } from "./celltext";
+import type { CsvStyle, Rows } from "./csv";
 
 const NUMBER = /^[-+]?(\d{1,3}([,.\s]\d{3})*|\d+)([.,]\d+)?%?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+Z?)?$|^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/;
@@ -50,9 +50,9 @@ export function looksLikeHeader(rows: Rows): boolean {
   return votes >= 0;
 }
 
-/** A table's cells as plain text, row by row. */
+/** A table's cells as plain text, row by row, with the spaces and line breaks they have. */
 export function tableRows(block: TableBlock): Rows {
-  return block.rows.map((row) => row.cells.map((cell) => plainText(cell.html)));
+  return block.rows.map((row) => row.cells.map((cell) => cellText(cell.html)));
 }
 
 /** The note's first table (the one a CSV file is written from), or null. */
@@ -64,26 +64,6 @@ export function firstTable(doc: NoterDoc): TableBlock | null {
 /** How many tables the note has (a CSV holds one). */
 export function tableCount(doc: NoterDoc): number {
   return doc.pages.reduce((count, page) => count + page.blocks.filter((block: Block) => block.kind === "table").length, 0);
-}
-
-export interface CsvStyle {
-  delimiter?: string;
-  /** Starts with a UTF-8 byte order mark (Excel reads accents right with one). */
-  bom?: boolean;
-  /** Windows line ends. */
-  crlf?: boolean;
-}
-
-function quote(value: string, delimiter: string): string {
-  return /["\r\n]/.test(value) || value.includes(delimiter) || /^\s|\s$/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-}
-
-/** Rows as CSV text in a style (RFC 4180 quoting, the line end after every row). */
-export function csvText(rows: Rows, style: CsvStyle = {}): string {
-  const delimiter = style.delimiter || ",";
-  const end = style.crlf ? "\r\n" : "\n";
-  const body = rows.map((row) => row.map((value) => quote(value, delimiter)).join(delimiter)).join(end);
-  return `${style.bom ? "\uFEFF" : ""}${body}${rows.length ? end : ""}`;
 }
 
 /** A base's rows as a table: the title, then a column per property shown. */
