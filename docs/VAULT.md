@@ -159,6 +159,9 @@ pictures. What Markdown cannot hold does not come back:
 - Plans and sequence diagrams also come back as pictures.
 - Table styles, picture sizes and captions, and text colours are lost. A
   list of plain lines comes back as a bullet list.
+- An embed goes out as a quote of what it shows, under a link to it, and a
+  base as the table of the pages it finds. Both come back as that quote and
+  that table.
 - A page that only holds other pages comes back as a *Folder* directory.
 
 ## For developers
@@ -166,6 +169,9 @@ pictures. What Markdown cannot hold does not come back:
 | File | Role |
 | --- | --- |
 | `src/shared/markdown.ts` | DOM-free Markdown writer (`pageToMarkdown`, `noteToMarkdown`) and reader (`markdownToPages`, `markdownToDoc`, `parseFrontMatter`, `resolveWikiLinks`), plus `freshPages` for moving pages between notes |
+| `src/shared/mdinline.ts` | The inline reader (`parseInline`): one pass, with `mdemphasis.ts` (which marks pair), `mdlinks.ts` (`[text](url)`) and `mdscan.ts` (looking ahead) |
+| `src/shared/mdtable.ts`, `mdhtml.ts`, `mdpages.ts` | A pipe table's lines; block HTML as blocks; embeds and bases written |
+| `native/src/markdown/` | The same reader in Rust, for the index of the notes and folder imports: `page.rs`, `blocks.rs`, and a file for each `md*.ts` of the reader |
 | `src/shared/jsoncanvas.ts` | `diagramToCanvas`, `canvasToDiagram`, `canvasJson` |
 | `native/src/rpc/wp3vault.rs` | Reading Markdown files, `.canvas` files and folders for opening and import (`markdown_bundle`, `canvas_bundle`, `folder_bundle`) |
 | `native/src/rpc/vault.rs` | `listVault`: the explorer's listing and its `stamp` |
@@ -204,10 +210,21 @@ does one of two things with each such link:
 The writer emits `[[…]]` text unescaped, so an unresolved link stays a link
 in the vault.
 
+**Emphasis** pairs as in CommonMark, from the inside out (`***x***`,
+`**a *b***`), with one freedom: punctuation beside a mark does not stop it, so
+`**Note:**text` is bold. The time follows the length of the text, whatever is
+in it, and nesting stops at 100 links or marks: deeper ones stay as typed.
+`mdreader.test.ts` holds both.
+
+**Both readers give the same.** `native/tests/markdown/cases.json` is run by
+`mdreader.test.ts` and by `native/src/markdown/tests.rs`. A change to one
+reader is made in the other, with a case there.
+
 **Escaping.** `escapeMd` escapes inline syntax in text: backslash, backtick, `*`, `[`, `]`, `<`,
 doubled `~~` and `==`, an `_` that is not inside a word, a `#` that would
 start a tag, `%%` and `$`. `escapeLineStart` escapes what would start a
-block at the beginning of a line. The reader understands every backslash
+block at the beginning of a line (a heading, a list, a quote, a rule, the line
+under a table's head). The reader understands every backslash
 escape of ASCII punctuation. The round-trip tests in `markdown.test.ts` hold
 the supported subset to `md → note → md` with no changes. A new construct
 needs a case there.
