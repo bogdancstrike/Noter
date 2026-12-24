@@ -7,23 +7,29 @@
 //!
 //! A port, function by function, of those modules for the blocks Markdown
 //! makes (headings, paragraphs, lists, tables, code, quotes, dividers,
-//! pictures). Where the port would differ — a file that is not UTF-8, a
-//! review exported with the page, a `file:` link, front matter TypeScript
-//! throws on — the file is given back empty and the caller reads it another
-//! way. Ids are random, as `newId` makes them.
+//! pictures). Every file that can be read gives a note: bytes that are not
+//! UTF-8 read as U+FFFD, as they do when the note is opened, and a review
+//! exported with the page is searched as comments are. Ids are random, as
+//! `newId` makes them.
 
 pub mod blocks;
+mod emphasis;
 pub mod entry;
 pub mod frontmatter;
+mod html;
 pub mod import;
 pub mod inline;
 pub mod js;
 pub mod json;
+mod links;
+mod page;
 pub mod rich;
+mod scan;
+mod table;
 #[cfg(test)]
 mod tests;
 
-use js::{trim, Bail, R};
+use js::trim;
 use json::V;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -80,49 +86,27 @@ pub fn title_of(path: &str) -> &str {
 
 /// A Markdown file's text read whole, for the note at `path` (the tests).
 #[cfg(test)]
-pub fn read_note(source: &str, path: &str) -> R<Note> {
-    let (json, _, units) = read_parts(source, path, true)?;
-    Ok(Note { json, texts: units.into_iter().map(|unit| unit.text).collect() })
+pub fn read_note(source: &str, path: &str) -> Note {
+    let (json, _, units) = read_parts(source, path, true);
+    Note { json, texts: units.into_iter().map(|unit| unit.text).collect() }
 }
 
-/// The same with the units apart (the native search keeps them: `searchstore.rs`): the
-/// note's JSON with `"units":[]`, its page's id and its units.
-pub fn read_note_units(source: &str, path: &str) -> R<(String, String, Vec<entry::Unit>)> {
-    read_parts(source, path, false)
+/// The Markdown file at `path` with its units apart (the native search keeps them:
+/// `searchstore.rs`): the note's JSON with `"units":[]`, its page's id and its units.
+pub fn read_path_units(path: &str) -> std::io::Result<(String, String, Vec<entry::Unit>)> {
+    let bytes = std::fs::read(path)?;
+    Ok(read_parts(&String::from_utf8_lossy(&bytes), path, false))
 }
 
-/// Reads a Markdown file's text from `path` (`read_note_units`).
-pub fn read_path_units(path: &str) -> R<(String, String, Vec<entry::Unit>)> {
-    let bytes = std::fs::read(path).map_err(|_| Bail)?;
-    let source = String::from_utf8(bytes).map_err(|_| Bail)?;
-    read_note_units(&source, path)
-}
-
-fn read_parts(source: &str, path: &str, units_in_json: bool) -> R<(String, String, Vec<entry::Unit>)> {
+fn read_parts(source: &str, path: &str, units_in_json: bool) -> (String, String, Vec<entry::Unit>) {
     let title = title_of(path);
-    let (data, text) = frontmatter::parse_front_matter(source)?;
-    if text.contains("<!-- comments\n") {
-        // A review exported with the page: its threads are read in script.
-        return Err(Bail);
-    }
-    let lines: Vec<&str> = text.split('\n').collect();
-    let mut blocks = blocks::parse_blocks(&lines)?;
-    if let Some(first) = blocks.first() {
-        if first.get("kind").and_then(V::as_str) == Some("heading")
-            && first.get("level") == Some(&V::int(1))
-            && rich::plain_text(first.get("html").and_then(V::as_str).unwrap_or("")).to_lowercase() == trim(title).to_lowercase()
-        {
-            blocks.remove(0);
-        }
-    }
-    if blocks.is_empty() {
-        blocks.push(blocks::paragraph(String::new()));
-    }
-    let page_title = if title.is_empty() { "Untitled page" } else { title };
+    let page = page::read_page(source, title);
+    let page_title = &page.title;
     let page_id = new_id("pg");
-    let properties = frontmatter::properties_of(data);
-    let units = entry::page_units(page_title, &blocks);
-    let page = entry::page_entry(&page_id, page_title, &properties, &blocks, &units, path)?;
+    let mut units = entry::page_units(page_title, &page.blocks);
+    let remarks = page::remark_units(&page.remarks, &units);
+    units.extend(remarks);
+    let page = entry::page_entry(&page_id, page_title, &page.properties, &page.blocks, &units, path);
     let note_title = match trim(title) {
         "" => match entry::stem_of(path) {
             stem if stem.is_empty() => "Untitled note".to_owned(),
@@ -156,6 +140,6 @@ fn read_parts(source: &str, path: &str, units_in_json: bool) -> R<(String, Strin
     json.push_str(",\"pages\":[");
     json::write(&mut json, &page);
     json.push_str("]}");
-    Ok((json, page_id, units))
+    (json, page_id, units)
 }
 

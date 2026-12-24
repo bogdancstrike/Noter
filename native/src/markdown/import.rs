@@ -3,26 +3,22 @@
 //! title, options)[0]` (src/shared/markdown.ts) makes, as JSON, many
 //! files at once on every core.
 //!
-//! The same parser as the workspace store's reader (blocks.rs, inline.rs,
-//! frontmatter.rs), giving the whole page instead of its index entry. A
+//! The same reader as the workspace store's (page.rs), giving the whole page instead of its index entry. A
 //! file with a picture or an embed in it (`![`, `<img`) is given back
 //! empty: the script resolves those against the vault's files, in the
-//! walk's order, with its picture budget. So is anything the store's
-//! reader leaves to the script (a review exported with the page, text
-//! that is not UTF-8, front matter the script would throw on). The pages
-//! are the script's, ids aside (random).
+//! walk's order, with its picture budget. So are a review exported with the
+//! page, whose threads the script anchors, and text that is not UTF-8. The
+//! pages are the script's, ids aside (random).
 
-use super::blocks;
-use super::frontmatter;
-use super::js::{trim, Bail, R};
+use super::js::{Bail, R};
 use super::json::{self, V};
 use super::new_id;
-use super::rich;
+use super::page::read_page;
 use rayon::prelude::*;
 
-/// Whether the script must read the file: it embeds or shows a picture.
+/// Whether the script must read the file: it embeds or shows a picture, or holds a review.
 fn needs_script(source: &str) -> bool {
-    if source.contains("![") {
+    if source.contains("![") || source.contains("<!-- comments") {
         return true;
     }
     // `<img`, any case.
@@ -34,39 +30,23 @@ pub fn import_page(source: &str, title: &str) -> R<String> {
     if needs_script(source) {
         return Err(Bail);
     }
-    let (data, text) = frontmatter::parse_front_matter(source)?;
-    if text.contains("<!-- comments\n") {
-        // A review exported with the page: its threads are read in script.
-        return Err(Bail);
-    }
-    let lines: Vec<&str> = text.split('\n').collect();
-    let mut blocks = blocks::parse_blocks(&lines)?;
-    if let Some(first) = blocks.first() {
-        if first.get("kind").and_then(V::as_str) == Some("heading")
-            && first.get("level") == Some(&V::int(1))
-            && rich::plain_text(first.get("html").and_then(V::as_str).unwrap_or("")).to_lowercase() == trim(title).to_lowercase()
-        {
-            blocks.remove(0);
-        }
-    }
-    if blocks.is_empty() {
-        blocks.push(blocks::paragraph(String::new()));
-    }
-    let properties: Vec<V> = frontmatter::properties_of(data)
+    let page = read_page(source, title);
+    let properties: Vec<V> = page
+        .properties
         .into_iter()
         .map(|property| V::obj(vec![("key", V::S(property.key)), ("type", V::s(property.kind)), ("value", property.value)]))
         .collect();
     // `newPage(title || "Untitled page", blocks)`, its keys in that order, then `page.properties = …`.
     let page = V::obj(vec![
         ("id", V::S(new_id("pg"))),
-        ("title", V::s(if title.is_empty() { "Untitled page" } else { title })),
+        ("title", V::S(page.title)),
         ("showTitle", V::B(true)),
         ("role", V::s("content")),
         ("orientation", V::s("portrait")),
         ("level", V::int(0)),
         ("folderKind", V::s("")),
         ("properties", V::A(properties)),
-        ("blocks", V::A(blocks)),
+        ("blocks", V::A(page.blocks)),
     ]);
     let mut out = String::with_capacity(source.len() * 2 + 256);
     json::write(&mut out, &page);
