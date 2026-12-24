@@ -740,11 +740,11 @@ scenario("Row 45: a new table takes the caret; Tab, Enter, Ctrl Enter, Backspace
   await t.click(first);
   await t.key("ctrl+Return");
   await t.waitFor(() => tableRows() === rows0 + 2 || null, 2000, "Ctrl Enter adds a row");
-  // The strips: + New row, + column.
+  // The bar: + New row, + Column.
   await t.click(await t.waitFor(".sheet .blk--table button[aria-label='Add a row']"));
   await t.waitFor(() => tableRows() === rows0 + 3 || null, 2000, "+ New row");
-  await t.click(await t.waitFor(".sheet .blk--table .tbl__add--col"));
-  await t.waitFor(() => tableColumns() === cols0 + 1 || null, 2000, "+ column strip");
+  await t.click(await t.waitFor(() => all(".sheet .blk--table .tbl__bar button").find((el) => el.textContent === "+ Column"), 2000, "+ Column"));
+  await t.waitFor(() => tableColumns() === cols0 + 1 || null, 2000, "+ Column adds one");
   // Right-click a cell: Table › insert and delete.
   const cell = all(".sheet .blk--table tr[data-row='1'] .tbl__text")[0]!;
   await t.click(cell);
@@ -1151,8 +1151,6 @@ scenario("A14: a table's bars show at full strength while the caret is in it", a
   await t.waitFor(() => caretCell() || null, 2000, "the caret in a cell");
   const bar = await t.waitFor(".sheet .blk--table .tbl__bar");
   await t.waitFor(() => Number(getComputedStyle(bar).opacity) > 0.99 || null, 2000, `the bar at opacity 1 (got ${getComputedStyle(bar).opacity})`);
-  const strip = await t.waitFor(".sheet .blk--table .tbl__add--col");
-  await t.waitFor(() => Number(getComputedStyle(strip).opacity) > 0.99 || null, 2000, `the + column strip at opacity 1 (got ${getComputedStyle(strip).opacity})`);
 });
 
 scenario("A22: the / picker opens under the line (never over it or the title bar), first entry active and previewed", async (t) => {

@@ -106,19 +106,30 @@ const insertLineBefore: Command = (view) => {
 /** Ctrl J: the next line joined onto this one (or the selected lines into one), with one space. */
 const joinTheLines: Command = (view) => {
   const { state } = view;
-  const changes = state.changeByRange((range) => {
-    const first = state.doc.lineAt(range.from);
-    let last = state.doc.lineAt(range.to);
-    if (last.number === first.number) {
-      if (first.number === state.doc.lines) return { range };
-      last = state.doc.line(first.number + 1);
-    }
-    const text = state.sliceDoc(first.from, last.to);
+  const { doc } = state;
+  // The lines each selection joins; those that share a line are joined together, once.
+  const runs: { from: number; to: number }[] = [];
+  for (const range of state.selection.ranges) {
+    const from = doc.lineAt(range.from).number;
+    const last = doc.lineAt(range.to).number;
+    const to = Math.min(doc.lines, Math.max(last, from + 1));
+    const before = runs.at(-1);
+    if (before && from <= before.to) before.to = Math.max(before.to, to);
+    else runs.push({ from, to });
+  }
+  const changes = runs.map((run) => {
+    const first = doc.line(run.from);
     // Sublime keeps the first line's indentation and joins the rest with one space.
-    const joined = /^\s*/.exec(first.text)![0] + joinLines(text);
-    return { changes: { from: first.from, to: last.to, insert: joined }, range: EditorSelection.cursor(first.from + first.text.trimEnd().length) };
+    const joined = /^\s*/.exec(first.text)![0] + joinLines(state.sliceDoc(first.from, doc.line(run.to).to));
+    return { from: first.from, to: doc.line(run.to).to, insert: joined, caret: first.text.trimEnd().length };
   });
-  view.dispatch(state.update(changes, { userEvent: "input", scrollIntoView: true }));
+  let shift = 0;
+  const carets = changes.map((change) => {
+    const caret = EditorSelection.cursor(change.from + shift + change.caret);
+    shift += change.insert.length - (change.to - change.from);
+    return caret;
+  });
+  view.dispatch({ changes, selection: EditorSelection.create(carets, carets.length - 1), userEvent: "input", scrollIntoView: true });
   return true;
 };
 

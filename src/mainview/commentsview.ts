@@ -30,6 +30,7 @@ import {
   commentHtml,
   deleteComment,
   editComment,
+  hasCommentSpans,
   initials,
   newComment,
   newThread,
@@ -102,11 +103,7 @@ const findThread = (id: string) => currentPage().threads?.find((thread) => threa
 /** Before the sheet is drawn: lost anchors found again, strays cleaned (no undo step: a repair). */
 export function prepareComments(page: DocPage): void {
   if (draftId && !page.threads?.some((thread) => thread.id === draftId)) draftId = null;
-  if (page.threads?.length || hasSpans(page)) syncAnchors(page, { rewrap: true, keep: draftId });
-}
-
-function hasSpans(page: DocPage): boolean {
-  return JSON.stringify(page.blocks).includes('class=\\"cmt\\"');
+  if (page.threads?.length || hasCommentSpans(page)) syncAnchors(page, { rewrap: true, keep: draftId });
 }
 
 /** Whether the margin shows for this page. */
@@ -380,8 +377,13 @@ function spanOf(id: string): HTMLElement | null {
   return view?.sheet.querySelector<HTMLElement>(`span.cmt[data-c="${CSS.escape(id)}"]`) ?? null;
 }
 
+/**
+ * From the area's own width, not what its scrollbar leaves of it: the margin
+ * makes the text taller, which can bring the scrollbar, and a width that
+ * answered to that would fold and unfold the margin for ever.
+ */
 function isNarrow(): boolean {
-  return (document.getElementById("doc")?.clientWidth ?? 1200) < NARROW;
+  return (document.getElementById("doc")?.offsetWidth ?? 1200) < NARROW;
 }
 
 function layout(): void {

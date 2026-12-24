@@ -191,6 +191,8 @@ export interface MenuOptions {
    * or close): the menu bar moves to the menu beside this one.
    */
   onArrowAcross?: (step: 1 | -1) => void;
+  /** Called when the menu is gone, however it closed. */
+  onClose?: () => void;
 }
 
 interface OpenMenu {
@@ -295,14 +297,16 @@ function insideMenus(menu: OpenMenu | null, node: Node): boolean {
 }
 
 export function closeMenu(): void {
-  if (current) closeChild(current);
-  current?.pop.remove();
-  current?.preview?.remove();
+  const closed = current;
+  if (closed) closeChild(closed);
+  closed?.pop.remove();
+  closed?.preview?.remove();
   current = null;
   for (const el of document.querySelectorAll<HTMLElement>('[data-menu-open="true"]')) {
     el.dataset.menuOpen = "false";
     el.setAttribute("aria-expanded", "false");
   }
+  closed?.options.onClose?.();
 }
 
 /** Whether typing goes into this element: a menu opened from it leaves it the focus. */
@@ -781,7 +785,8 @@ export function toast(message: string, kind: "info" | "ok" | "error" = "info"): 
   // four times) restarts that toast instead of stacking copies of it.
   let el = [...host.querySelectorAll<HTMLElement>(":scope > .toast")].find((t) => t.textContent === message && t.className === `toast${className ? ` ${className}` : ""}`);
   if (el) clearTimeout(toastTimers.get(el));
-  else el = h("div.toast", { class: className, text: message });
+  // Read out by #toasts (index.html), which is there before they are; an error at once.
+  else el = h("div.toast", { class: className, text: message, role: kind === "error" ? "alert" : undefined });
   host.appendChild(el); // the newest last, a repeated one moved there too
   const shown = el;
   toastTimers.set(shown, setTimeout(() => shown.remove(), kind === "error" ? 7000 : 3600));
@@ -796,7 +801,7 @@ export function actionToast(message: string, kind: "info" | "ok" | "error", acti
   if (!host) return null;
   const el = h(
     "div.toast.toast--undo",
-    { class: kind === "info" ? "" : `toast--${kind}`, role: "status" },
+    { class: kind === "info" ? "" : `toast--${kind}`, role: kind === "error" ? "alert" : undefined },
     h("span", { text: message }),
     ...actions.map((action) =>
       h("button.btn.btn--quiet.toast__action", {
@@ -885,11 +890,13 @@ export function modal(
   );
   const box = h("div.backdrop", { onClick: (e: MouseEvent) => e.target === e.currentTarget && dismiss() }, dialog);
   root.appendChild(box);
-  // Something inside takes the focus, unless `build` already gave it away.
+  // Something inside takes the focus, unless `build` already gave it away: what asks for it, else the first field, else the first button.
   requestAnimationFrame(() => {
     if (closed || dialog.contains(document.activeElement)) return;
-    const target = dialog.querySelector<HTMLElement>("[autofocus], input, select, textarea, .btn--primary, button");
-    target?.focus();
+    for (const first of ["[autofocus]", "input, select, textarea", "button"]) {
+      const target = dialog.querySelector<HTMLElement>(first);
+      if (target) return target.focus();
+    }
   });
 }
 

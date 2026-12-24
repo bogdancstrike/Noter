@@ -13,6 +13,27 @@
  */
 import { isBlank, sanitizeHtml } from "../shared/richtext";
 
+/**
+ * The zero-width space that holds the caret outside a link or a format just
+ * typed (markdowninput.ts). It is the field's, never the note's.
+ */
+export const CARET_PAD = "\u200b";
+
+/** Text or HTML without the caret pads. */
+export function withoutPads(text: string): string {
+  return text.includes(CARET_PAD) ? text.replaceAll(CARET_PAD, "") : text;
+}
+
+/** Takes the caret pads out of a field's own text. */
+export function stripPads(field: Node): void {
+  if (!field.textContent?.includes(CARET_PAD)) return;
+  const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    if (text.data.includes(CARET_PAD)) text.data = withoutPads(text.data);
+  }
+}
+
 const SPACE = /[ \t\n\r\u00a0]/;
 
 /** The first (or last) text node under `root` that has any characters. */
@@ -62,6 +83,7 @@ export function splitAtCaret(field: HTMLElement): { kept: string; rest: string }
     range.setEnd(field, field.childNodes.length);
     const holder = document.createElement("div");
     holder.appendChild(range.extractContents());
+    stripPads(holder);
     if (isBlank(holder.innerHTML)) {
       // Only spaces after the caret: they stay where they were, at the end of the line.
       if (holder.textContent) field.appendChild(document.createTextNode(holder.textContent));
@@ -70,6 +92,7 @@ export function splitAtCaret(field: HTMLElement): { kept: string; rest: string }
       rest = stored(holder.innerHTML);
     }
   }
+  stripPads(field);
   keepEdgeSpaces(field, true);
   return { kept: stored(field.innerHTML), rest };
 }

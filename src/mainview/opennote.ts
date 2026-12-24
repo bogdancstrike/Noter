@@ -20,6 +20,7 @@ import { newId } from "../shared/diagram";
 import { findBlock, findDiagram } from "../shared/document";
 import { snapshot, thaw } from "../shared/snapshot";
 import type { JsonValue as FileJson, NodeShape, NoterDoc, SaveFormat } from "../shared/types";
+import { inTurn } from "./inturn";
 
 export type Tool = "select" | "node" | "entity" | "rack" | "text" | "zone" | "link" | "pan";
 
@@ -309,40 +310,52 @@ export function rereadNote(note: Session, reread: (doc: NoterDoc) => void): void
   note.original = JSON.stringify(original) + (note.original.endsWith(" ") ? " " : "");
 }
 
-const saving = new WeakMap<Session, Promise<unknown>>();
+/** How many saves of a note are under way or waiting for their turn. */
+const saving = new WeakMap<Session, number>();
 
 /** Whether the note is being written right now: its file is then no news. */
 export function isSaving(note: Session): boolean {
   return saving.has(note);
 }
 
+let saves = 0;
+/** Of the saves that landed, the one asked for last. */
+const landedLast = new WeakMap<Session, number>();
+
 /**
  * Writes a note: `write` sends the note as it is when its turn comes (a
- * note's saves go one after the other) and answers with where it landed,
- * or null when nothing was written. Whatever happens meanwhile (another
- * tab in front, more typing) the note marked saved is this one, as sent.
+ * note's saves go one after the other, and never while its file is being
+ * moved: inturn.ts) and answers with where it landed, or null when nothing
+ * was written. Whatever happens meanwhile (another tab in front, more
+ * typing) the note marked saved is this one, as sent. `patience`: how long
+ * a save under a new name waits for one that does not end.
  */
-export async function saveNote<T extends { path: string | null; stamp?: string }>(note: Session, write: () => Promise<T | null>): Promise<T | null> {
-  const before = saving.get(note);
-  const run = (async () => {
-    // A save that failed has said so to whoever asked for it.
-    await before?.catch(() => {});
-    const sent = JSON.stringify(note.doc);
-    const revision = note.revision;
-    const landed = await write();
-    if (!landed) return null;
-    note.path = landed.path;
-    note.seen = landed.stamp ?? null;
-    note.told = null;
-    note.original = sent;
-    note.dirty = note.revision !== revision && JSON.stringify(note.doc) !== sent;
-    for (const listener of [...savedListeners]) listener(note);
-    return landed;
-  })();
-  saving.set(note, run);
+export async function saveNote<T extends { path: string | null; stamp?: string }>(note: Session, write: () => Promise<T | null>, patience?: number): Promise<T | null> {
+  const asked = (saves += 1);
+  saving.set(note, (saving.get(note) ?? 0) + 1);
   try {
-    return await run;
+    return await inTurn(
+      note,
+      async () => {
+        const sent = JSON.stringify(note.doc);
+        const revision = note.revision;
+        const landed = await write();
+        // One asked for later did not wait for this one, and landed first: the note goes by that one.
+        if (!landed || (landedLast.get(note) ?? 0) > asked) return landed;
+        landedLast.set(note, asked);
+        note.path = landed.path;
+        note.seen = landed.stamp ?? null;
+        note.told = null;
+        note.original = sent;
+        note.dirty = note.revision !== revision && JSON.stringify(note.doc) !== sent;
+        for (const listener of [...savedListeners]) listener(note);
+        return landed;
+      },
+      patience,
+    );
   } finally {
-    if (saving.get(note) === run) saving.delete(note);
+    const left = saving.get(note)! - 1;
+    if (left) saving.set(note, left);
+    else saving.delete(note);
   }
 }

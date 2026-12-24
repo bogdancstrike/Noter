@@ -175,6 +175,12 @@ export function newPlaceLabel(parentId: string | null): string {
   return placeLabel(newPlaceFor(parentId));
 }
 
+/** The row's title becomes a text box; the page is renamed in the note it was in then. */
+function renameRow(title: HTMLElement, page: DocPage): void {
+  const note = activeNote();
+  inlineRename(title, page.title, (name) => void renamePageWithLinks(note, page.id, name));
+}
+
 /**
  * Puts the title of a page's row (once drawn) into rename mode, the row
  * scrolled into view: what a page made by a quick "New" button gets, so
@@ -192,7 +198,7 @@ export function renamePageRowWhenDrawn(pageId: string): void {
       return;
     }
     title.closest<HTMLElement>(".tree__row")?.scrollIntoView({ block: "nearest" });
-    inlineRename(title, page.title, (name) => void renamePageWithLinks(pageId, name));
+    renameRow(title, page);
   };
   requestAnimationFrame(step);
 }
@@ -313,12 +319,13 @@ export function newFolderDialog(parentId: string | null = null, kind = ""): void
 /** Renames a page; for a directory, its kind too. */
 export function renamePageDialog(page: DocPage): void {
   const folder = isFolder(page);
+  const note = activeNote();
   modal(folder ? `Rename ${page.folderKind.toLowerCase()}` : "Rename page", (close) => {
     const name = h("input", { type: "text", value: page.title, "aria-label": "Name" }) as HTMLInputElement;
     const kindInput = h("input", { type: "text", value: page.folderKind, list: "folder-kinds-rename", "aria-label": "Kind" }) as HTMLInputElement;
     const accept = () => {
       close();
-      void renamePageWithLinks(page.id, name.value.trim() || page.title);
+      void renamePageWithLinks(note, page.id, name.value.trim() || page.title);
       if (folder && kindInput.value.trim() && kindInput.value.trim() !== page.folderKind) {
         pages.setFolderKind(page.id, kindInput.value);
       }
@@ -965,7 +972,7 @@ function treeRow(page: DocPage, index: number, list: DocPage[], baseLevel: numbe
         // Double-click renames in place (the caret folds and unfolds).
         if (isSecondClick(`page:${page.id}`) && !(event.target as HTMLElement).closest(".tree__caret, .tree__acts")) {
           const fresh = document.querySelector<HTMLElement>(`#tree-${page.id} .tree__title`);
-          if (fresh) inlineRename(fresh, page.title, (name) => void renamePageWithLinks(page.id, name));
+          if (fresh) renameRow(fresh, page);
           return;
         }
         closeSettings();
@@ -1172,7 +1179,7 @@ export function pageRowKey(event: KeyboardEvent, row: HTMLElement): boolean {
       break;
     case "F2": {
       const label = row.querySelector<HTMLElement>(".tree__title");
-      if (label) inlineRename(label, page.title, (name) => void renamePageWithLinks(page.id, name));
+      if (label) renameRow(label, page);
       else renamePageDialog(page);
       break;
     }

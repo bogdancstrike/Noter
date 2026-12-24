@@ -22,6 +22,7 @@ import { safeFileName } from "../shared/markdown";
 import type { FileMove } from "../shared/renameplan";
 import { vaultBaseName, vaultDropRefusal, vaultMovers, vaultParent, vaultTops } from "../shared/treemoves";
 import { actionToast, toast } from "./dom";
+import { inTurnAll } from "./inturn";
 import { moveWithLinks } from "./renamelinks";
 import { allNotes, noteFileMoved, noteLabel, paint, rpc } from "./state";
 
@@ -63,6 +64,15 @@ export interface MoveReport {
 export function pathAfter(path: string, { from, to }: FileMove): string | null {
   if (path === from) return to;
   return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
+}
+
+/**
+ * Moves or trashes `path` between the saves of the open notes on or under
+ * it: a save under way lands first, at the old path, and one asked for
+ * meanwhile waits, then finds the new one.
+ */
+function betweenSaves<T>(path: string, work: () => Promise<T>): Promise<T> {
+  return inTurnAll(allNotes().filter((note) => note.path && pathAfter(note.path, { from: path, to: path })), work);
 }
 
 /** Every open note whose file moved saves to where it is now (each tab, not only the one in front). */
@@ -123,15 +133,15 @@ export async function moveFiles(paths: string[], folder: string, options: { keep
     movers.map((path) => ({ from: path, to: `${folder}/${vaultBaseName(path)}` })),
     async () => {
       for (const path of movers) {
-        const result = await rpc.vaultMove({ path, folder, ...(options.keepBoth ? { keepBoth: true } : {}) });
-        if (!result.path) {
-          if (/already has something called/.test(result.message)) report.clashes.push(path);
+        await betweenSaves(path, async () => {
+          const result = await rpc.vaultMove({ path, folder, ...(options.keepBoth ? { keepBoth: true } : {}) });
+          if (result.path) {
+            const move = { from: path, to: result.path };
+            report.landed.push(move);
+            followTabs(move);
+          } else if (/already has something called/.test(result.message)) report.clashes.push(path);
           else report.failed = result.message || "Could not move it";
-          continue;
-        }
-        const move = { from: path, to: result.path };
-        report.landed.push(move);
-        followTabs(move);
+        });
       }
       await view.changed({ kind: "moved", moves: report.landed, into: folder });
       return report.landed;
@@ -161,19 +171,21 @@ async function moveBack(landed: FileMove[]): Promise<void> {
     async () => {
       const done: FileMove[] = [];
       for (const move of back) {
-        const result = await rpc.vaultMove({ path: move.from, folder: vaultParent(move.to) });
-        let at = result.path;
-        if (!at) {
-          toast(result.message || "Could not move it back", "error");
-          continue;
-        }
-        // Moved as "Name 2" (Keep both): its old name again.
-        if (vaultBaseName(at) !== vaultBaseName(move.to)) {
-          const renamed = await rpc.vaultRename({ path: at, name: vaultBaseName(move.to) });
-          if (renamed.path) at = renamed.path;
-        }
-        followTabs({ from: move.from, to: at });
-        done.push({ from: move.from, to: at });
+        await betweenSaves(move.from, async () => {
+          const result = await rpc.vaultMove({ path: move.from, folder: vaultParent(move.to) });
+          let at = result.path;
+          if (!at) {
+            toast(result.message || "Could not move it back", "error");
+            return;
+          }
+          // Moved as "Name 2" (Keep both): its old name again.
+          if (vaultBaseName(at) !== vaultBaseName(move.to)) {
+            const renamed = await rpc.vaultRename({ path: at, name: vaultBaseName(move.to) });
+            if (renamed.path) at = renamed.path;
+          }
+          followTabs({ from: move.from, to: at });
+          done.push({ from: move.from, to: at });
+        });
       }
       await view.changed({ kind: "back", moves: done });
       if (done.length) toast(`Moved ${done.length === 1 ? vaultBaseName(done[0]!.to) : `${done.length} items`} back`, "ok");
@@ -201,14 +213,17 @@ export async function renameFile(path: string, name: string, folder: boolean): P
   if (to === path) return path;
   let landed: string | null = null;
   await moveWithLinks([{ from: path, to }], async () => {
-    const result = await rpc.vaultRename({ path, name });
+    const result = await betweenSaves(path, async () => {
+      const answer = await rpc.vaultRename({ path, name });
+      if (answer.path) followTabs({ from: path, to: answer.path });
+      return answer;
+    });
     if (!result.path) {
       toast(result.message || "Could not rename it", "error");
       return null;
     }
     landed = result.path;
     const moves = [{ from: path, to: landed }];
-    followTabs(moves[0]!);
     await view.changed({ kind: "renamed", moves });
     if (landed !== path) {
       const now = landed;
@@ -246,17 +261,19 @@ export async function trashFiles(paths: string[]): Promise<string[]> {
   const kept: string[] = [];
   let failed = "";
   for (const path of vaultTops(paths)) {
-    const result = await rpc.vaultTrash({ path });
-    if (!result.ok) {
-      failed = result.message;
-      continue;
-    }
-    gone.push(path);
-    for (const note of allNotes()) {
-      if (!note.path || !pathAfter(note.path, { from: path, to: path })) continue;
-      kept.push(noteLabel(note));
-      noteFileMoved(note, null);
-    }
+    await betweenSaves(path, async () => {
+      const result = await rpc.vaultTrash({ path });
+      if (!result.ok) {
+        failed = result.message;
+        return;
+      }
+      gone.push(path);
+      for (const note of allNotes()) {
+        if (!note.path || !pathAfter(note.path, { from: path, to: path })) continue;
+        kept.push(noteLabel(note));
+        noteFileMoved(note, null);
+      }
+    });
   }
   if (gone.length) toast(`Moved ${gone.length} item${gone.length === 1 ? "" : "s"} to the Trash`, "ok");
   if (kept.length) {

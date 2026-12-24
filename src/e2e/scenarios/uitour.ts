@@ -136,7 +136,7 @@ function tour(theme: Theme): void {
     t.expect(new Set(groups).size === groups.length, `no heading twice (${groups.join(", ")})`);
     await richPage(t);
     await shot(t, theme, "02-page");
-    // Hover a block: the gutter handles show.
+    // Hover a block: nothing shows beside it.
     const block = [...document.querySelectorAll<HTMLElement>(".sheet .blk--paragraph")].find(visible);
     if (block) {
       await t.hover(block);

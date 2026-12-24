@@ -12,6 +12,7 @@ import {
   type DirectoryListing,
   type DocPage,
   type ExportFormat,
+  type NoterDoc,
 } from "../shared/types";
 import {
   mountCanvas,
@@ -72,6 +73,7 @@ import {
   exportWithType,
   setWorkspaceOpener,
   state,
+  midTyping,
   modeOpen,
   studio,
   studioOpen,
@@ -133,7 +135,7 @@ import { refreshStatus, registerStatusItem, setStatusRefresh, statusItems } from
 import { setSidebarPanelHost } from "./sidebarpanels";
 import { goToHeading, goToPage, openVaultFile, registerWorkspaceCommands } from "./workspacecommands";
 import { startPlugins } from "./plugins/host";
-import { viewPanelOpen } from "./plugins/views";
+import { keysReach } from "./reach";
 import { uiIcon } from "./uiicons";
 import { findNext, findPrevious, openFindBar, openReplaceBar } from "./findbar";
 import { openFindInNotes } from "./findinnotes";
@@ -256,9 +258,7 @@ function saveWorkspaceDialog(): Promise<boolean> {
   return nameDialog(
     "Save workspace",
     "workspace.noter-workspace",
-    async (dir, name) => {
-      await saveWorkspaceAs(dir, name);
-    },
+    async (dir, name) => (await saveWorkspaceAs(dir, name)) !== null,
     undefined,
     { hint: "The saved notes that are open, each on its page, as a .noter-workspace file. Unsaved notes are left out." },
   );
@@ -271,6 +271,7 @@ function openWorkspaceDialog(): Promise<boolean> {
     "",
     async (dir, name) => {
       await openWorkspaceFile(/\.noter-workspace$/i.test(name) ? `${dir}/${name}` : `${dir}/${name}.noter-workspace`);
+      return true;
     },
     undefined,
     { accept: "Open", hint: "Pick a .noter-workspace file; its notes open as tabs.", files: "workspaces" },
@@ -315,12 +316,14 @@ function exportEntries(): MenuEntry[] {
 function editEntries(): MenuEntry[] {
   const inStudio = studioOpen();
   const picked = state.dia.selection.size;
+  // A view over the note (Tasks, Settings): undoing would change it unseen.
+  const reach = keysReach();
   return [
-    { label: "Undo", shortcut: keyLabel("undo"), disabled: !canUndo(), run: undo },
-    { label: "Redo", shortcut: keyLabel("redo"), disabled: !canRedo(), run: redo },
+    { label: "Undo", shortcut: keyLabel("undo"), disabled: reach === "nothing" || !canUndo(), run: undo },
+    { label: "Redo", shortcut: keyLabel("redo"), disabled: reach === "nothing" || !canRedo(), run: redo },
     { separator: true },
-    { label: "Find on this page", shortcut: keyLabel("find"), disabled: inStudio || modeOpen(), run: () => openFindBar() },
-    { label: "Replace on this page", shortcut: keyLabel("replace"), disabled: inStudio || modeOpen(), run: () => openReplaceBar() },
+    { label: "Find on this page", shortcut: keyLabel("find"), disabled: reach !== "page", run: () => openFindBar() },
+    { label: "Replace on this page", shortcut: keyLabel("replace"), disabled: reach !== "page", run: () => openReplaceBar() },
     { label: "Find in notes\u2026", hint: "Everywhere, open notes, this note, a project, a module, a page", shortcut: keyLabel("find.notes"), run: () => openFindInNotes() },
     { label: "Replace across notes\u2026", hint: "Preview every change in scope, then apply with one undo", shortcut: keyLabel("replace.notes"), run: () => openFindInNotes(undefined, { replace: true }) },
     { label: "Undo last replace across notes", hint: canUndoReplace() ? "Open notes through their history, files from their backups" : "Files from the newest backup", run: () => void undoLastReplace() },
@@ -478,8 +481,8 @@ function viewEntries(): MenuEntry[] {
     { label: "Split view", submenu: splitViewEntries },
     { label: "Comments", submenu: commentsViewEntries },
     { separator: true },
-    { label: "Graph view", shortcut: keyLabel("graph"), disabled: studioOpen() || modeOpen(), run: () => openGraph({ local: false }) },
-    { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: studioOpen() || modeOpen(), run: () => openGraph({ local: true }) },
+    { label: "Graph view", shortcut: keyLabel("graph"), disabled: keysReach() === "note", run: () => openGraph({ local: false }) },
+    { label: "Local graph", shortcut: keyLabel("graph.local"), disabled: keysReach() === "note", run: () => openGraph({ local: true }) },
     { separator: true },
     { label: "Theme", hint: THEME_LABEL[themePreference()], submenu: themeEntries },
     { separator: true },
@@ -503,7 +506,7 @@ function viewEntries(): MenuEntry[] {
 function goToEntries(): MenuEntry[] {
   return [
     { label: "Page\u2026", shortcut: keyLabel("go.page"), run: () => void goToPage() },
-    { label: "Heading on this page\u2026", shortcut: keyLabel("go.heading"), disabled: studioOpen() || modeOpen(), run: () => void goToHeading() },
+    { label: "Heading on this page\u2026", shortcut: keyLabel("go.heading"), disabled: keysReach() !== "page", run: () => void goToHeading() },
     { label: "File in the vault\u2026", shortcut: keyLabel("go.file"), run: () => void openVaultFile() },
     { separator: true },
     { label: "Next page", run: () => stepPage(1) },
@@ -606,7 +609,7 @@ function windowButton(
 async function closeOthers(): Promise<void> {
   const keep = tabs.activeId();
   for (const note of [...tabs.list()]) {
-    if (note.id === keep) continue;
+    if (note.id === keep || !tabs.list().includes(note)) continue;
     if (!(await tabs.close(note.id))) return;
   }
   tabs.select(keep);
@@ -619,7 +622,7 @@ async function closeOthers(): Promise<void> {
  */
 async function closeAll(): Promise<void> {
   for (const note of [...tabs.list()]) {
-    if (!(await tabs.close(note.id))) return;
+    if (tabs.list().includes(note) && !(await tabs.close(note.id))) return;
   }
 }
 
@@ -776,15 +779,11 @@ function markOpenMenu(button: HTMLElement): void {
   for (const other of titlebar.querySelectorAll(".tb__item.is-open")) other.classList.remove("is-open");
   button.classList.add("is-open");
   button.setAttribute("aria-expanded", "true");
-  const watch = () => {
-    if (document.querySelector(".pop")) {
-      requestAnimationFrame(watch);
-      return;
-    }
-    button.classList.remove("is-open");
-    button.setAttribute("aria-expanded", "false");
-  };
-  requestAnimationFrame(watch);
+}
+
+function unmarkMenu(button: HTMLElement): void {
+  button.classList.remove("is-open");
+  button.setAttribute("aria-expanded", "false");
 }
 
 function paintChrome(): void {
@@ -836,7 +835,7 @@ function paintChrome(): void {
     });
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      menu(button, entries(), { onArrowAcross: across(id) });
+      menu(button, entries(), { onArrowAcross: across(id), onClose: () => unmarkMenu(button) });
       markOpenMenu(button);
     });
     return button;
@@ -942,6 +941,7 @@ setStatusRefresh(() => {
  * The bar's own counts (or the planner's and the studio's hint), as an
  * item of the status bar like the ones plugins add: last, at the right.
  */
+let counted = { note: "", text: "" };
 registerStatusItem({
   id: "core.counts",
   order: 1000,
@@ -949,17 +949,25 @@ registerStatusItem({
     const hint = modeHint();
     if (hint) return hint;
     if (studioOpen()) return "Drag a node's dot to link it · drag a link's hollow dot to bend it · space-drag pans";
-    const words = docWordCount(state.doc);
-    // Plugins' kinds of block that count themselves (the planner's plans), while their plugin is on.
-    const counted = kindFormats()
-      .filter((format) => format.noun)
-      .map((format) => [countBlocks(state.doc, format.type as BlockKind), format.noun!] as const)
-      .filter(([count]) => count > 0)
-      .map(([count, noun]) => ` · ${count} ${noun}${count === 1 ? "" : "s"}`)
-      .join("");
-    return `${state.doc.pages.length} page${state.doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(state.doc, "diagram") + countBlocks(state.doc, "sequence")} diagrams${counted}`;
+    // Counting is over the whole note: while someone types, the last count stands until they pause.
+    const note = activeNote();
+    if (midTyping() && counted.note === note.id) return counted.text;
+    counted = { note: note.id, text: countsOf(note.doc) };
+    return counted.text;
   },
 });
+
+function countsOf(doc: NoterDoc): string {
+  const words = docWordCount(doc);
+  // Plugins' kinds of block that count themselves (the planner's plans), while their plugin is on.
+  const kinds = kindFormats()
+    .filter((format) => format.noun)
+    .map((format) => [countBlocks(doc, format.type as BlockKind), format.noun!] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, noun]) => ` · ${count} ${noun}${count === 1 ? "" : "s"}`)
+    .join("");
+  return `${doc.pages.length} page${doc.pages.length === 1 ? "" : "s"} · ${words} words · ${countBlocks(doc, "diagram") + countBlocks(doc, "sequence")} diagrams${kinds}`;
+}
 
 // A plugin's menu coming or going: the bar is drawn again with it.
 onMenusChanged(() => paint("chrome"));
@@ -1190,21 +1198,26 @@ interface NameDialogText {
   files?: "notes" | "workspaces";
 }
 
+/**
+ * Asks for a folder and a name, and stays open until `onAccept` has
+ * written there (true). False when the person backed out.
+ */
 function nameDialog(
   title: string,
   suggestion: string,
-  onAccept: (directory: string, filename: string, type?: string) => Promise<void>,
+  onAccept: (directory: string, filename: string, type?: string) => Promise<boolean>,
   types?: TypeChoice,
   text: NameDialogText = {},
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let listing: DirectoryListing = { path: "", parent: null, entries: [] };
-    let done = false;
 
     modal(
       title,
       (close) => {
-        const nameInput = h("input", { value: suggestion, id: "save-name" }) as HTMLInputElement;
+        const nameInput = h("input", { value: suggestion, id: "save-name", autofocus: true }) as HTMLInputElement;
+        // The name without its ending, so typing replaces only that.
+        nameInput.addEventListener("focus", () => nameInput.setSelectionRange(0, nameInput.value.replace(/(\.noter)?\.[^.]+$/i, "").length), { once: true });
         let type = types?.value;
         // Switching the type swaps the extension, as a native Save panel does.
         const typePicker = types
@@ -1253,20 +1266,26 @@ function nameDialog(
         };
         const first = show().catch(() => undefined);
 
+        const save = h("button.btn.btn--primary", { type: "button", text: text.accept ?? "Save", onClick: () => void accept() }) as HTMLButtonElement;
+        // Open until the file is written: a name that is taken, or a write that failed, comes back here.
         const accept = async () => {
           const name = nameInput.value.trim();
-          if (!name) return;
-          done = true;
-          close();
-          // Enter pressed before the folder was listed: wait for it, or the
-          // file would land in the app's working directory ("" + name).
-          if (!listing.path) await first;
-          if (!listing.path) {
-            toast("Could not read the folder to save in. Try again.", "error");
-            resolve(false);
-            return;
+          if (!name || save.disabled) return;
+          save.disabled = true;
+          let written = false;
+          try {
+            // Enter pressed before the folder was listed: wait for it, or the
+            // file would land in the app's working directory ("" + name).
+            if (!listing.path) await first;
+            if (listing.path) written = await onAccept(listing.path, name, type);
+            else toast("Could not read the folder to save in. Try again.", "error");
+          } catch (error) {
+            toast(error instanceof Error ? error.message : String(error), "error");
+          } finally {
+            save.disabled = false;
           }
-          await onAccept(listing.path, name, type);
+          if (!written) return nameInput.focus();
+          close();
           resolve(true);
         };
 
@@ -1287,7 +1306,7 @@ function nameDialog(
             h(
               "div.field",
               {},
-              h("label", { text: "File name" }),
+              h("label", { for: "save-name", text: "File name" }),
               nameInput,
               typePicker ? null : h("p.hint", { text: text.hint ?? "Saved as a .noter.html file unless you are exporting." }),
             ),
@@ -1307,14 +1326,19 @@ function nameDialog(
           h(
             "div.modal__foot",
             {},
-            h("button.btn.btn--quiet", { text: "Cancel", onClick: close }),
-            h("button.btn.btn--primary", { text: text.accept ?? "Save", onClick: () => void accept() }),
+            h("button.btn.btn--quiet", {
+              type: "button",
+              text: "Cancel",
+              onClick: () => {
+                close();
+                resolve(false);
+              },
+            }),
+            save,
           ),
         ];
       },
-      () => {
-        if (!done) resolve(false);
-      },
+      () => resolve(false),
     );
   });
 }
@@ -1360,7 +1384,9 @@ async function saveAsDialog(initial?: string): Promise<boolean> {
       // A new file in the folder: the explorer lists it (it is read again
       // only now and then otherwise, or when the window comes to the front).
       const chosen = type && options.some((option) => option.value === type) ? type : "noter";
-      if (await file.saveAs(dir, name, chosen, note)) void refreshVault();
+      const saved = await file.saveAs(dir, name, chosen, note);
+      if (saved) void refreshVault();
+      return saved;
     },
     options.length > 1 ? { value: format, options } : undefined,
   );
@@ -1369,9 +1395,7 @@ async function saveAsDialog(initial?: string): Promise<boolean> {
 /** File › Export of a plugin's format: the folder browser and a name, then the type writes. */
 async function exportTypeDialog(type: FileType, scope: "note" | "page" = "note"): Promise<void> {
   const title = scope === "page" ? currentPage().title || state.doc.title : state.doc.title;
-  await nameDialog(`Export ${type.label}`, `${fileStem(title)}${type.extensions[0]}`, async (dir, name) => {
-    await exportWithType(type, { directory: dir, filename: name, scope });
-  });
+  await nameDialog(`Export ${type.label}`, `${fileStem(title)}${type.extensions[0]}`, (dir, name) => exportWithType(type, { directory: dir, filename: name, scope }));
 }
 
 /** A format whose plugin is off: say which plugin writes it. */
@@ -1403,9 +1427,7 @@ async function exportAs(format: ExportFormat, diagramId?: string): Promise<void>
   await nameDialog(
     EXPORT_TITLE[format] ?? `Export ${format.toUpperCase()}`,
     `${safeName(state.doc.title)}.${EXPORT_EXTENSION[format]}`,
-    async (dir, name) => {
-      await file.export(format, dir, name, diagramId);
-    },
+    (dir, name) => file.export(format, dir, name, diagramId),
   );
 }
 
@@ -1450,6 +1472,7 @@ setFileNameDialog(
       void nameDialog(title, suggestion, async (directory, filename) => {
         answered = true;
         resolve({ directory, filename });
+        return true;
       }).then(() => {
         if (!answered) resolve(null);
       });
@@ -1884,19 +1907,19 @@ const KEY_ACTIONS: Record<string, (inText: boolean) => boolean | void> = {
   "go.page": () => void goToPage(),
   "go.file": () => void openVaultFile(),
   // Always taken, so it never reloads the window; it acts on the document only.
-  "go.heading": () => void (!modeOpen() && !studioOpen() && goToHeading()),
+  "go.heading": () => void (keysReach() === "page" && goToHeading()),
   settings: () => (settingsOpen() ? closeSettings() : openSettings()),
   // In a mode (the planner) its own list answers; everywhere else, the whole sheet.
   shortcuts: () => (modeOpen() ? false : shortcutSheet()),
   "docs.open": () => (docsOpen() ? closeDocs() : openDocs()),
   sidebar: () => toggleSidebar(),
   // In the planner and the diagram studio, Ctrl G and Ctrl F are theirs.
-  graph: () => (modeOpen() || studioOpen() ? false : openGraph({ local: false })),
-  "graph.local": () => (modeOpen() || studioOpen() ? false : openGraph({ local: true })),
-  find: () => (modeOpen() || studioOpen() ? false : openFindBar()),
-  replace: () => (modeOpen() || studioOpen() ? false : openReplaceBar()),
-  "find.next": () => (modeOpen() || studioOpen() ? false : findNext()),
-  "find.previous": () => (modeOpen() || studioOpen() ? false : findPrevious()),
+  graph: () => (keysReach() === "note" ? false : openGraph({ local: false })),
+  "graph.local": () => (keysReach() === "note" ? false : openGraph({ local: true })),
+  find: onPage(() => openFindBar()),
+  replace: onPage(() => openReplaceBar()),
+  "find.next": onPage(() => findNext()),
+  "find.previous": onPage(() => findPrevious()),
   "find.notes": () => openFindInNotes(),
   "replace.notes": () => openFindInNotes(undefined, { replace: true }),
   "note.new": () => void newNote(),
@@ -1904,16 +1927,22 @@ const KEY_ACTIONS: Record<string, (inText: boolean) => boolean | void> = {
   "note.add": () => addMenu({ x: 260, y: 90 }),
   "note.daily": () => openDailyNote(),
   "note.open": () => void file.open(),
-  "note.save": () => void file.save(),
-  "note.saveAs": () => void saveAsDialog(),
-  "note.close": () => void file.close(),
+  // The note in front, or the editor over it: not one that a view hides.
+  "note.save": () => (keysReach() === "nothing" ? false : void file.save()),
+  "note.saveAs": () => (keysReach() === "nothing" ? false : void saveAsDialog()),
+  "note.close": () => (keysReach() === "nothing" ? false : void file.close()),
   // Out of text only: in a field F2 is the field's, in a drawing it edits the picked shape.
-  "note.rename": (inText) => (inText || studioOpen() || modeOpen() ? false : renameNote()),
+  "note.rename": (inText) => (inText || keysReach() !== "page" ? false : renameNote()),
   // The page's blocks: not in the planner or the studio, which have their own.
-  "block.up": () => (modeOpen() || studioOpen() ? false : moveBlockByKey(-1)),
-  "block.down": () => (modeOpen() || studioOpen() ? false : moveBlockByKey(1)),
-  "block.delete": () => (modeOpen() || studioOpen() ? false : deleteBlockByKey()),
+  "block.up": onPage(() => moveBlockByKey(-1)),
+  "block.down": onPage(() => moveBlockByKey(1)),
+  "block.delete": onPage(() => deleteBlockByKey()),
 };
+
+/** A command of the page: nothing covers it (reach.ts). Elsewhere the key goes on to whatever covers it. */
+function onPage<T>(run: () => T): () => T | false {
+  return () => (keysReach() === "page" ? run() : false);
+}
 
 /** Keys taken before any field or editor sees them (a code block would keep Ctrl P). */
 const EARLY_KEYS = new Set(["palette", "go.page", "go.file"]);
@@ -1925,6 +1954,8 @@ function runBoundKey(event: KeyboardEvent, early: boolean): boolean {
   // the page and then opened "Rename the note"). Early keys are caught
   // before anyone else sees them, so this only applies to the late pass.
   if (!early && event.defaultPrevented) return false;
+  // Under a dialog only its own keys work.
+  if (document.querySelector("#modal-root .backdrop")) return false;
   const id = commandForEvent(event);
   if (!id || EARLY_KEYS.has(id) !== early) return false;
   const action = KEY_ACTIONS[id];
@@ -1956,6 +1987,9 @@ onKeymapChange(() => {
 
 document.addEventListener("keydown", (event) => {
   const mod = event.metaKey || event.ctrlKey;
+  // Under a dialog only its own keys work.
+  if (document.querySelector("#modal-root .backdrop")) return;
+  const reach = keysReach();
   const inText = typing();
 
   // Ctrl-Tab walks the open notes wherever the caret is. (With Shift too,
@@ -1982,20 +2016,20 @@ document.addEventListener("keydown", (event) => {
       tabs.at(Number(event.key) - 1);
       return;
     }
-    if (key === "z" && !inText) {
+    if (key === "z" && !inText && reach !== "nothing") {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
       return;
     }
-    if (key === "y" && !inText) {
+    if (key === "y" && !inText && reach !== "nothing") {
       event.preventDefault();
       redo();
       return;
     }
     // In a line of the page: the note's history too (the field's own knew
     // nothing of lines split, joined, moved or deleted).
-    if ((key === "z" || (key === "y" && !event.shiftKey)) && !event.altKey && !studioOpen() && !modeOpen() && historyKey(key === "y" || event.shiftKey)) {
+    if ((key === "z" || (key === "y" && !event.shiftKey)) && !event.altKey && reach === "page" && historyKey(key === "y" || event.shiftKey)) {
       event.preventDefault();
       return;
     }
@@ -2016,7 +2050,7 @@ document.addEventListener("keydown", (event) => {
       zoomInterface(key === "0" ? 0 : key === "-" ? -0.1 : 0.1);
       return;
     }
-    if (blockModKey(event, key, inText)) event.preventDefault();
+    if (reach === "page" && blockModKey(event, key, inText)) event.preventDefault();
     return;
   }
 
@@ -2047,9 +2081,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  // What is picked in the note is out of sight under a view: its keys would change it unseen.
-  const picks = !viewPanelOpen();
-  if (picks && itemRange.active()) {
+  // What is picked on the page is out of sight under a view: its keys would change it unseen.
+  if (reach !== "page") return;
+
+  if (itemRange.active()) {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       itemRange.remove();
@@ -2067,7 +2102,7 @@ document.addEventListener("keydown", (event) => {
     }
   }
 
-  if (picks && blockRange.active()) {
+  if (blockRange.active()) {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       blockRange.remove();

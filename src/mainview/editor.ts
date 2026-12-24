@@ -65,10 +65,10 @@ import {
   setTag,
   setTextColour,
 } from "./format";
-import { clear, h, menu, menuAt, modal, select, toast, type MenuEntry } from "./dom";
+import { clear, h, menu, menuAt, menuIsOpen, modal, select, toast, type MenuEntry } from "./dom";
 import { formatShortcut, keyLabel, withKey } from "./keymap";
 import { onScreen } from "./pagetone";
-import { joinHtml, splitAtCaret } from "./caretsplit";
+import { joinHtml, splitAtCaret, withoutPads } from "./caretsplit";
 import {
   activeNote,
   begin,
@@ -95,6 +95,7 @@ import {
   redo as redoNote,
 } from "./state";
 import { startDrag } from "./dnd";
+import { keysReach } from "./reach";
 import { keepScroll } from "./pagescroll";
 import { mountCodeEditor, type CodeEditor } from "./codeeditor";
 import { languageFor, languages } from "./codelangs";
@@ -196,13 +197,7 @@ export function mountEditor(element: HTMLElement): void {
     if (was.ranging) paint("doc", "chrome");
   });
   host.addEventListener("contextmenu", onContextMenu);
-  // Typing hides the blocks' handles; moving the mouse shows them again.
-  host.addEventListener("keydown", (event) => {
-    if (event.key.length === 1 || event.key === "Enter" || event.key === "Backspace" || event.key === "Delete") {
-      if (!(event.target as Element).closest?.(".blk__gutter")) host.classList.add("typing");
-    }
-  });
-  window.addEventListener("mousemove", () => host.classList.remove("typing"), { passive: true });
+  document.addEventListener("keydown", onMenuKey);
   document.addEventListener("selectionchange", () => positionToolbar());
   // Leaving the page (another page, the planner, Settings) takes it away.
   window.addEventListener("blur", () => hideToolbar());
@@ -235,15 +230,15 @@ let sweep: { from: string; ranging: boolean; item: string | null; items: boolean
  */
 let lasso: { down: MouseEvent; x: number; y: number; box: HTMLElement | null } | null = null;
 
-/** The blank parts of a block's frame: its gutter around the buttons, its own padding. */
+/** The blank parts of a block's frame: its own padding, beside and below what it holds. */
 function blankOfShell(target: Element): boolean {
-  return target.matches(".sheet__blocks > .blk, .sheet__blocks > .blk > .blk__gutter, .sheet__blocks > .blk > .blk__body");
+  return target.matches(".sheet__blocks > .blk, .sheet__blocks > .blk > .blk__body");
 }
 
 /** Where a sweep may start: not on a control that has a drag of its own. */
 function sweepable(target: Element): boolean {
   return !target.closest(
-    "input, select, button, .blk__gutter, .gantt, .tbl__grip, .tbl__gripcell, .tbl__corner, .dgm__canvas, .pic",
+    "input, select, button, .gantt, .tbl__grip, .tbl__gripcell, .tbl__corner, .dgm__canvas, .pic",
   );
 }
 
@@ -431,22 +426,82 @@ function onContextMenu(event: MouseEvent): void {
     return;
   }
   event.preventDefault();
-  const block = site.block;
+  openMenuOn(site.block, target, { x: event.clientX, y: event.clientY });
+}
+
+/** The menu for `target` in `block` at a point: the picked blocks' together, the words' in a text field, else the block's. */
+function openMenuOn(block: Block, target: Element | null, at: { x: number; y: number }): void {
   if (state.blockId !== block.id && !blockRange.has(block.id)) {
     state.blockId = block.id;
     paint("chrome");
   }
   if (blockRange.has(block.id) && blockRange.ids().length > 1) {
     leaveFields();
-    menuAt(event.clientX, event.clientY, rangeMenuEntries());
+    focusPicked();
+    menuAt(at.x, at.y, rangeMenuEntries());
     return;
   }
-  const field = target.closest<HTMLElement>(".rt[contenteditable], input.blk__input, textarea");
+  const field = target?.closest<HTMLElement>(".rt[contenteditable], input.blk__input, textarea");
   if (field && !(field instanceof HTMLInputElement && field.type === "color")) {
-    menuAt(event.clientX, event.clientY, textMenuEntries(block, field));
+    menuAt(at.x, at.y, textMenuEntries(block, field));
     return;
   }
-  menuAt(event.clientX, event.clientY, blockMenuEntries(block));
+  menuAt(at.x, at.y, blockMenuEntries(block));
+}
+
+/** The Menu key and Shift F10: the right-click's menu, on the picked blocks or where the caret is. */
+function onMenuKey(event: KeyboardEvent): void {
+  if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+  if (event.defaultPrevented || menuIsOpen() || keysReach() !== "page") return;
+  const target = event.target as Element | null;
+  const shell = target?.closest?.<HTMLElement>("#doc .sheet__blocks > .blk");
+  // Elsewhere (the explorer, the comments, the title) the key is not about a block.
+  if (!shell && target !== document.body) return;
+  const id = pickedHead() ?? shell?.dataset.block;
+  const block = currentPage().blocks.find((entry) => entry.id === id);
+  if (!block) return;
+  event.preventDefault();
+  openMenuOn(block, target, caretPoint(target) ?? underBlock(block.id));
+}
+
+/** Just under the caret, when it is in `field`. */
+function caretPoint(field: Element | null): { x: number; y: number } | null {
+  const selection = window.getSelection();
+  if (!field || !selection?.rangeCount || !(field as HTMLElement).isContentEditable || !field.contains(selection.focusNode)) return null;
+  const caret = selection.getRangeAt(0).getBoundingClientRect();
+  // An empty line gives its caret no box: the line's own.
+  const box = caret.height ? caret : field.getBoundingClientRect();
+  return { x: box.left, y: Math.min(box.bottom, box.top + 28) + 4 };
+}
+
+/** Where a menu about a block opens when no pointer says: under it, within what shows of the page. */
+function underBlock(blockId: string): { x: number; y: number } {
+  const page = host.getBoundingClientRect();
+  const box = shellOf(blockId)?.getBoundingClientRect() ?? page;
+  return { x: box.left, y: Math.max(page.top, Math.min(box.bottom, page.bottom)) + 4 };
+}
+
+function shellOf(blockId: string): HTMLElement | null {
+  return host.querySelector<HTMLElement>(`.sheet__blocks > .blk[data-block="${CSS.escape(blockId)}"]`);
+}
+
+/** The picked block the keys act from: the last one reached. */
+function pickedHead(): string | undefined {
+  const ids = blockRange.ids();
+  return ids[0] === blockRange.anchor() ? ids.at(-1) : ids[0];
+}
+
+/** The focus on the picked blocks, so a screen reader says them; not taken from a field or a dialog that has it. */
+function focusPicked(): void {
+  const head = pickedHead();
+  if (!head || (document.activeElement && document.activeElement !== document.body)) return;
+  const shell = shellOf(head);
+  const block = currentPage().blocks.find((entry) => entry.id === head);
+  if (!shell || !block) return;
+  // What it is and what it says: "Text: Agree on the scope". Said here, as typing does not redraw the frame.
+  const words = blockSummary(block).trim().slice(0, 120);
+  shell.setAttribute("aria-label", words ? `${blockLabel(block)}: ${words}` : blockLabel(block));
+  shell.focus({ preventScroll: true });
 }
 
 export function focusBlock(blockId: string, at: "start" | "end" = "end", itemId?: string): void {
@@ -521,7 +576,7 @@ function editable(options: EditableOptions): HTMLElement {
     }
   });
   el.addEventListener("input", () => {
-    options.onWrite(el.innerHTML);
+    options.onWrite(withoutPads(el.innerHTML));
     typed();
     if (options.placeholder) el.classList.toggle("rt--empty", el.textContent?.trim() === "");
   });
@@ -837,15 +892,25 @@ function askForLink(): void {
   const range = selection.getRangeAt(0).cloneRange();
   modal("Add a link", (close) => {
     const input = h("input", { placeholder: "https://" }) as HTMLInputElement;
-    const apply = () => {
-      const href = input.value.trim();
+    const problem = h("p.field__hint", { role: "alert" });
+    /** The dialog closed, the words picked again, and the link put on them or taken off. */
+    const run = (command: "createLink" | "unlink", href?: string) => {
       close();
       const restored = window.getSelection();
       restored?.removeAllRanges();
       restored?.addRange(range);
-      if (href) document.execCommand("createLink", false, href);
-      else document.execCommand("unlink");
+      document.execCommand(command, false, href);
       typed();
+    };
+    const apply = () => {
+      const typedIn = input.value.trim();
+      if (!typedIn) return run("unlink");
+      // An address the note keeps as it is (#a page, file:…), or one completed; any other would be dropped with the next repaint.
+      const href = /^(https?:|mailto:|file:|#|\/|\.)/i.test(typedIn) ? typedIn : webAddress(typedIn);
+      if (href) return run("createLink", href);
+      problem.textContent = "This is not an address. Try example.com or https://…";
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
     };
     input.addEventListener("keydown", (event) => {
       if ((event as KeyboardEvent).key !== "Enter") return;
@@ -856,14 +921,11 @@ function askForLink(): void {
     });
     setTimeout(() => input.focus(), 20);
     return [
-      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Address" }), input)),
+      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Address" }), input, problem)),
       h(
         "div.modal__foot",
         {},
-        h("button.btn.btn--quiet", { text: "Remove link", onClick: () => {
-          close();
-          document.execCommand("unlink");
-        } }),
+        h("button.btn.btn--quiet", { text: "Remove link", onClick: () => run("unlink") }),
         h("button.btn.btn--primary", { text: "Apply", onClick: apply }),
       ),
     ];
@@ -974,25 +1036,27 @@ export function blockPickerMenuEntries(): MenuEntry[] {
  */
 export function openBlockPicker(): void {
   const id = state.blockId && currentPage().blocks.some((entry) => entry.id === state.blockId) ? state.blockId : null;
-  const anchor =
-    (id && host.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"] .blk__add`)) ||
-    host.querySelector<HTMLElement>(".sheet__add");
-  if (!anchor) return;
-  insertMenu(anchor, id ?? currentPage().blocks.at(-1)?.id ?? null, id);
+  if (id) {
+    insertMenuUnder(id, id);
+    return;
+  }
+  const anchor = host.querySelector<HTMLElement>(".sheet__add");
+  if (anchor) insertMenu(anchor, currentPage().blocks.at(-1)?.id ?? null);
 }
+
+const PICKER = { filter: true, placeholder: "Find a block — heading, table, diagram, code…" };
 
 function insertMenu(anchor: HTMLElement, afterId: string | null, replaceId: string | null = null): void {
-  menu(anchor, blockPickerEntries({ afterId, replaceId, opened: openPicked, embed: insertEmbed }), {
-    filter: true,
-    placeholder: "Find a block — heading, table, diagram, code…",
-  });
+  menu(anchor, blockPickerEntries({ afterId, replaceId, opened: openPicked, embed: insertEmbed }), PICKER);
 }
 
-function blockMenu(anchor: HTMLElement, block: Block): void {
-  menu(anchor, blockMenuEntries(block));
+/** The picker under a block, for a block after it (or in place of the empty line `replaceId`). */
+function insertMenuUnder(afterId: string, replaceId: string | null = null): void {
+  const { x, y } = underBlock(afterId);
+  menuAt(x, y, blockPickerEntries({ afterId, replaceId, opened: openPicked, embed: insertEmbed }), PICKER);
 }
 
-/** What a block offers, from its handle or a right-click on it. */
+/** What a block offers, on a right-click or the Menu key. */
 function blockMenuEntries(block: Block): MenuEntry[] {
   if (blockRange.has(block.id) && blockRange.ids().length > 1) return rangeMenuEntries();
   return [
@@ -1038,7 +1102,7 @@ function blockMenuEntries(block: Block): MenuEntry[] {
     { label: "Cut", run: () => blockOps.cut(block.id) },
     ...pasteEntries(block),
     { separator: true },
-    { label: "Insert a block below\u2026", run: () => insertMenuAt(block.id) },
+    { label: "Insert a block below\u2026", run: () => insertMenuUnder(block.id) },
     { label: "Select every block", shortcut: keyLabel("edit.selectAll"), run: () => blockRange.all() },
     { separator: true },
     { label: "Delete", className: "danger", run: () => blockOps.remove(block.id) },
@@ -1103,6 +1167,11 @@ export function webLinkAt(field: HTMLElement, selection: Selection | null, text:
     if (/^(https?:|mailto:)/i.test(href)) return href;
     if (/^www\./i.test(href)) return `https://${href}`;
   }
+  return webAddress(text);
+}
+
+/** Words that are a web or mail address, as one that opens ("example.com" → "https://example.com"); null for any others. */
+function webAddress(text: string): string | null {
   const words = text.trim();
   if (/^https?:\/\/\S+$/i.test(words)) return words;
   if (/^www\.\S+\.\S+$/i.test(words) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(words)) return `https://${words}`;
@@ -1210,11 +1279,14 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
     label: "Block",
     icon: ic("lucide:square"),
     submenu: () => [
-      { label: "Insert a block below\u2026", run: () => insertMenuAt(block.id) },
+      { label: "Insert a block below\u2026", run: () => insertMenuUnder(block.id) },
       ...(clip ? [{ label: `Paste ${clipLabel(clip)} below`, run: () => blockOps.paste(block.id, true) }] : []),
       { label: "Copy the block", run: () => blockOps.copy(block.id) },
       { label: "Duplicate the block", run: () => blockOps.duplicate(block.id) },
-      { label: "More options\u2026", run: () => blockMenuAtHandle(block.id) },
+      { label: "More options\u2026", run: () => {
+        const { x, y } = underBlock(block.id);
+        menuAt(x, y, blockMenuEntries(block));
+      } },
       { separator: true },
       { label: "Delete the block", className: "danger", run: () => blockOps.remove(block.id) },
     ],
@@ -1223,11 +1295,11 @@ function textMenuEntries(block: Block, field: HTMLElement): MenuEntry[] {
   return entries;
 }
 
-/** "Turn into ›", in the block's handle menu and the text menu alike; none for a block that turns into nothing. */
+/** "Turn into ›", in the block's menu and the text menu alike; none for a block that turns into nothing. */
 function turnIntoEntry(block: Block, icon = true): MenuEntry[] {
   const turnInto = convertEntries(block);
   if (!turnInto.length) return [];
-  // The icon only where the menu's other entries have theirs (the text menu does, the handle's does not).
+  // The icon only where the menu's other entries have theirs (the text menu does, the block's does not).
   return [{ label: "Turn into", ...(icon ? { icon: iconSvg("lucide:repeat", 14) } : {}), submenu: () => turnInto }];
 }
 
@@ -1336,20 +1408,6 @@ async function pasteText(field: HTMLElement, plain = false): Promise<void> {
   if (field.dispatchEvent(event)) document.execCommand("insertHTML", false, escapeText(text));
 }
 
-/** The block's own menu, hung off its handle as a click would open it. */
-function blockMenuAtHandle(blockId: string): void {
-  const handle = host.querySelector<HTMLElement>(`[data-block="${blockId}"] .blk__handle`);
-  const site = findBlock(state.doc, blockId);
-  if (!handle || !site) return;
-  const box = handle.getBoundingClientRect();
-  menuAt(box.left, box.bottom + 4, blockMenuEntries(site.block));
-}
-
-function insertMenuAt(afterId: string): void {
-  const add = host.querySelector<HTMLElement>(`[data-block="${afterId}"] .blk__add`);
-  if (add) insertMenu(add, afterId);
-}
-
 /**
  * What pasting by a block offers. Rows, columns and items can go into a
  * table or a list as well as below it, so those get both.
@@ -1375,47 +1433,18 @@ function pasteEntries(block: Block): MenuEntry[] {
 }
 
 function blockShell(block: Block, body: HTMLElement): HTMLElement {
-  const handle = h("button.blk__handle", {
-    title: "Block options — drag to move, Ctrl-drag to copy",
-    "aria-label": `Options for ${blockLabel(block)}`,
-    "aria-haspopup": "menu",
-    html: iconSvg("lucide:grip-vertical", 16),
-    draggable: "true",
-  });
-  handle.addEventListener("click", (event) => {
-    // Shift-clicking a handle picks every block from the one in hand.
-    if (event.shiftKey) {
-      extendRange(block.id);
-      return;
-    }
-    blockMenu(handle, block);
-  });
-  handle.addEventListener("dragstart", (event) => {
-    // A picked run travels together when one of it is picked up.
-    const run = blockRange.has(block.id) ? blockRange.ids() : [];
-    startDrag(
-      event as DragEvent,
-      { type: "block", blockId: block.id, ...(run.length > 1 ? { blockIds: run } : {}) },
-      handle.closest(".blk"),
-    );
-  });
-  const add = h("button.blk__add", {
-    title: "Insert below",
-    "aria-label": "Insert a block below",
-    "aria-haspopup": "menu",
-    html: iconSvg("lucide:plus", 15),
-  });
-  add.addEventListener("click", () => insertMenu(add, block.id));
-
   return h(
     "div.blk",
     {
       class:
         `blk--${block.kind}${state.blockId === block.id ? " blk--on" : ""}` +
         (blockRange.has(block.id) ? " blk--picked" : ""),
+      // The focus goes to a picked block, and this is what a screen reader says there.
+      role: "group",
+      tabindex: "-1",
+      "aria-label": blockLabel(block),
       dataset: { block: block.id },
     },
-    h("div.blk__gutter", {}, handle, add),
     h("div.blk__body", {}, body),
   );
 }
@@ -2131,7 +2160,7 @@ function writeAnywhere(event: MouseEvent): boolean {
       bottom: box.bottom,
     };
   });
-  // Beside a block (in the margins, its gutter): on that line of it.
+  // Beside a block (in the margins): on that line of it.
   const beside = rows.find((row) => event.clientY >= row.top && event.clientY <= row.bottom);
   if (beside) return besideBlock(beside.id, event.clientX, event.clientY);
   const spot = spotFor(rows, event.clientY);
@@ -2169,7 +2198,7 @@ function listBlock(block: ListBlock): HTMLElement {
         settleField();
         const last = pasteIntoList(block.id, index + 1, clip);
         if (last) focusBlock(block.id, "end", last);
-        return last !== null;
+        return true;
       },
       onKey: (event, node) => {
         if (event.defaultPrevented) return;
@@ -2308,7 +2337,7 @@ function listBlock(block: ListBlock): HTMLElement {
 
   // A strip under the list for one more item (Enter at the end of an item does the same).
   const addItem = h(
-    "button.tbl__add.list__add",
+    "button.list__add",
     {
       title: "New item (Enter at the end of an item)",
       "aria-label": "Add an item",
@@ -2550,17 +2579,10 @@ function tableBlock(block: TableBlock): HTMLElement {
     ),
   );
 
-  const addColumnStrip = h("button.tbl__add.tbl__add--col", {
-    title: "New column",
-    "aria-label": "Add a column",
-    html: iconSvg("lucide:plus", 13),
-    onClick: () => addColumn(block),
-  });
-
   return h(
     "div.tbl__wrap",
     { class: mine ? "tbl__wrap--picking" : "" },
-    h("div.tbl__grid", {}, h("div.tbl__scroll", {}, tableEl), addColumnStrip),
+    h("div.tbl__scroll", {}, tableEl),
     picked ?? bar,
   );
 }
@@ -2612,16 +2634,18 @@ function unpick(): void {
 function pasteInCell(block: TableBlock, row: number, column: number, event: ClipboardEvent): boolean {
   const clip = clipboard.recognise(event.clipboardData);
   const text = event.clipboardData?.getData("text/plain") ?? "";
-  if (clip || text.includes("\t")) settleField();
+  // The field is left only once the paste is ours: an ordinary one goes in at its caret.
   if (clip) {
     const structured =
       clip.kind !== "blocks" || clip.blocks.some((entry) => entry.kind === "table" || entry.kind === "list");
-    if (structured) {
-      return pasteIntoTable(block.id, clip.kind === "columns" ? { column: column + 1 } : { row: row + 1 }, clip);
-    }
-    return false;
+    if (!structured) return false;
+    settleField();
+    // False when it had nothing a table holds, which it has said in a toast.
+    pasteIntoTable(block.id, clip.kind === "columns" ? { column: column + 1 } : { row: row + 1 }, clip);
+    return true;
   }
   if (!text.includes("\t")) return false;
+  settleField();
   edit(() => {
     spreadGrid(block, row, column, text);
   }, "doc");
@@ -3535,6 +3559,7 @@ export function paintDoc(): void {
   host.appendChild(withComments(sheet, page));
   backInPlace();
   applyFocus();
+  focusPicked();
 }
 
 /* ----------------------- the page's word count ----------------------- */

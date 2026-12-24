@@ -186,7 +186,7 @@ body.split-resizing--column * {
   }
   /* On paper the preview's sheet narrows like the editor's. */
   body.page-paper .pane__body .pane__preview .sheet {
-    padding: 24px 16px 60px;
+    padding: 22px 14px 48px;
   }
 }
 
@@ -216,12 +216,11 @@ body:not(.page-paper) .pane__preview .sheet {
   margin: 0;
   border-radius: 0;
   box-shadow: none;
-  padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px clamp(56px, 6cqi, 88px);
+  padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px;
 }
 
 body:not(.page-paper) .pane__preview > .sheet:not(.sheet--landscape) {
-  padding-left: max(clamp(56px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
-  padding-right: max(clamp(16px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
+  padding-inline: max(clamp(16px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
 }
 
 /* Not the active pane: a touch quieter, so the eye knows where typing goes. */

@@ -51,4 +51,25 @@ describe("viewContent", () => {
     const content = viewContent(model, { type: "systemContext", key: "k", scope: "missing", include: ["*"], exclude: [], title: "", autoLayout: null, line: 1 });
     expect(content.elements).toEqual([]);
   });
+
+  test("an identifier like a made-up one, or used twice, makes no element its own ancestor", () => {
+    const { model } = parseStructurizr(`workspace {
+ model {
+  p = person "P"
+  _3 = softwareSystem "Shop" {
+   container "Web"
+  }
+  a = softwareSystem "A" {
+   a.a = container "B" {
+    a = component "C"
+   }
+  }
+ }
+}`);
+    const view = { type: "container" as const, key: "k", scope: "_3", include: ["*"], exclude: [], title: "", autoLayout: null, line: 1 };
+    const content = viewContent(model, view);
+    expect(content.boundary?.name).toBe("Shop");
+    expect(content.elements.map((element) => element.name)).toContain("Web");
+    expect(new Set(model.elements.map((element) => element.id)).size).toBe(model.elements.length);
+  });
 });

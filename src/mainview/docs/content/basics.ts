@@ -69,7 +69,11 @@ For a guided project, open [Hands-on tutorials](doc:tutorials) and choose **Open
       title: "Saving and drafts",
       body: `**\`Ctrl S\` writes the file.** Nothing is written to your note file until you save it. \`Ctrl Shift S\` saves under another name or format, and **File › Save every open note** saves them all.
 
+**A name that is taken.** Saving or exporting under a name another file has never replaces it by itself. Noter asks: **Save as “Name 2”** keeps both, **Replace** puts yours in its place (what it held is lost), and **Cancel** goes back to pick another name.
+
 **Drafts keep your work safe in between.** While a note has unsaved changes, Noter keeps a copy of it as a *draft* (in \`~/Noter/drafts\`), written a moment after you stop typing. If Noter closes or the computer goes down, the next start brings every unsaved note back in its tab, still marked unsaved. Saving, closing the note, or undoing back to the saved state removes its draft. It is on by default: [Settings › General](doc:settings/general) turns it off.
+
+If a draft cannot be written (a full disk, a folder that is read-only), Noter says so once, and closing the window asks about each unsaved note instead of closing at once.
 
 **When another program changes the file.** After a \`git pull\`, or when a sync tool or another editor writes a note you have open, Noter notices as you come back to its window. A note with nothing unsaved shows the new version, and **Undo** brings the old one back. A note with unsaved changes stays as it is: Noter tells you, and \`Ctrl S\` asks first. **Save mine as a copy** keeps both versions, **Show what changed** puts them side by side, and **Save over it** replaces the other one with yours.
 
@@ -181,7 +185,7 @@ The header shows the vault's name and small buttons: **+** to add a page, a dire
 - **The breadcrumb**: the directories above the page (\`Project › Module › Page\`). Click one to go there.
 - **The title** of the page. Click to edit it.
 - **Properties**: typed fields such as status, owner or date. See [Properties](doc:writing/properties).
-- **The blocks**. Hover a block to see its grip (drag it to move the block) and a **+** to add a block below it. Right-click a block for its menu. Click on empty space, even below the last block, to write there. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
+- **The blocks**. Click in one to write. Right-click it for its menu: move, copy, delete, turn into another kind. Click on empty space, even below the last block, to write there. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
 - **At the foot**: the pages that link here (backlinks), the pages that mention this page's title without a link (with **Link it** to make the link), and **Related pages** that share its most telling words. See [Links between pages](doc:writing/links).
 
 By default the page uses the whole width of the document area. **Settings › Appearance › Page width › Paper** shows it at its printed width instead.`,

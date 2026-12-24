@@ -12,6 +12,7 @@
  *
  * See docs/VAULT.md for what each command writes and reads.
  */
+import { writeNew } from "./writenew";
 import { canvasToDiagram } from "../shared/jsoncanvas";
 import { freshPages, markdownToDoc } from "../shared/markdown";
 import { diagramBlock, emptyDoc, newFolder, newPage, BLOCK_LABEL, blockSummary } from "../shared/document";
@@ -206,7 +207,7 @@ async function exportDocAs(doc: NoterDoc, format: BranchFormat, preset?: ExportP
     return;
   }
   const project = state.doc.title;
-  const result = await rpc.exportFile({ doc, format: "html", filename: doc.title, preset, project });
+  const result = await writeNew((how) => rpc.exportFile({ doc, format: "html", filename: doc.title, preset, project, ...how }));
   toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
 }
 

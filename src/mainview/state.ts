@@ -2,6 +2,7 @@ import { createTransport } from "./transport";
 import {
   beginStep,
   changeNote,
+  isSaving,
   loadNote,
   newSession,
   noteChanged,
@@ -18,6 +19,9 @@ import {
   type Session,
   type Tool,
 } from "./opennote";
+import { afterRelease } from "./finishedit";
+import { Late, within } from "./inturn";
+import { writeNew } from "./writenew";
 import { closeModes, modeOpen, paintModes, setModeOpening } from "./modes";
 import { noteFormatSpec, textOpener } from "../shared/docformats";
 import { kindFormat, onPluginBlockFormats, PLUGIN_KINDS } from "../shared/pluginblocks";
@@ -35,6 +39,7 @@ import type {
   PrintSetup,
   Project,
   SaveFormat,
+  SaveResult,
   TableBlock,
   WindowAction,
   ColorScheme,
@@ -396,40 +401,33 @@ export function live(mutate: (doc: NoterDoc) => void): void {
   paint("canvas");
 }
 
-/**
- * A change the person is typing: the DOM already shows it, so nothing
- * repaints. One snapshot is taken when a field is first touched (a
- * control bound to the note: spell.ts). `note` is the one typed into,
- * when that may no longer be the one in front.
- */
-export function typed(note: Session = activeNote()): void {
-  noteChanged(note);
-  paint("chrome");
-  // The explorer shows the page's headings: redraw it once typing pauses,
-  // so a heading's new words appear there (it showed "Heading" before).
-  if (sidebarTimer) clearTimeout(sidebarTimer);
-  const due = Date.now() + 350;
-  const later = () => {
-    // Not while a button is held: the press's row or button would be
-    // redrawn under it and its click lost (a little later is fine).
-    if (pointerHeld && Date.now() - due < 3000) {
-      sidebarTimer = setTimeout(later, 100);
-      return;
-    }
-    sidebarTimer = null;
-    paint("sidebar");
-  };
-  sidebarTimer = setTimeout(later, 350);
+/** How long typing must pause before what follows the whole note is redrawn. */
+const PAUSE_MS = 350;
+let pause: ReturnType<typeof setTimeout> | null = null;
+
+/** Someone is typing: what is worked out from the whole note (the word count) waits for the pause. */
+export function midTyping(): boolean {
+  return pause !== null;
 }
 
-let sidebarTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** A mouse button is down (between a press and its release, a drag's end, or leaving the window). */
-let pointerHeld = false;
-if (typeof document !== "undefined") {
-  document.addEventListener("pointerdown", () => (pointerHeld = true), true);
-  for (const type of ["pointerup", "pointercancel", "dragend", "mouseup"]) document.addEventListener(type, () => (pointerHeld = false), true);
-  window.addEventListener("blur", () => (pointerHeld = false));
+/**
+ * A change the person is typing: the DOM already shows it, so nothing
+ * repaints but the unsaved marks, once. The rest follows a pause: the
+ * counts, and the explorer, which shows the page's headings. One snapshot
+ * is taken when a field is first touched (a control bound to the note:
+ * spell.ts). `note` is the one typed into, when that may no longer be the
+ * one in front.
+ */
+export function typed(note: Session = activeNote()): void {
+  const wasDirty = note.dirty;
+  noteChanged(note);
+  if (pause) clearTimeout(pause);
+  pause = setTimeout(() => {
+    pause = null;
+    // Not under a held button: the press's row would be redrawn and its click lost.
+    afterRelease(typed, () => paint("chrome", "sidebar"));
+  }, PAUSE_MS);
+  if (!wasDirty) paint("chrome");
 }
 
 export function canUndo(): boolean {
@@ -760,18 +758,9 @@ export const pages = {
       toast("Nothing to paste", "error");
       return;
     }
-    const page =
-      clip.kind === "page"
-        ? { ...newPage(clip.page.title, clipBlocks(clip), clip.page.role), showTitle: clip.page.showTitle, orientation: clip.page.orientation }
-        : newPage(`Page ${state.doc.pages.length + 1}`, clipBlocks(clip));
+    const page = clip.kind === "page" ? copiesOf([clip.page], false)[0]! : newPage(`Page ${state.doc.pages.length + 1}`, clipBlocks(clip));
     if (!page.blocks.length) page.blocks.push(paragraph());
-    edit((doc) => {
-      const at = doc.pages.findIndex((entry) => entry.id === afterId);
-      doc.pages.splice(at === -1 ? doc.pages.length : at + 1, 0, page);
-    });
-    state.pageId = page.id;
-    state.blockId = page.blocks[0]?.id ?? null;
-    paint();
+    this.insert([page], { afterId });
     toast(`Pasted ${clipLabel(clip)} as a page`, "ok");
   },
 
@@ -1541,11 +1530,20 @@ export function convertBlock(block: Block, kind: BlockKind): Block[] {
  * The diagram studio
  * ------------------------------------------------------------------ */
 
+/** The note as it was when the studio opened on it: closing refits a drawing only if something was changed since. */
+let openedAt: { note: Session; revision: number } | null = null;
+
+/** Whether fitting would change the drawing (tried on a copy). */
+function needsFit(diagram: Diagram): boolean {
+  return fitCanvas(structuredClone(diagram));
+}
+
 export const studio = {
   open(blockId: string): void {
     const diagram = findDiagram(state.doc, blockId);
     if (!diagram) return;
     closeModes();
+    openedAt = { note: activeNote(), revision: activeNote().revision };
     state.dia.blockId = blockId;
     state.dia.selection.clear();
     state.dia.editing = null;
@@ -1555,9 +1553,10 @@ export const studio = {
 
   close(): void {
     const diagram = activeDiagram();
-    if (diagram && diagram.canvas.autoFit) {
-      edit(() => fitCanvas(diagram), "doc");
-    }
+    const looked = openedAt?.note === activeNote() && openedAt.revision === activeNote().revision;
+    openedAt = null;
+    // Only looked at, or snug already: no step, or the note would be unsaved and its Redo gone for nothing.
+    if (diagram?.canvas.autoFit && !looked && needsFit(diagram)) edit(() => fitCanvas(diagram), "doc");
     state.dia.blockId = null;
     state.dia.selection.clear();
     state.dia.editing = null;
@@ -1713,7 +1712,8 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
 
 /** A note nobody has typed into, saved, or opened from anywhere. */
 function untouched(session: Session): boolean {
-  if (session.dirty || session.path) return false;
+  // One being saved will have a file: the document opened in its place would be taken for it.
+  if (session.dirty || session.path || isSaving(session)) return false;
   if (session.doc.pages.length !== 1) return false;
   const blocks = session.doc.pages[0]!.blocks;
   if (blocks.length !== 1) return false;
@@ -1773,14 +1773,16 @@ export const tabs = {
    * belongs to in front, so the prompt is about something visible.
    */
   async close(id: string): Promise<boolean> {
-    const at = sessions.findIndex((session) => session.id === id);
-    if (at === -1) return false;
-    const session = sessions[at]!;
+    const session = sessions.find((entry) => entry.id === id);
+    if (!session) return false;
     if (id === activeSessionId) leaveHook?.();
     if (session.dirty) {
       tabs.select(id);
       if (!(await guard(session, "closing this note"))) return false;
     }
+    // Looked up now: tabs may have come, gone or been closed during the question and the save.
+    const at = sessions.indexOf(session);
+    if (at === -1) return true;
     sessions.splice(at, 1);
     onClosed(session);
     if (!sessions.length) sessions.push(newSession(emptyDoc(), null));
@@ -1908,6 +1910,27 @@ function runHook(name: string, run: () => void): void {
   }
 }
 
+/** How long a save may take before the person can go on without it. */
+const SAVE_MS = 10_000;
+
+/**
+ * What a save came to, or null when it has not ended in time (a disk that
+ * does not answer): whoever waits for it (closing the tab, quitting, Save
+ * every open note) goes on with the note still unsaved. The save goes on
+ * too, and says how it ended.
+ */
+async function untilLate(note: Session, save: Promise<SaveResult | null>): Promise<SaveResult | null> {
+  try {
+    return await within(SAVE_MS, save);
+  } catch (error) {
+    if (!(error instanceof Late)) throw error;
+    toast(`“${noteLabel(note)}” is still being saved. It stays unsaved here until that is done; Save as can put it somewhere else.`, "error");
+    const failed = () => toast(`“${noteLabel(note)}” was not saved.`, "error");
+    save.then((saved) => (saved ? announceSaved(note, saved.message) : failed()), failed);
+    return null;
+  }
+}
+
 export const file = {
   async new(): Promise<void> {
     adopt(emptyDoc(), null);
@@ -2025,7 +2048,7 @@ export const file = {
     if (ready) await ready;
     let needsSaveAs = false;
     let changed: string | null = null;
-    const saved = await saveNote(note, async () => {
+    const saved = await untilLate(note, saveNote(note, async () => {
       const doc = forSaving(note);
       const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: note.path, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
       const result = await rpc.saveFile({ doc, path: note.path, format: note.format, ...(rendered ? { rendered } : {}), ...(note.seen ? { seen: note.seen } : {}) });
@@ -2033,7 +2056,7 @@ export const file = {
       needsSaveAs = !!result.needsSaveAs;
       if (!needsSaveAs && result.cancelled && result.message) toast(result.message, "error");
       return needsSaveAs || result.cancelled ? null : result;
-    });
+    }));
     if (needsSaveAs) return askSaveAs(note);
     if (changed) return settleConflict(note, changed);
     if (saved) announceSaved(note, saved.message);
@@ -2048,19 +2071,26 @@ export const file = {
     runHook("before-save", () => docHooks.beforeSave(note));
     const ready = prepared(note.doc);
     if (ready) await ready;
-    const saved = await saveNote(note, async () => {
-      const doc = forSaving(note);
-      const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
-      const result = await rpc.saveFileAs({ doc, directory, filename, format: chosen, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}), ...(free ? { free } : {}) });
-      if (result.cancelled) {
-        if (result.message) toast(result.message, "error");
-        return null;
-      }
-      note.format = chosen;
-      if (writer) note.saveBackAgreed = true; // chosen just now, in the Save as panel
-      return result;
+    let saved: SaveResult | null = null;
+    await writeNew(async (how) => {
+      let answer: SaveResult = { cancelled: true, path: null, message: "" };
+      const write = async () => {
+        const doc = forSaving(note);
+        const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
+        answer = await rpc.saveFileAs({ doc, directory, filename, format: chosen, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}), ...(free ? { free } : {}), ...how });
+        if (answer.cancelled) {
+          if (answer.message && !answer.taken) toast(answer.message, "error");
+          return null;
+        }
+        note.format = chosen;
+        if (writer) note.saveBackAgreed = true; // chosen just now, in the Save as panel
+        return answer;
+      };
+      // A new name is safe beside a save that hangs on the old one: it does not wait for ever.
+      saved = await untilLate(note, saveNote(note, write, SAVE_MS / 2));
+      return answer;
     });
-    if (saved) announceSaved(note, saved.message);
+    if (saved) announceSaved(note, (saved as SaveResult).message);
     return !!saved;
   },
 
@@ -2096,16 +2126,18 @@ export const file = {
     directory?: string,
     filename?: string,
     diagramId?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const note = activeNote();
     // WeasyPrint takes a moment over a long note, so say what is happening.
     if (format === "pdf") toast("Rendering the PDF\u2026", "info");
-    const ready = prepared(state.doc);
+    const ready = prepared(note.doc);
     if (ready) await ready;
-    const doc = forSaving();
+    const doc = forSaving(note);
     // Word wants a PNG beside every SVG, and only the view can draw one.
     const rasters = format === "docx" ? await docxRasters(doc) : undefined;
-    const result = await rpc.exportFile({ doc, format, directory, filename, diagramId, rasters });
+    const result = await writeNew((how) => rpc.exportFile({ doc, format, directory, filename, diagramId, rasters, ...how }));
     toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
+    return !result.cancelled;
   },
 
   async close(): Promise<void> {
@@ -2199,14 +2231,17 @@ export async function exportWithType(
   options: { directory?: string; filename?: string; scope?: WriteScope; pageId?: string | null; blockIds?: string[]; withChildren?: boolean; preset?: ExportPreset; doc?: NoterDoc } = {},
 ): Promise<boolean> {
   const scope = options.scope ?? "note";
-  const ready = prepared(state.doc);
+  // This note and page, whatever is in front once it is ready.
+  const note = activeNote();
+  const pageId = options.pageId ?? note.pageId;
+  const ready = prepared(note.doc);
   if (ready) await ready;
-  const whole = forSaving();
+  const whole = forSaving(note);
   // A part already cut out (a branch of the explorer), or the note cut to the scope.
-  const doc = options.doc ?? docForScope(whole, scope, { pageId: options.pageId ?? state.pageId, blockIds: options.blockIds, withChildren: options.withChildren });
+  const doc = options.doc ?? docForScope(whole, scope, { pageId, blockIds: options.blockIds, withChildren: options.withChildren });
   if (type.id === "pdf") toast("Rendering the PDF\u2026", "info");
-  const rendered = await renderWith(type, doc, { reason: "export", path: null, meta: activeNote().fileMeta, scope, whole, ...(options.preset ? { preset: options.preset } : {}) });
-  const result = await rpc.exportRendered({ rendered, extension: type.extensions[0]!, filename: options.filename || fileStem(doc.title), ...(options.directory ? { directory: options.directory } : {}) });
+  const rendered = await renderWith(type, doc, { reason: "export", path: null, meta: note.fileMeta, scope, whole, ...(options.preset ? { preset: options.preset } : {}) });
+  const result = await writeNew((how) => rpc.exportRendered({ rendered, extension: type.extensions[0]!, filename: options.filename || fileStem(doc.title), ...(options.directory ? { directory: options.directory } : {}), ...how }));
   toast(result.message || "Export cancelled", result.cancelled ? (result.message ? "error" : "info") : "ok");
   return !result.cancelled;
 }
@@ -2379,16 +2414,20 @@ export function setQuittingHook(hook: () => Promise<void>): void {
 
 /** A close being settled: a second press of a close button while its questions are up asks nothing more. */
 let closing = false;
+/** How long quitting waits for the session to be written: the notes are safe by then. */
+const SESSION_MS = 3000;
 
 export const windowChrome = {
   async control(action: WindowAction): Promise<void> {
     if (action === "close") {
+      // On every press: the shell closes a window it has not heard from for 3 s (desktop/src/shell.rs).
+      void refreshTitle().catch(() => {});
       if (closing) return;
       closing = true;
       try {
         // A hook that fails (drafts that cannot be written) falls back to asking about each unsaved note.
         if (!(await beforeQuit().catch(() => guardEvery("quitting")))) return;
-        await onQuitting().catch((error) => console.error("Writing the session failed", error));
+        await within(SESSION_MS, onQuitting()).catch((error) => console.error("Writing the session failed", error));
       } finally {
         closing = false;
       }

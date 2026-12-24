@@ -6,8 +6,8 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { EditorView } from "@codemirror/view";
 import { $, boot, key, settle } from "../../test/app";
-import { caret, field, page } from "../../test/helpers/editor";
-import { code, divider, list, paragraph } from "../shared/document";
+import { caret, choose, field, menuLabels, openMenu, page, shell } from "../../test/helpers/editor";
+import { code, divider, image, list, paragraph, table } from "../shared/document";
 import { blockRange, currentPage, itemRange, state, undo } from "./state";
 
 beforeAll(async () => {
@@ -169,20 +169,94 @@ describe("a click beside a block", () => {
     window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: x, clientY: y }));
   };
 
-  test("in the gutter of a line: the caret in that line, at the near end", async () => {
+  test("in the margin of a line: the caret in that line, at the near end", async () => {
     const [p, d] = await page(paragraph("words"), divider());
     at($("#doc .sheet__head"), 0, 80);
     at($(`#doc [data-block="${p!.id}"]`), 100, 130, 52);
     at(field(p!.id), 100, 130);
     at($(`#doc [data-block="${d!.id}"]`), 140, 160, 52);
     at($("#doc .sheet__append"), 400, 440);
-    press($(`#doc [data-block="${p!.id}"] .blk__gutter`), 60, 115);
+    press(shell(p!.id), 60, 115);
     expect(blockOf(active())).toBe(p!.id);
     expect(window.getSelection()!.anchorOffset).toBe(0);
     // Beside a divider, which has nowhere to type: it is picked.
-    press($(`#doc [data-block="${d!.id}"] .blk__gutter`), 60, 150);
+    press(shell(d!.id), 60, 150);
     expect(blockRange.ids()).toEqual([d!.id]);
     expect(state.blockId).toBe(d!.id);
+  });
+});
+
+describe("the Menu key and Shift F10", () => {
+  const menuKey = (target: Element) => key("ContextMenu", {}, target);
+
+  test("three blocks by keyboard alone: picked, moved, their menu opened, deleted, and undone", async () => {
+    const [a, b, c, d] = await page(paragraph("one"), paragraph("two"), paragraph("three"), paragraph("four"));
+    const all = [a!.id, b!.id, c!.id, d!.id];
+    field(b!.id).focus();
+    caret(field(b!.id), "end");
+    key("Escape", {}, field(b!.id));
+    // The focus is on the picked block, so a screen reader says it; with Shift ↓ on the last one reached.
+    expect(active()).toBe(shell(b!.id));
+    key("ArrowDown", { shift: true }, active()!);
+    expect(blockRange.ids()).toEqual([b!.id, c!.id]);
+    expect(active()).toBe(shell(c!.id));
+    expect(active()!.getAttribute("aria-label")).toBe("Text: three");
+    key("ArrowDown", { shift: true }, active()!);
+    expect(active()).toBe(shell(d!.id));
+    key("ArrowUp", { alt: true, shift: true }, active()!);
+    expect(ids()).toEqual([b!.id, c!.id, d!.id, a!.id]);
+    expect(active()).toBe(shell(d!.id));
+    expect(menuKey(active()!)).toBe(false);
+    expect(menuLabels()[0]).toBe("Copy 3 blocks");
+    await choose("Delete 3 blocks");
+    expect(ids()).toEqual([a!.id]);
+    expect(active()).toBe(shell(a!.id));
+    undo();
+    undo();
+    await settle();
+    expect(ids()).toEqual(all);
+  });
+
+  test("at the caret: the text's menu, in a paragraph and in a table's cell; Shift F10 too", async () => {
+    const t = table(2, 2);
+    const [p] = await page(paragraph("words"), t);
+    field(p!.id).focus();
+    caret(field(p!.id), "end");
+    menuKey(field(p!.id));
+    expect(menuLabels()).toContain("Block");
+    key("Escape");
+    const cell = field(t.id, t.rows[0]!.cells[0]!.id);
+    cell.focus();
+    caret(cell, "end");
+    expect(key("F10", { shift: true }, cell)).toBe(false);
+    expect(menuLabels()).toContain("Table");
+    key("Escape");
+    expect(openMenu()).toBeNull();
+  });
+
+  test("on a picked picture its own menu; in the explorer, or behind a dialog, not the page's", async () => {
+    const [pic] = await page(image("data:image/gif;base64,R0lGODlhAQABAAAAACw="), paragraph("after"));
+    blockRange.set(pic!.id, pic!.id);
+    expect(active()).toBe(shell(pic!.id));
+    menuKey(active()!);
+    expect(menuLabels()).toContain("Move down");
+    key("Escape");
+    expect(menuKey($("#sidebar"))).toBe(true);
+    const backdrop = document.createElement("div");
+    backdrop.className = "backdrop";
+    $("#modal-root").append(backdrop);
+    expect(menuKey(shell(pic!.id))).toBe(true);
+    backdrop.remove();
+    expect(openMenu()).toBeNull();
+  });
+
+  test("a repaint takes the focus from no field", async () => {
+    const [a] = await page(paragraph("one"), paragraph("two"));
+    const find = document.body.appendChild(document.createElement("input"));
+    find.focus();
+    blockRange.set(a!.id, a!.id);
+    expect(active()).toBe(find);
+    find.remove();
   });
 });
 

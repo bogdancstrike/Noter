@@ -37,6 +37,9 @@ import {
   type FromCanvas,
   type ToCanvas,
 } from "../shared/canvas";
+import { restFrames } from "./rest";
+
+restFrames(window);
 
 type Element = { id: string; isDeleted?: boolean; fileId?: string | null };
 
@@ -82,12 +85,13 @@ function sceneOf(elements: readonly Element[], appState: AppState, files: Binary
   return JSON.parse(JSON.stringify({ elements: live, appState: pickAppState(appState), files: kept })) as CanvasScene;
 }
 
-/** What counts as a change: the drawing and its settings, but not where it is scrolled to. */
+/** What counts as a change: the drawing and its settings, but not where it is scrolled to, nor the name (the note's, handed in). */
 function signature(elements: readonly Element[], appState: CanvasScene["appState"], files: object): string {
   const settings = { ...appState };
   delete settings.scrollX;
   delete settings.scrollY;
   delete settings.zoom;
+  delete settings.name;
   return `${getSceneVersion(elements as never)}|${elements.length}|${Object.keys(files).sort().join(",")}|${JSON.stringify(settings)}`;
 }
 
@@ -100,7 +104,8 @@ const SVG_DELAY = 1200;
 
 /** The load the scene on screen came from; changes go back under it. */
 let currentKey = "";
-let lastSignature = "";
+/** The scene as last told or loaded; null until Excalidraw has said how it reads the one just loaded. */
+let lastSignature: string | null = null;
 let changeTimer: ReturnType<typeof setTimeout> | null = null;
 let svgTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingScene: CanvasScene | null = null;
@@ -142,8 +147,12 @@ function onChange(elements: readonly Element[], appState: AppState, files: Binar
       .map((id) => [id, true]),
   );
   const sig = signature(elements, picked, wanted);
+  const loaded = lastSignature === null;
   if (sig === lastSignature) return;
   lastSignature = sig;
+  // The first word after a load is the scene that was loaded, with every setting
+  // Excalidraw has and the file did not: not a change.
+  if (loaded) return;
   pendingScene = sceneOf(elements, appState, files);
   svgDirty = true;
   if (changeTimer) clearTimeout(changeTimer);
@@ -353,6 +362,7 @@ function App() {
 /** A second scene for a canvas that is already showing: undo in the note, say. */
 function replaceScene(scene: CanvasScene): void {
   if (!api) return;
+  lastSignature = null;
   const files = Object.values(scene.files) as unknown as BinaryFileData[];
   if (files.length) api.addFiles(files);
   api.updateScene({
@@ -372,11 +382,7 @@ async function receive(message: ToCanvas): Promise<void> {
       if (api) await flush();
       currentKey = message.key;
       // Whatever arrives was not drawn here, so it is not a change to report.
-      lastSignature = signature(
-        message.scene.elements as Element[],
-        message.scene.appState,
-        Object.fromEntries(Object.keys(message.scene.files).map((id) => [id, true])),
-      );
+      lastSignature = null;
       pendingScene = null;
       svgDirty = false;
       lastPick = "";

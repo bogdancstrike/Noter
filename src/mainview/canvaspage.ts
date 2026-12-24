@@ -7,6 +7,7 @@ import { drawingIds } from "../shared/shapeexport";
 import { iconSvg } from "../shared/icons";
 import type { CanvasBlock, CanvasScene, DocPage, NoterDoc } from "../shared/types";
 import { h, menuAt, toast } from "./dom";
+import { followPlace } from "./framefollow";
 import { platformMenu } from "./itemactions";
 import { registerItemReveal } from "./reveal";
 import { viewUrl } from "../shared/viewurl";
@@ -15,6 +16,7 @@ import { svgToPng } from "./raster";
 import { activeNote, edit, paint, rpc, state, typed, type Session } from "./state";
 import { onScreen } from "./pagetone";
 import { currentTheme, onThemeChange } from "./theme";
+import { writeNew } from "./writenew";
 
 /**
  * Canvas pages and canvas blocks: Excalidraw, shown in the editor.
@@ -24,7 +26,7 @@ import { currentTheme, onThemeChange } from "./theme";
  * the whole session on <body>, outside everything the editor repaints.
  * Wherever a canvas is shown — a canvas page filling the document area,
  * or a canvas block opened over the window — a placeholder is put in the
- * layout and the frame is laid over it. Moving between canvases then
+ * layout and the frame is laid over it (framefollow.ts). Moving between canvases then
  * swaps the scene rather than reloading 8 MB of script, and a change still
  * on its way when the page changes is not lost with the frame.
  *
@@ -58,7 +60,8 @@ let current: Ticket | null = null;
 const tickets = new Map<string, Ticket>();
 let placeholder: HTMLElement | null = null;
 let overlay: HTMLElement | null = null;
-let watching = 0;
+/** Stops the frame following its placeholder. */
+let unfollow: () => void = () => {};
 /** The note the open spell of drawing took its undo step on. */
 let spellNote: Session | null = null;
 let spellTimer: ReturnType<typeof setTimeout> | null = null;
@@ -94,36 +97,9 @@ function ensureFrame(): HTMLIFrameElement {
   return frame;
 }
 
-/** The frame follows its placeholder around, and hides when the placeholder goes. */
-function watch(): void {
-  cancelAnimationFrame(watching);
-  const step = () => {
-    if (!frame) return;
-    const target = placeholder;
-    if (!target || !target.isConnected) {
-      hideFrame();
-      return;
-    }
-    const box = target.getBoundingClientRect();
-    const visible = box.width > 0 && box.height > 0;
-    frame.hidden = !visible;
-    if (visible) {
-      const style = frame.style;
-      const want = [`${box.left}px`, `${box.top}px`, `${box.width}px`, `${box.height}px`];
-      if (style.left !== want[0] || style.top !== want[1] || style.width !== want[2] || style.height !== want[3]) {
-        style.left = want[0]!;
-        style.top = want[1]!;
-        style.width = want[2]!;
-        style.height = want[3]!;
-      }
-    }
-    watching = requestAnimationFrame(step);
-  };
-  step();
-}
-
+/** The canvas is not shown any more: its placeholder went, or its overlay closed. */
 function hideFrame(): void {
-  cancelAnimationFrame(watching);
+  unfollow();
   placeholder = null;
   endSpell();
   if (frame) {
@@ -149,7 +125,8 @@ function show(target: HTMLElement, note: Session, block: CanvasBlock, name: stri
     if (tickets.size > 32) tickets.delete(tickets.keys().next().value!);
     send({ type: "load", key, scene: block.scene, theme: currentTheme(), name, closable });
   }
-  watch();
+  unfollow();
+  unfollow = followPlace(frame!, target, hideFrame);
 }
 
 /* ------------------------------------------------------------------ *
@@ -432,7 +409,9 @@ function standaloneHtml(title: string, svg: string, dark: boolean): string {
 
 /** Exports a canvas: PNG, SVG and HTML in the app's theme, PDF always on white paper. */
 export async function exportCanvas(blockId: string, format: CanvasExport): Promise<void> {
-  const site = findBlock(state.doc, blockId);
+  // This note, whatever is in front once the drawing has been read.
+  const note = activeNote();
+  const site = findBlock(note.doc, blockId);
   if (!site || site.block.kind !== "canvas") return;
   const block = site.block;
   const name = fileStem(block.caption || site.page.title || "canvas");
@@ -446,14 +425,14 @@ export async function exportCanvas(blockId: string, format: CanvasExport): Promi
       return;
     }
     toast("Rendering the PDF…", "info");
-    const doc = JSON.parse(JSON.stringify(state.doc)) as NoterDoc;
+    const doc = JSON.parse(JSON.stringify(note.doc)) as NoterDoc;
     const page = doc.pages.find((entry) => entry.id === site.page.id)!;
     const copy = page.blocks.find((entry) => entry.id === blockId) as CanvasBlock;
     copy.svg = svg;
     doc.pages = [{ ...page, showTitle: false, role: "content", blocks: [copy] }];
     doc.print = { ...doc.print, headerLeft: "", headerRight: "", pageNumbers: false };
     doc.title = name;
-    const result = await rpc.exportFile({ doc, format: "pdf", filename: name });
+    const result = await writeNew((how) => rpc.exportFile({ doc, format: "pdf", filename: name, ...how }));
     toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
     return;
   }
@@ -463,11 +442,8 @@ export async function exportCanvas(blockId: string, format: CanvasExport): Promi
     toast("The canvas is empty.", "info");
     return;
   }
-  const result = await rpc.exportImage({
-    data: format === "html" ? standaloneHtml(name, data, dark) : data,
-    format,
-    filename: name,
-  });
+  const drawn = format === "html" ? standaloneHtml(name, data, dark) : data;
+  const result = await writeNew((how) => rpc.exportImage({ data: drawn, format, filename: name, ...how }));
   toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
 }
 

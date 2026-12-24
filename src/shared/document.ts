@@ -565,14 +565,40 @@ export function gatherContents(doc: NoterDoc, depth = 2): ContentsEntry[] {
   return entries;
 }
 
+/** The words of each piece of text (a paragraph, a cell, an item), with the text they were counted in: counted again only when it changes. */
+const counted = new WeakMap<object, { text: string; words: number }>();
+
+function wordsIn(holder: object, text: string, plain: (text: string) => string = plainText): number {
+  const before = counted.get(holder);
+  if (before?.text === text) return before.words;
+  const words = plain(text).split(/\s+/).filter(Boolean).length;
+  counted.set(holder, { text, words });
+  return words;
+}
+
+const asIs = (text: string) => text;
+
+/** All the words of a block: its whole text, not the summary's first line or cells. */
+function blockWords(block: Block): number {
+  switch (block.kind) {
+    case "heading":
+    case "paragraph":
+    case "quote":
+      return wordsIn(block, block.html);
+    case "code":
+      return wordsIn(block, block.text, asIs);
+    case "list":
+      return block.items.reduce((sum, item) => sum + wordsIn(item, item.html), 0);
+    case "table":
+      return block.rows.reduce((sum, row) => row.cells.reduce((all, cell) => all + wordsIn(cell, cell.html), sum), 0);
+    default:
+      return wordsIn(block, blockSummary(block), asIs);
+  }
+}
+
 /** The words on one page: what the page header shows. */
 export function pageWordCount(page: DocPage): number {
-  let words = 0;
-  for (const block of page.blocks) {
-    const text = blockSummary(block);
-    if (text) words += text.split(/\s+/).filter(Boolean).length;
-  }
-  return words;
+  return page.blocks.reduce((sum, block) => sum + blockWords(block), 0);
 }
 
 /** The words in the whole note (the status bar): the sum of its pages'. */

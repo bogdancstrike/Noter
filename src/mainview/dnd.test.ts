@@ -1,5 +1,5 @@
 /**
- * dnd.ts, through the booted app: blocks by their handles, rows and
+ * dnd.ts, through the booted app: rows and
  * columns by their grips, and pages by their rows in the explorer,
  * dragged over the sheet and the sidebar (dragover works out where they
  * would land and draws the marker) and dropped (moved, or copied with
@@ -8,6 +8,7 @@
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, boot, settle, until } from "../../test/app";
 import { clearToasts, dataTransfer, doc, dragEvent, lastToast, page as makePage, place, rect, toasts } from "../../test/helpers/state-group";
+import { newComment, newThread } from "../shared/comments";
 import { heading, list, paragraph, table } from "../shared/document";
 import type { Block, DocPage, ListBlock, TableBlock } from "../shared/types";
 import { DRAG_MIME, dragging, heldAfter, startDrag } from "./dnd";
@@ -68,11 +69,9 @@ function blockEl(id: string): HTMLElement {
   return $(`#doc [data-block="${id}"]`);
 }
 
-/** Starts dragging a block by its handle. */
-function grabBlock(id: string, init: Parameters<typeof dragEvent>[1] = {}): DataTransfer & { data: Map<string, string> } {
-  const data = dataTransfer();
-  $(`#doc [data-block="${id}"] .blk__handle`).dispatchEvent(dragEvent("dragstart", { ...init, data }));
-  return data;
+/** Starts dragging the first row of a table by its grip. */
+function grabRow(tableId: string): void {
+  grip(tableId, "row", 0).dispatchEvent(dragEvent("dragstart"));
 }
 
 /** Over the sheet the pointer is at x 400, over the explorer at x 100. */
@@ -136,102 +135,28 @@ describe("starting a drag", () => {
   });
 });
 
-describe("blocks", () => {
-  test("dragged down between two blocks, a block moves there: one undo step", async () => {
-    const [p] = await note(makePage("One", [paragraph("A"), paragraph("B"), paragraph("C")]));
-    const [a, b, c] = ids(p!.blocks);
-    layOutSheet();
-    grabBlock(a!);
-    const event = over(blockEl(c!), 200);
-    expect(event.defaultPrevented).toBe(true);
-    expect(event.dataTransfer!.dropEffect).toBe("move");
-    const line = $(".dnd-line");
-    expect(line.style.top).toBe(`${220 - 1.5}px`);
-    expect(line.style.left).toBe("350px");
-    expect(line.style.width).toBe("600px");
-    drop(blockEl(c!), 200);
-    expect(ids()).toEqual([b, a, c]);
-    expect(document.querySelector(".dnd-line")).toBeNull();
-    expect(state.blockId).toBe(a!);
-    undo();
-    expect(ids()).toEqual([a, b, c]);
-  });
+/** A comment on the first block's words. */
+function commentOn(page: DocPage, id: string, words: string): void {
+  const block = page.blocks[0] as { id: string; html: string };
+  block.html = `<span class="cmt" data-c="${id}">${words}</span>`;
+  page.threads = [newThread(id, { blockId: block.id, field: 0, start: 0, end: words.length, quote: words }, newComment(`${id}-1`, "Ann", "Sure?", "2026-07-01T10:00:00.000Z"))];
+}
 
-  test("dropped back where it was, nothing moves; with Ctrl it copies there", async () => {
-    const [p] = await note(makePage("One", [paragraph("A"), paragraph("B")]));
-    const [a, b] = ids(p!.blocks);
-    layOutSheet();
-    grabBlock(a!);
-    over(blockEl(a!), 105);
-    drop(blockEl(a!), 105);
-    expect(ids()).toEqual([a, b]);
-    layOutSheet();
-    grabBlock(a!);
-    const event = over(blockEl(b!), 500, { ctrl: true });
-    expect(event.dataTransfer!.dropEffect).toBe("copy");
-    drop(blockEl(b!), 500, { ctrl: true });
-    expect(currentPage().blocks.length).toBe(3);
-    expect(currentPage().blocks[2]!.id).not.toBe(a);
-  });
-
-  test("a picked run travels together and stays picked", async () => {
-    const [p] = await note(makePage("One", [paragraph("A"), paragraph("B"), paragraph("C"), paragraph("D")]));
-    const [a, b, c, d] = ids(p!.blocks);
-    blockRange.set(a!, b!);
-    await settle();
-    layOutSheet();
-    grabBlock(b!);
-    expect(dragging()).toMatchObject({ blockIds: [a, b] });
-    over(blockEl(d!), 500);
-    drop(blockEl(d!), 500);
-    expect(ids()).toEqual([c, d, a, b]);
-    expect(blockRange.ids()).toEqual([a, b]);
-  });
-
-  test("dropped on a page in the explorer, it goes to the end of that page", async () => {
-    const [one, two] = await note(makePage("One", [paragraph("A"), paragraph("B")]), makePage("Two", [paragraph("x")]));
-    const [a] = ids(one!.blocks);
-    layOutSheet();
-    layOutTree();
-    grabBlock(a!);
-    over(row(two!.id), 260);
-    expect(row(two!.id).classList.contains("page--drop")).toBe(true);
-    drop(row(two!.id), 260);
-    expect(state.doc.pages[1]!.blocks.at(-1)!.id).toBe(a!);
-    expect(lastToast()).toBe("Moved the text to Two");
-    // Copied with Alt: the original stays.
-    const [b] = ids(state.doc.pages[0]!.blocks);
-    layOutSheet();
-    layOutTree();
-    grabBlock(b!);
-    over(row(two!.id), 260, { alt: true });
-    drop(row(two!.id), 260, { alt: true });
-    expect(state.doc.pages[0]!.blocks.some((x) => x.id === b)).toBe(true);
-    expect(lastToast()).toBe("Copied the text to Two");
-    // The last block moved away leaves an empty paragraph behind.
-    layOutSheet();
-    layOutTree();
-    grabBlock(b!);
-    over(row(two!.id), 260);
-    drop(row(two!.id), 260);
-    expect(state.doc.pages[0]!.blocks.map((x) => x.kind)).toEqual(["paragraph"]);
-    expect(state.doc.pages[0]!.blocks[0]!.id).not.toBe(b);
-  });
-
+describe("the marker and the edges", () => {
   test("over the sidebar but on no row, there is nowhere to drop", async () => {
-    const [one] = await note(makePage("One", [paragraph("A")]));
+    const [one] = await note(makePage("One", [filled(2, 2, "r")]));
     layOutSheet();
     layOutTree();
-    grabBlock(one!.blocks[0]!.id);
+    grabRow(one!.blocks[0]!.id);
     over(sidebar(), 10);
     drop(sidebar(), 10);
     expect(currentPage().blocks.length).toBe(1);
   });
 
   test("near the sheet's top or bottom edge, the sheet scrolls", async () => {
-    await note(makePage("One", [paragraph("A")]));
+    await note(makePage("One", [filled(2, 2, "r")]));
     layOutSheet();
-    grabBlock(currentPage().blocks[0]!.id);
+    grabRow(currentPage().blocks[0]!.id);
     docHost().scrollTop = 100;
     over(docHost(), 5);
     over(docHost(), 990);
@@ -249,7 +174,7 @@ describe("blocks", () => {
 
   test("an empty sheet has no gap to land in", async () => {
     await note(makePage("One", [paragraph("A")]));
-    startDrag(dragEvent("dragstart"), { type: "block", blockId: currentPage().blocks[0]!.id });
+    startDrag(dragEvent("dragstart"), { type: "rows", blockId: currentPage().blocks[0]!.id, from: 0, to: 0 });
     const blocksEl = docHost().querySelector(".sheet__blocks")!;
     const kept = [...blocksEl.children];
     blocksEl.replaceChildren();
@@ -259,10 +184,10 @@ describe("blocks", () => {
     expect(currentPage().blocks.length).toBe(1);
   });
 
-  test("a block that is gone by the drop moves nothing", async () => {
+  test("a table that is gone by the drop moves nothing", async () => {
     await note(makePage("One", [paragraph("A"), paragraph("B")]));
     layOutSheet();
-    startDrag(dragEvent("dragstart"), { type: "block", blockId: "nope" });
+    startDrag(dragEvent("dragstart"), { type: "rows", blockId: "nope", from: 0, to: 0 });
     over(blockEl(currentPage().blocks[1]!.id), 500);
     drop(blockEl(currentPage().blocks[1]!.id), 500);
     expect(currentPage().blocks.length).toBe(2);
@@ -684,14 +609,19 @@ describe("pages in the explorer", () => {
 
   test("a page Shift-dropped between blocks pours its blocks in; on itself it is refused", async () => {
     const [one, two] = await note(makePage("One", [paragraph("A"), paragraph("B")]), makePage("Two", [paragraph("T1"), paragraph("T2")]));
+    commentOn(one!, "cm-here", "A");
+    commentOn(two!, "cm-two", "T1");
     layOutSheet();
     startDrag(dragEvent("dragstart"), { type: "page", pageId: two!.id });
     const b = one!.blocks[1]!.id;
     over(blockEl(b), 150, { shift: true });
     drop(blockEl(b), 150, { shift: true });
-    expect(currentPage().blocks.map((x) => (x as { html: string }).html)).toEqual(["A", "T1", "T2", "B"]);
+    expect(currentPage().blocks.map((x) => $(".rt", blockEl(x.id)).textContent)).toEqual(["A", "T1", "T2", "B"]);
     expect(state.doc.pages.length).toBe(1);
     expect(lastToast()).toBe("Merged Two in here");
+    // Its comments come with their words.
+    expect(currentPage().threads?.map((thread) => thread.id)).toEqual(["cm-here", "cm-two"]);
+    expect(currentPage().threads!.some((thread) => thread.orphaned)).toBe(false);
     undo();
     expect(state.doc.pages.length).toBe(2);
     // Copied with Ctrl: the page stays.
@@ -772,12 +702,12 @@ describe("pages in the explorer", () => {
 
 describe("a drop that fails", () => {
   test("is reported in a toast rather than thrown", async () => {
-    const [p] = await note(makePage("One", [paragraph("A"), paragraph("B")]));
+    const [p] = await note(makePage("One", [filled(2, 2, "r"), paragraph("B")]));
     const [a, b] = ids(p!.blocks);
     layOutSheet();
-    grabBlock(a!);
+    grabRow(a!);
     over(blockEl(b!), 500);
-    // The page cannot take the block (its list is locked): the move throws.
+    // The page cannot take the rows (its list is locked): the move throws.
     const page = currentPage();
     const kept = page.blocks;
     page.blocks = Object.freeze([...kept]) as Block[];

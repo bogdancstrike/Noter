@@ -15,7 +15,7 @@ import {
   removeRows,
   type Clip,
 } from "../shared/clip";
-import { blockLabel, copyBlocks, findBlock, paragraph } from "../shared/document";
+import { copyBlocks, findBlock, paragraph } from "../shared/document";
 import { descendantCount, isFolder, subtree, type PagePlacement } from "../shared/pagetree";
 import { iconSvg } from "../shared/icons";
 import { pageDropRefusal, pageLanding, pageRoots, vaultBaseName, vaultDropRefusal, vaultMovers, vaultPasteFolder } from "../shared/treemoves";
@@ -28,12 +28,12 @@ import { moveFiles } from "./vaultfiles";
 import { allNotes, blockRange, currentPage, dropEmptyTable, edit, noteLabel, pages, paint, state, tablePick, tabs } from "./state";
 
 /**
- * Drag and drop, for everything in the document that has a handle.
+ * Drag and drop, for a table's rows and columns and for pages.
  *
- * Four things can be picked up — a block by its gutter handle, rows or
- * columns of a table by their grips, and a page by its row in the
- * sidebar — and each can be put down in more places than the one it
- * came from, turning into whatever the place holds. Rows dropped in a
+ * Rows or columns are picked up by their grips, a page by its row in the
+ * sidebar, and each can be put down in more places than the one it came
+ * from, turning into whatever the place holds. (A block is not dragged: it
+ * moves by its keys, its menu, or cut and paste.) Rows dropped in a
  * table go in as rows, in a list as items, between two blocks as a
  * table of their own, and on a page in the sidebar at the end of that
  * page. A page dropped between blocks pours its blocks in there. The
@@ -61,7 +61,7 @@ export const DRAG_MIME = "application/x-noter-drag";
 type Dragged = Exclude<DragPayload, { type: "files" }>;
 type DraggedPage = Extract<DragPayload, { type: "page" }>;
 
-const DRAGGED = ["block", "rows", "columns", "page"] as const;
+const DRAGGED = ["rows", "columns", "page"] as const;
 
 type DropTarget =
   | { kind: "blocks"; at: number }
@@ -247,7 +247,7 @@ let target: DropTarget | null = null;
 let line: HTMLElement | null = null;
 let docHost: HTMLElement;
 
-/** Starts a drag from a handle. `image` is what follows the pointer. */
+/** Starts a drag from a grip or a row. `image` is what follows the pointer. */
 export function startDrag(event: DragEvent, what: Dragged, image?: Element | null): void {
   if (!event.dataTransfer) return;
   beginDrag(event, what, {
@@ -541,58 +541,6 @@ function land(what: Dragged, where: DropTarget, copy: boolean): void {
     return;
   }
 
-  if (what.type === "block") {
-    const sites = (what.blockIds ?? [what.blockId])
-      .map((id) => findBlock(state.doc, id))
-      .filter((site): site is NonNullable<typeof site> => !!site);
-    if (!sites.length) return;
-    const moved = sites.map((site) => site.block);
-    const label =
-      moved.length === 1 ? `the ${blockLabel(moved[0]!).toLowerCase()}` : `${moved.length} blocks`;
-    const takeAway = () => {
-      for (const site of sites) {
-        const at = site.page.blocks.indexOf(site.block);
-        if (at !== -1) site.page.blocks.splice(at, 1);
-      }
-      for (const site of sites) keepOne(site.page);
-    };
-    if (where.kind === "blocks") {
-      // Dropping a run back inside or right next to itself moves nothing.
-      const indices = moved.map((block) => page.blocks.indexOf(block));
-      const first = Math.min(...indices);
-      const last = Math.max(...indices);
-      const inPlace = indices.every((at) => at !== -1) && last - first + 1 === moved.length;
-      if (!copy && inPlace && where.at >= first && where.at <= last + 1) return;
-      // The block to land before must be one that stays put.
-      let at = where.at;
-      while (!copy && page.blocks[at] && moved.includes(page.blocks[at]!)) at += 1;
-      const before = page.blocks[at];
-      const landing = copy ? copyBlocks(moved) : moved;
-      edit(() => {
-        if (!copy) takeAway();
-        insertBefore(page, before, landing);
-      }, "doc", "sidebar");
-      if (landing.length > 1) blockRange.set(landing[0]!.id, landing[landing.length - 1]!.id, false);
-      else blockRange.clear(false);
-      state.blockId = landing[landing.length - 1]!.id;
-      paint("doc", "chrome");
-      return;
-    }
-    if (where.kind === "page") {
-      const into = state.doc.pages.find((entry) => entry.id === where.pageId);
-      if (!into) return;
-      const landing = copy ? copyBlocks(moved) : moved;
-      edit(() => {
-        if (!copy) takeAway();
-        into.blocks.push(...landing);
-      }, "doc", "sidebar");
-      blockRange.clear(false);
-      paint("doc");
-      toast(`${copy ? "Copied" : "Moved"} ${label} to ${into.title || "the page"}`, "ok");
-    }
-    return;
-  }
-
   landRows(what, where, copy);
 }
 
@@ -721,7 +669,10 @@ function landPage(pageId: string, where: DropTarget, copy: boolean, pageIds?: st
     const blocks = copy ? copyBlocks(source.blocks) : source.blocks;
     edit((doc) => {
       insertBefore(page, before, blocks);
-      if (!copy) doc.pages.splice(doc.pages.indexOf(source), 1);
+      if (copy) return;
+      doc.pages.splice(doc.pages.indexOf(source), 1);
+      // The comments are on words that are here now.
+      if (source.threads?.length) page.threads = [...(page.threads ?? []), ...source.threads];
     }, "doc", "sidebar");
     toast(
       copy
