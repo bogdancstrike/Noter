@@ -133,12 +133,19 @@ scheduler kept as `scheduleByDays`: the plan's calendar only, durations
 and lags rounded up to days). The tests hold the two to the same dates,
 slack and critical path on whole-day plans.
 
+A plan holds dates from 1900-01-01 to 2100-12-31 (`limits.ts`). A date
+outside them is refused where it is typed; in a file it is brought back
+to the limit, or dropped where it stands for "no date" (0001-01-01,
+9999-12-31), and the import says so. Tasks that would run past the end
+stop on the last day, and the plan warns how many did.
+
 ## 6. Scheduling
 
 `schedule(project)` runs after **every** edit (inside the same undo step):
 
 1. **Forward pass** over leaf tasks in dependency order (topological;
-   a cycle is refused when a link is added, so none can exist).
+   a cycle is refused whatever change would make it: a link, a move
+   under another summary, an indent).
    For an **auto** task the earliest start is the project start, raised by
    each predecessor link, in the task's own working time:
 

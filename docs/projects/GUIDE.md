@@ -65,7 +65,9 @@ Planner, Phoenix and more.
 
 Dates come in exactly as Project had them: manually scheduled tasks keep
 their dates, a manual summary keeps its own span, and an auto task that
-Project held somewhere is held there.
+Project held somewhere is held there. A plan holds dates from 1900 to the
+end of 2100: one outside that is brought back to the limit, and Noter says
+so when it opens the file.
 
 ## The plan on the page
 
@@ -138,8 +140,11 @@ Predecessors, Resource Names, % Done.
 - Double-click a cell, press `F2` or `Enter`, or **just start typing**
   to edit. `Enter` saves and moves down, `Tab` moves to the next column,
   `Esc` gives up.
-- Durations read as Project reads them: `5`, `5d`, `2w`, `16h`, `0`
-  for a milestone. Dates: `2026-10-19` or `19.10.2026`.
+- Durations read as Project reads them: `5`, `5d`, `2w`, `16h`, `1h30m`,
+  `0` for a milestone. Dates: `2026-10-19` or `19.10.2026`, from 1900 to
+  the end of 2100; one outside that is refused, with the reason beside the
+  field. Tasks that would run past 2100 stop there, and a line over the
+  sheet says how many.
 - Predecessors are row numbers, with a type and lag when they are not a
   plain finish-to-start: `3, 5SS+2d, 7FF-1d`.
 - Resource Names: `Ana, Dan[50%]`. A name nobody has yet becomes a new

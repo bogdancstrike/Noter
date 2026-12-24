@@ -285,10 +285,12 @@ Everything you do is on the note's undo stack, and **Discard changes** puts the 
 
 | Column | Examples |
 | --- | --- |
-| Duration | \`5\`, \`5d\`, \`2w\`, \`1.5d\`, \`4h\`, \`90m\`, \`0\` for a milestone |
+| Duration | \`5\`, \`5d\`, \`2w\`, \`1.5d\`, \`4h\`, \`90m\`, \`1h30m\`, \`0\` for a milestone |
 | Start, Finish | \`2026-10-19\`, \`19.10.2026\`, \`2026-10-19 13:00\` |
 | Predecessors | \`3\`, \`5SS+2d\`, \`7FF-4h\`: rows by number, with the link type and lag |
 | Resource Names | \`Ana, Dan[50%]\`: new names become resources |
+
+A plan holds dates from 1900 to the end of 2100. A date outside that is refused, with the reason beside the field; one in a file you open is brought back to the limit and Noter tells you. Tasks that would run past 2100 stop there, and a line over the sheet says how many.
 
 In the chart: drag a bar to move a task, its right end to change its duration, the handle at its foot for % complete, and its dot onto another task to link them. Double-click a bar for its details, a link for its type and lag. Right-click a row or bar for the task menu.
 

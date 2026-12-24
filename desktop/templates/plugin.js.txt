@@ -164,7 +164,7 @@
  *   replaceBlock(id: string, blocks: any[]): void,
  *   transformPageText(fn: (text: string) => string): number,
  *   focus(blockId: string, options?: {itemId?: string, at?: "start" | "end"}): void,
- *   noteId(): string, dirty(): boolean, undo(): void, redo(): void, canUndo(): boolean, canRedo(): boolean,
+ *   noteId(): string, dirty(): boolean, revision(): number, undo(): void, redo(): void, canUndo(): boolean, canRedo(): boolean,
  *   save(): Promise<boolean>, revert(): void,
  *   change(mutate: (doc: any) => void, paint?: ("doc" | "sidebar" | "chrome" | "modes")[]): void,
  *   repaint(...parts: ("doc" | "sidebar" | "chrome" | "modes")[]): void,
