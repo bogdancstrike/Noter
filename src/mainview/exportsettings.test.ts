@@ -348,3 +348,36 @@ describe("Settings › Export", () => {
     expect($(".set__tab.is-on", page()).textContent).toContain("Export");
   });
 });
+
+describe("an edit just made", () => {
+  const presetOf = (id: string) => settings().exportPresets.find((entry) => entry.id === id)!;
+
+  test("the theme's look taken over it is what is shown, and stays with the next edit", async () => {
+    await openExport();
+    const id = currentPresets().find((entry) => entry.name === selectedName())!.id;
+    const themed = THEME_DEFAULTS[findPresetTheme(id)].accent;
+    type(field("Accent colour"), "#ff0000");
+    await until(() => presetOf(id).accent === "#ff0000", 2000, "saved");
+    click(byText("Use the theme's fonts, colour and header", "button", page()));
+    expect(field("Accent colour").value).toBe(themed);
+    type(field("Text size"), "13");
+    expect(presetOf(id).accent).toBe(themed);
+    await until(() => presetOf(id).fonts.size === 13, 2000, "saved");
+    expect(presetOf(id).accent).toBe(themed);
+  });
+
+  test("another preset chosen at once keeps it", async () => {
+    await openExport();
+    const id = $$(".xp-list__item", page()).findIndex((el) => el.classList.contains("is-on"));
+    const edited = currentPresets()[id]!.id;
+    type(field("Text size"), "14");
+    click($$(".xp-list__item", page())[id ? 0 : 1]!);
+    type(field("Text size"), "9");
+    await until(() => presetOf(currentPresets()[id ? 0 : 1]!.id).fonts.size === 9, 2000, "saved");
+    expect(presetOf(edited).fonts.size).toBe(14);
+  });
+});
+
+function findPresetTheme(id: string): keyof typeof THEME_DEFAULTS {
+  return currentPresets().find((entry) => entry.id === id)!.theme;
+}

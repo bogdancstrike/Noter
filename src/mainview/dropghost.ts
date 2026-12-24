@@ -70,7 +70,9 @@ function atMost(spot: Ghost[]): Ghost[] {
  * with the name on it.
  */
 export function showGhosts(tree: HTMLElement, ghosts: Ghost[], openFrom = 0): void {
-  const key = `${openFrom}|${ghosts.map((g) => `${numberOf(g.before)},${g.depth},${g.title},${g.note ?? ""}`).join("|")}`;
+  const rows = childrenOf(tree);
+  // The rows drawn change as the tree scrolls (rowwindow.ts): new ones are moved too.
+  const key = `${rows.length},${numberOf(rows[0] ?? null)},${numberOf(rows.at(-1) ?? null)}|${openFrom}|${ghosts.map((g) => `${numberOf(g.before)},${g.depth},${g.title},${g.note ?? ""}`).join("|")}`;
   if (host === tree && tree.isConnected && shown === key && drawn.every((el) => el.isConnected)) return;
   if (host && host !== tree) hideGhosts();
   drawn.forEach((el) => el.remove());
@@ -78,7 +80,6 @@ export function showGhosts(tree: HTMLElement, ghosts: Ghost[], openFrom = 0): vo
   host = tree;
   shown = key;
 
-  const rows = childrenOf(tree);
   const height = rows.find((el) => el.matches('[role="treeitem"]'))?.offsetHeight ?? 0;
   const step = height + 1;
   let shift = 0;

@@ -357,8 +357,8 @@ function canvasSection(): HTMLElement {
       h(
         "ul.stats",
         {},
-        ...["node", "entity", "text", "zone", "link"].map((kind) =>
-          h("li", {}, h("span", { text: `${kind}s` }), h("strong", { text: String(counts[kind] ?? 0) })),
+        ...Object.entries({ node: "nodes", entity: "entities", text: "texts", zone: "zones", link: "links" }).map(([kind, name]) =>
+          h("li", {}, h("span", { text: name }), h("strong", { text: String(counts[kind] ?? 0) })),
         ),
       ),
       h("p.hint", {
@@ -849,9 +849,8 @@ function linkPanels(link: LinkElement): HTMLElement[] {
   const detach = (end: "from" | "to") => () => {
     const d = diagram();
     if (!d) return;
-    const box = rectOf(link, d);
-    const at =
-      end === "from" ? { x: box.x, y: box.y } : { x: box.x + box.w, y: box.y + box.h };
+    const { points } = linkGeometry(link, d);
+    const at = points.at(end === "from" ? 0 : -1)!;
     change(() => {
       const endpoint = end === "from" ? link.from : link.to;
       endpoint.nodeId = null;

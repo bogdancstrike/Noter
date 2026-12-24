@@ -175,6 +175,15 @@ test("openBeside splits right, then reuses the next pane; never while something 
   document.body.classList.replace("settings-open", "docs-open");
   expect(openBeside({ noteId, pageId: one! })).toBe(false);
   document.body.classList.remove("docs-open");
+
+  // A dialog, or the graph over the page; docked, the graph leaves room beside it.
+  const over = document.createElement("div");
+  over.className = "graph";
+  document.body.append(over);
+  expect(openBeside({ noteId, pageId: one! })).toBe(false);
+  over.classList.add("graph--docked");
+  expect(openBeside({ noteId, pageId: one! })).toBe(true);
+  over.remove();
 });
 
 test("splitting is not offered over the studio or the planner", () => {

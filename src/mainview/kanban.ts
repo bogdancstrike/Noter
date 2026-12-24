@@ -25,8 +25,9 @@
  * picture blocks its attachments, `DocPage.comments` its comments; an
  * "Open page" button goes to the page for everything else.
  */
+import { afterRelease, finishField } from "./finishedit";
 import { bindSpell } from "./spell";
-import { fieldLabel, fieldType, runBase, scopePages, scopeRoot, type BaseResult } from "../shared/bases";
+import { fieldLabel, fieldType, isBuiltin, runBase, scopePages, scopeRoot, type BaseResult } from "../shared/bases";
 import { findBlock, image, list as listBlock, newPage, pageById, paragraph } from "../shared/document";
 import { iconSvg } from "../shared/icons";
 import {
@@ -742,11 +743,11 @@ function settleColumns(base: BaseBlock, values: string[]): void {
 
 /**
  * Called when a base is switched to its board: it groups by `status`
- * unless it already groups by something, and a board with no values to
+ * unless it already groups by a property, and a board with no values to
  * show yet starts with TO DO, IN PROGRESS, DONE.
  */
 export function prepareBaseBoard(base: BaseBlock, hostPageId: string | null): void {
-  if (!base.groupBy) base.groupBy = DEFAULT_BOARD_FIELD;
+  if (!base.groupBy || isBuiltin(base.groupBy)) base.groupBy = DEFAULT_BOARD_FIELD;
   if (base.boardColumns.length) return;
   const result = runBase(state.doc, base, { hostPageId });
   if (!result.groups.some((group) => group.key !== NO_VALUE)) base.boardColumns = [...DEFAULT_COLUMNS];
@@ -1112,12 +1113,16 @@ function subtaskSection(store: SubtaskStore, redraw: () => void): HTMLElement {
 
 /* ---- comments ---- */
 
-function commentSection(store: CommentStore, redraw: () => void): HTMLElement {
+/** `draft` is the comment not posted yet: the dialog's, so a redraw keeps it. */
+function commentSection(store: CommentStore, draft: { text: string }, redraw: () => void): HTMLElement {
   const comments = store.read();
-  const box = h("textarea.kbd__comment", { placeholder: "Write a comment…", rows: "2", "aria-label": "New comment", dataset: { focus: "comment" } }) as HTMLTextAreaElement;
+  const box = h("textarea.kbd__comment", { placeholder: "Write a comment…", rows: "2", "aria-label": "New comment", id: "kbd-comment", dataset: { focus: "comment" } }) as HTMLTextAreaElement;
+  box.value = draft.text;
+  box.addEventListener("input", () => (draft.text = box.value));
   const post = () => {
     if (!box.value.trim()) return;
     const text = box.value;
+    draft.text = "";
     detailFocus = "comment";
     store.change((list) => void addComment(list, text, new Date().toISOString()));
     redraw();
@@ -1275,20 +1280,23 @@ function acceptPictures(dialogBody: HTMLElement, store: AttachmentStore, redraw:
 /* ---- the field row: column, deadline, labels ---- */
 
 function deadlineInput(value: string | null, set: (value: string | null) => void): HTMLElement {
-  const input = h("input.kbd__date", { type: "date", value: value ?? "", "aria-label": "Deadline" }) as HTMLInputElement;
+  const input = h("input.kbd__date", { type: "date", id: "kbd-deadline", value: value ?? "", "aria-label": "Deadline" }) as HTMLInputElement;
   input.addEventListener("change", () => set(input.value || null));
   const late = isOverdue(value, todayIso());
   return h("label.kbd__field", {}, h("span", { text: late ? "Deadline (overdue)" : "Deadline", class: late ? "kbd__late" : "" }), input);
 }
 
 function labelsInput(labels: string[], set: (labels: string[]) => void): HTMLElement {
-  const input = h("input.kbd__labels", { value: labels.join(", "), placeholder: "design, backend", "aria-label": "Labels, separated by commas" }) as HTMLInputElement;
+  const input = h("input.kbd__labels", { id: "kbd-labels", value: labels.join(", "), placeholder: "design, backend", "aria-label": "Labels, separated by commas" }) as HTMLInputElement;
   input.addEventListener("change", () => set(coerce(input.value, "list") as string[]));
   return h("label.kbd__field", {}, h("span", { text: "Labels" }), input);
 }
 
-/** A dialog whose body is drawn again after every change, the caret put back where it was. */
-function detailDialog(title: string, draw: (redraw: () => void, close: () => void) => HTMLElement[], store: AttachmentStore): void {
+/**
+ * A dialog whose body is drawn again after every change: the field in use
+ * is finished first, the caret put back where it was.
+ */
+function detailDialog(title: string, draw: (redraw: () => void, close: () => void, draft: { text: string }) => HTMLElement[], store: AttachmentStore): void {
   modal(
     title,
     (close) => {
@@ -1297,12 +1305,15 @@ function detailDialog(title: string, draw: (redraw: () => void, close: () => voi
         close();
         paint("doc");
       };
-      const redraw = () => {
-        body.replaceChildren(...draw(redraw, shut));
+      const draft = { text: "" };
+      const show = () => {
+        finishField(body);
+        body.replaceChildren(...draw(redraw, shut, draft));
         restoreFocus(body);
       };
+      const redraw = () => afterRelease(body, () => body.isConnected && show());
       acceptPictures(body, store, redraw);
-      redraw();
+      show();
       return [body, h("div.modal__foot", {}, h("button.btn.btn--primary", { text: "Done", onClick: shut }))];
     },
     () => paint("doc"),
@@ -1343,11 +1354,11 @@ function openBoardCard(blockId: string, cardId: string): void {
 
   detailDialog(
     "Card",
-    (redraw, close) => {
+    (redraw, close, draft) => {
       const entry = card();
       const board = liveBoard(blockId);
       if (!entry || !board) return [h("p", { text: "This card is gone (undone or deleted)." })];
-      const title = h("input.kbd__title", { value: entry.title, placeholder: "Card title", "aria-label": "Card title", dataset: { focus: "title" } }) as HTMLInputElement;
+      const title = h("input.kbd__title", { id: "kbd-title", value: entry.title, placeholder: "Card title", "aria-label": "Card title", dataset: { focus: "title" } }) as HTMLInputElement;
       liveField(title, (value) => (card()!.title = value), () => title.value);
       const description = h("div.kbd__desc", {
         contenteditable: "true",
@@ -1385,7 +1396,7 @@ function openBoardCard(blockId: string, cardId: string): void {
         section("Description", "lucide:text-cursor-input", description),
         subtaskSection(subtasks, redraw),
         attachmentSection(attachments, redraw),
-        commentSection(comments, redraw),
+        commentSection(comments, draft, redraw),
         h(
           "div.kbd__danger",
           {},
@@ -1462,7 +1473,7 @@ function openPageCard(pageId: string, baseId: string, hostPageId: string | null)
 
   detailDialog(
     "Page",
-    (redraw, close) => {
+    (redraw, close, draft) => {
       const found = page();
       const base = liveBase(baseId);
       if (!found || !base) return [h("p", { text: "This page is gone (undone or deleted)." })];
@@ -1473,7 +1484,7 @@ function openPageCard(pageId: string, baseId: string, hostPageId: string | null)
       const values = boardColumnValues(base.boardColumns, result.groups.filter((group) => group.key !== NO_VALUE).map((group) => group.label));
       const current = values.find((value) => countWithValue([found], key, value) > 0) ?? NO_VALUE;
 
-      const title = h("input.kbd__title", { value: found.title, placeholder: "Page title", "aria-label": "Page title", dataset: { focus: "title" } }) as HTMLInputElement;
+      const title = h("input.kbd__title", { id: "kbd-title", value: found.title, placeholder: "Page title", "aria-label": "Page title", dataset: { focus: "title" } }) as HTMLInputElement;
       title.addEventListener("change", () => changePage((entry) => (entry.title = title.value.trim() || entry.title), "sidebar"));
       const column = select(
         [{ value: NO_VALUE, label: `No ${fieldLabel(key)}` }, ...values.map((value) => ({ value, label: value }))],
@@ -1522,7 +1533,7 @@ function openPageCard(pageId: string, baseId: string, hostPageId: string | null)
         h("p.kbd__hint", { text: "Subtasks are the page's to-do list, attachments its pictures. Open the page for the rest of it." }),
         subtaskSection(subtasks, redraw),
         attachmentSection(attachments, redraw),
-        commentSection(comments, redraw),
+        commentSection(comments, draft, redraw),
       ];
     },
     attachments,

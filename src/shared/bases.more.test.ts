@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { baseText, compareFields, fieldValue, passes } from "./bases";
+import { baseText, compareFields, fieldValue, passes, runBase } from "./bases";
 import { baseBlock, divider, emptyDoc, newPage, paragraph } from "./document";
 import type { DocPage } from "./types";
 
@@ -18,6 +18,24 @@ describe("bases, more", () => {
     expect(passes(field, { key: "d", op: "before", value: "2026-03-02" }, TODAY)).toBe(true);
     expect(passes(field, { key: "d", op: "after", value: "2026-03-02" }, TODAY)).toBe(false);
     expect(passes({ type: "date", value: "not a date" }, { key: "d", op: "before", value: "today" }, TODAY)).toBe(false);
+  });
+
+  test("what is no date is only itself", () => {
+    const soon = { type: "date" as const, value: "soon" };
+    expect(passes(soon, { key: "d", op: "is", value: "Soon" }, TODAY)).toBe(true);
+    expect(passes(soon, { key: "d", op: "is", value: "later" }, TODAY)).toBe(false);
+  });
+
+  test("a sort by words counts each page once, not at each comparison", () => {
+    const doc = emptyDoc();
+    let read = 0;
+    doc.pages = Array.from({ length: 300 }, (_, i) => {
+      const blocks = [paragraph("word ".repeat((i * 7919) % 300))];
+      return Object.defineProperty(newPage(`P${i}`, [], "content", 0), "blocks", { get: () => (read++, blocks) });
+    });
+    const base = { ...baseBlock({ title: "" }), source: { scope: "note" as const, pageId: null }, columns: ["title"], sort: [{ key: "words", dir: "desc" as const }] };
+    expect(runBase(doc, base, { today: TODAY }).groups[0]!.rows).toHaveLength(300);
+    expect(read).toBeLessThanOrEqual(300);
   });
 
   test("checkboxes sort unchecked first, ascending", () => {

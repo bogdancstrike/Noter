@@ -20,6 +20,7 @@ import {
 } from "../shared/bases";
 import { baseBlock, findBlock } from "../shared/document";
 import { iconSvg } from "../shared/icons";
+import { DEFAULT_BOARD_FIELD } from "../shared/kanban";
 import { coerce, propertyKeys, propertyOf } from "../shared/properties";
 import type { BaseBlock, BaseFilter, BaseOp, BaseSort, PropertyType } from "../shared/types";
 import { h, menu, modal, select, type MenuEntry } from "./dom";
@@ -263,7 +264,7 @@ export function showBase(el: HTMLElement, base: BaseBlock, options: { change(bas
 
 function drawResult(block: BaseBlock, result: BaseResult, home: BaseHome): HTMLElement {
   // A board shows its columns even with no pages yet, so the first card can be added on it.
-  if (block.view === "board" && block.groupBy) return baseBoardView(block, result, home);
+  if (block.view === "board" && block.groupBy && !isBuiltin(block.groupBy)) return baseBoardView(block, result, home);
   if (!result.inScope) {
     const under = block.source.scope === "subtree";
     return h(
@@ -430,6 +431,7 @@ function editCell(cell: HTMLElement, row: BaseRow, column: BaseColumn): void {
     placeholder: type === "list" ? "a, b, c" : "",
   }) as HTMLInputElement;
   if (type === "date" && property && typeof property.value === "string") input.value = property.value;
+  const before = input.value;
   let done = false;
   const finish = (save: boolean) => {
     if (done) return;
@@ -437,7 +439,8 @@ function editCell(cell: HTMLElement, row: BaseRow, column: BaseColumn): void {
     // Out of the cell first, as it was: a base over the vault is not drawn again under a field, nor when nothing changed.
     const value = input.value;
     cell.replaceChildren(document.createTextNode(row.cells[columnIndexOf(cell)] ?? ""));
-    if (save) setProperty(row, column, value);
+    // Left as it was: reading it again could change it ("Smith, John" in a list) and would be an undo step.
+    if (save && value !== before) setProperty(row, column, value);
   };
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") finish(true);
@@ -482,10 +485,12 @@ function cards(columns: BaseColumn[], rows: BaseRow[], home: BaseHome): HTMLElem
 
 /**
  * A board with no property to make columns of (its grouping was taken
- * off): offers some. With one, `drawResult` hands the base to the kanban
+ * off, or is a field every page has, like its level): offers some. With one, `drawResult` hands the base to the kanban
  * board (mainview/kanban.ts) before it gets here.
  */
 function board(block: BaseBlock, home: BaseHome): HTMLElement {
+  const properties = groupChoices(block);
+  const boardChoices = properties.length ? properties : [{ key: DEFAULT_BOARD_FIELD }];
   return h(
     "div.base__empty",
     {},
@@ -493,7 +498,7 @@ function board(block: BaseBlock, home: BaseHome): HTMLElement {
     h(
       "div.base__fix",
       {},
-      ...groupChoices(block).slice(0, 8).map((choice) =>
+      ...boardChoices.slice(0, 8).map((choice) =>
         h("button.btn.btn--tiny", { text: fieldLabel(choice.key), onClick: () => home.change((entry) => (entry.groupBy = choice.key)) }),
       ),
     ),
@@ -533,6 +538,8 @@ function scopeMenu(anchor: HTMLElement, block: BaseBlock, home: BaseHome): void 
 }
 
 function groupChoices(block: BaseBlock): { key: string; type: PropertyType }[] {
+  // A card dragged to another column takes its value: nothing can give a page another level or number of words.
+  if (block.view === "board") return allFields(block).filter((field) => !isBuiltin(field.key));
   return allFields(block).filter((field) => field.key !== "title" && field.key !== "path");
 }
 

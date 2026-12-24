@@ -5,9 +5,8 @@
  * stop and the drags read it, so nothing works the tree out again from
  * the HTML. The filter that decides which rows there are is here too.
  *
- * A list belongs to one drawing: `RowList.add` is called for each row in
- * the order drawn, and `showRows` makes the list the current one once the
- * tree is on screen.
+ * A row is what is shown, not an element: only those about in sight have
+ * one (rowwindow.ts). `showRows` makes a list the current one.
  */
 import { sameRef, type ItemRef } from "../shared/itemref";
 import { select, selectionAnchor } from "./selection";
@@ -23,11 +22,19 @@ export interface ExplorerRow {
   depth: number;
   /** The row it is inside of; null at the top. */
   parent: ExplorerRow | null;
+  /** Its place in its own part of the tree (`RowList.own`). */
+  at: number;
+  /** Its place among the rows beside it, from 1, and how many they are (`aria-posinset`, `aria-setsize`). */
+  nth: number;
+  beside: { count: number };
   /** Open, shut, or (null) with nothing to open. */
   expanded: boolean | null;
   /** What it stands for in the Selection; null for a heading. */
   ref: ItemRef | null;
-  el: HTMLElement;
+  /** Its element while it is drawn: only the rows about in sight are (rowwindow.ts). `rowElement` draws one that is not. */
+  el: HTMLElement | null;
+  /** What it was made from: the vault's node, the open note, the page or the heading's block. */
+  source?: unknown;
   /** A folder or file: its path. */
   path?: string;
   /** An open note's row, or an open note's file: its tab. */
@@ -36,38 +43,89 @@ export interface ExplorerRow {
   pageId?: string;
 }
 
-export class RowList {
-  readonly rows: ExplorerRow[] = [];
-  private readonly keys = new Map<string, ExplorerRow>();
-  private readonly els = new Map<Element, ExplorerRow>();
+/** Rows shown right after one of another list, in a box of their own: a note's pages, a page's headings. */
+interface Graft {
+  after: ExplorerRow;
+  list: RowList;
+  el: HTMLElement;
+}
 
-  /** The next row drawn. Its parent is the nearest row above it at a lower level. */
-  add(row: Omit<ExplorerRow, "parent">): ExplorerRow {
-    let parent = this.rows.at(-1) ?? null;
-    while (parent && parent.level >= row.level) parent = parent.parent;
-    const added = { ...row, parent };
-    this.rows.push(added);
+/**
+ * A part of the tree, in order: the vault, the open notes, a note's
+ * pages, a page's headings. Parts are put together (`graft`, `RowList.of`)
+ * without making their rows again, so a page's change costs nothing of
+ * the vault.
+ */
+export class RowList {
+  /** The rows of this part alone. */
+  readonly own: ExplorerRow[] = [];
+  /** What is shown in the middle of it. */
+  graft: Graft | null = null;
+  private readonly keys = new Map<string, ExplorerRow>();
+  private readonly beside = new Map<ExplorerRow | null, { count: number }>();
+  private parts: RowList[] = [];
+  private whole: ExplorerRow[] | null = null;
+
+  /** `inside`: the row all of it is inside of. */
+  constructor(private readonly inside: ExplorerRow | null = null) {}
+
+  /** Several parts, one after the other, as one list. They must be complete. */
+  static of(...parts: RowList[]): RowList {
+    const list = new RowList();
+    list.parts = parts;
+    return list;
+  }
+
+  /** The next row. Its parent is the nearest row above it at a lower level. */
+  add(row: Omit<ExplorerRow, "parent" | "at" | "nth" | "beside">): ExplorerRow {
+    let parent = this.own.at(-1) ?? this.inside;
+    while (parent && parent !== this.inside && parent.level >= row.level) parent = parent.parent;
+    let beside = this.beside.get(parent);
+    if (!beside) this.beside.set(parent, (beside = { count: 0 }));
+    beside.count += 1;
+    const added = { ...row, parent, at: this.own.length, nth: beside.count, beside };
+    this.own.push(added);
     this.keys.set(added.key, added);
-    this.els.set(added.el, added);
+    this.whole = null;
     return added;
   }
 
+  /** Every row, in the order shown. */
+  get rows(): ExplorerRow[] {
+    if (this.parts.length) return (this.whole ??= this.parts.flatMap((part) => part.rows));
+    const { graft } = this;
+    if (!graft) return this.own;
+    return [...this.own.slice(0, graft.after.at + 1), ...graft.list.rows, ...this.own.slice(graft.after.at + 1)];
+  }
+
+  /** The first row shown. */
+  get first(): ExplorerRow | null {
+    return this.own[0] ?? this.parts.find((part) => part.first)?.first ?? null;
+  }
+
   byKey(key: string | null): ExplorerRow | null {
-    return key === null ? null : (this.keys.get(key) ?? null);
+    if (key === null) return null;
+    const own = this.keys.get(key) ?? this.graft?.list.byKey(key);
+    if (own) return own;
+    for (const part of this.parts) {
+      const row = part.byKey(key);
+      if (row) return row;
+    }
+    return null;
   }
 
   /** The row an element is, or is in. */
   of(el: Element | null | undefined): ExplorerRow | null {
-    const item = el?.closest?.('[role="treeitem"]');
-    return item ? (this.els.get(item) ?? null) : null;
+    return this.byKey(el?.closest?.<HTMLElement>('[role="treeitem"]')?.dataset.key ?? null);
   }
 
   /** The rows inside `row`, however deep, as shown. */
   under(row: ExplorerRow): ExplorerRow[] {
-    const from = this.rows.indexOf(row) + 1;
+    const { rows } = this;
+    const from = rows.indexOf(row) + 1;
     if (!from) return [];
-    const end = this.rows.findIndex((other, at) => at >= from && other.level <= row.level);
-    return this.rows.slice(from, end === -1 ? undefined : end);
+    const end = rows.findIndex((other, at) => at >= from && other.level <= row.level);
+    return rows.slice(from, end === -1 ? undefined : end);
   }
 
   /** The row after `row` (after everything inside it, with `past`), or null at the end. */
@@ -102,6 +160,7 @@ export class RowList {
  * ------------------------------------------------------------------ */
 
 let filter = "";
+let words: string[] = [];
 
 export function explorerFilter(): string {
   return filter;
@@ -109,6 +168,7 @@ export function explorerFilter(): string {
 
 export function setExplorerFilter(text: string): void {
   filter = text;
+  words = text.toLowerCase().split(/\s+/);
 }
 
 /** Whether the filter narrows anything (blanks alone do not). */
@@ -119,7 +179,7 @@ export function filtering(): boolean {
 /** Whether a name passes the filter: every word of it, in any order and case. */
 export function passesFilter(name: string): boolean {
   const text = name.toLowerCase();
-  return filter.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+  return words.every((word) => text.includes(word));
 }
 
 /* ------------------------------------------------------------------ *
@@ -127,14 +187,22 @@ export function passesFilter(name: string): boolean {
  * ------------------------------------------------------------------ */
 
 let shown = new RowList();
+let draw: (key: string) => HTMLElement | null = (key) => shown.byKey(key)?.el ?? null;
 
-/** The rows on screen now. */
+/** The rows shown now, drawn or not. */
 export function explorerRows(): RowList {
   return shown;
 }
 
-export function showRows(list: RowList): void {
+/** Makes `list` the rows shown; `drawRow` draws one of them that is out of sight. */
+export function showRows(list: RowList, drawRow?: (key: string) => HTMLElement | null): void {
   shown = list;
+  if (drawRow) draw = drawRow;
+}
+
+/** A row's element, drawn where it belongs if it was out of sight: for giving it the focus, a name to type, or bringing it into view. */
+export function rowElement(key: string | null): HTMLElement | null {
+  return key === null ? null : draw(key);
 }
 
 /** Shift-click on `row`: the run from `from` (the last row picked or clicked) to it joins the selection. False when there is no such run. */

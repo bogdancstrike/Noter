@@ -197,7 +197,7 @@ Each page is a dot, sized by how many links touch it and coloured by its top-lev
 - Hover a dot to light up its neighbours. Click it to show the page beside the graph, highlighted, with a **Where it's mentioned** panel listing every place that links to or mentions it (click one to go there). **Open** in its right-click menu goes to the page and closes the graph. Drag a dot to move it.
 - The wheel zooms, dragging the background pans, **Fit** frames everything.
 - The keyboard: the arrow keys go to the nearest dot that way, Enter opens it.
-- **List** shows the same pages as buttons with *Links to* and *Linked from*: the screen-reader way through the graph.
+- **List** shows the same pages as buttons with *Links to* and *Linked from*: the screen-reader way through the graph. It shows 200 pages at a time; **Show more** adds the next.
 - Esc closes the graph (or clears the filter first).
 
 \`Ctrl G\` and \`Ctrl Shift G\` work when the diagram studio and planner are closed; in the studio, \`Ctrl G\` groups elements.`,

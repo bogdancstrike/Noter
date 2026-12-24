@@ -60,6 +60,11 @@ test("a dialog over the studio: nothing", () => {
   expect(keysReach()).toBe("nothing");
 });
 
+test("the graph docked to one side: the page beside it", () => {
+  put('<div class="graph graph--docked"></div>');
+  expect(keysReach()).toBe("page");
+});
+
 test("a graph block on the page is not the graph view", () => {
   put('<div><div class="graph"></div></div>');
   expect(keysReach()).toBe("page");

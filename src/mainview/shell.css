@@ -2997,8 +2997,25 @@ input.slider {
   max-width: 180px;
 }
 
+/* What Find found, and the graph's count: each asks for little and grows
+   to its words before the find field and the space do. They are cut short
+   rather than the row broken, which would move the drawing under the
+   pointer. */
 .graph__count {
+  flex: 5000 1 40px;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.graph__count--all {
+  flex: 1000 1 56px;
+}
+
+/* With both, what was found comes first. */
+.graph__count:not(:empty) ~ .graph__count--all {
+  flex-basis: 0;
 }
 
 /* U16: disclosure triangles on the page are the same chevron as the

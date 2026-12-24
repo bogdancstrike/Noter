@@ -53,11 +53,11 @@ describe("coerce", () => {
     expect(coerce(null, "list")).toEqual([]);
   });
 
-  test("dates: ISO kept, other dates made ISO, nonsense emptied", () => {
+  test("dates: ISO kept, other dates made ISO, what is no date kept as text", () => {
     expect(coerce("2026-12-16", "date")).toBe("2026-12-16");
     expect(coerce(" 2026-12-16 ", "date")).toBe("2026-12-16");
     expect(coerce("2026-12-16T10:00:00Z", "date")).toBe("2026-12-16");
-    expect(coerce("not a date", "date")).toBe("");
+    expect(coerce("not a date", "date")).toBe("not a date");
     expect(coerce("", "date")).toBe("");
     expect(coerce(null, "date")).toBe("");
   });

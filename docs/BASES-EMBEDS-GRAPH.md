@@ -45,14 +45,17 @@ A base is a table of pages, built from their properties.
   - **🔍** opens a search box. It filters the rows as you type and
     matches titles, paths and property values. Esc clears it.
   - **Table / Cards / Board** switches the layout. A board needs a
-    group, and gives one column per value.
+    property to group by, and gives one column per value (not Level,
+    Blocks or Words: a card cannot be given another).
   - **Scope** offers "Under this page", "Under another page…", "Whole
     note" or "Every page of the vault". The page the base looks under is
     never listed itself, nor the base's own page over the vault.
     **View › Database** opens such a base straight away.
   - **Filter** takes conditions (`is`, `is not`, `contains`, `is empty`,
     `>`/`<`, `before`/`after` (a date or `today`), `checked`), matched
-    as *all* or *any*.
+    as *all* or *any*. Dates are read as they are written
+    (`2026-03-05`, `05.03.2026`, `March 5, 2026`), the same day in every
+    time zone (`readDate` in `shared/dates.ts`).
   - **Sort** takes one or more keys. Clicking a column header also sorts:
     once ascending, again descending, a third time to stop.
   - **Group** takes a property. A page whose list property is
@@ -61,7 +64,8 @@ A base is a table of pages, built from their properties.
     properties there are built-ins: Title, Note (the note a page is in, over the
     vault), Path, Level, Blocks, Words.
 - Click a title to open the page. Double-click a property cell to edit it
-  in place: Enter saves, Esc cancels. On a checkbox, a double-click
+  in place: Enter saves, Esc cancels, and a cell left as it was writes
+  nothing. On a checkbox, a double-click
   toggles it. If the page lacks the property, it is created with the
   column's type.
 - When printed, a base is a table per group, and each title links to its
@@ -179,7 +183,10 @@ Hidden and pinned nodes last for the session.
 
 A live region reads out the focused page and how many links it has.
 **List** shows the same pages with "Links to / Linked from" as buttons,
-for reading the graph without the drawing.
+for reading the graph without the drawing: 200 pages at a time
+(**Show more**), and 30 names in a line until its button asks for more.
+
+The vault's graph is read again each time the graph is opened.
 
 **Layout** switches between:
 
@@ -245,6 +252,7 @@ its source.
 | `shared/blocks.ts` | `MarkupContext {doc, host, trail}` is threaded through `blockMarkup(block, orientation, context?)` and `pageMarkup(page, doc?)`, plus `embedMarkup`, `embeddedMarkup` and `baseMarkup`. Without a context (a lone block copied to the clipboard), each falls back to a line of text. |
 | `mainview/embedview.ts` | the embed view, the page/block picker (`pickTarget`), `insertEmbed`, `repoint`, `embedElsewhere`, `copyBlockLink`, `copyPageLink` |
 | `mainview/baseview.ts` | the toolbar, table/cards/board, the filter/sort/columns dialogs, inline cell editing, `insertBase` |
+| `mainview/graphlist.ts` | the graph as a list, a part at a time |
 | `mainview/graphview.ts` | `openGraph({local, centre, pageIds, mode})`, `closeGraph`, `graphOpen`: the canvas renderer, hit test, panels, menus, keyboard, Animate, and the list alternative |
 | `shared/forcesim.ts` | `ForceSim`: a d3-force–style simulation on typed arrays, with Barnes-Hut repulsion (`repulsion`), `ForceParams` / `DEFAULT_FORCES` / `normalizeForces`, `seededRandom` |
 | `shared/graphgroups.ts` | colour groups: `parseGroupQuery`, `matchesQuery`, `groupColour`, `groupMatcher`, `normalizeGroups` |

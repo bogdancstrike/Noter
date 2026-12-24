@@ -19,6 +19,7 @@ beforeEach(() => {
   const add = (key: string, kind: ExplorerRow["kind"], level: number, ref: ItemRef | null, expanded: boolean | null = null) => {
     const el = document.createElement("div");
     el.setAttribute("role", "treeitem");
+    el.dataset.key = key;
     row[key] = list.add({ kind, key, level, depth: level - 1, expanded, ref, el, ...(kind === "page" || kind === "heading" ? { pageId: key } : { path: key }) });
   };
   add("F", "folder", 1, { kind: "folder", path: "F" }, true);
@@ -44,7 +45,7 @@ test("each row knows its parent, what is under it and what comes after", () => {
 });
 
 test("a row is found by its key, or from anything inside its element", () => {
-  const label = row.p2!.el.appendChild(document.createElement("span"));
+  const label = row.p2!.el!.appendChild(document.createElement("span"));
   expect(list.of(label)).toBe(row.p2!);
   expect(list.of(document.body)).toBeNull();
   expect(list.byKey("b")).toBe(row.b!);

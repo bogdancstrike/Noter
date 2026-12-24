@@ -6,7 +6,7 @@ import { propertyOf } from "../shared/properties";
 import type { BaseBlock, DocPage, PageProperty } from "../shared/types";
 import { insertBase } from "./baseview";
 import { runCommand } from "./commands";
-import { canUndo, paint, state, undo } from "./state";
+import { activeNote, canUndo, paint, state, undo } from "./state";
 
 beforeAll(boot);
 
@@ -225,14 +225,14 @@ test("a board with no grouping offers properties to make columns of", async () =
   const a = child("Alpha", [{ key: "bvStage", type: "text", value: "One" }]);
   const { base } = await baseOver([a], { view: "board" });
   expect(el(base).textContent).toContain("A board has a column per value of a property.");
-  // At most eight choices, the built-ins (but title and path) first.
+  // At most eight choices, properties only: a card cannot be dragged to another level or number of words.
   const choices = $$(".base__fix button", el(base));
   expect(choices.length).toBeLessThanOrEqual(8);
-  expect(choices.slice(0, 3).map((b) => b.textContent)).toEqual(["Level", "Blocks", "Words"]);
+  expect(choices.slice(0, 3).map((b) => b.textContent)).toEqual(["bvPrio", "bvOwner", "bvText"]);
   click(choices[0]!);
   await settle();
-  expect(live(base.id).groupBy).toBe("level");
-  expect($$(".kb-col__title", el(base)).map((t) => t.textContent)).toEqual(["1"]);
+  expect(live(base.id).groupBy).toBe("bvPrio");
+  expect($$(".kb-col__title", el(base)).map((t) => t.textContent)).toEqual(["No bvPrio"]);
 });
 
 test("search filters as you type, one undo step a spell; Escape clears it", async () => {
@@ -493,4 +493,36 @@ test("a base whose block is gone ignores its toolbar", async () => {
   type(name, "changed");
   // The edit happened (a step) but changed no block.
   expect(JSON.stringify(state.doc)).toBe(before);
+});
+
+test("a cell left as it was is not written: no value read again, no property made, no undo step", async () => {
+  const a = child("Alpha", [{ key: "people", type: "list", value: ["Smith, John"] }]);
+  const b = child("Beta");
+  const { base } = await baseOver([a, b]);
+  const pages = JSON.stringify(state.doc.pages);
+  const steps = activeNote().past.length;
+  for (const row of [0, 1]) {
+    for (const leave of [(input: HTMLElement) => input.dispatchEvent(new FocusEvent("blur")), (input: HTMLElement) => void key("Enter", {}, input)]) {
+      const cell = $$("tbody tr", el(base))[row]!.children[1] as HTMLElement;
+      cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      leave($("input.base__cellinput", el(base)));
+      await settle();
+    }
+  }
+  expect(JSON.stringify(state.doc.pages)).toBe(pages);
+  expect(activeNote().past.length).toBe(steps);
+});
+
+test("a board is not grouped by what no card can take: a base by level turns to status, one saved so offers properties", async () => {
+  const a = child("bg one", [{ key: "bgState", type: "text", value: "Open" }]);
+  const { base } = await baseOver([a], { groupBy: "level" });
+  click($$(".base__seg button", el(base)).find((b) => b.textContent === "Board")!);
+  await settle();
+  expect(live(base.id).groupBy).toBe("status");
+
+  const { base: saved } = await baseOver([a], { view: "board", groupBy: "words" });
+  expect(el(saved).textContent).toContain("Pick one to group by.");
+  click(tool(saved, "Group"));
+  expect(menuItem("bgState")).not.toBeNull();
+  for (const label of ["Level", "Blocks", "Words"]) expect(menuItem(label)).toBeNull();
 });

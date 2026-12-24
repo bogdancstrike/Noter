@@ -59,7 +59,7 @@ export function startFileDrag(event: DragEvent, path: string, files: DraggedFile
 /** The rows of `paths`, faded while they are on the move. */
 const fading = (paths: string[]) => ({ rows: () => paths.map((moving) => explorerRows().byKey(`file:${moving}`)?.el), as: "vault__row--dragging" });
 
-const bottomOf = (row: ExplorerRow) => row.el.offsetTop + row.el.offsetHeight;
+const bottomOf = (row: ExplorerRow) => (row.el ? row.el.offsetTop + row.el.offsetHeight : 0);
 
 /**
  * Where the pointer is aiming: into the folder at it, or the folder
@@ -72,7 +72,7 @@ function landingAt({ tree, top }: VaultPlace, event: DragEvent): Landing | null 
   if (under?.closest?.(".explorer__group--vault")) return { into: top, row: null, openFrom: 0 };
   const child = childAt(tree, event.clientY);
   const at = child === undefined ? under : child;
-  if (at?.closest(".explorer__pages")) return null;
+  if (at?.closest(".explorer__pages, .explorer__gap")) return null;
   const row = explorerRows().of(at);
   if (!row?.path) return { into: top, row: null, openFrom: Infinity };
   return { into: vaultPasteFolder(row.path, row.kind === "folder"), row: row.key, openFrom: bottomOf(row) };
@@ -143,11 +143,14 @@ function fileGhosts({ tree, top }: VaultPlace, folder: string, files: DraggedFil
     row.path && row.parent === into ? [{ row, name: vaultBaseName(row.path), kind: row.kind === "folder" ? ("folder" as const) : ("note" as const) }] : [],
   );
   // The end of the folder: the row after everything in it, or the words that end the list.
-  const end = (into && list.after(into, true)?.el) || tree.querySelector<HTMLElement>(":scope > .vault__empty");
+  const after = into && list.after(into, true);
+  const end = after?.el ?? tree.querySelector<HTMLElement>(":scope > .vault__empty");
   const movers = vaultMovers(files.map((file) => file.path), folder);
   return movers.flatMap((path) => {
     const file = files.find((entry) => entry.path === path);
-    if (!file) return [];
-    return [{ before: vaultLandsBefore(inside, file)?.row.el ?? end, depth: into ? into.depth + 1 : 0, icon: file.icon, title: file.title }];
+    const next = file && vaultLandsBefore(inside, file);
+    // It lands out of sight, where no row is drawn: nothing to preview.
+    if (!file || (next ? !next.row.el : after && !after.el)) return [];
+    return [{ before: next?.row.el ?? end, depth: into ? into.depth + 1 : 0, icon: file.icon, title: file.title }];
   });
 }

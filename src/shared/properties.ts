@@ -9,6 +9,7 @@
  * between types goes through `coerce`, so changing a property from text
  * to a list keeps what can be kept.
  */
+import { readDate } from "./dates";
 import { PROPERTY_TYPES, type DocPage, type PageProperty, type PropertyType } from "./types";
 
 type Value = PageProperty["value"];
@@ -48,9 +49,8 @@ export function coerce(value: unknown, type: PropertyType): Value {
         .filter(Boolean);
     case "date": {
       const text = String(value ?? "").trim();
-      if (ISO_DATE.test(text)) return text;
-      const parsed = text ? new Date(text) : null;
-      return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString().slice(0, 10) : "";
+      // What is no date stays as it was written, for a person to put right.
+      return ISO_DATE.test(text) ? text : (readDate(text) ?? text);
     }
     default:
       if (Array.isArray(value)) return value.join(", ");

@@ -13,6 +13,7 @@
  * Each edit is one undo step through `pages.setProperties` or `edit`.
  */
 import { linkMention, backlinks, unlinkedMentions, wikiHref } from "../shared/links";
+import { isIsoDate } from "../shared/dates";
 import { coerce, displayValue, emptyValue, propertyKeys } from "../shared/properties";
 import { ancestors, isFolder } from "../shared/pagetree";
 import { PROPERTY_TYPES, PROPERTY_TYPE_LABEL, type DocPage, type PageProperty, type PropertyType } from "../shared/types";
@@ -109,7 +110,9 @@ function valueEditor(page: DocPage, index: number, property: PageProperty): HTML
       return box;
     }
     case "date": {
-      const input = h("input.props__input", { type: "date", value: String(property.value ?? ""), "aria-label": label }) as HTMLInputElement;
+      const text = String(property.value ?? "");
+      // A date field cannot show what is no date: that is shown as written, to be put right.
+      const input = h("input.props__input", { type: text && !isIsoDate(text) ? "text" : "date", value: text, "aria-label": label }) as HTMLInputElement;
       input.addEventListener("change", () => replace(input.value));
       return input;
     }

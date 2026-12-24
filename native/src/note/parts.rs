@@ -511,8 +511,8 @@ fn coerce<'a>(value: Option<&J<'a>>, kind: &str) -> R<J<'a>> {
             if is_iso_day(&text) {
                 J::Str(text)
             } else if !text.bytes().any(|b| b.is_ascii_digit()) {
-                // `new Date(text)` reads no date without a number in it (a template's "{{date}}").
-                J::s("")
+                // No date without a number in it (a template's "{{date}}"): it stays as it was written.
+                J::Str(text)
             } else {
                 // Only `new Date` knows what else it reads.
                 return Err(Bail);
