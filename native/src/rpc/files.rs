@@ -11,7 +11,9 @@
 use super::collate::locale_compare;
 use super::jsfs::{self, basename, dirname, exists, join, resolve};
 use super::settings::{self, default_settings, normalize_settings, Settings};
-use super::{filewrite, opt_str, req_str, wp3, Backend, OpenDialog, RpcError, RpcResult};
+use super::filetypes::{clean_extension, save_rendered, stem_without, write_rendered};
+use super::filewrite::{self, Existing, Written};
+use super::{opt_str, req_str, taken, wp3, Backend, OpenDialog, RpcError, RpcResult};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -381,10 +383,8 @@ pub fn with_extension(path: &str) -> String {
     if lower.ends_with(&c.file_ext) || lower.ends_with(&c.noter_ext) {
         return path.to_string();
     }
-    let ext = jsfs::extname(path);
-    let stem = &path[..path.len() - ext.len()];
-    let stem = if stem.to_lowercase().ends_with(".noter") { &stem[..stem.len() - 6] } else { stem };
-    format!("{stem}{}", c.file_ext)
+    let (folder, name) = path.split_at(path.rfind('/').map_or(0, |slash| slash + 1));
+    format!("{folder}{}{}", stem_without(name, &c.file_ext), c.file_ext)
 }
 
 /// The page the view rendered for the note (`toHtml(doc)`, shared/requests.ts `saveFile`).
@@ -392,12 +392,11 @@ fn page_of(params: &Value) -> Result<&str, RpcError> {
     opt_str(params, "html").ok_or_else(|| RpcError::BadParams("`html` (the page, from the view's transport) is missing".into()))
 }
 
-/// `writeDoc(doc, path)`: the path it landed on.
-fn write_doc(b: &Backend, html: &str, path: &str) -> Result<String, String> {
-    let full = with_extension(&resolve(&b.config.cwd, path));
-    filewrite::save(&full, html.as_bytes())?;
-    b.prefs.lock().unwrap().remember(&full);
-    Ok(full)
+/// Written, and the note in front has this file now.
+pub(crate) fn saved(b: &Backend, path: &str) -> Value {
+    b.prefs.lock().unwrap().remember(path);
+    b.host.set_title(&title_for(Some(path)));
+    json!({ "cancelled": false, "path": path, "message": format!("Saved {}", basename(path)) })
 }
 
 fn failed(message: &str) -> Value {
@@ -469,21 +468,24 @@ impl Stamps {
 fn write_note(b: &Backend, params: &Value, path: &str) -> RpcResult {
     // A note in a plugin's file type (a Word or CSV file opened here): written back as that format.
     if params.get("rendered").is_some_and(|r| !r.is_null()) {
-        return super::filetypes::save_rendered(b, params, path);
+        return save_rendered(b, params, path);
     }
     if opt_str(params, "format") == Some("mspdi") {
         return wp3::save_mspdi(b, params, path);
     }
     let html = page_of(params)?;
-    Ok(match write_doc(b, html, path) {
-        Ok(written) => {
-            b.host.set_title(&title_for(Some(&written)));
-            json!({ "cancelled": false, "path": written, "message": format!("Saved {}", basename(&written)) })
-        }
+    let own = resolve(&b.config.cwd, path);
+    let full = with_extension(&own);
+    // Under another ending than its own (a note read from .json) it may meet a file that is not the note's.
+    let existing = if full == own || opt_str(params, "seen").is_some_and(|seen| filewrite::stamp_file(&full).as_deref() == Some(seen)) { Existing::Replace } else { taken::existing(params) };
+    Ok(match filewrite::make_folder(&dirname(&full)).and_then(|()| filewrite::write(&full, html.as_bytes(), existing)) {
+        Ok(Written::Done) => saved(b, &full),
+        Ok(Written::Taken) => taken::answer(&full, &settings::constants().file_ext),
         Err(message) => failed(&message),
     })
 }
 
+/// `saveFileAs`: a note's page, a plugin's format or MS Project XML, under a name chosen now.
 pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
     let rendered = params.get("rendered").is_some_and(|r| !r.is_null());
     let mspdi = !rendered && opt_str(params, "format") == Some("mspdi");
@@ -496,35 +498,39 @@ pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
     let title = params.get("doc").and_then(|d| d.get("title")).and_then(Value::as_str).unwrap_or("");
     let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
     let name = if !given.is_empty() { given } else if !title.is_empty() { title } else { "note" };
-    // `free`: beside what is there, never over it (`Name 2`, `Name 3`…).
-    let free;
-    let name = if params.get("free").and_then(Value::as_bool) == Some(true) {
-        let extension = if rendered {
-            super::filetypes::clean_extension(opt_str(params, "extension").unwrap_or(""))
-        } else if mspdi {
-            ".xml".to_string()
-        } else {
-            settings::constants().file_ext.clone()
-        };
-        let stem = super::filetypes::stem_without(name, &extension);
-        free = basename(&filewrite::free_path(&b.config.cwd, &folder, &stem, &extension)).to_string();
-        free.as_str()
+    let ending = if rendered {
+        clean_extension(opt_str(params, "extension").unwrap_or(""))
+    } else if mspdi {
+        ".xml".to_string()
+    } else if name.to_lowercase().ends_with(&settings::constants().noter_ext) {
+        settings::constants().noter_ext.clone()
     } else {
-        name
+        settings::constants().file_ext.clone()
     };
-    if rendered {
-        return super::filetypes::save_rendered_as(b, params, &folder, name).map(stamped);
-    }
-    if mspdi {
-        return wp3::save_mspdi_as(b, params, &folder, name).map(stamped);
-    }
-    Ok(stamped(match write_doc(b, html, &with_extension(&join(&folder, name))) {
-        Ok(written) => {
-            b.host.set_title(&title_for(Some(&written)));
-            json!({ "cancelled": false, "path": written, "message": format!("Saved {}", basename(&written)) })
+    let full = resolve(&b.config.cwd, &join(&folder, &format!("{}{ending}", stem_without(name, &ending))));
+    let folder = dirname(&full);
+    let write = |path: &str, existing: Existing| -> Result<Written, String> {
+        filewrite::make_folder(&folder)?;
+        if rendered {
+            write_rendered(b, &params["rendered"], path, existing)
+        } else if mspdi {
+            filewrite::write(path, wp3::mspdi_text(params, path)?.as_bytes(), existing)
+        } else {
+            filewrite::write(path, html.as_bytes(), existing)
         }
+    };
+    // `free`: beside what is there, never over it (`Name 2`, `Name 3`…).
+    let written = if params.get("free").and_then(Value::as_bool) == Some(true) {
+        let base = basename(&full);
+        filewrite::first_free(&folder, base.strip_suffix(ending.as_str()).unwrap_or(&base), &ending, |path| write(path, Existing::Refuse)).map(Some)
+    } else {
+        write(&full, taken::existing(params)).map(|written| (written == Written::Done).then(|| full.clone()))
+    };
+    Ok(match written {
+        Ok(Some(path)) => stamped(saved(b, &path)),
+        Ok(None) => taken::answer(&full, &ending),
         Err(message) => failed(&message),
-    }))
+    })
 }
 
 /* ---- the desktop ---- */
@@ -596,7 +602,10 @@ pub fn take_open_requests_from(b: &Backend, include_args: bool) -> OpenRequests 
     if exists(&queue) {
         if let Ok(text) = std::fs::read_to_string(&queue) {
             paths.extend(text.split('\n').map(|line| crate::js::trim(line).to_string()).filter(|line| !line.is_empty()));
-            let _ = filewrite::empty(&queue);
+            // Emptying it is a change of its own, which the watcher tells: only when there was something.
+            if !text.is_empty() {
+                let _ = filewrite::empty(&queue);
+            }
         }
     }
     if include_args {

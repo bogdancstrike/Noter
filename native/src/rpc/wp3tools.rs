@@ -7,7 +7,7 @@
 //! `Bun.which` does, and a child that runs too long gets SIGTERM as
 //! `child.kill()` sends it.
 
-use super::super::filewrite;
+use super::super::filewrite::{self, Existing, Written};
 use super::super::jsfs::{self, basename, dirname, exists, join, resolve};
 use super::super::Backend;
 use std::io::{Read, Write};
@@ -348,10 +348,14 @@ fn pdf_message(result: &RunResult) -> String {
     lines[lines.len().saturating_sub(3)..].join(" ")
 }
 
-/// `writePdf` / `writeHtmlPdf`: the page printed by WeasyPrint to `path`; where it landed.
-pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> Result<String, String> {
+/// `writePdf` / `writeHtmlPdf`: the page printed by WeasyPrint to `path`.
+pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str, existing: Existing) -> Result<Written, String> {
     let target = resolve(&b.config.cwd, path);
     filewrite::make_folder(&dirname(&target))?;
+    // Printing takes a while: said before it, and decided by the write after it.
+    if existing == Existing::Refuse && filewrite::is_taken(&target) {
+        return Ok(Written::Taken);
+    }
     let scratch = join(&jsfs::temp_dir(), &format!("noter-{}{scratch_suffix}.html", now_base36()));
     jsfs::write_scratch(&scratch, html.as_bytes())?;
     // Printed beside the page, then put in place whole: a print that fails leaves the PDF that was there.
@@ -362,7 +366,7 @@ pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> R
     for attempt in &attempts {
         let result = run(b, &attempt.command, RunOptions { env: attempt.env.clone(), stdout: true, ..Default::default() });
         if result.error.is_none() && result.code == 0 {
-            outcome = Some(std::fs::read(&printed).map_err(|e| jsfs::fs_error(&e, "open", &printed)).and_then(|bytes| filewrite::write(&target, &bytes)));
+            outcome = Some(std::fs::read(&printed).map_err(|e| jsfs::fs_error(&e, "open", &printed)).and_then(|bytes| filewrite::write(&target, &bytes, existing)));
             break;
         }
         let message = pdf_message(&result);
@@ -371,7 +375,7 @@ pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> R
     let _ = std::fs::remove_file(&scratch);
     let _ = std::fs::remove_file(&printed);
     match outcome {
-        Some(Ok(())) => Ok(target),
+        Some(Ok(written)) => Ok(written),
         Some(Err(message)) => Err(format!("Could not write the PDF. {message}")),
         None => Err(format!("Could not write the PDF. {}", if last.is_empty() { attempts.last().map(|a| a.hint.clone()).unwrap_or_default() } else { last })),
     }
@@ -877,7 +881,7 @@ mod tests {
         let b = backend(&[("PATH", "/nonexistent-dir")]);
         let out = std::env::temp_dir().join(format!("noter-wp3-pdf-{}", now_base36()));
         let target = out.join("x.pdf").to_string_lossy().into_owned();
-        assert_eq!(write_pdf(&b, "<p>x</p>", &target, "").unwrap_err(), "Could not write the PDF. Executable not found in $PATH: \"weasyprint\"");
+        assert_eq!(write_pdf(&b, "<p>x</p>", &target, "", Existing::Refuse).unwrap_err(), "Could not write the PDF. Executable not found in $PATH: \"weasyprint\"");
         assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Reading this kind of file needs tools/mpp, which is not next to the app.");
         let _ = std::fs::remove_dir_all(out);
     }
@@ -911,7 +915,7 @@ mod tests {
         let (b, app) = failing_app();
         let target = join(&app, "out/x.pdf");
         // WeasyPrint's last three lines, then uv and the system's WeasyPrint missing: the last reason wins.
-        let error = write_pdf(&b, "<p>x</p>", &target, "").unwrap_err();
+        let error = write_pdf(&b, "<p>x</p>", &target, "", Existing::Refuse).unwrap_err();
         assert_eq!(error, "Could not write the PDF. Executable not found in $PATH: \"weasyprint\"");
         // The reader failed, then uv was not there.
         assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Could not read plan.mpp. Executable not found in $PATH: \"uv\"");

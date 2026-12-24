@@ -1,0 +1,261 @@
+{
+  "about": "Saving and exporting under a name that is taken: nothing is written, a free name is offered, and only `overwrite` replaces.",
+  "ignore": ["stamp"],
+  "files": {
+    "out/Plan.md": "MY NOTE",
+    "out/Report 1.noter.html": "Another note",
+    "out/Week.noter-workspace": "{}"
+  },
+  "steps": [
+    {
+      "call": "saveFileAs",
+      "with": { "doc": { "title": "Untitled note" }, "directory": "<HOME>/out", "html": "The note A" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/Untitled note.noter.html",
+        "message": "Saved Untitled note.noter.html",
+        "stamp": "<any>"
+      },
+      "host": [{ "setTitle": "Noter  Untitled note.noter.html" }],
+      "writes": { "Noter": { "folder": true }, "out/Untitled note.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "saveFileAs",
+      "with": { "doc": { "title": "Untitled note" }, "directory": "<HOME>/out", "html": "The note B" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“Untitled note.noter.html” already exists in that folder.",
+        "taken": {
+          "directory": "<HOME>/out",
+          "name": "Untitled note.noter.html",
+          "free": "Untitled note 2.noter.html"
+        }
+      }
+    },
+    {
+      "about": "Beside it.",
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Untitled note" },
+        "directory": "<HOME>/out",
+        "html": "The note B",
+        "free": true
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/Untitled note 2.noter.html",
+        "message": "Saved Untitled note 2.noter.html",
+        "stamp": "<any>"
+      },
+      "host": [{ "setTitle": "Noter  Untitled note 2.noter.html" }],
+      "writes": { "out/Untitled note 2.noter.html": { "as sent": "html" } }
+    },
+    {
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Untitled note" },
+        "directory": "<HOME>/out",
+        "html": "The note B",
+        "overwrite": true
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/Untitled note.noter.html",
+        "message": "Saved Untitled note.noter.html",
+        "stamp": "<any>"
+      },
+      "host": [{ "setTitle": "Noter  Untitled note.noter.html" }],
+      "writes": { "out/Untitled note.noter.html": { "as sent": "html" } }
+    },
+    {
+      "about": "Only a known ending is cut off a name.",
+      "call": "saveFileAs",
+      "with": { "doc": { "title": "Report 1.2" }, "directory": "<HOME>/out", "html": "The note Report" },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/Report 1.2.noter.html",
+        "message": "Saved Report 1.2.noter.html",
+        "stamp": "<any>"
+      },
+      "host": [{ "setTitle": "Noter  Report 1.2.noter.html" }],
+      "writes": { "out/Report 1.2.noter.html": { "as sent": "html" } }
+    },
+    {
+      "about": "A plan as MS Project XML.",
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Plan" },
+        "directory": "<HOME>/out",
+        "format": "mspdi",
+        "mspdi": { "xml": "<Project/>" }
+      },
+      "answer": {
+        "cancelled": false,
+        "path": "<HOME>/out/Plan.xml",
+        "message": "Saved Plan.xml",
+        "stamp": "<any>"
+      },
+      "host": [{ "setTitle": "Noter  Plan.xml" }],
+      "writes": { "out/Plan.xml": "<Project/>" }
+    },
+    {
+      "call": "saveFileAs",
+      "with": {
+        "doc": { "title": "Plan" },
+        "directory": "<HOME>/out",
+        "format": "mspdi",
+        "mspdi": { "xml": "<Project/>" }
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“Plan.xml” already exists in that folder.",
+        "taken": { "directory": "<HOME>/out", "name": "Plan.xml", "free": "Plan 2.xml" }
+      }
+    },
+    {
+      "about": "A note read from .json is written as .noter.html: not over another note of that name.",
+      "call": "saveFile",
+      "with": { "doc": { "title": "A" }, "path": "<HOME>/out/Report 1.json", "html": "The note A" },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“Report 1.noter.html” already exists in that folder.",
+        "taken": { "directory": "<HOME>/out", "name": "Report 1.noter.html", "free": "Report 1 2.noter.html" }
+      }
+    },
+    {
+      "call": "exportRendered",
+      "with": {
+        "rendered": { "text": "a,b" },
+        "extension": ".csv",
+        "filename": "data",
+        "directory": "<HOME>/out"
+      },
+      "answer": { "cancelled": false, "path": "<HOME>/out/data.csv", "message": "Exported data.csv" },
+      "writes": { "out/data.csv": "a,b" }
+    },
+    {
+      "call": "exportRendered",
+      "with": {
+        "rendered": { "text": "c,d" },
+        "extension": ".csv",
+        "filename": "data",
+        "directory": "<HOME>/out"
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“data.csv” already exists in that folder.",
+        "taken": { "directory": "<HOME>/out", "name": "data.csv", "free": "data 2.csv" }
+      }
+    },
+    {
+      "call": "exportFile",
+      "with": {
+        "doc": { "title": "data" },
+        "format": "csv",
+        "rendered": { "text": "c,d" },
+        "directory": "<HOME>/out"
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“data.csv” already exists in that folder.",
+        "taken": { "directory": "<HOME>/out", "name": "data.csv", "free": "data 2.csv" }
+      }
+    },
+    {
+      "about": "A PDF is refused before it is printed.",
+      "files": { "out/Plan.pdf": "a PDF" },
+      "call": "exportFile",
+      "with": {
+        "doc": { "title": "Plan" },
+        "format": "pdf",
+        "rendered": { "pdf": "<p>x</p>" },
+        "directory": "<HOME>/out"
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“Plan.pdf” already exists in that folder.",
+        "taken": { "directory": "<HOME>/out", "name": "Plan.pdf", "free": "Plan 2.pdf" }
+      }
+    },
+    {
+      "about": "A picture and its Markdown are one write: the note of that name stays, and no picture is made.",
+      "call": "exportImage",
+      "with": {
+        "data": "<svg/>",
+        "format": "svg",
+        "markdown": "labels",
+        "filename": "Plan",
+        "directory": "<HOME>/out"
+      },
+      "answer": {
+        "cancelled": true,
+        "path": null,
+        "message": "“Plan.md” already exists in that folder.",
+        "taken": { "directory": "<HOME>/out", "name": "Plan.md", "free": "Plan 2.svg" }
+      }
+    },
+    {
+      "call": "exportImage",
+      "with": {
+        "data": "<svg/>",
+        "format": "svg",
+        "markdown": "labels",
+        "filename": "Plan 2",
+        "directory": "<HOME>/out"
+      },
+      "answer": { "cancelled": false, "path": null, "message": "Exported Plan 2.svg and Plan 2.md" },
+      "writes": {
+        "out/Plan 2.md": { "as sent": "markdown" },
+        "out/Plan 2.svg": ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<svg/>"]
+      }
+    },
+    {
+      "call": "exportImage",
+      "with": {
+        "data": "<svg/>",
+        "format": "svg",
+        "markdown": "labels",
+        "filename": "Plan",
+        "directory": "<HOME>/out",
+        "overwrite": true
+      },
+      "answer": { "cancelled": false, "path": null, "message": "Exported Plan.svg and Plan.md" },
+      "writes": {
+        "out/Plan.md": { "as sent": "markdown" },
+        "out/Plan.svg": ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<svg/>"]
+      }
+    },
+    {
+      "call": "saveWorkspace",
+      "with": { "directory": "<HOME>/out", "filename": "Week", "session": { "active": 0, "tabs": [] } },
+      "answer": {
+        "ok": false,
+        "path": null,
+        "message": "“Week.noter-workspace” already exists in that folder.",
+        "taken": {
+          "directory": "<HOME>/out",
+          "name": "Week.noter-workspace",
+          "free": "Week 2.noter-workspace"
+        }
+      }
+    },
+    {
+      "about": "A name whose lower case is longer.",
+      "call": "exportFile",
+      "with": {
+        "doc": { "title": "aİ.html" },
+        "format": "json",
+        "rendered": { "text": "{}" },
+        "directory": "<HOME>/out"
+      },
+      "answer": { "cancelled": false, "path": null, "message": "Exported aİ.noter.json" },
+      "writes": { "out/aİ.noter.json": "{}" }
+    }
+  ]
+}

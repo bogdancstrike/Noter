@@ -69,7 +69,7 @@ fn a_file_is_written_with_its_folder_and_nothing_else_is_left() {
     assert_eq!(std::fs::read_dir(dir.0.join("a/b")).unwrap().count(), 1);
     // As any program's new file here.
     assert_eq!(mode(&path), mode(&dir.put("plain", "x")));
-    assert_eq!(write(&dir.path("no/note.md"), b"x").unwrap_err(), format!("ENOENT: no such file or directory, open '{}'", dir.path("no/note.md")));
+    assert_eq!(write(&dir.path("no/note.md"), b"x", Existing::Replace).unwrap_err(), format!("ENOENT: no such file or directory, open '{}'", dir.path("no/note.md")));
 }
 
 #[test]
@@ -213,11 +213,10 @@ fn a_temporary_file_is_seen_by_no_listing_and_no_watcher() {
 fn a_free_name_counts_up() {
     let dir = Folder::new("free");
     let root = dir.0.to_string_lossy().into_owned();
-    assert_eq!(free_path("/", &root, "Note", ".md"), dir.path("Note.md"));
-    dir.put("Note.md", "");
+    assert_eq!(write_free(&root, "Note", ".md", b"").unwrap(), dir.path("Note.md"));
+    assert_eq!(free_name(&root, "Note", ".md"), "Note 2.md");
     dir.put("Note 2.md", "");
-    assert_eq!(free_path("/", &root, "Note", ".md"), dir.path("Note 3.md"));
-    assert_eq!(free_path(&root, "", "Note", ".md"), "Note 3.md");
+    assert_eq!(write_free(&root, "Note", ".md", b"").unwrap(), dir.path("Note 3.md"));
 }
 
 #[test]

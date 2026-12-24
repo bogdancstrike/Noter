@@ -23,9 +23,10 @@ pub mod tools;
 pub mod vault;
 
 use super::files::{self, Opened, Read};
-use super::filewrite::{self, free_path};
+use super::filetypes::without_ending;
+use super::filewrite::{self, Existing, Written};
 use super::jsfs::{self, basename, dirname, exists, extname, join, resolve};
-use super::{opt_str, Backend, OpenDialog, RpcError, RpcResult};
+use super::{opt_str, taken, Backend, OpenDialog, RpcError, RpcResult};
 use serde_json::{json, Map, Value};
 
 /* ------------------------------------------------------------------ *
@@ -639,7 +640,7 @@ fn escape_xml(text: &str) -> String {
 }
 
 /// The plan's MS Project XML as the view rendered it, the file's name put in.
-fn mspdi_text(params: &Value, full: &str) -> Result<String, String> {
+pub(super) fn mspdi_text(params: &Value, full: &str) -> Result<String, String> {
     let rendered = params.get("mspdi").ok_or_else(|| "the plan's MS Project XML (from the view's transport) is missing".to_string())?;
     if let Some(error) = rendered.get("error").and_then(Value::as_str) {
         return Err(error.to_string());
@@ -653,7 +654,7 @@ fn write_mspdi(b: &Backend, params: &Value, path: &str) -> Result<String, String
     let full = resolve(&b.config.cwd, path);
     filewrite::make_folder(&dirname(&full))?;
     let text = mspdi_text(params, &full)?;
-    filewrite::write(&full, text.as_bytes())?;
+    let _ = filewrite::write(&full, text.as_bytes(), Existing::Replace)?;
     Ok(full)
 }
 
@@ -661,20 +662,6 @@ fn write_mspdi(b: &Backend, params: &Value, path: &str) -> Result<String, String
 pub fn save_mspdi(b: &Backend, params: &Value, path: &str) -> RpcResult {
     Ok(match write_mspdi(b, params, path) {
         Ok(written) => {
-            b.host.set_title(&files::title_for(Some(&written)));
-            saved(&written)
-        }
-        Err(message) => failed(&message),
-    })
-}
-
-/// `saveFileAs` with `format: "mspdi"`: `<name>.xml` in the folder, remembered.
-pub fn save_mspdi_as(b: &Backend, params: &Value, folder: &str, name: &str) -> RpcResult {
-    let lower = name.to_lowercase();
-    let stem = [".noter.html", ".html", ".xml", ".mpp"].iter().find(|ext| lower.ends_with(*ext)).map_or(name, |ext| &name[..name.len() - ext.len()]);
-    Ok(match write_mspdi(b, params, &join(folder, &format!("{stem}.xml"))) {
-        Ok(written) => {
-            b.prefs.lock().unwrap().remember(&written);
             b.host.set_title(&files::title_for(Some(&written)));
             saved(&written)
         }
@@ -693,19 +680,10 @@ fn cancelled_save() -> Value {
     json!({ "cancelled": true, "path": null, "message": "" })
 }
 
-const EXPORT_ENDINGS: [&str; 9] = [".html", ".svg", ".json", ".pdf", ".docx", ".xml", ".xlsx", ".csv", ""];
-
 /// `stem.replace(/\.(noter\.)?(html|svg|json|pdf|docx|xml|xlsx|csv)$/i, "")`.
-fn export_stem(name: &str) -> String {
-    let lower = name.to_lowercase();
-    for ext in EXPORT_ENDINGS.iter().filter(|ext| !ext.is_empty()) {
-        if lower.ends_with(ext) {
-            let cut = name.len() - ext.len();
-            let cut = if lower[..cut].ends_with(".noter") { cut - 6 } else { cut };
-            return name[..cut].to_string();
-        }
-    }
-    name.to_string()
+fn export_stem(name: &str) -> &str {
+    let Some(stem) = [".html", ".svg", ".json", ".pdf", ".docx", ".xml", ".xlsx", ".csv"].iter().find_map(|ending| without_ending(name, ending)) else { return name };
+    without_ending(stem, ".noter").unwrap_or(stem)
 }
 
 /// The ending of an export's file: a plugin's format says its own (shared/docformats.ts, a plain ".ext"), Noter's are known.
@@ -745,9 +723,9 @@ pub fn export_file(b: &Backend, params: &Value) -> RpcResult {
         return Ok(failed(error.unwrap_or("")));
     }
     let full = resolve(&b.config.cwd, &join(&folder, &format!("{stem}{suffix}")));
-    let written = super::filetypes::write_rendered(b, &rendered, &full);
-    Ok(match written {
-        Ok(path) => json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&path)) }),
+    Ok(match super::filetypes::write_rendered(b, &rendered, &full, taken::existing(params)) {
+        Ok(Written::Done) => json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&full)) }),
+        Ok(Written::Taken) => taken::answer(&full, &suffix),
         Err(message) => failed(&message),
     })
 }
@@ -759,54 +737,79 @@ pub fn export_image(b: &Backend, params: &Value) -> RpcResult {
     let Some(folder) = picked_folder(b, params) else { return Ok(cancelled_save()) };
     let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
     let given = if given.is_empty() { "plan" } else { given };
-    let lower = given.to_lowercase();
-    let stem = [".svg", ".png", ".html", ".htm"].iter().find(|ext| lower.ends_with(*ext)).map_or(given, |ext| &given[..given.len() - ext.len()]);
-    let target = join(&folder, &format!("{stem}.{format}"));
-    let written = (|| -> Result<Option<Value>, String> {
-        match format {
-            "html" => filewrite::write(&target, data.as_bytes())?,
-            "svg" => {
-                let text = if data.starts_with("<?xml") { data.to_string() } else { format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{data}") };
-                filewrite::write(&target, text.as_bytes())?
-            }
-            _ => {
-                let Some(base64) = data.strip_prefix("data:image/png;base64,") else { return Ok(Some(failed("The picture could not be drawn."))) };
-                filewrite::write(&target, &base64_decode(base64))?
-            }
+    let stem = [".svg", ".png", ".html", ".htm"].iter().find_map(|ending| without_ending(given, ending)).unwrap_or(given);
+    let ending = format!(".{format}");
+    let at = |name: &str, ending: &str| resolve(&b.config.cwd, &join(&folder, &format!("{name}{ending}")));
+    let target = at(stem, &ending);
+    let bytes = match format {
+        "svg" if !data.starts_with("<?xml") => format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{data}").into_bytes(),
+        "svg" | "html" => data.as_bytes().to_vec(),
+        _ => match data.strip_prefix("data:image/png;base64,") {
+            Some(base64) => base64_decode(base64),
+            None => return Ok(failed("The picture could not be drawn.")),
+        },
+    };
+    let mut files = vec![(target.clone(), bytes)];
+    if let Some(markdown) = opt_str(params, "markdown") {
+        files.push((at(stem, ".md"), markdown.as_bytes().to_vec()));
+    }
+    Ok(match write_together(&files, taken::existing(params)) {
+        Ok(None) => {
+            let names: Vec<String> = files.iter().map(|(path, _)| basename(path)).collect();
+            json!({ "cancelled": false, "path": null, "message": format!("Exported {}", names.join(" and ")) })
         }
-        if let Some(markdown) = opt_str(params, "markdown") {
-            let notes = join(&folder, &format!("{stem}.md"));
-            filewrite::write(&notes, markdown.as_bytes())?;
-            return Ok(Some(json!({ "cancelled": false, "path": null, "message": format!("Exported {} and {}", basename(&target), basename(&notes)) })));
+        Ok(Some(path)) => {
+            // One name for both: free is what neither has.
+            let mut answer = taken::answer(path, &ending);
+            let free = (2..).map(|n| format!("{stem} {n}")).find(|name| !filewrite::is_taken(&at(name, &ending)) && !filewrite::is_taken(&at(name, ".md")));
+            answer["taken"]["free"] = Value::from(format!("{}{ending}", free.unwrap_or_default()));
+            answer
         }
-        Ok(None)
-    })();
-    Ok(match written {
-        Ok(Some(answer)) => answer,
-        Ok(None) => json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&target)) }),
         Err(message) => failed(&message),
     })
 }
 
-/// Carries out a plan of a Markdown vault (shared/vaultwrite.ts) in `folder`.
+/// Writes files that belong together: all of them, or none, and the path that was taken.
+fn write_together(files: &[(String, Vec<u8>)], existing: Existing) -> Result<Option<&str>, String> {
+    if let (Existing::Refuse, Some((path, _))) = (existing, files.iter().find(|(path, _)| filewrite::is_taken(path))) {
+        return Ok(Some(path));
+    }
+    for (n, (path, bytes)) in files.iter().enumerate() {
+        let written = filewrite::write(path, bytes, existing);
+        if written == Ok(Written::Done) {
+            continue;
+        }
+        if existing == Existing::Refuse {
+            // Made a moment ago, by this very call.
+            for (made, _) in &files[..n] {
+                let _ = std::fs::remove_file(made);
+            }
+        }
+        return written.map(|_| Some(path.as_str()));
+    }
+    Ok(None)
+}
+
+/// Carries out a plan of a Markdown vault (shared/vaultwrite.ts) in `folder`, made for it.
 fn write_vault_plan(folder: &str, ops: &[Value]) -> Result<(), String> {
     for step in ops {
         let path = step.get("path").and_then(Value::as_str).unwrap_or("");
         match step.get("op").and_then(Value::as_str) {
             Some("mkdir") => filewrite::make_folder(&join(folder, path))?,
-            Some("write") => filewrite::write(&join(folder, path), step.get("text").and_then(Value::as_str).unwrap_or("").as_bytes())?,
+            Some("write") => drop(filewrite::write(&join(folder, path), step.get("text").and_then(Value::as_str).unwrap_or("").as_bytes(), Existing::Replace)?),
             _ => {
                 let dir = join(folder, "attachments");
                 filewrite::make_folder(&dir)?;
                 let target = join(&dir, step.get("name").and_then(Value::as_str).unwrap_or(""));
-                match step.get("text").and_then(Value::as_str) {
-                    Some(text) => filewrite::write(&target, text.as_bytes())?,
-                    None => filewrite::write(&target, &base64_decode(step.get("base64").and_then(Value::as_str).unwrap_or("")))?,
-                }
+                let bytes = match step.get("text").and_then(Value::as_str) {
+                    Some(text) => text.as_bytes().to_vec(),
+                    None => base64_decode(step.get("base64").and_then(Value::as_str).unwrap_or("")),
+                };
+                let _ = filewrite::write(&target, &bytes, Existing::Replace)?;
             }
         }
     }
-    filewrite::make_folder(folder)
+    Ok(())
 }
 
 fn plural(count: u64, word: &str) -> String {
@@ -816,25 +819,26 @@ fn plural(count: u64, word: &str) -> String {
 /// `exportMarkdown`: the note as one `.md` file, or as a folder of Markdown (a vault).
 pub fn export_markdown(b: &Backend, params: &Value) -> RpcResult {
     let Some(folder) = picked_folder(b, params) else { return Ok(cancelled_save()) };
+    let folder = resolve(&b.config.cwd, &folder);
     let rendered = params.get("rendered").cloned().unwrap_or(Value::Null);
     let error = rendered.get("error").and_then(Value::as_str);
     let outcome = (|| -> Result<Value, String> {
         if opt_str(params, "mode") == Some("file") {
             let stem = rendered.get("stem").and_then(Value::as_str).unwrap_or("note");
-            let full = free_path(&b.config.cwd, &resolve(&b.config.cwd, &folder), stem, ".md");
             // `writeMarkdownFile` makes the folder before it renders.
-            filewrite::make_folder(&dirname(&full))?;
+            filewrite::make_folder(&folder)?;
             if let Some(error) = error {
                 return Err(error.to_string());
             }
-            filewrite::write(&full, rendered.get("markdown").and_then(Value::as_str).unwrap_or("").as_bytes())?;
+            let full = filewrite::write_free(&folder, stem, ".md", rendered.get("markdown").and_then(Value::as_str).unwrap_or("").as_bytes())?;
             return Ok(json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&full)) }));
         }
         if let Some(error) = error {
             return Err(error.to_string());
         }
         let name = rendered.get("name").and_then(Value::as_str).unwrap_or("Note");
-        let vault = free_path(&b.config.cwd, &resolve(&b.config.cwd, &folder), name, "");
+        filewrite::make_folder(&folder)?;
+        let vault = filewrite::make_new_folder(&folder, name)?;
         write_vault_plan(&vault, rendered.get("ops").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
         let written = rendered.get("files").and_then(Value::as_u64).unwrap_or(0);
         let attachments = rendered.get("attachments").and_then(Value::as_u64).unwrap_or(0);
@@ -847,15 +851,15 @@ pub fn export_markdown(b: &Backend, params: &Value) -> RpcResult {
 /// `exportCanvas`: one drawing as a `.canvas` file.
 pub fn export_canvas(b: &Backend, params: &Value) -> RpcResult {
     let Some(folder) = picked_folder(b, params) else { return Ok(cancelled_save()) };
+    let folder = resolve(&b.config.cwd, &folder);
     let rendered = params.get("rendered").cloned().unwrap_or(Value::Null);
     let outcome = (|| -> Result<Value, String> {
         let stem = rendered.get("stem").and_then(Value::as_str).unwrap_or("note");
-        let full = free_path(&b.config.cwd, &resolve(&b.config.cwd, &folder), stem, ".canvas");
         if let Some(error) = rendered.get("error").and_then(Value::as_str) {
             return Err(error.to_string());
         }
-        filewrite::make_folder(&dirname(&full))?;
-        filewrite::write(&full, rendered.get("canvas").and_then(Value::as_str).unwrap_or("").as_bytes())?;
+        filewrite::make_folder(&folder)?;
+        let full = filewrite::write_free(&folder, stem, ".canvas", rendered.get("canvas").and_then(Value::as_str).unwrap_or("").as_bytes())?;
         Ok(json!({ "cancelled": false, "path": null, "message": format!("Exported {}", basename(&full)) }))
     })();
     Ok(outcome.unwrap_or_else(|message| json!({ "cancelled": true, "path": null, "message": message })))
@@ -886,6 +890,8 @@ mod tests {
         assert_eq!(export_stem("Plan.noter.HTML"), "Plan");
         assert_eq!(export_stem("a.csv"), "a");
         assert_eq!(export_stem("a.txt"), "a.txt");
+        // Lower-cased, the name is a byte longer.
+        assert_eq!(export_stem("aİ.html"), "aİ");
         assert_eq!(plan_stem("/x/plan.v2.mpp"), "plan.v2");
         assert_eq!(to_fixed_1(12.25), "12.3");
         assert_eq!(to_fixed_1(13.0), "13.0");

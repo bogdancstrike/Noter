@@ -164,11 +164,6 @@ pub(crate) fn iso_time(ms: i64) -> String {
     )
 }
 
-/// `renameSync(from, to)`, failing as Bun words it.
-pub(crate) fn rename(from: &str, to: &str) -> Result<(), String> {
-    std::fs::rename(from, to).map_err(|e| jsfs::fs_error(&e, "rename", &format!("{from}' -> '{to}")))
-}
-
 /// `String.prototype.replace(/[^\w-]/g, "").slice(0, 64)`: a key that is safe as a file name.
 pub(crate) fn safe_key(key: &str) -> String {
     key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(64).collect()
