@@ -90,6 +90,12 @@ describe("the commands, in a code block", () => {
     select(editor, [3]);
     run("join", editor);
     expect(docOf(editor)).toBe("  one two");
+    // Carets on lines next to each other join them all, each word once; carets apart keep their own.
+    const rows = mount("one\ntwo\nthree\nfour\nfive\nsix");
+    select(rows, [1], [5], [21]);
+    run("join", rows);
+    expect(docOf(rows)).toBe("one two three\nfour\nfive six");
+    expect(rows.view.state.selection.ranges.map((range) => range.head)).toEqual([3, 23]);
     run("line-before", editor);
     expect(docOf(editor)).toBe("  \n  one two");
     const t = mount("ab");

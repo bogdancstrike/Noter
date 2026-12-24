@@ -68,7 +68,7 @@ import {
 import { clear, h, menu, menuAt, menuIsOpen, modal, select, toast, type MenuEntry } from "./dom";
 import { formatShortcut, keyLabel, withKey } from "./keymap";
 import { onScreen } from "./pagetone";
-import { joinHtml, splitAtCaret } from "./caretsplit";
+import { joinHtml, splitAtCaret, withoutPads } from "./caretsplit";
 import {
   activeNote,
   begin,
@@ -576,7 +576,7 @@ function editable(options: EditableOptions): HTMLElement {
     }
   });
   el.addEventListener("input", () => {
-    options.onWrite(el.innerHTML);
+    options.onWrite(withoutPads(el.innerHTML));
     typed();
     if (options.placeholder) el.classList.toggle("rt--empty", el.textContent?.trim() === "");
   });
@@ -892,15 +892,25 @@ function askForLink(): void {
   const range = selection.getRangeAt(0).cloneRange();
   modal("Add a link", (close) => {
     const input = h("input", { placeholder: "https://" }) as HTMLInputElement;
-    const apply = () => {
-      const href = input.value.trim();
+    const problem = h("p.field__hint", { role: "alert" });
+    /** The dialog closed, the words picked again, and the link put on them or taken off. */
+    const run = (command: "createLink" | "unlink", href?: string) => {
       close();
       const restored = window.getSelection();
       restored?.removeAllRanges();
       restored?.addRange(range);
-      if (href) document.execCommand("createLink", false, href);
-      else document.execCommand("unlink");
+      document.execCommand(command, false, href);
       typed();
+    };
+    const apply = () => {
+      const typedIn = input.value.trim();
+      if (!typedIn) return run("unlink");
+      // An address the note keeps as it is (#a page, file:…), or one completed; any other would be dropped with the next repaint.
+      const href = /^(https?:|mailto:|file:|#|\/|\.)/i.test(typedIn) ? typedIn : webAddress(typedIn);
+      if (href) return run("createLink", href);
+      problem.textContent = "This is not an address. Try example.com or https://…";
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
     };
     input.addEventListener("keydown", (event) => {
       if ((event as KeyboardEvent).key !== "Enter") return;
@@ -911,14 +921,11 @@ function askForLink(): void {
     });
     setTimeout(() => input.focus(), 20);
     return [
-      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Address" }), input)),
+      h("div.modal__body", {}, h("div.field", {}, h("label", { text: "Address" }), input, problem)),
       h(
         "div.modal__foot",
         {},
-        h("button.btn.btn--quiet", { text: "Remove link", onClick: () => {
-          close();
-          document.execCommand("unlink");
-        } }),
+        h("button.btn.btn--quiet", { text: "Remove link", onClick: () => run("unlink") }),
         h("button.btn.btn--primary", { text: "Apply", onClick: apply }),
       ),
     ];
@@ -1160,6 +1167,11 @@ export function webLinkAt(field: HTMLElement, selection: Selection | null, text:
     if (/^(https?:|mailto:)/i.test(href)) return href;
     if (/^www\./i.test(href)) return `https://${href}`;
   }
+  return webAddress(text);
+}
+
+/** Words that are a web or mail address, as one that opens ("example.com" → "https://example.com"); null for any others. */
+function webAddress(text: string): string | null {
   const words = text.trim();
   if (/^https?:\/\/\S+$/i.test(words)) return words;
   if (/^www\.\S+\.\S+$/i.test(words) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(words)) return `https://${words}`;
@@ -2186,7 +2198,7 @@ function listBlock(block: ListBlock): HTMLElement {
         settleField();
         const last = pasteIntoList(block.id, index + 1, clip);
         if (last) focusBlock(block.id, "end", last);
-        return last !== null;
+        return true;
       },
       onKey: (event, node) => {
         if (event.defaultPrevented) return;
@@ -2622,16 +2634,18 @@ function unpick(): void {
 function pasteInCell(block: TableBlock, row: number, column: number, event: ClipboardEvent): boolean {
   const clip = clipboard.recognise(event.clipboardData);
   const text = event.clipboardData?.getData("text/plain") ?? "";
-  if (clip || text.includes("\t")) settleField();
+  // The field is left only once the paste is ours: an ordinary one goes in at its caret.
   if (clip) {
     const structured =
       clip.kind !== "blocks" || clip.blocks.some((entry) => entry.kind === "table" || entry.kind === "list");
-    if (structured) {
-      return pasteIntoTable(block.id, clip.kind === "columns" ? { column: column + 1 } : { row: row + 1 }, clip);
-    }
-    return false;
+    if (!structured) return false;
+    settleField();
+    // False when it had nothing a table holds, which it has said in a toast.
+    pasteIntoTable(block.id, clip.kind === "columns" ? { column: column + 1 } : { row: row + 1 }, clip);
+    return true;
   }
   if (!text.includes("\t")) return false;
+  settleField();
   edit(() => {
     spreadGrid(block, row, column, text);
   }, "doc");
