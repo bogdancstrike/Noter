@@ -49,11 +49,11 @@ describe("dates typed and read", () => {
       LAST_DATE, FIRST_DATE, null, null, "2026-10-05", "2099-12-31", null, null,
     ]);
     const project = plan({ name: "A" });
-    expect(dateNotice(project)).toBe("");
+    expect(dateNotice([project])).toBe("");
     dates.tell(project);
     dates.tell(project);
     expect(project.properties).toHaveLength(1);
-    expect(dateNotice(project)).toContain("2 dates outside 1900-01-01 to 2100-12-31 brought back to it; 2 dates that stand for “none”");
+    expect(dateNotice([project])).toContain("2 dates outside 1900-01-01 to 2100-12-31 brought back to it; 2 dates that stand for “none”");
   });
 
   test("what a plan says about tasks that stop", () => {

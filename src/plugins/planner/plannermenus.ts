@@ -3,7 +3,7 @@ import { iconSvg } from "../../shared/icons";
 import { DEFAULT_PRIORITY, formatResources, outline, subtreeIds } from "./project";
 import { rootIndexes } from "./projecttree";
 import { GANTT_SCALES, LINK_TYPES, LINK_TYPE_LABEL, type LinkType, type Project, type ProjectTask } from "../../shared/types";
-import { h, itemRefOf, menuAt, modal, paint, platformMenu, quickPick, state, type MenuEntry, type PlannerTab } from "./bridge";
+import { h, itemRefOf, menuAt, modal, paint, platformMenu, quickPick, state, stillHere, type MenuEntry, type PlannerTab } from "./bridge";
 import {
   COLUMNS,
   columnShown,
@@ -176,7 +176,7 @@ async function pickLinkTarget(project: Project, fromId: string, type: LinkType):
     .filter(({ task, i }) => !blocked.has(task.id) && !summary[i] && !project.tasks[i]!.links.some((entry) => entry.taskId === fromId))
     .map(({ task, i }) => ({ value: task.id, label: taskName(task), category: `${i + 1}`, hint: wbs[i], keywords: wbs[i] }));
   const from = project.tasks.find((task) => task.id === fromId);
-  const to = await quickPick(`Link “${taskName(from)}” to… (${LINK_TYPE_LABEL[type].toLowerCase()})`, items, { placeholder: "The task that follows" });
+  const to = await stillHere(quickPick(`Link “${taskName(from)}” to… (${LINK_TYPE_LABEL[type].toLowerCase()})`, items, { placeholder: "The task that follows" }));
   if (!to) return;
   if (link(fromId, to, type)) {
     state.plan.link = `${fromId}>${to}`;

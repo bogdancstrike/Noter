@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { CONSTRAINT_LABEL, type Project, type ProjectTask } from "../../shared/types";
-import { dateNotice, FIRST_DATE, LAST_DATE } from "./limits";
+import { dateNotice, FileDates, FIRST_DATE, LAST_DATE } from "./limits";
 import { projectFromMspdi, toMspdi } from "./mspdi";
 import { exceptionDates } from "./mspdidays";
 import { normalizeProject } from "./normalize";
@@ -53,9 +53,13 @@ describe("a note", () => {
     expect(project.tasks[1]!.recurrence!.until).toBeNull();
     expect(project.calendar.holidays).toEqual(["2026-12-25"]);
     expect(project.statusDate).toBeNull();
-    expect(dateNotice(project)).toContain("1 date outside");
+    expect(dateNotice([project])).toContain("1 date outside");
     // Read again, it is as it was.
-    expect(normalizeProject(JSON.parse(JSON.stringify(project)))).toEqual(project);
+    // Read again, there is nothing left to change: what the first reading did stays as a fact.
+    const again = normalizeProject(JSON.parse(JSON.stringify(project)));
+    expect(dateNotice([again])).toBe("");
+    expect({ ...again, properties: [] }).toEqual({ ...project, properties: [] });
+    expect(again.properties.at(-1)!.value).toBe(project.properties.at(-1)!.value);
   });
 });
 
@@ -132,14 +136,15 @@ describe("sheets keep the rules", () => {
     ]);
   });
 
-  test("a sheet's dates no plan can hold: 9999 as a deadline is none, and the opener says it", () => {
+  test("a sheet's dates no plan can hold: 9999 as a deadline is none, and the plan says it", () => {
     const from = performance.now();
     const opened = PLAN_TEXT_OPENER.open(`Name,Duration,Start,Deadline\nOne,2d,${MON},9999-12-31\nTwo,2d,2999-01-04,1700-01-01\n`, "a.csv");
     expect(performance.now() - from).toBeLessThan(200);
     const project = (opened.doc.pages[0]!.blocks[0] as unknown as { project: Project }).project;
     expect(project.tasks.map((task) => [task.start, task.deadline])).toEqual([[MON, null], [LAST_DATE, FIRST_DATE]]);
-    expect(opened.message).toContain("2 dates outside");
-    expect(opened.message).toContain("left out");
+    const notice = dateNotice([project]);
+    expect(notice).toContain("2 dates outside");
+    expect(notice).toContain("left out");
     expect(PLAN_TEXT_OPENER.open("Name\nOne\n", "a.csv").message).toBe("Read a.csv as a plan. Save to keep it.");
   });
 });
@@ -147,7 +152,7 @@ describe("sheets keep the rules", () => {
 describe("MS Project XML", () => {
   // The rules and dates MPXJ 14 gives for the same exceptions.
   const exception = (fields: string, from = MON, to = "2030-01-01") =>
-    exceptionDates(parseXml(`<Exception><TimePeriod><FromDate>${from}T00:00:00</FromDate><ToDate>${to}T23:59:00</ToDate></TimePeriod>${fields}</Exception>`));
+    exceptionDates(parseXml(`<Exception><TimePeriod><FromDate>${from}T00:00:00</FromDate><ToDate>${to}T23:59:00</ToDate></TimePeriod>${fields}</Exception>`), new FileDates());
 
   test("recurring days off are only the days of the rule", () => {
     expect(exception("<Occurrences>10</Occurrences><Type>2</Type><Month>11</Month><MonthDay>25</MonthDay>", "2025-12-25", "2034-12-25")).toEqual(
@@ -204,6 +209,33 @@ describe("MS Project XML", () => {
     const project = projectFromMspdi(xml);
     expect(project.tasks[0]!.deadline).toBeNull();
     expect(project.start).toBe(FIRST_DATE);
-    expect(dateNotice(project)).toContain("1 date outside");
+    expect(dateNotice([project])).toContain("1 date outside");
+  });
+});
+
+describe("calendar exceptions no file should hold", () => {
+  const read = (rule: string, from = "2026-12-25", to = "2090-12-31") =>
+    projectFromMspdi(
+      `<?xml version="1.0"?><Project xmlns="http://schemas.microsoft.com/project"><StartDate>2026-10-05T08:00:00</StartDate><CalendarUID>1</CalendarUID><Calendars><Calendar><UID>1</UID><Name>S</Name><IsBaseCalendar>1</IsBaseCalendar><Exceptions><Exception><TimePeriod><FromDate>${from}T00:00:00</FromDate><ToDate>${to}T23:59:00</ToDate></TimePeriod>${rule}<DayWorking>0</DayWorking></Exception></Exceptions></Calendar></Calendars></Project>`,
+    );
+
+  test("a period, a month or a weekday out of all bounds ends, with the days it does mean", () => {
+    const begun = performance.now();
+    for (const period of ["300000", "1e300", "-5", "x"]) {
+      for (const type of [2, 3, 4, 5, 6, 7]) {
+        const { holidays } = read(`<Occurrences>10</Occurrences><EnteredByOccurrences>1</EnteredByOccurrences><Type>${type}</Type><Period>${period}</Period><Month>11</Month><MonthDay>25</MonthDay><DaysOfWeek>32</DaysOfWeek>`).calendar;
+        expect(holidays.length).toBeLessThanOrEqual(10);
+        for (const day of holidays) expect(day <= LAST_DATE && day >= FIRST_DATE).toBe(true);
+      }
+    }
+    // A month's "item" that names no day: no comparison with it is ever true.
+    for (const type of [3, 5]) expect(read(`<Type>${type}</Type><MonthItem>12</MonthItem><MonthPosition>-1</MonthPosition>`).calendar.holidays).toEqual([]);
+    expect(performance.now() - begun).toBeLessThan(2_000);
+  });
+
+  test("one past the last date is left out and counted, not put on the last date", () => {
+    const project = read("<Type>1</Type>", "2150-12-25", "2150-12-26");
+    expect(project.calendar.holidays).toEqual([]);
+    expect(dateNotice([project])).toContain("1 day off outside");
   });
 });

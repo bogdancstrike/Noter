@@ -751,6 +751,8 @@ export interface PluginEvents {
   "note-open": { noteId: string; path: string | null };
   /** A tab was closed. */
   "note-close": { noteId: string; path: string | null };
+  /** The note in front is about to give way to another, or to close, and is still in front: keep what is half typed in it now. */
+  "note-leave": { noteId: string; path: string | null };
   /** Another tab came to the front. */
   "note-switch": { noteId: string; path: string | null };
   /** Another page came to the front. */

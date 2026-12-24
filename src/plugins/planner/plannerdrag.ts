@@ -2,7 +2,7 @@ import { visibleTasks } from "./gantt";
 import { canPlaceTask, movingIds, type TaskPlacement } from "./projecttree";
 import { announce, h } from "./bridge";
 import { peekOpen, placeRows, plan, select as pick, selectRange } from "./plannerops";
-import { state } from "./bridge";
+import { state, whileHere } from "./bridge";
 
 /**
  * Dragging rows in the planner's task sheet: the same language as the
@@ -212,6 +212,7 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
   };
 
   const stop = () => {
+    here();
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onCancel);
@@ -270,6 +271,7 @@ export function startRowDrag(event: PointerEvent, id: string, fromHandle: boolea
     announce("Move cancelled.");
   };
 
+  const here = whileHere(stop);
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onCancel);

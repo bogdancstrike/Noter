@@ -6,6 +6,8 @@
  * - while the pointer is down inside the view nothing is rebuilt, so the
  *   press, the field it takes the focus from and the click it ends in all
  *   meet the same controls; one redraw follows the release;
+ * - what was typed belongs to what the view was on (`about`): `take()` it
+ *   before turning to something else, or it is dropped, never moved over;
  * - after a redraw the focus, the caret and what was typed but not yet
  *   taken are put back on the same control, found by its key; when that
  *   control is gone, what was typed is taken as if the field had been left.
@@ -14,6 +16,8 @@
  * only inside its view, and on the window only while the pointer is down.
  */
 export interface SteadyView {
+  /** What the view is on. What was typed about one thing is never put into another, whatever ids they share. */
+  about(): string;
   /** Builds the view again, from nothing. It may put the focus somewhere new itself. */
   draw(): void;
   /** The focus was in the view and its control is gone: ids of what it was in, the nearest first. */
@@ -44,6 +48,8 @@ export class SteadyPaint {
   private held = false;
   private due = false;
   private drawing = false;
+  /** What the view was on when it was last drawn. */
+  private on = "";
   /** The control last pressed: a click does not focus a button everywhere. */
   private pressed: Element | null = null;
   /** The field with the focus, and its value when it was last taken. */
@@ -68,11 +74,15 @@ export class SteadyPaint {
 
   /** Draws the view again: now, or once the pointer is released. `now` is for a change the pointer itself is making. */
   paint(now = false): void {
-    if (this.drawing || (this.held && !now)) {
+    const about = this.view.about();
+    // Another thing in view is drawn at once: the controls still there would act on it.
+    if (this.drawing || (this.held && !now && about === this.on)) {
       this.due = true;
       return;
     }
-    const mark = this.mark();
+    const kept = this.mark();
+    const mark = about === this.on ? kept : null;
+    this.on = about;
     this.due = false;
     this.drawing = true;
     try {
@@ -84,8 +94,8 @@ export class SteadyPaint {
     if (this.due) this.paint(now);
   }
 
-  /** What was typed in the field in use is taken, as leaving it does. */
-  private take(): void {
+  /** Takes what was typed in the field in use, as leaving it does. The view calls this before it turns to something else. */
+  take(): void {
     const { taken } = this;
     this.taken = null;
     if (taken && taken.field.value !== taken.value) taken.field.dispatchEvent(new Event("change", { bubbles: true }));

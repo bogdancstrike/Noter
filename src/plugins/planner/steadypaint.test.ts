@@ -12,6 +12,7 @@ let steady: SteadyPaint;
 let draws = 0;
 let lost: string[][] = [];
 let taken: string[] = [];
+let on = "note";
 let shown = { about: "one", buttons: ["Up", "Down"], name: "old" };
 
 function draw(): void {
@@ -34,8 +35,9 @@ beforeEach(() => {
   draws = 0;
   lost = [];
   taken = [];
+  on = "note";
   shown = { about: "one", buttons: ["Up", "Down"], name: "old" };
-  steady = new SteadyPaint(root, { draw, lost: (within) => lost.push(within) });
+  steady = new SteadyPaint(root, { about: () => on, draw, lost: (within) => lost.push(within) });
   steady.paint();
 });
 
@@ -124,4 +126,29 @@ test("a press whose release never comes ends with the next sign of life", async 
   steady.paint(true);
   expect(draws).toBe(before + 1);
   pointer("pointerup", window);
+});
+
+test("what is typed about one thing never goes into another, whatever ids they share", () => {
+  field().focus();
+  field().value = "for the note";
+  // A copy: the same ids all through.
+  on = "its copy";
+  pointer("pointerdown", button("Up"));
+  steady.paint();
+  // Drawn at once, press or no press, and the text went nowhere.
+  expect(draws).toBe(2);
+  expect(field().value).toBe("old");
+  field().blur();
+  expect(taken).toEqual([]);
+  pointer("pointerup", window);
+});
+
+test("told before it turns, the view takes the text where it was typed", () => {
+  field().focus();
+  field().value = "for the note";
+  steady.take();
+  steady.take();
+  on = "its copy";
+  steady.paint();
+  expect(taken).toEqual(["one:for the note"]);
 });

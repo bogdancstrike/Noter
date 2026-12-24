@@ -128,6 +128,8 @@ import {
   undo,
   type MenuEntry,
   type PlannerTab,
+  planKey,
+  whileHere,
 } from "./bridge";
 import { startRowDrag } from "./plannerdrag";
 import { SteadyPaint } from "./steadypaint";
@@ -155,7 +157,7 @@ let body: HTMLElement;
 const scroll = { top: 0, left: 0, keyed: "" };
 
 /** A cell being typed into: which task and which column. */
-let editing: { taskId: string; field: TaskField; seed?: string; /** Not drawn yet. */ fresh: boolean } | null = null;
+let editing: { taskId: string; field: TaskField; seed?: string; /** Not drawn yet. */ fresh: boolean; /** The plan it is in. */ on: string; /** Takes the text, as leaving the cell does. */ finish?: () => void } | null = null;
 
 /** Set by the shell: how File's export commands are reached from here. */
 let exportHandler: (format: ExportFormat, blockId: string) => void = () => {};
@@ -194,7 +196,7 @@ export function mountPlanner(root: HTMLElement, barHost: HTMLElement, bodyHost: 
   // Where the focus lands when nothing nearer to what had it is left.
   body.tabIndex = -1;
   body.addEventListener("scroll", () => hideTip(), true);
-  steady = new SteadyPaint(shell, { draw: drawPlanner, lost: focusNear });
+  steady = new SteadyPaint(shell, { about: planKey, draw: drawPlanner, lost: focusNear });
 }
 
 /* ------------------------------------------------------------------ *
@@ -446,6 +448,12 @@ function focusNear(within: string[]): void {
 
 let steady: SteadyPaint | null = null;
 
+/** Takes what is being typed, in a cell or a field: the note is about to be left. */
+export function finishTyping(): void {
+  editing?.finish?.();
+  steady?.take();
+}
+
 /** Draws the planner again: once the pointer is up, unless `now` (steadypaint.ts). */
 export function paintPlanner(now = false): void {
   if (shell) steady?.paint(now || !wasOpen || state.plan.blockId === null);
@@ -467,14 +475,16 @@ function drawPlanner(): void {
 
   // Keep the scroll across the rebuild: the chart's, and the task form's while it is about the same task.
   const scroller = body.querySelector<HTMLElement>(".pl-cbody");
-  if (scroller && scroll.keyed === state.plan.blockId) {
+  if (scroller && scroll.keyed === planKey()) {
     scroll.top = scroller.scrollTop;
     scroll.left = scroller.scrollLeft;
   }
   const form = body.querySelector<HTMLElement>(".pl-details");
   const formAt = form && { about: form.dataset.about, top: form.scrollTop };
-  const opening = scroll.keyed !== state.plan.blockId || !wasOpen;
-  scroll.keyed = state.plan.blockId!;
+  const opening = scroll.keyed !== planKey() || !wasOpen;
+  scroll.keyed = planKey();
+
+  if (editing && editing.on !== planKey()) editing = null;
 
   // Drop picks of tasks that are gone (an undo can take them away).
   const ids = new Set(project.tasks.map((task) => task.id));
@@ -1376,7 +1386,7 @@ function addRow(): HTMLElement {
 }
 
 export function startEdit(taskId: string, field: TaskField, seed?: string): void {
-  editing = { taskId, field, seed, fresh: true };
+  editing = { taskId, field, seed, fresh: true, on: planKey() };
   state.plan.selection = [taskId];
   paint("planner");
 }
@@ -1417,7 +1427,10 @@ function editBox(project: Project, task: ProjectTask, field: TaskField): HTMLInp
       if (rows[at]) pick(rows[at]!);
     } else startEdit(task.id, next);
   };
+  if (editing) editing.finish = () => finish(true);
   input.addEventListener("keydown", (event) => {
+    // The app's own Ctrl Tab, to the next note, is not the cell's Tab.
+    if (event.key === "Tab" && (event.ctrlKey || event.metaKey)) return;
     event.stopPropagation();
     // Alt ↓ goes into the calendar dropped beside a date cell, as in a combo box.
     if (event.key === "ArrowDown" && event.altKey && (field === "start" || field === "finish")) {
@@ -1501,9 +1514,11 @@ function startSplit(event: MouseEvent, splitter: HTMLElement): void {
     main.style.gridTemplateColumns = sheetColumns();
   };
   const up = () => {
+    here();
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
   };
+  const here = whileHere(up);
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 }
@@ -1612,11 +1627,16 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
         tip(moveEvent, overTask && over !== taskId ? `Link to: ${overTask.name || "(unnamed)"}` : "Drop on the task that follows");
       }
     };
-    const up = (upEvent: MouseEvent) => {
+    const stop = () => {
+      here();
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
       hideTip();
       line?.remove();
+    };
+    const here = whileHere(stop);
+    const up = (upEvent: MouseEvent) => {
+      stop();
       if (!live) {
         pick(taskId, upEvent.ctrlKey || upEvent.metaKey);
         return;

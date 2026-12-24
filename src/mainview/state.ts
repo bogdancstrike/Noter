@@ -191,9 +191,21 @@ let activeSessionId = sessions[0]!.id;
 /** The notes that were in front before, most recent last: closing the front note goes back to the one before it. */
 let frontBefore: string[] = [];
 
+/**
+ * Called while the note in front is still in front, just before another
+ * takes its place or it is closed: the last moment for what is half
+ * typed to go into the note it was typed in. Set by appevents.ts.
+ */
+let leaveHook: (() => void) | null = null;
+
+export function onNoteLeave(hook: () => void): void {
+  leaveHook = hook;
+}
+
 /** Puts the note `id` in front, remembering the one it replaces. */
 function bringToFront(id: string): void {
   if (id === activeSessionId) return;
+  leaveHook?.();
   frontBefore = frontBefore.filter((entry) => entry !== activeSessionId && entry !== id);
   frontBefore.push(activeSessionId);
   activeSessionId = id;
@@ -1764,6 +1776,7 @@ export const tabs = {
     const at = sessions.findIndex((session) => session.id === id);
     if (at === -1) return false;
     const session = sessions[at]!;
+    if (id === activeSessionId) leaveHook?.();
     if (session.dirty) {
       tabs.select(id);
       if (!(await guard(session, "closing this note"))) return false;

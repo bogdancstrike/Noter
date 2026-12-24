@@ -7,7 +7,8 @@
 import type { PluginMenuItem } from "../../mainview/plugins/api";
 import { findBlock } from "../../shared/document";
 import type { Block, NoterDoc, ProjectBlock } from "../../shared/types";
-import { activeProject, connected, h, modal, paint, planner, pluginApi, select, state, svgToPng, toast } from "./bridge";
+import { activeProject, canRedo, canUndo, connected, h, modal, paint, planner, pluginApi, select, state, stillHere, svgToPng, toast } from "./bridge";
+import { dateNotice } from "./limits";
 import { PLAN_VIEWS, PLAN_VIEW_LABEL, planPicture, type PlanView } from "./pictures";
 import { plansOf, projectBlock, projectDoc } from "./planblock";
 import { blankProject, starterProject } from "./project";
@@ -60,14 +61,35 @@ export async function dropProject(file: File): Promise<void> {
 
 /** A plan read from a project file, put into the note at the caret rather than opened as a note of its own. */
 export async function insertPlanFromFile(): Promise<void> {
-  const result = await pluginApi().backend.request<Opened>("openProject", {});
+  const result = await stillHere(pluginApi().backend.request<Opened>("openProject", {}));
+  if (!result) return toast("Another note came to the front while the file was read, so its plan was not put in. Insert it again.", "error");
   const plan = result.doc?.pages[0]?.blocks.find((block): block is ProjectBlock => block.kind === "project");
   if (!plan) {
     if (result.message) toast(result.message, result.cancelled ? "error" : "info");
     return;
   }
   pluginApi().document.insertBlocks([projectBlock(plan.project)]);
-  toast(`${plan.project.name} added`, "ok");
+  const notice = dateNotice([plan.project]);
+  toast([`${plan.project.name} added.`, notice].filter(Boolean).join(" "), notice ? "error" : "ok");
+}
+
+/** The documents `sayDateChanges` has looked at. */
+const lookedAt = new WeakSet<NoterDoc>();
+
+/**
+ * Says that dates no plan can hold were changed as the note in front was
+ * read, whatever kind of file it came from: once, when it first comes to
+ * the front. Called on every paint: a document already looked at costs a
+ * look-up. One that undo or redo made was not just opened.
+ */
+export function sayDateChanges(): void {
+  const doc = state.doc;
+  if (lookedAt.has(doc)) return;
+  lookedAt.add(doc);
+  if (canUndo() || canRedo()) return;
+  const notice = dateNotice(plansOf(doc).map((block) => block.project), state.path !== null);
+  // The kind that stays longest: a save makes the change for good.
+  if (notice) toast(notice, "error");
 }
 
 /** A new plan (the worked example) in this note, at the caret, opened in the planner. */

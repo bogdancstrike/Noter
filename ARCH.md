@@ -537,7 +537,10 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   reschedules. Keys reach it through `plannerKey` from `index.ts`.
   Every redraw goes through `steadypaint.ts`: none while the pointer is
   down in the planner, one after the release, with the focus, caret and
-  half-typed text put back. A control redrawn under the keyboard needs an
+  half-typed text put back. What is typed belongs to its note: on
+  `note-leave` (sent while the old note is still in front) it is taken
+  there, and the planner's dialogs, menus and drags are given up
+  (`whileHere` in `bridge.ts`). A control redrawn under the keyboard needs an
   `id`, or a label unique within the nearest element that has one.
 - A session has a `format` (`noter` or `mspdi`): a plan opened from
   `.xml` saves back to it; Save as offers both when the note holds a plan.
