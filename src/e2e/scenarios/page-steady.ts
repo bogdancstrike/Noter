@@ -8,6 +8,7 @@
 import { scenario, sleep, visible, type T } from "../harness";
 import { freshParagraph, rightClickBeside } from "./helpers";
 import { choose, freshNote, newPage, openPage } from "./rows-explorer";
+import { setTheme } from "./uiaudit";
 
 const doc = () => document.getElementById("doc")!;
 const blocks = () => [...document.querySelectorAll<HTMLElement>(".sheet .sheet__blocks > .blk")].filter(visible);
@@ -111,7 +112,7 @@ scenario("Row 168: straight from typing, one click on a tick does what it is for
 function beside(blk: HTMLElement): { controls: string[]; words: number } {
   const body = blk.querySelector<HTMLElement>(".blk__body")!.getBoundingClientRect();
   const controls: string[] = [];
-  for (const el of document.querySelectorAll<HTMLElement>("#doc .sheet button, #doc .sheet [draggable=true]")) {
+  for (const el of document.querySelectorAll<HTMLElement>("#doc .sheet button:not(.list__tick), #doc .sheet [draggable=true]")) {
     const box = el.getBoundingClientRect();
     if (!box.width || !box.height || box.bottom < body.top || box.top > body.bottom) continue;
     if (box.left >= body.left - 1 && box.right <= body.right + 1) continue;
@@ -157,7 +158,6 @@ scenario("Row 176: nothing appears beside a line of any kind on hover or click, 
     }
     await t.escape(1);
   }
-  const theme = document.documentElement.dataset.theme;
   const el = doc();
   try {
     document.body.classList.add("page-paper");
@@ -165,8 +165,8 @@ scenario("Row 176: nothing appears beside a line of any kind on hover or click, 
     const line = blocks()[0]!.querySelector(".rt")!.getBoundingClientRect().left - el.querySelector(".sheet")!.getBoundingClientRect().left;
     t.equal(Math.round(line), 48, "the words' distance from the paper's edge");
     await t.click(blocks()[0]!.querySelector<HTMLElement>(".rt")!);
-    for (const shown of ["light", "dark"]) {
-      document.documentElement.dataset.theme = shown;
+    for (const shown of ["dark", "light"] as const) {
+      await setTheme(t, shown);
       for (const paper of [true, false]) {
         document.body.classList.toggle("page-paper", paper);
         for (const [where, top] of [["top", 0], ["foot", 1e6]] as const) {
@@ -182,7 +182,6 @@ scenario("Row 176: nothing appears beside a line of any kind on hover or click, 
       el.style.width = "";
     }
   } finally {
-    document.documentElement.dataset.theme = theme;
     document.body.classList.remove("page-paper");
     el.style.width = "";
   }

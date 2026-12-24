@@ -28,7 +28,8 @@ async function command(t: T, query: string, label = query): Promise<void> {
   await sleep(250);
 }
 
-async function setTheme(t: T, theme: Theme): Promise<void> {
+/** Switches the theme through the palette. */
+export async function setTheme(t: T, theme: Theme): Promise<void> {
   if (document.documentElement.dataset.theme === theme) return;
   await command(t, `Theme ${theme}`, theme === "light" ? "Light" : "Dark");
   await t.waitFor(() => document.documentElement.dataset.theme === theme || null, 3000, `the ${theme} theme`);

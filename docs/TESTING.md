@@ -272,7 +272,9 @@ pointer), so they are checked in the real app.
 | Where a drop may land | `treemoves.test.ts`, `explorer.vaultmove.test.ts` | Rows 46, 73, 161, 162 | Every placement and every refusal, with its reason |
 | Clicks and presses | `explorer.*.test.ts` | Row 168 "a click is not lost", "a drag begins" | None lost when the list is redrawn under the press |
 | Staying put | `pagescroll.test.ts` | Row 168 "stays scrolled" (explorer, page), "another page opens" | Nothing moves that the person did not move |
-| After a drop | `dnd.test.ts` | Row 168 "dropped in a folder", "a dragged block" | It lands where the preview or the line said, with no jump back |
+| After a drop | `dnd.test.ts` | Row 168 "dropped in a folder" | It lands where the preview or the line said, with no jump back |
+| Nothing beside a line | `editor.text.test.ts` | Row 176 | No control shows on hover or click; the words do not move |
+| At rest | `framesAfter` in `test/helpers/work.ts` | "At rest:" | No animation frame while nothing happens; no diagram drawn twice |
 | Keys, caret, selection | `src/mainview/app/` | "Audit:" (139 scenarios) | Undo after each kind of edit |
 | Files on disk | `state.files.test.ts`, `cargo test` | Row 161 "files and folders" | Nothing written over, nothing lost |
 | Looks | `themecontrast.test.ts`, `darksvg.test.ts` | "UI tour" pictures, light and dark | Text at 4.5:1 on every page colour |

@@ -34,7 +34,9 @@ scenario("At rest: a page left alone asks for no frame", async (t) => {
 scenario("At rest: a page with comments asks for no frame at any width from 900 to 940 px", async (t) => {
   const field = await freshParagraph(t);
   // Long enough to be taller beside the margin than without it.
-  await t.type("Ship the release on Friday, once the notes are written and everyone has read them twice. ".repeat(5).trim());
+  const words = "Ship the release on Friday, once the notes are written and everyone has read them twice. ".repeat(5).trim();
+  await t.type(words);
+  await t.waitFor(() => field.textContent === words || null, 8000, "all of it typed");
   await t.doubleClick(field);
   await t.key("ctrl+alt+m");
   await t.waitFor(".cmt-input", 3000);
