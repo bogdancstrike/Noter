@@ -8,9 +8,11 @@
 //! equal entry for entry, not byte for byte. Entries are compressed on
 //! every core at once (a .docx's pictures, a workbook's sheets).
 
+use crate::budget::Budget;
 use crate::js::{self, Fallible};
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 
 const DOS_TIME: u16 = 0;
@@ -65,18 +67,24 @@ fn deflate_entry(raw: &[u8]) -> Vec<u8> {
     pieces.concat()
 }
 
+/// The most room made at once for bytes not seen yet.
+const MOST_AT_ONCE: usize = 1 << 26;
+
 /// Inflates raw (`zlib_header` false) or zlib-wrapped data. `partial` keeps
 /// what came out before the input ran short (a stream cut off) instead
-/// of failing; corrupt data fails either way.
-pub fn inflate(data: &[u8], zlib_header: bool, partial: bool) -> Result<Vec<u8>, String> {
+/// of failing; corrupt data fails either way. What comes out is counted
+/// against `budget`, and is an error once that is spent.
+pub fn inflate(data: &[u8], zlib_header: bool, partial: bool, budget: &Budget) -> Result<Vec<u8>, String> {
     let mut inflater = Decompress::new(zlib_header);
-    let mut out: Vec<u8> = Vec::with_capacity(data.len().saturating_mul(3).clamp(64, 1 << 26));
+    let mut out: Vec<u8> = Vec::with_capacity(data.len().saturating_mul(3).clamp(64, MOST_AT_ONCE));
     loop {
         if out.len() == out.capacity() {
-            out.reserve(out.len().max(4096));
+            // Not left to the vector, which doubles: past the budget that is twice too much.
+            out.reserve_exact(out.len().clamp(4096, MOST_AT_ONCE));
         }
         let (in0, out0) = (inflater.total_in() as usize, out.len());
         let status = inflater.decompress_vec(&data[in0..], &mut out, FlushDecompress::None).map_err(|e| e.to_string())?;
+        budget.take(out.len() - out0)?;
         if status == Status::StreamEnd {
             return Ok(out);
         }
@@ -154,9 +162,8 @@ pub fn zip_entries(names: &[&[u8]], datas: &[&[u8]]) -> Vec<u8> {
     out
 }
 
-/// One entry of a zip being read: its name and where its bytes are.
+/// One entry of a zip being read: where its bytes are.
 struct Listed<'a> {
-    name: String,
     method: u16,
     body: &'a [u8],
 }
@@ -169,10 +176,51 @@ fn u32_at(bytes: &[u8], at: usize) -> Fallible<u32> {
     bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or_else(|| "Offset is outside the bounds of the DataView".to_string())
 }
 
-/// `unzip(bytes)`: every entry's name and bytes, in the order the script's
-/// Map keeps them (a name seen again keeps its first place, its last bytes).
-/// Stored and deflated entries; others are left out. No zip64, no encryption.
-pub fn unzip(bytes: &[u8]) -> Fallible<Vec<(String, Cow<'_, [u8]>)>> {
+/// A zip being read: the list of its entries, each inflated when it is asked for and counted
+/// against one budget, so an entry nobody reads costs nothing and all of them cannot fill the
+/// memory. Stored and deflated entries; others are left out. No zip64, no encryption.
+pub struct Archive<'a> {
+    /// By name; of two with the same name, the last.
+    entries: FxHashMap<String, Listed<'a>>,
+    budget: Budget,
+}
+
+impl<'a> Archive<'a> {
+    pub fn open(bytes: &'a [u8]) -> Fallible<Archive<'a>> {
+        Archive::within(bytes, Budget::file())
+    }
+
+    fn within(bytes: &'a [u8], budget: Budget) -> Fallible<Archive<'a>> {
+        Ok(Archive { entries: entries_of(bytes)?, budget })
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
+    /// The entry's bytes; None when there is no such entry. Read twice, it counts twice.
+    pub fn read(&self, name: &str) -> Fallible<Option<Cow<'a, [u8]>>> {
+        let Some(entry) = self.entries.get(name) else { return Ok(None) };
+        if entry.method == 0 {
+            self.budget.take(entry.body.len())?;
+            return Ok(Some(Cow::Borrowed(entry.body)));
+        }
+        inflate(entry.body, false, false, &self.budget).map(|data| Some(Cow::Owned(data)))
+    }
+
+    /// The entry's text.
+    pub fn text(&self, name: &str) -> Fallible<Option<String>> {
+        Ok(self.read(name)?.map(|data| js::decode_utf8(&data)))
+    }
+
+    /// The file's budget, for a reader that makes more out of an entry than its bytes.
+    pub fn budget(&self) -> &Budget {
+        &self.budget
+    }
+}
+
+/// The zip's directory.
+fn entries_of(bytes: &[u8]) -> Fallible<FxHashMap<String, Listed<'_>>> {
     // The end-of-central-directory record is in the last 64 KiB.
     let mut end = None;
     if bytes.len() >= 22 {
@@ -192,7 +240,7 @@ pub fn unzip(bytes: &[u8]) -> Fallible<Vec<(String, Cow<'_, [u8]>)>> {
     let end = end.ok_or_else(|| "This is not a zip file.".to_string())?;
     let count = u16_at(bytes, end + 10)?;
     let mut at = u32_at(bytes, end + 16)? as usize;
-    let mut listed: Vec<Listed> = Vec::with_capacity(count as usize);
+    let mut entries = FxHashMap::default();
     for _ in 0..count {
         if u32_at(bytes, at)? != 0x02014b50 {
             return Err("The zip's directory is damaged.".into());
@@ -209,31 +257,12 @@ pub fn unzip(bytes: &[u8]) -> Fallible<Vec<(String, Cow<'_, [u8]>)>> {
         let local_extra = u16_at(bytes, local + 28)? as usize;
         let start = local + 30 + local_name + local_extra;
         let body = slice(bytes, start, start + packed);
-        listed.push(Listed { name, method, body });
+        if method == 0 || method == 8 {
+            entries.insert(name, Listed { method, body });
+        }
         at += 46 + name_length + extra_length + comment_length;
     }
-    let inflated: Vec<Option<Fallible<Cow<[u8]>>>> = listed
-        .par_iter()
-        .map(|entry| match entry.method {
-            0 => Some(Ok(Cow::Borrowed(entry.body))),
-            8 => Some(inflate(entry.body, false, false).map(Cow::Owned)),
-            _ => None,
-        })
-        .collect();
-    let mut out: Vec<(String, Cow<[u8]>)> = Vec::with_capacity(listed.len());
-    let mut places: rustc_hash::FxHashMap<String, usize> = Default::default();
-    for (entry, data) in listed.into_iter().zip(inflated) {
-        let Some(data) = data else { continue };
-        let data = data?;
-        match places.get(&entry.name) {
-            Some(&place) => out[place].1 = data,
-            None => {
-                places.insert(entry.name.clone(), out.len());
-                out.push((entry.name, data));
-            }
-        }
-    }
-    Ok(out)
+    Ok(entries)
 }
 
 /// `bytes.subarray(from, to)`: clamped to the bytes there are.
@@ -246,6 +275,14 @@ fn slice(bytes: &[u8], from: usize, to: usize) -> &[u8] {
 mod tests {
     use super::*;
 
+    fn read(zipped: &[u8], name: &str) -> Vec<u8> {
+        Archive::open(zipped).unwrap().read(name).unwrap().unwrap().into_owned()
+    }
+
+    fn inflated(data: &[u8], partial: bool) -> Result<Vec<u8>, String> {
+        inflate(data, false, partial, &Budget::file())
+    }
+
     #[test]
     fn a_large_entry_deflated_in_pieces_is_one_stream() {
         let mut text = Vec::new();
@@ -257,12 +294,12 @@ mod tests {
             text.extend_from_slice(format!("<row r=\"{}\"><c><v>{}</v></c></row>", text.len(), seed % 1000).as_bytes());
         }
         let packed = deflate_entry(&text);
-        assert_eq!(inflate(&packed, false, false).unwrap(), text);
+        assert_eq!(inflated(&packed, false).unwrap(), text);
         // Primed with the text before each piece, it packs nearly as small as one stream.
         let whole = deflate_raw(&text);
         assert!(packed.len() < whole.len() + whole.len() / 50, "{} vs {}", packed.len(), whole.len());
         let zipped = zip_entries(&[b"big.xml"], &[&text]);
-        assert_eq!(unzip(&zipped).unwrap()[0].1.as_ref(), text.as_slice());
+        assert_eq!(read(&zipped, "big.xml"), text);
     }
 
     #[test]
@@ -270,13 +307,10 @@ mod tests {
         let text = "hello ".repeat(1000);
         let noise: Vec<u8> = (0..5000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
         let zipped = zip_entries(&[b"a.txt", "ünï/b.bin".as_bytes(), b"empty"], &[text.as_bytes(), &noise, b""]);
-        let back = unzip(&zipped).unwrap();
-        assert_eq!(back.len(), 3);
-        assert_eq!(back[0].0, "a.txt");
-        assert_eq!(&*back[0].1, text.as_bytes());
-        assert_eq!(back[1].0, "ünï/b.bin");
-        assert_eq!(&*back[1].1, &noise[..]);
-        assert_eq!(&*back[2].1, b"");
+        assert_eq!(read(&zipped, "a.txt"), text.as_bytes());
+        assert_eq!(read(&zipped, "ünï/b.bin"), noise);
+        assert_eq!(read(&zipped, "empty"), b"");
+        assert_eq!(Archive::open(&zipped).unwrap().read("none").unwrap(), None);
         // The noise is stored (method 0), the text deflated (method 8).
         assert_eq!(u16::from_le_bytes([zipped[8], zipped[9]]), 8);
     }
@@ -290,27 +324,37 @@ mod tests {
 
     #[test]
     fn not_a_zip_and_damaged_zips_fail() {
-        assert_eq!(unzip(b"").unwrap_err(), "This is not a zip file.");
-        assert_eq!(unzip(&[0u8; 100]).unwrap_err(), "This is not a zip file.");
+        assert_eq!(Archive::open(b"").err().unwrap(), "This is not a zip file.");
+        assert_eq!(Archive::open(&[0u8; 100]).err().unwrap(), "This is not a zip file.");
         let mut zipped = zip_entries(&[b"a"], &[b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]);
         let central = zipped.len() - 22 - 47;
         zipped[central] = 0;
-        assert_eq!(unzip(&zipped).unwrap_err(), "The zip's directory is damaged.");
+        assert_eq!(Archive::open(&zipped).err().unwrap(), "The zip's directory is damaged.");
     }
 
     #[test]
     fn truncated_deflate_fails_or_gives_what_there_is() {
         let packed = deflate_raw(&b"abcdefgh".repeat(5000));
-        assert!(inflate(&packed[..packed.len() / 2], false, false).is_err());
-        let part = inflate(&packed[..packed.len() / 2], false, true).unwrap();
+        assert!(inflated(&packed[..packed.len() / 2], false).is_err());
+        let part = inflated(&packed[..packed.len() / 2], true).unwrap();
         assert!(!part.is_empty() && part.len() < 40000);
-        assert!(inflate(&[0xff, 0xff, 0xff], false, false).is_err());
+        assert!(inflated(&[0xff, 0xff, 0xff], false).is_err());
     }
 
     #[test]
-    fn a_later_entry_with_the_same_name_wins_in_the_first_place() {
+    fn a_later_entry_with_the_same_name_wins() {
         let zipped = zip_entries(&[b"a", b"b", b"a"], &[b"1", b"2", b"3"]);
-        let back = unzip(&zipped).unwrap();
-        assert_eq!(back.iter().map(|(n, d)| (n.as_str(), d.to_vec())).collect::<Vec<_>>(), vec![("a", b"3".to_vec()), ("b", b"2".to_vec())]);
+        assert_eq!(read(&zipped, "a"), b"3");
+        assert_eq!(read(&zipped, "b"), b"2");
+    }
+
+    #[test]
+    fn only_what_is_read_is_inflated_and_it_is_counted() {
+        let zeros = vec![0u8; 1 << 20];
+        let zipped = zip_entries(&[b"bomb", b"note"], &[&zeros, b"words words words words words words"]);
+        let archive = Archive::within(&zipped, Budget::of(1000)).unwrap();
+        assert!(archive.read("note").unwrap().is_some());
+        assert_eq!(archive.read("bomb").unwrap_err(), crate::budget::too_big());
+        assert!(archive.read("note").is_err());
     }
 }

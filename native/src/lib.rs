@@ -15,11 +15,14 @@
 //! end of the window's unit tests (`rpc::node`, scripts/build-native.ts).
 
 // The file formats, each its own module (see the module's own comment).
+mod budget;
 mod importcommon;
 mod importdocx;
 mod importpdf;
 mod importrtf;
 mod importsheet;
+mod importtable;
+mod importxlsx;
 mod js;
 mod xml;
 mod zip;

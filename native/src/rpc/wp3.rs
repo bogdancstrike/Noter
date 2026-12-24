@@ -253,7 +253,7 @@ fn import_pdf(b: &Backend, bytes: &[u8], name: &str) -> Result<Value, String> {
     Ok(blocks_recipe(name, out))
 }
 
-fn rows_recipe(name: &str, sheet: &crate::importsheet::Sheet) -> Value {
+fn rows_recipe(name: &str, sheet: &crate::importxlsx::Sheet) -> Value {
     let mut recipe = serde_json::to_value(sheet).expect("a sheet serialises");
     let object = recipe.as_object_mut().expect("a sheet is an object");
     object.insert("kind".into(), Value::from("rows"));
@@ -292,15 +292,16 @@ pub fn import_bytes(b: &Backend, bytes: &[u8], name: &str) -> Result<Imported, S
         }
         ".xlsx" | ".xlsm" => (|| {
             // `workbookIsPlan`: a workbook that does not read is not a plan (the note reader then says why).
-            let plan = match crate::importsheet::workbook_parts(bytes, name).and_then(|parts| crate::importsheet::read_workbook(&parts)) {
+            let plan = match crate::importxlsx::read_workbook(bytes, name) {
                 Ok(sheet) => Some(sheet).filter(|sheet| crate::importsheet::looks_like_plan(&sheet.rows)),
                 Err(e) if e == crate::js::FALLBACK => return Err(declined(e, name)),
                 Err(_) => None,
             };
             if let Some(sheet) = plan {
+                notes.extend(sheet.cut());
                 return Ok((rows_recipe(&tools::stem_of(name), &sheet), true));
             }
-            let out = crate::importsheet::read_xlsx(bytes, name).map_err(|e| declined(e, name))?;
+            let out = crate::importxlsx::read_xlsx(bytes, name).map_err(|e| declined(e, name))?;
             notes.extend(out.notes.iter().cloned());
             Ok((blocks_recipe(name, out), false))
         })(),
@@ -364,7 +365,10 @@ pub fn read_project(b: &Backend, path: &str) -> Result<(Value, bool), String> {
     }
     if ext == ".xlsx" || ext == ".xlsm" {
         let bytes = jsfs::read(path)?;
-        let sheet = crate::importsheet::workbook_parts(&bytes, &name).and_then(|parts| crate::importsheet::read_workbook(&parts)).map_err(|e| declined(e, &name))?;
+        let sheet = crate::importxlsx::read_workbook(&bytes, &name).map_err(|e| declined(e, &name))?;
+        if let Some(cut) = sheet.cut() {
+            return Err(format!("{name} is too big to open as a plan. {cut}.").replace("were kept", "fit"));
+        }
         if sheet.rows.len() < 2 {
             return Err(format!("The sheet {} in {name} has no tasks under its header.", sheet.name));
         }

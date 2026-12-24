@@ -7,10 +7,15 @@
 //! Names, attribute values and text borrow from the source wherever no
 //! entity had to be decoded, so a 30 MB sheet is not copied piece by piece.
 
+use crate::budget::too_big;
 use crate::js::{self, Fallible};
+use crate::limits::{XML_DEPTH, XML_PARTS};
 use std::borrow::Cow;
 
 const NONE: u32 = u32::MAX;
+
+/// The error of a document nested past `XML_DEPTH`: its readers go down it by calling themselves.
+pub const TOO_DEEP: &str = "Its parts are too deeply nested.";
 
 /// One element, in the document's flat list (children by index, no allocation per element).
 #[derive(Debug)]
@@ -379,7 +384,13 @@ pub fn parse(source: &str) -> Fallible<Doc<'_>> {
                 last => doc.nodes[last as usize].next = id,
             }
             doc.nodes[parent].last_child = id;
+            if doc.nodes.len() + doc.attrs.len() > XML_PARTS {
+                return Err(too_big());
+            }
             if !self_closing {
+                if stack.len() > XML_DEPTH {
+                    return Err(TOO_DEEP.into());
+                }
                 stack.push(id);
             }
             i = j + 1;
@@ -413,6 +424,14 @@ mod tests {
         assert_eq!(root.children().count(), 2);
         assert_eq!(root.child("p").unwrap().text(), "Hi & AB&bogus;");
         assert_eq!(root.text(), "<raw>");
+    }
+
+    #[test]
+    fn nesting_ends_at_its_limit() {
+        let nested = |depth: usize| format!("{}x{}", "<a>".repeat(depth), "</a>".repeat(depth));
+        assert!(parse(&nested(XML_DEPTH)).is_ok());
+        assert_eq!(parse(&nested(XML_DEPTH + 1)).unwrap_err(), TOO_DEEP);
+        assert_eq!(parse(&"<a>".repeat(1_000_000)).unwrap_err(), TOO_DEEP);
     }
 
     #[test]

@@ -10,6 +10,8 @@
 
 use crate::importcommon::{Block, Out};
 use crate::js::{self, Fallible};
+use crate::budget::Budget;
+use crate::limits::PDF_DEPTH;
 use crate::zip::inflate;
 use rayon::prelude::*;
 use regex::bytes::Regex;
@@ -95,17 +97,18 @@ impl<'a> PdfObject<'a> {
     }
 
     /// The decoded stream (`object.stream`): None when the object has none.
-    fn stream(&self) -> Option<&[u8]> {
+    fn stream(&self, budget: &Budget) -> Option<&[u8]> {
         let raw = self.raw?;
-        Some(self.decoded.get_or_init(|| decode_stream(&self.head, raw)))
+        Some(self.decoded.get_or_init(|| decode_stream(&self.head, raw, budget)))
     }
 }
 
-#[derive(Default)]
 struct Objects<'a> {
     /// In the order the script's Map keeps them.
     list: Vec<(f64, PdfObject<'a>)>,
     at: HashMap<u64, usize>,
+    /// What its streams may still unpack to.
+    budget: Budget,
 }
 
 impl<'a> Objects<'a> {
@@ -128,7 +131,8 @@ impl<'a> Objects<'a> {
     }
 }
 
-fn decode_stream(head: &[u8], raw: &[u8]) -> Vec<u8> {
+/// Its bytes; none for what is not text, or when the file unpacks to too much (its budget says so then).
+fn decode_stream(head: &[u8], raw: &[u8], budget: &Budget) -> Vec<u8> {
     if !contains(head, b"/Filter") {
         return raw.to_vec();
     }
@@ -136,7 +140,7 @@ fn decode_stream(head: &[u8], raw: &[u8]) -> Vec<u8> {
     if !contains(head, b"/FlateDecode") || re_bad_filter().is_match(head) {
         return Vec::new();
     }
-    inflate(raw, true, false).or_else(|_| inflate(raw, true, true)).unwrap_or_default()
+    inflate(raw, true, false, budget).or_else(|_| inflate(raw, true, true, budget)).unwrap_or_default()
 }
 
 /// `/\/Length\s+(\d+)(?!\s+\d+\s+R)/` (which, backtracking, can take a
@@ -218,7 +222,7 @@ fn js_slice_bounds(len: usize, from: f64, to: Option<f64>) -> (usize, usize) {
 }
 
 fn read_objects(bytes: &[u8]) -> Objects<'_> {
-    let mut objects = Objects::default();
+    let mut objects = Objects { list: Vec::new(), at: HashMap::default(), budget: Budget::file() };
     let mut from = 0;
     while let Some(m) = re_obj().captures_at(bytes, from) {
         let whole = m.get(0).unwrap();
@@ -259,7 +263,7 @@ fn read_objects(bytes: &[u8]) -> Objects<'_> {
         if object.raw.is_none() || !re_type_objstm().is_match(&object.head) {
             continue;
         }
-        let content = object.stream().unwrap();
+        let content = object.stream(&objects.budget).unwrap();
         let first = re_first().captures(&object.head).map_or(0.0, |c| digits_value(&c[1]));
         let (a, b) = js_slice_bounds(content.len(), 0.0, Some(first));
         // .trim().split(/\s+/).map(Number): "" is one token, and Number("") is 0.
@@ -274,6 +278,9 @@ fn read_objects(bytes: &[u8]) -> Objects<'_> {
             let from = first + numbers[k + 1];
             let to = if k + 3 < numbers.len() { Some(first + numbers[k + 3]) } else { None };
             let (a, b) = js_slice_bounds(content.len(), from, to);
+            if objects.budget.take(b - a).is_err() {
+                break; // each may be the whole stream again
+            }
             packed.push((numbers[k], content[a..b].to_vec()));
             k += 2;
         }
@@ -393,8 +400,8 @@ fn pages_of(objects: &Objects) -> Fallible<Vec<f64>> {
         stack.push((root, 0));
     }
     while let Some((id, depth)) = stack.pop() {
-        if depth > 2000 {
-            return js::fallback(); // the script's recursion would run out of stack first
+        if depth > PDF_DEPTH {
+            continue;
         }
         if !seen.insert(key(id)) {
             continue;
@@ -531,7 +538,7 @@ fn fonts_of(objects: &Objects, page: &[u8]) -> Fallible<HashMap<Vec<u8>, Font>> 
     for m in re_font().captures_iter(font_dict) {
         let head = objects.head(Some(digits_value(&m[2])));
         let to_unicode = first_ref(entry(head, "ToUnicode"));
-        let stream = to_unicode.and_then(|id| objects.get(id)).and_then(|o| o.stream());
+        let stream = to_unicode.and_then(|id| objects.get(id)).and_then(|o| o.stream(&objects.budget));
         let identity = re_identity().is_match(entry(head, "Encoding")) || contains(head, b"/Type0");
         let font = match stream {
             Some(stream) if !stream.is_empty() => {
@@ -703,6 +710,8 @@ fn tokenize(text: &[u8]) -> Vec<Token<'_>> {
             let value: Vec<u16> = hex.chunks(2).map(hex_pair).collect();
             stack.last_mut().unwrap().push(Token::Str(value));
             i = end.map_or(n, |e| e + 1);
+        } else if ch == b'[' && stack.len() > PDF_DEPTH {
+            i += balanced_len(&text[i..], b"[", b"]"); // no text is shown from so deep
         } else if ch == b'[' {
             stack.push(Vec::new());
             i += 1;
@@ -887,10 +896,12 @@ fn extract_pdf_text(bytes: &[u8]) -> Fallible<Vec<Vec<u16>>> {
             let mut text: Vec<u16> = Vec::new();
             let mut first = true;
             for content in refs(entry(page, "Contents")) {
-                let Some(stream) = objects.get(content).and_then(|o| o.stream()) else { continue };
+                let Some(stream) = objects.get(content).and_then(|o| o.stream(&objects.budget)) else { continue };
                 if stream.is_empty() {
                     continue;
                 }
+                // Pages may all show the same stream.
+                objects.budget.take(stream.len())?;
                 if !first {
                     text.push(10);
                 }
@@ -899,7 +910,8 @@ fn extract_pdf_text(bytes: &[u8]) -> Fallible<Vec<Vec<u16>>> {
             }
             Ok(text)
         })
-        .collect()
+        .collect::<Fallible<_>>()
+        .and_then(|pages| objects.budget.take(0).map(|()| pages))
 }
 
 /* ------------------------------------------------------------------ *
@@ -1290,6 +1302,35 @@ mod tests {
         String::from_utf16(units).unwrap()
     }
 
+    /// A PDF of one page, `streams` its contents (deflated).
+    fn pdf(contents: &[&[u8]], refs: &str) -> Vec<u8> {
+        let mut out = format!("%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n2 0 obj <</Type /Pages /Kids [3 0 R]>> endobj\n3 0 obj <</Type /Page /Contents [{refs}]>> endobj\n").into_bytes();
+        for (i, content) in contents.iter().enumerate() {
+            let mut packer = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+            std::io::Write::write_all(&mut packer, content).unwrap();
+            let packed = packer.finish().unwrap();
+            out.extend(format!("{} 0 obj <</Filter /FlateDecode /Length {}>> stream\n", i + 4, packed.len()).as_bytes());
+            out.extend(packed);
+            out.extend(b"\nendstream endobj\n");
+        }
+        out
+    }
+
+    #[test]
+    fn arrays_nested_past_the_limit_are_skipped() {
+        let deep = format!("BT 1 0 0 1 0 700 Tm (before) Tj [{}(lost){}] TJ 0 -40 Td (after) Tj ET", "[".repeat(200_000), "]".repeat(200_000));
+        let read = std::thread::Builder::new().stack_size(256 << 10).spawn(move || extract_pdf_text(&pdf(&[deep.as_bytes()], "4 0 R")).unwrap()).unwrap().join().unwrap();
+        assert_eq!(String::from_utf16(&read[0]).unwrap(), "before\nafter");
+    }
+
+    #[test]
+    fn a_pdf_that_unpacks_to_too_much_says_so() {
+        let zeros = vec![b' '; 4 << 20];
+        let once = extract_pdf_text(&pdf(&[&zeros, b"BT (words) Tj ET"], "4 0 R 5 0 R")).unwrap();
+        assert_eq!(String::from_utf16_lossy(&once[0]).trim(), "words");
+        assert_eq!(extract_pdf_text(&pdf(&[&zeros], &"4 0 R ".repeat(100))).unwrap_err(), crate::budget::too_big());
+    }
+
     #[test]
     fn lengths_and_references_as_the_script_reads_them() {
         assert_eq!(stream_length(b"<< /Length 12 >>"), Some(12.0));
@@ -1451,7 +1492,7 @@ mod timing {
             fonts_time += t1.elapsed();
             let t2 = std::time::Instant::now();
             for content in refs(entry(page, "Contents")) {
-                if let Some(stream) = objects.get(content).and_then(|o| o.stream()) {
+                if let Some(stream) = objects.get(content).and_then(|o| o.stream(&objects.budget)) {
                     content_text(stream, &fonts);
                 }
             }

@@ -9,6 +9,7 @@
 //! surrogate pairs come together the same way.
 
 use crate::importcommon::{heading_html, picture_block, plural, Block, InlineBuilder, Out, RunStyle};
+use crate::importtable::{Cells, Table};
 use crate::js::{self, Fallible};
 use encoding_rs::Encoding;
 use rustc_hash::FxHashMap as HashMap;
@@ -232,7 +233,10 @@ struct Reader {
     pending_pictures: Vec<Block>,
     style_headings: HashMap<u64, f64>,
     style_entry: Option<(f64, Vec<u16>, f64)>,
-    rows: Vec<Vec<String>>,
+    table: Table,
+    /// What the file's tables may still hold, and what is told of those that were cut.
+    room: Cells,
+    notes: Vec<String>,
     cells: Vec<String>,
     cell_lines: Vec<String>,
     /// The index in `out` of the list being added to.
@@ -284,16 +288,9 @@ impl Reader {
         if !self.cells.is_empty() || !self.cell_lines.is_empty() {
             self.end_row()?;
         }
-        if !self.rows.is_empty() {
-            let width = self.rows.iter().map(Vec::len).max().unwrap_or(0);
-            let rows = std::mem::take(&mut self.rows)
-                .into_iter()
-                .map(|mut row| {
-                    row.resize(width, String::new());
-                    row
-                })
-                .collect();
-            self.out.push(Block::Table { rows });
+        if !self.table.is_empty() {
+            let table = std::mem::take(&mut self.table);
+            self.out.extend(self.room.fit(table, "A table", &mut self.notes));
         }
         Ok(())
     }
@@ -356,7 +353,9 @@ impl Reader {
             self.end_cell()?;
         }
         if !self.cells.is_empty() {
-            self.rows.push(std::mem::take(&mut self.cells));
+            let cells = std::mem::take(&mut self.cells);
+            let width = cells.len();
+            self.table.push(cells, width);
         }
         Ok(())
     }
@@ -537,7 +536,9 @@ pub fn read_rtf(source: &[u8], name: &str) -> Fallible<Out> {
         pending_pictures: Vec::new(),
         style_headings: HashMap::default(),
         style_entry: None,
-        rows: Vec::new(),
+        table: Table::default(),
+        room: Cells::default(),
+        notes: Vec::new(),
         cells: Vec::new(),
         cell_lines: Vec::new(),
         open_list: None,
@@ -684,7 +685,7 @@ pub fn read_rtf(source: &[u8], name: &str) -> Fallible<Out> {
         r.end_para()?;
     }
     r.flush_table()?;
-    let mut out = Out { blocks: r.out, notes: Vec::new(), threads: Vec::new() };
+    let mut out = Out { blocks: r.out, notes: r.notes, threads: Vec::new() };
     if r.skipped_pictures > 0 {
         out.notes.push(format!("{} in a format Noter cannot show left out", plural(r.skipped_pictures, "picture")));
     }
@@ -731,6 +732,17 @@ mod tests {
                 p("after"),
             ]
         );
+    }
+
+    /// Rows and cells each go up to 20,000: written out they are gigabytes.
+    #[test]
+    fn a_wide_table_is_kept_to_the_limits_and_told() {
+        let src = format!(r"{{\rtf1\trowd\intbl {}\row{}\pard after\par}}", r"a\cell ".repeat(20_000), r"\intbl b\cell\row".repeat(20_000));
+        let out = read_rtf(src.as_bytes(), "t").unwrap();
+        let Block::Table { rows } = &out.blocks[0] else { panic!() };
+        assert_eq!((rows.len(), rows[0].len(), rows[1].len()), (2000, 100, 100));
+        assert_eq!(out.blocks[1], p("after"));
+        assert_eq!(out.notes, vec!["A table has 20,001 rows; the first 2,000 were kept", "A table has 20,000 columns; the first 100 were kept"]);
     }
 
     #[test]
