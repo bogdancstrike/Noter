@@ -98,7 +98,7 @@ Other things worth knowing:
 | \`.csv\`, \`.tsv\` | A table; the delimiter (comma, semicolon, tab or pipe), quotes and a UTF-8 BOM are worked out, and the first row is the header when it looks like one |
 | Excel \`.xlsx\`, \`.xlsm\` | A table per sheet, with the sheet's name above it when there are several |
 
-A CSV or workbook whose columns are a task list (a name column plus Duration, Predecessors, Resource names, % complete, WBS or Outline level, or both Start and Finish) still opens as a **project plan**, as **Project › Open a Microsoft Project file** does. Tables longer than 2,000 rows are cut there, and the message says so.
+A CSV or workbook whose columns are a task list (a name column plus Duration, Predecessors, Resource names, % complete, WBS or Outline level, or both Start and Finish) still opens as a **project plan**, as **Project › Open a Microsoft Project file** does. A table is cut after 2,000 rows or 100 columns, and all the tables of one file, or the rows of a plan in a workbook, after 200,000 cells; the message says so. A file that unpacks to more than 256 MB is not opened.
 
 Nothing extra is needed except for old \`.doc\` files, which need **LibreOffice** or **catdoc**. For PDFs, \`pdftotext\` (from poppler-utils) is used when it is installed and Noter's own reader otherwise. A scanned PDF has no text to read. If a file cannot be read, the message names it and says why.`,
     },

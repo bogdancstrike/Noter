@@ -373,7 +373,7 @@ How it is split:
 
 * **Opening: the readers in Rust, the note made by the view.** The Rust
   readers that Bun already called through Node-API (`importdocx`,
-  `importrtf`, `importpdf`, `importsheet`, `markdown::import`, `walk`)
+  `importrtf`, `importpdf`, `importsheet`, `importxlsx`, `markdown::import`, `walk`)
   read the file; the answer carries a *recipe* (`build`: blocks + pictures,
   text, task rows, a CSV plan, MS Project XML, an HTML page, or a vault
   bundle) and `AFTER` makes the note with the same factories the Bun side
@@ -404,8 +404,9 @@ How it is split:
   200, one render at a time), downloads it with `curl` on first use
   (checked against the pinned SHA-256, a hand-written SHA-256 in Rust),
   and `AFTER.renderPlantUml` sanitizes the SVG as the Bun side does.
-* **Programs**: the same command lines, timeouts (90 s LibreOffice, 30 s
-  catdoc, 60 s pdftotext, 20 s PlantUML) and messages; Bun's spawn errors
+* **Programs**: the same command lines and messages. Each has a time limit
+  (`native/src/limits.rs`; the PDF export's is 120 s) after which it and what
+  it started are stopped (`rpc/child.rs`). Bun's spawn errors
   are reproduced (`Executable not found in $PATH: "x"`, `ENOENT: …
   posix_spawn '…'`, code 143 for a stopped program). Tools are found
   relative to the working folder as on the Bun side (`tools/pdf`,
