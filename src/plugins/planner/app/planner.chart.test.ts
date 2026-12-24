@@ -3,7 +3,7 @@ import { state as ui } from "../bridge";
 import { $, $$ } from "../../../../test/app";
 import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
-import { paint, state } from "../../../mainview/state";
+import { edit, paint, state } from "../../../mainview/state";
 import { linkDialog } from "../planner";
 
 beforeEach(async () => {
@@ -217,8 +217,7 @@ describe("the chart's right-click, double-click and hover", () => {
   test("hovering a bar or a link shows what it is; leaving hides it", () => {
     const tipText = () => $(".pl-tip").textContent ?? "";
     task("Review").mode = "manual";
-    task("Review").deadline = project().start;
-    paint("modes");
+    edit(() => void (task("Review").deadline = project().start), "modes");
     part("Review", "bar").dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 10, clientY: 10 }));
     expect(tipText()).toContain("Review");
     expect(tipText()).toContain("manual");

@@ -1,14 +1,16 @@
 import { findBlock } from "../../shared/document";
 import {
   dayAt,
+  markPicked,
   phaseColour,
   phaseOf,
+  planChart,
   relatedTasks,
-  renderGantt,
   rowAt,
   visibleTasks,
   type GanttGeometry,
 } from "./gantt";
+import { planSchedule } from "./plancache";
 import { iconSvg } from "../../shared/icons";
 import { dayRules } from "./datecal";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, shiftMonth } from "./planviews";
@@ -30,7 +32,6 @@ import {
   isoDate,
   outline,
   projectStats,
-  schedule,
   todayIso,
   workAt,
   occurrences,
@@ -756,21 +757,13 @@ function statusDay(project: Project): number {
 let geometry: GanttGeometry | null = null;
 
 function ganttView(project: Project): HTMLElement {
-  const result = schedule(project, false);
-  const info = result.info;
+  const { info } = planSchedule(project);
   const rows = visibleTasks(project, { filter: state.plan.filter });
   const selected = state.plan.selection[0] ?? null;
-  const related = selected ? relatedTasks(project, selected) : undefined;
-  const options = {
-    interactive: true,
-    chartOnly: true,
-    rowHeight: ROW,
-    selected,
-    related,
-    filter: state.plan.filter,
-  };
-  const head = renderGantt(project, { ...options, part: "header" });
-  const chart = renderGantt(project, { ...options, part: "body" });
+  const related = selected ? relatedTasks(project, selected) : new Set<string>();
+  const options = { interactive: true, chartOnly: true, rowHeight: ROW, filter: state.plan.filter };
+  const head = planChart(project, { ...options, part: "header" });
+  const chart = planChart(project, { ...options, part: "body" });
   geometry = chart.geometry;
 
   // The chart draws what the sheet already says, as bars: a screen
@@ -778,7 +771,7 @@ function ganttView(project: Project): HTMLElement {
   const chead = h("div.pl-chead", { html: head.svg, "aria-hidden": "true" });
   const cbody = h("div.pl-cbody", { "aria-hidden": "true" }, h("div.pl-chart", { html: chart.svg }));
   const ghead = h("div.pl-ghead", { role: "rowgroup" }, sheetHead());
-  const gbody = h("div.pl-gbody", { role: "rowgroup" }, sheetBody(project, rows, info));
+  const gbody = h("div.pl-gbody", { role: "rowgroup" }, sheetBody(project, rows, info, related));
   const splitter = h("div.pl-split", { title: "Drag to widen the task sheet", "aria-hidden": "true" });
 
   cbody.addEventListener("scroll", () => syncScroll(cbody));
@@ -797,6 +790,7 @@ function ganttView(project: Project): HTMLElement {
     emptyMenu(event.clientX, event.clientY);
   });
   wireChart(cbody, project, chart.geometry);
+  markPicked(cbody, chart.geometry, selected, related);
   highlightLink(cbody);
 
   // The four panes are one tree grid to the keyboard: it takes the
@@ -1265,16 +1259,14 @@ function nameCell(cell: HTMLElement, project: Project, task: ProjectTask, entry:
   if (task.milestone && !entry.summary) cell.appendChild(h("span.pl-badge", { text: "◆", role: "img", "aria-label": "milestone", title: "Milestone" }));
 }
 
-function sheetBody(project: Project, rows: number[], info: TaskInfo[]): HTMLElement {
+function sheetBody(project: Project, rows: number[], info: TaskInfo[], relatives: Set<string>): HTMLElement {
   const holder = h("div.pl-sheet", { role: "none", style: { width: `${sheetWidth()}px` } });
   const overbooked = overallocatedTasks(project);
-  const first = state.plan.selection[0];
-  const relatives = first ? relatedTasks(project, first) : null;
   rows.forEach((i, at) => {
     const task = project.tasks[i]!;
     const entry = info[i]!;
     const picked = state.plan.selection.includes(task.id);
-    const related = !!relatives?.has(task.id);
+    const related = relatives.has(task.id);
     const row = h("div.pl-row", {
       id: `pl-row-${task.id}`,
       role: "row",
@@ -1529,8 +1521,8 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
       split(taskId, at, project.view.scale === "day" ? 0.5 : 1);
       return;
     }
-    const pieces = [...svg.querySelectorAll<SVGElement>(`[data-task="${taskId}"]`)];
-    const barRects = [...svg.querySelectorAll<SVGRectElement>(`.ng-bar[data-task="${taskId}"]`)];
+    const pieces = [...svg.querySelectorAll<SVGElement>(`[data-task="${CSS.escape(taskId)}"]`)];
+    const barRects = [...svg.querySelectorAll<SVGRectElement>(`.ng-bar[data-task="${CSS.escape(taskId)}"]`)];
     // Stretching works on the last piece of a split task, which is where its end is.
     const barRect = barRects[barRects.length - 1] ?? null;
     const firstRect = barRects[0] ?? null;
@@ -1647,7 +1639,7 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
     const target = event.target as Element;
     const taskId = target.getAttribute("data-task");
     // A resize cursor over a bar's left end, which drags the start.
-    const first = taskId && target.getAttribute("data-part") === "bar" ? svg.querySelector<SVGRectElement>(`.ng-bar[data-task="${taskId}"]`) : null;
+    const first = taskId && target.getAttribute("data-part") === "bar" ? svg.querySelector<SVGRectElement>(`.ng-bar[data-task="${CSS.escape(taskId)}"]`) : null;
     chart.classList.toggle("pl-chart--begin", !!first && atLeftEnd(first, local(event).x));
     const linkKey = target.closest("[data-link]")?.getAttribute("data-link");
     if (linkKey) {
@@ -1667,7 +1659,7 @@ function wireChart(cbody: HTMLElement, project: Project, geo: GanttGeometry): vo
     const index = project.tasks.findIndex((entry) => entry.id === taskId);
     const task = project.tasks[index];
     if (!task) return;
-    const { info } = schedule(project, false);
+    const { info } = planSchedule(project);
     const entry = info[index]!;
     const resources = formatResources(project, task);
     tip(
@@ -1779,7 +1771,7 @@ function hideTip(): void {
  */
 function timelineStrip(project: Project, info: TaskInfo[]): HTMLElement {
   const strip = h("div.pl-timeline", { title: "The whole plan: click to scroll the chart there" });
-  const span = schedule(project, false);
+  const span = planSchedule(project);
   const total = Math.max(1, span.finish - span.start + 1);
   const pct = (day: number) => ((day - span.start) / total) * 100;
   const phases = phaseOf(project);
@@ -1880,7 +1872,7 @@ export function revealTask(id: string): void {
   const cbody = body.querySelector<HTMLElement>(".pl-cbody");
   const row = geometry?.rows.indexOf(id) ?? -1;
   if (cbody && row >= 0 && geometry) {
-    const { info } = schedule(project, false);
+    const { info } = planSchedule(project);
     cbody.scrollTo({
       top: Math.max(0, row * ROW - cbody.clientHeight / 3),
       left: Math.max(0, (info[at]!.start - geometry.d0) * geometry.ppd - 60),
@@ -2501,7 +2493,8 @@ function resourcesView(project: Project): HTMLElement {
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function projectView(project: Project): HTMLElement {
-  const stats = projectStats(project);
+  const stats = projectStats(project, planSchedule(project));
+  const overloaded = resourceUsage(project, "week").rows.filter((row) => row.overDays.size).length;
   const baselineFinish = project.tasks.reduce<string | null>((latest, task) => (task.baseline && (!latest || task.baseline.finish > latest) ? task.baseline.finish : latest), null);
   const cal = workCalendar(project.calendar);
   const variance = baselineFinish
@@ -2655,7 +2648,7 @@ function projectView(project: Project): HTMLElement {
         stat("Tasks", `${stats.tasks} (${stats.milestones} milestone${stats.milestones === 1 ? "" : "s"})`),
         stat("Critical tasks", String(stats.critical)),
         stat("Missed deadlines", String(stats.late), stats.late > 0),
-        stat("Over-allocated resources", String(resourceUsage(project, "week").rows.filter((row) => row.overDays.size).length), resourceUsage(project, "week").rows.some((row) => row.overDays.size)),
+        stat("Over-allocated resources", String(overloaded), overloaded > 0),
         stat("Complete", `${stats.percent}%`),
         stat("Resources", String(project.resources.length)),
       ),
@@ -3095,7 +3088,8 @@ function usageView(project: Project): HTMLElement {
       );
     }
   }
-  const unassigned = project.tasks.filter((task, i) => !outline(project.tasks).summary[i] && !task.assignments.length && !task.milestone).length;
+  const { summary } = outline(project.tasks);
+  const unassigned = project.tasks.filter((task, i) => !summary[i] && !task.assignments.length && !task.milestone).length;
   return h(
     "div.pl.pl--sheet",
     {},

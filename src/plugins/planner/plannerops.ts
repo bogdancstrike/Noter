@@ -1,8 +1,10 @@
 import {
   addLink,
   assignUids,
+  calendarOf,
   chainTasks,
   clearBaseline,
+  hasCycle,
   indentTasks,
   insertTask,
   isAncestor,
@@ -13,6 +15,7 @@ import {
   moveTasksTo,
   insertTaskAbove,
   outdentTasks,
+  offsetToMinutes,
   outline,
   parseDateTime,
   parseDuration,
@@ -58,7 +61,9 @@ export function change(mutate: (project: Project) => string | void | null): bool
   if (!project) return false;
   // Try it on a copy first, so a refused change leaves no undo step behind.
   const trial = JSON.parse(JSON.stringify(project)) as Project;
-  const problem = mutate(trial);
+  // No change makes a loop of links, whichever way it is made (a link pointed elsewhere, a task indented or dragged into a summary).
+  // A plan that came with one can still be worked on.
+  const problem = mutate(trial) ?? (hasCycle(trial) && !hasCycle(project) ? "That would make a loop: the tasks would wait for each other." : undefined);
   if (typeof problem === "string") {
     toast(problem, "error");
     return false;
@@ -720,13 +725,15 @@ export function dragBegin(taskId: string, iso: string): void {
     const task = project.tasks.find((entry) => entry.id === taskId);
     if (!task) return "That task is gone.";
     if (iso > task.finish) return "A task cannot start after it finishes.";
-    const finish = task.finish;
+    const { finish } = task;
+    // The finish is kept to the minute.
+    const finishMinutes = offsetToMinutes(task.finishOffset, calendarOf(project, task).hoursPerDay, true);
     moveTaskStart(project, taskId, iso);
     if (task.mode !== "manual" && task.constraint.date) {
       task.start = task.constraint.date;
       task.startOffset = 0;
     }
-    setFinish(project, taskId, finish);
+    setFinish(project, taskId, finish, finishMinutes);
     return undefined;
   });
 }

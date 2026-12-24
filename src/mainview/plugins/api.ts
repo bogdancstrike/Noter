@@ -208,6 +208,8 @@ export interface DocumentAPI {
   noteId(): string;
   /** Whether the note in front has unsaved changes. */
   dirty(): boolean;
+  /** A number every change to the note in front moves on (undo and redo too): to keep what was worked out from it. */
+  revision(): number;
   undo(): void;
   redo(): void;
   canUndo(): boolean;

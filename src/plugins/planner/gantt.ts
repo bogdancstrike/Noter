@@ -9,12 +9,12 @@ import {
   isIsoDate,
   isoDate,
   outline,
-  schedule,
   todayIso,
   weekday,
   workCalendar,
   type TaskInfo,
 } from "./project";
+import { perRevision, planSchedule } from "./plancache";
 import { escapeHtml } from "../../shared/richtext";
 import {
   GANTT_COLUMN_LABEL,
@@ -76,9 +76,6 @@ export interface GanttOptions {
   critical?: boolean;
   links?: boolean;
   baseline?: boolean;
-  selected?: string | null;
-  /** Rows to tint as belonging to the selection: its links. */
-  related?: Set<string>;
   /** Only tasks whose name or WBS holds this, with their summaries. */
   filter?: string;
   /** Hide the children of collapsed summaries. On by default. */
@@ -216,6 +213,36 @@ let charts = 0;
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+/** The chart as the planner shows it: the same one while neither the plan nor what is shown of it changes. */
+export function planChart(project: Project, options: GanttOptions & { part: "header" | "body" }): GanttRender {
+  const stamp = JSON.stringify([options, project.view, todayIso()]);
+  return perRevision(project, `chart ${options.part}`, () => renderGantt(project, options), stamp);
+}
+
+/**
+ * Shows what is picked on a drawn chart: its row tinted, the rows it is
+ * linked to fainter, and its links in the accent. Drawn over the chart
+ * rather than into it, so a pick does not draw the plan again.
+ */
+export function markPicked(svg: Element, geometry: GanttGeometry, selected: string | null, related: ReadonlySet<string>): void {
+  const picks = svg.querySelector(".ng-picks");
+  if (!picks || !selected) return;
+  picks.innerHTML = geometry.rows
+    .map((id, at) => {
+      const fill = id === selected ? SELECT : related.has(id) ? RELATED : "";
+      return fill && `<rect x="0" y="${geometry.headerHeight + at * geometry.rowHeight}" width="${geometry.width}" height="${geometry.rowHeight}" fill="${fill}"/>`;
+    })
+    .join("");
+  for (const other of related) {
+    for (const key of [`${other}>${selected}`, `${selected}>${other}`]) {
+      const line = svg.querySelector(`[data-link="${CSS.escape(key)}"]`)?.previousElementSibling;
+      line?.setAttribute("stroke", TODAY);
+      line?.setAttribute("stroke-width", "1.8");
+      line?.setAttribute("marker-end", line.getAttribute("marker-end")!.replace(/-(ah|crit)\)$/, "-hot)"));
+    }
+  }
+}
+
 export function renderGantt(project: Project, options: GanttOptions = {}): GanttRender {
   const showCritical = options.critical ?? project.view.critical;
   const showLinks = options.links ?? project.view.links;
@@ -231,7 +258,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
     column === "name" ? options.nameWidth ?? COLUMN_WIDTH.name : COLUMN_WIDTH[column];
   const tableW = columns.reduce((total, column) => total + widthOf(column), 0);
 
-  const result = schedule(project, false);
+  const result = planSchedule(project);
   const info = result.info;
   const out = outline(project.tasks);
   const phases = phaseOf(project);
@@ -263,12 +290,11 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
 
   /* -------------------------- background -------------------------- */
   parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
-  rows.forEach((i, at) => {
-    const id = project.tasks[i]!.id;
-    const fill =
-      options.selected === id ? SELECT : options.related?.has(id) ? RELATED : at % 2 ? BAND : "#ffffff";
-    if (fill !== "#ffffff") parts.push(`<rect x="0" y="${yOf(at)}" width="${width}" height="${rowH}" fill="${fill}"/>`);
+  rows.forEach((_, at) => {
+    if (at % 2) parts.push(`<rect x="0" y="${yOf(at)}" width="${width}" height="${rowH}" fill="${BAND}"/>`);
   });
+  // The picked rows go here, over the stripes and under the rest (`markPicked`).
+  if (interactive) parts.push(`<g class="ng-picks"></g>`);
 
   // Days off, as shaded columns. Too thin to see by the month.
   if (scale !== "month") {
@@ -347,7 +373,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
     // Exact moments: a task of a few hours is that share of its day.
     const xs = x0 + (entry.startAt - d0) * ppd;
     const xf = Math.max(xs, x0 + (entry.endAt - d0) * ppd);
-    const hook = interactive ? ` data-task="${task.id}"` : "";
+    const hook = interactive ? ` data-task="${escapeHtml(task.id)}"` : "";
     const milestone = !entry.summary && (task.milestone || task.duration === 0);
     anchors.set(i, { start: xs, finish: xf, y: mid, milestone });
 
@@ -375,7 +401,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
         bars.push(`<rect x="${rs.toFixed(1)}" y="${(y + h + 3).toFixed(1)}" width="${Math.max(2, rf - rs).toFixed(1)}" height="2" fill="${DIM}" opacity="0.7"/>`);
       }
       if (interactive) {
-        bars.push(`<rect class="ng-hit" x="${xs.toFixed(1)}" y="${yOf(at)}" width="${w.toFixed(1)}" height="${rowH}" fill="transparent" data-task="${task.id}" data-part="summary"/>`);
+        bars.push(`<rect class="ng-hit" x="${xs.toFixed(1)}" y="${yOf(at)}" width="${w.toFixed(1)}" height="${rowH}" fill="transparent" data-task="${escapeHtml(task.id)}" data-part="summary"/>`);
       }
     } else if (milestone) {
       const cx = xs;
@@ -385,7 +411,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
         `<path class="ng-milestone"${hook} d="M${cx.toFixed(1)} ${(mid - r).toFixed(1)}l${r} ${r}l${-r} ${r}l${-r} ${-r}z" fill="${fill}"/>`,
       );
       if (interactive) {
-        bars.push(`<rect class="ng-hit" x="${(cx - r - 2).toFixed(1)}" y="${yOf(at)}" width="${(2 * r + 4).toFixed(1)}" height="${rowH}" fill="transparent" data-task="${task.id}" data-part="bar"/>`);
+        bars.push(`<rect class="ng-hit" x="${(cx - r - 2).toFixed(1)}" y="${yOf(at)}" width="${(2 * r + 4).toFixed(1)}" height="${rowH}" fill="transparent" data-task="${escapeHtml(task.id)}" data-part="bar"/>`);
       }
     } else {
       const w = Math.max(3, xf - xs);
@@ -418,19 +444,19 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
           bars.push(`<rect x="${piece.x.toFixed(1)}" y="${y.toFixed(1)}" width="${(split ? piece.w : w).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="none" stroke="${darker(CRIT)}" stroke-width="1"/>`);
         }
         if (interactive) {
-          bars.push(`<rect class="ng-hit" x="${piece.x.toFixed(1)}" y="${y.toFixed(1)}" width="${(split ? piece.w : w).toFixed(1)}" height="${barH.toFixed(1)}" fill="transparent" data-task="${task.id}" data-part="bar"/>`);
+          bars.push(`<rect class="ng-hit" x="${piece.x.toFixed(1)}" y="${y.toFixed(1)}" width="${(split ? piece.w : w).toFixed(1)}" height="${barH.toFixed(1)}" fill="transparent" data-task="${escapeHtml(task.id)}" data-part="bar"/>`);
         }
       });
       if (interactive) {
         bars.push(
-            `<rect class="ng-handle ng-handle--end" x="${(xf - 4).toFixed(1)}" y="${y.toFixed(1)}" width="7" height="${barH.toFixed(1)}" fill="transparent" data-task="${task.id}" data-part="end"/>` +
-            `<rect class="ng-handle ng-handle--progress" x="${(xs + (w * task.percent) / 100 - 3).toFixed(1)}" y="${(y + barH - 3).toFixed(1)}" width="6" height="6" fill="transparent" data-task="${task.id}" data-part="progress"/>`,
+            `<rect class="ng-handle ng-handle--end" x="${(xf - 4).toFixed(1)}" y="${y.toFixed(1)}" width="7" height="${barH.toFixed(1)}" fill="transparent" data-task="${escapeHtml(task.id)}" data-part="end"/>` +
+            `<rect class="ng-handle ng-handle--progress" x="${(xs + (w * task.percent) / 100 - 3).toFixed(1)}" y="${(y + barH - 3).toFixed(1)}" width="6" height="6" fill="transparent" data-task="${escapeHtml(task.id)}" data-part="progress"/>`,
         );
       }
     }
     if (interactive && !entry.summary) {
       const lx = milestone ? xs + 10 : xf + 5;
-      bars.push(`<circle class="ng-handle ng-handle--link" cx="${lx.toFixed(1)}" cy="${mid.toFixed(1)}" r="4.5" fill="#ffffff" stroke="${DIM}" data-task="${task.id}" data-part="link"><title>Drag onto another task to link them</title></circle>`);
+      bars.push(`<circle class="ng-handle ng-handle--link" cx="${lx.toFixed(1)}" cy="${mid.toFixed(1)}" r="4.5" fill="#ffffff" stroke="${DIM}" data-task="${escapeHtml(task.id)}" data-part="link"><title>Drag onto another task to link them</title></circle>`);
     }
 
     // A deadline: Project's green arrow on its day, red once it is missed.
@@ -456,10 +482,11 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
   /* -------------------------------- links -------------------------------- */
   const links: string[] = [];
   if (showLinks) {
+    const index = new Map(project.tasks.map((task, i) => [task.id, i]));
     rows.forEach((i) => {
       const task = project.tasks[i]!;
       for (const link of task.links) {
-        const p = project.tasks.findIndex((entry) => entry.id === link.taskId);
+        const p = index.get(link.taskId) ?? -1;
         const a = anchors.get(p);
         const b = anchors.get(i);
         if (!a || !b) continue;
@@ -470,8 +497,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
         const y1 = a.y;
         const y2 = b.y + (b.y > y1 ? -rowH * 0.22 : rowH * 0.22);
         const critical = showCritical && info[p]!.critical && info[i]!.critical;
-        const hot = options.selected && (options.selected === task.id || options.selected === link.taskId);
-        const colour = hot ? TODAY : critical ? CRIT : "#94a3b8";
+        const colour = critical ? CRIT : "#94a3b8";
         let d: string;
         // Project's elbow: out of the end, along, and down into the top of
         // the next bar a little way in. Only a successor that starts
@@ -485,10 +511,10 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
           const xr = Math.max(x1, x2) + 8;
           d = `M${x1.toFixed(1)} ${y1.toFixed(1)}H${xr.toFixed(1)}V${b.y.toFixed(1)}H${(x2 + 1).toFixed(1)}`;
         }
-        const marker = `${tag}-${hot ? "hot" : critical ? "crit" : "ah"}`;
-        const id = interactive ? ` data-link="${link.taskId}>${task.id}"` : "";
+        const marker = `${tag}-${critical ? "crit" : "ah"}`;
+        const id = interactive ? ` data-link="${escapeHtml(`${link.taskId}>${task.id}`)}"` : "";
         links.push(
-          `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${hot ? 1.8 : 1.1}" marker-end="url(#${marker})"/>` +
+          `<path d="${d}" fill="none" stroke="${colour}" stroke-width="1.1" marker-end="url(#${marker})"/>` +
             (interactive ? `<path class="ng-linkhit" d="${d}" fill="none" stroke="transparent" stroke-width="8"${id}/>` : ""),
         );
       }
@@ -534,10 +560,10 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
             if (entry.summary) {
               const shut = project.view.collapsed.includes(task.id);
               table.push(
-                `<path${interactive ? ` class="ng-caret" data-toggle="${task.id}"` : ""} d="${shut ? `M${cx2 + indent + 7} ${y - 8}l4 4l-4 4z` : `M${cx2 + indent + 5} ${y - 6}l8 0l-4 5z`}" fill="${DIM}"/>`,
+                `<path${interactive ? ` class="ng-caret" data-toggle="${escapeHtml(task.id)}"` : ""} d="${shut ? `M${cx2 + indent + 7} ${y - 8}l4 4l-4 4z` : `M${cx2 + indent + 5} ${y - 6}l8 0l-4 5z`}" fill="${DIM}"/>`,
               );
               if (interactive) {
-                table.push(`<rect class="ng-caret" x="${cx2 + indent + 2}" y="${yOf(at)}" width="14" height="${rowH}" fill="transparent" data-toggle="${task.id}"/>`);
+                table.push(`<rect class="ng-caret" x="${cx2 + indent + 2}" y="${yOf(at)}" width="14" height="${rowH}" fill="transparent" data-toggle="${escapeHtml(task.id)}"/>`);
               }
             }
             if (entry.late) table.push(text(cx2 + w - 12, y, "!", ` fill="${CRIT}" font-weight="700"`));
@@ -571,7 +597,7 @@ export function renderGantt(project: Project, options: GanttOptions = {}): Gantt
         cx2 += w;
       }
       if (interactive) {
-        table.push(`<rect class="ng-row" x="0" y="${yOf(at)}" width="${tableW}" height="${rowH}" fill="transparent" data-row="${task.id}"/>`);
+        table.push(`<rect class="ng-row" x="0" y="${yOf(at)}" width="${tableW}" height="${rowH}" fill="transparent" data-row="${escapeHtml(task.id)}"/>`);
       }
     });
   }

@@ -5,11 +5,11 @@ import {
   isIsoDate,
   isoDate,
   outline,
-  schedule,
   todayIso,
   weekday,
   workCalendar,
 } from "./project";
+import { planSchedule } from "./plancache";
 import { escapeHtml } from "../../shared/richtext";
 import type { Project } from "../../shared/types";
 
@@ -48,7 +48,7 @@ export interface NetworkOptions {
  * from or to a summary stands for its tasks, as in the scheduler.
  */
 export function renderNetwork(project: Project, options: NetworkOptions = {}): { svg: string; width: number; height: number } {
-  const { info } = schedule(project, false);
+  const { info } = planSchedule(project);
   const out = outline(project.tasks);
   const phases = phaseOf(project);
   const index = new Map(project.tasks.map((task, i) => [task.id, i]));
@@ -79,8 +79,9 @@ export function renderNetwork(project: Project, options: NetworkOptions = {}): {
   };
   for (const i of leaves) visit(i, new Set());
 
-  const columns: number[][] = [];
-  for (const i of leaves) (columns[rank.get(i)!] ??= []).push(i);
+  // A loop, which has no first task, can leave a column with nothing in it.
+  const columns: number[][] = Array.from({ length: Math.max(0, ...rank.values()) + 1 }, () => []);
+  for (const i of leaves) columns[rank.get(i)!]!.push(i);
   const boxW = 176;
   const boxH = 74;
   const gapX = 56;
@@ -117,7 +118,7 @@ export function renderNetwork(project: Project, options: NetworkOptions = {}): {
     const colour = task.color || phaseColour(phases[i]!);
     const milestone = task.milestone || task.duration === 0;
     const selected = options.selected === task.id;
-    const hook = options.interactive ? ` data-task="${task.id}" class="nd-box"` : "";
+    const hook = options.interactive ? ` data-task="${escapeHtml(task.id)}" class="nd-box"` : "";
     const stroke = selected ? "#0b6e8a" : critical ? CRIT : "#cbd5e1";
     const t = (tx: number, ty: number, value: string, attrs = "") => `<text x="${tx}" y="${ty}"${attrs}>${escapeHtml(value)}</text>`;
     return (
@@ -163,7 +164,7 @@ const DAY_HEAD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** The month a calendar opens on: the one with today in it if the plan runs through it, else the plan's first. */
 export function calendarMonth(project: Project, today = todayIso()): string {
-  const { start, finish } = schedule(project, false);
+  const { start, finish } = planSchedule(project);
   const now = dayNumber(today);
   const day = now >= start && now <= finish ? now : start;
   return isoDate(day).slice(0, 7);
@@ -177,7 +178,7 @@ export function shiftMonth(month: string, delta: number): string {
 
 /** A month as Project's Calendar view draws it: weeks down, bars across the days. */
 export function renderCalendar(project: Project, month: string, options: CalendarOptions = {}): { svg: string; width: number; height: number } {
-  const { info } = schedule(project, false);
+  const { info } = planSchedule(project);
   const phases = phaseOf(project);
   const cal = workCalendar(project.calendar);
   const lanesMax = options.lanes ?? 5;
@@ -239,7 +240,7 @@ export function renderCalendar(project: Project, month: string, options: Calenda
       const milestone = entry.task.milestone || entry.task.duration === 0;
       const colour = info[entry.i]!.critical && project.view.critical ? CRIT : entry.task.color || phaseColour(phases[entry.i]!);
       const selected = options.selected === entry.task.id;
-      const hook = options.interactive ? ` data-task="${entry.task.id}" class="cv-bar"` : "";
+      const hook = options.interactive ? ` data-task="${escapeHtml(entry.task.id)}" class="cv-bar"` : "";
       parts.push(
         `<g${hook}><rect x="${x}" y="${by}" width="${barW}" height="${laneH - 3}" rx="3" fill="${milestone ? INK : colour}"${selected ? ` stroke="#0b6e8a" stroke-width="2"` : ""}/>` +
           `<text x="${x + 5}" y="${by + 10.5}" font-size="10" fill="#ffffff">${escapeHtml(fit((milestone ? "◆ " : "") + entry.task.name, barW - 8, 10))}</text></g>`,
@@ -275,7 +276,7 @@ export interface TimelineOptions {
  * labelled diamonds, the months marked off, and today.
  */
 export function renderTimeline(project: Project, options: TimelineOptions = {}): { svg: string; width: number; height: number } {
-  const { info, start, finish } = schedule(project, false);
+  const { info, start, finish } = planSchedule(project);
   const phases = phaseOf(project);
   const width = options.width ?? 1200;
   const pad = 24;

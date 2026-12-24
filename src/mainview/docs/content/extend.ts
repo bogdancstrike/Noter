@@ -216,7 +216,7 @@ Things to know:
 | \`api.registerShortcuts(group)\`, \`api.ui.showShortcuts(surface?)\` | A group of the F1 shortcut sheet, or a sheet of its own. |
 | \`api.registerExportFormat\`, \`registerNoteFormat\`, \`registerTextOpener\`, \`registerFileRecipe\`, \`registerFileDrop\` | Side exports (Excel, CSV), formats whole notes are saved in (MS Project XML), and files it reads. |
 | \`api.registerItemReveal\`, \`api.selection\`, \`api.document.itemRef\` | Reveal an item inside its block; the shared selection. |
-| \`api.document.undo()\`, \`redo()\`, \`save()\`, \`revert()\`, \`change(mutate, parts)\`, \`noteId()\`, \`dirty()\` | The note's undo, save and revert, for an editor with its own buttons. |
+| \`api.document.undo()\`, \`redo()\`, \`save()\`, \`revert()\`, \`change(mutate, parts)\`, \`noteId()\`, \`dirty()\`, \`revision()\` | The note's undo, save and revert, for an editor with its own buttons. |
 | \`api.ui.kit\`, \`api.backend.request(name)\`, \`api.registerPracticePage\` | Noter's own widgets (menus, dialogs, the date picker); back-end requests by name; a page of the practice note. |
 
 **Lifecycle**: at start Noter activates the built-in plugins, then reads \`~/Noter/plugins/*/plugin.js\` (or \`plugin.mjs\`, at most 2 MB each). Turning a plugin off removes everything it registered, then calls its \`deactivate()\`. *Plugins: Reload* deactivates all of them and loads them again.`,

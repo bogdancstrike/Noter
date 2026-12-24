@@ -1454,8 +1454,7 @@ export interface ProjectStats {
   late: number;
 }
 
-export function projectStats(project: Project): ProjectStats {
-  const result = schedule(project, false);
+export function projectStats(project: Project, result = schedule(project, false)): ProjectStats {
   const cal = workCalendar(project.calendar);
   const leaves = project.tasks.filter((_, i) => !result.info[i]!.summary);
   let weight = 0;

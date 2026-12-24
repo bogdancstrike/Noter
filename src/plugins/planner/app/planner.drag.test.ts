@@ -4,6 +4,7 @@ import { $, $$, settle, until } from "../../../../test/app";
 import { clearToasts, id, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
 import { paint, state } from "../../../mainview/state";
+import { unlinkSelected } from "../plannerops";
 
 
 /**
@@ -102,7 +103,9 @@ describe("dragging rows", () => {
     await said("Moved “Review” before “Agree the scope”.");
   });
 
-  test("into a task: the box; it becomes the task's last subtask", async () => {
+  test("into a task it does not wait for: the box; it becomes the task's last subtask", async () => {
+    pickRows("Done");
+    unlinkSelected();
     press("Done", {}, ".pl-grip");
     moveTo(yOver("Review", 0.5));
     expect($(".pl-drop").className).toContain("tree-drop--box");

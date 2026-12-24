@@ -537,6 +537,7 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       },
       noteId: () => "fake-note",
       dirty: () => api.dirtyState,
+      revision: () => api.edits + api.past.length + api.future.length,
       undo() {
         const before = api.past.pop();
         if (!before) return;

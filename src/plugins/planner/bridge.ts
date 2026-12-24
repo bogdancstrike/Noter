@@ -13,6 +13,7 @@ import type { MenuEntry } from "../../mainview/dom";
 import type { ItemRef } from "../../shared/itemref";
 import { findBlock } from "../../shared/document";
 import type { NoterDoc, Project } from "../../shared/types";
+import { setPlanRevision } from "./plancache";
 
 export type { MenuEntry };
 
@@ -69,6 +70,7 @@ export function setModePainter(painter: () => void): void {
 /** Hands the planner the API (the plugin's activate); returns the undo. */
 export function connect(given: PluginAPI): () => void {
   api = given;
+  setPlanRevision((project) => (project === activeProject() ? `${given.document.noteId()}:${given.document.revision()}` : null));
   const off = given.selection.onChange((refs, from) => {
     for (const listener of selectionListeners) {
       try {
@@ -81,6 +83,7 @@ export function connect(given: PluginAPI): () => void {
   return () => {
     off();
     api = null;
+    setPlanRevision(() => null);
   };
 }
 

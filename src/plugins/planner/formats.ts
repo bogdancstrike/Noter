@@ -48,7 +48,7 @@ export function planHtml(block: ProjectBlock, orientation: "portrait" | "landsca
     (stats.percent ? ` · ${stats.percent}% complete` : "") +
     `</p>`;
   return (
-    `<figure class="noter-figure noter-plan" id="${block.id}">` +
+    `<figure class="noter-figure noter-plan" id="${escapeHtml(block.id)}">` +
     facts +
     charts +
     (block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "") +
