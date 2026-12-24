@@ -32,12 +32,13 @@ export function todayIso(now = new Date()): string {
 const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** "Mon 19 Oct 26", the way a Project table prints a date. */
+/** "Mon 19 Oct 26", the way a Project table prints a date. Two digits mean 20xx, as they do in `parseDate`; any other year is written out. */
 export function formatDate(iso: string, withWeekday = false): string {
   if (!isIsoDate(iso)) return "";
   const day = dayNumber(iso);
   const date = new Date(day * DAY);
-  const text = `${date.getUTCDate()} ${MONTH_SHORT[date.getUTCMonth()]} ${String(date.getUTCFullYear()).slice(2)}`;
+  const year = String(date.getUTCFullYear());
+  const text = `${date.getUTCDate()} ${MONTH_SHORT[date.getUTCMonth()]} ${year.startsWith("20") ? year.slice(2) : year}`;
   return withWeekday ? `${WEEKDAY_SHORT[weekday(day)]} ${text}` : text;
 }
 

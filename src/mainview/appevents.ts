@@ -31,6 +31,12 @@ export function emitAppEvent<K extends PluginEventName>(name: K, event: PluginEv
   }
 }
 
+/** The note in front is about to be read (saved, exported, kept before closing): what is half typed goes into it first. */
+export function noteRead(): void {
+  const { id, path } = activeNote();
+  emitAppEvent("note-read", { noteId: id, path });
+}
+
 let started = false;
 let known = new Map<string, string | null>();
 let front = "";

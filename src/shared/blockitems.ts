@@ -21,7 +21,7 @@
  * DOM-free: used by the view's index, the back end's shims and the tests.
  */
 import { valueTexts } from "./search";
-import type { Block, DiagramElement } from "./types";
+import type { Block, DiagramElement, ProjectTask } from "./types";
 
 export type ItemNoun = "card" | "task" | "shape" | "element";
 
@@ -82,13 +82,15 @@ function canvasElementTexts(element: Record<string, unknown>): string[] {
   return out;
 }
 
+const taskItem = (task: ProjectTask): BlockItem => ({ id: task.id, noun: "task", label: task.name.trim() || "Untitled task", value: task, texts: valueTexts(task) });
+
 /** The items inside a block, in their order; empty for blocks without any. */
 export function blockItems(block: Block): BlockItem[] {
   switch (block.kind) {
     case "board":
       return block.cards.map((card) => ({ id: card.id, noun: "card", label: card.title.trim() || "Untitled card", value: card, texts: valueTexts(card) }));
     case "project":
-      return block.project.tasks.map((task) => ({ id: task.id, noun: "task", label: task.name.trim() || "Untitled task", value: task, texts: valueTexts(task) }));
+      return block.project.tasks.map(taskItem);
     case "diagram":
       // Unlabelled connectors are lines, not things a person names or links from.
       return block.diagram.elements
@@ -119,6 +121,11 @@ export function blockItems(block: Block): BlockItem[] {
 
 /** One item of a block, or null. */
 export function findItem(block: Block, id: string): BlockItem | null {
+  if (block.kind === "project") {
+    // Asked of each picked task in turn, of thousands: the others are not read for it.
+    const task = block.project.tasks.find((entry) => entry.id === id);
+    return task ? taskItem(task) : null;
+  }
   return blockItems(block).find((item) => item.id === id) ?? null;
 }
 
