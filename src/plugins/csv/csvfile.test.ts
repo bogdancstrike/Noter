@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { baseBlock, emptyDoc, newPage, paragraph, table, tableRow } from "../../shared/document";
-import { baseRows, csvText, firstTable, looksLikeHeader, styleOf, tableCount, tableRows } from "./csvfile";
+import { csvText } from "./csv";
+import { baseRows, firstTable, looksLikeHeader, styleOf, tableCount, tableRows } from "./csvfile";
 
 describe("looksLikeHeader", () => {
   test("names over numbers or dates are a header", () => {

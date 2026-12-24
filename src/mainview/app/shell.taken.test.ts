@@ -5,7 +5,7 @@
  * open until the file is written, its first focus.
  */
 import { beforeAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { $, backend, boot, click, key, settle, until } from "../../../test/app";
 import { hold } from "../../../test/helpers/hold";
@@ -173,4 +173,34 @@ test("the name has the first focus with its stem picked, also when the folder is
   expect(name.value.slice(name.selectionStart!, name.selectionEnd!)).toBe("Untitled note");
   expect(dlg.querySelector('label[for="save-name"]')!.textContent).toBe("File name");
   closeDialogs();
+});
+
+test("a template under a taken name asks: Cancel says nothing, a free name keeps both, Replace writes over it", async () => {
+  const folder = (await backend.real("listTemplates", {})).folder as string;
+  rmSync(folder, { recursive: true, force: true });
+  const names = () => readdirSync(folder).sort();
+  const template = (name: string) => readFileSync(join(folder, name), "utf8");
+  const save = async (words: string) => {
+    await file.new();
+    write(words);
+    menuPath("File", "This note", "Save as a template…");
+    const dlg = await dialog("Save as a template");
+    dlg.querySelector("input")!.value = "Weekly";
+    click(button(dlg, "Save template"));
+  };
+  await save("first words");
+  await toastWith("Saved the template “Weekly”. It is in the gallery under Yours.");
+  await save("other words");
+  click(button(await dialog(/“Weekly.noter.html” already exists/), "Cancel"));
+  await settle();
+  expect([names(), toasts().some((toast) => toast.includes("already exists"))]).toEqual([["Weekly.noter.html"], false]);
+  await save("other words");
+  click(button(await dialog(/already exists/), "Save as “Weekly 2.noter.html”"));
+  await toastWith("Saved the template “Weekly 2”. It is in the gallery under Yours.");
+  expect(template("Weekly.noter.html")).toContain("first words");
+  expect(template("Weekly 2.noter.html")).toContain("other words");
+  await save("third words");
+  click(button(await dialog(/already exists/), "Replace"));
+  await until(() => template("Weekly.noter.html").includes("third words"));
+  expect(names()).toEqual(["Weekly 2.noter.html", "Weekly.noter.html"]);
 });

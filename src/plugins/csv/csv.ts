@@ -90,8 +90,23 @@ function quoteCsv(value: string, delimiter: string): string {
     : value;
 }
 
-export function toCsv(rows: Rows, delimiter = ","): string {
-  return rows.map((row) => row.map((value) => quoteCsv(value, delimiter)).join(delimiter)).join("\n") + "\n";
+/** One row as a line (RFC 4180 quoting). An empty value on its own is quoted: a line with nothing on it is no row. */
+function csvLine(row: readonly string[], delimiter: string): string {
+  return row.length === 1 && !row[0] ? '""' : row.map((value) => quoteCsv(value, delimiter)).join(delimiter);
+}
+
+export interface CsvStyle {
+  delimiter?: string;
+  /** Starts with a UTF-8 byte order mark (Excel reads accents right with one). */
+  bom?: boolean;
+  /** Windows line ends. */
+  crlf?: boolean;
+}
+
+/** Rows as CSV text in a style, the line end after every row. */
+export function csvText(rows: Rows, style: CsvStyle = {}): string {
+  const end = style.crlf ? "\r\n" : "\n";
+  return `${style.bom ? "\uFEFF" : ""}${rows.map((row) => csvLine(row, style.delimiter || ",") + end).join("")}`;
 }
 
 /** A GitHub-flavoured Markdown table; the first row is the header (a blank one is made if `header` is false). */

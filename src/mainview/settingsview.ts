@@ -33,6 +33,7 @@
 import { emptyDoc, heading, paragraph } from "../shared/document";
 import { hint, page as templatePage } from "../shared/templatekit";
 import { iconSvg } from "../shared/icons";
+import { saveTemplateAs } from "./savetemplate";
 import { allTemplates, TEMPLATE_CATEGORIES, templateName, templateSource, type NoteTemplate } from "../shared/notetemplates";
 import { tildePath } from "../shared/paths";
 import { THEME_PREFERENCES, type AppSettings, type ColorScheme, type ThemePreference, type UserTemplateInfo } from "../shared/types";
@@ -202,12 +203,12 @@ function newTemplateDialog(close: () => void): void {
           paragraph(""),
         ]),
       ];
-      const result = await rpc.saveTemplate({ doc, name: title });
-      if (!result.path) {
-        toast(result.message || "The template could not be saved", "error");
+      const saved = await saveTemplateAs(doc, title);
+      if (!saved.path) {
+        if (!saved.taken) toast(saved.message || "The template could not be saved", "error");
         return;
       }
-      await editTemplate(result.path, title, close);
+      await editTemplate(saved.path, saved.name, close);
     };
     name.addEventListener("keydown", (event) => {
       if ((event as KeyboardEvent).key !== "Enter") return;
