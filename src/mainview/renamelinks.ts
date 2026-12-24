@@ -15,7 +15,7 @@
  * the lot. With no link pointing at it, a rename just happens.
  */
 import type { NoteKey } from "../shared/itemref";
-import { planFileMoves, planPageRename, renameCounts, type FileMove, type RenameSource } from "../shared/renameplan";
+import { planFileMoves, planPageRename, renameCounts, type FileMove, type RenameSource, type TitleInVault } from "../shared/renameplan";
 import { countLine, type NoteEdit } from "../shared/replaceplan";
 import { vaultBaseName } from "../shared/treemoves";
 import { h, modal, toast } from "./dom";
@@ -32,13 +32,13 @@ function openPaths(): string[] {
   return allNotes().flatMap((note) => (note.path ? [note.path] : []));
 }
 
-/** The link edits in the saved notes, or none when the back end cannot say. */
-async function diskEdits(params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<NoteEdit[]> {
+/** The link edits in the saved notes (none when the back end cannot say), and what the vault says of a page's title. */
+async function planOnDisk(params: Parameters<typeof rpc.planRenameInFiles>[0]): Promise<{ edits: NoteEdit[]; vault?: TitleInVault }> {
   try {
     const result = await rpc.planRenameInFiles(params);
-    return Array.isArray(result?.edits) ? result.edits : [];
+    return { edits: Array.isArray(result?.edits) ? result.edits : [], vault: result?.vault };
   } catch {
-    return [];
+    return { edits: [] };
   }
 }
 
@@ -108,11 +108,12 @@ export async function renamePageWithLinks(pageId: string, title: string): Promis
   if (!page || !next || page.title === next) return;
   const old = page.title;
   const noteKey: NoteKey = { path: note.path, noteId: note.id };
-  const target = { note: noteKey, pageId, noteTitle: note.doc.title || noteLabel(note) };
+  const first = note.doc.pages.find((entry) => entry.title.trim().toLowerCase() === old.trim().toLowerCase())?.id === pageId;
+  const target = { note: noteKey, pageId, noteTitle: note.doc.title || noteLabel(note), first };
   let edits: NoteEdit[] = [];
   if (old.trim()) {
-    edits = planPageRename(openSources(), target, old, next);
-    edits.push(...(await diskEdits({ kind: "page", target, oldTitle: old, newTitle: next, exclude: openPaths() })));
+    const saved = await planOnDisk({ kind: "page", target, oldTitle: old, newTitle: next, exclude: openPaths() });
+    edits = [...planPageRename(openSources(), { ...target, vault: saved.vault }, old, next), ...saved.edits];
   }
   if (!edits.length) {
     pages.rename(pageId, next);
@@ -135,7 +136,7 @@ export async function renamePageWithLinks(pageId: string, title: string): Promis
 
 async function planMoves(moves: FileMove[]): Promise<NoteEdit[]> {
   const edits = planFileMoves(openSources(), moves);
-  edits.push(...(await diskEdits({ kind: "files", moves, exclude: openPaths() })));
+  edits.push(...(await planOnDisk({ kind: "files", moves, exclude: openPaths() })).edits);
   return edits;
 }
 

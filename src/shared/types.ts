@@ -2304,7 +2304,7 @@ export type AppRPC = {
       /** The newest replace that can still be undone. */
       lastReplace: { params: Record<string, never>; response: { id: string | null } };
       /** The link edits a page rename or a file move needs in the saved notes that are not open. */
-      planRenameInFiles: { params: import("./replaceplan").PlanRenameParams; response: { edits: import("./replaceplan").NoteEdit[] } };
+      planRenameInFiles: { params: import("./replaceplan").PlanRenameParams; response: { edits: import("./replaceplan").NoteEdit[]; vault?: import("./renameplan").TitleInVault } };
     };
     messages: {
       /** A line for the back end's log (`[view] …`): start-up times, the end-to-end harness's requests. */

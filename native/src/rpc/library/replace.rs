@@ -20,7 +20,7 @@
 
 use super::model::{lower, same_note, stem_of, NoteEntry, NoteKey};
 use super::store::{is_markdown, Record, Store};
-use super::workspace::{occurrences, parse_refs, ref_count, scope_pages, Workspace};
+use super::workspace::{occurrences, parse_refs, ref_count, scope_pages, Site, Workspace};
 use crate::encode::{decode_entities, escape_html};
 use crate::limits::PATTERN_SEARCH;
 use crate::pattern::{Matcher, Patience};
@@ -354,8 +354,9 @@ pub fn pick_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
 /// Whether the first page of a title in the vault is this one, and whether another note has the title for its name.
 fn title_in_vault(ws: &Workspace, note: &NoteKey, page_id: &str, title: &str) -> Value {
     let wanted = lower(title);
-    let first = ws.all.iter().find(|site| lower(ws.page(site).title()) == wanted);
-    let page_first = first.is_none_or(|site| same_note(&ws.entry(site).note, note) && ws.page(site).page_id() == page_id);
+    // (The index may still have the page's title of a moment ago.)
+    let renamed = |site: &Site| same_note(&ws.entry(site).note, note) && ws.page(site).page_id() == page_id;
+    let page_first = ws.all.iter().find(|site| lower(ws.page(site).title()) == wanted || renamed(site)).is_none_or(renamed);
     let named = |entry: &NoteEntry| lower(&entry.title) == wanted || lower(&stem_of(entry.path.as_deref())) == wanted;
     let note_named = ws.entries.iter().any(|entry| !same_note(&entry.note, note) && named(entry));
     json!({ "pageFirst": page_first, "noteNamed": note_named })
