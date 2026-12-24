@@ -23,6 +23,8 @@
  * top, so it covers nothing; a MutationObserver on `#doc`
  * re-runs the search, debounced, whenever the page changes under it.
  */
+import { EditorView } from "@codemirror/view";
+import { REGEX_MS } from "../shared/limits";
 import { compileMatcher, DEFAULT_OPTIONS, type SearchOptions } from "../shared/search";
 import { compileReplacer, replaceInDoc, replaceInHtml, replaceInText } from "../shared/replace";
 import type { Block, DocPage, NoterDoc } from "../shared/types";
@@ -36,17 +38,18 @@ import { currentPage, edit, modeOpen, studioOpen } from "./state";
 
 /** Parts of the sheet that are the editor's furniture, not the page's words. */
 const SKIP =
-  "button, svg, script, style, input, select, textarea:not(.code__area), [hidden], [aria-hidden='true'], " +
+  "button, svg, script, style, input, select, textarea, [hidden], [aria-hidden='true'], " +
   ".sheet__meta, .sheet__append, .tbl__grip, .tbl__bar, .dgm__bar";
 
-/** A run of text searched as one: a rich text field, a lone text node, or a code area. */
+/** A run of text searched as one: a rich text field, a lone text node, or a code block. */
 interface Group {
   el: HTMLElement;
   nodes: Text[];
   /** Where each node starts in `text`. */
   starts: number[];
   text: string;
-  area?: HTMLTextAreaElement;
+  /** A code block's editor: `text` is all of its code, of which only the lines near the screen are drawn. */
+  code?: EditorView;
 }
 
 export interface PageMatch {
@@ -55,7 +58,7 @@ export interface PageMatch {
   end: number;
   /** Which match it is within its group, counting from 0: what replace counts by. */
   occurrence: number;
-  /** Null for a match inside a code area, which a Range cannot mark. */
+  /** Null for a match in a line of code that is not drawn now. */
   range: Range | null;
 }
 
@@ -67,9 +70,9 @@ function collectGroups(root: HTMLElement): Group[] {
       if (node.nodeType === Node.ELEMENT_NODE) {
         const el = node as HTMLElement;
         if (el.matches(SKIP)) return NodeFilter.FILTER_REJECT;
-        if (el.matches("textarea.code__area")) {
-          const area = el as HTMLTextAreaElement;
-          groups.push({ el: area, nodes: [], starts: [], text: area.value, area });
+        const code = el.matches(".cm-editor") ? EditorView.findFromDOM(el) : null;
+        if (code) {
+          groups.push({ el, nodes: [], starts: [], text: code.state.doc.toString(), code });
           open = null;
           return NodeFilter.FILTER_REJECT;
         }
@@ -112,31 +115,55 @@ function positionOf(group: Group, offset: number, end: boolean): [Text, number] 
   return [group.nodes[at]!, Math.min(offset - group.starts[at]!, group.nodes[at]!.data.length)];
 }
 
+/** From `start` to `end` of a group's text as it is drawn; null where it is not. */
+function rangeIn(group: Group, start: number, end: number): Range | null {
+  const range = document.createRange();
+  if (group.code) {
+    const { from, to } = group.code.viewport;
+    if (start < from || end > to) return null;
+    const first = group.code.domAtPos(start, 1);
+    const last = group.code.domAtPos(end, -1);
+    range.setStart(first.node, first.offset);
+    range.setEnd(last.node, last.offset);
+    return range;
+  }
+  range.setStart(...positionOf(group, start, false));
+  range.setEnd(...positionOf(group, end, true));
+  return range;
+}
+
 const MAX_MATCHES = 5000;
 
+export interface PageMatches {
+  matches: PageMatch[];
+  /** The query took longer than a search may (`REGEX_MS`): what comes after the last match was not searched. */
+  slow: boolean;
+}
+
 /** Every match of a query in an element, in reading order. */
-export function findMatches(root: HTMLElement, query: string, options: SearchOptions): PageMatch[] | { error: string } {
+export function findMatches(root: HTMLElement, query: string, options: SearchOptions): PageMatches | { error: string } {
   const matcher = compileMatcher(query, options);
   if ("error" in matcher) return matcher;
-  const found: PageMatch[] = [];
-  if (!query) return found;
+  const matches: PageMatch[] = [];
+  if (!query) return { matches, slow: false };
+  const since = performance.now();
   for (const group of collectGroups(root)) {
-    const ranges = matcher(group.text);
-    ranges.forEach(([start, end], occurrence) => {
-      if (found.length >= MAX_MATCHES) return;
-      let range: Range | null = null;
-      if (!group.area) {
-        range = document.createRange();
-        const [startNode, startOffset] = positionOf(group, start, false);
-        const [endNode, endOffset] = positionOf(group, end, true);
-        range.setStart(startNode, startOffset);
-        range.setEnd(endNode, endOffset);
-      }
-      found.push({ group, start, end, occurrence, range });
-    });
-    if (found.length >= MAX_MATCHES) break;
+    if (performance.now() - since > REGEX_MS) return { matches, slow: true };
+    for (const [occurrence, [start, end]] of matcher(group.text).entries()) {
+      matches.push({ group, start, end, occurrence, range: rangeIn(group, start, end) });
+      if (matches.length >= MAX_MATCHES) return { matches, slow: false };
+    }
   }
-  return found;
+  return { matches, slow: false };
+}
+
+/** Where a match is on screen: its words, or the line of code they are in. */
+function placeOf(match: PageMatch): { top: number; bottom: number } {
+  if (match.range) return match.range.getBoundingClientRect();
+  const code = match.group.code;
+  if (!code) return match.group.el.getBoundingClientRect();
+  const line = code.lineBlockAt(match.start);
+  return { top: code.documentTop + line.top, bottom: code.documentTop + line.bottom };
 }
 
 /* ------------------------------------------------------------------ *
@@ -175,21 +202,27 @@ function docHost(): HTMLElement | null {
 export function scrollToMatch(match: PageMatch): void {
   const host = docHost();
   if (!host) return;
-  const target = match.range?.getBoundingClientRect() ?? match.group.el.getBoundingClientRect();
+  const target = placeOf(match);
   const frame = host.getBoundingClientRect();
   const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : frame.top;
   const top = Math.max(frame.top, barBottom) + 12;
-  if (target.top < top || target.bottom > frame.bottom - 12) {
-    host.scrollTop += target.top - (top + (frame.bottom - top) / 3);
+  const off = target.top < top || target.bottom > frame.bottom - 12;
+  const code = match.group.code;
+  if (code) {
+    // A long block of code scrolls by itself, and its editor scrolls what is around it too.
+    const lines = code.scrollDOM.getBoundingClientRect();
+    if (off || target.top < lines.top || target.bottom > lines.bottom) code.dispatch({ effects: EditorView.scrollIntoView(match.start, { y: "center" }) });
+    return;
   }
+  if (off) host.scrollTop += target.top - (top + (frame.bottom - top) / 3);
 }
 
 /** Puts the caret on a match: the field gets focus and the match is selected. */
 export function selectMatch(match: PageMatch, focus: boolean): void {
-  if (match.group.area) {
-    const area = match.group.area;
-    if (focus) area.focus({ preventScroll: true });
-    area.setSelectionRange(match.start, match.end);
+  const code = match.group.code;
+  if (code) {
+    code.dispatch({ selection: { anchor: match.start, head: match.end } });
+    if (focus) code.focus();
     return;
   }
   if (!match.range) return;
@@ -223,7 +256,7 @@ function modelField(page: DocPage, group: Group): ModelField | null {
   if (!shell || el.closest(".blk--embed")) return null;
   const block: Block | undefined = page.blocks.find((entry) => entry.id === shell.dataset.block);
   if (!block) return null;
-  if (block.kind === "code" && group.area) {
+  if (block.kind === "code" && group.code) {
     return { read: () => block.text, write: (value) => (block.text = value), rich: false };
   }
   if (!el.matches(".rt")) {
@@ -257,7 +290,7 @@ function modelField(page: DocPage, group: Group): ModelField | null {
  */
 function settleField(): void {
   const active = document.activeElement as HTMLElement | null;
-  if (active?.isContentEditable || active?.matches?.("textarea.code__area")) active.blur();
+  if (active?.isContentEditable) active.blur();
 }
 
 /* ------------------------------------------------------------------ *
@@ -294,6 +327,9 @@ let toggles: Record<keyof SearchOptions, HTMLButtonElement>;
 let replaceToggle: HTMLButtonElement;
 
 let matches: PageMatch[] = [];
+/** The last search stopped before the end of the page (`PageMatches.slow`). */
+let slow = false;
+const SLOW = "The pattern is slow; not everything was searched.";
 let current = -1;
 let returnFocus: HTMLElement | null = null;
 let observer: MutationObserver | null = null;
@@ -491,9 +527,10 @@ function search(jump: boolean): void {
   window.clearTimeout(refreshTimer);
   const root = sheet();
   const query = queryText;
-  const found = root && query ? findMatches(root, query, options) : [];
-  if (!Array.isArray(found)) {
+  const found = root && query ? findMatches(root, query, options) : { matches: [], slow: false };
+  if ("error" in found) {
     matches = [];
+    slow = false;
     current = -1;
     findInput.setAttribute("aria-invalid", "true");
     findInput.title = found.error;
@@ -505,7 +542,7 @@ function search(jump: boolean): void {
   findInput.removeAttribute("aria-invalid");
   findInput.title = "";
   countEl.title = "";
-  matches = found;
+  ({ matches, slow } = found);
   if (!matches.length) current = -1;
   else if (jump) current = firstVisible();
   else current = Math.min(Math.max(current, 0), matches.length - 1);
@@ -517,18 +554,18 @@ function firstVisible(): number {
   const host = docHost();
   if (!host) return 0;
   const top = host.getBoundingClientRect().top + (bar?.offsetHeight ?? 0);
-  const at = matches.findIndex((match) => (match.range ?? match.group.el).getBoundingClientRect().bottom >= top);
+  const at = matches.findIndex((match) => placeOf(match).bottom >= top);
   return at === -1 ? 0 : at;
 }
 
 function paintCurrent(reveal: boolean): void {
   const match = matches[current] ?? null;
-  document.querySelectorAll(".find-in-area").forEach((el) => el.classList.remove("find-in-area"));
   if (!queryText) countEl.textContent = "";
   else if (!findInput.hasAttribute("aria-invalid")) {
-    countEl.textContent = matches.length
-      ? `${current + 1} of ${matches.length}${matches.length >= MAX_MATCHES ? "+" : ""}`
-      : "No results";
+    const place = matches.length
+      ? `${current + 1} of ${matches.length}${matches.length >= MAX_MATCHES || slow ? "+" : ""}`
+      : slow ? "" : "No results";
+    countEl.textContent = slow ? [place, SLOW].filter(Boolean).join(". ") : place;
   }
   bar?.classList.toggle("findbar--none", !!queryText && !matches.length);
   if (canHighlight) {
@@ -538,10 +575,7 @@ function paintCurrent(reveal: boolean): void {
     );
   }
   if (!match) return;
-  if (match.group.area) {
-    match.group.area.classList.add("find-in-area");
-    match.group.area.setSelectionRange(match.start, match.end);
-  } else if (!canHighlight && reveal) {
+  if (!canHighlight && reveal) {
     // No highlights to paint: the selection shows the match. WebKit may
     // move focus into the field it lands in; the bar keeps the caret.
     const typing = document.activeElement;
@@ -603,6 +637,11 @@ function replaceAll(): void {
     toast(replacer.error, "error");
     return;
   }
+  // Over the whole page it would hold the window as long as the search was not let to.
+  if (slow) {
+    toast("The pattern is too slow to replace every match.", "error");
+    return;
+  }
   const page = currentPage();
   // A dry run on a copy first, so a page with nothing to replace leaves no undo step.
   const trial = JSON.parse(JSON.stringify(page)) as DocPage;
@@ -630,11 +669,6 @@ function replaceAll(): void {
 
 /** The words selected on the page, if they make a sensible query. */
 export function selectedQuery(): string {
-  const active = document.activeElement;
-  if (active instanceof HTMLTextAreaElement && active.matches(".code__area")) {
-    const text = active.value.slice(active.selectionStart, active.selectionEnd);
-    return text && !text.includes("\n") && text.length <= 200 ? text : "";
-  }
   const text = window.getSelection()?.toString() ?? "";
   return text && !text.includes("\n") && text.length <= 200 ? text : "";
 }
@@ -676,7 +710,6 @@ export function closeFindBar(): void {
   document.body.classList.remove("findbar-open");
   unwatch();
   clearHighlights();
-  document.querySelectorAll(".find-in-area").forEach((el) => el.classList.remove("find-in-area"));
   if (match && match.group.el.isConnected) selectMatch(match, true);
   else if (returnFocus?.isConnected) returnFocus.focus();
   returnFocus = null;

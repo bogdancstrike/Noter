@@ -257,8 +257,8 @@ function markText(session: Session, pageId: string, blockId: string | null, high
     // Text the model does not hold (a contents block is generated): look in the drawn block itself.
     if (!spots.length && blockId) {
       const el = blockEl(blockId);
-      const drawn = el ? findMatches(el, needle, DEFAULT_OPTIONS) : [];
-      spots = Array.isArray(drawn) ? drawn.map((_, nth) => ({ blockId, nth })) : [];
+      const drawn = el ? findMatches(el, needle, DEFAULT_OPTIONS) : { matches: [] };
+      spots = "matches" in drawn ? drawn.matches.map((_, nth) => ({ blockId, nth })) : [];
     }
     if (!needle || !spots.length) return;
     const first = blockId ? Math.max(0, spots.findIndex((spot: { blockId: string }) => spot.blockId === blockId)) : 0;
@@ -273,13 +273,13 @@ function markText(session: Session, pageId: string, blockId: string | null, high
   show(false);
 }
 
-/** The drawn range of one occurrence, or null (a code area, a block drawn otherwise). */
+/** The drawn range of one occurrence, or null (a line of code not drawn now, a block drawn otherwise). */
 function rangeOf(spot: { blockId: string; nth: number }, needle: string): Range | null {
   const el = blockEl(spot.blockId);
   if (!el) return null;
   const found = findMatches(el, needle, DEFAULT_OPTIONS);
-  if (!Array.isArray(found) || !found.length) return null;
-  return found[Math.min(spot.nth, found.length - 1)]!.range;
+  if ("error" in found || !found.matches.length) return null;
+  return found.matches[Math.min(spot.nth, found.matches.length - 1)]!.range;
 }
 
 /** Paints the current occurrence (and the rest, more quietly), brings it into view, updates the chip. */
