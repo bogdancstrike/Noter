@@ -16,6 +16,7 @@
 
 // The file formats, each its own module (see the module's own comment).
 mod budget;
+mod encode;
 mod importcommon;
 mod importdocx;
 mod importpdf;

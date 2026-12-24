@@ -295,44 +295,6 @@ fn decode_uri(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The common HTML entities (`decodeEntities`), for `<img src>` values.
-fn decode_entities(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut rest = value;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        let tail = &rest[at..];
-        let end = tail.find(';').filter(|end| *end <= 10);
-        let decoded = end.and_then(|end| {
-            let name = &tail[1..end];
-            let c = match name {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" | "#39" => Some('\''),
-                "nbsp" => Some('\u{a0}'),
-                _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
-                _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
-                _ => None,
-            };
-            c.map(|c| (c, end))
-        });
-        match decoded {
-            Some((c, end)) => {
-                out.push(c);
-                rest = &tail[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &tail[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 fn push_variants(out: &mut Vec<String>, value: &str) {
     let trimmed = crate::js::trim(value);
     for candidate in [trimmed.to_string(), decode_uri(trimmed).unwrap_or_default()] {
@@ -390,7 +352,7 @@ pub fn references(text: &str) -> Vec<String> {
         } else {
             &value[..value.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(value.len())]
         };
-        let decoded = decode_entities(raw);
+        let decoded = crate::encode::decode_entities(raw);
         push_variants(&mut out, &decoded);
         push_variants(&mut out, raw);
     }

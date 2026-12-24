@@ -37,8 +37,8 @@ import {
   type ThemeId,
   type TokenContext,
 } from "./exportpresets";
-import { escapeHtml } from "./richtext";
-import { DOC_SCRIPT_ID, printCss } from "./serialize";
+import { cssString, escapeHtml, escapeRegex } from "./encode";
+import { DOC_SCRIPT_ID, PAGE_POLICY, printCss } from "./serialize";
 import type { DocPage, NoterDoc } from "./types";
 
 /* ------------------------------------------------------------------ *
@@ -170,10 +170,6 @@ const BOXES: [keyof PresetSlots, string, string][] = [
   ["right", "top-right", "bottom-right"],
 ];
 
-function cssString(text: string): string {
-  return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ")}"`;
-}
-
 /** A header or footer slot as a CSS `content` value: strings and page counters. */
 export function slotContent(template: string, ctx: TokenContext): string {
   const parts = slotParts(template, ctx);
@@ -295,7 +291,7 @@ function numbered(markup: string, page: DocPage, numbers: Map<string, string>): 
   if (own) out = out.replace(`<h1 class="noter-sheet__title">`, (open) => `${open}<span class="xp-num">${own}</span>`);
   for (const block of page.blocks) {
     const number = block.kind === "heading" ? numbers.get(block.id) : undefined;
-    if (number) out = out.replace(new RegExp(`(<h[2-4] id="${block.id}">)`), `$1<span class="xp-num">${number}</span>`);
+    if (number) out = out.replace(new RegExp(`<h[2-4] id="${escapeRegex(block.id)}">`), (open) => `${open}<span class="xp-num">${number}</span>`);
   }
   return out;
 }
@@ -363,7 +359,7 @@ export function presetBody(doc: NoterDoc, preset: ExportPreset, ctx: TokenContex
       `<section class="noter-sheet xp-page xp-lvl-${Math.max(0, Math.min(5, page.level ?? 0))}`,
     );
     markup = numbered(markup, page, numbers);
-    if (preset.includeComments) markup = markup.replace(/<\/section>$/, `${commentsMarkup(page)}</section>`);
+    if (preset.includeComments) markup = markup.replace(/<\/section>$/, (end) => `${commentsMarkup(page)}${end}`);
     parts.push(markup);
   }
   return parts.join("\n");
@@ -384,6 +380,7 @@ export function presetHtml(doc: NoterDoc, preset: ExportPreset, options: PresetH
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${PAGE_POLICY}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="generator" content="Noter export preset: ${escapeHtml(preset.name)}" />
 <title>${escapeHtml(ctx.title)}</title>

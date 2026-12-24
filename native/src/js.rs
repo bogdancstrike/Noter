@@ -151,57 +151,6 @@ pub fn round(value: f64) -> f64 {
     }
 }
 
-/// `escapeHtml` (shared/richtext.ts): & < > " only.
-pub fn escape_html(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    escape_html_into(text, &mut out);
-    out
-}
-
-pub fn escape_html_into(text: &str, out: &mut String) {
-    let mut last = 0;
-    for (i, b) in text.bytes().enumerate() {
-        let rep = match b {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'"' => "&quot;",
-            _ => continue,
-        };
-        out.push_str(&text[last..i]);
-        out.push_str(rep);
-        last = i + 1;
-    }
-    out.push_str(&text[last..]);
-}
-
-pub fn escape_html_units(text: &[u16], out: &mut Vec<u16>) {
-    for &c in text {
-        match c {
-            0x26 => out.extend("&amp;".encode_utf16()),
-            0x3c => out.extend("&lt;".encode_utf16()),
-            0x3e => out.extend("&gt;".encode_utf16()),
-            0x22 => out.extend("&quot;".encode_utf16()),
-            _ => out.push(c),
-        }
-    }
-}
-
-/// `escapeXml` (shared/xml.ts): the five escapes, and the control
-/// characters XML 1.0 cannot carry dropped.
-pub fn escape_xml_into(text: &str, out: &mut String) {
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' => {}
-            _ => out.push(c),
-        }
-    }
-}
-
 /// Text as UTF-16 back to a string; a lone surrogate (which JavaScript
 /// keeps and Rust cannot) means the script reader must answer.
 pub fn from_units(units: &[u16]) -> Fallible<String> {
@@ -272,11 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn escapes_and_thousands() {
-        assert_eq!(escape_html("a<b>&\"c'"), "a&lt;b&gt;&amp;&quot;c'");
-        let mut out = String::new();
-        escape_xml_into("x\u{1}<\u{9}", &mut out);
-        assert_eq!(out, "x&lt;\u{9}");
+    fn bytes_and_thousands() {
         assert_eq!(thousands(50000), "50,000");
         assert_eq!(thousands(999), "999");
         assert_eq!(thousands(1234567), "1,234,567");

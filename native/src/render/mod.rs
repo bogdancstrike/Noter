@@ -3,7 +3,9 @@
 //! for the note reader (native/src/note/).
 
 pub mod js;
+pub mod plain;
 pub mod sanitize;
+pub mod tags;
 
 #[cfg(test)]
 mod tests;

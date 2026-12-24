@@ -36,7 +36,7 @@ import { cardDone, columnCards, walkSubtasks } from "./kanban";
 import { coerce, inferType } from "./properties";
 import { escapeHtml, plainText, sanitizeHtml } from "./richtext";
 import { pageIdOfHref } from "./links";
-import { decodeEntities } from "./htmltext";
+import { decodeEntities } from "./encode";
 import { wrapped } from "./mdemphasis";
 import { HTML_BLOCK, htmlToBlocks } from "./mdhtml";
 import { parseInline } from "./mdinline";

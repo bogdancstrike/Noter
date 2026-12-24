@@ -637,13 +637,6 @@ fn failed(message: &str) -> Value {
     json!({ "cancelled": true, "path": null, "message": message })
 }
 
-/// `escapeXml(text)`.
-fn escape_xml(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    crate::js::escape_xml_into(text, &mut out);
-    out
-}
-
 /// The plan's MS Project XML as the view rendered it, the file's name put in.
 pub(super) fn mspdi_text(params: &Value, full: &str) -> Result<String, String> {
     let rendered = params.get("mspdi").ok_or_else(|| "the plan's MS Project XML (from the view's transport) is missing".to_string())?;
@@ -651,7 +644,7 @@ pub(super) fn mspdi_text(params: &Value, full: &str) -> Result<String, String> {
         return Err(error.to_string());
     }
     let xml = rendered.get("xml").and_then(Value::as_str).unwrap_or("");
-    Ok(xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", escape_xml(&basename(full))), 1))
+    Ok(xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", crate::encode::escape_xml(&basename(full))), 1))
 }
 
 /// `writeProject(doc, path, "mspdi")`.

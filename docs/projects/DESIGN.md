@@ -53,7 +53,7 @@ src/shared/mspdi-schema.ts the schema's element order, for the writer
 src/shared/pictures.ts     every view as one SVG, for PNG/SVG exports
 src/shared/xml.ts          a small, strict-enough XML reader for the above
 src/shared/usage.ts        hours per resource per day, over-allocation (Resource Usage)
-src/shared/xlsxread.ts     an .xlsx task sheet as rows of text (import)
+native/src/importxlsx.rs   an .xlsx task sheet as rows of text (import)
 src/shared/gantt.ts        Gantt chart as SVG — one renderer for the block
                            preview, the planner, the saved file and the PDF
 src/shared/blocks.ts       printed markup for the block (paginated chart)
@@ -211,7 +211,7 @@ links in red, and baseline bars as a thin grey line under each bar.
 | open | `.mpp` `.mpt` `.mpx` `.xer` `.pmxml` `.pp` `.pod` `.gan` `.planner` … | `tools/mpp` (MPXJ) converts to MSPDI, then `mspdi.ts` reads it |
 | open | `.xml` (MS Project XML) | `mspdi.ts` directly — no Java needed |
 | open | `.csv` (task list) | `project.ts` `projectFromCsv` |
-| open | `.xlsx` `.xlsm` (task list) | `bun/zip.ts` `unzip`, `xlsxread.ts`, then `projectFromRows` — the CSV reader's columns, nesting from a level/WBS column or Excel's row grouping |
+| open | `.xlsx` `.xlsm` (task list) | `native/src/zip.rs`, `importxlsx.rs`, then `projectFromRows` — the CSV reader's columns, nesting from a level/WBS column or Excel's row grouping |
 | save | `.noter.html` | the ordinary note; the plan rides in the document JSON |
 | save | `.xml` (MSPDI) | `mspdi.ts` `toMspdi` — Ctrl S writes it back if the note came from one |
 | export | `.xlsx` | `bun/xlsx.ts`: Tasks, Resources, and Calendar sheets |

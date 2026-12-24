@@ -4,38 +4,10 @@ use super::blocks::{divider, heading, image, image_source, paragraph, set};
 use super::emphasis::wrapped;
 use super::js::{is_ws, js_re, trim};
 use super::json::V;
+use crate::encode::decode_entities;
 
 pub fn is_html_block(line: &str) -> bool {
     js_re!(r"^ {0,3}<(p|div|h[1-6]|img|picture|a|center|details|summary|br|hr|table|figure)(\s|>|\/>|$)", i).is_match(line)
-}
-
-/// `decodeEntities` (src/shared/htmltext.ts). Half a surrogate pair, which only JavaScript can hold, is U+FFFD.
-fn decode_entities(text: &str) -> String {
-    if !text.contains('&') {
-        return text.to_owned();
-    }
-    let named = |lower: &str| match lower {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        "nbsp" => Some('\u{A0}'),
-        _ => None,
-    };
-    js_re!(r"&(#x[0-9a-f]+|#\d+|[a-z]+\d*);", i)
-        .replace_all(text, |caps: &regex::Captures| {
-            let lower = caps[1].to_ascii_lowercase();
-            let found = match lower.strip_prefix('#') {
-                Some(number) => {
-                    let code = number.strip_prefix('x').map_or_else(|| number.parse::<u32>(), |hex| u32::from_str_radix(hex, 16));
-                    code.ok().filter(|code| (1..=0x10_FFFF).contains(code)).map(|code| char::from_u32(code).unwrap_or('\u{FFFD}'))
-                }
-                None => named(&lower),
-            };
-            found.map_or_else(|| caps[0].to_owned(), String::from)
-        })
-        .into_owned()
 }
 
 /// `tagAttr`: an attribute of one HTML tag, entities decoded.
@@ -49,7 +21,7 @@ fn tag_attr(tag: &str, name: &str) -> String {
         _ => unreachable!(),
     };
     let value = re.captures(tag).and_then(|caps| caps.get(1).or(caps.get(2)).or(caps.get(3)).map(|m| m.as_str().to_owned())).unwrap_or_default();
-    decode_entities(&value)
+    decode_entities(&value).into_owned()
 }
 
 /// `Number.parseInt(text, 10)` as a double (NaN when no digits).

@@ -47,7 +47,7 @@ describe("the bundled sample note", () => {
     expect(raw.version).toBe(DOC_VERSION);
     const kinds = new Set(raw.pages.flatMap((page) => page.blocks.map((block) => block.kind)));
     for (const kind of kinds) expect(KINDS[kind as BlockKind]).toBe(true);
-    // The reader drops unknown kinds, so the stored and loaded counts agree.
+    // The reader drops the kinds Noter no longer has, so the stored and loaded counts agree.
     const loaded = fromHtml(source)!;
     expect(loaded.pages.map((page) => page.blocks.length)).toEqual(raw.pages.map((page) => page.blocks.length));
     expect(source).not.toMatch(/analytics|publish as|static site/i);

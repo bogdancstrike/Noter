@@ -15,7 +15,7 @@ import {
   removeRows,
   type Clip,
 } from "../shared/clip";
-import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
+import { copyBlocks, findBlock, paragraph } from "../shared/document";
 import { descendantCount, isFolder, subtree, type PagePlacement } from "../shared/pagetree";
 import { iconSvg } from "../shared/icons";
 import { pageDropRefusal, pageLanding, pageRoots, vaultBaseName, vaultDropRefusal, vaultMovers, vaultPasteFolder } from "../shared/treemoves";

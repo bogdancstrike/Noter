@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { decodeEntities, encodeText, mapHtmlText, transformBlockText } from "./htmltext";
+import { decodeEntities } from "./encode";
+import { encodeText, mapHtmlText, transformBlockText } from "./htmltext";
 import { code, divider, heading, list, paragraph, quote, table, tableRow } from "./document";
 
 const upper = (text: string) => text.toUpperCase();

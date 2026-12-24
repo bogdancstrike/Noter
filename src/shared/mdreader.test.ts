@@ -37,7 +37,7 @@ describe("both readers", () => {
 
 test("half a character pair in a note's name does not stop the import", () => {
   const html = JSON.stringify(markdownToPages("<div>[[a&#xD800;b]]</div>", "T")[0]!.blocks);
-  expect(html).toContain("a%EF%BF%BDb");
+  expect(html).toContain("#wiki:a%26%23xD800%3Bb"); // half a pair is no character: the entity stays text
   expect(parseInline("[[a\uD800b]]")).toContain("#wiki:a%EF%BF%BDb");
 });
 

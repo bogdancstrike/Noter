@@ -15,7 +15,8 @@ import type { PageFact, TextHit } from "./workspacequery";
  * can ride along inside the HTML file it saves to.
  * ------------------------------------------------------------------ */
 
-export const DOC_VERSION = 3;
+/** 4: a link's address is escaped once (oldnotes.ts). */
+export const DOC_VERSION = 4;
 
 /** Saved documents are HTML files; the double extension marks ours. */
 export const FILE_EXT = ".noter.html";
@@ -2185,8 +2186,8 @@ export type AppRPC = {
       listTemplates: { params: Record<string, never>; response: { templates: UserTemplateInfo[]; folder: string } };
       readTemplate: { params: { path: string }; response: { doc: NoterDoc | null; message: string } };
       saveTemplate: {
-        params: { doc: NoterDoc; name: string; overrides?: string };
-        response: { path: string | null; message: string };
+        params: { doc: NoterDoc; name: string; overrides?: string; overwrite?: boolean };
+        response: { path: string | null; message: string; taken?: Taken };
       };
       deleteTemplate: { params: { path: string }; response: { ok: boolean; message: string } };
 
@@ -2304,7 +2305,7 @@ export type AppRPC = {
       /** The newest replace that can still be undone. */
       lastReplace: { params: Record<string, never>; response: { id: string | null } };
       /** The link edits a page rename or a file move needs in the saved notes that are not open. */
-      planRenameInFiles: { params: import("./replaceplan").PlanRenameParams; response: { edits: import("./replaceplan").NoteEdit[] } };
+      planRenameInFiles: { params: import("./replaceplan").PlanRenameParams; response: { edits: import("./replaceplan").NoteEdit[]; vault?: import("./renameplan").TitleInVault } };
     };
     messages: {
       /** A line for the back end's log (`[view] …`): start-up times, the end-to-end harness's requests. */

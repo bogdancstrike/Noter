@@ -143,12 +143,48 @@ fn queued_and_command_line_files_are_taken_once() {
     let b = Backend::new(config, Box::new(host));
     assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [note] }));
     let queue = home.path("Noter/open.queue");
-    assert_eq!(std::fs::read_to_string(&queue).unwrap(), "");
-    // Emptied once, it is not written again: the watcher would hear of that, and look again for ever.
-    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-    std::fs::File::options().write(true).open(&queue).unwrap().set_modified(long_ago).unwrap();
+    // Taken, it is gone, and nothing is written in its place: the watcher would hear of that, and look again for ever.
+    let left = || std::fs::read_dir(home.path("Noter")).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).filter(|name| name.contains("queue")).collect::<Vec<_>>();
+    assert!(!std::path::Path::new(&queue).exists());
+    assert_eq!(left(), Vec::<String>::new());
+    let before = std::fs::metadata(home.path("Noter")).unwrap().modified().unwrap();
     call(&b, "takeOpenRequests", json!({}));
-    assert_eq!(std::fs::metadata(&queue).unwrap().modified().unwrap(), long_ago);
+    assert_eq!(std::fs::metadata(home.path("Noter")).unwrap().modified().unwrap(), before);
+}
+
+#[test]
+fn a_file_queued_while_the_queue_is_taken_is_not_lost() {
+    use std::io::Write;
+    let home = Home::new("queue-race");
+    std::fs::create_dir_all(home.path("Noter")).unwrap();
+    let config = Config { home: home.dir.clone(), cwd: home.dir.clone(), user_name: "ada".into(), argv: vec!["noter".into(), "app".into()] };
+    let b = Backend::new(config, Box::new(RecordingHost::new("light", true)));
+    let queue = home.path("Noter/open.queue");
+    const FILES: usize = 2000;
+    let notes: Vec<String> = (0..FILES).map(|i| home.path(&format!("{i}.md"))).collect();
+    for note in &notes {
+        std::fs::write(note, "x").unwrap();
+    }
+    let mut taken: Vec<String> = Vec::new();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            for note in &notes {
+                std::fs::OpenOptions::new().create(true).append(true).open(&queue).and_then(|mut file| file.write_all(format!("{note}\n").as_bytes())).unwrap();
+            }
+        });
+        loop {
+            let over = writer.is_finished();
+            taken.extend(super::files::take_open_requests_from(&b, false).paths);
+            if over {
+                break;
+            }
+        }
+    });
+    taken.sort();
+    let mut all = notes.clone();
+    all.sort();
+    assert_eq!(taken.len(), FILES);
+    assert_eq!(taken, all);
 }
 
 #[test]

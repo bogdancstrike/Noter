@@ -1,3 +1,4 @@
+import { escapeHtml } from "./encode";
 import { ICONS, iconMarkup, type IconDrawOptions } from "./icons";
 import {
   LINK_PRESETS,
@@ -60,22 +61,14 @@ export interface RenderOptions {
 export const FONT_STACK =
   "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif";
 
-export function esc(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /* ------------------------------------------------------------------ *
  * Shapes
  * ------------------------------------------------------------------ */
 
 function shapeOutline(node: NodeElement, key: string): string {
   const { x, y, w, h } = node;
-  const fill = node.fill === "transparent" ? "none" : esc(node.fill);
-  const stroke = node.strokeWidth > 0 ? esc(node.stroke) : "none";
+  const fill = node.fill === "transparent" ? "none" : escapeHtml(node.fill);
+  const stroke = node.strokeWidth > 0 ? escapeHtml(node.stroke) : "none";
   const common =
     `fill="${fill}" stroke="${stroke}" stroke-width="${node.strokeWidth}"` +
     (node.dashed ? ` stroke-dasharray="6 4"` : "") +
@@ -136,7 +129,7 @@ function shapeOutline(node: NodeElement, key: string): string {
         `M ${x} ${round(y + ry)} A ${round(w / 2)} ${round(ry)} 0 0 0 ${x + w} ${round(y + ry)}`;
       return (
         `<path d="${d}" ${common} />` +
-        `<path d="${lid}" fill="none" stroke="${esc(node.stroke)}" stroke-width="${node.strokeWidth}" />`
+        `<path d="${lid}" fill="none" stroke="${escapeHtml(node.stroke)}" stroke-width="${node.strokeWidth}" />`
       );
     }
     case "document": {
@@ -199,7 +192,7 @@ function shapeOutline(node: NodeElement, key: string): string {
         { x, y: cy },
       ]);
       const m = Math.min(w, h) * 0.17;
-      const pen = `fill="none" stroke="${esc(node.stroke)}" stroke-width="${round(Math.max(2, m * 0.34))}" stroke-linecap="round"`;
+      const pen = `fill="none" stroke="${escapeHtml(node.stroke)}" stroke-width="${round(Math.max(2, m * 0.34))}" stroke-linecap="round"`;
       const mark =
         node.shape === "gateway-x"
           ? `<path d="M${round(cx - m)} ${round(cy - m)}l${round(m * 2)} ${round(m * 2)}` +
@@ -214,7 +207,7 @@ function shapeOutline(node: NodeElement, key: string): string {
       const box = Math.min(w, h) * 0.16;
       const cx = round(x + w / 2);
       const bottom = round(y + h - box - 5);
-      const pen = `fill="none" stroke="${esc(node.stroke)}" stroke-width="1.4"`;
+      const pen = `fill="none" stroke="${escapeHtml(node.stroke)}" stroke-width="1.4"`;
       return (
         `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${node.radius}" ${common} />` +
         `<rect x="${round(cx - box / 2)}" y="${bottom}" width="${round(box)}" height="${round(box)}" ${pen} />` +
@@ -240,7 +233,7 @@ function shapeOutline(node: NodeElement, key: string): string {
         `M ${round(x + w - fold)} ${y} L ${round(x + w - fold)} ${round(y + fold)} L ${x + w} ${round(y + fold)}`;
       return (
         `<path d="${d}" ${common} />` +
-        `<path d="${corner}" fill="none" stroke="${esc(node.stroke)}" stroke-width="${node.strokeWidth}" />`
+        `<path d="${corner}" fill="none" stroke="${escapeHtml(node.stroke)}" stroke-width="${node.strokeWidth}" />`
       );
     }
   }
@@ -283,7 +276,7 @@ export function iconAt(
   opacity = 1,
   options: IconDrawOptions = {},
 ): string {
-  return iconMarkup(id, round(x), round(y), round(size), esc(color), opacity, options);
+  return iconMarkup(id, round(x), round(y), round(size), escapeHtml(color), opacity, options);
 }
 
 /* ------------------------------------------------------------------ *
@@ -343,18 +336,18 @@ function drawLines(lines: TextLine[], x: number, top: number, anchor: string, ha
     if (line.text && halo) {
       out.push(
         `<text x="${round(x)}" y="${round(y - line.size * 0.32)}" text-anchor="${anchor}" ` +
-          `font-size="${line.size}" font-weight="${line.bold ? 600 : 400}" fill="${esc(halo)}" ` +
-          `stroke="${esc(halo)}" stroke-width="3.5" stroke-linejoin="round">${esc(line.text)}</text>`,
+          `font-size="${line.size}" font-weight="${line.bold ? 600 : 400}" fill="${escapeHtml(halo)}" ` +
+          `stroke="${escapeHtml(halo)}" stroke-width="3.5" stroke-linejoin="round">${escapeHtml(line.text)}</text>`,
       );
     }
     if (line.text) {
       out.push(
         `<text x="${round(x)}" y="${round(y - line.size * 0.32)}" text-anchor="${anchor}" ` +
-          `font-size="${line.size}" font-weight="${line.bold ? 600 : 400}" fill="${esc(line.color)}"` +
+          `font-size="${line.size}" font-weight="${line.bold ? 600 : 400}" fill="${escapeHtml(line.color)}"` +
           // fill-opacity rather than opacity: WeasyPrint clips an opacity
           // group on centred text to the wrong box and loses half the line.
           (line.opacity ? ` fill-opacity="${line.opacity}"` : "") +
-          `>${esc(line.text)}</text>`,
+          `>${escapeHtml(line.text)}</text>`,
       );
     }
   }
@@ -471,7 +464,7 @@ function renderText(element: DiagramTextElement, interactive: boolean): string {
           `text-anchor="${anchor}" font-size="${element.fontSize}" ` +
           `font-weight="${element.bold ? 600 : 400}"` +
           (element.italic ? ` font-style="italic"` : "") +
-          ` fill="${esc(element.color)}">${esc(line)}</text>`
+          ` fill="${escapeHtml(element.color)}">${escapeHtml(line)}</text>`
         : "",
     )
     .join("");
@@ -495,19 +488,19 @@ function securityPill(zone: ZoneElement, x: number, y: number, onBand: boolean):
   const size = Math.max(9, zone.fontSize * 0.78);
   const w = textWidth(text, size) + 14;
   const h = round(size * 1.6);
-  const fill = onBand ? "#ffffff" : esc(zone.stroke);
+  const fill = onBand ? "#ffffff" : escapeHtml(zone.stroke);
   return (
     `<rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${h}" rx="${round(h / 2)}" ` +
     `fill="${fill}" fill-opacity="${onBand ? 0.25 : 0.16}" stroke="${fill}" stroke-opacity="0.5" />` +
     `<text x="${round(x + w / 2)}" y="${round(y + h / 2 + size * 0.35)}" text-anchor="middle" ` +
-    `font-size="${round(size)}" font-weight="600" fill="${onBand ? "#ffffff" : esc(zone.labelColor)}">${esc(text)}</text>`
+    `font-size="${round(size)}" font-weight="600" fill="${onBand ? "#ffffff" : escapeHtml(zone.labelColor)}">${escapeHtml(text)}</text>`
   );
 }
 
 function renderZone(zone: ZoneElement, interactive: boolean): string {
   const dash = zone.dashed ? ` stroke-dasharray="10 6"` : "";
   const paint =
-    `fill="${esc(zone.fill)}" fill-opacity="${zone.opacity}" stroke="${esc(zone.stroke)}" ` +
+    `fill="${escapeHtml(zone.fill)}" fill-opacity="${zone.opacity}" stroke="${escapeHtml(zone.stroke)}" ` +
     `stroke-width="1.5"${dash}`;
 
   if (zone.shape === "ellipse") {
@@ -524,7 +517,7 @@ function renderZone(zone: ZoneElement, interactive: boolean): string {
     const top = zone.y + Math.max(zone.fontSize + 10, zone.h * 0.08);
     const label = zone.label
       ? `<text x="${round(zone.x + zone.w / 2)}" y="${round(top + zone.fontSize * 0.4)}" text-anchor="middle" ` +
-        `font-size="${zone.fontSize}" font-weight="600" fill="${esc(zone.labelColor)}" letter-spacing="0.4">${esc(zone.label)}</text>`
+        `font-size="${zone.fontSize}" font-weight="600" fill="${escapeHtml(zone.labelColor)}" letter-spacing="0.4">${escapeHtml(zone.label)}</text>`
       : "";
     let pill = "";
     if (zone.security.trim()) {
@@ -549,10 +542,10 @@ function renderZone(zone: ZoneElement, interactive: boolean): string {
       ` A ${r} ${r} 0 0 1 ${round(zone.x + r)} ${zone.y}` +
       ` L ${round(zone.x + zone.w - r)} ${zone.y}` +
       ` A ${r} ${r} 0 0 1 ${round(zone.x + zone.w)} ${round(zone.y + r)}` +
-      ` L ${round(zone.x + zone.w)} ${round(zone.y + bar)} Z" fill="${esc(zone.stroke)}" />`;
+      ` L ${round(zone.x + zone.w)} ${round(zone.y + bar)} Z" fill="${escapeHtml(zone.stroke)}" />`;
     const label = zone.label
       ? `<text x="${zone.x + 14}" y="${round(zone.y + bar / 2 + zone.fontSize * 0.36)}" ` +
-        `font-size="${zone.fontSize}" font-weight="600" fill="#ffffff">${esc(zone.label)}</text>`
+        `font-size="${zone.fontSize}" font-weight="600" fill="#ffffff">${escapeHtml(zone.label)}</text>`
       : "";
     const pill = zone.security.trim()
       ? securityPill(
@@ -567,7 +560,7 @@ function renderZone(zone: ZoneElement, interactive: boolean): string {
 
   const label = zone.label
     ? `<text x="${zone.x + 14}" y="${round(zone.y + zone.fontSize + 10)}" font-size="${zone.fontSize}" ` +
-      `font-weight="600" fill="${esc(zone.labelColor)}" letter-spacing="0.4">${esc(zone.label)}</text>`
+      `font-weight="600" fill="${escapeHtml(zone.labelColor)}" letter-spacing="0.4">${escapeHtml(zone.label)}</text>`
     : "";
   const pill = zone.security.trim()
     ? securityPill(
@@ -594,7 +587,7 @@ function keyMark(key: string, x: number, y: number, size: number, color: string)
   const label = key === "pk" ? "PK" : key === "fk" ? "FK" : "PF";
   return (
     `<text x="${round(x)}" y="${round(y)}" font-size="${round(size * 0.78)}" font-weight="700" ` +
-    `letter-spacing="0.3" fill="${esc(color)}" opacity="${key === "pk" || key === "pfk" ? 1 : 0.6}">` +
+    `letter-spacing="0.3" fill="${escapeHtml(color)}" opacity="${key === "pk" || key === "pfk" ? 1 : 0.6}">` +
     `${label}</text>`
   );
 }
@@ -605,7 +598,7 @@ function renderEntity(entity: EntityElement, interactive: boolean, key: string):
   const radius = Math.min(entity.radius, header / 2);
   const parts: string[] = [
     `<rect x="${entity.x}" y="${entity.y}" width="${entity.w}" height="${entity.h}" ` +
-      `rx="${entity.radius}" fill="${esc(entity.fill)}" stroke="${esc(entity.stroke)}" ` +
+      `rx="${entity.radius}" fill="${escapeHtml(entity.fill)}" stroke="${escapeHtml(entity.stroke)}" ` +
       `stroke-width="1.4"` +
       (entity.shadow ? ` filter="url(#noter-shadow-${key})"` : "") +
       ` />`,
@@ -613,21 +606,21 @@ function renderEntity(entity: EntityElement, interactive: boolean, key: string):
       ` A ${radius} ${radius} 0 0 1 ${round(entity.x + radius)} ${entity.y}` +
       ` L ${round(entity.x + entity.w - radius)} ${entity.y}` +
       ` A ${radius} ${radius} 0 0 1 ${round(entity.x + entity.w)} ${round(entity.y + radius)}` +
-      ` L ${round(entity.x + entity.w)} ${round(entity.y + header)} Z" fill="${esc(entity.headerFill)}" />`,
+      ` L ${round(entity.x + entity.w)} ${round(entity.y + header)} Z" fill="${escapeHtml(entity.headerFill)}" />`,
   ];
 
   const note = entity.note.trim();
   const nameY = note ? entity.y + size * 1.5 : entity.y + header / 2 + size * 0.36;
   parts.push(
     `<text x="${round(entity.x + entity.w / 2)}" y="${round(nameY)}" text-anchor="middle" ` +
-      `font-size="${round(size * 1.08)}" font-weight="700" fill="${esc(entity.headerText)}">` +
-      `${esc(entity.name)}</text>`,
+      `font-size="${round(size * 1.08)}" font-weight="700" fill="${escapeHtml(entity.headerText)}">` +
+      `${escapeHtml(entity.name)}</text>`,
   );
   if (note) {
     parts.push(
       `<text x="${round(entity.x + entity.w / 2)}" y="${round(entity.y + size * 2.8)}" ` +
         `text-anchor="middle" font-size="${round(size * 0.82)}" opacity="0.78" ` +
-        `fill="${esc(entity.headerText)}">${esc(note)}</text>`,
+        `fill="${escapeHtml(entity.headerText)}">${escapeHtml(note)}</text>`,
     );
   }
 
@@ -640,23 +633,23 @@ function renderEntity(entity: EntityElement, interactive: boolean, key: string):
     if (index > 0) {
       parts.push(
         `<line x1="${round(entity.x + 1)}" y1="${round(top)}" x2="${round(entity.x + entity.w - 1)}" ` +
-          `y2="${round(top)}" stroke="${esc(entity.stroke)}" stroke-width="0.6" opacity="0.3" />`,
+          `y2="${round(top)}" stroke="${escapeHtml(entity.stroke)}" stroke-width="0.6" opacity="0.3" />`,
       );
     }
     parts.push(keyMark(field.key, entity.x + pad, baseline, size, entity.stroke));
     const underline = field.key === "pk" || field.key === "pfk";
     parts.push(
       `<text x="${round(entity.x + pad + gutter)}" y="${round(baseline)}" font-size="${size}" ` +
-        `font-weight="${underline ? 600 : 400}" fill="${esc(entity.textColor)}"` +
+        `font-weight="${underline ? 600 : 400}" fill="${escapeHtml(entity.textColor)}"` +
         (underline ? ` text-decoration="underline"` : "") +
-        `>${esc(field.name)}</text>`,
+        `>${escapeHtml(field.name)}</text>`,
     );
     const trailing = [field.type, field.required ? "NOT NULL" : ""].filter(Boolean).join("  ");
     if (trailing) {
       parts.push(
         `<text x="${round(entity.x + entity.w - pad)}" y="${round(baseline)}" text-anchor="end" ` +
-          `font-size="${round(size * 0.86)}" opacity="0.6" fill="${esc(entity.textColor)}">` +
-          `${esc(trailing)}</text>`,
+          `font-size="${round(size * 0.86)}" opacity="0.6" fill="${escapeHtml(entity.textColor)}">` +
+          `${escapeHtml(trailing)}</text>`,
       );
     }
   });
@@ -692,13 +685,13 @@ function renderLegend(legend: LegendElement, interactive: boolean): string {
   const sampleW = 44;
   const parts: string[] = [
     `<rect x="${legend.x}" y="${legend.y}" width="${legend.w}" height="${legend.h}" rx="4" ` +
-      `fill="${esc(legend.fill)}" stroke="${esc(legend.stroke)}" stroke-width="1.2" />`,
+      `fill="${escapeHtml(legend.fill)}" stroke="${escapeHtml(legend.stroke)}" stroke-width="1.2" />`,
   ];
   if (legend.title) {
     parts.push(
       `<text x="${round(legend.x + pad)}" y="${round(legend.y + pad + legend.fontSize * 1.1)}" ` +
         `font-size="${round(legend.fontSize * 1.15)}" font-weight="700" ` +
-        `fill="${esc(legend.textColor)}">${esc(legend.title)}</text>`,
+        `fill="${escapeHtml(legend.textColor)}">${escapeHtml(legend.title)}</text>`,
     );
   }
   let y = legend.y + pad + 24;
@@ -715,12 +708,12 @@ function renderLegend(legend: LegendElement, interactive: boolean): string {
           ])
         : `M ${round(x0)} ${midY} L ${round(x1)} ${midY}`;
     parts.push(
-      `<path d="${d}" fill="none" stroke="${esc(entry.stroke)}" stroke-width="${entry.strokeWidth}" ` +
+      `<path d="${d}" fill="none" stroke="${escapeHtml(entry.stroke)}" stroke-width="${entry.strokeWidth}" ` +
         `stroke-linecap="round" stroke-linejoin="round"` +
         (pattern ? ` stroke-dasharray="${pattern}"` : "") +
         ` />`,
       `<text x="${round(x1 + 10)}" y="${round(midY + legend.fontSize * 0.35)}" ` +
-        `font-size="${legend.fontSize}" fill="${esc(legend.textColor)}">${esc(entry.label)}</text>`,
+        `font-size="${legend.fontSize}" fill="${escapeHtml(legend.textColor)}">${escapeHtml(entry.label)}</text>`,
     );
     y += rowH;
   }
@@ -737,24 +730,24 @@ function arrowhead(kind: Arrow, point: Point, dir: Point, color: string, width: 
     case "arrow": {
       const a = { x: back.x + side.x * half, y: back.y + side.y * half };
       const b = { x: back.x - side.x * half, y: back.y - side.y * half };
-      return `<polygon points="${round(point.x)},${round(point.y)} ${round(a.x)},${round(a.y)} ${round(b.x)},${round(b.y)}" fill="${esc(color)}" />`;
+      return `<polygon points="${round(point.x)},${round(point.y)} ${round(a.x)},${round(a.y)} ${round(b.x)},${round(b.y)}" fill="${escapeHtml(color)}" />`;
     }
     case "open": {
       const a = { x: back.x + side.x * half * 1.4, y: back.y + side.y * half * 1.4 };
       const b = { x: back.x - side.x * half * 1.4, y: back.y - side.y * half * 1.4 };
       return (
         `<path d="M ${round(a.x)} ${round(a.y)} L ${round(point.x)} ${round(point.y)} L ${round(b.x)} ${round(b.y)}" ` +
-        `fill="none" stroke="${esc(color)}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" />`
+        `fill="none" stroke="${escapeHtml(color)}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" />`
       );
     }
     case "dot":
-      return `<circle cx="${round(point.x)}" cy="${round(point.y)}" r="${round(size * 0.35)}" fill="${esc(color)}" />`;
+      return `<circle cx="${round(point.x)}" cy="${round(point.y)}" r="${round(size * 0.35)}" fill="${escapeHtml(color)}" />`;
     case "circle": {
       const r = size * 0.32;
       const at = { x: point.x - dir.x * r, y: point.y - dir.y * r };
       return (
         `<circle cx="${round(at.x)}" cy="${round(at.y)}" r="${round(r)}" fill="#ffffff" ` +
-        `stroke="${esc(color)}" stroke-width="${width}" />`
+        `stroke="${escapeHtml(color)}" stroke-width="${width}" />`
       );
     }
     case "cross": {
@@ -765,7 +758,7 @@ function arrowhead(kind: Arrow, point: Point, dir: Point, color: string, width: 
       const b = { x: at.x - side.x * arm, y: at.y - side.y * arm };
       return (
         `<path d="M ${round(a.x)} ${round(a.y)} L ${round(b.x)} ${round(b.y)}" ` +
-        `stroke="${esc(color)}" stroke-width="${round(width * 1.4)}" stroke-linecap="round" />`
+        `stroke="${escapeHtml(color)}" stroke-width="${round(width * 1.4)}" stroke-linecap="round" />`
       );
     }
     case "bar": {
@@ -774,7 +767,7 @@ function arrowhead(kind: Arrow, point: Point, dir: Point, color: string, width: 
       const b = { x: point.x - side.x * arm, y: point.y - side.y * arm };
       return (
         `<path d="M ${round(a.x)} ${round(a.y)} L ${round(b.x)} ${round(b.y)}" ` +
-        `stroke="${esc(color)}" stroke-width="${round(width * 1.4)}" stroke-linecap="round" />`
+        `stroke="${escapeHtml(color)}" stroke-width="${round(width * 1.4)}" stroke-linecap="round" />`
       );
     }
     case "diamond": {
@@ -782,7 +775,7 @@ function arrowhead(kind: Arrow, point: Point, dir: Point, color: string, width: 
       const midPoint = { x: point.x - dir.x * size * 0.65, y: point.y - dir.y * size * 0.65 };
       const a = { x: midPoint.x + side.x * half, y: midPoint.y + side.y * half };
       const b = { x: midPoint.x - side.x * half, y: midPoint.y - side.y * half };
-      return `<polygon points="${round(point.x)},${round(point.y)} ${round(a.x)},${round(a.y)} ${round(tipBack.x)},${round(tipBack.y)} ${round(b.x)},${round(b.y)}" fill="${esc(color)}" />`;
+      return `<polygon points="${round(point.x)},${round(point.y)} ${round(a.x)},${round(a.y)} ${round(tipBack.x)},${round(tipBack.y)} ${round(b.x)},${round(b.y)}" fill="${escapeHtml(color)}" />`;
     }
     case "one-one":
     case "zero-one":
@@ -812,7 +805,7 @@ function crowsFoot(
   const line = Math.max(1.2, width);
   const reach = 12 + width;
   const arm = 5 + width * 0.7;
-  const stroke = `stroke="${esc(color)}" stroke-width="${round(line)}" stroke-linecap="round" fill="none"`;
+  const stroke = `stroke="${escapeHtml(color)}" stroke-width="${round(line)}" stroke-linecap="round" fill="none"`;
   const along = (distance: number): Point => ({
     x: point.x - dir.x * distance,
     y: point.y - dir.y * distance,
@@ -824,7 +817,7 @@ function crowsFoot(
   };
   const ring = (at: Point): string =>
     `<circle cx="${round(at.x)}" cy="${round(at.y)}" r="${round(arm * 0.62)}" fill="#ffffff" ` +
-    `stroke="${esc(color)}" stroke-width="${round(line)}" />`;
+    `stroke="${escapeHtml(color)}" stroke-width="${round(line)}" />`;
   // The foot opens onto the box: its three toes land on the entity and
   // the single vertex sits back along the line.
   const foot = (depth: number): string => {
@@ -897,8 +890,8 @@ function clockMark(x: number, y: number, size: number, color: string): string {
   const k = round((size / 14) * 100) / 100;
   return (
     `<g transform="translate(${round(x - size / 2)} ${round(y - size / 2)}) scale(${k})">` +
-    `<circle cx="7" cy="7" r="5.6" fill="#ffffff" stroke="${esc(color)}" stroke-width="1.3" />` +
-    `<path d="M7 3.8V7l2.2 1.4" fill="none" stroke="${esc(color)}" stroke-width="1.3" stroke-linecap="round" /></g>`
+    `<circle cx="7" cy="7" r="5.6" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="1.3" />` +
+    `<path d="M7 3.8V7l2.2 1.4" fill="none" stroke="${escapeHtml(color)}" stroke-width="1.3" stroke-linecap="round" /></g>`
   );
 }
 
@@ -916,17 +909,17 @@ function markSvg(mark: LinkMark, x: number, y: number, angle: number, lineColor:
       const color = mark.color ?? "#A5600A";
       return (
         `<rect x="${round(x - w / 2)}" y="${round(y - h / 2)}" width="${round(w)}" height="${round(h)}" rx="${round(3 * s)}" ` +
-        `fill="#ffffff" stroke="${esc(color)}" stroke-width="1.1" />` +
+        `fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="1.1" />` +
         `<text x="${round(x)}" y="${round(y + size * 0.36)}" text-anchor="middle" font-size="${round(size)}" ` +
-        `font-weight="600" fill="${esc(color)}">${esc(text)}</text>`
+        `font-weight="600" fill="${escapeHtml(color)}">${escapeHtml(text)}</text>`
       );
     }
     case "glyph": {
       const r = 9.5 * s;
       const color = mark.color ?? "#049FD9";
-      const glyph = (LINK_GLYPHS[mark.glyph] ?? LINK_GLYPHS.lock!)[1].replace(/"C"/g, `"${esc(color)}"`);
+      const glyph = (LINK_GLYPHS[mark.glyph] ?? LINK_GLYPHS.lock!)[1].replace(/"C"/g, `"${escapeHtml(color)}"`);
       return (
-        `<circle cx="${round(x)}" cy="${round(y)}" r="${round(r)}" fill="#ffffff" stroke="${esc(color)}" stroke-width="1.2" />` +
+        `<circle cx="${round(x)}" cy="${round(y)}" r="${round(r)}" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="1.2" />` +
         `<g transform="translate(${round(x - 6.4 * s)} ${round(y - 6.4 * s)}) scale(${round(0.8 * s * 100) / 100})">${glyph}</g>`
       );
     }
@@ -943,7 +936,7 @@ function markSvg(mark: LinkMark, x: number, y: number, angle: number, lineColor:
         [x - cx * length * 0.6 + sy * half, y - sy * length * 0.6 - cx * half],
       ];
       return (
-        `<path d="M${p.map((q) => `${round(q[0]!)} ${round(q[1]!)}`).join("L")}Z" fill="${esc(color)}" ` +
+        `<path d="M${p.map((q) => `${round(q[0]!)} ${round(q[1]!)}`).join("L")}Z" fill="${escapeHtml(color)}" ` +
         `stroke="#ffffff" stroke-width="1" stroke-linejoin="round" />`
       );
     }
@@ -952,7 +945,7 @@ function markSvg(mark: LinkMark, x: number, y: number, angle: number, lineColor:
       if (!mark.icon || !ICONS[mark.icon]) {
         return `<circle cx="${round(x)}" cy="${round(y)}" r="${round(6 * s)}" fill="#ffffff" stroke="#9AA6B0" stroke-dasharray="2 2" />`;
       }
-      return iconMarkup(mark.icon, round(x - size / 2), round(y - size / 2), round(size), esc(mark.color ?? lineColor));
+      return iconMarkup(mark.icon, round(x - size / 2), round(y - size / 2), round(size), escapeHtml(mark.color ?? lineColor));
     }
   }
 }
@@ -979,8 +972,8 @@ function linkFurniture(link: LinkElement, geometry: LinkGeometry, background: st
   const haloed = (x: number, y: number, text: string) => {
     const at = `x="${round(x)}" y="${round(y)}" text-anchor="middle" font-size="11" font-weight="500"`;
     return (
-      `<text ${at} fill="${esc(background)}" stroke="${esc(background)}" stroke-width="3.2" stroke-linejoin="round">${esc(text)}</text>` +
-      `<text ${at} fill="#3B4955">${esc(text)}</text>`
+      `<text ${at} fill="${escapeHtml(background)}" stroke="${escapeHtml(background)}" stroke-width="3.2" stroke-linejoin="round">${escapeHtml(text)}</text>` +
+      `<text ${at} fill="#3B4955">${escapeHtml(text)}</text>`
     );
   };
 
@@ -1031,7 +1024,7 @@ function linkFurniture(link: LinkElement, geometry: LinkGeometry, background: st
     const w = Math.max(20, textWidth(weight, 11.5, true) + 12);
     out.push(
       `<rect x="${round(mid.x - w / 2)}" y="${round(mid.y - 9)}" width="${round(w)}" height="18" rx="9" fill="#1B2A3A" stroke="#ffffff" stroke-width="1.5" />` +
-        `<text x="${round(mid.x)}" y="${round(mid.y + 4.2)}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#ffffff">${esc(weight)}</text>`,
+        `<text x="${round(mid.x)}" y="${round(mid.y + 4.2)}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#ffffff">${escapeHtml(weight)}</text>`,
     );
   }
   for (const mark of link.marks) {
@@ -1100,8 +1093,8 @@ function cableLabel(link: LinkElement, geometry: LinkGeometry, background: strin
   const y = mid.y + away.y * 13 + 4;
   const at = `x="${round(x)}" y="${round(y)}" text-anchor="middle" font-size="12" font-weight="600"`;
   return (
-    `<text ${at} fill="${esc(background)}" stroke="${esc(background)}" stroke-width="3.5" stroke-linejoin="round">${esc(link.label)}</text>` +
-    `<text ${at} fill="#1B2A3A">${esc(link.label)}</text>`
+    `<text ${at} fill="${escapeHtml(background)}" stroke="${escapeHtml(background)}" stroke-width="3.5" stroke-linejoin="round">${escapeHtml(link.label)}</text>` +
+    `<text ${at} fill="#1B2A3A">${escapeHtml(link.label)}</text>`
   );
 }
 
@@ -1117,7 +1110,7 @@ function renderLink(link: LinkElement, diagram: Diagram, interactive: boolean): 
     interactive
       ? `<path d="${d}" fill="none" stroke="transparent" stroke-width="14" stroke-linecap="round" />`
       : "",
-    `<path d="${d}" fill="none" stroke="${esc(link.stroke)}" stroke-width="${link.strokeWidth}" ` +
+    `<path d="${d}" fill="none" stroke="${escapeHtml(link.stroke)}" stroke-width="${link.strokeWidth}" ` +
       `stroke-linecap="${cable ? cable.cap : "round"}" stroke-linejoin="round"${dash} />`,
     arrowhead(link.arrowEnd, geometry.points[geometry.points.length - 1]!, geometry.endDir, link.stroke, link.strokeWidth),
     arrowhead(link.arrowStart, geometry.points[0]!, geometry.startDir, link.stroke, link.strokeWidth),
@@ -1136,9 +1129,9 @@ function renderLink(link: LinkElement, diagram: Diagram, interactive: boolean): 
     parts.push(
       `<rect x="${round(mx - width / 2)}" y="${round(my - link.fontSize * 0.85)}" ` +
         `width="${round(width)}" height="${round(link.fontSize * 1.7)}" rx="4" ` +
-        `fill="${esc(diagram.canvas.background)}" opacity="0.92" />`,
+        `fill="${escapeHtml(diagram.canvas.background)}" opacity="0.92" />`,
       `<text x="${round(mx)}" y="${round(my + link.fontSize * 0.35)}" ` +
-        `text-anchor="middle" font-size="${link.fontSize}" fill="${esc(link.stroke)}">${esc(link.label)}</text>`,
+        `text-anchor="middle" font-size="${link.fontSize}" fill="${escapeHtml(link.stroke)}">${escapeHtml(link.label)}</text>`,
     );
   }
   return wrap(link.id, "link", parts.join(""), interactive);
@@ -1219,7 +1212,7 @@ export function renderDiagram(diagram: Diagram, options: RenderOptions = {}): st
     `<svg xmlns="http://www.w3.org/2000/svg" class="noter-scene" viewBox="0 0 ${width} ${height}" ` +
     `width="${width}" height="${height}" font-family="${FONT_STACK}">` +
     sceneDefs(diagram) +
-    `<rect x="0" y="0" width="${width}" height="${height}" fill="${esc(background)}" />` +
+    `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeHtml(background)}" />` +
     (showGrid
       ? `<rect x="0" y="0" width="${width}" height="${height}" fill="url(#noter-grid-${scope(diagram)})" />`
       : "") +

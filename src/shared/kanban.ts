@@ -24,6 +24,7 @@
  * convert between the list and the tree.
  */
 import { newId } from "./diagram";
+import { safeId } from "./encode";
 import { coerce, propertyOf } from "./properties";
 import { escapeHtml, plainText, sanitizeHtml } from "./richtext";
 import type {
@@ -491,7 +492,7 @@ export function normalizeSubtasks(raw: unknown, depth = 0): Subtask[] {
   // A guard against a hand-made file that nests forever; nobody plans 64 levels deep.
   if (depth > 64) return [];
   return records(raw).map((entry) => ({
-    id: str(entry.id) || newId("st"),
+    id: safeId(entry.id) || newId("st"),
     title: str(entry.title),
     done: entry.done === true,
     children: normalizeSubtasks(entry.children, depth + 1),
@@ -501,7 +502,7 @@ export function normalizeSubtasks(raw: unknown, depth = 0): Subtask[] {
 export function normalizeComments(raw: unknown): CardComment[] {
   return records(raw)
     .map((entry) => {
-      const comment: CardComment = { id: str(entry.id) || newId("cm"), text: str(entry.text), at: str(entry.at) };
+      const comment: CardComment = { id: safeId(entry.id) || newId("cm"), text: str(entry.text), at: str(entry.at) };
       if (str(entry.author).trim()) comment.author = str(entry.author).trim();
       return comment;
     })
@@ -511,7 +512,7 @@ export function normalizeComments(raw: unknown): CardComment[] {
 export function normalizeAttachments(raw: unknown): CardAttachment[] {
   return records(raw)
     .map((entry) => ({
-      id: str(entry.id) || newId("at"),
+      id: safeId(entry.id) || newId("at"),
       name: str(entry.name) || "attachment",
       src: attachmentSource(str(entry.src)),
       mime: str(entry.mime) || "application/octet-stream",
@@ -522,17 +523,17 @@ export function normalizeAttachments(raw: unknown): CardAttachment[] {
 export function normalizeBoard(raw: Record<string, unknown>, id: string): BoardBlock {
   const seen = new Set<string>();
   const columns: KanbanColumn[] = records(raw.columns)
-    .map((entry) => ({ id: str(entry.id) || newId("kc"), title: str(entry.title).trim() || "Untitled" }))
+    .map((entry) => ({ id: safeId(entry.id) || newId("kc"), title: str(entry.title).trim() || "Untitled" }))
     .filter((column) => !seen.has(column.id) && !!seen.add(column.id));
   if (!columns.length) columns.push(...DEFAULT_COLUMNS.map((title) => ({ id: newId("kc"), title })));
   const known = new Set(columns.map((column) => column.id));
   const cards: KanbanCard[] = records(raw.cards).map((entry) => {
     const deadline = str(entry.deadline).trim();
     return {
-      id: str(entry.id) || newId("kd"),
+      id: safeId(entry.id) || newId("kd"),
       title: str(entry.title),
       // A card whose column is gone lands in the first one rather than vanishing.
-      column: known.has(str(entry.column)) ? str(entry.column) : columns[0]!.id,
+      column: known.has(safeId(entry.column)) ? safeId(entry.column) : columns[0]!.id,
       deadline: ISO_DAY.test(deadline) ? deadline : null,
       description: sanitizeHtml(str(entry.description)),
       subtasks: normalizeSubtasks(entry.subtasks),

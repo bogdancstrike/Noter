@@ -326,3 +326,26 @@ fn a_database_of_the_vault_gets_the_pages_with_their_properties_and_only_when_a_
     assert!(whole[0]["docText"].as_str().unwrap().contains("data:big"));
     assert_eq!(whole[1]["markdown"], "changed\n");
 }
+
+#[test]
+fn a_page_rename_is_told_where_the_title_leads_in_the_vault() {
+    let home = Home::new("rename-title");
+    let page = |id: &str, title: &str| json!({ "id": id, "title": title, "blocks": [] });
+    let text = |title: &str, pages: Value| {
+        let doc = json!({ "version": 5, "title": title, "pages": pages });
+        format!("<!doctype html><script type=\"application/json\" id=\"noter-document\">{doc}</script>")
+    };
+    home.write("Noter/a.noter.html", &text("A", json!([page("pg1", "Notes")])));
+    home.write("Noter/z.noter.html", &text("Z", json!([page("pg2", "notes"), page("pg3", "Plan")])));
+    home.write("Noter/plan.md", "[[Notes]]");
+    let b = home.backend();
+    rows(&b, "notes");
+    let ask = |file: &str, page: &str, title: &str| {
+        let target = json!({ "note": { "path": home.path(file), "noteId": "" }, "pageId": page });
+        let answer = call(&b, "planRenameInFiles", json!({ "kind": "page", "target": target, "oldTitle": title, "newTitle": "New", "exclude": [] }));
+        answer.pointer("/value/$rename/vault").or_else(|| answer.pointer("/$rename/vault")).cloned().unwrap_or(answer)
+    };
+    assert_eq!(ask("Noter/a.noter.html", "pg1", "Notes"), json!({ "pageFirst": true, "noteNamed": false }));
+    assert_eq!(ask("Noter/z.noter.html", "pg2", "Notes"), json!({ "pageFirst": false, "noteNamed": false }));
+    assert_eq!(ask("Noter/z.noter.html", "pg3", "Plan")["noteNamed"], json!(true));
+}

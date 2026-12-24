@@ -14,20 +14,8 @@
  *
  * DOM-free, tested in htmltext.test.ts.
  */
+import { decodeEntities } from "./encode";
 import type { Block } from "./types";
-
-const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", "#39": "'" };
-
-/** Decodes the entities rich text uses (named basics, decimal and hex); unknown ones stay as they are. */
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (whole, name: string) => {
-    if (name[0] === "#") {
-      const code = name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    }
-    return NAMED[name.toLowerCase()] ?? whole;
-  });
-}
 
 /** Escapes text for the inside of an element. A no-break space is written `&nbsp;`, as the editor does. */
 export function encodeText(text: string): string {

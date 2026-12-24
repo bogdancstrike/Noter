@@ -123,7 +123,7 @@ fn attachment_source(value: S<'_>) -> S<'_> {
 
 fn reference<'a>(v: Option<&J<'a>>) -> J<'a> {
     match v {
-        Some(J::Str(s)) if !jtrim(s).is_empty() => J::Str(trim_cow(cow(s))),
+        Some(J::Str(s)) if !jtrim(s).is_empty() => J::Str(crate::encode::safe_id(trim_cow(cow(s)))),
         _ => J::Null,
     }
 }
@@ -178,7 +178,7 @@ pub fn normalize_base<'a>(raw: &J<'a>, id: S<'a>) -> J<'a> {
         }
     }
     let group_by = trimmed(raw.get("groupBy"));
-    let page_id = trimmed(field(source, "pageId"));
+    let page_id = crate::encode::safe_id(trimmed(field(source, "pageId")));
     J::obj([
         ("kind", J::s("base")),
         ("id", J::Str(id)),
@@ -266,7 +266,7 @@ pub fn normalize_board<'a>(raw: &J<'a>, id: S<'a>) -> J<'a> {
     let cards: Vec<J<'a>> = records(raw.get("cards"))
         .map(|entry| {
             let deadline = trim_cow(s(entry.get("deadline")));
-            let column = s(entry.get("column"));
+            let column = id_of(entry.get("column"));
             let labels: Vec<J<'a>> = list(entry.get("labels")).iter().map(|label| trim_cow(s(Some(label)))).filter(|l| !l.is_empty()).map(J::Str).collect();
             J::obj([
                 ("id", J::Str(id_or(entry.get("id"), "kd"))),
@@ -408,7 +408,7 @@ pub fn normalize_threads<'a>(raw: Option<&J<'a>>) -> Vec<J<'a>> {
         let comments: Vec<J<'a>> = records(thread.get("comments"))
             .map(|comment| {
                 let id = match comment.get("id") {
-                    Some(J::Str(id)) if !id.is_empty() => cow(id),
+                    id @ Some(J::Str(text)) if !text.is_empty() => id_of(id),
                     _ => {
                         let fresh = new_id("");
                         Cow::Owned(format!("c{}", &fresh[fresh.len().saturating_sub(8)..]))
@@ -436,7 +436,7 @@ pub fn normalize_threads<'a>(raw: Option<&J<'a>>) -> Vec<J<'a>> {
             (
                 "anchor",
                 J::obj([
-                    ("blockId", J::Str(s(field(anchor, "blockId")))),
+                    ("blockId", J::Str(id_of(field(anchor, "blockId")))),
                     ("field", n(thread_num(field(anchor, "field")))),
                     ("start", n(thread_num(field(anchor, "start")))),
                     ("end", n(thread_num(field(anchor, "end")))),

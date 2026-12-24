@@ -30,6 +30,7 @@
  * Also the edit shapes shared with the rename planners (`renameplan.ts`)
  * and the back end (native/src/rpc/library/replace.rs).
  */
+import { decodeEntities, escapeHtml } from "./encode";
 import type { PathMask } from "./glob";
 import type { ItemRef, NoteKey } from "./itemref";
 import { applyInHtml, compileReplacer, findMatches, htmlText, type HtmlMatch } from "./replace";
@@ -316,14 +317,6 @@ function planned(fieldIndex: number, text: string, found: HtmlMatch[], inLink = 
 
 const HREF = /\bhref="([^"]*)"/i;
 
-function unescapeAttr(value: string): string {
-  return value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
-function escapeAttr(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 function safeDecode(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -345,7 +338,7 @@ function hrefTexts(tokens: readonly string[]): HrefText[] {
     if (index % 2 === 0 || !/^<a\b/i.test(token)) return;
     const match = HREF.exec(token);
     if (!match) return;
-    const raw = unescapeAttr(match[1]!);
+    const raw = decodeEntities(match[1]!);
     const wiki = raw.startsWith("#wiki:");
     const body = wiki ? raw.slice(6) : raw;
     const encoded = /%[0-9a-f]{2}/i.test(body);
@@ -355,7 +348,7 @@ function hrefTexts(tokens: readonly string[]): HrefText[] {
       text,
       write: (next) => {
         const value = (wiki ? "#wiki:" : "") + (encoded ? (wiki ? encodeURIComponent(next) : encodeURI(next)) : next);
-        return token.replace(HREF, `href="${escapeAttr(value)}"`);
+        return token.replace(HREF, () => `href="${escapeHtml(value)}"`);
       },
     });
   });

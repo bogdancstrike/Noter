@@ -282,6 +282,14 @@ fn homebrew_libraries() -> Vec<(String, String)> {
     if cfg!(target_os = "macos") { vec![("DYLD_FALLBACK_LIBRARY_PATH".into(), "/opt/homebrew/lib:/usr/local/lib:/usr/lib".into())] } else { vec![] }
 }
 
+/// The page may be made of anyone's note: it brings its pictures from the web or in itself, and never a file of this computer.
+const PRINT_OPTIONS: [&str; 2] = ["--allowed-protocols", "data,http,https"];
+
+/// WeasyPrint (`program`, a command of one part or more) printing `source` to `target`.
+fn printing(program: &[&str], source: &str, target: &str) -> Vec<String> {
+    [program, &PRINT_OPTIONS, &[source, target]].concat().into_iter().map(str::to_owned).collect()
+}
+
 fn pdf_recipes(b: &Backend, source: &str, target: &str) -> Vec<Recipe> {
     let project = tool_dir(b, "pdf", "pyproject.toml");
     let mut found = Vec::new();
@@ -289,15 +297,16 @@ fn pdf_recipes(b: &Backend, source: &str, target: &str) -> Vec<Recipe> {
     if let Some(project) = &project {
         let uv = uv_project(b, project, "pdf");
         if let Some(venv) = uv.venvs.iter().map(|dir| venv_program(dir, "weasyprint")).find(|bin| exists(bin)) {
-            found.push(Recipe { command: vec![venv, source.into(), target.into()], env: libraries.clone(), hint: String::new() });
+            found.push(Recipe { command: printing(&[&venv], source, target), env: libraries.clone(), hint: String::new() });
         }
         let mut command: Vec<String> = vec!["uv".into(), "run".into(), "--project".into(), project.clone()];
         command.extend(uv.uv_args.iter().cloned());
-        command.extend(["--quiet".into(), "weasyprint".into(), source.into(), target.into()]);
+        command.push("--quiet".into());
+        command.extend(printing(&["weasyprint"], source, target));
         found.push(Recipe { command, env: [uv.uv_env, libraries.clone()].concat(), hint: format!("uv could not run WeasyPrint. Try `uv sync` in {project}.") });
     }
     found.push(Recipe {
-        command: vec!["weasyprint".into(), source.into(), target.into()],
+        command: printing(&["weasyprint"], source, target),
         env: libraries,
         hint: format!(
             "WeasyPrint, which makes the PDF, is not installed. Install it (`pipx install weasyprint`{}), or export as Word or HTML instead.",
@@ -877,6 +886,16 @@ mod tests {
             b.env.insert("PATH".into(), "/nonexistent-dir".into());
         }
         (b, app)
+    }
+
+    #[test]
+    fn a_page_in_print_reads_no_file_of_this_computer() {
+        let b = backend(&[("PATH", "/nonexistent-dir")]);
+        let recipes = pdf_recipes(&b, "/s/page.html", "/s/page.pdf");
+        assert!(!recipes.is_empty());
+        for recipe in recipes {
+            assert!(recipe.command.ends_with(&["--allowed-protocols", "data,http,https", "/s/page.html", "/s/page.pdf"].map(String::from)), "{:?}", recipe.command);
+        }
     }
 
     #[cfg(unix)]

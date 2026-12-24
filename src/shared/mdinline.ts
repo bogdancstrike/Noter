@@ -13,6 +13,7 @@
  * The same reader in Rust is native/src/markdown/inline.rs; both are held
  * to the cases in native/tests/markdown/cases.json.
  */
+import { MARKDOWN_DEPTH } from "./limits";
 import { pairRuns, runAt, RunWriter, type Run } from "./mdemphasis";
 import { linkMeaning, linksOf, type LinkSpan } from "./mdlinks";
 import { Ahead, runLength } from "./mdscan";
@@ -26,9 +27,6 @@ const TAG = /#([\p{L}\p{N}_/-]+)/uy;
 const ENTITY = /&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,8});/iy;
 /** Every character that may be more than text. */
 const SPECIAL = /[\\\n`%[!<*_~=#&]/g;
-
-/** Links in the words of links deeper than this are left as they were typed. */
-const DEEPEST_LINK = 100;
 
 /** A `#tag`, which underscores may end: they are its own unless they close emphasis. */
 interface TagPiece {
@@ -178,7 +176,7 @@ class Reader {
     const words = src.slice(open + 1, link.textEnd);
     // A linked picture (`[![alt](x.png)](x.png)`): its alt text is the label.
     const pictured = picture ? null : /^\s*!\[([^\]]*)\]\([^)]*\)\s*$/.exec(words);
-    const label = picture || depth >= DEEPEST_LINK ? escapeHtml(words) : pictured ? escapeHtml(pictured[1]!) : this.read(open + 1, link.textEnd, depth + 1);
+    const label = picture || depth >= MARKDOWN_DEPTH ? escapeHtml(words) : pictured ? escapeHtml(pictured[1]!) : this.read(open + 1, link.textEnd, depth + 1);
     const url = src.slice(link.urlStart, link.urlEnd).trim();
     const meaning = linkMeaning(url);
     if (meaning.kind === "web") pieces.push(`<a href="${escapeHtml(url)}">${label || escapeHtml(url)}</a>`);

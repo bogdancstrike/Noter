@@ -397,9 +397,6 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
       return contentsMarkupBlock(block);
     case "timeline":
       return timelineMarkup(block);
-    // A plugin's own kind (a plan): as its plugin prints it, else a box naming it (pluginblocks.ts).
-    case "project":
-      return kindBlockHtml(block, orientation);
     case "diagram":
       return (
         `<figure class="noter-figure" id="${block.id}">` +
@@ -429,6 +426,9 @@ export function blockMarkup(block: Block, orientation: Orientation = "portrait",
     // A plugin's block: as its plugin draws it for print, else its words (shared/pluginblocks.ts).
     case "plugin":
       return pluginBlockHtml(block);
+    // A plugin's own kind (a plan): as its plugin prints it, else a box naming it, as for a kind this version does not know (pluginblocks.ts).
+    default:
+      return kindBlockHtml(block, orientation);
   }
 }
 

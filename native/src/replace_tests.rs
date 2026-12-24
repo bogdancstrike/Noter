@@ -13,10 +13,11 @@ fn asking(matcher: &Matcher, include_links: bool) -> Query<'_> {
 fn rich_text_reads_as_the_screen_shows_it() {
     assert_eq!(visible_text("a <b>bold</b> &amp; <i>it</i>&nbsp;x &lt;y&gt;", false).unwrap(), "a bold & it\u{A0}x <y>");
     assert_eq!(visible_text("&#65;&#x42;&#X43;&unknown; &amp &#1114112; &#x000000041;", false).unwrap(), "ABC&unknown; &amp &#1114112; &#x000000041;");
+    assert_eq!(visible_text("half &#xD800; &#0;", false).unwrap(), "half &#xD800; &#0;");
     assert_eq!(visible_text("<a href=\"#wiki:Page\">Page</a><br><strong>x</strong><span class=\"badge\">y</span>", false).unwrap(), "Pagexy");
     assert_eq!(visible_text("q=\"a>b\" > tail", false).unwrap(), "q=\"a>b\" > tail");
     // What reading the note could change: left to the planner.
-    for html in ["<!-- note -->x", "a < b", "<3 love", "<div>x</div>", "<script>x</script>", "<b title=\"a>b\">x</b>", "&#xD800;", "&#x00000041;", "<b title=\"open>x"] {
+    for html in ["<!-- note -->x", "a < b", "<3 love", "<div>x</div>", "<script>x</script>", "<b title=\"a>b\">x</b>", "&#x00000041;", "<b title=\"open>x"] {
         assert!(visible_text(html, false).is_none(), "{html}");
     }
     assert!(visible_text("<a href=\"x\">y</a>", true).is_none(), "an href is replaced too");

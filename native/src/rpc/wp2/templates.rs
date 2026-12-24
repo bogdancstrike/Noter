@@ -8,9 +8,9 @@
 //! the view as `docText`, the document as the file holds it.
 
 use super::{full, read_note};
-use crate::rpc::filewrite;
+use crate::rpc::filewrite::{self, Written};
 use crate::rpc::jsfs::{self, join, mtime_ms};
-use crate::rpc::{Backend, RpcResult};
+use crate::rpc::{taken, Backend, RpcResult};
 use serde_json::{json, Value};
 
 const EXT: &str = ".noter.html";
@@ -122,7 +122,8 @@ pub fn read_template(b: &Backend, params: &Value) -> RpcResult {
     })
 }
 
-fn write_template(b: &Backend, params: &Value) -> Result<String, String> {
+/// The template's path, and whether it was written (its name may be taken).
+fn write_template(b: &Backend, params: &Value) -> Result<(String, Written), String> {
     let dir = templates_dir(b);
     filewrite::make_folder(&full(b, &dir))?;
     let name = params.get("name").and_then(Value::as_str).ok_or("A template needs a name.")?;
@@ -131,13 +132,14 @@ fn write_template(b: &Backend, params: &Value) -> Result<String, String> {
     let file = if id.is_empty() { template_file_name(name) } else { format!("{OVERRIDE_PREFIX}{id}{EXT}") };
     let path = join(&dir, &file);
     let html = params.get("html").and_then(Value::as_str).ok_or("The template's page is missing (the view's transport writes it).")?;
-    let _ = filewrite::write(&full(b, &path), html.as_bytes(), filewrite::Existing::Replace)?;
-    Ok(path)
+    let written = filewrite::write(&full(b, &path), html.as_bytes(), taken::existing(params))?;
+    Ok((path, written))
 }
 
 pub fn save_template(b: &Backend, params: &Value) -> RpcResult {
     Ok(match write_template(b, params) {
-        Ok(path) => {
+        Ok((path, Written::Taken)) => json!({ "path": null, "message": taken::message(&path), "taken": taken::taken(&full(b, &path), EXT) }),
+        Ok((path, Written::Done)) => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             json!({ "path": path, "message": format!("Saved the template \"{name}\"") })
         }

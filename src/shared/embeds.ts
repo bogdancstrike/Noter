@@ -22,6 +22,7 @@
  * DOM-free; the markup lives with the other block markup in `blocks.ts`.
  */
 import { blockSummary, findBlock, pageById } from "./document";
+import { safeId } from "./encode";
 import type { Block, DocPage, EmbedBlock, NoterDoc } from "./types";
 
 /** Embeds inside embeds stop here even without a loop, so a long chain cannot run away. */
@@ -132,6 +133,6 @@ export function embedsOf(doc: NoterDoc, pageId: string): { page: DocPage; block:
 
 /** Reads an embed from disk. A reference is kept even when its target is gone: it shows as broken. */
 export function normalizeEmbed(raw: Record<string, unknown>, id: string): EmbedBlock {
-  const ref = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+  const ref = (value: unknown) => (typeof value === "string" && value.trim() ? safeId(value.trim()) : null);
   return { kind: "embed", id, pageId: ref(raw.pageId), blockId: ref(raw.blockId) };
 }

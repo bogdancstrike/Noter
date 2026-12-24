@@ -266,6 +266,20 @@ fn templates_and_workspaces_refuse_what_they_should() {
     assert_eq!(answer["message"], "That file is not in the templates folder.");
     let saved = call(&b, "saveTemplate", json!({ "name": "x", "doc": {} }));
     assert_eq!(saved["path"], Value::Null);
+    // A template of that name is not replaced unasked.
+    let save = |html: &str, more: Value| {
+        let mut params = json!({ "name": "Weekly", "doc": {}, "html": html });
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        call(&b, "saveTemplate", params)
+    };
+    let file = home.path("Noter/templates/Weekly.noter.html");
+    assert_eq!(save("one", json!({}))["path"], json!(file));
+    let refused = save("two", json!({}));
+    assert_eq!((&refused["path"], &refused["message"]), (&Value::Null, &json!("“Weekly.noter.html” already exists in that folder.")));
+    assert_eq!(refused["taken"], json!({ "directory": home.path("Noter/templates"), "name": "Weekly.noter.html", "free": "Weekly 2.noter.html" }));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one");
+    assert_eq!(save("three", json!({ "overwrite": true }))["path"], json!(file));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "three");
     assert!(session::workspace_file_name(" a/b.JSON ").unwrap() == "b.noter-workspace");
     assert!(session::workspace_file_name(".noter-workspace").is_err());
     let open = call(&b, "openWorkspace", json!({ "path": home.path("none.noter-workspace") }));

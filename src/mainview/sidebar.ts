@@ -32,7 +32,7 @@
  * jump to, as before.
  */
 import { contextContributions, menuAdditions } from "./menuregistry";
-import { BLOCK_LABEL, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";
+import { blockLabel, blockSummary, diagramBlock, newFolder, newGraphPage, newPage } from "../shared/document";
 import { sameNote } from "../shared/itemref";
 import { dailyPage, isoDate, templateById } from "../shared/notetemplates";
 import { iconSvg } from "../shared/icons";
@@ -866,7 +866,7 @@ function outlineOf(page: DocPage, baseLevel: number, rows: RowList): HTMLElement
   for (const block of page.blocks) {
     // Headings and drawings: what someone scrolls looking for.
     if (block.kind !== "heading" && block.kind !== "diagram" && block.kind !== "sequence") continue;
-    const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || BLOCK_LABEL[block.kind];
+    const label = block.kind === "heading" ? plainText(block.html) || "Heading" : blockSummary(block) || blockLabel(block);
     const rowClass = outlineRowClass(block, under);
     if (block.kind === "heading") under = block.level;
     const level = baseLevel + levelOf(page) + 2;

@@ -7,7 +7,7 @@ use super::inline::parse_inline;
 use super::json::V;
 use super::frontmatter::{parse_front_matter, Raw};
 use super::js::{decode_component, decode_uri, encode_component, is_alnum, is_alnum_unit, is_ws, number_json, number_to_string, translate, trim, utf16_len};
-use super::rich::{plain_text, sanitize_html};
+use crate::render::{plain::plain_text, sanitize::sanitize_html};
 use super::{new_id, read_note, title_of};
 
 const INLINE: &[(&str, &str)] = &[

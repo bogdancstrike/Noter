@@ -9,7 +9,7 @@
 use super::emphasis::{pair_runs, run_at, Run, RunWriter};
 use super::js::{char_before, encode_component, is_ascii_punct, is_ws, js_re, trim};
 use super::links::{link_meaning, links_of, LinkMeaning, LinkSpan};
-use super::rich::escape_html;
+use crate::encode::escape_html;
 use super::scan::{run_length, Ahead};
 use rustc_hash::FxHashMap;
 

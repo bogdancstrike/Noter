@@ -6,7 +6,7 @@ use super::entry::Unit;
 use super::frontmatter::{parse_front_matter, properties_of, Property};
 use super::js::{js_re, trim};
 use super::json::V;
-use super::rich::plain_text;
+use crate::render::plain::plain_text;
 
 pub struct Page {
     pub title: String,

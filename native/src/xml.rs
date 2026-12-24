@@ -8,6 +8,7 @@
 //! entity had to be decoded, so a 30 MB sheet is not copied piece by piece.
 
 use crate::budget::too_big;
+use crate::encode::decode_entities;
 use crate::js::{self, Fallible};
 use crate::limits::{XML_DEPTH, XML_PARTS};
 use std::borrow::Cow;
@@ -139,97 +140,6 @@ fn local_name(name: &str) -> &str {
     }
 }
 
-fn named(body: &str) -> Option<&'static str> {
-    match body.to_ascii_lowercase().as_str() {
-        "amp" => Some("&"),
-        "lt" => Some("<"),
-        "gt" => Some(">"),
-        "quot" => Some("\""),
-        "apos" => Some("'"),
-        _ => None,
-    }
-}
-
-/// `decodeEntities`: the five named entities (any case) and numeric ones.
-/// A code point JavaScript's `String.fromCodePoint` would throw on, or a
-/// surrogate it would keep alone, sends the caller to the script reader.
-pub fn decode_entities(value: &str) -> Fallible<Cow<'_, str>> {
-    let bytes = value.as_bytes();
-    if memchr::memchr(b'&', bytes).is_none() {
-        return Ok(Cow::Borrowed(value));
-    }
-    let mut out = String::with_capacity(value.len());
-    let mut last = 0;
-    let mut i = 0;
-    while let Some(found) = memchr::memchr(b'&', &bytes[i..]) {
-        let amp = i + found;
-        i = amp + 1;
-        // `&(#x[0-9a-f]+|#\d+|[a-z]+);` with the i flag.
-        let mut j = amp + 1;
-        let mut replaced: Option<String> = None;
-        if j < bytes.len() && bytes[j] == b'#' {
-            j += 1;
-            if j < bytes.len() && (bytes[j] == b'x' || bytes[j] == b'X') {
-                let start = j + 1;
-                let mut k = start;
-                while k < bytes.len() && bytes[k].is_ascii_hexdigit() {
-                    k += 1;
-                }
-                if k > start && k < bytes.len() && bytes[k] == b';' {
-                    let mut code = 0f64;
-                    for &b in &bytes[start..k] {
-                        code = code * 16.0 + (b as char).to_digit(16).unwrap() as f64;
-                    }
-                    replaced = Some(code_point(code, &value[amp..=k])?);
-                    j = k + 1;
-                }
-            } else {
-                let start = j;
-                let mut k = start;
-                while k < bytes.len() && bytes[k].is_ascii_digit() {
-                    k += 1;
-                }
-                if k > start && k < bytes.len() && bytes[k] == b';' {
-                    let code: f64 = value[start..k].parse().unwrap_or(f64::INFINITY);
-                    replaced = Some(code_point(code, &value[amp..=k])?);
-                    j = k + 1;
-                }
-            }
-        } else {
-            let start = j;
-            let mut k = start;
-            while k < bytes.len() && bytes[k].is_ascii_alphabetic() {
-                k += 1;
-            }
-            if k > start && k < bytes.len() && bytes[k] == b';' {
-                replaced = Some(named(&value[start..k]).map_or_else(|| value[amp..=k].to_string(), str::to_string));
-                j = k + 1;
-            }
-        }
-        if let Some(text) = replaced {
-            out.push_str(&value[last..amp]);
-            out.push_str(&text);
-            last = j;
-            i = j;
-        }
-    }
-    out.push_str(&value[last..]);
-    Ok(Cow::Owned(out))
-}
-
-fn code_point(code: f64, whole: &str) -> Fallible<String> {
-    if !code.is_finite() {
-        return Ok(whole.to_string());
-    }
-    if code > 0x10FFFF as f64 {
-        return js::fallback(); // fromCodePoint throws
-    }
-    match char::from_u32(code as u32) {
-        Some(c) => Ok(c.to_string()),
-        None => js::fallback(), // a surrogate, kept alone by JavaScript
-    }
-}
-
 fn error(source: &str, message: &str, at: usize) -> String {
     format!("{message} at {}.", js::utf16_index(source, at))
 }
@@ -285,7 +195,7 @@ fn read_attrs<'a>(rest: &'a str, attrs: &mut Vec<(&'a str, Cow<'a, str>)>, from:
         })();
         match ok {
             Some((start, close)) => {
-                let value = decode_entities(&rest[start..close])?;
+                let value = decode_entities(&rest[start..close]);
                 let name = local_name(&rest[p..end]);
                 // A later attribute of the same name wins, in the first one's place.
                 match attrs[from..].iter_mut().find(|(key, _)| *key == name) {
@@ -314,12 +224,12 @@ pub fn parse(source: &str) -> Fallible<Doc<'_>> {
         let lt = match memchr::memchr(b'<', &bytes[i..]) {
             Some(found) => i + found,
             None => {
-                append(&mut doc.nodes[*stack.last().unwrap() as usize].text, decode_entities(&source[i..])?);
+                append(&mut doc.nodes[*stack.last().unwrap() as usize].text, decode_entities(&source[i..]));
                 break;
             }
         };
         if lt > i {
-            append(&mut doc.nodes[*stack.last().unwrap() as usize].text, decode_entities(&source[i..lt])?);
+            append(&mut doc.nodes[*stack.last().unwrap() as usize].text, decode_entities(&source[i..lt]));
         }
         let rest = &source[lt..];
         if rest.starts_with("<!--") {
@@ -455,9 +365,9 @@ mod tests {
     }
 
     #[test]
-    fn entities_javascript_would_throw_on_fall_back() {
-        assert_eq!(parse("<a>&#x110000;</a>").unwrap_err(), js::FALLBACK);
-        assert_eq!(parse("<a>&#xD800;</a>").unwrap_err(), js::FALLBACK);
+    fn an_entity_of_no_character_is_text() {
+        assert_eq!(parse("<a>&#x110000;</a>").unwrap().root().text(), "&#x110000;");
+        assert_eq!(parse("<a>&#xD800;</a>").unwrap().root().text(), "&#xD800;");
         let big = format!("<a>&#{};</a>", "9".repeat(400));
         assert!(parse(&big).unwrap().root().text().starts_with("&#9"));
     }
