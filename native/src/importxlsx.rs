@@ -1,7 +1,7 @@
-//! The workbook import (shared/xlsxread.ts): an Excel workbook as a table
+//! The workbook import: an Excel workbook as a table
 //! per sheet, or as the rows a plan is read from; the same rows, cells,
-//! percentages and error messages as the script. Two things it reads
-//! right that the script does not: a workbook that counts its days from
+//! percentages and error messages as the script it was ported from. Two things it reads
+//! right that the script did not: a workbook that counts its days from
 //! 1904, and a serial below 1, which is a time (importxlsx/cells.rs).
 
 mod cells;
