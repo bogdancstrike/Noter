@@ -1691,7 +1691,7 @@ function adopt(doc: NoterDoc, path: string | null, format: SaveFormat = "noter",
     current.path = path;
     current.format = format;
     current.fileMeta = meta;
-    current.saveBackAgreed = false;
+    current.saveBackAgreed = undefined;
     current.pageId = doc.pages[0]!.id;
     current.blockId = null;
     current.dia.blockId = null;
@@ -1925,7 +1925,8 @@ async function untilLate(note: Session, save: Promise<SaveResult | null>): Promi
   } catch (error) {
     if (!(error instanceof Late)) throw error;
     toast(`“${noteLabel(note)}” is still being saved. It stays unsaved here until that is done; Save as can put it somewhere else.`, "error");
-    const failed = () => toast(`“${noteLabel(note)}” was not saved.`, "error");
+    // Saved since, by another save: its words are in a file.
+    const failed = () => void (note.dirty && toast(`“${noteLabel(note)}” was not saved.`, "error"));
     save.then((saved) => (saved ? announceSaved(note, saved.message) : failed()), failed);
     return null;
   }
@@ -2038,29 +2039,46 @@ export const file = {
     }
   },
 
-  /** Writes a note to its file (the one in front, unless named). Returns true when it ended up on disk. */
-  async save(note: Session = activeNote()): Promise<boolean> {
-    const writer = note.path ? writingType(note.format) : null;
-    if (writer && !(await agreeToSaveBack(note, writer))) return false;
-    if (note.path && noteFormatSpec(note.format) && !writer) warnPlanOnly(note);
-    if (note.path) runHook("before-save", () => docHooks.beforeSave(note));
-    const ready = prepared(note.doc);
-    if (ready) await ready;
-    let needsSaveAs = false;
-    let changed: string | null = null;
-    const saved = await untilLate(note, saveNote(note, async () => {
-      const doc = forSaving(note);
-      const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: note.path, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
-      const result = await rpc.saveFile({ doc, path: note.path, format: note.format, ...(rendered ? { rendered } : {}), ...(note.seen ? { seen: note.seen } : {}) });
-      changed = result.changed ?? null;
-      needsSaveAs = !!result.needsSaveAs;
-      if (!needsSaveAs && result.cancelled && result.message) toast(result.message, "error");
-      return needsSaveAs || result.cancelled ? null : result;
-    }));
-    if (needsSaveAs) return askSaveAs(note);
-    if (changed) return settleConflict(note, changed);
-    if (saved) announceSaved(note, saved.message);
-    return !!saved;
+  /**
+   * Writes a note to its file (the one in front, unless named). Returns
+   * true when it ended up on disk. `over`: the version of that file the
+   * person agreed to replace.
+   */
+  async save(note: Session = activeNote(), over?: FileVersion): Promise<boolean> {
+    for (;;) {
+      const { format } = note;
+      const hasFile = !!note.path;
+      const asked = hasFile ? writingType(format) : null;
+      if (asked && !(await agreeToSaveBack(note, asked))) return false;
+      if (hasFile && noteFormatSpec(format) && !asked) warnPlanOnly(note);
+      if (hasFile) runHook("before-save", () => docHooks.beforeSave(note));
+      const ready = prepared(note.doc);
+      if (ready) await ready;
+      let next: "again" | "where" | null = null;
+      let changed: FileVersion | null = null;
+      const saved = await untilLate(note, saveNote(note, async () => {
+        const { path } = note;
+        const writer = path ? writingType(note.format) : null;
+        // Another save gave it a file or a format since the questions above: they are asked again, outside the turn.
+        if (note.format !== format || !!path !== hasFile || (writer && mustAgree(note, writer))) {
+          next = "again";
+          return null;
+        }
+        const doc = forSaving(note);
+        const rendered = writer ? await renderWith(writer, doc, { reason: "save", path, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
+        const seen = over && over.path === path ? over.stamp : note.seen;
+        const result = await rpc.saveFile({ doc, path, format, ...(rendered ? { rendered } : {}), ...(seen ? { seen } : {}) });
+        if (result.needsSaveAs) next = "where";
+        else if (result.changed && path) changed = { path, stamp: result.changed };
+        else if (result.cancelled && result.message) toast(result.message, "error");
+        return result.needsSaveAs || result.cancelled ? null : { ...result, format };
+      }));
+      if (next === "again") continue;
+      if (next === "where") return askSaveAs(note);
+      if (changed) return settleConflict(note, changed);
+      if (saved) announceSaved(note, saved.message);
+      return !!saved;
+    }
   },
 
   /** `free`: under a name no file has yet, never over one. */
@@ -2082,9 +2100,7 @@ export const file = {
           if (answer.message && !answer.taken) toast(answer.message, "error");
           return null;
         }
-        note.format = chosen;
-        if (writer) note.saveBackAgreed = true; // chosen just now, in the Save as panel
-        return answer;
+        return { ...answer, format: chosen, agreed: !!writer };
       };
       // A new name is safe beside a save that hangs on the old one: it does not wait for ever.
       saved = await untilLate(note, saveNote(note, write, SAVE_MS / 2));
@@ -2198,16 +2214,21 @@ export function setConflictDialog(ask: typeof askConflict, show: typeof showConf
   showConflict = show;
 }
 
+/** A file as it was when it was looked at. */
+interface FileVersion {
+  path: string;
+  stamp: string;
+}
+
 /** A save found something else in the file (`changed`): nothing was written, and the person says what happens. */
-async function settleConflict(note: Session, changed: string): Promise<boolean> {
+async function settleConflict(note: Session, changed: FileVersion): Promise<boolean> {
   tabs.select(note.id);
-  note.told = changed;
+  note.told = changed.stamp;
   const choice = await askConflict(note);
   if (choice === "compare") await showConflict(note);
   if (choice === "over") {
     // Over the version asked about: one written since then asks again.
-    note.seen = changed;
-    return file.save(note);
+    return file.save(note, changed);
   }
   if (choice !== "copy" || !note.path) return false;
   const slash = Math.max(note.path.lastIndexOf("/"), note.path.lastIndexOf("\\"));
@@ -2257,11 +2278,16 @@ export function setSaveBackConfirm(confirm: typeof saveBackConfirm): void {
   saveBackConfirm = confirm;
 }
 
+function mustAgree(note: Session, type: FileType): boolean {
+  return note.saveBackAgreed !== note.format && !!type.saveBackNote && !!note.path;
+}
+
 async function agreeToSaveBack(note: Session, type: FileType): Promise<boolean> {
-  if (note.saveBackAgreed || !type.saveBackNote || !note.path) return true;
+  if (!note.path || !mustAgree(note, type)) return true;
+  const { format } = note;
   const choice = await saveBackConfirm(type, note.path);
   if (choice === "save") {
-    note.saveBackAgreed = true;
+    note.saveBackAgreed = format;
     return true;
   }
   if (choice === "note") void askSaveAs(note);
