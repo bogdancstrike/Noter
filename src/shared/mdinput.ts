@@ -25,6 +25,7 @@ import { parseInline } from "./mdinline";
 import { isTableRule } from "./mdtable";
 import { sanitizeHtml } from "./richtext";
 import type { Block, ListBlock, ListStyle, TableBlock } from "./types";
+import { lookup } from "./lookup";
 
 /* ------------------------------------------------------------------ *
  * Block markers, typed at the start of a line
@@ -304,14 +305,14 @@ export function isMermaid(language: string): boolean {
 /** The code-block languages drawn as diagrams, and what draws each. */
 export type DiagramLanguage = "mermaid" | "plantuml" | "structurizr";
 
-const DIAGRAM_LANGUAGES: Record<string, DiagramLanguage> = {
+const DIAGRAM_LANGUAGES: Record<string, DiagramLanguage> = lookup({
   mermaid: "mermaid",
   plantuml: "plantuml",
   puml: "plantuml",
   uml: "plantuml",
   structurizr: "structurizr",
   c4: "structurizr",
-};
+});
 
 /** The friendly name of each diagram language, for labels and messages. */
 export const DIAGRAM_LANGUAGE_LABEL: Record<DiagramLanguage, string> = {

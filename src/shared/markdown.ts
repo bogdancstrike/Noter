@@ -45,6 +45,7 @@ import { baseMarkdown, embedMarkdown, type PageMarkdown } from "./mdpages";
 import { isTableRule, splitRow } from "./mdtable";
 import { DOC_VERSION, type Block, type DocPage, type ListBlock, type ListStyle, type NoterDoc, type PageProperty, type TableBlock } from "./types";
 import { defaultPrint } from "./document";
+import { lookup } from "./lookup";
 
 export { parseInline };
 
@@ -416,7 +417,7 @@ function fenced(text: string, language: string): string {
 
 /* ------------------------------- attachments ------------------------------ */
 
-const EXTENSION: Record<string, string> = {
+const EXTENSION: Record<string, string> = lookup({
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/gif": "gif",
@@ -424,7 +425,7 @@ const EXTENSION: Record<string, string> = {
   "image/avif": "avif",
   "image/bmp": "bmp",
   "image/svg+xml": "svg",
-};
+});
 
 /** A safe, unique attachment name for a stem and an extension. */
 function claimName(stem: string, extension: string, ctx: WriteContext): string {

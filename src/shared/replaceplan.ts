@@ -36,6 +36,7 @@ import type { ItemRef, NoteKey } from "./itemref";
 import { applyInHtml, compileReplacer, findMatches, htmlText, type HtmlMatch } from "./replace";
 import type { SearchOptions } from "./search";
 import type { Block, DocPage, NoterDoc } from "./types";
+import { lookup } from "./lookup";
 
 /* ------------------------------------------------------------------ *
  * Shapes
@@ -406,7 +407,7 @@ export function splice(text: string, matches: readonly { start: number; end: num
  * Fields of a note
  * ------------------------------------------------------------------ */
 
-const LABEL: Record<string, string> = {
+const LABEL: Record<string, string> = lookup({
   title: "Title",
   heading: "Heading",
   paragraph: "Text",
@@ -414,7 +415,7 @@ const LABEL: Record<string, string> = {
   table: "Table",
   quote: "Quote",
   code: "Code",
-};
+});
 
 interface RawField {
   loc: FieldLoc;

@@ -26,6 +26,7 @@ import { newVaultFolder, vaultTopFolder } from "./vaultview";
 import { insertHereEntries } from "./editor";
 import { opensInNoter } from "./openany";
 import { currentPage, file, pages, rpc, state, tabs } from "./state";
+import { lookup } from "../shared/lookup";
 
 export interface WorkspaceHooks {
   /** Shows the sidebar's explorer (vault folders › notes › pages) and puts the keys in its filter. */
@@ -57,7 +58,7 @@ export async function goToPage(): Promise<void> {
   }
 }
 
-const BLOCK_NAME: Record<string, string> = { diagram: "Diagram", sequence: "Sequence diagram", table: "Table", code: "Code" };
+const BLOCK_NAME: Record<string, string> = lookup({ diagram: "Diagram", sequence: "Sequence diagram", table: "Table", code: "Code" });
 
 /** Ctrl R: a heading (or drawing, table, code) on the page in front. */
 export async function goToHeading(): Promise<void> {

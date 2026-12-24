@@ -36,6 +36,7 @@
 import { escapeHtml } from "./richtext";
 import { blockTexts } from "./search";
 import type { Block, CommentAnchor, CommentThread, DocPage, NoterDoc, ThreadComment } from "./types";
+import { lookup } from "./lookup";
 
 /* ------------------------------------------------------------------ *
  * Rich-text fields
@@ -73,7 +74,7 @@ type Token =
 
 const TAG = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
 const ENTITY = /&(#?[a-zA-Z0-9]{1,8});/y;
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
+const ENTITIES: Record<string, string> = lookup({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" });
 
 /** Characters of a text run, an entity counting as the one character it stands for. */
 function unitsOf(raw: string): string[] {

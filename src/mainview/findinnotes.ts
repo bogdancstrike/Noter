@@ -59,6 +59,7 @@ import { reveal } from "./reveal";
 import { showThreadsAt } from "./commentsview";
 import { settings } from "./settings";
 import { activeNote, allNotes, rpc, type Session } from "./state";
+import { lookup } from "../shared/lookup";
 
 /** Results kept and drawn, open notes and disk together. */
 const LIMIT = 1000;
@@ -219,7 +220,7 @@ function snippetView(row: SearchRow): HTMLElement {
   );
 }
 
-const KIND_LABEL: Record<string, string> = {
+const KIND_LABEL: Record<string, string> = lookup({
   title: "Title",
   heading: "Heading",
   paragraph: "Text",
@@ -238,7 +239,7 @@ const KIND_LABEL: Record<string, string> = {
   base: "Base",
   canvas: "Drawing",
   graph: "Graph",
-};
+});
 
 /** Opens Find in notes (Ctrl Shift F), seeded with the selection or the last query. */
 export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions = {}): void {
