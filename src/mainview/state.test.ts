@@ -9,6 +9,7 @@ import { diagramBlock, findBlock, heading, paragraph, table } from "../shared/do
 import { sentToBackend } from "../../test/fakes/view";
 import { clearToasts, doc, ensureHosts, lastToast, page, toasts } from "../../test/helpers/state-group";
 import { activeDiagram, activeNote, begin, canRedo, canUndo, clipboard, collapsedPages, commit, currentPage, edit, file, live, log, onNoteChange, paint, pages, redo, refit, renameDoc, setPaintedHook, setPainter, setPrint, state, studio, studioOpen, typed, undo, type Pane, type Session, modeOpen } from "./state";
+import { findDiagram } from "../shared/document";
 import { plannerOn } from "../../test/helpers/plannerplugin";
 
 // The planner is a built-in plugin: on, as at boot.
@@ -195,9 +196,39 @@ test("begin + commit, live and typed change the note with the right repaints", a
   painted.length = 0;
   typed();
   typed(); // the second resets the sidebar timer
-  expect(painted).toEqual(["chrome", "chrome"]);
+  expect(painted).toEqual([]); // unsaved already: nothing to show until the pause
   await new Promise((r) => setTimeout(r, 400));
-  expect(painted).toEqual(["chrome", "chrome", "sidebar"]);
+  expect(painted).toEqual(["chrome", "sidebar"]);
+  activeNote().dirty = false;
+  painted.length = 0;
+  typed();
+  typed();
+  expect(painted).toEqual(["chrome"]); // the unsaved marks, once
+  await new Promise((r) => setTimeout(r, 400));
+});
+
+test("looking at a drawing, or changing it so that it still fits, leaves no step: not unsaved, Redo still there", async () => {
+  const dia = diagramBlock();
+  file.openDoc(doc([page("A", [dia])]));
+  await quiet();
+  const canvas = () => findDiagram(state.doc, dia.id)!.canvas;
+  edit((d) => void (d.title = "Redo me"));
+  undo();
+  canvas().autoFit = true;
+  canvas().width = 1234; // saved before it was ever fitted
+  studio.open(dia.id);
+  studio.close();
+  expect(state.dirty).toBe(false);
+  expect(canRedo()).toBe(true);
+  expect(canvas().width).toBe(1234);
+  // Fitted already, and something else changed meanwhile: still no step of its own.
+  refit();
+  studio.open(dia.id);
+  refit();
+  const steps = activeNote().past.length;
+  edit((d) => void (d.title = "Other"));
+  studio.close();
+  expect(activeNote().past.length).toBe(steps + 1);
 });
 
 test("undo leaves a page, studio or planner that no longer exists", async () => {
@@ -471,6 +502,23 @@ test("copy and paste a page, and paste other clips as a new page", async () => {
   expect(blank.blocks.map((b) => b.kind)).toEqual(["paragraph"]);
 });
 
+test("a copied page comes back whole, after the page and what is under it", async () => {
+  const parts = [page("A"), page("A1", undefined, 1), page("A2", undefined, 1), page("Z")];
+  file.openDoc(doc(parts));
+  const [a, , , z] = state.doc.pages;
+  Object.assign(z!, { folderKind: "Project", properties: [{ id: "p1", name: "Owner", type: "text", value: "Ana" }], showTitle: false });
+  const whole = structuredClone(z!);
+  pages.copy(z!.id);
+  pages.paste(a!.id);
+  expect(state.doc.pages.map((entry) => `${entry.title}:${entry.level ?? 0}`)).toEqual(["A:0", "A1:1", "A2:1", "Z:0", "Z:0"]);
+  const pasted = state.doc.pages[3]!;
+  expect(pasted.id).not.toBe(whole.id);
+  expect(state.pageId).toBe(pasted.id);
+  expect({ ...pasted, id: "", blocks: [] }).toEqual({ ...whole, id: "", blocks: [] });
+  undo();
+  expect(state.doc.pages).toHaveLength(4);
+});
+
 test("select goes to a page and leaves the studio and the planner", async () => {
   const dia = diagramBlock();
   const proj = projectBlock();
@@ -515,7 +563,11 @@ test("the studio opens only on a diagram, fits an auto-fit canvas on close, and 
   const steps = activeNote().past.length;
   refit();
   studio.close();
-  expect(activeNote().past.length).toBe(steps + 1); // the fit is an undo step
+  expect(activeNote().past.length).toBe(steps); // only looked at
+  studio.open(dia.id);
+  live((d) => void (findDiagram(d, dia.id)!.canvas.width = 5000));
+  studio.close();
+  expect(activeNote().past.length).toBe(steps + 1); // changed: the fit is an undo step
   expect(state.dia.selection.size).toBe(0);
   expect(state.dia.editing).toBeNull();
   refit(); // nothing open: nothing to do

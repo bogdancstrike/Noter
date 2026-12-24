@@ -11,6 +11,7 @@
  *
  * `startPlugins()` is called once at boot.
  */
+import { writeNew } from "../writenew";
 import { changeNote } from "../opennote";
 import { StreamLanguage, type StreamParser } from "@codemirror/language";
 import { h, modal, toast } from "../dom";
@@ -681,7 +682,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
           directory = asked.directory || undefined;
           filename = asked.filename;
         }
-        const result = await rpc.exportRendered({ rendered: { text }, extension: options.extension, filename, ...(directory ? { directory } : {}) });
+        const result = await writeNew((how) => rpc.exportRendered({ rendered: { text }, extension: options.extension, filename, ...(directory ? { directory } : {}), ...how }));
         toast(result.message || "Cancelled", result.cancelled ? (result.message ? "error" : "info") : "ok");
         return !result.cancelled;
       },
@@ -713,7 +714,7 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
           toast("The picture could not be drawn.", "error");
           return;
         }
-        const result = await rpc.exportImage({ data: drawn, format: options.format, ...(asked.directory ? { directory: asked.directory } : {}), filename: asked.filename });
+        const result = await writeNew((how) => rpc.exportImage({ data: drawn, format: options.format, ...(asked.directory ? { directory: asked.directory } : {}), filename: asked.filename, ...how }));
         toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
       },
     },

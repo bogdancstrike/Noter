@@ -9,6 +9,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { backend, boot, byText, click, settle, until } from "../../test/app";
 import { closeAllDialogs, seedVault, toasts, topDialog } from "../../test/helpers/explorer";
+import { hold } from "../../test/helpers/hold";
+import { clearCut, currentCut, cutFiles, filesCut, isCutFile, pasteFiles } from "./explorercut";
 import { flushDrafts } from "./drafts";
 import { activeNote, allNotes, edit, file, tabs, undo, type Session } from "./state";
 import { makeFile, moveFiles, renameFile, setVaultFilesView, trashFiles, undoLastFileMove, type FileChange } from "./vaultfiles";
@@ -186,6 +188,40 @@ describe("links to what moves", () => {
     click(byText("Update links", "button", topDialog()!));
     await done;
     expect(readFileSync(p("index.md"), "utf8")).toBe("[t](A/target.md)\n");
+  });
+});
+
+describe("cut and paste", () => {
+  test("backing out of the question about links keeps what was cut; the paste after it moves it", async () => {
+    put("target.md");
+    put("index.md", "[t](target.md)\n");
+    cutFiles([p("target.md")]);
+    let done = pasteFiles(p("A"));
+    await until(topDialog, 2000, "the question about links");
+    click(byText("Cancel", "button", topDialog()!));
+    await done;
+    expect(isCutFile(p("target.md"))).toBe(true);
+    done = pasteFiles(p("A"));
+    await until(topDialog, 2000, "the question about links");
+    click(byText("Move only", "button", topDialog()!));
+    await done;
+    expect(existsSync(p("A/target.md"))).toBe(true);
+    expect(filesCut()).toBe(false);
+  });
+
+  test("what could not move stays cut; something cut meanwhile is not forgotten", async () => {
+    for (const rel of ["one.md", "two.md", "A/two.md", "three.md"]) put(rel);
+    cutFiles([p("one.md"), p("two.md")]);
+    await pasteFiles(p("A"));
+    expect(currentCut()).toEqual({ kind: "files", paths: [p("two.md")] });
+    const held = hold("vaultMove");
+    const done = pasteFiles(p("B"));
+    await settle();
+    cutFiles([p("three.md")]);
+    held.release();
+    await done;
+    expect(currentCut()).toEqual({ kind: "files", paths: [p("three.md")] });
+    clearCut();
   });
 });
 

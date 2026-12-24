@@ -78,8 +78,8 @@ test("a draft the back end refuses is tried again; a clean note with no draft di
   const note = activeNote();
   backend.on("saveDraft", () => ({ ok: false }));
   touch();
-  await flushDrafts();
-  await flushDrafts();
+  await expect(flushDrafts()).rejects.toThrow("could not be written");
+  await expect(flushDrafts()).rejects.toThrow("could not be written");
   expect(backend.callsTo("saveDraft").length).toBe(2); // not recorded as written
   backend.off("saveDraft");
   undo(); // clean again, but there was never a draft on disk

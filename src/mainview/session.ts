@@ -36,6 +36,7 @@ import {
   tabs,
   type Session,
 } from "./state";
+import { writeNew } from "./writenew";
 import type { SavedPaneLayout } from "../shared/panes";
 import type { DraftRecord, SessionRecord, SessionTab } from "../shared/types";
 
@@ -190,9 +191,9 @@ export async function saveWorkspaceAs(directory: string, filename: string): Prom
     toast("No saved notes are open: save a note first, then save the workspace.", "info");
     return null;
   }
-  const result = await rpc.saveWorkspace({ directory, filename, session });
+  const result = await writeNew((how) => rpc.saveWorkspace({ directory, filename, session, ...how }));
   if (!result.ok || !result.path) {
-    toast(result.message, "error");
+    if (result.message) toast(result.message, "error");
     return null;
   }
   const left = tabs.list().filter((note) => !note.path && tabOf(note)).length;

@@ -16,6 +16,7 @@ import { svgToPng } from "./raster";
 import { activeNote, edit, paint, rpc, state, typed, type Session } from "./state";
 import { onScreen } from "./pagetone";
 import { currentTheme, onThemeChange } from "./theme";
+import { writeNew } from "./writenew";
 
 /**
  * Canvas pages and canvas blocks: Excalidraw, shown in the editor.
@@ -408,7 +409,9 @@ function standaloneHtml(title: string, svg: string, dark: boolean): string {
 
 /** Exports a canvas: PNG, SVG and HTML in the app's theme, PDF always on white paper. */
 export async function exportCanvas(blockId: string, format: CanvasExport): Promise<void> {
-  const site = findBlock(state.doc, blockId);
+  // This note, whatever is in front once the drawing has been read.
+  const note = activeNote();
+  const site = findBlock(note.doc, blockId);
   if (!site || site.block.kind !== "canvas") return;
   const block = site.block;
   const name = fileStem(block.caption || site.page.title || "canvas");
@@ -422,14 +425,14 @@ export async function exportCanvas(blockId: string, format: CanvasExport): Promi
       return;
     }
     toast("Rendering the PDF…", "info");
-    const doc = JSON.parse(JSON.stringify(state.doc)) as NoterDoc;
+    const doc = JSON.parse(JSON.stringify(note.doc)) as NoterDoc;
     const page = doc.pages.find((entry) => entry.id === site.page.id)!;
     const copy = page.blocks.find((entry) => entry.id === blockId) as CanvasBlock;
     copy.svg = svg;
     doc.pages = [{ ...page, showTitle: false, role: "content", blocks: [copy] }];
     doc.print = { ...doc.print, headerLeft: "", headerRight: "", pageNumbers: false };
     doc.title = name;
-    const result = await rpc.exportFile({ doc, format: "pdf", filename: name });
+    const result = await writeNew((how) => rpc.exportFile({ doc, format: "pdf", filename: name, ...how }));
     toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
     return;
   }
@@ -439,11 +442,8 @@ export async function exportCanvas(blockId: string, format: CanvasExport): Promi
     toast("The canvas is empty.", "info");
     return;
   }
-  const result = await rpc.exportImage({
-    data: format === "html" ? standaloneHtml(name, data, dark) : data,
-    format,
-    filename: name,
-  });
+  const drawn = format === "html" ? standaloneHtml(name, data, dark) : data;
+  const result = await writeNew((how) => rpc.exportImage({ data: drawn, format, filename: name, ...how }));
   toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
 }
 

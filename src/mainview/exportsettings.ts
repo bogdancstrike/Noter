@@ -12,6 +12,7 @@
  * Edits apply to a working copy at once (the preview follows) and are
  * saved through `changeSettings` a moment later, like every setting.
  */
+import { writeNew } from "./writenew";
 import {
   EXPORT_FONTS,
   EXPORT_FONT_LABEL,
@@ -426,7 +427,7 @@ export function paintExport(body: HTMLElement, repaint: () => void): void {
         type: "button",
         onClick: async () => {
           toast("Rendering the sample PDF…", "info");
-          const result = await rpc.exportFile({ doc: samplePresetDoc(), format: "pdf", filename: `Sample - ${current.name}`, preset: current, project: "Architecture handbook" });
+          const result = await writeNew((how) => rpc.exportFile({ doc: samplePresetDoc(), format: "pdf", filename: `Sample - ${current.name}`, preset: current, project: "Architecture handbook", ...how }));
           toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
         },
       },

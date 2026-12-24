@@ -23,11 +23,14 @@ test("Save before the folder is listed waits for it, then saves there", async ()
   const dlg = await dialog("Save note as");
   click(button(dlg, "Save"));
   await settle();
-  expect(topDialog()).toBeNull();
+  // Open until the file is written, and not to be pressed twice.
+  expect(topDialog()).toBe(dlg);
+  expect(button(dlg, "Save").disabled).toBe(true);
   expect(backend.callsTo("saveFileAs")).toHaveLength(0);
   answer({ path: "/home/me/Noter", parent: "/home/me", entries: [] });
   await until(() => backend.callsTo("saveFileAs").length > 0);
   expect(backend.callsTo("saveFileAs")[0]).toMatchObject({ directory: "/home/me/Noter" });
+  await until(() => !topDialog());
 });
 
 test("a folder that cannot be listed saves nothing and says so", async () => {

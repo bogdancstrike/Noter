@@ -66,6 +66,7 @@ import { paint, rpc, state, studioOpen } from "./state";
 import { addAtViewCentre, itemLabel, paletteItemAt } from "./studiodrag";
 import { platformMenu } from "./itemactions";
 import { shapeRefs } from "./studioitems";
+import { writeNew } from "./writenew";
 
 /**
  * The studio's right-click menus: on a shape, on a connector, on the
@@ -563,7 +564,7 @@ async function exportPicture(format: "svg" | "png"): Promise<void> {
     toast("The picture could not be drawn.", "error");
     return;
   }
-  const result = await rpc.exportImage({ data, format, filename: `${drawingName()}.${format}` });
+  const result = await writeNew((how) => rpc.exportImage({ data, format, filename: `${drawingName()}.${format}`, ...how }));
   toast(result.message || "Export cancelled", result.cancelled ? "info" : "ok");
 }
 
