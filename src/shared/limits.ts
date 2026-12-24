@@ -7,5 +7,5 @@
 export const REGEX_MS = 250;
 /** How deep links and emphasis may nest in Markdown before the rest is left as it was typed. */
 export const MARKDOWN_DEPTH = 100;
-/** Cells (old pieces × new pieces) two unequal stretches may have and still be compared piece by piece. */
+/** Steps a comparison may take in all (4 bytes each to remember); what would take more is shown less finely (plugins/diff/arrays.ts). */
 export const COMPARE_CELLS = 4_000_000;
