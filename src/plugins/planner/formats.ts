@@ -22,9 +22,10 @@ import type { Block, ProjectBlock } from "../../shared/types";
 import { ganttPages, projectRasterId, renderGantt } from "./gantt";
 import { looksLikeMspdi, projectFromMspdi, toMspdi } from "./mspdi";
 import { normalizeProjectBlock } from "./normalize";
+import { dateNotice, stoppedText } from "./limits";
 import { pickProject, plansOf, projectDoc } from "./planblock";
 import { projectXlsxEntries } from "./planxlsx";
-import { formatDate, formatPredecessors, formatResources, outline, projectFromCsv, projectFromRows, projectStats, projectToCsv, renameProject } from "./project";
+import { formatDate, formatPredecessors, formatResources, outline, projectFromCsv, projectFromRows, projectStats, projectToCsv, renameProject, schedule } from "./project";
 
 /** Rows per printed run, which the sheet's shape decides. */
 const PLAN_ROWS: Record<"portrait" | "landscape", number> = { landscape: 26, portrait: 40 };
@@ -36,6 +37,7 @@ const PLAN_ROWS: Record<"portrait" | "landscape", number> = { landscape: 26, por
  */
 export function planHtml(block: ProjectBlock, orientation: "portrait" | "landscape"): string {
   const project = block.project;
+  const { stopped } = schedule(project, false);
   const stats = projectStats(project);
   const runs = ganttPages(project, PLAN_ROWS[orientation], { first: PLAN_ROWS[orientation] - 7 });
   const charts = runs
@@ -45,9 +47,10 @@ export function planHtml(block: ProjectBlock, orientation: "portrait" | "landsca
     `<p class="noter-plan__facts">${escapeHtml(project.name)} · ${stats.tasks} tasks · ` +
     `${escapeHtml(stats.start)} → ${escapeHtml(stats.finish)} · ${stats.workdays} working days` +
     (stats.percent ? ` · ${stats.percent}% complete` : "") +
+    (stopped.length ? ` · ${escapeHtml(stoppedText(stopped.length))}` : "") +
     `</p>`;
   return (
-    `<figure class="noter-figure noter-plan" id="${block.id}">` +
+    `<figure class="noter-figure noter-plan" id="${escapeHtml(block.id)}">` +
     facts +
     charts +
     (block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "") +
@@ -168,8 +171,10 @@ export const PLAN_TEXT_OPENER: TextOpenerSpec = {
   test: (name, text) => (/\.xml$/i.test(name) && looksLikeMspdi(text)) || /\.csv$/i.test(name),
   open(text, name) {
     const stem = name.replace(/\.[^.]+$/, "");
-    if (/\.xml$/i.test(name)) return { doc: projectDoc(projectFromMspdi(text, stem)), format: "mspdi", message: `Opened ${name}. Save to give it a home.` };
-    return { doc: projectDoc(projectFromCsv(text, stem)), format: "noter", message: `Read ${name} as a plan. Save to keep it.` };
+    const xml = /\.xml$/i.test(name);
+    const project = xml ? projectFromMspdi(text, stem) : projectFromCsv(text, stem);
+    const message = xml ? `Opened ${name}. Save to give it a home.` : `Read ${name} as a plan. Save to keep it.`;
+    return { doc: projectDoc(project), format: xml ? "mspdi" : "noter", message: [message, dateNotice(project)].filter(Boolean).join(" ") };
   },
 };
 

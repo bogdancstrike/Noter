@@ -196,7 +196,7 @@ block editors are described in their sections below.
 | `codelangs.ts`, `codehighlight.ts` | The code block's language registry and the static highlighter for the saved file and PDF. |
 | `clip.ts` | Clipboard and drag and drop shapes (section below). |
 | `diagram.ts`, `render.ts`, `layout.ts`, `sequence.ts`, `rack.ts`, `network.ts`, `recolour.ts`, `icons.ts` | Diagrams (sections below). |
-| `project.ts`, `gantt.ts`, `planviews.ts`, `usage.ts`, `mspdi.ts`, `xml.ts`, `xlsxread.ts`, `pictures.ts` | Project plans (section below). |
+| `project.ts`, `clock.ts`, `workdays.ts`, `limits.ts`, `gantt.ts`, `planviews.ts`, `usage.ts`, `plancache.ts`, `mspdi.ts`, `mspdidays.ts`, `xml.ts`, `xlsxread.ts`, `pictures.ts` | Project plans (section below). |
 
 ### Document model
 
@@ -489,6 +489,17 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   alternative (`scheduler: "days"`) and as the tests' reference. Any
   change to either must keep both agreeing on whole-day plans and
   `PlanProiect.mpp`'s dates.
+- `src/plugins/planner/limits.ts` holds the first and last date of a plan
+  (1900-01-01 to 2100-12-31), the only place that names them. A date typed
+  past them is refused beside its field (`datefield.ts`), one read from a
+  file is brought back to them and the import says so (`FileDates`), and a
+  schedule that would run past them stops there (`ScheduleResult.stopped`,
+  shown as a warning). `clock.ts` counts working days by arithmetic
+  (`workdays.ts`), never by walking the days.
+- `plancache.ts` keeps what is worked out from the open plan (schedule,
+  chart, usage) for one revision of the note (`api.document.revision()`):
+  a pick, a scroll or a filter draws again without scheduling. New
+  whole-plan work for the planner's views goes through `perRevision`.
 - `shared/usage.ts` is Resource Usage: hours per task per day, per
   resource per period, over-allocation. `shared/xlsxread.ts` reads an
   `.xlsx` task sheet (the back end opens the zip, `native/src/zip.rs` `unzip`) into the
@@ -523,6 +534,10 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   `mainview/plannerops.ts`, whose `change()` tries the mutation on a copy
   first (a refused change leaves no undo step), then `edit()`s and
   reschedules. Keys reach it through `plannerKey` from `index.ts`.
+  Every redraw goes through `steadypaint.ts`: none while the pointer is
+  down in the planner, one after the release, with the focus, caret and
+  half-typed text put back. A control redrawn under the keyboard needs an
+  `id`, or a label unique within the nearest element that has one.
 - A session has a `format` (`noter` or `mspdi`): a plan opened from
   `.xml` saves back to it; Save as offers both when the note holds a plan.
 

@@ -3,7 +3,7 @@ import { state as ui, planner } from "../bridge";
 import { $, $$, backend, click, key, settle, type, until } from "../../../../test/app";
 import { choose, clearToasts, dialog, dialogButton, entry, id, lastToast, menuLabels, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
-import { paint, state } from "../../../mainview/state";
+import { edit, paint, state } from "../../../mainview/state";
 import { setPlannerExport, setPlanPictureExport, toggleColumn } from "../planner";
 
 beforeEach(async () => {
@@ -477,8 +477,7 @@ describe("the task sheet", () => {
     click(button("pl-unlink"));
     expect($("[data-field='mode']", row("Design")).title).toContain("Over-allocated: Dan has");
     // A deadline before the finish: late.
-    task("Review").deadline = project().start;
-    paint("modes");
+    edit(() => void (task("Review").deadline = project().start), "modes");
     expect($("[data-field='mode']", row("Review")).getAttribute("aria-label")).toContain("Finishes after its deadline");
     expect($("[data-field='mode']", row("Build")).title).toBe("A task in here finishes after its deadline");
   });

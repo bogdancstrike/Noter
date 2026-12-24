@@ -31,7 +31,8 @@ import {
   projectMenu,
   revealTask,
 } from "./glue";
-import { projectBlock } from "./planblock";
+import { dateNotice } from "./limits";
+import { plansOf, projectBlock } from "./planblock";
 import { mountPlanner, paintPlanner, plannerKey, setPlannerHelp, setPlanPictureExport, setPlannerExport } from "./planner";
 import css from "./planner.css" with { type: "text" };
 import { blankProject, schedule, starterProject } from "./project";
@@ -88,7 +89,11 @@ function register(api: PluginAPI): void {
   });
 
   // The planner over the whole window, one per note.
-  setModePainter(() => paintPlanner());
+  setModePainter((now) => paintPlanner(now));
+  // A save paints the bars of the window, not the modes: the unsaved dot and Discard are the planner's own.
+  api.events.on("save", () => {
+    if (plannerShowing()) paintPlanner();
+  });
   api.registerMode({
     id: "planner",
     title: "Project planner",
@@ -131,7 +136,15 @@ function register(api: PluginAPI): void {
   for (const spec of PLAN_EXPORTS) api.registerExportFormat(spec);
   api.registerNoteFormat(PLAN_NOTE_FORMAT);
   api.registerTextOpener(PLAN_TEXT_OPENER);
-  for (const [kind, build] of PLAN_RECIPES) api.registerFileRecipe(kind, build);
+  for (const [kind, build] of PLAN_RECIPES) {
+    api.registerFileRecipe(kind, (recipe) => {
+      const doc = build(recipe);
+      // Dates no plan can hold were changed on the way in: said once, here.
+      const notice = plansOf(doc).map((block) => dateNotice(block.project)).find(Boolean);
+      if (notice) api.ui.toast(notice, "info");
+      return doc;
+    });
+  }
   api.registerFileType({ id: "msproject", label: "Project file", extensions: [".mpp", ...PROJECT_EXTENSIONS.filter((ext) => ext !== ".mpp"), ".xml"], open: "native", exportMenu: false, saveAs: false });
   api.registerFileDrop({ test: (name) => isBinaryPlan(name), open: (file) => dropProject(file) });
 

@@ -7,7 +7,8 @@
 import { newId } from "../../shared/diagram";
 import { isIsoDate, todayIso } from "../../shared/dates";
 import { CONSTRAINT_TYPES, GANTT_COLUMNS, GANTT_SCALES, LINK_TYPES, RESOURCE_TYPES, type Project, type ProjectBlock, type ProjectTask } from "../../shared/types";
-import { MAX_DURATION, assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, normalizeRecurrence, schedule, tidyLevels } from "./project";
+import { MAX_DURATION, assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, normalizeRecurrence, roundMinutes, schedule, tidyLevels } from "./project";
+import { FileDates, inPlanRange } from "./limits";
 
 function num(value: unknown, fallback: number): number {
   const parsed = typeof value === "number" ? value : Number(value);
@@ -28,13 +29,14 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 
 /**
  * A plan from disk. Dates that do not parse fall back to the plan's
- * start, links to tasks that are gone are dropped, assignments to
+ * start, ones no plan can hold are brought back (limits.ts), links to tasks that are gone are dropped, assignments to
  * resources that are gone likewise, and the plan is rescheduled so the
  * stored dates agree with the rules even if the file was edited by hand.
  */
 export function normalizeProject(raw: unknown): Project {
   const input = (raw ?? {}) as Record<string, unknown>;
-  const date = (value: unknown, fallback: string) => (isIsoDate(value) ? value : fallback);
+  const dates = new FileDates();
+  const date = (value: unknown, fallback: string) => dates.read(value) ?? fallback;
   const start = date(input.start, todayIso());
 
   const readCalendar = (raw: unknown) => {
@@ -46,7 +48,7 @@ export function normalizeProject(raw: unknown): Project {
     return {
       name: str(calIn.name, fallbackCal.name) || fallbackCal.name,
       workDays,
-      holidays: (Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate).sort(),
+      holidays: (Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate).filter(inPlanRange).sort(),
       hoursPerDay: Math.max(1, Math.min(24, num(calIn.hoursPerDay, 8))),
     };
   };
@@ -78,7 +80,9 @@ export function normalizeProject(raw: unknown): Project {
     const task = (entry ?? {}) as Record<string, unknown>;
     const taskStart = date(task.start, start);
     const constraintIn = (task.constraint ?? {}) as Record<string, unknown>;
-    const baselineIn = task.baseline as Record<string, unknown> | null | undefined;
+    const constraintDate = dates.read(constraintIn.date);
+    const baselineIn = (task.baseline ?? {}) as Record<string, unknown>;
+    const baseline = { start: dates.read(baselineIn.start), finish: dates.read(baselineIn.finish) };
     const duration = Math.min(MAX_DURATION, Math.max(0, Math.round(num(task.duration, 1) * 1440) / 1440));
     return {
       id: str(task.id) || newId("tk"),
@@ -103,14 +107,14 @@ export function normalizeProject(raw: unknown): Project {
       percent: Math.max(0, Math.min(100, Math.round(num(task.percent, 0)))),
       constraint: {
         type: oneOf(constraintIn.type, CONSTRAINT_TYPES, "asap"),
-        date: isIsoDate(constraintIn.date) ? constraintIn.date : null,
+        date: constraintDate,
       },
       links: (Array.isArray(task.links) ? task.links : []).map((link) => {
         const entryLink = (link ?? {}) as Record<string, unknown>;
         return {
           taskId: str(entryLink.taskId),
           type: oneOf(entryLink.type, LINK_TYPES, "FS"),
-          lag: Math.round(num(entryLink.lag, 0)),
+          lag: roundMinutes(num(entryLink.lag, 0), calendar.hoursPerDay),
         };
       }),
       assignments: (Array.isArray(task.assignments) ? task.assignments : [])
@@ -120,14 +124,11 @@ export function normalizeProject(raw: unknown): Project {
         })
         .filter((assignment) => resourceIds.has(assignment.resourceId)),
       notes: str(task.notes),
-      deadline: isIsoDate(task.deadline) ? task.deadline : null,
+      deadline: dates.read(task.deadline),
       priority: clampPriority(num(task.priority, DEFAULT_PRIORITY)),
-      recurrence: normalizeRecurrence(task.recurrence),
+      recurrence: normalizeRecurrence(task.recurrence, dates),
       color: /^#[0-9a-f]{6}$/i.test(str(task.color)) ? str(task.color) : "",
-      baseline:
-        baselineIn && isIsoDate(baselineIn.start) && isIsoDate(baselineIn.finish)
-          ? { start: baselineIn.start as string, finish: baselineIn.finish as string }
-          : null,
+      baseline: baseline.start && baseline.finish ? { start: baseline.start, finish: baseline.finish } : null,
     };
   });
   const taskIds = new Set(tasks.map((task) => task.id));
@@ -146,7 +147,7 @@ export function normalizeProject(raw: unknown): Project {
     scheduler: oneOf(input.scheduler, ["time", "days"] as const, "time"),
     calendars,
     start,
-    statusDate: isIsoDate(input.statusDate) ? input.statusDate : null,
+    statusDate: dates.read(input.statusDate),
     calendar,
     tasks,
     resources,
@@ -167,6 +168,7 @@ export function normalizeProject(raw: unknown): Project {
       })
       .filter((prop) => prop.label),
   };
+  dates.tell(project);
   assignUids(project);
   schedule(project);
   return project;

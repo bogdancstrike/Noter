@@ -22,7 +22,10 @@ import {
   removeSelected,
   setField,
   addRecurring,
+  link,
+  setLink,
 } from "./plannerops";
+import { hasCycle, makeTask } from "./project";
 import { clearSelection, select as selectShared, selection, selectionSource } from "../../mainview/selection";
 import { canUndo, paint, state } from "../../mainview/state";
 
@@ -168,4 +171,68 @@ describe("moving rows by index", () => {
     paint("modes");
     expect(task("Plan")).toBeTruthy();
   });
+});
+
+describe("links never go round in a circle", () => {
+  const free = () => {
+    change((p) => {
+      p.tasks = [];
+      for (const name of ["A", "B", "C"]) p.tasks.push(makeTask({ name, duration: 1 }));
+    });
+    clearToasts();
+  };
+
+  test("a link pointed at another task, an indent and a drop into a summary are refused when they would close one", () => {
+    free();
+    link(id("A"), id("B"));
+    link(id("B"), id("C"));
+    link(id("C"), id("A"));
+    expect(lastToast()).toContain("loop");
+
+    // C waits for B, which waits for A: A's own link cannot be pointed at C.
+    change((p) => void p.tasks.push(makeTask({ name: "D", duration: 1 })));
+    link(id("D"), id("A"));
+    clearToasts();
+    setLink(id("A"), id("D"), { taskId: id("C") });
+    expect(lastToast()).toContain("loop");
+    expect(task("A").links[0]!.taskId).toBe(id("D"));
+    expect(hasCycle(project())).toBe(false);
+  });
+
+  test("putting a task inside the summary it leads to is refused", () => {
+    free();
+    change((p) => {
+      p.tasks.push(makeTask({ name: "S" }), makeTask({ name: "S1", level: 2, duration: 1 }));
+    });
+    link(id("A"), id("S"));
+    link(id("S1"), id("B"));
+    link(id("B"), id("C"));
+    clearToasts();
+    // C follows S; inside S, S would wait for itself.
+    link(id("S"), id("C"));
+    clearToasts();
+    const before = names();
+    placeRows([id("C")], id("S"), "inside");
+    expect(lastToast()).toContain("loop");
+    expect(names()).toEqual(before);
+    expect(hasCycle(project())).toBe(false);
+  });
+
+  test("a plan that came with one can still be changed", () => {
+    free();
+    const [a, b] = [task("A"), task("B")];
+    a.links = [{ taskId: b.id, type: "FS", lag: 0 }];
+    b.links = [{ taskId: a.id, type: "FS", lag: 0 }];
+    expect(setField(a.id, "name", "Still here")).toBe(true);
+  });
+});
+
+test("the left end dragged keeps the finish to the minute", () => {
+  change((p) => {
+    p.tasks = [makeTask({ name: "Half", duration: 2.5, start: "2026-10-05" })];
+    p.start = "2026-10-05";
+  });
+  expect([task("Half").finish, task("Half").finishOffset]).toEqual(["2026-10-07", 0.5]);
+  dragBegin(id("Half"), "2026-10-06");
+  expect([task("Half").start, task("Half").finish, task("Half").finishOffset, task("Half").duration]).toEqual(["2026-10-06", "2026-10-07", 0.5, 1.5]);
 });

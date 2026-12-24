@@ -43,11 +43,16 @@ function named(project: Project, name: string): ProjectTask {
 }
 
 describe("calendars with no working days", () => {
-  test("walking for a workday gives up and returns the day itself", () => {
-    const cal = { isWork: () => false, hoursPerDay: 8 };
+  test("a week with nothing worked counts every day; sixty years of holidays still have a next working day", () => {
     const day = dayNumber(MON);
-    expect(nextWorkday(cal, day)).toBe(day);
-    expect(prevWorkday(cal, day)).toBe(day);
+    const none = workCalendar({ ...defaultCalendar(), workDays: [false, false, false, false, false, false, false] });
+    expect(nextWorkday(none, day)).toBe(day);
+    expect(prevWorkday(none, day)).toBe(day);
+    const holidays = Array.from({ length: 366 * 60 }, (_, n) => isoDate(day + n));
+    const off = workCalendar({ ...defaultCalendar(), holidays });
+    expect(off.isWork(nextWorkday(off, day))).toBe(true);
+    expect(nextWorkday(off, day)).toBeGreaterThanOrEqual(day + holidays.length);
+    expect(prevWorkday(off, day + holidays.length - 1)).toBe(day - 3);
   });
 });
 

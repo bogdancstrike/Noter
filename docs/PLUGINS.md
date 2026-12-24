@@ -133,7 +133,7 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.workspace.recentFiles()` | Recently opened notes, newest first (paths). |
 | `api.workspace.vaultFiles()` | Every note, Markdown file and canvas in the vault folder: `{ path, name, kind }[]`. |
 | `api.workspace.openFile(path)` | Opens a note from disk (or switches to it). |
-| `api.document.noteId()` / `dirty()` | The open note's id (stable while it is open, for state of your own per note) and whether it has unsaved changes. |
+| `api.document.noteId()` / `dirty()` / `revision()` | The open note's id (stable while it is open, for state of your own per note), whether it has unsaved changes, and a number every change moves on: keep what you worked out from the note until it does. |
 | `api.document.undo()` / `redo()` / `canUndo()` / `canRedo()` | The note's own undo history, for a plugin's editor that has its own Undo buttons (the planner's). |
 | `api.document.save()` / `revert()` | Save (as Ctrl+S does), and discard the changes since the last save (asking first, as File › Revert does). |
 | `api.document.change(mutate, paint?)` | Like `edit`, but repaints only the parts named: `"doc"`, `"sidebar"`, `"chrome"`, `"modes"`. For an editor that redraws itself. `api.document.repaint(...parts)` repaints without a change. |

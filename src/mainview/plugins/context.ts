@@ -290,6 +290,7 @@ export const documentApi: DocumentAPI = {
   },
   noteId: () => activeNote().id,
   dirty: () => state.dirty,
+  revision: () => activeNote().revision,
   undo: () => undo(),
   redo: () => redo(),
   canUndo: () => canUndo(),

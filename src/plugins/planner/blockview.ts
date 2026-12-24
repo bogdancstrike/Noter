@@ -11,13 +11,15 @@ import { GANTT_COLUMNS, GANTT_COLUMN_LABEL, GANTT_SCALES, type ProjectBlock } fr
 import { h, menu, planner } from "./bridge";
 import { renderGantt } from "./gantt";
 import { exportPlanPicture } from "./planner";
-import { formatDate, projectStats } from "./project";
+import { stoppedText } from "./limits";
+import { formatDate, projectStats, schedule } from "./project";
 
 export function renderPlanBlock(ctx: BlockContext<ProjectBlock>): void {
   const block = ctx.data;
   const project = block.project;
   const view = project.view;
-  const stats = projectStats(project);
+  const result = schedule(project, false);
+  const stats = projectStats(project, result);
   const change = (mutate: (block: ProjectBlock) => void) => ctx.update((data) => mutate(data));
 
   const chart = h("div.dgm__canvas.plan__chart", {
@@ -74,7 +76,8 @@ export function renderPlanBlock(ctx: BlockContext<ProjectBlock>): void {
       h("p.plan__facts", {
         text:
           `${project.name} \u00b7 ${stats.tasks} task${stats.tasks === 1 ? "" : "s"} \u00b7 ${formatDate(stats.start)} \u2192 ${formatDate(stats.finish)} \u00b7 ` +
-          `${stats.workdays} working days \u00b7 ${stats.percent}% done \u00b7 ${stats.critical} critical`,
+          `${stats.workdays} working days \u00b7 ${stats.percent}% done \u00b7 ${stats.critical} critical` +
+          (result.stopped.length ? ` \u00b7 ${stoppedText(result.stopped.length)}` : ""),
       }),
       chart,
       h(

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { calendarMonth, monthTitle, renderCalendar, renderNetwork, renderTimeline, shiftMonth } from "./planviews";
 import { emptyProject, makeTask, schedule, starterProject } from "./project";
+import { renderGantt } from "./gantt";
 import type { Project, ProjectTask } from "../../shared/types";
 
 const MON = "2026-10-05";
@@ -97,4 +98,18 @@ describe("timeline milestones", () => {
     expect(svg).toMatch(/<text x="[\d.]+" y="26" font-size="10.5"[^>]*>Kickoff/);
     expect(svg).toMatch(/<text x="[\d.]+" y="42" font-size="10.5"[^>]*>Review/);
   });
+});
+
+test("a plan that is one loop still has a network drawn, and ids are written as text", () => {
+  const project = emptyProject("Loop", "2026-10-05");
+  project.tasks = [makeTask({ id: `a"><img src=x>`, name: "A", start: MON }), makeTask({ id: "b", name: "B", start: MON })];
+  project.tasks[0]!.links = [{ taskId: "b", type: "FS", lag: 0 }];
+  project.tasks[1]!.links = [{ taskId: `a"><img src=x>`, type: "FS", lag: 0 }];
+  const network = renderNetwork(project, { interactive: true });
+  expect(Number.isFinite(network.width) && Number.isFinite(network.height)).toBe(true);
+  expect(network.svg).not.toContain("NaN");
+  for (const svg of [network.svg, renderGantt(project, { interactive: true }).svg, renderCalendar(project, "2026-10", { interactive: true }).svg]) {
+    expect(svg).not.toContain("<img");
+    expect(svg).toContain("a&quot;&gt;");
+  }
 });

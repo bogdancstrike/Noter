@@ -5,12 +5,12 @@ import {
   dayNumber,
   isoDate,
   outline,
-  schedule,
   taskStartMoment,
   weekday,
   workCalendar,
 } from "./project";
-import type { GanttScale, Project, ProjectResource, ProjectTask } from "../../shared/types";
+import { perRevision, planSchedule } from "./plancache";
+import type { GanttScale, Project, ProjectCalendar, ProjectResource, ProjectTask } from "../../shared/types";
 
 /**
  * Who works how much, when: Project's Resource Usage, worked out.
@@ -23,11 +23,9 @@ import type { GanttScale, Project, ProjectResource, ProjectTask } from "../../sh
  */
 
 /** The hours a task works on each day it touches, by day number. */
-export function taskHoursByDay(project: Project, task: ProjectTask): Map<number, number> {
+export function taskHoursByDay(project: Project, task: ProjectTask, clock = new Clock(calendarOf(project, task), dayNumber(task.start))): Map<number, number> {
   const hours = new Map<number, number>();
   if (task.milestone || task.duration <= 0) return hours;
-  const calendar = calendarOf(project, task);
-  const clock = new Clock(calendar, dayNumber(task.start));
   const startWork = clock.toWork(taskStartMoment(task, clock));
   const scale = project.calendar.hoursPerDay / clock.hoursPerDay;
   // The worked stretches, in the task clock's working days.
@@ -81,7 +79,7 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 
 /** The periods a usage table has columns for, covering the plan, at a zoom. */
 export function usagePeriods(project: Project, scale: GanttScale): UsagePeriod[] {
-  const span = schedule(project, false);
+  const span = planSchedule(project);
   const periods: UsagePeriod[] = [];
   const label = (day: number) => {
     const date = new Date(day * 86_400_000);
@@ -106,12 +104,32 @@ export function usagePeriods(project: Project, scale: GanttScale): UsagePeriod[]
   return periods;
 }
 
+/** Every task's hours by day, in task order, on one clock a calendar. */
+function allHours(project: Project): Map<number, number>[] {
+  return perRevision(project, "hours", () => {
+    const clocks = new Map<ProjectCalendar, Clock>();
+    return project.tasks.map((task) => {
+      const calendar = calendarOf(project, task);
+      let clock = clocks.get(calendar);
+      if (!clock) clocks.set(calendar, (clock = new Clock(calendar, dayNumber(project.start))));
+      return taskHoursByDay(project, task, clock);
+    });
+  });
+}
+
 export function resourceUsage(project: Project, scale: GanttScale = "week"): Usage {
+  return perRevision(project, "usage", () => workOutUsage(project, scale), scale);
+}
+
+function workOutUsage(project: Project, scale: GanttScale): Usage {
   const periods = usagePeriods(project, scale);
   const { summary } = outline(project.tasks);
   const cal = workCalendar(project.calendar);
   const capacityOf = (res: ProjectResource) => res.maxUnits * project.calendar.hoursPerDay;
-  const bucket = (day: number) => periods.findIndex((period) => day >= period.from && day <= period.to);
+  // Which period each day is in, looked up rather than searched for.
+  const slots = periods.flatMap((period, at) => new Array<number>(period.to - period.from + 1).fill(at));
+  const bucket = (day: number) => slots[day - (periods[0]?.from ?? 0)] ?? -1;
+  const perTask = allHours(project);
 
   const rows: UsageRow[] = project.resources.map((resource) => ({
     resource,
@@ -126,7 +144,7 @@ export function resourceUsage(project: Project, scale: GanttScale = "week"): Usa
 
   project.tasks.forEach((task, index) => {
     if (summary[index]) return;
-    const perDay = taskHoursByDay(project, task);
+    const perDay = perTask[index]!;
     for (const assignment of task.assignments) {
       const row = byId.get(assignment.resourceId);
       if (!row) continue;
@@ -169,13 +187,17 @@ export function resourceUsage(project: Project, scale: GanttScale = "week"): Usa
  * with the names of the resources concerned: what the sheet warns about.
  */
 export function overallocatedTasks(project: Project): Map<string, string[]> {
-  const usage = resourceUsage(project, "week");
+  return perRevision(project, "overallocated", () => findOverallocated(project));
+}
+
+function findOverallocated(project: Project): Map<string, string[]> {
+  const usage = workOutUsage(project, "month");
+  const perTask = allHours(project);
   const found = new Map<string, string[]>();
   for (const row of usage.rows) {
     if (!row.overDays.size) continue;
     for (const assignment of row.assignments) {
-      const days = taskHoursByDay(project, assignment.task);
-      if (![...days.keys()].some((day) => row.overDays.has(day))) continue;
+      if (![...perTask[assignment.index]!.keys()].some((day) => row.overDays.has(day))) continue;
       found.set(assignment.task.id, [...(found.get(assignment.task.id) ?? []), row.resource.name]);
     }
   }
