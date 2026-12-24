@@ -6,16 +6,13 @@
  * - while the pointer is down inside the view nothing is rebuilt, so the
  *   press, the field it takes the focus from and the click it ends in all
  *   meet the same controls; one redraw follows the release;
- * - a Tab is held in the same way, until the focus has moved: what it
- *   moves to must still be there, and is where the focus is after;
+ * - a Tab is held in the same way, until the focus has moved;
  * - what was typed belongs to what the view was on (`about`): `take()` it
  *   before turning to something else, or it is dropped, never moved over;
  * - after a redraw the focus, the caret and what was typed but not yet
  *   taken are put back on the same control, found by its key; when that
  *   control is gone, what was typed is taken as if the field had been left.
- *
- * It knows nothing about plans, so it can be shared as it is. It listens
- * only inside its view, and on the window only while the pointer is down.
+ * It knows nothing about plans. It listens on the window only while the pointer is down.
  */
 export interface SteadyView {
   /** What the view is on. What was typed about one thing is never put into another, whatever ids they share. */
@@ -130,7 +127,7 @@ export class SteadyPaint {
     on("pointermove", (e) => (e as PointerEvent).buttons === 0);
   }
 
-  /** Leaving a field by Tab takes what it holds first, and only then finds the next one. A Tab with another use (the next cell) is not held. */
+  /** Tab takes what a field holds first, and only then finds the next one. One with another use (the next cell) is not held. */
   private holdTab(event: KeyboardEvent): void {
     if (event.key !== "Tab" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || this.held) return;
     this.held = true;

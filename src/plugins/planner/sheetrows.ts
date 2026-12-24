@@ -1,6 +1,7 @@
 import { addAndName, cellEdit, startEdit } from "./celledit";
 import { icon } from "./controls";
-import { isDragged, startRowDrag } from "./plannerdrag";
+import { isDragged } from "./droptarget";
+import { startRowDrag } from "./plannerdrag";
 import { taskMenu } from "./plannermenus";
 import type { TaskField } from "./plannerops";
 import type { TaskInfo } from "./project";

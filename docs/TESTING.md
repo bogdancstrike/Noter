@@ -277,7 +277,7 @@ pointer), so they are checked in the real app.
 | At rest | `framesAfter` in `test/helpers/work.ts` | "At rest:" | No animation frame while nothing happens; no diagram drawn twice |
 | Keys, caret, selection | `src/mainview/app/` | "Audit:" (139 scenarios) | Undo after each kind of edit |
 | The planner in use | `src/plugins/planner/app/` | "Planner by hand" | What is typed is kept, in its own note, whatever is clicked or pressed next; dates it cannot hold are said |
-| No stall | `mdreader.test.ts` | "Frames:" (run them alone: a busy machine adds gaps) | Never 200 ms without a frame, on Markdown full of open marks and a plan of 1,000 tasks |
+| No stall | `mdreader.test.ts` | "Frames:" (run them alone: a busy machine adds gaps) | Never 200 ms without a frame, on Markdown full of open marks and a plan of 1,000 tasks; `planner.large.test.ts` counts what a pick touches |
 | Files on disk | `state.files.test.ts`, `cargo test` | Row 161 "files and folders" | Nothing written over, nothing lost |
 | Looks | `themecontrast.test.ts`, `darksvg.test.ts` | "UI tour" pictures, light and dark | Text at 4.5:1 on every page colour |
 

@@ -196,7 +196,8 @@ the scale (`day`, `week`, `month`), the table columns, the row range (for
 paging in print), whether to draw links / critical path / baseline /
 status line, and `interactive`, which only adds `data-*` ids and
 invisible hit targets — the drawing itself is identical, the same rule
-`render.ts` follows for diagrams.
+`render.ts` follows for diagrams. The planner draws the same parts a
+stretch of rows at a time (`planChart`): only the rows in view.
 
 Drawn: a header with two tiers (months over weeks or days), shaded
 non-working days, a status line, a table of columns at the left, summary
@@ -250,7 +251,7 @@ is open (`state.plan.blockId`). Layout:
 │          Delete ……… Day/Week/Month Critical Links Baseline ▾ Today │ filter Details│
 ├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
 ├ Timeline strip: phases in lanes, milestones, today, the visible window ────────────┤
-├ legend: a chip per phase ───────────────────────────────────────────────────────────┤
+├ legend: a chip per phase, 16 and "+N more" ────────────────────────────────────────┤
 │ sheet header (HTML)               ║ chart header (SVG, part "header")              │
 │ sheet rows (HTML, editable cells) ║ chart rows (SVG, part "body", interactive)     │
 ├ task form: heading + facts · schedule · dependencies · resources and limits ───────┤

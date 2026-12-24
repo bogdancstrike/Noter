@@ -521,8 +521,10 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   `.mpp` cannot be written by anything open; `writeProject` is where a
   licensed writer would go.
 - `shared/gantt.ts` is the one Gantt renderer — block, planner, saved
-  file, PDF — with the same `interactive` rule as `render.ts`, and
-  `part` to draw the header and rows apart. `shared/planviews.ts` draws
+  file, PDF — with the same `interactive` rule as `render.ts`. Its parts
+  (`ganttbackdrop.ts`, `ganttbars.ts`, `ganttlinks.ts`, `gantttable.ts`)
+  all read one `Frame` (`ganttframe.ts`), so `renderGantt` draws a whole
+  chart and `planChart` hands the planner a stretch of rows at a time. `shared/planviews.ts` draws
   the Network and Calendar views. Printed, a plan is runs of rows
   (`ganttPages`) each kept whole.
 - The back end writes the Excel export (`wp3.rs`, on `native/src/zip.rs`), like the Word one.
@@ -531,16 +533,25 @@ days. The full design is `docs/projects/DESIGN.md`; the user's side is
   (`exportImage`).
 - The planner is a mode like the studio: `#planner` in `index.html`,
   `state.plan` per session, `planner.open/close`, the `planner` pane.
-  `mainview/planner.ts` draws and listens; every change goes through
+  `planner.ts` holds the bar, the tools, the task form, the other views
+  and the keys. The Gantt view is `ganttview.ts`: built again when the
+  plan or what is shown of it changes, and otherwise worked on in place.
+  Only the rows in view are in the page (`rowwindow.ts`, `sheetrows.ts`),
+  with the picked one and the one typed into wherever they are; so ask
+  `shownRows` which rows there are, never the page. A pick re-dresses the
+  rows it concerns (`app/planner.large.test.ts` counts them). What stands
+  over the sheet has a height of its own: `timeline.ts` (three lanes),
+  `legend.ts` (three lines). Every change goes through
   `mainview/plannerops.ts`, whose `change()` tries the mutation on a copy
   first (a refused change leaves no undo step), then `edit()`s and
   reschedules. Keys reach it through `plannerKey` from `index.ts`.
   Every redraw goes through `steadypaint.ts`: none while the pointer is
-  down in the planner, one after the release, with the focus, caret and
-  half-typed text put back. What is typed belongs to its note: on
+  down in the planner or a Tab is moving the focus, one after, with the
+  focus, caret and half-typed text put back. What is typed belongs to its note: on
   `note-leave` (sent while the old note is still in front) it is taken
   there, and the planner's dialogs, menus and drags are given up
-  (`whileHere` in `bridge.ts`). A control redrawn under the keyboard needs an
+  (`whileHere` in `bridge.ts`); on `note-read` (before a save, an export
+  or closing Noter) it is taken too. A control redrawn under the keyboard needs an
   `id`, or a label unique within the nearest element that has one.
 - A session has a `format` (`noter` or `mspdi`): a plan opened from
   `.xml` saves back to it; Save as offers both when the note holds a plan.
