@@ -86,11 +86,13 @@ describe("query strings", () => {
   test("to JSON: repeats, blanks, URLs, plus signs", () => {
     expect(JSON.parse(queryToJson("https://x.org/p?a=1&b=x+y%21&a=2&a=3&c&=v#frag"))).toEqual({ a: ["1", "2", "3"], b: "x y!", c: "", "": "v" });
     expect(JSON.parse(queryToJson("k=v&&"))).toEqual({ k: "v" });
+    expect(queryToJson("constructor=1&__proto__=2")).toBe('{\n  "constructor": "1",\n  "__proto__": "2"\n}');
     expect(() => queryToJson("?")).toThrow("No query parameters found");
     expect(() => queryToJson("a=%E0%A4%A")).toThrow(/Cannot decode/);
   });
   test("from JSON: arrays repeat, objects nest, null is empty", () => {
     expect(jsonToQuery('{"a":[1,2],"b":{"c":"x y"},"d":null,"e":true}')).toBe("a=1&a=2&b[c]=x%20y&d=&e=true");
+    expect(jsonToQuery('{"id":1234567890123456789}')).toBe("id=1234567890123456789");
     expect(() => jsonToQuery("[1]")).toThrow(/needs a JSON object/);
     expect(() => jsonToQuery("nope")).toThrow(/^Invalid JSON/);
   });

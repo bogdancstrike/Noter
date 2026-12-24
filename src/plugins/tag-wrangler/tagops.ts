@@ -8,14 +8,11 @@
  * DOM-free, tested in tagops.test.ts. Everything here changes what it
  * is given in place and says how many places it changed.
  */
+import { escapeHtml, escapeRegex } from "../../shared/encode";
 import { mapHtmlText } from "../../shared/htmltext";
-import { escapeHtml, plainText } from "../../shared/richtext";
+import { plainText } from "../../shared/richtext";
 import { normalizeTag, tagKey } from "../../shared/tags";
 import type { Block, DocPage, NoterDoc } from "../../shared/types";
-
-export function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-}
 
 /**
  * A regular expression (source only, for the `u` and `i` flags) that
@@ -123,9 +120,11 @@ function renameInBlock(block: Block, from: string, to: string): number {
       if (key === "id" || key === "src") continue;
       if (typeof value === "string") {
         if (!TEXT_FIELDS.has(key)) continue;
-        const done = renameInHtml(value, from, to);
+        // Only `html` and a cover's title are markup: in any other field an "&" is an "&".
+        const markup = key === "html" || (block.kind === "cover" && holder === (block as unknown) && key === "title");
+        const done = markup ? renameInHtml(value, from, to) : renameInText(value, from, to);
         if (done.count) {
-          holder[key] = done.html;
+          holder[key] = "html" in done ? done.html : done.text;
           count += done.count;
         }
       } else if (value && typeof value === "object") walk(value as Record<string, unknown>);

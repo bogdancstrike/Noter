@@ -9,3 +9,5 @@ export const REGEX_MS = 250;
 export const MARKDOWN_DEPTH = 100;
 /** Steps a comparison may take in all (4 bytes each to remember); what would take more is shown less finely (plugins/diff/arrays.ts). */
 export const COMPARE_CELLS = 4_000_000;
+/** How deep lists and objects may nest in JSON that the JSON tools lay out. */
+export const JSON_DEPTH = 1_000;

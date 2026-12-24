@@ -194,4 +194,13 @@ describe("reading YAML", () => {
   test("yamlToJson", () => {
     expect(yamlToJson("a: [1]")).toBe('{\n  "a": [\n    1\n  ]\n}');
   });
+  test("no number is changed on the way, nor a key lost", () => {
+    const json = '{\n  "id": 1234567890123456789,\n  "big": 1e400,\n  "constructor": 1,\n  "__proto__": 2\n}';
+    const yaml = "id: 1234567890123456789\nbig: 1e400\nconstructor: 1\n__proto__: 2\n";
+    expect(jsonToYaml(json)).toBe(yaml);
+    expect(yamlToJson(yaml)).toBe(json);
+    expect(yamlToJson("- +9_007_199_254_740_993\n- 0xFFFFFFFFFFFFFFFF\n- .5\n- -.50\n- 5.\n- 007")).toBe(JSON.stringify([1, 2, 0.5, -0.5, 5, 7], null, 2).replace("1,", "9007199254740993,").replace("2,", "18446744073709551615,"));
+    expect(() => jsonToYaml('{"a":1,"a":2}')).toThrow("“a” is repeated");
+    expect(() => yamlToJson("{a: 1, a: 2}")).toThrow("“a” is repeated");
+  });
 });

@@ -12,8 +12,7 @@
  * documents are refused with a clear error rather than misread.
  * DOM-free, tested in yaml.test.ts.
  */
-
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+import { ExactNumber, isObject, nodeOf, numberOf, readJson, valueOf, writeJson, type Json } from "../json-tools/exact";
 
 /* ------------------------------------------------------------------ *
  * Writing
@@ -31,8 +30,9 @@ export function isPlainSafe(text: string): boolean {
   return true;
 }
 
-export function yamlScalar(value: null | boolean | number | string): string {
+export function yamlScalar(value: null | boolean | number | ExactNumber | string): string {
   if (value === null) return "null";
+  if (value instanceof ExactNumber) return value.text;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error("JSON has no Infinity or NaN");
     return String(value);
@@ -51,8 +51,6 @@ function block(text: string, pad: string): string {
   const body = text.replace(/\n$/, "").split("\n").map((line) => (line ? pad + line : ""));
   return [head, ...body].join("\n");
 }
-
-const isObject = (value: Json): value is { [key: string]: Json } => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The lines of a value as YAML, at `indent` spaces. */
 function lines(value: Json, indent: number): string[] {
@@ -101,7 +99,7 @@ export function toYaml(value: Json): string {
 export function jsonToYaml(json: string): string {
   let value: Json;
   try {
-    value = JSON.parse(json) as Json;
+    value = valueOf(readJson(json));
   } catch (error) {
     throw new Error(`Invalid JSON: ${(error as Error).message}`);
   }
@@ -215,12 +213,12 @@ class Reader {
   }
 
   mapping(indent: number): { [key: string]: Json } {
-    const out: { [key: string]: Json } = {};
+    const out: { [key: string]: Json } = Object.create(null);
     for (let line = this.peek(); line && line.indent === indent; line = this.peek()) {
       const found = keyOf(line);
       if (found === null) fail(line, isSequenceItem(line.text) ? "a list item where a key was expected" : "expected “key: value”");
       const { key, rest } = found;
-      if (Object.prototype.hasOwnProperty.call(out, key)) fail(line, `the key “${key}” is repeated`);
+      if (Object.hasOwn(out, key)) fail(line, `the key “${key}” is repeated`);
       this.i++;
       if (rest) {
         out[key] = this.afterIndicator(rest, line, indent);
@@ -370,11 +368,16 @@ export function plain(text: string): Json {
   if (value === "" || value === "~" || /^null$/i.test(value)) return null;
   if (/^true$/i.test(value)) return true;
   if (/^false$/i.test(value)) return false;
-  if (/^[-+]?(?:0|[1-9][\d_]*)$/.test(value)) return Number(value.replace(/_/g, ""));
-  if (/^0x[0-9a-f]+$/i.test(value)) return Number.parseInt(value.slice(2), 16);
-  if (/^0o[0-7]+$/i.test(value)) return Number.parseInt(value.slice(2), 8);
-  if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return Number(value);
+  if (/^[-+]?(?:0|[1-9][\d_]*)$/.test(value)) return decimal(value);
+  if (/^0(?:x[0-9a-f]+|o[0-7]+)$/i.test(value)) return numberOf(String(BigInt(value.toLowerCase())));
+  if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return decimal(value);
   return value;
+}
+
+/** A number as YAML may write it (+5, 1_000, .5, 5., 007), as JSON writes it. */
+function decimal(text: string): number | ExactNumber {
+  const clean = text.replace(/_|^\+/g, "").replace(/^(-?)0+(?=\d)/, "$1").replace(/^(-?)\./, "$10.").replace(/\.(?=e|$)/i, "");
+  return numberOf(clean);
 }
 
 /** Flow collections: [a, b] and {k: v}, nested. */
@@ -432,7 +435,7 @@ class Flow {
 
   map(): { [key: string]: Json } {
     this.at++;
-    const out: { [key: string]: Json } = {};
+    const out: { [key: string]: Json } = Object.create(null);
     for (;;) {
       this.space();
       if (this.text[this.at] === "}") {
@@ -443,6 +446,7 @@ class Flow {
       this.space();
       if (this.text[this.at] !== ":") fail(this.line, "expected “:” in a flow mapping");
       this.at++;
+      if (Object.hasOwn(out, String(key))) fail(this.line, `the key “${String(key)}” is repeated`);
       out[String(key)] = this.value();
       this.space();
       const ch = this.text[this.at];
@@ -465,5 +469,5 @@ export function parseYaml(source: string): Json {
 
 /** YAML text → JSON text (two-space indented). */
 export function yamlToJson(source: string): string {
-  return JSON.stringify(parseYaml(source), null, 2);
+  return writeJson(nodeOf(parseYaml(source)), 2);
 }

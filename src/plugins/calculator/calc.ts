@@ -219,7 +219,7 @@ class Parser {
   }
 
   private name(name: string): number {
-    const fn = FUNCTIONS[name];
+    const fn = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
     if (fn && this.isOp("(")) {
       this.at++;
       const args: number[] = [];
@@ -238,7 +238,7 @@ class Parser {
       return fn.call(...args);
     }
     if (this.variables.has(name)) return this.variables.get(name)!;
-    if (name in CONSTANTS) return CONSTANTS[name]!;
+    if (Object.hasOwn(CONSTANTS, name)) return CONSTANTS[name]!;
     if (fn) throw new CalcError(`${name} needs brackets: ${name}(…)`);
     throw new CalcError(`Unknown name “${name}”`);
   }

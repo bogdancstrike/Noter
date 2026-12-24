@@ -87,6 +87,10 @@ describe("selections and lines", () => {
       ["price = 20", "qty = 3", "price * qty = 60", "tax = ans * 10% = 6", "# comment", "Buy apples", "total = 89", "", "1 + 1 = 2", "sum = 2"].join("\n"),
     );
   });
+  test("a word every object has is only a word", () => {
+    for (const word of ["constructor", "tostring", "__proto__", "constructor(2)", "constructor days"]) expect(evaluateLines(word)).toBe(word);
+    expect(() => evaluate("constructor")).toThrow("Unknown name");
+  });
   test("a function name is not a variable", () => {
     expect(evaluateLines("sqrt = 4")).toBe("sqrt = 4");
     expect(evaluateLines("  x = 1 + 1 = 9")).toBe("  x = 1 + 1 = 2");

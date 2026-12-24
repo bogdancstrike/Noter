@@ -5,9 +5,12 @@
  */
 import { escapeHtml } from "../../shared/richtext";
 
+/** A letter of a script whose marks are accents, and its marks. In others (Devanagari, Japanese, Arabic) a mark is part of the letter. */
+const ACCENTED = /([\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])\p{M}+/gu;
+
 /** "Crème brûlée" → "Creme brulee". Letters that are not a base plus a mark (ø, ß) stay. */
 export function stripAccents(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC");
+  return text.normalize("NFD").replace(ACCENTED, "$1").normalize("NFC");
 }
 
 export type NormalForm = "NFC" | "NFD" | "NFKC" | "NFKD";
