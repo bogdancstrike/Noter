@@ -10,6 +10,7 @@ import { callsTo } from "../../../test/helpers/work";
 import { newPage, paragraph } from "../../shared/document";
 import type { VaultNode } from "../../shared/types";
 import { explorerRows, rowElement } from "../explorertree";
+import { arrange } from "../rowboxes";
 import { currentPage, paint, state } from "../state";
 import { refreshVault } from "../vaultview";
 
@@ -103,4 +104,25 @@ test("a page's new title draws its row alone, and walks none of the vault", asyn
   expect(redrawn.map((el) => el.dataset.key)).toEqual([`page:${currentPage().id}`]);
   expect(visited).toBe(0);
   expect(made).toBeLessThan(80);
+});
+
+test("a space that changes sides is what moves: a row in place stays in the page, with its focus", async () => {
+  const box = document.createElement("div");
+  const make = (cls: string) => Object.assign(document.createElement("button"), { className: cls });
+  const [gap, a, b, c, d] = [make("explorer__gap"), make("a"), make("b"), make("c"), make("d")] as const;
+  box.append(gap, a, b, c);
+  document.body.append(box);
+  const moved: Node[] = [];
+  const watch = new MutationObserver((changes) => changes.forEach((change) => moved.push(...change.removedNodes)));
+  watch.observe(box, { childList: true });
+  a.focus();
+  arrange(box, [d, a, b, c, gap]);
+  watch.takeRecords().forEach((change) => moved.push(...change.removedNodes));
+  watch.disconnect();
+  // Names, not elements: a failure would print whole elements.
+  const names = (nodes: Iterable<Node>) => [...nodes].map((node) => (node as HTMLElement).className);
+  expect(names(box.children)).toEqual(["d", "a", "b", "c", "explorer__gap"]);
+  expect(names(moved).filter((name) => name !== "explorer__gap")).toEqual([]);
+  expect(document.activeElement?.className).toBe("a");
+  box.remove();
 });

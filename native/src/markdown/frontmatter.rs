@@ -172,8 +172,31 @@ fn pair(line: &str) -> Option<(&str, Option<&str>)> {
     Some((&line[..colon], value))
 }
 
-/// `raw.replace(/\s+#.*$/, "")`.
+/// How long the quoted text is that `raw` starts with, when nothing or a comment follows it.
+fn quoted_len(raw: &str) -> Option<usize> {
+    let quote = raw.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let mut chars = raw.char_indices().skip(1).peekable();
+    while let Some((at, c)) = chars.next() {
+        if quote == '"' && c == '\\' {
+            chars.next();
+        } else if c == quote {
+            if quote == '\'' && chars.peek().is_some_and(|(_, c)| *c == '\'') {
+                chars.next();
+                continue;
+            }
+            let rest = &raw[at + 1..];
+            let after = trim_start(rest);
+            return (rest.is_empty() || (after.len() < rest.len() && after.starts_with('#'))).then_some(at + 1);
+        }
+    }
+    None
+}
+
+/// A value without the `# comment` after it; a `#` between quotes is part of the value.
 fn strip_comment(raw: &str) -> String {
+    if let Some(len) = quoted_len(raw) {
+        return raw[..len].to_owned();
+    }
     let chars: Vec<(usize, char)> = raw.char_indices().collect();
     let mut k = 0;
     while k < chars.len() {

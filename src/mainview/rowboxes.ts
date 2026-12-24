@@ -21,6 +21,8 @@ export interface Strip {
 const UNSEEN = 200;
 /** Drag marks laid over the rows (dnd.ts, dropghost.ts): not this module's. */
 const OVERLAY = ".tree-drop, .drop-ghost";
+/** The empty space that stands for rows not drawn (rowwindow.ts). */
+const GAP = ".explorer__gap";
 
 /** How high a row is, and the space under it. */
 export interface RowSize {
@@ -52,13 +54,21 @@ export function rowsNear(host: HTMLElement, strip: Strip, size: RowSize, beyond:
   return [from, Math.max(from, within(at(bottom + beyond) + 1))];
 }
 
-/** Makes `children` the children of `box`, in this order. One already in its place is not moved: it keeps the focus and a press. */
+/**
+ * Makes `children` the children of `box`, in this order. One already in its place is not moved: it keeps the focus
+ * and a press. Where a space and a row changed places, it is the space that moves.
+ */
 export function arrange(box: HTMLElement, children: HTMLElement[]): void {
   const wanted = new Set<Element>(children);
   for (const child of [...box.children]) if (!wanted.has(child) && !child.matches(OVERLAY)) child.remove();
   let next = box.firstElementChild;
   for (const child of children) {
-    while (next?.matches(OVERLAY)) next = next.nextElementSibling;
+    const here = child.parentElement === box && !child.matches(GAP);
+    while (next && (next.matches(OVERLAY) || (here && next.matches(GAP)))) {
+      const after: Element | null = next.nextElementSibling;
+      if (next.matches(GAP)) next.remove();
+      next = after;
+    }
     if (child === next) next = next.nextElementSibling;
     else box.insertBefore(child, next);
   }
