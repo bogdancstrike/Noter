@@ -33,7 +33,7 @@ test("nothing in the app's core imports the planner", () => {
   for (const file of files(SRC)) {
     const rel = relative(SRC, file);
     // The plugin itself, the list of built-ins, and tests (which start it) may.
-    if (rel.startsWith("plugins/") || rel.endsWith(".test.ts")) continue;
+    if (rel.startsWith("plugins/") || rel.startsWith("e2e/") || rel.endsWith(".test.ts")) continue;
     // The Bun back end is being retired for the Rust one (native/src/rpc) and keeps its own copies until then.
     if (rel.startsWith("bun/")) continue;
     for (const { from } of imports(readFileSync(file, "utf8"))) if (/plugins\/planner(\/|$)/.test(from)) offenders.push(`${rel} imports ${from}`);

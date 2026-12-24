@@ -32,6 +32,8 @@ import "./scenarios/rows-writing";
 import "./scenarios/audit-editor";
 import "./scenarios/screenshots";
 import "./scenarios/graph-perf";
+import "./scenarios/planner-hands";
+import "./scenarios/frame-gaps";
 
 declare const NOTER_E2E_ONLY: string;
 declare const NOTER_E2E_PART: string;

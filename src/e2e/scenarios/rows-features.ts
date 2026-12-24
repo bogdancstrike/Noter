@@ -1485,8 +1485,18 @@ scenario("Row 79: planner: right-click menus on rows, headers, bars and the empt
   const moved = leaves[0]!.dataset.task!;
   const into = leaves.find((row) => row.dataset.task !== moved && row.getAttribute("aria-level") === leaves[0]!.getAttribute("aria-level") && row.getBoundingClientRect().top > leaves[0]!.getBoundingClientRect().bottom + 30)?.dataset.task ?? leaves[2]!.dataset.task!;
   const before = levelOf(moved);
-  const target = planRow(into)!.getBoundingClientRect();
-  await t.drag(planRow(moved)!.querySelector<HTMLElement>(".pl-cell--id")!, [Math.round(target.left + 140), Math.round(target.top + target.height / 2)], { hold: 300 });
+  const nest = async () => {
+    const target = planRow(into)!.getBoundingClientRect();
+    await t.drag(planRow(moved)!.querySelector<HTMLElement>(".pl-cell--id")!, [Math.round(target.left + 140), Math.round(target.top + target.height / 2)], { hold: 300 });
+  };
+  // The other waits for it: inside, it would wait for itself, so the drop is refused and says why.
+  await nest();
+  await t.waitFor(() => all("#toasts .toast").some((el) => /would make a loop/.test(el.textContent ?? "")) || null, 3000, "why it cannot go there");
+  t.equal(levelOf(moved), before, "the refused task's level");
+  await t.click(planRow(moved)!.querySelector<HTMLElement>(".pl-cell[data-field=name]")!);
+  await t.click("#pl-unlink");
+  await sleep(300);
+  await nest();
   await t.waitFor(() => levelOf(moved) === levelOf(into) + 1 || null, 3000, `the task inside the other (level ${levelOf(moved)} vs ${levelOf(into)})`);
   t.expect(planRow(into)!.classList.contains("pl-row--summary"), "the other task is now a summary");
   await t.shot("row79-nested");
