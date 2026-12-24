@@ -189,12 +189,6 @@ body.findbar-open #doc {
   flex: 1;
 }
 
-/* A code block holding the current match: a Range cannot mark text in a textarea. */
-.find-in-area {
-  outline: 2px solid var(--mark-current);
-  outline-offset: 1px;
-}
-
 /* The block a Find in Notes result landed on. */
 @keyframes find-flash {
   0% {
@@ -381,25 +375,6 @@ body.findbar-open #doc {
 .fin__mask {
   font-family: var(--mono);
   font-size: var(--fs-sm);
-}
-
-.fin__confirm {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 6px 10px;
-  border: 1px solid var(--accent);
-  background: var(--accent-soft);
-  border-radius: var(--radius-control);
-  font-size: var(--fs-sm);
-}
-
-.fin__confirm[hidden] {
-  display: none;
-}
-
-.fin__confirm span {
-  flex: 1;
 }
 
 .fin__status {

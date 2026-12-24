@@ -57,8 +57,7 @@ its own numbers. The fixes below remove noise rather than add features.
 corners of 3, 4, 6, 8, 10 px. **Why it matters.** Without a scale each
 part drifts, and nothing lines up across features. **Change.** Scales in
 `index.css` `:root`: `--space-1…7` (4–48 px), `--fs-label/sm/md/lg/title`,
-`--radius-sm`, `--radius-menu`, `--row-h`, plus `--measure` and
-`--selected`. Every rule touched by this audit uses them. **Accepted
+`--radius-sm`, `--radius-menu`, `--row-h`, plus `--measure`. Every rule touched by this audit uses them. **Accepted
 when** new and touched rules use the tokens (no new literal sizes).
 
 ### U2 — A rule under the page title (Medium) — DONE
@@ -101,8 +100,7 @@ content and one muted "+ Add a block" (after-light-04-page-scrolled).
 **Problem.** `--accent-dim` (#2c3a6b) filled the open page, the open
 note, the active menu entry, Settings' section, the scheme card… a
 heavy, purple-blue block in a dark UI. **Change.** The token itself is
-softer (#273256), so all ~40 uses follow; `--selected` is added for new
-rules. **Accepted when** chosen rows read as a wash, not a slab, and the
+softer (#273256), so all ~40 uses follow. **Accepted when** chosen rows read as a wash, not a slab, and the
 contrast tests pass.
 
 ### U7 — The Cover block looked like a form (Low) — DONE

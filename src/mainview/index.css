@@ -121,10 +121,6 @@
   /* The readable column on the page: the sheet fills the document area,
      its text stops growing at this width and centres (U4). */
   --measure: 900px;
-  /* A chosen row (the open page, a menu's active entry): a soft accent
-     wash rather than a solid block of colour (U6). */
-  --selected: color-mix(in srgb, var(--accent) 16%, var(--panel));
-  --selected-ink: var(--text);
 
   /* Dialogs: one family. Every modal (dom.ts modal()), Find in notes,
      the Replace preview and the command palette take these, so they
@@ -388,7 +384,6 @@ body.sidebar-hidden #sidebar {
   margin-left: 4px;
   border: 0;
   border-radius: 3px;
-  background: transparent;
   color: var(--muted);
   font-size: 14px;
   line-height: 1;
@@ -666,49 +661,6 @@ body.sidebar-hidden #sidebar {
 
 .page--on {
   background: var(--accent-dim);
-}
-
-.page__no {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--muted);
-  width: 14px;
-  text-align: right;
-}
-
-.page__body {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-}
-
-.page__title {
-  font-size: 12.5px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.page__meta {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.page__more {
-  opacity: 0;
-  background: none;
-  border: 0;
-  color: var(--text-dim);
-  cursor: default;
-  padding: 2px;
-  display: grid;
-  place-items: center;
-}
-
-.page:hover .page__more,
-.page--on .page__more {
-  opacity: 1;
 }
 
 .outline {
@@ -1274,20 +1226,6 @@ blockquote.rt {
   padding: 2px 6px;
 }
 
-.code__area {
-  width: 100%;
-  background: none;
-  border: 0;
-  color: #e2e8f0;
-  font-family: var(--mono);
-  font-size: 13px;
-  line-height: 1.55;
-  padding: 8px 16px 16px;
-  resize: none;
-  outline: none;
-  overflow: hidden;
-}
-
 /* Diagram blocks */
 
 .dgm {
@@ -1783,20 +1721,6 @@ blockquote.rt {
   color: var(--muted);
   font-weight: 400;
   font-size: 11.5px;
-}
-
-.studio__actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: nowrap;
-}
-
-.studio__sep {
-  width: 1px;
-  height: 18px;
-  background: var(--line);
-  margin: 0 3px;
 }
 
 .studio__right {
@@ -2312,6 +2236,7 @@ input:where([type="checkbox"], [type="radio"]) {
   width: auto;
   flex: none;
   padding: 0;
+  accent-color: var(--accent);
 }
 
 textarea {
@@ -3521,7 +3446,6 @@ body.gantt-dragging--to * {
   outline: none;
   border-color: var(--accent);
 }
-
 
 /* ------------------------------------------------------------------
    Entity fields in the inspector

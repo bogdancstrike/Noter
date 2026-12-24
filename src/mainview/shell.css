@@ -76,53 +76,12 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
   overflow: hidden;
 }
 
-.side__tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 6px 0;
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-
-.side__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-  padding: 6px 9px 7px;
-  cursor: default;
-}
-
-.side__tab:hover {
-  color: var(--text);
-}
-
-.side__tab.is-on {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-}
-
 .side__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-}
-
-.side__label {
-  font-size: 11px; /* A13: no text under 11px */
-  font-weight: 650;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 .side__btn {
@@ -413,8 +372,7 @@ body:not(.sidebar-hidden) .side__rail {
 }
 
 /* A block drawn small on paper: what the slash menu's entry will make. */
-.pop-preview .sheet,
-.pop-preview .preview-paper {
+.pop-preview .sheet {
   background: var(--paper);
   color: var(--ink);
   border-radius: 6px;
@@ -426,17 +384,6 @@ body:not(.sidebar-hidden) .side__rail {
   box-shadow: none;
   max-width: none;
   margin: 0;
-}
-
-.pop-preview .preview-paper svg {
-  max-width: 100%;
-  height: auto;
-}
-
-.pop-preview__caption {
-  margin-top: 8px;
-  font-size: 11.5px;
-  color: var(--text-dim);
 }
 
 .kind-preview {
@@ -526,12 +473,7 @@ input.switch:checked::after {
   width: min(var(--modal-w-xl), 96vw);
 }
 
-.modal.modal--settings {
-  width: min(var(--modal-w-wide), 96vw);
-}
-
-.modal--gallery .modal__body,
-.modal--settings .modal__body {
+.modal--gallery .modal__body {
   max-height: min(72vh, 720px);
 }
 
@@ -1075,13 +1017,6 @@ input[type="search"] {
   appearance: none;
 }
 
-.side__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
 /* ------------------------------------------------------------------
    Page header: breadcrumb, properties; page foot: backlinks
    (on the paper, so in the paper's colours)
@@ -1319,8 +1254,7 @@ input[type="search"] {
 
 /* A row in the one Selection (Ctrl or Shift click, `wirePick`): a backlink, a Find in notes result. docs/PLATFORM.md. */
 .links__row.is-picked,
-.fin__row.is-picked,
-.an__pagelink.is-picked {
+.fin__row.is-picked {
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
