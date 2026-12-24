@@ -1,4 +1,4 @@
-/** What the board and the list are made of: a task's box, date and buttons, the way back from a deletion. Its words: fields.ts. */
+/** What the board and the list are made of: a task's box, date and buttons, the way back from a deletion, the task in use. Its words: fields.ts. */
 import type { PluginAPI, ViewContext } from "../../mainview/plugins/api";
 import { formatDate } from "../../shared/dates";
 import { workKey, type WorkGroup } from "../../shared/worklist";
@@ -41,11 +41,53 @@ function button(kind: keyof typeof ICONS, label: string, run: (el: HTMLButtonEle
   return el;
 }
 
+/** Every task drawn, in order, a column or a note's list at a time. */
+export const shownTasks = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>("[data-key]")];
+
+/** The task to go on with once this one is gone: the next of its list, else the one before it, else the nearest of another list. */
+function besides({ ctx }: Drawing, key: string): string | null {
+  const all = shownTasks(ctx.el);
+  const at = all.findIndex((one) => one.dataset.key === key);
+  const near = (all[at]?.nextElementSibling ?? all[at]?.previousElementSibling ?? all[at + 1] ?? all[at - 1]) as HTMLElement | undefined;
+  return near?.dataset.key ?? null;
+}
+
 export function remove(at: Drawing, task: ShownTask): void {
+  const { memory } = at;
+  const key = workKey(task);
+  const next = besides(at, key);
   void at.api.vault.removeTask(task).then((restore) => {
-    if (restore) at.memory.deleted = { text: task.text, restore };
+    if (restore) {
+      memory.deleted = { key, text: task.text, restore };
+      if (memory.focus === key) memory.focus = next;
+    }
     redraw(at);
   });
+}
+
+/** Puts the last deleted task back. False when there is none to put back. */
+export function undoDelete(at: Drawing): boolean {
+  const { memory } = at;
+  const gone = memory.deleted;
+  if (!gone) return false;
+  if (gone.returning) return true;
+  // Until it is back this is the only copy of it.
+  gone.returning = true;
+  void gone.restore().then((back) => {
+    gone.returning = false;
+    if (back) {
+      memory.focus = gone.key;
+      if (memory.deleted === gone) memory.deleted = null;
+    }
+    redraw(at);
+  });
+  return true;
+}
+
+/** Notes a task as the one in use, whatever of it the person is on. */
+export function follow({ memory }: Drawing, el: HTMLElement, key: string): void {
+  el.dataset.key = key;
+  for (const event of ["focusin", "click"]) el.addEventListener(event, () => (memory.focus = key), true);
 }
 
 /** Edit, deadline, delete, and its note. */
@@ -101,13 +143,10 @@ export function deletedLine(at: Drawing): HTMLElement | null {
   el.setAttribute("role", "status");
   const undo = make("button", "tasks__undo", "Undo");
   undo.type = "button";
+  undo.title = "Put it back (Ctrl+Z)";
   undo.addEventListener("click", () => {
     undo.disabled = true;
-    // Until it is back this is the only copy of it.
-    void gone.restore().then((back) => {
-      if (back && memory.deleted === gone) memory.deleted = null;
-      redraw(at);
-    });
+    undoDelete(at);
   });
   const dismiss = make("button", "tasks__undo tasks__dismiss", "Dismiss");
   dismiss.type = "button";

@@ -308,7 +308,7 @@ export function evaluateLines(text: string): string {
       }
       try {
         const assignment = ASSIGNMENT.exec(line);
-        if (assignment && !(assignment[1]!.toLowerCase() in FUNCTIONS) && !(assignment[1]!.toLowerCase() in CONSTANTS)) {
+        if (assignment && !KNOWN_NAMES.includes(assignment[1]!.toLowerCase())) {
           const [, name, expression] = assignment;
           const value = evaluate(expression!, variables);
           variables.set(name!.toLowerCase(), value);

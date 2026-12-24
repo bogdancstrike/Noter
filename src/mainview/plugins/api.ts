@@ -338,6 +338,15 @@ export interface UIAPI {
   showHtml(title: string, html: string): void;
   /** Works out the status bar's items again now (they are refreshed as the note changes; call this for a timer). */
   refreshStatus(): void;
+  /**
+   * Runs `repaint` when no mouse button is held: at once, or after the
+   * release and its click, once for each key. A redraw between a press and
+   * its click takes away what is being clicked. `views.refresh` and
+   * `setState` wait like this by themselves.
+   */
+  afterRelease(key: object, repaint: () => void): void;
+  /** Finishes the field in use inside `root`, as leaving it would, before you change what it shows. True when there was one. */
+  finishField(root: HTMLElement): boolean;
   /** Say so as your mode opens (`registerMode`, its id without the plugin's): the diagram studio and any other mode shut. */
   modeOpening(id: string): void;
   /** The keyboard shortcut sheet: everything, or one surface's own keys (`registerShortcuts`). */

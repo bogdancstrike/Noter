@@ -89,6 +89,7 @@ describe("selections and lines", () => {
   });
   test("a word every object has is only a word", () => {
     for (const word of ["constructor", "tostring", "__proto__", "constructor(2)", "constructor days"]) expect(evaluateLines(word)).toBe(word);
+    expect(evaluateLines("constructor = 4\nconstructor * 2")).toBe("constructor = 4\nconstructor * 2 = 8");
     expect(() => evaluate("constructor")).toThrow("Unknown name");
   });
   test("a function name is not a variable", () => {

@@ -373,7 +373,8 @@ function apiFor(record: PluginRecord, plugin: NoterPlugin): PluginAPI {
   };
   const failed: Failed = (where, error) => report(record, where, error, true);
   const quiet: Failed = (where, error) => report(record, where, error);
-  const settings = settingsFor(plugin.id, record);
+  const own = settingsFor(plugin.id, record);
+  const settings: SettingsAPI = { ...own, onChange: (listener) => keep(own.onChange(listener)) };
   return tallied(record, {
     pluginId: plugin.id,
     apiVersion: PLUGIN_API_VERSION,

@@ -600,6 +600,8 @@ export function fakeApi(options: FakeOptions = {}, pluginId = "test"): FakeAPI {
       refreshStatus(): void {
         api.statusRefreshes += 1;
       },
+      afterRelease: (_key: object, repaint: () => void) => repaint(),
+      finishField: () => false,
       showShortcuts() {},
       modeOpening() {},
       get kit(): UIKit {

@@ -1,10 +1,11 @@
 /** The tasks as a list: the dated first, by date, then the to-dos by note and page. */
-import { groupsOf, type WorkItem } from "../../shared/worklist";
+import { groupsOf, workKey, type WorkItem } from "../../shared/worklist";
 import { words } from "./fields";
-import { actions, box, dateOf, make, type Drawing, type ShownTask } from "./parts";
+import { actions, box, dateOf, follow, make, type Drawing, type ShownTask } from "./parts";
 
 function row(at: Drawing, task: ShownTask): HTMLElement {
   const el = make("li", `tasks__row${task.done ? " is-done" : ""}`);
+  follow(at, el, workKey(task));
   const main = make("span", "tasks__main");
   main.append(box(at, task), words(at, task));
   el.append(main);

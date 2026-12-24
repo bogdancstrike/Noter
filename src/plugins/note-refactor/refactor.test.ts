@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { code, diagramBlock, divider, heading, list, newPage, paragraph, quote } from "../../shared/document";
-import type { DocPage } from "../../shared/types";
+import type { Block, DocPage } from "../../shared/types";
 import { mergeNext, splitAtHeadings, splitPage, subtreeRange, textToBlocks, titleFromText, withChildPage } from "./refactor";
 import { snippetTitle } from "./title";
 
@@ -28,6 +28,7 @@ describe("text", () => {
     expect(snippetTitle(diagramBlock(undefined, "Network"))).toBe("Network");
     expect(snippetTitle(divider())).toBe("Divider");
     expect(snippetTitle(heading(""))).toBe("Heading");
+    for (const [kind, label] of [["hologram", "Hologram"], ["constructor", "Constructor"]]) expect(snippetTitle({ kind, id: "x" } as unknown as Block)).toBe(label!);
   });
 });
 

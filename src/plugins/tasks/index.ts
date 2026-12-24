@@ -16,7 +16,7 @@ import { groupsOf, workSummary, workText, type WorkFilter, type WorkItem } from 
 import { drawBoard } from "./board";
 import { drawList } from "./list";
 import { addLine } from "./fields";
-import { deletedLine, make, type Drawing } from "./parts";
+import { deletedLine, make, shownTasks, undoDelete, type Drawing } from "./parts";
 import { STYLE } from "./style";
 import { freshMemory, inScope, stateOf, type TasksState } from "./tasks";
 
@@ -62,7 +62,19 @@ function focusBack({ memory }: Drawing, root: HTMLElement): void {
   }
   // Not taken from another field or the document: only when a drawing dropped it.
   if (!memory.focus || (document.activeElement && document.activeElement !== document.body)) return;
-  [...root.querySelectorAll<HTMLElement>(".tasks__card")].find((card) => card.dataset.key === memory.focus)?.focus({ preventScroll: true });
+  const task = shownTasks(root).find((one) => one.dataset.key === memory.focus);
+  // A card takes the keys itself; a row of the list has its box and buttons.
+  (task?.tabIndex === 0 ? task : task?.querySelector<HTMLElement>("input:enabled, button"))?.focus({ preventScroll: true });
+}
+
+/** Ctrl+Z puts back the task just deleted; in a field it is the field's own, and elsewhere in the window not ours. */
+function undoKey(event: KeyboardEvent, at: Drawing): void {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+  const on = event.target as HTMLElement;
+  if (on.matches("input:not([type=checkbox])") || !(at.ctx.el.contains(on) || (at.ctx.mode === "panel" && on === document.body))) return;
+  if (!undoDelete(at)) return;
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 function draw(at: Drawing, all: WorkItem[]): () => void {
@@ -105,13 +117,12 @@ function draw(at: Drawing, all: WorkItem[]): () => void {
   const stop = api.events.on("vault-change", read);
   // Back from another program, which may have written a note.
   window.addEventListener("focus", read);
-  const press = (event: Event) => (memory.pressed = event.type === "pointerdown");
-  const presses = ["pointerdown", "pointerup", "pointercancel", "dragend"];
-  for (const event of presses) window.addEventListener(event, press, true);
+  const key = (event: KeyboardEvent) => undoKey(event, at);
+  document.addEventListener("keydown", key, true);
   return () => {
     stop();
     window.removeEventListener("focus", read);
-    for (const event of presses) window.removeEventListener(event, press, true);
+    document.removeEventListener("keydown", key, true);
   };
 }
 

@@ -20,6 +20,7 @@ import { iconSvg } from "../../shared/icons";
 import { jsonValue, pluginBlock } from "../../shared/pluginblocks";
 import type { Block, JsonValue, PluginBlock } from "../../shared/types";
 import { clear, h, viewClose } from "../dom";
+import { afterRelease } from "../finishedit";
 import { onNoteChange, pages, paint, state } from "../state";
 import type { ViewContext } from "./api";
 import { registerBlockType } from "./blocks";
@@ -126,12 +127,15 @@ function paintPanel(): void {
       const current = structuredClone(panelStates.get(id) ?? null);
       const made = typeof next === "function" ? (next as (s: unknown) => unknown)(current) : next;
       panelStates.set(id, jsonValue(made === undefined ? current : made));
-      if (panel?.id === id) paintPanel();
+      if (panel?.id === id) paintSoon();
     },
     close: closeViewPanel,
   };
   panel.cleanup = draw(view, panel.body, ctx);
 }
+
+/** Draws the panel once no mouse button is held: what is being clicked in it stays until its click. */
+const paintSoon = () => afterRelease(panelStates, paintPanel);
 
 /** Opens a view over the document area (one at a time). */
 export function openViewPanel(id: string, initial?: unknown): void {
@@ -178,8 +182,8 @@ export function closeViewPanel(): void {
 
 /** Draws a view again where it shows: its panel, or its page when that is the page in front. */
 export function refreshView(id: string): void {
-  if (panel?.id === id) paintPanel();
-  else if (viewPageOf(id)?.id === state.pageId) paint("doc");
+  if (panel?.id === id) paintSoon();
+  else if (viewPageOf(id)?.id === state.pageId) afterRelease(views, () => paint("doc"));
 }
 
 export function viewPanelOpen(id?: string): boolean {
@@ -194,7 +198,7 @@ onNoteChange(() => {
   redrawTimer = setTimeout(() => {
     redrawTimer = null;
     // Not under the person's fingers: a text field of the view keeps its focus and what is typed.
-    if (panel && !(panel.root.contains(document.activeElement) && typingIn(document.activeElement))) paintPanel();
+    if (panel && !(panel.root.contains(document.activeElement) && typingIn(document.activeElement))) paintSoon();
   }, 200);
 });
 

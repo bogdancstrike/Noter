@@ -53,7 +53,7 @@ function args(inner: string): string[] {
 /** Reads one colour; null when it is not one. */
 export function parseColor(text: string): Rgba | null {
   const value = text.trim().toLowerCase();
-  if (NAMED_COLORS[value]) return parseColor(NAMED_COLORS[value]!);
+  if (Object.hasOwn(NAMED_COLORS, value)) return parseColor(NAMED_COLORS[value]!);
   let match = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(value);
   if (match) {
     let hex = match[1]!;
@@ -133,7 +133,7 @@ const NEXT: Record<ColorFormat, ColorFormat> = { hex: "rgb", rgb: "hsl", hsl: "h
  */
 export function mapColors(text: string, change: (color: Rgba, format: ColorFormat) => string): string {
   const whole = /^(\s*)([a-z]+)(\s*)$/i.exec(text);
-  if (whole && NAMED_COLORS[whole[2]!.toLowerCase()]) {
+  if (whole && Object.hasOwn(NAMED_COLORS, whole[2]!.toLowerCase())) {
     return whole[1]! + change(parseColor(whole[2]!)!, "hex") + whole[3]!;
   }
   let found = 0;
@@ -173,7 +173,7 @@ export function invertColors(text: string): string {
 /** Every colour found in the text, in order (or the text itself when it is a colour name). */
 export function findColors(text: string): Rgba[] {
   const named = parseColor(text);
-  if (named && NAMED_COLORS[text.trim().toLowerCase()]) return [named];
+  if (named && Object.hasOwn(NAMED_COLORS, text.trim().toLowerCase())) return [named];
   return [...text.matchAll(COLOR_PATTERN)].map((match) => parseColor(match[0])).filter((color): color is Rgba => color !== null);
 }
 

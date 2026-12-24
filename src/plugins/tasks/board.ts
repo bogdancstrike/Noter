@@ -5,7 +5,7 @@
  */
 import { stagesOf, workKey, type WorkItem, type WorkStatus } from "../../shared/worklist";
 import { addLine, words } from "./fields";
-import { actions, box, dateOf, make, redraw, remove, type Drawing, type ShownTask } from "./parts";
+import { actions, box, dateOf, follow, make, redraw, remove, type Drawing, type ShownTask } from "./parts";
 import { DONE_SHOWN } from "./tasks";
 
 export const COLUMNS: { status: WorkStatus; title: string }[] = [
@@ -64,7 +64,7 @@ function cardOf(at: Drawing, task: ShownTask): HTMLElement {
   const key = workKey(task);
   const card = make("li", `tasks__card${task.done ? " is-done" : ""}`);
   card.tabIndex = 0;
-  card.dataset.key = key;
+  follow(at, card, key);
   card.draggable = memory.editing?.key !== key && task.stages.length > 0;
   card.addEventListener("dragstart", (event) => {
     dragged = task;
@@ -76,7 +76,6 @@ function cardOf(at: Drawing, task: ShownTask): HTMLElement {
     dragged = null;
     card.classList.remove("is-dragged");
   });
-  card.addEventListener("focus", () => (memory.focus = key));
   card.addEventListener("keydown", (event) => onKey(event, at, task, card));
   const top = make("div", "tasks__cardtop");
   top.append(box(at, task), words(at, task));

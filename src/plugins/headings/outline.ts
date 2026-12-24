@@ -6,20 +6,41 @@ import { escapeHtml, plainText } from "../../shared/richtext";
 import { list } from "../../shared/document";
 import type { Block, DocPage, HeadingBlock, ListBlock } from "../../shared/types";
 
-/** A number already at the start of a heading ("2.1 ", "3. "). */
-const NUMBERED = /^(\s*)\d+(?:\.\d+)*\.?(?:\s|&nbsp;)+/;
+/** A number at the start of a heading: "2.1 ", "3. ", "3 ". */
+const NUMBERED = /^(\s*)([1-9]\d*(?:\.[1-9]\d*)*\.?)(?:\s|&nbsp;)+/;
+/** A plain number past this is a year or an amount, not a heading's place. */
+const HIGHEST = 99;
 
 function headings(blocks: Block[]): HeadingBlock[] {
   return blocks.filter((block): block is HeadingBlock => block.kind === "heading");
 }
 
-/** Strips a heading's number; true when there was one. */
-function unnumber(block: HeadingBlock): boolean {
-  const next = block.html.replace(NUMBERED, "$1");
-  if (next === block.html) return false;
-  block.html = next;
-  return true;
+/** The plain number a heading starts with ("3 little pigs" → 3), or null. */
+function plainNumber(block: HeadingBlock): number | null {
+  const number = NUMBERED.exec(block.html)?.[2];
+  return number && !number.includes(".") && Number(number) <= HIGHEST ? Number(number) : null;
 }
+
+/**
+ * The headings whose first number is their place in the outline and not the
+ * first word of what they say. One with a dot is ("2.1", "3."). A plain one
+ * is when the headings of its level are counted: it is the first and says 1,
+ * or most of them have a number, and these start at 1 or follow each other.
+ */
+function numberedAmong(all: HeadingBlock[]): Set<HeadingBlock> {
+  const found = new Set(all.filter((block) => NUMBERED.exec(block.html)?.[2]?.includes(".")));
+  for (const level of new Set(all.map((block) => block.level))) {
+    const peers = all.filter((block) => block.level === level);
+    const plain = peers.filter((block) => plainNumber(block) !== null);
+    const numbers = plain.map((block) => plainNumber(block)!);
+    const counted = plain.length > 1 && plain.length * 2 > peers.length && (numbers.includes(1) || numbers.every((n, i) => i === 0 || n === numbers[i - 1]! + 1));
+    if (counted) plain.forEach((block) => found.add(block));
+    else if (plainNumber(peers[0]!) === 1) found.add(peers[0]!);
+  }
+  return found;
+}
+
+const withoutNumber = (html: string) => html.replace(NUMBERED, "$1");
 
 /**
  * Numbers a page's headings 1, 1.1, 1.1.1 (the shallowest level used
@@ -32,14 +53,15 @@ export function numberHeadings(blocks: Block[]): number {
   const top = Math.min(...list.map((block) => block.level));
   const counters = [0, 0, 0];
   let changed = 0;
+  const numbered = numberedAmong(list);
   for (const block of list) {
     const depth = block.level - top;
     counters[depth]! += 1;
     for (let i = depth + 1; i < counters.length; i += 1) counters[i] = 0;
     const label = counters.slice(0, depth + 1).map((n) => Math.max(n, 1)).join(".");
     const before = block.html;
-    unnumber(block);
-    block.html = `${label} ${block.html.trimStart()}`;
+    const text = numbered.has(block) ? withoutNumber(before) : before;
+    block.html = `${label} ${text.trimStart()}`;
     if (block.html !== before) changed += 1;
   }
   return changed;
@@ -47,7 +69,9 @@ export function numberHeadings(blocks: Block[]): number {
 
 /** Takes the numbers off a page's headings; how many had one. */
 export function unnumberHeadings(blocks: Block[]): number {
-  return headings(blocks).filter(unnumber).length;
+  const numbered = numberedAmong(headings(blocks));
+  for (const block of numbered) block.html = withoutNumber(block.html);
+  return numbered.size;
 }
 
 /**

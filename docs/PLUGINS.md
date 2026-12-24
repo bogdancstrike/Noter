@@ -168,6 +168,8 @@ but off until turned on (`noter.plugins.enabled`).
 | `api.ui.copy(text)` | Copies text to the clipboard. Resolves to whether it worked. |
 | `api.ui.readClipboard()` | The clipboard's text (`""` when it cannot be read). |
 | `api.ui.showHtml(title, html)` | Shows markup (a report, a table, a diff) in a dialog. Escape anything from the note or the user with `escapeHtml`. |
+| `api.ui.afterRelease(key, repaint)` | Runs `repaint` when no mouse button is held: at once, or after the release and its click, once for each `key`. A redraw between a press and its click takes away what is being clicked. `views.refresh` and a view's `setState` wait like this by themselves. |
+| `api.ui.finishField(root)` | Finishes the field in use inside `root` as leaving it would (`change`, `blur`), before you change what it shows. True when there was one. |
 | `api.ui.refreshStatus()` | Works out the status bar's items again. |
 | `api.settings.get(key, fallback?)` / `set(key, value)` / `remove(key)` / `keys()` / `onChange(listener)` | Per-plugin settings, stored as JSON under `noter.plugin.<id>.`. Without a fallback, `get` gives the default of the field `registerSettings` declared. `onChange` hears changes made in Settings and by `set`. |
 | `api.registerBlock(spec)` | A block of its own: see [Blocks](#blocks). |

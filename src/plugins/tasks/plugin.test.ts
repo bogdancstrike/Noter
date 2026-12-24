@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { emptyDoc, list, newPage } from "../../shared/document";
 import type { ListBlock } from "../../shared/types";
 import type { ViewContext } from "../../mainview/plugins/api";
+import { afterRelease } from "../../mainview/finishedit";
 import { activateAll, fakeApi } from "../fakeapi";
 import { workOf, type WorkItem } from "../../shared/worklist";
 import { inScope, stateOf, type TasksState } from "./tasks";
@@ -265,6 +266,7 @@ describe("tasks plugin", () => {
 
     test("leaving a field by a click waits for the click before drawing again", async () => {
       const { api } = await board();
+      api.ui.afterRelease = afterRelease;
       const el = document.body.appendChild(document.createElement("div"));
       const show = () => {
         el.replaceChildren();
@@ -275,7 +277,7 @@ describe("tasks plugin", () => {
       show();
       const field = el.querySelector<HTMLInputElement>("input.tasks__edit")!;
       field.value = "write more";
-      window.dispatchEvent(new Event("pointerdown"));
+      document.dispatchEvent(new Event("pointerdown"));
       field.dispatchEvent(new Event("blur"));
       await settle();
       expect(api.taskChanges).toEqual([]);
@@ -283,6 +285,32 @@ describe("tasks plugin", () => {
       await settle();
       expect(api.taskChanges).toEqual([{ text: "write more" }]);
       el.remove();
+    });
+
+    test("typed faster than it is saved: every line is added, in order; one refused is back in the field", async () => {
+      const { api, el } = await board();
+      const field = column(el, "todo").querySelector<HTMLInputElement>(".tasks__field")!;
+      const enter = (text: string) => {
+        field.value = text;
+        field.dispatchEvent(new Event("input"));
+        field.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+      };
+      const answers: ((added: boolean) => void)[] = [];
+      const asked: string[] = [];
+      api.vault.addTask = (text) => (asked.push(text), new Promise((resolve) => answers.push(resolve)));
+      enter("one");
+      expect(field.value).toBe("");
+      enter("two");
+      enter("two");
+      enter("");
+      expect(asked).toEqual(["one", "two", "two"]);
+      field.value = "thr";
+      field.dispatchEvent(new Event("input"));
+      answers[0]!(true);
+      answers[1]!(false);
+      await settle();
+      expect(field.value).toBe("two thr");
+      expect(column(view(api, BOARD).el, "todo").querySelector<HTMLInputElement>(".tasks__field")!.value).toBe("two thr");
     });
 
     test("added in a column, it starts there", async () => {

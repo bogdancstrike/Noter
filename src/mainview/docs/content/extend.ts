@@ -207,6 +207,7 @@ Things to know:
 | \`api.ui.pick(title, items)\` | A quick pick like the palette over \`{ value, label, hint? }\`; the chosen value or \`null\`. |
 | \`api.ui.show(title, textOrElement)\`, \`api.ui.copy(text)\` | A dialog; copy to the clipboard. |
 | \`api.ui.showHtml(title, html)\`, \`api.ui.readClipboard()\` | A dialog showing markup (escape outside text); the clipboard's text. |
+| \`api.ui.afterRelease(key, repaint)\`, \`finishField(root)\` | Redraws once no mouse button is held, so a click meets what was pressed; finishes the field in use as leaving it would. |
 | \`api.ui.refreshStatus()\` | Works the status bar's items out again. |
 | \`api.settings.get(key, fallback?)\`, \`set\`, \`remove\`, \`keys\`, \`onChange\` | Settings kept for this plugin (\`get\` without a fallback gives its field's default). |
 | \`api.commands.run(id)\`, \`list()\` | Run or list any command, menu commands and other plugins' included. |
