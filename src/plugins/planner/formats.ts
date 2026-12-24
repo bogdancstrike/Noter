@@ -22,7 +22,7 @@ import type { Block, ProjectBlock } from "../../shared/types";
 import { ganttPages, projectRasterId, renderGantt } from "./gantt";
 import { looksLikeMspdi, projectFromMspdi, toMspdi } from "./mspdi";
 import { normalizeProjectBlock } from "./normalize";
-import { dateNotice, stoppedText } from "./limits";
+import { stoppedText } from "./limits";
 import { pickProject, plansOf, projectDoc } from "./planblock";
 import { projectXlsxEntries } from "./planxlsx";
 import { formatDate, formatPredecessors, formatResources, outline, projectFromCsv, projectFromRows, projectStats, projectToCsv, renameProject, schedule } from "./project";
@@ -174,7 +174,7 @@ export const PLAN_TEXT_OPENER: TextOpenerSpec = {
     const xml = /\.xml$/i.test(name);
     const project = xml ? projectFromMspdi(text, stem) : projectFromCsv(text, stem);
     const message = xml ? `Opened ${name}. Save to give it a home.` : `Read ${name} as a plan. Save to keep it.`;
-    return { doc: projectDoc(project), format: xml ? "mspdi" : "noter", message: [message, dateNotice(project)].filter(Boolean).join(" ") };
+    return { doc: projectDoc(project), format: xml ? "mspdi" : "noter", message };
   },
 };
 

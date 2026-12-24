@@ -13,7 +13,7 @@ import { definePlugin, type PluginAPI } from "../../mainview/plugins/api";
 import type { ProjectBlock } from "../../shared/types";
 import { newPage } from "../../shared/document";
 import type { DocPage } from "../../shared/types";
-import { connect, forgetNotes, planner, setModePainter, state } from "./bridge";
+import { connect, forgetNotes, leaveNote, planner, setModePainter, state, stillHere } from "./bridge";
 import { renderPlanBlock } from "./blockview";
 import { isBinaryPlan, PROJECT_EXTENSIONS } from "./extensions";
 import { PLAN_EXPORTS, PLAN_FORMAT, PLAN_NOTE_FORMAT, PLAN_RECIPES, PLAN_TEXT_OPENER } from "./formats";
@@ -30,10 +30,10 @@ import {
   plannerShowing,
   projectMenu,
   revealTask,
+  sayDateChanges,
 } from "./glue";
-import { dateNotice } from "./limits";
-import { plansOf, projectBlock } from "./planblock";
-import { mountPlanner, paintPlanner, plannerKey, setPlannerHelp, setPlanPictureExport, setPlannerExport } from "./planner";
+import { projectBlock } from "./planblock";
+import { finishTyping, mountPlanner, paintPlanner, plannerKey, setPlannerHelp, setPlanPictureExport, setPlannerExport } from "./planner";
 import css from "./planner.css" with { type: "text" };
 import { blankProject, schedule, starterProject } from "./project";
 import { PLANNER_SHORTCUTS } from "./shortcuts";
@@ -94,6 +94,11 @@ function register(api: PluginAPI): void {
   api.events.on("save", () => {
     if (plannerShowing()) paintPlanner();
   });
+  // What is typed belongs to the note it was typed in, and so does what is under way there.
+  api.events.on("note-leave", () => {
+    finishTyping();
+    leaveNote();
+  });
   api.registerMode({
     id: "planner",
     title: "Project planner",
@@ -111,6 +116,7 @@ function register(api: PluginAPI): void {
       // A plan undone away, or the note replaced: the planner shuts.
       if (state.plan.blockId !== null && !plannerShowing()) state.plan = { ...state.plan, blockId: null, selection: [], link: null };
       paintPlanner();
+      sayDateChanges();
     },
     close() {
       const ui = state.plan;
@@ -137,13 +143,7 @@ function register(api: PluginAPI): void {
   api.registerNoteFormat(PLAN_NOTE_FORMAT);
   api.registerTextOpener(PLAN_TEXT_OPENER);
   for (const [kind, build] of PLAN_RECIPES) {
-    api.registerFileRecipe(kind, (recipe) => {
-      const doc = build(recipe);
-      // Dates no plan can hold were changed on the way in: said once, here.
-      const notice = plansOf(doc).map((block) => dateNotice(block.project)).find(Boolean);
-      if (notice) api.ui.toast(notice, "info");
-      return doc;
-    });
+    api.registerFileRecipe(kind, build);
   }
   api.registerFileType({ id: "msproject", label: "Project file", extensions: [".mpp", ...PROJECT_EXTENSIONS.filter((ext) => ext !== ".mpp"), ".xml"], open: "native", exportMenu: false, saveAs: false });
   api.registerFileDrop({ test: (name) => isBinaryPlan(name), open: (file) => dropProject(file) });
@@ -171,7 +171,7 @@ function register(api: PluginAPI): void {
     hint: "Gantt: tasks, links, resources",
     icon: "lucide:calendar-clock",
     run: async () => {
-      const title = await api.ui.prompt({ title: "New project plan", label: "Name", value: "Plan", ok: "Create" });
+      const title = await stillHere(api.ui.prompt({ title: "New project plan", label: "Name", value: "Plan", ok: "Create" }));
       if (title === null) return;
       api.workspace.addPages([planPage(title.trim() || "Plan")]);
     },

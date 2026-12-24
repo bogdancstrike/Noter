@@ -136,7 +136,9 @@ slack and critical path on whole-day plans.
 A plan holds dates from 1900-01-01 to 2100-12-31 (`limits.ts`). A date
 outside them is refused where it is typed; in a file it is brought back
 to the limit, or dropped where it stands for "no date" (0001-01-01,
-9999-12-31), and the import says so. Tasks that would run past the end
+9999-12-31), and the planner says how many on
+opening, for a note of its own too; days off outside the range are left
+out. The file keeps its dates until it is saved. Tasks that would run past the end
 stop on the last day, and the plan warns how many did.
 
 ## 6. Scheduling

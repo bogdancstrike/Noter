@@ -110,7 +110,7 @@ function minutesOf(text: string): number {
 }
 
 /** One `<Calendar>` as a plan calendar: working week, hours a day, days off. */
-function calendarFrom(entry: XmlElement, fallbackHours: number): ProjectCalendar {
+function calendarFrom(entry: XmlElement, fallbackHours: number, dates: FileDates): ProjectCalendar {
   const calendar = defaultCalendar();
   calendar.name = textOf(entry, "Name") || "Calendar";
   calendar.hoursPerDay = fallbackHours;
@@ -131,12 +131,12 @@ function calendarFrom(entry: XmlElement, fallbackHours: number): ProjectCalendar
       }
     }
     // Day type 0 is how Project 2003 wrote an exception.
-    else if (type === 0 && !working) for (const date of exceptionDates(day)) holidays.add(date);
+    else if (type === 0 && !working) for (const date of exceptionDates(day, dates)) holidays.add(date);
   }
   if (hours > 0) calendar.hoursPerDay = Math.round(hours * 100) / 100;
   for (const exception of children(child(entry, "Exceptions"), "Exception")) {
     if (textOf(exception, "DayWorking") === "1") continue;
-    for (const date of exceptionDates(exception)) holidays.add(date);
+    for (const date of exceptionDates(exception, dates)) holidays.add(date);
   }
   calendar.holidays = [...holidays].sort();
   return calendar;
@@ -146,7 +146,7 @@ function calendarFrom(entry: XmlElement, fallbackHours: number): ProjectCalendar
  * The plan's calendar, and every other base calendar a task can work to.
  * Returns the names by UID, for the tasks that name one.
  */
-function readCalendars(root: XmlElement, project: Project): Map<string, string> {
+function readCalendars(root: XmlElement, project: Project, dates: FileDates): Map<string, string> {
   const entries = children(child(root, "Calendars"), "Calendar");
   const wanted = textOf(root, "CalendarUID");
   const main =
@@ -156,14 +156,14 @@ function readCalendars(root: XmlElement, project: Project): Map<string, string> 
   const names = new Map<string, string>();
   if (!main) return names;
   const hours = project.calendar.hoursPerDay;
-  project.calendar = calendarFrom(main, hours);
+  project.calendar = calendarFrom(main, hours, dates);
   // The plan's day is MinutesPerDay; its own calendar's working times only
   // decide which days are worked.
   project.calendar.hoursPerDay = hours;
   names.set(textOf(main, "UID"), "");
   for (const entry of entries) {
     if (entry === main || textOf(entry, "IsBaseCalendar") !== "1") continue;
-    const calendar = calendarFrom(entry, hours);
+    const calendar = calendarFrom(entry, hours, dates);
     if (calendar.name === project.calendar.name || project.calendars.some((other) => other.name === calendar.name)) continue;
     project.calendars.push(calendar);
     names.set(textOf(entry, "UID"), calendar.name);
@@ -188,9 +188,9 @@ export function projectFromMspdi(source: string, fallbackName = "Project"): Proj
   const minutesPerDay = numberOf(root, "MinutesPerDay", 480);
   project.calendar.hoursPerDay = minutesPerDay > 0 ? minutesPerDay / 60 : 8;
   const hoursPerDay = project.calendar.hoursPerDay;
-  const calendarNames = readCalendars(root, project);
   // Every date of the file, brought to what a plan can hold.
   const fileDates = new FileDates();
+  const calendarNames = readCalendars(root, project, fileDates);
   const dateIn = (entry: XmlElement | undefined, name: string) => fileDates.read(datePart(textOf(entry, name)));
   project.start = dateIn(root, "StartDate") ?? project.start;
   project.statusDate = dateIn(root, "StatusDate");

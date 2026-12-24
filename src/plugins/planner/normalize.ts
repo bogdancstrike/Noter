@@ -8,7 +8,7 @@ import { newId } from "../../shared/diagram";
 import { isIsoDate, todayIso } from "../../shared/dates";
 import { CONSTRAINT_TYPES, GANTT_COLUMNS, GANTT_SCALES, LINK_TYPES, RESOURCE_TYPES, type Project, type ProjectBlock, type ProjectTask } from "../../shared/types";
 import { MAX_DURATION, assignUids, clampPriority, DEFAULT_PRIORITY, defaultCalendar, defaultView, normalizeRecurrence, roundMinutes, schedule, tidyLevels } from "./project";
-import { FileDates, inPlanRange } from "./limits";
+import { FileDates } from "./limits";
 
 function num(value: unknown, fallback: number): number {
   const parsed = typeof value === "number" ? value : Number(value);
@@ -48,7 +48,7 @@ export function normalizeProject(raw: unknown): Project {
     return {
       name: str(calIn.name, fallbackCal.name) || fallbackCal.name,
       workDays,
-      holidays: (Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate).filter(inPlanRange).sort(),
+      holidays: dates.daysOff((Array.isArray(calIn.holidays) ? calIn.holidays : []).filter(isIsoDate)).sort(),
       hoursPerDay: Math.max(1, Math.min(24, num(calIn.hoursPerDay, 8))),
     };
   };

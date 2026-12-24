@@ -66,8 +66,9 @@ Planner, Phoenix and more.
 Dates come in exactly as Project had them: manually scheduled tasks keep
 their dates, a manual summary keeps its own span, and an auto task that
 Project held somewhere is held there. A plan holds dates from 1900 to the
-end of 2100: one outside that is brought back to the limit, and Noter says
-so when it opens the file.
+end of 2100: one outside that is brought back to the limit (a day off is
+left out), and Noter says how many when it opens the file or the note. The
+file keeps the old dates until you save it.
 
 ## The plan on the page
 

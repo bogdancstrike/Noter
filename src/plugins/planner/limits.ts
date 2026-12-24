@@ -41,39 +41,59 @@ export function stoppedText(count: number): string {
   return `${count} task${count === 1 ? " runs" : "s run"} past the dates a plan can hold (${RANGE}) and stop${count === 1 ? "s" : ""} there.`;
 }
 
-/** Where a plan keeps what was done to the dates of the file it came from, beside the file's other facts. */
+/**
+ * Where a plan keeps what reading its file just did to its dates, beside
+ * the file's other facts; and the name that fact goes by once the note
+ * was saved with the dates as they are now, and is read again.
+ */
 const NOTICE = "Dates changed on reading";
+const EARLIER = "Dates changed when first read";
+
+const some = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** The dates read from a file, counting the ones a plan cannot hold. */
 export class FileDates {
   private moved = 0;
-  private dropped = 0;
+  private none = 0;
+  private off = 0;
 
   /** A date as a plan can hold it: null when it is none, or stands for none. */
   read(value: unknown): string | null {
     if (!isIsoDate(value)) return null;
     if (inPlanRange(value)) return value;
     if (NO_DATE.has(value)) {
-      this.dropped += 1;
+      this.none += 1;
       return null;
     }
     this.moved += 1;
     return value < FIRST_DATE ? FIRST_DATE : LAST_DATE;
   }
 
-  /** Notes on the plan what was changed, when anything was. */
+  /** The days off a plan can hold: one outside its dates is left out, never moved onto a day that is worked. */
+  daysOff(days: string[]): string[] {
+    const kept = days.filter(inPlanRange);
+    this.off += days.length - kept.length;
+    return kept;
+  }
+
+  /** Notes on the plan what was changed, when anything was; what an earlier reading changed is history. */
   tell(project: Project): void {
-    const parts = [
-      this.moved ? `${this.moved} date${this.moved === 1 ? "" : "s"} outside ${RANGE} brought back to it` : "",
-      this.dropped ? `${this.dropped} date${this.dropped === 1 ? "" : "s"} that stand${this.dropped === 1 ? "s" : ""} for “none” (9999-12-31, 0001-01-01) left out` : "",
-    ].filter(Boolean);
-    if (!parts.length) return;
-    project.properties = [...project.properties.filter((prop) => prop.label !== NOTICE), { label: NOTICE, value: parts.join("; ") }];
+    const value = [
+      this.moved && `${some(this.moved, "date", "dates")} outside ${RANGE} brought back to it`,
+      this.off && `${some(this.off, "day off", "days off")} outside ${RANGE} left out`,
+      this.none && `${some(this.none, "date that stands", "dates that stand")} for “none” (9999-12-31, 0001-01-01) left out`,
+    ].filter(Boolean).join("; ");
+    if (value) project.properties = [...project.properties.filter((prop) => prop.label !== NOTICE && prop.label !== EARLIER), { label: NOTICE, value }];
+    else for (const prop of project.properties) if (prop.label === NOTICE) prop.label = EARLIER;
   }
 }
 
-/** What reading its file changed in a plan's dates, as a sentence; "" when nothing. */
-export function dateNotice(project: Project): string {
-  const value = project.properties.find((prop) => prop.label === NOTICE)?.value;
-  return value ? `${value}.` : "";
+/** What reading their file changed in the dates of plans, for the person opening it; "" when nothing. `inFile`: a save writes over that file. */
+export function dateNotice(projects: Project[], inFile = false): string {
+  const said = projects.flatMap((project) => {
+    const value = project.properties.find((prop) => prop.label === NOTICE)?.value;
+    return value ? [projects.length > 1 ? `“${project.name}”: ${value}` : value] : [];
+  });
+  if (!said.length) return "";
+  return `Dates were changed in opening: ${said.join(". ")}.${inFile ? " The file keeps the old dates until you save it." : ""}`;
 }

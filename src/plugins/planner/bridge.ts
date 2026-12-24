@@ -122,6 +122,11 @@ export const state = {
   },
 };
 
+/** Which plan of which note the planner is on: the ids of a note and its blocks may be another's too (a copy). */
+export function planKey(): string {
+  return `${app().document.noteId()}:${state.plan.blockId ?? ""}`;
+}
+
 /** The plan open in the planner, or null. */
 export function activeProject(): Project | null {
   if (!api) return null;
@@ -220,6 +225,34 @@ export function itemRefOf(blockId: string, item: string): ItemRef | null {
   return app().document.itemRef(blockId, item);
 }
 
+/* ---------- what is under way in a note ---------- */
+
+/** A dialog, a drag: begun on the plan in front, and given up when its note is left, so that it cannot end in another. */
+const underWay = new Set<() => void>();
+
+/** `giveUp` runs if the note is left before the function returned is called. */
+export function whileHere(giveUp: () => void): () => void {
+  underWay.add(giveUp);
+  return () => underWay.delete(giveUp);
+}
+
+/** The note in front is being left: its dialogs, menus, calendars and drags go. */
+export function leaveNote(): void {
+  if (state.plan.blockId !== null) {
+    closeMenu();
+    closeDatePicker();
+  }
+  for (const giveUp of [...underWay]) giveUp();
+  underWay.clear();
+}
+
+/** Waits for an answer about the note in front; null when another note is in front by then. */
+export async function stillHere<T>(answer: Promise<T>): Promise<T | null> {
+  const note = app().document.noteId();
+  const value = await answer;
+  return api?.document.noteId() === note ? value : null;
+}
+
 /* ---------- the app's widgets ---------- */
 
 function kit(): UIKit {
@@ -232,7 +265,24 @@ export const select: UIKit["select"] = (...args: Parameters<UIKit["select"]>) =>
 export const menu: UIKit["menu"] = (...args: Parameters<UIKit["menu"]>) => kit().menu(...args);
 export const menuAt: UIKit["menuAt"] = (...args: Parameters<UIKit["menuAt"]>) => kit().menuAt(...args);
 export const closeMenu: UIKit["closeMenu"] = () => kit().closeMenu();
-export const modal: UIKit["modal"] = (...args: Parameters<UIKit["modal"]>) => kit().modal(...args);
+export const modal: UIKit["modal"] = (title, build, onDismiss, options) => {
+  let over = () => {};
+  kit().modal(
+    title,
+    (close) => {
+      over = whileHere(close);
+      return build(() => {
+        over();
+        close();
+      });
+    },
+    () => {
+      over();
+      onDismiss?.();
+    },
+    options,
+  );
+};
 export const announce = (text: string): void => kit().announce(text);
 export const toast = (message: string, kind: "info" | "ok" | "error" = "info"): void => app().ui.toast(message, kind);
 export const quickPick: UIKit["quickPick"] = (...args: Parameters<UIKit["quickPick"]>) => kit().quickPick(...args);
