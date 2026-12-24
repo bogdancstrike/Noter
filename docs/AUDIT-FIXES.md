@@ -216,13 +216,13 @@ change is kept. Three letters in the filter, the same `<input>` element.
 - Recursion counts its depth in a parameter. No stack-size tricks.
 
 **`src/shared/limits.ts`** (new, P5): `REGEX_MS = 250`, `MARKDOWN_DEPTH = 100`
-(P1's constant moves here in wave 2, by P4), `COMPARE_CELLS = 4_000_000` (P7).
+(P1's constant moves here in wave 2, by P4), `COMPARE_STEPS = 60_000_000` (P7).
 
 - `search.ts` `query`: between two texts, past `REGEX_MS` it stops, `truncated`,
   and Find says *The pattern is slow; not everything was searched.*
 - `findbar.ts` `findMatches` (P6) does the same for the page, and says so in the
   bar. `limits.ts` is P5's first commit; P6 takes that commit into its branch.
-- `diff.ts`: past `COMPARE_CELLS` unequal stretches are shown whole.
+- `diff.ts`: past `COMPARE_STEPS` steps unequal stretches are shown whole, and the view says it compared coarsely.
 - Files that could not be read for search are counted in the answer, and Find in
   Notes says *2 notes could not be read* with their names.
 - Patterns on disk: ADR-0004 (`fancy-regex` with a step limit takes the place of
