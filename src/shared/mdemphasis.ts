@@ -9,6 +9,7 @@
  * finds nothing to close is remembered, and no later one of its sort
  * looks that far back again. In Rust: native/src/markdown/emphasis.rs.
  */
+import { MARKDOWN_DEPTH } from "./limits";
 
 /** A run of one delimiter character. */
 export interface Run {
@@ -96,9 +97,6 @@ export function pairRuns(runs: Run[]): void {
   });
 }
 
-/** Emphasis nested deeper than this is left as it was typed. */
-const DEEPEST = 100;
-
 /** Writes paired runs as tags, in the order of the text. */
 export class RunWriter {
   private depth = 0;
@@ -106,13 +104,13 @@ export class RunWriter {
   write(run: Run): string {
     let out = "";
     for (const size of run.closes) {
-      out += this.depth > DEEPEST ? run.char.repeat(size) : `</${tagOf(run, size)}>`;
+      out += this.depth > MARKDOWN_DEPTH ? run.char.repeat(size) : `</${tagOf(run, size)}>`;
       this.depth -= 1;
     }
     out += run.char.repeat(run.left);
     for (let k = run.opens.length - 1; k >= 0; k -= 1) {
       this.depth += 1;
-      out += this.depth > DEEPEST ? run.char.repeat(run.opens[k]!) : `<${tagOf(run, run.opens[k]!)}>`;
+      out += this.depth > MARKDOWN_DEPTH ? run.char.repeat(run.opens[k]!) : `<${tagOf(run, run.opens[k]!)}>`;
     }
     return out;
   }
