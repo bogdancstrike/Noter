@@ -7,8 +7,8 @@
 const ENDLESS = 60;
 
 /**
- * Runs `run`, then every animation frame it leads to until none is asked
- * for; how many there were. Throws when they do not end.
+ * Runs `run` and every animation frame it leads to, during it and after,
+ * until none is asked for; how many there were. Throws when they do not end.
  */
 export async function framesAfter(run: () => unknown): Promise<number> {
   const real = { ask: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
@@ -19,19 +19,23 @@ export async function framesAfter(run: () => unknown): Promise<number> {
     return last;
   };
   globalThis.cancelAnimationFrame = (id) => void waiting.delete(id);
+  const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
   let frames = 0;
+  let running = true;
   try {
-    await run();
-    // Timers of no delay may ask for one too.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    while (waiting.size) {
+    const work = Promise.resolve(run()).finally(() => (running = false));
+    // Its failure is thrown below, once the frames are done.
+    work.catch(() => {});
+    // A turn first: timers of no delay may ask for a frame too.
+    for (await turn(); running || waiting.size; await turn()) {
+      if (!waiting.size) continue;
       frames += 1;
       if (frames > ENDLESS) throw new Error(`still asking for frames after ${ENDLESS}`);
       const due = [...waiting.values()];
       waiting.clear();
       for (const callback of due) callback(performance.now());
-      await new Promise((resolve) => setTimeout(resolve, 0));
     }
+    await work;
     return frames;
   } finally {
     globalThis.requestAnimationFrame = real.ask;
