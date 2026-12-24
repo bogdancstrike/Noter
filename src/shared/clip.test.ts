@@ -232,6 +232,12 @@ describe("changing tables", () => {
     expect(spreadGrid(block, 0, 0, "no tabs here")).toBe(false);
   });
 
+  test("a spreadsheet's cell with a line break, a tab or quotes stays one cell", () => {
+    const block = grid([["", ""]]);
+    spreadGrid(block, 0, 0, '"two\nlines"\t"say ""hi"""\n5" pipe\t"a\tb"\n\tend');
+    expect(words(block)).toEqual([["two<br>lines", "say &quot;hi&quot;"], ["5&quot; pipe", "a\tb"], ["", "end"]]);
+  });
+
   test("items go into a list at a position", () => {
     const block = list("bullet", ["a", "c"]);
     insertItems(block, 1, clipItems(clipOfRows(grid([["b"]]), 0, 0)));

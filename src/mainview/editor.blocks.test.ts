@@ -21,7 +21,7 @@ import {
   shell,
   toasts,
 } from "../../test/helpers/editor";
-import { code, contents, contentsEntry, cover, coverField, diagramBlock, image, list, paragraph, table } from "../shared/document";import { clipOfRows } from "../shared/clip";
+import { code, contents, contentsEntry, cover, coverField, diagramBlock, image, list, paragraph, table } from "../shared/document";import { clipOfBlocks, clipOfRows } from "../shared/clip";
 import { starterProject as exampleProject } from "../plugins/planner/project";
 import { readPicture } from "./editor";
 import { blockRange, canUndo, clipboard, currentPage, state, studio, tablePick, undo } from "./state";
@@ -248,8 +248,6 @@ describe("tables", () => {
     style.value = other;
     style.dispatchEvent(new Event("change", { bubbles: true }));
     expect(live<TableBlock>(t.id).style).toBe(other as TableBlock["style"]);
-    click($(`[data-block="${t.id}"] .tbl__add--col`));
-    expect(live<TableBlock>(t.id).rows[0]!.cells.length).toBe(3);
   });
 
   test("cell keys: Tab walks and grows, Enter goes down, Ctrl Enter inserts, Backspace drops an empty row", async () => {
@@ -297,6 +295,21 @@ describe("tables", () => {
     cmds.calls.length = 0;
     field(t.id, live<TableBlock>(t.id).rows[0]!.cells[0]!.id).dispatchEvent(pasteEvent({ "text/plain": "word" }));
     expect(cmds.calls[0]?.[0]).toBe("insertHTML");
+  });
+
+  test("a copied paragraph pastes its words at the cell's caret", async () => {
+    const t = table(1, 2);
+    const [, p] = await page(t, paragraph("copied words"));
+    clipboard.hold(clipOfBlocks([p!]));
+    const cell = field(t.id, t.rows[0]!.cells[0]!.id);
+    cell.focus();
+    caret(cell, "end");
+    cmds.calls.length = 0;
+    cell.dispatchEvent(pasteEvent({ ...cmds.copied }));
+    // Left, the field would have no caret for the engine to put the words at.
+    expect(document.activeElement).toBe(cell);
+    expect(cmds.calls[0]?.[0]).toBe("insertHTML");
+    expect(cmds.calls[0]?.[1]).toContain("copied words");
   });
 
   test("the cell's right-click Table submenu inserts and deletes around it", async () => {

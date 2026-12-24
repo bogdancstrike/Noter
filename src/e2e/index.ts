@@ -18,6 +18,7 @@ import "./scenarios/rows-explorer";
 import "./scenarios/rows-explorer-moves";
 import "./scenarios/explorer-steady";
 import "./scenarios/page-steady";
+import "./scenarios/page-rest";
 import "./scenarios/nested-moves";
 import "./scenarios/open-notes";
 import "./scenarios/file-changes";

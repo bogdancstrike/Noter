@@ -55,9 +55,10 @@ describe("the sheet", () => {
     expect(field(h1!.id).className).toContain("head--1");
     expect(field(q!.id).tagName).toBe("BLOCKQUOTE");
     expect($(`[data-block="${q!.id}"] cite.quote__cite`).textContent).toBe("Someone");
-    // Every block has a handle and a + in its gutter.
-    expect(shell(p!.id).querySelector(".blk__handle")!.getAttribute("aria-label")).toBe("Options for Text");
-    expect(shell(p!.id).querySelector(".blk__add")!.getAttribute("aria-label")).toBe("Insert a block below");
+    // Nothing stands beside a block: its body is all it holds. It names itself for a screen reader.
+    expect(shell(p!.id).children.length).toBe(1);
+    expect(shell(p!.id).querySelector("button")).toBeNull();
+    expect([shell(p!.id).getAttribute("role"), shell(p!.id).tabIndex, shell(p!.id).getAttribute("aria-label")]).toEqual(["group", -1, "Text"]);
     expect(shell(p!.id).className).toContain("blk--paragraph");
   });
 

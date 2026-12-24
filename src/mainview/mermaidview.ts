@@ -25,6 +25,9 @@
  *   this computer: the diagram never goes to a server. Its SVG is shown
  *   as an `<img>`, so its ids and styles cannot meet the page's.
  *
+ * A drawing is kept with the language, theme and text it was made from
+ * (drawings.ts), so a repaint of the page shows it again without drawing.
+ *
  * Each good render is also cached on the block (`svg`, light theme,
  * text labels rather than HTML ones) so the saved file and print can
  * show the picture without running anything (`shared/blocks.ts`).
@@ -38,6 +41,7 @@ import { DIAGRAM_LANGUAGE_LABEL, diagramLanguage, type DiagramLanguage } from ".
 import { stackSvgs, structurizrToMermaid } from "../shared/structurizr";
 import type { CodeBlock } from "../shared/types";
 import { h } from "./dom";
+import { drawingOf, keptDrawing, Unwanted, type Drawing, type Wanted } from "./drawings";
 import { edit, rpc } from "./state";
 
 type Mermaid = typeof MermaidApi;
@@ -89,12 +93,13 @@ function loadMermaid(): Promise<Mermaid> {
   return loading;
 }
 
-/** Renders run one at a time: Mermaid's settings are global. */
+/** Renders run one at a time: Mermaid's settings are global. One nobody waits for any more when its turn comes is not run. */
 let queue: Promise<unknown> = Promise.resolve();
 let renders = 0;
 
-function renderSvg(source: string, dark: boolean): Promise<string> {
+function renderSvg(source: string, dark: boolean, wanted: Wanted): Promise<string> {
   const run = queue.then(async () => {
+    if (!wanted()) throw new Unwanted();
     const mermaid = await loadMermaid();
     mermaid.initialize({
       startOnLoad: false,
@@ -133,30 +138,24 @@ function errorText(error: unknown): string {
  * Drawing each language
  * ------------------------------------------------------------------ */
 
-/** What a render gives: markup for the view now, and the light SVG for the saved file. */
-interface Drawing {
-  html: string;
-  light: string;
-}
-
 /** PlantUML is still downloading: not an error, ask again soon. */
 class Pending extends Error {}
 
-async function drawMermaid(text: string, dark: boolean): Promise<Drawing> {
-  const svg = await renderSvg(text, dark);
-  return { html: svg, light: dark ? await renderSvg(text, false) : svg };
+async function drawMermaid(text: string, dark: boolean, wanted: Wanted): Promise<Drawing> {
+  const svg = await renderSvg(text, dark, wanted);
+  return { html: svg, light: dark ? await renderSvg(text, false, wanted) : svg };
 }
 
 /** A C4 model: each view drawn by Mermaid, one under the other. */
-async function drawStructurizr(text: string, dark: boolean): Promise<Drawing> {
+async function drawStructurizr(text: string, dark: boolean, wanted: Wanted): Promise<Drawing> {
   const { diagrams, errors } = structurizrToMermaid(text);
   if (errors.length) throw new Error(errors.join("\n"));
   const shown: string[] = [];
   const light: string[] = [];
   for (const diagram of diagrams) {
-    const svg = await renderSvg(diagram.mermaid, dark);
+    const svg = await renderSvg(diagram.mermaid, dark, wanted);
     shown.push(`<div class="mmd__view">${svg}</div>`);
-    light.push(dark ? await renderSvg(diagram.mermaid, false) : svg);
+    light.push(dark ? await renderSvg(diagram.mermaid, false, wanted) : svg);
   }
   return { html: shown.join(""), light: stackSvgs(light) };
 }
@@ -178,7 +177,7 @@ async function drawPlantUml(text: string, dark: boolean): Promise<Drawing> {
   };
 }
 
-const DRAW: Record<DiagramLanguage, (text: string, dark: boolean) => Promise<Drawing>> = {
+const DRAW: Record<DiagramLanguage, (text: string, dark: boolean, wanted: Wanted) => Promise<Drawing>> = {
   mermaid: drawMermaid,
   structurizr: drawStructurizr,
   plantuml: drawPlantUml,
@@ -244,6 +243,29 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
   toggle.addEventListener("click", () => setHidden(!block.hideSource));
   out.addEventListener("dblclick", () => setHidden(false));
 
+  const show = (key: string, drawing: Drawing) => {
+    drawn = key;
+    good = true;
+    out.innerHTML = drawing.html;
+    error.hidden = true;
+    error.textContent = "";
+    error.classList.remove("mmd__error--note");
+    // The picture for the saved file is always the light one.
+    block.svg = drawing.light;
+  };
+  const keyOf = (language: DiagramLanguage, dark: boolean) => `${language}\n${dark ? "dark" : "light"}\n${block.text}`;
+  const nameIt = (language: DiagramLanguage) => out.setAttribute("aria-label", `${DIAGRAM_LANGUAGE_LABEL[language]} diagram`);
+
+  /** Shows the drawing kept for the block as it is now, at once; false when there is none. */
+  const showKept = (language: DiagramLanguage): boolean => {
+    const key = keyOf(language, isDark());
+    const kept = keptDrawing(key);
+    if (!kept) return false;
+    nameIt(language);
+    show(key, kept);
+    return true;
+  };
+
   let waits = 0;
   const draw = async () => {
     timer = null;
@@ -259,9 +281,10 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
     if (!language) return;
     const text = block.text;
     const dark = isDark();
-    const key = `${language}\n${dark ? "dark" : "light"}\n${text}`;
+    const key = keyOf(language, dark);
     if (key === drawn) return;
-    out.setAttribute("aria-label", `${DIAGRAM_LANGUAGE_LABEL[language]} diagram`);
+    if (showKept(language)) return;
+    nameIt(language);
     if (!text.trim()) {
       drawn = key;
       good = false;
@@ -274,18 +297,10 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
     // Typed on, or the language changed, meanwhile: the next draw has it.
     const stale = () => block.text !== text || diagramLanguage(block.language) !== language;
     try {
-      const drawing = await DRAW[language](text, dark);
-      if (stale()) return;
-      drawn = key;
-      good = true;
-      out.innerHTML = drawing.html;
-      error.hidden = true;
-      error.textContent = "";
-      error.classList.remove("mmd__error--note");
-      // The picture for the saved file is always the light one.
-      block.svg = drawing.light;
+      const drawing = await drawingOf(key, () => view.isConnected && !stale(), (wanted) => DRAW[language](text, dark, wanted));
+      if (!stale()) show(key, drawing);
     } catch (failure) {
-      if (stale()) return;
+      if (stale() || failure instanceof Unwanted) return;
       const pending = failure instanceof Pending;
       // A download in progress is not a verdict on the source: ask again.
       if (!pending) drawn = key;
@@ -328,6 +343,8 @@ export function mermaidView(block: CodeBlock, source: HTMLElement): MermaidView 
     showSource(!!block.hideSource);
     watchTheme();
     live.add(redraw);
+    // Kept from before the page was drawn again: shown at once, so nothing moves.
+    if (!good && block.text.trim() && showKept(diagramLanguage(block.language)!)) return;
     // The first drawing straight away; while typing, once it pauses.
     schedule(good ? DEBOUNCE_MS : 0);
   };

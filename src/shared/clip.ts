@@ -330,6 +330,24 @@ export function isEmptyTable(block: TableBlock): boolean {
 }
 
 /**
+ * The cells of a spreadsheet's text, row by row. A cell with a line break, a
+ * tab or a quote in it comes in quotes, its own quotes doubled.
+ */
+function sheetCells(text: string): string[][] {
+  const source = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+  const rows: string[][] = [[]];
+  const cell = /"((?:[^"]|"")*)"(?=[\t\n]|$)|[^\t\n]*/y;
+  for (let at = 0; ; at += 1) {
+    cell.lastIndex = at;
+    const [whole, quoted] = cell.exec(source)!;
+    rows.at(-1)!.push(quoted === undefined ? whole : quoted.replaceAll('""', '"'));
+    at += whole.length;
+    if (at >= source.length) return rows;
+    if (source[at] === "\n") rows.push([]);
+  }
+}
+
+/**
  * Tab-separated text spread into a table, the way a spreadsheet pastes:
  * starting at one cell and growing the table where it runs off the
  * edge. Returns false when the text is not a grid at all — no tab in
@@ -337,8 +355,7 @@ export function isEmptyTable(block: TableBlock): boolean {
  */
 export function spreadGrid(block: TableBlock, atRow: number, atColumn: number, text: string): boolean {
   if (!text.includes("\t")) return false;
-  const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
-  const grid = lines.map((line) => line.split("\t"));
+  const grid = sheetCells(text);
   const needRows = atRow + grid.length;
   const needColumns = atColumn + Math.max(...grid.map((line) => line.length));
   const width = Math.max(tableWidth(block), needColumns);

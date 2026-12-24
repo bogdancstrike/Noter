@@ -22,7 +22,7 @@ body:not(.page-paper) #doc .sheet {
   margin: 0;
   border-radius: 0;
   box-shadow: none;
-  padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px clamp(56px, 6cqi, 88px);
+  padding: clamp(22px, 3.5cqi, 48px) clamp(16px, 6cqi, 88px) 90px;
 }
 
 /* The page still fills the area, but its column stops at a readable
@@ -30,8 +30,7 @@ body:not(.page-paper) #doc .sheet {
    window (U4). Only for the page on its own: beside the comments margin
    the old margins apply (the container is #doc, wider than the sheet). */
 body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
-  padding-left: max(clamp(56px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
-  padding-right: max(clamp(16px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
+  padding-inline: max(clamp(16px, 6cqi, 88px), (100cqi - var(--measure)) / 2);
 }
 
 .tb__compact {
@@ -77,53 +76,12 @@ body:not(.page-paper) #doc > .sheet:not(.sheet--landscape) {
   overflow: hidden;
 }
 
-.side__tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 6px 0;
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-
-.side__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-  padding: 6px 9px 7px;
-  cursor: default;
-}
-
-.side__tab:hover {
-  color: var(--text);
-}
-
-.side__tab.is-on {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-}
-
 .side__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-}
-
-.side__label {
-  font-size: 11px; /* A13: no text under 11px */
-  font-weight: 650;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 .side__btn {
@@ -414,8 +372,7 @@ body:not(.sidebar-hidden) .side__rail {
 }
 
 /* A block drawn small on paper: what the slash menu's entry will make. */
-.pop-preview .sheet,
-.pop-preview .preview-paper {
+.pop-preview .sheet {
   background: var(--paper);
   color: var(--ink);
   border-radius: 6px;
@@ -427,17 +384,6 @@ body:not(.sidebar-hidden) .side__rail {
   box-shadow: none;
   max-width: none;
   margin: 0;
-}
-
-.pop-preview .preview-paper svg {
-  max-width: 100%;
-  height: auto;
-}
-
-.pop-preview__caption {
-  margin-top: 8px;
-  font-size: 11.5px;
-  color: var(--text-dim);
 }
 
 .kind-preview {
@@ -527,12 +473,7 @@ input.switch:checked::after {
   width: min(var(--modal-w-xl), 96vw);
 }
 
-.modal.modal--settings {
-  width: min(var(--modal-w-wide), 96vw);
-}
-
-.modal--gallery .modal__body,
-.modal--settings .modal__body {
+.modal--gallery .modal__body {
   max-height: min(72vh, 720px);
 }
 
@@ -1076,13 +1017,6 @@ input[type="search"] {
   appearance: none;
 }
 
-.side__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
 /* ------------------------------------------------------------------
    Page header: breadcrumb, properties; page foot: backlinks
    (on the paper, so in the paper's colours)
@@ -1320,8 +1254,7 @@ input[type="search"] {
 
 /* A row in the one Selection (Ctrl or Shift click, `wirePick`): a backlink, a Find in notes result. docs/PLATFORM.md. */
 .links__row.is-picked,
-.fin__row.is-picked,
-.an__pagelink.is-picked {
+.fin__row.is-picked {
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
@@ -1466,7 +1399,7 @@ input[type="search"] {
 
 @container (max-width: 580px) {
   .sheet {
-    padding: 22px 14px 48px 54px;
+    padding: 22px 14px 48px;
   }
   .sheet__meta {
     gap: 4px;
@@ -1612,24 +1545,15 @@ body.settings-open #doc {
 }
 
 /* ------------------------------------------------------------------
-   Tables grow from their edges: a strip under for a row, beside for a column
+   A list grows from its foot
    ------------------------------------------------------------------ */
 
-.tbl__grid {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-}
-
-.tbl__grid > .tbl__scroll {
-  flex: 1;
-  min-width: 0;
-}
-
-.tbl__add {
+.list__add {
+  height: 24px;
+  margin-left: 14px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
   background: transparent;
   border: 1px dashed transparent;
@@ -1641,43 +1565,24 @@ body.settings-open #doc {
   transition: opacity var(--speed), background var(--speed), border-color var(--speed);
 }
 
-.tbl__add span {
+.list__add span {
   display: flex;
-}
-
-.tbl__add--col {
-  width: 22px;
-  margin-top: 26px;
 }
 
 /* Shown at full strength: its text is --ink-dim, which reads at AA only
    when not faded (A13; a 0.7 fade gave 4.06:1 on the dark page). */
-.blk:hover .tbl__add,
-.blk--on .tbl__add,
-.tbl__add:focus-visible {
+.blk:hover .list__add,
+.blk--on .list__add,
+.list__add:focus-visible {
   opacity: 1;
 }
 
-.tbl__add:hover,
-.tbl__add:focus-visible {
+.list__add:hover,
+.list__add:focus-visible {
   opacity: 1;
   background: var(--page-hover);
   border-color: var(--ink-line);
   color: var(--ink);
-}
-
-.list__add {
-  height: 22px;
-  width: auto;
-  justify-content: flex-start;
-  padding: 0 8px;
-  margin-left: 14px;
-}
-
-@container (min-width: 580px) {
-  .tbl__grid {
-    margin-right: -26px;
-  }
 }
 
 /* The row a dragged page or file goes into, lit. */
@@ -2822,17 +2727,6 @@ body.sidebar-hidden .side-resizer {
   min-height: 24px;
 }
 
-.blk__handle,
-.blk__add {
-  width: 24px;
-  height: 24px;
-}
-
-/* Two 24px buttons fill the 48px gutter exactly. */
-.blk__gutter {
-  gap: 0;
-}
-
 .findbar__btn {
   height: 24px;
 }
@@ -2862,25 +2756,16 @@ input.switch {
    hover alone. Idle they stay out of sight but in the tab order, so the
    keyboard can still reach them: focus on any of them puts the block in
    :focus-within, which shows the whole bar at once (never an unseen
-   focus). The gutter buttons come first in a block, so Tab into a block
-   lights it before its bar. */
-.blk:focus-within :is(.tbl__bar, .dgm__bar, .tbl__add),
-.blk--on :is(.tbl__bar, .dgm__bar, .tbl__add),
-.blk--picked :is(.tbl__bar, .dgm__bar, .tbl__add) {
+   focus). */
+.blk:focus-within :is(.tbl__bar, .dgm__bar, .list__add),
+.blk--on :is(.tbl__bar, .dgm__bar, .list__add),
+.blk--picked :is(.tbl__bar, .dgm__bar, .list__add) {
   opacity: 1;
 }
 
 /* A15, continued: the remaining small targets the size scan found. */
 .sheet__meta-btn {
   min-height: 24px;
-}
-
-.tbl__add--col {
-  width: 24px;
-}
-
-.list__add {
-  height: 24px;
 }
 
 .chip--small {

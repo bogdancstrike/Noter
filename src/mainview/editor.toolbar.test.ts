@@ -267,6 +267,20 @@ describe("links", () => {
     expect(window.getSelection()!.toString()).toBe("docs");
   });
 
+  test("an address without https:// is completed; words that are none are refused, the dialog staying", async () => {
+    await pickWords("see the docs", 8, 12);
+    press(button("Link"));
+    const input = $("#modal-root .modal input") as HTMLInputElement;
+    input.value = "not an address";
+    key("Enter", {}, input);
+    expect(cmds.calls).toEqual([]);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect($("#modal-root [role=alert]").textContent).toContain("not an address");
+    input.value = "example.com/docs";
+    key("Enter", {}, input);
+    expect(cmds.calls).toEqual([["createLink", "https://example.com/docs"]]);
+  });
+
   test("an empty address unlinks; Remove link unlinks too; other keys type", async () => {
     await pickWords("linked words", 0, 6);
     press(button("Link"));
@@ -279,7 +293,10 @@ describe("links", () => {
     await pickWords("linked words", 0, 6);
     press(button("Link"));
     dialog = $("#modal-root .modal");
+    // The dialog's field took the selection; the words are picked again to unlink them.
+    window.getSelection()!.removeAllRanges();
     $$("button", dialog).find((b) => b.textContent === "Remove link")!.click();
+    expect(window.getSelection()!.toString()).toBe("linked");
     expect(cmds.calls.at(-1)).toEqual(["unlink", undefined]);
     expect($$("#modal-root .modal").length).toBe(0);
   });

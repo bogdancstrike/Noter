@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { $, $$, backend, boot, click, key, settle, until } from "../../test/app";
 import { blockEl, openPageWith, openPages, toasts } from "../../test/helpers/blockviews";
+import { framesAfter } from "../../test/helpers/work";
 import { CANVAS_TAG, emptyScene } from "../shared/canvas";
 import { canvasBlock, findBlock, newCanvasPage, newPage, paragraph } from "../shared/document";
 import type { CanvasBlock, CanvasScene } from "../shared/types";
@@ -184,6 +185,7 @@ test("opening a canvas lays the frame over the window; it loads once the frame i
 
   // Given a size, the frame follows its slot.
   $(".canvas-overlay__slot").getBoundingClientRect = () => rect(300, 200);
+  window.dispatchEvent(new Event("resize"));
   await until(() => !el.hidden);
   expect([el.style.left, el.style.top, el.style.width, el.style.height]).toEqual(["10px", "20px", "300px", "200px"]);
   void host;
@@ -338,6 +340,7 @@ test("a canvas page fills the document area; repainting does not reload it; leav
   const load = lastOf("load");
   expect(load).toMatchObject({ name: "Whiteboard", closable: false });
   slot.getBoundingClientRect = () => rect(500, 400);
+  document.body.dispatchEvent(new Event("scroll"));
   await until(() => !frame().hidden);
   expect(frame().classList.contains("canvas-frame--over")).toBe(false);
 
@@ -359,6 +362,32 @@ test("a canvas page fills the document area; repainting does not reload it; leav
   state.pageId = other.id;
   paint();
   await until(() => frame().hidden);
+});
+
+test("a shown canvas page rests: no frame is asked for until something moves, then one", async () => {
+  const board = newCanvasPage("Resting");
+  const words = newPage("Beside", [paragraph("hi")]);
+  let slot!: HTMLElement;
+  // Shown, painted and loaded: it comes to an end by itself.
+  await framesAfter(async () => {
+    await openPages([board, words]);
+    slot = $(".canvas-page");
+  });
+  expect(await framesAfter(() => settle(5))).toBe(0);
+
+  slot.getBoundingClientRect = () => rect(640, 480);
+  const moved = await framesAfter(() => {
+    window.dispatchEvent(new Event("resize"));
+    document.body.dispatchEvent(new Event("scroll"));
+    paint("chrome");
+  });
+  expect(moved).toBe(1);
+  expect(frame().style.width).toBe("640px");
+  // Its place gone: hidden with the paint that took it, and nothing listens any more.
+  state.pageId = words.id;
+  paint("doc");
+  expect(frame().hidden).toBe(true);
+  expect(await framesAfter(() => window.dispatchEvent(new Event("scroll")))).toBe(0);
 });
 
 test("reveal at a drawing's element on an ordinary page opens the drawing; a missing element is not revealed", async () => {

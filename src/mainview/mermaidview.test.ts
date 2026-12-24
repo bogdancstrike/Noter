@@ -7,10 +7,11 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { $, backend, boot, click, settle, until } from "../../test/app";
-import { code, newPage } from "../shared/document";
+import { callsTo } from "../../test/helpers/work";
+import { code, newPage, paragraph } from "../shared/document";
 import type { CodeBlock } from "../shared/types";
 import { mermaidView } from "./mermaidview";
-import { currentPage, pages } from "./state";
+import { currentPage, edit, pages, undo } from "./state";
 
 /* ---- a Mermaid stand-in ---- */
 
@@ -120,11 +121,11 @@ describe("Mermaid", () => {
     document.documentElement.dataset.theme = "dark";
     await until(() => out.querySelector("svg")?.getAttribute("data-theme") === "dark", 1000, "the dark drawing");
     expect(block.svg).toContain('data-theme="default"');
-    // Back to light: drawn again, once.
+    // Back to light: the drawing kept from before, not drawn again.
     const before = calls.render.length;
     delete document.documentElement.dataset.theme;
     await until(() => out.querySelector("svg")?.getAttribute("data-theme") === "default", 1000, "the light drawing");
-    expect(calls.render.length).toBe(before + 1);
+    expect(calls.render.length).toBe(before);
   });
 
   test("a syntax error is shown quietly; the last good drawing stays", async () => {
@@ -172,13 +173,30 @@ describe("Mermaid", () => {
     expect(out.querySelector("svg")).toBeNull();
     gate = new Promise((resolve) => (open = resolve));
     parseError = "late";
-    const second = mounted("mermaid", "graph TD\nOld");
+    const second = mounted("mermaid", "graph TD\nOlder");
     await until(() => calls.initialize.length > 1, 1000, "the second render");
     second.block.language = "python";
     open();
     await settle(3);
     expect(second.error.hidden).toBe(true);
     expect(error.hidden).toBe(true);
+  });
+
+  test("a view taken off the page before its turn is not drawn; one asking for the same meanwhile is, once", async () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => (open = resolve));
+    mounted("mermaid", "graph TD\nTurn first");
+    await until(() => calls.initialize.length === 1, 1000, "the first render");
+    const gone = mounted("mermaid", "graph TD\nTurn gone");
+    const left = mounted("mermaid", "graph TD\nTurn kept");
+    const stays = mounted("mermaid", "graph TD\nTurn kept");
+    await settle(3);
+    gone.host.remove();
+    left.host.remove();
+    open();
+    await drawn(stays.out);
+    expect(calls.render).toEqual(["graph TD\nTurn first", "graph TD\nTurn kept"]);
+    expect(gone.error.hidden).toBe(true);
   });
 
   test("a failed render does not stop the next one", async () => {
@@ -375,7 +393,7 @@ describe("loading Mermaid", () => {
     document.head.appendChild = spy as typeof document.head.appendChild;
     try {
       // The script loads but Mermaid does not start.
-      const first = mounted("mermaid", "graph TD\nA");
+      const first = mounted("mermaid", "graph TD\nFirst try");
       await until(() => scripts.length === 1, 1000, "the script tag");
       expect(scripts[0]!.src).toContain("mermaid.min.js");
       scripts[0]!.onload!(new Event("load"));
@@ -383,7 +401,7 @@ describe("loading Mermaid", () => {
       expect(first.error.textContent).toBe("Mermaid did not start");
 
       // It cannot be fetched at all.
-      const second = mounted("mermaid", "graph TD\nB");
+      const second = mounted("mermaid", "graph TD\nSecond try");
       await until(() => scripts.length === 2, 1000, "a second script tag");
       scripts[1]!.onerror!(new Event("error"));
       await until(() => !second.error.hidden, 1000, "the error");
@@ -405,6 +423,24 @@ describe("loading Mermaid", () => {
 });
 
 describe("in the app", () => {
+  test("the page drawn again shows its diagrams at once and draws none of them", async () => {
+    const blocks = ["One", "Two", "Three"].map((name) => code(`graph TD\n${name}-->Page`, "mermaid"));
+    pages.insert([newPage("Three diagrams", blocks)]);
+    const shown = () => blocks.filter((block) => document.querySelector(`#doc [data-block="${block.id}"] .mmd__out svg`)).length;
+    await until(() => shown() === 3, 1000, "the three drawings");
+    const renders = await callsTo(fakeMermaid, "render", async () => {
+      for (let i = 0; i < 5; i += 1) {
+        edit((doc) => void doc.pages.find((page) => page.id === currentPage().id)!.blocks.push(paragraph(`line ${i}`)), "doc");
+        // In the same turn: nothing below a diagram moves.
+        expect(shown()).toBe(3);
+      }
+      undo();
+      await settle(5);
+    });
+    expect(renders).toBe(0);
+    expect(shown()).toBe(3);
+  });
+
   test("a Mermaid code block draws under its editor, and the toggle is in its head", async () => {
     const block = code("graph TD\nApp-->Sheet", "mermaid");
     pages.insert([newPage("Mermaid in the app", [block])]);

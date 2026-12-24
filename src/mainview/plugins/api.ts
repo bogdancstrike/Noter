@@ -456,7 +456,7 @@ export interface BlockContext<D = JsonValue> {
   readonly type: string;
   /** A copy of the block's data as it is now. */
   readonly data: D;
-  /** The empty element to draw into. It is the block's body: the handle, drag and drop and the menu are Noter's. */
+  /** The empty element to draw into. It is the block's body: the frame, picking and the menu are Noter's. */
   readonly el: HTMLElement;
   /** Changes the data as one undo step and draws the block again. Give the new data, or a function that changes (or returns) it. */
   update(next: D | ((data: D) => D | void)): void;
@@ -500,7 +500,7 @@ export interface PluginBlockSpec<D = any> {
   html?(data: D, page?: { orientation: "portrait" | "landscape" }): string;
   /** The block as Markdown (export, Copy as Markdown, a Markdown note). Default: its `text`. */
   markdown?(data: D, md?: import("../../shared/pluginblocks").MarkdownParts): string;
-  /** Extra entries for the block's menu (its handle, and a right-click on it). */
+  /** Extra entries for the block's menu (a right-click on it, or the Menu key). */
   menu?(ctx: BlockContext<D>): PluginMenuItem[];
   /** Offered in the block picker (default true). */
   pick?: boolean;
@@ -584,7 +584,7 @@ export interface PluginMenu {
 export type ContextMenuWhere =
   /** In a text field of the page (with the words selected, if any). */
   | "editor"
-  /** A block's menu: its handle, or a right-click on a block that is not text. */
+  /** A block's menu: a right-click (or the Menu key) on a block that is not text. */
   | "block"
   /** A page's menu: the page header, and the page's row in the explorer. */
   | "page"

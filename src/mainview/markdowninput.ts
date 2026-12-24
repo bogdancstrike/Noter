@@ -51,7 +51,7 @@ import {
 } from "../shared/mdinput";
 import { escapeHtml, sanitizeHtml } from "../shared/richtext";
 import type { Block, DocPage, ListBlock } from "../shared/types";
-import { joinHtml, splitAtCaret } from "./caretsplit";
+import { CARET_PAD, joinHtml, splitAtCaret, stripPads, withoutPads } from "./caretsplit";
 import { toast } from "./dom";
 import { blocks, clipboard, edit, state, undo } from "./state";
 
@@ -71,8 +71,6 @@ let armed: { blockId: string; itemId?: string; back: { blockId: string; itemId?:
 
 /** Set while Ctrl Shift V is pasting: the next paste is literal text. */
 let plainPaste = false;
-
-const ZWSP = "​";
 
 /** Each field's hooks, so a menu can do what its keys do (`pastePlainText`). */
 const hooksOf = new WeakMap<HTMLElement, MarkdownHooks>();
@@ -174,7 +172,7 @@ function cutBeforeCaret(field: HTMLElement): string {
   range.selectNodeContents(field);
   range.setEnd(selection.anchorNode!, selection.anchorOffset);
   range.deleteContents();
-  return sanitizeHtml(field.innerHTML.replace(new RegExp(ZWSP, "g"), ""));
+  return sanitizeHtml(withoutPads(field.innerHTML));
 }
 
 /** One undo step putting `replacement` in the block's place. */
@@ -240,7 +238,7 @@ function spaceShortcut(field: HTMLElement, hooks: MarkdownHooks): boolean {
 function enterShortcut(field: HTMLElement, hooks: MarkdownHooks): boolean {
   const site = siteOf(field);
   if (!site || site.block.kind !== "paragraph") return false;
-  const line = (field.innerText ?? field.textContent ?? "").replace(new RegExp(ZWSP, "g"), "").replace(/\n+$/, "");
+  const line = withoutPads(field.innerText ?? field.textContent ?? "").replace(/\n+$/, "");
   if (line.includes("\n")) return false;
   const shortcut = lineShortcut(line);
   if (!shortcut) return false;
@@ -270,7 +268,7 @@ function focusCode(blockId: string): void {
 /** True when the caret sits at the very start of the field. */
 function atStart(field: HTMLElement): boolean {
   const before = textBeforeCaret(field);
-  return before !== null && before.replace(new RegExp(ZWSP, "g"), "").length === 0;
+  return before !== null && withoutPads(before).length === 0;
 }
 
 /** Backspace at the start of a heading, quote or list item. True when it converted. */
@@ -291,7 +289,7 @@ function backspaceShortcut(field: HTMLElement, hooks: MarkdownHooks): boolean {
 
   if (block.kind === "list") {
     // An empty item keeps the editor's own handling (it goes, or ends the list).
-    if (!(field.textContent ?? "").replace(new RegExp(ZWSP, "g"), "").trim()) return false;
+    if (!withoutPads(field.textContent ?? "").trim()) return false;
     hooks.write(field.innerHTML);
     const item = block.items[site.item!]!;
     if (item.indent > 0) {
@@ -343,7 +341,7 @@ function inlineShortcut(field: HTMLElement): void {
   const inside = node.parentElement?.closest("a, code");
   if (inside && field.contains(inside)) return;
   const offset = selection.anchorOffset;
-  const match = inlineMatch(node.data.slice(0, offset).replace(new RegExp(ZWSP, "g"), " "));
+  const match = inlineMatch(node.data.slice(0, offset).replaceAll(CARET_PAD, " "));
   if (!match) return;
   const range = document.createRange();
   range.setStart(node, match.start);
@@ -353,17 +351,7 @@ function inlineShortcut(field: HTMLElement): void {
   // Through the editing engine, so the field's own undo gives the markers
   // back. The zero-width pad after it keeps the caret, and what is typed
   // next, outside the new formatting; it is taken out when the field is left.
-  document.execCommand("insertHTML", false, inlineMarkup(match) + ZWSP);
-}
-
-/** Takes the caret pads out of a field. */
-function stripPads(field: HTMLElement): void {
-  if (!field.textContent?.includes(ZWSP)) return;
-  const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node as Text;
-    if (text.data.includes(ZWSP)) text.data = text.data.replace(new RegExp(ZWSP, "g"), "");
-  }
+  document.execCommand("insertHTML", false, inlineMarkup(match) + CARET_PAD);
 }
 
 /* ------------------------------------------------------------------ *
@@ -462,10 +450,7 @@ function pasteLines(field: HTMLElement, hooks: MarkdownHooks, text: string): boo
     selection?.addRange(range);
   }
   hooks.write(field.innerHTML);
-  const halves = splitAtCaret(field);
-  // The caret pads of inline formatting are not words.
-  const kept = halves.kept.replace(new RegExp(ZWSP, "g"), "");
-  const rest = halves.rest.replace(new RegExp(ZWSP, "g"), "");
+  const { kept, rest } = splitAtCaret(field);
   const html = lines.map((line) => escapeHtml(line));
   const first = joinHtml(kept, html[0]!);
   const last = joinHtml(html[html.length - 1]!, rest);
@@ -515,7 +500,7 @@ function putBlocks(field: HTMLElement, hooks: MarkdownHooks, fresh: Block[], fro
   if (!fresh.length) return false;
 
   hooks.write(field.innerHTML);
-  const blank = site.block.kind === "paragraph" && !(field.textContent ?? "").replace(new RegExp(ZWSP, "g"), "").trim();
+  const blank = site.block.kind === "paragraph" && !withoutPads(field.textContent ?? "").trim();
   edit(() => {
     site.page.blocks.splice(blank ? site.index : site.index + 1, blank ? 1 : 0, ...fresh);
   }, "doc", "sidebar");

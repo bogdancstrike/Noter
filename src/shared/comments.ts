@@ -68,7 +68,7 @@ export function richFields(block: Block): RichField[] {
  * ------------------------------------------------------------------ */
 
 type Token =
-  | { kind: "text"; raw: string; units: string[] }
+  | { kind: "text"; raw: string; units: string[]; length: number }
   | { kind: "tag"; raw: string; name: string; closing: boolean; thread: string | null };
 
 const TAG = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
@@ -106,6 +106,18 @@ function decodeUnit(unit: string): string {
   return unit;
 }
 
+function textToken(raw: string): Token {
+  const units = unitsOf(raw);
+  return { kind: "text", raw, units, length: units.reduce((sum, unit) => sum + decodeUnit(unit).length, 0) };
+}
+
+/** How many of `units` make up the first `offset` characters of their text. */
+function unitsBefore(units: string[], offset: number): number {
+  let index = 0;
+  for (let at = 0; index < units.length && at < offset; index += 1) at += decodeUnit(units[index]!).length;
+  return index;
+}
+
 function threadOf(attrs: string): string | null {
   if (!/class\s*=\s*["']?[^"'>]*\bcmt\b/i.test(attrs)) return null;
   const id = /data-c\s*=\s*["']?([A-Za-z0-9_-]{1,48})/i.exec(attrs);
@@ -116,25 +128,19 @@ function tokenize(html: string): Token[] {
   const out: Token[] = [];
   let cursor = 0;
   for (const match of html.matchAll(TAG)) {
-    if (match.index > cursor) {
-      const raw = html.slice(cursor, match.index);
-      out.push({ kind: "text", raw, units: unitsOf(raw) });
-    }
+    if (match.index > cursor) out.push(textToken(html.slice(cursor, match.index)));
     const name = match[1]!.toLowerCase();
     const closing = match[0].startsWith("</");
     out.push({ kind: "tag", raw: match[0], name, closing, thread: !closing && name === "span" ? threadOf(match[2] ?? "") : null });
     cursor = match.index + match[0].length;
   }
-  if (cursor < html.length) {
-    const raw = html.slice(cursor);
-    out.push({ kind: "text", raw, units: unitsOf(raw) });
-  }
+  if (cursor < html.length) out.push(textToken(html.slice(cursor)));
   return out;
 }
 
-/** How many characters a token adds to the plain text. */
+/** How many characters a token adds to the plain text, as a string's length counts them (an emoji is two). */
 function tokenLength(token: Token): number {
-  if (token.kind === "text") return token.units.length;
+  if (token.kind === "text") return token.length;
   return token.name === "br" ? 1 : 0;
 }
 
@@ -199,8 +205,8 @@ export function wrapRange(html: string, start: number, end: number, id: string):
       at += tokenLength(token);
       continue;
     }
-    const from = Math.max(start - at, 0);
-    const to = Math.min(end - at, token.units.length);
+    const from = unitsBefore(token.units, start - at);
+    const to = unitsBefore(token.units, end - at);
     if (from >= to) out += token.raw;
     else {
       out +=
@@ -210,7 +216,7 @@ export function wrapRange(html: string, start: number, end: number, id: string):
         "</span>" +
         token.units.slice(to).join("");
     }
-    at += token.units.length;
+    at += token.length;
   }
   return out;
 }
@@ -327,13 +333,19 @@ export function sortThreads(page: DocPage, threads: CommentThread[]): CommentThr
   });
 }
 
+/** Whether any text on the page carries a comment's span. */
+export function hasCommentSpans(page: DocPage): boolean {
+  return pageFields(page).some((entry) => entry.rich.get().includes('class="cmt"'));
+}
+
 /**
  * Reconciles a page's threads with the spans in its text (see the top
  * of this file). Changes the page in place; returns whether anything
  * changed.
  */
 export function syncAnchors(page: DocPage, options: SyncOptions = {}): boolean {
-  const before = JSON.stringify({ threads: page.threads ?? null, blocks: options.rewrap ? page.blocks : null });
+  const before = JSON.stringify(page.threads ?? null);
+  let reworded = false;
   const fields = pageFields(page);
 
   // Threads with nothing said in them are gone, but for the one being written.
@@ -363,7 +375,9 @@ export function syncAnchors(page: DocPage, options: SyncOptions = {}): boolean {
         const at = seen.get(id);
         return known.has(id) && !!at && at.blockId === entry.block.id && at.field === entry.field;
       });
-      if (clean !== html) entry.rich.set(clean);
+      if (clean === html) continue;
+      entry.rich.set(clean);
+      reworded = true;
     }
   }
 
@@ -377,6 +391,7 @@ export function syncAnchors(page: DocPage, options: SyncOptions = {}): boolean {
     const found = options.rewrap ? relocate(fields, thread.anchor) : null;
     if (found) {
       found.rich.set(wrapRange(found.rich.get(), found.start, found.start + thread.anchor.quote.length, thread.id));
+      reworded = true;
       thread.anchor = { ...thread.anchor, blockId: found.blockId, field: found.field, start: found.start, end: found.start + thread.anchor.quote.length };
       delete thread.orphaned;
     } else thread.orphaned = true;
@@ -385,7 +400,7 @@ export function syncAnchors(page: DocPage, options: SyncOptions = {}): boolean {
   const sorted = sortThreads(page, threads);
   if (sorted.length) page.threads = sorted;
   else delete page.threads;
-  return JSON.stringify({ threads: page.threads ?? null, blocks: options.rewrap ? page.blocks : null }) !== before;
+  return reworded || JSON.stringify(page.threads ?? null) !== before;
 }
 
 /** Finds a lost anchor's words: its own block first (nearest the old place), then the page. */

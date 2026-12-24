@@ -29,8 +29,12 @@ edit the page, so the count stays right.
 Search covers what the page shows: the title, text, lists, tables, quotes,
 code blocks, and the words drawn in timelines and other blocks. Diagram
 drawings (SVG) are not searched by the bar. Use Find in Notes for those.
-In a code block, the current match is outlined because a text area cannot
-be highlighted. Its text is selected when you close the bar.
+All of a code block is searched, also the lines scrolled out of it; going
+to a match scrolls the block to it.
+
+A search takes at most a quarter of a second. A regular expression that is
+slower than that stops, and the bar says *The pattern is slow; not everything
+was searched.* **Replace all** is then refused.
 
 **Replacing** changes the note, not just what the screen shows. Each
 replacement is one undo step, and **Replace all** is one undo step for the

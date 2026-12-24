@@ -31,6 +31,19 @@ function codeKey(id: string, name: string): boolean {
 }
 
 describe("Enter", () => {
+  test("the zero-width pad that holds the caret after a format is on neither line", async () => {
+    const [p] = await page(paragraph("a <b>bold</b>\u200b and more\u200b words"));
+    const el = field(p!.id);
+    const text = [...el.childNodes].at(-1) as Text;
+    caret(text, text.data.indexOf("more"));
+    key("Enter", {}, el);
+    expect(currentPage().blocks.map((block) => (block as { html: string }).html).join()).not.toContain("\u200b");
+    const first = field(currentPage().blocks[0]!.id);
+    first.append("\u200b");
+    first.dispatchEvent(new Event("input", { bubbles: true }));
+    expect((currentPage().blocks[0] as { html: string }).html).not.toContain("\u200b");
+  });
+
   test("in the middle of a line: the words after the caret go on into a new paragraph", async () => {
     const [p] = await page(paragraph("hello world"));
     const el = field(p!.id);

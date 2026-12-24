@@ -137,6 +137,24 @@ describe("the canvas view", () => {
     expect(fake.api.calls.map((call) => call.method)).toEqual(["updateScene", "history.clear"]);
   });
 
+  test("a scene put back by Undo in the note is not a change either, whatever settings its file lacks; the next stroke is", async () => {
+    load("k3a", scene({ elements: [] }));
+    await tick(5);
+    send({ tag: CANVAS_TAG, type: "flush", id: 70 });
+    await until(() => posted.some((m) => m.type === "flushed"));
+    expect(take()).toEqual([{ type: "flushed", id: 70 }]);
+    // The name is the note's: Excalidraw says it back a moment after a load.
+    const settings = { viewBackgroundColor: "#ffffff", currentItemStrokeColor: "#1e1e1e", gridSize: 20, zoom: { value: 1 } };
+    fake.props!.onChange([], { ...settings, name: "Board" }, {});
+    fake.props!.onChange([{ id: "s", type: "line", version: 2 }], { ...settings, name: "Board" }, {});
+    send({ tag: CANVAS_TAG, type: "flush", id: 71 });
+    await until(() => posted.some((m) => m.type === "flushed"));
+    expect(take().map((m) => [m.type, m.key])).toEqual([["change", "k3a"], ["svg", "k3a"], ["flushed", undefined]]);
+    load("k3", scene({ elements: [{ id: "c", type: "ellipse" }] }));
+    await tick(5);
+    take();
+  });
+
   test("a drawing change is sent (debounced) under the scene's key, then the SVG", async () => {
     jest.useFakeTimers();
     fake.api.elements = [

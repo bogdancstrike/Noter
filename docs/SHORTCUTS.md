@@ -115,9 +115,9 @@ their new key in the same places.
 | `Ctrl V` | `edit.paste` | Paste | Edit › Paste block (Paste in the diagram studio); right-click › Paste |
 | `Ctrl D` | `edit.duplicate` | Duplicate the block | Edit › Duplicate block (Duplicate in the diagram studio) |
 | `Ctrl A` | `edit.selectAll` | Select all, then every block | Right-click on the page › Select every block; Edit › Select all in the diagram studio |
-| `Alt ⇧ ↑` | `block.up` | Move the block (or the picked blocks) up | Edit › Move block up; the block's handle menu › Move up |
-| `Alt ⇧ ↓` | `block.down` | Move the block (or the picked blocks) down | Edit › Move block down; the block's handle menu › Move down |
-| `Ctrl ⇧ Backspace` | `block.delete` | Delete the block (or the picked blocks) | Edit › Delete block; the block's handle menu › Delete |
+| `Alt ⇧ ↑` | `block.up` | Move the block (or the picked blocks) up | Edit › Move block up; right-click it › Move up |
+| `Alt ⇧ ↓` | `block.down` | Move the block (or the picked blocks) down | Edit › Move block down; right-click it › Move down |
+| `Ctrl ⇧ Backspace` | `block.delete` | Delete the block (or the picked blocks) | Edit › Delete block; right-click it › Delete |
 
 ## Keys of one surface (surfacekeys.ts)
 
@@ -130,7 +130,7 @@ their new key in the same places.
 | `F6` | Between the page and its comments | *Exempt:* Moves the keyboard focus or the pick; with a mouse, click where you want to be |
 | `Drag a page or tab onto the page` | Split view: drop on an edge, the centre, or a layout at the top | View › Split view › Split view… |
 | `Ctrl hover` | Preview a link: a page link, @mention or backlink (Esc closes) | *Exempt:* A mouse gesture already |
-| `/ on an empty line` | Pick a block to put there | The + beside a block; Insert; right-click the page |
+| `/ on an empty line` | Pick a block to put there | + Add a block at the page's foot; Insert; right-click the page |
 | `Alt ⇧ ← → ↑ ↓ (page tree)` | Outdent, indent, move a page (past the first or last sub-page: out of its parent) | Right-click a page › Move |
 | `↓, Enter or Space on a menu button` | Open its menu; the arrows move, Esc closes | *Exempt:* Opens a menu from the keyboard; a click opens it |
 
@@ -282,12 +282,12 @@ their new key in the same places.
 
 | Key | Does | Button or menu entry |
 | --- | --- | --- |
-| `Ctrl C / Ctrl X` | Copy, cut the block the caret is in | Edit › Copy block, Cut block; the block's ⠿ menu |
+| `Ctrl C / Ctrl X` | Copy, cut the block the caret is in | Edit › Copy block, Cut block; right-click the block |
 | `Ctrl V` | Paste blocks below it — any open note | Edit › Paste block |
 | `Ctrl ⇧ V` | Paste blocks while typing | Edit › Paste block |
 | `Ctrl D` | Duplicate the block | Edit › Duplicate block |
-| `Drag ⠿` | Move a block; drop it on a page in the sidebar to send it there | *Exempt:* A mouse gesture already |
-| `Ctrl drag` | Copy instead of move — blocks, rows, columns, pages | *Exempt:* A mouse gesture already |
+| `Menu key, ⇧ F10` | The menu of the picked blocks, or of the text the caret is in | Right-click there |
+| `Ctrl drag` | Copy instead of move — rows, columns, pages | *Exempt:* A mouse gesture already |
 | `Drag across blocks` | Pick every block from there to here; Shift+click extends | *Exempt:* A mouse gesture already |
 | `Ctrl A` | Pick every block (twice while typing) | Right-click the page › Select every block |
 | `Ctrl C / X / V / D` | Copy, cut, paste over, duplicate the picked blocks | Right-click the picked blocks › Copy, Cut, Paste over them, Duplicate them |

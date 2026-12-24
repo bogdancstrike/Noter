@@ -140,10 +140,12 @@ building a sheet.
 The editor never puts the iframe inside the document. `canvaspage.ts` creates
 **one** `<iframe src="views://canvasview/index.html">` on `<body>`. It
 lives for the whole session. Wherever a canvas is shown, a placeholder goes
-into the layout: `.canvas-page` in `#doc`, or the overlay's slot. A
-`requestAnimationFrame` loop keeps the frame (`position: fixed`) over that
-placeholder, and hides the frame when the placeholder leaves the DOM. This
-design has three benefits:
+into the layout: `.canvas-page` in `#doc`, or the overlay's slot.
+`framefollow.ts` keeps the frame (`position: fixed`) over that placeholder
+when something says it may have moved (its size or the document area's, a
+scroll, the window, a repaint), and hides the frame when the placeholder
+leaves the DOM; with nothing happening it does nothing. This design has three
+benefits:
 
 - `paintDoc` can clear `#doc` as often as it likes without reloading 8 MB
   of script.
@@ -154,6 +156,11 @@ design has three benefits:
 Layering: the frame sits at `z-index` 30 for a page, which is under the
 studio and the planner (60), menus (120) and dialogs (140). With the overlay
 (100) it sits at 101.
+
+Excalidraw asks for an animation frame for as long as it is shown (its trails
+of other people's laser pointers, which Noter has not). `canvasview/rest.ts`
+lets such a loop wait after three seconds in which nobody touched the canvas;
+the next pointer move, press, wheel or key lets it on.
 
 The app serves the canvas view's files beside the main view's
 (`canvasview/index.html` next to `mainview/`, both in the views Tauri embeds;
@@ -170,6 +177,8 @@ windows talk with `postMessage`. Each message is tagged
 - `change {key, scene}` comes back debounced by 250 ms. The frame sends it
   only when the drawing or its settings changed. Pans, zooms and selections
   are not changes, but the scroll position travels with the next real change.
+  What Excalidraw says first after a load is the loaded scene with its own
+  settings filled in: the start to compare with, not a change.
 - `svg {key, svg}` follows 1.2 s after the last change. It is the cached
   light-mode SVG.
 - `theme`, `export {id, format, dark}` → `exported {id, data}`, and

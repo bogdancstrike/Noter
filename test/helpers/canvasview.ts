@@ -4,10 +4,12 @@
  * src/canvasview/index.ts: the fake component records the props it was
  * given, draws its main menu as buttons, and hands over a fake imperative
  * API only when a test calls `fake.giveApi()` (or at once with `autoApi`).
+ * Like Excalidraw, it reports every scene it is given through `onChange`,
+ * with all of its settings and not only those the scene had.
  * `posted` collects what the view sends to its parent frame.
  */
 import { mock } from "bun:test";
-import { createElement as h, type ReactNode } from "react";
+import { createElement as h, useEffect, type ReactNode } from "react";
 import { CANVAS_TAG } from "../../src/shared/canvas";
 
 export interface FakeApi {
@@ -33,11 +35,22 @@ export function makeApi(): FakeApi {
     getAppState: () => api.appState,
     getFiles: () => api.files,
     addFiles: (files) => void api.calls.push({ method: "addFiles", args: [files] }),
-    updateScene: (scene) => void api.calls.push({ method: "updateScene", args: [scene] }),
+    updateScene: (scene) => {
+      api.calls.push({ method: "updateScene", args: [scene] });
+      const { elements, appState } = scene as { elements?: FakeApi["elements"]; appState?: Record<string, unknown> };
+      if (elements) queueMicrotask(() => reportScene(elements, appState));
+    },
     history: { clear: () => void api.calls.push({ method: "history.clear", args: [] }) },
   };
   return api;
 }
+
+/** What Excalidraw says of a scene it was just given: its own settings under the scene's. */
+function reportScene(elements: FakeApi["elements"], appState: Record<string, unknown> = {}): void {
+  fake.props?.onChange(elements, { ...EXCALIDRAW_SETTINGS, ...appState }, {});
+}
+
+const EXCALIDRAW_SETTINGS = { viewBackgroundColor: "#ffffff", currentItemStrokeColor: "#1e1e1e", gridSize: 20, zoom: { value: 1 }, scrollX: 0, scrollY: 0 };
 
 export const fake = {
   /** The props of the latest Excalidraw render. */
@@ -92,6 +105,7 @@ export function installExcalidraw(): void {
       fake.given = true;
       props.excalidrawAPI(fake.api);
     }
+    useEffect(() => reportScene(props.initialData.elements, props.initialData.appState), []);
     return h("div", { className: "excalidraw", "data-theme": props.theme, "data-name": props.name }, props.children);
   };
   mock.module("@excalidraw/excalidraw", () => ({

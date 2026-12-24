@@ -8,6 +8,7 @@
  * fallback (the current match is selected); findbar.highlight.test.ts
  * runs with a fake registry.
  */
+import { EditorView } from "@codemirror/view";
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { $, $$, boot, click, key, settle, type, until } from "../../test/app";
 import { openPageWith, toasts } from "../../test/helpers/blockviews";
@@ -28,6 +29,7 @@ import {
   scrollToMatch,
   selectedQuery,
   selectMatch,
+  type PageMatches,
 } from "./findbar";
 import { blocks, currentPage, paint, state, studio, undo } from "./state";
 
@@ -351,58 +353,69 @@ test("storage that refuses writes does not stop the bar", async () => {
 });
 
 /* ------------------------------------------------------------------ *
- * The finder on its own (code areas, the selection fallback)
+ * The finder on its own (the selection fallback, code, slow patterns)
  * ------------------------------------------------------------------ */
 
-test("findMatches reads rich fields as one text, code areas apart, and skips the furniture", () => {
+function finds(root: HTMLElement, query: string, options = DEFAULT_OPTIONS): PageMatches {
+  const found = findMatches(root, query, options);
+  if ("error" in found) throw new Error(found.error);
+  return found;
+}
+
+test("findMatches reads rich fields as one text and skips the furniture", () => {
   const root = document.createElement("div");
   root.innerHTML =
     `<div class="rt">al<b>pa</b>ca</div><span>alpaca</span><span>al</span><span>paca</span>` +
-    `<button>alpaca</button><div hidden>alpaca</div><textarea class="code__area"></textarea>`;
-  ($("textarea", root) as HTMLTextAreaElement).value = "x alpaca alpaca";
+    `<button>alpaca</button><div hidden>alpaca</div><textarea></textarea>`;
   document.body.appendChild(root);
-  const found = findMatches(root, "alpaca", DEFAULT_OPTIONS);
-  if (!Array.isArray(found)) throw new Error(found.error);
-  expect(found.length).toBe(4);
-  expect(found[0]!.range!.toString()).toBe("alpaca");
-  expect(found.slice(2).map((match) => [match.range, match.start, match.occurrence])).toEqual([
-    [null, 2, 0],
-    [null, 9, 1],
-  ]);
-  expect(findMatches(root, "", DEFAULT_OPTIONS)).toEqual([]);
-  expect("error" in (findMatches(root, "(", { ...DEFAULT_OPTIONS, regex: true }) as object)).toBe(true);
-
-  // A code area's match: focus and the area's own selection.
-  const area = $("textarea", root) as HTMLTextAreaElement;
-  selectMatch(found[3]!, true);
-  expect(document.activeElement).toBe(area);
-  expect([area.selectionStart, area.selectionEnd]).toEqual([9, 15]);
-  selectMatch(found[2]!, false);
-  expect(area.selectionStart).toBe(2);
-  area.setSelectionRange(2, 8);
-  expect(selectedQuery()).toBe("alpaca");
-  area.setSelectionRange(0, 0);
-  expect(selectedQuery()).toBe("");
-  // A match with no range and no area is left alone.
-  selectMatch({ ...found[0]!, range: null }, true);
-  scrollToMatch(found[0]!);
+  const { matches } = finds(root, "alpaca");
+  expect(matches.map((match) => match.range!.toString())).toEqual(["alpaca", "alpaca"]);
+  expect(finds(root, "")).toEqual({ matches: [], slow: false });
+  expect("error" in findMatches(root, "(", { ...DEFAULT_OPTIONS, regex: true })).toBe(true);
+  // A match that is not drawn is left alone.
+  selectMatch({ ...matches[0]!, range: null }, true);
+  scrollToMatch(matches[0]!);
   root.remove();
 });
 
-test("a code area in a code block is replaced in the block's text", async () => {
-  const page = await openPageWith([code("let dhole = 1;")], "Code area");
-  const shell = $(`#doc .sheet__blocks > [data-block="${page.blocks[0]!.id}"] .blk__body`);
-  const area = document.createElement("textarea");
-  area.className = "code__area";
-  area.value = "let dhole = 1;";
-  shell.replaceChildren(area);
-  // The page is not repainted while the bar works on it.
+const editorOf = (page: DocPage) => EditorView.findFromDOM($(`#doc [data-block="${page.blocks[0]!.id}"] .cm-editor`))!;
+const codeText = (page: DocPage) => (state.doc.pages.find((entry) => entry.id === page.id)!.blocks[0] as { text: string }).text;
+
+test("all of a code block is searched, across its colours and in lines not drawn, and replaced", async () => {
+  const lines = Array.from({ length: 400 }, (_, at) => `const bar${at} = ${at};`);
+  lines[282] = "let dhole = 1;";
+  const page = await openPageWith([code(lines.join("\n"))], "Long code");
   openReplaceBar();
-  type(findInput(), "dhole");
+  type(findInput(), "const bar");
+  expect(count()).toBe("1 of 399");
+  type(findInput(), "let dhole");
   expect(count()).toBe("1 of 1");
-  expect(area.classList.contains("find-in-area")).toBe(true);
+  // The words are picked in the editor itself.
+  const view = editorOf(page);
+  const { from, to } = view.state.selection.main;
+  expect(view.state.sliceDoc(from, to)).toBe("let dhole");
+  type(findInput(), "dhole");
   type(replaceInput(), "dingo");
-  area.focus();
   key("Enter", {}, replaceInput());
-  expect((state.doc.pages.find((entry) => entry.id === page.id)!.blocks[0] as { text: string }).text).toBe("let dingo = 1;");
+  expect(codeText(page).split("\n")[282]).toBe("let dingo = 1;");
+  expect(toasts().join()).not.toContain("skipped");
+});
+
+test("a pattern that takes too long stops between two texts, and the bar says so", async () => {
+  await openPageWith([paragraph("lemur one"), paragraph("lemur two"), paragraph("lemur three")], "Slow");
+  const real = performance.now;
+  let at = 0;
+  performance.now = () => (at += 100);
+  try {
+    openReplaceBar();
+    type(findInput(), "lemur");
+    expect(count()).toBe("1 of 1+. The pattern is slow; not everything was searched.");
+    type(replaceInput(), "x");
+    click(textButton("Replace all"));
+    expect(toasts().at(-1)).toBe("The pattern is too slow to replace every match.");
+  } finally {
+    performance.now = real;
+  }
+  type(findInput(), "lemur");
+  expect(count()).toBe("1 of 3");
 });
