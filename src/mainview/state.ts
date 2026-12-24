@@ -207,6 +207,13 @@ export function onNoteLeave(hook: () => void): void {
   leaveHook = hook;
 }
 
+/** Takes what is half typed in the note in front and leaves it open (appevents.ts `noteRead`). */
+let readHook: (() => void) | null = null;
+
+export function onNoteRead(hook: () => void): void {
+  readHook = hook;
+}
+
 /** Puts the note `id` in front, remembering the one it replaces. */
 function bringToFront(id: string): void {
   if (id === activeSessionId) return;
@@ -1841,8 +1848,10 @@ async function guard(note: Session, action: string): Promise<boolean> {
   });
   if (choice === "cancel") return false;
   if (choice === "discard") return true;
-  // Words typed while it was being written are not in the file: stay, rather than lose them.
-  return (await file.save(note)) && !note.dirty;
+  const saved = await file.save(note);
+  // Words typed while it was being written are not in the file, half typed ones too: stay, rather than lose them.
+  if (note === activeNote()) readHook?.();
+  return saved && !note.dirty;
 }
 
 /**
@@ -2068,7 +2077,9 @@ export const file = {
         const rendered = writer ? await renderWith(writer, doc, { reason: "save", path, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
         const seen = over && over.path === path ? over.stamp : note.seen;
         const result = await rpc.saveFile({ doc, path, format, ...(rendered ? { rendered } : {}), ...(seen ? { seen } : {}) });
-        if (result.needsSaveAs) next = "where";
+        // Something later in Noter wrote the file: this note's own save, whose stamp it has by the next turn, or a change to ask about.
+        if (result.overtaken) [next, over] = ["again", undefined];
+        else if (result.needsSaveAs) next = "where";
         else if (result.changed && path) changed = { path, stamp: result.changed };
         else if (result.cancelled && result.message) toast(result.message, "error");
         return result.needsSaveAs || result.cancelled ? null : { ...result, format };
@@ -2097,7 +2108,8 @@ export const file = {
         const rendered = writer ? await renderWith(writer, doc, { reason: "save", path: null, meta: note.fileMeta, scope: "note", whole: doc }) : undefined;
         answer = await rpc.saveFileAs({ doc, directory, filename, format: chosen, ...(rendered && writer ? { rendered, extension: writer.extensions[0]! } : {}), ...(free ? { free } : {}), ...how });
         if (answer.cancelled) {
-          if (answer.message && !answer.taken) toast(answer.message, "error");
+          // Overtaken by a later save of this note: its words are in a file.
+          if (answer.message && !answer.taken && !(answer.overtaken && !note.dirty)) toast(answer.message, "error");
           return null;
         }
         return { ...answer, format: chosen, agreed: !!writer };

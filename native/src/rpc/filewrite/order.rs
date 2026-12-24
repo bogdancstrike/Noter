@@ -5,9 +5,12 @@
 //!
 //! Every write has a number from when it was asked for (`asked`, or the
 //! write itself). A file is put in place by one write at a time (`land`),
-//! and only when none asked for later has landed there. What landed is
-//! remembered only while an older write is still under way.
+//! and only when none asked for later has landed there. One that may not
+//! replace anything is never refused for its age: the disk says whether the
+//! name is free, and a name that is taken is a question to the person. What
+//! landed is remembered only while an older write is still under way.
 
+use super::Written;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::io;
@@ -39,6 +42,7 @@ struct Writes {
     landed: Option<HashMap<PathBuf, Arc<Mutex<u64>>>>,
 }
 
+/// Held for a moment only, and never while the disk is asked anything: every write of every file needs it.
 static WRITES: Mutex<Writes> = Mutex::new(Writes { last: 0, under_way: BTreeSet::new(), landed: None });
 
 thread_local! {
@@ -86,7 +90,7 @@ pub(super) fn number() -> Asked {
 impl Asked {
     /// Does `put`, which puts the content in `target`'s place, unless a later write is there.
     pub(super) fn land<T>(&self, target: &Path, put: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        let file = held(&WRITES).landed.get_or_insert_default().entry(one_name(target)).or_default().clone();
+        let file = last_landed(one_name(target));
         let mut last = held(&file);
         if *last > self.number {
             return Err(io::Error::other(Overtaken));
@@ -94,6 +98,17 @@ impl Asked {
         let done = put()?;
         *last = self.number;
         Ok(done)
+    }
+
+    /// The same for a `put` that takes only a free name: the disk decides, and what was written counts.
+    pub(super) fn land_free(&self, target: &Path, put: impl FnOnce() -> io::Result<Written>) -> io::Result<Written> {
+        let file = last_landed(one_name(target));
+        let mut last = held(&file);
+        let written = put()?;
+        if written == Written::Done {
+            *last = self.number.max(*last);
+        }
+        Ok(written)
     }
 }
 
@@ -111,6 +126,11 @@ impl Drop for Asked {
         // One being landed on now is in use (its count is above one), and is looked at when that write ends.
         writes.landed.get_or_insert_default().retain(|_, last| Arc::strong_count(last) > 1 || *held(last) > oldest);
     }
+}
+
+/// The number of the last write to the file with this name (`one_name`).
+fn last_landed(name: PathBuf) -> Arc<Mutex<u64>> {
+    held(&WRITES).landed.get_or_insert_default().entry(name).or_default().clone()
 }
 
 /// The same name for a file however its folder was reached.

@@ -7,7 +7,7 @@
  * listeners. A listener that throws is logged and the others still hear.
  */
 import type { PluginEventName, PluginEvents } from "./plugins/api";
-import { activeNote, onNoteChange, onNoteLeave, onPaint, onVaultChanged, state, tabs, type Session } from "./state";
+import { activeNote, onNoteChange, onNoteLeave, onNoteRead, onPaint, onVaultChanged, state, tabs, type Session } from "./state";
 
 type Listener<K extends PluginEventName> = (event: PluginEvents[K]) => void;
 
@@ -74,6 +74,7 @@ function start(): void {
   page = `${front}/${state.pageId}`;
   onPaint(look);
   onNoteLeave(() => emitAppEvent("note-leave", { noteId: activeNote().id, path: activeNote().path }));
+  onNoteRead(noteRead);
   onVaultChanged(() => emitAppEvent("vault-change", {}));
   onNoteChange((note) => {
     clearTimeout(changeTimers.get(note));

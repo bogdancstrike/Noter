@@ -43,6 +43,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   jest.useRealTimers();
+  clock.__noterTurnLimit = limit;
   setSaveBackConfirm(async () => "save");
   backend.reset();
   for (const note of [...allNotes()]) {
@@ -68,6 +69,10 @@ async function savedAs(name: string, format: SaveFormat): Promise<Session> {
 async function settled(): Promise<void> {
   for (let i = 0; i < 40; i += 1) await readFile(import.meta.path);
 }
+
+/** A turn waits longer than the tests' alarm allows here: behind a disk that hangs. */
+const clock = globalThis as { __noterTurnLimit?: number };
+const limit = clock.__noterTurnLimit;
 
 /** `ms` pass on the pretended clock. */
 async function late(ms: number): Promise<void> {
@@ -193,4 +198,79 @@ test("Replace is about the file it asked about: another one the note moved to me
   expect(asked).toBe(2);
   expect(readFileSync(at("A.noter.html"), "utf8")).toBe("somebody else's");
   expect(readFileSync(at("Other.noter.html"), "utf8")).toBe("another file");
+});
+
+for (const name of ["A", "B"]) {
+  test(`a save that waits while a Save as goes beside it, to ${name === "A" ? "the same file" : "another"}: its words count, and no conflict is asked about`, async () => {
+    const note = await savedAs("A", "noter");
+    write("one");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    backend.on("saveFile", async (params) => {
+      if ((calls += 1) > 1) return backend.real("saveFile", params);
+      await gate;
+      return { cancelled: true, path: null, message: "EIO" };
+    });
+    clock.__noterTurnLimit = 0;
+    // Over its own file it is asked about, and replaced.
+    backend.on("saveFileAs", (params) => backend.real("saveFileAs", { ...params, overwrite: true }));
+    jest.useFakeTimers();
+    const first = file.save(note);
+    await settled();
+    const second = file.save(note);
+    await settled();
+    const beside = file.saveAs(root, name, "noter", note);
+    await late(6000);
+    jest.useRealTimers();
+    expect(await beside).toBe(true);
+    write("two");
+    release();
+    expect([await first, await second]).toEqual([false, true]);
+    expect([note.path, note.dirty]).toEqual([at(`${name}.noter.html`), false]);
+    expect(readFileSync(note.path!, "utf8")).toContain("two");
+    let asked = 0;
+    setConflictDialog(async () => ((asked += 1), "cancel"), async () => {});
+    write("three");
+    expect(await file.save(note)).toBe(true);
+    expect(asked).toBe(0);
+  });
+}
+
+test("a save that began before a Save as and lands after it does not take the note back", async () => {
+  const note = await savedAs("A", "noter");
+  write("one");
+  const held = hold("saveFile");
+  jest.useFakeTimers();
+  const first = file.save(note);
+  await settled();
+  const beside = file.saveAs(root, "B", "noter", note);
+  await late(6000);
+  jest.useRealTimers();
+  expect(await beside).toBe(true);
+  held.release();
+  await first;
+  expect([note.path, note.dirty]).toEqual([at("B.noter.html"), false]);
+});
+
+test("a save overtaken by another write to its file: the note's own is no news, any other is asked about", async () => {
+  for (const own of [true, false]) {
+    const note = await savedAs(own ? "Own" : "Other", "noter");
+    const path = note.path!;
+    write("mine");
+    let asked = 0;
+    setConflictDialog(async () => ((asked += 1), "cancel"), async () => {});
+    let calls = 0;
+    backend.on("saveFile", async (params) => {
+      if ((calls += 1) > 1) return backend.real("saveFile", params);
+      if (!own) writeFileSync(path, readFileSync(path, "utf8").replace("precious", "replaced in the file"));
+      return { cancelled: true, path: null, message: "A newer version was written to this file meanwhile.", overtaken: true };
+    });
+    expect(await file.save(note)).toBe(own);
+    expect(asked).toBe(own ? 0 : 1);
+    expect(note.dirty).toBe(!own);
+    expect(readFileSync(path, "utf8")).toContain(own ? "mine" : "replaced in the file");
+    setConflictDialog(async () => "cancel", async () => {});
+    backend.reset();
+  }
 });

@@ -19,12 +19,12 @@ pub(super) fn put_new(path: &Path, fill: Fill) -> io::Result<Written> {
     let (mut file, mut temporary) = match temporary_beside(path, 0o666) {
         Ok(made) => made,
         Err(e) if no_room(&e) => return Err(e),
-        Err(_) => return asked.land(path, || create_new(path, fill)),
+        Err(_) => return asked.land_free(path, || create_new(path, fill)),
     };
     fill(&mut file)?;
     flushed(&file)?;
     drop(file);
-    asked.land(path, || match move_free(&temporary.path, path)? {
+    asked.land_free(path, || match move_free(&temporary.path, path)? {
         Some(written) => {
             temporary.done = written == Written::Done;
             Ok(written)

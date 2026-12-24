@@ -318,9 +318,22 @@ export function isSaving(note: Session): boolean {
   return saving.has(note);
 }
 
-let saves = 0;
-/** Of the saves that landed, the one asked for last. */
-const landedLast = new WeakMap<Session, number>();
+/** Counts what is asked for and what begins, in one order. */
+let moments = 0;
+
+/** The last save that counted, for each note. */
+const landedLast = new WeakMap<Session, { asked: number; begun: number }>();
+
+/**
+ * Whether a save that landed counts, when another did first (one that
+ * hangs is not waited for by Save as). For the file the note is in, the
+ * one begun last has the newest words; to take the note to another file,
+ * the one asked for last is what the person wants.
+ */
+function counts(note: Session, path: string | null, { asked, begun }: { asked: number; begun: number }): boolean {
+  const last = landedLast.get(note);
+  return !last || (path === note.path ? begun > last.begun : asked > last.asked);
+}
 
 /** Where a save landed, and as what: all of it holds for the note from then on, or none. */
 export interface Landing {
@@ -342,18 +355,18 @@ export interface Landing {
  * a save under a new name waits for one that does not end.
  */
 export async function saveNote<T extends Landing>(note: Session, write: () => Promise<T | null>, patience?: number): Promise<T | null> {
-  const asked = (saves += 1);
+  const asked = (moments += 1);
   saving.set(note, (saving.get(note) ?? 0) + 1);
   try {
     return await inTurn(
       note,
       async () => {
+        const moment = { asked, begun: (moments += 1) };
         const sent = JSON.stringify(note.doc);
         const revision = note.revision;
         const landed = await write();
-        // One asked for later did not wait for this one, and landed first: the note goes by that one.
-        if (!landed || (landedLast.get(note) ?? 0) > asked) return landed;
-        landedLast.set(note, asked);
+        if (!landed || !counts(note, landed.path, moment)) return landed;
+        landedLast.set(note, moment);
         note.path = landed.path;
         note.format = landed.format;
         if (landed.agreed) note.saveBackAgreed = landed.format;

@@ -316,7 +316,26 @@ fn a_save_that_hung_leaves_what_was_saved_over_its_file_since() {
         assert_eq!(newer["path"], json!(path));
         disk.write_all(b"x").unwrap();
         drop(disk);
-        assert_eq!(older.join().unwrap(), json!({ "cancelled": true, "path": null, "message": "" }));
+        assert_eq!(older.join().unwrap(), json!({ "cancelled": true, "path": null, "message": filewrite::OVERTAKEN, "overtaken": true }));
     });
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "NEWER");
+}
+
+#[test]
+fn two_notes_saved_at_once_under_one_name_are_both_answered() {
+    let home = Home::new("two");
+    let (b, _) = home.backend();
+    for (free, round) in [true, false].into_iter().flat_map(|free| (0..200).map(move |round| (free, round))) {
+        let dir = home.path(&format!("{free}{round}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let answers: Vec<Value> = std::thread::scope(|scope| {
+            let save = |n: usize| call(&b, "saveFileAs", json!({ "html": format!("note {n}"), "directory": dir, "filename": "N", "free": free }));
+            let runs: Vec<_> = (0..2).map(|n| scope.spawn(move || save(n))).collect();
+            runs.into_iter().map(|run| run.join().unwrap()).collect()
+        });
+        let written = answers.iter().filter(|answer| answer["cancelled"] == json!(false)).count();
+        let asked = answers.iter().filter(|answer| answer.get("taken").is_some()).count();
+        assert_eq!((written, asked), if free { (2, 0) } else { (1, 1) }, "{answers:?}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), written);
+    }
 }

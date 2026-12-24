@@ -8,8 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, click, settle } from "../../../../test/app";
+import { backend } from "../../../../test/fakes/backend";
+import { hold } from "../../../../test/helpers/hold";
 import { cell, clearToasts, id, lastToast, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
-import { activeNote, canUndo, file, paint, state as app, undo } from "../../../mainview/state";
+import { activeNote, allNotes, askBeforeQuitting, canUndo, file, paint, state as app, tabs, undo } from "../../../mainview/state";
 import { emitAppEvent, noteRead } from "../../../mainview/appevents";
 import { state as ui } from "../bridge";
 import { LAST_DATE } from "../limits";
@@ -343,3 +345,27 @@ describe("a key that lands on the page, with nothing focused", () => {
     expect(box()!.value).toBe("2");
   });
 });
+
+for (const how of ["closing the tab", "quitting"]) {
+  test(`letters typed in a cell while the save of ${how} runs keep the note open`, async () => {
+    const note = activeNote();
+    app.path = join(tmpdir(), `noter-guard-${process.pid}.noter.html`);
+    note.seen = null;
+    for (const other of allNotes()) if (other !== note) other.dirty = false;
+    change((plan) => void (plan.name = "Renamed"));
+    backend.on("confirmDiscard", () => ({ choice: "save" }));
+    const held = hold("saveFile");
+    const task = id("Design");
+    startEdit(task, "name");
+    const going = how === "quitting" ? askBeforeQuitting() : tabs.close(note.id);
+    await settle(5);
+    if (!box()) startEdit(task, "name");
+    await settle(2);
+    box()!.value = "Drawing up the precious plan";
+    held.release();
+    expect(await going).toBe(false);
+    backend.reset();
+    expect([allNotes().includes(note), note.dirty]).toEqual([true, true]);
+    expect(names()).toContain("Drawing up the precious plan");
+  });
+}

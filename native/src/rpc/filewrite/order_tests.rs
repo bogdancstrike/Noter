@@ -1,3 +1,4 @@
+use super::super::fresh::put_new;
 use super::super::{asked, put, save, write, Existing, Written, OVERTAKEN};
 use super::*;
 use std::io::Write as _;
@@ -74,5 +75,34 @@ fn a_write_that_failed_holds_nothing_back() {
         scope.spawn(|| put(Path::new(&path), true, &|_| Err(io::Error::other("no"))).unwrap_err());
     });
     assert_eq!(save(&path, b"older"), Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_later_write_that_found_the_name_taken_holds_nothing_back() {
+    let dir = folder("taken");
+    let path = dir.join("N.md").to_string_lossy().into_owned();
+    let _asked = asked();
+    let later = std::thread::scope(|scope| {
+        let look = || {
+            put_new(Path::new(&path), &|file| {
+                file.write_all(b"later")?;
+                std::fs::write(&path, "another program's")
+            })
+        };
+        scope.spawn(look).join().unwrap()
+    });
+    assert_eq!(later.unwrap(), Written::Taken);
+    assert_eq!(save(&path, b"the person's"), Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_older_write_to_a_free_name_is_told_that_it_is_taken_not_that_it_is_old() {
+    let dir = folder("free");
+    let path = dir.join("N.md").to_string_lossy().into_owned();
+    let _asked = asked();
+    meanwhile(&path, "newer", Existing::Refuse);
+    assert_eq!(write(&path, b"another note", Existing::Refuse), Ok(Written::Taken));
     let _ = std::fs::remove_dir_all(&dir);
 }

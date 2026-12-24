@@ -404,10 +404,11 @@ fn failed(message: &str) -> Value {
 }
 
 /// A save's answer with the stamp of what is in the file now, for the next save's `seen`. One a later
-/// save overtook has nothing to tell a person: the newer text is in the file.
+/// write to the file overtook is `overtaken`: the window knows whether that was the note's own.
 fn stamped(mut answer: Value) -> Value {
     if answer.get("message").and_then(Value::as_str).is_some_and(|message| message.contains(filewrite::OVERTAKEN)) {
-        return failed("");
+        answer["overtaken"] = Value::from(true);
+        return answer;
     }
     if let Some(stamp) = answer.get("path").and_then(Value::as_str).and_then(filewrite::stamp_file) {
         answer["stamp"] = Value::from(stamp);
