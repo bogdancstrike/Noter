@@ -19,9 +19,9 @@ pub fn has_exited(child: &mut Child) -> bool {
     }
 }
 
-/// Sends a signal to the child's group; only with a child not collected yet.
-fn signal(child: &Child, signal: libc::c_int) {
-    let Ok(group) = libc::pid_t::try_from(child.id()) else { return };
+/// Sends a signal to a child's group; only with a child not collected yet.
+fn signal(leader: u32, signal: libc::c_int) {
+    let Ok(group) = libc::pid_t::try_from(leader) else { return };
     // SAFETY: a plain call. 0 and 1 would name the app's own group and every process.
     unsafe {
         if group > 1 && group != libc::getpgrp() {
@@ -31,11 +31,16 @@ fn signal(child: &Child, signal: libc::c_int) {
 }
 
 pub fn ask_to_stop(child: &mut Child) {
-    signal(child, libc::SIGTERM);
+    signal(child.id(), libc::SIGTERM);
 }
 
 pub fn kill(child: &mut Child) {
-    signal(child, libc::SIGKILL);
+    end(child.id());
+}
+
+/// Kills the group a child not collected yet leads.
+pub fn end(leader: u32) {
+    signal(leader, libc::SIGKILL);
 }
 
 pub fn exit_code(status: ExitStatus) -> i32 {

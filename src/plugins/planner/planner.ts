@@ -153,7 +153,7 @@ export function setPlanPictureExport(handler: (blockId: string, view?: PlanView,
 
 /** A picture of a plan: straight to the view and format given, or a dialog to choose them. */
 export function exportPlanPicture(blockId: string, view?: PlanView, format?: "png" | "svg"): void {
-  finishTyping();
+  takeTyping();
   pictureHandler(blockId, view, format);
 }
 
@@ -221,6 +221,12 @@ let steady: SteadyPaint | null = null;
 export function finishTyping(): void {
   cellEdit()?.finish?.();
   steady?.take();
+}
+
+/** The same with the cell left open and its caret where it was: the note is about to be read (a save, an export). */
+export function takeTyping(): void {
+  cellEdit()?.take?.();
+  steady?.takeOpen();
 }
 
 /** Draws the planner again: once the pointer is up, unless `now` (steadypaint.ts). */

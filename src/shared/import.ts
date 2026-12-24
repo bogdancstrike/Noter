@@ -31,6 +31,7 @@ import {
   type TableBlock,
   type TableStyle,
 } from "./types";
+import { lookup } from "./lookup";
 
 /**
  * Reading a document in from ordinary HTML.
@@ -104,7 +105,7 @@ const BLOCK_OPENERS = [
   "nav",
 ];
 
-const CLOSES: Record<string, Set<string>> = {
+const CLOSES: Record<string, Set<string>> = lookup({
   li: new Set(["li"]),
   td: new Set(["td", "th", "tr"]),
   th: new Set(["td", "th", "tr"]),
@@ -116,7 +117,7 @@ const CLOSES: Record<string, Set<string>> = {
   h4: new Set(BLOCK_OPENERS),
   h5: new Set(BLOCK_OPENERS),
   h6: new Set(BLOCK_OPENERS),
-};
+});
 
 function parseAttrs(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
@@ -452,7 +453,7 @@ interface Sink {
   titleFromHeading: boolean;
 }
 
-const HEADINGS: Record<string, 1 | 2 | 3> = { h3: 1, h4: 2, h5: 3, h6: 3 };
+const HEADINGS: Record<string, 1 | 2 | 3> = lookup({ h3: 1, h4: 2, h5: 3, h6: 3 });
 
 /**
  * The blocks that are recognised by what they are called rather than by

@@ -25,6 +25,7 @@ import type {
   TimelineBlock,
 } from "./types";
 import { fromBase64 } from "./recolour";
+import { lookup } from "./lookup";
 
 /** One part of a zip (an Office file): native/src/zip.rs packs them. */
 export interface ZipEntry {
@@ -74,12 +75,12 @@ export interface DocxStyle {
 }
 
 /** The Callout plugin's kinds (src/plugins/callout): the bar's colour, the wash behind, the default title. */
-const CALLOUT_TONES: Record<string, { bar: string; wash: string; label: string }> = {
+const CALLOUT_TONES: Record<string, { bar: string; wash: string; label: string }> = lookup({
   note: { bar: "2563EB", wash: "EFF6FF", label: "Note" },
   tip: { bar: "16A34A", wash: "F0FDF4", label: "Tip" },
   warning: { bar: "D97706", wash: "FFFBEB", label: "Warning" },
   danger: { bar: "DC2626", wash: "FEF2F2", label: "Danger" },
-};
+});
 
 /* ------------------------------------------------------------------ *
  * Units and small helpers
@@ -231,13 +232,13 @@ interface Segment {
 
 const COLOURS = new Map(TEXT_COLOURS.map((colour) => [colour.id, colour]));
 
-const BADGE_INK: Record<string, string> = {
+const BADGE_INK: Record<string, string> = lookup({
   "badge-blue": "1E40AF",
   "badge-green": "065F46",
   "badge-amber": "92400E",
   "badge-red": "991B1B",
   "badge-grey": "374151",
-};
+});
 
 function runProps(style: RunStyle): string {
   const out: string[] = [];

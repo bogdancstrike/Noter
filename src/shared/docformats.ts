@@ -11,6 +11,7 @@
  */
 import type { ZipEntry } from "./docx";
 import type { NoterDoc } from "./types";
+import { lookup } from "./lookup";
 
 /** What a side export writes: text, a zip of entries, or MS Project XML (its name put in by the back end). */
 export type ExportOutput = { text: string } | { entries: ZipEntry[] } | { mspdi: string };
@@ -114,7 +115,7 @@ export function recipeBuilder(kind: string): RecipeBuilder | undefined {
 }
 
 /** The plugin that reads each recipe kind the back end sends for project files, for the message when it is off. */
-const KNOWN_OWNERS: Record<string, string> = { rows: "Project planner", csvPlan: "Project planner", mspdi: "Project planner" };
+const KNOWN_OWNERS: Record<string, string> = lookup({ rows: "Project planner", csvPlan: "Project planner", mspdi: "Project planner" });
 
 /** Why a recipe could not be made into a note. */
 export function missingReader(kind: string): string {

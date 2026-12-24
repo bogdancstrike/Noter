@@ -21,6 +21,7 @@
 
 pub mod appearance;
 mod child;
+pub use child::end_all as end_programs;
 pub mod collate;
 pub mod files;
 pub mod filewrite;

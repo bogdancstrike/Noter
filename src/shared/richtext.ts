@@ -11,6 +11,7 @@
 import { decodeEntities, escapeHtml } from "./encode";
 import { attribute, TagScanner } from "./htmltags";
 import { ensureContrast } from "./personalize";
+import { lookup } from "./lookup";
 
 export { escapeHtml };
 
@@ -147,7 +148,7 @@ const CLASSES: Record<string, Set<string>> = {
 };
 
 /** Tags renamed to their plain equivalent. */
-const RENAME: Record<string, string> = {
+const RENAME: Record<string, string> = lookup({
   strong: "b",
   em: "i",
   strike: "s",
@@ -156,7 +157,7 @@ const RENAME: Record<string, string> = {
   var: "i",
   samp: "code",
   kbd: "code",
-};
+});
 
 /** Tags whose content is dropped along with the tag. */
 const DROP_CONTENT = new Set(["script", "style", "head", "title", "svg", "iframe", "object"]);

@@ -403,8 +403,13 @@ fn failed(message: &str) -> Value {
     json!({ "cancelled": true, "path": null, "message": message })
 }
 
-/// A save's answer with the stamp of what is in the file now, for the next save's `seen`.
+/// A save's answer with the stamp of what is in the file now, for the next save's `seen`. One a later
+/// write to the file overtook is `overtaken`: the window knows whether that was the note's own.
 fn stamped(mut answer: Value) -> Value {
+    if answer.get("message").and_then(Value::as_str).is_some_and(|message| message.contains(filewrite::OVERTAKEN)) {
+        answer["overtaken"] = Value::from(true);
+        return answer;
+    }
     if let Some(stamp) = answer.get("path").and_then(Value::as_str).and_then(filewrite::stamp_file) {
         answer["stamp"] = Value::from(stamp);
     }
@@ -415,6 +420,7 @@ fn stamped(mut answer: Value) -> Value {
 /// that holds something else by now is left as it is, and `changed` is its stamp. One that is gone
 /// is written again: there is nothing to lose.
 pub fn save_file(b: &Backend, params: &Value) -> RpcResult {
+    let _asked = filewrite::asked();
     let Some(path) = opt_str(params, "path") else {
         return Ok(json!({ "cancelled": true, "path": null, "message": "", "needsSaveAs": true }));
     };
@@ -494,6 +500,7 @@ pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
         Some(dir) => Some(dir.to_string()),
         None => pick_folder_path(b),
     };
+    let _asked = filewrite::asked();
     let Some(folder) = folder else { return Ok(json!({ "cancelled": true, "path": null, "message": "" })) };
     let title = params.get("doc").and_then(|d| d.get("title")).and_then(Value::as_str).unwrap_or("");
     let given = crate::js::trim(opt_str(params, "filename").unwrap_or(""));
@@ -529,7 +536,7 @@ pub fn save_file_as(b: &Backend, params: &Value) -> RpcResult {
     Ok(match written {
         Ok(Some(path)) => stamped(saved(b, &path)),
         Ok(None) => taken::answer(&full, &ending),
-        Err(message) => failed(&message),
+        Err(message) => stamped(failed(&message)),
     })
 }
 

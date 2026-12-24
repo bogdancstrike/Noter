@@ -83,6 +83,7 @@ Each file opens with a comment saying what it is for; this is the index.
 | `host.rs` | `Host`: what the OS does for the handlers (panels, window, desktop); the Tauri app implements it in `desktop/src/host.rs`, the tests record it. |
 | `files.rs` | Notes on disk (open, save, the file dialogs, the window title), the recent list, `takeOpenRequests` (files handed over by the desktop, `~/Noter/open.queue`). |
 | `filewrite.rs` | Every write of a person's file or Noter's own state (`save`, `write`, `save_cache`): into a temporary file beside it that then takes its place, so a failed write leaves the old content; permissions, owner, attributes and symbolic links kept; in place where a folder cannot take the temporary file. Also the free name for a new file (`free_path`) and `make_folder`. Nothing else in the back end calls `std::fs::write` on a file that is kept. |
+| `filewrite/order.rs` | Of two writes to one file, the one asked for last stays, however long the older one hung. |
 | `taken.rs` | The answer when a name is taken: nothing is written, the window asks (docs/adr/0003-writing-files.md). |
 | `child.rs`, `child/` | Every helper program (WeasyPrint, MPXJ, PlantUML, `pdftotext`): a time limit, bounded output, ended with whatever it started. |
 | `jsfs.rs` | Paths as Node's `path` makes them, reading, and errors worded for the window (`ENOENT: …, open '…'`). |
@@ -181,6 +182,7 @@ block editors are described in their sections below.
 | --- | --- |
 | `types.ts` | The whole model and the `AppRPC` contract. |
 | `encode.ts`, `limits.ts` | The one place text is put into HTML, XML, CSS, a pattern or an id, and read back; the window's limits on work whose size it does not choose. |
+| `lookup.ts` | Tables looked up by a file's or a person's text: only their own entries, so a kind called `constructor` is a word like any other. |
 | `document.ts`, `serialize.ts`, `blocks.ts`, `richtext.ts`, `import.ts` | Factories, the file format and its normalisers, printed markup, the sanitizer, HTML import (sections below). |
 | `exportpresets.ts`, `exportthemes.ts` | Export presets (`AppSettings.exportPresets`): the model, normalising, header/footer tokens, `applyPreset` (print setup, cover and contents pages); the five themes as CSS for paged media (`@page` margin boxes, cover page), `presetHtml` for the PDF and `previewHtml` for Settings. |
 | `personalize.ts`, `themecontrast.ts` | The look (accent, scheme, fonts, the page's colour on screen) as CSS variables, with the WCAG arithmetic (`contrast`, `ensureContrast`, `readableAccent`, `darkPageVars`); `themecontrast.ts` reads the stylesheets' tokens (`cssVars`, `resolveColour`) so `themecontrast.test.ts` holds both themes, both pages, every accent and scheme to AA. |

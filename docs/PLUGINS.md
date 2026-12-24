@@ -487,7 +487,7 @@ Bookmarks shows once there is a bookmark).
 
 ```js
 api.events.on("page-change", ({ noteId, pageId }) => {});
-// "note-open", "note-close", "note-leave" (still in front: keep what is half typed), "note-read" (about to be saved or exported, or Noter closed: the same), "note-switch", "page-change", "change", "save", "vault-change", "selection-change"
+// "note-open", "note-close", "note-leave" (still in front: keep what is half typed), "note-read" (about to be saved or exported, or Noter closed: take what is half typed and leave it open, the person may go on typing), "note-switch", "page-change", "change", "save", "vault-change", "selection-change"
 
 api.registerTransform("before-save", (doc, { path, format }) => {
   doc.title = doc.title.trim(); // one undo step; what is saved

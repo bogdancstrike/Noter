@@ -203,7 +203,7 @@ test("a note whose file went is unsaved until it is saved, whatever is undone or
   redoNote(note);
   undoNote(note);
   expect(note.dirty).toBe(true);
-  await saveNote(note, async () => ({ path: "/v" }));
+  await saveNote(note, async () => ({ path: "/v", format: "noter" }));
   expect(note.dirty).toBe(false);
   stop();
 });

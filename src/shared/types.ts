@@ -1808,6 +1808,8 @@ export interface SaveResult {
   needsSaveAs?: boolean;
   /** The file holds something else than `seen`: nothing was written, and this is what it holds now (a stamp). */
   changed?: string;
+  /** Something asked for later wrote the file first (native/src/rpc/filewrite/order.rs): nothing was written. */
+  overtaken?: boolean;
   /** The name is taken and `overwrite` was not asked for: `message` says so. */
   taken?: Taken;
   /** Names what the file holds after the save: the next one's `seen`. */

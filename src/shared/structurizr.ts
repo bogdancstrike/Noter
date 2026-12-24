@@ -38,6 +38,7 @@
  * Tags pick the shape: "Database" draws a cylinder (`…Db`), "Queue" a
  * queue, and "External" or "Existing System" the grey `…_Ext` style.
  */
+import { lookup } from "./lookup";
 
 export type C4Kind = "person" | "softwareSystem" | "container" | "component";
 export type C4ViewType = "systemLandscape" | "systemContext" | "container" | "component";
@@ -193,12 +194,12 @@ interface Statement {
   line: number;
 }
 
-const ELEMENT_KINDS: Record<string, C4Kind> = {
+const ELEMENT_KINDS: Record<string, C4Kind> = lookup({
   person: "person",
   softwaresystem: "softwareSystem",
   container: "container",
   component: "component",
-};
+});
 
 /** Which kind may be declared inside which. */
 const CHILD_KIND: Partial<Record<C4Kind | "model", C4Kind[]>> = {
@@ -207,12 +208,12 @@ const CHILD_KIND: Partial<Record<C4Kind | "model", C4Kind[]>> = {
   container: ["component"],
 };
 
-const VIEW_TYPES: Record<string, C4ViewType> = {
+const VIEW_TYPES: Record<string, C4ViewType> = lookup({
   systemlandscape: "systemLandscape",
   systemcontext: "systemContext",
   container: "container",
   component: "component",
-};
+});
 
 const KIND_LABEL: Record<C4Kind, string> = {
   person: "person",

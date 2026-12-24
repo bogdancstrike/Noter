@@ -201,7 +201,13 @@ export async function applyEdits(edits: readonly NoteEdit[], label: string, verb
   const open: OpenApplied[] = [];
   const files: NoteEdit[] = [];
   for (const item of edits) {
-    const session = item.note.noteId ? allNotes().find((note) => note.id === item.note.noteId) : undefined;
+    const planned = item.note.noteId ? allNotes().find((note) => note.id === item.note.noteId) : undefined;
+    // Planned in its file, and opened since: changed in its tab, or the two would part ways.
+    const session = planned ?? (item.path ? allNotes().find((note) => note.path === item.path) : undefined);
+    if (session && item.format === "md" && !planned) {
+      report.refused.push({ title: item.title, reason: "It was opened since." });
+      continue;
+    }
     if (!session) {
       if (item.path) files.push(item);
       else report.refused.push({ title: item.title, reason: "It is no longer open." });

@@ -45,6 +45,7 @@ import type { DocPage } from "../shared/types";
 import { exportDocDialog } from "./vaultops";
 import { exportItemsPicture, pictureSite } from "./pictureexport";
 import { workspacePages } from "./workspace";
+import { lookup } from "../shared/lookup";
 
 /** The ref of a card or task of a block in the note in front (null when the block is gone). */
 export function itemRefOf(blockId: string, item: string, note: NoteKey = activeNoteKey()): ItemRef | null {
@@ -375,14 +376,14 @@ async function goToItem(): Promise<void> {
 }
 
 /** The feature blocks a person goes to by name: what "Go to a board, plan or drawing…" lists. */
-const FEATURE_BLOCKS: Record<string, { noun: string; icon: string }> = {
+const FEATURE_BLOCKS: Record<string, { noun: string; icon: string }> = lookup({
   board: { noun: "Board", icon: "lucide:columns-3" },
   project: { noun: "Plan", icon: "lucide:calendar-clock" },
   diagram: { noun: "Diagram", icon: "lucide:workflow" },
   canvas: { noun: "Drawing", icon: "lucide:pen-line" },
   base: { noun: "Base", icon: "lucide:table-properties" },
   graph: { noun: "Graph", icon: "lucide:share-2" },
-};
+});
 
 function featureBlockName(block: { kind: string } & Record<string, unknown>): string {
   const project = block.project as { name?: string } | undefined;

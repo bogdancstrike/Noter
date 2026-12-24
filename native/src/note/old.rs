@@ -4,7 +4,7 @@
 use super::js::{field, list, num};
 use super::json::J;
 use crate::encode::{decode_entities, escape_html, safe_id};
-use crate::markdown::js::js_re;
+use crate::markdown::js::{decode_component, js_re};
 use rustc_hash::FxHashSet as HashSet;
 use std::borrow::Cow;
 
@@ -32,8 +32,13 @@ impl Fix<'_> {
     fn href(&self, stored: &str) -> String {
         let href = if self.old { escaped_once(stored) } else { Cow::Borrowed(stored) };
         if let Some(id) = href.strip_prefix('#').filter(|_| !self.changed.is_empty()).map(decode_entities) {
+            // As it stands, or as an address writes it (`#page%20one`).
             if self.changed.contains(&*id) {
                 return format!("#{}", escape_html(&safe_id(id)));
+            }
+            let read = decode_component(&id);
+            if self.changed.contains(read.as_str()) {
+                return format!("#{}", escape_html(&safe_id(Cow::Owned(read))));
             }
         }
         href.into_owned()

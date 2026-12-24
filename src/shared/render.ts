@@ -44,6 +44,7 @@ import { DEVICE_STATUS_COLOR } from "./types";
 import { recolouredBody } from "./recolour";
 import { shortPort } from "./network";
 import { renderRackBody } from "./rack";
+import { lookup } from "./lookup";
 
 /**
  * Turns a diagram into SVG.
@@ -863,7 +864,7 @@ function crowsFoot(
  * Symbols a marker can carry, drawn on a 16 × 16 grid; `C` is replaced
  * by the marker's colour. Topology Bench's set.
  */
-export const LINK_GLYPHS: Record<string, [string, string]> = {
+export const LINK_GLYPHS: Record<string, [string, string]> = lookup({
   lock: ["Lock", '<rect x="3.5" y="7" width="9" height="6.8" rx="1.3" fill="C"/><path d="M5.4 7V5.1a2.6 2.6 0 0 1 5.2 0V7" fill="none" stroke="C" stroke-width="1.7"/>'],
   shield: ["Shield", '<path d="M8 1.6 13.3 3.5v4.1c0 3.3-2.3 5.6-5.3 6.8-3-1.2-5.3-3.5-5.3-6.8V3.5z" fill="C"/>'],
   vpn: ["VPN tunnel", '<path d="M1.8 12.5V8a6.2 6.2 0 0 1 12.4 0v4.5M4.9 12.5V8.3a3.1 3.1 0 0 1 6.2 0v4.2" fill="none" stroke="C" stroke-width="1.7" stroke-linecap="round"/>'],
@@ -879,7 +880,7 @@ export const LINK_GLYPHS: Record<string, [string, string]> = {
   chain: ["Bundle / LACP", '<rect x="1.3" y="5.3" width="7.6" height="5.4" rx="2.7" fill="none" stroke="C" stroke-width="1.6"/><rect x="7.1" y="5.3" width="7.6" height="5.4" rx="2.7" fill="none" stroke="C" stroke-width="1.6"/>'],
   star: ["Star", '<path d="m8 1.5 1.9 4.2 4.6.5-3.4 3.1 1 4.5L8 11.5l-4.1 2.3 1-4.5L1.5 6.2l4.6-.5z" fill="C"/>'],
   flag: ["Flag", '<path d="M3.5 14.5V2" stroke="C" stroke-width="1.7" stroke-linecap="round"/><path d="M3.5 2.4h9l-2 3.1 2 3.1h-9z" fill="C"/>'],
-};
+});
 
 /** Tags a marker is most often given, offered as one-click chips. */
 export const QUICK_TAGS = ["MM", "SM", "10G", "40G", "1G", "LACP", "PoE", "Trunk", "VPN", "HSRP"];

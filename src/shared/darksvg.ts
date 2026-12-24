@@ -11,13 +11,14 @@
  */
 
 import { contrast } from "./personalize";
+import { lookup } from "./lookup";
 
 /** WCAG AA for text. */
 const AA_TEXT = 4.5;
 
 type Rgba = { r: number; g: number; b: number; a: number };
 
-const NAMED: Record<string, string> = { white: "#ffffff", black: "#000000" };
+const NAMED: Record<string, string> = lookup({ white: "#ffffff", black: "#000000" });
 
 function parse(value: string): Rgba | null {
   const text = (NAMED[value.trim().toLowerCase()] ?? value).trim();

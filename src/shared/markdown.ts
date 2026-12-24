@@ -45,6 +45,7 @@ import { baseMarkdown, embedMarkdown, type PageMarkdown } from "./mdpages";
 import { isTableRule, splitRow } from "./mdtable";
 import { DOC_VERSION, type Block, type DocPage, type ListBlock, type ListStyle, type NoterDoc, type PageProperty, type TableBlock } from "./types";
 import { defaultPrint } from "./document";
+import { lookup } from "./lookup";
 
 export { parseInline };
 
@@ -183,7 +184,11 @@ export function frontMatter(properties: PageProperty[], extra: Record<string, st
       else lines.push(`${key}:`, ...items.map((item) => `  - ${yamlString(item)}`));
     } else if (type === "checkbox") lines.push(`${key}: ${value ? "true" : "false"}`);
     else if (type === "number") lines.push(`${key}:${value === null || value === undefined ? "" : ` ${value}`}`);
-    else if (type === "date") lines.push(`${key}:${value ? ` ${value}` : ""}`);
+    else if (type === "date") {
+      // A day stands bare, which is what makes it a date; other words are text, quoted where they must be.
+      const text = String(value ?? "");
+      lines.push(`${key}:${!text ? "" : /^\d{4}-\d{2}-\d{2}$/.test(text) ? ` ${text}` : ` ${yamlString(text)}`}`);
+    }
     else lines.push(`${key}: ${yamlString(String(value ?? ""))}`);
   }
   return lines.length ? `---\n${lines.join("\n")}\n---\n` : "";
@@ -416,7 +421,7 @@ function fenced(text: string, language: string): string {
 
 /* ------------------------------- attachments ------------------------------ */
 
-const EXTENSION: Record<string, string> = {
+const EXTENSION: Record<string, string> = lookup({
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/gif": "gif",
@@ -424,7 +429,7 @@ const EXTENSION: Record<string, string> = {
   "image/avif": "avif",
   "image/bmp": "bmp",
   "image/svg+xml": "svg",
-};
+});
 
 /** A safe, unique attachment name for a stem and an extension. */
 function claimName(stem: string, extension: string, ctx: WriteContext): string {
@@ -735,8 +740,10 @@ function keyAndValue(line: string): { key: string; value: string } | null {
   return { key: line.slice(0, colon), value };
 }
 
-/** A value without the `# comment` after it. */
+/** A value without the `# comment` after it; a `#` between quotes is part of the value. */
 function withoutComment(raw: string): string {
+  const quoted = /^(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^']|'')*')(?=\s+#|$)/.exec(raw);
+  if (quoted) return quoted[0];
   const at = raw.search(/(?<=\s)#/);
   return at === -1 ? raw : raw.slice(0, at).trimEnd();
 }

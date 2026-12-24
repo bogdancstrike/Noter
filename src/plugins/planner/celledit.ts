@@ -21,6 +21,10 @@ export interface CellEdit {
   on: string;
   /** Takes the text, as leaving the cell does. */
   finish?: () => void;
+  /** Takes the text and leaves the cell open, for a save: what is typed goes on where it was. */
+  take?: () => void;
+  /** The text last taken that way. */
+  taken?: string;
 }
 
 let editing: CellEdit | null = null;
@@ -60,6 +64,8 @@ export function editBox(project: Project, task: ProjectTask, field: TaskField): 
     placeholder: field === "start" || field === "finish" ? "2026-10-19" : field === "predecessors" ? "3, 5SS+2d" : "",
   }) as HTMLInputElement;
   let settled = false;
+  const edit = editing;
+  const isNew = (value: string) => value !== edit?.taken && value !== editValue(project, task, field);
   const isDate = field === "start" || field === "finish";
   const finish = (save: boolean, next?: TaskField | "down" | "up") => {
     if (settled) return;
@@ -74,7 +80,7 @@ export function editBox(project: Project, task: ProjectTask, field: TaskField): 
     }
     editing = null;
     closeDatePicker();
-    if (save && value !== editValue(project, task, field)) setField(task.id, field, value);
+    if (save && isNew(value)) setField(task.id, field, value);
     else paint("planner");
     if (!next) return;
     if (next === "down" || next === "up") {
@@ -83,7 +89,17 @@ export function editBox(project: Project, task: ProjectTask, field: TaskField): 
       if (rows[at]) pick(rows[at]!);
     } else startEdit(task.id, next);
   };
-  if (editing) editing.finish = () => finish(true);
+  if (edit) {
+    edit.finish = () => finish(true);
+    edit.take = () => {
+      const { value } = input;
+      if (settled || !isNew(value)) return;
+      const before = { seed: edit.seed, taken: edit.taken };
+      // The cell is drawn again with the text as typed ("Drawing up the "), not as kept.
+      edit.seed = edit.taken = value;
+      if (!setField(task.id, field, value)) Object.assign(edit, before);
+    };
+  }
   input.addEventListener("keydown", (event) => {
     // The app's own keys (Ctrl S, Ctrl Tab to the next note) are not the cell's.
     if ((event.ctrlKey || event.metaKey) && event.key !== "Enter") return;

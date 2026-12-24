@@ -6,9 +6,10 @@
 //! longer than that either: a program left running in the background may hold one open.
 
 use crate::limits::CHILD_GRACE;
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
@@ -69,6 +70,50 @@ impl Reading {
     }
 }
 
+/// The programs under way (their groups), for `end_all`.
+#[derive(Default)]
+struct Running {
+    groups: BTreeSet<u32>,
+    /// The app is quitting: nothing is started any more.
+    over: bool,
+}
+
+static RUNNING: Mutex<Running> = Mutex::new(Running { groups: BTreeSet::new(), over: false });
+
+fn running() -> MutexGuard<'static, Running> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A program on that list, taken off before it is collected: its number may be another's from then on.
+struct Listed(u32);
+
+impl Listed {
+    fn new(child: &Child) -> Option<Listed> {
+        let mut running = running();
+        if running.over {
+            return None;
+        }
+        running.groups.insert(child.id());
+        Some(Listed(child.id()))
+    }
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        running().groups.remove(&self.0);
+    }
+}
+
+/// Ends every program still running, with what it started, and lets none start: the app is quitting,
+/// and a group of its own would outlive it.
+pub fn end_all() {
+    let mut running = running();
+    running.over = true;
+    for group in &running.groups {
+        system::end(*group);
+    }
+}
+
 /// Waits until `done` answers true, or until the deadline; whether it did.
 fn wait_until(deadline: Instant, mut done: impl FnMut() -> bool) -> bool {
     let mut pause = Duration::from_millis(1);
@@ -105,6 +150,11 @@ pub fn run(mut command: Command, stdin: Option<Vec<u8>>, limit: Duration) -> std
     command.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     system::apart(&mut command);
     let mut child = command.spawn()?;
+    let Some(listed) = Listed::new(&child) else {
+        system::kill(&mut child);
+        collect(child);
+        return Err(std::io::Error::other("Noter is quitting"));
+    };
     if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
         std::thread::spawn(move || pipe.write_all(&bytes));
     }
@@ -117,6 +167,7 @@ pub fn run(mut command: Command, stdin: Option<Vec<u8>>, limit: Duration) -> std
         wait_until(Instant::now() + CHILD_GRACE, || over(&mut child));
         system::kill(&mut child);
     }
+    drop(listed);
     let code = collect(child).map_or(-1, system::exit_code);
     Ok(Ended { code, stdout: stdout.taken(), stderr: stderr.taken(), timed_out: !exited })
 }

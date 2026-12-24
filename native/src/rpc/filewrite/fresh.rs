@@ -4,13 +4,14 @@
 //! between is not lost.
 
 use super::super::jsfs::{fs_error, join};
-use super::{flushed, no_room, system, temporary_beside, write, Existing, Fill, Written};
+use super::{flushed, no_room, order, system, temporary_beside, write, Existing, Fill, Written};
 use std::fs::OpenOptions;
 use std::io;
 use std::path::Path;
 
 /// Writes the content to a temporary file and moves that to `path`, if nothing is there.
 pub(super) fn put_new(path: &Path, fill: Fill) -> io::Result<Written> {
+    let asked = order::number();
     // Only spares writing what would be refused at the end.
     if there(path) {
         return Ok(Written::Taken);
@@ -18,18 +19,18 @@ pub(super) fn put_new(path: &Path, fill: Fill) -> io::Result<Written> {
     let (mut file, mut temporary) = match temporary_beside(path, 0o666) {
         Ok(made) => made,
         Err(e) if no_room(&e) => return Err(e),
-        Err(_) => return create_new(path, fill),
+        Err(_) => return asked.land_free(path, || create_new(path, fill)),
     };
     fill(&mut file)?;
     flushed(&file)?;
     drop(file);
-    match move_free(&temporary.path, path)? {
+    asked.land_free(path, || match move_free(&temporary.path, path)? {
         Some(written) => {
             temporary.done = written == Written::Done;
             Ok(written)
         }
         None => create_new(path, fill),
-    }
+    })
 }
 
 /// Moves to a free name; None where this disk has no way to do it in one step.

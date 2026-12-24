@@ -9,6 +9,7 @@ import { doc, page } from "../../test/helpers/state-group";
 import { paragraph } from "../shared/document";
 import type { NoteEdit } from "../shared/replaceplan";
 import { moveWithLinks, renamePageWithLinks } from "./renamelinks";
+import { applyEdits } from "./replaceacross";
 import { activeNote, file, pages, state, tabs } from "./state";
 import { hold } from "../../test/helpers/hold";
 
@@ -272,5 +273,38 @@ test("several items, a failed move, or one that stayed put update nothing", asyn
   await until(dialog, 2000, "the move dialog");
   click(byText("Update links", "button", dialog()!));
   await done;
+  expect(backend.callsTo("replaceInFiles")).toEqual([]);
+});
+
+for (const when of ["the links are looked for", "the question is up"]) {
+  test(`a note opened while ${when} is changed in its tab, and not in its file too`, async () => {
+    const other = doc([page("Other", [paragraph("[[Alpha]]")])], "Other");
+    const at = { pageId: other.pages[0]!.id, blockId: other.pages[0]!.blocks[0]!.id, path: ["html"] };
+    const planned: NoteEdit = { ...diskEdit(), changes: [{ loc: at, before: "[[Alpha]]", after: "[[Omega]]", links: [{ from: "[[Alpha]]", to: "[[Omega]]" }] }] };
+    const held = hold("planRenameInFiles", () => ({ edits: [planned] }));
+    const open = () => {
+      file.openDoc(other, planned.path);
+      return activeNote();
+    };
+    const done = renamePageWithLinks(activeNote(), alphaId, "Omega");
+    await settle();
+    let opened = when === "the question is up" ? null : open();
+    held.release();
+    await until(dialog, 2000, "the rename dialog");
+    expect(dialog()!.textContent).toMatch(/3 links in 2 notes/);
+    opened ??= open();
+    click(byText("Update links", "button", dialog()!));
+    await done;
+    expect(JSON.stringify(opened.doc.pages[0]!.blocks)).toContain("[[Omega]]");
+    expect(opened.past.length).toBe(1);
+    expect(backend.callsTo("replaceInFiles")).toEqual([]);
+  });
+}
+
+test("a Markdown file opened while the question is up is left alone, and the report says so", async () => {
+  const edit = { ...diskEdit(), path: "/vault/n.md", note: { path: "/vault/n.md", noteId: "" }, format: "md" as const };
+  file.openDoc(doc([page("N")], "N"), "/vault/n.md");
+  const report = await applyEdits([edit], "x");
+  expect(report.refused).toEqual([{ title: "Other", reason: "It was opened since." }]);
   expect(backend.callsTo("replaceInFiles")).toEqual([]);
 });

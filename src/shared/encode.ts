@@ -3,8 +3,9 @@
  *
  * The one place these rules live in the window's code; the back end's are in
  * `native/src/encode.rs`. Both run the cases of `test/fixtures/encode-cases.json`.
- * It imports nothing, so everything may import it.
+ * It imports only lookup.ts, so everything may import it.
  */
+import { lookup } from "./lookup";
 
 const HTML_SPECIAL = /[&<>"]/;
 
@@ -20,7 +21,7 @@ export function escapeXml(text: string): string {
   return escapeHtml(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "");
 }
 
-const NAMED: Record<string, string> = {
+const NAMED: Record<string, string> = lookup({
   amp: "&",
   lt: "<",
   gt: ">",
@@ -39,7 +40,7 @@ const NAMED: Record<string, string> = {
   bull: "•",
   rarr: "→",
   larr: "←",
-};
+});
 
 /** The character a numeric entity names, or null when there is none (0, half a surrogate pair, past U+10FFFF). */
 function character(code: number): string | null {

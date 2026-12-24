@@ -91,6 +91,16 @@ scenario("Explorer: a vault of 3,000 files is filtered as one types, keeps the b
   const last = await t.waitFor(() => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="treeitem"]') ?? null, 3000, "the focus on a row");
   const seen = last.getBoundingClientRect();
   t.expect(seen.bottom <= middle.bottom + 1 && seen.top >= middle.top, "End brings the last row in sight");
+
+  // And back up, a row a key: the space drawn above the rows moves below them, the focused row does not.
+  const focused = () => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#sidebar [role="treeitem"]') ?? null;
+  const walked = new Set([focused()!.dataset.key]);
+  for (let i = 0; i < 90; i++) {
+    await t.key("Up");
+    if (!focused()) break;
+    walked.add(focused()!.dataset.key);
+  }
+  t.expect(walked.size > 85, `Up walks row by row and keeps the focus: ${walked.size} rows, then on ${document.activeElement?.tagName}`);
   await t.click(filter());
   await t.key("Escape");
   await t.waitFor(() => !filter().value || null, 2000, "Escape clears the filter");

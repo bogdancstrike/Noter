@@ -33,7 +33,7 @@ import {
   sayDateChanges,
 } from "./glue";
 import { projectBlock } from "./planblock";
-import { finishTyping, mountPlanner, paintPlanner, plannerKey, setPlannerHelp, setPlanPictureExport, setPlannerExport } from "./planner";
+import { finishTyping, takeTyping, mountPlanner, paintPlanner, plannerKey, setPlannerHelp, setPlanPictureExport, setPlannerExport } from "./planner";
 import css from "./planner.css" with { type: "text" };
 import { blankProject, schedule, starterProject } from "./project";
 import { PLANNER_SHORTCUTS } from "./shortcuts";
@@ -95,7 +95,7 @@ function register(api: PluginAPI): void {
     if (plannerShowing()) paintPlanner();
   });
   // What is typed belongs to the note it was typed in, and so does what is under way there.
-  api.events.on("note-read", finishTyping);
+  api.events.on("note-read", takeTyping);
   api.events.on("note-leave", () => {
     finishTyping();
     leaveNote();

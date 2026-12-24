@@ -6,12 +6,13 @@ import { boardBlock, boardSummary, renameBoard } from "./kanban";
 import type { CanvasBlock, CanvasScene } from "./types";
 import { emptySequence, walkSteps } from "./sequence";
 import { DOC_VERSION, type Block, type BaseBlock, type BlockKind, type CodeBlock, type EmbedBlock, type GraphBlock, type GraphMode, type ContentsBlock, type ContentsEntry, type CoverBlock, type CoverField, type Diagram, type DiagramBlock, type DividerBlock, type DocPage, type HeadingBlock, type ImageBlock, type ListBlock, type ListItem, type ListStyle, type NoterDoc, type PageRole, type ParagraphBlock, type PrintSetup, type Project, type ProjectBlock, type QuoteBlock, type SequenceBlock, type SequenceDiagram, type TableBlock, type TableRow, type TableStyle, type TimelineBar, type TimelineBlock, type TimelineRow } from "./types";
+import { lookup } from "./lookup";
 
 /* ------------------------------------------------------------------ *
  * Building documents
  * ------------------------------------------------------------------ */
 
-export const BLOCK_LABEL: Record<BlockKind, string> = {
+export const BLOCK_LABEL: Record<BlockKind, string> = lookup({
   heading: "Heading",
   paragraph: "Text",
   list: "List",
@@ -32,7 +33,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   graph: "Graph",
   board: "Kanban board",
   plugin: "Plugin block",
-};
+});
 
 /** What a block is called: its kind's name, or for a plugin's block the name its plugin gives it. */
 export function blockLabel(block: Block): string {

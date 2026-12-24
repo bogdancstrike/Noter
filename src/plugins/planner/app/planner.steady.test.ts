@@ -8,8 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, click, settle } from "../../../../test/app";
+import { backend } from "../../../../test/fakes/backend";
+import { hold } from "../../../../test/helpers/hold";
 import { cell, clearToasts, id, lastToast, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
-import { activeNote, canUndo, file, paint, state as app, undo } from "../../../mainview/state";
+import { activeNote, allNotes, askBeforeQuitting, canUndo, file, paint, state as app, tabs, undo } from "../../../mainview/state";
 import { emitAppEvent, noteRead } from "../../../mainview/appevents";
 import { state as ui } from "../bridge";
 import { LAST_DATE } from "../limits";
@@ -238,6 +240,85 @@ describe("a field in use when the note is read", () => {
     noteRead();
     expect(task("Review").duration).toBe(9);
   });
+
+  describe("goes on being typed in where it was", () => {
+    const steps = () => activeNote().past.length;
+    /** Typed into the field in use, the caret at the end. */
+    const type = (field: HTMLInputElement, text: string) => {
+      field.value += text;
+      field.setSelectionRange(field.value.length, field.value.length);
+    };
+    const inUse = () => {
+      const field = document.activeElement as HTMLInputElement;
+      return { id: field.id, value: field.value, caret: field.selectionStart };
+    };
+
+    test("a cell: the text is taken once, the space at its end and the caret stay", async () => {
+      const task = id("Design");
+      for (const read of [noteRead, () => file.save(), () => (exportPlanPicture(ui.plan.blockId!), (document.getElementById("modal-root")!.innerHTML = ""))]) {
+        app.path = join(tmpdir(), `noter-cell-${process.pid}.noter.html`);
+        startEdit(task, "name");
+        await settle(2);
+        box()!.value = "";
+        type(box()!, "Drawing up the ");
+        const before = steps();
+        await read();
+        await settle(3);
+        expect(inUse()).toEqual({ id: `pl-edit-${task}-name`, value: "Drawing up the ", caret: 15 });
+        expect(project().tasks.find((entry) => entry.id === task)!.name).toBe("Drawing up the");
+        expect(steps()).toBe(before + 1);
+        await read();
+        expect(steps()).toBe(before + 1);
+        type(box()!, "plan");
+        box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        expect(project().tasks.find((entry) => entry.id === task)!.name).toBe("Drawing up the plan");
+        expect(box() === null).toBe(true);
+      }
+    });
+
+    test("left as it was taken, a cell makes no second step; Escape leaves what was taken", async () => {
+      for (const key of ["Enter", "Escape"]) {
+        startEdit(id("Design"), "duration");
+        await settle(2);
+        box()!.value = key === "Enter" ? "6" : "8";
+        noteRead();
+        const before = steps();
+        box()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        expect(steps()).toBe(before);
+        expect(task("Design").duration).toBe(key === "Enter" ? 6 : 8);
+      }
+    });
+
+    test("what is not a value yet stays in its cell or field, to be finished", async () => {
+      startEdit(id("Design"), "start");
+      await settle(2);
+      const start = task("Design").start;
+      box()!.value = "2030-0";
+      noteRead();
+      await settle(2);
+      expect(inUse()).toMatchObject({ id: `pl-edit-${id("Design")}-start`, value: "2030-0" });
+      expect(task("Design").start).toBe(start);
+      box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+      for (const [field, typed] of [["pl-d-start", "2030-0"], ["pl-d-duration", "x"], ["pl-d-name", "Drawing up the "]] as const) {
+        input(`#${field}`).focus();
+        input(`#${field}`).value = typed;
+        const said = input(`#${field}`);
+        said.setSelectionRange(1, 1);
+        noteRead();
+        await settle(2);
+        expect(inUse()).toEqual({ id: field, value: typed, caret: 1 });
+      }
+      expect(task("Drawing up the").start).toBe(start);
+      input("#pl-d-start").focus();
+      input("#pl-d-start").value = "2030-0";
+      noteRead();
+      input("#pl-d-start").value = "2030-03-04";
+      input("#pl-d-start").blur();
+      await settle(2);
+      expect(task("Drawing up the").start).toContain("2030-03-04");
+    });
+  });
 });
 
 test("Ctrl S in a cell reaches the app, the cell's own keys do not", () => {
@@ -264,3 +345,27 @@ describe("a key that lands on the page, with nothing focused", () => {
     expect(box()!.value).toBe("2");
   });
 });
+
+for (const how of ["closing the tab", "quitting"]) {
+  test(`letters typed in a cell while the save of ${how} runs keep the note open`, async () => {
+    const note = activeNote();
+    app.path = join(tmpdir(), `noter-guard-${process.pid}.noter.html`);
+    note.seen = null;
+    for (const other of allNotes()) if (other !== note) other.dirty = false;
+    change((plan) => void (plan.name = "Renamed"));
+    backend.on("confirmDiscard", () => ({ choice: "save" }));
+    const held = hold("saveFile");
+    const task = id("Design");
+    startEdit(task, "name");
+    const going = how === "quitting" ? askBeforeQuitting() : tabs.close(note.id);
+    await settle(5);
+    if (!box()) startEdit(task, "name");
+    await settle(2);
+    box()!.value = "Drawing up the precious plan";
+    held.release();
+    expect(await going).toBe(false);
+    backend.reset();
+    expect([allNotes().includes(note), note.dirty]).toEqual([true, true]);
+    expect(names()).toContain("Drawing up the precious plan");
+  });
+}

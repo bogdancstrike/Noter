@@ -23,6 +23,7 @@
 import type { ExportPreset } from "../shared/exportpresets";
 import { registerFileReader, type FileInput } from "../shared/filereaders";
 import type { DocPage, JsonValue, NoterDoc, RenderedFile } from "../shared/types";
+import { lookup } from "../shared/lookup";
 
 /** What a type's `write` gives back: the back end writes it as it is. */
 export type FileOutput =
@@ -104,7 +105,7 @@ const listeners = new Set<() => void>();
  * Noter's own readers' extensions and the built-in plugin that opens each:
  * with that plugin off, such a file is refused and the message names it.
  */
-export const BUILTIN_OWNERS: Record<string, { plugin: string; name: string; what: string }> = {
+export const BUILTIN_OWNERS: Record<string, { plugin: string; name: string; what: string }> = lookup({
   ".docx": { plugin: "word", name: "Word", what: "a Word document" },
   ".doc": { plugin: "word", name: "Word", what: "a Word document" },
   ".rtf": { plugin: "word", name: "Word", what: "a Rich Text document" },
@@ -119,7 +120,7 @@ export const BUILTIN_OWNERS: Record<string, { plugin: string; name: string; what
       { plugin: "planner", name: "Project planner", what: "a project file" },
     ]),
   ),
-};
+});
 
 function lowerExt(extension: string): string {
   const trimmed = extension.trim().toLowerCase();

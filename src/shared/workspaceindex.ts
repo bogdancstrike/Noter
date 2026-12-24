@@ -71,6 +71,7 @@
  * DOM-free and pure: imported by the view, its shims and the tests.
  */
 import { decodeEntities, escapeRegex } from "./encode";
+import { lookup } from "./lookup";
 import type { GroupSubject } from "./graphgroups";
 import { tagNodeId } from "./graphmodel";
 import { refKey, sameNote, type ItemRef, type NoteKey } from "./itemref";
@@ -382,7 +383,7 @@ export function indexNote(doc: NoterDoc, note: NoteKey, file?: FileFacts, units?
     const level = levelOf(page);
     trail.length = Math.min(trail.length, level);
     const above = trail.slice(0, level);
-    const properties: Record<string, PropertyValue> = {};
+    const properties: Record<string, PropertyValue> = lookup({});
     for (const property of page.properties ?? []) properties[property.key.toLowerCase()] = property.value;
 
     const entry: PageEntry = {
