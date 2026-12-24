@@ -7,7 +7,7 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { boot, key, settle } from "../../test/app";
 import { clearToasts, hoverScene, live, openDiagram, toasts } from "../../test/helpers/studio";
-import { endpointOn, freeEndpoint, makeEntity, makeField, makeLink, makeNode, makeZone } from "../shared/diagram";
+import { endpointOn, freeEndpoint, makeEntity, makeField, makeLink, makeLinkMark, makeNode, makeZone } from "../shared/diagram";
 import { makeRack, makeRackItem } from "../shared/rack";
 import type { DiagramElement, EntityElement, LinkElement, NodeElement, RackElement } from "../shared/types";
 import {
@@ -46,7 +46,7 @@ import {
   toggleSelected,
   ungroupSelected,
 } from "./diagramops";
-import { state, studio, undo } from "./state";
+import { activeNote, state, studio, undo } from "./state";
 
 beforeAll(boot);
 beforeEach(() => {
@@ -463,6 +463,7 @@ test("shape, colour and link styles apply to what is picked", async () => {
   link.fromPort = "a";
   link.toPort = "b";
   link.dce = "from";
+  link.marks.push(makeLinkMark({ t: 0.2, side: 1 }));
   const entity = makeEntity({ x: 600, y: 100 });
   await openDiagram(node, zone, caption, link, entity);
 
@@ -488,6 +489,7 @@ test("shape, colour and link styles apply to what is picked", async () => {
   reverseLinks();
   expect(byId<LinkElement>(link.id)).toMatchObject({ fromPort: "b", toPort: "a", dce: "to" });
   expect(byId<LinkElement>(link.id).points[0]).toEqual({ x: 20, y: 20 });
+  expect(byId<LinkElement>(link.id).marks[0]).toMatchObject({ t: 0.8, side: -1 });
   reverseLinks();
   expect(byId<LinkElement>(link.id).dce).toBe("from");
 
@@ -530,4 +532,16 @@ test("tool keys arm the tools; G toggles the grid; Enter and F2 edit the first p
   key("Escape", {}, document.activeElement!);
   (document.activeElement as HTMLElement).blur();
   await settle(1);
+});
+
+test("arranging fewer than two shapes changes nothing: no undo step, and what was undone can still be redone", async () => {
+  const only = makeNode({ x: 600, y: 300 });
+  await openDiagram(only);
+  selectOnly(only.id);
+  nudge(10, 0);
+  undo();
+  expect(activeNote().future).toHaveLength(1);
+  layout("grid");
+  expect(activeNote().past).toHaveLength(0);
+  expect(activeNote().future).toHaveLength(1);
 });

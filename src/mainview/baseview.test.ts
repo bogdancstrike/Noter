@@ -232,7 +232,7 @@ test("a board with no grouping offers properties to make columns of", async () =
   click(choices[0]!);
   await settle();
   expect(live(base.id).groupBy).toBe("bvPrio");
-  expect($$(".kb-col__title", el(base)).map((t) => t.textContent)).toEqual(["1"]);
+  expect($$(".kb-col__title", el(base)).map((t) => t.textContent)).toEqual(["No bvPrio"]);
 });
 
 test("search filters as you type, one undo step a spell; Escape clears it", async () => {

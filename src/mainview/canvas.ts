@@ -86,13 +86,13 @@ type Drag =
       /** Set once anything has actually moved; a plain click moves nothing. */
       moved: boolean;
     }
-  | { kind: "resize"; id: string; handle: Handle; start: Point; box: Rect }
+  | { kind: "resize"; id: string; handle: Handle; start: Point; box: Rect; moved: boolean }
   | { kind: "marquee"; start: Point; now: Point }
   | { kind: "pan"; startX: number; startY: number; left: number; top: number }
   | { kind: "link"; from: Endpoint; anchor: Point; now: Point; over: string | null }
-  | { kind: "endpoint"; linkId: string; end: "from" | "to"; now: Point; over: string | null }
+  | { kind: "endpoint"; linkId: string; end: "from" | "to"; start: Point; now: Point; over: string | null; moved: boolean }
   /** Dragging one of a link's midpoints, or a fresh one off a segment. */
-  | { kind: "waypoint"; linkId: string; index: number; now: Point }
+  | { kind: "waypoint"; linkId: string; index: number; start: Point; now: Point; moved: boolean }
   /**
    * A device being slid to another slot of its rack, or into another
    * rack. `grab` is how many units below the device's top the pointer
@@ -737,26 +737,27 @@ function onMouseDown(event: MouseEvent): void {
   if (target.dataset?.handle) {
     const element = d.elements.find((item) => item.id === target.dataset.for);
     if (element && isBox(element) && !isLocked(element)) {
-      begin();
       drag = {
         kind: "resize",
         id: element.id,
         handle: target.dataset.handle as Handle,
         start: point,
         box: { x: element.x, y: element.y, w: element.w, h: element.h },
+        moved: false,
       };
     }
     return;
   }
 
   if (target.dataset?.endpoint) {
-    begin();
     drag = {
       kind: "endpoint",
       linkId: target.dataset.for!,
       end: target.dataset.endpoint as "from" | "to",
+      start: point,
       now: point,
       over: null,
+      moved: false,
     };
     return;
   }
@@ -772,8 +773,7 @@ function onMouseDown(event: MouseEvent): void {
       settle();
       return;
     }
-    begin();
-    drag = { kind: "waypoint", linkId: link.id, index, now: point };
+    drag = { kind: "waypoint", linkId: link.id, index, start: point, now: point, moved: false };
     return;
   }
 
@@ -784,7 +784,7 @@ function onMouseDown(event: MouseEvent): void {
     const index = Number(target.dataset.addpoint);
     begin();
     link.points.splice(index, 0, snapPoint(d, point));
-    drag = { kind: "waypoint", linkId: link.id, index, now: point };
+    drag = { kind: "waypoint", linkId: link.id, index, start: point, now: point, moved: true };
     paint("canvas", "inspector");
     return;
   }
@@ -948,6 +948,20 @@ function guideTargets(d: Diagram, moving: Set<string>): Rect[] {
 }
 
 const SNAP_RANGE = 7;
+/** Screen pixels a press on a handle may tremble and still be a click. */
+const STILL = 3;
+
+/**
+ * Whether a press on a handle (a box's, a link's end or midpoint) has
+ * become a drag: its undo step is taken then, so a click on one changes nothing.
+ */
+function dragged(press: Extract<Drag, { start: Point; moved: boolean }>, point: Point): boolean {
+  if (press.moved) return true;
+  if (Math.hypot(point.x - press.start.x, point.y - press.start.y) * state.dia.zoom < STILL) return false;
+  begin();
+  press.moved = true;
+  return true;
+}
 
 function onMouseMove(event: MouseEvent): void {
   if (!drag) return;
@@ -1022,6 +1036,7 @@ function onMouseMove(event: MouseEvent): void {
 
     case "resize": {
       const sizing = drag;
+      if (!dragged(sizing, point)) return;
       const element = d.elements.find((item) => item.id === sizing.id);
       if (!element || !isBox(element)) return;
       const dx = point.x - sizing.start.x;
@@ -1085,6 +1100,7 @@ function onMouseMove(event: MouseEvent): void {
 
     case "link":
     case "endpoint": {
+      if (drag.kind === "endpoint" && !dragged(drag, point)) return;
       drag.now = point;
       drag.over = nodeUnder(event);
       paint("canvas");
@@ -1093,6 +1109,7 @@ function onMouseMove(event: MouseEvent): void {
 
     case "waypoint": {
       const moving = drag;
+      if (!dragged(moving, point)) return;
       moving.now = point;
       const at = freeDrag ? point : snapPoint(d, point);
       live(() => {
@@ -1280,8 +1297,9 @@ function onMouseUp(event: MouseEvent): void {
     }
 
     case "endpoint": {
-      const over = nodeUnder(event);
       const point = pagePoint(event);
+      if (!dragged(finished, point)) return;
+      const over = nodeUnder(event);
       const link = d.elements.find((element) => element.id === finished.linkId) as
         | LinkElement
         | undefined;
@@ -1313,7 +1331,7 @@ function onMouseUp(event: MouseEvent): void {
 
     case "resize":
     case "waypoint":
-      settle();
+      if (finished.moved) settle();
       return;
 
     case "rackitem":
