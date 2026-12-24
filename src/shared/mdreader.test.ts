@@ -35,6 +35,25 @@ describe("both readers", () => {
   });
 });
 
+test("half a character pair in a note's name does not stop the import", () => {
+  const html = JSON.stringify(markdownToPages("<div>[[a&#xD800;b]]</div>", "T")[0]!.blocks);
+  expect(html).toContain("a%EF%BF%BDb");
+  expect(parseInline("[[a\uD800b]]")).toContain("#wiki:a%EF%BF%BDb");
+});
+
+test("a malformed address of a note does not stop the export", () => {
+  const doc = markdownToDoc("x", "T");
+  (doc.pages[0]!.blocks[0] as { html: string }).html = '<a href="#wiki:100%">half</a>';
+  expect(noteToMarkdown(doc).markdown).toContain("[[100%|half]]");
+});
+
+test("bold that ends in a bracket survives a trip through Markdown", () => {
+  const doc = markdownToDoc("x", "T");
+  (doc.pages[0]!.blocks[0] as { html: string }).html = "<b>max(</b> a";
+  const back = markdownToDoc(noteToMarkdown(doc).markdown ?? "", "T");
+  expect(JSON.stringify(back.pages[0]!.blocks)).toContain("<b>max(</b> a");
+});
+
 describe("the time follows the length", () => {
   const units = [
     "*.ts ", "_name of x\n", "==x ", "~~x ", "**a ", "***a ", "*a **b ", "_a* ", "__m128i ", ".__b ", "self.__name = x\n", "a*b**c",

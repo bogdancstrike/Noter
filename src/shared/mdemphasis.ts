@@ -39,12 +39,14 @@ export function runAt(src: string, at: number, length: number, from: number, to:
   const wordBefore = ALNUM.test(before);
   const wordAfter = ALNUM.test(after);
   const word = char === "_";
+  // `(**x`: the bracket has just opened, so the run opens too. Before a space it can only close (`**max(** a`).
+  const bracketed = BRACKET.test(before) && after.trim() !== "";
   return {
     char,
     length,
     left: length,
     canOpen: after !== "" && !SPACE.test(after) && !(word && wordBefore),
-    canClose: before !== "" && !SPACE.test(before) && !BRACKET.test(before) && !(word && wordAfter),
+    canClose: before !== "" && !SPACE.test(before) && !bracketed && !(word && wordAfter),
     even: before.trim() !== "" && after.trim() !== "" && wordBefore === wordAfter,
     late: !wordBefore && wordAfter,
     opens: [],

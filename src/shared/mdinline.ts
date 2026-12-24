@@ -40,6 +40,9 @@ interface TagPiece {
 
 type Piece = string | Run | TagPiece;
 
+/** A target as a `#wiki:` address holds it. Half a character pair (`&#xD800;`) cannot be written in one: U+FFFD, as in Rust. */
+const wikiAddress = (target: string) => encodeURIComponent(target.replace(/\p{Surrogate}/gu, "\uFFFD"));
+
 export function parseInline(source: string): string {
   return new Reader(source).read(0, source.length, 0);
 }
@@ -160,7 +163,7 @@ class Reader {
     const target = src.slice(start, named ? (src[bar - 1] === "\\" && bar > start ? bar - 1 : bar) : close).trim();
     if (!target) return null;
     const words = named ? src.slice(bar + 1, close).replace(/\\\|/g, "|").trim() : "";
-    pieces.push(`<a href="#wiki:${encodeURIComponent(target)}">${escapeHtml(words || target)}</a>`);
+    pieces.push(`<a href="#wiki:${wikiAddress(target)}">${escapeHtml(words || target)}</a>`);
     return close + 2;
   }
 
@@ -179,7 +182,7 @@ class Reader {
     const url = src.slice(link.urlStart, link.urlEnd).trim();
     const meaning = linkMeaning(url);
     if (meaning.kind === "web") pieces.push(`<a href="${escapeHtml(url)}">${label || escapeHtml(url)}</a>`);
-    else if (meaning.kind === "note" && !picture) pieces.push(`<a href="#wiki:${encodeURIComponent(meaning.target)}">${label || escapeHtml(meaning.target)}</a>`);
+    else if (meaning.kind === "note" && !picture) pieces.push(`<a href="#wiki:${wikiAddress(meaning.target)}">${label || escapeHtml(meaning.target)}</a>`);
     else pieces.push(label);
     return link.end;
   }

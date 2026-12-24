@@ -566,7 +566,7 @@ export function inlineMd(html: string, ctx: Pick<WriteContext, "linkName">, opti
           const label = nodeText(node);
           return target ? wikiLink(target, label) : escapeMd(label);
         }
-        if (href.startsWith("#wiki:")) return wikiLink(decodeURIComponent(href.slice(6)), nodeText(node));
+        if (href.startsWith("#wiki:")) return wikiLink(safeDecodeComponent(href.slice(6)), nodeText(node));
         const text = inner() || escapeMd(href);
         return `[${text}](${linkTarget(href)})`;
       }

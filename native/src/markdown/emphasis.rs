@@ -31,12 +31,14 @@ pub fn run_at(src: &str, at: usize, length: usize) -> Run {
     let (word_before, word_after) = (is_alnum_unit(before), is_alnum_unit(after));
     let solid = |c: Option<char>| c.is_some_and(|c| !is_ws(c));
     let word = mark == b'_';
+    // `(**x`: the bracket has just opened, so the run opens too. Before a space it can only close (`**max(** a`).
+    let bracketed = matches!(before, Some('(' | '[' | '{')) && solid(after);
     Run {
         mark,
         length,
         left: length,
         can_open: solid(after) && !(word && word_before),
-        can_close: solid(before) && !matches!(before, Some('(' | '[' | '{')) && !(word && word_after),
+        can_close: solid(before) && !bracketed && !(word && word_after),
         even: solid(before) && solid(after) && word_before == word_after,
         late: !word_before && word_after,
         opens: Vec::new(),
