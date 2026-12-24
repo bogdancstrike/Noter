@@ -20,6 +20,7 @@
  *   draft is written, the open notes' drafts are removed and quitting
  *   asks about unsaved notes again.
  */
+import { noteRead } from "./appevents";
 import { toast } from "./dom";
 import { inTurn, within } from "./inturn";
 import { startupRequest } from "./rpcretry";
@@ -140,6 +141,7 @@ export function startDrafts(): void {
   onNoteSaved(noteChanged); // saved: its draft goes
   setClosedHook(forget);
   setBeforeQuit(async () => {
+    noteRead();
     // Drafts off: every unsaved note is offered for saving, as without them.
     if (!settings().drafts) return askBeforeQuitting();
     await within(QUIT_MS, flushDrafts());

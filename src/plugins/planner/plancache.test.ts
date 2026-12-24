@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { id, openPlan, project } from "../../../test/helpers/planner";
 import { paint, redo, undo } from "../../mainview/state";
 import { state as ui } from "./bridge";
-import { markPicked, planChart, renderGantt } from "./gantt";
+import { markPicked, planChart, renderGantt, type PlanChart } from "./gantt";
 import { perRevision, planSchedule } from "./plancache";
 import { schedule } from "./project";
 import { link, select as pick, setField, toggleCollapse } from "./plannerops";
@@ -17,7 +17,9 @@ beforeEach(async () => {
   await openPlan(true);
 });
 
-const made = () => [planSchedule(project()), overallocatedTasks(project()), resourceUsage(project(), "week"), planChart(project(), { interactive: true, part: "body" })];
+const made = () => [planSchedule(project()), overallocatedTasks(project()), resourceUsage(project(), "week"), planChart(project(), {})];
+/** Everything a chart draws, without the ids of its markers. */
+const plain = (chart: PlanChart) => JSON.stringify([chart, chart.rows(0, chart.geometry.rows.length)]).replace(/ng[0-9a-z]+-/g, "");
 
 describe("once a change", () => {
   test("a pick, a filter and a paint work nothing out again", () => {
@@ -29,7 +31,7 @@ describe("once a change", () => {
     ui.plan.filter = "";
     paint();
     made().slice(0, 3).forEach((value, i) => expect(value).toBe(before[i]!));
-    expect(planChart(project(), { interactive: true, part: "body" }).svg.replace(/ng[0-9a-z]+-/g, "")).toBe((before[3] as { svg: string }).svg.replace(/ng[0-9a-z]+-/g, ""));
+    expect(plain(planChart(project(), {}))).toBe(plain(before[3] as PlanChart));
   });
 
   test("a change, an undo and a redo are worked out again", () => {
@@ -44,7 +46,7 @@ describe("once a change", () => {
     expect(finish()).toBe(after);
     // The chart as it is drawn now, not the one kept.
     toggleCollapse(project().tasks[0]!.id);
-    expect(planChart(project(), { part: "body" }).geometry.rows).toEqual(renderGantt(project(), { part: "body" }).geometry.rows);
+    expect(planChart(project(), {}).geometry.rows).toEqual(renderGantt(project(), { part: "body" }).geometry.rows);
   });
 
   test("a plan that is not the open one is always worked out", () => {
@@ -63,9 +65,9 @@ test("the picked task's row and links are marked on the chart", () => {
   const chart = renderGantt(project(), { interactive: true, chartOnly: true, part: "body" });
   const host = document.createElement("div");
   host.innerHTML = chart.svg;
-  markPicked(host, chart.geometry, id("Design"), new Set([id("Review")]));
+  markPicked(host, chart.geometry, { selected: id("Design"), related: new Set([id("Review")]) }, (task) => chart.geometry.rows.indexOf(task));
   const tints = [...host.querySelectorAll(".ng-picks rect")].map((rect) => rect.getAttribute("fill"));
-  expect(tints).toEqual(["#dbeafe", "#eef4ff"]);
+  expect(tints).toEqual(["#eef4ff", "#dbeafe"]);
   const line = host.querySelector(`[data-link="${CSS.escape(`${id("Design")}>${id("Review")}`)}"]`)!.previousElementSibling!;
   expect(line.getAttribute("marker-end")).toMatch(/-hot\)$/);
 });

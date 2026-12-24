@@ -10,7 +10,7 @@
  */
 import { definePlugin, type PluginAPI, type PluginEventName, type ViewContext } from "../../mainview/plugins/api";
 
-const EVENTS: PluginEventName[] = ["note-open", "note-close", "note-leave", "note-switch", "page-change", "change", "save", "selection-change"];
+const EVENTS: PluginEventName[] = ["note-open", "note-close", "note-leave", "note-read", "note-switch", "page-change", "change", "save", "selection-change"];
 const KEEP = 200;
 
 interface LogLine {

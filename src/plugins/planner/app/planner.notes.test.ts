@@ -14,7 +14,8 @@ import type { ProjectBlock } from "../../../shared/types";
 import { activeNote, file, openNoteDoc, paint, state as app, tabs, undo } from "../../../mainview/state";
 import { state as ui, stillHere } from "../bridge";
 import { newPlan } from "../glue";
-import { recurrenceDialog, startEdit } from "../planner";
+import { startEdit } from "../celledit";
+import { recurrenceDialog } from "../planner";
 import { change } from "../plannerops";
 
 const input = (selector: string) => $(selector) as HTMLInputElement;

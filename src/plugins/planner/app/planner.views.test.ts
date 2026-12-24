@@ -4,7 +4,9 @@ import { $, $$, click, settle, type, until } from "../../../../test/app";
 import { clearToasts, dialog, dialogButton, id, lastToast, names, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
 import { edit, paint, state } from "../../../mainview/state";
-import { revealTask, scrollToToday, openDetails, exportPlanPicture, startEdit } from "../planner";
+import { startEdit } from "../celledit";
+import { exportPlanPicture } from "../planner";
+import { openDetails, revealTask, scrollToToday } from "../reveal";
 import { saveBaseline, unlinkSelected } from "../plannerops";
 import { closeDatePicker } from "../../../mainview/datepicker";
 
@@ -20,7 +22,9 @@ function tab(name: string): void {
   click($(`#pl-tab-${name}`));
 }
 
+/** Chooses or types a value as a person does: the control has the focus first. */
 function change(el: Element, value: string): void {
+  (el as HTMLInputElement).focus();
   type(el as HTMLInputElement, value);
 }
 

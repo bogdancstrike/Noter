@@ -4,7 +4,8 @@ import { $, $$, backend, click, key, settle, type, until } from "../../../../tes
 import { choose, clearToasts, dialog, dialogButton, entry, id, lastToast, menuLabels, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
 import { edit, paint, state } from "../../../mainview/state";
-import { setPlannerExport, setPlanPictureExport, toggleColumn } from "../planner";
+import { setPlannerExport, setPlanPictureExport } from "../planner";
+import { toggleColumn } from "../sheetcolumns";
 
 beforeEach(async () => {
   await openPlan(true);
@@ -468,9 +469,7 @@ describe("the task sheet", () => {
   });
 
   test("the indicator column: manual, recurring, late and over-allocated", () => {
-    const p = project();
-    p.tasks.find((t) => t.name === "Agree the scope")!.mode = "manual";
-    paint("modes");
+    edit(() => void (task("Agree the scope").mode = "manual"), "modes");
     expect($("[data-field='mode']", row("Agree the scope")).title).toContain("Manually scheduled");
     // Both on Dan at once: over-allocated.
     pickRows("Do the work", "Design");

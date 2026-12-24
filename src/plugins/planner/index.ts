@@ -95,6 +95,7 @@ function register(api: PluginAPI): void {
     if (plannerShowing()) paintPlanner();
   });
   // What is typed belongs to the note it was typed in, and so does what is under way there.
+  api.events.on("note-read", finishTyping);
   api.events.on("note-leave", () => {
     finishTyping();
     leaveNote();

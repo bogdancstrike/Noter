@@ -6,14 +6,13 @@
  * - while the pointer is down inside the view nothing is rebuilt, so the
  *   press, the field it takes the focus from and the click it ends in all
  *   meet the same controls; one redraw follows the release;
+ * - a Tab is held in the same way, until the focus has moved;
  * - what was typed belongs to what the view was on (`about`): `take()` it
  *   before turning to something else, or it is dropped, never moved over;
  * - after a redraw the focus, the caret and what was typed but not yet
  *   taken are put back on the same control, found by its key; when that
  *   control is gone, what was typed is taken as if the field had been left.
- *
- * It knows nothing about plans, so it can be shared as it is. It listens
- * only inside its view, and on the window only while the pointer is down.
+ * It knows nothing about plans. It listens on the window only while the pointer is down.
  */
 export interface SteadyView {
   /** What the view is on. What was typed about one thing is never put into another, whatever ids they share. */
@@ -60,6 +59,7 @@ export class SteadyPaint {
     private readonly view: SteadyView,
   ) {
     root.addEventListener("pointerdown", (event) => this.hold(event), true);
+    root.addEventListener("keydown", (event) => this.holdTab(event));
     root.addEventListener("focusin", (event) => {
       const field = fieldOf(event.target as Element);
       this.taken = field && { field, value: field.value };
@@ -125,6 +125,16 @@ export class SteadyPaint {
     on("change", (e) => (e.target as Element).matches?.("select"));
     on("keydown", (e) => !["Shift", "Control", "Alt", "Meta"].includes((e as KeyboardEvent).key));
     on("pointermove", (e) => (e as PointerEvent).buttons === 0);
+  }
+
+  /** Tab takes what a field holds first, and only then finds the next one. One with another use (the next cell) is not held. */
+  private holdTab(event: KeyboardEvent): void {
+    if (event.key !== "Tab" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || this.held) return;
+    this.held = true;
+    setTimeout(() => {
+      this.held = false;
+      if (this.due) this.paint();
+    });
   }
 
   /* ---------- the control in use ---------- */

@@ -3,14 +3,19 @@
  * a change brings, rows never go deaf, dates no plan can hold are refused
  * where they are typed, and a save shows.
  */
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { $, $$, click, settle } from "../../../../test/app";
 import { cell, clearToasts, id, lastToast, names, openPlan, pickRows, project, row, task } from "../../../../test/helpers/planner";
-import { activeNote, canUndo, paint, state as app, undo } from "../../../mainview/state";
-import { emitAppEvent } from "../../../mainview/appevents";
+import { activeNote, canUndo, file, paint, state as app, undo } from "../../../mainview/state";
+import { emitAppEvent, noteRead } from "../../../mainview/appevents";
 import { state as ui } from "../bridge";
 import { LAST_DATE } from "../limits";
-import { startEdit, toggleColumn, showAllColumns } from "../planner";
+import { startEdit } from "../celledit";
+import { showAllColumns, toggleColumn } from "../sheetcolumns";
+import { exportPlanPicture } from "../planner";
 import { change } from "../plannerops";
 
 const pointer = (type: string, on: EventTarget) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, buttons: type === "pointerdown" ? 1 : 0 }));
@@ -206,4 +211,56 @@ test("a save takes the unsaved dot away and closes Discard", async () => {
   expect(app.dirty).toBe(false);
   expect($$(".pl-dirty")).toHaveLength(0);
   expect(($("#pl-discard") as HTMLButtonElement).disabled).toBe(true);
+});
+
+describe("a field in use when the note is read", () => {
+  const typed = () => {
+    input("#pl-d-notes").focus();
+    input("#pl-d-notes").value = "Ask Dan";
+  };
+
+  test("a save, an export and closing Noter take what is half typed", async () => {
+    typed();
+    app.path = join(tmpdir(), `noter-read-${process.pid}.noter.html`);
+    expect(await file.save()).toBe(true);
+    expect(task("Design").notes).toBe("Ask Dan");
+    expect(readFileSync(app.path, "utf8")).toContain("Ask Dan");
+    expect(app.dirty).toBe(false);
+
+    startEdit(id("Design"), "name");
+    box()!.value = "Drawings";
+    exportPlanPicture(ui.plan.blockId!);
+    expect(names()).toContain("Drawings");
+    document.getElementById("modal-root")!.innerHTML = "";
+
+    startEdit(id("Review"), "duration");
+    box()!.value = "9d";
+    noteRead();
+    expect(task("Review").duration).toBe(9);
+  });
+});
+
+test("Ctrl S in a cell reaches the app, the cell's own keys do not", () => {
+  startEdit(id("Design"), "name");
+  const seen: string[] = [];
+  const listen = (event: KeyboardEvent) => seen.push(event.key);
+  document.addEventListener("keydown", listen);
+  for (const init of [{ key: "s", ctrlKey: true }, { key: "s" }, { key: "Tab", ctrlKey: true }]) box()!.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true }));
+  document.removeEventListener("keydown", listen);
+  expect(seen).toEqual(["s", "Tab"]);
+});
+
+describe("a key that lands on the page, with nothing focused", () => {
+  const onPage = (key: string) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+  test("names a task when the sheet was in use, never when a field was", () => {
+    input("#pl-d-notes").focus();
+    (document.activeElement as HTMLElement).blur();
+    for (const key of ["2", "Enter", "F2"]) onPage(key);
+    expect(box() === null).toBe(true);
+    $("#pl-grid").focus();
+    (document.activeElement as HTMLElement).blur();
+    onPage("2");
+    expect(box()!.value).toBe("2");
+  });
 });

@@ -4,7 +4,7 @@ import { $, $$ } from "../../../../test/app";
 import { clearToasts, dialog, dialogButton, id, lastToast, menuLabels, openPlan, pickRows, project, task } from "../../../../test/helpers/planner";
 import { closeMenu } from "../../../mainview/dom";
 import { edit, paint, state } from "../../../mainview/state";
-import { linkDialog } from "../planner";
+import { linkDialog } from "../linkdialog";
 
 beforeEach(async () => {
   await openPlan(true);

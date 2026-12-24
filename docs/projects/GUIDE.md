@@ -129,8 +129,10 @@ Above the chart:
 - **The Timeline**: the whole plan in one strip — phases as coloured
   blocks (in lanes where they overlap), milestones as diamonds, today as
   a line, and a frame round the stretch the chart is showing. Click it
-  to scroll the chart there.
-- **The legend**: one colour per phase. Click a phase to jump to it.
+  to scroll the chart there. Phases that find no room in its three lanes
+  are counted beside it ("+12 more"); the chart below shows them all.
+- **The legend**: one colour per phase. Click a phase to jump to it. A long
+  list shows the first 16, and "+N more" shows the rest.
 
 **The task sheet** has Project's columns: ID, mode (a pin marks a
 manually scheduled task), Task Name, Duration, Start, Finish,
