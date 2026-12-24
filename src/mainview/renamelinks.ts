@@ -44,7 +44,9 @@ async function withDisk(open: (vault?: TitleInVault) => NoteEdit[], params: Para
   try {
     const { edits, vault } = await rpc.planRenameInFiles(params);
     if (!Array.isArray(edits)) throw new Error("not a plan");
-    return { edits: [...open(vault), ...edits], unchecked: false };
+    // A note opened while the back end planned is planned as it is in its tab, not in its file too.
+    const opened = new Set(openPaths());
+    return { edits: [...open(vault), ...edits.filter((edit) => !edit.path || !opened.has(edit.path))], unchecked: false };
   } catch (error) {
     console.error("the links could not be checked", error);
     return { edits: open(), unchecked: true };
