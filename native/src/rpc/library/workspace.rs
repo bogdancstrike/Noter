@@ -244,6 +244,15 @@ fn under_folder(path: Option<&str>, folder: &str) -> bool {
     super::model::norm_path(path).starts_with(&format!("{base}/"))
 }
 
+/// Whether a file no index knows (it could not be read) is one of `refs`, or in a folder of them.
+pub fn in_refs(refs: &[Ref], path: &str) -> bool {
+    refs.iter().any(|item| match item {
+        Ref::Folder(folder) => under_folder(Some(path), folder),
+        Ref::Note(note) => note.path.as_deref().is_some_and(|own| super::model::norm_path(own) == super::model::norm_path(path)),
+        _ => false,
+    })
+}
+
 fn subtree_ids(entry: &NoteEntry, page_id: &str) -> Vec<String> {
     let Some(at) = entry.pages.iter().position(|page| page.page_id() == page_id) else { return Vec::new() };
     let mut out = vec![entry.pages[at].page_id().to_owned()];
@@ -516,7 +525,7 @@ pub fn occurrences(ws: &Workspace, store: &Store, e: usize, target_note: &NoteKe
     }
     if let Some(units) = units {
         if utf16_len(&wanted) >= 3 {
-            if let Ok(Some(matcher)) = crate::replace::Matcher::with_js(trim(&title), false, true, false) {
+            if let Ok(Some(matcher)) = crate::pattern::Matcher::new(trim(&title), false, true, false) {
                 let mut seen: HashSet<&str> = HashSet::default();
                 for &(page_id, block_id, _, text) in units {
                     let Some(block_id) = block_id.filter(|b| !b.is_empty()) else { continue };
@@ -524,7 +533,8 @@ pub fn occurrences(ws: &Workspace, store: &Store, e: usize, target_note: &NoteKe
                         continue;
                     }
                     let mut first: Option<(usize, usize)> = None;
-                    matcher.find_each(text, 1, |s, t| first = Some((s, t)));
+                    // (Words, not a pattern: they are never given up on.)
+                    let _ = matcher.find_each(text, 1, crate::pattern::Patience::for_note(), |s, t| first = Some((s, t)));
                     let Some((s, t)) = first else { continue };
                     seen.insert(block_id);
                     found.push((position(page_id, block_id), Occurrence { note: entry.note.clone(), page_id: page_id.to_owned(), block_id: block_id.to_owned(), text: text[s..t].to_owned(), kind: "text", item: None }));

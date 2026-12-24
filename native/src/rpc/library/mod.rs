@@ -10,6 +10,7 @@
 //! burst of them walks it once. A refresh that ends while a request waits
 //! for the store counts as that request's own.
 
+mod mask;
 pub mod model;
 pub mod replace;
 pub mod search;
@@ -17,11 +18,14 @@ pub mod store;
 pub mod tasks;
 pub mod workspace;
 #[cfg(test)]
+mod slow_tests;
+#[cfg(test)]
 mod tests;
 
 use super::{Backend, RpcError, RpcResult};
 use model::{page_node_id, NoteKey};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use store::{Sources, Store};
@@ -42,6 +46,8 @@ pub struct Library {
     /// The same for the vault's databases: their rows, and with their words.
     looked_rows: Mutex<tasks::Looked>,
     looked_words: Mutex<tasks::Looked>,
+    /// How many searches were asked for: the last one's number.
+    searches: AtomicU64,
 }
 
 /// The library of a back end's home (one per home for the life of the process).
@@ -53,7 +59,7 @@ pub fn library(b: &Backend) -> Arc<Library> {
     if let Some((_, found)) = all.iter().find(|(h, _)| *h == home) {
         return found.clone();
     }
-    let made = Arc::new(Library { store: Arc::new(Mutex::new(Store::new(Some(cache_dir(&home))))), looked: Mutex::default(), looked_rows: Mutex::default(), looked_words: Mutex::default() });
+    let made = Arc::new(Library { store: Arc::new(Mutex::new(Store::new(Some(cache_dir(&home))))), looked: Mutex::default(), looked_rows: Mutex::default(), looked_words: Mutex::default(), searches: AtomicU64::new(0) });
     all.push((home, made.clone()));
     made
 }
@@ -150,9 +156,16 @@ fn note_key(value: Option<&Value>) -> NoteKey {
 
 pub fn search_library(b: &Backend, params: &Value) -> RpcResult {
     let lib = library(b);
-    let mut store = lib.fresh(b, Duration::ZERO);
-    let ws = current(&mut store);
-    Ok(search::search_library(&store, &ws, params, &b.config.cwd))
+    // Nobody waits for the answer to an older search: it stops at its next note.
+    let mine = lib.searches.fetch_add(1, Ordering::SeqCst) + 1;
+    let asked = {
+        let mut store = lib.fresh(b, Duration::ZERO);
+        let ws = current(&mut store);
+        search::ask(&store, &ws, params, &b.config.cwd)
+    };
+    let found = asked.run(&|| lib.searches.load(Ordering::SeqCst) != mine);
+    let answer = asked.answer(found, &lib.now());
+    Ok(answer)
 }
 
 pub fn workspace_update(b: &Backend, params: &Value) -> RpcResult {
@@ -321,21 +334,37 @@ pub fn workspace_search(b: &Backend, params: &Value) -> RpcResult {
 
 pub fn plan_replace_in_files(b: &Backend, params: &Value) -> RpcResult {
     let lib = library(b);
-    if let Some(cont) = params.get("$continue") {
-        let token = cont.get("token").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let from = cont.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
-        return Ok(replace::plan_part(&mut lib.now(), token, from));
+    let (plan, from) = match params.get("$continue") {
+        Some(cont) => {
+            let number = |key: &str| cont.get(key).and_then(Value::as_u64).unwrap_or(0);
+            let known = lib.now().plan.clone().filter(|plan| plan.token as u64 == number("token"));
+            let Some(plan) = known else { return Ok(replace::lost_plan(number("token"))) };
+            (plan, number("from") as usize)
+        }
+        None => {
+            let mut store = lib.fresh(b, Duration::ZERO);
+            let ws = current(&mut store);
+            (replace::plan_replace(&mut store, &ws, params, &b.config.cwd), 0)
+        }
+    };
+    let (answer, ended) = replace::plan_part(&plan, from);
+    if ended {
+        let mut store = lib.now();
+        if store.plan.as_ref().is_some_and(|known| known.token == plan.token) {
+            store.plan = None;
+        }
     }
-    let mut store = lib.fresh(b, Duration::ZERO);
-    let ws = current(&mut store);
-    Ok(replace::plan_replace(&mut store, &ws, params, &b.config.cwd))
+    Ok(answer)
 }
 
 pub fn plan_rename_in_files(b: &Backend, params: &Value) -> RpcResult {
     let lib = library(b);
-    let mut store = lib.fresh(b, Duration::ZERO);
-    let ws = current(&mut store);
-    Ok(replace::plan_rename(&store, &ws, params, &b.config.cwd))
+    let picked = {
+        let mut store = lib.fresh(b, Duration::ZERO);
+        let ws = current(&mut store);
+        replace::pick_rename(&store, &ws, params, &b.config.cwd)
+    };
+    Ok(replace::plan_rename(picked))
 }
 
 pub fn replace_in_files(b: &Backend, params: &Value) -> RpcResult {

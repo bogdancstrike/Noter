@@ -30,6 +30,7 @@
  * search falls back to This note (`scopeUnavailable`).
  */
 import { maskIsEmpty, parseMask, type PathMask } from "../shared/glob";
+import { REGEX_MS } from "../shared/limits";
 import { compileReplacer } from "../shared/replace";
 import {
   buildIndex,
@@ -53,7 +54,7 @@ import { refLabel, type ItemRef, type NoteKey } from "../shared/itemref";
 import { iconSvg } from "../shared/icons";
 import { wirePick } from "./itemactions";
 import { primeFindBar, selectedQuery } from "./findbar";
-import { openNotesInScope, previewReplace, scopeReachesDisk, type ReplaceScope } from "./replaceacross";
+import { openNotesInScope, previewReplace, problemLine, scopeReachesDisk, slowLine, type ReplaceScope } from "./replaceacross";
 import { reveal } from "./reveal";
 import { showThreadsAt } from "./commentsview";
 import { settings } from "./settings";
@@ -92,18 +93,25 @@ interface Outcome {
   noteCount: number;
   fileCount: number;
   truncated: boolean;
+  /** The pattern was too slow for the open notes: not all of them were searched. */
+  slow?: true;
+  /** Saved notes that could not be read, and those the pattern was too slow for, by path. */
+  unread?: string[];
+  gaveUp?: string[];
   error?: string;
 }
 
 function searchOpen(text: string, options: SearchOptions, choice: ReplaceScope, mask: PathMask): Outcome {
   pruneIndexes();
   const outcome: Outcome = { rows: [], matchCount: 0, noteCount: 0, fileCount: 0, truncated: false };
+  const until = performance.now() + REGEX_MS;
   for (const { note, pageIds } of openNotesInScope(choice, mask)) {
-    const found = runQuery(indexOf(note), text, options, pageIds, Math.max(0, LIMIT - outcome.rows.length));
+    const found = runQuery(indexOf(note), text, options, pageIds, Math.max(0, LIMIT - outcome.rows.length), until);
     if (found.error) return { ...outcome, error: found.error };
     if (found.matchCount) outcome.noteCount += 1;
     outcome.matchCount += found.matchCount;
     outcome.truncated ||= found.truncated;
+    if (found.slow) outcome.slow = true;
     outcome.rows.push(...rowsOf(note.doc, found.hits, note.id, note.path));
   }
   return outcome;
@@ -478,6 +486,8 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
   const persist = () => save({ scope: preferred, options, mask: maskInput.value, query: input.value, folder, preserveCase, includeLinks });
 
   const status = h("div.fin__status", { text: "" });
+  /** What the search left out, and why. */
+  const problems = h("div");
   const live = h("div.sr-only", { role: "status", "aria-live": "polite" });
   const list = h("div.fin__list", {
     id: `${prefix}-list`,
@@ -498,6 +508,16 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     if (outcome.fileCount) line += ` · ${outcome.fileCount} saved note${outcome.fileCount === 1 ? "" : "s"} searched`;
     line += pending ? " · Searching saved notes…" : ` · ${Math.max(1, Math.round(elapsed))} ms`;
     return line;
+  };
+
+  /** Shows how the search went, and says it to a screen reader once it is over. */
+  const report = (line: string, outcome: Outcome | null, over: boolean) => {
+    status.textContent = line;
+    clear(problems);
+    if (outcome?.gaveUp?.length) problems.append(slowLine(outcome.gaveUp));
+    else if (outcome?.slow) problems.append(h("div.fin__status.fin__problem", { text: "The pattern is slow; not everything was searched." }));
+    if (outcome?.unread?.length) problems.append(problemLine(outcome.unread, "could not be read"));
+    if (over) live.textContent = [line, ...[...problems.children].map((el) => el.textContent)].join(". ");
   };
 
   const optionId = (index: number) => `${prefix}-opt-${index}`;
@@ -610,6 +630,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
 
   const run = async () => {
     window.clearTimeout(timer);
+    timer = 0;
     const text = input.value;
     const mask = parseMask(maskInput.value);
     persist();
@@ -621,7 +642,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       lastOutcome = null;
       active = -1;
       render();
-      status.textContent = describe(null, false, 0);
+      report(describe(null, false, 0), null, false);
       live.textContent = "";
       return;
     }
@@ -631,8 +652,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       lastOutcome = { rows: [], matchCount: 0, noteCount: 0, fileCount: 0, truncated: false, error: `Bad pattern: ${matcher.error}` };
       input.setAttribute("aria-invalid", "true");
       render();
-      status.textContent = describe(lastOutcome, false, 0);
-      live.textContent = status.textContent;
+      report(describe(lastOutcome, false, 0), null, true);
       return;
     }
     const started = performance.now();
@@ -643,11 +663,8 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     lastOutcome = local;
     active = 0;
     render();
-    status.textContent = describe(local, disk, performance.now() - started);
-    if (!disk) {
-      live.textContent = status.textContent;
-      return;
-    }
+    report(describe(local, disk, performance.now() - started), local, !disk);
+    if (!disk) return;
     const exclude = allNotes().flatMap((note) => (note.path ? [note.path] : []));
     try {
       const result = await rpc.searchLibrary({
@@ -665,6 +682,9 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
         noteCount: local.noteCount + new Set(result.rows.map((row) => row.source)).size,
         fileCount: result.fileCount,
         truncated: local.truncated || result.truncated,
+        slow: local.slow,
+        unread: result.unread,
+        gaveUp: result.gaveUp,
         error: result.error,
       };
       const keep = rows[active];
@@ -672,20 +692,18 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       lastOutcome = merged;
       active = keep ? Math.max(0, rows.indexOf(keep)) : 0;
       render();
-      status.textContent = describe(merged, false, performance.now() - started);
+      report(describe(merged, false, performance.now() - started), merged, true);
     } catch (error) {
       if (mine !== seq) return;
-      status.textContent = `${describe(local, false, performance.now() - started)} · Saved notes could not be searched: ${
-        error instanceof Error ? error.message : String(error)
-      }`;
+      const why = error instanceof Error ? error.message : String(error);
+      report(`${describe(local, false, performance.now() - started)} · Saved notes could not be searched: ${why}`, local, true);
     }
-    live.textContent = status.textContent;
   };
 
   const schedule = (delay = DEBOUNCE) => {
     window.clearTimeout(timer);
     status.textContent = input.value ? "Searching…" : describe(null, false, 0);
-    timer = window.setTimeout(() => void run(), delay);
+    timer = window.setTimeout(() => void run(), delay); // 0 once it ran: the rows are those of what is typed
   };
 
   let closeDialog: () => void = () => {};
@@ -705,6 +723,17 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
       finish();
     }
     void goTo(row, text, chosenOptions);
+  };
+
+  /** Enter: opens the active result. While the last letters are still to be searched for, theirs, as soon as there is one. */
+  const enter = async (keep: boolean) => {
+    if (timer || !rows.length) {
+      const searching = run();
+      const mine = seq;
+      if (!rows.length) await searching;
+      if (mine !== seq) return; // typed on, or closed
+    }
+    choose(keep);
   };
 
   /** Replace…: the preview of every change in scope (replaceacross.ts). */
@@ -743,10 +772,8 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
     // does; it never opens a hit (one found before the mask changed, or
     // found while typing it, is not what Enter there asks for).
     else if (key === "Enter" && event.target === maskInput) void run();
-    else if (key === "Enter" && (event.target === input || event.target === list)) {
-      if (rows.length) choose(event.ctrlKey || event.metaKey);
-      else void run();
-    } else if (event.altKey && !event.ctrlKey && event.code === "KeyC") flip("caseSensitive");
+    else if (key === "Enter" && (event.target === input || event.target === list)) void enter(event.ctrlKey || event.metaKey);
+    else if (event.altKey && !event.ctrlKey && event.code === "KeyC") flip("caseSensitive");
     else if (event.altKey && !event.ctrlKey && event.code === "KeyW") flip("wholeWord");
     else if (event.altKey && !event.ctrlKey && event.code === "KeyX") flip("regex");
     else if (event.altKey && !event.ctrlKey && event.code === "KeyP") caseToggle.click();
@@ -792,6 +819,7 @@ export function openFindInNotes(initialQuery?: string, opts: FindInNotesOptions 
           ),
         ),
         status,
+        problems,
         live,
         list,
       );

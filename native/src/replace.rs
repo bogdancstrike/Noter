@@ -8,12 +8,6 @@
 //! never be 0 where the planner would find a match. Where this cannot be
 //! sure it says "undecided" and the planner reads the file:
 //!
-//! - a regular expression is translated from JavaScript's syntax (the
-//!   `u` flag, as `shared/search.ts` `compilePattern` compiles it) only
-//!   where the `regex` crate means the same: no lookaround, no
-//!   backreferences, `\b` only when case matters (with `i` JavaScript's
-//!   word characters gain `ſ` and the Kelvin sign). Any other pattern is
-//!   not supported and the whole search is done in script;
 //! - rich text is read as `shared/replace.ts` `htmlText` reads it (the
 //!   runs between tags, entities decoded), but only where the app's
 //!   `sanitizeHtml` (which runs when a note is read) cannot change that
@@ -25,476 +19,26 @@
 //! - a note that is not JSON `serde_json` reads (a lone surrogate
 //!   escape), or an old single-canvas note, is undecided.
 //!
+//! A file the pattern could not search to its end (`pattern.rs` `GaveUp`)
+//! is told apart, `GAVE_UP`: it is never planned, so never changed.
+//!
 //! Positions are UTF-8 byte offsets inside.
 
+use crate::js::is_js_space;
+use crate::pattern::{Matcher, Patience, JS_SPACE};
 use rayon::prelude::*;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::OnceLock;
+use std::time::Instant;
 
 /// A file the planner must read itself.
 pub const UNDECIDED: u32 = u32::MAX;
+/// A file the pattern was too slow for: not searched to its end.
+pub const GAVE_UP: u32 = u32::MAX - 1;
 /// Matches found in one field at most (`replace.ts` `findAll`).
 const MAX_FOUND: usize = 100_000;
-
-/// JavaScript's `\s` (and what `trim` removes).
-const JS_SPACE: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
-
-pub fn is_js_space(ch: char) -> bool {
-    matches!(ch, '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
-}
-
-/* ------------------------------------------------------------------ *
- * JavaScript patterns
- * ------------------------------------------------------------------ */
-
-/// A literal character in `regex` syntax, inside or outside a class.
-fn literal(ch: char, out: &mut String) {
-    if ch.is_ascii_alphanumeric() {
-        out.push(ch);
-    } else {
-        out.push_str(&format!("\\x{{{:X}}}", ch as u32));
-    }
-}
-
-/// General categories a `\p{…}` may name (JavaScript and `regex` agree on them).
-const CATEGORIES: &[&str] = &[
-    "L", "Lu", "Ll", "Lt", "Lm", "Lo", "M", "Mn", "Mc", "Me", "N", "Nd", "Nl", "No", "P", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "S", "Sm", "Sc", "Sk", "So", "Z", "Zs", "Zl", "Zp",
-];
-/// Those whose members do not change with case folding (allowed when case does not matter).
-const FOLD_SAFE: &[&str] = &["L", "N", "Nd", "Nl", "No", "P", "S", "Z", "Zs", "Zl", "Zp"];
-
-struct Translator<'a> {
-    chars: Vec<char>,
-    at: usize,
-    case_sensitive: bool,
-    _src: &'a str,
-}
-
-/// One class atom: a character, or a class of its own (`\d`, `\p{L}`).
-enum Atom {
-    Char(char),
-    Set(String),
-}
-
-impl<'a> Translator<'a> {
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.at).copied()
-    }
-
-    fn next(&mut self) -> Option<char> {
-        let ch = self.peek()?;
-        self.at += 1;
-        Some(ch)
-    }
-
-    fn hex(&mut self, digits: usize) -> Option<u32> {
-        let mut value = 0u32;
-        for _ in 0..digits {
-            value = value * 16 + self.next()?.to_digit(16)?;
-        }
-        Some(value)
-    }
-
-    /// `\u` and what follows: a code point, a surrogate pair joined; a lone surrogate is not supported.
-    fn unicode_escape(&mut self) -> Option<char> {
-        if self.peek() == Some('{') {
-            self.at += 1;
-            let mut value = 0u32;
-            let mut count = 0;
-            while let Some(ch) = self.next() {
-                if ch == '}' {
-                    break;
-                }
-                value = value.checked_mul(16)?.checked_add(ch.to_digit(16)?)?;
-                count += 1;
-            }
-            if count == 0 {
-                return None;
-            }
-            return char::from_u32(value);
-        }
-        let high = self.hex(4)?;
-        if (0xD800..0xDC00).contains(&high) {
-            if self.chars.get(self.at) == Some(&'\\') && self.chars.get(self.at + 1) == Some(&'u') {
-                let save = self.at;
-                self.at += 2;
-                if let Some(low) = self.hex(4) {
-                    if (0xDC00..0xE000).contains(&low) {
-                        return char::from_u32(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00));
-                    }
-                }
-                self.at = save;
-            }
-            return None;
-        }
-        char::from_u32(high)
-    }
-
-    fn property(&mut self, negated: bool) -> Option<String> {
-        if self.next()? != '{' {
-            return None;
-        }
-        let mut name = String::new();
-        loop {
-            let ch = self.next()?;
-            if ch == '}' {
-                break;
-            }
-            name.push(ch);
-        }
-        let name = name.strip_prefix("General_Category=").or_else(|| name.strip_prefix("gc=")).unwrap_or(&name).to_owned();
-        if !CATEGORIES.contains(&name.as_str()) {
-            return None;
-        }
-        if !self.case_sensitive && !FOLD_SAFE.contains(&name.as_str()) {
-            return None;
-        }
-        // Without case JavaScript folds `\P{…}`'s own set (U+0345, not a letter, folds to ι, so `\P{L}`
-        // takes ι too), the `regex` crate negates the folded class: alike only for sets no folding leaves.
-        if negated && !self.case_sensitive && name.starts_with('L') {
-            return None;
-        }
-        Some(format!("\\{}{{{}}}", if negated { 'P' } else { 'p' }, name))
-    }
-
-    /// An escape after `\`; `in_class` for one inside `[…]`.
-    fn escape(&mut self, in_class: bool) -> Option<Atom> {
-        let ch = self.next()?;
-        Some(match ch {
-            'd' => Atom::Set("0-9".into()),
-            'w' => Atom::Set("A-Za-z0-9_".into()),
-            's' => Atom::Set(JS_SPACE.into()),
-            'D' | 'W' | 'S' if !in_class => Atom::Set(format!(
-                "^{}",
-                match ch {
-                    'D' => "0-9",
-                    'W' => "A-Za-z0-9_",
-                    _ => JS_SPACE,
-                }
-            )),
-            'p' | 'P' => Atom::Set(self.property(ch == 'P')?),
-            't' => Atom::Char('\t'),
-            'n' => Atom::Char('\n'),
-            'v' => Atom::Char('\u{0B}'),
-            'f' => Atom::Char('\u{0C}'),
-            'r' => Atom::Char('\r'),
-            'b' if in_class => Atom::Char('\u{08}'),
-            '-' if in_class => Atom::Char('-'),
-            '0' if !self.peek().is_some_and(|next| next.is_ascii_digit()) => Atom::Char('\0'),
-            'x' => Atom::Char(char::from_u32(self.hex(2)?)?),
-            'u' => Atom::Char(self.unicode_escape()?),
-            'c' => {
-                let letter = self.next()?;
-                if !letter.is_ascii_alphabetic() {
-                    return None;
-                }
-                Atom::Char(char::from_u32(letter as u32 % 32)?)
-            }
-            '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' => Atom::Char(ch),
-            // Backreferences, \k<name>, \B and \b outside (handled by the caller), and anything else.
-            _ => return None,
-        })
-    }
-
-    fn class(&mut self, out: &mut String) -> Option<()> {
-        // After the `[`.
-        let negated = self.peek() == Some('^');
-        if negated {
-            self.at += 1;
-        }
-        if self.peek() == Some(']') {
-            self.at += 1;
-            // `[]` matches nothing; `[^]` anything.
-            if negated {
-                out.push_str("(?s:.)");
-                return Some(());
-            }
-            return None;
-        }
-        let mut body = String::new();
-        loop {
-            let ch = self.next()?;
-            if ch == ']' {
-                break;
-            }
-            let first = if ch == '\\' { self.escape(true)? } else { Atom::Char(ch) };
-            let is_range = self.peek() == Some('-') && self.chars.get(self.at + 1).is_some_and(|&next| next != ']');
-            if is_range {
-                self.at += 1;
-                let ch = self.next()?;
-                let last = if ch == '\\' { self.escape(true)? } else { Atom::Char(ch) };
-                match (first, last) {
-                    (Atom::Char(from), Atom::Char(to)) if from <= to => {
-                        literal(from, &mut body);
-                        body.push('-');
-                        literal(to, &mut body);
-                    }
-                    _ => return None,
-                }
-                continue;
-            }
-            match first {
-                Atom::Char(ch) => literal(ch, &mut body),
-                Atom::Set(set) if set.starts_with('^') => return None,
-                Atom::Set(set) => body.push_str(&set),
-            }
-        }
-        out.push('[');
-        if negated {
-            out.push('^');
-        }
-        out.push_str(&body);
-        out.push(']');
-        Some(())
-    }
-
-    fn quantifier(&mut self, out: &mut String) -> Option<()> {
-        // After the `{`: digits, optionally a comma and digits, then `}`.
-        let digits = |this: &mut Self| {
-            let mut text = String::new();
-            while let Some(ch) = this.peek().filter(|ch| ch.is_ascii_digit()) {
-                text.push(ch);
-                this.at += 1;
-            }
-            text
-        };
-        let low = digits(self);
-        if low.is_empty() {
-            return None;
-        }
-        let mut text = low;
-        if self.peek() == Some(',') {
-            self.at += 1;
-            text.push(',');
-            text.push_str(&digits(self));
-        }
-        if self.next()? != '}' {
-            return None;
-        }
-        out.push('{');
-        out.push_str(&text);
-        out.push('}');
-        Some(())
-    }
-
-    fn translate(&mut self) -> Option<String> {
-        let mut out = String::new();
-        while let Some(ch) = self.next() {
-            match ch {
-                '\\' => {
-                    if matches!(self.peek(), Some('b' | 'B')) {
-                        let word = self.next()?;
-                        if !self.case_sensitive {
-                            return None;
-                        }
-                        out.push_str(if word == 'b' { r"(?-u:\b)" } else { r"(?-u:\B)" });
-                        continue;
-                    }
-                    match self.escape(false)? {
-                        Atom::Char(ch) => literal(ch, &mut out),
-                        Atom::Set(set) => {
-                            out.push('[');
-                            out.push_str(&set);
-                            out.push(']');
-                        }
-                    }
-                }
-                '.' => out.push_str(r"[^\n\r\x{2028}\x{2029}]"),
-                '^' | '$' | '|' | '*' | '+' | '?' | ')' => out.push(ch),
-                '(' => {
-                    if self.peek() == Some('?') {
-                        self.at += 1;
-                        match self.next()? {
-                            ':' => out.push_str("(?:"),
-                            '<' if !matches!(self.peek(), Some('=' | '!')) => {
-                                // A named group: a plain one here (nothing reads names).
-                                let mut name = 0;
-                                loop {
-                                    let ch = self.next()?;
-                                    if ch == '>' {
-                                        break;
-                                    }
-                                    name += 1;
-                                }
-                                if name == 0 {
-                                    return None;
-                                }
-                                out.push('(');
-                            }
-                            _ => return None, // lookaround, modifiers
-                        }
-                    } else {
-                        out.push('(');
-                    }
-                }
-                '{' => self.quantifier(&mut out)?,
-                '}' | ']' => return None,
-                '[' => self.class(&mut out)?,
-                _ => literal(ch, &mut out),
-            }
-        }
-        Some(out)
-    }
-}
-
-/// A JavaScript pattern (`u` flag) in `regex` syntax, or None where the two would not match alike.
-pub fn translate_js(pattern: &str, case_sensitive: bool) -> Option<String> {
-    Translator { chars: pattern.chars().collect(), at: 0, case_sensitive, _src: pattern }.translate()
-}
-
-/// A query compiled as `shared/search.ts` `compilePattern` compiles it. A clone has its own
-/// cache (a thread searching with its own clone does not wait on the others).
-#[derive(Clone)]
-pub struct Matcher {
-    regex: Regex,
-    whole_word: bool,
-    case_sensitive: bool,
-    /// The whole pattern in an ECMAScript engine (`regress`), for the patterns `regex` cannot
-    /// read as JavaScript does (lookaround, backreferences, …): `Matcher::with_js`. The Rust back
-    /// end (no script to fall back on) searches with it; `regex` above is then unused.
-    js: Option<std::sync::Arc<regress::Regex>>,
-}
-
-/// `search.ts` `escapeRegex`: `.*+?^${}()|[]\\` escaped.
-pub fn escape_js(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 8);
-    for ch in value.chars() {
-        if ".*+?^${}()|[]\\".contains(ch) {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out
-}
-
-/// Whether `ch` is in `[\p{L}\p{N}_]`; without case, as JavaScript's `i` reads the class (its
-/// members' case foldings too: U+0345, which folds to ι, is a word character then).
-fn word_char(ch: char, case_sensitive: bool) -> bool {
-    static WORD: OnceLock<[Regex; 2]> = OnceLock::new();
-    let [exact, folded] = WORD.get_or_init(|| [Regex::new(r"^[\p{L}\p{N}_]$").expect("the word class compiles"), Regex::new(r"(?i)^[\p{L}\p{N}_]$").expect("the word class compiles")]);
-    let mut buffer = [0u8; 4];
-    (if case_sensitive { exact } else { folded }).is_match(ch.encode_utf8(&mut buffer))
-}
-
-impl Matcher {
-    pub fn new(query: &str, case_sensitive: bool, whole_word: bool, regex: bool) -> Option<Matcher> {
-        if query.is_empty() {
-            return None;
-        }
-        let source = if regex { translate_js(query, case_sensitive)? } else { query.chars().fold(String::new(), |mut out, ch| {
-            literal(ch, &mut out);
-            out
-        }) };
-        let core = if case_sensitive { format!("(?:{source})") } else { format!("(?i:{source})") };
-        // The look-ahead `(?![\p{L}\p{N}_])` as a character taken (or the end): the same choice
-        // among the pattern's alternatives as a backtracking engine makes; the match ends before it.
-        // Without case the class is read as JavaScript's `i` reads it (see `word_char`).
-        let after = if case_sensitive { r"[^\p{L}\p{N}_]" } else { r"(?i:[^\p{L}\p{N}_])" };
-        let pattern = if whole_word { format!(r"({core})(?:{after}|\z)") } else { core };
-        let regex = RegexBuilder::new(&pattern).size_limit(64 << 20).dfa_size_limit(64 << 20).build().ok()?;
-        Some(Matcher { regex, whole_word, case_sensitive, js: None })
-    }
-
-    /// `compilePattern`'s pattern as JavaScript reads it: `new` where the `regex` crate reads it
-    /// alike, else the pattern in `regress` (an ECMAScript engine: lookaround, backreferences,
-    /// named groups). `Err` with the engine's message for a pattern that does not compile;
-    /// `Ok(None)` for an empty query (it matches nothing).
-    pub fn with_js(query: &str, case_sensitive: bool, whole_word: bool, regex: bool) -> Result<Option<Matcher>, String> {
-        if query.is_empty() {
-            return Ok(None);
-        }
-        if let Some(fast) = Matcher::new(query, case_sensitive, whole_word, regex) {
-            return Ok(Some(fast));
-        }
-        let mut source = if regex { query.to_owned() } else { escape_js(query) };
-        if whole_word {
-            source = format!(r"(?<![\p{{L}}\p{{N}}_])(?:{source})(?![\p{{L}}\p{{N}}_])");
-        }
-        let flags = if case_sensitive { "u" } else { "ui" };
-        let js = regress::Regex::with_flags(&source, flags).map_err(|e| format!("Invalid regular expression: /{source}/{flags}: {e}"))?;
-        static UNUSED: OnceLock<Regex> = OnceLock::new();
-        let regex = UNUSED.get_or_init(|| Regex::new("x").expect("compiles")).clone();
-        Ok(Some(Matcher { regex, whole_word, case_sensitive, js: Some(std::sync::Arc::new(js)) }))
-    }
-
-    /// Whether case matters.
-    pub fn case_sensitive(&self) -> bool {
-        self.case_sensitive
-    }
-
-    /// Whether this matcher runs in the ECMAScript engine (`with_js`).
-    pub fn is_js(&self) -> bool {
-        self.js.is_some()
-    }
-
-    /// Every match in `text` (byte offsets) as `replace.ts` `findAll` finds them: from the
-    /// start, each after the last, empty ones skipped (the search goes on one character later).
-    pub fn find_all(&self, text: &str) -> Vec<(usize, usize)> {
-        let mut found = Vec::new();
-        self.find_each(text, MAX_FOUND, |start, end| found.push((start, end)));
-        found
-    }
-
-    /// The same, the first `limit` matches handed to `found` one by one; how many there were.
-    pub fn find_each(&self, text: &str, limit: usize, mut found: impl FnMut(usize, usize)) -> usize {
-        let mut count = 0;
-        let mut at = 0;
-        let step = |at: usize| at + text[at..].chars().next().map_or(1, char::len_utf8);
-        if let Some(js) = &self.js {
-            // As `exec` with the `g` flag: each match after the last; an empty one is passed by a whole character.
-            while at <= text.len() && count < limit {
-                let Some(m) = js.find_from(text, at).next() else { break };
-                let (start, end) = (m.start(), m.end());
-                if start == end {
-                    if start >= text.len() {
-                        break;
-                    }
-                    at = step(start);
-                    continue;
-                }
-                found(start, end);
-                count += 1;
-                at = end;
-            }
-            return count;
-        }
-        while at <= text.len() && count < limit {
-            let (start, end) = if self.whole_word {
-                let Some(whole) = self.regex.find_at(text, at) else { break };
-                // The core is the match less the character taken after it, unless the match
-                // reaches the end (that character, or `\z`): only then are the groups needed.
-                let core = if whole.end() < text.len() {
-                    let last = text[..whole.end()].chars().next_back().map_or(0, char::len_utf8);
-                    (whole.start(), whole.end() - last)
-                } else {
-                    let Some(caps) = self.regex.captures_at(text, at) else { break };
-                    let core = caps.get(1).expect("the core group");
-                    (core.start(), core.end())
-                };
-                let before = text[..core.0].chars().next_back();
-                if before.is_some_and(|ch| word_char(ch, self.case_sensitive)) {
-                    // The look-behind failed here: the next match starts later.
-                    at = step(core.0);
-                    continue;
-                }
-                core
-            } else {
-                let Some(found) = self.regex.find_at(text, at) else { break };
-                (found.start(), found.end())
-            };
-            if start == end {
-                at = step(start);
-                continue;
-            }
-            found(start, end);
-            count += 1;
-            at = end;
-        }
-        count
-    }
-}
 
 /* ------------------------------------------------------------------ *
  * Link targets (`replaceplan.ts` `wikiTargets`, `markdownLinkRanges`)
@@ -569,13 +113,14 @@ fn overlaps(start: usize, end: usize, ranges: &[(usize, usize)]) -> bool {
     ranges.iter().any(|&(from, to)| start < to && end > from)
 }
 
+/// How many matches, or why there is no number: `UNDECIDED` or `GAVE_UP`.
+type Count = Result<u32, u32>;
+
 /// Matches in `text` not inside `skip`.
-fn count_in(text: &str, matcher: &Matcher, skip: Option<&[(usize, usize)]>) -> u32 {
-    let found = matcher.find_all(text);
-    match skip {
-        Some(ranges) if !ranges.is_empty() => found.iter().filter(|&&(start, end)| !overlaps(start, end, ranges)).count() as u32,
-        _ => found.len() as u32,
-    }
+fn count_in(text: &str, query: &Query, skip: &[(usize, usize)]) -> Count {
+    let mut count = 0;
+    query.matcher.find_each(text, MAX_FOUND, query.patience, |start, end| count += !overlaps(start, end, skip) as u32).map_err(|_| GAVE_UP)?;
+    Ok(count)
 }
 
 /* ------------------------------------------------------------------ *
@@ -738,25 +283,20 @@ pub fn document_json(source: &str) -> Option<&str> {
 pub struct Query<'a> {
     pub matcher: &'a Matcher,
     pub include_links: bool,
+    /// For the note being counted (`count_files` gives each its own).
+    pub patience: Patience,
+    /// Files not reached by then are given up on.
+    pub until: Instant,
 }
 
-fn text_field(value: &str, query: &Query, links: bool) -> u32 {
-    if value.is_empty() {
-        return 0;
-    }
-    if query.include_links || !links {
-        return count_in(value, query.matcher, None);
-    }
-    count_in(value, query.matcher, Some(&wiki_targets(value)))
+fn text_field(value: &str, query: &Query, links: bool) -> Count {
+    let skip = if query.include_links || !links { Vec::new() } else { wiki_targets(value) };
+    count_in(value, query, &skip)
 }
 
-fn html_field(value: Option<&Value>, query: &Query) -> Option<u32> {
-    let Some(Value::String(html)) = value else { return Some(0) };
-    if html.is_empty() {
-        return Some(0);
-    }
-    let text = visible_text(html, query.include_links)?;
-    Some(text_field(&text, query, true))
+fn html_field(value: Option<&Value>, query: &Query) -> Count {
+    let Some(Value::String(html)) = value else { return Ok(0) };
+    text_field(&visible_text(html, query.include_links).ok_or(UNDECIDED)?, query, true)
 }
 
 fn string_of(value: Option<&Value>) -> &str {
@@ -773,14 +313,14 @@ fn array_of(value: Option<&Value>) -> &[Value] {
     }
 }
 
-/// Matches in one page's replaceable fields (`replaceplan.ts` `replaceableFields`), or None when undecided.
-fn count_page(page: &Value, index: usize, query: &Query) -> Option<u32> {
+/// Matches in one page's replaceable fields (`replaceplan.ts` `replaceableFields`).
+fn count_page(page: &Value, index: usize, query: &Query) -> Count {
     let fallback = format!("Page {}", index + 1);
     let title = match page.get("title") {
         Some(Value::String(title)) if !title.is_empty() => title.as_str(),
         _ => fallback.as_str(),
     };
-    let mut count = text_field(title, query, true);
+    let mut count = text_field(title, query, true)?;
     for block in array_of(page.get("blocks")) {
         if !block.is_object() {
             continue;
@@ -789,7 +329,7 @@ fn count_page(page: &Value, index: usize, query: &Query) -> Option<u32> {
             Some("heading" | "paragraph") => count += html_field(block.get("html"), query)?,
             Some("quote") => {
                 count += html_field(block.get("html"), query)?;
-                count += text_field(string_of(block.get("cite")), query, true);
+                count += text_field(string_of(block.get("cite")), query, true)?;
             }
             Some("list") => {
                 for item in array_of(block.get("items")) {
@@ -803,46 +343,52 @@ fn count_page(page: &Value, index: usize, query: &Query) -> Option<u32> {
                     }
                 }
             }
-            Some("code") => count += text_field(string_of(block.get("text")), query, false),
+            Some("code") => count += text_field(string_of(block.get("text")), query, false)?,
             _ => {}
         }
     }
     // Review remarks: every one (reading the note drops some: more here, never fewer).
     for thread in array_of(page.get("threads")) {
         for comment in array_of(thread.get("comments")) {
-            count += text_field(string_of(comment.get("text")), query, true);
+            count += text_field(string_of(comment.get("text")), query, true)?;
         }
     }
     for comment in array_of(page.get("comments")) {
-        count += text_field(string_of(comment.get("text")), query, true);
+        count += text_field(string_of(comment.get("text")), query, true)?;
     }
-    Some(count)
+    Ok(count)
 }
 
 /// Matches in a note's source: a Markdown file's text, or a `.noter.html` (or JSON) note;
 /// `pages` limits a note to those page ids. `UNDECIDED` where the planner must look.
 pub fn count_in_source(source: &str, markdown: bool, pages: Option<&HashSet<String>>, query: &Query) -> u32 {
-    if markdown {
-        if query.include_links {
-            return count_in(source, query.matcher, None);
-        }
-        return count_in(source, query.matcher, Some(&markdown_link_ranges(source)));
+    match count_source(source, markdown, pages, query) {
+        // The planner reads an undecided note with an engine that has no limit: not one this pattern is too slow for.
+        Err(UNDECIDED) if query.matcher.may_give_up() && query.matcher.find_each(source, MAX_FOUND, query.patience, |_, _| ()).is_err() => GAVE_UP,
+        Ok(count) | Err(count) => count,
     }
-    let Some(json) = document_json(source) else { return 0 };
+}
+
+fn count_source(source: &str, markdown: bool, pages: Option<&HashSet<String>>, query: &Query) -> Count {
+    if markdown {
+        let skip = if query.include_links { Vec::new() } else { markdown_link_ranges(source) };
+        return count_in(source, query, &skip);
+    }
+    let Some(json) = document_json(source) else { return Ok(0) };
     let doc: Value = match serde_json::from_str(json) {
         Ok(doc) => doc,
-        Err(_) => return UNDECIDED, // not JSON (no note), or JSON JavaScript reads and this does not
+        Err(_) => return Err(UNDECIDED), // not JSON (no note), or JSON JavaScript reads and this does not
     };
     if !doc.is_object() {
-        return 0;
+        return Ok(0);
     }
     let Some(Value::Array(pages_in)) = doc.get("pages") else {
         // An old single-canvas note becomes a page titled after the note: the planner reads it.
-        return if doc.get("elements").is_some_and(Value::is_array) { UNDECIDED } else { 0 };
+        return if doc.get("elements").is_some_and(Value::is_array) { Err(UNDECIDED) } else { Ok(0) };
     };
     if pages_in.is_empty() {
         // Read as one empty page, "Page 1" (with a new id: never in a scope).
-        return if pages.is_some() { 0 } else { text_field("Page 1", query, true) };
+        return if pages.is_some() { Ok(0) } else { text_field("Page 1", query, true) };
     }
     let mut count = 0u32;
     for (index, page) in pages_in.iter().enumerate() {
@@ -855,16 +401,13 @@ pub fn count_in_source(source: &str, markdown: bool, pages: Option<&HashSet<Stri
         // A page that is not an object reads as an empty one with the fallback title.
         let empty = Value::Object(Default::default());
         let page = if page.is_object() { page } else { &empty };
-        match count_page(page, index, query) {
-            Some(found) => count = count.saturating_add(found).min(UNDECIDED - 1),
-            None => return UNDECIDED,
-        }
+        count = count.saturating_add(count_page(page, index, query)?).min(GAVE_UP - 1);
     }
-    count
+    Ok(count)
 }
 
 /* ------------------------------------------------------------------ *
- * Node-API
+ * Files
  * ------------------------------------------------------------------ */
 
 /// A note file to count matches in.
@@ -880,9 +423,12 @@ const FIRST_BATCH: usize = 64;
 const MAX_BATCH: usize = 8192;
 
 fn count_file(file: &ReplaceFile, query: &Query) -> u32 {
+    if Instant::now() > query.until {
+        return GAVE_UP;
+    }
     let Ok(bytes) = std::fs::read(&file.path) else { return UNDECIDED };
-    let source = String::from_utf8_lossy(&bytes);
-    count_in_source(&source, file.markdown, file.page_ids.as_ref(), query)
+    let query = Query { patience: Patience::for_note(), ..*query };
+    count_in_source(&String::from_utf8_lossy(&bytes), file.markdown, file.page_ids.as_ref(), &query)
 }
 
 /// Each file's count, in order. With a `limit`, files are counted a batch at a time and, once the
@@ -899,8 +445,8 @@ pub fn count_files(query: &Query, files: &[ReplaceFile], limit: Option<u32>) -> 
             out.extend(std::iter::repeat(UNDECIDED).take(batch.len()));
             continue;
         }
-        let counts: Vec<u32> = batch.par_iter().map(|file| count_file(file, query)).collect();
-        total += counts.iter().filter(|&&count| count != UNDECIDED).map(|&count| count as u64).sum::<u64>();
+        let counts: Vec<u32> = query.matcher.apart(|| batch.par_iter().map(|file| count_file(file, query)).collect());
+        total += counts.iter().filter(|&&count| count < GAVE_UP).map(|&count| count as u64).sum::<u64>();
         out.extend(counts);
         size = (size * 2).min(MAX_BATCH);
     }

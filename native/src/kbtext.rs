@@ -526,7 +526,7 @@ impl SearchStore {
         let (notes, kind_of, content) = self.content_parts();
         let title_kind = kind_of.get("title").copied();
         let comment_kind = kind_of.get("comment").copied();
-        let live = |slot: u32| notes.get(slot as usize).and_then(Option::as_ref);
+        let live = |slot: u32| notes.get(slot as usize).and_then(Option::as_deref);
 
         // The terms of notes not counted yet, on every core; numbered in slot order.
         let mut missing: Vec<u32> = slots.iter().copied().filter(|&slot| slot != NO_SLOT && !content.notes.contains_key(&slot) && live(slot).is_some()).collect();

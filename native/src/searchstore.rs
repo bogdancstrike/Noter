@@ -4,37 +4,21 @@
 //! disk: `shared/search.ts` `SearchUnit`) live here, one compact record per note: the units' texts in
 //! one string, the page and block ids in another, and per unit a few
 //! numbers (where its text ends, its page, its block, its kind, the kinds
-//! interned once for the store). A query is run over them on every core
-//! and gives exactly what `shared/search.ts` `query` gives over each
-//! note's index, note after note (`searchLibrary`):
-//!
-//! - the matcher is `compilePattern`'s (`replace.rs` `Matcher`: the
-//!   literal text, whole words, case; a regular expression only where
-//!   the `regex` crate reads it as JavaScript would, else `search`
-//!   answers None and the script searches);
-//! - a unit counts only if it is one `query`'s candidate step keeps: it
-//!   holds, for every distinct word of the query (`each_word`), a word
-//!   equal to it (whole words) or containing it. No inverted index is
-//!   kept for that (it cost more memory than the texts): the step is
-//!   checked on the units the matcher matched, which are the only ones
-//!   that could count;
-//! - at most 1000 matches a unit, every match counted, hits kept in note
-//!   and unit order up to the limit; for each kept hit the first match
-//!   in UTF-16 offsets and the piece of text the snippet is cut from
-//!   (`snippetOf` runs in script on it).
+//! interned once for the store). `find.rs` runs a query over them.
 //!
 //! The units of a note are written to and read from the on-disk index
 //! (`save_shard`, `load_shard`) by this module too, so a restart reads
 //! them straight into this memory.
 
-use crate::replace::Matcher;
+mod find;
+
+pub use find::{Found, Search, Snapshot};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap as HashMap;
+use std::sync::Arc;
 
 /// A unit without a block (a page title, a card comment).
 const NO_BLOCK: u32 = u32::MAX;
-/// Matches counted in one unit at most (`search.ts` `makeMatcher`).
-const MAX_RANGES: usize = 1000;
 /// Characters of context before a match (`snippetOf`'s `room`); twice as many after it.
 const ROOM: u32 = 48;
 /// The first bytes of a shard's units file, then its format.
@@ -138,141 +122,6 @@ fn utf16_len(text: &str) -> u32 {
     text.chars().map(|ch| ch.len_utf16() as u32).sum()
 }
 
-/// What one note gave a query.
-struct NoteFound {
-    matches: u64,
-    /// (unit, its matches, the first match's byte range)
-    hits: Vec<(u32, u32, u32, u32)>,
-}
-
-/// The words of a query and how a unit must hold them (`search.ts` `candidates`).
-struct Words {
-    words: Vec<String>,
-    whole: bool,
-    /// One plain ASCII word: an ASCII unit the matcher matched surely holds it.
-    simple: bool,
-}
-
-impl Words {
-    fn of(query: &str, regex: bool, whole: bool) -> Words {
-        let mut words: Vec<String> = Vec::new();
-        if !regex {
-            let mut scratch = Vec::new();
-            crate::each_word(query, &mut scratch, |word| {
-                if !words.iter().any(|known| known == word) {
-                    words.push(word.to_owned());
-                }
-            });
-        }
-        let simple = !regex && !query.is_empty() && query.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        Words { words, whole, simple }
-    }
-
-    /// Whether a unit's text holds every word (always, with none).
-    fn held_by(&self, text: &str, ascii: bool, scratch: &mut Vec<u8>) -> bool {
-        if self.words.is_empty() || (self.simple && ascii) {
-            return true;
-        }
-        let mut held = vec![false; self.words.len()];
-        let mut left = self.words.len();
-        crate::each_word(text, scratch, |word| {
-            if left == 0 {
-                return;
-            }
-            for (k, wanted) in self.words.iter().enumerate() {
-                if !held[k] && (if self.whole { word == wanted } else { word.contains(wanted.as_str()) }) {
-                    held[k] = true;
-                    left -= 1;
-                }
-            }
-        });
-        left == 0
-    }
-}
-
-/// A query of plain ASCII text (not a pattern) as the matcher finds it in an ASCII unit,
-/// without the regex: with or without case, ASCII letters are the only ones that can match
-/// (the case foldings that reach ASCII, `ſ` and the Kelvin sign, are not ASCII), and a word
-/// character next to an ASCII one is `[A-Za-z0-9_]`. Many times faster where most units match.
-struct Plain {
-    finder: memchr::memmem::Finder<'static>,
-    len: usize,
-    fold: bool,
-    whole: bool,
-}
-
-fn ascii_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-impl Plain {
-    fn of(query: &str, case_sensitive: bool, whole_word: bool, regex: bool) -> Option<Plain> {
-        if regex || query.is_empty() || !query.is_ascii() {
-            return None;
-        }
-        let needle = if case_sensitive { query.as_bytes().to_vec() } else { query.to_ascii_lowercase().into_bytes() };
-        Some(Plain { finder: memchr::memmem::Finder::new(&needle).into_owned(), len: needle.len(), fold: !case_sensitive, whole: whole_word })
-    }
-
-    /// `Matcher::find_each` on an ASCII `text` (`lower`: scratch space).
-    fn find_each(&self, text: &str, lower: &mut Vec<u8>, limit: usize, mut found: impl FnMut(usize, usize)) -> usize {
-        let hay: &[u8] = if self.fold {
-            lower.clear();
-            lower.extend(text.bytes().map(|byte| byte.to_ascii_lowercase()));
-            lower
-        } else {
-            text.as_bytes()
-        };
-        let mut count = 0;
-        let mut at = 0;
-        while count < limit {
-            let Some(offset) = self.finder.find(&hay[at..]) else { break };
-            let start = at + offset;
-            let end = start + self.len;
-            if self.whole && ((start > 0 && ascii_word(hay[start - 1])) || (end < hay.len() && ascii_word(hay[end]))) {
-                // Not a whole word here: the next try starts one character later.
-                at = start + 1;
-                continue;
-            }
-            found(start, end);
-            count += 1;
-            at = end;
-        }
-        count
-    }
-}
-
-fn search_note(note: &Note, matcher: &Matcher, plain: Option<&Plain>, words: &Words, pages: Option<&[bool]>, keep: usize) -> NoteFound {
-    let mut found = NoteFound { matches: 0, hits: Vec::new() };
-    let mut scratch = Vec::with_capacity(64);
-    let mut lower = Vec::new();
-    for (i, unit) in note.units.iter().enumerate() {
-        if let Some(allowed) = pages {
-            if !allowed.get(unit.page as usize).copied().unwrap_or(false) {
-                continue;
-            }
-        }
-        let text = note.unit_text(i);
-        let mut first: Option<(usize, usize)> = None;
-        let take = |start, end| {
-            first.get_or_insert((start, end));
-        };
-        let count = match plain {
-            Some(plain) if unit.ascii => plain.find_each(text, &mut lower, MAX_RANGES, take),
-            _ => matcher.find_each(text, MAX_RANGES, take),
-        };
-        let Some((start, end)) = first else { continue };
-        if !words.held_by(text, unit.ascii, &mut scratch) {
-            continue;
-        }
-        found.matches += count as u64;
-        if found.hits.len() < keep {
-            found.hits.push((i as u32, count as u32, start as u32, end as u32));
-        }
-    }
-    found
-}
-
 /// The piece of `text` a snippet around [start16, end16) is cut from: whole
 /// characters from `start16 - ROOM` up to one past `end16 + 2 ROOM`; and where it starts.
 fn window(text: &str, start16: u32, end16: u32) -> (String, u32) {
@@ -356,7 +205,7 @@ fn text_search_note(note: &Note, words: &[String], pages: Option<&[bool]>) -> Ve
 }
 
 pub struct SearchStore {
-    notes: Vec<Option<Note>>,
+    notes: Vec<Option<Arc<Note>>>,
     kinds: Vec<String>,
     kind_of: HashMap<String, u32>,
     live: u32,
@@ -386,7 +235,7 @@ impl Note {
 
 impl SearchStore {
     /// The notes, the kind ids, and the content relations' own state (kbtext.rs).
-    pub(crate) fn content_parts(&mut self) -> (&[Option<Note>], &HashMap<String, u32>, &mut crate::kbtext::StoreContent) {
+    pub(crate) fn content_parts(&mut self) -> (&[Option<Arc<Note>>], &HashMap<String, u32>, &mut crate::kbtext::StoreContent) {
         (&self.notes, &self.kind_of, &mut self.content)
     }
 
@@ -407,13 +256,13 @@ impl SearchStore {
     }
 
     fn add(&mut self, note: Note) -> u32 {
-        self.notes.push(Some(note));
+        self.notes.push(Some(Arc::new(note)));
         self.live += 1;
         (self.notes.len() - 1) as u32
     }
 
     fn note(&self, slot: u32) -> Option<&Note> {
-        self.notes.get(slot as usize).and_then(Option::as_ref)
+        self.notes.get(slot as usize).and_then(Option::as_deref)
     }
 
     /// `text_search` before its answer is made: (the note's place, the page) in order.
@@ -447,52 +296,14 @@ impl SearchStore {
         if has_unassigned(query) {
             return None;
         }
-        let matcher = Matcher::new(query, case_sensitive, whole_word, regex)?;
-        Some(self.find_with(&matcher, query, whole_word, regex, slots, scopes, keep))
+        let search = Search::new(query, case_sensitive, whole_word, regex).ok()??;
+        let found = self.snapshot(slots).find(&search, scopes, keep, &|| false);
+        Some((found.matches, found.hits.into_iter().map(|hit| (hit.place, hit.unit, hit.count, hit.start, hit.end)).collect()))
     }
 
-    /// `find` with a matcher made by the caller (the Rust back end's, `Matcher::with_js`, which
-    /// also runs the patterns only an ECMAScript engine reads right).
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_with(&self, matcher: &Matcher, query: &str, whole_word: bool, regex: bool, slots: &[u32], scopes: Option<&[Option<Vec<String>>]>, keep: usize) -> (u64, Vec<(u32, u32, u32, u32, u32)>) {
-        let case_sensitive = matcher.case_sensitive();
-        let words = Words::of(query, regex, whole_word);
-        let plain = Plain::of(query, case_sensitive, whole_word, regex);
-        let found: Vec<NoteFound> = slots
-            .par_iter()
-            .enumerate()
-            // A matcher of its own for each piece of the work (its own regex cache).
-            .map_init(|| matcher.clone(), |matcher, (place, &slot)| {
-                let Some(note) = self.note(slot) else { return NoteFound { matches: 0, hits: Vec::new() } };
-                let allowed = allowed_pages(note, scopes, place);
-                search_note(note, matcher, plain.as_ref(), &words, allowed.as_deref(), keep)
-            })
-            .collect();
-        let mut matches = 0u64;
-        let mut hits = Vec::new();
-        for (place, note) in found.into_iter().enumerate() {
-            matches += note.matches;
-            for (unit, count, start, end) in note.hits {
-                if hits.len() >= keep {
-                    break;
-                }
-                hits.push((place as u32, unit, count, start, end));
-            }
-        }
-        (matches, hits)
-    }
-
-    /// A hit of `find` as the RPC answer reads it: the unit's page id, block id, kind, text, and
-    /// the first match in UTF-16 units with the piece of text a snippet is cut from (`window`):
-    /// `(page, block, kind, piece, base, length, start16, end16)`.
-    pub fn hit_parts(&self, slot: u32, unit_at: u32, start: u32, end: u32) -> Option<(&str, Option<&str>, &str, String, u32, u32, u32, u32)> {
-        let note = self.note(slot)?;
-        let unit = note.units.get(unit_at as usize)?;
-        let text = note.unit_text(unit_at as usize);
-        let start16 = utf16_len(&text[..start as usize]);
-        let end16 = start16 + utf16_len(&text[start as usize..end as usize]);
-        let (piece, base) = window(text, start16, end16);
-        Some((note.page_id(unit.page), note.block_id(unit), &self.kinds[unit.kind as usize], piece, base, utf16_len(text), start16, end16))
+    /// The notes of `slots` as they are now, to be searched after the store is let go.
+    pub fn snapshot(&self, slots: &[u32]) -> Snapshot {
+        Snapshot { notes: slots.iter().map(|&slot| self.notes.get(slot as usize).cloned().flatten()).collect(), kinds: self.kinds.clone() }
     }
 
     /// `text_search` for the Rust back end: per page found, (the note's place, page id, units
@@ -560,7 +371,7 @@ impl SearchStore {
 
     /// (notes, bytes) held.
     pub fn held(&self) -> (u32, usize) {
-        (self.live, self.notes.iter().flatten().map(Note::bytes).sum())
+        (self.live, self.notes.iter().flatten().map(|note| note.bytes()).sum())
     }
 }
 
@@ -588,7 +399,7 @@ impl SearchStore {
 
     /// How many notes it holds, and their bytes (tests, benchmarks).
     pub fn stats(&self) -> Vec<f64> {
-        let bytes: usize = self.notes.iter().flatten().map(Note::bytes).sum();
+        let bytes: usize = self.notes.iter().flatten().map(|note| note.bytes()).sum();
         vec![self.live as f64, bytes as f64]
     }
 
@@ -620,7 +431,7 @@ impl SearchStore {
 
     /// Whether a query is one `search` runs (else the script must).
     pub fn supports(&self, query: String, case_sensitive: bool, whole_word: bool, regex: bool) -> bool {
-        !has_unassigned(&query) && Matcher::new(&query, case_sensitive, whole_word, regex).is_some()
+        !has_unassigned(&query) && matches!(Search::new(&query, case_sensitive, whole_word, regex), Ok(Some(_)))
     }
 }
 

@@ -320,8 +320,10 @@ pub struct Store {
     cache_loaded: bool,
     pub dirty: HashSet<u32>,
     pub save_scheduled: bool,
+    /// The files the last refresh could not read (or that are too big), told by Find in Notes.
+    pub unread: Vec<String>,
     /// The plan of the last Replace across notes being read (replace.rs).
-    pub plan: Option<super::replace::PlanState>,
+    pub plan: Option<Arc<super::replace::PlanState>>,
 }
 
 impl Store {
@@ -339,6 +341,7 @@ impl Store {
             cache_loaded: false,
             dirty: HashSet::default(),
             save_scheduled: false,
+            unread: Vec::new(),
             plan: None,
         }
     }
@@ -430,6 +433,7 @@ impl Store {
     pub fn refresh(&mut self, sources: &Sources, cwd: &str) -> RefreshStats {
         let started = Instant::now();
         self.load_cache();
+        self.unread.clear();
         let mut stats = RefreshStats::default();
         let paths = Store::list_files(sources, cwd);
         let present: HashSet<&str> = paths.iter().map(String::as_str).collect();
@@ -455,6 +459,7 @@ impl Store {
             }
             if size > MAX_BYTES {
                 self.drop_path(path);
+                self.unread.push(path.clone());
                 stats.failed += 1;
                 continue;
             }
@@ -481,6 +486,7 @@ impl Store {
                     }
                     None => {
                         self.drop_path(path);
+                        self.unread.push(path.clone());
                         stats.failed += 1;
                     }
                 }

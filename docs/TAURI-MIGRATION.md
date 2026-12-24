@@ -477,7 +477,7 @@ Where things are:
   pages and unlinked mentions (`kbtext.rs` `content_relations`/`reasons`),
   snippets in UTF-16 as the script cuts them.
 * `search.rs` — Find in notes (`SearchStore::find_with` on every core) and
-  the File mask (`glob.ts` → `regress`).
+  the File mask (`glob.ts` → `mask.rs`).
 * `replace.rs` — the Replace plans, rename, the writes, backups and undo
   (replacefiles.ts: `~/.cache/noter/replace-undo/<id>/`, manifest written
   before each file, atomic writes keeping the mode, 30 batches kept).
@@ -485,9 +485,9 @@ Where things are:
 Decisions:
 
 * **JavaScript regular expressions.** Patterns the `regex` crate reads go
-  there (fast path, unchanged); the rest (lookbehind, backreferences, `\p`
-  forms it lacks) through `regress`, an ECMAScript engine
-  (`replace::Matcher::with_js`). A pattern that compiles in neither is
+  there; look-around and back-references through `fancy-regex`, which gives
+  up at a step limit (`native/src/pattern/`, ADR-0004; it took the place of
+  `regress`, which had none). A pattern that compiles in neither is
   reported in JavaScriptCore's own words: the view adds `patternError`
   (`BEFORE.searchLibrary`, `compilePattern`).
 * **Requests answered in steps** (`CONTINUE` in rpcshims.ts). The
@@ -526,9 +526,8 @@ Known differences, accepted:
 * A Noter note the Rust reader declines for a reason other than a project
   plan (values JSON cannot carry exactly, a lone surrogate) is left out of
   the index (the script read it with `fromHtml`).
-* `regress` and JavaScriptCore may differ on rare corners of the
-  ECMAScript grammar (Annex B oddities); the parity file covers
-  lookbehind, `\p{L}`, anchors, classes, backreferences in replacements.
+* A few patterns read a little differently across notes than in the page:
+  docs/SEARCH.md › Patterns. `test/fixtures/pattern-cases.json` is run by both.
 * Markdown pages' ids are made afresh by each reader (as on every Bun
   restart); the parity file names them by first appearance.
 * A replace batch's id has the same shape (`YYYYMMDD-HHMMSS-mmm-NNNN-xxxxx`)

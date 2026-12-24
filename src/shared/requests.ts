@@ -153,7 +153,10 @@ async function planReplace(answer: PlanReplaceResult | { $plan: PlanPart }, para
   let part = answer.$plan;
   const out: PlanReplaceResult = { notes: [], fileCount: 0, truncated: false };
   let total = 0;
+  // A pattern JavaScript cannot read either is told in its own words, by the planner below.
+  if (part.error && !("error" in compilePattern(params.spec.query, params.spec.options))) return { ...out, error: part.error };
   for (;;) {
+    if (part.gaveUp) out.gaveUp = [...(out.gaveUp ?? []), ...part.gaveUp];
     for (const source of part.sources) {
       const pageIds = source.pageIds ? new Set(source.pageIds) : null;
       let fields;

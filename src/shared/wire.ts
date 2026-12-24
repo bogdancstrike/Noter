@@ -68,6 +68,10 @@ export interface PlanPart {
   sources: SentSource[];
   /** The back end no longer has this plan (another began). */
   lost?: boolean;
+  /** Notes the pattern was too slow for, by path: not searched to the end, so not sent. */
+  gaveUp?: string[];
+  /** Why the back end cannot search for a pattern JavaScript reads. */
+  error?: string;
 }
 
 /** The requests whose crossing differs: `params` and `answer` as Rust has them. A request in steps has several of each. */

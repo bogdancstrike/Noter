@@ -158,6 +158,8 @@ export interface PlanReplaceResult {
   fileCount: number;
   truncated: boolean;
   error?: string;
+  /** Notes the pattern was too slow for, by path: not searched to the end, so left as they are. */
+  gaveUp?: string[];
 }
 
 /** A page renamed, or files moved; `exclude`: open notes' paths. */

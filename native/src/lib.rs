@@ -84,6 +84,10 @@ fn each_word(text: &str, scratch: &mut Vec<u8>, mut found: impl FnMut(&str)) {
 
 // The vault's folder walk.
 mod walk;
+// What one request may cost.
+mod limits;
+// A person's query or pattern over the text of notes.
+mod pattern;
 // Replace across notes: counting matches in note files.
 mod replace;
 // Find in notes over the library: the units in Rust memory, searched on every core.
