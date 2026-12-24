@@ -274,6 +274,8 @@ pointer), so they are checked in the real app.
 | Staying put | `pagescroll.test.ts` | Row 168 "stays scrolled" (explorer, page), "another page opens" | Nothing moves that the person did not move |
 | After a drop | `dnd.test.ts` | Row 168 "dropped in a folder" | It lands where the preview or the line said, with no jump back |
 | Nothing beside a line | `editor.text.test.ts` | Row 176 | No control shows on hover or click; the words do not move |
+| A big vault | `explorer.big.test.ts` | "Explorer: a vault of 3,000 files" | A letter in the filter on screen within 50 ms, no gap over 100 ms while typing or scrolling, under 200 rows in the page |
+| Bases, studio, graph bar, split pane, export presets | `baseview.test.ts`, `canvas.test.ts`, `graphlist.test.ts`, `ownids.test.ts`, `exportsettings.test.ts`, `dates.test.ts` (three time zones) | "Views:" | A press that changes nothing writes nothing; what was just typed is kept |
 | At rest | `framesAfter` in `test/helpers/work.ts` | "At rest:" | No animation frame while nothing happens; no diagram drawn twice |
 | Keys, caret, selection | `src/mainview/app/` | "Audit:" (139 scenarios) | Undo after each kind of edit |
 | The planner in use | `src/plugins/planner/app/` | "Planner by hand" | What is typed is kept, in its own note, whatever is clicked or pressed next; dates it cannot hold are said |

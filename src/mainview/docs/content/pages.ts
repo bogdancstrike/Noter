@@ -248,7 +248,7 @@ While writing, type \`@\` to insert a date (Today, Tomorrow, Yesterday, or *Pick
 - **Click a card** to open its details: a title, a description, a deadline, labels, subtasks of any depth (with progress), comments and attachments.
 - **Keyboard**: a card takes the focus; Enter or Space opens it, the arrow keys move between cards, \`Ctrl ←\` \`→\` moves it to the column before or after, \`Ctrl ↑\` \`↓\` within its column. The same moves are in a card's right-click menu.
 
-A [Base](doc:writing/bases) can also be shown as a board (its **Board** layout): then the cards are **pages**, the columns are the values of a property (\`status\` unless you pick another), and moving a card changes that property on the page. The *DoD tracker* template uses this: work items as pages, each with its Definition of Done as a checklist.
+A [Base](doc:writing/bases) can also be shown as a board (its **Board** layout): then the cards are **pages**, the columns are the values of a property (\`status\` unless you pick another; not the built-in Level, Blocks or Words), and moving a card changes that property on the page. The *DoD tracker* template uses this: work items as pages, each with its Definition of Done as a checklist.
 
 Printed, a board is its columns side by side.`,
     },

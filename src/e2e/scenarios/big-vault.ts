@@ -104,4 +104,26 @@ scenario("Explorer: a vault of 3,000 files is filtered as one types, keeps the b
   t.log(`a title typed: longest gap ${typing} ms`);
   t.expect(typing <= 100, `a title typed never waits: ${typing} ms`);
   t.expect(vaultRows.every((row) => row.isConnected), "the vault's rows stayed");
+
+  // The whole vault's graph as a list: its first rows at once.
+  await t.key("ctrl+g");
+  const bar = (label: string) => () => [...document.querySelectorAll<HTMLElement>(".graph__bar button")].find((el) => el.textContent?.trim() === label);
+  await t.click(await t.waitFor(bar("Vault"), 5000, "the graph's Vault"));
+  await t.waitFor(() => Number(/(\d+) pages/.exec(document.querySelector(".graph__count--all")?.textContent ?? "")?.[1]) > 2900 || null, 20000, "the vault's graph");
+  await sleep(1500);
+  let pressed = 0;
+  let listed = 0;
+  bar("List")()!.addEventListener("click", () => {
+    pressed = performance.now();
+    requestAnimationFrame(() => setTimeout(() => (listed = performance.now())));
+  }, { capture: true, once: true });
+  await t.click(bar("List")()!);
+  await t.waitFor(() => listed || null, 10000, "the list drawn");
+  const shown = document.querySelectorAll(".graph__item").length;
+  t.log(`the graph's list of the vault: ${Math.round(listed - pressed)} ms to its first ${shown} rows`);
+  t.expect(listed - pressed < 300, `the list within 300 ms: ${Math.round(listed - pressed)}`);
+  t.equal(shown, 200, "rows drawn at once");
+  await t.shot("big-vault-graph-list", { window: true });
+  await t.click(bar("List")()!);
+  await t.escape(1);
 });

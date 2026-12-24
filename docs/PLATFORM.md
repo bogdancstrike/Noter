@@ -97,6 +97,8 @@ interface Action {
   - Notes open from outside the vault sit under "Open notes" at the top.
   - The open note is expanded.
   - The Files/Pages tab strip goes away.
+- **Only the rows in sight are drawn** (`rowwindow.ts`, `rowboxes.ts`): the rest are space of their height, so a vault of 3,000 files has some 50 rows in the page. A row that looks the same keeps its element. Code that needs a row's element asks `rowElement(key)`, which draws it; `explorerRows()` is the whole list, drawn or not. Each row says its place with `aria-posinset` and `aria-setsize`.
+- **The filter's box is made once** (`explorerfilter.ts`); its rows follow 120 ms after the last letter.
 - **Rows:** every row is an ItemRef. Selection, drag and drop, rename, the context menu and the drop marker work the same at every level. Ctrl-click mixes kinds freely; a Shift range takes one (pages, or files and folders), because Move to… and Duplicate take one kind and a run of files would otherwise pick up the open note's pages lying between them (`explorertree.ts`). Dropping a page onto another note moves it between notes, after a confirmation.
 
 ## The flagship flow (acceptance test for the P0)
