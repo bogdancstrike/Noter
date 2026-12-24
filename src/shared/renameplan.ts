@@ -31,11 +31,12 @@
  *   `[[NewName…]]`.
  * - The moved note's edit names its new path: apply it after the move.
  */
+import { decodeEntities, escapeHtml } from "./encode";
 import type { NoteKey } from "./itemref";
 import { sameNote } from "./itemref";
 import { applyInHtml, htmlText, type HtmlMatch } from "./replace";
 import type { FieldChange, FieldPath, LinkChange, NoteEdit } from "./replaceplan";
-import { escapeHtml, plainText } from "./richtext";
+import { plainText } from "./richtext";
 import type { NoterDoc } from "./types";
 import { itemNoun } from "./blockitems";
 import { fileUrlPath, isRooted, pathOfFileUrl } from "./paths";
@@ -56,6 +57,18 @@ export interface PageTargetRef {
   pageId: string;
   /** The note's title (`[[Note#Page]]` names it), and its file stem is tried too. */
   noteTitle?: string;
+  /** Whether it is the first page of its title in its note (a second one no `[[Title]]` leads to); for a note not among the entries. */
+  first?: boolean;
+  /** What the whole vault says of the title, where the entries are a part of it. */
+  vault?: TitleInVault;
+}
+
+/** Where `[[Title]]` leads in the vault, seen from a note without a page of that title. */
+export interface TitleInVault {
+  /** The first page of that title is the one renamed. */
+  pageFirst: boolean;
+  /** Another note has the title for its name: `[[Title]]` is that note. */
+  noteNamed: boolean;
 }
 
 /* ------------------------------------------------------------------ *
@@ -115,6 +128,14 @@ function safeDecode(value: string): string {
   }
 }
 
+/** An address with an encoded character in it. */
+const ENCODED = /%[0-9a-f]{2}/i;
+
+/** A path as a link writes it: encoded where the old address was, or where it holds what an address ends its path at. */
+function linkPath(path: string, encoded: boolean): string {
+  return encoded || /[#?%]/.test(path) ? encodeURI(path).replace(/[#?]/g, (char) => encodeURIComponent(char)) : path;
+}
+
 const lower = (text: string) => text.trim().toLowerCase();
 
 /* ------------------------------------------------------------------ *
@@ -161,14 +182,6 @@ function storedStrings(doc: NoterDoc, wanted: (value: string) => boolean): Store
 const ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
 const HREF = /\bhref="([^"]*)"/i;
 
-function unescapeAttr(value: string): string {
-  return value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
-function escapeAttr(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 interface AnchorRewrite {
   /** The new href (decoded), or null to keep it. */
   href?: string | null;
@@ -189,12 +202,12 @@ function rewriteAnchors(html: string, decide: (href: string, label: string) => A
   return html.replace(ANCHOR, (whole, attrs: string, label: string) => {
     const hrefMatch = HREF.exec(attrs);
     if (!hrefMatch) return whole;
-    const href = unescapeAttr(hrefMatch[1]!);
+    const href = decodeEntities(hrefMatch[1]!);
     const shown = plainText(label).trim();
     const change = decide(href, shown);
     if (!change || (!change.href && change.label == null)) return whole;
     let nextAttrs = attrs;
-    if (change.href && change.href !== href) nextAttrs = attrs.replace(HREF, `href="${escapeAttr(change.href)}"`);
+    if (change.href && change.href !== href) nextAttrs = attrs.replace(HREF, () => `href="${escapeHtml(change.href!)}"`);
     const nextLabel = change.label != null && change.label !== shown ? relabel(label, shown, change.label) : label;
     if (nextAttrs === attrs && nextLabel === label) return whole;
     links.push({ from: `${shown || href}`, to: `${change.label ?? shown}${nextAttrs !== attrs ? ` → ${change.href}` : ""}` });
@@ -264,6 +277,12 @@ function rewritePlainMentions(value: string, old: string, next: string, names: (
   return out + text.slice(at);
 }
 
+/** An address as Markdown writes it without `<…>`: no white space. */
+function unspaced(href: string): string {
+  if (!/\s/.test(href)) return href;
+  return ENCODED.test(href) ? href.replace(/\s/g, (space) => encodeURIComponent(space)) : encodeURI(href);
+}
+
 /** Rewrites `[[…]]` and `[label](dest)` in Markdown. */
 function rewriteMarkdown(
   text: string,
@@ -279,8 +298,7 @@ function rewriteMarkdown(
     const rawDest = match[3]!;
     const angled = rawDest.startsWith("<");
     const dest = angled ? rawDest.slice(1, -1) : rawDest;
-    const encoded = /%[0-9a-f]{2}/i.test(dest);
-    const change = decide(encoded ? safeDecode(dest) : dest, label);
+    const change = decide(dest, label);
     if (!change) continue;
     const labelStart = match.index! + match[1]!.length + 1;
     if (change.label != null && change.label !== label && !image) {
@@ -288,8 +306,7 @@ function rewriteMarkdown(
     }
     if (change.href) {
       const destStart = match.index! + match[0].length - rawDest.length;
-      const written = encoded || (!angled && /\s/.test(change.href)) ? encodeURI(change.href) : change.href;
-      edits.push({ start: destStart, end: destStart + rawDest.length, text: angled ? `<${written}>` : written });
+      edits.push({ start: destStart, end: destStart + rawDest.length, text: angled ? `<${change.href}>` : unspaced(change.href) });
     }
     links.push({ from: `[${label}](${dest})`, to: `[${change.label ?? label}](${change.href ?? dest})` });
   }
@@ -386,36 +403,44 @@ export function planPageRename(entries: readonly RenameSource[], target: PageTar
       .filter((name): name is string => !!name)
       .map(lower),
   );
+  // Two pages may share the title: only what leads to this one changes (the index's rule, `scriptResolver` in workspaceindex.ts).
+  const titled = (doc: NoterDoc | undefined) => doc?.pages.find((page) => lower(page.title) === lower(old));
+  const first = own?.doc ? titled(own.doc)?.id === target.pageId : (target.first ?? true);
+  const before = entries.filter((entry) => !sameNote(entry.note, target.note) && !!titled(entry.doc) && (entry.path ?? "\uffff").localeCompare(target.note.path ?? "\uffff") < 0);
+  const pageFirst = first && !before.length && target.vault?.pageFirst !== false;
+  const noteFirst = (name: string) => first && !before.some((entry) => name === lower(entry.title) || (!!entry.path && name === lower(stemOf(entry.path))));
   // A wikilink `[[Old]]` is a note named Old before it is a page anywhere else.
-  const otherNoteNamed = entries.some((entry) => !sameNote(entry.note, target.note) && (lower(entry.title) === lower(old) || (entry.path && lower(stemOf(entry.path)) === lower(old))));
+  const otherNoteNamed = target.vault?.noteNamed === true || entries.some((entry) => !sameNote(entry.note, target.note) && (lower(entry.title) === lower(old) || (entry.path && lower(stemOf(entry.path)) === lower(old))));
   const targetPath = target.note.path ? norm(target.note.path) : null;
   const allTitles = new Set(entries.flatMap((entry) => (entry.doc?.pages ?? []).map((page) => lower(page.title))));
 
   const out: NoteEdit[] = [];
   for (const entry of entries) {
     const home = sameNote(entry.note, target.note);
-    // In another note, `[[Old]]` is that note's own page Old when it has one.
-    const shadowed = !home && !!entry.doc?.pages.some((page) => lower(page.title) === lower(old));
+    // In another note, `[[Old]]` is that note's own page (or heading) Old when it has one.
+    const shadowed = !home && (!!titled(entry.doc) || !!entry.doc?.pages.some((page) => page.blocks.some((block) => block.kind === "heading" && lower(plainText(block.html)) === lower(old))));
+    /** Whether `[[Old]]` typed here leads to the page. */
+    const leads = home ? first : pageFirst && !otherNoteNamed && !shadowed;
 
     /** A `[[…]]` target (text, or a pending `#wiki:` href) → its new text, or null. */
     const retarget = (raw: string): string | null => {
       const hash = raw.indexOf("#");
       if (hash < 0) {
         const page = raw.trim().replace(/\.(md|markdown)$/i, "");
-        if (lower(page) !== lower(old) || otherNoteNamed || shadowed) return null;
-        return raw.replace(raw.trim(), next);
+        if (lower(page) !== lower(old) || !leads) return null;
+        return raw.replace(raw.trim(), () => next);
       }
       const notePart = raw.slice(0, hash);
       const pagePart = raw.slice(hash + 1);
       const noteName = notePart.trim().replace(/^.*\//, "").replace(/\.(md|markdown|noter\.html)$/i, "");
       // [[Note#Old]]: the page of its note.
-      if (noteName && noteNames.has(lower(noteName)) && lower(pagePart) === lower(old)) return `${notePart}#${pagePart.replace(pagePart.trim(), next)}`;
+      if (noteName && noteNames.has(lower(noteName)) && noteFirst(lower(noteName)) && lower(pagePart) === lower(old)) return `${notePart}#${pagePart.replace(pagePart.trim(), () => next)}`;
       // [[Old#Heading]]: a heading of the page Old (when no note is called Old).
-      if (noteName && lower(noteName) === lower(old) && !noteNames.has(lower(old)) && !otherNoteNamed && !shadowed) {
-        return `${notePart.replace(notePart.trim(), next)}#${pagePart}`;
+      if (noteName && lower(noteName) === lower(old) && !noteNames.has(lower(old)) && !otherNoteNamed && leads) {
+        return `${notePart.replace(notePart.trim(), () => next)}#${pagePart}`;
       }
       // [[#Old]] in its own note.
-      if (!noteName && home && lower(pagePart) === lower(old)) return `${notePart}#${pagePart.replace(pagePart.trim(), next)}`;
+      if (!noteName && home && first && lower(pagePart) === lower(old)) return `${notePart}#${pagePart.replace(pagePart.trim(), () => next)}`;
       return null;
     };
 
@@ -447,7 +472,7 @@ export function planPageRename(entries: readonly RenameSource[], target: PageTar
     const names = (rest: string): boolean => {
       for (const prefix of mentionPrefixes(rest)) {
         const key = lower(prefix);
-        if (key === lower(old)) return home || !localTitles.has(key);
+        if (key === lower(old)) return home ? first : !localTitles.has(key) && pageFirst;
         if (localTitles.has(key) || allTitles.has(key)) return false;
       }
       return false;
@@ -516,7 +541,7 @@ export function planFileMoves(entries: readonly RenameSource[], moves: readonly 
       const stem = ext ? name.slice(0, -ext.length) : name;
       const renamed = renamedStems.get(lower(stem));
       if (!renamed) return null;
-      return notePart.replace(trimmed, `${folder}${renamed}${ext}`) + rest;
+      return notePart.replace(trimmed, () => `${folder}${renamed}${ext}`) + rest;
     };
 
     const decide = (href: string, label: string): AnchorRewrite | null => {
@@ -532,9 +557,8 @@ export function planFileMoves(entries: readonly RenameSource[], moves: readonly 
         if (!to?.path) return null;
         const moved = movedPath(to.path, real);
         if (!moved) return null;
-        const encoded = /%[0-9a-f]{2}/i.test(bare);
         const prefix = /^file:\/\//i.test(href) ? "file://" : "file:";
-        return { href: `${prefix}${encoded ? encodeURI(fileUrlPath(moved)) : fileUrlPath(moved)}${fragment}`, label: labelFor(label, to.path, moved) };
+        return { href: `${prefix}${linkPath(fileUrlPath(moved), ENCODED.test(bare))}${fragment}`, label: labelFor(label, to.path, moved) };
       }
       // A relative or absolute path to a note or another file.
       const clean = safeDecode(bare.split("?")[0]!);
@@ -545,8 +569,7 @@ export function planFileMoves(entries: readonly RenameSource[], moves: readonly 
       const now = movedPath(was, real) ?? was;
       if (now === was && !selfMoved) return null;
       const written = absolute ? now : relativePath(dirOf(newHome!), now);
-      const encoded = /%[0-9a-f]{2}/i.test(bare);
-      const nextHref = `${encoded ? encodeURI(written) : written}${fragment}`;
+      const nextHref = `${linkPath(written, ENCODED.test(bare))}${fragment}`;
       if (nextHref === href) return null;
       return { href: nextHref, label: labelFor(label, was, now) };
     };

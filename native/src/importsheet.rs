@@ -138,7 +138,7 @@ pub fn looks_like_plan(rows: &[Vec<String>]) -> bool {
 
 /// `tableOf`: a grid table, the first rows and columns of `rows`.
 pub fn table_of(rows: &[Vec<String>]) -> Table {
-    let cell = |cell: &String| js::escape_html(cell).replace("\r\n", "<br>").replace('\n', "<br>");
+    let cell = |cell: &String| crate::encode::escape_html(cell).replace("\r\n", "<br>").replace('\n', "<br>");
     let mut table = Table::default();
     for row in rows.iter().take(limits::ROWS) {
         table.push(row.iter().take(limits::COLUMNS).map(cell).collect(), row.len());

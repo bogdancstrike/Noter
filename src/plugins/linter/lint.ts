@@ -4,7 +4,8 @@
  * DOM-free: `lintBlocks` reports, `fixBlocks` returns fixed copies and
  * never changes its input. Tested in lint.test.ts.
  */
-import { decodeEntities, mapHtmlText } from "../../shared/htmltext";
+import { decodeEntities } from "../../shared/encode";
+import { mapHtmlText } from "../../shared/htmltext";
 import { isBlank, plainText } from "../../shared/richtext";
 import type { Block } from "../../shared/types";
 

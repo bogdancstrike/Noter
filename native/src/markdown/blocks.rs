@@ -8,7 +8,7 @@ use super::inline::parse_inline;
 use super::js::{is_ws, js_re, trim, utf16_len};
 use super::json::V;
 use super::new_id;
-use super::rich::{plain_text, sanitize_html};
+use crate::render::{plain::plain_text, sanitize::sanitize_html};
 use super::table::{is_table_rule, split_row};
 
 /* ----------------------------- the blocks ----------------------------- */

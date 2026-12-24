@@ -479,7 +479,7 @@ function bodyMarkup(doc: NoterDoc, options: HtmlOptions): string {
     .map((page) => {
       const markup = pageMarkup(page, printed.doc);
       const notes = printed.notes.get(page.id);
-      return notes ? markup.replace(/<\/section>$/, `${notes}</section>`) : markup;
+      return notes ? markup.replace(/<\/section>$/, (end) => `${notes}${end}`) : markup;
     })
     .join("\n");
 }

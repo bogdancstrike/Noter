@@ -3,7 +3,7 @@
  * made from one, Markdown links in and out of text, and the links in
  * stored rich text. Pure and DOM-free, tested in links.test.ts.
  */
-import { decodeEntities } from "../../shared/htmltext";
+import { decodeEntities } from "../../shared/encode";
 import { escapeHtml, plainText } from "../../shared/richtext";
 import type { Block, NoterDoc } from "../../shared/types";
 

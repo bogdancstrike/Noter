@@ -21,25 +21,6 @@ pub fn js_trim(value: &str) -> &str {
     value.trim_matches(is_js_ws)
 }
 
-/// `escapeHtml` (richtext.ts): `& < > "`.
-pub fn push_escaped(out: &mut String, value: &str) {
-    let bytes = value.as_bytes();
-    let mut from = 0;
-    for (i, &b) in bytes.iter().enumerate() {
-        let rep = match b {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'"' => "&quot;",
-            _ => continue,
-        };
-        out.push_str(&value[from..i]);
-        out.push_str(rep);
-        from = i + 1;
-    }
-    out.push_str(&value[from..]);
-}
-
 /// `value.slice(0, units)`: the whole characters that fit, and the high
 /// surrogate of a pair the cut went through (JavaScript keeps it alone).
 pub fn utf16_prefix(value: &str, units: usize) -> (&str, Option<u16>) {

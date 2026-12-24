@@ -32,12 +32,6 @@ pub fn zip_of(entries: &[Value]) -> Vec<u8> {
     crate::zip::zip_entries(&names, &datas)
 }
 
-fn escape_xml(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    crate::js::escape_xml_into(text, &mut out);
-    out
-}
-
 /// Writes a rendered file at `full` (its folder made first).
 pub fn write_rendered(b: &Backend, rendered: &Value, full: &str, existing: Existing) -> Result<Written, String> {
     filewrite::make_folder(&dirname(full))?;
@@ -53,7 +47,7 @@ pub fn write_rendered(b: &Backend, rendered: &Value, full: &str, existing: Exist
         return tools::write_pdf(b, page, full, existing);
     }
     if let Some(xml) = rendered.get("mspdi").and_then(Value::as_str) {
-        let text = xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", escape_xml(&basename(full))), 1);
+        let text = xml.replacen(&format!("<Name>{MSPDI_NAME_TOKEN}</Name>"), &format!("<Name>{}</Name>", crate::encode::escape_xml(&basename(full))), 1);
         return filewrite::write(full, text.as_bytes(), existing);
     }
     if let Some(base64) = rendered.get("base64").and_then(Value::as_str) {

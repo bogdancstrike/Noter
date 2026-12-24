@@ -1,3 +1,4 @@
+import { decodeEntities, escapeXml } from "./encode";
 import { findBlock, tableRow } from "./document";
 import { baseText, hiddenText, printLimit, runBase } from "./bases";
 import { embedPlainLines, embedText, pageTrail } from "./embeds";
@@ -99,47 +100,6 @@ const PAPER: Record<PageSize, [number, number]> = {
 const MONO = "Consolas";
 const LINE = "E5E7EB";
 const DIM = "6B7280";
-
-function xml(value: string): string {
-  return value
-    // Characters XML 1.0 cannot carry at all.
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-const NAMED: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  ndash: "–",
-  mdash: "—",
-  hellip: "…",
-  laquo: "«",
-  raquo: "»",
-  copy: "©",
-  reg: "®",
-  trade: "™",
-  middot: "·",
-  bull: "•",
-  rarr: "→",
-  larr: "←",
-};
-
-function decodeEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code: string) => {
-    if (code[0] === "#") {
-      const point = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
-    }
-    return NAMED[code.toLowerCase()] ?? whole;
-  });
-}
 
 /** `#abc` or `#aabbcc` as Word's six digits; anything else is the fallback. */
 function hex(value: string | undefined, fallback: string): string {
@@ -300,7 +260,7 @@ function textRun(text: string, style: RunStyle = {}): string {
   if (!text) return "";
   const parts = text.split("\t");
   const body = parts
-    .map((part, index) => (index ? "<w:tab/>" : "") + (part ? `<w:t xml:space="preserve">${xml(part)}</w:t>` : ""))
+    .map((part, index) => (index ? "<w:tab/>" : "") + (part ? `<w:t xml:space="preserve">${escapeXml(part)}</w:t>` : ""))
     .join("");
   return `<w:r>${runProps(style)}${body}</w:r>`;
 }
@@ -465,7 +425,7 @@ class DocxWriter {
     const id = `rIdX${this.relCount}`;
     this.rels.push(
       `<Relationship Id="${id}" Type="${type.includes(":") ? type : `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}`}" ` +
-        `Target="${xml(target)}"${external ? ` TargetMode="External"` : ""}/>`,
+        `Target="${escapeXml(target)}"${external ? ` TargetMode="External"` : ""}/>`,
     );
     return id;
   }
@@ -684,12 +644,12 @@ class DocxWriter {
     return (
       `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
       `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-      `<wp:docPr id="${id}" name="Picture ${id}" descr="${xml(description)}"/>` +
+      `<wp:docPr id="${id}" name="Picture ${id}" descr="${escapeXml(description)}"/>` +
       `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
       `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
       `<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
       `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
-      `<pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}" descr="${xml(description)}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}" descr="${escapeXml(description)}"/><pic:cNvPicPr/></pic:nvPicPr>` +
       `<pic:blipFill><a:blip r:embed="${rasterRel}">${svgExt}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
       `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
       `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${line}</pic:spPr>` +
@@ -1142,8 +1102,8 @@ class DocxWriter {
           const named = at === lines.length - 1 ? ` w14:paraId="${paragraphId(first + index)}"` : "";
           return `<w:p${named}><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>${mark}${commentRuns(line)}</w:p>`;
         });
-        const date = /^\d{4}-\d{2}-\d{2}T/.test(comment.at) ? ` w:date="${xml(comment.at.replace(/\.\d+Z$/, "Z"))}"` : "";
-        entries.push(`<w:comment w:id="${first + index}" w:author="${xml(comment.author || "Noter")}" w:initials="${xml(initials)}"${date}>${paragraphs.join("")}</w:comment>`);
+        const date = /^\d{4}-\d{2}-\d{2}T/.test(comment.at) ? ` w:date="${escapeXml(comment.at.replace(/\.\d+Z$/, "Z"))}"` : "";
+        entries.push(`<w:comment w:id="${first + index}" w:author="${escapeXml(comment.author || "Noter")}" w:initials="${escapeXml(initials)}"${date}>${paragraphs.join("")}</w:comment>`);
         extended.push(`<w15:commentEx w15:paraId="${paragraphId(first + index)}"${index ? ` w15:paraIdParent="${paragraphId(first)}"` : ""} w15:done="${thread.resolved ? 1 : 0}"/>`);
       });
     }
@@ -1473,7 +1433,7 @@ class DocxWriter {
       `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ` +
       `xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" ` +
       `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
-      `<dc:title>${xml(this.doc.title)}</dc:title>` +
+      `<dc:title>${escapeXml(this.doc.title)}</dc:title>` +
       `</cp:coreProperties>`;
 
     const app =
@@ -1500,11 +1460,11 @@ class DocxWriter {
   /* ------------------------------- styles ----------------------------- */
 
   private styles(): string {
-    const font = xml(firstFont(this.print.fontFamily));
+    const font = escapeXml(firstFont(this.print.fontFamily));
     const ink = hex(this.print.ink, "111111");
     const base = this.base;
     const tw = (em: number) => Math.round(base * em * 20);
-    const headingFace = this.style.headingFont ? xml(firstFont(this.style.headingFont)) : "";
+    const headingFace = this.style.headingFont ? escapeXml(firstFont(this.style.headingFont)) : "";
     const headingFont = headingFace ? `<w:rFonts w:ascii="${headingFace}" w:hAnsi="${headingFace}" w:cs="${headingFace}"/>` : "";
     const headingInk = this.style.headingColor ? hex(this.style.headingColor, ink) : ink;
     const heading = (id: number, name: string, em: number, extra = "") =>

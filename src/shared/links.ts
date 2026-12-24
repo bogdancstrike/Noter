@@ -12,6 +12,7 @@
  *
  * Everything here reads the document and is DOM-free.
  */
+import { escapeRegex } from "./encode";
 import { escapeHtml, plainText } from "./richtext";
 import { levelOf } from "./pagetree";
 import type { Block, DocPage, NoterDoc } from "./types";
@@ -83,10 +84,6 @@ export function backlinks(doc: NoterDoc, pageId: string): Backlink[] {
 /* ------------------------------------------------------------------ *
  * Unlinked mentions
  * ------------------------------------------------------------------ */
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /** The title as a whole-word, case-insensitive pattern; null for a title too short to mean anything. */
 function titlePattern(title: string): RegExp | null {

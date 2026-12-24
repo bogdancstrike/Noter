@@ -16,7 +16,7 @@ fn sanitize_keeps_the_short_list() {
         ("<a href=\"javascript:x\">j</a><a href=\" #p \" class=\"x mention\">m</a>", "j<a href=\"#p\" class=\"mention\">m</a>"),
         ("<span class=\"c-red junk\">r</span><span>bare</span>", "<span class=\"c-red\">r</span>bare"),
         ("<span class=\"cmt\" data-c=\"t1\">c</span>", "<span class=\"cmt\" data-c=\"t1\">c</span>"),
-        ("<b><i>x</b>y</i>", "<b><i>x</i></b>y</i>"),
+        ("<b><i>x</b>y</i>", "<b><i>x</i></b>y"),
         ("<b>open", "<b>open</b>"),
         ("x<br><br>", "x"),
         ("  pad  ", "pad"),

@@ -1,3 +1,4 @@
+import { escapeHtml } from "./encode";
 import { newId, round, textWidth, wrapText, type Rect } from "./diagram";
 import type { RackDeviceKind, RackElement, RackItem } from "./types";
 
@@ -261,14 +262,6 @@ export function rackLabelWidth(rack: RackElement): number {
 /* ------------------------------------------------------------------ *
  * Drawing
  * ------------------------------------------------------------------ */
-
-function esc(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function rect(x: number, y: number, w: number, h: number, fill: string, extra = ""): string {
   if (w <= 0 || h <= 0) return "";
@@ -678,7 +671,7 @@ function drawDevice(shade: Shading, item: RackItem, box: Rect, pitch: number): s
 /** The cabinet: uprights, cap, plinth, the dark inside and the rails. */
 function drawCabinet(shade: Shading, rack: RackElement, metrics: RackMetrics): string {
   const { cabinet, post, rail, top, bottom, pitch, bay } = metrics;
-  const frame = esc(rack.frame);
+  const frame = escapeHtml(rack.frame);
   const parts: string[] = [
     // Feet, then the cabinet itself.
     rect(cabinet.x + post * 0.4, cabinet.y + cabinet.h - 3, post * 1.4, 3, "#1f2226", `rx="1"`),
@@ -762,9 +755,9 @@ function drawLabels(rack: RackElement, metrics: RackMetrics): string {
     }
     parts.push(
       `<text x="${round(x)}" y="${round(first)}" text-anchor="${right ? "start" : "end"}" ` +
-        `font-size="${size}" fill="${esc(rack.textColor)}">` +
+        `font-size="${size}" fill="${escapeHtml(rack.textColor)}">` +
         lines
-          .map((line, index) => `<tspan x="${round(x)}" dy="${index ? round(lineHeight) : 0}">${esc(line)}</tspan>`)
+          .map((line, index) => `<tspan x="${round(x)}" dy="${index ? round(lineHeight) : 0}">${escapeHtml(line)}</tspan>`)
           .join("") +
         `</text>`,
     );
@@ -791,14 +784,14 @@ export function renderRackBody(rack: RackElement, interactive: boolean): string 
     if (item.unit < 1 || item.unit + item.size - 1 > rack.units) continue;
     const box = rackItemRect(rack, item);
     const drawn = drawDevice(shade, item, box, metrics.pitch);
-    parts.push(interactive ? `<g data-rack-item="${esc(item.id)}" class="rack-item">${drawn}</g>` : drawn);
+    parts.push(interactive ? `<g data-rack-item="${escapeHtml(item.id)}" class="rack-item">${drawn}</g>` : drawn);
   }
 
   if (rack.title.trim()) {
     parts.push(
       `<text x="${round(metrics.cabinet.x + metrics.cabinet.w / 2)}" y="${round(rack.y + metrics.titleBand * 0.62)}" ` +
         `text-anchor="middle" font-size="${round(rack.fontSize * 1.12)}" font-weight="700" ` +
-        `fill="${esc(rack.textColor)}">${esc(rack.title)}</text>`,
+        `fill="${escapeHtml(rack.textColor)}">${escapeHtml(rack.title)}</text>`,
     );
   }
   parts.push(drawLabels(rack, metrics));

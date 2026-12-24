@@ -173,7 +173,7 @@ pub fn read_xlsx(bytes: &[u8], name: &str) -> Fallible<Out> {
         out.notes.extend(notes.into_iter().map(|note| if many { note } else { note.replacen(&format!("Sheet {sheet}"), name, 1) }));
         let Some(block) = block else { continue };
         if many {
-            out.blocks.push(Block::Heading { html: js::escape_html(&sheet), level: 2 });
+            out.blocks.push(Block::Heading { html: crate::encode::escape_html(&sheet), level: 2 });
         }
         out.blocks.push(block);
     }

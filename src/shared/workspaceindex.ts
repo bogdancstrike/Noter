@@ -70,6 +70,7 @@
  *
  * DOM-free and pure: imported by the view, its shims and the tests.
  */
+import { decodeEntities, escapeRegex } from "./encode";
 import type { GroupSubject } from "./graphgroups";
 import { tagNodeId } from "./graphmodel";
 import { refKey, sameNote, type ItemRef, type NoteKey } from "./itemref";
@@ -269,10 +270,6 @@ function decode(value: string): string {
   }
 }
 
-function unescapeAttr(value: string): string {
-  return value.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-}
-
 /** Joins a relative path onto a folder, resolving `.` and `..` by hand (no path module here). */
 function joinPath(folder: string, relative: string): string {
   const parts = `${normPath(folder)}/${normPath(relative)}`.split("/");
@@ -442,7 +439,7 @@ function linksIn(
       const attrs = match[1] ?? "";
       const href = /\bhref="([^"]*)"/i.exec(attrs)?.[1];
       if (!href) continue;
-      const to = targetOfHref(unescapeAttr(href), ctx.notePath, ctx.blockPage);
+      const to = targetOfHref(decodeEntities(href), ctx.notePath, ctx.blockPage);
       if (!to || (to.kind === "page" && to.pageId === ctx.pageId)) continue;
       const label = plainText(match[2] ?? "").trim();
       const mention = /\bclass="(?:[^"]*\s)?mention(?:\s[^"]*)?"/.test(attrs) || label.startsWith("@");
@@ -1390,10 +1387,6 @@ export interface OccurrenceOptions {
   workspace?: Workspace;
   /** The note's search units: with them, plain-text mentions of the title are found too. */
   units?: readonly SearchUnit[];
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**

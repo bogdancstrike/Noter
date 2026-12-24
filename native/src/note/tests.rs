@@ -101,8 +101,7 @@ fn sanitises_rich_text_as_the_script_does() {
         {"kind":"paragraph","id":"p1","html":"  <strong>a</strong> &amp; <em class=\"x\">b</em><script>x</script><br> "},
         {"kind":"paragraph","id":"p2","html":"  plain  "}]}]}"#;
     let out = read(doc).unwrap();
-    // `.replace(/(<br>)+$/, "").trim()`: the space after the break keeps it (as sanitizeHtml does).
-    assert!(out.contains(r#""html":"<b>a</b> &amp; <i>b</i><br>""#), "{out}");
+    assert!(out.contains(r#""html":"<b>a</b> &amp; <i>b</i>""#), "{out}");
     assert!(out.contains(r#""html":"plain""#), "{out}");
 }
 

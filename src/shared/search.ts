@@ -31,6 +31,7 @@
  * only when a note changes: the view keys them by the note's revision,
  * the back end by the file's modification time.
  */
+import { escapeRegex } from "./encode";
 import { REGEX_MS } from "./limits";
 import { plainText } from "./richtext";
 import { ancestors, levelOf, subtree } from "./pagetree";
@@ -547,10 +548,6 @@ function candidates(index: SearchIndex, query: string, options: SearchOptions): 
  * ------------------------------------------------------------------ */
 
 export type Matcher = (text: string) => [number, number][];
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /**
  * The regular expression a query stands for (global, Unicode): the one

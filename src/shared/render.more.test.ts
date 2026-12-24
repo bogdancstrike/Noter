@@ -12,7 +12,8 @@ import {
   makeNode,
   makeZone,
 } from "./diagram";
-import { CABLE_FONT, LINK_GLYPHS, entityWidth, esc, gridFill, iconAt, renderDiagram, sceneBody, sceneDefs, zoneBarHeight } from "./render";
+import { escapeHtml } from "./encode";
+import { CABLE_FONT, LINK_GLYPHS, entityWidth, gridFill, iconAt, renderDiagram, sceneBody, sceneDefs, zoneBarHeight } from "./render";
 import type { Cable, Diagram, DiagramElement, LinkElement, NodeElement, NodeShape } from "./types";
 
 function scene(elements: DiagramElement[], canvas: Partial<Diagram["canvas"]> = {}): Diagram {
@@ -427,6 +428,6 @@ describe("the scene", () => {
   });
 
   test("esc escapes markup", () => {
-    expect(esc(`<a href="x">&</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
+    expect(escapeHtml(`<a href="x">&</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
   });
 });

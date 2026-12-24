@@ -1,5 +1,6 @@
 import { round, textWidth, wrapText } from "./diagram";
-import { esc, FONT_STACK } from "./render";
+import { escapeHtml } from "./encode";
+import { FONT_STACK } from "./render";
 import type {
   ActorKind,
   FragmentKind,
@@ -577,13 +578,13 @@ function text(
     `text-anchor="${options.anchor ?? "middle"}"` +
     (options.bold ? ` font-weight="600"` : "") +
     (options.italic ? ` font-style="italic"` : "") +
-    `>${esc(value)}</text>`
+    `>${escapeHtml(value)}</text>`
   );
 }
 
 /** The UML stereotype drawn beside a name, or the actor's stick figure. */
 function actorGlyph(kind: ActorKind, x: number, y: number, color: string): string {
-  const stroke = `fill="none" stroke="${esc(color)}" stroke-width="1.6"`;
+  const stroke = `fill="none" stroke="${escapeHtml(color)}" stroke-width="1.6"`;
   switch (kind) {
     case "actor":
       return (
@@ -624,9 +625,9 @@ function actorHead(actor: SequenceActor, x: number, top: number, width: number):
   const first = top + HEAD_H / 2 + (lines.length > 1 ? -3 : 4);
   return (
     `<rect x="${round(left)}" y="${round(top)}" width="${round(width)}" height="${HEAD_H}" rx="7" ` +
-    `fill="#ffffff" stroke="${esc(actor.color)}" stroke-width="1.6" />` +
+    `fill="#ffffff" stroke="${escapeHtml(actor.color)}" stroke-width="1.6" />` +
     `<rect x="${round(left)}" y="${round(top)}" width="${round(width)}" height="${HEAD_H}" rx="7" ` +
-    `fill="${esc(actor.color)}" opacity="0.08" />` +
+    `fill="${escapeHtml(actor.color)}" opacity="0.08" />` +
     glyph +
     lines
       .map((line, at) => text(line, nameX, first + at * 15, { size: NAME_SIZE, bold: true }))
@@ -642,18 +643,18 @@ function messageHead(kind: MessageKind, x: number, y: number, dir: number, color
   if (kind === "sync") {
     return (
       `<polygon points="${round(tipX)},${round(y)} ${round(back)},${round(y - 4)} ` +
-      `${round(back)},${round(y + 4)}" fill="${esc(color)}" />`
+      `${round(back)},${round(y + 4)}" fill="${escapeHtml(color)}" />`
     );
   }
   if (kind === "destroy") {
     return (
       `<path d="M${round(x - 6)} ${round(y - 6)}l12 12M${round(x + 6)} ${round(y - 6)}l-12 12" ` +
-      `stroke="${esc(color)}" stroke-width="2" stroke-linecap="round" />`
+      `stroke="${escapeHtml(color)}" stroke-width="2" stroke-linecap="round" />`
     );
   }
   return (
     `<path d="M${round(back)} ${round(y - 4.5)}L${round(tipX)} ${round(y)}L${round(back)} ${round(y + 4.5)}" ` +
-    `fill="none" stroke="${esc(color)}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`
+    `fill="none" stroke="${escapeHtml(color)}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`
   );
 }
 
@@ -740,7 +741,7 @@ function messageRow(
   const color = step.arrow === "reply" ? DIM : (actor?.color ?? INK);
   const dashed = step.arrow === "reply" || step.arrow === "create" ? ` stroke-dasharray="7 5"` : "";
   const number = sequence.numbered ? `${row.index}. ` : "";
-  const line = `stroke="${esc(color)}" stroke-width="1.6"${dashed} fill="none"`;
+  const line = `stroke="${escapeHtml(color)}" stroke-width="1.6"${dashed} fill="none"`;
 
   if (step.from === step.to) {
     const start = from + (layout.bars.some((bar) => bar.actor === step.from) ? ACT_W / 2 : 0);
@@ -789,13 +790,13 @@ export function renderSequence(
     const span = layout.spans.get(actor.id);
     if (x === undefined || !span) continue;
     parts.push(
-      `<path d="M${round(x)} ${round(span.top)}V${round(span.bottom)}" stroke="${esc(actor.color)}" ` +
+      `<path d="M${round(x)} ${round(span.top)}V${round(span.bottom)}" stroke="${escapeHtml(actor.color)}" ` +
         `stroke-width="1.2" stroke-dasharray="5 5" opacity="0.55" />`,
     );
     if (span.destroyed) {
       parts.push(
         `<path d="M${round(x - 7)} ${round(span.bottom - 7)}l14 14M${round(x + 7)} ` +
-          `${round(span.bottom - 7)}l-14 14" stroke="${esc(actor.color)}" stroke-width="2" ` +
+          `${round(span.bottom - 7)}l-14 14" stroke="${escapeHtml(actor.color)}" stroke-width="2" ` +
           `stroke-linecap="round" />`,
       );
     }
@@ -811,7 +812,7 @@ export function renderSequence(
       parts.push(
         `<rect x="${round(x - ACT_W / 2 + bar.depth * BAR_STEP)}" y="${round(bar.top)}" ` +
           `width="${ACT_W}" height="${round(Math.max(12, bar.bottom - bar.top))}" rx="2" ` +
-          `fill="#ffffff" stroke="${esc(actor?.color ?? INK)}" stroke-width="1.3" />`,
+          `fill="#ffffff" stroke="${escapeHtml(actor?.color ?? INK)}" stroke-width="1.3" />`,
       );
     }
   }
@@ -837,7 +838,7 @@ export function renderSequence(
         : "";
     parts.push(
       options.interactive
-        ? `<g data-step="${esc(row.step.id)}">${ring}${body}</g>`
+        ? `<g data-step="${escapeHtml(row.step.id)}">${ring}${body}</g>`
         : `${ring}${body}`,
     );
   }
@@ -852,14 +853,14 @@ export function renderSequence(
     const top = born !== undefined ? born - HEAD_H / 2 : PAD;
     parts.push(
       options.interactive
-        ? `<g data-actor="${esc(actor.id)}">${actorHead(actor, x, top, w)}</g>`
+        ? `<g data-actor="${escapeHtml(actor.id)}">${actorHead(actor, x, top, w)}</g>`
         : actorHead(actor, x, top, w),
     );
   }
 
   const background =
     sequence.background && sequence.background !== "transparent"
-      ? `<rect width="${round(width)}" height="${round(height)}" fill="${esc(sequence.background)}" />`
+      ? `<rect width="${round(width)}" height="${round(height)}" fill="${escapeHtml(sequence.background)}" />`
       : "";
 
   return (

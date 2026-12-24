@@ -23,7 +23,6 @@ pub mod js;
 pub mod json;
 mod links;
 mod page;
-pub mod rich;
 mod scan;
 mod table;
 #[cfg(test)]

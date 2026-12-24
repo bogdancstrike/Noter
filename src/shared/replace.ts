@@ -14,6 +14,8 @@
  * `$<name>`, `$&` (the whole match) and `$$` (a dollar sign); otherwise
  * it is taken literally.
  */
+import { decodeEntities } from "./encode";
+import { encodeText } from "./htmltext";
 import { compilePattern, type SearchOptions } from "./search";
 import type { Block, DocPage, NoterDoc } from "./types";
 
@@ -108,15 +110,6 @@ export function replaceInText(text: string, replacer: Replacer, replacement: str
  * Rich text
  * ------------------------------------------------------------------ */
 
-const NAMED: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
-
 /** One run of text between tags: its source, and the characters it stands for. */
 interface Piece {
   /** Index of the token in the token list. */
@@ -135,17 +128,8 @@ function decodePiece(raw: string, token: number): Piece {
     if (raw[i] === "&") {
       const entity = /^&(#x[0-9a-f]+|#\d+|[a-z]+);/i.exec(raw.slice(i, i + 12));
       if (entity) {
-        const code = entity[1]!;
-        let value: string | undefined;
-        if (code[0] === "#") {
-          const number = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-          try {
-            value = String.fromCodePoint(number);
-          } catch {
-            value = undefined;
-          }
-        } else value = NAMED[code.toLowerCase()];
-        if (value !== undefined) {
+        const value = decodeEntities(entity[0]);
+        if (value !== entity[0]) {
           for (let k = 0; k < value.length; k += 1) source.push([i, i + entity[0].length]);
           chars += value;
           i += entity[0].length;
@@ -158,10 +142,6 @@ function decodePiece(raw: string, token: number): Piece {
     i += 1;
   }
   return { token, chars, source };
-}
-
-function escapeText(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
 }
 
 /** A match in rich text, in the coordinates of its visible text (`HtmlText.text`). */
@@ -225,7 +205,7 @@ export function applyInHtml(source: HtmlText, chosen: readonly HtmlMatch[]): str
     for (const change of edits) {
       const sourceStart = piece.source[change.start]![0];
       const sourceEnd = piece.source[change.end - 1]![1];
-      out += raw.slice(at, sourceStart) + escapeText(change.text);
+      out += raw.slice(at, sourceStart) + encodeText(change.text);
       at = sourceEnd;
     }
     tokens[piece.token] = out + raw.slice(at);

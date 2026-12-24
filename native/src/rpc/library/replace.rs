@@ -18,9 +18,10 @@
 //!   atomically, all or nothing per file. `undoReplace`, `lastReplace` as
 //!   there.
 
-use super::model::{same_note, NoteKey};
+use super::model::{lower, same_note, stem_of, NoteEntry, NoteKey};
 use super::store::{is_markdown, Record, Store};
 use super::workspace::{occurrences, parse_refs, ref_count, scope_pages, Workspace};
+use crate::encode::{decode_entities, escape_html};
 use crate::limits::PATTERN_SEARCH;
 use crate::pattern::{Matcher, Patience};
 use crate::replace::{count_files, Query, ReplaceFile, GAVE_UP, UNDECIDED};
@@ -213,10 +214,6 @@ fn encode_uri(text: &str) -> String {
     out
 }
 
-fn escape_attr(text: &str) -> String {
-    text.replace('&', "&amp;").replace('"', "&quot;").replace('\'', "&#39;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
 /// What a note's text must hold (any of them, case ignored) to name one of the moved files: each
 /// moved path's last part and its stem, as written, encoded, or escaped in an attribute.
 fn move_needles(moves: &[(String, String)]) -> Vec<String> {
@@ -229,7 +226,7 @@ fn move_needles(moves: &[(String, String)]) -> Vec<String> {
             if part.is_empty() {
                 continue;
             }
-            for form in [part.clone(), encode_component(&part), encode_uri(&part), escape_attr(&part), escape_attr(&encode_uri(&part)), escape_attr(&encode_component(&part))] {
+            for form in [part.clone(), encode_component(&part), encode_uri(&part), escape_html(&part), escape_html(&encode_uri(&part)), escape_html(&encode_component(&part))] {
                 let form = form.to_lowercase();
                 if !out.contains(&form) {
                     out.push(form);
@@ -272,7 +269,7 @@ fn may_name(text: &str, needles: &[String]) -> bool {
             visit_strings(&value, &mut |s| {
                 if !found {
                     let s = s.to_lowercase();
-                    let unescaped = crate::markdown::entry::unescape_attr(&s);
+                    let unescaped = decode_entities(&s);
                     found = needles.iter().any(|n| s.contains(n.as_str()) || unescaped.contains(n.as_str()));
                 }
             });
@@ -294,6 +291,8 @@ fn visit_strings(value: &Value, found: &mut dyn FnMut(&str)) {
 /// The notes a rename may have to change: (path, title).
 pub struct RenamePick {
     notes: Vec<(String, String)>,
+    /// For a page: where `[[its title]]` leads (renameplan.ts `TitleInVault`).
+    vault: Value,
     /// For moved files: only the notes that moved or name one of them.
     moves: Vec<(String, String)>,
 }
@@ -302,7 +301,7 @@ pub struct RenamePick {
 /// title typed as a link, for moved files every note (their text says).
 pub fn pick_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> RenamePick {
     let skip = skip_list(params, cwd);
-    let mut moves = Vec::new();
+    let (mut moves, mut vault) = (Vec::new(), Value::Null);
     let records: Vec<&Record> = store.records().filter(|r| !skip.contains(&r.path)).collect();
     let kind = params.get("kind").and_then(Value::as_str).unwrap_or("");
     let mut chosen: Vec<&Record> = Vec::new();
@@ -312,6 +311,7 @@ pub fn pick_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
         let page_id = target.get("pageId").and_then(Value::as_str).unwrap_or("");
         let old = params.get("oldTitle").and_then(Value::as_str).unwrap_or("");
         let wanted = crate::markdown::js::trim(old).to_lowercase();
+        vault = title_in_vault(ws, &note, page_id, old);
         let mut entry_at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
         for (e, entry) in ws.entries.iter().enumerate() {
             if let Some(path) = entry.path.as_deref() {
@@ -338,7 +338,6 @@ pub fn pick_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
                 }
             }
         }
-        let _ = same_note; // (the planner matches notes itself)
     } else {
         moves = params
             .get("moves")
@@ -349,20 +348,33 @@ pub fn pick_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
             chosen = records;
         }
     }
-    RenamePick { notes: chosen.iter().map(|r| (r.path.clone(), r.entry.title.clone())).collect(), moves }
+    RenamePick { notes: chosen.iter().map(|r| (r.path.clone(), r.entry.title.clone())).collect(), vault, moves }
+}
+
+/// Whether the first page of a title in the vault is this one, and whether another note has the title for its name.
+fn title_in_vault(ws: &Workspace, note: &NoteKey, page_id: &str, title: &str) -> Value {
+    let wanted = lower(title);
+    let first = ws.all.iter().find(|site| lower(ws.page(site).title()) == wanted);
+    let page_first = first.is_none_or(|site| same_note(&ws.entry(site).note, note) && ws.page(site).page_id() == page_id);
+    let named = |entry: &NoteEntry| lower(&entry.title) == wanted || lower(&stem_of(entry.path.as_deref())) == wanted;
+    let note_named = ws.entries.iter().any(|entry| !same_note(&entry.note, note) && named(entry));
+    json!({ "pageFirst": page_first, "noteNamed": note_named })
 }
 
 /// `planRenameInFiles`: the notes the view's planner reads. Reads the files: call it with the store let go.
 pub fn plan_rename(picked: RenamePick) -> Value {
     use rayon::prelude::*;
-    let RenamePick { notes, moves } = picked;
+    let RenamePick { notes, vault, moves } = picked;
     let needles = move_needles(&moves);
     let concerned = |path: &str| {
         let named = || std::fs::read(path).map_or(true, |bytes| may_name(&String::from_utf8_lossy(&bytes), &needles));
         moves.is_empty() || moved_path(path, &moves).is_some() || named()
     };
     let sources: Vec<Value> = notes.par_iter().filter(|(path, _)| concerned(path)).filter_map(|(path, title)| source_of(path, title, None, None).map(|(source, _)| source)).collect();
-    json!({ "$rename": { "sources": sources } })
+    if vault.is_null() {
+        return json!({ "$rename": { "sources": sources } });
+    }
+    json!({ "$rename": { "sources": sources, "vault": vault } })
 }
 
 /* ------------------------------------------------------------------ *

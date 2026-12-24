@@ -7,7 +7,7 @@
  * once (`pairsOf`), instead of looked for from each opening one.
  */
 import { divider, heading, image, imageSource, paragraph } from "./document";
-import { decodeEntities } from "./htmltext";
+import { decodeEntities } from "./encode";
 import { wrapped } from "./mdemphasis";
 import { safeDecode } from "./mdlinks";
 import type { Block } from "./types";
