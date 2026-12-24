@@ -101,6 +101,27 @@ export class SteadyPaint {
     if (taken && taken.field.value !== taken.value) taken.field.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  /**
+   * The same with the field still in use (the view is read, not left):
+   * its text stays as typed, half a date or a space at the end too, and
+   * so does the caret. What was refused is offered again on leaving.
+   */
+  takeOpen(): void {
+    const { taken } = this;
+    if (!taken || taken.field.value === taken.value) return;
+    const key = this.root.contains(taken.field) ? this.keyOf(taken.field) : null;
+    const { value: typed } = taken.field;
+    const caret = caretOf(taken.field);
+    this.take();
+    const field = key && fieldOf(this.find(key));
+    if (!field || field !== document.activeElement) return;
+    const refused = field.value === taken.value;
+    this.taken = { field, value: refused ? field.value : typed };
+    if (field.value === typed) return;
+    field.value = typed;
+    if (caret) placeCaret(field, caret);
+  }
+
   /* ---------- the pointer ---------- */
 
   private hold(event: PointerEvent): void {
