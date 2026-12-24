@@ -544,3 +544,11 @@ describe("more of the reader and writer", () => {
     expect(nb!.properties[0]).not.toBe(b.properties[0]);
   });
 });
+
+test("a date property's words that are no date are written so that they read back as they were", () => {
+  for (const words of ["soon #2 try", "{{date}}", "after: launch", "next week"]) {
+    const page = markdownToPages(`${frontMatter([{ key: "due", type: "date", value: words }])}\n# T\n`, "T")[0]!;
+    expect(page.properties).toEqual([{ key: "due", type: "text", value: words }]);
+  }
+  expect(frontMatter([{ key: "due", type: "date", value: "2026-03-05" }])).toContain("due: 2026-03-05\n");
+});
