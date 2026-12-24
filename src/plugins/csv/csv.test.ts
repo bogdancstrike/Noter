@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { detectDelimiter, parseCsv, sqlIdentifier, sqlValue, toCsv, toMarkdownTable, toSqlInserts } from "./csv";
+import { csvText, detectDelimiter, parseCsv, sqlIdentifier, sqlValue, toMarkdownTable, toSqlInserts } from "./csv";
 
 describe("parseCsv", () => {
   test("quoted fields, doubled quotes and line breaks inside quotes", () => {
@@ -17,9 +17,9 @@ describe("parseCsv", () => {
   test("skips blank lines and pads short rows", () => {
     expect(parseCsv("a,b,c\r\n\r\n1,2\r\n")).toEqual([["a", "b", "c"], ["1", "2", ""]]);
   });
-  test("round-trips through toCsv", () => {
+  test("round-trips through csvText", () => {
     const rows = [["a", "b, c"], ['say "x"', " padded "]];
-    expect(parseCsv(toCsv(rows))).toEqual(rows);
+    expect(parseCsv(csvText(rows))).toEqual(rows);
   });
 });
 

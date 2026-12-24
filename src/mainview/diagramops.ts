@@ -21,7 +21,7 @@ import {
   type BoxElement,
   type Rect,
 } from "../shared/diagram";
-import { autoLayout, type LayoutKind } from "../shared/layout";
+import { autoLayout, canLayout, type LayoutKind } from "../shared/layout";
 import {
   alignRects,
   defaultNodeSize,
@@ -30,7 +30,7 @@ import {
   type AlignHow,
 } from "../shared/studiogeom";
 import { ICONS } from "../shared/icons";
-import { baseName, resolveCable, uniqueName, wiredLink } from "../shared/network";
+import { baseName, resolveCable, swapEnds, uniqueName, wiredLink } from "../shared/network";
 import { entityWidth } from "../shared/render";
 import {
   CABLE_LABEL,
@@ -581,12 +581,12 @@ export function layout(kind: LayoutKind): void {
     state.dia.selection.size > 1
       ? [...state.dia.selection]
       : undefined;
-  begin();
-  const ran = autoLayout(current, kind, only ? { only } : {});
-  if (!ran) {
+  if (!canLayout(current, only && new Set(only))) {
     toast("Add a couple of nodes first", "error");
     return;
   }
+  begin();
+  autoLayout(current, kind, only ? { only } : {});
   if (current.canvas.autoFit) fitCanvas(current);
   commit("canvas", "inspector", "doc");
 }
@@ -760,18 +760,14 @@ export function restyleLinks(patch: Partial<Pick<LinkElement, "router" | "arrowS
 }
 
 /**
- * Turns the picked links round: the ends swap, the midpoints run the
- * other way, and so the arrowhead now points back where it came from.
+ * Turns the picked links round, as "Swap ends" does one: the arrowhead
+ * now points back where it came from.
  */
 export function reverseLinks(): void {
   if (!selected().some((element) => element.kind === "link")) return;
   change((d) => {
     for (const element of d.elements) {
-      if (!state.dia.selection.has(element.id) || element.kind !== "link") continue;
-      [element.from, element.to] = [element.to, element.from];
-      [element.fromPort, element.toPort] = [element.toPort, element.fromPort];
-      element.points.reverse();
-      element.dce = element.dce === "from" ? "to" : "from";
+      if (state.dia.selection.has(element.id) && element.kind === "link") swapEnds(element);
     }
   });
 }

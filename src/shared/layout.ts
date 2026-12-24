@@ -43,12 +43,21 @@ interface Graph {
   in: number[][];
 }
 
-function build(diagram: Diagram, only?: Set<string>): Graph {
-  const nodes = diagram.elements.filter(
+function placeable(diagram: Diagram, only?: Set<string>): Placeable[] {
+  return diagram.elements.filter(
     (element): element is Placeable =>
       (element.kind === "node" || element.kind === "entity") &&
       (!only || only.has(element.id)),
   );
+}
+
+/** Whether there is anything to lay out: `autoLayout` changes nothing otherwise. */
+export function canLayout(diagram: Diagram, only?: Set<string>): boolean {
+  return placeable(diagram, only).length > 1;
+}
+
+function build(diagram: Diagram, only?: Set<string>): Graph {
+  const nodes = placeable(diagram, only);
   const index = new Map(nodes.map((node, at) => [node.id, at]));
   const out: number[][] = nodes.map(() => []);
   const incoming: number[][] = nodes.map(() => []);

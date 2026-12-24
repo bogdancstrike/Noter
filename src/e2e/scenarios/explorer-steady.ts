@@ -26,7 +26,10 @@ async function redrawnUnderPresses(run: () => Promise<void>): Promise<number> {
   const redraw = () =>
     setTimeout(() => {
       presses += 1;
-      document.querySelector("#sidebar .explorer__filter")!.dispatchEvent(new Event("input"));
+      // Another filter that filters nothing: the explorer is drawn again at once.
+      const box = document.querySelector<HTMLInputElement>("#sidebar .explorer__filter")!;
+      box.value = box.value ? "" : " ";
+      box.dispatchEvent(new Event("change"));
     }, 0);
   const tree = document.querySelector<HTMLElement>("#sidebar")!;
   tree.addEventListener("mousedown", redraw, true);

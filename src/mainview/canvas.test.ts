@@ -853,6 +853,29 @@ test("midpoints drag about, Alt-click takes one out, and a ghost adds one", asyn
   expect(byId<LinkElement>(link.id).points).toEqual([{ x: 600, y: 250 }]);
 });
 
+test("a click on a link's end, a midpoint or a resize handle changes nothing and takes no undo step", async () => {
+  const a = makeNode({ x: 100, y: 100 });
+  const b = makeNode({ x: 500, y: 100 });
+  const link = makeLink(endpointOn(a.id), endpointOn(b.id));
+  link.points = [{ x: 403, y: 303 }];
+  await openDiagram(a, b, link);
+  const before = JSON.stringify(live().elements);
+  const press = (el: Element, x: number, y: number) => {
+    pointAt.el = el; // the browser's: the dot is on top
+    down(el, x, y);
+    move(x + 1, y + 1);
+    up(x + 1, y + 1);
+  };
+  selectOnly(link.id);
+  press(overlay().querySelector('[data-endpoint="to"]')!, 500, 145);
+  press(overlay().querySelector('[data-endpoint="from"]')!, 280, 145);
+  press(overlay().querySelector('[data-waypoint="0"]')!, 403, 303);
+  selectOnly(a.id);
+  press(overlay().querySelector('[data-handle="se"]')!, 280, 190);
+  expect(JSON.stringify(live().elements)).toBe(before);
+  expect(activeNote().past).toHaveLength(0);
+});
+
 /* ------------------------------------------------------------------ *
  * Racks
  * ------------------------------------------------------------------ */

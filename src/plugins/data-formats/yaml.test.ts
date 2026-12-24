@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { isPlainSafe, jsonToYaml, parseYaml, plain, stripComment, toYaml, yamlScalar, yamlToJson } from "./yaml";
 
+const yamlScalarOf = (value: unknown) => jsonToYaml(JSON.stringify(value));
+
 describe("writing YAML", () => {
   test("plain-safe strings", () => {
     for (const ok of ["hello", "a b", "path/to/x", "x:y", "a#b", "caf\u00e9"]) expect(isPlainSafe(ok)).toBe(true);
@@ -193,5 +195,31 @@ describe("reading YAML", () => {
   });
   test("yamlToJson", () => {
     expect(yamlToJson("a: [1]")).toBe('{\n  "a": [\n    1\n  ]\n}');
+  });
+  test("any string comes back as it was, and as PyYAML reads it", () => {
+    // Quoted: a break or a space first, a break alone, what looks like the end of the text, what YAML does not print.
+    const quoted = ["\n    SELECT 1\n      FROM t\n", "\n", "\n---", "  a\nb", "=", "<<", "a\u0085b", "a\u2028b", "\ufeffa", "a\n\u00a0"];
+    for (const text of quoted) expect(yamlScalarOf({ k: text })).toStartWith('k: "');
+    expect(jsonToYaml('"a\\n---"')).toBe('"a\\n---"\n');
+    expect(jsonToYaml('{"a":"\\u0085\\u2028"}')).toBe('a: "\\u0085\\u2028"\n');
+    const parts = ["a", "b", " ", "\n", "\t", '"', "\\", ":", "#", "-", "{", "]", ",", "'", "1", "&", "*", "|", ">", "%", "@", "~", "é", "\u00a0", "\u0085", "\u2028", "?", "=", "---", "...", "true", "12:30", "\u{1F600}"];
+    let seed = 3;
+    const rand = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000) * n);
+    const text = () => Array.from({ length: 1 + rand(5) }, () => parts[rand(parts.length)]).join("");
+    for (let i = 0; i < 3_000; i++) {
+      const json = JSON.stringify({ k: text(), l: [text(), { [text()]: text() }] });
+      expect(JSON.stringify(JSON.parse(yamlToJson(jsonToYaml(json))))).toBe(json);
+      const alone = JSON.stringify(text());
+      expect(yamlToJson(jsonToYaml(alone))).toBe(alone);
+    }
+  });
+  test("no number is changed on the way, nor a key lost", () => {
+    const json = '{\n  "id": 1234567890123456789,\n  "big": 1e400,\n  "constructor": 1,\n  "__proto__": 2\n}';
+    const yaml = "id: 1234567890123456789\nbig: 1e400\nconstructor: 1\n__proto__: 2\n";
+    expect(jsonToYaml(json)).toBe(yaml);
+    expect(yamlToJson(yaml)).toBe(json);
+    expect(yamlToJson("- +9_007_199_254_740_993\n- 0xFFFFFFFFFFFFFFFF\n- .5\n- -.50\n- 5.\n- 007")).toBe(JSON.stringify([1, 2, 0.5, -0.5, 5, 7], null, 2).replace("1,", "9007199254740993,").replace("2,", "18446744073709551615,"));
+    expect(() => jsonToYaml('{"a":1,"a":2}')).toThrow("“a” is repeated");
+    expect(() => yamlToJson("{a: 1, a: 2}")).toThrow("“a” is repeated");
   });
 });

@@ -52,9 +52,13 @@ export function blockLinks(block: Block): string[] {
   return ids;
 }
 
+/** The ids of a note's pages. Whoever asks after every page makes it once and hands it to `outgoingLinks`. */
+export function pageIds(doc: NoterDoc): Set<string> {
+  return new Set(doc.pages.map((page) => page.id));
+}
+
 /** The pages a page links to (ids that exist in the note), without repeats. */
-export function outgoingLinks(doc: NoterDoc, page: DocPage): string[] {
-  const exists = new Set(doc.pages.map((entry) => entry.id));
+export function outgoingLinks(doc: NoterDoc, page: DocPage, exists: ReadonlySet<string> = pageIds(doc)): string[] {
   const ids = new Set<string>();
   for (const block of page.blocks) for (const id of blockLinks(block)) if (exists.has(id) && id !== page.id) ids.add(id);
   return [...ids];
@@ -226,8 +230,9 @@ export interface GraphEdge {
 export function linkGraph(doc: NoterDoc, withTree = true): { nodes: GraphNode[]; edges: GraphEdge[] } {
   const edges: GraphEdge[] = [];
   const seen = new Set<string>();
+  const exists = pageIds(doc);
   for (const page of doc.pages) {
-    for (const to of outgoingLinks(doc, page)) {
+    for (const to of outgoingLinks(doc, page, exists)) {
       const key = `${page.id}>${to}`;
       if (seen.has(key)) continue;
       seen.add(key);

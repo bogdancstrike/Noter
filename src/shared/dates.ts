@@ -56,6 +56,26 @@ export function parseDate(text: string): string | null {
   return null;
 }
 
+const WORDS = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/gi;
+
+/**
+ * Reads a date however it is written: as `parseDate` does, or as the
+ * engine reads it ("March 5, 2026"). It is the day that is written,
+ * whatever the time zone. Null when it names no day of a year: the
+ * engine finds a date in "Room 12" too.
+ */
+export function readDate(text: string): string | null {
+  const own = parseDate(text);
+  if (own) return own;
+  // An hour, and the zone after it, could make it another day here.
+  const day = text.trim().replace(/[\sT]+\d{1,2}:\d{2}.*$/s, "");
+  if (!/\b\d{4}\b/.test(day) || /\p{L}/u.test(day.replace(WORDS, ""))) return null;
+  const read = new Date(day);
+  // The 31st of February is read as a day of March, "Mar 2026" as its first.
+  const written = !Number.isNaN(read.getTime()) && (day.match(/\d+/g) ?? []).some((number) => +number === read.getDate());
+  return written ? todayIso(read) : null;
+}
+
 function checked(year: number, month: number, day: number): string | null {
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;

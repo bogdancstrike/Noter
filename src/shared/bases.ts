@@ -42,6 +42,7 @@
  * (descending when the sort names the same field so), and the "No value"
  * group comes last.
  */
+import { readDate, todayIso } from "./dates";
 import { baseBlock, blockSummary, newPage, pageById, paragraph } from "./document";
 import { safeId } from "./encode";
 import { ancestors, levelOf, subtree } from "./pagetree";
@@ -262,9 +263,7 @@ function toDate(value: unknown, today: string): string | null {
   const text = String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
   if (!text) return null;
   if (text.toLowerCase() === "today") return today;
-  if (ISO_DATE.test(text)) return text.slice(0, 10);
-  const parsed = new Date(text);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+  return ISO_DATE.test(text) ? text.slice(0, 10) : readDate(text);
 }
 
 function items(field: FieldValue): string[] {
@@ -280,8 +279,10 @@ function equals(field: FieldValue, wanted: string, today: string): boolean {
       const b = toNumber(wanted);
       return a !== null && b !== null && a === b;
     }
-    case "date":
-      return toDate(field.value, today) === toDate(wanted, today);
+    case "date": {
+      const date = toDate(field.value, today);
+      return date === null ? items(field).includes(wanted.trim().toLowerCase()) : date === toDate(wanted, today);
+    }
     case "checkbox":
       return field.value === /^(true|yes|1|on|x|checked|done)$/i.test(wanted.trim());
     default:
@@ -459,12 +460,6 @@ export function baseColumns(base: BaseBlock, pages: DocPage[]): BaseColumn[] {
   return (base.columns.length ? base.columns : own).map((key) => ({ key, label: fieldLabel(key), type: typeOf(key) }));
 }
 
-function localToday(): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function matchesSearch({ doc, page, from }: BaseSite, words: string[]): boolean {
   if (!words.length) return true;
   const haystack = [
@@ -479,7 +474,7 @@ function matchesSearch({ doc, page, from }: BaseSite, words: string[]): boolean 
 }
 
 export function runBase(doc: NoterDoc, base: BaseBlock, options: RunOptions = {}): BaseResult {
-  const today = options.today ?? localToday();
+  const today = options.today ?? todayIso();
   const scoped = scopeSites(doc, base, options.hostPageId ?? null);
   const columns = baseColumns(base, scoped.map((site) => site.page));
   const valueOf = (site: BaseSite, key: string) => fieldValue(site.doc, site.page, key, site.from);
@@ -497,13 +492,17 @@ export function runBase(doc: NoterDoc, base: BaseBlock, options: RunOptions = {}
 
   const sorts = base.sort.filter((entry) => entry.key.trim());
   // Pages that tie keep their order: the sort is stable.
-  const sorted = [...kept].sort((a, b) => {
-    for (const entry of sorts) {
-      const result = compareFields(valueOf(a, entry.key), valueOf(b, entry.key), entry.dir, today);
-      if (result) return result;
-    }
-    return 0;
-  });
+  // A page is read once for each key, not at each comparison: its words are all of it.
+  const sorted = kept
+    .map((site) => ({ site, by: sorts.map((entry) => valueOf(site, entry.key)) }))
+    .sort((a, b) => {
+      for (const [at, { dir }] of sorts.entries()) {
+        const result = compareFields(a.by[at]!, b.by[at]!, dir, today);
+        if (result) return result;
+      }
+      return 0;
+    })
+    .map((entry) => entry.site);
 
   const row = (site: BaseSite): BaseRow => ({
     id: site.from ? `${site.from.note.path ?? site.from.note.noteId}#${site.page.id}` : site.page.id,

@@ -3,7 +3,7 @@
  * text is kept as stored (it is already sanitized markup); everything
  * else is escaped. Pure and DOM-free, tested in convert.test.ts.
  */
-import { BLOCK_LABEL } from "../../shared/document";
+import { blockLabel } from "../../shared/document";
 import { escapeHtml, plainText } from "../../shared/richtext";
 import type { Block, ListBlock } from "../../shared/types";
 
@@ -60,7 +60,8 @@ export function blockToHtml(block: Block): string {
       return block.caption ? `<figure>${img}<figcaption>${escapeHtml(block.caption)}</figcaption></figure>` : img;
     }
     default:
-      return `<!-- ${BLOCK_LABEL[block.kind]} -->`;
+      // Escaped: a kind this version does not know is named as its file names it.
+      return `<!-- ${escapeHtml(blockLabel(block))} -->`;
   }
 }
 

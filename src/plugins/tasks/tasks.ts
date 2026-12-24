@@ -29,18 +29,20 @@ export const DONE_SHOWN = 20;
 export interface Memory {
   /** The line being typed in each "add" field, and the one the caret is in. */
   drafts: Partial<Record<WorkStatus, string>>;
+  /** How many tasks that could not be added stand at the start of each draft. */
+  refused: Partial<Record<WorkStatus, number>>;
   typing: WorkStatus | null;
   /** The task whose words are being changed, and the words so far. */
   editing: { key: string; text: string } | null;
-  /** The pointer is held down: a drawing now would take what is being clicked away. */
-  pressed: boolean;
+  /** Keeps those words now, as Enter does. */
+  finish: (() => void) | null;
   /** Where the caret was in the field being typed in; null: at its end. */
   caret: [number, number] | null;
   /** Marked in the list since it was opened or filtered: they stay in sight, to take back. */
   marked: Set<string>;
-  /** The last task deleted, to put back. */
-  deleted: { text: string; restore: () => Promise<boolean> } | null;
-  /** The card the keyboard is on. */
+  /** The last task deleted, to put back; `returning` while it is. */
+  deleted: { key: string; text: string; restore: () => Promise<boolean>; returning?: boolean } | null;
+  /** The task last used, by the keyboard or the mouse: it has the focus again when a drawing dropped it. */
   focus: string | null;
   allDone: boolean;
   /** When the saved notes were last asked for. */
@@ -48,5 +50,5 @@ export interface Memory {
 }
 
 export function freshMemory(): Memory {
-  return { drafts: {}, typing: null, editing: null, pressed: false, caret: null, marked: new Set(), deleted: null, focus: null, allDone: false, readAt: 0 };
+  return { drafts: {}, refused: {}, typing: null, editing: null, finish: null, caret: null, marked: new Set(), deleted: null, focus: null, allDone: false, readAt: 0 };
 }

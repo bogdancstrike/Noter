@@ -274,9 +274,14 @@ fn an_imported_file_says_where_it_came_from_and_view_types_come_as_bytes() {
     let build = &opened["build"];
     assert_eq!(build["kind"], "blocks");
     assert_eq!(build["source"], home.path("semi.csv"));
-    assert_eq!(build["meta"], json!({ "delimiter": ";", "bom": true, "whole": true, "crlf": true }));
+    assert_eq!(build["meta"], json!({ "delimiter": ";", "encoding": "utf-8", "bom": true, "whole": true, "crlf": true, "returns": [] }));
     let blocks: Value = serde_json::from_str(build["json"].as_str().unwrap()).unwrap();
     assert_eq!(blocks["blocks"][0]["rows"][1], json!(["apple", "1,50"]));
+    // A Windows line break inside a cell is told apart, by where it is.
+    std::fs::write(home.path("breaks.csv"), "a,b\n1,\"x\r\ny\"\n").unwrap();
+    let breaks = call(&b, "openFile", json!({ "path": home.path("breaks.csv") }));
+    assert_eq!(breaks["build"]["meta"]["returns"], json!([[1, 1, "x\r\ny"]]));
+    assert_eq!(breaks["build"]["meta"]["crlf"], false);
     // A .tsv reads as a table too.
     std::fs::write(home.path("t.tsv"), "a\tb\n1\t2\n").unwrap();
     let tsv = call(&b, "openFile", json!({ "path": home.path("t.tsv") }));

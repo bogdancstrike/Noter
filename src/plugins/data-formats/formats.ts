@@ -3,11 +3,11 @@
  * interfaces, query strings ↔ JSON, and text ↔ a JSON string literal.
  * DOM-free, tested in formats.test.ts.
  */
-import type { Json } from "./yaml";
+import { ExactNumber, isObject, readJson, valueOf, type Json } from "../json-tools/exact";
 
 function parseJson(text: string): Json {
   try {
-    return JSON.parse(text) as Json;
+    return valueOf(readJson(text));
   } catch (error) {
     throw new Error(`Invalid JSON: ${(error as Error).message}`);
   }
@@ -36,8 +36,6 @@ export function singular(word: string): string {
   return `${word}Item`;
 }
 
-const isObject = (value: Json): value is { [key: string]: Json } => typeof value === "object" && value !== null && !Array.isArray(value);
-
 class TypeWriter {
   interfaces = new Map<string, string>();
 
@@ -60,7 +58,7 @@ class TypeWriter {
     for (const sample of samples) {
       if (sample === null) add("null");
       else if (typeof sample === "string") add("string");
-      else if (typeof sample === "number") add("number");
+      else if (typeof sample === "number" || sample instanceof ExactNumber) add("number");
       else if (typeof sample === "boolean") add("boolean");
     }
     if (objects.length) add(this.object(objects, hint));
@@ -124,7 +122,8 @@ export function queryToJson(text: string): string {
   const mark = query.indexOf("?");
   if (mark !== -1) query = query.slice(mark + 1);
   query = query.replace(/#.*$/, "");
-  const out: Record<string, string | string[]> = {};
+  // No prototype: a parameter may be called "constructor".
+  const out: Record<string, string | string[]> = Object.create(null);
   for (const pair of query.split("&")) {
     if (!pair) continue;
     const at = pair.indexOf("=");

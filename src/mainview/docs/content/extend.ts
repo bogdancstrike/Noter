@@ -39,11 +39,11 @@ export const plugins: DocChapter = {
 | **Syntax highlighting** | *Highlight as* any language, *Choose highlighting language…* (a picker), *Remove highlighting*, *Detect language and highlight*, *Code: Insert code block…*. They act on the selection (selected text becomes a code block), else the code block you are in, else every code block on the page. Adds about 30 languages: Haskell, Erlang, Clojure, Elm, Julia, Fortran, Pascal, Tcl, Visual Basic, Verilog, VHDL, Puppet, HTTP, Gherkin, LaTeX, Jinja, Octave/MATLAB, OCaml, F#, Scheme, Common Lisp, D, Crystal, Sass, Stylus, Pug, CoffeeScript, SPARQL, Cypher, NSIS. |
 | **Text tools** | Sort lines (A→Z, Z→A, natural), unique, reverse lines or characters, trim, remove blank lines; UPPER, lower, Title, Sentence, camelCase, PascalCase, snake case, CONSTANT case, kebab-case; slugify. |
 | **Insert** | Date, long date, time, ISO timestamp, Unix timestamp, UUID, lorem ipsum. |
-| **CSV** | Opens **.csv** and **.tsv** files as a table (the delimiter, quotes, a UTF-8 BOM and the header row are worked out) and saves them back the same way. *CSV: Open a CSV file…*, *Save the note as a CSV file…*, *Convert CSV to table*, *Export base as CSV…*, *Copy base as a table below it*; in a table, *Copy as CSV*, *Copy as TSV*, *Copy as Markdown table*, *Save as a CSV / TSV file…*, *Export as … SQL INSERT statements*. |
+| **CSV** | Opens **.csv** and **.tsv** files as a table (the delimiter, quotes, the encoding, UTF-8, UTF-16 with a BOM or Windows-1252, and the header row are worked out) and saves them back the same way. *CSV: Open a CSV file…*, *Save the note as a CSV file…*, *Convert CSV to table*, *Export base as CSV…*, *Copy base as a table below it*; in a table, *Copy as CSV*, *Copy as TSV*, *Copy as Markdown table*, *Save as a CSV / TSV file…*, *Export as … SQL INSERT statements*. |
 | **Database** | *Open the database of every page* (also **View › Database**), *New database of every page*: see [Database of the vault](doc:writing/database). |
 | **Word** | Opens **.docx** (with footnotes and review comments), .doc and .rtf; a .docx is saved back as .docx (Noter asks once whether that is what you want, since some things do not fit in Word). *Word: Open…*, *Export note…*, *Export page…*, *Export page with its subpages…*, *Export selected blocks…*, *Export note with a preset…*, *Save note as a Word document…*. Review comments, their replies and which are resolved go both ways as Word's own (Word does not keep who resolved one); callouts, tables, pictures and the preset's header and footer are kept. |
 | **PDF** | Opens **.pdf** (headings found by type size, paragraphs joined over page breaks, running heads and page numbers left out) and exports. *PDF: Open…*, *Export note…*, *Export page…*, *Export page with its subpages…*, *Export selected blocks…*, *Export note with a preset…*, *Export each page as PDF…*, *Page size…*, *Orientation of this page…*, *Orientation of every page…*, *Margins…*. |
-| **JSON tools** | Format, minify, sort keys, validate; an array of objects to a table. |
+| **JSON tools** | Format, minify, sort keys, validate; an array of objects to a table. Numbers stay as they are written, however long. |
 | **Encode** | Base64, URL and HTML encode and decode; SHA-1, SHA-256 and SHA-512 of the selection. |
 | **Word count** | Words, characters, lines, paragraphs, reading and speaking time of the selection, the page or the note. |
 | **Lines** (Sublime's Sort Lines, Filter Lines) | Shuffle, join (with a space or any separator), split on a separator, sort by length or numerically, unique ignoring case, remove adjacent duplicates, trim trailing whitespace, collapse blank lines, number lines and take numbers or bullets off, add a prefix or suffix, keep or remove lines matching text or a /regex/, duplicate lines. |
@@ -65,7 +65,7 @@ export const plugins: DocChapter = {
 | **Statistics** (Vault Statistics, Reading Time) | Note and page statistics (words, reading time, blocks, links, tags, to-dos, code languages); the reading time (on) and to-do progress (off) in the page header. |
 | **Diagram snippets** (Mermaid Tools, Excalidraw) | Insert a working Mermaid flowchart, sequence, class, state, ER, Gantt, pie, mind map, timeline, git graph or journey; PlantUML sequence, class or use case; a C4 model; an Excalidraw canvas; a Noter diagram or sequence diagram. In a diagram block: show or hide its source, draw a code block as Mermaid, PlantUML or C4, copy the diagram as SVG or save it as a file. |
 | **Regex** (RegReplace) | A regex tester over the selection (matches and groups highlighted), replace with a regex, extract or count matches, escape text for a regex. |
-| **Compare** (Sublimerge, Compare Side-By-Side) | Compare the selection with the clipboard, this block or page with another, or two texts: a line diff with the changed words marked; copy it as a unified diff. |
+| **Compare** (Sublimerge, Compare Side-By-Side) | Compare the selection with the clipboard, this block or page with another, or two texts: a line diff with the changed words marked, whatever their size (very long or very different texts are compared coarsely, and it says so; long unchanged stretches are folded); copy it as a unified diff. |
 | **Data formats** (Pretty JSON, Indent XML) | Format or minify XML and HTML, JSON to YAML and back (a documented subset of YAML), JSON to TypeScript interfaces, query strings to JSON and back, wrap or unwrap a JSON string. |
 | **Escape & hash** | MD5, CRC-32 and Adler-32 (shown and copied); hex, binary, ROT13, ROT47; JavaScript and C string escapes, backslash-escape quotes, shell and SQL quoting. |
 | **Numbers** (Sublime's Increment Selection, Text Pastry) | Increment or decrement numbers (by any step, keeping leading zeros), insert 1, 2, 3 at every cursor or number the lines, sum, average, min and max, thousands separators on and off, round. |
@@ -76,7 +76,7 @@ export const plugins: DocChapter = {
 | **Colors** (ColorHelper) | Convert colours between hex, rgb() and hsl(), cycle the format, lighten, darken, invert, mix two, WCAG contrast with swatches, a random colour. |
 | **Generate** | ULID, UUID v7, nanoid, a random password, hex string or integer, pick a random line, roll dice. |
 | **ADR** (adr-tools) | *New decision record…* (the next number, beside the other ADRs or under Decisions), *Set the status of this ADR…*, *Supersede this ADR with a new one…* (links both ways), *Go to a decision record…*, *Insert an index of the decision records*; the status shows in the ADR's page header. |
-| **Headings** (Number Headings) | Number the headings on this page or every page (1, 1.1, 1.1.1) and take the numbers off; promote or demote every heading; *Insert a table of contents*; *Insert links to this page's headings*; copy the page's or note's outline as Markdown; next and previous heading. |
+| **Headings** (Number Headings) | Number the headings on this page or every page (1, 1.1, 1.1.1) and take the numbers off (one that is part of the words, as in “2024 roadmap”, stays); promote or demote every heading; *Insert a table of contents*; *Insert links to this page's headings*; copy the page's or note's outline as Markdown; next and previous heading. |
 | **Sections** | A heading and the blocks under it: move it up or down, sort the sections at its level, duplicate, delete, or move it to another page. |
 | **Project planner** (core feature) | The [project plan](doc:projects/planner) block and the planner over the whole window, the **Project** menu, *New project plan* (Ctrl Shift N), *New project plan from an example*, *Open a project file…*; opens .mpp, .mpx, MS Project XML and other planners' files, saves as MS Project XML, exports an Excel workbook, a CSV task list, a picture and the Gantt in PDF and Word. Off, plans stay in your notes as placeholders, kept exactly. |`
     },
@@ -207,6 +207,7 @@ Things to know:
 | \`api.ui.pick(title, items)\` | A quick pick like the palette over \`{ value, label, hint? }\`; the chosen value or \`null\`. |
 | \`api.ui.show(title, textOrElement)\`, \`api.ui.copy(text)\` | A dialog; copy to the clipboard. |
 | \`api.ui.showHtml(title, html)\`, \`api.ui.readClipboard()\` | A dialog showing markup (escape outside text); the clipboard's text. |
+| \`api.ui.afterRelease(key, repaint)\`, \`finishField(root)\` | Redraws once no mouse button is held, so a click meets what was pressed; finishes the field in use as leaving it would. |
 | \`api.ui.refreshStatus()\` | Works the status bar's items out again. |
 | \`api.settings.get(key, fallback?)\`, \`set\`, \`remove\`, \`keys\`, \`onChange\` | Settings kept for this plugin (\`get\` without a fallback gives its field's default). |
 | \`api.commands.run(id)\`, \`list()\` | Run or list any command, menu commands and other plugins' included. |
@@ -512,7 +513,8 @@ export const troubleshooting: DocChapter = {
 
 - Install \`uv\` if it is missing (see docs.astral.sh/uv).
 - In a source checkout, run \`cd tools/pdf && uv sync\`.
-- A \`weasyprint\` on your \`PATH\` is used as a last resort.
+- A \`weasyprint\` on your \`PATH\` is used as a last resort. It must be version 67 or newer.
+- A picture that links to a file on your disk is left out, so a note from someone else cannot read your files. Paste the picture into the note to keep it.
 
 The error message shows the last lines WeasyPrint printed. Meanwhile you can open the saved \`.noter.html\` in a browser and print it to PDF, or export to Word.`,
     },

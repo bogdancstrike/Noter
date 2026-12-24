@@ -328,3 +328,15 @@ test("a local graph centred on a page that is not open; keyboard focus starts ne
   expect(live()).toBe(before);
   state.pageId = "pgA";
 });
+
+test("the vault is read again each time the graph is opened: a page added since is there", async () => {
+  openGraph({ scope: "vault", mode: "links" });
+  await until(() => count().includes("page"), 3000, "the vault's graph");
+  const before = labels().length;
+  closeGraph();
+  state.doc.pages.push({ ...newPage("Added since", [paragraph(`<a href="#pgA">Alpha</a>`)]), id: "pgNew" });
+  activeNote().revision += 1;
+  openGraph({ scope: "vault", mode: "links" });
+  await until(() => labels().length === before + 1, 3000, "the new page");
+  expect(labels()).toContain("Added since");
+});

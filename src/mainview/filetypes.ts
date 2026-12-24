@@ -59,7 +59,7 @@ export interface FileOpenInfo {
   name: string;
   /** Where it is, or null (dropped on the window). */
   path: string | null;
-  /** What the back end's reader found out (CSV: delimiter, bom, whole, crlf). Change it: it is kept with the note. */
+  /** What the back end's reader found out (CSV: delimiter, encoding, bom, whole, crlf, returns). Change it: it is kept with the note. */
   meta: Record<string, JsonValue>;
 }
 

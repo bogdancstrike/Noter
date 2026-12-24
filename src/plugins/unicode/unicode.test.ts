@@ -5,6 +5,9 @@ describe("unicode transforms", () => {
   test("strip accents", () => {
     expect(u.stripAccents("Crème brûlée, Ångström, naïve, ø")).toBe("Creme brulee, Angstrom, naive, ø");
     expect(u.stripAccents("")).toBe("");
+    expect(u.stripAccents("Ελλάδα, ёж, ủ")).toBe("Ελλαδα, еж, u");
+    // Vowel signs and voicing marks are not accents.
+    for (const text of ["हिन्दी", "がぎぐ パ", "كِتَاب", "שָׁלוֹם", "ไทยที่"]) expect(u.stripAccents(text)).toBe(text);
   });
   test("normal forms", () => {
     const composed = "é";

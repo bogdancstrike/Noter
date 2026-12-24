@@ -122,3 +122,56 @@ scenario("Row 175: the tasks' board: add, drag on, change, give a deadline, dele
   await t.click(".view-panel .tasks__undo");
   await t.waitFor(() => card("TB plan it", "todo"), 4000, "put back");
 });
+
+scenario("Row 175: a task dated by the mouse is the one Delete deletes, Ctrl Z puts it back, and lines typed without a pause are all kept", async (t) => {
+  await openTasks(t);
+  await t.click(button("Board")!);
+  await t.click(await t.waitFor(() => column("todo")?.querySelector<HTMLElement>(".tasks__field"), 4000, "the add line"));
+  const names = Array.from({ length: 12 }, (_, i) => `QT${i}x`);
+  await t.type(`${names.join("\n")}\n`);
+  await t.waitFor(() => names.every((name) => card(name, "todo")) || null, 6000, "every line typed is a task");
+  t.expect(all(".view-panel .tasks__text").filter((el) => /^QT/.test(el.textContent ?? "")).length === names.length, "each once, none run together");
+  await t.shot("tasks-fast-entry", { window: true });
+
+  // The keyboard was on one card; the mouse dates another.
+  await t.click(card("QT2x")!.querySelector<HTMLElement>(".tasks__cardfoot")!);
+  await t.click(card("QT5x")!.querySelector<HTMLElement>(".tasks__date.tasks__act")!);
+  await t.click(await t.waitFor(".dp .dp__day--focus", 3000));
+  await t.waitFor(() => card("QT5x")?.querySelector("span.tasks__date"), 4000, "a deadline");
+  await sleep(300);
+  t.expect(document.activeElement === card("QT5x"), "the dated card has the focus");
+  const next = card("QT5x")!.nextElementSibling as HTMLElement;
+  const nextWords = next.querySelector(".tasks__text")!.textContent!;
+  await t.key("Delete");
+  await t.waitFor(() => (!card("QT5x") && all(".view-panel .tasks__undo")[0]) || null, 4000, "the dated one deleted");
+  t.expect(!!card("QT2x"), "the one the keyboard was on is still there");
+  await sleep(200);
+  t.expect(document.activeElement === card(nextWords), `the next card (${nextWords}) has the focus`);
+  const offer = all(".view-panel .tasks__deleted")[0]!.getBoundingClientRect();
+  t.expect(offer.top >= document.querySelector(".view-panel .view__body")!.getBoundingClientRect().top - 1, "Undo is in sight, however far the board is scrolled");
+  await t.shot("tasks-deleted", { window: true });
+  await t.key("ctrl+z");
+  await t.waitFor(() => (card("QT5x", "todo") && !all(".view-panel .tasks__undo").length) || null, 4000, "put back by Ctrl Z");
+  await says(t, "~/Noter/Tasks.noter.html", "QT5x");
+  t.expect(document.activeElement === card("QT5x"), "it has the focus again");
+});
+
+scenario("Row 175: a template saved under a taken name asks first: a free name keeps both", async (t) => {
+  const save = async () => {
+    await t.escape(2);
+    await t.click(await t.waitFor("#tb-menu-file", 4000));
+    for (const label of ["This note", "Save as a template"])
+      await t.click(await t.waitFor(() => all(".pop [role^=menuitem]").find((el) => el.textContent?.trim().startsWith(label)), 3000, label));
+    await t.click(await t.waitFor(() => all(".modal input")[0], 3000, "the template's name"));
+    await t.key("ctrl+a");
+    await t.type("QT weekly\n");
+  };
+  const toasted = (words: string) => () => all("#toasts .toast").some((el) => el.textContent?.includes(words)) || null;
+  await save();
+  await t.waitFor(toasted("“QT weekly”"), 4000, "saved the first time without a question");
+  await save();
+  const free = await t.waitFor(() => all(".modal button").find((el) => /Save as “QT weekly 2/.test(el.textContent ?? "")), 4000, "the question, with a free name");
+  await t.shot("template-taken", { window: true });
+  await t.click(free);
+  await t.waitFor(toasted("“QT weekly 2”"), 4000, "saved under the free name");
+});

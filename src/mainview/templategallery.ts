@@ -275,7 +275,9 @@ export function templateGallery(options: GalleryOptions): void {
       const keyOf = (choice: TemplateChoice) =>
         choice.kind === "builtin" ? choice.template.id : choice.base?.id ?? choice.info.path;
 
+      let previews = 0;
       const paintPreview = async () => {
+        const asked = (previews += 1);
         clear(preview);
         const about = describe(selected, options.mode);
         preview.append(
@@ -283,7 +285,8 @@ export function templateGallery(options: GalleryOptions): void {
           h("div.tg__preview-desc", { text: about.description }),
         );
         const made = await pagesFor(selected, state.doc);
-        if (made) preview.appendChild(previewOf(made.pages));
+        // A template of one's own is read from disk: another may have been picked meanwhile.
+        if (made && asked === previews) preview.appendChild(previewOf(made.pages));
       };
 
       const paintGrid = () => {

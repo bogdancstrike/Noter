@@ -3,8 +3,8 @@
  * Count): words, reading time, blocks by kind, links, tags, to-dos and
  * code languages. DOM-free, tested in stats.test.ts.
  */
-import { BLOCK_LABEL } from "../../shared/document";
-import { outgoingLinks } from "../../shared/links";
+import { blockLabel } from "../../shared/document";
+import { outgoingLinks, pageIds } from "../../shared/links";
 import { isFolder } from "../../shared/pagetree";
 import { escapeHtml } from "../../shared/richtext";
 import { pageTags } from "../../shared/tags";
@@ -44,13 +44,14 @@ export function statsOf(doc: NoterDoc, pages: readonly DocPage[] = doc.pages): S
   let todosDone = 0;
   let todosTotal = 0;
   const texts: string[] = [];
+  const exists = pageIds(doc);
   for (const page of pages) {
     blocks += page.blocks.length;
-    links += outgoingLinks(doc, page).length;
+    links += outgoingLinks(doc, page, exists).length;
     for (const tag of pageTags(page)) tags.add(tag.toLowerCase());
     texts.push(blocksText(page.blocks));
     for (const block of page.blocks) {
-      const label = BLOCK_LABEL[block.kind] ?? block.kind;
+      const label = blockLabel(block);
       kinds.set(label, (kinds.get(label) ?? 0) + 1);
       if (block.kind === "code") {
         const language = block.language.trim() || "plain";

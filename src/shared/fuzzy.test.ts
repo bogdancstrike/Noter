@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BY_LENGTH, costGrowth, cpuMs, TIMES } from "../../test/helpers/work";
 import { boundaryBonus, fuzzyFilter, fuzzyMatch, highlightRuns } from "./fuzzy";
 
 describe("fuzzyMatch", () => {
@@ -80,9 +81,11 @@ describe("fuzzyFilter", () => {
 
   test("is fast enough for a large list", () => {
     const many = Array.from({ length: 2000 }, (_, i) => `Category ${i % 17}: Command number ${i} does something useful`);
-    const start = performance.now();
-    for (const query of ["c", "cmd", "number 19", "does use", "xyz"]) fuzzyFilter(many, query, (t) => t);
-    expect(performance.now() - start).toBeLessThan(500);
+    const all = (items: string[]) => ["c", "cmd", "number 19", "does use", "xyz"].forEach((query) => fuzzyFilter(items, query, (t) => t));
+    expect(cpuMs(() => all(many))).toBeLessThan(500);
+    // By how many there are, and by how long each is.
+    expect(costGrowth((length) => all(many.slice(0, length)), many.length / TIMES)).toBeLessThan(BY_LENGTH);
+    expect(costGrowth((length) => all(Array(20).fill("Category command ".repeat(length / 17))), 2_000)).toBeLessThan(BY_LENGTH);
   });
 });
 

@@ -30,6 +30,7 @@ import { indexNote, workspaceGraph as noteGraph, type WorkspaceGraph } from "../
 import { contentRelations, pageTerms, similarity, type ContentPage } from "../shared/kbcontent";
 import { docUnits, isCommentUnit } from "../shared/search";
 import type { TextHit } from "../shared/workspacequery";
+import { drawGraphList } from "./graphlist";
 import { h, menuAt, menuIsOpen, toast, viewClose, type MenuEntry } from "./dom";
 import { goTo } from "./navigate";
 import { platformMenu } from "./itemactions";
@@ -454,6 +455,7 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
   const doc = state.doc;
   const mode = settings.mode;
   const graph = linkGraph(doc, true);
+  const pageOf = new Map(doc.pages.map((page) => [page.id, page]));
 
   // Page → page edges: links, @-mentions, and embeds (a link too, as in Obsidian).
   const pageEdges: RawEdge[] = [];
@@ -478,7 +480,7 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
     for (const block of page.blocks) {
       if (block.kind !== "embed") continue;
       const to = (block.blockId ? findBlock(doc, block.blockId)?.page.id : null) ?? block.pageId;
-      if (!to || to === page.id || !pageById(doc, to) || seen.has(`${page.id}>${to}`)) continue;
+      if (!to || to === page.id || !pageOf.has(to) || seen.has(`${page.id}>${to}`)) continue;
       seen.add(`${page.id}>${to}`);
       pageEdges.push({ from: page.id, to, kind: "link" });
     }
@@ -533,7 +535,7 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
     if (settings.orphans === "hide" && isOrphan(node.id)) return false;
     return true;
   });
-  const wantedCentre = localCentre && pageById(doc, localCentre) ? localCentre : state.pageId;
+  const wantedCentre = localCentre && pageOf.has(localCentre) ? localCentre : state.pageId;
   const centreId = settings.local ? wantedCentre : null;
   if (words.length) pages = pages.filter((node) => node.id === centreId || matches(node.title));
   const pageKeep = new Set(pages.map((node) => node.id));
@@ -607,7 +609,7 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
   for (const node of graph.nodes) {
     if (!pageKeep.has(node.id)) continue;
     const d = degree.get(node.id) ?? 0;
-    const page = pageById(doc, node.id);
+    const page = pageOf.get(node.id);
     const base = colorOf.get(projectOf.get(node.id) ?? "") ?? PALETTE[0]!;
     const at = pageIndex.get(node.id) ?? 0;
     const time = created.get(node.id) ?? Number.NaN;
@@ -689,7 +691,7 @@ function gather(previous: ReadonlyMap<string, { x: number; y: number }>, pageIds
   if (settings.groups.length) {
     for (const node of nodes) {
       if (!node.subject) continue;
-      const page = pageById(doc, node.id);
+      const page = pageOf.get(node.id);
       if (page) node.subject.tags = pageTags(page);
     }
   }
@@ -841,6 +843,8 @@ export function openGraph(options: GraphOptions = {}): void {
     options.communities.forEach((group, at) => group.ids.forEach((id) => of.set(id, at)));
     communities = { of, groups: options.communities.map(({ label, color }) => ({ label, color })) };
   } else communities = null;
+  // The notes may have changed since the graph was last open: read again, once for this time.
+  indexed = null;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const returnFocus = document.activeElement as HTMLElement | null;
 
@@ -1183,7 +1187,7 @@ export function openGraph(options: GraphOptions = {}): void {
     onClick: () => undock(),
   });
   const closeButton = viewClose("the graph", () => close());
-  const count = h("span.graph__count", { "aria-live": "polite" });
+  const count = h("span.graph__count.graph__count--all", { "aria-live": "polite" });
   // Limited to some pages: say so, and offer the way back to all of them.
   const chosenChip = h("button.graph__chip", {
     title: "Show every page of the note",
@@ -1606,8 +1610,13 @@ export function openGraph(options: GraphOptions = {}): void {
     kick();
   };
 
-  const titleOf = (id: string) => data.nodes.find((node) => node.id === id)?.title ?? "";
-  const nodeById = (id: string) => data.nodes.find((node) => node.id === id) ?? null;
+  /** The nodes by id, made once for each graph gathered. */
+  let byId = { of: data, nodes: new Map<string, SimNode>() };
+  const nodeById = (id: string) => {
+    if (byId.of !== data) byId = { of: data, nodes: new Map(data.nodes.map((node) => [node.id, node])) };
+    return byId.nodes.get(id) ?? null;
+  };
+  const titleOf = (id: string) => nodeById(id)?.title ?? "";
   const pageButton = (id: string, main = false) =>
     h(main ? "button.graph__pagebtn.graph__pagebtn--main" : "button.graph__pagebtn", {
       text: titleOf(id) || (source === "note" ? pageById(state.doc, id)?.title : "") || "Untitled page",
@@ -2556,59 +2565,7 @@ export function openGraph(options: GraphOptions = {}): void {
   }
 
   /* ---- the list alternative ---- */
-  const drawList = () => {
-    const joined = (ids: string[]) => ids.flatMap((id, index) => (index ? [", ", pageButton(id)] : [pageButton(id)]));
-    const pagesOnly = (ids: string[]) => ids.filter((id) => !id.startsWith("tag:"));
-    const linesOf = (kind: EdgeKind, side: "out" | "in", id: string) =>
-      data.edges.filter((edge) => edge.kind === kind && (side === "out" ? edge.from : edge.to) === id).map((edge) => (side === "out" ? edge.to : edge.from));
-    const byIdName = new Map(data.nodes.map((entry) => [entry.id, entry.tagName]));
-    const items = data.nodes.map((node) => {
-      if (node.kind === "tag") {
-        const name = node.tagName;
-        return h(
-          "li.graph__item",
-          {},
-          h(
-            "div.graph__itemhead",
-            {},
-            h("span.graph__swatch.graph__swatch--tag", { "aria-hidden": "true" }),
-            h("strong", { text: name }),
-            h("span.graph__deg", { text: `${node.pages.length} page${node.pages.length === 1 ? "" : "s"}` }),
-          ),
-          node.pages.length ? h("p.graph__links", {}, h("span", { text: "Pages: " }), ...joined(node.pages)) : null,
-        );
-      }
-      const out = pagesOnly(linesOf("link", "out", node.id));
-      const into = pagesOnly(linesOf("link", "in", node.id));
-      const mentions = linesOf("mention", "out", node.id);
-      const mentionedBy = linesOf("mention", "in", node.id);
-      const names = linesOf("unlinked", "out", node.id);
-      const namedBy = linesOf("unlinked", "in", node.id);
-      // Related is the same either way round.
-      const related = [...linesOf("related", "out", node.id), ...linesOf("related", "in", node.id)];
-      const tagsOf = data.edges.filter((edge) => (edge.kind === "tag" || edge.kind === "also") && edge.to === node.id && edge.from !== UNTAGGED_ID).map((edge) => byIdName.get(edge.from) ?? edge.from);
-      return h(
-        "li.graph__item",
-        {},
-        h(
-          "div.graph__itemhead",
-          {},
-          h("span.graph__swatch", { style: { background: node.color }, "aria-hidden": "true" }),
-          pageButton(node.id, true),
-          h("span.graph__deg", { text: `${node.degree} link${node.degree === 1 ? "" : "s"}` }),
-        ),
-        tagsOf.length ? h("p.graph__links", {}, h("span", { text: `Tags: ${tagsOf.join(", ")}` })) : null,
-        out.length ? h("p.graph__links", {}, h("span", { text: "Links to: " }), ...joined(out)) : null,
-        into.length ? h("p.graph__links", {}, h("span", { text: "Linked from: " }), ...joined(into)) : null,
-        mentions.length ? h("p.graph__links", {}, h("span", { text: "Mentions: " }), ...joined(mentions)) : null,
-        mentionedBy.length ? h("p.graph__links", {}, h("span", { text: "Mentioned by: " }), ...joined(mentionedBy)) : null,
-        names.length ? h("p.graph__links", {}, h("span", { text: "Names without a link: " }), ...joined(names)) : null,
-        namedBy.length ? h("p.graph__links", {}, h("span", { text: "Named without a link by: " }), ...joined(namedBy)) : null,
-        related.length ? h("p.graph__links", {}, h("span", { text: "Related by content: " }), ...joined(related)) : null,
-      );
-    });
-    list.replaceChildren(h("ul.graph__items", { "aria-label": "Pages, tags and their links" }, ...items));
-  };
+  const drawList = () => drawGraphList(list, data, pageButton);
 
   /**
    * The colour key, under the canvas: only when colour tells groups of
@@ -2720,8 +2677,8 @@ export function openGraph(options: GraphOptions = {}): void {
     lit = null;
     litFrom = -1;
     fade = fadeTarget = 0;
-    picked = new Set([...picked].filter((id) => data.nodes.some((node) => node.id === id)));
-    if (selected && !data.nodes.some((node) => node.id === selected)) {
+    picked = new Set([...picked].filter(nodeById));
+    if (selected && !nodeById(selected)) {
       selected = null;
       tagPanel.hidden = true;
     }
@@ -2764,6 +2721,8 @@ export function openGraph(options: GraphOptions = {}): void {
     canvas.setAttribute("aria-label", `A ${MODES.find((mode) => mode.id === settings.mode)!.label.toLowerCase()} graph of ${count.textContent}. The List button shows it as a list.`);
     const waiting = source !== "note" && indexed?.key !== indexQuery().key;
     if (waiting && !data.nodes.length) count.textContent = "Loading…";
+    // Cut short in a narrow bar: all of it on hover.
+    count.title = count.textContent;
     // A layout with nothing to show says so over the drawing (or instead of it, when it is empty).
     const nothing = waiting ? null : layoutHint();
     hint.replaceChildren(...(nothing && data.nodes.length ? hintNodes(nothing) : []));

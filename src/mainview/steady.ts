@@ -1,6 +1,6 @@
 /**
- * The explorer holds still under the pointer, though every change draws
- * all of it again (vaultview.ts `render`):
+ * The explorer holds still under the pointer, though a change may draw
+ * any of its rows again (vaultview.ts `render`):
  *
  *   - Not between a press and its release. A click is a press and a
  *     release on the same element, and a drag starts from the element
@@ -13,7 +13,7 @@
  *     first row in sight.
  */
 import { dragging } from "./draglife";
-import { explorerRows, type ExplorerRow } from "./explorertree";
+import { explorerRows, rowElement, type ExplorerRow } from "./explorertree";
 
 let pressed = false;
 let pressedAt = -Infinity;
@@ -77,14 +77,14 @@ export function inSight(host: HTMLElement, el: HTMLElement, top = 0): boolean {
 export function holdPlace(host: HTMLElement, focusKey: string | null, top: number): () => void {
   const scrolled = host.scrollTop;
   // The open notes scroll in a box of their own: a row there says nothing about this one.
-  const usable = (row: ExplorerRow | null | undefined): row is ExplorerRow => !!row && row.el.isConnected && !row.el.closest(".explorer__open") && inSight(host, row.el, top);
+  const usable = (row: ExplorerRow | null | undefined): row is ExplorerRow & { el: HTMLElement } => !!row?.el?.isConnected && !row.el.closest(".explorer__open") && inSight(host, row.el, top);
   const list = explorerRows();
   const clicked = justPressed() && !dragging() ? list.byKey(focusKey) : null;
   const anchor = usable(clicked) ? clicked : scrolled > 0 ? list.rows.find(usable) : undefined;
   const was = anchor?.el.getBoundingClientRect().top ?? 0;
   return () => {
     host.scrollTop = scrolled;
-    const now = anchor && explorerRows().byKey(anchor.key)?.el;
+    const now = anchor && rowElement(anchor.key);
     if (now) host.scrollTop += now.getBoundingClientRect().top - was;
   };
 }

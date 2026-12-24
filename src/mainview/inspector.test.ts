@@ -11,6 +11,7 @@ import {
   freeEndpoint,
   hue,
   legendHeight,
+  linkGeometry,
   makeCaption,
   makeEntity,
   makeField,
@@ -62,7 +63,7 @@ describe("with nothing selected", () => {
     expect(titles).toEqual(["Canvas", "Grid and snapping", "Arrange the diagram", "Contents"]);
 
     const stats = [...panelTitled("Contents").querySelectorAll("li")].map((li) => li.textContent);
-    expect(stats).toEqual(["nodes2", "entitys0", "texts1", "zones1", "links1"]);
+    expect(stats).toEqual(["nodes2", "entities0", "texts1", "zones1", "links1"]);
     expect(panelTitled("Arrange the diagram").textContent).toContain("Layout applies to the diagram.");
   });
 
@@ -525,6 +526,19 @@ describe("a link", () => {
     click(button("Back to the nearest side", spot));
     expect(link.to.anchor).toBeNull();
     expect(control<HTMLSelectElement>("To side")).toBeTruthy();
+  });
+
+  test("an end is freed where it is, on a line that runs right to left too", async () => {
+    const right = makeNode({ x: 600, y: 300, w: 100, h: 60 });
+    const left = makeNode({ x: 50, y: 50, w: 100, h: 60 });
+    const link = makeLink(endpointOn(right.id), endpointOn(left.id));
+    await openStudio([right, left, link]);
+    pick(link.id);
+    const before = linkGeometry(link, current()).points;
+    click(button("Free the start"));
+    expect(link.from).toMatchObject({ nodeId: null, x: Math.round(before[0]!.x), y: Math.round(before[0]!.y) });
+    click(button("Free the end"));
+    expect(link.to).toMatchObject({ nodeId: null, x: Math.round(before.at(-1)!.x), y: Math.round(before.at(-1)!.y) });
   });
 
   test("an end tied to an entity's field picks the field, or the whole box", async () => {

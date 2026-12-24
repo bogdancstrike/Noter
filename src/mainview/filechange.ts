@@ -14,7 +14,8 @@
  * stamp of what its file held (`Session.seen`, opennote.ts): it is the
  * content that counts, as a checkout may touch a file and change nothing.
  */
-import { diffHtml, diffLines, pageText } from "../plugins/diff/diff";
+import { pageText } from "../plugins/diff/diff";
+import { compareHtml } from "../plugins/diff/diffview";
 import type { NoterDoc } from "../shared/types";
 import { actionToast, h, modal, toast } from "./dom";
 import { isSaving, onNoteChange, takeNewVersion, undoNote } from "./opennote";
@@ -110,7 +111,7 @@ export async function showWhatChanged(note: Session): Promise<void> {
   const mine = textOf(note.doc);
   const theirs = textOf(read.doc);
   if (mine === theirs) toast("The text is the same. What differs is a style, a picture, a drawing or a setting.", "info");
-  else uiApi.showHtml(`${nameOf(note)}: yours → on disk`, diffHtml(diffLines(mine, theirs), { a: "Yours", b: "On disk" }));
+  else uiApi.showHtml(`${nameOf(note)}: yours → on disk`, compareHtml(mine, theirs, { a: "Yours", b: "On disk" }));
 }
 
 function ask(note: Session): Promise<ConflictChoice> {

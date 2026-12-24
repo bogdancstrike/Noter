@@ -328,9 +328,9 @@ anything takes you to the exact place, with the text highlighted.
 ### Writing
 
 Use the buttons at the foot of a page to add text, a heading, a to-do,
-a table, code or a diagram. Hover over a block or move focus into it to
-reveal its six-dot handle. Drag the handle to move the block, or click it
-for more actions. The **+** beside the handle inserts a block below it.
+a table, code or a diagram, or type `/` on an empty line. Nothing shows
+beside a line. Right-click a block (or press the Menu key or `Shift F10`)
+for its menu, and move it with `Alt Shift ↑ ↓`.
 
 | A table with its grips and toolbar | Code with highlighting (SQL) |
 | --- | --- |
@@ -389,7 +389,7 @@ for more actions. The **+** beside the handle inserts a block below it.
   **Copy the address**.
 - **Blocks move between notes.** Copy, cut, paste and duplicate whole
   blocks or runs of blocks (`Ctrl C X V D`), even into a note in another
-  tab; drag a block by its grip, or drop it on a page in the sidebar.
+  tab, with the keys or the block's right-click menu.
   Rows, list items, blocks and pages convert into each other where they
   land. Every drop or paste is one undo step.
 - **Clean paste.** Anything pasted is reduced to the same small set of
@@ -1148,7 +1148,7 @@ here?** checks Java and the reader. The full guide is
 | Format | What you get |
 | --- | --- |
 | **`.noter.html`** | The note itself: a print-ready web page with the document JSON embedded. Opens in any browser. |
-| **PDF** | The saved file rendered by [WeasyPrint](https://weasyprint.org), the engine the print stylesheet is written for. |
+| **PDF** | The saved file rendered by [WeasyPrint](https://weasyprint.org), the engine the print stylesheet is written for (67 or newer). Pictures linked from your disk, not stored in the note, are left out. |
 | **Word (`.docx`)** | Editable content: real headings, lists and tables, a section per page, a contents page Word fills in. Needs nothing installed. |
 | **Markdown** | One file, or an Obsidian-ready vault folder; any branch of the tree on its own. |
 | **SVG / PNG** | A diagram or sequence as SVG; plan views and canvases as SVG or PNG. |
@@ -1296,7 +1296,9 @@ with where its button is.
 | `Ctrl V`, `Ctrl Shift V` | Paste blocks below; while typing |
 | `Ctrl D` | Duplicate the block |
 | `Ctrl A` (twice while typing) | Pick every block on the page |
-| `Ctrl`-drag | Copy instead of move (blocks, rows, columns, pages) |
+| `Alt Shift ↑ ↓` | Move the block, or the picked blocks |
+| `Menu`, `Shift F10` | The block's menu |
+| `Ctrl`-drag | Copy instead of move (rows, columns, pages) |
 
 **Code blocks**: `Ctrl D`, `Alt F3`, `Ctrl Shift L`, `Ctrl` click,
 `Alt` drag, `Ctrl Alt ↑ ↓`, `Ctrl /`, `Ctrl Shift K`, `Ctrl Shift ↑ ↓`,
@@ -1552,6 +1554,22 @@ The window got lighter too: icon sets load on first use (−27 MB), an
 undo step costs what changed (8 KB instead of 18 MB on a 20 MB note),
 and start-up skips fonts the machine does not have
 ([docs/PERFORMANCE-AUDIT.md](docs/PERFORMANCE-AUDIT.md)).
+
+### After the audit of 24 December 2026
+
+Before and after, on the same machine (32 cores, Linux, Xvfb):
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Start on a vault of code-heavy Markdown | 100 % of a core, without end | **0.2 %** at most after 10 s |
+| Paste 200 lines of C | 6.3 s | **33 ms** |
+| Arrow key in a plan of 1,000 tasks, to the screen | 621 ms | **21 ms** |
+| A letter in the explorer's filter, 3,000 files | 443–522 ms | **5 ms** at worst |
+| Compare two unlike lines of 52 KB, memory | 8.9 GB | **23 MB** |
+| A key typed in a note of 10 MB | 140 ms | **3–4 ms** |
+
+Using little is a rule of the design, not a wish:
+[docs/adr/0002-low-resource-use.md](docs/adr/0002-low-resource-use.md).
 
 ### What runs in Rust
 

@@ -1,24 +1,14 @@
 /**
- * Headings as an outline: numbering them (1, 1.1, 1.1.1), shifting their
- * levels, and the outline as Markdown or as a list of links.
+ * Headings as an outline: numbering them (1, 1.1, 1.1.1; which numbers are
+ * already there is numbering.ts), shifting their levels, and the outline as Markdown or as a list of links.
  */
 import { escapeHtml, plainText } from "../../shared/richtext";
 import { list } from "../../shared/document";
+import { numberedAmong, placesOf, withoutNumber } from "./numbering";
 import type { Block, DocPage, HeadingBlock, ListBlock } from "../../shared/types";
-
-/** A number already at the start of a heading ("2.1 ", "3. "). */
-const NUMBERED = /^(\s*)\d+(?:\.\d+)*\.?(?:\s|&nbsp;)+/;
 
 function headings(blocks: Block[]): HeadingBlock[] {
   return blocks.filter((block): block is HeadingBlock => block.kind === "heading");
-}
-
-/** Strips a heading's number; true when there was one. */
-function unnumber(block: HeadingBlock): boolean {
-  const next = block.html.replace(NUMBERED, "$1");
-  if (next === block.html) return false;
-  block.html = next;
-  return true;
 }
 
 /**
@@ -28,26 +18,22 @@ function unnumber(block: HeadingBlock): boolean {
  */
 export function numberHeadings(blocks: Block[]): number {
   const list = headings(blocks);
-  if (!list.length) return 0;
-  const top = Math.min(...list.map((block) => block.level));
-  const counters = [0, 0, 0];
+  const numbered = numberedAmong(list);
   let changed = 0;
-  for (const block of list) {
-    const depth = block.level - top;
-    counters[depth]! += 1;
-    for (let i = depth + 1; i < counters.length; i += 1) counters[i] = 0;
-    const label = counters.slice(0, depth + 1).map((n) => Math.max(n, 1)).join(".");
+  placesOf(list).forEach((place, i) => {
+    const block = list[i]!;
     const before = block.html;
-    unnumber(block);
-    block.html = `${label} ${block.html.trimStart()}`;
+    block.html = `${place} ${(numbered.has(block) ? withoutNumber(before) : before).trimStart()}`;
     if (block.html !== before) changed += 1;
-  }
+  });
   return changed;
 }
 
 /** Takes the numbers off a page's headings; how many had one. */
 export function unnumberHeadings(blocks: Block[]): number {
-  return headings(blocks).filter(unnumber).length;
+  const numbered = numberedAmong(headings(blocks));
+  for (const block of numbered) block.html = withoutNumber(block.html);
+  return numbered.size;
 }
 
 /**

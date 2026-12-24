@@ -12,8 +12,7 @@
  * documents are refused with a clear error rather than misread.
  * DOM-free, tested in yaml.test.ts.
  */
-
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+import { ExactNumber, isObject, nodeOf, numberOf, readJson, valueOf, writeJson, type Json } from "../json-tools/exact";
 
 /* ------------------------------------------------------------------ *
  * Writing
@@ -22,28 +21,38 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 const RESERVED = /^(?:true|false|yes|no|on|off|y|n|null|~)$/i;
 const NUMBERISH = /^[-+]?(?:\d|\.\d|\.(?:inf|nan)$)|^0[box]|^\.(?:inf|nan)$/i;
 
+/** Characters YAML does not print, or takes for a line break. */
+const UNPRINTED = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]|\p{Surrogate}/u;
+
+/** A string in double quotes, what YAML would not print escaped. */
+function quoted(text: string): string {
+  return JSON.stringify(text).replace(new RegExp(UNPRINTED, "gu"), (ch) => (ch.length > 1 ? ch : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`));
+}
+
 /** Whether a string can be written without quotes and still read back as that string. */
 export function isPlainSafe(text: string): boolean {
   if (text === "" || text !== text.trim()) return false;
   if (RESERVED.test(text) || NUMBERISH.test(text)) return false;
   if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(text)) return false;
-  if (/: |:$| #|[\u0000-\u001f\u007f]/.test(text)) return false;
+  // "=" and "<<" are YAML's own words, and "..." ends its text.
+  if (/: |:$| #|^(?:=|<<|\.\.\.)$|^\.\.\.\s/.test(text) || UNPRINTED.test(text)) return false;
   return true;
 }
 
-export function yamlScalar(value: null | boolean | number | string): string {
+export function yamlScalar(value: null | boolean | number | ExactNumber | string): string {
   if (value === null) return "null";
+  if (value instanceof ExactNumber) return value.text;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error("JSON has no Infinity or NaN");
     return String(value);
   }
   if (typeof value === "boolean") return String(value);
-  return isPlainSafe(value) ? value : JSON.stringify(value);
+  return isPlainSafe(value) ? value : quoted(value);
 }
 
-/** A multi-line string that a `|` block can carry exactly. */
+/** A multi-line string that a `|` block can carry exactly. One that starts with a break or a space cannot: a block's indentation is that of its first words. */
 function blockable(text: string): boolean {
-  return text.includes("\n") && !/^[ \t]/.test(text) && !/[\r\u0000-\u0008\u000b-\u001f]/.test(text) && !/\n\n$/.test(text) && !/[ \t]\n|[ \t]$/.test(text);
+  return text.includes("\n") && !/^\s/.test(text) && !UNPRINTED.test(text.replace(/[\n\t]/g, "")) && !/\n\n$/.test(text) && !/[^\S\n](?:\n|$)/.test(text);
 }
 
 function block(text: string, pad: string): string {
@@ -51,8 +60,6 @@ function block(text: string, pad: string): string {
   const body = text.replace(/\n$/, "").split("\n").map((line) => (line ? pad + line : ""));
   return [head, ...body].join("\n");
 }
-
-const isObject = (value: Json): value is { [key: string]: Json } => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The lines of a value as YAML, at `indent` spaces. */
 function lines(value: Json, indent: number): string[] {
@@ -75,14 +82,15 @@ function lines(value: Json, indent: number): string[] {
     const out: string[] = [];
     for (const key of keys) {
       const item = value[key]!;
-      const name = isPlainSafe(key) ? key : JSON.stringify(key);
+      const name = isPlainSafe(key) ? key : quoted(key);
       if ((Array.isArray(item) || isObject(item)) && (Array.isArray(item) ? item.length : Object.keys(item).length)) {
         out.push(`${pad}${name}:`, ...lines(item, indent + 2));
       } else out.push(`${pad}${name}: ${inline(item, indent + 2)}`);
     }
     return out;
   }
-  return [pad + inline(value, indent)];
+  // Alone it is quoted: a block needs an indentation, and "---" at a line's start ends the text.
+  return [pad + (typeof value === "string" ? yamlScalar(value) : inline(value, indent))];
 }
 
 /** A scalar, an empty collection, or a `|` block, for after "key: " or "- ". */
@@ -101,7 +109,7 @@ export function toYaml(value: Json): string {
 export function jsonToYaml(json: string): string {
   let value: Json;
   try {
-    value = JSON.parse(json) as Json;
+    value = valueOf(readJson(json));
   } catch (error) {
     throw new Error(`Invalid JSON: ${(error as Error).message}`);
   }
@@ -137,7 +145,7 @@ export function stripComment(text: string): string {
       else if (ch === quote) quote = "";
     } else if (ch === '"' || ch === "'") {
       if (i === 0 || /[\s:[{,-]/.test(text[i - 1]!)) quote = ch;
-    } else if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]!))) return text.slice(0, i).trimEnd();
+    } else if (ch === "#" && (i === 0 || /[ \t]/.test(text[i - 1]!))) return text.slice(0, i).trimEnd();
   }
   return text.trimEnd();
 }
@@ -153,13 +161,14 @@ function readLines(source: string): Line[] {
       const indentation = /^[ \t]*/.exec(raw)![0];
       if (indentation.includes("\t") && raw.trim()) fail(number, "tabs cannot indent YAML");
       const text = stripComment(raw.slice(indentation.length));
-      if (/^(?:---|\.\.\.)(?:\s|$)/.test(text)) {
+      // Marks of the whole text only at a line's start: indented they are words of a value.
+      if (!indentation && /^(?:---|\.\.\.)(?:\s|$)/.test(text)) {
         if (started || text.startsWith("...")) fail(number, "only one document is supported");
         started = true;
         if (text.slice(3).trim()) fail(number, "content after --- is not supported");
         return;
       }
-      if (/^%/.test(text)) fail(number, "directives are not supported");
+      if (!indentation && /^%/.test(text)) fail(number, "directives are not supported");
       if (text) started = true;
       out.push({ number, indent: indentation.length, text, raw });
     });
@@ -215,12 +224,12 @@ class Reader {
   }
 
   mapping(indent: number): { [key: string]: Json } {
-    const out: { [key: string]: Json } = {};
+    const out: { [key: string]: Json } = Object.create(null);
     for (let line = this.peek(); line && line.indent === indent; line = this.peek()) {
       const found = keyOf(line);
       if (found === null) fail(line, isSequenceItem(line.text) ? "a list item where a key was expected" : "expected “key: value”");
       const { key, rest } = found;
-      if (Object.prototype.hasOwnProperty.call(out, key)) fail(line, `the key “${key}” is repeated`);
+      if (Object.hasOwn(out, key)) fail(line, `the key “${key}” is repeated`);
       this.i++;
       if (rest) {
         out[key] = this.afterIndicator(rest, line, indent);
@@ -370,11 +379,16 @@ export function plain(text: string): Json {
   if (value === "" || value === "~" || /^null$/i.test(value)) return null;
   if (/^true$/i.test(value)) return true;
   if (/^false$/i.test(value)) return false;
-  if (/^[-+]?(?:0|[1-9][\d_]*)$/.test(value)) return Number(value.replace(/_/g, ""));
-  if (/^0x[0-9a-f]+$/i.test(value)) return Number.parseInt(value.slice(2), 16);
-  if (/^0o[0-7]+$/i.test(value)) return Number.parseInt(value.slice(2), 8);
-  if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return Number(value);
+  if (/^[-+]?(?:0|[1-9][\d_]*)$/.test(value)) return decimal(value);
+  if (/^0(?:x[0-9a-f]+|o[0-7]+)$/i.test(value)) return numberOf(String(BigInt(value.toLowerCase())));
+  if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return decimal(value);
   return value;
+}
+
+/** A number as YAML may write it (+5, 1_000, .5, 5., 007), as JSON writes it. */
+function decimal(text: string): number | ExactNumber {
+  const clean = text.replace(/_|^\+/g, "").replace(/^(-?)0+(?=\d)/, "$1").replace(/^(-?)\./, "$10.").replace(/\.(?=e|$)/i, "");
+  return numberOf(clean);
 }
 
 /** Flow collections: [a, b] and {k: v}, nested. */
@@ -432,7 +446,7 @@ class Flow {
 
   map(): { [key: string]: Json } {
     this.at++;
-    const out: { [key: string]: Json } = {};
+    const out: { [key: string]: Json } = Object.create(null);
     for (;;) {
       this.space();
       if (this.text[this.at] === "}") {
@@ -443,6 +457,7 @@ class Flow {
       this.space();
       if (this.text[this.at] !== ":") fail(this.line, "expected “:” in a flow mapping");
       this.at++;
+      if (Object.hasOwn(out, String(key))) fail(this.line, `the key “${String(key)}” is repeated`);
       out[String(key)] = this.value();
       this.space();
       const ch = this.text[this.at];
@@ -465,5 +480,5 @@ export function parseYaml(source: string): Json {
 
 /** YAML text → JSON text (two-space indented). */
 export function yamlToJson(source: string): string {
-  return JSON.stringify(parseYaml(source), null, 2);
+  return writeJson(nodeOf(parseYaml(source)), 2);
 }
