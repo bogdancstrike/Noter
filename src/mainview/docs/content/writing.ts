@@ -114,8 +114,8 @@ A list can be bullets, numbers, to-dos or plain indented lines; change it from t
 
 - **Board** has a column for each stage: *To do*, *In progress*, *Done*. **List** has the dated ones first, under **Due**, then the to-dos by note and page. Overdue ones are marked.
 - **Add a task** in the line at the top of a column (or with **Add a task…** in the command palette, from anywhere). Your tasks are kept in a note of their own, \`~/Noter/Tasks.noter.html\`, so they are the same whichever folder is your vault.
-- **Move** a card by dragging it, or with \`Ctrl ←\` \`→\`. The arrows go between cards, \`Enter\` changes the words, \`Space\` ticks, \`Delete\` deletes.
-- The buttons of a task change its words (or double-click them), give it a deadline, **delete** it (with **Undo** at the top) and open its note.
+- **Move** a card by dragging it, or with \`Ctrl ←\` \`→\`. The arrows go between cards, \`Enter\` changes the words, \`Space\` ticks, \`Delete\` deletes and goes on to the next card, \`Ctrl Z\` puts back the one just deleted.
+- The buttons of a task change its words (or double-click them), give it a deadline, **delete** it (with **Undo** at the top, or \`Ctrl Z\`) and open its note.
 - A to-do on another page is only open or done: it cannot be in progress or have a deadline. One in a Markdown file can only be ticked.
 - **Tick one** and its note changes. If the note is not open, its file is saved at once; if it is open, it is a change like any other (\`Ctrl Z\` takes it back), saved at once unless the note has other unsaved changes. A card goes to its board's last column.
 - **Board** or **List**, **All notes** or **This note**, and the list's **Open**, **Done** or **All**: remembered for the next time.

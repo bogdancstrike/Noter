@@ -37,7 +37,7 @@ To have new pages start from something other than Blank, set **Settings › Temp
     {
       id: "your-own",
       title: "Your own templates",
-      body: `- **File › Save as a template…** saves the note in front as a template, under the name you give. It appears in the gallery under **Yours**.
+      body: `- **File › Save as a template…** saves the note in front as a template, under the name you give. It appears in the gallery under **Yours**. If you have one of that name, Noter asks: replace it, or save this one under the next free name.
 - **Settings › Templates › New page template** starts a small template and opens it as a note: add pages, properties, headings and hints, then save it (\`Ctrl S\`).
 - Each of your templates is an ordinary note in \`~/Noter/templates\`. Settings › Templates lists them with **Edit** and **Delete**; you can also open and edit the files directly.`,
     },
