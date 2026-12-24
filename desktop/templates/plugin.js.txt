@@ -199,6 +199,8 @@
  *   readClipboard(): Promise<string>,
  *   showHtml(title: string, html: string): void,
  *   refreshStatus(): void,
+ *   afterRelease(key: object, repaint: () => void): void,
+ *   finishField(root: HTMLElement): boolean,
  *   modeOpening(id: string): void,
  *   showShortcuts(surface?: string): void,
  *   kit: any,  the app's widgets: h, clear, select, menu, menuAt, closeMenu, modal, announce, date picker, quickPick, actionsMenu, svgToPng
