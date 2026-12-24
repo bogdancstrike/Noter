@@ -43,7 +43,7 @@ export type C4Kind = "person" | "softwareSystem" | "container" | "component";
 export type C4ViewType = "systemLandscape" | "systemContext" | "container" | "component";
 
 export interface C4Element {
-  /** The identifier it was given, or a made-up one (`_3`) when it had none. */
+  /** The identifier it was given, or a made-up one (`element 3`, whose space no identifier can have) when it had none. */
   id: string;
   kind: C4Kind;
   name: string;
@@ -301,7 +301,7 @@ export function parseStructurizr(source: string): { model: C4Model; errors: stri
   /** `[id =] kind "Name" …` inside `owner` (null: the model). */
   const element = (statement: Statement, owner: C4Element | null): C4Element | null => {
     const { words, line } = statement;
-    const hasId = words.length >= 2 && words[1]!.type === "equals";
+    const hasId = words.length >= 2 && words[0]!.type === "word" && words[1]!.type === "equals";
     const given = hasId ? words[0]!.text : null;
     const rest = hasId ? words.slice(2) : words;
     const kind = ELEMENT_KINDS[(rest[0]?.text ?? "").toLowerCase()];
@@ -322,7 +322,7 @@ export function parseStructurizr(source: string): { model: C4Model; errors: stri
     const tags = splitTags(technical ? args[3] : args[2]);
     made += 1;
     const created: C4Element = {
-      id: given ?? `_${made}`,
+      id: given ?? `element ${made}`,
       kind,
       name,
       description,
@@ -508,10 +508,11 @@ export function viewContent(model: C4Model, view: C4View): ViewContent {
   const byId = new Map(model.elements.map((element) => [element.id, element]));
   const chain = (element: C4Element): C4Element[] => {
     const out = [element];
-    let at = element;
-    while (at.parent && byId.has(at.parent)) {
-      at = byId.get(at.parent)!;
-      out.unshift(at);
+    let up = byId.get(element.parent ?? "");
+    // Names used twice can make an element its own ancestor: each is passed once.
+    while (up && !out.includes(up)) {
+      out.unshift(up);
+      up = byId.get(up.parent ?? "");
     }
     return out; // top first
   };
