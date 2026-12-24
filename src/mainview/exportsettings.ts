@@ -127,18 +127,23 @@ function isDark(): boolean {
   return document.documentElement.dataset.theme === "dark";
 }
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** A save a moment after the last edit: its timer, and what it writes. */
+let pending: { timer: ReturnType<typeof setTimeout>; write: () => Promise<unknown> } | null = null;
 
-function save(presets: ExportPreset[], defaultPreset: string, now = false): Promise<unknown> {
-  if (saveTimer) clearTimeout(saveTimer);
-  const write = () => changeSettings({ exportPresets: presets, defaultPreset });
-  if (now) return write();
-  return new Promise((done) => {
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void write().then(done);
-    }, 350);
-  });
+function save(presets: ExportPreset[], defaultPreset: string): Promise<unknown> {
+  if (pending) clearTimeout(pending.timer);
+  pending = null;
+  return changeSettings({ exportPresets: presets, defaultPreset });
+}
+
+function saveSoon(presets: ExportPreset[], defaultPreset: string): void {
+  if (pending) clearTimeout(pending.timer);
+  pending = { timer: setTimeout(flushSave, 350), write: () => save(presets, defaultPreset) };
+}
+
+/** Writes the save that waits: before the settings are read again, or they are read without the last edits. */
+function flushSave(): void {
+  void pending?.write();
 }
 
 /** A labelled field; the label is tied to the control for screen readers. */
@@ -184,6 +189,7 @@ function group(title: string, ...children: HTMLElement[]): HTMLElement {
 /** Paints Settings › Export into `body`. `repaint` repaints the whole section. */
 export function paintExport(body: HTMLElement, repaint: () => void): void {
   injectStyle();
+  flushSave();
   let presets = currentPresets();
   let defaultPreset = defaultPresetId();
   let current = findPreset(presets, selectedId, defaultPreset);
@@ -205,7 +211,7 @@ export function paintExport(body: HTMLElement, repaint: () => void): void {
     change(current);
     presets = presets.map((preset) => (preset.id === current.id ? current : preset));
     schedulePreview();
-    void save(presets, defaultPreset);
+    saveSoon(presets, defaultPreset);
     if (relist) paintList();
   };
 
@@ -245,7 +251,7 @@ export function paintExport(body: HTMLElement, repaint: () => void): void {
   const add = (preset: ExportPreset) => {
     presets = [...presets, preset];
     selectedId = preset.id;
-    void save(presets, defaultPreset, true).then(repaint);
+    void save(presets, defaultPreset).then(repaint);
   };
   const newMenu = h("select.xp-new", { "aria-label": "New preset from a theme" },
     h("option", { value: "", text: "New preset…" }),
@@ -275,7 +281,7 @@ export function paintExport(body: HTMLElement, repaint: () => void): void {
       disabled: current.id === defaultPreset,
       onClick: () => {
         defaultPreset = current.id;
-        void save(presets, defaultPreset, true).then(repaint);
+        void save(presets, defaultPreset).then(repaint);
       },
     }),
     h("button.btn.btn--small.btn--danger", {
@@ -287,7 +293,7 @@ export function paintExport(body: HTMLElement, repaint: () => void): void {
         presets = presets.filter((preset) => preset.id !== current.id);
         if (defaultPreset === current.id) defaultPreset = presets[0]!.id;
         selectedId = defaultPreset;
-        void save(presets, defaultPreset, true).then(repaint);
+        void save(presets, defaultPreset).then(repaint);
       }),
     }),
   );

@@ -120,6 +120,21 @@ test("New note: the gallery lists built-ins, customised copies and yours; the pr
   expect($$("#modal-root .modal").length).toBe(0);
 });
 
+test("a preview that comes late is not put in another template's", async () => {
+  open("note");
+  await loaded();
+  let answer: ((value: unknown) => void) | null = null;
+  backend.on("readTemplate", () => new Promise((resolve) => (answer = resolve)));
+  click(cardNamed("My checklist"));
+  const reply = await until(() => answer, 2000, "the template asked for");
+  const doc = emptyDoc("My checklist");
+  doc.pages = [newPage("Late page", [paragraph("x")])];
+  click(cardNamed("Blank note"));
+  reply({ doc, message: "" });
+  await settle(10);
+  expect($(".tg__preview").textContent).not.toContain("Late page");
+});
+
 test("typing a template's name finds it first, before ones that only mention the words", async () => {
   open("note");
   await loaded();

@@ -3001,6 +3001,15 @@ input.slider {
   white-space: nowrap;
 }
 
+/* The count asks for little and grows to its words before the find field
+   and the space do: it is cut short rather than the row broken. */
+.graph__count--all {
+  flex: 1000 1 56px;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* U16: disclosure triangles on the page are the same chevron as the
    explorer's, drawn in CSS, not a text ▶. */
 summary.links__head {

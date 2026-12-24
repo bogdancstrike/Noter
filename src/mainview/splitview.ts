@@ -73,8 +73,10 @@ import { clear, h, menu, menuAt, type MenuEntry } from "./dom";
 import { keyLabel, withKey } from "./keymap";
 import { followHref } from "./navigate";
 import { pageBadgeText } from "./pagebadges";
+import { withOwnIds } from "./ownids";
 import { onScreen } from "./pagetone";
-import { modeOpen, noteLabel, onNoteChange, paint, state, studioOpen, tabs, type Session } from "./state";
+import { keysReach } from "./reach";
+import { noteLabel, onNoteChange, paint, state, tabs, type Session } from "./state";
 
 /** What a drag that can split carries. */
 type SplitPayload = { kind: "content"; content: PaneContent } | { kind: "pane"; paneId: string };
@@ -194,8 +196,8 @@ export function splitWith(content: PaneContent, edge: DropEdge, targetId?: strin
  * Shows `content` beside the active pane (Reveal's `pane: "side"`): in
  * the next pane when the area is split already, in a new right half
  * otherwise. The pane it lands in becomes active. False while splitting
- * is not available (Settings, the studio or the planner covers the
- * document).
+ * is not available (Settings, a dialog, the studio or the planner covers
+ * the page).
  */
 export function openBeside(content: PaneContent): boolean {
   if (!available()) return false;
@@ -532,7 +534,7 @@ function paintPreviews(now: PaneLayout): void {
     if (drawnAs.get(pane.id) === stamp && preview.childElementCount) continue;
     drawnAs.set(pane.id, stamp);
     const top = preview.scrollTop;
-    clear(preview).appendChild(previewSheet(note, page));
+    clear(preview).appendChild(previewSheet(note, page, `${pane.id}-`));
     preview.scrollTop = top;
   }
 }
@@ -543,7 +545,7 @@ function paintPreviews(now: PaneLayout): void {
  * and type scale (U19). It stays a drawing, not a second editor (see the
  * top of this file); a click makes the pane the editing one.
  */
-function previewSheet(note: Session, page: DocPage): HTMLElement {
+function previewSheet(note: Session, page: DocPage, ids: string): HTMLElement {
   if (isCanvasPage(page)) {
     return h(
       "div.pane__canvas",
@@ -553,11 +555,8 @@ function previewSheet(note: Session, page: DocPage): HTMLElement {
     );
   }
   const context = { doc: note.doc, host: page, trail: pageTrail(page) };
-  const markup = page.blocks
-    .map((block) => blockMarkup(block, page.orientation, context))
-    .join("\n")
-    // The editor's own elements carry these ids; the copy must not.
-    .replace(/\sid="/g, ' data-id="');
+  // The editor's own elements carry these ids; the copy must not.
+  const markup = withOwnIds(page.blocks.map((block) => blockMarkup(block, page.orientation, context)).join("\n"), ids);
   // Drawings in the dark page's colours, as the editing pane shows them (U20).
   const shown = onScreen(markup);
   const index = note.doc.pages.findIndex((each) => each.id === page.id);
@@ -731,9 +730,9 @@ function payloadNow(): SplitPayload | null {
   return null;
 }
 
-/** Splitting is about the document: not while Settings, the studio or a mode (the planner) covers it. */
+/** Splitting is about the page: not while a dialog, a view, the studio or a mode (the planner) covers it. */
 function available(): boolean {
-  return !document.body.classList.contains("settings-open") && !document.body.classList.contains("docs-open") && !document.body.classList.contains("view-open") && !studioOpen() && !modeOpen();
+  return keysReach() === "page";
 }
 
 /** The document area's box: all the panes, or `#doc` alone. */
@@ -967,7 +966,7 @@ function hidePicker(): void {
 
 function onKey(event: KeyboardEvent): void {
   if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey) return;
-  if (!available() || document.querySelector("#modal-root .backdrop")) return;
+  if (!available()) return;
   const key = event.key.toLowerCase();
   const code = event.code;
   let handled = true;

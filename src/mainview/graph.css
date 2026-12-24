@@ -427,6 +427,25 @@
   border: 1px solid var(--line-soft);
 }
 
+.graph__more {
+  margin-left: 6px;
+}
+
+.graph__morerows {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 10px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.graph__morerows[hidden] {
+  display: none;
+}
+
 .graph__itemhead {
   display: flex;
   align-items: center;
