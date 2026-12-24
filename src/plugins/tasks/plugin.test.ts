@@ -309,8 +309,15 @@ describe("tasks plugin", () => {
       answers[0]!(true);
       answers[1]!(false);
       await settle();
-      expect(field.value).toBe("two thr");
-      expect(column(view(api, BOARD).el, "todo").querySelector<HTMLInputElement>(".tasks__field")!.value).toBe("two thr");
+      expect(field.value).toBe("two \u21b5 thr");
+      // The next one too: in the order they were typed, each a task of its own when Enter is pressed again.
+      answers[2]!(false);
+      await settle();
+      const again = column(view(api, BOARD).el, "todo").querySelector<HTMLInputElement>(".tasks__field")!;
+      expect(again.value).toBe("two \u21b5 two \u21b5 thr");
+      asked.length = 0;
+      again.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+      expect(asked).toEqual(["two", "two", "thr"]);
     });
 
     test("added in a column, it starts there", async () => {

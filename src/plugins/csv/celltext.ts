@@ -48,7 +48,19 @@ export function cellText(html: string): string {
   return out.replace(SHOWN_SPACE, " ");
 }
 
-/** The cell the back end made of a CSV field, with the spaces HTML would lose. */
-export function fromReader(html: string): string {
-  return cellHtml(decodeEntities(html.replace(/<br>/g, "\n")));
+/** The text of the cell the back end made of a CSV field. */
+export function readerText(html: string): string {
+  return decodeEntities(html.replace(/<br>/g, "\n"));
+}
+
+/** A field as a cell shows it: at a line's edge every kind of space is a plain one, the only kind that stays there when the cell is visited. */
+export function shownHtml(field: string): string {
+  return cellHtml(field.replace(/\r\n?/g, "\n").replace(/^[^\S\n]+|[^\S\n]+$/gm, (spaces) => " ".repeat(spaces.length)));
+}
+
+/** The field a cell is written as, `field` being what it was read from: that very text while nobody changed the cell, else its new text with the line breaks the field had. */
+export function fieldText(html: string, field: string): string {
+  const text = cellText(html);
+  if (text === cellText(shownHtml(field))) return field;
+  return field.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
 }

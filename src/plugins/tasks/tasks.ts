@@ -29,9 +29,13 @@ export const DONE_SHOWN = 20;
 export interface Memory {
   /** The line being typed in each "add" field, and the one the caret is in. */
   drafts: Partial<Record<WorkStatus, string>>;
+  /** How many tasks that could not be added stand at the start of each draft. */
+  refused: Partial<Record<WorkStatus, number>>;
   typing: WorkStatus | null;
   /** The task whose words are being changed, and the words so far. */
   editing: { key: string; text: string } | null;
+  /** Keeps those words now, as Enter does. */
+  finish: (() => void) | null;
   /** Where the caret was in the field being typed in; null: at its end. */
   caret: [number, number] | null;
   /** Marked in the list since it was opened or filtered: they stay in sight, to take back. */
@@ -46,5 +50,5 @@ export interface Memory {
 }
 
 export function freshMemory(): Memory {
-  return { drafts: {}, typing: null, editing: null, caret: null, marked: new Set(), deleted: null, focus: null, allDone: false, readAt: 0 };
+  return { drafts: {}, refused: {}, typing: null, editing: null, finish: null, caret: null, marked: new Set(), deleted: null, focus: null, allDone: false, readAt: 0 };
 }

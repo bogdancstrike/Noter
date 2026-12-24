@@ -11,6 +11,17 @@ function keepCaret(field: HTMLInputElement, memory: Memory): void {
   for (const event of ["input", "keyup", "pointerup", "select"]) field.addEventListener(event, keep);
 }
 
+/** Between two tasks in one "add" line, which Enter then adds each on its own. */
+const NEXT = " \u21b5 ";
+
+/** Puts a task that could not be added back in its line: after those that came back before it, ahead of what was typed meanwhile. */
+function giveBack(memory: Memory, status: WorkStatus, text: string): string {
+  const parts = (memory.drafts[status] || null)?.split(NEXT) ?? [];
+  const at = Math.min(memory.refused[status] ?? 0, parts.length);
+  memory.refused[status] = at + 1;
+  return (memory.drafts[status] = parts.toSpliced(at, 0, text).join(NEXT));
+}
+
 /** A line that adds a task at a stage: empty at once for the next one, and what could not be added is back in it. */
 export function addLine(at: Drawing, status: WorkStatus): HTMLFormElement {
   const { api, memory } = at;
@@ -29,19 +40,20 @@ export function addLine(at: Drawing, status: WorkStatus): HTMLFormElement {
   form.append(field);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const text = field.value.trim();
-    if (!text) return;
+    const tasks = field.value.split(NEXT).map((task) => task.trim()).filter(Boolean);
+    if (!tasks.length) return;
     field.value = memory.drafts[status] = "";
+    memory.refused[status] = 0;
     memory.caret = null;
-    void api.vault.addTask(text, { status }).then((added) => {
-      if (!added) {
-        // Before what was typed meanwhile, in the field and in the drawing after it.
-        const draft = [text, memory.drafts[status]].filter(Boolean).join(" ");
-        memory.drafts[status] = field.value = draft;
-        memory.caret = null;
-      }
-      redraw(at);
-    });
+    for (const text of tasks) {
+      void api.vault.addTask(text, { status }).then((added) => {
+        if (!added) {
+          field.value = giveBack(memory, status, text);
+          memory.caret = null;
+        }
+        redraw(at);
+      });
+    }
   });
   return form;
 }
@@ -73,7 +85,7 @@ export function words(at: Drawing, task: ShownTask): HTMLElement {
   field.addEventListener("input", () => memory.editing && (memory.editing.text = field.value));
   keepCaret(field, memory);
   let ended = false;
-  const end = (keep: boolean) => {
+  const end = (keep: boolean, now = false) => {
     if (ended) return;
     ended = true;
     const text = field.value.trim();
@@ -88,8 +100,11 @@ export function words(at: Drawing, task: ShownTask): HTMLElement {
       });
     };
     // Left by a press: once its click has reached what it is on.
-    api.ui.afterRelease(field, finish);
+    if (now) finish();
+    else api.ui.afterRelease(field, finish);
   };
+  // Another note comes to the front, or this one is saved or closed: what is typed is kept now. A field drawn again has the same words.
+  memory.finish = () => field.isConnected && end(true, true);
   field.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Enter") end(true);

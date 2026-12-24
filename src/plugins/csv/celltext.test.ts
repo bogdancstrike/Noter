@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sanitizeHtml } from "../../shared/richtext";
-import { cellHtml, cellText, fromReader } from "./celltext";
+import { cellHtml, cellText, fieldText, readerText, shownHtml } from "./celltext";
 
 const TEXTS = ["", "plain", "12 High St\nLondon", "a  b", "a     b", " lead", "trail ", "  both  ", "line one \n  line two", "ends\n", "ends twice\n\n", "\nstarts", "\n", " ", '5" x "3"', "<b>x</b> &amp; y & z", "1\u00a0234,56 \u20ac", "\ttab\t", "a\tb"];
 
@@ -27,6 +27,22 @@ describe("a cell's text", () => {
   });
 
   test("from the back end's reader", () => {
-    expect(fromReader("&lt;b&gt; a  b<br>c<br>")).toBe("&lt;b&gt; a&nbsp; b<br>c<br><b></b>");
+    expect(shownHtml(readerText("&lt;b&gt; a  b<br>c<br>"))).toBe("&lt;b&gt; a&nbsp; b<br>c<br><b></b>");
+  });
+
+  test("nobody changed is the field it was read from, whatever spaces and line ends that has", () => {
+    const fields = [...TEXTS, "a\r\nb", "a\rb", "\r\n", "\u00a0a", "a\u00a0", "a\u00a0 b", "\u00a0", "\ta\t", "\t", " \t a", "a\t\r\n\tb", "a\u2003", "\u3000a", "a\u2028", "\ufeffa"];
+    for (const field of fields) {
+      expect([field, fieldText(shownHtml(field), field)]).toEqual([field, field]);
+      expect([field, fieldText(sanitizeHtml(shownHtml(field)), field)]).toEqual([field, field]);
+    }
+  });
+
+  test("changed is what it says now, a space taken away too, with the line breaks it had", () => {
+    expect(fieldText("a", "a\u00a0")).toBe("a");
+    expect(fieldText("tab", "\ttab")).toBe("tab");
+    expect(fieldText("a b", "a\u00a0b")).toBe("a b");
+    expect(fieldText("x<br>y<br>z", "a\r\nb")).toBe("x\r\ny\r\nz");
+    expect(fieldText("x<br>y", "a\nb")).toBe("x\ny");
   });
 });

@@ -11,16 +11,17 @@ use crate::limits;
  * CSV
  * ------------------------------------------------------------------ */
 
-/// `decodeText`: UTF-8 (BOM dropped), else Windows-1252 when that is not UTF-8.
-pub fn decode_text(bytes: &[u8]) -> String {
-    let utf8 = js::decode_utf8(bytes);
-    let utf8 = utf8.strip_prefix('\u{FEFF}').map(str::to_string).unwrap_or(utf8);
-    if utf8.contains('\u{FFFD}') {
-        // Excel's "CSV" on Windows is the ANSI code page.
-        let (text, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes);
-        return text.into_owned();
+/// A CSV file's text, its byte order mark dropped, and the encoding it is in (src/plugins/csv/encoding.ts
+/// writes it back): UTF-16 by its mark, UTF-8, else Windows-1252, which is Excel's "CSV" on Windows.
+pub fn decode_text(bytes: &[u8]) -> (String, &'static str) {
+    if let Some((encoding, mark)) = encoding_rs::Encoding::for_bom(bytes).filter(|(e, _)| *e != encoding_rs::UTF_8) {
+        let name = if encoding == encoding_rs::UTF_16LE { "utf-16le" } else { "utf-16be" };
+        return (encoding.decode_without_bom_handling(&bytes[mark..]).0.into_owned(), name);
     }
-    utf8
+    match std::str::from_utf8(bytes) {
+        Ok(text) => (text.strip_prefix('\u{FEFF}').unwrap_or(text).to_string(), "utf-8"),
+        Err(_) => (encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned(), "windows-1252"),
+    }
 }
 
 /// The separator: whichever of , ; tab | the first lines have most of outside quotes, the same number
@@ -79,7 +80,7 @@ const SEPARATORS: [char; 4] = [',', ';', '\t', '|'];
 
 /// `parseCsv`: the separator found by `detect_separator`; quotes as RFC 4180 has them, and one inside
 /// an unquoted cell (`5" pipe`) is a character. A line with nothing on it is no row; a row of empty
-/// cells is one, unless nothing follows.
+/// cells is one, the last too.
 pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
     let separator = detect_separator(text);
     let mut rows: Vec<Vec<String>> = Vec::new();
@@ -122,9 +123,6 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
         row.push(cell);
         rows.push(row);
     }
-    while rows.last().is_some_and(|row| !has_words(row)) {
-        rows.pop();
-    }
     rows
 }
 
@@ -134,7 +132,7 @@ fn has_words(row: &Vec<String>) -> bool {
 
 /// The rows that say something: what a plan is read from.
 pub fn csv_rows(bytes: &[u8]) -> Vec<Vec<String>> {
-    let mut rows = parse_csv(&decode_text(bytes));
+    let mut rows = parse_csv(&decode_text(bytes).0);
     rows.retain(has_words);
     rows
 }
@@ -172,11 +170,16 @@ pub fn table_of(rows: &[Vec<String>]) -> Table {
     table.sized(rows.len(), 0)
 }
 
-pub fn read_csv(bytes: &[u8], name: &str) -> Out {
-    let rows = parse_csv(&decode_text(bytes));
+/// The cells with a carriage return, which a note's line break does not tell from a plain one: row, column, text.
+pub fn returns_in(rows: &[Vec<String>]) -> Vec<(usize, usize, &str)> {
+    let cells = rows.iter().enumerate().flat_map(|(r, row)| row.iter().enumerate().map(move |(c, cell)| (r, c, cell.as_str())));
+    cells.filter(|(_, _, cell)| cell.contains('\r')).collect()
+}
+
+pub fn read_csv(rows: &[Vec<String>], name: &str) -> Out {
     let mut out = Out::default();
     if !rows.is_empty() {
-        out.blocks.extend(Cells::default().fit(table_of(&rows), name, &mut out.notes));
+        out.blocks.extend(Cells::default().fit(table_of(rows), name, &mut out.notes));
     }
     out
 }
@@ -195,7 +198,8 @@ mod tests {
         assert_eq!(rows("a,b\r\n\"x,\"\"y\"\"\",2\n"), vec![vec!["a", "b"], vec!["x,\"y\"", "2"]]);
         assert_eq!(rows("a;b;c\n1;2;3"), vec![vec!["a", "b", "c"], vec!["1", "2", "3"]]);
         assert_eq!(rows("a\tb\n1\t2\n"), vec![vec!["a", "b"], vec!["1", "2"]]);
-        assert_eq!(rows("x,\"two\nlines\"\r\n , \n"), vec![vec!["x", "two\nlines"]]);
+        assert_eq!(rows("x,\"two\nlines\"\r\n , \n"), vec![vec!["x", "two\nlines"], vec![" ", " "]]);
+        assert_eq!(rows("a,b\n,\n,"), vec![vec!["a", "b"], vec!["", ""], vec!["", ""]]);
         assert_eq!(rows("lone\rcr"), vec![vec!["lone"], vec!["cr"]]);
         assert!(rows("").is_empty());
         // Between others an empty row is one; a line with nothing on it never is.
@@ -229,8 +233,13 @@ mod tests {
 
     #[test]
     fn csv_encodings() {
-        assert_eq!(decode_text(b"\xEF\xBB\xBFcaf\xC3\xA9"), "café");
-        assert_eq!(decode_text(b"caf\xE9 \x80"), "café €");
+        assert_eq!(decode_text(b"\xEF\xBB\xBFcaf\xC3\xA9"), ("café".to_string(), "utf-8"));
+        assert_eq!(decode_text(b"caf\xE9 \x80"), ("café €".to_string(), "windows-1252"));
+        assert_eq!(decode_text(b"\xFF\xFEa\x00\x19\x02"), ("aș".to_string(), "utf-16le"));
+        assert_eq!(decode_text(b"\xFE\xFF\x00a\x02\x19"), ("aș".to_string(), "utf-16be"));
+        // A replacement character of the file's own does not make it another encoding.
+        assert_eq!(decode_text("ș \u{FFFD}".as_bytes()), ("ș \u{FFFD}".to_string(), "utf-8"));
+        assert_eq!(decode_text(b""), (String::new(), "utf-8"));
     }
 
     #[test]
