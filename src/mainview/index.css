@@ -789,9 +789,8 @@ body.sidebar-hidden #sidebar {
   color: var(--ink);
   border-radius: var(--radius-lg, 10px);
   box-shadow: var(--sheet-shadow);
-  --gutter: 48px;
   --page-tint: color-mix(in srgb, var(--accent) 6%, var(--paper));
-  padding: 40px 48px 56px 58px;
+  padding: 40px 48px 56px;
   user-select: text;
   /* Settings › Personalization: the page's font, size and line height. */
   font-family: var(--page-font, var(--sans));
@@ -828,29 +827,27 @@ body.sidebar-hidden #sidebar {
   gap: 3px;
 }
 
+/* Nothing stands beside a block: its text starts at the sheet's margin.
+   The 8px it reaches out on either side is for the wash of a picked one. */
 .blk {
-  display: grid;
-  grid-template-columns: var(--gutter) minmax(0, 1fr);
-  margin-left: calc(-1 * var(--gutter));
-  align-items: start;
+  min-width: 0;
+  margin-inline: -8px;
+  padding: 1px 8px;
   border-radius: var(--radius);
-  padding: 1px 0;
 }
 
-/* Writing in a block leaves it as text: no band behind it (U3). A block
-   is washed only while its own menu is open or its handle has the
-   keyboard focus, so you can see which block the menu acts on. */
-.blk:has(> .blk__gutter > [aria-expanded="true"]),
-.blk:has(> .blk__gutter > :focus-visible) {
-  background: var(--page-tint);
+/* It takes the focus while picked, which the wash and its edge show. */
+.blk:focus {
+  outline: none;
 }
 
 /* Whole blocks picked together: by a drag across them, a shift-click
-   or select-all. They read as one selection, so no text caret shows. */
+   or select-all. They read as one selection, so no text caret shows. The
+   edge is the mark of the focus too, at 3:1 or more on either page. */
 .blk--picked,
 .blk--picked.blk--on {
   background: color-mix(in srgb, var(--accent) 15%, var(--paper));
-  box-shadow: inset 3px 0 var(--accent);
+  box-shadow: inset 3px 0 color-mix(in srgb, var(--accent) 70%, var(--ink));
 }
 
 .blk--picked + .blk--picked {
@@ -871,57 +868,6 @@ body.sidebar-hidden #sidebar {
 .sheet--sweeping * {
   user-select: none !important;
   cursor: default;
-}
-
-.blk__gutter {
-  display: flex;
-  gap: 2px;
-  padding-top: 5px;
-  opacity: 0;
-  transition: opacity 0.1s ease;
-  user-select: none;
-}
-
-/* The handle and the + are for the block under the mouse only: not for
-   the one the caret is in, and not while typing (the next mouse move
-   brings them back). Reached by Tab, or with their menu open, they stay. */
-.blk:hover .blk__gutter,
-.blk__gutter:focus-within,
-.blk__gutter:has([aria-expanded="true"]) {
-  opacity: 1;
-}
-
-.typing .blk:hover .blk__gutter:not(:focus-within):not(:has([aria-expanded="true"])) {
-  opacity: 0;
-}
-
-.blk__handle,
-.blk__add {
-  width: 21px;
-  height: 22px;
-  border: 0;
-  background: none;
-  color: var(--ink-dim);
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  border-radius: 3px;
-  font-size: 13px;
-  padding: 0;
-}
-
-.blk__handle:hover,
-.blk__add:hover {
-  background: var(--ink-line);
-  color: var(--ink);
-}
-
-.blk--heading .blk__gutter {
-  padding-top: 16px;
-}
-
-.blk--table .blk__gutter {
-  padding-top: 2px;
 }
 
 .blk__body {
@@ -1160,8 +1106,10 @@ blockquote.rt {
   color: var(--page-pick-ink);
 }
 
-/* Row and column grips. They take no room until the table is hovered
-   or has a pick, and never print: the saved file has its own markup. */
+/* Row and column grips: a strip above and beside the table. One shows when
+   the pointer or the focus is on it, and all of them while there is a pick;
+   writing in the table shows none. They never print: the saved file has its
+   own markup. */
 
 .tbl .tbl__corner,
 .tbl .tbl__gripcell {
@@ -1224,7 +1172,8 @@ blockquote.rt {
   margin-top: 4px;
 }
 
-.blk:hover .tbl__grip,
+.tbl__grip:hover,
+.tbl__grip:focus-visible,
 .tbl__wrap--picking .tbl__grip {
   opacity: 1;
 }
@@ -1233,8 +1182,9 @@ blockquote.rt {
   background: var(--page-pick);
 }
 
-.tbl__grip:focus {
-  outline: none;
+.tbl__grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .tbl__grip:hover::before,
@@ -1293,14 +1243,6 @@ blockquote.rt {
 .page--drop {
   background: var(--accent-dim);
   box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.blk__handle {
-  cursor: grab;
-}
-
-body.dragging .blk__gutter {
-  opacity: 0;
 }
 
 .page[draggable="true"] {

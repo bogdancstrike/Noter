@@ -28,12 +28,12 @@ Headings make the page's outline in the sidebar and the contents of a printed fi
 
 At the foot of the page, choose **Text**, **Heading**, **To-do**, **Table**, **Code** or **Diagram** to add it immediately. These buttons reuse a trailing empty paragraph. **Add a block** opens the full picker. Try [editing the launch brief](doc:tutorials/brief).
 
-Hover a block to see its grip **⠿** (drag to move) and a **+** (add a block below). Right-click a block for insert below, copy, duplicate, delete, **Turn into ›**, and more.`,
+Right-click a block for insert below, move up and down, copy, duplicate, delete, **Turn into ›**, and more. From the keyboard, the Menu key or \`Shift F10\` opens the same menu where the caret is, or for the picked blocks.`,
     },
     {
       id: "block-picker",
       title: "The block picker ( / )",
-      body: `Type \`/\` on an empty line, click **+ Add a block** at the end of the page, or the **+** beside a block. The picker lists every block, grouped as above.
+      body: `Type \`/\` on an empty line, click **+ Add a block** at the end of the page, or use the **Insert** menu to add one after the block you are in. The picker lists every block, grouped as above.
 
 - Type to filter: \`/tab\` finds Table, \`/todo\` the to-do list. Markdown triggers match too: \`#\`, \`-\`, \`[]\`, \` \`\`\` \`, \`>\`, \`---\` and \`![[\`.
 - \`↑\` \`↓\` move, Enter inserts, Esc closes.
@@ -136,7 +136,7 @@ If another program changed a file since the list was read, nothing is written ov
 
 Hover a table or focus a cell to show **+ New row** and **+ Column** below it. Right-click a cell to insert or delete rows and columns around it.
 
-**Rows and columns as a whole**: click the grip at the start of a row or the top of a column to pick it (\`Shift\`-click extends). Then \`Ctrl C\`, \`Ctrl X\`, \`Ctrl V\`, \`Ctrl D\` and \`Delete\` act on the pick, and dragging a grip reorders, or moves the rows into another table, a list, or between blocks.
+**Rows and columns as a whole**: point at the left edge of a row or the top edge of a column and click the grip that shows, to pick it (\`Shift\`-click extends). Then \`Ctrl C\`, \`Ctrl X\`, \`Ctrl V\`, \`Ctrl D\` and \`Delete\` act on the pick, and dragging a grip reorders, or moves the rows into another table, a list, or between blocks.
 
 A table has four styles (grid, records, definitions, rows) and an optional header row, from its menu.`,
     },
@@ -372,10 +372,10 @@ Tags can nest with a slash (\`#area/network\`). The [graph view](doc:graph/modes
     {
       id: "moving-blocks",
       title: "Moving and copying blocks",
-      body: `- **Drag** a block by its grip **⠿** to move it; drop it on a page in the sidebar to send it there. Hold \`Ctrl\` to copy instead.
+      body: `- **Move** a block with \`Alt Shift ↑\` / \`↓\` (the caret keeps its place), with **Move up** and **Move down** in its right-click menu, or by cutting it and pasting it where it should go, on another page too.
 - **Pick several**: drag across blocks, or \`Shift\`-click; \`Ctrl A\` (twice while typing) picks every block on the page. \`Delete\` removes the pick, \`Esc\` drops it.
 - **With the keyboard**: \`Shift ↓\` or \`Shift ↑\` at the edge of a block picks it and its neighbour, as a drag across them would; press again to grow or shrink the run. In a list it picks items one by one first, then the list and the next block. \`Esc\` picks the block the caret is in; then \`↑\` \`↓\` move the pick and Enter goes back to writing.
-- **Move and delete**: \`Alt Shift ↑\` / \`↓\` moves the block (or the picked blocks), with the caret kept in place; \`Ctrl Shift Backspace\` deletes it.
+- The same keys move all the picked blocks together; \`Ctrl Shift Backspace\` deletes the block or the pick. The Menu key or \`Shift F10\` opens the picked blocks' menu.
 - With no text selected, \`Ctrl C\` and \`Ctrl X\` copy or cut the block the caret is in (or the picked blocks), and \`Ctrl V\` pastes them below, even in a note in another tab. \`Ctrl D\` duplicates.
 - Rows, list items, blocks and pages turn into one another where they land: rows dropped in a list become items, a page dropped between blocks pours its blocks in.
 

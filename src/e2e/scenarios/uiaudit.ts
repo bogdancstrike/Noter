@@ -10,7 +10,7 @@
  * Shots land in <out>/shots/ as "audit-<theme>-<surface>.png".
  */
 import { scenario, sleep, visible, type T } from "../harness";
-import { freshParagraph } from "./helpers";
+import { freshParagraph, rightClickBeside } from "./helpers";
 
 type Theme = "light" | "dark";
 
@@ -41,7 +41,7 @@ function blocksContained(t: T, label: string): void {
     if (!visible(blk)) continue;
     const box = blk.getBoundingClientRect();
     for (const el of blk.querySelectorAll<HTMLElement>("*")) {
-      if (!visible(el) || el.closest(".blk__gutter, .blk__handle, .pop, svg, .excalidraw, .cm-editor")) continue;
+      if (!visible(el) || el.closest(".tbl__wrap, .pop, svg, .excalidraw, .cm-editor")) continue;
       const style = getComputedStyle(el);
       if (style.position === "fixed" || style.position === "absolute") continue;
       const r = el.getBoundingClientRect();
@@ -130,13 +130,11 @@ function audit(theme: Theme): void {
     await t.key("End");
     await t.hover(field);
     await sleep(300);
-    const handle = [...document.querySelectorAll<HTMLElement>(".blk__handle, .blk__grip, [aria-label='Drag to move, click for the menu']")].find(visible);
-    if (handle) {
-      await t.click(handle);
-      await sleep(400);
-      await t.shot(`audit-${theme}-block-menu`, { window: true });
-      await t.escape(1);
-    }
+    await rightClickBeside(t, field.closest<HTMLElement>(".blk")!);
+    await t.waitFor(() => t.menu(), 2000, "the block's menu");
+    await sleep(400);
+    await t.shot(`audit-${theme}-block-menu`, { window: true });
+    await t.escape(1);
     // Many tabs.
     for (let i = 0; i < 9; i++) {
       await t.key("ctrl+n");

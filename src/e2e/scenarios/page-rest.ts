@@ -90,6 +90,8 @@ scenario("At rest: a shown canvas page asks for no frame, and its frame still fo
   };
   t.expect(over(), "the canvas lies over its page");
   const before = doc().getBoundingClientRect().width;
+  // The keyboard is the canvas's own until something else is clicked.
+  await t.click([Math.round(innerWidth / 2), innerHeight - 6]);
   await t.key("ctrl+backslash");
   await t.waitFor(() => doc().getBoundingClientRect().width !== before || null, 3000, "the sidebar gone");
   await sleep(500);
@@ -98,7 +100,7 @@ scenario("At rest: a shown canvas page asks for no frame, and its frame still fo
   await t.key("ctrl+backslash");
   await sleep(500);
   t.expect(over(), "and with it back");
-  t.equal(here, 0, "frames asked for by the window");
+  t.equal([here, inside], [0, 0], "frames asked for by the window and by the canvas");
 });
 
 scenario("At rest: Enter, Ctrl Z and a pick on a page with three diagrams draw none of them again", async (t) => {

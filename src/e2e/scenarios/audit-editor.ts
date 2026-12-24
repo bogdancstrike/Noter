@@ -10,7 +10,7 @@
  * Every scenario's name starts with "Audit:" (`bun run e2e --only Audit`).
  */
 import { scenario, sleep, visible, type T } from "../harness";
-import { freshParagraph } from "./helpers";
+import { freshParagraph, rightClickBeside } from "./helpers";
 
 /* ------------------------------------------------------------------ *
  * Reading the page
@@ -595,23 +595,6 @@ scenario("Audit: three picked blocks move together with Alt Shift ↑ and are de
   await expectTexts(t, ["a", "b", "c", "top"], "and back");
 });
 
-scenario("Audit: the drag handle moves a block below another", async (t) => {
-  await lines(t, "first", "second", "third");
-  const first = shells()[0]!;
-  await t.hover(first.querySelector(".rt")!);
-  const handle = await t.waitFor(() => first.querySelector<HTMLElement>(".blk__handle, .blk__gutter button") ?? null, 2000, "the handle");
-  const target = shells()[2]!.getBoundingClientRect();
-  const hb = handle.getBoundingClientRect();
-  const seen: string[] = [];
-  const note = (e: Event) => seen.push(`${e.type}${e.defaultPrevented ? "+" : ""}${e.type === "dragend" ? `:${(e as DragEvent).dataTransfer?.dropEffect}` : ""}@${(e as DragEvent).clientY}`);
-  for (const name of ["dragstart", "dragover", "drop", "dragend"]) window.addEventListener(name, note);
-  await t.drag([Math.round(hb.left + hb.width / 2), Math.round(hb.top + hb.height / 2)], [Math.round(target.left + 60), Math.round(target.bottom - 3)], { hold: 200, slow: true });
-  await sleep(400);
-  for (const name of ["dragstart", "dragover", "drop", "dragend"]) window.removeEventListener(name, note);
-  t.log(`after the drag: [${describe()}]; events ${seen.join(" ")}; target ${Math.round(target.top)}..${Math.round(target.bottom)}`);
-  await expectTexts(t, ["second", "third", "first"], "dragged below the third");
-});
-
 /* ------------------------------------------------------------------ *
  * Picking and deleting blocks
  * ------------------------------------------------------------------ */
@@ -641,21 +624,17 @@ scenario("Audit: deleting every block of a page leaves one empty line to write i
   await expectTexts(t, ["again"], "typing works after deleting the last block");
 });
 
-scenario("Audit: the handle menu's Duplicate, Move down and Delete act on that block", async (t) => {
+scenario("Audit: the block menu's Duplicate, Move down and Delete act on that block", async (t) => {
   await lines(t, "one", "two");
   const first = shells()[0]!;
-  await t.hover(first.querySelector(".rt")!);
-  const handle = await t.waitFor(() => first.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle");
-  await t.click(handle);
+  await rightClickBeside(t, first);
   await t.waitFor(() => t.menu(), 2000, "the block menu");
   await chooseEntry(t, "Duplicate");
   await expectTexts(t, ["one", "one", "two"], "duplicated");
-  await t.hover(shells()[0]!.querySelector(".rt")!);
-  await t.click(await t.waitFor(() => shells()[0]!.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+  await rightClickBeside(t, shells()[0]!);
   await chooseEntry(t, "Move down");
   await expectTexts(t, ["one", "one", "two"], "move down (same words)");
-  await t.hover(shells()[2]!.querySelector(".rt")!);
-  await t.click(await t.waitFor(() => shells()[2]!.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+  await rightClickBeside(t, shells()[2]!);
   await chooseEntry(t, "Delete");
   await expectTexts(t, ["one", "one"], "deleted");
 });
@@ -898,12 +877,11 @@ const subLabels = () => {
   return pop ? [...pop.querySelectorAll<HTMLElement>("[role^=menuitem]")].filter(visible).map((el) => (el.querySelector(".pop__label")?.textContent ?? el.textContent ?? "").trim()) : [];
 };
 
-scenario("Audit: the handle menu's Turn into › heading, quote, list and text keep the words", async (t) => {
+scenario("Audit: the block menu's Turn into › heading, quote, list and text keep the words", async (t) => {
   await lines(t, "shape shifter");
   for (const [entry, kind] of [["Heading", "heading"], ["Quote", "quote"], ["List", "list"], ["Text", "paragraph"]] as const) {
     const block = shells()[0]!;
-    await t.hover(block.querySelector(".rt")!);
-    await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+    await rightClickBeside(t, block);
     await t.waitFor(() => t.menu(), 2000, "the block menu");
     await chooseEntry(t, "Turn into");
     await t.waitFor(() => subLabels().includes(entry) || null, 2000, `Turn into › ${entry} (have ${subLabels().join(", ")})`);
@@ -913,21 +891,20 @@ scenario("Audit: the handle menu's Turn into › heading, quote, list and text k
   }
 });
 
-scenario("Audit: the handle menu and the right-click text menu show the same Turn into › entries in the same order", async (t) => {
+scenario("Audit: the block menu and the right-click text menu show the same Turn into › entries in the same order", async (t) => {
   await lines(t, "same words");
   const block = shells()[0]!;
-  await t.hover(block.querySelector(".rt")!);
-  await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+  await rightClickBeside(t, block);
   await chooseEntry(t, "Turn into");
-  await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the handle's Turn into ›");
-  const fromHandle = subLabels();
+  await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the block's Turn into ›");
+  const fromBlock = subLabels();
   await t.escape(2);
   await caretAt(t, 0, 2);
   await t.rightClick(block.querySelector<HTMLElement>(".rt")!);
   await t.waitFor(() => t.menu(), 2000, "the text menu");
   await chooseEntry(t, "Turn into");
   await t.waitFor(() => subLabels().length >= 4 || null, 2000, "the text menu's Turn into ›");
-  t.equal(subLabels(), fromHandle, "one Turn into ›, same entries, same order");
+  t.equal(subLabels(), fromBlock, "one Turn into ›, same entries, same order");
   await t.escape(2);
 });
 
@@ -936,8 +913,7 @@ scenario("Audit: a three-item list turned into Text keeps every item's words", a
   await t.type("- one\ntwo\nthree");
   await t.waitFor(() => texts()[0] === "one|two|three" || null, 2000, `a list of three (have [${describe()}])`);
   const block = shells()[0]!;
-  await t.hover(block.querySelector(".rt")!);
-  await t.click(await t.waitFor(() => block.querySelector<HTMLElement>(".blk__handle") ?? null, 2000, "the handle"));
+  await rightClickBeside(t, block);
   await chooseEntry(t, "Turn into");
   await t.waitFor(() => subLabels().includes("Text") || null, 2000, "Turn into › Text");
   await chooseEntry(t, "Text");

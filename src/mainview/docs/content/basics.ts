@@ -181,7 +181,7 @@ The header shows the vault's name and small buttons: **+** to add a page, a dire
 - **The breadcrumb**: the directories above the page (\`Project › Module › Page\`). Click one to go there.
 - **The title** of the page. Click to edit it.
 - **Properties**: typed fields such as status, owner or date. See [Properties](doc:writing/properties).
-- **The blocks**. Hover a block to see its grip (drag it to move the block) and a **+** to add a block below it. Right-click a block for its menu. Click on empty space, even below the last block, to write there. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
+- **The blocks**. Click in one to write. Right-click it for its menu: move, copy, delete, turn into another kind. Click on empty space, even below the last block, to write there. **+ Add a block** at the end of the page opens the [block picker](doc:writing/block-picker).
 - **At the foot**: the pages that link here (backlinks), the pages that mention this page's title without a link (with **Link it** to make the link), and **Related pages** that share its most telling words. See [Links between pages](doc:writing/links).
 
 By default the page uses the whole width of the document area. **Settings › Appearance › Page width › Paper** shows it at its printed width instead.`,

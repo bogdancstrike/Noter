@@ -91,22 +91,6 @@ scenario("Row 96: Ctrl ⇧ Backspace deletes the block, the caret going to the l
   t.expect(caretShell() === shells()[0], "the caret in the line before");
 });
 
-scenario("Row 101: the handle and + show only for the block under the mouse, not where the caret is, and not while typing", async (t) => {
-  await freshParagraph(t);
-  await t.type("titlu\nbam bam bam\n\nmore words");
-  await t.waitFor(() => shells().length === 4 || null, 3000, "four lines");
-  await sleep(200);
-  const shown = () => shells().filter((s) => getComputedStyle(s.querySelector(".blk__gutter")!).opacity !== "0");
-  t.expect(shown().length === 0, `no handles while typing (shown on ${shown().map(words).join(", ")})`);
-  // The caret on the empty line, the mouse over the first: only the first's.
-  await t.click(shells()[2]!.querySelector(".rt")!);
-  await t.hover(shells()[0]!.querySelector(".rt")!);
-  await t.waitFor(() => (shown().length === 1 && shown()[0] === shells()[0] ? true : null), 2000, "only the hovered block's handle");
-  await t.type("x");
-  await t.waitFor(() => (shown().length === 0 ? true : null), 2000, "typing hides it again");
-  await t.shot("writing-gutter-hover-only", { window: true });
-});
-
 const popItem = (label: string) => () => {
   const pops = [...document.querySelectorAll<HTMLElement>(".pop")].filter(visible).reverse();
   for (const pop of pops) {

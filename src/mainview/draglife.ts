@@ -1,6 +1,6 @@
 /**
- * A drag from start to end, the same for whatever is dragged: blocks,
- * rows and columns and pages (dnd.ts), vault files and folders
+ * A drag from start to end, the same for whatever is dragged: rows
+ * and columns and pages (dnd.ts), vault files and folders
  * (filedrag.ts). One drag is on at a time, and this module holds what it
  * carries; where it may land and what marks the spot is the kind's own.
  *
@@ -35,8 +35,6 @@ export interface DraggedFile {
 }
 
 export type DragPayload =
-  /** A block by its handle; `blockIds` when it is one of a picked run. */
-  | { type: "block"; blockId: string; blockIds?: string[] }
   | { type: "rows"; blockId: string; from: number; to: number }
   | { type: "columns"; blockId: string; from: number; to: number }
   /** A page by its row; `pageIds` when it is one of several picked (each moves with what is inside it). */

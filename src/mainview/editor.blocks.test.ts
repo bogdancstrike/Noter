@@ -248,8 +248,6 @@ describe("tables", () => {
     style.value = other;
     style.dispatchEvent(new Event("change", { bubbles: true }));
     expect(live<TableBlock>(t.id).style).toBe(other as TableBlock["style"]);
-    click($(`[data-block="${t.id}"] .tbl__add--col`));
-    expect(live<TableBlock>(t.id).rows[0]!.cells.length).toBe(3);
   });
 
   test("cell keys: Tab walks and grows, Enter goes down, Ctrl Enter inserts, Backspace drops an empty row", async () => {

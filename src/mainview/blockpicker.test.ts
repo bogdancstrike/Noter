@@ -11,6 +11,7 @@ import { paragraph } from "../shared/document";
 import type { Block } from "../shared/types";
 import { blockPickerEntries, type PickerTarget } from "./blockpicker";
 import type { MenuEntry } from "./dom";
+import { openBlockPicker } from "./editor";
 import { currentPage, state } from "./state";
 
 beforeAll(boot);
@@ -240,7 +241,8 @@ describe("in the app", () => {
 
   test("hovering an entry previews it; picking Heading 1 under a block puts it there", async () => {
     const [first] = await page(paragraph("first"));
-    click($(`[data-block="${first!.id}"] .blk__add`));
+    state.blockId = first!.id;
+    openBlockPicker();
     expect(menuLabels()[0]).toBe("Text");
     hover(menuItem("Quote"));
     expect($(".pop-preview").textContent).toContain("A quotation, with who said it");

@@ -520,8 +520,8 @@ test("dragging outside the area, or with nothing of ours, does nothing; Shift ke
   expect(state.pageId).toBe(two);
   expect(splitActive()).toBe(false);
   window.dispatchEvent(dragEvent("dragend"));
-  // A blocks drag (not a page) is not for splitting.
-  startDrag(dragEvent("dragstart"), { type: "block", blockId: "b" });
+  // A drag of rows (not a page) is not for splitting.
+  startDrag(dragEvent("dragstart"), { type: "rows", blockId: "b", from: 0, to: 0 });
   expect(dragOver(500, 400).defaultPrevented).toBe(false);
   document.dispatchEvent(new Event("dragend"));
 });

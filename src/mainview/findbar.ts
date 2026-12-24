@@ -37,7 +37,7 @@ import { currentPage, edit, modeOpen, studioOpen } from "./state";
 /** Parts of the sheet that are the editor's furniture, not the page's words. */
 const SKIP =
   "button, svg, script, style, input, select, textarea:not(.code__area), [hidden], [aria-hidden='true'], " +
-  ".sheet__meta, .sheet__append, .blk__gutter, .tbl__grip, .tbl__bar, .dgm__bar";
+  ".sheet__meta, .sheet__append, .tbl__grip, .tbl__bar, .dgm__bar";
 
 /** A run of text searched as one: a rich text field, a lone text node, or a code area. */
 interface Group {

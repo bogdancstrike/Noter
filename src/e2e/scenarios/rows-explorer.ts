@@ -11,6 +11,7 @@
  * against that one tree.
  */
 import { scenario, sleep, visible, type T } from "../harness";
+import { rightClickBeside } from "./helpers";
 
 /* ------------------------------------------------------------------ *
  * Finding things
@@ -1811,10 +1812,8 @@ scenario("Row 41: right-click menus everywhere: selected text, a block, the page
   let labels = menuLabels(t);
   for (const wanted of [/^Bold/, /^Italic/, /^Link to a page/, /^Search for/, /^Turn into/]) t.expect(labels.some((label) => wanted.test(label)), `text menu has ${wanted}: ${labels.join(" | ")}`);
   await t.escape(2);
-  // A block, by its handle.
-  await t.hover(field);
-  const handle = await t.waitFor(() => t.caretBlock()?.querySelector<HTMLElement>(".blk__handle") ?? document.querySelector<HTMLElement>(".sheet .blk__handle"), 2000, "the block handle");
-  await t.rightClick(handle);
+  // A block, beside its words.
+  await rightClickBeside(t, field.closest<HTMLElement>(".blk")!);
   await t.waitFor(() => t.menu(), 2000, "the block menu");
   labels = menuLabels(t);
   t.expect(labels.some((label) => /Delete/.test(label)) && labels.some((label) => /Duplicate|Copy/.test(label)), `block menu: ${labels.join(" | ")}`);

@@ -24,11 +24,11 @@ export const tutorials: DocChapter = {
       title: "Add a milestone and move a block",
       body: `1. In **Launch brief**, click the *Pilot* cell under *Workstream*. Press **Ctrl Enter** to insert a row below it.
 2. Type **Follow-up**, press **Tab**, type **Dan**, press **Tab** again and enter **Planned**. Use **Shift Tab** to move back.
-3. Hover over the quote. Drag its six-dot handle up to the line just above *Before the pilot*. Release to move the quote and its attribution together.
-4. Press **Ctrl Z** to undo the move. For a keyboard alternative, open the handle menu and choose **Move up**.
+3. Click in the quote. Hold **Alt Shift** and press **↑** until the quote stands just above *Before the pilot*. The quote and its attribution move together.
+4. Press **Ctrl Z** to undo the moves. With the mouse instead, right-click the quote and choose **Move up**.
 
-The small grips along the table edges move individual rows and columns. The six-dot handle moves the entire block. See [Editing tables](doc:writing/tables).`,
-      screenshot: { name: "table", caption: "The table has column grips above it, row grips on the left and a toolbar underneath. The + beside the six dots inserts a separate block." },
+Point at a table's left or top edge for the grips that move its rows and columns. See [Editing tables](doc:writing/tables).`,
+      screenshot: { name: "table", caption: "The table with its toolbar underneath: add and remove rows and columns, a header row and the table's style." },
     },
     {
       id: "split",

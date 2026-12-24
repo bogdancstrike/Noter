@@ -62,16 +62,17 @@ function rightClick(el: Element, init: MouseEventInit = {}): boolean {
   return el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 10, ...init }));
 }
 
-function handle(id: string): HTMLElement {
-  return $(`[data-block="${id}"] .blk__handle`);
+/** The block's own menu: a right-click on it, beside its text. */
+function blockMenu(id: string): void {
+  rightClick(shell(id));
 }
 
 function kinds(): string[] {
   return currentPage().blocks.map((block) => block.kind);
 }
 
-async function viaHandle(id: string, label: string | RegExp): Promise<void> {
-  click(handle(id));
+async function viaMenu(id: string, label: string | RegExp): Promise<void> {
+  blockMenu(id);
   click(entry(label));
   await settle();
 }
@@ -79,7 +80,7 @@ async function viaHandle(id: string, label: string | RegExp): Promise<void> {
 describe("the block menu", () => {
   test("a heading offers its levels and turns into the other text kinds", async () => {
     const [h1] = await page(heading("Title", 1), paragraph("p"));
-    click(handle(h1!.id));
+    blockMenu(h1!.id);
     const labels = menuLabels();
     expect(labels.slice(0, 3)).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
     // One "Turn into ›" submenu, as in the text menu: the other kinds, in the same order.
@@ -87,7 +88,7 @@ describe("the block menu", () => {
     expect(labels.filter((label) => label.startsWith("Turn into"))).toEqual(["Turn into"]);
     click(entry("Heading 3"));
     expect((currentPage().blocks[0] as HeadingBlock).level).toBe(3);
-    click(handle(h1!.id));
+    blockMenu(h1!.id);
     click(entry("Turn into"));
     expect(menuLabels(true)).toEqual(["Text", "List", "Quote", "Code"]);
     click(entry("Quote", true));
@@ -95,26 +96,26 @@ describe("the block menu", () => {
     expect(kinds()[0]).toBe("quote");
   });
 
-  test("the handle menu's Turn into › and the text menu's are the same entries in the same order", async () => {
+  test("the block menu's Turn into › and the text menu's are the same entries in the same order", async () => {
     for (const make of [() => paragraph("words"), () => heading("Head", 2), () => quote("said"), () => list("bullet", ["x"])]) {
       const [b] = await page(make(), paragraph("after"));
-      click(handle(b!.id));
+      blockMenu(b!.id);
       click(entry("Turn into"));
-      const fromHandle = menuLabels(true);
+      const fromBlock = menuLabels(true);
       await closeMenus();
       const el = field(b!.id, b!.kind === "list" ? (b as ListBlock).items[0]!.id : undefined);
       caret(el, "end");
       rightClick(el);
       click(entry("Turn into"));
-      expect(menuLabels(true)).toEqual(fromHandle);
-      expect(fromHandle.length).toBe(4);
+      expect(menuLabels(true)).toEqual(fromBlock);
+      expect(fromBlock.length).toBe(4);
       await closeMenus();
     }
   });
 
   test("a list offers its styles", async () => {
     const [l] = await page(list("bullet", ["x"]));
-    click(handle(l!.id));
+    blockMenu(l!.id);
     expect(menuLabels().slice(0, 4)).toEqual(["Bullet list", "Ordered list", "Todo list", "Plain list"]);
     click(entry("Todo list"));
     expect((currentPage().blocks[0] as ListBlock).style).toBe("todo");
@@ -122,28 +123,28 @@ describe("the block menu", () => {
 
   test("move, duplicate, copy, cut, paste and delete", async () => {
     const [a, b] = await page(paragraph("A"), paragraph("B"));
-    await viaHandle(b!.id, "Move up");
+    await viaMenu(b!.id, "Move up");
     expect(currentPage().blocks.map((x) => x.id)).toEqual([b!.id, a!.id]);
-    await viaHandle(b!.id, "Move down");
+    await viaMenu(b!.id, "Move down");
     expect(currentPage().blocks.map((x) => x.id)).toEqual([a!.id, b!.id]);
-    await viaHandle(a!.id, "Duplicate");
+    await viaMenu(a!.id, "Duplicate");
     expect(currentPage().blocks.length).toBe(3);
-    await viaHandle(a!.id, "Copy");
+    await viaMenu(a!.id, "Copy");
     expect(clipboard.held()?.kind).toBe("blocks");
-    await viaHandle(b!.id, /^Paste .* below$/);
+    await viaMenu(b!.id, /^Paste .* below$/);
     expect(currentPage().blocks.length).toBe(4);
-    await viaHandle(b!.id, "Cut");
+    await viaMenu(b!.id, "Cut");
     expect(currentPage().blocks.some((x) => x.id === b!.id)).toBe(false);
-    await viaHandle(a!.id, "Delete");
+    await viaMenu(a!.id, "Delete");
     expect(currentPage().blocks.some((x) => x.id === a!.id)).toBe(false);
   });
 
   test("Insert a block below opens the picker; Select every block picks them all", async () => {
     const [a] = await page(paragraph("A"), paragraph("B"));
-    await viaHandle(a!.id, "Insert a block below…");
+    await viaMenu(a!.id, "Insert a block below…");
     expect(menuLabels().length).toBeGreaterThan(5);
     await closeMenus();
-    await viaHandle(a!.id, "Select every block");
+    await viaMenu(a!.id, "Select every block");
     expect(blockRange.ids().length).toBe(2);
   });
 
@@ -153,23 +154,23 @@ describe("the block menu", () => {
     const l = list("bullet", ["i"]);
     await page(t, l);
     clipboard.hold(clipOfRows(t, 0, 0));
-    click(handle(t.id));
+    blockMenu(t.id);
     expect(menuLabels().filter((x) => x.startsWith("Paste"))).toEqual([
       `Paste ${clipboard.label()} into the table`,
       `Paste ${clipboard.label()} below as a new table`,
     ]);
     click(entry(/into the table/));
     expect((currentPage().blocks[0] as typeof t).rows.length).toBe(3);
-    await viaHandle(t.id, /below as a new table/);
+    await viaMenu(t.id, /below as a new table/);
     expect(kinds().filter((k) => k === "table").length).toBe(2);
-    click(handle(l.id));
+    blockMenu(l.id);
     expect(menuLabels().filter((x) => x.startsWith("Paste"))).toEqual([
       `Paste ${clipboard.label()} into the list`,
       `Paste ${clipboard.label()} below`,
     ]);
     click(entry(/into the list/));
     expect((currentPage().blocks.find((x) => x.id === l.id) as ListBlock).items.length).toBe(2);
-    await viaHandle(l.id, /^Paste .* below$/);
+    await viaMenu(l.id, /^Paste .* below$/);
   });
 
   test("with nothing held, Paste below is there but off", async () => {
@@ -177,7 +178,7 @@ describe("the block menu", () => {
     // Nothing held: a fresh clip is not possible to drop, so check the label only when empty.
     if (!mod.clipboard.has()) {
       const [a] = await page(paragraph("A"));
-      click(handle(a!.id));
+      blockMenu(a!.id);
       expect((entry("Paste below") as HTMLButtonElement).disabled).toBe(true);
     }
   });
@@ -190,18 +191,18 @@ describe("the block menu", () => {
     const e = embedBlock(other.id, target.id);
     const empty = embedBlock(null, null);
     await page(d, e, empty);
-    await viaHandle(d.id, "Open in the studio");
+    await viaMenu(d.id, "Open in the studio");
     expect(state.dia.blockId).toBe(d.id);
     studio.close();
     await page(d, e, empty);
-    click(handle(empty.id));
+    blockMenu(empty.id);
     expect((entry("Go to the original") as HTMLButtonElement).disabled).toBe(true);
     await closeMenus();
-    await viaHandle(e.id, "Pick another…");
+    await viaMenu(e.id, "Pick another…");
     expect(document.querySelectorAll(".pop, #modal-root .modal").length).toBeGreaterThan(0);
     await closeMenus();
     document.getElementById("modal-root")!.replaceChildren();
-    await viaHandle(e.id, "Go to the original");
+    await viaMenu(e.id, "Go to the original");
     expect(state.pageId).toBe(other.id);
     pages.select(state.doc.pages[0]!.id);
     state.doc.pages.splice(state.doc.pages.indexOf(other), 1);
@@ -209,7 +210,7 @@ describe("the block menu", () => {
 
   test("Copy link to block and Embed elsewhere are offered on every block", async () => {
     const [a] = await page(paragraph("A"));
-    click(handle(a!.id));
+    blockMenu(a!.id);
     expect(menuLabels()).toContain("Copy link to block");
     click(entry("Embed this block on another page…"));
     await settle();
@@ -217,13 +218,13 @@ describe("the block menu", () => {
     document.getElementById("modal-root")!.replaceChildren();
   });
 
-  test("Shift-click on a handle picks every block from the one in hand", async () => {
+  test("Shift-click on a block picks every block from the one in hand", async () => {
     const [a, , c] = await page(paragraph("A"), paragraph("B"), paragraph("C"));
     state.blockId = a!.id;
-    click(handle(c!.id), { shiftKey: true });
+    shell(c!.id).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, shiftKey: true }));
     expect(blockRange.ids()).toEqual(currentPage().blocks.map((x) => x.id));
     // Its menu is now the run's.
-    rightClick(handle(a!.id));
+    blockMenu(a!.id);
     expect(menuLabels()[0]).toBe("Copy 3 blocks");
   });
 });
@@ -341,8 +342,8 @@ describe("a run of picked blocks", () => {
   });
 
   test("a sweep from a button does not start", async () => {
-    const [a] = await page(paragraph("A"), paragraph("B"));
-    handle(a!.id).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    await page(table(2, 2), paragraph("B"));
+    $("#doc .tbl__bar button").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     window.dispatchEvent(new MouseEvent("mousemove", { buttons: 1, clientX: 10, clientY: 400 }));
     expect(blockRange.active()).toBe(false);
   });
@@ -684,25 +685,6 @@ describe("every kind of block, and the odd corners", () => {
     pages.select(state.doc.pages[0]!.id);
     state.doc.pages.splice(state.doc.pages.indexOf(canvas), 1);
     await settle();
-  });
-
-  test("dragging a handle starts a block drag; one of a picked run carries the run", async () => {
-    const [a, b] = await page(paragraph("A"), paragraph("B"));
-    const types: string[] = [];
-    const drag = () => {
-      const event = new Event("dragstart", { bubbles: true, cancelable: true }) as DragEvent;
-      Object.defineProperty(event, "dataTransfer", { value: { setData: (_t: string, v: string) => void types.push(v), setDragImage() {}, effectAllowed: "" } });
-      return event;
-    };
-    handle(a!.id).dispatchEvent(drag());
-    expect(types).toEqual(["block"]);
-    const { dragging } = await import("./dnd");
-    expect(dragging()).toMatchObject({ type: "block", blockId: a!.id });
-    document.dispatchEvent(new Event("dragend"));
-    blockRange.set(a!.id, b!.id, false);
-    handle(b!.id).dispatchEvent(drag());
-    expect(dragging()).toMatchObject({ blockIds: [a!.id, b!.id] });
-    document.dispatchEvent(new Event("dragend"));
   });
 
   test("a click on a summary's caret in the chart folds it on the page", async () => {

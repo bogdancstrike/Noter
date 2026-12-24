@@ -326,7 +326,7 @@ api.registerBlock({
 });
 ```
 
-- `render(ctx)` draws into `ctx.el` (the handle, drag and drop and the
+- `render(ctx)` draws into `ctx.el` (the frame, picking and the
   block's menu are Noter's). It runs again after every change, undo and
   repaint; return a function to clean up timers before the next one.
 - `ctx.update(next)` changes the data as **one undo step** and draws again.
@@ -397,7 +397,7 @@ api.registerContextMenuItem(["page", "editor"], {
 ```
 
 `where` is `"editor"` (in a text field, with the selection in
-`ctx.selection`), `"block"` (a block's menu: its handle, or a right-click
+`ctx.selection`), `"block"` (a block's menu: a right-click or the Menu key
 on a block that is not text), `"page"` (the page header and the page's
 row in the explorer), `"tab"` or `"pane"` (a split pane's header). `ctx`
 is `{ where, path, noteId, pageId, blockId, block, selection }`. A

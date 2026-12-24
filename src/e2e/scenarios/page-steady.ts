@@ -1,19 +1,19 @@
 /**
  * docs/TASKS.md row 168: the page holds still. It stays scrolled where it
  * was when it is drawn again, another page starts at its top (and a page
- * gone back to is where it was left), a click straight from typing does
- * what it was for, and a dragged block lands where the line said.
+ * gone back to is where it was left), and a click straight from typing does
+ * what it was for. Row 176: nothing stands beside a line, whatever is
+ * pointed at or clicked, and the words stay where they are.
  */
 import { scenario, sleep, visible, type T } from "../harness";
-import { freshParagraph } from "./helpers";
-import { choose, freshNote, newPage, openPage, pointIn, pointsIn, watchDrag } from "./rows-explorer";
+import { freshParagraph, rightClickBeside } from "./helpers";
+import { choose, freshNote, newPage, openPage } from "./rows-explorer";
 
 const doc = () => document.getElementById("doc")!;
 const blocks = () => [...document.querySelectorAll<HTMLElement>(".sheet .sheet__blocks > .blk")].filter(visible);
 const wordsOf = (el: Element | null | undefined) => (el?.querySelector(".rt")?.textContent ?? "").replace(/\u00a0/g, " ").trim();
 const texts = () => blocks().map(wordsOf);
 const block = (text: string) => blocks().find((el) => wordsOf(el) === text)!;
-const handleOf = (el: HTMLElement) => el.querySelector<HTMLElement>(".blk__handle")!;
 const topOf = (el: Element) => Math.round(el.getBoundingClientRect().top);
 
 async function longPage(t: T, count = 45): Promise<void> {
@@ -46,8 +46,7 @@ scenario("Row 168: the page stays scrolled where it is when a block changes, is 
   await steady("Delete", first, () => t.key("Delete"));
   await steady("Ctrl Z of the delete", first, () => t.key("ctrl+z"));
   await steady("Turn into", first, async () => {
-    await t.hover(block(third).querySelector(".rt")!);
-    await t.click(handleOf(block(third)));
+    await rightClickBeside(t, block(third));
     await t.waitFor(() => t.menu(), 2000, "the block's menu");
     await choose(t, "Duplicate");
   });
@@ -81,7 +80,7 @@ scenario("Row 168: another page opens at its top; back on the first, it is where
   t.expect(Math.abs(doc().scrollTop - 300) < 3, `back where it was left (at ${doc().scrollTop})`);
 });
 
-scenario("Row 168: straight from typing, one click on a tick, a handle, + or the title's button does what it is for", async (t) => {
+scenario("Row 168: straight from typing, one click on a tick does what it is for", async (t) => {
   await freshParagraph(t);
   await t.type("[] tick me\n");
   await t.key("Enter");
@@ -103,46 +102,120 @@ scenario("Row 168: straight from typing, one click on a tick, a handle, + or the
     await t.click(box);
     await sleep(250);
     if (document.querySelector(".sheet .list__item")!.outerHTML.replace(/>[^<]*</g, "><") === before) lost.push(`the tick, from ${name}`);
-    await typeIn(from());
-    await t.hover(plain().querySelector(".rt")!);
-    await t.click(handleOf(plain()));
-    await sleep(250);
-    if (!t.menu()) lost.push(`the handle, from ${name}`);
-    await t.escape(1);
-    await typeIn(from());
-    await t.hover(plain().querySelector(".rt")!);
-    await t.click(plain().querySelector<HTMLElement>(".blk__add")!);
-    await sleep(250);
-    if (!t.menu() && !document.querySelector(".pop, .picker")) lost.push(`+, from ${name}`);
-    await t.escape(1);
   }
   t.log(lost.join("; ") || "none lost");
   t.equal(lost, [], "clicks lost");
 });
 
-scenario("Row 168: a dragged block lands where the line said, the page scrolled as it was; dropped on itself it stays", async (t) => {
-  await longPage(t);
-  await scrollTo(400);
+/** What of a block can be seen past its words' left and right edge, and where its first words start. */
+function beside(blk: HTMLElement): { controls: string[]; words: number } {
+  const body = blk.querySelector<HTMLElement>(".blk__body")!.getBoundingClientRect();
+  const controls: string[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>("#doc .sheet button, #doc .sheet [draggable=true]")) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || !box.height || box.bottom < body.top || box.top > body.bottom) continue;
+    if (box.left >= body.left - 1 && box.right <= body.right + 1) continue;
+    let opacity = 1;
+    for (let at: HTMLElement | null = el; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
+    if (opacity > 0) controls.push(el.className || el.tagName);
+  }
+  const words = blk.querySelector<HTMLElement>(".rt, .cm-content, img, svg") ?? blk;
+  return { controls, words: Math.round(words.getBoundingClientRect().left * 10) / 10 };
+}
+
+scenario("Row 176: nothing appears beside a line of any kind on hover or click, and its words do not move", async (t) => {
+  await freshParagraph(t);
+  await t.type("A plain line of words");
+  for (const name of ["Heading 1", "Bulleted list", "To-do list", "Quote", "Table", "Code", "Mermaid diagram", "Image", "Divider"]) {
+    await t.click(".sheet__add");
+    await t.waitFor(() => t.menu(), 2000, "the picker");
+    await t.type(name);
+    await sleep(150);
+    await t.key("Return");
+    await sleep(500);
+    if (!/Mermaid|Image|Divider/.test(name)) await t.type(`${name} words`);
+    await sleep(100);
+  }
+  await sleep(1500);
+  await t.escape(2);
+  const kinds = blocks().map((el) => /blk--(\w+)/.exec(el.className)![1]!);
+  t.log(kinds.join(", "));
+  t.expect(blocks().length >= 10, `every kind is on the page (${blocks().length})`);
   const wrong: string[] = [];
-  const seen = blocks().filter((el) => topOf(el) > 250 && topOf(el) < 700).map(wordsOf);
-  const drag = async (what: string, onto: string, at: number) => {
-    const from = block(what);
-    await t.hover(from.querySelector(".rt")!);
-    const was = doc().scrollTop;
-    const lines = await watchDrag(t, ...pointsIn(handleOf(from), 0.5, block(onto).querySelector<HTMLElement>(".rt")!, at), 500, () => {
-      const line = document.querySelector<HTMLElement>(".dnd-line");
-      return line && visible(line) ? `line ${topOf(line)}` : "none";
-    });
-    await sleep(400);
-    const order = texts();
-    const landed = order.indexOf(what) - order.indexOf(onto);
-    const want = what === onto ? 0 : at < 0.5 ? -1 : 1;
-    t.log(`${what} on ${onto}@${at}: ${lines}; landed ${landed}; scroll ${was} -> ${doc().scrollTop}`);
-    if (landed !== want) wrong.push(`${what} on ${onto}@${at} landed at ${landed}, not ${want}`);
-    if (Math.abs(doc().scrollTop - was) > 3) wrong.push(`${what} on ${onto}: scrolled ${was} -> ${doc().scrollTop}`);
-  };
-  await drag(seen[0]!, seen[3]!, 0.9);
-  await drag(seen[4]!, seen[1]!, 0.1);
-  await drag(seen[2]!, seen[2]!, 0.5);
-  t.equal(wrong, [], "drops gone wrong");
+  for (const [index, kind] of kinds.entries()) {
+    const at = () => blocks()[index]!;
+    at().scrollIntoView({ block: "center" });
+    await sleep(150);
+    const before = beside(at()).words;
+    const spot = () => at().querySelector<HTMLElement>(".rt, .cm-content") ?? at();
+    for (const [what, run] of [["hovered", () => t.hover(spot())], ["clicked", () => t.click(spot())]] as const) {
+      await run();
+      await sleep(250);
+      const now = beside(at());
+      if (now.controls.length) wrong.push(`${kind} ${what}: ${now.controls.join(", ")}`);
+      if (now.words !== before) wrong.push(`${kind} ${what}: words from ${before} to ${now.words}`);
+    }
+    await t.escape(1);
+  }
+  const theme = document.documentElement.dataset.theme;
+  const el = doc();
+  try {
+    document.body.classList.add("page-paper");
+    await sleep(200);
+    const line = blocks()[0]!.querySelector(".rt")!.getBoundingClientRect().left - el.querySelector(".sheet")!.getBoundingClientRect().left;
+    t.equal(Math.round(line), 48, "the words' distance from the paper's edge");
+    await t.click(blocks()[0]!.querySelector<HTMLElement>(".rt")!);
+    for (const shown of ["light", "dark"]) {
+      document.documentElement.dataset.theme = shown;
+      for (const paper of [true, false]) {
+        document.body.classList.toggle("page-paper", paper);
+        for (const [where, top] of [["top", 0], ["foot", 1e6]] as const) {
+          el.scrollTop = top;
+          await sleep(250);
+          await t.shot(`row176-${shown}-${paper ? "paper" : "wide"}-${where}`, { window: true });
+        }
+      }
+      el.style.width = "440px";
+      el.scrollTop = 0;
+      await sleep(300);
+      await t.shot(`row176-${shown}-narrow`, { window: true });
+      el.style.width = "";
+    }
+  } finally {
+    document.documentElement.dataset.theme = theme;
+    document.body.classList.remove("page-paper");
+    el.style.width = "";
+  }
+  t.equal(wrong, [], "beside a line");
+});
+
+scenario("Row 176: blocks by keyboard alone: three picked, moved, their menu, deleted, undone; the focus stays on them", async (t) => {
+  await freshParagraph(t);
+  await t.type("one\ntwo\nthree\nfour");
+  await t.waitFor(() => blocks().length === 4 || null, 3000, "four lines");
+  const focused = () => wordsOf(document.activeElement?.closest(".blk"));
+  await t.key("Escape");
+  await t.waitFor(() => focused() === "four" || null, 2000, "the picked block has the focus");
+  await t.key("shift+Up");
+  await t.key("shift+Up");
+  await t.waitFor(() => focused() === "two" || null, 2000, "the last block reached has it");
+  t.log(document.activeElement?.getAttribute("aria-label") ?? "");
+  await t.shot("row176-picked", { window: true });
+  await t.key("alt+shift+Up");
+  await t.waitFor(() => texts().join() === "two,three,four,one" || null, 2000, `moved (${texts().join()})`);
+  await t.key("shift+F10");
+  await t.waitFor(() => t.menu(), 2000, "the picked blocks' menu");
+  await t.shot("row176-menu", { window: true });
+  await choose(t, "Delete 3 blocks");
+  await t.waitFor(() => texts().join() === "one" || null, 2000, `deleted (${texts().join()})`);
+  await t.key("ctrl+z");
+  await t.key("ctrl+z");
+  await t.waitFor(() => texts().join() === "one,two,three,four" || null, 2000, `undone (${texts().join()})`);
+  // In a line, the text's menu, by the caret.
+  const line = blocks()[1]!.querySelector<HTMLElement>(".rt")!;
+  await t.click(line);
+  await t.key("Menu");
+  const pop = await t.waitFor(() => t.menu(), 2000, "the text menu");
+  t.expect(Math.abs(pop.getBoundingClientRect().top - line.getBoundingClientRect().bottom) < 40, "under the line");
+  await t.escape(1);
 });
