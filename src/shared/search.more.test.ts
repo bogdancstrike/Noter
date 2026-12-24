@@ -49,3 +49,33 @@ describe("a pattern that matches empty before an emoji", () => {
     expect(matcher("ab😀x😀")).toEqual([[4, 5]]);
   });
 });
+
+describe("a slow pattern", () => {
+  /** 60 paragraphs on which `(a+)+$` backtracks for some milliseconds each. */
+  const slow = () => {
+    const doc = emptyDoc("Slow");
+    doc.pages[0]!.blocks = Array.from({ length: 60 }, () => paragraph(`${"a".repeat(24)}!`));
+    return buildIndex(docUnits(doc));
+  };
+  const regex = { ...DEFAULT_OPTIONS, regex: true };
+
+  test("stops between two texts once its time is up, and says so", () => {
+    let texts = 0;
+    const index = slow();
+    index.units.forEach((unit) => {
+      const { text } = unit;
+      Object.defineProperty(unit, "text", { get: () => ((texts += 1), text) });
+    });
+    const found = query(index, "(a+)+$", regex, null, 500, performance.now() + 20);
+    expect(found).toMatchObject({ slow: true, truncated: true });
+    expect(texts).toBeLessThan(60);
+  });
+
+  test("time that is up stops a pattern only: words are always searched to the end", () => {
+    const over = performance.now() - 1;
+    expect(query(slow(), "a+", regex, null, 500, over).slow).toBe(true);
+    const words = query(slow(), "aaa", DEFAULT_OPTIONS, null, 500, over);
+    expect(words.slow).toBeUndefined();
+    expect(words.hits.length).toBe(60);
+  });
+});

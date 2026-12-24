@@ -173,6 +173,39 @@ name the vault will give it; the move happens first, then the edits apply.
 Updates go through the same apply as Replace across notes, so they are
 checked, atomic, backed up, and undone by the same Undo.
 
+### Patterns
+
+A regular expression is JavaScript's (the `u` flag), in the window and on
+disk. The back end reads it in `native/src/pattern/`:
+
+- Most patterns run in an engine whose time grows with the text and nothing
+  else, so they cannot hang.
+- **Look-around** (`(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)`) and
+  **back-references** (`\1`, `\k<name>`) need an engine that tries again. It
+  counts its steps and gives up at a limit (`native/src/limits.rs`), and the
+  search has a time limit for each note and for all of them.
+
+What a search left out is said under its count, with the names:
+
+- *The pattern is slow; 2 notes were not searched to the end: a.md, b.md.*
+  Replace across notes leaves such a note as it is, and says so in the preview.
+- *The pattern is slow; not everything was searched.* The open notes are
+  searched in the window, which stops 250 ms after it began
+  (`src/shared/limits.ts`), between two pieces of text.
+- *1 note could not be read: a.md.* The file may not be read, or is no note.
+
+`test/fixtures/pattern-cases.json` holds patterns with what JavaScript finds;
+the window's matcher and the back end's both run it. Two differences are known,
+both in patterns that look back at a group:
+
+| Pattern | In the page | Across notes |
+| --- | --- | --- |
+| A back-reference inside a repeated group's pattern, to a group the last round skipped: `(?:(a)\|b)*\1` | The group is empty again in each round | The group keeps what an earlier round found |
+| A back-reference inside a look-behind, to a group of the same look-behind: `(?<=(\w)\1)x` | The look-behind is read from right to left, so `\1` comes before its group and is empty | Read from left to right: a doubled character |
+
+A pattern with half of a surrogate pair (`\uD83D`) cannot be searched for
+across notes; the dialog says so.
+
 ## How the index works
 
 The search code lives in `src/shared/search.ts`, which works without a DOM.
@@ -205,8 +238,9 @@ Indexes are rebuilt only when a note changes:
   (`searchLibrary({ query, options, exclude, limit, mask })`).
 
 Results from open notes appear immediately. Results from disk are merged in
-when they arrive. Typing is debounced by 120 ms, and an answer for an older
-query is dropped.
+when they arrive. Typing is debounced by 120 ms; Enter does not wait for it, it
+searches and opens the first result. An answer for an older query is dropped,
+and its search on disk stops at the next note.
 
 ### Files
 
@@ -221,8 +255,13 @@ query is dropped.
 - `src/shared/renameplan.ts`: `planPageRename`, `planFileMoves`,
   `planFileMove`.
 - `src/shared/glob.ts`: `parseMask`, `compileGlob`, `compileMask`.
+- `src/shared/limits.ts`, `native/src/limits.rs`: how long a search may take.
+- `native/src/pattern/`: a JavaScript pattern in Rust (`translate.rs`), the
+  engine with a step limit (`bounded.rs`).
 - `native/src/rpc/library/`: the on-disk library and its cache (`store.rs`),
-  search (`search.rs`), the workspace index (`workspace.rs`).
+  search (`search.rs`; it runs over `native/src/searchstore/find.rs`'s
+  snapshot, with the library free for other requests), the File mask
+  (`mask.rs`), the workspace index (`workspace.rs`).
 - `src/mainview/findbar.ts`: the Find bar. It uses the CSS Custom Highlight
   API (`::highlight(noter-find)` and `::highlight(noter-find-current)`).
   Where that API is missing, it selects the current match instead.

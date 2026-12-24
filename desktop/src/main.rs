@@ -102,11 +102,11 @@ fn main() {
         // A second `noter file.md` (or `noter folder`) hands what it names to this window and quits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let asked = OpenRequests::sorted(&cwd, named_args(&cwd, &backend_argv(argv.into_iter().skip(1))));
-            if let Some(state) = app.try_state::<AppState>() {
-                if !asked.is_empty() {
-                    state.0.host.send("openPaths", asked.to_json());
-                }
-                state.0.host.activate();
+            match app.try_state::<AppState>() {
+                Some(state) if asked.is_empty() => state.0.host.activate(),
+                Some(state) => noter_native::rpc::shell::open_in_window(&state.0, asked),
+                // This one is still starting: it reads the queue when its page does.
+                None => platform::queue_files(asked.paths.into_iter().chain(asked.folder)),
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -161,7 +161,7 @@ fn main() {
             // Finder's double-click and "Open With": macOS sends the files as an event, not as arguments.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
-                platform::queue_files(urls.iter().filter_map(|url| url.to_file_path().ok()));
+                platform::queue_files(urls.iter().filter_map(|url| url.to_file_path().ok()).map(|file| file.to_string_lossy().into_owned()));
             }
             // The quit hook: the watchers stopped, their children ended.
             if let tauri::RunEvent::Exit = event {

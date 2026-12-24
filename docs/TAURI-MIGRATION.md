@@ -373,7 +373,7 @@ How it is split:
 
 * **Opening: the readers in Rust, the note made by the view.** The Rust
   readers that Bun already called through Node-API (`importdocx`,
-  `importrtf`, `importpdf`, `importsheet`, `markdown::import`, `walk`)
+  `importrtf`, `importpdf`, `importsheet`, `importxlsx`, `markdown::import`, `walk`)
   read the file; the answer carries a *recipe* (`build`: blocks + pictures,
   text, task rows, a CSV plan, MS Project XML, an HTML page, or a vault
   bundle) and `AFTER` makes the note with the same factories the Bun side
@@ -404,8 +404,9 @@ How it is split:
   200, one render at a time), downloads it with `curl` on first use
   (checked against the pinned SHA-256, a hand-written SHA-256 in Rust),
   and `AFTER.renderPlantUml` sanitizes the SVG as the Bun side does.
-* **Programs**: the same command lines, timeouts (90 s LibreOffice, 30 s
-  catdoc, 60 s pdftotext, 20 s PlantUML) and messages; Bun's spawn errors
+* **Programs**: the same command lines and messages. Each has a time limit
+  (`native/src/limits.rs`; the PDF export's is 120 s) after which it and what
+  it started are stopped (`rpc/child.rs`). Bun's spawn errors
   are reproduced (`Executable not found in $PATH: "x"`, `ENOENT: …
   posix_spawn '…'`, code 143 for a stopped program). Tools are found
   relative to the working folder as on the Bun side (`tools/pdf`,
@@ -477,7 +478,7 @@ Where things are:
   pages and unlinked mentions (`kbtext.rs` `content_relations`/`reasons`),
   snippets in UTF-16 as the script cuts them.
 * `search.rs` — Find in notes (`SearchStore::find_with` on every core) and
-  the File mask (`glob.ts` → `regress`).
+  the File mask (`glob.ts` → `mask.rs`).
 * `replace.rs` — the Replace plans, rename, the writes, backups and undo
   (replacefiles.ts: `~/.cache/noter/replace-undo/<id>/`, manifest written
   before each file, atomic writes keeping the mode, 30 batches kept).
@@ -485,9 +486,9 @@ Where things are:
 Decisions:
 
 * **JavaScript regular expressions.** Patterns the `regex` crate reads go
-  there (fast path, unchanged); the rest (lookbehind, backreferences, `\p`
-  forms it lacks) through `regress`, an ECMAScript engine
-  (`replace::Matcher::with_js`). A pattern that compiles in neither is
+  there; look-around and back-references through `fancy-regex`, which gives
+  up at a step limit (`native/src/pattern/`, ADR-0004; it took the place of
+  `regress`, which had none). A pattern that compiles in neither is
   reported in JavaScriptCore's own words: the view adds `patternError`
   (`BEFORE.searchLibrary`, `compilePattern`).
 * **Requests answered in steps** (`CONTINUE` in rpcshims.ts). The
@@ -526,9 +527,8 @@ Known differences, accepted:
 * A Noter note the Rust reader declines for a reason other than a project
   plan (values JSON cannot carry exactly, a lone surrogate) is left out of
   the index (the script read it with `fromHtml`).
-* `regress` and JavaScriptCore may differ on rare corners of the
-  ECMAScript grammar (Annex B oddities); the parity file covers
-  lookbehind, `\p{L}`, anchors, classes, backreferences in replacements.
+* A few patterns read a little differently across notes than in the page:
+  docs/SEARCH.md › Patterns. `test/fixtures/pattern-cases.json` is run by both.
 * Markdown pages' ids are made afresh by each reader (as on every Bun
   restart); the parity file names them by first appearance.
 * A replace batch's id has the same shape (`YYYYMMDD-HHMMSS-mmm-NNNN-xxxxx`)

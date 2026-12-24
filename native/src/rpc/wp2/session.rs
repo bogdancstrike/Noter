@@ -9,9 +9,9 @@ use super::drafts::{drafts_dir, WRITES};
 use super::{full, iso_now, json_error, obj_set, parse_js, safe_key, stringify_pretty, to_j, to_value};
 use crate::note::js::to_num;
 use crate::note::json::J;
-use crate::rpc::filewrite;
-use crate::rpc::jsfs::{self, basename, exists, join};
-use crate::rpc::{Backend, RpcResult};
+use crate::rpc::filewrite::{self, Written};
+use crate::rpc::jsfs::{self, basename, dirname, exists, join};
+use crate::rpc::{taken, Backend, RpcResult};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -213,18 +213,15 @@ pub fn prune_session(session: &Session, exists: &dyn Fn(&str) -> bool, has_draft
     (Session { active, tabs, saved_at: session.saved_at.clone(), layout }, missing)
 }
 
-/// `saveSession(session, path)`.
-fn write_session(b: &Backend, session: Option<&Value>, path: &str) -> Result<(), String> {
+/// What a session's file holds: the tabs, and when.
+fn session_text(session: Option<&Value>) -> String {
     // `{ ...session, savedAt: new Date().toISOString() }`
     let mut fields = match session.map(to_j) {
         Some(J::Obj(fields)) => fields,
         _ => Vec::new(),
     };
     obj_set(&mut fields, Cow::Borrowed("savedAt"), J::Str(Cow::Owned(iso_now())));
-    let clean = normalize_session(&J::Obj(fields));
-    let path = full(b, path);
-    let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    filewrite::save(&path, stringify_pretty(&clean.to_j()).as_bytes())
+    stringify_pretty(&normalize_session(&J::Obj(fields)).to_j())
 }
 
 pub fn session_path(b: &Backend) -> String {
@@ -232,7 +229,8 @@ pub fn session_path(b: &Backend) -> String {
 }
 
 pub fn save_session(b: &Backend, params: &Value) -> RpcResult {
-    match write_session(b, params.get("session"), &session_path(b)) {
+    let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    match filewrite::save(&full(b, &session_path(b)), session_text(params.get("session")).as_bytes()) {
         Ok(()) => Ok(json!({ "ok": true })),
         Err(message) => {
             eprintln!("Could not write the session: {message}");
@@ -290,7 +288,8 @@ fn without_drafts(session: Option<&Value>) -> Result<Value, String> {
     Ok(session)
 }
 
-fn write_workspace(b: &Backend, params: &Value) -> Result<String, String> {
+/// The path, and whether it was written there.
+fn write_workspace(b: &Backend, params: &Value) -> Result<(String, Written), String> {
     let directory = params.get("directory").and_then(Value::as_str).unwrap_or("");
     if directory.is_empty() {
         return Err("No folder to save in.".into());
@@ -298,13 +297,16 @@ fn write_workspace(b: &Backend, params: &Value) -> Result<String, String> {
     let filename = params.get("filename").and_then(Value::as_str).unwrap_or("");
     let path = join(directory, &workspace_file_name(filename)?);
     let session = without_drafts(params.get("session"))?;
-    write_session(b, Some(&session), &path)?;
-    Ok(path)
+    let full = full(b, &path);
+    filewrite::make_folder(&dirname(&full))?;
+    let written = filewrite::write(&full, session_text(Some(&session)).as_bytes(), taken::existing(params))?;
+    Ok((path, written))
 }
 
 pub fn save_workspace(b: &Backend, params: &Value) -> RpcResult {
     Ok(match write_workspace(b, params) {
-        Ok(path) => json!({ "ok": true, "path": path, "message": format!("Saved the workspace {}", basename(&path)) }),
+        Ok((path, Written::Done)) => json!({ "ok": true, "path": path, "message": format!("Saved the workspace {}", basename(&path)) }),
+        Ok((path, Written::Taken)) => json!({ "ok": false, "path": null, "message": taken::message(&path), "taken": taken::taken(&full(b, &path), WORKSPACE_EXTENSION) }),
         Err(message) => json!({ "ok": false, "path": null, "message": format!("Could not save the workspace: {message}") }),
     })
 }

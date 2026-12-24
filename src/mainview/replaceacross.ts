@@ -81,6 +81,26 @@ export function scopeReachesDisk(choice: ReplaceScope): boolean {
 }
 
 /* ------------------------------------------------------------------ *
+ * What was left out
+ * ------------------------------------------------------------------ */
+
+/** Notes named in a sentence at most; the tooltip has them all. */
+const NAMED = 3;
+
+/** A line for notes left out of a search or a replace: how many, what happened, which. */
+export function problemLine(paths: readonly string[], what: string, before = ""): HTMLElement {
+  const names = paths.slice(0, NAMED).map((path) => path.split(/[\\/]/).pop());
+  const more = paths.length > NAMED ? ` and ${paths.length - NAMED} more` : "";
+  const text = `${before}${paths.length} ${paths.length === 1 ? "note" : "notes"} ${what}: ${names.join(", ")}${more}`;
+  return h("div.fin__status.fin__problem", { text, title: paths.join("\n") });
+}
+
+/** The line for notes the pattern was too slow for. */
+export function slowLine(paths: readonly string[]): HTMLElement {
+  return problemLine(paths, `${paths.length === 1 ? "was" : "were"} not searched to the end`, "The pattern is slow; ");
+}
+
+/* ------------------------------------------------------------------ *
  * Planning
  * ------------------------------------------------------------------ */
 
@@ -89,6 +109,8 @@ interface Plan {
   truncated: boolean;
   /** Saved notes looked through. */
   fileCount: number;
+  /** Saved notes the pattern was too slow for: left as they are. */
+  gaveUp: string[];
   error?: string;
 }
 
@@ -96,7 +118,7 @@ async function planReplace(spec: ReplaceSpec, choice: ReplaceScope, mask: PathMa
   const notes: PlannedNote[] = [];
   for (const { note, pageIds } of openNotesInScope(choice, mask)) {
     const fields = planDocReplace(note.doc, spec, pageIds);
-    if ("error" in fields) return { notes: [], truncated: false, fileCount: 0, error: fields.error };
+    if ("error" in fields) return { notes: [], truncated: false, fileCount: 0, gaveUp: [], error: fields.error };
     if (!fields.length) continue;
     notes.push({
       note: keyOf(note),
@@ -108,7 +130,7 @@ async function planReplace(spec: ReplaceSpec, choice: ReplaceScope, mask: PathMa
       count: fields.reduce((sum, field) => sum + field.matches.length, 0),
     });
   }
-  const plan: Plan = { notes, truncated: false, fileCount: 0 };
+  const plan: Plan = { notes, truncated: false, fileCount: 0, gaveUp: [] };
   if (!scopeReachesDisk(choice)) return plan;
   const exclude = allNotes().flatMap((note) => (note.path ? [note.path] : []));
   const disk = await rpc.planReplaceInFiles({
@@ -121,6 +143,7 @@ async function planReplace(spec: ReplaceSpec, choice: ReplaceScope, mask: PathMa
   plan.notes.push(...disk.notes);
   plan.truncated = disk.truncated;
   plan.fileCount = disk.fileCount;
+  plan.gaveUp = disk.gaveUp ?? [];
   return plan;
 }
 
@@ -324,8 +347,10 @@ export async function previewReplace(spec: ReplaceSpec, choice: ReplaceScope, ma
     toast(plan.error, "error");
     return;
   }
+  const slow = plan.gaveUp.length ? slowLine(plan.gaveUp) : null;
   if (!plan.notes.length) {
-    toast("Nothing to replace: no match can be changed (diagrams, plans and timelines keep their own words).");
+    if (slow) toast(slow.textContent!, "error");
+    else toast("Nothing to replace: no match can be changed (diagrams, plans and timelines keep their own words).");
     return;
   }
   const chosen = new Map<string, Set<string>>(plan.notes.map((note) => [noteId(note), allMatchIds(note)]));
@@ -477,6 +502,7 @@ export async function previewReplace(spec: ReplaceSpec, choice: ReplaceScope, ma
           spec.includeLinks ? h("span.fin__hint", { text: " · link targets too" }) : null,
         ),
         heading,
+        slow,
         list,
       );
       const foot = h(

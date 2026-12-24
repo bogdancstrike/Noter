@@ -13,26 +13,50 @@
 //! other hard links), it is written in place, and its old content put back
 //! if that fails halfway.
 //!
+//! A file under a name a person or plugin chose is written with
+//! `Existing::Refuse` unless they said to replace what is there; refusing
+//! and writing are one step (fresh.rs).
+//!
 //! The temporary name starts with a dot and ends in `.tmp`, which the
 //! explorer (vault.rs), the walk behind the index (walk.rs) and the
 //! watchers (watch.rs, `ignored_name`) all pass over. Errors are worded as
 //! `jsfs` words them, and name the file asked for, never the temporary one.
 
-use super::jsfs::{dirname, exists, fs_error, join, resolve};
+use super::jsfs::{dirname, fs_error};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Writes `path`, its folder made first, and waits until it is on the disk.
+/// Writes over `path`, its folder made first: a note's own file, and what Noter keeps for itself.
 pub fn save(path: &str, data: &[u8]) -> Result<(), String> {
     make_folder(&dirname(path))?;
-    write(path, data)
+    write(path, data, Existing::Replace).map(drop)
 }
 
-/// `save` in a folder that must be there already.
-pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
-    put(Path::new(path), true, &|file| file.write_all(data)).map_err(|e| fs_error(&e, "open", path))
+/// What a write does about a file that has the name already (docs/adr/0003-writing-files.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Existing {
+    Refuse,
+    Replace,
+}
+
+/// Whether it was done, or nothing was as the name is taken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
+pub enum Written {
+    Done,
+    Taken,
+}
+
+/// Writes a file in a folder that must be there already, and waits until it is on the disk.
+pub fn write(path: &str, data: &[u8], existing: Existing) -> Result<Written, String> {
+    let fill: Fill = &|file| file.write_all(data);
+    match existing {
+        Existing::Replace => put(Path::new(path), true, fill).map(|()| Written::Done),
+        Existing::Refuse => fresh::put_new(Path::new(path), fill),
+    }
+    .map_err(|e| fs_error(&e, "open", path))
 }
 
 /// `save` without waiting for the disk, for what can be made again (the index, the window's place).
@@ -64,18 +88,6 @@ pub fn empty(path: &str) -> Result<(), String> {
 /// Makes a folder and those above it; one that is there is fine.
 pub fn make_folder(path: &str) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|e| fs_error(&e, "mkdir", path))
-}
-
-/// `Name`, `Name 2`, `Name 3`… in `parent` with `extension` after it, whichever is not there yet
-/// (a relative `parent` is `cwd`'s, and the path given back is still relative).
-pub fn free_path(cwd: &str, parent: &str, name: &str, extension: &str) -> String {
-    let mut candidate = join(parent, &format!("{name}{extension}"));
-    let mut n = 2;
-    while exists(&resolve(cwd, &candidate)) {
-        candidate = join(parent, &format!("{name} {n}{extension}"));
-        n += 1;
-    }
-    candidate
 }
 
 /// What puts the new content into an open, empty file (a test's may fail halfway).
@@ -186,7 +198,7 @@ fn in_place(target: &Path, there: bool, flush: bool, fill: Fill) -> io::Result<(
 /// Waits for the disk, where the file system can say (some mounts cannot).
 fn flushed(file: &File) -> io::Result<()> {
     match file.sync_all() {
-        Err(e) if system::cannot_flush(&e) => Ok(()),
+        Err(e) if system::not_supported(&e) => Ok(()),
         other => other,
     }
 }
@@ -195,140 +207,15 @@ fn no_room(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded)
 }
 
-/// What replacing a file takes on each system.
-#[cfg(unix)]
-mod system {
-    use std::fs::{File, Metadata, OpenOptions, Permissions};
-    use std::io;
-    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt};
-    use std::path::Path;
+/// What replacing a file and moving one to a free name take on each system.
+#[cfg_attr(unix, path = "filewrite/unix.rs")]
+#[cfg_attr(windows, path = "filewrite/windows.rs")]
+mod system;
 
-    /// The file has other names (hard links), which a new file in its place would leave behind.
-    pub fn has_other_names(_: &Path, meta: &Metadata) -> bool {
-        meta.nlink() > 1
-    }
-
-    pub fn circle_of_links() -> io::Error {
-        io::Error::from_raw_os_error(libc::ELOOP)
-    }
-
-    pub fn with_mode(options: &mut OpenOptions, mode: u32) -> &mut OpenOptions {
-        options.mode(mode)
-    }
-
-    pub fn put_in_place(from: &Path, to: &Path, _: bool) -> io::Result<()> {
-        std::fs::rename(from, to)
-    }
-
-    pub fn cannot_flush(error: &io::Error) -> bool {
-        matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP))
-    }
-
-    /// Gives the new file the old one's owner, permissions and attributes; false when it may not have them.
-    pub fn take_after(file: &File, path: &Path, target: &Path, old: &Metadata) -> bool {
-        let Ok(new) = file.metadata() else { return false };
-        if (new.uid(), new.gid()) != (old.uid(), old.gid()) && fchown(file, Some(old.uid()), Some(old.gid())).is_err() {
-            return false;
-        }
-        let mode = old.mode() & 0o7777;
-        if new.mode() & 0o7777 != mode && file.set_permissions(Permissions::from_mode(mode)).is_err() {
-            return false;
-        }
-        copy_attributes(target, path);
-        true
-    }
-
-    /// Extended attributes (a file manager's tags, access control lists), as far as they can be copied.
-    #[cfg(target_os = "linux")]
-    fn copy_attributes(from: &Path, to: &Path) {
-        use std::ffi::{CStr, CString};
-        use std::os::unix::ffi::OsStrExt;
-        let (Ok(from), Ok(to)) = (CString::new(from.as_os_str().as_bytes()), CString::new(to.as_os_str().as_bytes())) else { return };
-        // SAFETY: each call gets the buffer's own length, and only what it says it filled is read.
-        unsafe {
-            let size = libc::listxattr(from.as_ptr(), std::ptr::null_mut(), 0);
-            if size <= 0 {
-                return;
-            }
-            let mut names = vec![0u8; size as usize];
-            let size = libc::listxattr(from.as_ptr(), names.as_mut_ptr().cast(), names.len());
-            names.truncate(size.max(0) as usize);
-            for name in names.split_inclusive(|byte| *byte == 0).filter_map(|name| CStr::from_bytes_with_nul(name).ok()) {
-                let size = libc::getxattr(from.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0);
-                if size < 0 {
-                    continue;
-                }
-                let mut value = vec![0u8; size as usize];
-                let size = libc::getxattr(from.as_ptr(), name.as_ptr(), value.as_mut_ptr().cast(), value.len());
-                if size >= 0 {
-                    libc::setxattr(to.as_ptr(), name.as_ptr(), value.as_ptr().cast(), size as usize, 0);
-                }
-            }
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    fn copy_attributes(from: &Path, to: &Path) {
-        use std::os::unix::ffi::OsStrExt;
-        let (Ok(from), Ok(to)) = (std::ffi::CString::new(from.as_os_str().as_bytes()), std::ffi::CString::new(to.as_os_str().as_bytes())) else { return };
-        // SAFETY: two NUL-terminated paths, and no state to keep.
-        unsafe {
-            libc::copyfile(from.as_ptr(), to.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_ACL | libc::COPYFILE_XATTR);
-        }
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn copy_attributes(_: &Path, _: &Path) {}
-}
-
-#[cfg(windows)]
-mod system {
-    use std::fs::{File, Metadata, OpenOptions};
-    use std::io;
-    use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::AsRawHandle;
-    use std::path::Path;
-    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, ReplaceFileW, BY_HANDLE_FILE_INFORMATION, REPLACEFILE_IGNORE_MERGE_ERRORS};
-
-    /// The file has other names (hard links), which a new file in its place would leave behind.
-    pub fn has_other_names(path: &Path, _: &Metadata) -> bool {
-        let Ok(file) = File::open(path) else { return false };
-        // SAFETY: an open file's handle, and a struct for the call to fill.
-        unsafe {
-            let mut about: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
-            GetFileInformationByHandle(file.as_raw_handle() as _, &mut about) != 0 && about.nNumberOfLinks > 1
-        }
-    }
-
-    pub fn circle_of_links() -> io::Error {
-        io::Error::from_raw_os_error(1921) // ERROR_CANT_RESOLVE_FILENAME
-    }
-
-    pub fn with_mode(options: &mut OpenOptions, _: u32) -> &mut OpenOptions {
-        options
-    }
-
-    /// `ReplaceFile` keeps the old file's permissions, attributes and creation time.
-    pub fn put_in_place(from: &Path, to: &Path, there: bool) -> io::Result<()> {
-        if !there {
-            return std::fs::rename(from, to);
-        }
-        let wide = |path: &Path| path.as_os_str().encode_wide().map(|unit| if unit == u16::from(b'/') { u16::from(b'\\') } else { unit }).chain([0]).collect::<Vec<u16>>();
-        let (from, to) = (wide(from), wide(to));
-        // SAFETY: two NUL-terminated paths; the other pointers may be null.
-        let done = unsafe { ReplaceFileW(to.as_ptr(), from.as_ptr(), std::ptr::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, std::ptr::null(), std::ptr::null()) };
-        if done == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
-    }
-
-    pub fn cannot_flush(error: &io::Error) -> bool {
-        matches!(error.raw_os_error(), Some(1 | 50)) // not a function there, not supported
-    }
-
-    /// `ReplaceFile` does it.
-    pub fn take_after(_: &File, _: &Path, _: &Path, old: &Metadata) -> bool {
-        !old.permissions().readonly()
-    }
-}
+/// Files that did not exist before, and renames: never over anything.
+#[path = "filewrite/fresh.rs"]
+mod fresh;
+pub use fresh::{first_free, free_name, is_taken, make_new_folder, rename_new, write_free};
 
 /// What holds on every system; permissions, owners and links are filewrite_tests.rs', on Unix.
 #[cfg(test)]

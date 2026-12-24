@@ -131,7 +131,7 @@ fn write_template(b: &Backend, params: &Value) -> Result<String, String> {
     let file = if id.is_empty() { template_file_name(name) } else { format!("{OVERRIDE_PREFIX}{id}{EXT}") };
     let path = join(&dir, &file);
     let html = params.get("html").and_then(Value::as_str).ok_or("The template's page is missing (the view's transport writes it).")?;
-    filewrite::write(&full(b, &path), html.as_bytes())?;
+    let _ = filewrite::write(&full(b, &path), html.as_bytes(), filewrite::Existing::Replace)?;
     Ok(path)
 }
 

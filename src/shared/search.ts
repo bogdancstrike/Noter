@@ -31,6 +31,7 @@
  * only when a note changes: the view keys them by the note's revision,
  * the back end by the file's modification time.
  */
+import { REGEX_MS } from "./limits";
 import { plainText } from "./richtext";
 import { ancestors, levelOf, subtree } from "./pagetree";
 import type { Block, DocPage, NoterDoc } from "./types";
@@ -656,13 +657,16 @@ export interface QueryResult {
   matchCount: number;
   /** True when hits were left out because of the limit. */
   truncated: boolean;
+  /** The pattern took too long: the texts after some point were not searched. */
+  slow?: true;
   error?: string;
 }
 
 /**
  * Runs a query over an index. `pageIds`, when given, limits it to those
  * pages (the scope); `limit` caps the hits kept, though every match is
- * still counted.
+ * still counted. A regular expression starts on no further text once
+ * `until` (`performance.now()`'s clock) is past; several calls may share it.
  */
 export function query(
   index: SearchIndex,
@@ -670,6 +674,7 @@ export function query(
   options: SearchOptions,
   pageIds?: ReadonlySet<string> | null,
   limit = 500,
+  until = performance.now() + REGEX_MS,
 ): QueryResult {
   const matcher = compileMatcher(text, options);
   if ("error" in matcher) return { hits: [], matchCount: 0, truncated: false, error: matcher.error };
@@ -680,6 +685,7 @@ export function query(
   for (const at of candidates(index, text, options)) {
     const unit = index.units[at]!;
     if (pageIds && !pageIds.has(unit.pageId)) continue;
+    if (options.regex && performance.now() > until) return { hits, matchCount, truncated: true, slow: true };
     const ranges = matcher(unit.text);
     if (!ranges.length) continue;
     matchCount += ranges.length;
@@ -765,4 +771,8 @@ export interface LibrarySearchResult {
   fileCount: number;
   truncated: boolean;
   error?: string;
+  /** Files that could not be read (or are too big), by path. */
+  unread?: string[];
+  /** Notes the pattern was too slow for, by path: not searched to the end. */
+  gaveUp?: string[];
 }

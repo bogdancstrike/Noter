@@ -99,6 +99,13 @@ test("the preview explains what cannot be planned", async () => {
   });
   await previewReplace(spec("emu", "rhea"), { scope: "everywhere" }, null);
   await latestToast("plain failure");
+
+  backend.on("planReplaceInFiles", () => ({ notes: [], truncated: false, fileCount: 2, gaveUp: ["/v/Slow.md"] }));
+  await previewReplace(spec("zzznothing", "x"), { scope: "everywhere" }, null);
+  await latestToast("The pattern is slow; 1 note was not searched to the end: Slow.md");
+  await previewReplace(spec("emu", "rhea"), { scope: "everywhere" }, null);
+  await until(() => document.querySelector(".rep__summary"), 2000, "the preview");
+  expect($(".fin__problem").textContent).toBe("The pattern is slow; 1 note was not searched to the end: Slow.md");
 });
 
 test("a cut plan says so; a match in a folder scope; the replacement can be empty; preserve case and links are named", async () => {

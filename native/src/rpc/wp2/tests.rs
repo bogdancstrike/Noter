@@ -172,6 +172,23 @@ fn a_move_onto_a_name_taken_is_refused_unless_both_are_kept() {
     assert_eq!(into_itself["message"], json!("A folder cannot go inside itself."));
 }
 
+/// A disk that tells upper and lower case apart: two files.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_change_of_case_never_replaces_another_file() {
+    let home = Home::new("case");
+    let (b, _) = home.backend();
+    std::fs::create_dir_all(home.path("Noter")).unwrap();
+    std::fs::write(home.path("Noter/README.md"), "UPPER").unwrap();
+    std::fs::write(home.path("Noter/readme.md"), "lower").unwrap();
+    let answer = call(&b, "vaultRename", json!({ "path": home.path("Noter/README.md"), "name": "readme.md" }));
+    assert_eq!(answer, json!({ "path": null, "message": "readme.md already exists there." }));
+    assert_eq!(std::fs::read_to_string(home.path("Noter/readme.md")).unwrap(), "lower");
+    std::fs::remove_file(home.path("Noter/readme.md")).unwrap();
+    let answer = call(&b, "vaultRename", json!({ "path": home.path("Noter/README.md"), "name": "readme.md" }));
+    assert_eq!(answer["path"], json!(home.path("Noter/readme.md")));
+}
+
 #[test]
 fn names_are_made_safe_as_the_explorer_makes_them() {
     assert_eq!(vaultops::safe_file_name(" ..a/b:c? "), "a-b-c-");

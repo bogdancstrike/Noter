@@ -7,8 +7,8 @@
 //! `html` (requests.ts `vaultCreate`).
 
 use super::templates::collapse_spaces;
-use super::{full, is_dir, rename};
-use crate::rpc::filewrite::{self, free_path};
+use super::{full, is_dir};
+use crate::rpc::filewrite::{self, Written};
 use crate::rpc::jsfs::{self, basename, dirname, exists, join};
 use crate::rpc::{Backend, RpcResult};
 use serde_json::{json, Value};
@@ -71,16 +71,15 @@ fn create(b: &Backend, params: &Value) -> Result<(String, bool), String> {
     } else {
         "New folder".to_string()
     };
-    filewrite::make_folder(&full(b, folder))?;
+    let into = full(b, folder);
+    filewrite::make_folder(&into)?;
     if kind == "folder" {
-        let path = free_path(&b.config.cwd, folder, &clean, "");
-        std::fs::create_dir(full(b, &path)).map_err(|e| jsfs::fs_error(&e, "mkdir", &path))?;
-        return Ok((path, false));
+        let path = filewrite::make_new_folder(&into, &clean)?;
+        return Ok((join(folder, &basename(&path)), false));
     }
-    let path = free_path(&b.config.cwd, folder, &clean, ".noter.html");
     let html = params.get("html").and_then(Value::as_str).ok_or("The new note's page is missing (the view's transport writes it).")?;
-    filewrite::write(&full(b, &path), html.as_bytes())?;
-    Ok((path, true))
+    let path = filewrite::write_free(&into, &clean, ".noter.html", html.as_bytes())?;
+    Ok((join(folder, &basename(&path)), true))
 }
 
 pub fn vault_create(b: &Backend, params: &Value) -> RpcResult {
@@ -119,17 +118,16 @@ fn move_in_vault(b: &Backend, path: &str, folder: &str, keep_both: bool) -> Resu
     if dirname(&from) == into {
         return Ok(from);
     }
-    let mut target = join(&into, &basename(&from));
-    if exists(&target) {
-        if !keep_both {
-            return Err(format!("{} already has something called {}.", basename(&into), basename(&from)));
-        }
-        let base = basename(&from);
+    let base = basename(&from);
+    if keep_both {
         let ending = if is_dir(&from) { "" } else { numbered_ending(&base) };
-        target = free_path(&b.config.cwd, &into, &base[..base.len() - ending.len()], ending);
+        return filewrite::first_free(&into, &base[..base.len() - ending.len()], ending, |target| filewrite::rename_new(&from, target));
     }
-    rename(&from, &target)?;
-    Ok(target)
+    let target = join(&into, &base);
+    match filewrite::rename_new(&from, &target)? {
+        Written::Done => Ok(target),
+        Written::Taken => Err(format!("{} already has something called {base}.", basename(&into))),
+    }
 }
 
 pub fn vault_move(b: &Backend, params: &Value) -> RpcResult {
@@ -183,12 +181,10 @@ fn rename_in_vault(b: &Backend, path: &str, name: &str) -> Result<String, String
     if target == from {
         return Ok(from);
     }
-    // A change of case only is fine on a case-insensitive disk.
-    if exists(&target) && target.to_lowercase() != from.to_lowercase() {
-        return Err(format!("{clean} already exists there."));
+    match filewrite::rename_new(&from, &target)? {
+        Written::Done => Ok(target),
+        Written::Taken => Err(format!("{clean} already exists there.")),
     }
-    rename(&from, &target)?;
-    Ok(target)
 }
 
 pub fn vault_rename(b: &Backend, params: &Value) -> RpcResult {
@@ -223,14 +219,14 @@ pub fn vault_trash(b: &Backend, params: &Value) -> RpcResult {
 /// `gio trash -- <path>` with the messages the handler always gave; the
 /// Tauri host's `Host::move_to_trash`. `program` is "gio" (a test names another).
 pub fn gio_trash_with(program: &str, path: &str) -> Result<(), String> {
-    let out = std::process::Command::new(program)
-        .args(["trash", "--", path])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
+    let mut command = std::process::Command::new(program);
+    command.args(["trash", "--", path]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+    let out = crate::rpc::child::run(command, None, crate::limits::CHILD)
         .map_err(|_| "No Trash is available here (gio was not found), so nothing was deleted.".to_string())?;
-    if out.status.success() {
+    if out.timed_out {
+        return Err(format!("Could not move {} to the Trash: it took longer than {} s and was stopped.", basename(path), crate::limits::CHILD.as_secs()));
+    }
+    if out.code == 0 {
         return Ok(());
     }
     let detail = String::from_utf8_lossy(&out.stderr);

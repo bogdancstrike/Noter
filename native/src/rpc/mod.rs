@@ -20,6 +20,7 @@
 //! docs/TAURI-MIGRATION.md for the work packages that port the rest.
 
 pub mod appearance;
+mod child;
 pub mod collate;
 pub mod files;
 pub mod filewrite;
@@ -28,6 +29,7 @@ pub mod jsfs;
 pub mod library;
 pub mod settings;
 pub mod shell;
+pub mod taken;
 pub mod vault;
 pub mod wp3;
 pub mod filetypes;

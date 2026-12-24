@@ -142,7 +142,29 @@ fn queued_and_command_line_files_are_taken_once() {
     let config = Config { home: home.dir.clone(), cwd: home.dir.clone(), user_name: "ada".into(), argv: vec!["noter".into(), "app".into(), "q.noter.html".into(), "--flag".into(), "index.js".into()] };
     let b = Backend::new(config, Box::new(host));
     assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [note] }));
-    assert_eq!(std::fs::read_to_string(home.path("Noter/open.queue")).unwrap(), "");
+    let queue = home.path("Noter/open.queue");
+    assert_eq!(std::fs::read_to_string(&queue).unwrap(), "");
+    // Emptied once, it is not written again: the watcher would hear of that, and look again for ever.
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    std::fs::File::options().write(true).open(&queue).unwrap().set_modified(long_ago).unwrap();
+    call(&b, "takeOpenRequests", json!({}));
+    assert_eq!(std::fs::metadata(&queue).unwrap().modified().unwrap(), long_ago);
+}
+
+#[test]
+fn what_a_second_start_asks_for_waits_until_the_page_listens() {
+    let home = Home::new("second");
+    let host = Arc::new(RecordingHost::new("light", true));
+    let config = Config { home: home.dir.clone(), cwd: home.dir.clone(), user_name: "ada".into(), argv: vec!["noter".into(), "app".into()] };
+    let b = Backend::new(config, Box::new(host.clone()));
+    let asked = |path: &str| super::files::OpenRequests { paths: vec![path.into()], folder: None };
+    super::shell::open_in_window(&b, asked("/a.md"));
+    super::shell::open_in_window(&b, asked("/b.md"));
+    super::shell::open_in_window(&b, asked("/a.md"));
+    assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": ["/a.md", "/b.md"] }));
+    assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [] }));
+    super::shell::open_in_window(&b, asked("/c.md"));
+    assert_eq!(call(&b, "takeOpenRequests", json!({})), json!({ "paths": [] }));
 }
 
 #[test]
@@ -186,8 +208,7 @@ fn a_plugin_file_type_exports_and_saves_back_what_the_view_rendered() {
     assert_eq!(std::fs::read(home.path("out/raw.bin")).unwrap(), vec![0u8, 1, 2]);
     call(&b, "exportRendered", json!({ "directory": home.path("out"), "filename": "Doc", "extension": ".docx", "rendered": { "entries": [{ "name": "word/document.xml", "text": "<w:document/>" }] } }));
     let docx = std::fs::read(home.path("out/Doc.docx")).unwrap();
-    let zipped = crate::zip::unzip(&docx).unwrap();
-    assert_eq!(zipped[0].0, "word/document.xml");
+    assert!(crate::zip::Archive::open(&docx).unwrap().has("word/document.xml"));
     // A render that failed writes nothing and says why.
     let failed = call(&b, "exportRendered", json!({ "directory": home.path("out"), "filename": "x", "extension": ".csv", "rendered": { "error": "No table here." } }));
     assert_eq!(failed, json!({ "cancelled": true, "path": null, "message": "No table here." }));

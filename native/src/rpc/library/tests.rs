@@ -8,21 +8,21 @@ use super::*;
 use crate::rpc::{Config, RecordingHost};
 use serde_json::json;
 
-struct Home {
+pub(super) struct Home {
     dir: String,
 }
 
 impl Home {
-    fn new(tag: &str) -> Home {
+    pub(super) fn new(tag: &str) -> Home {
         let dir = std::env::temp_dir().join(format!("noter-lib-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Noter")).unwrap();
         Home { dir: crate::rpc::jsfs::from_os(&dir) }
     }
-    fn path(&self, rel: &str) -> String {
+    pub(super) fn path(&self, rel: &str) -> String {
         format!("{}/{rel}", self.dir)
     }
-    fn write(&self, rel: &str, text: &str) {
+    pub(super) fn write(&self, rel: &str, text: &str) {
         let path = self.path(rel);
         std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -30,7 +30,7 @@ impl Home {
     fn sources(&self) -> Sources {
         Sources { roots: vec![self.path("Noter")], files: vec![], skip: vec![self.path("Noter/templates")] }
     }
-    fn backend(&self) -> Arc<Backend> {
+    pub(super) fn backend(&self) -> Arc<Backend> {
         let host = Arc::new(RecordingHost::new("light", true));
         let config = Config { home: self.dir.clone(), cwd: self.dir.clone(), user_name: "ada".into(), argv: vec![] };
         Arc::new(Backend::new(config, Box::new(host)))
@@ -43,7 +43,7 @@ impl Drop for Home {
     }
 }
 
-fn call(b: &Backend, method: &str, params: Value) -> Value {
+pub(super) fn call(b: &Backend, method: &str, params: Value) -> Value {
     serde_json::from_str(&b.dispatch(method, &params.to_string()).unwrap()).unwrap()
 }
 

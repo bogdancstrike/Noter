@@ -6,11 +6,16 @@
 //! hyperlinks, content controls, tables with merged cells, and pictures
 //! out of word/media. Text is built in UTF-16, as the script builds it.
 
+use crate::budget::{too_big, Budget};
 use crate::importcommon::{heading_html, picture_block, picture_type, plural, Block, Comment, InlineBuilder, Out, RunStyle, Thread};
+use crate::importtable::{Cells, Table};
 use crate::js::{self, Fallible};
+use crate::limits::COLUMNS;
 use crate::xml::{self, child, children, Element};
 use crate::zip;
-use rustc_hash::FxHashMap as HashMap;
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use std::borrow::Cow;
 
 #[derive(Clone, Default)]
 struct StyleInfo {
@@ -27,14 +32,29 @@ struct Rel {
     external: bool,
 }
 
+impl Rel {
+    /// The part of the file it points at.
+    fn part(&self) -> String {
+        match self.target.strip_prefix('/') {
+            Some(rest) => rest.to_string(),
+            None => format!("word/{}", self.target.strip_prefix("./").unwrap_or(&self.target)),
+        }
+    }
+}
+
 struct Context<'p> {
     styles: HashMap<String, StyleInfo>,
     /// numId → its levels: level (a number, as a Map key) → ordered or not.
     numbering: HashMap<String, usize>,
     levels: Vec<HashMap<u64, &'static str>>,
     rels: HashMap<String, Rel>,
-    media: HashMap<&'p str, &'p [u8]>,
+    /// The pictures the document may show, by their part.
+    media: HashMap<String, Cow<'p, [u8]>>,
     skipped_pictures: usize,
+    /// What the file may still become (a picture or a note may be shown many times), and its tables.
+    budget: &'p Budget,
+    room: Cells,
+    told: Vec<String>,
     /// Footnotes and endnotes by id ("f2", "e1"), as rich text; and those cited, in the order the text cites them.
     notes: HashMap<String, String>,
     cited: Vec<String>,
@@ -188,12 +208,13 @@ fn number_or_zero(text: &str) -> f64 {
 }
 
 /// A part's XML, or None when it is missing, empty or not XML at all; a
-/// part only the script reads exactly (see js::FALLBACK) is an error.
+/// part only the script reads exactly (see js::FALLBACK), or one past a
+/// limit, is an error.
 fn parse(source: Option<&str>) -> Fallible<Option<xml::Doc<'_>>> {
     let Some(source) = source.filter(|s| !s.is_empty()) else { return Ok(None) };
     match xml::parse(source) {
         Ok(doc) => Ok(Some(doc)),
-        Err(e) if e == js::FALLBACK => Err(e),
+        Err(e) if e == js::FALLBACK || e == xml::TOO_DEEP || e == too_big() => Err(e),
         Err(_) => Ok(None),
     }
 }
@@ -342,19 +363,20 @@ fn read_rels(root: Option<Element>) -> HashMap<String, Rel> {
     rels
 }
 
-/// Every element below `element` with this name, in document order (not looking inside a match).
+/// Every element below `element` with this name, in document order (not looking inside a match, nor
+/// into a text box, whose paragraphs are read as the document's are).
 fn descendants<'d, 'a>(element: Element<'d, 'a>, name: &str, out: &mut Vec<Element<'d, 'a>>) {
     for entry in element.children() {
         if entry.name() == name {
             out.push(entry);
-        } else {
+        } else if entry.name() != "txbxContent" {
             descendants(entry, name, out);
         }
     }
 }
 
 /// The picture blocks a drawing or VML picture points at.
-fn pictures(ctx: &mut Context, element: Element) -> Vec<Block> {
+fn pictures(ctx: &mut Context, element: Element) -> Fallible<Vec<Block>> {
     let mut blips = Vec::new();
     descendants(element, "blip", &mut blips);
     let mut data = Vec::new();
@@ -369,18 +391,19 @@ fn pictures(ctx: &mut Context, element: Element) -> Vec<Block> {
         if rel.external {
             continue;
         }
-        let path = match rel.target.strip_prefix('/') {
-            Some(rest) => rest.to_string(),
-            None => format!("word/{}", rel.target.strip_prefix("./").unwrap_or(&rel.target)),
-        };
-        let bytes = ctx.media.get(path.as_str()).copied().unwrap_or(&[]);
+        let path = rel.part();
+        let bytes: &[u8] = ctx.media.get(&path).map_or(&[], |data| data);
+        ctx.budget.take(bytes.len())?;
         match picture_block(bytes, picture_type(&path), alt) {
             Some(block) => blocks.push(block),
             None => ctx.skipped_pictures += 1,
         }
     }
-    blocks
+    Ok(blocks)
 }
+
+/// Where counting a table's columns ends: more than any program writes.
+const MOST_COLUMNS: usize = 1_000_000;
 
 /// `parseInt(text, 16)`.
 fn parse_hex(text: &str) -> f64 {
@@ -409,8 +432,24 @@ fn parse_hex(text: &str) -> f64 {
     }
 }
 
-/// Reads a paragraph's runs into `text`; pictures it holds go to `after`.
-fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, base: &RunStyle, after: &mut Vec<Block>) {
+/// What of an `mc:AlternateContent` is read: the first way of showing it, else the one for older programs.
+fn shown<'d, 'a>(alternate: Element<'d, 'a>) -> Option<Element<'d, 'a>> {
+    alternate.child("Choice").filter(|choice| choice.has_children()).or_else(|| alternate.child("Fallback"))
+}
+
+/// A drawing in a run: its pictures, then what its text boxes say.
+fn read_drawing(ctx: &mut Context, drawing: Element, after: &mut Vec<Block>) -> Fallible<()> {
+    after.extend(pictures(ctx, drawing)?);
+    let mut boxes = Vec::new();
+    descendants(drawing, "txbxContent", &mut boxes);
+    for text_box in boxes {
+        after.extend(read_body(ctx, text_box)?);
+    }
+    Ok(())
+}
+
+/// Reads a paragraph's runs into `text`; pictures and text boxes it holds go to `after`.
+fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, base: &RunStyle, after: &mut Vec<Block>) -> Fallible<()> {
     let mut in_field = false; // between a complex field's begin and separate: its code, not its text
     for node in element.children() {
         match node.name() {
@@ -459,12 +498,16 @@ fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, ba
                         // A note's mark: its number in the text, the note itself at the end of the document.
                         let key = format!("{}{}", &name[..1], part.attr("id").unwrap_or(""));
                         if let Some(note) = ctx.notes.get(&key).cloned() {
+                            ctx.budget.take(note.len())?;
                             ctx.cited.push(note);
                             text.add_str(&format!("[{}]", ctx.cited.len()), &style);
                         }
                     } else if name == "drawing" || name == "pict" || name == "object" {
-                        let found = pictures(ctx, part);
-                        after.extend(found);
+                        read_drawing(ctx, part, after)?;
+                    } else if name == "AlternateContent" {
+                        if let Some(part) = shown(part) {
+                            read_drawing(ctx, part, after)?;
+                        }
                     }
                 }
             }
@@ -479,22 +522,28 @@ fn read_inline(ctx: &mut Context, element: Element, text: &mut InlineBuilder, ba
                 match href.filter(|h| !h.is_empty()) {
                     Some(href) => {
                         let linked = RunStyle { href: Some(href.encode_utf16().collect()), ..base.clone() };
-                        read_inline(ctx, node, text, &linked, after);
+                        read_inline(ctx, node, text, &linked, after)?;
                     }
-                    None => read_inline(ctx, node, text, base, after),
+                    None => read_inline(ctx, node, text, base, after)?,
                 }
             }
             "commentRangeStart" | "commentRangeEnd" => ctx.comment_mark(node),
             "del" | "moveFrom" | "pPr" | "proofErr" | "bookmarkStart" | "bookmarkEnd" => {}
-            "sdt" => read_inline(ctx, node.child("sdtContent").unwrap_or(node), text, base, after),
+            "sdt" => read_inline(ctx, node.child("sdtContent").unwrap_or(node), text, base, after)?,
+            "AlternateContent" => {
+                if let Some(node) = shown(node) {
+                    read_inline(ctx, node, text, base, after)?;
+                }
+            }
             // ins, smartTag, fldSimple, customXml, moveTo …: what they hold.
             _ => {
                 if node.has_children() {
-                    read_inline(ctx, node, text, base, after);
+                    read_inline(ctx, node, text, base, after)?;
                 }
             }
         }
     }
+    Ok(())
 }
 
 enum Kind {
@@ -510,7 +559,7 @@ struct ParaRead {
     after: Vec<Block>,
 }
 
-fn read_paragraph(ctx: &mut Context, p: Element) -> ParaRead {
+fn read_paragraph(ctx: &mut Context, p: Element) -> Fallible<ParaRead> {
     let p_pr = p.child("pPr");
     let style = resolve_style(ctx, child(p_pr, "pStyle").and_then(|s| s.attr("val")).unwrap_or(""));
     let num_pr = child(p_pr, "numPr");
@@ -522,7 +571,7 @@ fn read_paragraph(ctx: &mut Context, p: Element) -> ParaRead {
     let mut text = InlineBuilder::default();
     let mut after = Vec::new();
     let base = style.as_ref().map(|s| s.run.clone()).unwrap_or_default();
-    read_inline(ctx, p, &mut text, &base, &mut after);
+    read_inline(ctx, p, &mut text, &base, &mut after)?;
     ctx.end_of_paragraph();
     let kind = match &style {
         Some(s) if s.heading != 0 => Kind::Heading(s.heading),
@@ -533,7 +582,7 @@ fn read_paragraph(ctx: &mut Context, p: Element) -> ParaRead {
         Some(s) if s.quote => Kind::Quote,
         _ => Kind::Paragraph,
     };
-    ParaRead { kind, text, after }
+    Ok(ParaRead { kind, text, after })
 }
 
 /// A table cell's paragraphs as one piece of rich text, line by line.
@@ -543,13 +592,18 @@ fn cell_html(ctx: &mut Context, cell: Element, after: &mut Vec<Block>) -> Fallib
         for node in element.children() {
             match node.name() {
                 "p" => {
-                    let read = read_paragraph(ctx, node);
+                    let read = read_paragraph(ctx, node)?;
                     after.extend(read.after);
                     if !read.text.empty() {
                         lines.push(read.text.html()?);
                     }
                 }
-                "tbl" | "tr" | "tc" | "sdt" | "sdtContent" => walk(ctx, node, after, lines)?,
+                "tbl" | "tr" | "tc" | "sdt" | "sdtContent" | "customXml" | "ins" => walk(ctx, node, after, lines)?,
+                "AlternateContent" => {
+                    if let Some(node) = shown(node) {
+                        walk(ctx, node, after, lines)?;
+                    }
+                }
                 "commentRangeStart" | "commentRangeEnd" => ctx.comment_mark(node),
                 _ => {}
             }
@@ -560,35 +614,41 @@ fn cell_html(ctx: &mut Context, cell: Element, after: &mut Vec<Block>) -> Fallib
     Ok(lines.join("<br>"))
 }
 
+/// The rows of a table, or the cells of a row: also those inside a content control, or written with changes tracked.
+fn grid_parts<'d, 'a>(element: Element<'d, 'a>, name: &str, out: &mut Vec<Element<'d, 'a>>) {
+    for node in element.children() {
+        if node.name() == name {
+            out.push(node);
+        } else if matches!(node.name(), "sdt" | "sdtContent" | "customXml" | "ins") {
+            grid_parts(node, name, out);
+        }
+    }
+}
+
 fn read_table(ctx: &mut Context, tbl: Element, out: &mut Vec<Block>) -> Fallible<()> {
     let mut after = Vec::new();
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    for tr in tbl.children_named("tr") {
-        let mut cells = Vec::new();
-        for tc in tr.children_named("tc") {
+    let mut table = Table::default();
+    let mut rows = Vec::new();
+    grid_parts(tbl, "tr", &mut rows);
+    for tr in rows {
+        let (mut cells, mut width) = (Vec::new(), 0);
+        let mut found = Vec::new();
+        grid_parts(tr, "tc", &mut found);
+        for tc in found {
             cells.push(cell_html(ctx, tc, &mut after)?);
-            // A merged cell spans columns: keep the grid square.
+            // A merged cell spans columns: keep the grid square, as far as it is kept.
             let span = number_or_zero(child(tc.child("tcPr"), "gridSpan").and_then(|g| g.attr("val")).unwrap_or("1"));
-            let span = if span == 0.0 { 1.0 } else { span };
-            if span > 100_000.0 {
-                return js::fallback(); // the script would build that many cells
-            }
-            let mut i = 1.0;
-            while i < span {
-                cells.push(String::new());
-                i += 1.0;
+            width = (width + (span.ceil() as usize).max(1)).min(MOST_COLUMNS);
+            if cells.len() < COLUMNS {
+                cells.resize(width.clamp(cells.len(), COLUMNS), String::new());
             }
         }
         if !cells.is_empty() {
-            rows.push(cells);
+            table.push(cells, width);
         }
     }
-    if !rows.is_empty() {
-        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-        for row in &mut rows {
-            row.resize(width, String::new());
-        }
-        out.push(Block::Table { rows });
+    if !table.is_empty() {
+        out.extend(ctx.room.fit(table, "A table", &mut ctx.told));
     }
     out.extend(after);
     Ok(())
@@ -602,7 +662,7 @@ fn read_body(ctx: &mut Context, body: Element) -> Fallible<Vec<Block>> {
         for node in element.children() {
             match node.name() {
                 "p" => {
-                    let read = read_paragraph(ctx, node);
+                    let read = read_paragraph(ctx, node)?;
                     if let Kind::Item { style, indent, num_id } = &read.kind {
                         let fresh = match open {
                             Some((at, open_id)) => {
@@ -643,6 +703,11 @@ fn read_body(ctx: &mut Context, body: Element) -> Fallible<Vec<Block>> {
                 }
                 "sdt" => walk(ctx, node.child("sdtContent").unwrap_or(node), out, open)?,
                 "customXml" | "ins" | "smartTag" => walk(ctx, node, out, open)?,
+                "AlternateContent" => {
+                    if let Some(node) = shown(node) {
+                        walk(ctx, node, out, open)?;
+                    }
+                }
                 "commentRangeStart" | "commentRangeEnd" => ctx.comment_mark(node),
                 _ => {}
             }
@@ -655,28 +720,29 @@ fn read_body(ctx: &mut Context, body: Element) -> Fallible<Vec<Block>> {
 
 /// `readDocx`: a .docx as blocks; throws only when it is not a zip with a word/document.xml.
 pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
-    let parts = zip::unzip(bytes).map_err(|_| format!("{name} is not a Word document (.docx)."))?;
-    let parts: HashMap<&str, &[u8]> = parts.iter().map(|(path, data)| (path.as_str(), data.as_ref())).collect();
-    if !parts.contains_key("word/document.xml") {
+    let archive = zip::Archive::open(bytes).map_err(|_| format!("{name} is not a Word document (.docx)."))?;
+    if !archive.has("word/document.xml") {
         return Err(format!("{name} has no word/document.xml; it is not a Word document."));
     }
-    let text = |path: &str| parts.get(path).map(|data| js::decode_utf8(data));
-    let media: HashMap<&str, &[u8]> = parts.iter().filter(|(path, _)| path.starts_with("word/media/")).map(|(path, data)| (*path, *data)).collect();
-    let styles_xml = text("word/styles.xml");
-    let numbering_xml = text("word/numbering.xml");
-    let rels_xml = text("word/_rels/document.xml.rels");
-    let document_xml = text("word/document.xml");
+    let text = |path: &str| archive.text(path);
+    let styles_xml = text("word/styles.xml")?;
+    let numbering_xml = text("word/numbering.xml")?;
+    let rels_xml = text("word/_rels/document.xml.rels")?;
+    let document_xml = text("word/document.xml")?;
     let styles_doc = parse(styles_xml.as_deref())?;
     let numbering_doc = parse(numbering_xml.as_deref())?;
     let rels_doc = parse(rels_xml.as_deref())?;
     let (numbering, levels) = read_numbering(numbering_doc.as_ref().map(|d| d.root()));
-    let comments_xml = text("word/comments.xml");
-    let extended_xml = text("word/commentsExtended.xml");
+    let comments_xml = text("word/comments.xml")?;
+    let extended_xml = text("word/commentsExtended.xml")?;
     // Comments that do not read leave the document as it is without them, and it is said.
     let comments_doc = parse(comments_xml.as_deref()).unwrap_or(None);
     let extended_doc = parse(extended_xml.as_deref()).unwrap_or(None);
     let lost_comments = comments_xml.is_some() && comments_doc.is_none();
     let (threads, thread_of) = comments_doc.as_ref().map(|d| read_comments(d.root(), extended_doc.as_ref().map(|e| e.root()))).unwrap_or_default();
+    let rels = read_rels(rels_doc.as_ref().map(|d| d.root()));
+    let pictures: HashSet<String> = rels.values().filter(|rel| !rel.external).map(Rel::part).filter(|path| picture_type(path).is_some()).collect();
+    let media: HashMap<String, Cow<[u8]>> = pictures.into_par_iter().filter_map(|path| Some(archive.read(&path).transpose()?.map(|data| (path, data)))).collect::<Fallible<Vec<_>>>()?.into_iter().collect();
     let mut ctx = Context {
         thread_of,
         ranges: Vec::new(),
@@ -684,15 +750,18 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
         styles: read_styles(styles_doc.as_ref().map(|d| d.root())),
         numbering,
         levels,
-        rels: read_rels(rels_doc.as_ref().map(|d| d.root())),
+        rels,
         media,
         skipped_pictures: 0,
+        budget: archive.budget(),
+        room: Cells::default(),
+        told: Vec::new(),
         notes: HashMap::default(),
         cited: Vec::new(),
     };
     // Footnotes and endnotes: each one's paragraphs as one line of rich text.
     for (path, prefix, tag) in [("word/footnotes.xml", "f", "footnote"), ("word/endnotes.xml", "e", "endnote")] {
-        let source = text(path);
+        let source = text(path)?;
         let Ok(Some(doc)) = parse(source.as_deref()) else { continue };
         for note in doc.root().children_named(tag) {
             // The separators Word keeps there are not notes.
@@ -701,7 +770,7 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
             }
             let mut lines = Vec::new();
             for p in note.children_named("p") {
-                let read = read_paragraph(&mut ctx, p);
+                let read = read_paragraph(&mut ctx, p)?;
                 if !read.text.empty() {
                     lines.push(read.text.html()?);
                 }
@@ -721,7 +790,7 @@ pub fn read_docx(bytes: &[u8], name: &str) -> Fallible<Out> {
         blocks.push(Block::Divider);
         blocks.push(Block::List { style: "ordered", items: ctx.cited.drain(..).map(|note| (note, 0.0)).collect() });
     }
-    let mut out = Out { blocks, notes: Vec::new(), threads };
+    let mut out = Out { blocks, notes: ctx.told, threads };
     if lost_comments {
         out.notes.push("its review comments could not be read and are left out".into());
     }
@@ -879,6 +948,57 @@ mod tests {
         assert_eq!(out.notes, vec!["1 picture in a format Noter cannot show (EMF, WMF, TIFF) left out"]);
     }
 
+    fn read(body: &str) -> Fallible<Out> {
+        read_docx(&docx(body, "", "", "", &[]), "a.docx")
+    }
+
+    fn run(text: &str) -> String {
+        format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
+    }
+
+    #[test]
+    fn a_document_nested_past_the_limit_says_so() {
+        let body = format!("<w:p>{}{}{}</w:p>", "<w:ins>".repeat(5000), "<w:r><w:t>x</w:t></w:r>", "</w:ins>".repeat(5000));
+        assert_eq!(read(&body).unwrap_err(), xml::TOO_DEEP);
+        // Text boxes in text boxes, as deep as is read, on a thread's small stack.
+        let deep = (0..36).fold(run("in"), |inner, _| format!("<w:p><w:r><w:pict><v:textbox><w:txbxContent>{inner}</w:txbxContent></v:textbox></w:pict></w:r></w:p>"));
+        let read = std::thread::Builder::new().stack_size(2 << 20).spawn(move || read(&deep).unwrap()).unwrap().join().unwrap();
+        assert_eq!(read.blocks, vec![p("in")]);
+    }
+
+    #[test]
+    fn a_table_wider_than_the_limits_is_cut_and_told() {
+        let row = r#"<w:tr><w:tc><w:tcPr><w:gridSpan w:val="100000"/></w:tcPr><w:p/></w:tc></w:tr>"#;
+        let out = read(&format!("<w:tbl>{}</w:tbl>{}", row.repeat(20_000), run("after"))).unwrap();
+        let Block::Table { rows } = &out.blocks[0] else { panic!() };
+        assert_eq!((rows.len(), rows[0].len()), (2000, 100));
+        assert_eq!(out.blocks[1], p("after"));
+        assert_eq!(out.notes, vec!["A table has 20,000 rows; the first 2,000 were kept", "A table has 100,000 columns; the first 100 were kept"]);
+    }
+
+    #[test]
+    fn a_picture_shown_again_and_again_is_counted() {
+        let rels = r#"<Relationship Id="r" Target="media/a.png"/>"#;
+        let picture = r#"<w:p><w:r><w:drawing><a:blip r:embed="r"/></w:drawing></w:r></w:p>"#;
+        let file = docx(&picture.repeat(300), "", "", rels, &[("word/media/a.png", &vec![0u8; 1 << 20])]);
+        assert_eq!(read_docx(&file, "a.docx").unwrap_err(), too_big());
+    }
+
+    #[test]
+    fn cells_and_rows_in_content_controls_are_read() {
+        let cell = |text: &str| format!("<w:tc>{}</w:tc>", run(text));
+        let control = |inner: &str| format!("<w:sdt><w:sdtPr/><w:sdtContent>{inner}</w:sdtContent></w:sdt>");
+        let body = format!("<w:tbl><w:tr>{}{}</w:tr>{}</w:tbl>", cell("a"), control(&cell("b")), control(&format!("<w:tr>{}{}</w:tr>", cell("c"), cell("d"))));
+        assert_eq!(read(&body).unwrap().blocks, vec![Block::Table { rows: vec![vec!["a".into(), "b".into()], vec!["c".into(), "d".into()]] }]);
+    }
+
+    #[test]
+    fn a_text_box_is_read_once_after_its_paragraph() {
+        let text_box = format!("<w:txbxContent>{}{}</w:txbxContent>", run("one"), run("two"));
+        let body = format!("<w:p><w:r><w:t>Before</w:t></w:r><w:r><mc:AlternateContent><mc:Choice><w:drawing><wps:txbx>{text_box}</wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox>{text_box}</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>{}", run("after"));
+        assert_eq!(read(&body).unwrap().blocks, vec![p("Before"), p("one"), p("two"), p("after")]);
+    }
+
     #[test]
     fn not_a_docx() {
         assert_eq!(read_docx(b"nope", "x.docx").unwrap_err(), "x.docx is not a Word document (.docx).");
@@ -909,23 +1029,6 @@ mod timing {
         let path = format!("{}/.cache/noter/bench-formats/big.docx", std::env::var("HOME").unwrap());
         let Ok(bytes) = std::fs::read(path) else { return };
         for _ in 0..3 {
-            let t = std::time::Instant::now();
-            let parts = zip::unzip(&bytes).unwrap();
-            eprintln!("docx unzip {:?} ({} parts)", t.elapsed(), parts.len());
-            let document = parts.iter().find(|(name, _)| name == "word/document.xml").unwrap();
-            let t = std::time::Instant::now();
-            let text = js::decode_utf8(&document.1);
-            let decoded = t.elapsed();
-            let t = std::time::Instant::now();
-            let doc = xml::parse(&text).unwrap();
-            eprintln!("docx document.xml {} bytes: decode {:?}, parse {:?}", document.1.len(), decoded, t.elapsed());
-            drop(doc);
-            let pics: Vec<&(String, std::borrow::Cow<[u8]>)> = parts.iter().filter(|(name, _)| name.starts_with("word/media/")).collect();
-            let t = std::time::Instant::now();
-            for (name, data) in &pics {
-                picture_block(data, picture_type(name), "");
-            }
-            eprintln!("docx {} picture blocks {:?}", pics.len(), t.elapsed());
             let t = std::time::Instant::now();
             let out = read_docx(&bytes, "big.docx").unwrap();
             let read = t.elapsed();

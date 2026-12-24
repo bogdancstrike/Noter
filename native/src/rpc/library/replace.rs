@@ -21,13 +21,17 @@
 use super::model::{same_note, NoteKey};
 use super::store::{is_markdown, Record, Store};
 use super::workspace::{occurrences, parse_refs, ref_count, scope_pages, Workspace};
-use crate::replace::{count_files, Matcher, Query, ReplaceFile, UNDECIDED};
+use crate::limits::PATTERN_SEARCH;
+use crate::pattern::{Matcher, Patience};
+use crate::replace::{count_files, Query, ReplaceFile, GAVE_UP, UNDECIDED};
 use crate::rpc::filewrite;
 use crate::rpc::jsfs::{basename, fs_error, join, mtime_ms, resolve};
 use crate::rpc::RpcError;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
 
 /// One note the plan may read.
 #[derive(Clone)]
@@ -40,10 +44,13 @@ pub struct Candidate {
 
 /// The candidates of the plan being read, between the view's requests for its parts.
 pub struct PlanState {
-    token: u32,
+    pub token: u32,
     candidates: Vec<Candidate>,
-    matcher: Option<Matcher>,
+    /// `Err`: why the pattern cannot be searched for; None for an empty query.
+    matcher: Result<Option<Matcher>, String>,
     include_links: bool,
+    /// Notes not searched by then are given up on.
+    until: Instant,
 }
 
 /// A part ends after this many candidates looked at, or this many bytes of notes sent.
@@ -79,11 +86,11 @@ fn source_of(path: &str, title: &str, at: Option<usize>, page_ids: Option<&Vec<S
     Some((out, size))
 }
 
-fn spec_matcher(spec: &Value) -> (Option<Matcher>, bool) {
+fn spec_matcher(spec: &Value) -> (Result<Option<Matcher>, String>, bool) {
     let query = spec.get("query").and_then(Value::as_str).unwrap_or("");
     let options = spec.get("options").cloned().unwrap_or(Value::Null);
     let flag = |key: &str| options.get(key).is_some_and(super::workspace::truthy);
-    let matcher = Matcher::with_js(query, flag("caseSensitive"), flag("wholeWord"), flag("regex")).ok().flatten();
+    let matcher = Matcher::new(query, flag("caseSensitive"), flag("wholeWord"), flag("regex"));
     (matcher, spec.get("includeLinks").is_some_and(super::workspace::truthy))
 }
 
@@ -91,10 +98,10 @@ fn skip_list(params: &Value, cwd: &str) -> HashSet<String> {
     params.get("exclude").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(|p| resolve(cwd, p)).collect()).unwrap_or_default()
 }
 
-/// `planReplaceInFiles`, first part (`planReplaceInRecords` up to the planner).
-pub fn plan_replace(store: &mut Store, ws: &Workspace, params: &Value, cwd: &str) -> Value {
+/// `planReplaceInFiles`: the notes to look at (`planReplaceInRecords` up to the planner).
+pub fn plan_replace(store: &mut Store, ws: &Workspace, params: &Value, cwd: &str) -> Arc<PlanState> {
     let skip = skip_list(params, cwd);
-    let mask = super::search::Mask::of(params.get("mask"));
+    let mask = super::mask::Mask::of(params.get("mask"));
     let any = ref_count(params.get("refs")) > 0;
     let in_scope = any.then(|| scope_pages(ws, &parse_refs(params.get("refs")), true));
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -120,17 +127,22 @@ pub fn plan_replace(store: &mut Store, ws: &Workspace, params: &Value, cwd: &str
     let (matcher, include_links) = spec_matcher(params.get("spec").unwrap_or(&Value::Null));
     static TOKENS: AtomicU32 = AtomicU32::new(1);
     let token = TOKENS.fetch_add(1, Ordering::Relaxed);
-    store.plan = Some(PlanState { token, candidates, matcher, include_links });
-    plan_part(store, token, 0)
+    let plan = Arc::new(PlanState { token, candidates, matcher, include_links, until: Instant::now() + PATTERN_SEARCH });
+    store.plan = Some(plan.clone());
+    plan
 }
 
-/// One part of the plan: from candidate `from` on, the notes with a match (or undecided).
-pub fn plan_part(store: &mut Store, token: u32, from: usize) -> Value {
-    let Some(state) = store.plan.as_ref().filter(|state| state.token == token) else {
-        return json!({ "$plan": { "token": token, "total": 0, "next": null, "sources": [], "lost": true } });
-    };
+/// The answer for a plan another one took the place of.
+pub fn lost_plan(token: u64) -> Value {
+    json!({ "$plan": { "token": token, "total": 0, "next": null, "sources": [], "lost": true } })
+}
+
+/// One part of the plan: from candidate `from` on, the notes with a match (or undecided), and
+/// whether it was the last. Reads and searches the files: call it with the store let go.
+pub fn plan_part(state: &PlanState, from: usize) -> (Value, bool) {
     let total = state.candidates.len();
     let mut sources: Vec<Value> = Vec::new();
+    let mut gave_up: Vec<&str> = Vec::new();
     let mut bytes = 0usize;
     let mut at = from.min(total);
     let mut batch = if from == 0 { FIRST_PART } else { 256 };
@@ -139,14 +151,17 @@ pub fn plan_part(store: &mut Store, token: u32, from: usize) -> Value {
         let end = (at + batch).min(total);
         let part = &state.candidates[at..end];
         let counts: Vec<u32> = match &state.matcher {
-            Some(matcher) => {
+            Ok(Some(matcher)) => {
                 let files: Vec<ReplaceFile> = part.iter().map(|c| ReplaceFile { path: c.path.clone(), markdown: c.markdown, page_ids: c.page_ids.as_ref().map(|ids| ids.iter().cloned().collect()) }).collect();
-                count_files(&Query { matcher, include_links: state.include_links }, &files, None)
+                count_files(&Query { matcher, include_links: state.include_links, patience: Patience::for_note(), until: state.until }, &files, None)
             }
-            None => vec![UNDECIDED; part.len()],
+            _ => vec![UNDECIDED; part.len()],
         };
         for (i, (candidate, count)) in part.iter().zip(counts).enumerate() {
-            if count == 0 {
+            if count == GAVE_UP {
+                gave_up.push(&candidate.path);
+            }
+            if count == 0 || count == GAVE_UP {
                 continue;
             }
             if let Some((source, size)) = source_of(&candidate.path, &candidate.title, Some(at + i), candidate.page_ids.as_ref()) {
@@ -157,15 +172,20 @@ pub fn plan_part(store: &mut Store, token: u32, from: usize) -> Value {
         looked += end - at;
         at = end;
         batch = (batch * 2).min(1024);
-        if state.matcher.is_none() && !sources.is_empty() {
+        if !matches!(state.matcher, Ok(Some(_))) && !sources.is_empty() {
             break; // the planner reports why the pattern does not compile
         }
     }
     let next = if at < total { json!(at) } else { Value::Null };
-    if at >= total {
-        store.plan = None;
+    let mut part = json!({ "token": state.token, "total": total, "next": next, "sources": sources });
+    if !gave_up.is_empty() {
+        part["gaveUp"] = json!(gave_up);
     }
-    super::model::obj([("$plan", super::model::obj([("token", json!(token)), ("total", json!(total)), ("next", next), ("sources", Value::Array(sources))]))])
+    // JavaScript reads some patterns this back end does not: the view's planner has no error to tell then.
+    if let (Err(error), false) = (&state.matcher, state.candidates.is_empty()) {
+        part["error"] = json!(error);
+    }
+    (json!({ "$plan": part }), at >= total)
 }
 
 /* ------------------------------------------------------------------ *
@@ -271,9 +291,18 @@ fn visit_strings(value: &Value, found: &mut dyn FnMut(&str)) {
     }
 }
 
-/// `planRenameInFiles`: the notes the view's planner reads.
-pub fn plan_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> Value {
+/// The notes a rename may have to change: (path, title).
+pub struct RenamePick {
+    notes: Vec<(String, String)>,
+    /// For moved files: only the notes that moved or name one of them.
+    moves: Vec<(String, String)>,
+}
+
+/// `planRenameInFiles`, what the index knows: for a page the notes that link to it or have its
+/// title typed as a link, for moved files every note (their text says).
+pub fn pick_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> RenamePick {
     let skip = skip_list(params, cwd);
+    let mut moves = Vec::new();
     let records: Vec<&Record> = store.records().filter(|r| !skip.contains(&r.path)).collect();
     let kind = params.get("kind").and_then(Value::as_str).unwrap_or("");
     let mut chosen: Vec<&Record> = Vec::new();
@@ -311,28 +340,29 @@ pub fn plan_rename(store: &Store, ws: &Workspace, params: &Value, cwd: &str) -> 
         }
         let _ = same_note; // (the planner matches notes itself)
     } else {
-        let moves: Vec<(String, String)> = params
+        moves = params
             .get("moves")
             .and_then(Value::as_array)
             .map(|items| items.iter().map(|m| (m.get("from").and_then(Value::as_str).unwrap_or("").to_owned(), m.get("to").and_then(Value::as_str).unwrap_or("").to_owned())).filter(|(from, to)| from.replace('\\', "/") != to.replace('\\', "/")).collect())
             .unwrap_or_default();
         if !moves.is_empty() {
-            let needles = move_needles(&moves);
-            use rayon::prelude::*;
-            let keep: Vec<bool> = records
-                .par_iter()
-                .map(|record| {
-                    if moved_path(&record.path, &moves).is_some() {
-                        return true;
-                    }
-                    std::fs::read(&record.path).map_or(true, |bytes| may_name(&String::from_utf8_lossy(&bytes), &needles))
-                })
-                .collect();
-            chosen = records.iter().zip(keep).filter(|(_, keep)| *keep).map(|(r, _)| *r).collect();
+            chosen = records;
         }
     }
-    let sources: Vec<Value> = chosen.iter().filter_map(|r| source_of(&r.path, &r.entry.title, None, None).map(|(s, _)| s)).collect();
-    super::model::obj([("$rename", super::model::obj([("sources", Value::Array(sources))]))])
+    RenamePick { notes: chosen.iter().map(|r| (r.path.clone(), r.entry.title.clone())).collect(), moves }
+}
+
+/// `planRenameInFiles`: the notes the view's planner reads. Reads the files: call it with the store let go.
+pub fn plan_rename(picked: RenamePick) -> Value {
+    use rayon::prelude::*;
+    let RenamePick { notes, moves } = picked;
+    let needles = move_needles(&moves);
+    let concerned = |path: &str| {
+        let named = || std::fs::read(path).map_or(true, |bytes| may_name(&String::from_utf8_lossy(&bytes), &needles));
+        moves.is_empty() || moved_path(path, &moves).is_some() || named()
+    };
+    let sources: Vec<Value> = notes.par_iter().filter(|(path, _)| concerned(path)).filter_map(|(path, title)| source_of(path, title, None, None).map(|(source, _)| source)).collect();
+    json!({ "$rename": { "sources": sources } })
 }
 
 /* ------------------------------------------------------------------ *

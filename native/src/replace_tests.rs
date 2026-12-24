@@ -2,98 +2,11 @@
 use super::*;
 
 fn matcher(query: &str, case_sensitive: bool, whole_word: bool, regex: bool) -> Matcher {
-    Matcher::new(query, case_sensitive, whole_word, regex).unwrap_or_else(|| panic!("{query} is supported"))
+    Matcher::new(query, case_sensitive, whole_word, regex).ok().flatten().unwrap_or_else(|| panic!("{query} is supported"))
 }
 
-fn found<'a>(text: &'a str, m: &Matcher) -> Vec<&'a str> {
-    m.find_all(text).into_iter().map(|(start, end)| &text[start..end]).collect()
-}
-
-#[test]
-fn plain_text_matches_whatever_its_characters() {
-    let m = matcher("a.b*(c)", true, false, false);
-    assert_eq!(found("xa.b*(c) a.b*(c)", &m), ["a.b*(c)", "a.b*(c)"]);
-    assert_eq!(found("aXbbc", &m), Vec::<&str>::new());
-    let m = matcher("[x]", true, false, false);
-    assert_eq!(found("[x] x [x]", &m), ["[x]", "[x]"]);
-}
-
-#[test]
-fn case_folds_as_javascript_does_with_the_u_flag() {
-    let m = matcher("straße", false, false, false);
-    assert_eq!(found("STRAẞE straße", &m), ["STRAẞE", "straße"]);
-    let m = matcher("k", false, false, false);
-    assert_eq!(found("k K \u{212A}", &m), ["k", "K", "\u{212A}"]);
-    let m = matcher("Ω", false, false, false);
-    assert_eq!(found("ω Ω \u{2126}", &m), ["ω", "Ω", "\u{2126}"]);
-    let m = matcher("e", true, false, false);
-    assert_eq!(found("e E é", &m), ["e"]);
-}
-
-#[test]
-fn whole_words_need_no_letter_digit_or_underscore_either_side() {
-    let m = matcher("test", false, true, false);
-    assert_eq!(found("test testing attest _test test_ test! (Test) test", &m), ["test", "test", "Test", "test"]);
-    let m = matcher("café", false, true, false);
-    assert_eq!(found("café cafés écafé CAFÉ", &m), ["café", "CAFÉ"]);
-    // A pattern with alternatives takes the one the boundary allows, as backtracking does.
-    let m = matcher("ab|abc", true, true, true);
-    assert_eq!(found("abc ab abcd", &m), ["abc", "ab"]);
-    let m = matcher("a|", true, true, true);
-    assert_eq!(found("a b a", &m), ["a", "a"]);
-}
-
-#[test]
-fn empty_matches_are_skipped_a_whole_character_at_a_time() {
-    let m = matcher("x*", true, false, true);
-    assert_eq!(found("ab😀x😀xx", &m), ["x", "xx"]);
-    let m = matcher("(?:)", true, false, true);
-    assert!(found("😀é", &m).is_empty());
-}
-
-#[test]
-fn matches_do_not_overlap_and_follow_on() {
-    let m = matcher("aa", true, false, false);
-    assert_eq!(m.find_all("aaaaa"), [(0, 2), (2, 4)]);
-}
-
-#[test]
-fn javascript_patterns_translate_where_the_meaning_is_the_same() {
-    let m = matcher(r"\d+", true, false, true);
-    assert_eq!(found("a1 ٣٤ 22", &m), ["1", "22"], "\\d is ASCII digits");
-    let m = matcher(r"\w+", true, false, true);
-    assert_eq!(found("héllo wörld", &m), ["h", "llo", "w", "rld"]);
-    let m = matcher(r"a.b", true, false, true);
-    assert_eq!(found("a\nb a\rb a\u{2028}b axb a😀b", &m), ["axb", "a😀b"]);
-    let m = matcher(r"\s", true, false, true);
-    assert_eq!(m.find_all("a\u{FEFF}b\u{85}c").len(), 1, "\\s holds the BOM, not NEL");
-    let m = matcher(r"^ab|cd$", true, false, true);
-    assert_eq!(found("ab\nab cd\ncd", &m), ["ab", "cd"]);
-    let m = matcher(r"\bcat\b", true, false, true);
-    assert_eq!(found("cat concat cat_ écat cat", &m), ["cat", "cat", "cat"]);
-    let m = matcher(r"[^]", true, false, true);
-    assert_eq!(found("a\n", &m), ["a", "\n"]);
-    let m = matcher(r"\u{1F600}|\uD83D\uDE01|\x41|\u0042|\cJ", true, false, true);
-    assert_eq!(found("😀😁AB\n", &m), ["😀", "😁", "A", "B", "\n"]);
-    let m = matcher(r"[a-c\d\-_]+", true, false, true);
-    assert_eq!(found("ab-1_z", &m), ["ab-1_"]);
-    let m = matcher(r"(?<year>\d{4})-(\d{2})", true, false, true);
-    assert_eq!(found("on 2024-05!", &m), ["2024-05"]);
-    let m = matcher(r"\p{Lu}\p{Ll}+", true, false, true);
-    assert_eq!(found("Élan vital", &m), ["Élan"]);
-    let m = matcher(r"colou?r{1,2}?", true, false, true);
-    assert_eq!(found("color colourr", &m), ["color", "colour"]);
-}
-
-#[test]
-fn patterns_that_would_mean_something_else_are_left_to_javascript() {
-    for pattern in [r"(?=a)", r"(?!a)", r"(?<=a)b", r"(?<!a)b", r"(a)\1", r"\k<x>", r"\uD800", r"[]", "a{,3}", "]", "}", r"(?i:a)", r"\p{Script=Latin}", r"[\W]", r"\q"] {
-        assert!(translate_js(pattern, true).is_none(), "{pattern}");
-    }
-    assert!(translate_js(r"\bword", false).is_none(), "\\b with i: JavaScript's word characters gain ſ and K");
-    assert!(translate_js(r"\p{Lu}", false).is_none());
-    assert!(translate_js(r"\p{L}", false).is_some());
-    assert!(Matcher::new("", true, false, false).is_none());
+fn asking(matcher: &Matcher, include_links: bool) -> Query<'_> {
+    Query { matcher, include_links, patience: Patience::for_note(), until: Instant::now() + std::time::Duration::from_secs(60) }
 }
 
 #[test]
@@ -121,7 +34,7 @@ fn link_targets_are_found_as_the_planner_finds_them() {
 #[test]
 fn a_note_counts_its_replaceable_fields_only() {
     let query_matcher = matcher("kernel", false, false, false);
-    let query = Query { matcher: &query_matcher, include_links: false };
+    let query = asking(&query_matcher, false);
     let doc = r#"{"title":"kernel note","pages":[
         {"id":"p1","title":"Kernel","blocks":[
             {"kind":"paragraph","html":"the <b>kernel</b> [[kernel]]"},
@@ -145,7 +58,7 @@ fn a_note_counts_its_replaceable_fields_only() {
     assert_eq!(count_in_source("{\"pages\":[{\"blocks\":[{\"kind\":\"paragraph\",\"html\":\"<div>kernel</div>\"}]}]}", false, None, &query), UNDECIDED);
     // A page without a title is "Page 2"; no pages at all is one "Page 1".
     let page = matcher("page", false, false, false);
-    let page_query = Query { matcher: &page, include_links: false };
+    let page_query = asking(&page, false);
     assert_eq!(count_in_source(r#"{"pages":[{"title":"x"},{"title":""}]}"#, false, None, &page_query), 1);
     assert_eq!(count_in_source(r#"{"pages":[]}"#, false, None, &page_query), 1);
 }
@@ -153,10 +66,10 @@ fn a_note_counts_its_replaceable_fields_only() {
 #[test]
 fn markdown_counts_its_text_but_not_its_link_targets() {
     let m = matcher("kernel", false, false, false);
-    let query = Query { matcher: &m, include_links: false };
+    let query = asking(&m, false);
     let text = "# Kernel\n\n[kernel](kernel.md) [[kernel]] [[x|kernel]] https://kernel.org";
     assert_eq!(count_in_source(text, true, None, &query), 3);
-    let with_links = Query { matcher: &m, include_links: true };
+    let with_links = asking(&m, true);
     assert_eq!(count_in_source(text, true, None, &with_links), 6);
 }
 
@@ -172,7 +85,7 @@ fn files_past_the_planners_cap_are_left_to_it() {
     }
     files.push(ReplaceFile { path: dir.join("missing.md").to_string_lossy().into_owned(), markdown: true, page_ids: None });
     let m = matcher("word", false, false, false);
-    let query = Query { matcher: &m, include_links: false };
+    let query = asking(&m, false);
     let all = count_files(&query, &files, None);
     assert_eq!(all.len(), 601);
     assert_eq!((all[0], all[3], all[600]), (2, 0, UNDECIDED));

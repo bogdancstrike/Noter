@@ -10,6 +10,7 @@
 //! place and size kept between runs (`~/Noter/window.json`).
 
 use super::host::Frame;
+use super::files::OpenRequests;
 use super::watch::{FolderWatch, QueueWatch, SchemeWatch};
 use super::{opt_str, Backend, MessageBox, RpcError, RpcResult};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,15 @@ pub struct Shell {
     vault: Mutex<Option<FolderWatch>>,
     queue: Mutex<Option<QueueWatch>>,
     scheme: Mutex<Option<SchemeWatch>>,
+    asked: Mutex<Asked>,
+}
+
+/// What was asked to be opened before the window's page could be told.
+#[derive(Default)]
+struct Asked {
+    /// The page has asked once (`takeOpenRequests`): it hears `openPaths` from then on.
+    listening: bool,
+    kept: OpenRequests,
 }
 
 impl Shell {
@@ -164,7 +174,7 @@ pub fn watch_vault(b: &Backend, params: &Value) -> RpcResult {
             return Ok(json!({ "watching": 0 }));
         }
         let messenger = b.host.messenger();
-        *slot = Some(FolderWatch::new(move || messenger("vaultChanged", json!({}))));
+        *slot = Some(FolderWatch::new(b.root_dir(), move || messenger("vaultChanged", json!({}))));
     }
     let watching = slot.as_ref().map_or(0, |watch| watch.set(&b.config.cwd, &folders, Some(&root)));
     Ok(json!({ "watching": watching }))
@@ -172,17 +182,41 @@ pub fn watch_vault(b: &Backend, params: &Value) -> RpcResult {
 
 /* ---- what runs next to the handlers ---- */
 
+/// Opens files or a folder in the window that is there and brings it forward. Before its page
+/// listens they are kept for the page's first question, `takeOpenRequests`.
+pub fn open_in_window(b: &Backend, asked: OpenRequests) {
+    if asked.is_empty() {
+        return;
+    }
+    let now = {
+        let mut waiting = b.shell.asked.lock().unwrap();
+        if waiting.listening {
+            Some(asked)
+        } else {
+            waiting.kept.add(asked);
+            None
+        }
+    };
+    if let Some(asked) = now {
+        b.host.messenger()("openPaths", asked.to_json());
+    }
+    b.host.activate();
+}
+
+/// The page's first question: what was kept for it. It hears of the rest itself.
+pub fn kept_open_requests(b: &Backend) -> OpenRequests {
+    let mut waiting = b.shell.asked.lock().unwrap();
+    waiting.listening = true;
+    std::mem::take(&mut waiting.kept)
+}
+
 /// Files left in `~/Noter/open.queue` while the app runs open in its window (and bring it
 /// forward): openqueue.ts `watchOpenRequests`, started by the app once its window is made.
 pub fn start_open_queue_watch(b: &Arc<Backend>) {
     let weak: Weak<Backend> = Arc::downgrade(b);
     let watch = QueueWatch::start(&b.root_dir(), move || {
         let Some(b) = weak.upgrade() else { return };
-        let asked = super::files::take_open_requests_from(&b, false);
-        if !asked.is_empty() {
-            b.host.messenger()("openPaths", asked.to_json());
-            b.host.activate();
-        }
+        open_in_window(&b, super::files::take_open_requests_from(&b, false));
     });
     *b.shell.queue.lock().unwrap() = Some(watch);
 }

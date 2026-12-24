@@ -1792,6 +1792,13 @@ export type RenderedFile =
   | { mspdi: string }
   | { error: string; stage?: "preset" | "render" };
 
+/** Nothing was written: the name is taken. `free` is one that is not (docs/adr/0003-writing-files.md). */
+export interface Taken {
+  directory: string;
+  name: string;
+  free: string;
+}
+
 export interface SaveResult {
   cancelled: boolean;
   path: string | null;
@@ -1800,6 +1807,8 @@ export interface SaveResult {
   needsSaveAs?: boolean;
   /** The file holds something else than `seen`: nothing was written, and this is what it holds now (a stamp). */
   changed?: string;
+  /** The name is taken and `overwrite` was not asked for: `message` says so. */
+  taken?: Taken;
   /** Names what the file holds after the save: the next one's `seen`. */
   stamp?: string;
 }
@@ -2073,9 +2082,9 @@ export type AppRPC = {
       saveFile: { params: { doc: NoterDoc; path: string | null; format?: SaveFormat; rendered?: RenderedFile; seen?: string }; response: SaveResult };
       /** Which of these files hold something else than their stamp says; `stamp` null: gone. */
       filesChanged: { params: { files: { path: string; stamp: string }[] }; response: { changed: { path: string; stamp: string | null }[] } };
-      /** `free`: under a name no file has yet (`Name 2`), never over one. */
+      /** `free`: under a name no file has yet (`Name 2`). `overwrite`, here and in the exports: over what is there; without it a taken name is refused (`taken`). */
       saveFileAs: {
-        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat; rendered?: RenderedFile; extension?: string; free?: boolean };
+        params: { doc: NoterDoc; directory?: string; filename?: string; format?: SaveFormat; rendered?: RenderedFile; extension?: string; free?: boolean; overwrite?: true };
         response: SaveResult;
       };
       /**
@@ -2095,7 +2104,7 @@ export type AppRPC = {
       openDocument: { params: { bytes: string; name: string }; response: OpenResult };
       /** A plugin's file type, rendered by the view: written as `<filename><extension>` in the folder (asked for when not given). */
       exportRendered: {
-        params: { rendered: RenderedFile; extension: string; filename: string; directory?: string };
+        params: { rendered: RenderedFile; extension: string; filename: string; directory?: string; overwrite?: true };
         response: SaveResult;
       };
       exportFile: {
@@ -2112,6 +2121,7 @@ export type AppRPC = {
           preset?: ExportPreset;
           /** The note a branch came from, for a preset's {project} token. */
           project?: string;
+          overwrite?: true;
         };
         response: SaveResult;
       };
@@ -2123,9 +2133,10 @@ export type AppRPC = {
         /**
          * `html` is a page written as given (a canvas export: docs/CANVAS.md).
          * `markdown`, when given, is written beside the picture under the same
-         * name (`.md`): picked shapes' and elements' labels and links.
+         * name (`.md`): picked shapes' and elements' labels and links. Either
+         * name taken refuses both.
          */
-        params: { data: string; format: "svg" | "png" | "html"; directory?: string; filename?: string; markdown?: string };
+        params: { data: string; format: "svg" | "png" | "html"; directory?: string; filename?: string; markdown?: string; overwrite?: true };
         response: SaveResult;
       };
       /** Files the desktop asked Noter to open before the window was ready. */
@@ -2190,8 +2201,8 @@ export type AppRPC = {
       loadSession: { params: Record<string, never>; response: { session: SessionRecord | null; missing: string[] } };
       /** A workspace file: a set of saved notes' tabs, written where the person chose (native/src/rpc/wp2/session.rs). */
       saveWorkspace: {
-        params: { directory: string; filename: string; session: Omit<SessionRecord, "version" | "savedAt"> };
-        response: { ok: boolean; path: string | null; message: string };
+        params: { directory: string; filename: string; session: Omit<SessionRecord, "version" | "savedAt">; overwrite?: true };
+        response: { ok: boolean; path: string | null; message: string; taken?: Taken };
       };
       /** A workspace file read back, vanished notes left out and named in `missing`. */
       openWorkspace: { params: { path: string }; response: { session: SessionRecord | null; missing: string[]; message: string } };

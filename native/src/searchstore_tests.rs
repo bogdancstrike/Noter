@@ -1,6 +1,8 @@
 //! Unit tests of the library search (`cargo test`); its rules are
 //! `shared/search.ts` `query`'s, the view's.
+use super::find::Plain;
 use super::*;
+use crate::pattern::{Matcher, Patience};
 
 fn store_of(notes: &[&[(&str, Option<&str>, &str, &str)]]) -> (SearchStore, Vec<u32>) {
     let mut store = SearchStore::new();
@@ -85,10 +87,10 @@ fn scopes_limit_a_note_to_pages() {
 }
 
 #[test]
-fn unsupported_patterns_are_left_to_the_script() {
+fn look_around_and_back_references_are_searched_for() {
     let (store, slots) = store_of(&[NOTE_A]);
-    assert!(store.find("(?<=a)uth", false, false, true, &slots, None, 500).is_none());
-    assert!(store.find(r"(a)\1", false, false, true, &slots, None, 500).is_none());
+    assert_eq!(hits(&store, &slots, "(?<=a)uth", false, false, true, 500), (3, vec![(0, 0, 1), (0, 1, 2)]));
+    assert_eq!(hits(&store, &slots, r"(s)\1", false, false, true, 500).1, [(0, 1, 1)]);
     assert!(store.find("", false, false, false, &slots, None, 500).is_none());
 }
 
@@ -157,10 +159,10 @@ fn plain_ascii_text_is_found_as_the_matcher_finds_it() {
         for query in queries {
             for case in [false, true] {
                 for whole in [false, true] {
-                    let matcher = Matcher::new(query, case, whole, false).unwrap();
+                    let matcher = Matcher::new(query, case, whole, false).unwrap().unwrap();
                     let plain = Plain::of(query, case, whole, false).unwrap();
                     let mut by_regex = Vec::new();
-                    let n = matcher.find_each(text, 1000, |s, e| by_regex.push((s, e)));
+                    let n = matcher.find_each(text, 1000, Patience::for_note(), |s, e| by_regex.push((s, e))).unwrap();
                     let mut by_plain = Vec::new();
                     let m = plain.find_each(text, &mut lower, 1000, |s, e| by_plain.push((s, e)));
                     assert_eq!((n, &by_regex), (m, &by_plain), "{query:?} in {text:?}, case {case}, whole {whole}");
@@ -183,15 +185,6 @@ fn characters_newer_than_the_regex_tables_are_left_to_the_script() {
     assert_eq!(store.put_units(&[("p", None, "t", "x")]), 0);
     assert!(!store.supports(new.to_owned(), false, false, false));
     assert!(store.find(new, false, false, false, &[0], None, 10).is_none());
-}
-
-#[test]
-fn negated_letter_classes_without_case_are_left_to_the_script() {
-    use crate::replace::translate_js;
-    assert!(translate_js(r"\P{L}", false).is_none());
-    assert!(translate_js(r"\P{Lu}", false).is_none());
-    assert!(translate_js(r"\P{L}", true).is_some());
-    assert!(translate_js(r"\P{N}", false).is_some());
 }
 
 #[test]

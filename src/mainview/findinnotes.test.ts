@@ -272,6 +272,57 @@ test("disk failures and a newer search are handled; a cut list says so", async (
   expect(status()).not.toContain("late");
 });
 
+test("Enter before the search has caught up opens what the words typed now find", async () => {
+  const lemur = await pageWith(["a lemur"], "Lemur page");
+  const tapir = await pageWith(["a tapir"], "Tapir page");
+  await pageWith(["neither"], "Neither page");
+  await open("lemur");
+  expect(rows().length).toBe(2);
+  // Typed and entered at once: the rows still are the lemur's.
+  type(input(), "tapir");
+  key("Enter", {}, input());
+  await until(() => state.pageId === tapir.id, 2000, "the tapir's page");
+  expect(state.pageId).not.toBe(lemur.id);
+  await until(() => !document.querySelector(".modal--find"), 2000, "the dialog to close");
+
+  // Nothing here: it waits for the saved notes.
+  await open("tapir");
+  type(input(), "archived zanzibar");
+  key("Enter", {}, input());
+  await until(() => activeNote().path === ARCHIVED, 3000, "the saved note to open");
+  await tabs.close(activeNote().id);
+
+  // Nothing anywhere: the dialog stays.
+  await open("tapir");
+  type(input(), "nonexistentwordqq");
+  key("Enter", {}, input());
+  expect(await searched()).toContain("No matches");
+  expect(document.querySelector(".modal--find")).not.toBeNull();
+});
+
+test("notes that could not be read, or not to the end, are named", async () => {
+  await pageWith(["an okapi"], "Named page");
+  backend.on("searchLibrary", () => ({ rows: [], matchCount: 0, fileCount: 4, truncated: false, unread: ["/v/One.md", "/v/sub/Two.noter.html"] }));
+  await open("okapi");
+  const problems = () => $$(".fin__problem").map((el) => el.textContent);
+  expect(problems()).toEqual(["2 notes could not be read: One.md, Two.noter.html"]);
+  expect($(".fin__problem").title).toBe("/v/One.md\n/v/sub/Two.noter.html");
+  backend.on("searchLibrary", () => ({ rows: [], matchCount: 0, fileCount: 4, truncated: false, gaveUp: ["a", "b", "c", "d", "e"].map((name) => `/v/${name}.md`) }));
+  await retype("okap");
+  expect(problems()).toEqual(["The pattern is slow; 5 notes were not searched to the end: a.md, b.md, c.md and 2 more"]);
+  backend.on("searchLibrary", () => ({ rows: [], matchCount: 0, fileCount: 4, truncated: false }));
+  await retype("oka");
+  expect(problems()).toEqual([]);
+});
+
+test("a slow pattern over the open notes stops, and the dialog says not everything was searched", async () => {
+  await pageWith(Array.from({ length: 200 }, () => `${"a".repeat(25)}!`), "Slow page");
+  localStorage.setItem("noter.find.notes", JSON.stringify({ scope: "page", options: { caseSensitive: false, wholeWord: false, regex: true } }));
+  await open("(a+)+$");
+  expect($$(".fin__problem").map((el) => el.textContent)).toEqual(["The pattern is slow; not everything was searched."]);
+  localStorage.removeItem("noter.find.notes");
+});
+
 /* ------------------------------------------------------------------ *
  * Scopes and the mask
  * ------------------------------------------------------------------ */

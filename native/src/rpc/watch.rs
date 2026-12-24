@@ -4,7 +4,7 @@
 //! - [`FolderWatch`]: the explorer's live refresh (`watchVault`). The
 //!   folders the explorer shows, one non-recursive inotify watch each (at
 //!   most [`MAX_FOLDERS`]), changes gathered for [`DEBOUNCE`] before the
-//!   view is told once. Only names the explorer can list count, so the
+//!   view is told once. Only names the explorer lists count, so the
 //!   app's own settings and session files never set it off.
 //! - [`QueueWatch`]: `~/Noter/open.queue`, where the desktop's opener
 //!   (scripts/noter-open, the packaged wrapper) leaves files for the
@@ -15,8 +15,8 @@
 //!
 //! Each stops when dropped (the quit hooks drop them).
 
+use super::vault::lists;
 use notify::{Config as WatchConfig, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
-use std::collections::HashSet;
 use std::io::BufRead;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -40,48 +40,21 @@ pub fn ignored_name(name: &str) -> bool {
         || (base.len() >= 2 && base.starts_with('#') && base.ends_with('#'))
 }
 
-/// Whether the name ends in what looks like a file's extension (`/\.[a-z0-9]{1,8}$/i`).
-fn has_extension(name: &str) -> bool {
-    match name.rfind('.') {
-        Some(dot) => {
-            let ext = &name[dot + 1..];
-            (1..=8).contains(&ext.len()) && ext.bytes().all(|c| c.is_ascii_alphanumeric())
-        }
-        None => false,
-    }
-}
-
 /// `listable(folder, name)`: whether a change to `name` in `folder` can change what the explorer
-/// lists — a note, a Markdown file, a canvas, or a folder (there now, or one that went). `known`
-/// are the folders seen in `folder` (so a folder named like a file, "v1.2", is known when it goes);
-/// without them a name that went counts as a folder when it has no extension.
-pub fn listable(folder: &str, name: Option<&str>, known: Option<&HashSet<String>>) -> bool {
+/// lists: any file or folder but the ignored ones and Noter's own (`own` is `~/Noter`).
+pub fn listable(own: &str, folder: &str, name: Option<&str>) -> bool {
     let Some(name) = name.filter(|name| !name.is_empty()) else { return true }; // the system did not say: look again
-    if ignored_name(name) {
-        return false;
-    }
-    let lower = name.to_lowercase();
-    if lower.ends_with(".noter.html") || lower.ends_with(".noter.json") || lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".canvas") {
-        return true;
-    }
-    match std::fs::metadata(Path::new(folder).join(name)) {
-        Ok(meta) => meta.is_dir(),
-        Err(_) => known.is_some_and(|known| known.contains(name)) || !has_extension(name),
-    }
-}
-
-/// The folders under `folder` now (by name), for telling a folder that went from a file.
-fn subfolders(folder: &str) -> HashSet<String> {
-    let Ok(entries) = std::fs::read_dir(folder) else { return HashSet::new() };
-    entries.flatten().filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir())).filter_map(|entry| entry.file_name().into_string().ok()).collect()
+    !ignored_name(name) && lists(own, folder, name)
 }
 
 struct FolderInner {
     on_change: Box<dyn Fn() + Send + Sync>,
     debounce: Duration,
-    /// The folders watched, in the order first asked for, each with the folders seen in it.
+    /// `~/Noter`, where Noter's own files are.
+    own: String,
+    /// The folders watched, in the order first asked for.
     /// Never held while the watcher is called (its event thread takes this lock).
-    folders: Mutex<Vec<(String, HashSet<String>)>>,
+    folders: Mutex<Vec<String>>,
     /// A change is waiting out the debounce.
     pending: AtomicBool,
 }
@@ -89,20 +62,8 @@ struct FolderInner {
 impl FolderInner {
     /// One thing the system reported in a watched folder (`name` None: it did not say what).
     fn event(self: &Arc<Self>, folder: &str, name: Option<&str>) {
-        let counts = {
-            let mut folders = self.folders.lock().unwrap();
-            let Some((_, known)) = folders.iter_mut().find(|(watched, _)| watched == folder) else { return };
-            let counts = listable(folder, name, Some(known));
-            if let Some(name) = name {
-                if std::fs::metadata(Path::new(folder).join(name)).is_ok_and(|m| m.is_dir()) {
-                    known.insert(name.to_string());
-                } else {
-                    known.remove(name);
-                }
-            }
-            counts
-        };
-        if counts {
+        let watched = self.folders.lock().unwrap().iter().any(|watched| watched == folder);
+        if watched && listable(&self.own, folder, name) {
             self.changed();
         }
     }
@@ -112,7 +73,7 @@ impl FolderInner {
         let removed = {
             let mut folders = self.folders.lock().unwrap();
             let before = folders.len();
-            folders.retain(|(watched, _)| watched != folder);
+            folders.retain(|watched| watched != folder);
             folders.len() != before
         };
         if removed {
@@ -140,10 +101,10 @@ impl FolderInner {
     #[cfg(target_os = "macos")]
     fn as_watched(&self, path: String) -> String {
         let folders = self.folders.lock().unwrap();
-        if folders.iter().any(|(folder, _)| *folder == path) {
+        if folders.contains(&path) {
             return path;
         }
-        folders.iter().find(|(folder, _)| std::fs::canonicalize(folder).is_ok_and(|real| real == Path::new(&path))).map(|(folder, _)| folder.clone()).unwrap_or(path)
+        folders.iter().find(|folder| std::fs::canonicalize(folder).is_ok_and(|real| real == Path::new(&path))).cloned().unwrap_or(path)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -157,7 +118,7 @@ impl FolderInner {
         }
         if event.paths.is_empty() {
             // An overflow or a rescan: something changed somewhere.
-            let first = self.folders.lock().unwrap().first().map(|(folder, _)| folder.clone());
+            let first = self.folders.lock().unwrap().first().cloned();
             if let Some(folder) = first {
                 self.event(&folder, None);
             }
@@ -165,7 +126,7 @@ impl FolderInner {
         }
         for path in &event.paths {
             let full = self.as_watched(super::jsfs::from_os(path));
-            let watched_self = self.folders.lock().unwrap().iter().any(|(folder, _)| *folder == full);
+            let watched_self = self.folders.lock().unwrap().contains(&full);
             if watched_self {
                 if matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))) && !path.is_dir() {
                     self.gone(&full);
@@ -186,12 +147,13 @@ pub struct FolderWatch {
 }
 
 impl FolderWatch {
-    pub fn new(on_change: impl Fn() + Send + Sync + 'static) -> FolderWatch {
-        FolderWatch::with_debounce(on_change, DEBOUNCE)
+    /// `own` is `~/Noter`, whose own files never count.
+    pub fn new(own: String, on_change: impl Fn() + Send + Sync + 'static) -> FolderWatch {
+        FolderWatch::with_debounce(own, on_change, DEBOUNCE)
     }
 
-    pub fn with_debounce(on_change: impl Fn() + Send + Sync + 'static, debounce: Duration) -> FolderWatch {
-        let inner = Arc::new(FolderInner { on_change: Box::new(on_change), debounce, folders: Mutex::new(Vec::new()), pending: AtomicBool::new(false) });
+    pub fn with_debounce(own: String, on_change: impl Fn() + Send + Sync + 'static, debounce: Duration) -> FolderWatch {
+        let inner = Arc::new(FolderInner { on_change: Box::new(on_change), debounce, own, folders: Mutex::new(Vec::new()), pending: AtomicBool::new(false) });
         FolderWatch { inner, watcher: Mutex::new(None) }
     }
 
@@ -219,8 +181,8 @@ impl FolderWatch {
         let mut watcher = self.watcher.lock().unwrap();
         let dropped: Vec<String> = {
             let mut current = self.inner.folders.lock().unwrap();
-            let dropped = current.iter().filter(|(folder, _)| !wanted.contains(folder)).map(|(folder, _)| folder.clone()).collect();
-            current.retain(|(folder, _)| wanted.contains(folder));
+            let dropped = current.iter().filter(|folder| !wanted.contains(folder)).cloned().collect();
+            current.retain(|folder| wanted.contains(folder));
             dropped
         };
         if let Some(active) = watcher.as_mut() {
@@ -228,7 +190,7 @@ impl FolderWatch {
                 let _ = active.unwatch(Path::new(folder));
             }
         }
-        let already: Vec<String> = self.inner.folders.lock().unwrap().iter().map(|(folder, _)| folder.clone()).collect();
+        let already = self.folders();
         let fresh: Vec<&String> = wanted.iter().filter(|folder| !already.contains(folder)).collect();
         if !fresh.is_empty() && watcher.is_none() {
             let weak: Weak<FolderInner> = Arc::downgrade(&self.inner);
@@ -244,12 +206,10 @@ impl FolderWatch {
         }
         if let Some(active) = watcher.as_mut() {
             for folder in fresh {
-                // Listed first, so a name seen in an event is already told apart.
-                let known = subfolders(folder);
-                self.inner.folders.lock().unwrap().push((folder.clone(), known));
+                self.inner.folders.lock().unwrap().push(folder.clone());
                 if active.watch(Path::new(folder), RecursiveMode::NonRecursive).is_err() {
                     // Gone, or not readable: nothing to watch there.
-                    self.inner.folders.lock().unwrap().retain(|(watched, _)| watched != folder);
+                    self.inner.folders.lock().unwrap().retain(|watched| watched != folder);
                 }
             }
         }
@@ -263,7 +223,7 @@ impl FolderWatch {
 
     /// The folders watched now.
     pub fn folders(&self) -> Vec<String> {
-        self.inner.folders.lock().unwrap().iter().map(|(folder, _)| folder.clone()).collect()
+        self.inner.folders.lock().unwrap().clone()
     }
 
     /// Stops every watch; a change waiting out the debounce is dropped.
@@ -466,32 +426,26 @@ mod tests {
     }
 
     #[test]
-    fn what_the_explorer_lists_counts_and_the_apps_own_files_do_not() {
-        let dir = Dir::new("listable");
-        std::fs::create_dir_all(dir.path("sub")).unwrap();
-        std::fs::create_dir_all(dir.path("v1.2")).unwrap();
-        for name in ["a.noter.html", "B.NOTER.JSON", "c.md", "d.Markdown", "e.canvas", "sub"] {
-            assert!(listable(&dir.0, Some(name), None), "{name}");
+fn every_file_the_explorer_lists_counts_and_the_apps_own_do_not() {
+        let counts = |folder: &str, name: &str| listable("/home/Noter", folder, Some(name));
+        for name in ["a.noter.html", "c.md", "e.canvas", "sub", "v1.2", "scan.pdf", "list.txt", "pic.png", "data.json"] {
+            assert!(counts("/home/Noter", name), "{name}");
         }
-        for name in ["preferences.json", "session.json", "open.queue", "notes.txt", ".x.md", "drafts.json"] {
-            assert!(!listable(&dir.0, Some(name), None), "{name}");
+        for name in ["preferences.json", "session.json", "window.json", "open.queue", ".x.md", "node_modules"] {
+            assert!(!counts("/home/Noter", name), "{name}");
         }
-        assert!(listable(&dir.0, None, None));
-        assert!(listable(&dir.0, Some(""), None));
-        // Gone: a folder by its name (no extension), or because it was seen as one.
-        assert!(listable(&dir.0, Some("gone"), None));
-        assert!(!listable(&dir.0, Some("gone.v2"), None));
-        let known: HashSet<String> = ["gone.v2".to_string()].into();
-        assert!(listable(&dir.0, Some("gone.v2"), Some(&known)));
-        // Still there with a dot: a folder.
-        assert!(listable(&dir.0, Some("v1.2"), None));
+        // Only there are they Noter's own.
+        assert!(counts("/home/work", "session.json"));
+        assert!(!counts("/home/Noter/drafts", "draft-1.json"));
+        assert!(listable("/home/Noter", "/home/work", None));
+        assert!(counts("/home/work", ""));
     }
 
     #[test]
     fn many_changes_in_a_short_while_tell_the_view_once() {
         let (count, on_change) = counter();
-        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(80));
         let dir = Dir::new("burst");
+        let watch = FolderWatch::with_debounce(dir.0.clone(), on_change, Duration::from_millis(80));
         assert_eq!(watch.set("/", &[dir.0.clone()], None), 1);
         for i in 0..500 {
             watch.report(&dir.0, Some(&format!("n{i}.md")));
@@ -509,8 +463,8 @@ mod tests {
     #[test]
     fn a_change_waiting_when_the_watch_closes_is_dropped() {
         let (count, on_change) = counter();
-        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(80));
         let dir = Dir::new("closed");
+        let watch = FolderWatch::with_debounce(dir.0.clone(), on_change, Duration::from_millis(80));
         watch.set("/", &[dir.0.clone()], None);
         watch.report(&dir.0, Some("a.md"));
         watch.close();
@@ -521,8 +475,8 @@ mod tests {
     #[test]
     fn exactly_the_folders_asked_for_inside_the_root_at_most_two_hundred() {
         let (_, on_change) = counter();
-        let watch = FolderWatch::new(on_change);
         let dir = Dir::new("set");
+        let watch = FolderWatch::new(dir.0.clone(), on_change);
         let names: Vec<String> = (0..210).map(|i| format!("f{i}")).collect();
         for name in &names {
             std::fs::create_dir_all(dir.path(name)).unwrap();
@@ -541,8 +495,8 @@ mod tests {
     #[test]
     fn files_coming_and_going_on_disk_are_seen_and_settings_files_are_not() {
         let (count, on_change) = counter();
-        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(50));
         let dir = Dir::new("disk");
+        let watch = FolderWatch::with_debounce(dir.0.clone(), on_change, Duration::from_millis(50));
         std::fs::create_dir_all(dir.path("sub")).unwrap();
         assert_eq!(watch.set("/", &[dir.0.clone(), dir.path("sub")], None), 2);
         std::fs::write(dir.path("preferences.json"), "{}").unwrap();
@@ -562,8 +516,8 @@ mod tests {
     fn a_save_is_told_as_one_change_and_noters_own_files_as_none() {
         use crate::rpc::filewrite::save;
         let (count, on_change) = counter();
-        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(150));
         let dir = Dir::new("saved");
+        let watch = FolderWatch::with_debounce(dir.0.clone(), on_change, Duration::from_millis(150));
         for name in ["note.noter.html", "preferences.json", "session.json"] {
             save(&dir.path(name), b"old").unwrap();
         }
@@ -579,8 +533,8 @@ mod tests {
     #[test]
     fn a_deleted_folder_with_a_dot_in_its_name_is_seen_and_its_watch_dropped() {
         let (count, on_change) = counter();
-        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(50));
         let dir = Dir::new("dotted");
+        let watch = FolderWatch::with_debounce(dir.0.clone(), on_change, Duration::from_millis(50));
         std::fs::create_dir_all(dir.path("v1.2")).unwrap();
         std::fs::create_dir_all(dir.path("release.notes")).unwrap();
         assert_eq!(watch.set("/", &[dir.0.clone(), dir.path("release.notes")], None), 2);
@@ -604,8 +558,8 @@ mod tests {
     #[test]
     fn rapid_churn_on_disk_comes_out_as_a_few_batches() {
         let (count, on_change) = counter();
-        let watch = FolderWatch::with_debounce(on_change, Duration::from_millis(250));
         let dir = Dir::new("churn");
+        let watch = FolderWatch::with_debounce(dir.0.clone(), on_change, Duration::from_millis(250));
         watch.set("/", &[dir.0.clone()], None);
         let start = Instant::now();
         for i in 0..400 {

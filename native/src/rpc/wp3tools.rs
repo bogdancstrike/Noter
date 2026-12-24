@@ -3,14 +3,14 @@
 //! documents, WeasyPrint for PDF, the
 //! MPXJ reader in tools/mpp for project files, and
 //! PlantUML under Java. Same command lines, same
-//! timeouts, same messages; a program is looked up in `PATH` as
-//! `Bun.which` does, and a child that runs too long gets SIGTERM as
-//! `child.kill()` sends it.
+//! messages; a program is looked up in `PATH` as `Bun.which` does, and
+//! one that runs too long is stopped (child.rs).
 
-use super::super::filewrite;
+use super::super::child;
+use super::super::filewrite::{self, Existing, Written};
 use super::super::jsfs::{self, basename, dirname, exists, join, resolve};
 use super::super::Backend;
-use std::io::{Read, Write};
+use crate::limits;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -49,31 +49,6 @@ fn file_address(path: &str) -> String {
     format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" })
 }
 
-/// Asks a child that ran too long to stop: SIGTERM, as `child.kill()` sends it.
-#[cfg(unix)]
-fn stop_child(child: &mut std::process::Child) {
-    // SAFETY: a signal to a child not yet waited for.
-    unsafe {
-        libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-    }
-}
-
-#[cfg(windows)]
-fn stop_child(child: &mut std::process::Child) {
-    let _ = child.kill();
-}
-
-#[cfg(unix)]
-fn exit_code(status: std::process::ExitStatus) -> i32 {
-    use std::os::unix::process::ExitStatusExt;
-    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
-}
-
-#[cfg(windows)]
-fn exit_code(status: std::process::ExitStatus) -> i32 {
-    status.code().unwrap_or(-1)
-}
-
 /// `Bun.which(program)`: the program's full path, or None.
 pub fn which(b: &Backend, program: &str) -> Option<String> {
     if program.contains('/') {
@@ -95,6 +70,14 @@ pub fn cache_dir(b: &Backend) -> String {
     join(&base, "noter")
 }
 
+/// A new folder nobody else may look into (it holds the person's words).
+fn private_folder(path: &str) -> std::io::Result<()> {
+    let mut folder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.create(path)
+}
+
 /// `mkdtempSync(join(tmpdir(), prefix))`.
 pub fn scratch_dir(prefix: &str) -> Result<String, String> {
     let base = jsfs::temp_dir();
@@ -102,7 +85,7 @@ pub fn scratch_dir(prefix: &str) -> Result<String, String> {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let suffix = base36((stamp as u64) ^ (u64::from(std::process::id()) << 20) ^ u64::from(attempt).wrapping_mul(0x9E37_79B9));
         let dir = join(&base, &format!("{prefix}{}", &suffix[suffix.len().saturating_sub(6)..]));
-        match std::fs::create_dir(&dir) {
+        match private_folder(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(jsfs::fs_error(&e, "mkdtemp", &dir)),
@@ -155,15 +138,26 @@ impl RunResult {
     }
 }
 
-#[derive(Default)]
 pub struct RunOptions {
-    pub timeout: Option<Duration>,
+    /// How long it may take; it is stopped then.
+    pub limit: Duration,
     /// Extra environment for the child.
     pub env: Vec<(String, String)>,
     /// Bytes for its stdin (else none).
     pub stdin: Option<Vec<u8>>,
     /// Keep its stdout (else it goes nowhere).
     pub stdout: bool,
+}
+
+impl RunOptions {
+    pub fn within(limit: Duration) -> RunOptions {
+        RunOptions { limit, env: Vec::new(), stdin: None, stdout: false }
+    }
+
+    /// The same, its stdout kept.
+    pub fn output_within(limit: Duration) -> RunOptions {
+        RunOptions { stdout: true, ..RunOptions::within(limit) }
+    }
 }
 
 /// `Bun.spawn(command)` and wait: the program is looked up as Bun looks it up, with Bun's error when it is not there.
@@ -182,69 +176,44 @@ pub fn run(b: &Backend, command: &[String], options: RunOptions) -> RunResult {
     if let Some(path) = b.env.get("PATH") {
         child.env("PATH", path);
     }
-    for (key, value) in &options.env {
-        child.env(key, value);
-    }
-    child.stdin(if options.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    child.envs(options.env);
     child.stdout(if options.stdout { Stdio::piped() } else { Stdio::null() });
     child.stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        // No console window of its own flashing up over the app.
-        use std::os::windows::process::CommandExt;
-        child.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    match child::run(child, options.stdin, options.limit) {
+        Ok(ended) => RunResult { code: ended.code, stdout: ended.stdout, stderr: ended.stderr, timed_out: ended.timed_out, error: None },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => RunResult::failed(format!("ENOENT: no such file or directory, posix_spawn '{resolved}'")),
+        Err(e) if e.raw_os_error() == Some(13) => RunResult::failed(format!("EACCES: permission denied, posix_spawn '{resolved}'")),
+        Err(e) => RunResult::failed(e.to_string()),
     }
-    let mut child = match child.spawn() {
-        Ok(child) => child,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RunResult::failed(format!("ENOENT: no such file or directory, posix_spawn '{resolved}'")),
-        Err(e) if e.raw_os_error() == Some(13) => return RunResult::failed(format!("EACCES: permission denied, posix_spawn '{resolved}'")),
-        Err(e) => return RunResult::failed(e.to_string()),
-    };
-    let writer = options.stdin.and_then(|bytes| {
-        let mut pipe = child.stdin.take()?;
-        Some(std::thread::spawn(move || {
-            let _ = pipe.write_all(&bytes);
-        }))
-    });
-    // Each pipe read to its end on a thread; a stopped program's grandchildren may hold a pipe open, so
-    // after a timeout the output is taken only as far as it came.
-    let reader = |pipe: Option<Box<dyn Read + Send>>| {
-        let (send, receive) = std::sync::mpsc::channel::<Vec<u8>>();
-        std::thread::spawn(move || {
-            let mut out = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut out);
-            }
-            let _ = send.send(out);
-        });
-        receive
-    };
-    let out_thread = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let err_thread = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let deadline = options.timeout.map(|limit| Instant::now() + limit);
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(_) => break None,
-        }
-        if let Some(deadline) = deadline {
-            if !timed_out && Instant::now() >= deadline {
-                timed_out = true;
-                stop_child(&mut child);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    let take = |receive: std::sync::mpsc::Receiver<Vec<u8>>| if timed_out { receive.recv_timeout(Duration::from_millis(500)).unwrap_or_default() } else { receive.recv().unwrap_or_default() };
-    let stdout = take(out_thread);
-    let stderr = take(err_thread);
-    if let (Some(writer), false) = (writer, timed_out) {
-        let _ = writer.join();
+}
+
+/// What a person is told of a program that was stopped.
+pub fn too_long(program: &str, limit: Duration) -> String {
+    format!("{program} took longer than {} s and was stopped.", limit.as_secs())
+}
+
+/// Why none of several ways to run one tool worked: what a way that ran said, before one that
+/// was not there to run; without either, the `hint` of the last.
+struct Reasons {
+    said: Option<String>,
+    hint: String,
+}
+
+impl Reasons {
+    fn none() -> Reasons {
+        Reasons { said: None, hint: String::new() }
     }
-    let code = status.map(exit_code).unwrap_or(-1);
-    RunResult { code, stdout, stderr, timed_out, error: None }
+
+    fn add(&mut self, result: &RunResult, message: String, hint: &str) {
+        if result.error.is_none() && !message.is_empty() {
+            self.said.get_or_insert(message);
+        }
+        self.hint = hint.to_owned();
+    }
+
+    fn told(self) -> String {
+        self.said.unwrap_or(self.hint)
+    }
 }
 
 /* ------------------------------------------------------------------ *
@@ -330,51 +299,52 @@ fn pdf_recipes(b: &Backend, source: &str, target: &str) -> Vec<Recipe> {
     found.push(Recipe {
         command: vec!["weasyprint".into(), source.into(), target.into()],
         env: libraries,
-        hint: match &project {
-            Some(project) => format!("No WeasyPrint anywhere. Run `uv sync` in {project}."),
-            None => "No WeasyPrint, and tools/pdf is not next to the app.".into(),
-        },
+        hint: format!(
+            "WeasyPrint, which makes the PDF, is not installed. Install it (`pipx install weasyprint`{}), or export as Word or HTML instead.",
+            project.map(|project| format!(", or `uv sync` in {project}")).unwrap_or_default()
+        ),
     });
     found
 }
 
 /// The last three lines of stderr, joined (as the PDF export always reported them).
 fn pdf_message(result: &RunResult) -> String {
-    if let Some(error) = &result.error {
-        return error.clone();
-    }
     let text = result.stderr_text();
     let lines: Vec<&str> = crate::js::trim(&text).split('\n').collect();
     lines[lines.len().saturating_sub(3)..].join(" ")
 }
 
-/// `writePdf` / `writeHtmlPdf`: the page printed by WeasyPrint to `path`; where it landed.
-pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> Result<String, String> {
+/// The page printed by WeasyPrint, as the PDF's bytes. The scratch folder is the page's and the print's.
+fn print_pdf(b: &Backend, html: &str, scratch: &str) -> Result<Vec<u8>, String> {
+    let (page, printed) = (join(scratch, "page.html"), join(scratch, "page.pdf"));
+    jsfs::write_scratch(&page, html.as_bytes())?;
+    let mut reasons = Reasons::none();
+    for attempt in pdf_recipes(b, &page, &printed) {
+        let result = run(b, &attempt.command, RunOptions { env: attempt.env, ..RunOptions::output_within(limits::PDF_EXPORT) });
+        if result.timed_out {
+            return Err(too_long("WeasyPrint", limits::PDF_EXPORT)); // another way would take as long
+        }
+        if result.error.is_none() && result.code == 0 {
+            return std::fs::read(&printed).map_err(|e| jsfs::fs_error(&e, "open", &printed));
+        }
+        reasons.add(&result, pdf_message(&result), &attempt.hint);
+    }
+    Err(reasons.told())
+}
+
+/// `writePdf` / `writeHtmlPdf`: the page printed by WeasyPrint to `path`.
+pub fn write_pdf(b: &Backend, html: &str, path: &str, existing: Existing) -> Result<Written, String> {
     let target = resolve(&b.config.cwd, path);
     filewrite::make_folder(&dirname(&target))?;
-    let scratch = join(&jsfs::temp_dir(), &format!("noter-{}{scratch_suffix}.html", now_base36()));
-    jsfs::write_scratch(&scratch, html.as_bytes())?;
+    // Printing takes a while: said before it, and decided by the write after it.
+    if existing == Existing::Refuse && filewrite::is_taken(&target) {
+        return Ok(Written::Taken);
+    }
     // Printed beside the page, then put in place whole: a print that fails leaves the PDF that was there.
-    let printed = format!("{}.pdf", &scratch[..scratch.len() - ".html".len()]);
-    let attempts = pdf_recipes(b, &scratch, &printed);
-    let mut last = String::new();
-    let mut outcome = None;
-    for attempt in &attempts {
-        let result = run(b, &attempt.command, RunOptions { env: attempt.env.clone(), stdout: true, ..Default::default() });
-        if result.error.is_none() && result.code == 0 {
-            outcome = Some(std::fs::read(&printed).map_err(|e| jsfs::fs_error(&e, "open", &printed)).and_then(|bytes| filewrite::write(&target, &bytes)));
-            break;
-        }
-        let message = pdf_message(&result);
-        last = if message.is_empty() { attempt.hint.clone() } else { message };
-    }
-    let _ = std::fs::remove_file(&scratch);
-    let _ = std::fs::remove_file(&printed);
-    match outcome {
-        Some(Ok(())) => Ok(target),
-        Some(Err(message)) => Err(format!("Could not write the PDF. {message}")),
-        None => Err(format!("Could not write the PDF. {}", if last.is_empty() { attempts.last().map(|a| a.hint.clone()).unwrap_or_default() } else { last })),
-    }
+    let scratch = scratch_dir("noter-pdf-")?;
+    let written = print_pdf(b, html, &scratch).and_then(|bytes| filewrite::write(&target, &bytes, existing));
+    let _ = std::fs::remove_dir_all(&scratch);
+    written.map_err(|message| format!("Could not write the PDF. {message}"))
 }
 
 /* ------------------------------------------------------------------ *
@@ -383,9 +353,6 @@ pub fn write_pdf(b: &Backend, html: &str, path: &str, scratch_suffix: &str) -> R
 
 /// The script's own message: its last stderr line that is not Java's or Log4j's chatter.
 fn mpxj_message(result: &RunResult) -> String {
-    if let Some(error) = &result.error {
-        return error.clone();
-    }
     let text = result.stderr_text();
     let lines: Vec<&str> = text.split('\n').map(crate::js::trim).filter(|line| !line.is_empty() && !line.starts_with("WARNING:") && !line.contains("Log4j") && !line.starts_with("SLF4J")).collect();
     lines.last().map(|line| line.to_string()).unwrap_or_default()
@@ -409,9 +376,12 @@ pub fn convert_with_mpxj(b: &Backend, source: &str) -> Result<String, String> {
     command.extend(["--quiet".into(), "python".into(), "-I".into(), script.clone(), source.into(), target.clone()]);
     attempts.push(Recipe { command, env: uv.uv_env.clone(), hint: format!("Set up the reader once with `uv sync` in {project}.") });
     let outcome = (|| {
-        let mut last = String::new();
+        let mut reasons = Reasons::none();
         for attempt in &attempts {
-            let result = run(b, &attempt.command, RunOptions { env: attempt.env.clone(), ..Default::default() });
+            let result = run(b, &attempt.command, RunOptions { env: attempt.env.clone(), ..RunOptions::within(limits::CHILD) });
+            if result.timed_out {
+                return Err(format!("Could not read {}. {}", basename(source), too_long("The project reader", limits::CHILD)));
+            }
             if result.code == 0 && exists(&target) {
                 return jsfs::read(&target).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             }
@@ -420,9 +390,9 @@ pub fn convert_with_mpxj(b: &Backend, source: &str) -> Result<String, String> {
             if result.code == 2 || result.code == 3 {
                 return Err(message);
             }
-            last = if message.is_empty() { attempt.hint.clone() } else { message };
+            reasons.add(&result, message, &attempt.hint);
         }
-        Err(format!("Could not read {}. {last}", basename(source)))
+        Err(format!("Could not read {}. {}", basename(source), reasons.told()))
     })();
     let _ = std::fs::remove_dir_all(&scratch);
     outcome
@@ -431,10 +401,6 @@ pub fn convert_with_mpxj(b: &Backend, source: &str) -> Result<String, String> {
 /* ------------------------------------------------------------------ *
  * LibreOffice, catdoc, pdftotext
  * ------------------------------------------------------------------ */
-
-pub const CONVERT_TIMEOUT: Duration = Duration::from_secs(90);
-pub const CATDOC_TIMEOUT: Duration = Duration::from_secs(30);
-pub const PDFTOTEXT_TIMEOUT: Duration = Duration::from_secs(60);
 
 const LIBREOFFICE_PATHS: [&str; 3] = [
     "/Applications/LibreOffice.app/Contents/MacOS/soffice",
@@ -475,7 +441,7 @@ pub fn convert_to_docx(b: &Backend, path: &str) -> Option<Vec<u8>> {
     // Its own profile, so a LibreOffice already open does not block it.
     let profile = file_address(&join(&out, "profile"));
     let command: Vec<String> = vec![soffice, format!("-env:UserInstallation={profile}"), "--headless".into(), "--convert-to".into(), "docx".into(), "--outdir".into(), out.clone(), path.into()];
-    let result = run(b, &command, RunOptions { timeout: Some(CONVERT_TIMEOUT), stdout: true, ..Default::default() });
+    let result = run(b, &command, RunOptions::output_within(limits::CHILD));
     let target = join(&out, &format!("{}.docx", stem_of(&basename(path))));
     let bytes = if result.code == 0 && exists(&target) { std::fs::read(&target).ok() } else { None };
     let _ = std::fs::remove_dir_all(&out);
@@ -499,7 +465,6 @@ pub fn with_scratch<T>(bytes: &[u8], name: &str, f: impl FnOnce(&str) -> T) -> R
 pub const PLANTUML_VERSION: &str = "1.2026.10";
 const JAR_SHA256: &str = "e9bc9e6b2eb715e8c0c929f3dcb5fc1923be13f37599b09c293c66d354e88686";
 const JAR_MB: u32 = 28;
-const PLANTUML_TIMEOUT: Duration = Duration::from_secs(20);
 const CACHE_LIMIT: usize = 200;
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -601,7 +566,7 @@ fn download(b: &Backend, target: &str) -> Result<(), String> {
     let part = format!("{target}.part");
     let outcome = (|| {
         let command: Vec<String> = vec!["curl".into(), "-sSL".into(), "-o".into(), part.clone(), "-w".into(), "%{http_code}".into(), jar_url()];
-        let result = run(b, &command, RunOptions { stdout: true, timeout: Some(Duration::from_secs(600)), ..Default::default() });
+        let result = run(b, &command, RunOptions::output_within(limits::DOWNLOAD));
         if let Some(error) = result.error {
             return Err(error);
         }
@@ -685,12 +650,12 @@ fn render_once(b: &Backend, jar: &str, source: &str, dark: bool) -> (Option<Stri
     let (text, wrapped) = with_start_end(source);
     let command = plantuml_command(jar, dark, which(b, "dot").is_some());
     let _turn = plant_queue().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let result = run(b, &command, RunOptions { timeout: Some(PLANTUML_TIMEOUT), env: vec![("PLANTUML_SECURITY_PROFILE".into(), "SANDBOX".into())], stdin: Some(text.into_bytes()), stdout: true });
+    let result = run(b, &command, RunOptions { env: vec![("PLANTUML_SECURITY_PROFILE".into(), "SANDBOX".into())], stdin: Some(text.into_bytes()), ..RunOptions::output_within(limits::PLANTUML) });
     if let Some(error) = result.error {
         return (None, error, false);
     }
     if result.timed_out {
-        return (None, format!("PlantUML took longer than {} s and was stopped.", PLANTUML_TIMEOUT.as_secs()), false);
+        return (None, too_long("PlantUML", limits::PLANTUML), false);
     }
     if result.code != 0 {
         // 200 is "a syntax error": the same source always fails the same way.
@@ -820,10 +785,10 @@ mod tests {
     fn a_program_not_on_the_path_is_named_as_bun_names_it() {
         let b = backend(&[("PATH", "/nonexistent-dir")]);
         assert!(which(&b, "sh").is_none());
-        let result = run(&b, &["sh".into(), "-c".into(), "true".into()], RunOptions::default());
+        let result = run(&b, &["sh".into(), "-c".into(), "true".into()], RunOptions::within(limits::CHILD));
         assert_eq!(result.code, -1);
         assert_eq!(result.error.as_deref(), Some("Executable not found in $PATH: \"sh\""));
-        let result = run(&b, &["/nonexistent-dir/x".into()], RunOptions::default());
+        let result = run(&b, &["/nonexistent-dir/x".into()], RunOptions::within(limits::CHILD));
         assert_eq!(result.error.as_deref(), Some("ENOENT: no such file or directory, posix_spawn '/nonexistent-dir/x'"));
     }
 
@@ -831,13 +796,22 @@ mod tests {
     fn output_stdin_codes_and_timeouts() {
         let b = backend(&[]);
         let sh = |script: &str| vec!["sh".to_string(), "-c".to_string(), script.to_string()];
-        let result = run(&b, &sh("cat; echo oops >&2; exit 3"), RunOptions { stdin: Some(b"in".to_vec()), stdout: true, ..Default::default() });
+        let result = run(&b, &sh("cat; echo oops >&2; exit 3"), RunOptions { stdin: Some(b"in".to_vec()), ..RunOptions::output_within(limits::CHILD) });
         assert_eq!((result.code, result.stdout_text().as_str(), result.stderr_text().as_str()), (3, "in", "oops\n"));
         let started = Instant::now();
-        let result = run(&b, &sh("sleep 5"), RunOptions { timeout: Some(Duration::from_millis(200)), ..Default::default() });
+        let result = run(&b, &sh("sleep 5"), RunOptions::within(Duration::from_millis(200)));
         assert!(result.timed_out);
         assert_eq!(result.code, if cfg!(windows) { 1 } else { 143 }); // SIGTERM; Windows has no signals
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_scratch_folder_is_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch_dir("noter-private-").unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -877,7 +851,7 @@ mod tests {
         let b = backend(&[("PATH", "/nonexistent-dir")]);
         let out = std::env::temp_dir().join(format!("noter-wp3-pdf-{}", now_base36()));
         let target = out.join("x.pdf").to_string_lossy().into_owned();
-        assert_eq!(write_pdf(&b, "<p>x</p>", &target, "").unwrap_err(), "Could not write the PDF. Executable not found in $PATH: \"weasyprint\"");
+        assert_eq!(write_pdf(&b, "<p>x</p>", &target, Existing::Refuse).unwrap_err(), "Could not write the PDF. WeasyPrint, which makes the PDF, is not installed. Install it (`pipx install weasyprint`), or export as Word or HTML instead.");
         assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Reading this kind of file needs tools/mpp, which is not next to the app.");
         let _ = std::fs::remove_dir_all(out);
     }
@@ -910,11 +884,11 @@ mod tests {
     fn failing_tools_say_why_as_the_script_does() {
         let (b, app) = failing_app();
         let target = join(&app, "out/x.pdf");
-        // WeasyPrint's last three lines, then uv and the system's WeasyPrint missing: the last reason wins.
-        let error = write_pdf(&b, "<p>x</p>", &target, "").unwrap_err();
-        assert_eq!(error, "Could not write the PDF. Executable not found in $PATH: \"weasyprint\"");
+        // WeasyPrint's last three lines: that uv and the system's WeasyPrint are not there says nothing more.
+        let error = write_pdf(&b, "<p>x</p>", &target, Existing::Refuse).unwrap_err();
+        assert_eq!(error, "Could not write the PDF. two three four");
         // The reader failed, then uv was not there.
-        assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Could not read plan.mpp. Executable not found in $PATH: \"uv\"");
+        assert_eq!(convert_with_mpxj(&b, "/x/plan.mpp").unwrap_err(), "Could not read plan.mpp. MPXJ failed.");
         // Code 3 (no Java): said at once, chatter left out.
         assert_eq!(convert_with_mpxj(&b, "/x/three.mpp").unwrap_err(), "No Java: install it.");
         let _ = std::fs::remove_dir_all(app);

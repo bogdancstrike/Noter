@@ -6,8 +6,10 @@
 
 #[cfg(not(windows))]
 fn run(program: &str, args: &[&str]) -> String {
-    match std::process::Command::new(program).args(args).stderr(std::process::Stdio::null()).output() {
-        Ok(out) if out.status.success() => crate::js::trim(&String::from_utf8_lossy(&out.stdout)).to_string(),
+    let mut command = std::process::Command::new(program);
+    command.args(args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    match super::child::run(command, None, crate::limits::DESKTOP) {
+        Ok(out) if out.code == 0 => crate::js::trim(&String::from_utf8_lossy(&out.stdout)).to_string(),
         _ => String::new(),
     }
 }
