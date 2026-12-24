@@ -139,27 +139,41 @@ describe("writing the block kinds Markdown has no form for", () => {
     expect(result.markdown).toContain("![[Sequence diagram.svg]]");
   });
 
-  test("an embed or a base says what was there", () => {
-    const out = write([embedBlock(), baseBlock()]).markdown;
-    expect(out.match(/> \[!info\]/g)!.length).toBe(2);
-    expect(out).toContain("This Noter block has no Markdown form.");
+  test("an embed is a quote of what it shows, under a link to it", () => {
+    const shown = newPage("Plans", [heading("Goals", 1), paragraph("Ship <b>it</b>"), paragraph("# not a heading")]);
+    const embed = embedBlock(shown.id);
+    const home = newPage("Home", [embed]);
+    const doc = docOf(home, shown);
+    expect(pageToMarkdown(doc, home).markdown).toBe("> ↪ [[Plans]]\n>\n> Goals\n> Ship it\n> \\# not a heading\n");
+    // Not part of the export: its name, and still its words.
+    expect(pageToMarkdown(doc, home, { linkName: () => null }).markdown).toStartWith("> ↪ Plans\n>\n> Goals\n");
+    // One that would show itself, or shows nothing.
+    embed.pageId = home.id;
+    expect(pageToMarkdown(doc, home).markdown).toBe("> ↪ Home\n");
+    expect(write([embedBlock()]).markdown).toBe("> ↪ Nothing picked yet\n");
+  });
+
+  test("a base is the table of the pages it finds, a group at a time", () => {
+    const due = (title: string, status: string) => {
+      const page = newPage(title);
+      page.properties = [{ key: "status", type: "text", value: status }];
+      return page;
+    };
+    const base = baseBlock({ title: "Work", source: { scope: "note", pageId: null }, columns: ["title", "status"], groupBy: "status" });
+    const home = newPage("Home", [base]);
+    const doc = docOf(home, due("A | b", "open"), due("C", "do | ne"));
+    base.filters = [{ key: "status", op: "not-empty", value: "" }];
+    expect(pageToMarkdown(doc, home, { linkName: (id) => (id === doc.pages[1]!.id ? "File A" : null) }).markdown).toBe(
+      "**Work**\n\nstatus: **do \\| ne** (1)\n\n| Title | status |\n| --- | --- |\n| C | do \\| ne |\n\n" +
+        "status: **open** (1)\n\n| Title | status |\n| --- | --- |\n| [[File A\\|A  b]] | open |\n",
+    );
+    base.filters = [{ key: "status", op: "is", value: "none" }];
+    expect(pageToMarkdown(doc, home).markdown).toBe("**Work**\n\n*No pages match.*\n");
   });
 
   test("a block kind nothing knows is named by its kind", () => {
     const strange = { kind: "hologram", id: "x" } as unknown as Block;
-    expect(write([strange]).markdown).toContain("> [!info] hologram");
-  });
-
-  test("a block whose summary cannot be read still gets its callout", () => {
-    const broken = baseBlock();
-    Object.defineProperty(broken, "title", {
-      get() {
-        throw new Error("unreadable");
-      },
-    });
-    const out = write([broken]).markdown;
-    expect(out).toContain("> [!info] ");
-    expect(out).toContain("This Noter block has no Markdown form.");
+    expect(write([strange]).markdown).toBe("> [!info] hologram\n> This Noter block has no Markdown form.\n");
   });
 });
 

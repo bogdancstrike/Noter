@@ -36,8 +36,17 @@ import { cardDone, columnCards, walkSubtasks } from "./kanban";
 import { coerce, inferType } from "./properties";
 import { escapeHtml, plainText, sanitizeHtml } from "./richtext";
 import { pageIdOfHref } from "./links";
+import { decodeEntities } from "./htmltext";
+import { wrapped } from "./mdemphasis";
+import { HTML_BLOCK, htmlToBlocks } from "./mdhtml";
+import { parseInline } from "./mdinline";
+import { cutTail, IMAGE_FILE, safeDecode } from "./mdlinks";
+import { baseMarkdown, embedMarkdown, type PageMarkdown } from "./mdpages";
+import { isTableRule, splitRow } from "./mdtable";
 import { DOC_VERSION, type Block, type DocPage, type ListBlock, type ListStyle, type NoterDoc, type PageProperty, type TableBlock } from "./types";
 import { defaultPrint } from "./document";
+
+export { parseInline };
 
 /* ================================================================== *
  * Writing
@@ -85,6 +94,7 @@ export interface MarkdownResult {
 /** One page as an Obsidian-flavoured Markdown file. */
 export function pageToMarkdown(doc: NoterDoc, page: DocPage, options: MarkdownWriteOptions = {}): MarkdownResult {
   const ctx = writeContext(doc, options);
+  ctx.page = page;
   const parts: string[] = [];
   if (options.frontMatter !== false) {
     const yaml = frontMatter(page.properties, options.extraFrontMatter);
@@ -112,7 +122,8 @@ export function noteToMarkdown(doc: NoterDoc, options: MarkdownWriteOptions = {}
   for (const page of doc.pages) {
     const depth = Math.min(6, (page.level ?? 0) + 1);
     ctx.shift = depth;
-    parts.push(`${"#".repeat(depth)} ${escapeLineStart(escapeMd(page.title || "Untitled page"))}`);
+    ctx.page = page;
+    parts.push(headingLine(0, escapeLineStart(escapeMd(page.title || "Untitled page")), ctx));
     const fields = [
       ...(page.folderKind ? [`kind:: ${page.folderKind}`] : []),
       ...page.properties.map((property) => `${property.key}:: ${propertyText(property)}`),
@@ -128,6 +139,8 @@ export function noteToMarkdown(doc: NoterDoc, options: MarkdownWriteOptions = {}
 
 interface WriteContext {
   doc: NoterDoc;
+  /** The page being written. */
+  page: DocPage | null;
   mode: "files" | "inline";
   linkName: (pageId: string) => string | null;
   used: Set<string>;
@@ -146,6 +159,7 @@ function writeContext(doc: NoterDoc, options: MarkdownWriteOptions): WriteContex
   };
   return {
     doc,
+    page: null,
     mode: options.attachments ?? "files",
     linkName: options.linkName ?? byTitle,
     used: options.usedNames ?? new Set(),
@@ -216,14 +230,15 @@ function blocksToMarkdown(blocks: Block[], ctx: WriteContext): string {
   return out.join("\n\n");
 }
 
-function headingMarks(level: number, ctx: WriteContext): string {
-  return "#".repeat(Math.max(1, Math.min(6, level + ctx.shift)));
+function headingLine(level: number, text: string, ctx: WriteContext): string {
+  // Marks at the end of a heading are read as its closing: those of "C #" are words.
+  return `${"#".repeat(Math.max(1, Math.min(6, level + ctx.shift)))} ${text.replace(/(?<![^ \t])#+$/, "\\$&")}`;
 }
 
 function blockToMarkdown(block: Block, ctx: WriteContext): string {
   switch (block.kind) {
     case "heading":
-      return `${headingMarks(block.level, ctx)} ${inlineMd(block.html, ctx, { br: " " })}`;
+      return headingLine(block.level, inlineMd(block.html, ctx, { br: " " }), ctx);
     case "paragraph":
       return prose(block.html, ctx);
     case "list":
@@ -269,7 +284,7 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
     case "project":
       return kindBlockMarkdown(block, { drawing: (svg, name) => drawing(svg, name, ctx), table: gfmTable, cell: escapeCell });
     case "cover": {
-      const lines = [`${headingMarks(1, ctx)} ${inlineMd(block.title, ctx, { br: " " }) || "Untitled"}`];
+      const lines = [headingLine(1, inlineMd(block.title, ctx, { br: " " }) || "Untitled", ctx)];
       if (block.subtitle.trim()) lines.push("", `*${escapeMd(block.subtitle.trim())}*`);
       const fields = block.fields.filter((field) => field.label.trim() || field.value.trim());
       if (fields.length) lines.push("", ...fields.map((field) => `- **${escapeMd(field.label)}**: ${escapeMd(field.value)}`));
@@ -293,7 +308,7 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
     case "board": {
       const lines: string[] = block.title ? [`**${escapeMd(block.title)}**`] : [];
       for (const column of block.columns) {
-        lines.push("", `${headingMarks(3, ctx)} ${escapeMd(column.title)}`, "");
+        lines.push("", headingLine(3, escapeMd(column.title), ctx), "");
         const cards = columnCards(block, column.id);
         if (!cards.length) lines.push("*No cards*");
         for (const card of cards) {
@@ -317,19 +332,32 @@ function blockToMarkdown(block: Block, ctx: WriteContext): string {
       }
       return gfmTable(["Row", "Bar", "From", "To"], rows);
     }
+    case "embed":
+      return embedMarkdown(block, pageMarkdown(ctx));
+    case "base":
+      return baseMarkdown(block, pageMarkdown(ctx));
     default: {
       // A block kind Markdown has no form for: say what was here.
       const anyBlock = block as Block;
       const label = (BLOCK_LABEL as Record<string, string>)[anyBlock.kind] ?? anyBlock.kind;
-      let summary = "";
-      try {
-        summary = blockSummary(anyBlock);
-      } catch {
-        /* a kind the summary does not know */
-      }
+      const summary = blockSummary(anyBlock);
       return `> [!info] ${escapeMd(label)}${summary ? `: ${escapeMd(summary)}` : ""}\n> This Noter block has no Markdown form.`;
     }
   }
+}
+
+function pageMarkdown(ctx: WriteContext): PageMarkdown {
+  return {
+    doc: ctx.doc,
+    host: ctx.page,
+    line: (text) => escapeLineStart(escapeMd(text)),
+    cell: escapeCell,
+    link: (pageId, words) => {
+      const target = ctx.linkName(pageId);
+      return target ? wikiLink(target, words) : null;
+    },
+    table: gfmTable,
+  };
 }
 
 /** A paragraph: soft line breaks, each line guarded against reading as a block. */
@@ -354,7 +382,7 @@ function listToMarkdown(block: ListBlock, ctx: WriteContext): string {
         : block.style === "todo"
           ? `- [${item.done ? "x" : " "}]`
           : "-";
-    lines.push(`${"\t".repeat(depth)}${marker} ${inlineMd(item.html, ctx, { br: "<br>" })}`.trimEnd());
+    lines.push(`${"\t".repeat(depth)}${marker} ${escapeLineStart(inlineMd(item.html, ctx, { br: "<br>" }))}`.trimEnd());
   }
   return lines.join("\n");
 }
@@ -495,6 +523,15 @@ function nodeText(node: HtmlNode | string): string {
   return node.children.map(nodeText).join("");
 }
 
+/** The text without the `<br>`s at its end; one that is written (`\<br>`) is words. */
+function withoutLastBreaks(text: string): string {
+  let end = text.length;
+  while (text.endsWith("<br>", end)) end -= 4;
+  let slashes = 0;
+  while (text[end - slashes - 1] === "\\") slashes += 1;
+  return text.slice(0, slashes % 2 && end < text.length ? end + 4 : end);
+}
+
 /** Rich text (the sanitizer's subset of HTML) as Markdown inline text. */
 export function inlineMd(html: string, ctx: Pick<WriteContext, "linkName">, options: InlineOptions): string {
   const tree = htmlTree(html);
@@ -508,13 +545,13 @@ export function inlineMd(html: string, ctx: Pick<WriteContext, "linkName">, opti
       case "br":
         return options.br;
       case "b":
-        return wrap(inner(), "**");
+        return wrapped(inner(), "**");
       case "i":
-        return wrap(inner(), "*");
+        return wrapped(inner(), "*");
       case "s":
-        return wrap(inner(), "~~");
+        return wrapped(inner(), "~~");
       case "mark":
-        return wrap(inner(), "==");
+        return wrapped(inner(), "==");
       case "u":
       case "sub":
       case "sup":
@@ -547,18 +584,12 @@ export function inlineMd(html: string, ctx: Pick<WriteContext, "linkName">, opti
     }
   };
   let out = tree.children.map(render).join("");
-  if (options.br !== "\n") out = out.replace(/(<br>)+$/, "");
+  if (options.br === "<br>") out = withoutLastBreaks(out);
   // A lone no-break space between words is the editor's (a space typed
   // before bold or at a line's end is kept as one): plain Markdown has a
   // plain space there. Runs of them are kept, they are spacing on purpose.
   out = out.replace(/(?<=[^\s\u00a0])\u00a0(?=[^\s\u00a0])/g, " ");
   return out.trim();
-}
-
-/** Wraps in a delimiter, keeping the spaces at the edges outside it. */
-function wrap(text: string, delimiter: string): string {
-  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
-  return match[2] ? `${match[1]}${delimiter}${match[2]}${delimiter}${match[3]}` : text;
 }
 
 function codeSpan(text: string): string {
@@ -620,23 +651,13 @@ const TAG_CHAR = /[\p{L}\p{N}_/-]/u;
 
 /** Guards a line that would otherwise start a heading, a list, a quote… */
 function escapeLineStart(line: string): string {
+  // A rule, the line under a table's head, or the one that makes a heading of the line above.
+  if (RULE.test(line) || isTableRule(line) || /^\s*=+\s*$/.test(line)) return line.replace(/\S/, "\\$&");
   return line
     .replace(/^(#{1,6})(\s|$)/, "\\$1$2")
-    .replace(/^([>+-])(\s|$)/, "\\$1$2")
+    .replace(/^([+-])(\s|$)/, "\\$1$2")
     .replace(/^(\d{1,9})([.)])(\s|$)/, "$1\\$2$3")
-    .replace(/^(-{3,}|_{3,}|={3,})\s*$/, "\\$1")
-    .replace(/^(~~~|\|)/, "\\$1");
-}
-
-const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (whole, code: string) => {
-    const lower = code.toLowerCase();
-    if (lower.startsWith("#x")) return String.fromCodePoint(parseInt(lower.slice(2), 16));
-    if (lower.startsWith("#") && lower !== "#39") return String.fromCodePoint(Number(lower.slice(1)));
-    return ENTITY[lower] ?? whole;
-  });
+    .replace(/^(>|~~~|\|)/, "\\$1");
 }
 
 /* ================================================================== *
@@ -669,10 +690,13 @@ export function parseFrontMatter(source: string): { data: { key: string; value: 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     if (!line.trim() || line.trimStart().startsWith("#") || /^\s/.test(line)) continue;
-    const pair = /^("(?:[^"\\]|\\.)*"|'[^']*'|[^:]+?)\s*:(?:\s+(.*))?$/.exec(line);
+    const pair = keyAndValue(line);
     if (!pair) continue;
-    const key = unquote(pair[1]!.trim()).value as string;
-    const raw = (pair[2] ?? "").trim();
+    // A key is text whatever it looks like (`2024:`, `true:`).
+    const written = pair.key.trim();
+    const read = unquote(written);
+    const key = read.quoted ? String(read.value) : written;
+    const raw = pair.value.trim();
     if (raw === "" || raw === "|" || raw === ">" || raw === "|-" || raw === ">-") {
       const items: string[] = [];
       const block: string[] = [];
@@ -695,10 +719,26 @@ export function parseFrontMatter(source: string): { data: { key: string; value: 
       data.push({ key, value: items.filter(Boolean), quoted: false });
       continue;
     }
-    const scalar = unquote(raw.replace(/\s+#.*$/, ""));
+    const scalar = unquote(withoutComment(raw));
     data.push({ key, value: scalar.value, quoted: scalar.quoted });
   }
   return { data, body: text.slice(match[0].length) };
+}
+
+/** `key: value` as written; a quoted key may hold a colon. */
+function keyAndValue(line: string): { key: string; value: string } | null {
+  const quoted = /^("(?:[^"\\]|\\.)*"|'[^']*')\s*:(?:\s+(.*))?$/.exec(line);
+  if (quoted) return { key: quoted[1]!, value: quoted[2] ?? "" };
+  const colon = line.indexOf(":");
+  const value = line.slice(colon + 1);
+  if (colon < 1 || (value && !/^\s/.test(value)) || /[\r\u2028\u2029]/.test(value.trim())) return null;
+  return { key: line.slice(0, colon), value };
+}
+
+/** A value without the `# comment` after it. */
+function withoutComment(raw: string): string {
+  const at = raw.search(/(?<=\s)#/);
+  return at === -1 ? raw : raw.slice(0, at).trimEnd();
 }
 
 function splitFlow(text: string): string[] {
@@ -760,7 +800,7 @@ export function propertiesOf(data: { key: string; value: unknown; quoted: boolea
 export function markdownToPages(source: string, title: string, options: MarkdownReadOptions = {}): DocPage[] {
   const { data, body: text } = parseFrontMatter(source);
   // A review exported with the page (`threadsMarkdown`) comes back as its threads.
-  const review = THREADS_MARKDOWN.exec(text);
+  const review = text.includes("\n-->") ? THREADS_MARKDOWN.exec(text) : null;
   const body = review ? text.replace(THREADS_MARKDOWN, "") : text;
   const blocks = parseBlocks(body.split("\n"), options);
   const first = blocks[0];
@@ -788,24 +828,62 @@ export function markdownToDoc(source: string, title: string, options: MarkdownRe
 
 /* --------------------------------- blocks --------------------------------- */
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
-const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const LIST = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*)|[ \t]*$)/;
 const QUOTE = /^ {0,3}>/;
-const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const EMBED = /^\s*!\[\[([^\]]+)\]\]\s*$/;
-const IMAGE = /^\s*!\[([^\]]*)\]\(\s*<?([^)>]*?)>?(?:\s+"[^"]*")?\s*\)\s*$/;
+
+/** ```` ```lang ````: the marks that open a code block and its language, or null. */
+function fenceOf(line: string): { mark: string; language: string } | null {
+  const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+  if (!mark) return null;
+  const info = line.slice(mark[0].length);
+  return info.includes("`") ? null : { mark: mark[1]!, language: info.trim().split(/\s/, 1)[0]! };
+}
+
+/** A line that is only a picture, `![alt](url "title")`: its alt text and address. */
+function pictureOf(line: string): { alt: string; url: string } | null {
+  const text = line.trim();
+  const close = text.startsWith("![") ? text.indexOf("](", 2) : -1;
+  if (close === -1 || !text.endsWith(")") || text.indexOf("]", 2) !== close) return null;
+  let url = text.slice(close + 2, -1).trim();
+  const title = url.endsWith('"') ? url.lastIndexOf('"', url.length - 2) : -1;
+  if (title === 0 || (title > 0 && /\s/.test(url[title - 1]!))) url = url.slice(0, title).trimEnd();
+  url = url.replace(/^</, "").replace(/>$/, "");
+  return /[)>]/.test(url) ? null : { alt: text.slice(2, close), url: url.trim() };
+}
+
+/**
+ * `## Heading ##`: its level and words, or null. The closing marks and
+ * the spaces around the words are dropped; `#tag` is not a heading.
+ */
+function headingOf(line: string): { level: number; text: string } | null {
+  const start = /^ {0,3}(#{1,6})(?=[ \t]|$)/.exec(line);
+  // A line of one of the rarer line ends is not one line.
+  if (!start || /[\r\u2028\u2029]/.test(line)) return null;
+  const blank = (at: number) => line[at] === " " || line[at] === "\t";
+  let from = start[0].length;
+  let to = line.length;
+  while (from < to && blank(from)) from += 1;
+  while (to > from && blank(to - 1)) to -= 1;
+  let marks = to;
+  while (marks > from && line[marks - 1] === "#") marks -= 1;
+  if (marks < to && marks > from && blank(marks - 1)) {
+    to = marks;
+    while (to > from && blank(to - 1)) to -= 1;
+  }
+  return { level: Math.min(3, start[1]!.length), text: line.slice(from, to) };
+}
 
 function startsBlock(line: string, next: string | undefined): boolean {
   return (
-    FENCE.test(line) ||
-    HEADING.test(line) ||
+    !!fenceOf(line) ||
+    !!headingOf(line) ||
     RULE.test(line) ||
     QUOTE.test(line) ||
     (LIST.test(line) && !!LIST.exec(line)![3]) ||
     /^\s*\$\$\s*$/.test(line) ||
-    (line.includes("|") && next !== undefined && TABLE_RULE.test(next) && next.includes("-"))
+    (line.includes("|") && next !== undefined && isTableRule(next))
   );
 }
 
@@ -830,100 +908,18 @@ export function looksHardWrapped(lines: string[]): boolean {
     run = [];
   };
   for (const line of lines) {
-    if (FENCE.test(line)) {
+    if (fenceOf(line)) {
       fenced = !fenced;
       close();
       continue;
     }
     if (fenced) continue;
-    const plain = line.trim() && !HEADING.test(line) && !LIST.test(line) && !QUOTE.test(line) && !line.includes("|") && !/^\s*</.test(line);
+    const plain = line.trim() && !headingOf(line) && !LIST.test(line) && !QUOTE.test(line) && !line.includes("|") && !/^\s*</.test(line);
     if (plain) run.push(line);
     else close();
   }
   close();
   return paragraphs >= 3 && wrapped / paragraphs >= 0.6;
-}
-
-/** Block-level HTML a README starts a block with (`<p align="center">`, `<img>`, `<h1>`…). */
-const HTML_BLOCK = /^ {0,3}<(p|div|h[1-6]|img|picture|a|center|details|summary|br|hr|table|figure)(\s|>|\/>|$)/i;
-
-/** An attribute of one HTML tag. */
-function tagAttr(tag: string, name: string): string {
-  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
-  return decodeEntities(match?.[1] ?? match?.[2] ?? match?.[3] ?? "");
-}
-
-/**
- * A block of HTML in a Markdown file, as blocks: headings stay headings,
- * a picture on its own becomes a picture, a row of small pictures (the
- * badges under a README's title) becomes their names, links stay links
- * and the rest is text.
- */
-function htmlToBlocks(html: string, options: MarkdownReadOptions, inline: (text: string) => string): Block[] {
-  const blocks: Block[] = [];
-  // Comments and wrappers that carry nothing.
-  const source = html.replace(/<!--[\s\S]*?-->/g, "");
-  const pieces = source.split(/(<h[1-6][^>]*>[\s\S]*?<\/h[1-6]>|<hr\s*\/?>)/i);
-  for (const piece of pieces) {
-    if (!piece.trim()) continue;
-    const head = /^<h([1-6])[^>]*>([\s\S]*?)<\/h\1>$/i.exec(piece.trim());
-    if (head) {
-      blocks.push(heading(inline(htmlInline(head[2]!)), Math.min(3, Number(head[1])) as 1 | 2 | 3));
-      continue;
-    }
-    if (/^<hr/i.test(piece.trim())) {
-      blocks.push(divider());
-      continue;
-    }
-    const images = [...piece.matchAll(/<img\b[^>]*>/gi)].map((match) => match[0]);
-    const words = htmlInline(piece.replace(/<img\b[^>]*>/gi, "")).replace(/[·|•]/g, " ").trim();
-    if (images.length === 1 && !words) {
-      const tag = images[0]!;
-      const url = tagAttr(tag, "src");
-      const src = imageSource(url) || options.resolveAttachment?.(safeDecode(url)) || "";
-      if (src) {
-        const picture = image(src, tagAttr(tag, "alt"));
-        const width = Number.parseInt(tagAttr(tag, "width"), 10);
-        // A small picture (a logo) stays small, centred as the HTML had it.
-        // As a share of a ~900 px text column, so a 112 px logo shows at about 112 px.
-        if (width > 0 && width < 400) picture.width = Math.max(10, Math.round((width / 900) * 100));
-        if (/align\s*=\s*"?center/i.test(piece)) picture.align = "center";
-        blocks.push(picture);
-        continue;
-      }
-    }
-    if (images.length > 1 && !words) {
-      // Badges: their names, in a line.
-      const names = images.map((tag) => tagAttr(tag, "alt") || tagAttr(tag, "title")).filter(Boolean);
-      if (names.length) blocks.push(paragraph(inline(names.join(" · "))));
-      continue;
-    }
-    const text = htmlInline(piece.replace(/<img\b[^>]*>/gi, (tag) => tagAttr(tag, "alt"))).trim();
-    if (text) blocks.push(paragraph(inline(text)));
-  }
-  return blocks;
-}
-
-/** Inline HTML as Markdown the inline reader takes: links, emphasis, breaks; other tags dropped. */
-function htmlInline(html: string): string {
-  return decodeEntities(
-    html
-      // Line ends in HTML are spaces; only <br> breaks a line.
-      .replace(/\s*\n\s*/g, " ")
-      .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (tag, label: string) => {
-        const href = tagAttr(tag, "href");
-        return href ? `[${label.replace(/<[^>]+>/g, "").trim()}](${href})` : label;
-      })
-      .replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, "**$2**")
-      .replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, "*$2*")
-      .replace(/<code>([\s\S]*?)<\/code>/gi, "`$1`")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/?[a-z][^>]*>/gi, "")
-      .split("\n")
-      .map((line) => line.trim())
-      .join("\n")
-      .replace(/\n{2,}/g, "\n"),
-  ).replace(/^\n+|\n+$/g, "");
 }
 
 /** A table cell that is only a picture, maybe linked: `![alt](x.png)` or `[![alt](x.png)](x.png)`. */
@@ -990,17 +986,18 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
       continue;
     }
 
-    const fence = FENCE.exec(line);
+    const fence = fenceOf(line);
     if (fence) {
-      const mark = fence[1]!;
+      const { mark } = fence;
+      const closes = new RegExp(`^ {0,3}${mark[0]}{${mark.length},}\\s*$`);
       const body: string[] = [];
       i += 1;
-      while (i < lines.length && !new RegExp(`^ {0,3}${mark[0] === "`" ? "`" : "~"}{${mark.length},}\\s*$`).test(lines[i]!)) {
+      while (i < lines.length && !closes.test(lines[i]!)) {
         body.push(lines[i]!);
         i += 1;
       }
       i += 1;
-      blocks.push(codeBlock(body.join("\n"), fence[2] ?? ""));
+      blocks.push(codeBlock(body.join("\n"), fence.language));
       continue;
     }
 
@@ -1016,14 +1013,13 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
     if (HTML_BLOCK.test(line)) {
       const body: string[] = [];
       while (i < lines.length && lines[i]!.trim()) body.push(lines[i++]!);
-      blocks.push(...htmlToBlocks(body.join("\n"), options, inline));
+      blocks.push(...htmlToBlocks(body.join("\n"), (url) => options.resolveAttachment?.(url), inline));
       continue;
     }
 
-    const head = HEADING.exec(line);
-    if (head && !/^ {0,3}#{1,6}[^\s#]/.test(line)) {
-      const level = Math.min(3, head[1]!.length) as 1 | 2 | 3;
-      blocks.push(heading(inline(head[2] ?? ""), level));
+    const head = headingOf(line);
+    if (head) {
+      blocks.push(heading(inline(head.text), head.level as 1 | 2 | 3));
       i += 1;
       continue;
     }
@@ -1034,7 +1030,7 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
       continue;
     }
 
-    if (line.includes("|") && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!) && lines[i + 1]!.includes("-")) {
+    if (line.includes("|") && i + 1 < lines.length && isTableRule(lines[i + 1]!)) {
       const rows: string[][] = [splitRow(line)];
       i += 2;
       while (i < lines.length && lines[i]!.trim() && lines[i]!.includes("|")) rows.push(splitRow(lines[i++]!));
@@ -1108,12 +1104,12 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
         }
       }
     }
-    const picture = IMAGE.exec(line);
+    const picture = pictureOf(line);
     if (picture) {
-      const url = picture[2]!.trim();
+      const { alt, url } = picture;
       const src = imageSource(url) || options.resolveAttachment?.(safeDecode(url)) || "";
       if (src) {
-        blocks.push(image(src, picture[1]!));
+        blocks.push(image(src, alt));
         i += 1;
         continue;
       }
@@ -1136,52 +1132,10 @@ function parseBlocks(lines: string[], options: MarkdownReadOptions): Block[] {
       i += 1;
     }
     // Hard-wrapped prose: line ends join with a space, except a hard break (two spaces or a backslash).
-    const text = softWraps
-      ? body.reduce((all, line, index) => (index === 0 ? line : /\\$/.test(all) ? `${all.slice(0, -1)}\n${line}` : `${all} ${line}`), "")
-      : body.join("\n");
+    const text = softWraps ? body.map((entry, index) => (index === body.length - 1 ? entry : entry.endsWith("\\") ? `${entry.slice(0, -1)}\n` : `${entry} `)).join("") : body.join("\n");
     blocks.push(setext ? heading(inline(text.replace(/\n/g, " ")), setext) : paragraph(inline(text)));
   }
   return blocks;
-}
-
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
-
-function safeDecode(value: string): string {
-  try {
-    return decodeURI(value);
-  } catch {
-    return value;
-  }
-}
-
-function splitRow(line: string): string[] {
-  let text = line.trim();
-  if (text.startsWith("|")) text = text.slice(1);
-  if (text.endsWith("|") && !text.endsWith("\\|")) text = text.slice(0, -1);
-  const cells: string[] = [];
-  let current = "";
-  let inCode = false;
-  let inWiki = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i]!;
-    if (c === "\\" && text[i + 1] === "|") {
-      // Inside a wiki link `\|` is Obsidian's alias separator in a table.
-      current += inWiki ? "|" : "\\|";
-      i += 1;
-      continue;
-    }
-    if (c === "`") inCode = !inCode;
-    if (text.startsWith("[[", i)) inWiki += 1;
-    if (text.startsWith("]]", i) && inWiki) inWiki -= 1;
-    if (c === "|" && !inCode && !inWiki) {
-      cells.push(current.trim());
-      current = "";
-      continue;
-    }
-    current += c;
-  }
-  cells.push(current.trim());
-  return cells;
 }
 
 interface RawItem {
@@ -1270,294 +1224,11 @@ function listBlockOf(items: RawItem[], inline: (text: string) => string): ListBl
   };
 }
 
-/* --------------------------------- inline --------------------------------- */
-
-const PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
-const INLINE_HTML = /^<(\/?)(b|i|u|s|em|strong|code|mark|sub|sup|br|kbd|del|ins|strike)\s*\/?>/i;
-const ALNUM = /[\p{L}\p{N}]/u;
-
-/**
- * Markdown inline text as rich-text HTML (before sanitising). Handles
- * escapes, code spans, `[[wiki]]` links (left pending as `#wiki:`
- * anchors), links and autolinks, `**`/`__`, `*`/`_`, `~~`, `==`,
- * `#tags`, Obsidian comments and a handful of inline HTML tags; every
- * other `<` is text.
- */
-export function parseInline(source: string): string {
-  let out = "";
-  let i = 0;
-  const src = source;
-  while (i < src.length) {
-    const c = src[i]!;
-
-    if (c === "\\" && i + 1 < src.length) {
-      const next = src[i + 1]!;
-      if (next === "\n") {
-        out += "<br>";
-        i += 2;
-        continue;
-      }
-      if (PUNCTUATION.test(next)) {
-        out += escapeHtml(next);
-        i += 2;
-        continue;
-      }
-    }
-
-    if (c === "\n") {
-      out = out.replace(/ +$/, "") + "<br>";
-      i += 1;
-      continue;
-    }
-
-    if (c === "`") {
-      let n = 0;
-      while (src[i + n] === "`") n += 1;
-      const fence = "`".repeat(n);
-      let close = src.indexOf(fence, i + n);
-      while (close !== -1 && src[close + n] === "`") {
-        let skip = close;
-        while (src[skip] === "`") skip += 1;
-        close = src.indexOf(fence, skip);
-      }
-      if (close !== -1) {
-        let body = src.slice(i + n, close).replace(/\n/g, " ");
-        if (body.startsWith(" ") && body.endsWith(" ") && body.trim()) body = body.slice(1, -1);
-        out += `<code>${escapeHtml(body)}</code>`;
-        i = close + n;
-        continue;
-      }
-      out += fence;
-      i += n;
-      continue;
-    }
-
-    if (src.startsWith("%%", i)) {
-      const close = src.indexOf("%%", i + 2);
-      if (close !== -1) {
-        i = close + 2;
-        continue;
-      }
-    }
-
-    if (src.startsWith("![[", i) || src.startsWith("[[", i)) {
-      const open = src.startsWith("!", i) ? 3 : 2;
-      const close = src.indexOf("]]", i + open);
-      if (close !== -1 && !src.slice(i + open, close).includes("\n")) {
-        const inner = src.slice(i + open, close).replace(/\\\|/g, "|");
-        const bar = inner.indexOf("|");
-        const target = (bar === -1 ? inner : inner.slice(0, bar)).trim();
-        const alias = bar === -1 ? "" : inner.slice(bar + 1).trim();
-        if (target) {
-          out += `<a href="#wiki:${encodeURIComponent(target)}">${escapeHtml(alias || target)}</a>`;
-          i = close + 2;
-          continue;
-        }
-      }
-    }
-
-    if (c === "[" || (c === "!" && src[i + 1] === "[")) {
-      const link = readLink(src, c === "!" ? i + 1 : i);
-      if (link) {
-        const url = link.url.trim();
-        // A linked picture (`[![alt](x.png)](x.png)`): its alt text is the label.
-        const pictured = c !== "!" && /^\s*!\[([^\]]*)\]\([^)]*\)\s*$/.exec(link.text);
-        const label = c === "!" ? escapeHtml(link.text) : pictured ? escapeHtml(pictured[1]!) : parseInline(link.text);
-        // A picture or a file in the repository (not a note): only its words.
-        if (!/^(https?:|mailto:|data:|#)/i.test(url) && url && (c === "!" || IMAGE_FILE.test(url.replace(/[?#].*$/, "")) || !/\.md(#.*)?$/i.test(url.replace(/[?].*$/, "")) && /\.[a-z0-9]{1,5}$/i.test(url))) {
-          out += label;
-          i = link.end;
-          continue;
-        }
-        if (/^(https?:|mailto:|data:)/i.test(url)) {
-          out += /^data:/i.test(url) ? label : `<a href="${escapeHtml(url)}">${label || escapeHtml(url)}</a>`;
-        } else if (/^#/.test(url) || !url) {
-          out += label;
-        } else {
-          // A relative link to another note in the vault.
-          const target = safeDecode(url).replace(/#.*$/, "").replace(/^.*\//, "").replace(/\.md$/i, "");
-          out += target ? `<a href="#wiki:${encodeURIComponent(target)}">${label || escapeHtml(target)}</a>` : label;
-        }
-        i = link.end;
-        continue;
-      }
-    }
-
-    if (c === "<") {
-      const auto = /^<((?:https?|mailto):[^\s<>]+)>/i.exec(src.slice(i));
-      if (auto) {
-        out += `<a href="${escapeHtml(auto[1]!)}">${escapeHtml(auto[1]!)}</a>`;
-        i += auto[0].length;
-        continue;
-      }
-      const tag = INLINE_HTML.exec(src.slice(i));
-      if (tag) {
-        out += tag[0].toLowerCase().replace(/\s+/g, "");
-        i += tag[0].length;
-        continue;
-      }
-      const span = /^<span class="([\w -]+)">|^<\/span>/i.exec(src.slice(i));
-      if (span) {
-        out += span[0];
-        i += span[0].length;
-        continue;
-      }
-    }
-
-    let matched = false;
-    for (const [delimiter, tag] of DELIMITERS) {
-      if (!src.startsWith(delimiter, i)) continue;
-      const wrapped = tryDelimited(src, i, delimiter);
-      if (wrapped === null) continue;
-      out += `<${tag}>${parseInline(src.slice(i + delimiter.length, wrapped))}</${tag}>`;
-      i = wrapped + delimiter.length;
-      matched = true;
-      break;
-    }
-    if (matched) continue;
-
-    if (c === "#" && (i === 0 || /\s/.test(src[i - 1]!))) {
-      const tag = /^#([\p{L}\p{N}_/-]+)/u.exec(src.slice(i));
-      if (tag && /[^\d]/.test(tag[1]!)) {
-        out += `<span class="tag">#${escapeHtml(tag[1]!)}</span>`;
-        i += tag[0].length;
-        continue;
-      }
-    }
-
-    if (c === "&") {
-      const entity = /^&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,8});/i.exec(src.slice(i));
-      if (entity) {
-        out += entity[0];
-        i += entity[0].length;
-        continue;
-      }
-    }
-
-    // A run of characters none of the branches above react to is plain
-    // text: escaped as one piece, not a character at a time.
-    let end = i + 1;
-    while (end < src.length && !INLINE_SPECIAL.has(src[end]!)) end += 1;
-    out += escapeHtml(src.slice(i, end));
-    i = end;
-  }
-  return out;
-}
-
-/** Every character `parseInline` may treat as more than text. */
-const INLINE_SPECIAL = new Set(["\\", "\n", "`", "%", "[", "!", "<", "*", "_", "~", "=", "#", "&"]);
-
-const DELIMITERS: [string, string][] = [
-  ["**", "b"],
-  ["__", "b"],
-  ["~~", "s"],
-  ["==", "mark"],
-  ["*", "i"],
-  ["_", "i"],
-];
-
-/** Where the closing delimiter is, or null when this one does not open anything. */
-function tryDelimited(src: string, at: number, delimiter: string): number | null {
-  const from = at + delimiter.length;
-  if (from >= src.length || /\s/.test(src[from]!)) return null;
-  if (delimiter[0] === "_" && at > 0 && ALNUM.test(src[at - 1]!)) return null;
-  let j = from;
-  while (j < src.length) {
-    const c = src[j]!;
-    if (c === "\\") {
-      j += 2;
-      continue;
-    }
-    if (c === "`") {
-      let n = 0;
-      while (src[j + n] === "`") n += 1;
-      const close = src.indexOf("`".repeat(n), j + n);
-      j = close === -1 ? j + n : close + n;
-      continue;
-    }
-    if (src.startsWith("[[", j)) {
-      const close = src.indexOf("]]", j);
-      if (close !== -1) {
-        j = close + 2;
-        continue;
-      }
-    }
-    if (src.startsWith(delimiter, j) && j > from && !/\s/.test(src[j - 1]!)) {
-      if (delimiter.length === 1 && src[j + 1] === delimiter) {
-        // `**` inside a `*` run: step over the pair as a whole.
-        const inner = tryDelimited(src, j, delimiter + delimiter);
-        if (inner !== null) {
-          j = inner + 2;
-          continue;
-        }
-        j += 2;
-        continue;
-      }
-      if (delimiter[0] === "_" && j + delimiter.length < src.length && ALNUM.test(src[j + delimiter.length]!)) {
-        j += 1;
-        continue;
-      }
-      return j;
-    }
-    j += 1;
-  }
-  return null;
-}
-
-/** `[text](url)` starting at `at` (the `[`), with nested brackets in the text. */
-function readLink(src: string, at: number): { text: string; url: string; end: number } | null {
-  let depth = 0;
-  let j = at;
-  for (; j < src.length; j += 1) {
-    const c = src[j]!;
-    if (c === "\\") {
-      j += 1;
-      continue;
-    }
-    if (c === "[") depth += 1;
-    else if (c === "]") {
-      depth -= 1;
-      if (depth === 0) break;
-    }
-  }
-  if (depth !== 0 || src[j + 1] !== "(") return null;
-  const text = src.slice(at + 1, j);
-  let k = j + 2;
-  let url = "";
-  if (src[k] === "<") {
-    const close = src.indexOf(">", k);
-    if (close === -1) return null;
-    url = src.slice(k + 1, close);
-    k = close + 1;
-    const paren = src.indexOf(")", k);
-    if (paren === -1) return null;
-    return { text, url, end: paren + 1 };
-  }
-  let parens = 0;
-  for (; k < src.length; k += 1) {
-    const c = src[k]!;
-    if (c === "(") parens += 1;
-    else if (c === ")") {
-      if (parens === 0) break;
-      parens -= 1;
-    } else if (c === " " && parens === 0) {
-      // A title follows: `(url "title")`.
-      const close = src.indexOf(")", k);
-      if (close === -1) return null;
-      return { text, url, end: close + 1 };
-    }
-    url += c;
-  }
-  if (k >= src.length) return null;
-  return { text, url, end: k + 1 };
-}
-
 /* ------------------------------ resolving links ------------------------------ */
 
 /** The page title a `[[target]]` means: no heading or block part, no folders, no `.md`. */
 export function wikiTitle(target: string): string {
-  return target
-    .replace(/[#^].*$/, "")
+  return cutTail(target, /[#^]/)
     .replace(/^.*\//, "")
     .replace(/\.md$/i, "")
     .trim();

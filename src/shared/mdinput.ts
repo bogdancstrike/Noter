@@ -21,7 +21,8 @@
  */
 import { newId } from "./diagram";
 import { code, divider, list, paragraph, quote, tableRow } from "./document";
-import { parseInline } from "./markdown";
+import { parseInline } from "./mdinline";
+import { isTableRule } from "./mdtable";
 import { sanitizeHtml } from "./richtext";
 import type { Block, ListBlock, ListStyle, TableBlock } from "./types";
 
@@ -276,8 +277,6 @@ const STRUCTURE = [
   /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/, // rule
 ];
 
-const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-
 /**
  * True when pasted plain text reads as a Markdown document rather than
  * words: more than one line, and at least one of them a heading, list
@@ -289,7 +288,7 @@ export function looksLikeMarkdown(text: string): boolean {
   return lines.some(
     (line, i) =>
       STRUCTURE.some((rule) => rule.test(line)) ||
-      (line.includes("|") && i + 1 < lines.length && lines[i + 1]!.includes("-") && TABLE_RULE.test(lines[i + 1]!)),
+      (line.includes("|") && i + 1 < lines.length && isTableRule(lines[i + 1]!)),
   );
 }
 
